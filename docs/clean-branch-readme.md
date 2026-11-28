@@ -960,7 +960,7 @@ The convert, promote, new_table and references notebooks read top to bottom, in 
    step 4.
 4. **Run the rest.** Action: run the cell under the decisions cell, "Run the rest", which goes
    on from where it stopped. Done when it says every step is done. It is the same call as
-   step 2's, `project.run_workflow(...)`, run once before you answer and once after, and each
+   step 2's, `project.run_workflow(...)`, run before you answer and again after, and each
    run stops at the first step only you can do. So "Run the rest" can stop again, by the
    rules below:
    - If an answer was wrong, or a Decision is left open, it names it: mend it in the
@@ -1048,7 +1048,7 @@ flowchart TD
 <!-- chart: convert -->
 ```mermaid
 flowchart TD
-    s0[["1. Convert the scripts: each table they write a Saved table in dev"]]:::warehouse_call
+    s0[["1. Convert the scripts into a Table folder per table they write"]]:::warehouse_call
     s1{"2. Answer each table's open Decisions in the decisions cell"}:::your_decision
     s2["3. Write each answer into its table's Table reference"]:::files_only
     s3[["4. Create each table in dev"]]:::warehouse_call
@@ -1085,8 +1085,8 @@ flowchart TD
     classDef thing fill:#ffffff,stroke:#888888
 ```
 
-1. Convert the scripts: each table they write a Saved table in dev (it is a call to the
-   warehouse, yours to run).
+1. Convert the scripts into a Table folder per table they write (it is a call to the warehouse,
+   yours to run).
 
        project.convert(NAME, HIVE, files=FILES, query=query, database=DATABASE,
                        rename=RENAME, staging=STAGING)

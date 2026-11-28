@@ -294,7 +294,7 @@ def _refuse(what: str, why: str, fix: str, error: type[Exception]) -&gt; NoRetur
 <pre class="python">import my_api  # your team&#x27;s library
 
 connect(my_api.connect())  # its query gives back a DataFrame; its execute runs a change</pre>
-<p>If your team keeps its connection in a file outside the Project, such as team_connection.py in a folder C:/work/connections, write these lines in that line&#x27;s place: they put that folder on Python&#x27;s path, then import it, the cell having imported sys already.</p>
+<p>If your team keeps its connection in a file outside the Project, such as team_connection.py in a folder C:/work/connections, write these lines in place of the line <code># connect(your_connection)</code>: they put that folder on Python&#x27;s path, then import it, the cell having imported sys already.</p>
 <pre class="python">sys.path.append(&quot;C:/work/connections&quot;)  # the folder team_connection.py is in
 from team_connection import conn
 connect(conn)</pre>
@@ -355,7 +355,8 @@ from warehouse import connect, query
 # connect(your_library.connect(...)). Write each line of yours on a line of its own: a line
 # pasted at the end of a line that starts with # is part of that comment, and never runs.
 # A connection kept in a file outside the Project, such as team_connection.py, is imported
-# by these three lines, written in that line&#x27;s place, each with its # deleted:
+# by these three lines, written in place of the line connect(your_connection) below,
+# each with its # deleted:
 #sys.path.append(&quot;C:/work/connections&quot;)  # the folder team_connection.py is in
 #from team_connection import conn
 #connect(conn)
@@ -3624,7 +3625,8 @@ from warehouse import connect, query
 # connect(your_library.connect(...)). Write each line of yours on a line of its own: a line
 # pasted at the end of a line that starts with # is part of that comment, and never runs.
 # A connection kept in a file outside the Project, such as team_connection.py, is imported
-# by these three lines, written in that line&#x27;s place, each with its # deleted:
+# by these three lines, written in place of the line connect(your_connection) below,
+# each with its # deleted:
 #sys.path.append(&quot;C:/work/connections&quot;)  # the folder team_connection.py is in
 #from team_connection import conn
 #connect(conn)
@@ -3741,7 +3743,8 @@ from warehouse import connect, query
 # connect(your_library.connect(...)). Write each line of yours on a line of its own: a line
 # pasted at the end of a line that starts with # is part of that comment, and never runs.
 # A connection kept in a file outside the Project, such as team_connection.py, is imported
-# by these three lines, written in that line&#x27;s place, each with its # deleted:
+# by these three lines, written in place of the line connect(your_connection) below,
+# each with its # deleted:
 #sys.path.append(&quot;C:/work/connections&quot;)  # the folder team_connection.py is in
 #from team_connection import conn
 #connect(conn)
@@ -4764,7 +4767,8 @@ from warehouse import connect, query
 # connect(your_library.connect(...)). Write each line of yours on a line of its own: a line
 # pasted at the end of a line that starts with # is part of that comment, and never runs.
 # A connection kept in a file outside the Project, such as team_connection.py, is imported
-# by these three lines, written in that line&#x27;s place, each with its # deleted:
+# by these three lines, written in place of the line connect(your_connection) below,
+# each with its # deleted:
 #sys.path.append(&quot;C:/work/connections&quot;)  # the folder team_connection.py is in
 #from team_connection import conn
 #connect(conn)
@@ -5109,7 +5113,8 @@ from warehouse import connect, query
 # connect(your_library.connect(...)). Write each line of yours on a line of its own: a line
 # pasted at the end of a line that starts with # is part of that comment, and never runs.
 # A connection kept in a file outside the Project, such as team_connection.py, is imported
-# by these three lines, written in that line&#x27;s place, each with its # deleted:
+# by these three lines, written in place of the line connect(your_connection) below,
+# each with its # deleted:
 #sys.path.append(&quot;C:/work/connections&quot;)  # the folder team_connection.py is in
 #from team_connection import conn
 #connect(conn)
@@ -5599,7 +5604,8 @@ from warehouse import connect, query
 # connect(your_library.connect(...)). Write each line of yours on a line of its own: a line
 # pasted at the end of a line that starts with # is part of that comment, and never runs.
 # A connection kept in a file outside the Project, such as team_connection.py, is imported
-# by these three lines, written in that line&#x27;s place, each with its # deleted:
+# by these three lines, written in place of the line connect(your_connection) below,
+# each with its # deleted:
 #sys.path.append(&quot;C:/work/connections&quot;)  # the folder team_connection.py is in
 #from team_connection import conn
 #connect(conn)
@@ -18250,7 +18256,8 @@ from warehouse import connect, query
 # connect(your_library.connect(...)). Write each line of yours on a line of its own: a line
 # pasted at the end of a line that starts with # is part of that comment, and never runs.
 # A connection kept in a file outside the Project, such as team_connection.py, is imported
-# by these three lines, written in that line&#x27;s place, each with its # deleted:
+# by these three lines, written in place of the line connect(your_connection) below,
+# each with its # deleted:
 #sys.path.append(&quot;C:/work/connections&quot;)  # the folder team_connection.py is in
 #from team_connection import conn
 #connect(conn)
@@ -18645,7 +18652,8 @@ from warehouse import connect, query
 # connect(your_library.connect(...)). Write each line of yours on a line of its own: a line
 # pasted at the end of a line that starts with # is part of that comment, and never runs.
 # A connection kept in a file outside the Project, such as team_connection.py, is imported
-# by these three lines, written in that line&#x27;s place, each with its # deleted:
+# by these three lines, written in place of the line connect(your_connection) below,
+# each with its # deleted:
 #sys.path.append(&quot;C:/work/connections&quot;)  # the folder team_connection.py is in
 #from team_connection import conn
 #connect(conn)
@@ -19988,7 +19996,7 @@ Open in a Table reference, which only promote waits on: each table&#x27;s kind, 
 <h4>Goal</h4>
 <p>Do a whole job from its Workflow notebook, step by step, with nothing typed twice. A Workflow is an ordered list of steps that takes a Project, your folder of scripts at work, from what you bring to one end goal, such as converting scripts or promoting tables. Each Workflow has a notebook in admin/workflows/, a folder for each, and each Workflow below is drawn and listed from the steps its notebook runs. A Decision is one thing about one table that only you decide, such as its location or its Key, the columns whose values name exactly one row.</p>
 <h4>When you&#x27;d use it</h4>
-<ul><li>If you start one of the jobs below, follow its Workflow&#x27;s notebook, as the steps below do.</li><li>If you don&#x27;t know which step of a Workflow comes next, run <code>project.check()</code>: it names the next step of each Workflow you have started.</li><li>If you want every step left run for you, run <code>project.run_workflow(...)</code> in place of the steps&#x27; cells: in convert, promote, new_table and references, the two cells under the names cell, &quot;Run up to your Decisions&quot; and then, under the decisions cell, &quot;Run the rest&quot;: one call, run once before you answer and once after; in the others, the notebook&#x27;s last cell. It runs every step left, the calls to the warehouse too, up to the first only you can do: a Decision, a check of what a step printed, or a refusal to mend. Run after you answer, it goes on and can stop again the same way.</li><li>If you haven&#x27;t sent anything yet, run <code>project.run_workflow(...)</code> with <code>dry_run=True</code> first: it sends nothing through your execute and says the Hive each step would send. It runs for real convert and the references Workflow&#x27;s first step, which read DESCRIBE, and each step that changes only files up to the first that would send; after that it names each such step, &quot;would run: ...&quot;, and runs none.</li><li>If you want only the steps that change files run, run <code>project.do_next()</code>.</li><li>If you have no Project yet, do <a href="#start_a_project">Start a Project</a> first.</li></ul>
+<ul><li>If you start one of the jobs below, follow its Workflow&#x27;s notebook, as the steps below do.</li><li>If you don&#x27;t know which step of a Workflow comes next, run <code>project.check()</code>: it names the next step of each Workflow you have started.</li><li>If you want every step left run for you, run <code>project.run_workflow(...)</code> in place of the steps&#x27; cells: in convert, promote, new_table and references, the two cells under the names cell, &quot;Run up to your Decisions&quot; and then, under the decisions cell, &quot;Run the rest&quot;: one call, run before you answer and again after; in the others, the notebook&#x27;s last cell. It runs every step left, the calls to the warehouse too, up to the first only you can do: a Decision, a check of what a step printed, or a refusal to mend. Run after you answer, it goes on and can stop again the same way.</li><li>If you haven&#x27;t sent anything yet, run <code>project.run_workflow(...)</code> with <code>dry_run=True</code> first: it sends nothing through your execute and says the Hive each step would send. It runs for real convert and the references Workflow&#x27;s first step, which read DESCRIBE, and each step that changes only files up to the first that would send; after that it names each such step, &quot;would run: ...&quot;, and runs none.</li><li>If you want only the steps that change files run, run <code>project.do_next()</code>.</li><li>If you have no Project yet, do <a href="#start_a_project">Start a Project</a> first.</li></ul>
 <h4>Steps</h4>
 <h5>1. Start a Project</h5>
 <p>Goal: a Project whose admin/workflows/ folder holds a notebook for each Workflow, each waiting for its names cell:</p>
@@ -20056,7 +20064,7 @@ from warehouse import connect, query, execute</pre>
 <p>Its chart, drawn from the steps of its notebook, admin/workflows/convert/convert.ipynb:</p>
 <details><summary>Its chart, as Mermaid text, which GitHub and VS Code draw</summary><pre class="chart">```mermaid
 flowchart TD
-    s0[[&quot;1. Convert the scripts: each table they write a Saved table in dev&quot;]]:::warehouse_call
+    s0[[&quot;1. Convert the scripts into a Table folder per table they write&quot;]]:::warehouse_call
     s1{&quot;2. Answer each table&#x27;s open Decisions in the decisions cell&quot;}:::your_decision
     s2[&quot;3. Write each answer into its table&#x27;s Table reference&quot;]:::files_only
     s3[[&quot;4. Create each table in dev&quot;]]:::warehouse_call
@@ -20164,7 +20172,7 @@ project.run_workflow(&quot;convert&quot;, query=query, execute=execute)</pre>
 # execute: help(project.run_workflow) says the steps it still runs:
 project.run_workflow(&quot;convert&quot;, query=query, execute=execute)</pre>
 <p>Its steps&#x27; own cells, in order:</p>
-<ol start="1"><li>Convert the scripts: each table they write a Saved table in dev (it is a call to the warehouse, yours to run).</li></ol>
+<ol start="1"><li>Convert the scripts into a Table folder per table they write (it is a call to the warehouse, yours to run).</li></ol>
 <pre class="python">project.convert(NAME, HIVE, files=FILES, query=query, database=DATABASE,
                 rename=RENAME, staging=STAGING)</pre>
 <ol start="2"><li>Answer each table&#x27;s open Decisions in the decisions cell (it is a decision, yours to make).</li><li>Write each answer into its table&#x27;s Table reference (it changes only files, so project.do_next() runs it for you).</li></ol>

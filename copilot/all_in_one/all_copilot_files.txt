@@ -2267,8 +2267,8 @@ Load this file when the user asks to turn Hive into tables. File 16 promotes to 
 
 ## The steps of convert
 
-1. Convert the scripts: each table they write a Saved table in dev (it is a call to the
-   warehouse, yours to run).
+1. Convert the scripts into a Table folder per table they write (it is a call to the warehouse,
+   yours to run).
 
        project.convert(NAME, HIVE, files=FILES, query=query, database=DATABASE,
                        rename=RENAME, staging=STAGING)

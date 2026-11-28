@@ -43,7 +43,8 @@ Toolbox works on sqlglot 30.24.0 and later.
 - **`admin/check_project.ipynb` connects**, with the connection your Workflow notebooks give,
   and runs `project.check(query=query)`, which warns of each History table short of the days
   its Seed loads. A Warning stops nothing.
-- **Each setup cell is written as 8.10 writes it.** A notebook's setup cell is its first
+- **Each setup cell ends in an empty line, and the lines its comment offers run once you
+  delete their `#`.** A notebook's setup cell is its first
   code cell, the one with `from warehouse import ...` and the line `connect(...)` you fill
   in. Your `connect(...)` line, and each other line of yours in the cell, is kept as it is.
   Two things change. The cell ends in an empty line, so a line you add at its end starts a
@@ -109,8 +110,11 @@ Toolbox works on sqlglot 30.24.0 and later.
   "Run up to your Decisions" again, which converts the batch again. Before, the notebook went
   on to step 2, with no table to answer.
 - **A line you write at a setup cell's end is a line of its own.** Each setup cell the
-  Toolbox writes ends in an empty line, and its comment's lines of code run once their `#` is
-  deleted, as "To update from 8.9" says.
+  Toolbox writes ends in an empty line, so a line you add at its end starts a line of its own.
+  Before, one pasted at the end of its last line, `# connect(your_connection)`, was part of
+  that comment, and never ran. And the comment's lines of code for a connection kept in a
+  file, such as `#from team_connection import conn`, start right after their `#`, so deleting
+  the `#` leaves a line Python runs. Before, spaces were left before it, which Python refused.
 - **SORT_ARRAY on sqlglot 30.24.0 and later.** sqlglot 30.24.0 merged its `SortArray` into
   `ArraySort`, so every Conversion stopped with an error there. 8.10 reads both: `SORT_ARRAY(x,
   TRUE)` loses its `TRUE`, `SORT_ARRAY(x, FALSE)` is kept as written with its finding, and

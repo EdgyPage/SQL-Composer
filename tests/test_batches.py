@@ -217,13 +217,16 @@ def test_a_convert_with_no_connection_refuses_at_once_and_writes_nothing(started
     assert ('project.convert("ops_reports", ...) wrote nothing: this notebook '
             "hasn't connected to the warehouse yet, so your query couldn't send DESCRIBE "
             "ops.job_runs.") in said
-    assert ("In this notebook's setup cell, its first code cell, delete the # at the start "
-            "of the line # connect(your_connection), and the space after it") in said
+    # The step first, then short reasons (the beginner reader of 8.10's fixes, 2026-11-28).
+    fix = said[said.index("Usual fix:"):]
+    assert fix.startswith("Usual fix: Delete the # and the space after it at the start of the "
+                          "line # connect(your_connection), in this notebook's first code "
+                          "cell, its setup cell")
     # Why a line must be on its own, and the other cause: a kernel restarted, or a connection
     # given in another notebook.
-    assert ("a line pasted at the end of a line that starts with # is part of that comment, "
-            "and never runs.") in said
-    assert "this notebook's kernel has restarted since" in said
+    assert "A line pasted at the end of a # line never runs." in said
+    assert ("A restarted kernel, or another notebook, doesn't connect this one: run its setup "
+            "cell again.") in said
     assert ("Until this notebook connects, your query sends nothing, so none of those Table "
             "references could be written.") in said
     # One message, the Toolbox's: not warehouse.py's refusal above it, "During handling of

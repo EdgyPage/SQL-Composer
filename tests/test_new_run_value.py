@@ -197,7 +197,8 @@ def test_a_table_with_no_table_reference_and_no_connection_is_refused_at_once(
     said = " ".join(str(refused.value).split())
     assert ("wrote nothing: this notebook hasn't connected to the warehouse yet, so your query "
             "couldn't send DESCRIBE ops.run_alerts.") in said
-    assert "delete the # at the start of the line # connect(your_connection)" in said
+    assert ("Delete the # and the space after it at the start of the line "
+            "# connect(your_connection)") in said
     assert tree_state(started) == before
 
 

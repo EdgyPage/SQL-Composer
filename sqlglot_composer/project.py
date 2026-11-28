@@ -1944,14 +1944,12 @@ def _refuse_with_no_connection(call: str, table: object) -> NoReturn:
         why="It writes a Table reference for each table it needs that has none yet, from that "
         "table's DESCRIBE, sent through your query. Until this notebook connects, your query "
         "sends nothing, so none of those Table references could be written.",
-        fix="In this notebook's setup cell, its first code cell, delete the # at the start of "
-        "the line # connect(your_connection), and the space after it, and write your "
-        "connection in its brackets, such as connect(conn). Write each line of yours on a "
-        "line of its own: a line pasted at the end of a line that starts with # is part of "
-        "that comment, and never runs. Then run the setup cell, and this cell again. If you "
-        "did connect, then this notebook's kernel has restarted since, or you connected in "
-        "another notebook, whose connection isn't this one's: run this notebook's setup cell "
-        "again, then this cell.",
+        fix="Delete the # and the space after it at the start of the line "
+        "# connect(your_connection), in this notebook's first code cell, its setup cell, and "
+        "write your connection in its brackets, such as connect(conn). Then run the setup "
+        "cell, and this cell again. A line pasted at the end of a # line never runs. "
+        "Connected already? A restarted kernel, or another notebook, doesn't connect this "
+        "one: run its setup cell again.",
         error=RuntimeError,
     )
 

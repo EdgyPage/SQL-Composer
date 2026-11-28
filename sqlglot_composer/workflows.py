@@ -592,7 +592,8 @@ def every_batch_converted(root: Path, inputs: dict[str, object]) -> bool:
 
 def _has_its_files(root: Path, table: str) -> bool:
     """Whether convert wrote the files of a batch's `table`: its Table folder in tables/, or,
-    for one the scripts only create, its Table reference in references/ alone."""
+    for one the scripts only create, with a CREATE TABLE and no INSERT into it, its Table
+    reference in references/ alone."""
     folder = root / "tables" / table_stem(table)
     return folder.is_dir() or reference_path(root, table).is_file()
 
@@ -1265,7 +1266,7 @@ CONVERT = Workflow(
     end_artifacts=("a dev Table folder per table the scripts write", "each written in dev",
                    "each compared with its original", "each answer written in"),
     steps=(
-        Step("Convert the scripts: each table they write a Saved table in dev", PERMISSION,
+        Step("Convert the scripts into a Table folder per table they write", PERMISSION,
              ("Hive scripts", "your Dev Database's name", "read access to the sources"),
              ("a dev Table folder per table the scripts write",
               "a Table reference per table, each Script tag in its TAGS"),
@@ -1273,18 +1274,20 @@ CONVERT = Workflow(
              "                rename=RENAME, staging=STAGING)",
              every_batch_converted, send=convert_the_batch,
              goal="a Table folder in tables/ and a Table reference in references/ for each "
-             "table the scripts write, and for each calculation of a workbook that nothing "
-             "else in it reads: the files of its Saved table in your Dev Database, which step "
-             "4 creates there",
-             action="run the cell below. It reads DESCRIBE through your query, and writes only "
-             "files. If its report says it wrote none of the batch's tables, each skipped, as "
-             "when the DESCRIBE of a table the scripts read failed, then mend what its Skipped "
-             f'line says and convert the batch again: run "{RUN_UP_TO_DECISIONS}" again, '
-             "which runs this step again.",
+             "table the scripts write. A workbook's calculation that no other calculation in "
+             "it reads is such a table too. These are only files: step 4 creates each table "
+             "in your Dev Database",
+             action="run the cell below. Its call to the warehouse only reads: it sends the "
+             "DESCRIBE of each table the scripts read through your query. It creates no "
+             "table, and writes only files. If its report says it wrote none of the batch's "
+             "tables, each skipped, as when the DESCRIBE of a table the scripts read failed, "
+             "then mend what its Skipped line says and convert the batch again: run "
+             f'"{RUN_UP_TO_DECISIONS}" again, which runs this step again.',
              done_when="admin/workflows/convert/ holds the batch's folder, under its name, "
              "with its batch.md, which convert writes last, and tables/ holds the Table "
              "folder of one of the batch's tables at least, or references/ the Table "
-             "reference of a table the scripts only create"),
+             "reference of a table the scripts only create, with a CREATE TABLE and no "
+             "INSERT into it"),
         Step("Answer each table's open Decisions in the decisions cell", DECISION,
              ("a Table reference per table, each Script tag in its TAGS",),
              ("each answer in the decisions cell",),
@@ -1960,9 +1963,9 @@ def terms_cell_lines(workflow: Workflow, text: str) -> list[str]:
                      "table's name.")
     if reads_straight_down(workflow):
         lines.append(f'- **Run cells**: the two cells that run the steps for you, under "'
-                     f'{RUN_UP_TO_DECISIONS}" and "{RUN_THE_REST}": one call, '
-                     "`project.run_workflow`, run once before you answer the Decisions and "
-                     "once after.")
+                     f'{RUN_UP_TO_DECISIONS}" and "{RUN_THE_REST}". Each is one call, '
+                     "`project.run_workflow`: the first is run before you answer the "
+                     "Decisions, the second after, and either may be run again.")
     used: list[str] = []
     # The cell's text, then each definition added, as each can use a term of its own.
     scanned_text = text
@@ -2062,7 +2065,8 @@ def intended_path_cells(workflow: Workflow) -> list[tuple[str, str]]:
     directly below; and a run of the rest. Then the heading of the steps' own cells."""
     return [
         ("markdown", f"## {RUN_UP_TO_DECISIONS}\n\nThis cell and \"{RUN_THE_REST}\" are one "
-         "call, `project.run_workflow`, run once before you answer and once after. Run the "
+         "call, `project.run_workflow`: this one is run before you answer, the other after, "
+         "and either may be run again. Run the "
          "cell below: it runs every step left, up to the first only you can do, and says "
          "where it stopped. At a Decision, it prints a whole DECISIONS: paste it into the "
          f"decisions cell under it, fill in each {decisions.FILL_IN}, and save the notebook. "

@@ -270,7 +270,7 @@ def _how_to_head() -> list[str]:
                   "in place of the steps' cells: in convert, promote, new_table and "
                   "references, the two cells under the names cell, \"Run up to your "
                   "Decisions\" and then, under the decisions cell, \"Run the rest\": one "
-                  "call, run once before you answer and once after; in the "
+                  "call, run before you answer and again after; in the "
                   "others, the notebook's last cell. It runs every step left, the calls to "
                   "the warehouse too, up to the first only you can do: a Decision, a check "
                   "of what a step printed, or a refusal to mend. Run after you answer, it "
