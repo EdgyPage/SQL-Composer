@@ -13,6 +13,7 @@ from __future__ import annotations
 import datetime
 import re
 import sys
+import traceback
 import warnings
 from collections.abc import Iterator
 from pathlib import Path
@@ -216,8 +217,20 @@ def test_a_convert_with_no_connection_refuses_at_once_and_writes_nothing(started
     assert ('project.convert("ops_reports", ...) wrote nothing: this notebook '
             "hasn't connected to the warehouse yet, so your query couldn't send DESCRIBE "
             "ops.job_runs.") in said
-    assert ("In this notebook's setup cell, its first code cell, fill in the line "
-            "connect(...) with your connection") in said
+    assert ("In this notebook's setup cell, its first code cell, delete the # at the start "
+            "of the line # connect(your_connection), and the space after it") in said
+    # Why a line must be on its own, and the other cause: a kernel restarted, or a connection
+    # given in another notebook.
+    assert ("a line pasted at the end of a line that starts with # is part of that comment, "
+            "and never runs.") in said
+    assert "this notebook's kernel has restarted since" in said
+    assert ("Until this notebook connects, your query sends nothing, so none of those Table "
+            "references could be written.") in said
+    # One message, the Toolbox's: not warehouse.py's refusal above it, "During handling of
+    # the above exception" between them (the beginner reader of W11's fixes, 2026-11-28).
+    shown = "".join(traceback.format_exception(refused.value))
+    assert "During handling of the above exception" not in shown
+    assert "No connection: call connect(...) first." not in shown
     assert tree_state(started) == before
 
 

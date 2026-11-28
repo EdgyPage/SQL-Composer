@@ -1314,7 +1314,8 @@ def test_8_6_keeps_the_connection_a_workflow_notebook_gives(
     upgrades.write_project_version(started, "8.5")
     project.upgrade()
     code = _code(notebook)
-    assert f"#     connect(conn)\n{mine}\n" in f"{code}\n"
+    # Under the comment as 8.10 writes it, its last line of code starting at its #.
+    assert f"#connect(conn)\n{mine}\n" in f"{code}\n"
     assert CONNECT_PLACEHOLDER not in code.split("\n")
 
 
@@ -1738,9 +1739,12 @@ def test_8_8_writes_cell_5s_comment_as_8_7_wrote_it_and_leaves_one_you_changed(
     texts = [text for _, text in notebooks.read_cells(copy / "tables" / as_written
                                                       / f"{as_written}.ipynb")]
     assert upgrades.HIVE_CELL_8_8.format(stem=as_written) in texts
-    # Kept as you changed it, but for 8.10's newline at its setup cell's end.
+    # Kept as you changed it, but for 8.10's setup cell: its comment, and a newline at its end.
+    templates = toolbox_module("project_templates")
+    comment = templates.CONNECT_LINES.removesuffix(templates.CONNECT_PLACEHOLDER)
     assert [text for _, text in notebooks.read_cells(path)] == [
-        notebooks.cell_as_written(kind, text)[1] for kind, text in changed]
+        notebooks.cell_as_written(kind, text.replace(upgrades.CONNECT_COMMENT_8_6, comment))[1]
+        for kind, text in changed]
 
 
 def test_8_8_marks_a_table_notebook_with_no_export_hive_cell_never_above_its_logic(
@@ -1977,6 +1981,30 @@ def test_8_10_connects_check_project_and_gives_check_your_query(
             in code)
     assert "\nproject.check()" not in f"\n{code}"
     assert "- wrote admin/check_project.ipynb again: it connects" in _checklist_8_10(copy)
+
+
+def test_8_10_writes_each_setup_cells_comment_as_8_10_and_keeps_your_connection(
+        tmp_path: Path, monkeypatch: pytest.MonkeyPatch, pinned: None) -> None:
+    # The beginner reader of W11's fixes (2026-11-28): 8.9's setup cell offered its
+    # team_connection lines indented under their #, so one whose # was deleted was refused by
+    # Python. 8.10's start at their #; the Upgrade writes each setup cell's comment, and each
+    # Template's, as 8.10 does, keeping the connection under it, and never a Scheduled run's.
+    templates = toolbox_module("project_templates")
+    copy = _copy_of_8_9(tmp_path, "intermediate")
+    scheduled = copy / "scheduled_runs" / "weekly_team" / "weekly_team.ipynb"
+    scheduled_before = scheduled.read_bytes()
+    _upgraded(copy, monkeypatch)
+    comment = templates.CONNECT_LINES.removesuffix(templates.CONNECT_PLACEHOLDER)
+    for notebook in (copy / "tables" / "mart__job_hours" / "mart__job_hours.ipynb",
+                     copy / "admin" / "workflows" / "convert" / "convert.ipynb",
+                     copy / "admin" / "check_references.ipynb"):
+        code = _code(notebook)
+        assert f"{comment}{EXAMPLE_CONNECTION_8_7}" in code, notebook
+        assert "#     sys.path.append" not in code, notebook
+    for template in ("saved_table", "quality_checks", "scheduled_run"):
+        text = (copy / "admin" / "templates" / f"{template}.py").read_text(encoding="utf-8")
+        assert templates.CONNECT_LINES in text, template
+    assert scheduled.read_bytes() == scheduled_before
 
 
 def test_8_10_keeps_a_prod_copys_record_as_promote_wrote_it(

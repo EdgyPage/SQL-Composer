@@ -43,11 +43,18 @@ Toolbox works on sqlglot 30.24.0 and later.
 - **`admin/check_project.ipynb` connects**, with the connection your Workflow notebooks give,
   and runs `project.check(query=query)`, which warns of each History table short of the days
   its Seed loads. A Warning stops nothing.
-- **Each setup cell ends in a newline**, the code cell under a notebook's top that imports
-  from `warehouse`, so a line you write at its end is a line of its own; the notebook as it
-  was is kept in `admin/removed/`.
+- **Each setup cell is written as 8.10 writes it.** A notebook's setup cell is its first
+  code cell, the one with `from warehouse import ...` and the line `connect(...)` you fill
+  in. Your `connect(...)` line, and each other line of yours in the cell, is kept as it is.
+  Two things change. The cell ends in an empty line, so a line you add at its end starts a
+  line of its own: one added at the end of a line starting with `#` would be part of that
+  comment, and never run. And the comment's lines for a connection kept in a file, such as
+  `#from team_connection import conn`, start right after their `#`, so deleting the `#`
+  leaves a line Python runs, with no space before it. The same comment in each Template in
+  `admin/templates/` changes the same way. As with each file the Upgrade changes, a copy of
+  the notebook as it was is kept in `admin/removed/`, for you to compare; nothing reads it.
 - **Your Scheduled runs keep their paths.** The Upgrade moves, renames, deletes and rewrites
-  nothing under `scheduled_runs/`.
+  nothing under `scheduled_runs/`, so a Scheduled run's setup cell stays as it was.
 - **The Upgrade records the Lineage state**, as `project.upgrade()`, each change it finds
   marked `toolbox`. It needs no `connect(...)` and sends nothing.
 
@@ -87,13 +94,23 @@ Toolbox works on sqlglot 30.24.0 and later.
 
 ### Fixed
 
-- **A notebook not connected yet is told so at once.** convert, new_table with `QUERIES`,
-  `project.new_run_value(...)`, the `"sources"` Decision and add_references stop before they
-  write anything when the notebook's setup cell hasn't connected yet, saying to fill in its
-  `connect(...)` line, where convert went on with each table skipped. A batch that made none
-  of its tables, as when a DESCRIBE failed, is converted again by the convert notebook's "Run
-  the rest" once you mend what its report said. Each setup cell the Toolbox writes ends in a
-  newline, so a line you write at its end is a line of its own.
+- **A notebook that hasn't connected yet is told so at once.** Five Project actions send a
+  table's DESCRIBE to add a Table reference you lack: `project.convert(...)`,
+  `project.add_references(...)`, `project.new_run_value(...)`, `project.new_table(...)` given
+  its `queries=`, and `project.write_decisions(...)` given a `"sources"` answer, the Decision
+  that names the warehouse table a workbook's Table read its rows from (how-to "Convert an
+  Excel workbook" shows it). Run in a notebook whose setup cell hasn't connected yet, each
+  now stops before it writes any file, with one message that starts "... wrote nothing: this
+  notebook hasn't connected to the warehouse yet" and says how to fill in `connect(...)`.
+  Before, convert went on, skipping each table its scripts read as "DESCRIBE failed".
+- **A batch that wrote none of its tables converts again.** When convert writes none of a
+  batch's tables, as when the DESCRIBE of a table its scripts read fails, the batch isn't
+  converted yet: mend what its report's Skipped line says, then run the convert notebook's
+  "Run up to your Decisions" again, which converts the batch again. Before, the notebook went
+  on to step 2, with no table to answer.
+- **A line you write at a setup cell's end is a line of its own.** Each setup cell the
+  Toolbox writes ends in an empty line, and its comment's lines of code run once their `#` is
+  deleted, as "To update from 8.9" says.
 - **SORT_ARRAY on sqlglot 30.24.0 and later.** sqlglot 30.24.0 merged its `SortArray` into
   `ArraySort`, so every Conversion stopped with an error there. 8.10 reads both: `SORT_ARRAY(x,
   TRUE)` loses its `TRUE`, `SORT_ARRAY(x, FALSE)` is kept as written with its finding, and

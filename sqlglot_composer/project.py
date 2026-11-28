@@ -1788,12 +1788,13 @@ def add_references(names: str | list[str],
     its columns) fails through your `query` are each skipped, and the rest still written. It
     logs them all in one entry; then, if it skipped any, it raises one SkippedTables error
     naming each, and why.
-    Fix those names, then run add_references again with them alone. A `query` the notebook
-    hasn't connected yet, through connect(...) in its setup cell, is refused at its first
-    DESCRIBE, and nothing is written. It also writes the
+    Fix those names, then run add_references again with them alone. It also writes the
     Database module of each Database the tables are in, such as references/ops.py, so that in
     a notebook of the Project, from references import ops gives the table as ops.jobs, and a
     column of it as ops.jobs.job_id.
+    If the notebook hasn't connected yet, through connect(...) in its setup cell, then
+    add_references is refused at the first DESCRIBE with a RuntimeError, not SkippedTables:
+    it writes no file at all, and says how to connect.
     """
     refuse_removed_arguments("add_references", removed, add_references)
     need_warehouse_call("project.add_references", "query", query, "It sends each table's "
@@ -1893,14 +1894,18 @@ def _write_each_reference(call: str, root: Path, names: list[object],
         if REFERENCE.path(root, stem).exists():
             skipped.append(f"{name} ({file} is there already)")
             continue
+        failure = None
         try:
             write_table_reference(name, query=query, folder=root / REFERENCE.folder)
         # Whatever the query raises, the table is reported, and the rest still written.
         except Exception as error:  # noqa: BLE001
-            if _is_no_connection(error):
-                _refuse_with_no_connection(call, name)
-            skipped.append(f"{name} (DESCRIBE failed: {type(error).__name__}: "
-                           f"{one_line_message(error)})")
+            failure = error
+        # Refused out here, past the except, so it shows alone, not under warehouse.py's.
+        if failure is not None and _is_no_connection(failure):
+            _refuse_with_no_connection(call, name)
+        if failure is not None:
+            skipped.append(f"{name} (DESCRIBE failed: {type(failure).__name__}: "
+                           f"{one_line_message(failure)})")
             continue
         files.append(file)
         if not registry.listed(REFERENCE, name):
@@ -1936,12 +1941,17 @@ def _refuse_with_no_connection(call: str, table: object) -> NoReturn:
     refuse(
         what=f"{call} wrote nothing: this notebook hasn't connected to the warehouse yet, so "
         f"your query couldn't send DESCRIBE {table}.",
-        why="It writes a Table reference for each table it reads that has none, from the "
-        "table's DESCRIBE, sent through your query; until the notebook connects, your query "
-        "sends nothing, and each table that reads one would be left out.",
-        fix="In this notebook's setup cell, its first code cell, fill in the line "
-        "connect(...) with your connection, such as connect(conn), each line of yours on a "
-        "line of its own, then run that cell, and this one again.",
+        why="It writes a Table reference for each table it needs that has none yet, from that "
+        "table's DESCRIBE, sent through your query. Until this notebook connects, your query "
+        "sends nothing, so none of those Table references could be written.",
+        fix="In this notebook's setup cell, its first code cell, delete the # at the start of "
+        "the line # connect(your_connection), and the space after it, and write your "
+        "connection in its brackets, such as connect(conn). Write each line of yours on a "
+        "line of its own: a line pasted at the end of a line that starts with # is part of "
+        "that comment, and never runs. Then run the setup cell, and this cell again. If you "
+        "did connect, then this notebook's kernel has restarted since, or you connected in "
+        "another notebook, whose connection isn't this one's: run this notebook's setup cell "
+        "again, then this cell.",
         error=RuntimeError,
     )
 
@@ -2696,11 +2706,6 @@ def run_workflow(workflow: str, *, query: Callable[[str], pd.DataFrame] | None =
                  or workflows.is_compared_again(root, found, each)]
     if not instances:
         return ProjectReport([f"  {workflow}: every step is done."])
-    again = ("    Then save the notebook, and run its last cell again: each step done is "
-             "skipped.")
-    if workflows.reads_straight_down(found):
-        again = (f'    Then save the notebook, and run "{workflows.RUN_THE_REST}", the cell '
-                 "under the decisions cell: each step done is skipped.")
     lines = []
     if dry_run:
         lines.append("A dry run: nothing is sent through your execute.")
@@ -2711,7 +2716,7 @@ def run_workflow(workflow: str, *, query: Callable[[str], pd.DataFrame] | None =
         _check_each_its_own_batch(root, instances)
         ran, stopped = _run_each_batch(root, found, instances, calls)
         if stopped:
-            ran.append(again)
+            ran.append(_run_again_line(root, found, instances))
         return ProjectReport([*lines, *ran])
     for inputs, its_calls in zip(instances, calls, strict=True):
         if workflows.is_finished(root, found, inputs):
@@ -2720,9 +2725,28 @@ def run_workflow(workflow: str, *, query: Callable[[str], pd.DataFrame] | None =
             ran, stopped = _run_steps(root, found, inputs, its_calls)
         lines += ran
         if stopped:
-            lines.append(again)
+            lines.append(_run_again_line(root, found, [inputs]))
             break
     return ProjectReport(lines)
+
+
+def _run_again_line(root: Path, workflow: workflows.Workflow,
+                    instances: list[dict[str, object]]) -> str:
+    """What run_workflow says last when it stopped: the cell to run again once you have mended
+    what it said. In a notebook that reads straight down, that is "Run up to your Decisions"
+    while one of `instances` stopped before its first Decision, as at a refusal in step 1,
+    and "Run the rest", under the decisions cell, once each is past it."""
+    if not workflows.reads_straight_down(workflow):
+        return ("    Then save the notebook, and run its last cell again: each step done is "
+                "skipped.")
+    decides_at = [index for index, step in enumerate(workflow.steps) if step.decides][0]
+    for inputs in instances:
+        step = workflows.next_step(root, workflow, workflows.read_again(root, workflow, inputs))
+        if step is not None and workflow.steps.index(step) < decides_at:
+            return (f'    Then save the notebook, and run "{workflows.RUN_UP_TO_DECISIONS}" '
+                    "again: each step done is skipped.")
+    return (f'    Then save the notebook, and run "{workflows.RUN_THE_REST}", the cell under '
+            "the decisions cell: each step done is skipped.")
 
 
 def _inputs_to_run(root: Path, workflow: workflows.Workflow
@@ -3333,9 +3357,10 @@ def convert(name: str, hive: str | None = None, *, file: str | None = None,
     writes it, marks a Pivot filter, as the workbook's own are kept: each is recorded for its
     table, for its Decision.
     It needs your query, for DESCRIBE, only when a table it reads has no Table reference yet,
-    and never your execute: it changes only files. A query the notebook hasn't connected yet,
-    through connect(...) in its setup cell, is refused at its first DESCRIBE, and nothing is
-    written; a table whose DESCRIBE fails for another reason is skipped, named in the report.
+    and never your execute: it changes only files. If the notebook hasn't connected yet,
+    through connect(...) in its setup cell, then convert is refused at its first DESCRIBE,
+    writing no file, and says how to connect; a table whose DESCRIBE fails for another reason
+    is skipped, named in the report.
 
     It splits each script into its statements and orders them by what reads what, refusing two
     tables in different scripts that read each other. Each table the batch writes becomes a
@@ -3396,8 +3421,9 @@ def convert(name: str, hive: str | None = None, *, file: str | None = None,
     each file still as it wrote it; it keeps one you changed, and
     writes a fresh copy of it into the batch's folder, under fresh/, for you to compare; and
     with overwrite=True it writes over each, kept as it was in admin/removed/. A batch that
-    made none of its tables, each skipped, is converted again by its notebook's run cells, once
-    you mend what the report said. A batch whose
+    wrote none of its tables, as when the DESCRIBE of a table it reads failed, isn't converted
+    yet: mend what the report said, then convert the batch again by running the convert
+    notebook's "Run up to your Decisions" cell again. A batch whose
     tables project.compare_batch has all compared, passed or not, is finished, in
     admin/workflows/convert/finished/<name>/, and its name is refused.
     project.batch_tables(name) gives the Saved tables a batch made, for run_tables.
@@ -5132,9 +5158,11 @@ def _batch_report(name: str, scripts: list[tuple[str, str]],
                      + _paste_text(still_open, _decisions_notebook(files.made_for), proposed))
         return lines
     if skipped and not made and not created_only:
-        lines.append("Next: mend what each table was skipped for, above, then convert it "
-                     'again: the notebook\'s "Run the rest" converts a batch that made none of '
-                     "its tables again.")
+        lines.append("Next: mend what the Skipped line above says of each table, such as a "
+                     "table the batch reads whose DESCRIBE failed, then convert the batch "
+                     f'again: run "{workflows.RUN_UP_TO_DECISIONS}" in '
+                     "admin/workflows/convert/convert.ipynb again, which converts again a "
+                     "batch that wrote none of its tables.")
         return lines
     lines.append("Next: answer each table's open Decisions in the decisions cell of "
                  "admin/workflows/convert/convert.ipynb, then run its next steps: write the "

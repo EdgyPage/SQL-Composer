@@ -439,6 +439,7 @@ def test_convert_with_no_connection_stops_at_its_first_step_and_writes_no_batch(
     assert "Stopped by what this says: mend it." in stopped
     assert "this notebook hasn't connected to the warehouse yet" in " ".join(stopped.split())
     assert "2. Answer each table's open Decisions" not in stopped
+    assert 'run "Run up to your Decisions" again' in stopped
     assert tree_state(started) == before
 
 
@@ -458,6 +459,16 @@ def test_a_batch_that_made_no_saved_table_converts_again_when_its_notebook_runs_
     stopped = repr(project.run_workflow("convert", query=refused))
     assert "ops.job_runs (DESCRIBE failed: RuntimeError: Permission denied" in stopped
     assert "Stopped: it ran, and isn't done, as it says above" in stopped
+    # Its Next: line names the one cell that converts the batch again, and says the skipped
+    # entries are tables the batch reads (the beginner reader of W11's fixes, 2026-11-28).
+    assert ("Next: mend what the Skipped line above says of each table, such as a table the "
+            "batch reads whose DESCRIBE failed, then convert the batch again: run \"Run up to "
+            "your Decisions\" in admin/workflows/convert/convert.ipynb again") in " ".join(
+                stopped.split())
+    # And its last line too: stopped before any Decision, the same cell, never "Run the rest".
+    assert ('Then save the notebook, and run "Run up to your Decisions" again: each step done '
+            "is skipped.") in stopped
+    assert '"Run the rest"' not in stopped
     assert not (started / "tables" / f"{DEV}__spare").exists()
     went_on = run("convert")
     assert "convert, spare: 1. Convert the scripts" in went_on
