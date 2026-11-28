@@ -125,8 +125,21 @@ Toolbox works on sqlglot 30.24.0 and later.
   as the number 1. 8.9 refused both, in `equals(job_runs.job_id, "3")` and in a Conversion of
   Hive you already run, which stopped the convert Workflow. 8.10 takes them, and writes the value as
   you gave it. Text that reads as no number, such as `"one"` beside a number column, is still
-  refused, as Hive reads it as NULL, which matches no row. A CASE's values, as in
-  `first_match` and `mapped`, stay all of one kind.
+  refused, as Hive reads it as NULL, which matches no row.
+- **Hive 3's other implicit conversions, as Hive 3 makes them.** The Toolbox now runs what
+  Hive 3.1.3 runs, types a result as it does, and refuses only what it refuses at its default
+  settings. A CASE of a number and text, in `first_match`, `mapped` or a Conversion, is a
+  string column, as is `CASE job_id WHEN '3' ... WHEN 4`; 8.9 refused both. `fill_null` and a
+  converted COALESCE or NVL get Hive's type, so `COALESCE(job_id, 'x')` is a string and
+  `NVL(job_id, 2.5)` a double: 8.9 typed both bigint, so a dev table turned `'x'` into NULL and
+  2.5 into 2. An int stacked on a bigint is a bigint, and a date on a timestamp a timestamp,
+  which 8.9 refused. Text in arithmetic is a double, as in `job_id + '1'`, and so are SUM and
+  AVG of a string column; a Conversion of `'3' + 1` no longer stops with a Python error, and
+  `job_id = '1' + '2'` compares with 3.0, never `'12'`. `INSERT ... PARTITION (dt=20260924)`
+  on a string `dt` is written. And the comparisons above are narrowed to what Hive 3 runs:
+  a bigint column beside text that isn't a whole number, such as `'2.5'`, a bigint column
+  beside a string column, and a string column beside a number past an int's range are refused
+  with Hive's own reason, "Unsafe compares between different types are disabled".
 
 ## 8.9
 

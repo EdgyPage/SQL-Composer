@@ -365,7 +365,8 @@ def _partition_value_as_hive(value: object, name: str, column: Column | None, ca
                              ) -> str:
     """A value partition= gives `name`, checked against its column, as Hive writes it."""
     return hive_text(literal(value, call=f"{call}(..., partition=...)", column=column,
-                             position=f"the value of {name}", in_condition=False))
+                             position=f"the value of {name}", in_condition=False,
+                             names_a_partition=True))
 
 
 def _star_columns_by_table(statement: Statement) -> dict[str, list[str]]:

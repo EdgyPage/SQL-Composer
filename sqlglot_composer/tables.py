@@ -30,9 +30,11 @@ from .decisions import GUESSED, PROPOSED, ROW_TODO
 from .shared import (
     escaped_literal,
     in_words,
+    is_written_as_a_number,
     number_read_from,
     python_literal,
     split_table_name,
+    whole_number_read_from,
 )
 from .writing import hive_text, readable_text
 from .refusals import (
@@ -216,28 +218,28 @@ class Column:
     def __bool__(self) -> NoReturn:
         _refuse_operator("if, and, or or not", "a condition such as equals(...)")
 
-    def __add__(self, other: Column | int | float) -> Column:
+    def __add__(self, other: Column | int | float | str) -> Column:
         return arithmetic(self, other, "Add", "+")
 
-    def __radd__(self, other: int | float) -> Column:
+    def __radd__(self, other: int | float | str) -> Column:
         return arithmetic(other, self, "Add", "+")
 
-    def __sub__(self, other: Column | int | float) -> Column:
+    def __sub__(self, other: Column | int | float | str) -> Column:
         return arithmetic(self, other, "Sub", "-")
 
-    def __rsub__(self, other: int | float) -> Column:
+    def __rsub__(self, other: int | float | str) -> Column:
         return arithmetic(other, self, "Sub", "-")
 
-    def __mul__(self, other: Column | int | float) -> Column:
+    def __mul__(self, other: Column | int | float | str) -> Column:
         return arithmetic(self, other, "Mul", "*")
 
-    def __rmul__(self, other: int | float) -> Column:
+    def __rmul__(self, other: int | float | str) -> Column:
         return arithmetic(other, self, "Mul", "*")
 
-    def __truediv__(self, other: Column | int | float) -> Column:
+    def __truediv__(self, other: Column | int | float | str) -> Column:
         return arithmetic(self, other, "Div", "/")
 
-    def __rtruediv__(self, other: int | float) -> Column:
+    def __rtruediv__(self, other: int | float | str) -> Column:
         return arithmetic(other, self, "Div", "/")
 
     def __neg__(self) -> Column:
@@ -251,14 +253,23 @@ def _bracketed(tree: Node) -> Node:
 
 
 def arithmetic(left: object, right: object, kind: str, symbol: str) -> Column:
-    """Build `left <symbol> right`, bracketing each side that is itself arithmetic."""
+    """Build `left <symbol> right`, bracketing each side that is itself arithmetic. Text that
+    reads as a number is written as given, as Hive 3 reads it as a double: job_id + '1'."""
     sides = []
     for side in (left, right):
         if isinstance(side, Column):
             sides.append(side)
             continue
+        if isinstance(side, str) and number_read_from(side) is None:
+            refuse(
+                what=f"{symbol} was used with {side!r}.",
+                why="Hive reads text in arithmetic as a number, and would read "
+                f"{side!r}, which isn't a number, as NULL, so every row would get NULL.",
+                fix="Use a number, such as job_runs.duration_mins / 60.",
+                given=side, call=symbol,
+            )
         if isinstance(side, bool) or not isinstance(side, (int, float, decimal.Decimal,
-                                                               np.number)):
+                                                               np.number, str)):
             refuse(
                 what=f"{symbol} was used with {side!r}.",
                 why="Arithmetic on a column needs a number or another column.",
@@ -268,7 +279,7 @@ def arithmetic(left: object, right: object, kind: str, symbol: str) -> Column:
         sides.append(Column(literal(side, call=f"a {symbol} calculation", in_condition=False),
                             type=literal_type(side)))
     left, right = sides
-    kind_of_both = shared_type([left._type, right._type])
+    kind_of_both = calculated_type([left._type, right._type])
     if kind == "Div" and type_family(kind_of_both) == "number":
         kind_of_both = "double"  # Hive's / gives a double, of two whole numbers too
     adds_up = left._adds_up and right._adds_up and kind != "Div"
@@ -312,13 +323,16 @@ def literal_type(value: object) -> str | None:
     return None
 
 
-def shared_type(types: list[str | None]) -> str | None:
-    """The one type values of `types` share, as Hive gives a CASE or a calculation of them:
-    whole numbers the widest of them, whole numbers and fractions a double, else their one type;
-    None when any is untold, or they share none."""
+def calculated_type(types: list[str | None]) -> str | None:
+    """The type Hive's +, -, * and / give values of `types`: whole numbers the widest of them,
+    whole numbers and fractions a double, and text, which Hive 3 reads as a number, a double
+    (GenericUDFBaseNumeric); else their one type; None when any is untold, or they share
+    none."""
     if not types or any(each is None for each in types):
         return None
     lowered = [each.strip().lower() for each in types]
+    if any(type_family(each) == "string" for each in lowered):
+        return "double"
     if all(each in WHOLE_NUMBERS for each in lowered):
         return max(lowered, key=WHOLE_NUMBERS.index)
     if all(each in WHOLE_NUMBERS + FRACTIONS for each in lowered):
@@ -341,6 +355,123 @@ def type_family(hive_type: str | None) -> str | None:
     if word in ("date", "timestamp", "boolean"):
         return word
     return None
+
+
+# Hive 3.1.3's number types by the rank it widens one to another in (TypeInfoUtils's
+# numericTypes): a decimal ranks below a float and a double.
+NUMBER_RANKS = ("tinyint", "smallint", "int", "bigint", "decimal", "float", "double")
+# The digits of each whole-number type, as Hive counts them to make it a decimal
+# (HiveDecimalUtils.getPrecisionForType), and the most digits a decimal holds.
+_WHOLE_DIGITS = {"tinyint": 3, "smallint": 5, "int": 10, "bigint": 19}
+_MOST_DIGITS = 38
+# The other names a Table reference may give a type, by the name Hive gives it.
+_TYPE_NAMES = {"integer": "int", "numeric": "decimal", "real": "float",
+               "double precision": "double"}
+
+
+def common_type(types: list[str | None], stacked: bool = False) -> str | None:
+    """The one type Hive 3.1.3 gives values of `types` together, as its FunctionRegistry works
+    it out: for a CASE's values, if_else's or COALESCE's (getCommonClass), numbers the widest
+    and a number or a day beside text text; or, when `stacked`, for a column of Statements
+    stacked with UNION ALL (getCommonClassForUnionAll), numbers the widest, a date beside a
+    timestamp a timestamp, but no number beside text. None when any type is untold, or when
+    Hive has none for them, as for a number and a date, or True or False and anything else."""
+    if not types or any(each is None for each in types):
+        return None
+    found = _hive_type_name(types[0])
+    for each in types[1:]:
+        found = _common_of_two(found, _hive_type_name(each), stacked)
+        if found is None:
+            return None
+    return found
+
+
+def _hive_type_name(hive_type: str) -> str:
+    """A type as Hive names it: in small letters, with no spaces, an integer an int."""
+    lowered = re.sub(r"\s*([(),])\s*", r"\1", hive_type.strip().lower())
+    word = _type_word(lowered)
+    if lowered in _TYPE_NAMES:
+        return _TYPE_NAMES[lowered]
+    if word in _TYPE_NAMES:
+        return _TYPE_NAMES[word] + lowered[len(word):]
+    return lowered
+
+
+def _type_word(hive_type: str) -> str:
+    """A type's name without its sizes: decimal for decimal(10,2), varchar for varchar(20)."""
+    word = re.match(r"[a-z_]+", hive_type)
+    return word.group(0) if word else ""
+
+
+def _type_group(hive_type: str) -> str | None:
+    """The group Hive puts a type in to find a common one: number, string, day (a date or a
+    timestamp) or boolean; None for any other, such as an array."""
+    word = _type_word(hive_type)
+    if word in NUMBER_RANKS:
+        return "number"
+    if word in STRING_TYPES:
+        return "string"
+    if word in ("date", "timestamp"):
+        return "day"
+    if word == "boolean":
+        return "boolean"
+    return None
+
+
+def _common_of_two(first: str, second: str, stacked: bool) -> str | None:
+    """The type Hive 3.1.3 gives two types together, as common_type says."""
+    if first == second:
+        return first
+    groups = {_type_group(first), _type_group(second)}
+    words = {_type_word(first), _type_word(second)}
+    if len(words) == 1 and words <= {"decimal", "varchar", "char"}:
+        return _widest_of_one_kind(first, second)
+    if len(groups) == 1:
+        return _common_of_one_group(first, second, groups.pop(), stacked)
+    if not stacked and groups in ({"string", "number"}, {"string", "day"}):
+        # The type of the text, as Hive turns the other into text.
+        return first if _type_group(first) == "string" else second
+    return None
+
+
+def _common_of_one_group(first: str, second: str, group: str | None,
+                         stacked: bool) -> str | None:
+    """The type Hive 3.1.3 gives two types of one group but not of one name: the wider of two
+    numbers, a timestamp of two days, a string of two texts; None for any other."""
+    if group == "number":
+        return _widest_number(first, second, stacked)
+    return {"day": "timestamp", "string": "string"}.get(group)
+
+
+def _widest_number(first: str, second: str, stacked: bool) -> str:
+    """The wider of two number types: the one of higher rank; for a CASE, a decimal beside a
+    whole number is a decimal wide enough for both."""
+    wider = max(first, second, key=lambda each: NUMBER_RANKS.index(_type_word(each)))
+    if stacked or _type_word(wider) != "decimal":
+        return wider
+    return _widest_of_one_kind(first, second)
+
+
+def _widest_of_one_kind(first: str, second: str) -> str:
+    """A decimal, varchar or char wide enough for both: a decimal with the whole digits and the
+    fraction digits of the wider of each, at most 38 in all; a varchar or char of the longer."""
+    if _type_word(first) in ("varchar", "char"):
+        lengths = [int(each) for each in re.findall(r"\d+", first + " " + second)]
+        return f"{_type_word(first)}({max(lengths)})"
+    (whole_digits, fraction_digits) = zip(*[_decimal_digits(first), _decimal_digits(second)])
+    whole, fraction = max(whole_digits), max(fraction_digits)
+    return (f"decimal({min(whole + fraction, _MOST_DIGITS)},"
+            f"{min(fraction, _MOST_DIGITS - whole)})")
+
+
+def _decimal_digits(hive_type: str) -> tuple[int, int]:
+    """A number type's whole digits and fraction digits, as Hive counts them for a decimal: a
+    decimal with no sizes is decimal(10,0)."""
+    if _type_word(hive_type) in _WHOLE_DIGITS:
+        return _WHOLE_DIGITS[_type_word(hive_type)], 0
+    sizes = [int(each) for each in re.findall(r"\d+", hive_type)] or [10]
+    digits, fraction = sizes[0], (sizes[1] if len(sizes) > 1 else 0)
+    return digits - fraction, fraction
 
 
 def _python_family(value: bool | int | float | decimal.Decimal | str | datetime.date) -> str:
@@ -368,8 +499,8 @@ def value_family(value: object) -> str | None:
 
 
 # For each column type family, the kinds of Python value of one kind with it: those that can
-# stand in one column, as first_match's values must, and that a value saved, or named as a
-# Partition, must be. A condition takes a number beside text too (_is_compared_as_numbers).
+# stand in one column, as a value saved must be. A condition takes a number beside text too
+# (_is_compared_as_numbers), and a Partition named by a value a number for a string column.
 COMPARABLE_VALUES = {
     "number": {"number"},
     "string": {"string", "date", "timestamp"},
@@ -380,14 +511,24 @@ COMPARABLE_VALUES = {
 
 
 def _check_type(value: bool | int | float | decimal.Decimal | str | datetime.date,
-                column: Column | None, call: str, in_condition: bool) -> None:
+                column: Column | None, call: str, use: str) -> None:
     """Refuse a value of a kind its column can't be compared with, or, outside a condition,
-    can't hold. In a condition Hive compares a number and text as two numbers, as in job_id =
-    '3', so those pass, but for text that reads as no number, which matches no row."""
+    can't hold. `use` is "equals" for a value = compares the column with, "comparison" for
+    one <>, <, <=, > or >= does, "condition" for one any other condition does, "partition" for
+    one that names a Partition of it, else "value". In a condition Hive compares a number and
+    text as two numbers, as in job_id = '3', so those pass, but for text that reads as no
+    number, which matches no row, and for what Hive 3 refuses as unsafe (_is_unsafe_compare).
+    A number names a Partition of a string column, as Hive writes PARTITION (dt=20260924) as
+    the text 20260924."""
     family = type_family(column._type) if column is not None else None
     if family is None or _python_family(value) in COMPARABLE_VALUES[family]:
         return
+    in_condition = use in ("equals", "comparison", "condition")
+    if use in ("equals", "comparison") and _is_unsafe_compare(value, column, use):
+        _refuse_unsafe_compare(value, column, call)
     if in_condition and _is_compared_as_numbers(value, family):
+        return
+    if use == "partition" and family == "string" and _python_family(value) == "number":
         return
     why = ("The warehouse would convert one side to the other's type, so the comparison "
            "could quietly match nothing or the wrong rows, or stop with an error.")
@@ -399,6 +540,66 @@ def _check_type(value: bool | int | float | decimal.Decimal | str | datetime.dat
         what=f"{call} compares {column!r}, a {column._type} column, with {value!r}.",
         why=why,
         fix=f"Pass a value of the column's own type, such as {_example_of(family)}.",
+    )
+
+
+# Why Hive 3.1.3 refuses a bigint compared with text, ending in its own words
+# (ExprNodeGenericFuncDesc, HiveConf.StrictChecks), at its default settings.
+_UNSAFE_WHY = ("so it would compare the two as doubles, which can change a bigint's last "
+               "digits, and at its default settings (hive.strict.checks.type.safety) it "
+               "refuses the Statement: \"Unsafe compares between different types are disabled "
+               "for safety reasons\".")
+
+
+def _is_unsafe_compare(value: bool | int | float | decimal.Decimal | str | datetime.date,
+                       column: Column, use: str) -> bool:
+    """Whether Hive 3.1.3 refuses comparing the column with the value, in =, <>, <, <=, > or
+    >= (`use` "equals" or "comparison"), as unsafe: a bigint column with text Hive can't
+    narrow to a bigint, such as '2.5', '3.0' or '1e3', or a string column with a whole number
+    past an int's range, which Hive reads as a bigint. Text that reads as no number is refused
+    apart, and an = with text that is no number as Java writes one, such as ' 3', Hive makes
+    false before it checks."""
+    hive_type = _hive_type_name(column._type)
+    if hive_type == "string":
+        return literal_type(value) == "bigint"
+    if hive_type != "bigint" or not isinstance(value, str) or number_read_from(value) is None:
+        return False
+    narrowed = whole_number_read_from(value)
+    if narrowed is not None and -(2**63) <= narrowed < 2**63:
+        return False
+    return use == "comparison" or is_written_as_a_number(value)
+
+
+def _refuse_unsafe_compare(value: bool | int | float | decimal.Decimal | str | datetime.date,
+                           column: Column, call: str) -> NoReturn:
+    """Refuse a comparison of the column with the value that Hive 3.1.3 refuses as unsafe."""
+    if isinstance(value, str):
+        why = (f"Hive 3 reads text beside a bigint column as a bigint, and {value!r} isn't "
+               f"one, {_UNSAFE_WHY}")
+        fix = 'Pass the whole number you meant, such as 42, or text that is one, such as "42".'
+    else:
+        why = (f"Hive 3 reads {value!r}, past an int's range, as a bigint, and the column is "
+               f"text, {_UNSAFE_WHY}")
+        fix = f"Pass the number as text, {python_literal(str(value))}, compared as text."
+    refuse(
+        what=f"{call} compares {column!r}, a {column._type} column, with {value!r}.",
+        why=why,
+        fix=fix,
+    )
+
+
+def check_compare_is_safe(column: Column, other: Column, call: str) -> None:
+    """Refuse a comparison of two columns, in =, <>, <, <=, > or >=, that Hive 3.1.3 refuses as
+    unsafe: a bigint column with a string column, which it would compare as doubles."""
+    types = {_hive_type_name(column._type or ""), _hive_type_name(other._type or "")}
+    if types != {"bigint", "string"}:
+        return
+    refuse(
+        what=f"{call} compares {column!r}, a {column._type} column, with {other!r}, a "
+        f"{other._type} column.",
+        why=f"Hive 3 has no one type to compare a bigint and text as, {_UNSAFE_WHY}",
+        fix="Compare columns of one type, such as two bigint columns. Where the text holds "
+        "whole numbers, write the comparison with a CAST, in unchecked_condition(...).",
     )
 
 
@@ -455,8 +656,11 @@ def _python_value(value: object) -> object:
 
 
 def literal(value: object, *, call: str, column: Column | None = None,
-            position: str = "the value", in_condition: bool = True) -> Node:
-    """Turn a Python value into a Hive literal. The only way a value enters a Statement."""
+            position: str = "the value", in_condition: bool = True,
+            names_a_partition: bool = False, compared_by: str | None = None) -> Node:
+    """Turn a Python value into a Hive literal. The only way a value enters a Statement.
+    `names_a_partition` says the value names a Partition of `column`, and `compared_by` the
+    comparison that compares it with `column`, by its kind, EQ, NEQ, GT, GTE, LT or LTE."""
     if isinstance(value, Column):
         return value._tree.copy()
     value = _python_value(value)
@@ -471,7 +675,8 @@ def literal(value: object, *, call: str, column: Column | None = None,
             fix="For several values use is_in(column, [...]); for a column pass the column.",
             given=value, call=call,
         )
-    _check_type(value, column, call, in_condition)
+    _check_type(value, column, call,
+                _use_of_value(in_condition, names_a_partition, compared_by))
     if isinstance(value, bool):
         return Node("Boolean", this=value)
     if isinstance(value, str):
@@ -482,6 +687,21 @@ def literal(value: object, *, call: str, column: Column | None = None,
     if text is None:
         guard_not_a_number(call, position, value)
     return number(text, is_float=isinstance(value, float))
+
+
+def _use_of_value(in_condition: bool, names_a_partition: bool,
+                  compared_by: str | None) -> str:
+    """What a value given literal(...) is for, as _check_type names it: "partition",
+    "equals", "comparison", "condition" or "value"."""
+    if names_a_partition:
+        return "partition"
+    if compared_by == "EQ":
+        return "equals"
+    if compared_by is not None:
+        return "comparison"
+    if in_condition:
+        return "condition"
+    return "value"
 
 
 def _string_literal(value: str, call: str, position: str) -> Node:
@@ -2156,7 +2376,8 @@ def _partition_literal(t: Table, name: str, value: object, call: str, left_out: 
             error=ValueError,
         )
     return literal(value, call=f"{call}({t._alias}, partition=...)", column=t._column(name),
-                   position=f"the value of {name}", in_condition=False)
+                   position=f"the value of {name}", in_condition=False,
+                   names_a_partition=True)
 
 
 # Types people often write for one create_table takes, and the one to write instead.

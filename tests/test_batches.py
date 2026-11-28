@@ -998,3 +998,121 @@ def test_a_number_compared_with_text_converts_is_written_and_compares(
     def query(hive: str) -> pd.DataFrame:
         return example_database.query(hive.replace(dev, f"({rows})"))
     assert f"{dev}: passed" in repr(project.compare_batch("script", query=query))
+
+
+# --- Hive 3's implicit conversions, as Hive 3.1.3 makes them (Toolbox 8.10, ticket 10) -----
+
+
+def converted_written_and_compared(root: Path, select: str) -> str:
+    """Convert a query alone, `select`, check it converts with no refusal, write its dev table
+    and compare it: its Table reference, once the compare passed. The dev table's rows are its
+    Statement's, read from the Example database, each table under a name of its own: sqlglot's
+    optimizer, which the Example database runs on, mixes up one name read in both."""
+    dev = "mart_dev.script"
+    convert_script(root, select + ";\n")
+    assert "refused" not in checklist(root, dev)
+    scan = root / "tables" / "mart_dev__script" / "conversion" / "scan.md"
+    assert "Stopped" not in scan.read_text(encoding="utf-8")
+    project.write_decisions({dev: {"location": "/data/dev/script"}})
+    project.run_tables(tables=[dev], execute=example_database.execute)
+    written = re.sub(r"\b([rc])\b", r"dev_\1", to_hive(project.load(dev).preview()))
+
+    def query(hive: str) -> pd.DataFrame:
+        return example_database.query(hive.replace(dev, f"({written})"))
+    assert f"{dev}: passed" in repr(project.compare_batch("script", query=query))
+    return reference(root, dev)
+
+
+def typed(reference_text: str, column: str) -> str | None:
+    """The type a Table reference gives a column, or None where it is a guess."""
+    line = re.search(rf'^\s*"{column}": "([^"]+)",(.*)$', reference_text, re.MULTILINE)
+    if line is None or "guessed" in line.group(2):
+        return None
+    return line.group(1)
+
+
+def test_a_case_of_a_number_and_text_converts_as_a_string_column(started: Path) -> None:
+    # Hive gives a CASE of a number and text one type, string; ticket 09 still refused it.
+    said = converted_written_and_compared(
+        started, "SELECT r.run_id,\n"
+        "  CASE WHEN r.job_id = 1 THEN 1 WHEN r.job_id = 2 THEN 'two' ELSE 0 END AS label,\n"
+        "  CASE r.job_id WHEN '3' THEN 'three' WHEN 4 THEN 'four' END AS keyed\n"
+        "FROM ops.job_runs r WHERE r.dt = '2026-09-24'")
+    assert typed(said, "label") == "string"
+    assert typed(said, "keyed") == "string"
+
+
+def test_a_coalesce_and_text_added_up_convert_with_the_types_hive_gives(started: Path) -> None:
+    # A bigint column made of COALESCE(job_id, 'x') would turn 'x' into NULL, and one of
+    # NVL(job_id, 2.5) 2.5 into 2.
+    said = converted_written_and_compared(
+        started, "SELECT c.dt, COALESCE(MAX(c.job_id), 'x') AS filled,\n"
+        "  NVL(MAX(c.job_id), 2.5) AS halved, MAX(c.dt) + 1 AS next_day,\n"
+        "  SUM(c.dt) AS added, AVG(c.dt) AS averaged\n"
+        "FROM ops.region_costs c WHERE c.dt = '20260911' GROUP BY c.dt")
+    assert typed(said, "filled") == "string"
+    assert typed(said, "halved") == "double"
+    assert typed(said, "next_day") == "double"
+    assert typed(said, "added") == "double"
+    assert typed(said, "averaged") == "double"
+
+
+def test_an_int_stacked_on_a_bigint_converts_as_a_bigint(started: Path) -> None:
+    said = converted_written_and_compared(
+        started, "SELECT r.duration_mins AS n FROM ops.job_runs r WHERE r.dt = '2026-09-24'\n"
+        "UNION ALL\nSELECT r.job_id AS n FROM ops.job_runs r WHERE r.dt = '2026-09-23'")
+    assert typed(said, "n") == "bigint"
+
+
+def test_text_in_arithmetic_converts_as_hive_reads_it(started: Path) -> None:
+    # Hive reads text in arithmetic as a double: '3' + 1 is 4.0, where Python stops, and
+    # '1' + '2' is 3.0, where Python joins them into '12'.
+    said = converted_written_and_compared(
+        started, "SELECT r.run_id, r.job_id + '1' AS plus, '2' * r.duration_mins AS twice,\n"
+        "  '3' + 1 AS four\n"
+        "FROM ops.job_runs r WHERE r.dt = '2026-09-24' AND r.job_id = '1' + '2'")
+    assert typed(said, "plus") == "double"
+    assert typed(said, "twice") == "double"
+    found = example_database.query(to_hive(project.load("mart_dev.script").preview()))
+    assert list(found["plus"]) == [4.0]
+    assert list(found["four"]) == [4.0]
+    assert "r.job_id + '1'" in to_hive(project.load("mart_dev.script").preview())
+
+
+def test_a_number_naming_a_string_partition_converts_and_is_written(started: Path) -> None:
+    # Hive writes PARTITION (dt=20260924) of a string dt as the text 20260924.
+    dev = "mart_dev.daily_ops_reports"
+    convert_script(started, "CREATE TABLE IF NOT EXISTS ops_reports.daily (job_id BIGINT)\n"
+                            "PARTITIONED BY (dt STRING);\n"
+                            "INSERT OVERWRITE TABLE ops_reports.daily\n"
+                            "PARTITION (dt=20260911)\n"
+                            "SELECT c.job_id FROM ops.region_costs c\n"
+                            "WHERE c.dt = '20260911';\n")
+    assert "refused" not in checklist(started, dev)
+    project.write_decisions({dev: {"location": "/data/dev/daily"}})
+    assert "PARTITION(dt = 20260911)" in to_hive(project.load(dev).write())
+    said = project.run_tables(tables=[dev], execute=example_database.execute)
+    assert "Wrote 1 table" in repr(said)
+
+
+def test_an_int_equal_to_spaced_text_converts_and_matches_no_row(started: Path) -> None:
+    # Hive 3 makes duration_mins = ' 30' false, since ' 30' is no number as Java writes one.
+    converted_written_and_compared(
+        started, "SELECT r.run_id FROM ops.job_runs r\n"
+        "WHERE r.dt = '2026-09-24' AND r.duration_mins = ' 30'")
+    found = example_database.query(to_hive(project.load("mart_dev.script").preview()))
+    assert list(found["run_id"]) == []
+
+
+@pytest.mark.parametrize("where", [
+    "r.job_id = '3.0'",
+    "r.job_id = r.status",
+], ids=["a_bigint_and_text_it_isnt", "a_bigint_column_and_a_string_column"])
+def test_a_compare_hive_3_refuses_as_unsafe_stops_its_conversion_with_hives_reason(
+        started: Path, where: str) -> None:
+    convert_script(started, "SELECT r.run_id FROM ops.job_runs r\n"
+                            f"WHERE r.dt = '2026-09-24' AND {where};\n")
+    said = checklist(started, "mart_dev.script")
+    assert "refused" in said and "compares r.job_id, a bigint column, with" in said
+    with pytest.raises(TypeError, match="Unsafe compares between different types"):
+        project.load("mart_dev.script").preview()

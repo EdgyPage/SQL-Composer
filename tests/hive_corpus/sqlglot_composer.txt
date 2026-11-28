@@ -17632,8 +17632,8 @@ ValueError:
 -- refused
 ValueError:
   What happened:  EXCEPT(...): job_id is bigint in its 1st Statement and string in its 2nd.
-  Why it matters: Stacked, they are one column, so Hive would turn one into the other type, or refuse the Statement.
-  Usual fix:      Return job_id as the same kind of value from each Statement: a number with a number, text with text, a day with a day.
+  Why it matters: Stacked, they are one column, of one type, and Hive has none for them, so it refuses the Statement: "Schema of both sides of union should match".
+  Usual fix:      Return job_id as a kind of value Hive stacks from each Statement: numbers with numbers, text with text, days with days.
   Opt-out:        none - this one can't be switched off.
 
 == edge:stack:refused:limit

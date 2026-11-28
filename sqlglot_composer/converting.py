@@ -41,6 +41,7 @@ from .script_tags import (
 from .shared import (
     escaped_literal,
     in_words,
+    number_read_from,
     python_literal,
     singular_or_plural,
     split_table_name,
@@ -415,6 +416,13 @@ def python_of_literal(node: exp.Expression) -> str | None:
     return None
 
 
+def _is_values_alone(node: exp.Expression) -> bool:
+    """Whether `node` is made of literals alone, with arithmetic and brackets between them,
+    which Python works out itself, as '1' + '2': no column and no function."""
+    allowed = (exp.Literal, exp.Neg, exp.Paren, *_BINARY)
+    return all(isinstance(part, allowed) for part in node.walk())
+
+
 def _is_plain_value(node: exp.Expression) -> bool:
     """Whether `node` is a plain value: a literal, or a bare Script tag, standing for one."""
     return (python_of_literal(node) is not None
@@ -710,7 +718,8 @@ class _Converter:
                 continue
             name = item.alias_or_name if isinstance(item, (exp.Alias, exp.Column)) else ""
             inner = item.this if isinstance(item, exp.Alias) else item
-            if python_of_literal(inner) is not None or isinstance(inner, exp.Null):
+            if (python_of_literal(inner) is not None or _is_values_alone(inner)
+                    or isinstance(inner, exp.Null)):
                 value = self.unchecked(
                     inner, scope, "unchecked_column",
                     "no Toolbox function gives a plain value as a column yet")
@@ -971,9 +980,24 @@ class _Converter:
         return "None"
 
     def arithmetic(self, node: exp.Expression, scope: dict[str, _Source]) -> str:
-        """+, -, * or /, written in Python as in Hive."""
-        return (f"{self.column_or_unchecked(node.this, scope)} {_BINARY[type(node)]} "
-                f"{self.column_or_unchecked(node.expression, scope)}")
+        """+, -, * or /, written in Python as in Hive. Where both sides are values alone, a text
+        Hive 3 reads as a number is written float("3"), so Python works it out as Hive does:
+        '3' + 1 is 4.0 there, where Python's own + would stop, and '1' + '2' is 3.0, where it
+        would join them."""
+        sides = [node.this, node.expression]
+        if not all(_is_values_alone(side) for side in sides):
+            return (f"{self.column_or_unchecked(node.this, scope)} {_BINARY[type(node)]} "
+                    f"{self.column_or_unchecked(node.expression, scope)}")
+        written = []
+        for side in sides:
+            if isinstance(side, exp.Literal) and side.is_string:
+                if number_read_from(side.this) is None:
+                    raise Unconvertible(f"Hive reads {sql_text(side)} in arithmetic "
+                                        "as NULL, which no Toolbox function writes")
+                written.append(f"float({python_literal(side.this)})")
+            else:
+                written.append(self.column_or_unchecked(side, scope))
+        return f"{written[0]} {_BINARY[type(node)]} {written[1]}"
 
     def if_else(self, node: exp.If, scope: dict[str, _Source]) -> str:
         """IF(condition, a, b) as if_else(...), its b NULL where it has none."""

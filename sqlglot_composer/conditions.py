@@ -19,6 +19,7 @@ from .refusals import (
 )
 from .tables import (
     Column,
+    check_compare_is_safe,
     literal,
     made_by,
     python_text,
@@ -180,8 +181,10 @@ def _comparison(name: str, kind: str, column: object, value: object,
     column = _condition_column(column, call)
     if value is None:
         guard_none_in_condition(f"{name}({python_text(column)}, None)")
+    if isinstance(value, Column) and not is_built_of_values(value):
+        check_compare_is_safe(column, value, call)
     tree = Node(kind, this=column._tree.copy(),
-                expression=literal(value, call=call, column=column))
+                expression=literal(value, call=call, column=column, compared_by=kind))
     made_by(tree, name, column, value)
     # A Script tag, or a day moved from one, is a value, as a plain one is; any other Column
     # holds nothing to a value.
@@ -211,6 +214,10 @@ def equals(column: Column,
 
     >>> equals(job_runs.status, 1)
     job_runs.status = 1
+
+    Hive 3 refuses two of these, at its default settings, as unsafe, and so does the Toolbox:
+    a bigint column with text that isn't a whole number, such as "2.5", and a string column
+    with a whole number past an int's range, such as 10000000000.
 
     To find missing values use
     is_null(column): equals(column, None) is refused, because in SQL nothing equals NULL.

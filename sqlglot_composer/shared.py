@@ -20,6 +20,9 @@ HIVE_VARIABLE = re.compile(r"\$\{\{([^{}]+)\}\}|\$\{([^{}]+)\}")
 # '1e3', with spaces before or after it; its digits and spaces ASCII's alone.
 _NUMBER_TEXT = re.compile(r"\s*[+-]?(\d+\.?\d*|\.\d+)([eE][+-]?\d+)?\s*",
                           re.ASCII)
+# A whole number written as text, as Java's Long.valueOf reads it, which Hive 3 narrows text
+# to beside a whole-number column: a sign and digits alone, no space, point or exponent.
+_WHOLE_NUMBER_TEXT = re.compile(r"[+-]?[0-9]+", re.ASCII)
 
 
 def in_words(items: list[str], last: str = "and") -> str:
@@ -103,3 +106,20 @@ def number_read_from(text: str) -> float | None:
     if _NUMBER_TEXT.fullmatch(text) is None:
         return None
     return float(text)
+
+
+def whole_number_read_from(text: str) -> int | None:
+    """The whole number Hive 3 narrows text to, to compare it with a whole-number column, as
+    Java reads one (TypeCheckProcFactory): 3 for "3", -2 for "-2"; None for any other text,
+    such as "2.5", "3.0", "1e3" or " 3", which Hive leaves as text."""
+    if _WHOLE_NUMBER_TEXT.fullmatch(text) is None:
+        return None
+    return int(text)
+
+
+def is_written_as_a_number(text: str) -> bool:
+    """Whether text is a number as Java's NumberUtils.isNumber reads one, which Hive 3 asks of
+    text an = compares with a whole-number column and can't narrow to its type: "2.5", "1e3"
+    or "-3", with no space around it and no + before it. Hive makes an = with any other text,
+    such as " 30", false."""
+    return number_read_from(text) is not None and text == text.strip() and text[0] != "+"

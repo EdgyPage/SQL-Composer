@@ -103,7 +103,10 @@ def test_a_division_does_not_add_up() -> None:
 
 def test_arithmetic_refuses_what_isnt_a_number() -> None:
     with pytest.raises(TypeError, match="needs a number"):
-        job_runs.duration_mins + "5"
+        job_runs.duration_mins + datetime.date(2026, 9, 24)
+    # Text Hive 3 reads as a number is a double (Toolbox 8.10, ticket 10); other text is NULL.
+    with pytest.raises(TypeError, match="which isn't a number, as NULL"):
+        job_runs.duration_mins + "five"
 
 
 # --- Values -------------------------------------------------------------------------------

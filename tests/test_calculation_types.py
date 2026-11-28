@@ -101,4 +101,5 @@ def test_each_type_rule_holds(rule: str) -> None:
 
 
 def test_values_that_share_no_type_leave_it_untold() -> None:
-    assert if_else(FAILED, "one", 1)._type is None
+    # Hive 3 has no one type for True and a number (Toolbox 8.10, ticket 10).
+    assert if_else(FAILED, True, 1)._type is None

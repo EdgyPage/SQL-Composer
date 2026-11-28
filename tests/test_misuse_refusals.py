@@ -20,6 +20,7 @@ from sqlglot_composer import (
     LIMIT,
     ORDER_BY,
     SELECT,
+    UNION_ALL,
     WHERE,
     Statement,
     Table,
@@ -49,6 +50,7 @@ from sqlglot_composer import (
 from example_database import job_owners, job_runs, jobs
 
 FAILED = equals(job_runs.status, "FAILED")
+ONE_DAY = WHERE(equals(job_runs.dt, "2026-09-24"))
 # A table whose column's type isn't known, so nothing but its keys says what type they are.
 UNTYPED = Table("ops.codes", columns={"code": None})
 
@@ -116,10 +118,12 @@ MISUSES = [
                  "value goes", id="first_match_condition_value"),
     pytest.param(lambda: first_match([(FAILED, "failed")], otherwise=FAILED), TypeError,
                  "as otherwise=, where a value goes", id="first_match_condition_otherwise"),
-    pytest.param(lambda: first_match([(FAILED, "failed"), (is_null(job_runs.status), 0)]),
-                 TypeError, 'gives values whose types don\'t mix: "failed", a string, and 0, '
+    # Toolbox 8.10, ticket 10: a CASE's values are refused only where Hive 3 has no one type for
+    # them, as for True beside a number; a number beside text is a string.
+    pytest.param(lambda: first_match([(FAILED, True), (is_null(job_runs.status), 0)]),
+                 TypeError, "gives values whose types don't mix: True, True or False, and 0, "
                  "a number", id="first_match_mixed"),
-    pytest.param(lambda: first_match([(FAILED, job_runs.duration_mins)], otherwise="none"),
+    pytest.param(lambda: first_match([(FAILED, job_runs.duration_mins)], otherwise=True),
                  TypeError, "job_runs.duration_mins, an int column",
                  id="first_match_mixed_else"),
     pytest.param(lambda: mapped(job_runs.status, {}), ValueError,
@@ -131,16 +135,24 @@ MISUSES = [
     # it; text that reads as none is NULL to Hive.
     pytest.param(lambda: equals(job_runs.job_id, "one"), TypeError,
                  "would read 'one', which isn't a number, as NULL", id="equals_text_no_number"),
+    # Toolbox 8.10, ticket 10: what Hive 3 refuses as unsafe, in its own words.
+    pytest.param(lambda: equals(job_runs.job_id, "2.5"), TypeError,
+                 "Unsafe compares between different types are disabled",
+                 id="equals_a_bigint_and_a_fraction"),
+    pytest.param(lambda: equals(job_runs.job_id, job_runs.status), TypeError,
+                 "Unsafe compares between different types are disabled",
+                 id="equals_a_bigint_column_and_a_string_column"),
     pytest.param(lambda: mapped(job_runs.job_id, {"one": "nightly"}), TypeError,
                  "compares job_runs.job_id, a bigint column, with 'one'",
                  id="mapped_key_of_another_type"),
-    pytest.param(lambda: mapped(UNTYPED.code, {1: "one", "b": "bee"}), TypeError,
-                 "gives keys whose types don't mix: 1, a number, and \"b\", a string",
+    pytest.param(lambda: mapped(UNTYPED.code, {True: "on", "b": "bee"}), TypeError,
+                 "gives keys whose types don't mix: True, True or False, and \"b\", a string",
                  id="mapped_keys_mixed"),
     pytest.param(lambda: mapped(job_runs.status, {job_runs.status: "same"}), TypeError,
                  "was given job_runs.status as a key, where a value to look up goes",
                  id="mapped_column_key"),
-    pytest.param(lambda: mapped(job_runs.status, {"FAILED": "failed", "TEST": 0}), TypeError,
+    pytest.param(lambda: mapped(job_runs.status, {"FAILED": "failed", "TEST": False}),
+                 TypeError,
                  "gives values whose types don't mix", id="mapped_mixed"),
     pytest.param(lambda: mapped(job_runs.status, {"FAILED": FAILED}), TypeError,
                  "where a value goes", id="mapped_condition_value"),
@@ -152,8 +164,13 @@ MISUSES = [
                  "run_query needs query=, and wasn't given it", id="run_query_no_query"),
     pytest.param(lambda: run_query(statement(SELECT(jobs.team), FROM(jobs)), 5), TypeError,
                  "run_query: query= is an int, not a function", id="run_query_5"),
-    pytest.param(lambda: job_runs.duration_mins + "a", TypeError, "+ was used with 'a'",
-                 id="plus_text"),
+    pytest.param(lambda: job_runs.duration_mins + "a", TypeError,
+                 "would read 'a', which isn't a number, as NULL", id="plus_text"),
+    # Toolbox 8.10, ticket 10: stacked columns Hive 3 has no one type for, in its own words.
+    pytest.param(lambda: UNION_ALL(
+        statement(SELECT(AS(job_runs.duration_mins, "c")), FROM(job_runs), ONE_DAY),
+        statement(SELECT(AS(job_runs.status, "c")), FROM(job_runs), ONE_DAY)), ValueError,
+        "Schema of both sides of union should match", id="union_all_a_number_and_text"),
     pytest.param(lambda: export_lineage(), TypeError, "was given no Statement",
                  id="lineage_nothing"),
     pytest.param(lambda: export_lineage(5), TypeError, "isn't a Statement", id="lineage_5"),

@@ -481,6 +481,22 @@ Write the number you meant: `equals(job_runs.job_id, 1)`. It works the other way
 string column, such as `job_runs.status`, may be compared with a number, as in
 `equals(job_runs.status, 1)`, which matches the rows whose text reads as 1.
 
+The Toolbox follows Hive 3, which reads text beside a bigint column as a whole number. Text
+that is a number but not a whole one, such as `"2.5"`, Hive 3 refuses as an unsafe compare,
+and so does the Toolbox:
+
+>>> equals(job_runs.job_id, "2.5")
+Traceback (most recent call last):
+...
+TypeError:
+  What happened:  equals(job_runs.job_id, ...) compares job_runs.job_id, a bigint column, with
+                  '2.5'.
+...
+
+If you meant a whole number, write it: `equals(job_runs.job_id, 2)`. Hive 3 refuses a
+bigint column compared with a string column, as in `equals(job_runs.job_id,
+job_runs.status)`, for the same reason.
+
 ## Next
 
 - Count and add up per group, join tables without counting a row twice, and read what the
