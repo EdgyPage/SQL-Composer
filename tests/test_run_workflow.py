@@ -291,8 +291,8 @@ def test_each_its_own_batch_names_each_batch_in_check(started: Path,
     typed(started, "convert", "EACH_SCRIPT_ITS_OWN_BATCH = False", True)
     checked = repr(project.check())
     for name in ("first", "second"):
-        assert (f'convert.ipynb, {name}: 1. Convert the scripts: each table they write a '
-                f'Saved table in dev. It is a call to the warehouse, yours to run: '
+        assert (f'convert.ipynb, {name}: 1. Convert the scripts into a Table folder per '
+                f'table they write. It is a call to the warehouse, yours to run: '
                 f'project.convert("{name}", None, files=["{name}.hql"]') in checked
 
 

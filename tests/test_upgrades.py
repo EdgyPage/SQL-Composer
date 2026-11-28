@@ -1807,7 +1807,8 @@ def test_8_9_writes_the_convert_notebook_again_keeping_the_names_you_gave(
     code = _code(notebook)
     assert "NAME = 'weekly'" in code
     assert 'or an Excel workbook\'s, such as ["runs.xlsx"]' in code
-    assert any("for each calculation of a workbook that nothing else in it reads" in text
+    assert any("A workbook's calculation that no other calculation in it reads is such a "
+               "table too" in text
                for kind, text in notebooks.read_cells(notebook) if kind == "markdown")
     checklist = (copy / "admin" / f"upgrade_{STEP_8_9}.md").read_text(encoding="utf-8")
     assert f"- rewrote {upgrades.CONVERT_NOTEBOOK}\n" in checklist
