@@ -29,12 +29,12 @@ from .clauses import (
     stack_steps,
 )
 from .conditions import Condition
+from .hive_types import common_type
 from .refusals import refuse
 from .shared import counted
 from .tables import (
     Column,
     Table,
-    common_type,
     is_unchecked,
     made_by,
     python_text,
@@ -314,8 +314,8 @@ def _check_names(call: str, branches: list[Statement]) -> None:
 
 def _check_types(call: str, branches: list[Statement]) -> None:
     """Refuse a column Hive 3.1.3 has no one type for once stacked, as for a number in one
-    Statement and text in another (tables.common_type, stacked); a type that isn't known goes
-    with any."""
+    Statement and text in another (hive_types.common_type, stacked); a type that isn't known
+    goes with any."""
     known = {}  # each name's first known type, and the place of the Statement it is from
     for position, s in enumerate(branches, start=1):
         for column, name in s._outputs:

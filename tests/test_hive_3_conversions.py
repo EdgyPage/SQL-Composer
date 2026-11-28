@@ -83,7 +83,7 @@ def test_a_case_of_values_hive_gives_no_one_type_is_refused(
         first_match([(FAILED, value)], otherwise=otherwise)
     said = str(refused.value)
     assert named in said
-    assert "Hive has no one type for them" in said
+    assert "but has no one type for these two" in said
 
 
 # --- 2. Types Hive 3 gives, where the Toolbox wrote another silently -------------------------
@@ -197,7 +197,6 @@ UNSAFE = "Unsafe compares between different types are disabled"
 
 @pytest.mark.parametrize("make", [
     lambda: equals(job_runs.job_id, "3"),
-    lambda: equals(job_runs.job_id, " 3"),
     lambda: equals(job_runs.duration_mins, "2.5"),
     lambda: less_than(job_runs.duration_mins, "1e3"),
     lambda: is_in(job_runs.job_id, ["2.5"]),
@@ -206,7 +205,7 @@ UNSAFE = "Unsafe compares between different types are disabled"
     lambda: equals(job_runs.status, 1),
     lambda: equals(job_runs.status, 2.5),
     lambda: equals(job_runs.duration_mins, job_runs.status),
-], ids=["bigint_equals_its_number", "bigint_equals_spaced_text", "int_equals_a_fraction",
+], ids=["bigint_equals_its_number", "int_equals_a_fraction",
         "int_less_than_an_exponent", "bigint_in_a_fraction", "bigint_between_a_fraction",
         "a_case_key_of_a_fraction", "string_equals_an_int", "string_equals_a_fraction",
         "an_int_column_equals_a_string_column"])
@@ -233,15 +232,30 @@ def test_a_comparison_hive_3_refuses_as_unsafe_is_refused_with_its_reason(
     assert UNSAFE in str(refused.value)
 
 
-def test_an_int_equal_to_spaced_text_matches_no_row_on_the_example_database() -> None:
-    # Hive 3 makes int = ' 30' false, since ' 30' is no number as Java writes one.
+@pytest.mark.parametrize("make", [
+    lambda: equals(job_runs.job_id, " 3"),
+    lambda: equals(job_runs.duration_mins, " 30"),
+    lambda: equals(job_runs.duration_mins, "30 "),
+], ids=["bigint_equals_spaced_text", "int_equals_spaced_text", "int_equals_text_spaced_after"])
+def test_an_equals_of_a_whole_number_column_and_spaced_text_is_refused(
+        make: Callable[[], object]) -> None:
+    # Hive 3 makes the = false, since ' 3' is no whole number and no number as Java writes
+    # one: it would match no row, so it is refused as "one" is.
+    with pytest.raises(TypeError) as refused:
+        make()
+    said = str(refused.value)
+    assert "so the comparison would match no row" in said
+    assert UNSAFE not in said
+
+
+def test_a_whole_number_column_equal_to_text_matches_as_hive_3_on_the_example_database(
+        ) -> None:
     def rows_of(condition: Condition) -> list[int]:
         found = run_query(statement(SELECT(job_runs.run_id),
                                     FROM(job_runs, reads_all_partitions=True),
                                     WHERE(condition)), example_database.query)
         return list(found["run_id"])
     assert rows_of(equals(job_runs.duration_mins, 30)) != []
-    assert rows_of(equals(job_runs.duration_mins, " 30")) == []
     assert rows_of(equals(job_runs.duration_mins, "30")) == rows_of(
         equals(job_runs.duration_mins, 30))
     assert rows_of(equals(job_runs.duration_mins, "30.0")) == rows_of(

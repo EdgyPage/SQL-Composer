@@ -22,7 +22,7 @@ from sqlglot.optimizer.qualify import qualify
 
 from .engine import sort_array_class
 from .refusals import four_part_message, refuse
-from .shared import singular_or_plural, unchecked_expression_text
+from .shared import number_read_from, singular_or_plural, unchecked_expression_text
 from .trees import (
     ARITHMETIC,
     CONNECTORS,
@@ -149,6 +149,19 @@ def executed_hive(query: str | exp.Expression,
     what the executor gives back (`hive_executor.py`). Through its module, each call, so a test
     can stand another executor in."""
     return sqlglot.executor.execute(query, schema=schema, tables=tables, dialect=_DIALECT)
+
+
+def replace_text_in_arithmetic(tree: exp.Expression) -> exp.Expression:
+    """Write each text in a +, -, *, / or % of `tree` as the number Hive 3 reads it as, a
+    double, or as NULL where it reads as none (GenericUDFBaseNumeric): '1' + '2' is 3.0 in
+    Hive, where sqlglot's optimizer, and Python, would join the two into '12'. It changes
+    `tree`, and gives it back."""
+    for calculation in list(tree.find_all(exp.Add, exp.Sub, exp.Mul, exp.Div, exp.Mod)):
+        for side in (calculation.this, calculation.expression):
+            if isinstance(side, exp.Literal) and side.is_string:
+                read = number_read_from(side.this)
+                side.replace(exp.Null() if read is None else exp.Literal.number(read))
+    return tree
 
 
 def hive_text(node: Node) -> str:

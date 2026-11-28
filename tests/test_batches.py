@@ -1095,13 +1095,16 @@ def test_a_number_naming_a_string_partition_converts_and_is_written(started: Pat
     assert "Wrote 1 table" in repr(said)
 
 
-def test_an_int_equal_to_spaced_text_converts_and_matches_no_row(started: Path) -> None:
-    # Hive 3 makes duration_mins = ' 30' false, since ' 30' is no number as Java writes one.
-    converted_written_and_compared(
-        started, "SELECT r.run_id FROM ops.job_runs r\n"
-        "WHERE r.dt = '2026-09-24' AND r.duration_mins = ' 30'")
-    found = example_database.query(to_hive(project.load("mart_dev.script").preview()))
-    assert list(found["run_id"]) == []
+def test_an_int_equal_to_spaced_text_stops_its_conversion_as_it_matches_no_row(
+        started: Path) -> None:
+    # Hive 3 makes duration_mins = ' 30' false, since ' 30' is no number as Java writes one,
+    # so it matches no row, and is refused as "one" is.
+    convert_script(started, "SELECT r.run_id FROM ops.job_runs r\n"
+                            "WHERE r.dt = '2026-09-24' AND r.duration_mins = ' 30';\n")
+    said = checklist(started, "mart_dev.script")
+    assert "refused" in said and "compares r.duration_mins, an int column, with ' 30'" in said
+    with pytest.raises(TypeError, match="so the comparison would match no row"):
+        project.load("mart_dev.script").preview()
 
 
 @pytest.mark.parametrize("where", [
