@@ -608,12 +608,7 @@ def literal(value: object, *, call: str, column: Column | None = None,
             fix="For several values use is_in(column, [...]); for a column pass the column.",
             given=value, call=call,
         )
-    use = "value"
-    if names_a_partition:
-        use = "partition"
-    elif in_condition:
-        use = "condition"
-    _check_type(value, column, call, use)
+    _check_type(value, column, call, _use_of_value(in_condition, names_a_partition))
     if isinstance(value, bool):
         return Node("Boolean", this=value)
     if isinstance(value, str):
@@ -624,6 +619,16 @@ def literal(value: object, *, call: str, column: Column | None = None,
     if text is None:
         guard_not_a_number(call, position, value)
     return number(text, is_float=isinstance(value, float))
+
+
+def _use_of_value(in_condition: bool, names_a_partition: bool) -> str:
+    """What a value given literal(...) is for, as _check_type names it: "partition",
+    "condition" or "value"."""
+    if names_a_partition:
+        return "partition"
+    if in_condition:
+        return "condition"
+    return "value"
 
 
 def _string_literal(value: str, call: str, position: str) -> Node:

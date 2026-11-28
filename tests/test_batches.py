@@ -1084,8 +1084,10 @@ def test_a_number_naming_a_string_partition_converts_and_is_written(started: Pat
     dev = "mart_dev.daily_ops_reports"
     convert_script(started, "CREATE TABLE IF NOT EXISTS ops_reports.daily (job_id BIGINT)\n"
                             "PARTITIONED BY (dt STRING);\n"
-                            "INSERT OVERWRITE TABLE ops_reports.daily PARTITION (dt=20260911)\n"
-                            "SELECT c.job_id FROM ops.region_costs c WHERE c.dt = '20260911';\n")
+                            "INSERT OVERWRITE TABLE ops_reports.daily\n"
+                            "PARTITION (dt=20260911)\n"
+                            "SELECT c.job_id FROM ops.region_costs c\n"
+                            "WHERE c.dt = '20260911';\n")
     assert "refused" not in checklist(started, dev)
     project.write_decisions({dev: {"location": "/data/dev/daily"}})
     assert "PARTITION(dt = 20260911)" in to_hive(project.load(dev).write())
