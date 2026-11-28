@@ -83,12 +83,12 @@ The rest of the research's table is right as it is, and stays so: the UNION ALL 
 Built test-first, 2026-11-28, one item at a time, worst first. The rule throughout is
 Hive 3.1.3's, read from its source at `rel/release-3.1.3` (the research's [S1] to [S10]).
 
-- **1. A CASE of a number and text** (#26, #27, #28): one function, `tables.common_type`,
+- **1. A CASE of a number and text** (#26, #27, #28): one function, `hive_types.common_type`,
   gives Hive's common type (FunctionRegistry.getCommonClass for a CASE's, if_else's and
   COALESCE's values; getCommonClassForUnionAll, `stacked=True`, for stacked columns):
   numbers the widest by Hive's ranks (a decimal below a float and a double, a decimal beside a
-  whole number as wide as both), a number or a day beside text text, a date beside a
-  timestamp a timestamp. `first_match`'s and `mapped`'s values, and `mapped`'s keys, are
+  whole number as wide as both), a number or a day beside text the text's type, a date beside
+  a timestamp a timestamp. `first_match`'s and `mapped`'s values, and `mapped`'s keys, are
   refused only where it gives none (a number and a date, True or False and anything else),
   with Hive's own words ("The expressions after THEN should have the same type"). A key is
   still compared with its column by ticket 09's rule. `values_type` uses it, so the CASE's
@@ -102,27 +102,30 @@ Hive 3.1.3's, read from its source at `rel/release-3.1.3` (the research's [S1] t
   and AVG as a number, as Hive does.
 - **3. Text in arithmetic** (#19, #20, #22): `job_id + "1"` and `"2" * col` build, typed
   double, the value written as given. A Conversion writes a text beside values alone, no
-  column or function, as `float("3")`, so `'3' + 1` is 4.0 and `job_id = '1' + '2'` is
-  `job_id = 3.0`; values alone in SELECT stay Hive, in `unchecked_column`, as a plain value
-  already did. The executor reads such text as a number before sqlglot's optimizer would fold
-  `'1' + '2'` into `'12'`.
-- **4. A number in a string partition's spec** (#38): `literal(..., names_a_partition=True)`
+  column or function, as the number Hive reads it as, so `'3' + 1` is `3.0 + 1`, 4.0, and
+  `job_id = '1' + '2'` is `job_id = 3.0`; values alone in SELECT stay Hive, in
+  `unchecked_column`, as a plain value already did. The executor reads such text as a number
+  before sqlglot's optimizer would fold `'1' + '2'` into `'12'`. Both call one function,
+  `writing.replace_text_in_arithmetic`.
+- **4. A number in a string partition's spec** (#38): `literal(..., use="partition")`
   takes a number for a string partition column, in `INSERT_OVERWRITE(t, partition=...)` and a
   compare's `partition=`; a Conversion of `PARTITION (dt=20260911)` is written.
 - **5. A date stacked on a timestamp** (#35) is a timestamp, from item 2's `common_type`;
   a number with text, a date with text and a number with a date stay refused, in Hive's words
   ("Schema of both sides of union should match").
-- **6. Ticket 09 narrowed** (#3 to #6): `literal(..., compared_by=kind)` tells `=` from `<>`,
-  `<`, `<=`, `>` and `>=`, the comparisons Hive 3 narrows a constant in and checks
+- **6. Ticket 09 narrowed** (#3 to #6): `literal(..., use="equals")` and
+  `use="comparison"` tell `=` from `<>`, `<`, `<=`, `>` and `>=`, the comparisons Hive 3 narrows a constant in and checks
   (GenericUDFBaseCompare). Refused, with Hive's reason ("Unsafe compares between different
   types are disabled ...", `hive.strict.checks.type.safety`): a bigint column beside text Hive
   can't narrow to a bigint ('2.5', '3.0', '1e3'), a string column beside a whole number past
   an int's range, and a bigint column beside a string column, in WHERE or a JOIN
-  (`tables.check_compare_is_safe`). Two new readers, rows in standards.md's table:
-  `shared.whole_number_read_from` (Java's Long.valueOf) and `shared.is_written_as_a_number`
-  (NumberUtils.isNumber); `shared.number_read_from` stays the reader of text Hive compares as
-  a double. The executor's `=` of a whole number with text that is neither, such as ' 30', is
-  false, as Hive makes it, so `int = ' 30'` matches no row.
+  (`tables.check_compare_is_safe`). Two new readers, rows in standards.md's table, each with
+  a job of its own: `shared.whole_number_read_from` (Java's Long.valueOf) reads the whole
+  number Hive narrows text to, and `shared.is_written_as_a_number` (NumberUtils.isNumber)
+  says whether Hive makes an `=` false; `shared.number_read_from` stays the reader of text
+  Hive compares as a double. Text that is neither, such as ' 30', Hive makes an `=` with a
+  whole-number column false, so `int = ' 30'` matches no row: the executor's `=` makes it
+  false, and the Toolbox refuses it, as it refuses `'one'` (the review's gap).
 - **Tests**: `tests/test_hive_3_conversions.py` (each item through the public builders, and
   the rows on the Example database); `tests/test_batches.py`'s ticket 10 section (each item a
   Conversion reaches: no refusal, the Table reference's types, written in dev, compare passed;
@@ -140,17 +143,21 @@ Choices the ticket left open, each made as Hive 3.1.3 does, or as said:
   #8) and now in arithmetic (`job_id + 'x'`), though Hive runs both, as NULL: ticket 09's
   Settled 1 keeps it, and every row would be NULL. In a Conversion, `'x' + 1` of values alone
   stays an Unchecked piece.
-- **`=` of a whole-number column with spaced text**, `' 30'`, builds (Hive makes it false
-  before its type check), while `<` of a bigint with it is refused, as Hive refuses it.
+- **`=` of a whole-number column with spaced text**, `' 30'`, is refused, as `'one'` is,
+  since Hive makes it false before its type check and it matches no row; `<` of a bigint
+  with it is refused as unsafe, as Hive refuses it.
 - **Only a bigint beside a string is unsafe**, as ExprNodeGenericFuncDesc checks exactly those
   two types: an int beside '2.5' runs, compared as a double, and a varchar beside a bigint
-  runs. IN, BETWEEN and a CASE's keys are never checked, as Hive checks only the six
+  runs. A bigint beside a double Hive 3.1.3 only warns of, on the console, "loss of
+  precision" (ExprNodeGenericFuncDesc lines 254-256), so it runs, and the Toolbox takes it. IN, BETWEEN and a CASE's keys are never checked, as Hive checks only the six
   comparisons.
 - **A Python fraction is typed double.** Hive 3.1.3 types the literal 2.5 as decimal(2,1)
   (TypeCheckProcFactory's NumExprProcessor), so its `COALESCE(bigint, 2.5)` is
   decimal(20,1); the Toolbox keeps a fraction a double, as the ticket asks, which holds every
   value. Typing fractions as Hive's decimals would retype every calculation with one: a later
   ticket, if wanted.
+- **Two texts are a string**: a varchar beside a char or another varchar is typed string,
+  wider than Hive's varchar of the longer, since no case of the research needs that.
 - **Arithmetic keeps its own types** but for text: Hive 3 gives an int plus a float a float,
   where the Toolbox gives a double.
 - **Narrowing is read for any column**: Hive narrows a constant only beside a plain column,
@@ -166,5 +173,37 @@ Choices the ticket left open, each made as Hive 3.1.3 does, or as said:
   sides of a compare once one side is a derived table (seen on 30.23.0, apart from this
   ticket's changes).
 
-Left: the beginner reader, which this ticket asks for, was not run here; the coordinator runs
-it. The snapshot files are the coordinator's to write again.
+The beginner reader ran after the build, with the code review, and both are answered below.
+The snapshot files are the coordinator's to write again.
+
+**Review** (2026-11-28, the code review's Standards and Spec axes and the beginner reader, on
+5b847cc7...3561e478), fixed:
+
+- **The gap the beginner reader found**: `equals(job_runs.job_id, " 3")` matched no row on
+  Hive 3 and built. It is refused now, as `"one"` is, test first, in
+  `tests/test_hive_3_conversions.py` and through a Conversion in `tests/test_batches.py`.
+- **Standards (a)**: the executor's helpers named for what they give
+  (`_hive_3_equality`, `_hive_calculation_of`, `_hive_aggregate_of`), and its tree rewrite a
+  verb, `replace_text_in_arithmetic`; the common type's helpers in plain expressions (two
+  assignments for the zip, an `if` for each pair of groups, one lookup for a type's name);
+  `value_family` called once a value in `_check_one_type`; `fill_null`'s type an `if`; text
+  in arithmetic read in one place, `writing.replace_text_in_arithmetic`, which the executor
+  and a Conversion call, and `_is_values_alone` built on `python_of_literal`, so a value is
+  told in one way; `hive_type_name` takes a type that may be untold, as its callers pass.
+- **Standards (b)**: `literal`'s callers pass its `use` directly, typed
+  `Literal["equals", "comparison", "condition", "partition", "value"]`, as standards.md's hint
+  rules allow (a Literal is no alias), so `_use_of_value` is gone; the unsafe-compare refusal
+  is built in one place, `_refuse_unsafe_compare`; Hive's common type is a module of its own,
+  `sqlglot_composer/hive_types.py`, in the registry, with standards.md's row; the varchar and
+  char widening is dropped, as no case needs it. The `stacked` flag stays: a CASE of a number
+  and text is a string (#26), where a stack of them is refused (#34).
+- **Spec**: the bigint-beside-a-double line above, with its source, and the two readers' jobs.
+- **Beginner reader**, all eleven stops: how-to 03 gives the reason, both sides compared as
+  doubles, where a bigint against text is first refused; the "2.5" refusal says "which Hive 3
+  refuses as an unsafe compare", and "3.0" and "1e3" are named; the CAST fix has a worked
+  example, in the refusal and in how-to 03; the unsafe reason is short sentences, saying the
+  setting is the warehouse's default and needn't change; `equals` lists its two refusals,
+  with an int's range and the fix; `first_match` and `fill_null` say a number beside text is
+  a string column, sorted as text; the mixed refusals say why Hive's own words fit; `mapped`
+  says its two key checks apart; `Column` teaches `job_id + "1"`; CHANGES.md's bullet is
+  split, in "Hive 3" throughout, and refusals say "an int column".
