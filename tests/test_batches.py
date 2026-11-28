@@ -1093,3 +1093,26 @@ def test_a_number_naming_a_string_partition_converts_and_is_written(started: Pat
     assert "PARTITION(dt = 20260911)" in to_hive(project.load(dev).write())
     said = project.run_tables(tables=[dev], execute=example_database.execute)
     assert "Wrote 1 table" in repr(said)
+
+
+def test_an_int_equal_to_spaced_text_converts_and_matches_no_row(started: Path) -> None:
+    # Hive 3 makes duration_mins = ' 30' false, since ' 30' is no number as Java writes one.
+    converted_written_and_compared(
+        started, "SELECT r.run_id FROM ops.job_runs r\n"
+        "WHERE r.dt = '2026-09-24' AND r.duration_mins = ' 30'")
+    found = example_database.query(to_hive(project.load("mart_dev.script").preview()))
+    assert list(found["run_id"]) == []
+
+
+@pytest.mark.parametrize("where", [
+    "r.job_id = '3.0'",
+    "r.job_id = r.status",
+], ids=["a_bigint_and_text_it_isnt", "a_bigint_column_and_a_string_column"])
+def test_a_compare_hive_3_refuses_as_unsafe_stops_its_conversion_with_hives_reason(
+        started: Path, where: str) -> None:
+    convert_script(started, "SELECT r.run_id FROM ops.job_runs r\n"
+                            f"WHERE r.dt = '2026-09-24' AND {where};\n")
+    said = checklist(started, "mart_dev.script")
+    assert "refused" in said and "compares r.job_id, a bigint column, with" in said
+    with pytest.raises(TypeError, match="Unsafe compares between different types"):
+        project.load("mart_dev.script").preview()

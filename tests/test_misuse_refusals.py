@@ -135,6 +135,13 @@ MISUSES = [
     # it; text that reads as none is NULL to Hive.
     pytest.param(lambda: equals(job_runs.job_id, "one"), TypeError,
                  "would read 'one', which isn't a number, as NULL", id="equals_text_no_number"),
+    # Toolbox 8.10, ticket 10: what Hive 3 refuses as unsafe, in its own words.
+    pytest.param(lambda: equals(job_runs.job_id, "2.5"), TypeError,
+                 "Unsafe compares between different types are disabled",
+                 id="equals_a_bigint_and_a_fraction"),
+    pytest.param(lambda: equals(job_runs.job_id, job_runs.status), TypeError,
+                 "Unsafe compares between different types are disabled",
+                 id="equals_a_bigint_column_and_a_string_column"),
     pytest.param(lambda: mapped(job_runs.job_id, {"one": "nightly"}), TypeError,
                  "compares job_runs.job_id, a bigint column, with 'one'",
                  id="mapped_key_of_another_type"),

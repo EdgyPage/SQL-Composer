@@ -19,6 +19,7 @@ from .refusals import (
 )
 from .tables import (
     Column,
+    check_compare_is_safe,
     literal,
     made_by,
     python_text,
@@ -180,8 +181,10 @@ def _comparison(name: str, kind: str, column: object, value: object,
     column = _condition_column(column, call)
     if value is None:
         guard_none_in_condition(f"{name}({python_text(column)}, None)")
+    if isinstance(value, Column) and not is_built_of_values(value):
+        check_compare_is_safe(column, value, call)
     tree = Node(kind, this=column._tree.copy(),
-                expression=literal(value, call=call, column=column))
+                expression=literal(value, call=call, column=column, compared_by=kind))
     made_by(tree, name, column, value)
     # A Script tag, or a day moved from one, is a value, as a plain one is; any other Column
     # holds nothing to a value.

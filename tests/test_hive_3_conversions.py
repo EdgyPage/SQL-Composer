@@ -16,23 +16,29 @@ from collections.abc import Callable
 import pytest
 
 import example_database
-from example_database import job_runs, region_costs
+from example_database import job_runs, jobs, region_costs
 from sqlglot_composer import (
     AS,
     FROM,
     GROUP_BY,
     INSERT_OVERWRITE,
+    JOIN,
     SELECT,
     UNION_ALL,
     WHERE,
     Column,
+    Condition,
     Statement,
     Table,
     average_of,
+    between,
     equals,
     fill_null,
     first_match,
+    is_in,
+    less_than,
     mapped,
+    not_equals,
     run_query,
     statement,
     sum_of,
@@ -182,3 +188,61 @@ def test_a_column_stacked_from_kinds_hive_3_wont_stack_is_refused(first: Column,
         UNION_ALL(statement(SELECT(AS(first, "c")), FROM(TYPED), TYPED_DAY),
                   statement(SELECT(AS(second, "c")), FROM(TYPED), TYPED_DAY))
     assert "Schema of both sides of union should match" in str(refused.value)
+
+
+# --- 6. Ticket 09 narrowed to what Hive 3 runs ------------------------------------------------
+
+UNSAFE = "Unsafe compares between different types are disabled"
+
+
+@pytest.mark.parametrize("make", [
+    lambda: equals(job_runs.job_id, "3"),
+    lambda: equals(job_runs.job_id, " 3"),
+    lambda: equals(job_runs.duration_mins, "2.5"),
+    lambda: less_than(job_runs.duration_mins, "1e3"),
+    lambda: is_in(job_runs.job_id, ["2.5"]),
+    lambda: between(job_runs.job_id, "2.5", 3),
+    lambda: mapped(job_runs.job_id, {"2.5": "two and a half"}),
+    lambda: equals(job_runs.status, 1),
+    lambda: equals(job_runs.status, 2.5),
+    lambda: equals(job_runs.duration_mins, job_runs.status),
+], ids=["bigint_equals_its_number", "bigint_equals_spaced_text", "int_equals_a_fraction",
+        "int_less_than_an_exponent", "bigint_in_a_fraction", "bigint_between_a_fraction",
+        "a_case_key_of_a_fraction", "string_equals_an_int", "string_equals_a_fraction",
+        "an_int_column_equals_a_string_column"])
+def test_a_comparison_hive_3_runs_builds(make: Callable[[], object]) -> None:
+    make()
+
+
+@pytest.mark.parametrize("make", [
+    lambda: equals(job_runs.job_id, "2.5"),
+    lambda: equals(job_runs.job_id, "3.0"),
+    lambda: not_equals(job_runs.job_id, "1e3"),
+    lambda: less_than(job_runs.job_id, " 3"),
+    lambda: equals(job_runs.status, 10_000_000_000),
+    lambda: equals(job_runs.job_id, job_runs.status),
+    lambda: JOIN(jobs, ON=equals(job_runs.status, jobs.job_id)),
+], ids=["bigint_equals_a_fraction", "bigint_equals_a_whole_fraction",
+        "bigint_not_equals_an_exponent", "bigint_less_than_spaced_text",
+        "string_equals_a_bigint", "a_bigint_column_equals_a_string_column",
+        "a_join_of_a_string_column_on_a_bigint_column"])
+def test_a_comparison_hive_3_refuses_as_unsafe_is_refused_with_its_reason(
+        make: Callable[[], object]) -> None:
+    with pytest.raises(TypeError) as refused:
+        make()
+    assert UNSAFE in str(refused.value)
+
+
+def test_an_int_equal_to_spaced_text_matches_no_row_on_the_example_database() -> None:
+    # Hive 3 makes int = ' 30' false, since ' 30' is no number as Java writes one.
+    def rows_of(condition: Condition) -> list[int]:
+        found = run_query(statement(SELECT(job_runs.run_id),
+                                    FROM(job_runs, reads_all_partitions=True),
+                                    WHERE(condition)), example_database.query)
+        return list(found["run_id"])
+    assert rows_of(equals(job_runs.duration_mins, 30)) != []
+    assert rows_of(equals(job_runs.duration_mins, " 30")) == []
+    assert rows_of(equals(job_runs.duration_mins, "30")) == rows_of(
+        equals(job_runs.duration_mins, 30))
+    assert rows_of(equals(job_runs.duration_mins, "30.0")) == rows_of(
+        equals(job_runs.duration_mins, 30))

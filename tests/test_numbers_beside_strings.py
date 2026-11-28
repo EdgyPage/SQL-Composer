@@ -40,8 +40,10 @@ COMPARISONS = [
                  id="not_equals"),
     pytest.param(lambda: at_least(job_runs.job_id, "3"), "job_runs.job_id >= '3'",
                  id="at_least"),
-    pytest.param(lambda: at_most(job_runs.job_id, "-2.5"), "job_runs.job_id <= '-2.5'",
-                 id="at_most"),
+    # A bigint beside a fraction Hive 3 refuses as unsafe (ticket 10); an int it compares as a
+    # double.
+    pytest.param(lambda: at_most(job_runs.duration_mins, "-2.5"),
+                 "job_runs.duration_mins <= '-2.5'", id="at_most"),
     pytest.param(lambda: more_than(job_runs.job_id, "3"), "job_runs.job_id > '3'",
                  id="more_than"),
     pytest.param(lambda: less_than(job_runs.job_id, "3"), "job_runs.job_id < '3'",
@@ -78,7 +80,8 @@ def test_a_number_column_compared_with_text_gives_the_rows_of_its_number() -> No
     assert rows_of(equals(job_runs.job_id, "3")) == rows_of(equals(job_runs.job_id, 3))
     assert rows_of(equals(job_runs.job_id, "3")) != []
     assert rows_of(is_in(job_runs.job_id, ["3"])) == rows_of(equals(job_runs.job_id, 3))
-    assert rows_of(at_most(job_runs.job_id, "2.5")) == rows_of(at_most(job_runs.job_id, 2))
+    assert rows_of(at_most(job_runs.duration_mins, "30.5")) == rows_of(
+        at_most(job_runs.duration_mins, 30))
 
 
 def test_a_string_column_compared_with_a_number_gives_the_rows_whose_text_reads_as_it() -> None:

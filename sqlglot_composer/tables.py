@@ -30,9 +30,11 @@ from .decisions import GUESSED, PROPOSED, ROW_TODO
 from .shared import (
     escaped_literal,
     in_words,
+    is_written_as_a_number,
     number_read_from,
     python_literal,
     split_table_name,
+    whole_number_read_from,
 )
 from .writing import hive_text, readable_text
 from .refusals import (
@@ -511,15 +513,19 @@ COMPARABLE_VALUES = {
 def _check_type(value: bool | int | float | decimal.Decimal | str | datetime.date,
                 column: Column | None, call: str, use: str) -> None:
     """Refuse a value of a kind its column can't be compared with, or, outside a condition,
-    can't hold. `use` is "condition" for a value a condition compares the column with,
-    "partition" for one that names a Partition of it, else "value". In a condition Hive
-    compares a number and text as two numbers, as in job_id = '3', so those pass, but for
-    text that reads as no number, which matches no row. A number names a Partition of a string
-    column, as Hive writes PARTITION (dt=20260924) as the text 20260924."""
+    can't hold. `use` is "equals" for a value = compares the column with, "comparison" for
+    one <>, <, <=, > or >= does, "condition" for one any other condition does, "partition" for
+    one that names a Partition of it, else "value". In a condition Hive compares a number and
+    text as two numbers, as in job_id = '3', so those pass, but for text that reads as no
+    number, which matches no row, and for what Hive 3 refuses as unsafe (_is_unsafe_compare).
+    A number names a Partition of a string column, as Hive writes PARTITION (dt=20260924) as
+    the text 20260924."""
     family = type_family(column._type) if column is not None else None
     if family is None or _python_family(value) in COMPARABLE_VALUES[family]:
         return
-    in_condition = use == "condition"
+    in_condition = use in ("equals", "comparison", "condition")
+    if use in ("equals", "comparison") and _is_unsafe_compare(value, column, use):
+        _refuse_unsafe_compare(value, column, call)
     if in_condition and _is_compared_as_numbers(value, family):
         return
     if use == "partition" and family == "string" and _python_family(value) == "number":
@@ -534,6 +540,66 @@ def _check_type(value: bool | int | float | decimal.Decimal | str | datetime.dat
         what=f"{call} compares {column!r}, a {column._type} column, with {value!r}.",
         why=why,
         fix=f"Pass a value of the column's own type, such as {_example_of(family)}.",
+    )
+
+
+# Why Hive 3.1.3 refuses a bigint compared with text, ending in its own words
+# (ExprNodeGenericFuncDesc, HiveConf.StrictChecks), at its default settings.
+_UNSAFE_WHY = ("so it would compare the two as doubles, which can change a bigint's last "
+               "digits, and at its default settings (hive.strict.checks.type.safety) it "
+               "refuses the Statement: \"Unsafe compares between different types are disabled "
+               "for safety reasons\".")
+
+
+def _is_unsafe_compare(value: bool | int | float | decimal.Decimal | str | datetime.date,
+                       column: Column, use: str) -> bool:
+    """Whether Hive 3.1.3 refuses comparing the column with the value, in =, <>, <, <=, > or
+    >= (`use` "equals" or "comparison"), as unsafe: a bigint column with text Hive can't
+    narrow to a bigint, such as '2.5', '3.0' or '1e3', or a string column with a whole number
+    past an int's range, which Hive reads as a bigint. Text that reads as no number is refused
+    apart, and an = with text that is no number as Java writes one, such as ' 3', Hive makes
+    false before it checks."""
+    hive_type = _hive_type_name(column._type)
+    if hive_type == "string":
+        return literal_type(value) == "bigint"
+    if hive_type != "bigint" or not isinstance(value, str) or number_read_from(value) is None:
+        return False
+    narrowed = whole_number_read_from(value)
+    if narrowed is not None and -(2**63) <= narrowed < 2**63:
+        return False
+    return use == "comparison" or is_written_as_a_number(value)
+
+
+def _refuse_unsafe_compare(value: bool | int | float | decimal.Decimal | str | datetime.date,
+                           column: Column, call: str) -> NoReturn:
+    """Refuse a comparison of the column with the value that Hive 3.1.3 refuses as unsafe."""
+    if isinstance(value, str):
+        why = (f"Hive 3 reads text beside a bigint column as a bigint, and {value!r} isn't "
+               f"one, {_UNSAFE_WHY}")
+        fix = 'Pass the whole number you meant, such as 42, or text that is one, such as "42".'
+    else:
+        why = (f"Hive 3 reads {value!r}, past an int's range, as a bigint, and the column is "
+               f"text, {_UNSAFE_WHY}")
+        fix = f"Pass the number as text, {python_literal(str(value))}, compared as text."
+    refuse(
+        what=f"{call} compares {column!r}, a {column._type} column, with {value!r}.",
+        why=why,
+        fix=fix,
+    )
+
+
+def check_compare_is_safe(column: Column, other: Column, call: str) -> None:
+    """Refuse a comparison of two columns, in =, <>, <, <=, > or >=, that Hive 3.1.3 refuses as
+    unsafe: a bigint column with a string column, which it would compare as doubles."""
+    types = {_hive_type_name(column._type or ""), _hive_type_name(other._type or "")}
+    if types != {"bigint", "string"}:
+        return
+    refuse(
+        what=f"{call} compares {column!r}, a {column._type} column, with {other!r}, a "
+        f"{other._type} column.",
+        why=f"Hive 3 has no one type to compare a bigint and text as, {_UNSAFE_WHY}",
+        fix="Compare columns of one type, such as two bigint columns. Where the text holds "
+        "whole numbers, write the comparison with a CAST, in unchecked_condition(...).",
     )
 
 
@@ -591,9 +657,10 @@ def _python_value(value: object) -> object:
 
 def literal(value: object, *, call: str, column: Column | None = None,
             position: str = "the value", in_condition: bool = True,
-            names_a_partition: bool = False) -> Node:
+            names_a_partition: bool = False, compared_by: str | None = None) -> Node:
     """Turn a Python value into a Hive literal. The only way a value enters a Statement.
-    `names_a_partition` says the value names a Partition of `column`."""
+    `names_a_partition` says the value names a Partition of `column`, and `compared_by` the
+    comparison that compares it with `column`, by its kind, EQ, NEQ, GT, GTE, LT or LTE."""
     if isinstance(value, Column):
         return value._tree.copy()
     value = _python_value(value)
@@ -608,7 +675,8 @@ def literal(value: object, *, call: str, column: Column | None = None,
             fix="For several values use is_in(column, [...]); for a column pass the column.",
             given=value, call=call,
         )
-    _check_type(value, column, call, _use_of_value(in_condition, names_a_partition))
+    _check_type(value, column, call,
+                _use_of_value(in_condition, names_a_partition, compared_by))
     if isinstance(value, bool):
         return Node("Boolean", this=value)
     if isinstance(value, str):
@@ -621,11 +689,16 @@ def literal(value: object, *, call: str, column: Column | None = None,
     return number(text, is_float=isinstance(value, float))
 
 
-def _use_of_value(in_condition: bool, names_a_partition: bool) -> str:
+def _use_of_value(in_condition: bool, names_a_partition: bool,
+                  compared_by: str | None) -> str:
     """What a value given literal(...) is for, as _check_type names it: "partition",
-    "condition" or "value"."""
+    "equals", "comparison", "condition" or "value"."""
     if names_a_partition:
         return "partition"
+    if compared_by == "EQ":
+        return "equals"
+    if compared_by is not None:
+        return "comparison"
     if in_condition:
         return "condition"
     return "value"

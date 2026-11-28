@@ -30,7 +30,7 @@ from sqlglot.executor import env
 from sqlglot.executor import table as executed
 from sqlglot.optimizer.scope import traverse_scope
 
-from .shared import number_read_from
+from .shared import is_written_as_a_number, number_read_from, whole_number_read_from
 from .writing import executed_hive, optimized_hive, qualified_hive, sql_text
 
 # The database the tables made while windows are worked out are held in, apart from any the
@@ -122,11 +122,28 @@ def _number_or_value(value: object) -> object:
     return value
 
 
+# The executor's own =, comparing text and a number as Hive does, for the one Hive 3 makes.
+_TEXT_AND_NUMBER_EQUAL = _compared_as_hive_compares(env.ENV["EQ"])
+
+
+def _equals_as_hive_3_makes_it(this: object, other: object) -> object:
+    """The executor's =, as Hive 3 makes it of text and a whole number (TypeCheckProcFactory,
+    Toolbox 8.10, ticket 10): text Hive can't narrow to the number's type, and that is no
+    number as Java writes one, such as ' 30', is false; the rest compare as the others do."""
+    for text, whole in ((this, other), (other, this)):
+        if (isinstance(text, str) and isinstance(whole, int) and not isinstance(whole, bool)
+                and whole_number_read_from(text) is None
+                and not is_written_as_a_number(text)):
+            return False
+    return _TEXT_AND_NUMBER_EQUAL(this, other)
+
+
 # The executor's comparisons, by its name for each, each comparing text and a number as Hive
 # does: taught to it each time it runs.
 _HIVE_COMPARISONS: dict[str, Callable[..., object]] = {
-    name: _compared_as_hive_compares(env.ENV[name])
-    for name in ("EQ", "NEQ", "GT", "GTE", "LT", "LTE", "BETWEEN", "IN")}
+    **{name: _compared_as_hive_compares(env.ENV[name])
+       for name in ("NEQ", "GT", "GTE", "LT", "LTE", "BETWEEN", "IN")},
+    "EQ": _equals_as_hive_3_makes_it}
 
 
 def _calculated_as_hive_calculates(calculate: Callable[..., object]) -> Callable[..., object]:
