@@ -157,7 +157,7 @@ def test_otherwise_is_told_apart_by_its_place_not_its_object() -> None:
     wouldn't help, so the fix doesn't say to."""
     three = 3
     with pytest.raises(TypeError) as refused:
-        first_match([(equals(job_runs.status, "A"), "a"),
+        first_match([(equals(job_runs.status, "A"), True),
                      (equals(job_runs.status, "B"), three)],
                     otherwise=three)
     assert "otherwise=" not in str(refused.value)
@@ -170,10 +170,10 @@ def test_a_condition_given_as_a_value_names_its_key() -> None:
 
 def test_leave_otherwise_out_is_said_only_when_otherwise_is_in_the_mix() -> None:
     with pytest.raises(TypeError) as between_pairs:
-        first_match([(equals(job_runs.status, "A"), "a"), (equals(job_runs.status, "B"), 3)])
+        first_match([(equals(job_runs.status, "A"), True), (equals(job_runs.status, "B"), 3)])
     assert "otherwise=" not in str(between_pairs.value)
     with pytest.raises(TypeError) as with_otherwise:
-        first_match([(equals(job_runs.status, "A"), "a")], otherwise=3)
+        first_match([(equals(job_runs.status, "A"), True)], otherwise=3)
     assert "Or leave otherwise= out" in str(with_otherwise.value)
 
 

@@ -992,7 +992,7 @@ class _Converter:
         for side in sides:
             if isinstance(side, exp.Literal) and side.is_string:
                 if number_read_from(side.this) is None:
-                    raise Unconvertible(f"Hive reads {side.sql(dialect='hive')} in arithmetic "
+                    raise Unconvertible(f"Hive reads {sql_text(side)} in arithmetic "
                                         "as NULL, which no Toolbox function writes")
                 written.append(f"float({python_literal(side.this)})")
             else:
