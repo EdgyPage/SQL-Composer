@@ -91,12 +91,15 @@ from sqlglot_composer import export_hive, export_lineage, project, run_query, sh
 from warehouse import connect, query
 
 # Your connection to the warehouse. Each notebook runs on its own, so each connects here, at
-# its top, before it calls query or execute: write yours in the line below and delete its #,
-# such as connect(your_library.connect(...)). A connection kept in a file outside the Project,
-# such as team_connection.py, is imported by these lines, written in that line's place:
-#     sys.path.append("C:/work/connections")  # the folder team_connection.py is in
-#     from team_connection import conn
-#     connect(conn)
+# its top, before it calls query or execute: on the line connect(your_connection) under this
+# comment, delete the # and the space after it, and write your connection in its brackets, as
+# connect(your_library.connect(...)). Write each line of yours on a line of its own: a line
+# pasted at the end of a line that starts with # is part of that comment, and never runs.
+# A connection kept in a file outside the Project, such as team_connection.py, is imported
+# by these three lines, written in that line's place, each with its # deleted:
+#sys.path.append("C:/work/connections")  # the folder team_connection.py is in
+#from team_connection import conn
+#connect(conn)
 # connect(your_connection)
 
 # %%
