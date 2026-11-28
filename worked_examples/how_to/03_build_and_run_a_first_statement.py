@@ -477,18 +477,33 @@ TypeError:
                   'one'.
 ...
 
-Write the number you meant: `equals(job_runs.job_id, 1)`. It works the other way too: a
-string column, such as `job_runs.status`, may be compared with a number, as in
-`equals(job_runs.status, 1)`, which matches the rows whose text reads as 1. Text with spaces
-around a number, such as `" 3"`, is refused the same way: Hive 3 makes an = of it with a
-whole-number column false, so it too would match no row.
+Write the number you meant: `equals(job_runs.job_id, 1)`.
 
-The Toolbox follows Hive 3, which turns text compared with a bigint column into a whole
-number. Text that is a number but not written as a whole one, such as `"2.5"`, it can't turn
-into one, so it would compare both sides as doubles. A double can't hold every bigint
-exactly, so a big bigint could lose its last digits and match the wrong rows. Hive 3 refuses
-that compare as unsafe, and so does the Toolbox. Its refusal says so, where the one for
-`"one"` doesn't:
+Text with spaces around a number, such as `" 3"`, is refused too, beside a bigint column such
+as `job_runs.job_id`. Hive 3 turns text compared with a bigint column into a whole number
+before it compares the two. It can turn `"3"` into 3, but it can't turn `" 3"` into a whole
+number, because of its spaces, so it makes the `=` false, and the compare would match no row.
+An int column is the same. Its refusal says why:
+
+>>> equals(job_runs.job_id, " 3")
+Traceback (most recent call last):
+...
+TypeError:
+  What happened:  equals(job_runs.job_id, ...) compares job_runs.job_id, a bigint column, with
+                  ' 3'.
+...
+
+Write the number without its spaces: `equals(job_runs.job_id, "3")`, or the number itself, 3.
+
+Text and a number compare the other way round too: a string column, such as
+`job_runs.status`, may be compared with a number, as in `equals(job_runs.status, 1)`, which
+matches the rows whose text reads as 1.
+
+Text that is a number but not written as a whole one, such as `"2.5"`, Hive 3 can't turn into
+a whole number either. Beside a bigint column it would then compare both sides as doubles. A
+double can't hold every bigint exactly, so a big bigint could lose its last digits and match
+the wrong rows. Hive 3 refuses that compare as unsafe, and so does the Toolbox. Its refusal
+says so, where the one for `"one"` doesn't:
 
 >>> equals(job_runs.job_id, "2.5")
 Traceback (most recent call last):
@@ -498,14 +513,27 @@ TypeError:
                   '2.5', which Hive 3 refuses as an unsafe compare.
 ...
 
-`"3.0"` and `"1e3"` are refused too, though each is a whole number, since Hive 3 turns only
-digits into one. If you meant a whole number, write it: `equals(job_runs.job_id, 3)`, or
-`"3"`.
+`"3.0"` and `"1e3"` (1e3 is 1 times 10 to the power 3, so 1000) are refused too, though
+each is a whole number, since Hive 3 turns only digits into one. If you meant a whole number,
+write it: `equals(job_runs.job_id, 3)`, or `"3"`.
+
+This refusal is for a bigint column only. Beside an int column, such as
+`job_runs.duration_mins`, Hive 3 compares `"2.5"` as a double too, but a double holds every
+int exactly, so the compare is safe: Hive 3 runs it, and so does the Toolbox. It matches no
+row, since an int is never 2.5, and `"3.0"` matches the rows of 3:
+
+>>> equals(job_runs.duration_mins, "2.5")
+job_runs.duration_mins = '2.5'
 
 Two columns are checked the same way. A bigint column compared with a string column, as in
 `equals(job_runs.job_id, job_runs.status)`, is refused, since Hive 3 would compare both
 sides as doubles too. Where the text column holds whole numbers, turn it into a bigint with
-a CAST, written by hand in an Unchecked condition, as its refusal shows:
+a CAST, written by hand in an Unchecked condition. An Unchecked condition is a condition you
+write in Hive yourself, with `unchecked_condition`, for one no Toolbox function writes: its
+columns go in braces, such as {number}, each passed by that name, and the Toolbox checks
+nothing else in it.
+[Hand-written Hive with your Table references](#hand_written_hive_with_your_table_references)
+teaches it. The refusal of the two columns gives this one to copy:
 
 >>> unchecked_condition("{number} = CAST({text} AS BIGINT)",
 ...                     number=job_runs.job_id, text=job_runs.status)

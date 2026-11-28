@@ -435,6 +435,12 @@ Hive, kept as written, never a placeholder. In Python, `unchecked_column(...)` a
 `unchecked_condition(...)` give one back.
 _Avoid_: raw expression, SQL snippet, passthrough
 
+**Unchecked condition**:
+An Unchecked expression that stands in place of one Condition: hand-written Hive that is true
+or false for each row, used in WHERE, HAVING or ON= as a Condition is. In Python,
+`unchecked_condition(...)` gives one back, a `Condition`.
+_Avoid_: raw condition, raw filter, custom WHERE
+
 **Unchecked derived table**:
 A Derived table whose Statement is Hive text kept as written, with its output columns
 declared, for a piece no Clause function writes yet. It is read like any Derived table and

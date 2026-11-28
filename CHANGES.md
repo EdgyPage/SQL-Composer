@@ -152,7 +152,9 @@ Toolbox works on sqlglot 30.24.0 and later.
   refuses them. The Toolbox now does too, with Hive 3's own words, "Unsafe compares between
   different types are disabled": a bigint column beside text such as `"2.5"` or `"3.0"`, a
   bigint column beside a string column, and a string column beside a whole number bigger than
-  an int holds, such as 10000000000. Each refusal says the fix.
+  an int holds, such as 10000000000. Each refusal says the fix. The refusal of `"2.5"` is for
+  a bigint column only: beside an int column, a double holds every value exactly, so Hive 3
+  runs the compare, and so does the Toolbox.
 
 ## 8.9
 
