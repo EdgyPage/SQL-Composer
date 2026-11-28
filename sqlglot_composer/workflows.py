@@ -118,6 +118,10 @@ EACH_SCRIPT_ITS_OWN_BATCH = "EACH_SCRIPT_ITS_OWN_BATCH"
 SEED_SENT = "seed"
 # A placeholder a Template leaves to fill in, such as <PARTITION_COLUMN>.
 PLACEHOLDER = decisions.PLACEHOLDER_WORD
+# The headings of the intended path's two run cells, and of the steps' own cells below them.
+RUN_UP_TO_DECISIONS = "Run up to your Decisions"
+RUN_THE_REST = "Run the rest"
+STEP_BY_STEP = "Step by step"
 
 @dataclass(frozen=True)
 class Input:
@@ -573,21 +577,22 @@ def every_new_table_decision_made(root: Path, inputs: dict[str, object]) -> bool
 
 
 def every_batch_converted(root: Path, inputs: dict[str, object]) -> bool:
-    """Whether the batch NAME names has its batch.md, which convert writes last, and made one
-    of its tables at least. One that made none, each skipped, as when a DESCRIBE failed, isn't
-    converted yet: its step runs again, and converts it again, once you mend what it said."""
+    """Whether the batch NAME names has its batch.md, which convert writes last, and convert
+    wrote the files of one of its tables at least. One that wrote none, each skipped, as when
+    the DESCRIBE of a table it reads failed, isn't converted yet: its step runs again, and
+    converts it again, once you mend what it said."""
     name = inputs.get("NAME")
     if not isinstance(name, str) or not name:
         return False
     if not (root / BATCHES / name / BATCH_LIST).is_file():
         return False
     tables = batch_record(root, name).get("tables", [])
-    return not tables or any(_is_made(root, table) for table in tables)
+    return not tables or any(_has_its_files(root, table) for table in tables)
 
 
-def _is_made(root: Path, table: str) -> bool:
-    """Whether a batch made `table`: its Table folder, or, for one it only creates, its Table
-    reference alone."""
+def _has_its_files(root: Path, table: str) -> bool:
+    """Whether convert wrote the files of a batch's `table`: its Table folder in tables/, or,
+    for one the scripts only create, its Table reference in references/ alone."""
     folder = root / "tables" / table_stem(table)
     return folder.is_dir() or reference_path(root, table).is_file()
 
@@ -1267,16 +1272,19 @@ CONVERT = Workflow(
              "project.convert(NAME, HIVE, files=FILES, query=query, database=DATABASE,\n"
              "                rename=RENAME, staging=STAGING)",
              every_batch_converted, send=convert_the_batch,
-             goal="a Table folder and a Table reference for each table the scripts write, and "
-             "for each calculation of a workbook that nothing else in it reads, each a Saved "
-             "table in your Dev Database",
+             goal="a Table folder in tables/ and a Table reference in references/ for each "
+             "table the scripts write, and for each calculation of a workbook that nothing "
+             "else in it reads: the files of its Saved table in your Dev Database, which step "
+             "4 creates there",
              action="run the cell below. It reads DESCRIBE through your query, and writes only "
-             "files. If the batch made none of its tables, as when a DESCRIBE failed, then "
-             "mend what its report says and run this cell again, or \"Run the rest\": either "
-             "converts the batch again.",
+             "files. If its report says it wrote none of the batch's tables, each skipped, as "
+             "when the DESCRIBE of a table the scripts read failed, then mend what its Skipped "
+             f'line says and convert the batch again: run "{RUN_UP_TO_DECISIONS}" again, '
+             "which runs this step again.",
              done_when="admin/workflows/convert/ holds the batch's folder, under its name, "
-             "with its batch.md, which convert writes last, and the batch made one of its "
-             "tables at least"),
+             "with its batch.md, which convert writes last, and tables/ holds the Table "
+             "folder of one of the batch's tables at least, or references/ the Table "
+             "reference of a table the scripts only create"),
         Step("Answer each table's open Decisions in the decisions cell", DECISION,
              ("a Table reference per table, each Script tag in its TAGS",),
              ("each answer in the decisions cell",),
@@ -1295,7 +1303,7 @@ CONVERT = Workflow(
              "in "
              """`'<PARM="SKIP_TEAM"/>'`, is answered without them: """
              """`{"tags": {"SKIP_TEAM": "nobody"}}`. To change one, answer it again and run """
-             "steps 3, 5 and 6 again: the table is made already, so 4 stays done.",
+             "steps 3, 5 and 6 again: the table is created in dev already, so 4 stays done.",
              done_when="the decisions cell answers each Decision `project.check()` names for "
              "this batch"),
         Step("Write each answer into its table's Table reference", FILE_STEP,
@@ -1950,6 +1958,11 @@ def terms_cell_lines(workflow: Workflow, text: str) -> list[str]:
         lines.append(f"- **Decisions cell**: `{DECISIONS}`, the code cell after the names "
                      "cell, where you answer each open Decision a step waits on, by the "
                      "table's name.")
+    if reads_straight_down(workflow):
+        lines.append(f'- **Run cells**: the two cells that run the steps for you, under "'
+                     f'{RUN_UP_TO_DECISIONS}" and "{RUN_THE_REST}": one call, '
+                     "`project.run_workflow`, run once before you answer the Decisions and "
+                     "once after.")
     used: list[str] = []
     # The cell's text, then each definition added, as each can use a term of its own.
     scanned_text = text
@@ -2043,12 +2056,6 @@ def reads_straight_down(workflow: Workflow) -> bool:
     return bool(workflow.inputs) and any(step.decides for step in workflow.steps)
 
 
-# The headings of the intended path's two run cells, and of the steps' own cells below them.
-RUN_UP_TO_DECISIONS = "Run up to your Decisions"
-RUN_THE_REST = "Run the rest"
-STEP_BY_STEP = "Step by step"
-
-
 def intended_path_cells(workflow: Workflow) -> list[tuple[str, str]]:
     """A notebook's intended path, after its names cell, as (kind, text) cells: a run of every
     step up to the first Decision, which prints the DECISIONS to paste; the decisions cell,
@@ -2067,7 +2074,10 @@ def intended_path_cells(workflow: Workflow) -> list[tuple[str, str]]:
          "is filled in and saved: the same call again, it goes on from where the cell before "
          "stopped, and it too stops at the first step only you can do: a refusal or a "
          "Decision left open, each named; a compare that failed stops nothing. Mend what it "
-         "names, such as an answer in the decisions cell, save, and run this cell again."),
+         "names, such as an answer in the decisions cell, save, and run this cell again. If "
+         f'"{RUN_UP_TO_DECISIONS}" stopped before it printed a DECISIONS, as at a refusal in '
+         "step 1, then mend what it named and run that cell again: when either cell stops, "
+         "its last line names the cell to run next."),
         ("code", run_cell_text(workflow, RUN_THE_REST)),
         ("markdown", f"# {STEP_BY_STEP}\n\nEach step's own cell, to run or run again one step "
          "on purpose; the cells above run them all for you."),

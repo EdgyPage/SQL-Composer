@@ -18,12 +18,13 @@ import importlib
 import json
 import os
 import sys
+import traceback
 from collections.abc import Callable, Iterator
 from pathlib import Path
 
 import pandas as pd
 import pytest
-from conftest import run_admin_notebook, toolbox_module
+from conftest import run_admin_notebook, toolbox_module, unconnected_query
 
 import example_database
 from sqlglot_composer import (
@@ -803,6 +804,22 @@ def test_add_references_skips_what_it_cant_write_and_finishes_the_list(started: 
     assert ("- Skipped: ops.jobs (references/ops__jobs.py is there already); "
             "ops.job_ownres") in log
     assert "- Result: 1 of 4 written; SkippedTables named the rest, above\n" in log
+
+
+def test_add_references_with_no_connection_raises_one_runtime_error_and_writes_nothing(
+        started: Path) -> None:
+    # Usability run W11's fixes, read by the beginner reader (2026-11-28): a query whose
+    # notebook hasn't connected yet is no table to skip. add_references raises a RuntimeError,
+    # not SkippedTables, writes nothing, and shows its own message alone.
+    with pytest.raises(RuntimeError) as refused:
+        project.add_references(["ops.jobs", "ops.job_runs"], query=unconnected_query(started))
+    said = " ".join(str(refused.value).split())
+    assert ('project.add_references(["ops.jobs", "ops.job_runs"], query=...) wrote nothing: '
+            "this notebook hasn't connected to the warehouse yet") in said
+    shown = "".join(traceback.format_exception(refused.value))
+    assert "During handling of the above exception" not in shown
+    assert "No connection: call connect(...) first." not in shown
+    assert list((started / "references").iterdir()) == []
 
 
 def test_add_references_refuses_send_naming_query(started: Path) -> None:

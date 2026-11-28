@@ -1837,7 +1837,7 @@ def test_a_notebook_run_without_its_connect_line_refuses(started: Started) -> No
     said = " ".join(str(refused.value).split())
     assert ("wrote nothing: this notebook hasn't connected to the warehouse yet, so your query "
             "couldn't send DESCRIBE ops.job_events.") in said
-    assert "fill in the line connect(...) with your connection" in said
+    assert "delete the # at the start of the line # connect(your_connection)" in said
     assert "NoneType" not in said and "AttributeError" not in said
     assert not (started.root / "references" / "ops__job_events.py").exists()
     # The same notebook, its Workflow run by its run cell, stops at the same step, saying so.
