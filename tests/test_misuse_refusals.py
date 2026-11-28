@@ -20,6 +20,7 @@ from sqlglot_composer import (
     LIMIT,
     ORDER_BY,
     SELECT,
+    UNION_ALL,
     WHERE,
     Statement,
     Table,
@@ -49,6 +50,7 @@ from sqlglot_composer import (
 from example_database import job_owners, job_runs, jobs
 
 FAILED = equals(job_runs.status, "FAILED")
+ONE_DAY = WHERE(equals(job_runs.dt, "2026-09-24"))
 # A table whose column's type isn't known, so nothing but its keys says what type they are.
 UNTYPED = Table("ops.codes", columns={"code": None})
 
@@ -155,8 +157,13 @@ MISUSES = [
                  "run_query needs query=, and wasn't given it", id="run_query_no_query"),
     pytest.param(lambda: run_query(statement(SELECT(jobs.team), FROM(jobs)), 5), TypeError,
                  "run_query: query= is an int, not a function", id="run_query_5"),
-    pytest.param(lambda: job_runs.duration_mins + "a", TypeError, "+ was used with 'a'",
-                 id="plus_text"),
+    pytest.param(lambda: job_runs.duration_mins + "a", TypeError,
+                 "would read 'a', which isn't a number, as NULL", id="plus_text"),
+    # Toolbox 8.10, ticket 10: stacked columns Hive 3 has no one type for, in its own words.
+    pytest.param(lambda: UNION_ALL(
+        statement(SELECT(AS(job_runs.duration_mins, "c")), FROM(job_runs), ONE_DAY),
+        statement(SELECT(AS(job_runs.status, "c")), FROM(job_runs), ONE_DAY)), ValueError,
+        "Schema of both sides of union should match", id="union_all_a_number_and_text"),
     pytest.param(lambda: export_lineage(), TypeError, "was given no Statement",
                  id="lineage_nothing"),
     pytest.param(lambda: export_lineage(5), TypeError, "isn't a Statement", id="lineage_5"),

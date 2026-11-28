@@ -158,3 +158,27 @@ def test_a_number_names_a_partition_of_a_string_partition_column() -> None:
     write = statement(INSERT_OVERWRITE(saved, partition={"dt": 20260924}),
                       SELECT(job_runs.job_id), FROM(job_runs), ONE_DAY)
     assert "INSERT OVERWRITE TABLE mart.saved PARTITION(dt = 20260924)" in to_hive(write)
+
+
+# --- 5. A date stacked on a timestamp ---------------------------------------------------------
+
+TYPED = Table("ops.typed", columns={"day": "date", "at": "timestamp", "n": "int",
+                                    "label": "string", "dt": "string"}, partitioned_by=["dt"])
+TYPED_DAY = WHERE(equals(TYPED.dt, "2026-09-24"))
+
+
+def test_a_date_stacked_on_a_timestamp_is_a_timestamp() -> None:
+    stacked = UNION_ALL(statement(SELECT(AS(TYPED.day, "when")), FROM(TYPED), TYPED_DAY),
+                        statement(SELECT(AS(TYPED.at, "when")), FROM(TYPED), TYPED_DAY))
+    assert output_types(stacked) == {"when": "timestamp"}
+
+
+@pytest.mark.parametrize(("first", "second"), [
+    (TYPED.n, TYPED.label), (TYPED.day, TYPED.label), (TYPED.n, TYPED.day)],
+    ids=["a_number_and_text", "a_date_and_text", "a_number_and_a_date"])
+def test_a_column_stacked_from_kinds_hive_3_wont_stack_is_refused(first: Column,
+                                                                  second: Column) -> None:
+    with pytest.raises(ValueError) as refused:
+        UNION_ALL(statement(SELECT(AS(first, "c")), FROM(TYPED), TYPED_DAY),
+                  statement(SELECT(AS(second, "c")), FROM(TYPED), TYPED_DAY))
+    assert "Schema of both sides of union should match" in str(refused.value)
