@@ -268,7 +268,7 @@ def arithmetic(left: object, right: object, kind: str, symbol: str) -> Column:
         sides.append(Column(literal(side, call=f"a {symbol} calculation", in_condition=False),
                             type=literal_type(side)))
     left, right = sides
-    kind_of_both = shared_type([left._type, right._type])
+    kind_of_both = calculated_type([left._type, right._type])
     if kind == "Div" and type_family(kind_of_both) == "number":
         kind_of_both = "double"  # Hive's / gives a double, of two whole numbers too
     adds_up = left._adds_up and right._adds_up and kind != "Div"
@@ -312,10 +312,10 @@ def literal_type(value: object) -> str | None:
     return None
 
 
-def shared_type(types: list[str | None]) -> str | None:
-    """The one type values of `types` share, as Hive gives a CASE or a calculation of them:
-    whole numbers the widest of them, whole numbers and fractions a double, else their one type;
-    None when any is untold, or they share none."""
+def calculated_type(types: list[str | None]) -> str | None:
+    """The type Hive's +, -, * and / give values of `types`: whole numbers the widest of them,
+    whole numbers and fractions a double, else their one type; None when any is untold, or they
+    share none."""
     if not types or any(each is None for each in types):
         return None
     lowered = [each.strip().lower() for each in types]
@@ -341,6 +341,123 @@ def type_family(hive_type: str | None) -> str | None:
     if word in ("date", "timestamp", "boolean"):
         return word
     return None
+
+
+# Hive 3.1.3's number types by the rank it widens one to another in (TypeInfoUtils's
+# numericTypes): a decimal ranks below a float and a double.
+NUMBER_RANKS = ("tinyint", "smallint", "int", "bigint", "decimal", "float", "double")
+# The digits of each whole-number type, as Hive counts them to make it a decimal
+# (HiveDecimalUtils.getPrecisionForType), and the most digits a decimal holds.
+_WHOLE_DIGITS = {"tinyint": 3, "smallint": 5, "int": 10, "bigint": 19}
+_MOST_DIGITS = 38
+# The other names a Table reference may give a type, by the name Hive gives it.
+_TYPE_NAMES = {"integer": "int", "numeric": "decimal", "real": "float",
+               "double precision": "double"}
+
+
+def common_type(types: list[str | None], stacked: bool = False) -> str | None:
+    """The one type Hive 3.1.3 gives values of `types` together, as its FunctionRegistry works
+    it out: for a CASE's values, if_else's or COALESCE's (getCommonClass), numbers the widest
+    and a number or a day beside text text; or, when `stacked`, for a column of Statements
+    stacked with UNION ALL (getCommonClassForUnionAll), numbers the widest, a date beside a
+    timestamp a timestamp, but no number beside text. None when any type is untold, or when
+    Hive has none for them, as for a number and a date, or True or False and anything else."""
+    if not types or any(each is None for each in types):
+        return None
+    found = _hive_type_name(types[0])
+    for each in types[1:]:
+        found = _common_of_two(found, _hive_type_name(each), stacked)
+        if found is None:
+            return None
+    return found
+
+
+def _hive_type_name(hive_type: str) -> str:
+    """A type as Hive names it: in small letters, with no spaces, an integer an int."""
+    lowered = re.sub(r"\s*([(),])\s*", r"\1", hive_type.strip().lower())
+    word = _type_word(lowered)
+    if lowered in _TYPE_NAMES:
+        return _TYPE_NAMES[lowered]
+    if word in _TYPE_NAMES:
+        return _TYPE_NAMES[word] + lowered[len(word):]
+    return lowered
+
+
+def _type_word(hive_type: str) -> str:
+    """A type's name without its sizes: decimal for decimal(10,2), varchar for varchar(20)."""
+    word = re.match(r"[a-z_]+", hive_type)
+    return word.group(0) if word else ""
+
+
+def _type_group(hive_type: str) -> str | None:
+    """The group Hive puts a type in to find a common one: number, string, day (a date or a
+    timestamp) or boolean; None for any other, such as an array."""
+    word = _type_word(hive_type)
+    if word in NUMBER_RANKS:
+        return "number"
+    if word in STRING_TYPES:
+        return "string"
+    if word in ("date", "timestamp"):
+        return "day"
+    if word == "boolean":
+        return "boolean"
+    return None
+
+
+def _common_of_two(first: str, second: str, stacked: bool) -> str | None:
+    """The type Hive 3.1.3 gives two types together, as common_type says."""
+    if first == second:
+        return first
+    groups = {_type_group(first), _type_group(second)}
+    words = {_type_word(first), _type_word(second)}
+    if len(words) == 1 and words <= {"decimal", "varchar", "char"}:
+        return _widest_of_one_kind(first, second)
+    if len(groups) == 1:
+        return _common_of_one_group(first, second, groups.pop(), stacked)
+    if not stacked and groups in ({"string", "number"}, {"string", "day"}):
+        # The type of the text, as Hive turns the other into text.
+        return first if _type_group(first) == "string" else second
+    return None
+
+
+def _common_of_one_group(first: str, second: str, group: str | None,
+                         stacked: bool) -> str | None:
+    """The type Hive 3.1.3 gives two types of one group but not of one name: the wider of two
+    numbers, a timestamp of two days, a string of two texts; None for any other."""
+    if group == "number":
+        return _widest_number(first, second, stacked)
+    return {"day": "timestamp", "string": "string"}.get(group)
+
+
+def _widest_number(first: str, second: str, stacked: bool) -> str:
+    """The wider of two number types: the one of higher rank; for a CASE, a decimal beside a
+    whole number is a decimal wide enough for both."""
+    wider = max(first, second, key=lambda each: NUMBER_RANKS.index(_type_word(each)))
+    if stacked or _type_word(wider) != "decimal":
+        return wider
+    return _widest_of_one_kind(first, second)
+
+
+def _widest_of_one_kind(first: str, second: str) -> str:
+    """A decimal, varchar or char wide enough for both: a decimal with the whole digits and the
+    fraction digits of the wider of each, at most 38 in all; a varchar or char of the longer."""
+    if _type_word(first) in ("varchar", "char"):
+        lengths = [int(each) for each in re.findall(r"\d+", first + " " + second)]
+        return f"{_type_word(first)}({max(lengths)})"
+    (whole_digits, fraction_digits) = zip(*[_decimal_digits(first), _decimal_digits(second)])
+    whole, fraction = max(whole_digits), max(fraction_digits)
+    return (f"decimal({min(whole + fraction, _MOST_DIGITS)},"
+            f"{min(fraction, _MOST_DIGITS - whole)})")
+
+
+def _decimal_digits(hive_type: str) -> tuple[int, int]:
+    """A number type's whole digits and fraction digits, as Hive counts them for a decimal: a
+    decimal with no sizes is decimal(10,0)."""
+    if _type_word(hive_type) in _WHOLE_DIGITS:
+        return _WHOLE_DIGITS[_type_word(hive_type)], 0
+    sizes = [int(each) for each in re.findall(r"\d+", hive_type)] or [10]
+    digits, fraction = sizes[0], (sizes[1] if len(sizes) > 1 else 0)
+    return digits - fraction, fraction
 
 
 def _python_family(value: bool | int | float | decimal.Decimal | str | datetime.date) -> str:

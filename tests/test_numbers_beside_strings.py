@@ -4,9 +4,9 @@ Hive reads a string and a number as one number to compare them: `job_id = '3'` m
 row whose job_id is 3, and `dt = 20260911` the rows whose dt is '20260911'. So a comparison of
 a column with a value takes text that reads as a number beside a number column, and a number
 beside a string column, silently, and writes the value as given. Text that reads as no number,
-'one', stays refused: Hive reads it as NULL, which matches no row. A CASE's values, a Python
-step's and stacked columns stay of one kind, since there Hive picks one type for the whole
-column.
+'one', stays refused: Hive reads it as NULL, which matches no row. A Python step's values stay
+of one kind. A CASE's values and stacked columns get the one type Hive 3 gives them, as
+tests/test_hive_3_conversions.py holds (ticket 10).
 """
 
 from __future__ import annotations
@@ -26,10 +26,8 @@ from sqlglot_composer import (
     at_most,
     between,
     equals,
-    first_match,
     is_in,
     less_than,
-    mapped,
     more_than,
     not_equals,
     run_query,
@@ -104,10 +102,3 @@ def test_text_that_reads_as_no_number_beside_a_number_column_is_still_refused() 
 def test_a_value_of_another_kind_still_is_refused() -> None:
     with pytest.raises(TypeError, match="compares job_runs.job_id, a bigint column, with True"):
         equals(job_runs.job_id, True)
-
-
-def test_a_cases_values_stay_of_one_kind() -> None:
-    with pytest.raises(TypeError, match="gives values whose types don't mix"):
-        first_match([(equals(job_runs.job_id, 3), "1")], otherwise=0)
-    with pytest.raises(TypeError, match="gives keys whose types don't mix"):
-        mapped(job_runs.job_id, {3: "three", "4": "four"})

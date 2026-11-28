@@ -116,10 +116,12 @@ MISUSES = [
                  "value goes", id="first_match_condition_value"),
     pytest.param(lambda: first_match([(FAILED, "failed")], otherwise=FAILED), TypeError,
                  "as otherwise=, where a value goes", id="first_match_condition_otherwise"),
-    pytest.param(lambda: first_match([(FAILED, "failed"), (is_null(job_runs.status), 0)]),
-                 TypeError, 'gives values whose types don\'t mix: "failed", a string, and 0, '
+    # Toolbox 8.10, ticket 10: a CASE's values are refused only where Hive 3 has no one type for
+    # them, as for True beside a number; a number beside text is a string.
+    pytest.param(lambda: first_match([(FAILED, True), (is_null(job_runs.status), 0)]),
+                 TypeError, "gives values whose types don't mix: True, True or False, and 0, "
                  "a number", id="first_match_mixed"),
-    pytest.param(lambda: first_match([(FAILED, job_runs.duration_mins)], otherwise="none"),
+    pytest.param(lambda: first_match([(FAILED, job_runs.duration_mins)], otherwise=True),
                  TypeError, "job_runs.duration_mins, an int column",
                  id="first_match_mixed_else"),
     pytest.param(lambda: mapped(job_runs.status, {}), ValueError,
@@ -134,13 +136,14 @@ MISUSES = [
     pytest.param(lambda: mapped(job_runs.job_id, {"one": "nightly"}), TypeError,
                  "compares job_runs.job_id, a bigint column, with 'one'",
                  id="mapped_key_of_another_type"),
-    pytest.param(lambda: mapped(UNTYPED.code, {1: "one", "b": "bee"}), TypeError,
-                 "gives keys whose types don't mix: 1, a number, and \"b\", a string",
+    pytest.param(lambda: mapped(UNTYPED.code, {True: "on", "b": "bee"}), TypeError,
+                 "gives keys whose types don't mix: True, True or False, and \"b\", a string",
                  id="mapped_keys_mixed"),
     pytest.param(lambda: mapped(job_runs.status, {job_runs.status: "same"}), TypeError,
                  "was given job_runs.status as a key, where a value to look up goes",
                  id="mapped_column_key"),
-    pytest.param(lambda: mapped(job_runs.status, {"FAILED": "failed", "TEST": 0}), TypeError,
+    pytest.param(lambda: mapped(job_runs.status, {"FAILED": "failed", "TEST": False}),
+                 TypeError,
                  "gives values whose types don't mix", id="mapped_mixed"),
     pytest.param(lambda: mapped(job_runs.status, {"FAILED": FAILED}), TypeError,
                  "where a value goes", id="mapped_condition_value"),

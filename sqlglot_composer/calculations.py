@@ -18,15 +18,14 @@ from .refusals import (
 )
 from .shared import with_article
 from .tables import (
-    COMPARABLE_VALUES,
     FRACTIONS,
     WHOLE_NUMBERS,
     Column,
+    common_type,
     literal,
     literal_type,
     made_by,
     python_text,
-    shared_type,
     type_family,
     value_family,
 )
@@ -138,14 +137,23 @@ def aggregate_type(kind: str, read: str | None) -> str | None:
 
 
 def values_type(values: list[object]) -> str | None:
-    """The type a CASE's values share, its THENs and ELSE as the user gave them: a Python None,
-    a NULL, goes with any; None where a column's type is untold, or they share none."""
+    """The one type Hive 3.1.3 gives a CASE's values, its THENs and ELSE as the user gave them,
+    or a COALESCE's (tables.common_type): a Python None, a NULL, goes with any; None where a
+    column's type is untold, or Hive has none for them."""
     types = []
     for value in values:
         if value is None:
             continue
-        types.append(value._type if isinstance(value, Column) else literal_type(value))
-    return shared_type(types)
+        types.append(_value_type(value))
+    return common_type(types)
+
+
+def _value_type(value: object) -> str | None:
+    """The Hive type of a value given to a calculation: a column's, or a Python value's as the
+    Toolbox writes it."""
+    if isinstance(value, Column):
+        return value._type
+    return literal_type(value)
 
 
 # Why a value worked out over a Window doesn't add up again: guard_unsafe_regrouping's reason.
@@ -338,10 +346,11 @@ def first_match(
 
     It writes a whole if/else chain as one CASE, however many pairs it has. For one condition,
     if_else(...) is shorter; where every pair tests one column against a value, mapped(...)
-    reads plainer. Each value is a number, a string, a date, True or False, None or a column,
-    and all of them, otherwise= included, are of one kind, as a column's values are: numbers,
-    whole or not; text and dates, which Hive compares as text; or True and False. A string
-    beside a number is refused, as is a condition where a value goes.
+    reads plainer. Each value is a number, a string, a date, True or False, None or a column.
+    The CASE gives one column, of the one type Hive 3 makes of all its values, otherwise=
+    included: numbers the widest of them, a number or a date beside text text, as Hive turns 1
+    into '1'. Values Hive makes no one type of, a number beside a date, or True or False beside
+    anything else, are refused, as Hive refuses them, and so is a condition where a value goes.
     """
     call = "first_match(...)"
     if not isinstance(cases, list):
@@ -445,9 +454,11 @@ def mapped(column: Column,
     CASE COALESCE(job_runs.status, 'RUNNING') WHEN 'SUCCESS' THEN 'passed' WHEN 'FAILED' THEN 'failed' WHEN 'RUNNING' THEN 'still running' END
 
     It is first_match(...) for the chain that tests one column against a value in each pair,
-    written shorter. Each key is a value of the column's own type: a key it can't hold, such as
-    "one" for a bigint column, is refused, as equals(...) refuses it. The values are checked
-    as first_match's are: all one type, otherwise= included, and never a condition. A key
+    written shorter. Each key is compared with the column as equals(...) compares a value with
+    it: "3" for a bigint column is read as 3, and a key it can't be compared with, such as
+    "one" for a bigint column, is refused. The keys go together as first_match's values do, so
+    3 beside "4" is fine, and True beside "4" refused. The values are checked as first_match's
+    are: of one type Hive makes of them, otherwise= included, and never a condition. A key
     written twice in the dict is one key to Python, which keeps its last value.
     """  # noqa: E501 - its example's Hive is one line, as the Toolbox writes it
     call = f"mapped({python_text(column)}, ...)"
@@ -574,20 +585,21 @@ _FAMILY_WORDS = {"number": "a number", "string": "a string", "date": "a date",
 
 def _check_one_type(given: list[object], call: str, what: str,
                     otherwise: object = None) -> None:
-    """Refuse `what`, first_match's or mapped's values or mapped's keys, when two of them are of
-    types that can't stand in one column; one whose type isn't known, as NULL's, goes with any.
-    When `otherwise`, the otherwise= value, which `given` holds last, is one of the two, the fix
-    says it may be left out."""
+    """Refuse `what`, first_match's or mapped's values or mapped's keys, when Hive 3.1.3 has no
+    one type for them (tables.common_type), as for a number and a date; one whose type isn't
+    known, as NULL's, goes with any. When `otherwise`, the otherwise= value, which `given` holds
+    last, is one of the two, the fix says it may be left out."""
     known = []
     for place, value in enumerate(given):
-        family = value_family(value)
-        if family is not None:
-            known.append((place, value, family))
+        if value_family(value) is not None and _value_type(value) is not None:
+            known.append((place, value, value_family(value)))
     if len(known) < 2:
         return
     _, first, first_family = known[0]
+    together = _value_type(first)
     for place, value, family in known[1:]:
-        if family in COMPARABLE_VALUES[first_family]:
+        together = common_type([together, _value_type(value)])
+        if together is not None:
             continue
         fix = _MIXED_FIX[what]
         # Told apart by its place, since a pair's value may be the very same object.
@@ -603,19 +615,20 @@ def _check_one_type(given: list[object], call: str, what: str,
 
 # What to do instead, for values or for keys.
 _MIXED_FIX = {
-    "values": 'Give all the values one kind: all numbers, all text, or all True or False, such '
-    'as "1" in place of 1 beside text. Where one is a column, make the others its kind.',
-    "keys": "Give every key the type of the values the column holds: for a string column, "
-    '"1" in place of 1.',
+    "values": "Give the values kinds Hive makes one type of: numbers with numbers or text, "
+    "days with days or text, and True or False only with each other. Where one is a column, "
+    "make the others a kind that goes with it.",
+    "keys": "Give the keys kinds Hive makes one type of, with each other and with the column: "
+    "numbers with numbers or text, days with days or text, and True or False only with each "
+    "other.",
 }
-# Why values, or keys, of types that don't mix give a wrong answer.
+# Why values, or keys, Hive has no one type for are refused, ending in Hive 3's own words.
 _MIXED_WHY = {
-    "values": "A CASE gives back one column, of one type, so the warehouse would turn one into "
-    "the other's type: a row could quietly get NULL or a changed value, or the whole Statement "
-    "stop with an error.",
-    "keys": "Each key is compared with the column's value, so the warehouse would turn one "
-    "into the other's type: a row could quietly match the wrong key or none, or the whole "
-    "Statement stop with an error.",
+    "values": "A CASE gives back one column, of one type, and Hive has no one type for them, "
+    "so it refuses the Statement: \"The expressions after THEN should have the same type\".",
+    "keys": "Each key is compared with the column's value as one type, and Hive has no one "
+    "type for them, so it refuses the Statement: \"The expressions after WHEN should have the "
+    "same type with that after CASE\".",
 }
 
 
