@@ -21,11 +21,13 @@ from sqlglot_composer import (
     AS,
     FROM,
     GROUP_BY,
+    INSERT_OVERWRITE,
     SELECT,
     UNION_ALL,
     WHERE,
     Column,
     Statement,
+    Table,
     average_of,
     equals,
     fill_null,
@@ -34,6 +36,7 @@ from sqlglot_composer import (
     run_query,
     statement,
     sum_of,
+    to_hive,
 )
 
 FAILED = equals(job_runs.status, "FAILED")
@@ -116,7 +119,7 @@ def test_text_added_up_or_in_arithmetic_is_read_as_a_number_on_the_example_datab
 # --- 3. Text in arithmetic -------------------------------------------------------------------
 
 
-def test_text_that_reads_as_a_number_in_arithmetic_builds_as_a_double_written_as_given() -> None:
+def test_text_that_reads_as_a_number_in_arithmetic_is_a_double_written_as_given() -> None:
     plus = job_runs.job_id + "1"
     assert repr(plus) == "job_runs.job_id + '1'"
     assert plus._type == "double"
@@ -143,3 +146,15 @@ def test_text_that_reads_as_no_number_in_arithmetic_is_refused() -> None:
     said = str(refused.value)
     assert "+ was used with 'a'" in said
     assert "would read 'a', which isn't a number, as NULL" in said
+
+
+# --- 4. A number in a string partition's spec -----------------------------------------------
+
+
+def test_a_number_names_a_partition_of_a_string_partition_column() -> None:
+    # Hive writes PARTITION (dt=20260924) into the Partition dt=20260924, as text.
+    saved = Table("mart.saved", columns={"job_id": "bigint", "dt": "string"},
+                  partitioned_by=["dt"], location="/data/mart.db/saved")
+    write = statement(INSERT_OVERWRITE(saved, partition={"dt": 20260924}),
+                      SELECT(job_runs.job_id), FROM(job_runs), ONE_DAY)
+    assert "INSERT OVERWRITE TABLE mart.saved PARTITION(dt = 20260924)" in to_hive(write)

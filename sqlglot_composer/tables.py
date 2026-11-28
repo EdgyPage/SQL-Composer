@@ -497,8 +497,8 @@ def value_family(value: object) -> str | None:
 
 
 # For each column type family, the kinds of Python value of one kind with it: those that can
-# stand in one column, as first_match's values must, and that a value saved, or named as a
-# Partition, must be. A condition takes a number beside text too (_is_compared_as_numbers).
+# stand in one column, as a value saved must be. A condition takes a number beside text too
+# (_is_compared_as_numbers), and a Partition named by a value a number for a string column.
 COMPARABLE_VALUES = {
     "number": {"number"},
     "string": {"string", "date", "timestamp"},
@@ -509,14 +509,20 @@ COMPARABLE_VALUES = {
 
 
 def _check_type(value: bool | int | float | decimal.Decimal | str | datetime.date,
-                column: Column | None, call: str, in_condition: bool) -> None:
+                column: Column | None, call: str, use: str) -> None:
     """Refuse a value of a kind its column can't be compared with, or, outside a condition,
-    can't hold. In a condition Hive compares a number and text as two numbers, as in job_id =
-    '3', so those pass, but for text that reads as no number, which matches no row."""
+    can't hold. `use` is "condition" for a value a condition compares the column with,
+    "partition" for one that names a Partition of it, else "value". In a condition Hive
+    compares a number and text as two numbers, as in job_id = '3', so those pass, but for
+    text that reads as no number, which matches no row. A number names a Partition of a string
+    column, as Hive writes PARTITION (dt=20260924) as the text 20260924."""
     family = type_family(column._type) if column is not None else None
     if family is None or _python_family(value) in COMPARABLE_VALUES[family]:
         return
+    in_condition = use == "condition"
     if in_condition and _is_compared_as_numbers(value, family):
+        return
+    if use == "partition" and family == "string" and _python_family(value) == "number":
         return
     why = ("The warehouse would convert one side to the other's type, so the comparison "
            "could quietly match nothing or the wrong rows, or stop with an error.")
@@ -584,8 +590,10 @@ def _python_value(value: object) -> object:
 
 
 def literal(value: object, *, call: str, column: Column | None = None,
-            position: str = "the value", in_condition: bool = True) -> Node:
-    """Turn a Python value into a Hive literal. The only way a value enters a Statement."""
+            position: str = "the value", in_condition: bool = True,
+            names_a_partition: bool = False) -> Node:
+    """Turn a Python value into a Hive literal. The only way a value enters a Statement.
+    `names_a_partition` says the value names a Partition of `column`."""
     if isinstance(value, Column):
         return value._tree.copy()
     value = _python_value(value)
@@ -600,7 +608,12 @@ def literal(value: object, *, call: str, column: Column | None = None,
             fix="For several values use is_in(column, [...]); for a column pass the column.",
             given=value, call=call,
         )
-    _check_type(value, column, call, in_condition)
+    use = "value"
+    if names_a_partition:
+        use = "partition"
+    elif in_condition:
+        use = "condition"
+    _check_type(value, column, call, use)
     if isinstance(value, bool):
         return Node("Boolean", this=value)
     if isinstance(value, str):
@@ -2285,7 +2298,8 @@ def _partition_literal(t: Table, name: str, value: object, call: str, left_out: 
             error=ValueError,
         )
     return literal(value, call=f"{call}({t._alias}, partition=...)", column=t._column(name),
-                   position=f"the value of {name}", in_condition=False)
+                   position=f"the value of {name}", in_condition=False,
+                   names_a_partition=True)
 
 
 # Types people often write for one create_table takes, and the one to write instead.

@@ -1077,3 +1077,17 @@ def test_text_in_arithmetic_converts_as_hive_reads_it(started: Path) -> None:
     assert list(found["plus"]) == [4.0]
     assert list(found["four"]) == [4.0]
     assert "r.job_id + '1'" in to_hive(project.load("mart_dev.script").preview())
+
+
+def test_a_number_naming_a_string_partition_converts_and_is_written(started: Path) -> None:
+    # Hive writes PARTITION (dt=20260924) of a string dt as the text 20260924.
+    dev = "mart_dev.daily_ops_reports"
+    convert_script(started, "CREATE TABLE IF NOT EXISTS ops_reports.daily (job_id BIGINT)\n"
+                            "PARTITIONED BY (dt STRING);\n"
+                            "INSERT OVERWRITE TABLE ops_reports.daily PARTITION (dt=20260911)\n"
+                            "SELECT c.job_id FROM ops.region_costs c WHERE c.dt = '20260911';\n")
+    assert "refused" not in checklist(started, dev)
+    project.write_decisions({dev: {"location": "/data/dev/daily"}})
+    assert "PARTITION(dt = 20260911)" in to_hive(project.load(dev).write())
+    said = project.run_tables(tables=[dev], execute=example_database.execute)
+    assert "Wrote 1 table" in repr(said)
