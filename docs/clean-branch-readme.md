@@ -117,8 +117,10 @@ connect(conn)
 ```
 
 If your team keeps its connection in a file outside the Project, such as a file
-team_connection.py, then write these lines in place of the line `# connect(your_connection)`,
-each on a line of its own: they put that file's folder on Python's path, then import it.
+team_connection.py, then write these lines in place of the line `# connect(your_connection)`:
+they put that file's folder on Python's path, then import it. Keep each on a line of its own,
+with no `#` before it: a line pasted at the end of a line that starts with `#` is part of that
+comment, and never runs.
 
 ```python
 sys.path.append("C:/work/connections")  # the folder team_connection.py is in
@@ -127,7 +129,11 @@ connect(conn)
 ```
 
 Until a notebook connects, `query` and `execute` refuse: "No connection: call connect(...)
-first".
+first". A Project action that sends a DESCRIBE for you, such as `project.convert(...)`, refuses
+too, writing no file: "project.convert(...) wrote nothing: this notebook hasn't connected to
+the warehouse yet". Either way, fill in this notebook's `connect(...)` line and run its setup
+cell. If it is filled in already, run the setup cell again: a restarted kernel forgets the
+connection, and one given in another notebook isn't this one's.
 
 Two rules hold for every call on this page:
 
