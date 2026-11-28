@@ -217,14 +217,20 @@ def equals(column: Column,
     job_runs.status = 1
 
     Text beside a number column is read as a number, so equals(job_runs.job_id, "3") is fine.
-    Two such compares Hive 3 refuses, at the warehouse's default settings, and so does the
+    Three such compares Hive 3 refuses, at the warehouse's default settings, and so does the
     Toolbox, since Hive 3 would compare both sides as doubles, and a bigint can lose its last
     digits as a double:
 
     - a bigint column with text that isn't written as a whole number, such as "2.5" or "3.0":
-      pass the number itself, as in equals(job_runs.job_id, 3);
+      pass the number itself, as in equals(job_runs.job_id, 3). This is for a bigint column
+      only: beside an int column, such as job_runs.duration_mins, a double holds every value
+      exactly, so equals(job_runs.duration_mins, "2.5") runs, and matches no row;
     - a string column with a whole number bigger than an int holds, 2147483647 (about 2.1
-      billion), such as 10000000000: pass it as text, "10000000000".
+      billion), such as 10000000000: pass it as text, "10000000000";
+    - a bigint column with a string column, as in equals(job_runs.job_id, job_runs.status):
+      where the text column holds whole numbers, turn it into a bigint with a CAST, written
+      by hand, as in unchecked_condition("{number} = CAST({text} AS BIGINT)",
+      number=job_runs.job_id, text=job_runs.status).
 
     To find missing values use
     is_null(column): equals(column, None) is refused, because in SQL nothing equals NULL.
