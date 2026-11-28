@@ -35,6 +35,7 @@ from .shared import (
     python_literal,
     split_table_name,
     whole_number_read_from,
+    with_article,
 )
 from .writing import hive_text, readable_text
 from .refusals import (
@@ -526,21 +527,39 @@ def _check_type(value: bool | int | float | decimal.Decimal | str | datetime.dat
     in_condition = use in ("equals", "comparison", "condition")
     if use in ("equals", "comparison") and _is_unsafe_compare(value, column, use):
         _refuse_unsafe_compare(value, column, call)
-    if in_condition and _is_compared_as_numbers(value, family):
+    made_false = use == "equals" and _is_made_false(value, column._type)
+    if in_condition and not made_false and _is_compared_as_numbers(value, family):
         return
     if use == "partition" and family == "string" and _python_family(value) == "number":
         return
     why = ("The warehouse would convert one side to the other's type, so the comparison "
            "could quietly match nothing or the wrong rows, or stop with an error.")
-    if in_condition and family == "number" and isinstance(value, str):
+    fix = f"Pass a value of the column's own type, such as {_example_of(family)}."
+    if made_false:
+        why = (f"Hive 3 turns text compared with a whole-number column into a whole number. "
+               f"It can't turn {value!r} into one, because of its spaces, and it makes an = "
+               "with such text false, so the comparison would match no row.")
+        fix = f"Write the number without its spaces: {value.strip()}."
+    elif in_condition and family == "number" and isinstance(value, str):
         why = ("Hive compares text with a number by reading the text as a number, and would "
                f"read {value!r}, which isn't a number, as NULL, so the comparison would "
                "match no row.")
     refuse(
-        what=f"{call} compares {column!r}, a {column._type} column, with {value!r}.",
+        what=f"{call} compares {column!r}, {with_article(column._type)} column, with "
+        f"{value!r}.",
         why=why,
-        fix=f"Pass a value of the column's own type, such as {_example_of(family)}.",
+        fix=fix,
     )
+
+
+def _is_made_false(value: bool | int | float | decimal.Decimal | str | datetime.date,
+                   hive_type: str | None) -> bool:
+    """Whether Hive 3.1.3 makes an = of a whole-number column with the value false before it
+    compares the two (TypeCheckProcFactory): text that reads as a number, but that it can't
+    turn into a whole number and that is no number as Java writes one, such as ' 3'."""
+    return (_hive_type_name(hive_type or "") in WHOLE_NUMBERS and isinstance(value, str)
+            and number_read_from(value) is not None
+            and whole_number_read_from(value) is None and not is_written_as_a_number(value))
 
 
 # Why Hive 3.1.3 refuses a bigint compared with text, ending in its own words
