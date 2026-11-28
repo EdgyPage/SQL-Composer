@@ -34,6 +34,7 @@ from .shared import counted
 from .tables import (
     Column,
     Table,
+    common_type,
     is_unchecked,
     made_by,
     python_text,
@@ -312,8 +313,9 @@ def _check_names(call: str, branches: list[Statement]) -> None:
 
 
 def _check_types(call: str, branches: list[Statement]) -> None:
-    """Refuse a column whose type is a number in one Statement and text in another, and the
-    like: the types of each name must be of one kind wherever they are known."""
+    """Refuse a column Hive 3.1.3 has no one type for once stacked, as for a number in one
+    Statement and text in another (tables.common_type, stacked); a type that isn't known goes
+    with any."""
     known = {}  # each name's first known type, and the place of the Statement it is from
     for position, s in enumerate(branches, start=1):
         for column, name in s._outputs:
@@ -321,35 +323,37 @@ def _check_types(call: str, branches: list[Statement]) -> None:
             if not type_family(theirs):
                 continue
             mine, where = known.setdefault(name, (theirs, position))
-            if type_family(mine) != type_family(theirs):
+            if common_type([mine, theirs], stacked=True) is None:
                 refuse(
                     what=f"{call}(...): {name} is {mine} in its {nth(where)} Statement and "
                     f"{theirs} in its {nth(position)}.",
-                    why="Stacked, they are one column, so Hive would turn one into the other "
-                    "type, or refuse the Statement.",
-                    fix=f"Return {name} as the same kind of value from each Statement: a "
-                    "number with a number, text with text, a day with a day.",
+                    why="Stacked, they are one column, of one type, and Hive has none for "
+                    "them, so it refuses the Statement: \"Schema of both sides of union should "
+                    "match\".",
+                    fix=f"Return {name} as a kind of value Hive stacks from each Statement: "
+                    "numbers with numbers, text with text, days with days.",
                     error=ValueError,
                 )
 
 
 def _stacked_column(name: str, branches: list[Statement]) -> Column:
-    """A Stack's output column: its type the first one known, and it adds up only if it adds
-    up in every Statement."""
+    """A Stack's output column: its type the one Hive 3.1.3 makes of the types known in each
+    Statement, as an int and a bigint make a bigint, and it adds up only if it adds up in every
+    Statement."""
     columns = []
     for branch in branches:
         columns += [column for column, own in branch._outputs if own == name]
-    known = None
-    for column in columns:
-        if column._type:
-            known = column._type
-            break
+    known = [column._type for column in columns if column._type]
+    stacked_type = common_type(known, stacked=True)
+    if stacked_type is None and known:
+        # A type common_type doesn't work out, such as an array's, is the first one known.
+        stacked_type = known[0]
     because = None
     for column in columns:
         if not column._adds_up:
             because = column._not_adding_up_because
             break
-    return Column(Node("Column", name=name), name=name, type=known,
+    return Column(Node("Column", name=name), name=name, type=stacked_type,
                   adds_up=all(column._adds_up for column in columns),
                   not_adding_up_because=because)
 

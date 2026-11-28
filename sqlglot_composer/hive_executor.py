@@ -129,6 +129,32 @@ _HIVE_COMPARISONS: dict[str, Callable[..., object]] = {
     for name in ("EQ", "NEQ", "GT", "GTE", "LT", "LTE", "BETWEEN", "IN")}
 
 
+def _calculated_as_hive_calculates(calculate: Callable[..., object]) -> Callable[..., object]:
+    """One of the executor's +, -, *, / and %, made to calculate as Hive 3 does (Toolbox 8.10,
+    ticket 10): it reads text as a number, a double, or as NULL where it reads as none, as '2'
+    + 1 is 3.0 in Hive. Python's own + would join two texts, or stop at text and a number."""
+    def calculated(*values: object) -> object:
+        return calculate(*(_number_or_value(value) for value in values))
+    return calculated
+
+
+def _added_up_as_hive_adds_up(add_up: Callable[[list[object]], object]
+                              ) -> Callable[[list[object]], object]:
+    """The executor's SUM or AVG, made to add up as Hive 3 does (Toolbox 8.10, ticket 10): it
+    reads each text as a number, a double, or as NULL where it reads as none."""
+    def added_up(values: list[object]) -> object:
+        return add_up([_number_or_value(value) for value in values])
+    return added_up
+
+
+# The executor's arithmetic and its SUM and AVG, by its name for each, each reading text as a
+# number as Hive does: taught to it each time it runs.
+_HIVE_ARITHMETIC: dict[str, Callable[..., object]] = {
+    **{name: _calculated_as_hive_calculates(env.ENV[name])
+       for name in ("ADD", "SUB", "MUL", "DIV", "MOD")},
+    **{name: _added_up_as_hive_adds_up(env.ENV[name]) for name in ("SUM", "AVG")}}
+
+
 def run_on_executor(tree: exp.Expression, schema: dict[str, dict[str, dict[str, str]]],
                     rows: dict[str, dict[str, list[dict[str, object]]]],
                     functions: dict[str, Callable[..., object]]
@@ -147,6 +173,7 @@ def run_on_executor(tree: exp.Expression, schema: dict[str, dict[str, dict[str, 
         # are told apart.
         tree = _stacked_reads_told_apart(_work_out_grouping_sets(tree), schema)
         with _joined_tables_kept_apart(), _functions_taught({**_HIVE_COMPARISONS,
+                                                             **_HIVE_ARITHMETIC,
                                                              **functions}):
             def run(query: exp.Expression) -> executed.Table:
                 spelled_out = _make_casts_plain(_spell_out_cases(_spell_out_likes(query)))

@@ -119,9 +119,9 @@ def _aggregate_column(name: str, kind: str, column: object, where: object, *,
 
 def aggregate_type(kind: str, read: str | None) -> str | None:
     """The Hive type an aggregate of `kind` gives, by the type of the column it reads: a count a
-    bigint whatever it reads; a sum a bigint of whole numbers, a double of fractions; an average
-    a double; a smallest or largest value its column's type; None where what it reads doesn't
-    tell."""
+    bigint whatever it reads; a sum a bigint of whole numbers, a double of fractions or of text,
+    which Hive 3 reads as numbers; an average a double; a smallest or largest value its column's
+    type; None where what it reads doesn't tell."""
     if kind == "Count":
         return "bigint"
     if read is None:
@@ -129,7 +129,8 @@ def aggregate_type(kind: str, read: str | None) -> str | None:
     read = read.strip().lower()
     if kind == "Sum" and read in WHOLE_NUMBERS:
         return "bigint"
-    if kind in ("Sum", "Avg") and read in WHOLE_NUMBERS + FRACTIONS:
+    is_text = type_family(read) == "string"
+    if kind in ("Sum", "Avg") and (read in WHOLE_NUMBERS + FRACTIONS or is_text):
         return "double"
     if kind in ("Min", "Max"):
         return read
@@ -646,14 +647,23 @@ def fill_null(column: Column, value: Column | str | int | float | datetime.date)
 
     >>> fill_null(job_runs.status, "RUNNING")
     COALESCE(job_runs.status, 'RUNNING')
+
+    Its type is the one Hive 3 makes of the column's and the value's, as for a CASE's values:
+    fill_null(job_runs.job_id, "none") is a string column, since Hive turns each number into
+    text to give back one column.
     """
     call = f"fill_null({python_text(column)}, ...)"
     column = need_column(column, call)
     other = _as_column(value, call)
+    kind = values_type([value])
+    if column._type is not None:
+        # Where Hive has no one type, as for True and a number, it refuses the COALESCE; until
+        # the Toolbox refuses it too, the column's own type is kept.
+        kind = values_type([column, value]) or column._type
     return Column(
         made_by(Node("Coalesce", this=column._tree.copy(), expressions=[other._tree.copy()]),
                 "fill_null", column, value),
-        type=column._type or values_type([value]),
+        type=kind,
         adds_up=column._adds_up,
         not_adding_up_because=column._not_adding_up_because,
     )

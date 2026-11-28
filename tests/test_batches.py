@@ -1039,3 +1039,25 @@ def test_a_case_of_a_number_and_text_converts_as_a_string_column(started: Path) 
         "FROM ops.job_runs r WHERE r.dt = '2026-09-24'")
     assert typed(said, "label") == "string"
     assert typed(said, "keyed") == "string"
+
+
+def test_a_coalesce_and_text_added_up_convert_with_the_types_hive_gives(started: Path) -> None:
+    # A bigint column made of COALESCE(job_id, 'x') would turn 'x' into NULL, and one of
+    # NVL(job_id, 2.5) 2.5 into 2.
+    said = converted_written_and_compared(
+        started, "SELECT c.dt, COALESCE(MAX(c.job_id), 'x') AS filled,\n"
+        "  NVL(MAX(c.job_id), 2.5) AS halved, MAX(c.dt) + 1 AS next_day,\n"
+        "  SUM(c.dt) AS added, AVG(c.dt) AS averaged\n"
+        "FROM ops.region_costs c WHERE c.dt = '20260911' GROUP BY c.dt")
+    assert typed(said, "filled") == "string"
+    assert typed(said, "halved") == "double"
+    assert typed(said, "next_day") == "double"
+    assert typed(said, "added") == "double"
+    assert typed(said, "averaged") == "double"
+
+
+def test_an_int_stacked_on_a_bigint_converts_as_a_bigint(started: Path) -> None:
+    said = converted_written_and_compared(
+        started, "SELECT r.duration_mins AS n FROM ops.job_runs r WHERE r.dt = '2026-09-24'\n"
+        "UNION ALL\nSELECT r.job_id AS n FROM ops.job_runs r WHERE r.dt = '2026-09-23'")
+    assert typed(said, "n") == "bigint"

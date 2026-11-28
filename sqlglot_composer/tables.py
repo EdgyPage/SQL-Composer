@@ -314,11 +314,14 @@ def literal_type(value: object) -> str | None:
 
 def calculated_type(types: list[str | None]) -> str | None:
     """The type Hive's +, -, * and / give values of `types`: whole numbers the widest of them,
-    whole numbers and fractions a double, else their one type; None when any is untold, or they
-    share none."""
+    whole numbers and fractions a double, and text, which Hive 3 reads as a number, a double
+    (GenericUDFBaseNumeric); else their one type; None when any is untold, or they share
+    none."""
     if not types or any(each is None for each in types):
         return None
     lowered = [each.strip().lower() for each in types]
+    if any(type_family(each) == "string" for each in lowered):
+        return "double"
     if all(each in WHOLE_NUMBERS for each in lowered):
         return max(lowered, key=WHOLE_NUMBERS.index)
     if all(each in WHOLE_NUMBERS + FRACTIONS for each in lowered):

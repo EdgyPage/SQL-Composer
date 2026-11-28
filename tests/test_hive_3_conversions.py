@@ -11,17 +11,38 @@ Hive refuses it.
 from __future__ import annotations
 
 import datetime
+from collections.abc import Callable
 
 import pytest
 
-from example_database import job_runs
+import example_database
+from example_database import job_runs, region_costs
 from sqlglot_composer import (
+    AS,
+    FROM,
+    GROUP_BY,
+    SELECT,
+    UNION_ALL,
+    WHERE,
+    Column,
+    Statement,
+    average_of,
     equals,
+    fill_null,
     first_match,
     mapped,
+    run_query,
+    statement,
+    sum_of,
 )
 
 FAILED = equals(job_runs.status, "FAILED")
+ONE_DAY = WHERE(equals(job_runs.dt, "2026-09-24"))
+
+
+def output_types(s: Statement) -> dict[str, str | None]:
+    """Each column a Statement gives, and its type."""
+    return {name: column._type for column, name in s._outputs}
 
 
 # --- 1. A CASE whose values mix a number and text -------------------------------------------
@@ -54,3 +75,39 @@ def test_a_case_of_values_hive_gives_no_one_type_is_refused(
     said = str(refused.value)
     assert named in said
     assert "Hive has no one type for them" in said
+
+
+# --- 2. Types Hive 3 gives, where the Toolbox wrote another silently -------------------------
+
+
+@pytest.mark.parametrize(("calculation", "kind"), [
+    (lambda: fill_null(job_runs.job_id, "x"), "string"),
+    (lambda: fill_null(job_runs.job_id, 2.5), "double"),
+    (lambda: fill_null(job_runs.duration_mins, job_runs.job_id), "bigint"),
+    (lambda: job_runs.status + 1, "double"),
+    (lambda: sum_of(job_runs.status), "double"),
+    (lambda: average_of(job_runs.status), "double"),
+], ids=["coalesce_of_a_bigint_and_text", "coalesce_of_a_bigint_and_a_fraction",
+        "coalesce_of_an_int_and_a_bigint", "a_string_column_plus_a_number",
+        "the_sum_of_a_string_column", "the_average_of_a_string_column"])
+def test_a_calculation_gets_the_type_hive_3_gives_it(calculation: Callable[[], Column],
+                                                     kind: str) -> None:
+    # A dev table made with any other type turns 'x' into NULL, or 2.5 into 2.
+    assert calculation()._type == kind
+
+
+def test_a_column_stacked_from_an_int_and_a_bigint_is_a_bigint() -> None:
+    stacked = UNION_ALL(
+        statement(SELECT(AS(job_runs.duration_mins, "n")), FROM(job_runs), ONE_DAY),
+        statement(SELECT(AS(job_runs.job_id, "n")), FROM(job_runs), ONE_DAY))
+    assert output_types(stacked) == {"n": "bigint"}
+
+
+def test_text_added_up_or_in_arithmetic_is_read_as_a_number_on_the_example_database() -> None:
+    found = run_query(statement(
+        SELECT(region_costs.dt, AS(region_costs.dt + 1, "next"),
+               AS(sum_of(region_costs.dt), "total")),
+        FROM(region_costs), WHERE(equals(region_costs.dt, "20260911")),
+        GROUP_BY(region_costs.dt)), example_database.query)
+    assert list(found["next"]) == [20260912.0]
+    assert list(found["total"]) == [20260911.0 * 3]
