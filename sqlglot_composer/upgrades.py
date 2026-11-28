@@ -885,15 +885,28 @@ def _workflow_notebook_now(upgrade: Upgrade, workflow: Workflow
     return path.relative_to(upgrade.root).as_posix(), cells
 
 
+# The comment above a setup cell's line to fill in, as 8.6 to 8.9 wrote it, its lines of code
+# indented under their #, which 8.10 writes from their # (the beginner reader of W11's fixes).
+CONNECT_COMMENT_8_6 = """
+# Your connection to the warehouse. Each notebook runs on its own, so each connects here, at
+# its top, before it calls query or execute: write yours in the line below and delete its #,
+# such as connect(your_library.connect(...)). A connection kept in a file outside the Project,
+# such as team_connection.py, is imported by these lines, written in that line's place:
+#     sys.path.append("C:/work/connections")  # the folder team_connection.py is in
+#     from team_connection import conn
+#     connect(conn)
+"""
+
+
 def _connection_given(path: Path) -> str | None:
     """The lines a notebook's setup cell gives its connection with, in place of its line to
-    fill in, under the comment 8.6 writes above it: None where there is no such comment, or
-    the line is still to fill in."""
-    above = CONNECT_LINES.removesuffix(CONNECT_PLACEHOLDER)
-    for kind, text in read_cells_if_readable(path) or []:
-        if kind == "code" and above in text:
-            lines = text.split(above, 1)[1].strip("\n")
-            return None if lines in ("", CONNECT_PLACEHOLDER) else lines
+    fill in, under the comment 8.10 writes above it, or 8.6's: None where there is no such
+    comment, or the line is still to fill in."""
+    for above in (CONNECT_LINES.removesuffix(CONNECT_PLACEHOLDER), CONNECT_COMMENT_8_6):
+        for kind, text in read_cells_if_readable(path) or []:
+            if kind == "code" and above in text:
+                lines = text.split(above, 1)[1].strip("\n")
+                return None if lines in ("", CONNECT_PLACEHOLDER) else lines
     return None
 
 
@@ -2493,7 +2506,9 @@ def to_8_10(upgrade: Upgrade) -> None:
     admin/check_project.ipynb gains its cell that connects, given the connection the
     Project's other notebooks give, and project.check(query=query), which warns of a History
     table short of the days its Seed loads; its text cell is 8.10's. Each notebook's setup cell
-    ends in a newline, but a Scheduled run's, which the Upgrade leaves as it is. A prod copy's
+    ends in a newline, and its comment, and each Template's, offers each line of code from its
+    #, so one whose # is deleted runs; but a Scheduled run's, which the Upgrade leaves as it
+    is. A prod copy's
     record, and
     an open batch's, follow each file this step changed that was still as promote or convert
     wrote it. Last, the Lineage state is recorded as the Upgrade's. It needs no connection and
@@ -2506,29 +2521,42 @@ def to_8_10(upgrade: Upgrade) -> None:
     _write_checklists_again(upgrade)
     _write_workflow_notebooks_again(upgrade)
     _write_check_project_as_8_10(upgrade)
-    _end_each_setup_cell_in_a_newline(upgrade)
+    _write_each_setup_cell_as_8_10(upgrade)
     _rehash_records(upgrade, hashes)
     _rehash_promoted_code(upgrade, promoted)
     _record_the_lineage_state(upgrade)
 
 
-def _end_each_setup_cell_in_a_newline(upgrade: Upgrade) -> None:
-    """End each notebook's setup cell, the code cell importing from warehouse, in a newline, as
-    8.10 writes it, so a line you write at its end is a line of its own (usability run W11):
-    each notebook outside the Toolbox's folder, admin/removed/ and scheduled_runs/, whose
-    notebooks the Upgrade leaves as they are. Each other cell, and each output, is kept."""
+def _write_each_setup_cell_as_8_10(upgrade: Upgrade) -> None:
+    """Write each notebook's setup cell, the code cell importing from warehouse, as 8.10 does
+    (usability run W11, and the beginner reader of its fixes): the comment above its line to
+    fill in as 8.10 writes it, each line of code it offers starting at its #, so one whose #
+    is deleted runs, and the cell ending in a newline, so a line you write at its end is a line
+    of its own. The connection you gave under the comment is kept, as is each other cell, and
+    each output. Each notebook outside the Toolbox's folder, admin/removed/ and
+    scheduled_runs/, whose notebooks the Upgrade leaves as they are; and each Template in
+    admin/templates/, whose comment alone is written again."""
+    comment = CONNECT_LINES.removesuffix(CONNECT_PLACEHOLDER)
     for path in _searched_files(upgrade.root):
         relative = path.relative_to(upgrade.root).as_posix()
+        if relative.startswith("admin/templates/"):
+            text = path.read_text(encoding="utf-8")
+            if CONNECT_COMMENT_8_6 in text:
+                upgrade.rewrite(relative, text.replace(CONNECT_COMMENT_8_6, comment),
+                                f"wrote the comment above connect(...) in {relative} as 8.10 "
+                                "does: each line of code it offers runs once its # is deleted")
         if path.suffix != ".ipynb" or relative.startswith("scheduled_runs/"):
             continue
         texts = {}
         for number, (kind, text) in enumerate(read_cells_if_readable(path) or [], 1):
-            written = cell_as_written(kind, text)[1]
+            written = cell_as_written(kind, text.replace(CONNECT_COMMENT_8_6, comment))[1]
             if written != text:
                 texts[number] = written
         if texts:
-            upgrade.rewrite_cells(relative, texts, f"ended the setup cell of {relative} in a "
-                                  "newline, so a line written at its end is a line of its own")
+            upgrade.rewrite_cells(relative, texts, f"wrote the setup cell of {relative} as "
+                                  "8.10 does: each line of code its comment offers runs once "
+                                  "its # is deleted, and a line written at its end is a line "
+                                  "of its own")
 
 
 def _saved_tables_with_references(root: Path) -> list[str]:

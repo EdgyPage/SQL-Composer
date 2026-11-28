@@ -24,15 +24,20 @@ from __future__ import annotations
 # Example projects, on dev, fill it in with dev's Example database.
 CONNECT_PLACEHOLDER = "# connect(your_connection)"
 # What a notebook's setup cell holds under its import from warehouse, in every notebook the
-# Toolbox writes that reaches the warehouse: the comment, then the line to fill in.
+# Toolbox writes that reaches the warehouse: the comment, then the line to fill in. Each line
+# of code it offers starts at its #, so one whose # is deleted runs as it is, with no indent
+# for Python to refuse (the beginner reader of W11's fixes, 2026-11-28).
 CONNECT_LINES = f'''
 # Your connection to the warehouse. Each notebook runs on its own, so each connects here, at
-# its top, before it calls query or execute: write yours in the line below and delete its #,
-# such as connect(your_library.connect(...)). A connection kept in a file outside the Project,
-# such as team_connection.py, is imported by these lines, written in that line's place:
-#     sys.path.append("C:/work/connections")  # the folder team_connection.py is in
-#     from team_connection import conn
-#     connect(conn)
+# its top, before it calls query or execute: on the line connect(your_connection) under this
+# comment, delete the # and the space after it, and write your connection in its brackets, as
+# connect(your_library.connect(...)). Write each line of yours on a line of its own: a line
+# pasted at the end of a line that starts with # is part of that comment, and never runs.
+# A connection kept in a file outside the Project, such as team_connection.py, is imported
+# by these three lines, written in that line's place, each with its # deleted:
+#sys.path.append("C:/work/connections")  # the folder team_connection.py is in
+#from team_connection import conn
+#connect(conn)
 {CONNECT_PLACEHOLDER}'''
 
 # The code cells every Table notebook Template ends with, after its try-it cell: its lineage,

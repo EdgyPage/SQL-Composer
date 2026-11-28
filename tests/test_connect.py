@@ -209,6 +209,24 @@ def test_each_setup_cell_the_toolbox_writes_ends_in_a_newline(
             assert "connect(conn)" in pasted.split("\n"), path
 
 
+def test_each_line_the_setup_cells_comment_offers_runs_once_its_hash_is_deleted() -> None:
+    # The beginner reader of W11's fixes (2026-11-28): the team_connection lines were written
+    # "#     sys.path.append(...)", so a line whose # alone was deleted was indented, and Python
+    # refused it. Each line of code the comment offers starts at its #, with no space after.
+    templates = toolbox_module("project_templates")
+    lines = templates.CONNECT_LINES.split("\n")
+    offered = [line.removeprefix("#") for line in lines if re.match(r"#\S", line)]
+    assert offered == [
+        'sys.path.append("C:/work/connections")  # the folder team_connection.py is in',
+        "from team_connection import conn", "connect(conn)"]
+    ast.parse("\n".join(offered))  # an indented line would raise IndentationError here
+    assert not [line for line in lines if re.match(r"#\s{2,}\S", line)]
+    # And it says why each line of yours goes on a line of its own.
+    said = " ".join(line.removeprefix("# ") for line in lines if line.startswith("# "))
+    assert ("a line pasted at the end of a line that starts with # is part of that comment, "
+            "and never runs.") in said
+
+
 def test_each_table_notebook_template_connects_at_its_top() -> None:
     templates = toolbox_module("project_templates")
     for name, text in templates.TEMPLATES.items():
