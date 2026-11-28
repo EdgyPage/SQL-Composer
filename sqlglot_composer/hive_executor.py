@@ -31,7 +31,13 @@ from sqlglot.executor import table as executed
 from sqlglot.optimizer.scope import traverse_scope
 
 from .shared import is_written_as_a_number, number_read_from, whole_number_read_from
-from .writing import executed_hive, optimized_hive, qualified_hive, sql_text
+from .writing import (
+    executed_hive,
+    optimized_hive,
+    qualified_hive,
+    replace_text_in_arithmetic,
+    sql_text,
+)
 
 # The database the tables made while windows are worked out are held in, apart from any the
 # query reads.
@@ -126,7 +132,7 @@ def _number_or_value(value: object) -> object:
 _TEXT_AND_NUMBER_EQUAL = _compared_as_hive_compares(env.ENV["EQ"])
 
 
-def _equals_as_hive_3_makes_it(this: object, other: object) -> object:
+def _hive_3_equality(this: object, other: object) -> object:
     """The executor's =, as Hive 3 makes it of text and a whole number (TypeCheckProcFactory,
     Toolbox 8.10, ticket 10): text Hive can't narrow to the number's type, and that is no
     number as Java writes one, such as ' 30', is false; the rest compare as the others do."""
@@ -143,10 +149,10 @@ def _equals_as_hive_3_makes_it(this: object, other: object) -> object:
 _HIVE_COMPARISONS: dict[str, Callable[..., object]] = {
     **{name: _compared_as_hive_compares(env.ENV[name])
        for name in ("NEQ", "GT", "GTE", "LT", "LTE", "BETWEEN", "IN")},
-    "EQ": _equals_as_hive_3_makes_it}
+    "EQ": _hive_3_equality}
 
 
-def _calculated_as_hive_calculates(calculate: Callable[..., object]) -> Callable[..., object]:
+def _hive_calculation_of(calculate: Callable[..., object]) -> Callable[..., object]:
     """One of the executor's +, -, *, / and %, made to calculate as Hive 3 does (Toolbox 8.10,
     ticket 10): it reads text as a number, a double, or as NULL where it reads as none, as '2'
     + 1 is 3.0 in Hive. Python's own + would join two texts, or stop at text and a number."""
@@ -155,8 +161,8 @@ def _calculated_as_hive_calculates(calculate: Callable[..., object]) -> Callable
     return calculated
 
 
-def _added_up_as_hive_adds_up(add_up: Callable[[list[object]], object]
-                              ) -> Callable[[list[object]], object]:
+def _hive_aggregate_of(add_up: Callable[[list[object]], object]
+                       ) -> Callable[[list[object]], object]:
     """The executor's SUM or AVG, made to add up as Hive 3 does (Toolbox 8.10, ticket 10): it
     reads each text as a number, a double, or as NULL where it reads as none."""
     def added_up(values: list[object]) -> object:
@@ -167,9 +173,9 @@ def _added_up_as_hive_adds_up(add_up: Callable[[list[object]], object]
 # The executor's arithmetic and its SUM and AVG, by its name for each, each reading text as a
 # number as Hive does: taught to it each time it runs.
 _HIVE_ARITHMETIC: dict[str, Callable[..., object]] = {
-    **{name: _calculated_as_hive_calculates(env.ENV[name])
+    **{name: _hive_calculation_of(env.ENV[name])
        for name in ("ADD", "SUB", "MUL", "DIV", "MOD")},
-    **{name: _added_up_as_hive_adds_up(env.ENV[name]) for name in ("SUM", "AVG")}}
+    **{name: _hive_aggregate_of(env.ENV[name]) for name in ("SUM", "AVG")}}
 
 
 def run_on_executor(tree: exp.Expression, schema: dict[str, dict[str, dict[str, str]]],
@@ -189,7 +195,7 @@ def run_on_executor(tree: exp.Expression, schema: dict[str, dict[str, dict[str, 
         # Grouping sets stack a SELECT per set, so they are worked out before the stacked reads
         # are told apart; text in arithmetic is read first, before sqlglot works out any of it.
         tree = _stacked_reads_told_apart(
-            _work_out_grouping_sets(_read_text_in_arithmetic(tree)), schema)
+            _work_out_grouping_sets(replace_text_in_arithmetic(tree)), schema)
         with _joined_tables_kept_apart(), _functions_taught({**_HIVE_COMPARISONS,
                                                              **_HIVE_ARITHMETIC,
                                                              **functions}):
@@ -218,18 +224,6 @@ def _functions_taught(functions: dict[str, Callable[..., object]]) -> Iterator[N
         for name in functions:
             env.ENV.pop(name)
         env.ENV.update(had)
-
-
-def _read_text_in_arithmetic(tree: exp.Expression) -> exp.Expression:
-    """Write each text in +, -, * or / as the number Hive 3 reads it as, a double, or NULL
-    where it reads as none (Toolbox 8.10, ticket 10): '1' + '2' is 3.0 in Hive, where sqlglot
-    would join the two into '12' before the executor runs."""
-    for calculation in list(tree.find_all(exp.Add, exp.Sub, exp.Mul, exp.Div, exp.Mod)):
-        for side in (calculation.this, calculation.expression):
-            if isinstance(side, exp.Literal) and side.is_string:
-                read = number_read_from(side.this)
-                side.replace(exp.Null() if read is None else exp.Literal.number(read))
-    return tree
 
 
 def _spell_out_likes(tree: exp.Expression) -> exp.Expression:

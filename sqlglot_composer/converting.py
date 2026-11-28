@@ -41,13 +41,12 @@ from .script_tags import (
 from .shared import (
     escaped_literal,
     in_words,
-    number_read_from,
     python_literal,
     singular_or_plural,
     split_table_name,
     unchecked_expression_text,
 )
-from .writing import read_hive, sql_text, typed_hive
+from .writing import read_hive, replace_text_in_arithmetic, sql_text, typed_hive
 
 # An IN list with at least this many values becomes a named constant.
 LONG_LIST = 4
@@ -417,10 +416,16 @@ def python_of_literal(node: exp.Expression) -> str | None:
 
 
 def _is_values_alone(node: exp.Expression) -> bool:
-    """Whether `node` is made of literals alone, with arithmetic and brackets between them,
-    which Python works out itself, as '1' + '2': no column and no function."""
-    allowed = (exp.Literal, exp.Neg, exp.Paren, *_BINARY)
-    return all(isinstance(part, allowed) for part in node.walk())
+    """Whether `node` is a plain value (python_of_literal), or a +, -, * or / of values alone,
+    bracketed or not, as '1' + '2': no column and no function. True and False, which Hive does
+    no arithmetic on, are values alone only by themselves."""
+    if isinstance(node, exp.Paren):
+        return _is_values_alone(node.this)
+    if isinstance(node, tuple(_BINARY)):
+        sides = (node.this, node.expression)
+        return (not any(isinstance(side, exp.Boolean) for side in sides)
+                and all(_is_values_alone(side) for side in sides))
+    return python_of_literal(node) is not None
 
 
 def _is_plain_value(node: exp.Expression) -> bool:
@@ -718,8 +723,7 @@ class _Converter:
                 continue
             name = item.alias_or_name if isinstance(item, (exp.Alias, exp.Column)) else ""
             inner = item.this if isinstance(item, exp.Alias) else item
-            if (python_of_literal(inner) is not None or _is_values_alone(inner)
-                    or isinstance(inner, exp.Null)):
+            if _is_values_alone(inner) or isinstance(inner, exp.Null):
                 value = self.unchecked(
                     inner, scope, "unchecked_column",
                     "no Toolbox function gives a plain value as a column yet")
@@ -980,24 +984,18 @@ class _Converter:
         return "None"
 
     def arithmetic(self, node: exp.Expression, scope: dict[str, _Source]) -> str:
-        """+, -, * or /, written in Python as in Hive. Where both sides are values alone, a text
-        Hive 3 reads as a number is written float("3"), so Python works it out as Hive does:
-        '3' + 1 is 4.0 there, where Python's own + would stop, and '1' + '2' is 3.0, where it
-        would join them."""
-        sides = [node.this, node.expression]
-        if not all(_is_values_alone(side) for side in sides):
-            return (f"{self.column_or_unchecked(node.this, scope)} {_BINARY[type(node)]} "
-                    f"{self.column_or_unchecked(node.expression, scope)}")
-        written = []
-        for side in sides:
-            if isinstance(side, exp.Literal) and side.is_string:
-                if number_read_from(side.this) is None:
-                    raise Unconvertible(f"Hive reads {sql_text(side)} in arithmetic "
-                                        "as NULL, which no Toolbox function writes")
-                written.append(f"float({python_literal(side.this)})")
-            else:
-                written.append(self.column_or_unchecked(side, scope))
-        return f"{written[0]} {_BINARY[type(node)]} {written[1]}"
+        """+, -, * or /, written in Python as in Hive. Where it is of values alone, each text
+        is written as the number Hive 3 reads it as (replace_text_in_arithmetic), so Python
+        works it out as Hive does: '3' + 1 is 3.0 + 1, 4.0, where Python's own + would stop,
+        and '1' + '2' is 1.0 + 2.0, 3.0, where it would join them into '12'."""
+        if _is_values_alone(node):
+            read = replace_text_in_arithmetic(node.copy())
+            if any(isinstance(part, exp.Null) for part in read.walk()):
+                raise Unconvertible(f"Hive reads a text in {sql_text(node)} as NULL, which no "
+                                    "Toolbox function writes")
+            node = read
+        return (f"{self.column_or_unchecked(node.this, scope)} {_BINARY[type(node)]} "
+                f"{self.column_or_unchecked(node.expression, scope)}")
 
     def if_else(self, node: exp.If, scope: dict[str, _Source]) -> str:
         """IF(condition, a, b) as if_else(...), its b NULL where it has none."""
