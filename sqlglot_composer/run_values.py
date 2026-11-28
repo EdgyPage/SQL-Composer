@@ -272,7 +272,7 @@ def _plain_value(given: object, call: str, function: str) -> Node:
             fix=f"Have {function} give back a value, or use is_null(...).",
             error=TypeError,
         )
-    return literal(given, call=call, in_condition=False)
+    return literal(given, call=call, use="value")
 
 
 def tag_value_column(function: Callable[[], object]) -> Column:

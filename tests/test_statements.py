@@ -115,7 +115,7 @@ def test_arithmetic_refuses_what_isnt_a_number() -> None:
 def test_a_value_of_the_wrong_type_for_a_typed_column_is_refused() -> None:
     with pytest.raises(TypeError, match="a string column"):
         equals(job_runs.dt, True)
-    with pytest.raises(TypeError, match="a int column"):
+    with pytest.raises(TypeError, match="an int column"):
         equals(job_runs.duration_mins, "thirty")
     # Toolbox 8.10, ticket 09: a number and text that reads as one are compared as Hive
     # compares them, as two numbers.

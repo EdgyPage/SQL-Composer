@@ -183,8 +183,9 @@ def _comparison(name: str, kind: str, column: object, value: object,
         guard_none_in_condition(f"{name}({python_text(column)}, None)")
     if isinstance(value, Column) and not is_built_of_values(value):
         check_compare_is_safe(column, value, call)
+    use = "equals" if kind == "EQ" else "comparison"
     tree = Node(kind, this=column._tree.copy(),
-                expression=literal(value, call=call, column=column, compared_by=kind))
+                expression=literal(value, call=call, column=column, use=use))
     made_by(tree, name, column, value)
     # A Script tag, or a day moved from one, is a value, as a plain one is; any other Column
     # holds nothing to a value.

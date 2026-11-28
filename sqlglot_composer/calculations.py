@@ -279,7 +279,7 @@ def max_of(column: Column, where: Condition | None = None,
 def _as_column(value: object, call: str) -> Column:
     if isinstance(value, Column):
         return value
-    return Column(literal(value, call=call, in_condition=False), type=literal_type(value))
+    return Column(literal(value, call=call, use="value"), type=literal_type(value))
 
 
 def if_else(condition: Condition,
@@ -804,7 +804,7 @@ def hive_function(name: str, *args: Column | str | int | float | datetime.date) 
         )
     call = f"hive_function({name!r}, ...)"
     trees = [
-        literal(arg, call=call, position=f"argument {number}", in_condition=False)
+        literal(arg, call=call, position=f"argument {number}", use="value")
         for number, arg in enumerate(args, start=1)
     ]
     _check_function(name, len(trees), call)
