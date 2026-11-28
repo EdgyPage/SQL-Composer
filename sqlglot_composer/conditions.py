@@ -215,6 +215,10 @@ def equals(column: Column,
     >>> equals(job_runs.status, 1)
     job_runs.status = 1
 
+    Hive 3 refuses two of these, at its default settings, as unsafe, and so does the Toolbox:
+    a bigint column with text that isn't a whole number, such as "2.5", and a string column
+    with a whole number past an int's range, such as 10000000000.
+
     To find missing values use
     is_null(column): equals(column, None) is refused, because in SQL nothing equals NULL.
     """
