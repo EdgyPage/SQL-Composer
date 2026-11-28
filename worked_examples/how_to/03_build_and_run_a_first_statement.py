@@ -479,23 +479,37 @@ TypeError:
 
 Write the number you meant: `equals(job_runs.job_id, 1)`. It works the other way too: a
 string column, such as `job_runs.status`, may be compared with a number, as in
-`equals(job_runs.status, 1)`, which matches the rows whose text reads as 1.
+`equals(job_runs.status, 1)`, which matches the rows whose text reads as 1. Text with spaces
+around a number, such as `" 3"`, is refused the same way: Hive 3 makes an = of it with a
+whole-number column false, so it too would match no row.
 
-The Toolbox follows Hive 3, which reads text beside a bigint column as a whole number. Text
-that is a number but not a whole one, such as `"2.5"`, Hive 3 refuses as an unsafe compare,
-and so does the Toolbox:
+The Toolbox follows Hive 3, which turns text compared with a bigint column into a whole
+number. Text that is a number but not written as a whole one, such as `"2.5"`, it can't turn
+into one, so it would compare both sides as doubles. A double can't hold every bigint
+exactly, so a big bigint could lose its last digits and match the wrong rows. Hive 3 refuses
+that compare as unsafe, and so does the Toolbox. Its refusal says so, where the one for
+`"one"` doesn't:
 
 >>> equals(job_runs.job_id, "2.5")
 Traceback (most recent call last):
 ...
 TypeError:
   What happened:  equals(job_runs.job_id, ...) compares job_runs.job_id, a bigint column, with
-                  '2.5'.
+                  '2.5', which Hive 3 refuses as an unsafe compare.
 ...
 
-If you meant a whole number, write it: `equals(job_runs.job_id, 2)`. Hive 3 refuses a
-bigint column compared with a string column, as in `equals(job_runs.job_id,
-job_runs.status)`, for the same reason.
+`"3.0"` and `"1e3"` are refused too, though each is a whole number, since Hive 3 turns only
+digits into one. If you meant a whole number, write it: `equals(job_runs.job_id, 3)`, or
+`"3"`.
+
+Two columns are checked the same way. A bigint column compared with a string column, as in
+`equals(job_runs.job_id, job_runs.status)`, is refused, since Hive 3 would compare both
+sides as doubles too. Where the text column holds whole numbers, turn it into a bigint with
+a CAST, written by hand in an Unchecked condition, as its refusal shows:
+
+>>> unchecked_condition("{number} = CAST({text} AS BIGINT)",
+...                     number=job_runs.job_id, text=job_runs.status)
+job_runs.job_id = CAST(job_runs.status AS BIGINT)
 
 ## Next
 

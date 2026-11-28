@@ -216,9 +216,15 @@ def equals(column: Column,
     >>> equals(job_runs.status, 1)
     job_runs.status = 1
 
-    Hive 3 refuses two of these, at its default settings, as unsafe, and so does the Toolbox:
-    a bigint column with text that isn't a whole number, such as "2.5", and a string column
-    with a whole number past an int's range, such as 10000000000.
+    Text beside a number column is read as a number, so equals(job_runs.job_id, "3") is fine.
+    Two such compares Hive 3 refuses, at the warehouse's default settings, and so does the
+    Toolbox, since Hive 3 would compare both sides as doubles, and a bigint can lose its last
+    digits as a double:
+
+    - a bigint column with text that isn't written as a whole number, such as "2.5" or "3.0":
+      pass the number itself, as in equals(job_runs.job_id, 3);
+    - a string column with a whole number bigger than an int holds, 2147483647 (about 2.1
+      billion), such as 10000000000: pass it as text, "10000000000".
 
     To find missing values use
     is_null(column): equals(column, None) is refused, because in SQL nothing equals NULL.

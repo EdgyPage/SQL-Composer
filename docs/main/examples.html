@@ -1521,6 +1521,11 @@ AttributeError: job_runs has no column &#x27;stauts&#x27;. Did you mean &#x27;st
 <pre class="python">(job_runs.duration_mins + 1) * 2</pre>
 <p class="label">Hive</p>
 <pre class="output">(job_runs.duration_mins + 1) * 2</pre>
+<p>Text that reads as a number works in arithmetic too, as Hive 3 reads it as a number. The Toolbox writes it as you gave it, and the calculation is a double:</p>
+<pre class="python">job_runs.job_id + &quot;1&quot;</pre>
+<p class="label">Hive</p>
+<pre class="output">job_runs.job_id + &#x27;1&#x27;</pre>
+<p>Text that reads as no number, such as &quot;one&quot;, is refused, since Hive would read it as NULL.</p>
 <p class="names">Toolbox names used: <code>Column</code>, <code>sum_of</code></p>
 </section>
 <section class="entry" id="write_table_reference">
@@ -2767,7 +2772,8 @@ GROUP BY
 <pre class="python">equals(job_runs.status, 1)</pre>
 <p class="label">Hive</p>
 <pre class="output">job_runs.status = 1</pre>
-<p>Hive 3 refuses two of these, at its default settings, as unsafe, and so does the Toolbox: a bigint column with text that isn&#x27;t a whole number, such as &quot;2.5&quot;, and a string column with a whole number past an int&#x27;s range, such as 10000000000.</p>
+<p>Text beside a number column is read as a number, so equals(job_runs.job_id, &quot;3&quot;) is fine. Two such compares Hive 3 refuses, at the warehouse&#x27;s default settings, and so does the Toolbox, since Hive 3 would compare both sides as doubles, and a bigint can lose its last digits as a double:</p>
+<ul><li>a bigint column with text that isn&#x27;t written as a whole number, such as &quot;2.5&quot; or &quot;3.0&quot;: pass the number itself, as in equals(job_runs.job_id, 3);</li><li>a string column with a whole number bigger than an int holds, 2147483647 (about 2.1 billion), such as 10000000000: pass it as text, &quot;10000000000&quot;.</li></ul>
 <p>To find missing values use is_null(column): equals(column, None) is refused, because in SQL nothing equals NULL.</p>
 <p class="names">Toolbox names used: <code>equals</code></p>
 <p class="names">Worked examples that use it: <a href="#jobs_that_never_ran">Jobs with no runs, and jobs with at least one: anti-join and semi-join.</a>; <a href="#labels_and_counts">Label with if_else, fill NULL with fill_null, count by condition, and divide.</a>; <a href="#lists_and_text">Keep rows by a list of values, by either of two conditions, or by text.</a>; <a href="#saved_table">Build a Saved table: create it, write a day, add to a day, backfill, rebuild.</a>; <a href="#step_by_step">Build a long Statement from named steps, each one reading the step before it.</a>; <a href="#latest_and_top_n">Latest run per job, and top N per group, with row_number.</a>; <a href="#left_join_then_where">LEFT_JOIN then WHERE: counting runs per job loses the job that never ran.</a>; <a href="#nan_in_a_list">NaN in a list: leaving out the jobs a DataFrame lists leaves out every run.</a>; <a href="#none_in_equals">None in equals: a search for a missing status finds nothing.</a>; <a href="#not_equals_drops_null">not_equals: leaving out TEST runs also leaves out the run still going.</a>; <a href="#repeated_rows">Repeated rows: joining alerts onto runs makes the minutes come out too big.</a></p>
@@ -3049,7 +3055,8 @@ WHERE
 <pre class="python">first_match([(equals(job_runs.status, &quot;FAILED&quot;), 1)])</pre>
 <p class="label">Hive</p>
 <pre class="output">CASE WHEN job_runs.status = &#x27;FAILED&#x27; THEN 1 END</pre>
-<p>It writes a whole if/else chain as one CASE, however many pairs it has. For one condition, if_else(...) is shorter; where every pair tests one column against a value, mapped(...) reads plainer. Each value is a number, a string, a date, True or False, None or a column. The CASE gives one column, of the one type Hive 3 makes of all its values, otherwise= included: numbers the widest of them, a number or a date beside text text, as Hive turns 1 into &#x27;1&#x27;. Values Hive makes no one type of, a number beside a date, or True or False beside anything else, are refused, as Hive refuses them, and so is a condition where a value goes.</p>
+<p>It writes a whole if/else chain as one CASE, however many pairs it has. For one condition, if_else(...) is shorter; where every pair tests one column against a value, mapped(...) reads plainer. Each value is a number, a string, a date, True or False, None or a column.</p>
+<p>The CASE gives back one column, so Hive 3 makes all its values, otherwise= included, one type. Numbers get the widest number type among them: an int beside a bigint is a bigint, and a whole number beside a fraction a double. A number or a date beside text becomes text, as Hive turns 1 into &#x27;1&#x27;. So a CASE of 1 and &quot;n/a&quot; is a string column, and is text from then on: it sorts as text, &quot;10&quot; before &quot;9&quot;. Values Hive 3 makes no one type of, a number beside a date, or True or False beside anything else, are refused, as Hive 3 refuses them, and so is a condition where a value goes.</p>
 <p class="label">Result on the Example database</p><div class="scroll"><table class="result">
 <tr><th>run_id</th><th>length</th></tr>
 <tr><td>101</td><td>short</td></tr>
@@ -3082,7 +3089,7 @@ WHERE
        {&quot;SUCCESS&quot;: &quot;passed&quot;, &quot;FAILED&quot;: &quot;failed&quot;, &quot;RUNNING&quot;: &quot;still running&quot;})</pre>
 <p class="label">Hive</p>
 <pre class="output">CASE COALESCE(job_runs.status, &#x27;RUNNING&#x27;) WHEN &#x27;SUCCESS&#x27; THEN &#x27;passed&#x27; WHEN &#x27;FAILED&#x27; THEN &#x27;failed&#x27; WHEN &#x27;RUNNING&#x27; THEN &#x27;still running&#x27; END</pre>
-<p>It is first_match(...) for the chain that tests one column against a value in each pair, written shorter. Each key is compared with the column as equals(...) compares a value with it: &quot;3&quot; for a bigint column is read as 3, and a key it can&#x27;t be compared with, such as &quot;one&quot; for a bigint column, is refused. The keys go together as first_match&#x27;s values do, so 3 beside &quot;4&quot; is fine, and True beside &quot;4&quot; refused. The values are checked as first_match&#x27;s are: of one type Hive makes of them, otherwise= included, and never a condition. A key written twice in the dict is one key to Python, which keeps its last value.</p>
+<p>It is first_match(...) for the chain that tests one column against a value in each pair, written shorter. Its keys are checked twice. First, each key against the column, as equals(...) checks a value: &quot;3&quot; for a bigint column is read as 3, and a key it can&#x27;t be compared with, such as &quot;one&quot; for a bigint column, is refused. Second, the keys against each other, as first_match&#x27;s values are: 3 beside &quot;4&quot; is fine, since Hive 3 makes them one type, text, and True beside &quot;4&quot; is refused. The values are checked as first_match&#x27;s are: of one type Hive 3 makes of them, otherwise= included, and never a condition. A key written twice in the dict is one key to Python, which keeps its last value.</p>
 <p class="label">Result on the Example database</p><div class="scroll"><table class="result">
 <tr><th>run_id</th><th>outcome</th></tr>
 <tr><td>101</td><td>passed</td></tr>
@@ -3099,7 +3106,7 @@ WHERE
 <pre class="python">fill_null(job_runs.status, &quot;RUNNING&quot;)</pre>
 <p class="label">Hive</p>
 <pre class="output">COALESCE(job_runs.status, &#x27;RUNNING&#x27;)</pre>
-<p>Its type is the one Hive 3 makes of the column&#x27;s and the value&#x27;s, as for a CASE&#x27;s values: fill_null(job_runs.job_id, &quot;none&quot;) is a string column, since Hive turns each number into text to give back one column.</p>
+<p>Its type is the one Hive 3 makes of the column&#x27;s and the value&#x27;s, as for a CASE&#x27;s values: fill_null(job_runs.job_id, &quot;none&quot;) is a string column, since Hive turns each number into text to give back one column. It is text from then on: it sorts as text, &quot;10&quot; before &quot;9&quot;.</p>
 <p class="names">Toolbox names used: <code>fill_null</code></p>
 <p class="names">Worked examples that use it: <a href="#labels_and_counts">Label with if_else, fill NULL with fill_null, count by condition, and divide.</a></p>
 </section>

@@ -152,6 +152,14 @@ class Column:
     job_runs.duration_mins / 60
     >>> (job_runs.duration_mins + 1) * 2
     (job_runs.duration_mins + 1) * 2
+
+    Text that reads as a number works in arithmetic too, as Hive 3 reads it as a number. The
+    Toolbox writes it as you gave it, and the calculation is a double:
+
+    >>> job_runs.job_id + "1"
+    job_runs.job_id + '1'
+
+    Text that reads as no number, such as "one", is refused, since Hive would read it as NULL.
     """
 
     def __init__(self, tree: Node, *, table: Table | None = None, name: str | None = None,

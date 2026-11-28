@@ -83,7 +83,7 @@ def test_a_case_of_values_hive_gives_no_one_type_is_refused(
         first_match([(FAILED, value)], otherwise=otherwise)
     said = str(refused.value)
     assert named in said
-    assert "Hive has no one type for them" in said
+    assert "but has no one type for these two" in said
 
 
 # --- 2. Types Hive 3 gives, where the Toolbox wrote another silently -------------------------

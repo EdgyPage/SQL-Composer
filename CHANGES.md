@@ -120,26 +120,39 @@ Toolbox works on sqlglot 30.24.0 and later.
   TRUE)` loses its `TRUE`, `SORT_ARRAY(x, FALSE)` is kept as written with its finding, and
   Spark's `ARRAY_SORT(x)` becomes `SORT_ARRAY(x)`, on 30.23.0 and on 30.34.0 alike, which CI
   now tests too.
-- **A number and a string compared as Hive compares them.** Hive reads text beside a number
-  as a number, so `job_id = '3'` matches job 3, and `status = 1` the rows whose text reads
-  as the number 1. 8.9 refused both, in `equals(job_runs.job_id, "3")` and in a Conversion of
-  Hive you already run, which stopped the convert Workflow. 8.10 takes them, and writes the value as
-  you gave it. Text that reads as no number, such as `"one"` beside a number column, is still
-  refused, as Hive reads it as NULL, which matches no row.
-- **Hive 3's other implicit conversions, as Hive 3 makes them.** The Toolbox now runs what
-  Hive 3.1.3 runs, types a result as it does, and refuses only what it refuses at its default
-  settings. A CASE of a number and text, in `first_match`, `mapped` or a Conversion, is a
-  string column, as is `CASE job_id WHEN '3' ... WHEN 4`; 8.9 refused both. `fill_null` and a
-  converted COALESCE or NVL get Hive's type, so `COALESCE(job_id, 'x')` is a string and
-  `NVL(job_id, 2.5)` a double: 8.9 typed both bigint, so a dev table turned `'x'` into NULL and
-  2.5 into 2. An int stacked on a bigint is a bigint, and a date on a timestamp a timestamp,
-  which 8.9 refused. Text in arithmetic is a double, as in `job_id + '1'`, and so are SUM and
-  AVG of a string column; a Conversion of `'3' + 1` no longer stops with a Python error, and
-  `job_id = '1' + '2'` compares with 3.0, never `'12'`. `INSERT ... PARTITION (dt=20260924)`
-  on a string `dt` is written. And the comparisons above are narrowed to what Hive 3 runs:
-  a bigint column beside text that isn't a whole number, such as `'2.5'`, a bigint column
-  beside a string column, and a string column beside a number past an int's range are refused
-  with Hive's own reason, "Unsafe compares between different types are disabled".
+- **A number and a string compared as Hive 3 compares them.** Hive 3 reads text beside a
+  number as a number, so `job_id = '3'` matches job 3, and `status = 1` the rows whose text
+  reads as the number 1. 8.9 refused both, in `equals(job_runs.job_id, "3")` and in a
+  Conversion of Hive you already run, which stopped the convert Workflow. 8.10 takes them, and
+  writes the value as you gave it. Text that reads as no number, such as `"one"` beside a
+  number column, is still refused, as Hive 3 reads it as NULL, which matches no row. So is
+  text with spaces around a number, such as `" 3"`, beside a whole-number column in
+  `equals`: Hive 3 makes that = false.
+- **Hive 3's other conversions, as Hive 3 makes them.** The Toolbox writes Hive for Hive 3,
+  and now runs what Hive 3 runs, types a result as Hive 3 types it, and refuses only what
+  Hive 3 refuses at the warehouse's default settings, as read from Hive 3.1.3's own code. An
+  older Hive may differ. The bullets below say what changed.
+- **A CASE of a number and text is a string column.** In `first_match`, in `mapped` and in a
+  Conversion, Hive 3 turns the number into text, so the column is text from then on, and
+  sorts as text. `CASE job_id WHEN '3' ... WHEN 4` converts too. 8.9 refused both.
+- **`fill_null`, COALESCE and NVL get Hive 3's type.** `COALESCE(job_id, 'x')` is a string,
+  and `NVL(job_id, 2.5)` a double. 8.9 typed both bigint, so the table a Conversion made in
+  your Dev Database turned `'x'` into NULL, and 2.5 into 2.
+- **Stacked columns get Hive 3's type.** With `UNION_ALL`, an int stacked on a bigint is a
+  bigint, and a date stacked on a timestamp a timestamp, which 8.9 refused.
+- **Text in arithmetic is a double.** `job_runs.job_id + "1"` builds, and so does a
+  Conversion of `job_id + '1'`; SUM and AVG of a string column are doubles too. A Conversion
+  of `'3' + 1` no longer stops with a Python error, and `job_id = '1' + '2'` compares with
+  3.0, as Hive 3 adds them, never with `'12'`.
+- **A number names a Partition of a string partition column.** A Conversion of
+  `INSERT ... PARTITION (dt=20260924)`, with `dt` a string, now writes the table, as Hive 3
+  does, where 8.9 refused it.
+- **The compares Hive 3 refuses as unsafe are refused.** Hive 3 compares a bigint and text it
+  can't turn into a whole number as doubles, which can change a bigint's last digits, so it
+  refuses them. The Toolbox now does too, with Hive 3's own words, "Unsafe compares between
+  different types are disabled": a bigint column beside text such as `"2.5"` or `"3.0"`, a
+  bigint column beside a string column, and a string column beside a whole number bigger than
+  an int holds, such as 10000000000. Each refusal says the fix.
 
 ## 8.9
 
