@@ -170,8 +170,9 @@ def run_on_executor(tree: exp.Expression, schema: dict[str, dict[str, dict[str, 
     _check_parts_it_runs_right(tree)
     try:
         # Grouping sets stack a SELECT per set, so they are worked out before the stacked reads
-        # are told apart.
-        tree = _stacked_reads_told_apart(_work_out_grouping_sets(tree), schema)
+        # are told apart; text in arithmetic is read first, before sqlglot works out any of it.
+        tree = _stacked_reads_told_apart(
+            _work_out_grouping_sets(_read_text_in_arithmetic(tree)), schema)
         with _joined_tables_kept_apart(), _functions_taught({**_HIVE_COMPARISONS,
                                                              **_HIVE_ARITHMETIC,
                                                              **functions}):
@@ -200,6 +201,18 @@ def _functions_taught(functions: dict[str, Callable[..., object]]) -> Iterator[N
         for name in functions:
             env.ENV.pop(name)
         env.ENV.update(had)
+
+
+def _read_text_in_arithmetic(tree: exp.Expression) -> exp.Expression:
+    """Write each text in +, -, * or / as the number Hive 3 reads it as, a double, or NULL
+    where it reads as none (Toolbox 8.10, ticket 10): '1' + '2' is 3.0 in Hive, where sqlglot
+    would join the two into '12' before the executor runs."""
+    for calculation in list(tree.find_all(exp.Add, exp.Sub, exp.Mul, exp.Div, exp.Mod)):
+        for side in (calculation.this, calculation.expression):
+            if isinstance(side, exp.Literal) and side.is_string:
+                read = number_read_from(side.this)
+                side.replace(exp.Null() if read is None else exp.Literal.number(read))
+    return tree
 
 
 def _spell_out_likes(tree: exp.Expression) -> exp.Expression:

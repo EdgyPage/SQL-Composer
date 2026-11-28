@@ -111,3 +111,35 @@ def test_text_added_up_or_in_arithmetic_is_read_as_a_number_on_the_example_datab
         GROUP_BY(region_costs.dt)), example_database.query)
     assert list(found["next"]) == [20260912.0]
     assert list(found["total"]) == [20260911.0 * 3]
+
+
+# --- 3. Text in arithmetic -------------------------------------------------------------------
+
+
+def test_text_that_reads_as_a_number_in_arithmetic_builds_as_a_double_written_as_given() -> None:
+    plus = job_runs.job_id + "1"
+    assert repr(plus) == "job_runs.job_id + '1'"
+    assert plus._type == "double"
+    twice = "2" * job_runs.duration_mins
+    assert repr(twice) == "'2' * job_runs.duration_mins"
+    assert twice._type == "double"
+
+
+def test_text_in_arithmetic_gives_hives_numbers_on_the_example_database() -> None:
+    found = run_query(statement(
+        SELECT(AS(job_runs.job_id + "1", "plus"), AS("2" * job_runs.duration_mins, "twice"),
+               job_runs.duration_mins),
+        FROM(job_runs),
+        WHERE(equals(job_runs.dt, "2026-09-24"), equals(job_runs.job_id, 3))),
+        example_database.query)
+    assert list(found["plus"]) == [4.0]
+    assert list(found["twice"]) == [2.0 * found["duration_mins"][0]]
+
+
+def test_text_that_reads_as_no_number_in_arithmetic_is_refused() -> None:
+    # Hive reads it as NULL, so every row would get NULL.
+    with pytest.raises(TypeError) as refused:
+        job_runs.duration_mins + "a"
+    said = str(refused.value)
+    assert "+ was used with 'a'" in said
+    assert "would read 'a', which isn't a number, as NULL" in said

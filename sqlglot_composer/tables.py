@@ -216,28 +216,28 @@ class Column:
     def __bool__(self) -> NoReturn:
         _refuse_operator("if, and, or or not", "a condition such as equals(...)")
 
-    def __add__(self, other: Column | int | float) -> Column:
+    def __add__(self, other: Column | int | float | str) -> Column:
         return arithmetic(self, other, "Add", "+")
 
-    def __radd__(self, other: int | float) -> Column:
+    def __radd__(self, other: int | float | str) -> Column:
         return arithmetic(other, self, "Add", "+")
 
-    def __sub__(self, other: Column | int | float) -> Column:
+    def __sub__(self, other: Column | int | float | str) -> Column:
         return arithmetic(self, other, "Sub", "-")
 
-    def __rsub__(self, other: int | float) -> Column:
+    def __rsub__(self, other: int | float | str) -> Column:
         return arithmetic(other, self, "Sub", "-")
 
-    def __mul__(self, other: Column | int | float) -> Column:
+    def __mul__(self, other: Column | int | float | str) -> Column:
         return arithmetic(self, other, "Mul", "*")
 
-    def __rmul__(self, other: int | float) -> Column:
+    def __rmul__(self, other: int | float | str) -> Column:
         return arithmetic(other, self, "Mul", "*")
 
-    def __truediv__(self, other: Column | int | float) -> Column:
+    def __truediv__(self, other: Column | int | float | str) -> Column:
         return arithmetic(self, other, "Div", "/")
 
-    def __rtruediv__(self, other: int | float) -> Column:
+    def __rtruediv__(self, other: int | float | str) -> Column:
         return arithmetic(other, self, "Div", "/")
 
     def __neg__(self) -> Column:
@@ -251,14 +251,23 @@ def _bracketed(tree: Node) -> Node:
 
 
 def arithmetic(left: object, right: object, kind: str, symbol: str) -> Column:
-    """Build `left <symbol> right`, bracketing each side that is itself arithmetic."""
+    """Build `left <symbol> right`, bracketing each side that is itself arithmetic. Text that
+    reads as a number is written as given, as Hive 3 reads it as a double: job_id + '1'."""
     sides = []
     for side in (left, right):
         if isinstance(side, Column):
             sides.append(side)
             continue
+        if isinstance(side, str) and number_read_from(side) is None:
+            refuse(
+                what=f"{symbol} was used with {side!r}.",
+                why="Hive reads text in arithmetic as a number, and would read "
+                f"{side!r}, which isn't a number, as NULL, so every row would get NULL.",
+                fix="Use a number, such as job_runs.duration_mins / 60.",
+                given=side, call=symbol,
+            )
         if isinstance(side, bool) or not isinstance(side, (int, float, decimal.Decimal,
-                                                               np.number)):
+                                                               np.number, str)):
             refuse(
                 what=f"{symbol} was used with {side!r}.",
                 why="Arithmetic on a column needs a number or another column.",

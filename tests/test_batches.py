@@ -1006,7 +1006,8 @@ def test_a_number_compared_with_text_converts_is_written_and_compares(
 def converted_written_and_compared(root: Path, select: str) -> str:
     """Convert a query alone, `select`, check it converts with no refusal, write its dev table
     and compare it: its Table reference, once the compare passed. The dev table's rows are its
-    Statement's, read from the Example database."""
+    Statement's, read from the Example database, each table under a name of its own: sqlglot's
+    optimizer, which the Example database runs on, mixes up one name read in both."""
     dev = "mart_dev.script"
     convert_script(root, select + ";\n")
     assert "refused" not in checklist(root, dev)
@@ -1014,7 +1015,7 @@ def converted_written_and_compared(root: Path, select: str) -> str:
     assert "Stopped" not in scan.read_text(encoding="utf-8")
     project.write_decisions({dev: {"location": "/data/dev/script"}})
     project.run_tables(tables=[dev], execute=example_database.execute)
-    written = to_hive(project.load(dev).preview())
+    written = re.sub(r"\b([rc])\b", r"dev_\1", to_hive(project.load(dev).preview()))
 
     def query(hive: str) -> pd.DataFrame:
         return example_database.query(hive.replace(dev, f"({written})"))
@@ -1061,3 +1062,18 @@ def test_an_int_stacked_on_a_bigint_converts_as_a_bigint(started: Path) -> None:
         started, "SELECT r.duration_mins AS n FROM ops.job_runs r WHERE r.dt = '2026-09-24'\n"
         "UNION ALL\nSELECT r.job_id AS n FROM ops.job_runs r WHERE r.dt = '2026-09-23'")
     assert typed(said, "n") == "bigint"
+
+
+def test_text_in_arithmetic_converts_as_hive_reads_it(started: Path) -> None:
+    # Hive reads text in arithmetic as a double: '3' + 1 is 4.0, where Python stops, and
+    # '1' + '2' is 3.0, where Python joins them into '12'.
+    said = converted_written_and_compared(
+        started, "SELECT r.run_id, r.job_id + '1' AS plus, '2' * r.duration_mins AS twice,\n"
+        "  '3' + 1 AS four\n"
+        "FROM ops.job_runs r WHERE r.dt = '2026-09-24' AND r.job_id = '1' + '2'")
+    assert typed(said, "plus") == "double"
+    assert typed(said, "twice") == "double"
+    found = example_database.query(to_hive(project.load("mart_dev.script").preview()))
+    assert list(found["plus"]) == [4.0]
+    assert list(found["four"]) == [4.0]
+    assert "r.job_id + '1'" in to_hive(project.load("mart_dev.script").preview())
