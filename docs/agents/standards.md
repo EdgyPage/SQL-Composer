@@ -31,8 +31,8 @@ reader can judge.
 ## One way per job
 
 Each recurring job of the Toolbox has one function, in `sqlglot_composer/shared.py` but for the
-refusal and Hive's common type, which knows the Toolbox's types, and every place that does the
-job calls it:
+refusal, in `refusals.py`, and Hive's common type, in `hive_types.py`, which knows Hive's types,
+and every place that does the job calls it:
 
 | Job | The one function |
 |---|---|
@@ -50,7 +50,7 @@ job calls it:
 | The number Hive reads text as, to compare it with a number, or None | `shared.number_read_from` |
 | The whole number Hive 3 narrows text to beside a whole-number column, or None | `shared.whole_number_read_from` |
 | Whether text is a number as Java writes one, which Hive 3 asks before it makes an = false | `shared.is_written_as_a_number` |
-| The one type Hive 3 gives values together: a CASE's, a COALESCE's, a stacked column's | `tables.common_type` |
+| The one type Hive 3 gives values together: a CASE's, a COALESCE's, a stacked column's | `hive_types.common_type` |
 | A refusal, with its four parts | `refusals.refuse` |
 
 A new recurring job gets a row here and its function there, in the same change. Before writing

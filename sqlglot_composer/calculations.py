@@ -12,6 +12,7 @@ import datetime
 from typing import TYPE_CHECKING
 
 from .conditions import Condition
+from .hive_types import common_type
 from .refusals import (
     guard_unsafe_regrouping,
     refuse,
@@ -21,7 +22,6 @@ from .tables import (
     FRACTIONS,
     WHOLE_NUMBERS,
     Column,
-    common_type,
     literal,
     literal_type,
     made_by,
@@ -139,8 +139,8 @@ def aggregate_type(kind: str, read: str | None) -> str | None:
 
 def values_type(values: list[object]) -> str | None:
     """The one type Hive 3.1.3 gives a CASE's values, its THENs and ELSE as the user gave them,
-    or a COALESCE's (tables.common_type): a Python None, a NULL, goes with any; None where a
-    column's type is untold, or Hive has none for them."""
+    or a COALESCE's (hive_types.common_type): a Python None, a NULL, goes with any; None where
+    a column's type is untold, or Hive has none for them."""
     types = []
     for value in values:
         if value is None:
@@ -587,9 +587,9 @@ _FAMILY_WORDS = {"number": "a number", "string": "a string", "date": "a date",
 def _check_one_type(given: list[object], call: str, what: str,
                     otherwise: object = None) -> None:
     """Refuse `what`, first_match's or mapped's values or mapped's keys, when Hive 3.1.3 has no
-    one type for them (tables.common_type), as for a number and a date; one whose type isn't
-    known, as NULL's, goes with any. When `otherwise`, the otherwise= value, which `given` holds
-    last, is one of the two, the fix says it may be left out."""
+    one type for them (hive_types.common_type), as for a number and a date; one whose type
+    isn't known, as NULL's, goes with any. When `otherwise`, the otherwise= value, which `given`
+    holds last, is one of the two, the fix says it may be left out."""
     known = []
     for place, value in enumerate(given):
         if value_family(value) is not None and _value_type(value) is not None:
