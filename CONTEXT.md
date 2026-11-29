@@ -144,7 +144,7 @@ not: its location, its Key, a column type the Toolbox could only guess, the valu
 tag stands for, the Partitions its Seed copies, the name proposed for a table made from a
 Formula workbook, the database table proposed for cells a PivotTable reads, each Pivot
 filter kept or its every slice kept instead, whether it is a Rebuilt table or a History table,
-or a `<...>` left to fill in. The user answers
+how a History table's write adds its rows, or a `<...>` left to fill in. The user answers
 each in a Workflow's decisions cell, and a step writes each answer into the table's Table
 reference. An answer may be given once for every table of a batch, and a table's own answer
 overrides it; an answer may also be a Run value's function, called each time the table is
@@ -177,9 +177,17 @@ _Avoid_: migration, port, translation, import, upgrade
 **Original**:
 The table a converted script writes, in the warehouse already, which its Saved table copies:
 a History table is seeded once with the original's rows, and each Saved table is compared
-with it. A prod copy's original is its dev copy's original, not the dev copy; a prod copy of a
+with it. A Final query's original is the table its rows are stored in outside the script,
+which the user may name, since no statement of the script does. A prod copy's original is its dev copy's original, not the dev copy; a prod copy of a
 table with no original is seeded from its dev copy.
 _Avoid_: source table, old table
+
+**Final query**:
+A script's last query, after the statements that write the tables it reads, which no statement
+of the script writes anywhere: what reads the script's result stores its rows outside the
+script, often adding each run's rows to a table that grows with time. A Conversion makes it a
+Saved table named for its script, unless the user leaves it out.
+_Avoid_: final select, trailing select, result query, final (a Formula workbook's word)
 
 **Batch**:
 One or more scripts of Hive converted together by one Conversion, with every statement in
@@ -403,8 +411,18 @@ _Avoid_: aggregate table, full refresh
 A Saved table each write adds rows to, or replaces some of, such as one Partition for the
 run's date, keeping the rest: what reads it expects its past rows to be there. A new copy
 holds only what its writes have added since, so it needs a Seed to be usable from its first
-day. A daily summary that keeps every day's Partition is a History table.
+day. A daily summary that keeps every day's Partition is a History table. How each write adds
+its rows is one of its Decisions: it appends them, replaces the Partitions they land in, or
+is a New-rows write.
 _Avoid_: historical table, incremental table, aggregate table
+
+**New-rows write**:
+A History table's write that adds only the rows the table doesn't hold yet, row for row: a row
+identical to one it holds, NULLs matching NULLs, is left out, and so is a second copy within
+one write. A row with the same Key but other values is a new row. It reads only the Partitions
+its rows land in, or a table with no Partition whole. Proposed for a Final query's table, as
+what stores a Final query's rows outside its script most often does.
+_Avoid_: merge (Hive's MERGE is another statement), dedupe, upsert, distinct append
 
 **Seed**:
 The one-time load of a History table's past rows, in dev or in prod, before its first write,

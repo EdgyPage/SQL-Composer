@@ -314,6 +314,38 @@ files, dev.yml's matrix and engine.py's `_PIN` and `_NEWEST_TESTED` to one anoth
 snapshot starts as a copy of known.txt; both are written again from whole-suite runs once
 tickets 07 and 08 merge.
 
+## Final queries (grilling, 2026-11-28)
+
+The user, 2026-11-28, with tickets 01 to 10 merged into dev and 8.10 not yet exported: "I'm
+converting mega script of 1k lines of sql that end in a final slect statement. [...] I have to
+take the select statment as a New Table. [...] the systems I'm stealing from assume the slect
+statements are being merged in to a shard of a database that grows with time and
+automatically removes duplicates [...] I want to be able to account for this type of behavior
+as a decision". Not in 8.10 then: convert listed a query among other statements as Hive, and
+no History write dropped a row the table held. Four rounds; the user took every recommendation
+but round 1's Q1, where they chose (c).
+
+- Round 1: **duplicates are identical rows**, a same-Key row with other values kept (Q1, c);
+  the **Final query** becomes a Saved table, with a Decision to leave it out (Q2); dropping
+  duplicates is a **History table's write**, not a third kind (Q3); the user may name the
+  outside table as its **Original** (Q4); the glossary term **Final query** (Q5).
+- Round 2: the term **New-rows write**, the History table's `"write"` Decision answered
+  `"append"`, `"replace_partition"` or `"new_rows"` (Q6); a second copy within one write left
+  out, the Seed copying the Original as it is (Q7); NULLs match NULLs (Q8); every column
+  proposed as the Key, a narrower one allowed (Q9); proposed History with `new_rows` for every
+  Final query (Q10); open to every History table, new_table's too (Q11); a Warning when the
+  table has no Partition (Q12).
+- Round 3: named as a query alone is (Q13); `{"keep": False}` in the decisions cell leaves it
+  out (Q14); `"original"` an optional Decision, checked by DESCRIBE (Q15); the last query, even
+  when DROPs or SETs follow (Q16); `to_8_10` accepts each History table's proposed write (Q17);
+  taught in how-to 09 only, no new Example project table (Q18).
+- Round 4: one `INSERT INTO` with a LEFT JOIN on every column, `=` on partition columns and
+  `<=>` on the rest (Q19); `INSERT_INTO(..., only_new_rows=True)` (Q20); tickets 11 to 14, 11
+  and 12 built side by side, 8.10's export waiting on them, no version raise (Q21).
+
+CONTEXT.md gained **Final query** and **New-rows write**, and **Original**, **History table**
+and **Decision** were widened, as each was settled.
+
 ## Tickets
 
 Written 2026-11-27, once the user confirmed the plan ("Yes, write the tickets").
@@ -331,6 +363,12 @@ Written 2026-11-27, once the user confirmed the plan ("Yes, write the tickets").
   recommended
 - [10 Hive 3's implicit conversions, as Hive 3 makes them](issues/10-hive-3s-implicit-conversions.md),
   added 2026-11-28 from research the user asked for after 09, on Hive 3.1.3's own rules
+- [11 A Final query becomes a Saved table](issues/11-a-final-query-becomes-a-saved-table.md),
+  [12 How a History table's write adds its rows, and the New-rows write](issues/12-how-a-history-tables-write-adds-its-rows.md),
+  [13 A Final query's Original, named by the user](issues/13-a-final-querys-original.md) and
+  [14 Final queries taught, and Projects upgraded to the write Decision](issues/14-final-queries-taught-and-upgraded.md),
+  added 2026-11-28 from the "Final queries" grilling above; 11 and 12 block nothing, 13 waits
+  on both, 14 on all three, and 8.10's export on 14
 
 One at a time, by number, the user's habit; 01 first, since anyone on sqlglot 30.24.0 or newer
 is broken today. 01 to 04 block nothing of each other; 05 waits on 04, 06 on 05, 07 on 01 to
