@@ -1,7 +1,8 @@
 """A Final query becomes a Saved table (Toolbox 8.10, ticket 11): a script's last query,
 after the statements that write the tables it reads, converted through the convert Workflow on
 its stand-in warehouse, the Example database. And its Original, named by the user (ticket 13),
-on the stand-in warehouse that keeps what each write gives it, which holds the outside table."""
+on the stand-in warehouse that keeps what each write gives it, which holds the outside table.
+And its Partition, picked by the user or proposed from a partitioned Original (ticket 15)."""
 
 from __future__ import annotations
 
@@ -10,6 +11,7 @@ import json
 import re
 import shutil
 import sys
+import warnings
 from collections.abc import Iterator
 from pathlib import Path
 
@@ -19,7 +21,7 @@ from conftest import forget_the_projects_modules, toolbox_module
 from workflow_warehouse import Warehouse
 
 import example_database
-from sqlglot_composer import project, set_admin_log, to_hive
+from sqlglot_composer import project, run_execute, set_admin_log, to_hive
 
 NOW = datetime.datetime(2026, 11, 28, 9, 30, 0)
 DEV = "mart_dev"
@@ -412,3 +414,255 @@ def test_an_original_that_is_no_tables_name_is_refused(started: Path,
                                                       warehouse: Warehouse) -> None:
     with pytest.raises(ValueError, match=r"original: .*database\.table"):
         answer_original(warehouse, ["ops.job_history"])
+
+
+# --- Its Partition, picked by the user: {"partition": "dt"} (ticket 15) ----------------------
+
+# STAGED with each failed run's day: its Final query gives job_id, dt and failures, in that
+# order, so a Partition on dt moves dt last, where Hive keeps a partition column.
+STAGED_BY_DAY = """\
+CREATE TABLE ops_reports.failed_runs AS
+SELECT r.run_id, r.job_id, r.dt FROM ops.job_runs r WHERE r.status = 'FAILED';
+SELECT f.job_id, f.dt, COUNT(*) AS failures FROM ops_reports.failed_runs f
+GROUP BY f.job_id, f.dt;
+DROP TABLE ops_reports.failed_runs;
+"""
+# Outside tables the system that runs STAGED_BY_DAY could store its rows in: one partitioned by
+# dt, as most are, and one with no Partition.
+OUTSIDE_BY_DAY = """\
+CREATE TABLE ops.job_history_by_day (job_id BIGINT, failures BIGINT) PARTITIONED BY (dt STRING);
+CREATE TABLE ops.job_history_whole (job_id BIGINT, dt STRING, failures BIGINT);
+"""
+
+
+@pytest.fixture
+def by_day(started: Path) -> Warehouse:
+    """The stand-in warehouse, holding OUTSIDE_BY_DAY, with STAGED_BY_DAY converted through it
+    and its table's location answered, so its write() builds."""
+    held = Warehouse(database="ops")
+    held.execute(OUTSIDE_BY_DAY)
+    (started / "fails.hql").write_text(STAGED_BY_DAY, encoding="utf-8")
+    project.convert("fails", files=["fails.hql"], query=held.query, database="ops")
+    project.write_decisions({FINAL: {"location": "/data/dev/fails"}}, query=held.query)
+    return held
+
+
+def answer(warehouse: Warehouse, answers: dict[str, object]) -> str:
+    """Answer FINAL in the decisions cell with `answers`, and write them in: the report."""
+    return repr(project.write_decisions({FINAL: answers}, tables=project.batch_tables("fails"),
+                                        query=warehouse.query))
+
+
+def reference_text(root: Path) -> str:
+    return (root / "references" / "mart_dev__fails.py").read_text(encoding="utf-8")
+
+
+def columns_in_order(root: Path) -> list[str]:
+    """FINAL's columns, in the order its Table reference lists them."""
+    listed = reference_text(root).split("    columns={\n")[1].split("\n    },")[0]
+    return re.findall(r'^        "([^"]+)":', listed, flags=re.MULTILINE)
+
+
+def write_hive(root: Path) -> str:
+    """FINAL's write()'s Hive, a Warning raised as an error."""
+    forget_the_projects_modules()
+    with warnings.catch_warnings():
+        warnings.simplefilter("error")
+        return to_hive(project.load(FINAL).write())
+
+
+def test_a_partition_answered_partitions_its_table_and_its_write(started: Path,
+                                                                 by_day: Warehouse) -> None:
+    with pytest.warns(UserWarning, match="reads every row mart_dev.fails holds"):
+        to_hive(project.load(FINAL).write())
+    report = answer(by_day, {"partition": "dt"})
+    assert f"{FINAL}: partition: dt" in report
+    assert 'partitioned_by=["dt"],\n' in reference_text(started)
+    assert columns_in_order(started) == ["job_id", "failures", "dt"]
+    # Its New-rows write fills dt from its rows, and no longer warns.
+    assert "INSERT INTO mart_dev.fails PARTITION(dt)" in write_hive(started)
+
+
+def test_a_partition_answered_again_changes_it_and_none_takes_it_away(
+        started: Path, by_day: Warehouse) -> None:
+    answer(by_day, {"partition": "dt"})
+    answer(by_day, {"partition": ["job_id", "dt"]})
+    assert 'partitioned_by=["job_id", "dt"],\n' in reference_text(started)
+    assert columns_in_order(started) == ["failures", "job_id", "dt"]
+    assert f"{FINAL}: partition: None: it has no Partition now" in answer(
+        by_day, {"partition": None})
+    assert "partitioned_by=" not in reference_text(started)
+
+
+def test_with_no_partition_answered_its_table_stays_as_it_was(started: Path,
+                                                             by_day: Warehouse) -> None:
+    answer(by_day, {"kind": "proposed"})
+    assert "partitioned_by=" not in reference_text(started)
+    assert columns_in_order(started) == ["job_id", "dt", "failures"]
+    with pytest.warns(UserWarning, match="reads every row mart_dev.fails holds"):
+        to_hive(project.load(FINAL).write())
+
+
+@pytest.mark.parametrize(("picked", "why"), [
+    ("region", r"its Final query gives no column region: it gives job_id, dt and failures\. "
+               r"To partition it on another, such as a date from a table it joins, add it"),
+    (["dt", "dt"], r"name each column once"),
+    (["job_id", "dt", "failures"], r"a table needs at least one column that isn't a "
+                                   r"partition column"),
+    (3, r'give the column to partition it on, such as "dt", .* or "proposed" to accept'),
+])
+def test_a_partition_that_cant_be_picked_is_refused(started: Path, by_day: Warehouse,
+                                                    picked: object, why: str) -> None:
+    with pytest.raises(ValueError) as refused:
+        answer(by_day, {"partition": picked})
+    assert re.search(why, " ".join(str(refused.value).split()))
+    assert "partitioned_by=" not in reference_text(started)
+
+
+def test_a_partition_for_a_table_no_final_query_made_is_refused(started: Path,
+                                                                by_day: Warehouse) -> None:
+    with pytest.raises(ValueError, match=r"partition: .* made by no Final query"):
+        project.write_decisions({"ops.job_runs": {"partition": "dt"}}, query=by_day.query)
+
+
+def test_a_partition_answered_once_its_dev_table_exists_is_refused(started: Path,
+                                                                    by_day: Warehouse) -> None:
+    run_execute(project.load(FINAL).create(), by_day.execute)
+    with pytest.raises(ValueError) as refused:
+        answer(by_day, {"partition": "dt"})
+    said = " ".join(str(refused.value).split())
+    assert "mart_dev.fails is created in dev already" in said
+    assert 'drop it with admin.drop_table first, then answer "partition" again' in said
+    assert "partitioned_by=" not in reference_text(started)
+
+
+def test_a_partitioned_original_proposes_its_partition(started: Path,
+                                                      by_day: Warehouse) -> None:
+    # Its Original lists dt last, as Hive lists a partition column, so the order check reads
+    # the table's columns with the Partition proposed, dt moved last, and accepts it.
+    report = answer(by_day, {"original": "ops.job_history_by_day"})
+    assert f"{FINAL}: partition: proposed dt" in report
+    assert ('partitioned_by=["dt"],  # proposed: ops.job_history_by_day, its Original, is '
+            'partitioned by dt; answer "partition" in the decisions cell to change it\n'
+            ) in reference_text(started)
+    assert columns_in_order(started) == ["job_id", "failures", "dt"]
+    # It is made, and blocks nothing: check() lists it among the lines proposed.
+    assert "partitioned_by=" in repr(project.check()).split("Proposed by the Toolbox")[1]
+    assert "INSERT INTO mart_dev.fails PARTITION(dt)" in write_hive(started)
+
+
+def test_an_original_with_no_partition_proposes_none(started: Path, by_day: Warehouse) -> None:
+    report = answer(by_day, {"original": "ops.job_history_whole"})
+    assert "partition:" not in report
+    assert "partitioned_by=" not in reference_text(started)
+
+
+def test_an_original_taken_away_takes_its_proposal_with_it(started: Path,
+                                                           by_day: Warehouse) -> None:
+    answer(by_day, {"original": "ops.job_history_by_day"})
+    report = answer(by_day, {"original": None})
+    assert (f"{FINAL}: partition: its proposed Partition taken out of "
+            "references/mart_dev__fails.py, as it has no Original now") in report
+    assert "partitioned_by=" not in reference_text(started)
+    # Its columns keep the order the Partition gave them, so an Original with dt among its
+    # own columns is in another order now, which its Seed's copy by place would mix up.
+    assert columns_in_order(started) == ["job_id", "failures", "dt"]
+    with pytest.raises(ValueError, match="in another order"):
+        answer(by_day, {"original": "ops.job_history_whole"})
+
+
+def test_a_partition_answered_is_kept_over_any_proposal(started: Path,
+                                                        by_day: Warehouse) -> None:
+    answer(by_day, {"original": "ops.job_history_by_day"})
+    answer(by_day, {"partition": "dt"})
+    assert 'partitioned_by=["dt"],\n' in reference_text(started)
+    answer(by_day, {"original": None})
+    answer(by_day, {"original": "ops.job_history_by_day"})
+    assert 'partitioned_by=["dt"],\n' in reference_text(started)
+
+
+def test_an_original_and_its_partition_answered_together(started: Path,
+                                                         by_day: Warehouse) -> None:
+    # The order check reads the columns as the answer leaves them: unpartitioned, dt stays
+    # where its Final query gives it, which the partitioned Original lists last.
+    with pytest.raises(ValueError, match="in another order"):
+        answer(by_day, {"original": "ops.job_history_by_day", "partition": None})
+    report = answer(by_day, {"original": "ops.job_history_by_day", "partition": "dt"})
+    assert "partition: proposed" not in report
+    assert 'partitioned_by=["dt"],\n' in reference_text(started)
+
+
+# Two days of ops.job_history_by_day, a month and more apart, so a SEED of one month loads the
+# later alone.
+BY_DAY_ROWS = """\
+INSERT INTO TABLE ops.job_history_by_day PARTITION (dt = '2026-08-10')
+SELECT j.job_id, 1 AS failures FROM ops.jobs j WHERE j.job_id = 1;
+INSERT INTO TABLE ops.job_history_by_day PARTITION (dt = '2026-09-24')
+SELECT j.job_id, 2 AS failures FROM ops.jobs j WHERE j.job_id = 1;
+"""
+
+
+def test_its_seed_is_proposed_again_from_its_partition_and_original(
+        started: Path, by_day: Warehouse) -> None:
+    by_day.execute(BY_DAY_ROWS)
+    answer(by_day, {"original": "ops.job_history_by_day"})
+    assert ('SEED = {"months": 1}  # proposed: dt holds dates in ops.job_history_by_day\n'
+            in reference_text(started))
+    # Taken away, it has no Partition to limit: its Seed copies the whole Original again.
+    answer(by_day, {"partition": None})
+    assert ("SEED = {}  # proposed: no Partitions: its Seed copies every row of "
+            "ops.job_history_by_day\n") in reference_text(started)
+
+
+def test_its_seed_is_proposed_from_its_partition_with_no_original(started: Path,
+                                                                  by_day: Warehouse) -> None:
+    # With no Original, ticket 05's rule reads the tables its write reads for a column of
+    # dates: ops.job_runs, partitioned by dt.
+    answer(by_day, {"partition": "dt"})
+    assert ('SEED = {"months": 1}  # proposed: dt holds dates in ops.job_runs\n'
+            in reference_text(started))
+
+
+def test_an_answered_seed_is_kept_when_its_partition_is_answered(started: Path,
+                                                                 by_day: Warehouse) -> None:
+    answer(by_day, {"seed": {"months": 2}})
+    answer(by_day, {"partition": "dt"})
+    assert '\nSEED = {"months": 2}\n' in reference_text(started)
+
+
+def test_proposed_accepts_the_partition_its_original_proposed(started: Path,
+                                                              by_day: Warehouse) -> None:
+    answer(by_day, {"original": "ops.job_history_by_day"})
+    answer(by_day, {"partition": "proposed"})
+    assert 'partitioned_by=["dt"],\n' in reference_text(started)
+    # Accepted, it is kept as an answer is: the Original named again proposes nothing over it.
+    answer(by_day, {"original": "ops.job_history_by_day"})
+    assert 'partitioned_by=["dt"],\n' in reference_text(started)
+
+
+def test_proposed_where_no_partition_is_proposed_is_refused(started: Path,
+                                                           by_day: Warehouse) -> None:
+    with pytest.raises(ValueError, match=r'partition: "proposed" accepts a Partition proposed '
+                       "from its Original, and none is proposed for it"):
+        answer(by_day, {"partition": "proposed"})
+
+
+def test_a_partition_answered_alone_is_checked_against_the_original_named_before(
+        started: Path, by_day: Warehouse) -> None:
+    # Its Seed copies the Original by place, so a Partition that moves its columns out of the
+    # Original's order is refused, though "original" isn't in the cell this time.
+    answer(by_day, {"original": "ops.job_history_by_day"})
+    with pytest.raises(ValueError) as refused:
+        answer(by_day, {"partition": "failures"})
+    said = " ".join(str(refused.value).split())
+    assert "or one named before whose table's Partition it answers" in said
+    assert "ops.job_history_by_day holds them in another order" in said
+    assert 'partitioned_by=["dt"],  # proposed' in reference_text(started)
+
+
+def test_a_partition_answered_once_its_dev_table_is_dropped_is_written(
+        started: Path, by_day: Warehouse) -> None:
+    run_execute(project.load(FINAL).create(), by_day.execute)
+    by_day.execute("DROP TABLE mart_dev.fails;")
+    answer(by_day, {"partition": "dt"})
+    assert 'partitioned_by=["dt"],\n' in reference_text(started)

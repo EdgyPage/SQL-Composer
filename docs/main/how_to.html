@@ -8311,16 +8311,201 @@ WHERE
   Why it matters: Each write adds rows, so each reads more than the one before: a table that grows for years makes every write slower.
   Usual fix:      Give mart.job_fails a partitioned_by=, such as the day its rows are for. With partition={...} naming the Partition each write fills, it reads that Partition alone; filled from the rows, whether it reads only the Partitions they land in is for its Plan to say, which run_query(explain(...), query) shows.
   Opt-out:        INSERT_INTO(job_fails, only_new_rows=True, reads_whole_table=True), which says you mean each write to read it whole.</pre>
-<p>Answer its Decisions in the decisions cell, as step 6 does. Its kind is open, as every table&#x27;s is until you answer it: <code>&quot;kind&quot;: &quot;proposed&quot;</code> accepts History, as keeping the line convert printed, <code>&quot;kind&quot;: &quot;history&quot;</code>, does. Its Key and its write are proposed and kept, so answer them only to change them. Two answers are a Final query&#x27;s own, and neither is ever open: <code>&quot;keep&quot;</code> and <code>&quot;original&quot;</code>. At work, with the query&#x27;s rows stored in ops_reports.job_fails, a table with no Partition:</p>
+<p>Answer its Decisions in the decisions cell, as step 6 does. Its kind is open, as every table&#x27;s is until you answer it: <code>&quot;kind&quot;: &quot;proposed&quot;</code> accepts History, as keeping the line convert printed, <code>&quot;kind&quot;: &quot;history&quot;</code>, does. Its Key and its write are proposed and kept, so answer them only to change them. Three answers are a Final query&#x27;s own, and none is ever open: <code>&quot;keep&quot;</code>, <code>&quot;original&quot;</code> and <code>&quot;partition&quot;</code>. At work, with the query&#x27;s rows stored in ops_reports.job_fails, a table with no Partition:</p>
 <pre class="python">DECISIONS = {
     &quot;mart.job_fails&quot;: {&quot;kind&quot;: &quot;proposed&quot;, &quot;original&quot;: &quot;ops_reports.job_fails&quot;},
 }</pre>
 <p>Or, to leave the table out, <code>&quot;mart.job_fails&quot;: {&quot;keep&quot;: False}</code>. Each answer:</p>
-<ul><li><strong>&quot;keep&quot;</strong>: False leaves the table out: its Table folder and Table reference move to admin/removed/, and the batch&#x27;s batch.md lists the query as Hive again. True brings it back. With no &quot;keep&quot;, the table is kept.</li><li><strong>&quot;write&quot;</strong>: how each write adds its rows: <code>&quot;new_rows&quot;</code>, as proposed; <code>&quot;append&quot;</code>, to add every row each write gives; or <code>&quot;replace_partition&quot;</code>, to replace each Partition its rows land in, for a table with a Partition. The answer is written into its Table reference, and into its write() too. Every History table has this Decision, not only a Final query&#x27;s, proposed from its write: an INSERT INTO is proposed <code>&quot;append&quot;</code>, and a Partition overwrite <code>&quot;replace_partition&quot;</code>.</li><li><strong>&quot;original&quot;</strong>: the table the query&#x27;s rows are stored in at work, its Original, which no statement of the script names. The step reads its DESCRIBE and refuses a table that isn&#x27;t there, or whose columns differ from the query&#x27;s, naming each difference: the same columns, of the same kinds of type, in the same order, as its Seed copies them by place. With one, its Seed copies the Original&#x27;s rows, and the compare step compares the dev table with it. With none, the table is compared with its query, and its Seed is a History table&#x27;s with no Original, as <a href="#load_a_history_tables_past_days">Load a History table&#x27;s past days</a> shows. None takes a named Original away.</li></ul>
-<p>A Final query&#x27;s table has no Partition, since a query names none. So its New-rows write reads the whole table each time it is written, which grows, and the Warning under the step above says so; and its Seed copies its Original whole, as its seed limits have no Partition to limit. Where the Original is partitioned by a column the query gives, such as dt, partition the dev table by it too, before you answer &quot;original&quot; and before you create it: in its Table reference, move dt last in its columns and add <code>partitioned_by=[&quot;dt&quot;]</code> under them; in its logic cell, move dt last in rows()&#x27;s SELECT. A partitioned Original lists its partition column last, so the dev table&#x27;s columns then come in its order, and &quot;original&quot; is accepted. The Warning goes, as each write&#x27;s rows then land in Partitions (whether Hive reads only those of the table is for its Plan to say, which <a href="#keep_reads_and_joins_fast">Keep reads and joins fast</a> shows how to read), and <code>&quot;seed&quot;: {&quot;months&quot;: 1}</code> limits its Seed to the last month, as for any History table. The Toolbox proposes no Partition for it: only you know how the Original is stored.</p>
+<ul><li><strong>&quot;keep&quot;</strong>: False leaves the table out: its Table folder and Table reference move to admin/removed/, and the batch&#x27;s batch.md lists the query as Hive again. True brings it back. With no &quot;keep&quot;, the table is kept.</li><li><strong>&quot;original&quot;</strong>: the table the query&#x27;s rows are stored in at work, its Original, which no statement of the script names. The step reads its DESCRIBE and refuses a table that isn&#x27;t there, or whose columns differ from the query&#x27;s, naming each difference: the same columns, of the same kinds of type, in the same order, as its Seed copies them by place. With one, its Seed copies the Original&#x27;s rows, and the compare step compares the dev table with it. With none, the table is compared with its query, and its Seed is a History table&#x27;s with no Original, as <a href="#load_a_history_tables_past_days">Load a History table&#x27;s past days</a> shows. None takes a named Original away.</li><li><strong>&quot;partition&quot;</strong>: the column the table is partitioned on, such as <code>&quot;dt&quot;</code>, or a list of them, in order, such as <code>[&quot;region&quot;, &quot;dt&quot;]</code>; None for none. Any column the query gives may be one, a date you add to it from a table it joins too, once you add it to the query&#x27;s SELECT and to the Table reference&#x27;s columns. A column the query doesn&#x27;t give is refused, naming the columns it does. <code>&quot;proposed&quot;</code> accepts one proposed from its Original, below.</li><li><strong>&quot;write&quot;</strong>, which isn&#x27;t a Final query&#x27;s own: how each write adds its rows: <code>&quot;new_rows&quot;</code>, as proposed; <code>&quot;append&quot;</code>, to add every row each write gives; or <code>&quot;replace_partition&quot;</code>, to replace each Partition its rows land in, for a table with a Partition. The answer is written into its Table reference, and into its write() too. Every History table has this Decision, proposed from its write: an INSERT INTO is proposed <code>&quot;append&quot;</code>, and a Partition overwrite <code>&quot;replace_partition&quot;</code>.</li></ul>
+<p>A Final query&#x27;s table has no Partition, since a query names none. So its New-rows write reads the whole table each time it is written, which grows, and the Warning under the step above says so; and its Seed copies its Original whole, as its seed limits have no Partition to limit. Answer &quot;partition&quot; to give it one, before you create it in dev, as Hive can&#x27;t partition a table again in place: once it is created, the answer is refused until you drop it with admin.drop_table. Here it is answered in place of the decisions cell, with the call the decisions cell&#x27;s step makes, whose report also names what is still open:</p>
+<pre class="python">print(project.write_decisions({&quot;mart.job_fails&quot;: {&quot;partition&quot;: &quot;dt&quot;}}, query=query))</pre>
+<p class="label">Python prints</p><pre class="output">mart.job_fails: 2 TODO lines left in references/mart__job_fails.py, which wait on nothing: fill each in when you like.
+  line 1: mart.job_fails - TODO: say in one line what one row is.
+  line 13: does_not_add_up=[],  # TODO: columns that are averages, ratios or distinct counts
+Still open in mart.job_fails: kind: proposed a History table, as a Final query&#x27;s rows are stored outside the script, as a table that grows: accept it with &quot;proposed&quot;, or answer &quot;rebuilt&quot; if each write replaces the whole table, &quot;history&quot; if it keeps the rows already there.
+mart.job_fails: partition: dt, written into references/mart__job_fails.py: partitioned_by=[&quot;dt&quot;], dt moved last in its columns, where Hive keeps a partition column, so its write() fills each Partition from its rows.
+mart.job_fails: seed: proposed again in references/mart__job_fails.py, as its Original or Partition changed: SEED = {&quot;months&quot;: 1}  # proposed: dt holds dates in ops.job_runs</pre>
+<p class="label">It writes admin/admin_log.md</p>
+<details><summary>Show its 121 lines</summary>
+<pre class="file"># Admin log
+
+Each Admin statement, Unchecked statement, Statement holding an Unchecked expression or Unchecked derived table, and Project action the Toolbox has run, oldest first. The Toolbox only ever adds to this file. Its Unchecked statements, expressions and derived tables are the list of what the Toolbox should learn to write next.
+
+## 2026-09-25 06:00:00, Project action
+
+- Call: `project.start()`
+- Files: created admin/, references/, building_blocks/, tables/, scheduled_runs/, warehouse.py
+- Script: a notebook, at commit nogit
+- Result: worked
+
+## 2026-09-25 06:00:00, Project action
+
+- Call: `project.add_references([&quot;ops.jobs&quot;, &quot;ops.job_runs&quot;, &quot;ops.run_alerts&quot;], query=...)`
+- Tables named: ops.jobs, ops.job_runs, ops.run_alerts
+- Files: created references/ops__jobs.py; created references/ops__job_runs.py; created references/ops__run_alerts.py; wrote references/ops.py
+- Script: a notebook, at commit nogit
+- Result: worked
+
+## 2026-09-25 06:00:00, Project action
+
+- Call: `project.new_block(&quot;runs_per_job&quot;)`
+- Files: created building_blocks/runs_per_job.py
+- Script: a notebook, at commit nogit
+- Result: worked
+
+## 2026-09-25 06:00:00, Project action
+
+- Call: `project.new_table(&quot;mart.alerts_per_severity&quot;)`
+- Tables named: mart.alerts_per_severity
+- Files: created tables/mart__alerts_per_severity/ (mart__alerts_per_severity.ipynb, lineage/); created references/mart__alerts_per_severity.py
+- Script: a notebook, at commit nogit
+- Result: worked
+
+## 2026-09-25 06:00:00, Project action
+
+- Call: `project.new_table(&quot;mart.daily_job_runs&quot;)`
+- Tables named: mart.daily_job_runs
+- Files: created tables/mart__daily_job_runs/ (mart__daily_job_runs.ipynb, lineage/); created references/mart__daily_job_runs.py; wrote references/mart.py
+- Script: a notebook, at commit nogit
+- Result: worked
+
+## 2026-09-25 06:00:00, Project action
+
+- Call: `project.new_table(&quot;mart.alerts_per_job&quot;)`
+- Tables named: mart.alerts_per_job
+- Files: created tables/mart__alerts_per_job/ (mart__alerts_per_job.ipynb, lineage/); created references/mart__alerts_per_job.py; wrote references/mart.py
+- Script: a notebook, at commit nogit
+- Result: worked
+
+## 2026-09-25 06:00:00, Project action
+
+- Call: `project.new_table(&quot;mart.team_day&quot;)`
+- Tables named: mart.team_day
+- Files: created tables/mart__team_day/ (mart__team_day.ipynb, lineage/); created references/mart__team_day.py; wrote references/mart.py
+- Script: a notebook, at commit nogit
+- Result: worked
+
+## 2026-09-25 09:00:00, Project action
+
+- Call: `project.convert(&quot;ops_reports&quot;, ...)`
+- Tables named: mart.alerts_by_severity_ops_reports, mart.alerted_runs_ops_reports, mart.fail_history
+- Files: converted 2 scripts into 3 Saved tables; wrote admin/workflows/convert/ops_reports/
+- Script: a notebook, at commit 1a2b3c4
+- Result: worked
+
+## 2026-09-25 09:00:00, Project action
+
+- Call: `project.write_decisions(...)`
+- Tables named: mart.alerts_by_severity_ops_reports, mart.alerted_runs_ops_reports, mart.fail_history
+- Files: wrote references/mart__alerts_by_severity_ops_reports.py; wrote references/mart__alerted_runs_ops_reports.py; wrote references/mart__fail_history.py
+- Script: a notebook, at commit 1a2b3c4
+- Result: worked
+
+## 2026-09-25 09:00:00, Project action
+
+- Call: `project.new_run_value(&quot;run_day&quot;, latest_partition=&quot;ops.run_alerts.dt&quot;)`
+- Tables named: ops.run_alerts
+- Files: created building_blocks/run_values.py; registered building_blocks/run_values.py
+- Script: a notebook, at commit 1a2b3c4
+- Result: worked
+
+## 2026-09-25 09:00:00, Project action
+
+- Call: `project.write_decisions(...)`
+- Tables named: mart.alerts_by_severity_ops_reports, mart.alerted_runs_ops_reports, mart.fail_history
+- Files: wrote references/mart__alerts_by_severity_ops_reports.py; wrote references/mart__alerted_runs_ops_reports.py; wrote references/mart__fail_history.py
+- Script: a notebook, at commit 1a2b3c4
+- Result: worked
+
+## 2026-09-25 09:00:00, Project action
+
+- Call: `project.compare_batch(&quot;ops_reports&quot;)`
+- Tables named: mart.alerted_runs_ops_reports, mart.alerts_by_severity_ops_reports, mart.fail_history
+- Files: wrote tables/mart__alerted_runs_ops_reports/conversion/compare.md; wrote tables/mart__alerts_by_severity_ops_reports/conversion/compare.md; wrote tables/mart__fail_history/conversion/compare.md; moved admin/workflows/convert/ops_reports/ to admin/workflows/convert/finished/ops_reports/
+- Script: a notebook, at commit 1a2b3c4
+- Result: worked
+
+## 2026-09-25 09:00:00, Project action
+
+- Call: `project.promote([&#x27;mart.alerts_by_severity_ops_reports&#x27;, &#x27;mart.alerted_runs_ops_reports&#x27;, &#x27;mart.fail_history&#x27;])`
+- Tables named: mart_prod.alerts_by_severity_ops_reports, mart_prod.alerted_runs_ops_reports, mart_prod.fail_history
+- Files: wrote tables/mart_prod__alerts_by_severity_ops_reports/ and references/mart_prod__alerts_by_severity_ops_reports.py; wrote tables/mart_prod__alerted_runs_ops_reports/ and references/mart_prod__alerted_runs_ops_reports.py; wrote tables/mart_prod__fail_history/ and references/mart_prod__fail_history.py; wrote building_blocks/prod/run_values.py
+- Script: a notebook, at commit 1a2b3c4
+- Result: worked
+
+## 2026-09-25 09:00:00, Project action
+
+- Call: `project.convert(&quot;job_fails&quot;, ...)`
+- Tables named: mart.job_fails
+- Files: converted 1 script into 1 Saved table; wrote admin/workflows/convert/job_fails/
+- Script: a notebook, at commit 1a2b3c4
+- Result: worked
+
+## 2026-09-25 09:00:00, Project action
+
+- Call: `project.write_decisions(...)`
+- Tables named: mart.job_fails, mart.job_fails
+- Files: wrote mart.job_fails&#x27;s Partition into references/mart__job_fails.py
+- Script: a notebook, at commit 1a2b3c4
+- Result: worked</pre>
+</details>
+<p class="label">It writes references/mart__job_fails.py</p>
+<pre class="python">&quot;&quot;&quot;mart.job_fails - TODO: say in one line what one row is.&quot;&quot;&quot;
+from sqlglot_composer import Table
+
+job_fails = Table(
+    &quot;mart.job_fails&quot;,
+    columns={
+        &quot;job_id&quot;: &quot;bigint&quot;,
+        &quot;fails&quot;: &quot;bigint&quot;,
+        &quot;dt&quot;: &quot;string&quot;,
+    },
+    partitioned_by=[&quot;dt&quot;],
+    key=[&quot;job_id&quot;, &quot;dt&quot;, &quot;fails&quot;],  # proposed from its query; if it is wrong, answer &quot;key&quot; in the decisions cell
+    location=&quot;/data/dev/mart.db/job_fails&quot;,  # under its Database&#x27;s location_root, in admin/databases.py
+    does_not_add_up=[],  # TODO: columns that are averages, ratios or distinct counts
+)
+
+# Rebuilt or History: &quot;rebuilt&quot; if each write replaces the whole table; &quot;history&quot; if
+# each write keeps the rows already there, adding rows or replacing some, such as one
+# day&#x27;s Partition, so the table needs its past rows loaded first, its Seed. Answer
+# &quot;kind&quot; in the decisions cell: &quot;proposed&quot; accepts the kind proposed below.
+KIND = &quot;history&quot;  # TODO: proposed history: a Final query&#x27;s rows are stored outside the script, as a table that grows
+
+# How each write adds its rows: &quot;append&quot; adds every row it gives; &quot;replace_partition&quot;
+# replaces each Partition its rows land in; &quot;new_rows&quot; adds only the rows the table
+# doesn&#x27;t hold yet, leaving out a row identical to one it holds. The one proposed below
+# is kept unless you answer &quot;write&quot; in the decisions cell, which writes it into the
+# Table notebook&#x27;s write() too. A Rebuilt table has none.
+WRITE = &quot;new_rows&quot;  # proposed new_rows: a Final query&#x27;s rows are stored outside the script, as a table that grows
+
+# The Seed: if this is a History table, the past rows loaded once, before its first
+# write. Answer &quot;seed&quot; in the decisions cell: {&quot;months&quot;: 1} loads one month back from
+# the newest Partition, by the partition column whose every value is a date; or, by
+# partition column, a value, that value or later, a range {&quot;from&quot;: ..., &quot;to&quot;: ...}, or a
+# list, those values alone; {} loads every Partition. A Rebuilt table has no Seed.
+SEED = {&quot;months&quot;: 1}  # proposed: dt holds dates in ops.job_runs
+
+# --- Aliases ------------------------------------------------------------------------------
+# Your own names for this table&#x27;s columns and conditions, written by hand below.
+# Import one beside the table: from references.mart__job_fails import job_fails, &lt;alias&gt;
+#
+# A column Alias is a shorter name for one column, for you: the Hive, and the DataFrame you
+# get back, still call the column by its own name. To rename an output, use AS(...).
+#     &lt;alias&gt; = job_fails.dt
+# A condition Alias names a condition on this table alone, for WHERE or
+# count_rows(where=...). Add what it calls, such as equals, to the import at the top.
+#     &lt;alias&gt; = equals(job_fails.dt, &lt;value&gt;)</pre>
+<pre class="python">for line in reference.read_text(encoding=&quot;utf-8&quot;).splitlines():
+    if line.startswith((&quot;    partitioned_by=&quot;, &quot;SEED = &quot;)):
+        print(line)</pre>
+<p class="label">Python prints</p><pre class="output">    partitioned_by=[&quot;dt&quot;],
+SEED = {&quot;months&quot;: 1}  # proposed: dt holds dates in ops.job_runs</pre>
+<p>The answer writes <code>partitioned_by=[&quot;dt&quot;]</code> into its Table reference and moves dt last in its columns, where Hive keeps a partition column, so its write() fills each Partition from its rows and the Warning goes. Whether Hive then reads only the Partitions the rows land in, or the whole table, is for its Plan to say, which <a href="#keep_reads_and_joins_fast">Keep reads and joins fast</a> shows how to read. Its SEED is proposed again from the Partition, <code>{&quot;months&quot;: 1}</code>, the last month, as for any History table, from a partition column of dates in a table it reads, or in its Original once you name one; a SEED you answered is kept.</p>
+<p>Answering &quot;original&quot; with a table partitioned by columns the query gives proposes them, in its order, marked <code># proposed</code>: a proposal made, which blocks nothing. A partitioned Original lists its partition columns last, and so does the dev table then, so its columns come in its order and &quot;original&quot; is accepted. <code>&quot;partition&quot;: &quot;proposed&quot;</code> accepts the proposal, and an answer of your own is kept when you name an Original. With an Original, pick the Partition it has, or none where it has none, as ops_reports.job_fails above has none: any other moves the dev table&#x27;s columns out of the Original&#x27;s order, which its Seed copies by place, so it is refused, whether &quot;original&quot; is in the same cell or was answered before.</p>
 <h4>Check it worked</h4>
 <p>Before you go on, check that:</p>
-<ul><li>RUN_DAY&#x27;s line in TAGS, in references/mart__alerts_by_severity_ops_reports.py, names run_day, and the Hive <code>show_hive</code> shows holds the day it gave;</li><li>each Seed&#x27;s Hive, step 11&#x27;s, ends with the WHERE its &quot;seed&quot; answer gave, here <code>WHERE dt &gt;= &#x27;2026-09-01&#x27;</code>;</li><li>each table&#x27;s conversion/compare.md says &quot;Passed:&quot;, or you have read the warning at its top and checked that table&#x27;s rows yourself;</li><li><code>project.check()</code> names no step of the batch;</li><li>the batch is in admin/workflows/convert/finished/;</li><li>if a script ends in a Final query, its table&#x27;s Table reference has its KIND and WRITE lines, and you named its Original if its rows are stored in one;</li><li>the promote Workflow has written each table in prod.</li></ul>
+<ul><li>RUN_DAY&#x27;s line in TAGS, in references/mart__alerts_by_severity_ops_reports.py, names run_day, and the Hive <code>show_hive</code> shows holds the day it gave;</li><li>each Seed&#x27;s Hive, step 11&#x27;s, ends with the WHERE its &quot;seed&quot; answer gave, here <code>WHERE dt &gt;= &#x27;2026-09-01&#x27;</code>;</li><li>each table&#x27;s conversion/compare.md says &quot;Passed:&quot;, or you have read the warning at its top and checked that table&#x27;s rows yourself;</li><li><code>project.check()</code> names no step of the batch;</li><li>the batch is in admin/workflows/convert/finished/;</li><li>if a script ends in a Final query, its table&#x27;s Table reference has its KIND and WRITE lines, you named its Original if its rows are stored in one, and its partitioned_by= names the Partition you picked or accepted, so its write() gives no Warning;</li><li>the promote Workflow has written each table in prod.</li></ul>
 <h4>Common mistakes</h4>
 <h5>Converting related scripts one at a time</h5>
 <p>A table one script writes and another reads is made once, and read in dev, only when both are in one batch. Give the scripts together, with <code>files=</code>, or FILES left [], and keep EACH_SCRIPT_ITS_OWN_BATCH False.</p>
@@ -20313,7 +20498,11 @@ project.run_workflow(&quot;convert&quot;, query=query, execute=execute)</pre>
 # query, its last query, and the batch&#x27;s batch.md lists that query as Hive instead;
 # &quot;keep&quot;: True makes it again. &quot;original&quot;, such as &quot;ops.job_history&quot;, names the table
 # outside the script that stores that query&#x27;s rows, which its Seed copies and its
-# compare reads; &quot;original&quot;: None takes away the one you named.
+# compare reads; &quot;original&quot;: None takes away the one you named. &quot;partition&quot;, such as
+# &quot;dt&quot; or [&quot;region&quot;, &quot;dt&quot;], partitions that table on columns its query gives; answer it
+# before the table is created in dev, as Hive can&#x27;t partition it again. An Original
+# partitioned on columns its query gives proposes them, which &quot;proposed&quot; accepts,
+# and &quot;partition&quot;: None takes a Partition away.
 # A tag may be answered with a Run value&#x27;s function of your Project&#x27;s, imported above
 # DECISIONS, such as &quot;PERIOD_END&quot;: period_end. For a table&#x27;s latest Partition, write
 # project.new_run_value(&quot;period_end&quot;, latest_partition=&quot;ops.job_runs.dt&quot;,
@@ -20424,7 +20613,11 @@ project.run_workflow(&quot;promote&quot;, query=query, execute=execute)</pre>
 # query, its last query, and the batch&#x27;s batch.md lists that query as Hive instead;
 # &quot;keep&quot;: True makes it again. &quot;original&quot;, such as &quot;ops.job_history&quot;, names the table
 # outside the script that stores that query&#x27;s rows, which its Seed copies and its
-# compare reads; &quot;original&quot;: None takes away the one you named.
+# compare reads; &quot;original&quot;: None takes away the one you named. &quot;partition&quot;, such as
+# &quot;dt&quot; or [&quot;region&quot;, &quot;dt&quot;], partitions that table on columns its query gives; answer it
+# before the table is created in dev, as Hive can&#x27;t partition it again. An Original
+# partitioned on columns its query gives proposes them, which &quot;proposed&quot; accepts,
+# and &quot;partition&quot;: None takes a Partition away.
 # A tag may be answered with a Run value&#x27;s function of your Project&#x27;s, imported above
 # DECISIONS, such as &quot;PERIOD_END&quot;: period_end. For a table&#x27;s latest Partition, write
 # project.new_run_value(&quot;period_end&quot;, latest_partition=&quot;ops.job_runs.dt&quot;,
@@ -20544,7 +20737,11 @@ project.run_workflow(&quot;new_table&quot;, query=query, execute=execute)</pre>
 # query, its last query, and the batch&#x27;s batch.md lists that query as Hive instead;
 # &quot;keep&quot;: True makes it again. &quot;original&quot;, such as &quot;ops.job_history&quot;, names the table
 # outside the script that stores that query&#x27;s rows, which its Seed copies and its
-# compare reads; &quot;original&quot;: None takes away the one you named.
+# compare reads; &quot;original&quot;: None takes away the one you named. &quot;partition&quot;, such as
+# &quot;dt&quot; or [&quot;region&quot;, &quot;dt&quot;], partitions that table on columns its query gives; answer it
+# before the table is created in dev, as Hive can&#x27;t partition it again. An Original
+# partitioned on columns its query gives proposes them, which &quot;proposed&quot; accepts,
+# and &quot;partition&quot;: None takes a Partition away.
 # A tag may be answered with a Run value&#x27;s function of your Project&#x27;s, imported above
 # DECISIONS, such as &quot;PERIOD_END&quot;: period_end. For a table&#x27;s latest Partition, write
 # project.new_run_value(&quot;period_end&quot;, latest_partition=&quot;ops.job_runs.dt&quot;,
@@ -20648,7 +20845,11 @@ project.run_workflow(&quot;references&quot;, query=query, execute=execute)</pre>
 # query, its last query, and the batch&#x27;s batch.md lists that query as Hive instead;
 # &quot;keep&quot;: True makes it again. &quot;original&quot;, such as &quot;ops.job_history&quot;, names the table
 # outside the script that stores that query&#x27;s rows, which its Seed copies and its
-# compare reads; &quot;original&quot;: None takes away the one you named.
+# compare reads; &quot;original&quot;: None takes away the one you named. &quot;partition&quot;, such as
+# &quot;dt&quot; or [&quot;region&quot;, &quot;dt&quot;], partitions that table on columns its query gives; answer it
+# before the table is created in dev, as Hive can&#x27;t partition it again. An Original
+# partitioned on columns its query gives proposes them, which &quot;proposed&quot; accepts,
+# and &quot;partition&quot;: None takes a Partition away.
 # A tag may be answered with a Run value&#x27;s function of your Project&#x27;s, imported above
 # DECISIONS, such as &quot;PERIOD_END&quot;: period_end. For a table&#x27;s latest Partition, write
 # project.new_run_value(&quot;period_end&quot;, latest_partition=&quot;ops.job_runs.dt&quot;,

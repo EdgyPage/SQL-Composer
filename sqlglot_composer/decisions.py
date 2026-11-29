@@ -27,6 +27,9 @@ open while it holds a `TODO:` or a `<...>`, or, for `location=`, while it is Non
 - seed limit: its `SEED = {...}` line, which of a History table's past rows its Seed loads
   (Toolbox 8.10): `{"months": 1}` proposed where a partition column holds dates alone, made
   and marked `# proposed`, else open; a Rebuilt table has none;
+- partition: a Final query's table's `partitioned_by=` line (Toolbox 8.10, ticket 15), which
+  the user picks, or which a partitioned Original proposes, made and marked `# proposed`;
+  never open, as a table with none stays unpartitioned;
 - placeholder: any other `<...>` left in its code, as a Template leaves them, filled in by
   hand.
 
@@ -229,6 +232,17 @@ KEEP = "keep"
 # or None for none. Never open, and none is proposed: it is written into the batch's record,
 # where every Original is, not a line.
 ORIGINAL = "original"
+# The decisions cell's answer that picks the Partition of a Final query's table (Toolbox 8.10,
+# ticket 15): a column the Final query gives, such as "dt", or a list of them in order, or None
+# for none. Never open: it is written into the table's partitioned_by= line, or proposed there
+# from a partitioned Original, made and marked # proposed, as a Key proposed from a query is.
+PARTITION = "partition"
+_PARTITION_PROPOSED = ('  # proposed: {why}; answer "partition" in the decisions cell to '
+                      "change it")
+_PARTITIONED_BY_LINE = re.compile(r"^    partitioned_by=\[[^\]]*\],(?P<comment>.*)$")
+_COLUMNS_START = "    columns={"
+_COLUMNS_END = "    },"
+_COLUMN_LINE = re.compile(r'^        "(?P<name>[^"]+)":')
 ALL_TABLES_ANSWERS = (ANSWERS[KEY], SEED, ANSWERS[TAG], ANSWERS[TABLE_KIND],
                       ANSWERS[TABLE_WRITE])
 # What a line still to decide holds.
@@ -796,6 +810,37 @@ def partition_columns(text: str) -> list[str]:
     it has no such line."""
     found = re.search(r"partitioned_by=\[([^\]]*)\]", text)
     return re.findall(r'"([^"]+)"', found.group(1)) if found else []
+
+
+def with_partition(text: str, columns: list[str], why: str = "") -> str:
+    """A Table reference's text partitioned by `columns`, in order (Toolbox 8.10, ticket 15):
+    each moved last in its columns={...}, where Hive keeps a partition column, and its
+    partitioned_by= line written under them, marked # proposed and `why` where `why` is given;
+    or, where `columns` is empty, its partitioned_by= line taken out, its columns kept in their
+    order."""
+    lines = [line for line in text.split("\n") if not _PARTITIONED_BY_LINE.match(line)]
+    start = lines.index(_COLUMNS_START)
+    end = lines.index(_COLUMNS_END, start)
+    by_name = {_COLUMN_LINE.match(line)["name"]: line for line in lines[start + 1:end]}
+    others = [line for name, line in by_name.items() if name not in columns]
+    partitioned_by = []
+    if columns:
+        comment = ""
+        if why:
+            comment = _PARTITION_PROPOSED.format(why=why)
+        partitioned_by = [f"    partitioned_by={escaped_literal(columns)},{comment}"]
+    return "\n".join([*lines[:start + 1], *others, *[by_name[name] for name in columns],
+                      _COLUMNS_END, *partitioned_by, *lines[end + 1:]])
+
+
+def is_partition_proposed(text: str) -> bool:
+    """Whether a Table reference's partitioned_by= line is a proposal still, marked # proposed,
+    as one proposed from a Final query's Original is until it is answered."""
+    for line in text.split("\n"):
+        found = _PARTITIONED_BY_LINE.match(line)
+        if found:
+            return PROPOSED_MARK.search(found["comment"]) is not None
+    return False
 
 
 def _is_unused_import(line: str, named: set[str], holds_a_hivevar: bool) -> bool:

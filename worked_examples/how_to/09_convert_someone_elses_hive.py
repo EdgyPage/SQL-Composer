@@ -755,8 +755,8 @@ WHERE
 Answer its Decisions in the decisions cell, as step 6 does. Its kind is open, as every
 table's is until you answer it: `"kind": "proposed"` accepts History, as keeping the line
 convert printed, `"kind": "history"`, does. Its Key and its write are proposed and kept, so
-answer them only to change them. Two answers are a Final query's own, and neither is ever
-open: `"keep"` and `"original"`. At work, with the query's rows stored in
+answer them only to change them. Three answers are a Final query's own, and none is ever
+open: `"keep"`, `"original"` and `"partition"`. At work, with the query's rows stored in
 ops_reports.job_fails, a table with no Partition:
 
     DECISIONS = {
@@ -768,12 +768,6 @@ Or, to leave the table out, `"mart.job_fails": {"keep": False}`. Each answer:
 - **"keep"**: False leaves the table out: its Table folder and Table reference move to
   admin/removed/, and the batch's batch.md lists the query as Hive again. True brings it
   back. With no "keep", the table is kept.
-- **"write"**: how each write adds its rows: `"new_rows"`, as proposed; `"append"`, to add
-  every row each write gives; or `"replace_partition"`, to replace each Partition its rows
-  land in, for a table with a Partition. The answer is written into its Table reference, and
-  into its write() too. Every History table has this Decision, not only a Final query's,
-  proposed from its write: an INSERT INTO is proposed `"append"`, and a Partition overwrite
-  `"replace_partition"`.
 - **"original"**: the table the query's rows are stored in at work, its Original, which no
   statement of the script names. The step reads its DESCRIBE and refuses a table that isn't
   there, or whose columns differ from the query's, naming each difference: the same columns,
@@ -782,20 +776,56 @@ Or, to leave the table out, `"mart.job_fails": {"keep": False}`. Each answer:
   With none, the table is compared with its query, and its Seed is a History table's with no
   Original, as [Load a History table's past days](#load_a_history_tables_past_days) shows.
   None takes a named Original away.
+- **"partition"**: the column the table is partitioned on, such as `"dt"`, or a list of them,
+  in order, such as `["region", "dt"]`; None for none. Any column the query gives may be one,
+  a date you add to it from a table it joins too, once you add it to the query's SELECT and
+  to the Table reference's columns. A column the query doesn't give is refused, naming the
+  columns it does. `"proposed"` accepts one proposed from its Original, below.
+- **"write"**, which isn't a Final query's own: how each write adds its rows: `"new_rows"`,
+  as proposed; `"append"`, to add every row each write gives; or `"replace_partition"`, to
+  replace each Partition its rows land in, for a table with a Partition. The answer is
+  written into its Table reference, and into its write() too. Every History table has this
+  Decision, proposed from its write: an INSERT INTO is proposed `"append"`, and a Partition
+  overwrite `"replace_partition"`.
 
 A Final query's table has no Partition, since a query names none. So its New-rows write reads
 the whole table each time it is written, which grows, and the Warning under the step above
 says so; and its Seed copies its Original whole, as its seed limits have no Partition to
-limit. Where the Original is partitioned by a column the query gives, such as dt, partition
-the dev table by it too, before you answer "original" and before you create it: in its Table
-reference, move dt last in its columns and add `partitioned_by=["dt"]` under them; in its
-logic cell, move dt last in rows()'s SELECT. A partitioned Original lists its partition
-column last, so the dev table's columns then come in its order, and "original" is accepted.
-The Warning goes, as each write's rows then land in Partitions (whether Hive reads only those
-of the table is for its Plan to say, which [Keep reads and joins
-fast](#keep_reads_and_joins_fast) shows how to read), and
-`"seed": {"months": 1}` limits its Seed to the last month, as for any History table. The
-Toolbox proposes no Partition for it: only you know how the Original is stored.
+limit. Answer "partition" to give it one, before you create it in dev, as Hive can't
+partition a table again in place: once it is created, the answer is refused until you drop
+it with admin.drop_table. Here it is answered in place of the decisions cell, with the call
+the decisions cell's step makes, whose report also names what is still open:
+
+>>> print(project.write_decisions({"mart.job_fails": {"partition": "dt"}}, query=query))
+mart.job_fails: 2 TODO lines left in references/mart__job_fails.py, which wait on nothing: fill each in when you like.
+  line 1: mart.job_fails - TODO: say in one line what one row is.
+  line 13: does_not_add_up=[],  # TODO: columns that are averages, ratios or distinct counts
+Still open in mart.job_fails: kind: proposed a History table, as a Final query's rows are stored outside the script, as a table that grows: accept it with "proposed", or answer "rebuilt" if each write replaces the whole table, "history" if it keeps the rows already there.
+mart.job_fails: partition: dt, written into references/mart__job_fails.py: partitioned_by=["dt"], dt moved last in its columns, where Hive keeps a partition column, so its write() fills each Partition from its rows.
+mart.job_fails: seed: proposed again in references/mart__job_fails.py, as its Original or Partition changed: SEED = {"months": 1}  # proposed: dt holds dates in ops.job_runs
+>>> for line in reference.read_text(encoding="utf-8").splitlines():
+...     if line.startswith(("    partitioned_by=", "SEED = ")):
+...         print(line)
+    partitioned_by=["dt"],
+SEED = {"months": 1}  # proposed: dt holds dates in ops.job_runs
+
+The answer writes `partitioned_by=["dt"]` into its Table reference and moves dt last in its
+columns, where Hive keeps a partition column, so its write() fills each Partition from its
+rows and the Warning goes. Whether Hive then reads only the Partitions the rows land in, or
+the whole table, is for its Plan to say, which [Keep reads and joins
+fast](#keep_reads_and_joins_fast) shows how to read. Its SEED is proposed again from the
+Partition, `{"months": 1}`, the last month, as for any History table, from a partition column
+of dates in a table it reads, or in its Original once you name one; a SEED you answered is
+kept.
+
+Answering "original" with a table partitioned by columns the query gives proposes them, in
+its order, marked `# proposed`: a proposal made, which blocks nothing. A partitioned Original
+lists its partition columns last, and so does the dev table then, so its columns come in its
+order and "original" is accepted. `"partition": "proposed"` accepts the proposal, and an
+answer of your own is kept when you name an Original. With an Original, pick the Partition it
+has, or none where it has none, as ops_reports.job_fails above has none: any other moves the
+dev table's columns out of the Original's order, which its Seed copies by place, so it is
+refused, whether "original" is in the same cell or was answered before.
 
 ## Check it worked
 
@@ -810,7 +840,8 @@ Before you go on, check that:
 - `project.check()` names no step of the batch;
 - the batch is in admin/workflows/convert/finished/;
 - if a script ends in a Final query, its table's Table reference has its KIND and WRITE lines,
-  and you named its Original if its rows are stored in one;
+  you named its Original if its rows are stored in one, and its partitioned_by= names the
+  Partition you picked or accepted, so its write() gives no Warning;
 - the promote Workflow has written each table in prod.
 
 ## Common mistakes

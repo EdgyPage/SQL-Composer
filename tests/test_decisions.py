@@ -155,7 +155,8 @@ def test_write_decisions_writes_each_answer_and_says_what_is_left(started: Path)
     ({"OPS.JOB_RUN": {"key": None}}, "; did you mean ops.job_runs?"),
     ({"ops.job_runs": {"keys": ["run_id"]}},
      "ops.job_runs: 'keys' is no kind of answer; the decisions cell answers location, key, "
-     "types, tags, name, sources, pivot_filters, kind, write, seed, keep and original; "
+     "types, tags, name, sources, pivot_filters, kind, write, seed, keep, original and "
+     "partition; "
      "did you mean key?"),
     ({"ops.job_runs": {"tag": {"X": "1"}}}, "; did you mean tags?"),
     ({"ops.job_runs": {"types": {"run_idd": "bigint"}}},

@@ -39,6 +39,7 @@ import re
 import shutil
 import sys
 import types
+import warnings
 from collections.abc import Callable, Iterator
 from dataclasses import dataclass, field
 from pathlib import Path
@@ -779,6 +780,50 @@ def test_a_final_query_with_no_original_is_compared_with_its_query(started: Star
     compared = (started.root / "tables" / _stem(FINAL_TABLE) / "conversion" /
                 "compare.md").read_text(encoding="utf-8")
     assert "# mart_dev.fails against its query" in compared
+
+
+# The Final query with each failed run's day, dt among its columns (ticket 15), and the table
+# outside the script that stores its rows, partitioned by dt: a day a month and more before
+# 2026-09-24, and that day, as the system that runs it left them.
+FINAL_QUERY_BY_DAY = """\
+CREATE TABLE ops_reports.failed_runs AS
+SELECT r.run_id, r.job_id, r.dt FROM ops.job_runs r WHERE r.status = 'FAILED';
+SELECT f.job_id, f.dt, COUNT(*) AS failures FROM ops_reports.failed_runs f
+GROUP BY f.job_id, f.dt;
+DROP TABLE ops_reports.failed_runs;
+"""
+JOB_HISTORY_BY_DAY = """\
+CREATE TABLE ops.job_history (job_id BIGINT, failures BIGINT) PARTITIONED BY (dt STRING);
+INSERT INTO TABLE ops.job_history PARTITION (dt = '2026-08-10')
+SELECT 99 AS job_id, 7 AS failures FROM ops.jobs j WHERE j.job_id = 1;
+INSERT INTO TABLE ops.job_history PARTITION (dt = '2026-09-24')
+SELECT 98 AS job_id, 6 AS failures FROM ops.jobs j WHERE j.job_id = 1;
+"""
+
+
+def test_a_final_querys_table_partitioned_as_its_original_is_seeded_its_last_month(
+        started: Started) -> None:
+    # Ticket 15: its Original is partitioned by dt, which its Final query gives, so dt is
+    # proposed as its Partition, and its Seed limited by it to one month, ticket 05's rule.
+    started.warehouse.execute(JOB_HISTORY_BY_DAY)
+    journey = started.journey("convert")
+    journey.save_by_hand(journey.folder / "fails.hql", FINAL_QUERY_BY_DAY)
+    journey.type_names(NAME="fails", FILES=["fails.hql"], DATABASE="ops")
+    assert "2. Answer each table's open Decisions" in journey.run_workflow()
+    journey.type_names(DECISIONS={FINAL_TABLE: {"kind": "proposed",
+                                                "original": "ops.job_history"}})
+    # A partitioned table's New-rows write gives no Warning.
+    with warnings.catch_warnings():
+        warnings.simplefilter("error")
+        said = journey.run_workflow()
+    assert "convert, fails: every step is done." in said
+    reference = _reference(started.root, FINAL_TABLE).read_text(encoding="utf-8")
+    assert 'partitioned_by=["dt"],  # proposed: ops.job_history, its Original' in reference
+    assert 'SEED = {"months": 1}  # proposed: dt holds dates in ops.job_history' in reference
+    # Its Seed copied the last month of its Original alone, by dt, not the day before it.
+    held = started.warehouse.rows_of(FINAL_TABLE)
+    assert [98, 6, "2026-09-24"] in held.values.tolist()
+    assert "2026-08-10" not in held["dt"].tolist()
 
 
 def test_a_final_querys_table_is_promoted_its_prod_seed_copying_its_original(

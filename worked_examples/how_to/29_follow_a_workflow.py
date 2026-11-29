@@ -242,7 +242,11 @@ Its decisions cell, under that, where you answer each open Decision:
     # query, its last query, and the batch's batch.md lists that query as Hive instead;
     # "keep": True makes it again. "original", such as "ops.job_history", names the table
     # outside the script that stores that query's rows, which its Seed copies and its
-    # compare reads; "original": None takes away the one you named.
+    # compare reads; "original": None takes away the one you named. "partition", such as
+    # "dt" or ["region", "dt"], partitions that table on columns its query gives; answer it
+    # before the table is created in dev, as Hive can't partition it again. An Original
+    # partitioned on columns its query gives proposes them, which "proposed" accepts,
+    # and "partition": None takes a Partition away.
     # A tag may be answered with a Run value's function of your Project's, imported above
     # DECISIONS, such as "PERIOD_END": period_end. For a table's latest Partition, write
     # project.new_run_value("period_end", latest_partition="ops.job_runs.dt",
@@ -384,7 +388,11 @@ Its decisions cell, under that, where you answer each open Decision:
     # query, its last query, and the batch's batch.md lists that query as Hive instead;
     # "keep": True makes it again. "original", such as "ops.job_history", names the table
     # outside the script that stores that query's rows, which its Seed copies and its
-    # compare reads; "original": None takes away the one you named.
+    # compare reads; "original": None takes away the one you named. "partition", such as
+    # "dt" or ["region", "dt"], partitions that table on columns its query gives; answer it
+    # before the table is created in dev, as Hive can't partition it again. An Original
+    # partitioned on columns its query gives proposes them, which "proposed" accepts,
+    # and "partition": None takes a Partition away.
     # A tag may be answered with a Run value's function of your Project's, imported above
     # DECISIONS, such as "PERIOD_END": period_end. For a table's latest Partition, write
     # project.new_run_value("period_end", latest_partition="ops.job_runs.dt",
@@ -539,7 +547,11 @@ Its decisions cell, under that, where you answer each open Decision:
     # query, its last query, and the batch's batch.md lists that query as Hive instead;
     # "keep": True makes it again. "original", such as "ops.job_history", names the table
     # outside the script that stores that query's rows, which its Seed copies and its
-    # compare reads; "original": None takes away the one you named.
+    # compare reads; "original": None takes away the one you named. "partition", such as
+    # "dt" or ["region", "dt"], partitions that table on columns its query gives; answer it
+    # before the table is created in dev, as Hive can't partition it again. An Original
+    # partitioned on columns its query gives proposes them, which "proposed" accepts,
+    # and "partition": None takes a Partition away.
     # A tag may be answered with a Run value's function of your Project's, imported above
     # DECISIONS, such as "PERIOD_END": period_end. For a table's latest Partition, write
     # project.new_run_value("period_end", latest_partition="ops.job_runs.dt",
@@ -682,7 +694,11 @@ Its decisions cell, under that, where you answer each open Decision:
     # query, its last query, and the batch's batch.md lists that query as Hive instead;
     # "keep": True makes it again. "original", such as "ops.job_history", names the table
     # outside the script that stores that query's rows, which its Seed copies and its
-    # compare reads; "original": None takes away the one you named.
+    # compare reads; "original": None takes away the one you named. "partition", such as
+    # "dt" or ["region", "dt"], partitions that table on columns its query gives; answer it
+    # before the table is created in dev, as Hive can't partition it again. An Original
+    # partitioned on columns its query gives proposes them, which "proposed" accepts,
+    # and "partition": None takes a Partition away.
     # A tag may be answered with a Run value's function of your Project's, imported above
     # DECISIONS, such as "PERIOD_END": period_end. For a table's latest Partition, write
     # project.new_run_value("period_end", latest_partition="ops.job_runs.dt",

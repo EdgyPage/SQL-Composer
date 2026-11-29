@@ -5435,51 +5435,262 @@ def _originals_and_other_answers(
     return originals, others
 
 
-def _check_originals(call: str, root: Path, originals: dict[str, str | None],
-                     query: Callable[[str], pd.DataFrame] | None) -> None:
-    """Refuse, before anything is written, each Original an "original" answer names that its
-    Final query's table can't have: one whose DESCRIBE, through your query, fails, and one
-    whose columns differ from the Final query's, naming each difference."""
-    named = {table: original for table, original in originals.items() if original is not None}
+def _unmatched_partition(root: Path, table: str, answer: dict[str, object],
+                         finals: dict[str, str], gives: list[str], text: str,
+                         query: Callable[[str], pd.DataFrame] | None) -> list[str]:
+    """A line naming one table's "partition" answer where it can't be written (Toolbox 8.10,
+    ticket 15): for a table no Final query of `finals` made; one that is neither a column's
+    name, a list of them, None, nor "proposed"; "proposed" where nothing is; and each of
+    _partition_columns_problems'."""
+    if decisions.PARTITION not in answer:
+        return []
+    said = f"{table}: {decisions.PARTITION}"
+    if table not in finals:
+        return [f"{said}: {table} is made by no Final query, and only a Final query's table "
+                "takes a Partition you pick: any other table keeps the Partitions its Table "
+                "reference's partitioned_by= names"]
+    picked = answer[decisions.PARTITION]
+    if picked == decisions.ACCEPT_PROPOSED and not decisions.is_partition_proposed(text):
+        return [f'{said}: "{decisions.ACCEPT_PROPOSED}" accepts a Partition proposed from its '
+                'Original, and none is proposed for it: answer the column to partition it on, '
+                'such as "dt"']
+    if picked == decisions.ACCEPT_PROPOSED:
+        return []
+    columns = _partition_answered(picked)
+    if columns is None:
+        return [f'{said}: give the column to partition it on, such as "dt", a list of them in '
+                f'order, such as ["region", "dt"], None for no Partition, or '
+                f'"{decisions.ACCEPT_PROPOSED}" to accept the one proposed, not {picked!r}']
+    return _partition_columns_problems(root, table, columns, gives, text, query)
+
+
+def _partition_columns_problems(root: Path, table: str, columns: list[str], gives: list[str],
+                                text: str, query: Callable[[str], pd.DataFrame] | None
+                                ) -> list[str]:
+    """Why a Final query's table can't be partitioned by `columns`, a line each: a column its
+    Final query doesn't give, `gives` holding those it does; one named twice; every column; or
+    a Partition other than its own, `text`'s, while it is created in dev."""
+    said = f"{table}: {decisions.PARTITION}"
+    missing = [column for column in columns if column not in gives]
+    if missing:
+        return [f"{said}: its Final query gives no column {in_words(missing)}: it gives "
+                f"{in_words(gives)}. To partition it on another, such as a date from a table "
+                "it joins, add it to the SELECT in its Table notebook's logic and to "
+                "columns={...} in its Table reference first"]
+    if len(set(columns)) < len(columns):
+        return [f"{said}: name each column once, not {columns!r}"]
+    if len(columns) == len(gives):
+        return [f"{said}: {in_words(columns)} are every column its Final query gives, and a "
+                "table needs at least one column that isn't a partition column"]
+    if (columns != decisions.partition_columns(text)
+            and _is_created_in_dev(root, table, query)):
+        return [f"{said}: {table} is created in dev already, and Hive can't partition a table "
+                "again in place: drop it with admin.drop_table first, then answer "
+                '"partition" again, and the step that creates it creates it partitioned']
+    return []
+
+
+def _is_created_in_dev(root: Path, table: str,
+                       query: Callable[[str], pd.DataFrame] | None) -> bool:
+    """Whether a dev table is created, as admin/sent.csv records its create, and, given your
+    query, as its DESCRIBE still finds it there: admin/sent.csv keeps the create of a table
+    dropped since."""
+    if not workflows.was_sent(root, "create", table):
+        return False
+    if query is None:
+        return True
+    try:
+        describe.describe_table(table, query, "project.write_decisions(...)")
+    # A table the warehouse can't describe is no table to partition again.
+    except Exception:  # noqa: BLE001
+        return False
+    return True
+
+
+def _partition_answered(answer: object) -> list[str] | None:
+    """The partition columns a "partition" answer picks, in order: a column's name alone, or
+    each of a list's; none for None; None for an answer that is none of these."""
+    if answer is None:
+        return []
+    if isinstance(answer, str) and answer:
+        return [answer]
+    if (isinstance(answer, list) and answer
+            and all(isinstance(column, str) and column for column in answer)):
+        return list(answer)
+    return None
+
+
+def _partitions_and_other_answers(
+        root: Path, answers: dict[str, dict[str, object]],
+) -> tuple[dict[str, list[str]], dict[str, dict[str, object]]]:
+    """A decisions cell's "partition" answers, by table, each the partition columns it picks,
+    checked already, "proposed" the ones proposed in its Table reference; and its other
+    answers without them."""
+    partitions = {}
+    others = {}
+    for table, answer in answers.items():
+        picked = answer.get(decisions.PARTITION)
+        if picked == decisions.ACCEPT_PROPOSED:
+            partitions[table] = decisions.partition_columns(
+                REFERENCE.path(root, table_stem(table)).read_text(encoding="utf-8"))
+        elif decisions.PARTITION in answer:
+            partitions[table] = _partition_answered(picked) or []
+        others[table] = {kind: given for kind, given in answer.items()
+                         if kind != decisions.PARTITION}
+    return partitions, others
+
+
+def _write_partitions(root: Path, partitions: dict[str, tuple[list[str], str]]
+                      ) -> tuple[list[str], list[str]]:
+    """Write each Partition of `partitions`, by its Final query's table, its partition columns
+    and, for one proposed, why, into the table's Table reference: partitioned_by=, and each
+    partition column moved last in its columns, so its write() fills each Partition from its
+    rows (Toolbox 8.10, ticket 15); the lines of the report saying each, and what the Admin log
+    keeps of each change."""
+    lines, logged = [], []
+    for table, (columns, why) in partitions.items():
+        path = REFERENCE.path(root, table_stem(table))
+        shown = REFERENCE.shown(table_stem(table))
+        text = path.read_text(encoding="utf-8")
+        written = decisions.with_partition(text, columns, why)
+        if written == text:
+            continue
+        path.write_text(written, encoding="utf-8")
+        logged.append(f"wrote {table}'s Partition into {shown}")
+        lines.append(_partition_written_line(table, columns, why, shown))
+    return lines, logged
+
+
+def _partition_written_line(table: str, columns: list[str], why: str, shown: str) -> str:
+    """What write_decisions says of a Final query's table whose Partition it wrote."""
+    said = f"{table}: {decisions.PARTITION}"
+    if not columns and why:
+        return f"{said}: its proposed Partition taken out of {shown}, as {why}."
+    if not columns:
+        return f"{said}: None: it has no Partition now, in {shown}."
+    if why:
+        return (f"{said}: proposed {in_words(columns)} in {shown}, as {why}: answer "
+                '"partition" to change it, or None for none.')
+    return (f"{said}: {in_words(columns)}, written into {shown}: "
+            f"partitioned_by={escaped_literal(columns)}, {in_words(columns)} moved last in its "
+            "columns, where Hive keeps a partition column, so its write() fills each Partition "
+            "from its rows.")
+
+
+def _partitions_to_write(call: str, root: Path, originals: dict[str, str | None],
+                         partitions: dict[str, list[str]],
+                         query: Callable[[str], pd.DataFrame] | None
+                         ) -> dict[str, tuple[list[str], str]]:
+    """Each Partition write_decisions writes, by its Final query's table, its partition columns
+    and, for one proposed or taken away, why (Toolbox 8.10, ticket 15): each "partition"
+    answer of `partitions`, and each proposed from, or taken away with, an Original `originals`
+    answers. Each Original its table can't have is refused first, before anything is written:
+    one whose DESCRIBE, through your query, fails, and one whose columns differ from the Final
+    query's, in the order they are in once its Partition is written, naming each difference;
+    an Original named before is checked so too where only "partition" is answered."""
+    to_write = {table: (columns, "") for table, columns in partitions.items()}
+    for table, original in originals.items():
+        if original is None and table not in partitions:
+            to_write.update(_partition_proposed(root, table, None, [], query))
+    named = _originals_to_check(root, originals, partitions)
     if not named:
-        return
+        return to_write
     need_warehouse_call(call, "query", query, 'It reads the DESCRIBE of each Original an '
                         '"original" answer names, to check it holds its Final query\'s '
                         "columns.")
     problems = []
     for table, original in named.items():
         try:
-            described = describe.describe_table(original, query, call).columns
+            described = describe.describe_table(original, query, call)
         # What the warehouse says of a table it can't describe is the refusal's to name.
         except Exception as error:  # noqa: BLE001
             problems.append(f"{table}: original: DESCRIBE {original} failed: "
                             f"{_what_happened(str(error))}")
             continue
+        if table not in partitions:
+            to_write.update(_partition_proposed(root, table, original,
+                                                described.partitioned_by, query))
+        if table in to_write:
+            partitioned = to_write[table][0]
+        else:
+            partitioned = decisions.partition_columns(
+                REFERENCE.path(root, table_stem(table)).read_text(encoding="utf-8"))
         problems += [f"{table}: original: {difference}"
-                     for difference in _columns_differing(root, table, original, described)]
-    if not problems:
-        return
+                     for difference in _columns_differing(root, table, original,
+                                                          described.columns, partitioned)]
+    if problems:
+        _refuse_originals(call, problems)
+    return to_write
+
+
+def _originals_to_check(root: Path, originals: dict[str, str | None],
+                        partitions: dict[str, list[str]]) -> dict[str, str]:
+    """Each Original to check by its DESCRIBE, by its Final query's table: each `originals`
+    names, and the one named before of each table only `partitions` answers, whose order its
+    new Partition may change."""
+    named = {table: original for table, original in originals.items() if original is not None}
+    for table in partitions:
+        if table not in originals and _recorded_original(root, table) is not None:
+            named[table] = _recorded_original(root, table)
+    return named
+
+
+def _partition_proposed(root: Path, table: str, original: str | None, columns: list[str],
+                        query: Callable[[str], pd.DataFrame] | None
+                        ) -> dict[str, tuple[list[str], str]]:
+    """The Partition proposed for a Final query's table from its Original, `original`, which is
+    partitioned by `columns`, by the table, with why (Toolbox 8.10, ticket 15): those columns,
+    in the Original's order, where the Final query gives each and one more; or none, taking a
+    proposal made before away, where the Original names none so, or there is no Original now.
+    Nothing where its Partition was answered, or the table is created in dev already, which
+    Hive can't partition again in place."""
+    text = REFERENCE.path(root, table_stem(table)).read_text(encoding="utf-8")
+    proposed = decisions.is_partition_proposed(text)
+    if ((decisions.partition_columns(text) and not proposed)
+            or _is_created_in_dev(root, table, query)):
+        return {}
+    gives = [column.lower() for column in _reference_types(root)[table]]
+    lowered = [column.lower() for column in columns]
+    if lowered and set(lowered) <= set(gives) and len(lowered) < len(gives):
+        return {table: (lowered, f"{original}, its Original, is partitioned by "
+                                 f"{in_words(lowered)}")}
+    if not proposed:
+        return {}
+    if original is None:
+        return {table: ([], "it has no Original now")}
+    return {table: ([], f"{original}, its Original, is partitioned by no column its Final "
+                        "query gives")}
+
+
+def _refuse_originals(call: str, problems: list[str]) -> NoReturn:
+    """Refuse the Originals a decisions cell names, each of `problems` a line."""
     refuse(
         what=f"{call} wrote nothing: {counted(len(problems), 'problem')} with an Original the "
-        "decisions cell names:\n" + "\n".join(f"  {problem}" for problem in problems),
+        "decisions cell names, or one named before whose table's Partition it answers:\n"
+        + "\n".join(f"  {problem}" for problem in problems),
         why="A Final query's Original is the table its rows are stored in outside its script: "
         "its Seed copies every column of it by place, and the compare step reads it beside the "
         "table, so it must exist, and hold the Final query's columns, in the same order.",
         fix='Check the name, by sending DESCRIBE with it yourself, and answer "original" with '
         'the table that stores the Final query\'s rows; or leave "original" out, and the table '
-        "is compared with its query.",
+        'is compared with its query. Where only the order differs, answer "partition" with the '
+        "Partition the Original has, or None where it has none.",
         error=ValueError,
     )
 
 
-def _columns_differing(root: Path, table: str, original: str,
-                       described: dict[str, str]) -> list[str]:
+def _columns_differing(root: Path, table: str, original: str, described: dict[str, str],
+                       partitioned: list[str]) -> list[str]:
     """Each way the columns of `original`, as its DESCRIBE gives them, differ from those of
     the Final query's table `table`: a column one has and the other lacks, a type of another
-    family, as bigint and string are, and, with the same columns, another order. A column
-    whose type was guessed, which is open still, is no difference."""
+    family, as bigint and string are, and, with the same columns, another order, theirs read
+    with the table's partition columns, `partitioned`, last, as its Table reference holds them
+    once its Partition is written. A column whose type was guessed, which is open still, is no
+    difference."""
     text = REFERENCE.path(root, table_stem(table)).read_text(encoding="utf-8")
-    ours = {column.lower(): kind for column, kind in _reference_types(root)[table].items()}
+    types = {column.lower(): kind for column, kind in _reference_types(root)[table].items()}
+    order = [column for column in types if column not in partitioned] + partitioned
+    ours = {column: types[column] for column in order}
     theirs = {column.lower(): kind for column, kind in described.items()}
     lacked = [column for column in ours if column not in theirs]
     added = [column for column in theirs if column not in ours]
@@ -5515,9 +5726,9 @@ def _types_differ(ours: str, theirs: str) -> bool:
 def _write_originals(root: Path, originals: dict[str, str | None]
                      ) -> tuple[list[str], list[str]]:
     """Write each "original" of `originals`, by its Final query's table, into its batch's
-    record, where the Seed and the compare step read every Original, and its SEED's proposal
-    again where it is still a proposal; the lines of the report saying each, and what the
-    Admin log keeps of each change."""
+    record, where the Seed and the compare step read every Original; the lines of the report
+    saying each, and what the Admin log keeps of each change. Its SEED's proposal is written
+    again after (_write_each_seed_proposed_again)."""
     finals = _final_query_batches(root)
     lines, logged = [], []
     for table, original in originals.items():
@@ -5532,7 +5743,6 @@ def _write_originals(root: Path, originals: dict[str, str | None]
         lines.append(_original_answered_line(table, original))
         logged.append(f"recorded {original} as the Original of {table} in "
                       f"{recorded.as_posix()}")
-        lines += _write_seed_proposed_again(root, table, original)
     return lines, logged
 
 
@@ -5545,33 +5755,71 @@ def _original_answered_line(table: str, original: str | None) -> str:
             f"it while {table} holds no rows, and the compare step compares {table} with it.")
 
 
-def _write_seed_proposed_again(root: Path, table: str, original: str | None) -> list[str]:
-    """Write again the SEED line of a Final query's table whose Original an answer changed,
-    where it is still a proposal, made and marked # proposed, and the table has no Partitions,
-    as a Final query's hasn't: its Original copied whole, or, with none, one month of its own
-    write; the line saying so. An answered SEED is kept."""
+def _recorded_original(root: Path, table: str) -> str | None:
+    """The Original a Final query's table's batch records for it, named by an "original"
+    answer (ticket 13), or None."""
+    batch = _final_query_batches(root)[table]
+    return workflows.batch_record(root, batch).get("originals", {}).get(table)
+
+
+def _write_each_seed_proposed_again(root: Path, tables: list[str],
+                                    query: Callable[[str], pd.DataFrame] | None) -> list[str]:
+    """Write again the SEED line of each Final query's table of `tables`, whose Original or
+    Partition an answer changed, where it isn't answered (Toolbox 8.10, tickets 13 and 15):
+    proposed from its Partition as ticket 05 proposes one, {"months": 1} where a partition
+    column of its Original, or, with none, of a table its write reads, holds dates, read
+    through your query; with no Partition, its Original copied whole, or, with none, one month
+    of its own write. The lines saying each. An answered SEED is kept."""
+    lines = []
+    for table in dict.fromkeys(tables):
+        lines += _write_seed_proposed_again(root, table, _recorded_original(root, table),
+                                            query)
+    return lines
+
+
+def _write_seed_proposed_again(root: Path, table: str, original: str | None,
+                               query: Callable[[str], pd.DataFrame] | None) -> list[str]:
+    """Write again one Final query's table's SEED line, as _write_each_seed_proposed_again
+    says,
+    where it is a proposal made, or open with nothing proposed; the line saying so."""
     path = REFERENCE.path(root, table_stem(table))
     text = path.read_text(encoding="utf-8")
     line = decisions.seed_line(text)
-    if line is None or decisions.partition_columns(text):
+    if line is None:
         return []
     found = decisions.SEED_LINE.match(line)
-    # A proposal made is "proposed: ...": not "nothing proposed", nor "TODO: proposed".
-    if found is None or found["what"] is None or "TODO:" in line:
+    # An answered SEED has no comment; "TODO: proposed" is an older proposal, open, kept.
+    if found is None or found["what"] is None or "TODO: proposed" in line:
         return []
-    if not found["what"].startswith("proposed"):
-        return []
+    partitions = decisions.partition_columns(text)
     sources = []
     if original is not None:
         sources = [original]
-    no_partitions: list[str] = []
-    limits, why = seeding.proposed_seed(None, sources, no_partitions, original is not None)
+    elif partitions:
+        sources = _tables_read_by_logic(root, table)
+    limits, why = seeding.proposed_seed(query, sources, partitions, original is not None)
     proposed = decisions.seed_block(limits, why)[-1]
     if proposed == line:
         return []
     path.write_text(text.replace(line, proposed, 1), encoding="utf-8")
     return [f"{table}: seed: proposed again in {REFERENCE.shown(table_stem(table))}, as its "
-            f"Original changed: {proposed}"]
+            f"Original or Partition changed: {proposed}"]
+
+
+def _tables_read_by_logic(root: Path, name: str) -> list[str]:
+    """Each table a Saved table's logic's preview() reads, by its name; none where its logic
+    doesn't build."""
+    call = "project.write_decisions(...)"
+    try:
+        # Its preview() said each warning already: building it says none again.
+        with warnings.catch_warnings():
+            warnings.simplefilter("ignore")
+            namespace = _logic_namespace(root, name, table_notebook(table_stem(name)), call)
+            preview = _preview_of(namespace, name, call)
+    # What stops its logic is the logic's to mend, as its notebook's cells say.
+    except (GuardRefused, LoadRefused, ValueError, TypeError):
+        return []
+    return [table._name for table in tables_read_by(preview)]
 
 
 def _scripts_where(scripts: list[tuple[str, str]], read_from: dict[str, str],
@@ -6059,20 +6307,44 @@ def write_decisions(answers: dict[str, dict[str, object]],
     Answering again changes it; "original": None takes it away, so the table is compared with
     its query again. With no answer, none is named: it blocks nothing.
 
+    A Final query's table has no Partition, as a query names none, so its New-rows write reads
+    the whole table each time, and the write warns (ticket 15). "partition": "dt", or a list of
+    columns in order, such as ["region", "dt"], partitions it. Any column the Final query gives
+    may be one, as its Table reference lists them, including one you add to its logic's SELECT
+    and to its Table reference's columns. Its Table reference gains partitioned_by=, each
+    partition column moved last in its columns, as Hive lists a partition column after the
+    others, so its write() fills each Partition from its rows and the Warning goes; its SEED,
+    where it isn't answered, is proposed again from the Partition, as convert proposes one,
+    {"months": 1} where a partition column of its Original, or else of a table its write reads,
+    holds dates. An "original" partitioned by columns the Final query gives proposes them, in
+    its order, made and marked # proposed, as a Key proposed from a query is; the order check
+    reads the table's columns as the Partition leaves them, so a dt-partitioned Original, which
+    lists dt last, matches. An answered Partition is kept over any proposal; "partition":
+    "proposed" accepts one, as if typed. With an Original, pick the Partition it has, or none
+    where it has none: another moves the columns out of its order, which is refused. Answering
+    again changes it; "partition": None takes it away, the columns left as they are, a partition
+    column still last. With no answer and no partitioned Original, the table stays as it is: it
+    blocks nothing. Hive can't partition a table again in place, so the answer is refused once
+    the table is created in dev.
+
     Nothing is written if any answer matches no Decision: a table with no Table reference, a
-    kind other than location, key, types, tags, name, sources, pivot_filters, kind, write,
-    seed, keep and original, a "keep" for a table no Final query made or one that is neither
-    True nor False, an "original" for a table no Final query made, one that is no table's
-    name, one whose DESCRIBE fails, or one whose columns differ from the Final query's, each
-    difference named, a "types", "tags", "sources", "pivot_filters" or "seed" that isn't a
-    dict, a seed limit on a column that isn't a partition column, a column the table doesn't
-    have, a tag its TAGS doesn't hold, a name it can't take, as one another table has, or
-    once it is created in dev, a Pivot filter it doesn't have or an answer its Hive can't
-    take, as "tables" for a value filter, a "kind" for a table with no KIND line, one that is
-    no kind, or "proposed" where none was, or a "write" for a Rebuilt table or one with no
-    WRITE line, one that is no write, "proposed" where none was, or "replace_partition" for a
-    table with no Partition. The refusal names each one, and the name it may have meant, as in
-    "ops.job_runs: 'keys' is no kind of answer; ...; did you mean key?".
+    kind other than location, key, types, tags, name, sources, pivot_filters, kind, write, seed,
+    keep, original and partition, a "keep" for a table no Final query made or one that is
+    neither True nor False, an "original" for a table no Final query made, one that is no
+    table's name, one whose DESCRIBE fails, or one whose columns differ from the Final query's,
+    each difference named, a "partition" for a table no Final query made, one that is no
+    column's name, list of them, None or "proposed", "proposed" where nothing is, a column the
+    Final query doesn't give, naming those it does, a column twice, every column, or, while the
+    table is created in dev, a Partition other than the one it has, a "types", "tags",
+    "sources", "pivot_filters" or "seed" that isn't a dict, a seed limit on a column that isn't
+    a partition column, a column the table doesn't have, a tag its TAGS doesn't hold, a name it
+    can't take, as one another table has, or once it is created in dev, a Pivot filter it
+    doesn't have or an answer its Hive can't take, as "tables" for a value filter, a "kind" for
+    a table with no KIND line, one that is no kind, or "proposed" where none was, or a "write"
+    for a Rebuilt table or one with no WRITE line, one that is no write, "proposed" where none
+    was, or "replace_partition" for a table with no Partition. The refusal names each one, and
+    the name it may have meant, as in "ops.job_runs: 'keys' is no kind of answer; ...; did you
+    mean key?".
 
     DECISIONS["all_tables"] answers for every table the Workflow's notebook names, which
     `tables` gives, as each Workflow's step cell does: project.batch_tables(NAME) in convert's
@@ -6095,7 +6367,8 @@ def write_decisions(answers: dict[str, dict[str, object]],
     frame = callers_frame()
     call = "project.write_decisions(...)"
     root = _project_root(call)
-    keeps, originals, answers, tables = _answers_checked(call, root, answers, tables, query)
+    keeps, originals, partitions, answers, tables = _answers_checked(call, root, answers,
+                                                                     tables, query)
     lines, keeps_logged = _write_keeps(root, keeps)
     lines += _add_references_for(call, root, _sources_given(answers), query, frame)
     named = [table for table in answers if table != decisions.ALL_TABLES]
@@ -6134,10 +6407,12 @@ def write_decisions(answers: dict[str, dict[str, object]],
     lines += _all_tables_report_lines(answers, before, written)
     if keys_written:
         lines += _take_out_needless_many_matches(root)
+    partition_lines, partitions_logged = _write_partitions(root, partitions)
     originals_lines, originals_logged = _write_originals(root, originals)
-    lines += originals_lines
-    _log(root, call, [*named, *keeps, *originals],
-         [*files, *keeps_logged, *originals_logged], frame)
+    lines += [*partition_lines, *originals_lines,
+              *_write_each_seed_proposed_again(root, [*partitions, *originals], query)]
+    _log(root, call, [*named, *keeps, *originals, *partitions],
+         [*files, *keeps_logged, *partitions_logged, *originals_logged], frame)
     return ProjectReport(lines or ["Wrote no answer: the decisions cell answers no table."])
 
 
@@ -6145,20 +6420,23 @@ def _answers_checked(call: str, root: Path, answers: dict[str, dict[str, object]
                      tables: str | list[str] | None,
                      query: Callable[[str], pd.DataFrame] | None
                      ) -> tuple[dict[str, object], dict[str, str | None],
+                                dict[str, tuple[list[str], str]],
                                 dict[str, dict[str, object]], list[str]]:
     """A decisions cell, checked before write_decisions writes anything, each refusal in turn:
     its "keep" answers, by table; its "original" answers, each Original's DESCRIBE read
-    through your query; its other answers; and the tables `tables` names. Each table a "keep"
-    leaves out, or left out already, is set aside from the last two."""
+    through your query; each Partition to write, a "partition" answer's or one proposed from
+    an Original (_partitions_to_write); its other answers; and the tables `tables` names. Each
+    table a "keep" leaves out, or left out already, is set aside from the last two."""
     _refuse_answers_not_by_table(call, answers)
     if isinstance(tables, str):
         tables = [tables]
     _refuse_all_tables_with_no_tables(call, answers, tables)
     keeps, answers, tables = _keeps_and_other_answers(root, answers, tables or [])
-    _refuse_answers_matching_nothing(call, root, answers, tables, keeps)
+    _refuse_answers_matching_nothing(call, root, answers, tables, keeps, query)
     originals, answers = _originals_and_other_answers(answers)
-    _check_originals(call, root, originals, query)
-    return keeps, originals, answers, tables
+    partitions, answers = _partitions_and_other_answers(root, answers)
+    partitions_written = _partitions_to_write(call, root, originals, partitions, query)
+    return keeps, originals, partitions_written, answers, tables
 
 
 def _write_answered_into_logic(root: Path, table: str, text: str) -> list[str]:
@@ -6429,7 +6707,8 @@ def _refuse_all_tables_with_no_tables(call: str, answers: dict[str, dict[str, ob
 
 def _refuse_answers_matching_nothing(call: str, root: Path,
                                      answers: dict[str, dict[str, object]],
-                                     tables: list[str], keeps: dict[str, object]) -> None:
+                                     tables: list[str], keeps: dict[str, object],
+                                     query: Callable[[str], pd.DataFrame] | None) -> None:
     """Refuse, before anything is written, a decisions cell holding an answer that matches no
     Decision of the Project's tables: a table with no Table reference, among them one of
     `tables`, a kind of answer the cell doesn't take, a column the table doesn't have, or a tag
@@ -6461,6 +6740,9 @@ def _refuse_answers_matching_nothing(call: str, root: Path,
                                        types_by_stem.get(path.stem, {}))
         problems += _unmatched_workbook_answers(root, table, answer, texts[table])
         problems += _unmatched_original(table, answer, finals)
+        problems += _unmatched_partition(root, table, answer, finals,
+                                         list(types_by_stem.get(path.stem, {})), texts[table],
+                                         query)
     if decisions.ALL_TABLES in answers:
         for table in tables:
             if table_stem(table) in references:
@@ -6646,7 +6928,8 @@ def _months_problems(said: str, limits: dict[str, object]) -> list[str]:
 def _unmatched_kinds(table: str, answer: dict[str, object]) -> list[str]:
     """A line naming each kind of answer the decisions cell doesn't take, and each "types",
     "tags" or "seed" that isn't a dict, in one table's answer."""
-    kinds = [*decisions.ANSWERS.values(), decisions.KEEP, decisions.ORIGINAL]
+    kinds = [*decisions.ANSWERS.values(), decisions.KEEP, decisions.ORIGINAL,
+             decisions.PARTITION]
     problems = [f"{table}: {name!r} is no kind of answer; the decisions cell answers "
                 f"{in_words(kinds)}{_nearest(name, kinds)}"
                 for name in answer if name not in kinds]

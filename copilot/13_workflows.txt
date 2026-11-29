@@ -26,7 +26,7 @@ Load this file when the user asks to turn Hive into tables. File 16 promotes to 
 | P12 | "compare another day too" | `PARTITIONS = [{"dt": ...}]` | R11 |
 | P13 | a day worked out each run; a seed of some days | file 17 | R9 |
 | P14 | "promote to prod" | file 16, once compared | R12 |
-| P15 | a script ending in a SELECT | "keep", "original", "write" | R13 |
+| P15 | a script ending in a SELECT | "keep", "original", "partition", "write" | R13 |
 
 ## Terms
 
@@ -71,13 +71,12 @@ Load this file when the user asks to turn Hive into tables. File 16 promotes to 
 - **R11** `PARTITIONS = []` unless the user names a Partition for step 7 too. Once in
   finished/: `project.compare_batch(NAME, query=query, partitions=[{"dt": ...}])`.
 - **R12** "Run up to your Decisions", then "Run the rest", `project.run_workflow(...)`, run
-  each to the first step only the user can do; `dry_run=True` sends nothing. Promoting is
-  file 16's.
+  each to the first step only the user can do; `dry_run=True` sends nothing.
 - **R13** A script's last SELECT, its Final query, is a Saved table named for the batch
-  (its file, of several). `"keep": False` leaves it out; `"original": "ops.x"` names the
-  table storing its rows. A History table's `"write"`: `"append"`, `"replace_partition"` or
-  `"new_rows"` (adds only rows it lacks; a Final query's proposal). Give each only as the user
-  says.
+  (its file, of several). `"keep": False` leaves it out; `"original": "ops.x"` names its
+  outside table; `"partition": "dt"`, before it is created, partitions it. A History
+  table's `"write"`: `"append"`, `"replace_partition"` or `"new_rows"` (rows it lacks;
+  proposed here). Only as the user says.
 
 ## Names for this objective, with their arguments
 

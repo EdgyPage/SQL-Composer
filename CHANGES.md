@@ -98,6 +98,12 @@ compare never stops you, and the Toolbox works on sqlglot 30.24.0 and later.
   as Hive. `{"keep": False}` in the convert notebook's decisions cell leaves it out, and
   `{"original": "ops.job_history"}` names the table its rows are stored in, its Original,
   checked by its DESCRIBE, which its Seed copies and the compare step compares it with.
+  `{"partition": "dt"}`, or a list of columns in order, partitions its table on any column the
+  query gives, before it is created in dev: dt moves last in its columns, its `write()` fills
+  each Partition from its rows, and its SEED is proposed again from it, `{"months": 1}` for a
+  column of dates. An Original partitioned by columns the query gives proposes them, marked
+  `# proposed`, which `"partition": "proposed"` accepts, so the dev table's columns come in
+  the Original's order.
 - **How a History table's write adds its rows.** Each History table has a `"write"`
   Decision, proposed from its write: `"append"` adds every row, `"replace_partition"`
   replaces each Partition its rows land in, and `"new_rows"`, the New-rows write, adds only
@@ -107,7 +113,8 @@ compare never stops you, and the Toolbox works on sqlglot 30.24.0 and later.
   `INSERT_INTO(..., only_new_rows=True)` for a New-rows write. On a table with no Partition,
   as a Final query's, a New-rows write reads the whole table each time, and a Warning says
   so: partition the table by a column its rows give, such as dt, which ends the Warning, as
-  how-to "Convert someone else's Hive" shows (whether Hive then reads only the Partitions the
+  a Final query's `"partition"` answer does and how-to "Convert someone else's Hive" shows
+  (whether Hive then reads only the Partitions the
   rows land in is for its Plan to say, which `explain` shows), or write
   `INSERT_INTO(..., only_new_rows=True, reads_whole_table=True)` to say you mean it, which
   silences the Warning.

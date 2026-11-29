@@ -1355,7 +1355,11 @@ project.run_workflow(&quot;convert&quot;, query=query, execute=execute)</pre>
 # query, its last query, and the batch&#x27;s batch.md lists that query as Hive instead;
 # &quot;keep&quot;: True makes it again. &quot;original&quot;, such as &quot;ops.job_history&quot;, names the table
 # outside the script that stores that query&#x27;s rows, which its Seed copies and its
-# compare reads; &quot;original&quot;: None takes away the one you named.
+# compare reads; &quot;original&quot;: None takes away the one you named. &quot;partition&quot;, such as
+# &quot;dt&quot; or [&quot;region&quot;, &quot;dt&quot;], partitions that table on columns its query gives; answer it
+# before the table is created in dev, as Hive can&#x27;t partition it again. An Original
+# partitioned on columns its query gives proposes them, which &quot;proposed&quot; accepts,
+# and &quot;partition&quot;: None takes a Partition away.
 # A tag may be answered with a Run value&#x27;s function of your Project&#x27;s, imported above
 # DECISIONS, such as &quot;PERIOD_END&quot;: period_end. For a table&#x27;s latest Partition, write
 # project.new_run_value(&quot;period_end&quot;, latest_partition=&quot;ops.job_runs.dt&quot;,
@@ -1489,7 +1493,11 @@ project.run_workflow(&quot;new_table&quot;, query=query, execute=execute)</pre>
 # query, its last query, and the batch&#x27;s batch.md lists that query as Hive instead;
 # &quot;keep&quot;: True makes it again. &quot;original&quot;, such as &quot;ops.job_history&quot;, names the table
 # outside the script that stores that query&#x27;s rows, which its Seed copies and its
-# compare reads; &quot;original&quot;: None takes away the one you named.
+# compare reads; &quot;original&quot;: None takes away the one you named. &quot;partition&quot;, such as
+# &quot;dt&quot; or [&quot;region&quot;, &quot;dt&quot;], partitions that table on columns its query gives; answer it
+# before the table is created in dev, as Hive can&#x27;t partition it again. An Original
+# partitioned on columns its query gives proposes them, which &quot;proposed&quot; accepts,
+# and &quot;partition&quot;: None takes a Partition away.
 # A tag may be answered with a Run value&#x27;s function of your Project&#x27;s, imported above
 # DECISIONS, such as &quot;PERIOD_END&quot;: period_end. For a table&#x27;s latest Partition, write
 # project.new_run_value(&quot;period_end&quot;, latest_partition=&quot;ops.job_runs.dt&quot;,
@@ -1633,7 +1641,11 @@ project.run_workflow(&quot;promote&quot;, query=query, execute=execute)</pre>
 # query, its last query, and the batch&#x27;s batch.md lists that query as Hive instead;
 # &quot;keep&quot;: True makes it again. &quot;original&quot;, such as &quot;ops.job_history&quot;, names the table
 # outside the script that stores that query&#x27;s rows, which its Seed copies and its
-# compare reads; &quot;original&quot;: None takes away the one you named.
+# compare reads; &quot;original&quot;: None takes away the one you named. &quot;partition&quot;, such as
+# &quot;dt&quot; or [&quot;region&quot;, &quot;dt&quot;], partitions that table on columns its query gives; answer it
+# before the table is created in dev, as Hive can&#x27;t partition it again. An Original
+# partitioned on columns its query gives proposes them, which &quot;proposed&quot; accepts,
+# and &quot;partition&quot;: None takes a Partition away.
 # A tag may be answered with a Run value&#x27;s function of your Project&#x27;s, imported above
 # DECISIONS, such as &quot;PERIOD_END&quot;: period_end. For a table&#x27;s latest Partition, write
 # project.new_run_value(&quot;period_end&quot;, latest_partition=&quot;ops.job_runs.dt&quot;,
@@ -1764,7 +1776,11 @@ project.run_workflow(&quot;references&quot;, query=query, execute=execute)</pre>
 # query, its last query, and the batch&#x27;s batch.md lists that query as Hive instead;
 # &quot;keep&quot;: True makes it again. &quot;original&quot;, such as &quot;ops.job_history&quot;, names the table
 # outside the script that stores that query&#x27;s rows, which its Seed copies and its
-# compare reads; &quot;original&quot;: None takes away the one you named.
+# compare reads; &quot;original&quot;: None takes away the one you named. &quot;partition&quot;, such as
+# &quot;dt&quot; or [&quot;region&quot;, &quot;dt&quot;], partitions that table on columns its query gives; answer it
+# before the table is created in dev, as Hive can&#x27;t partition it again. An Original
+# partitioned on columns its query gives proposes them, which &quot;proposed&quot; accepts,
+# and &quot;partition&quot;: None takes a Partition away.
 # A tag may be answered with a Run value&#x27;s function of your Project&#x27;s, imported above
 # DECISIONS, such as &quot;PERIOD_END&quot;: period_end. For a table&#x27;s latest Partition, write
 # project.new_run_value(&quot;period_end&quot;, latest_partition=&quot;ops.job_runs.dt&quot;,
@@ -5096,7 +5112,11 @@ project.run_workflow(&quot;convert&quot;, query=query, execute=execute)</pre>
 # query, its last query, and the batch&#x27;s batch.md lists that query as Hive instead;
 # &quot;keep&quot;: True makes it again. &quot;original&quot;, such as &quot;ops.job_history&quot;, names the table
 # outside the script that stores that query&#x27;s rows, which its Seed copies and its
-# compare reads; &quot;original&quot;: None takes away the one you named.
+# compare reads; &quot;original&quot;: None takes away the one you named. &quot;partition&quot;, such as
+# &quot;dt&quot; or [&quot;region&quot;, &quot;dt&quot;], partitions that table on columns its query gives; answer it
+# before the table is created in dev, as Hive can&#x27;t partition it again. An Original
+# partitioned on columns its query gives proposes them, which &quot;proposed&quot; accepts,
+# and &quot;partition&quot;: None takes a Partition away.
 # A tag may be answered with a Run value&#x27;s function of your Project&#x27;s, imported above
 # DECISIONS, such as &quot;PERIOD_END&quot;: period_end. For a table&#x27;s latest Partition, write
 # project.new_run_value(&quot;period_end&quot;, latest_partition=&quot;ops.job_runs.dt&quot;,
@@ -5574,7 +5594,11 @@ project.run_workflow(&quot;new_table&quot;, query=query, execute=execute)</pre>
 # query, its last query, and the batch&#x27;s batch.md lists that query as Hive instead;
 # &quot;keep&quot;: True makes it again. &quot;original&quot;, such as &quot;ops.job_history&quot;, names the table
 # outside the script that stores that query&#x27;s rows, which its Seed copies and its
-# compare reads; &quot;original&quot;: None takes away the one you named.
+# compare reads; &quot;original&quot;: None takes away the one you named. &quot;partition&quot;, such as
+# &quot;dt&quot; or [&quot;region&quot;, &quot;dt&quot;], partitions that table on columns its query gives; answer it
+# before the table is created in dev, as Hive can&#x27;t partition it again. An Original
+# partitioned on columns its query gives proposes them, which &quot;proposed&quot; accepts,
+# and &quot;partition&quot;: None takes a Partition away.
 # A tag may be answered with a Run value&#x27;s function of your Project&#x27;s, imported above
 # DECISIONS, such as &quot;PERIOD_END&quot;: period_end. For a table&#x27;s latest Partition, write
 # project.new_run_value(&quot;period_end&quot;, latest_partition=&quot;ops.job_runs.dt&quot;,
@@ -5728,7 +5752,11 @@ project.run_workflow(&quot;promote&quot;, query=query, execute=execute)</pre>
 # query, its last query, and the batch&#x27;s batch.md lists that query as Hive instead;
 # &quot;keep&quot;: True makes it again. &quot;original&quot;, such as &quot;ops.job_history&quot;, names the table
 # outside the script that stores that query&#x27;s rows, which its Seed copies and its
-# compare reads; &quot;original&quot;: None takes away the one you named.
+# compare reads; &quot;original&quot;: None takes away the one you named. &quot;partition&quot;, such as
+# &quot;dt&quot; or [&quot;region&quot;, &quot;dt&quot;], partitions that table on columns its query gives; answer it
+# before the table is created in dev, as Hive can&#x27;t partition it again. An Original
+# partitioned on columns its query gives proposes them, which &quot;proposed&quot; accepts,
+# and &quot;partition&quot;: None takes a Partition away.
 # A tag may be answered with a Run value&#x27;s function of your Project&#x27;s, imported above
 # DECISIONS, such as &quot;PERIOD_END&quot;: period_end. For a table&#x27;s latest Partition, write
 # project.new_run_value(&quot;period_end&quot;, latest_partition=&quot;ops.job_runs.dt&quot;,
@@ -5869,7 +5897,11 @@ project.run_workflow(&quot;references&quot;, query=query, execute=execute)</pre>
 # query, its last query, and the batch&#x27;s batch.md lists that query as Hive instead;
 # &quot;keep&quot;: True makes it again. &quot;original&quot;, such as &quot;ops.job_history&quot;, names the table
 # outside the script that stores that query&#x27;s rows, which its Seed copies and its
-# compare reads; &quot;original&quot;: None takes away the one you named.
+# compare reads; &quot;original&quot;: None takes away the one you named. &quot;partition&quot;, such as
+# &quot;dt&quot; or [&quot;region&quot;, &quot;dt&quot;], partitions that table on columns its query gives; answer it
+# before the table is created in dev, as Hive can&#x27;t partition it again. An Original
+# partitioned on columns its query gives proposes them, which &quot;proposed&quot; accepts,
+# and &quot;partition&quot;: None takes a Partition away.
 # A tag may be answered with a Run value&#x27;s function of your Project&#x27;s, imported above
 # DECISIONS, such as &quot;PERIOD_END&quot;: period_end. For a table&#x27;s latest Partition, write
 # project.new_run_value(&quot;period_end&quot;, latest_partition=&quot;ops.job_runs.dt&quot;,
