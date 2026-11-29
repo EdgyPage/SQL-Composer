@@ -2292,8 +2292,9 @@ def _proposed_line_lines(root: Path) -> list[str]:
     if not found:
         return []
     return ["Proposed by the Toolbox, which blocks nothing: each line marked # proposed is "
-            "used as it is. Accept a proposed Key in its Workflow's decisions cell, with "
-            f'"key": "{decisions.ACCEPT_PROPOSED}" under its table\'s name or under '
+            "used as it is. Accept a proposed Key or write in its Workflow's decisions cell, "
+            f'with "key" or "write": "{decisions.ACCEPT_PROPOSED}" under its table\'s name or '
+            "under "
             f'"{decisions.ALL_TABLES}"; accept any other line by taking off its # proposed '
             "comment, or change it.", *found]
 
@@ -5995,7 +5996,7 @@ def _unmatched_answers(table: str, answer: dict[str, object], reference_text: st
             *_unmatched_write(table, answer, reference_text)]
 
 
-def _no_write_to_decide(table: str, answer: dict[str, object],
+def _why_no_write_to_decide(table: str, answer: dict[str, object],
                         reference_text: str) -> str | None:
     """Why a table has no write to decide, for a "write" answered for it, or None where it has
     one: a Rebuilt table, answered, proposed or answered so beside it, has none; nor has a
@@ -6015,16 +6016,16 @@ def _no_write_to_decide(table: str, answer: dict[str, object],
 
 def _unmatched_write(table: str, answer: dict[str, object], reference_text: str) -> list[str]:
     """A line naming a table's own "write" that can't be written (Toolbox 8.10, ticket 12): one
-    for a table with no write to decide (_no_write_to_decide); one that is none of the three
+    for a table with no write to decide (_why_no_write_to_decide); one that is none of the three
     writes nor "proposed"; "proposed" where nothing was; and "replace_partition" for a table
     with no Partition."""
     name = decisions.ANSWERS[decisions.TABLE_WRITE]
     given = answer.get(name)
     if name not in answer or decisions.is_left_to_fill_in(given):
         return []
-    none_to_decide = _no_write_to_decide(table, answer, reference_text)
-    if none_to_decide is not None:
-        return [none_to_decide]
+    why_none = _why_no_write_to_decide(table, answer, reference_text)
+    if why_none is not None:
+        return [why_none]
     if given not in (*decisions.TableWrite, decisions.ACCEPT_PROPOSED):
         return [f"{table}: write: {given!r} is no write of a History table: answer "
                 f'"{decisions.TableWrite.APPEND}", "{decisions.TableWrite.REPLACE_PARTITION}", '

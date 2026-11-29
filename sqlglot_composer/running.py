@@ -242,7 +242,7 @@ def _write_tree(s: Statement) -> Node:
     return Node("Insert", target=target, select=select, overwrite=s._replaces_rows)
 
 
-def _matched(column: str, held_as: str, how: str) -> Node:
+def _column_match(column: str, held_as: str, how: str) -> Node:
     """One column of a New-rows write's rows matched to the rows held, by `how`: "EQ", =, or
     "NullSafeEQ", <=>."""
     return Node(how, this=Node("Column", name=column, table=NEW_ROWS),
@@ -262,6 +262,9 @@ def _new_rows_tree(s: Statement, new_rows: Node) -> Node:
     partition={...} names filters the rows held by its value. Each piece is read once."""
     table = s._write
     columns = written_columns(s)
+    # The rows held are named for the table, and marked by a column called held, but where
+    # either name is taken, by a table called new_rows or a column called held, as the Hive
+    # would then read one name as two things.
     held_as = table._alias if table._alias != NEW_ROWS else f"{HELD}_rows"
     marker = HELD if HELD not in table._columns else f"{HELD}_row"
     # Each partition column partition={...} names, as PARTITION(...) holds it: dt = '...'.
@@ -275,8 +278,8 @@ def _new_rows_tree(s: Statement, new_rows: Node) -> Node:
                 where=combined("And", named) if named else None)
     filled = [column for column in table._partitioned_by if column in columns]
     others = [column for column in columns if column not in filled]
-    matches = [_matched(column, held_as, "EQ") for column in filled]
-    matches += [_matched(column, held_as, "NullSafeEQ") for column in others]
+    matches = [_column_match(column, held_as, "EQ") for column in filled]
+    matches += [_column_match(column, held_as, "NullSafeEQ") for column in others]
     joined = Node("Join", how="LEFT JOIN", this=Node("Subquery", this=held, alias=held_as),
                   on=combined("And", matches))
     no_match = Node("Is", this=Node("Column", name=marker, table=held_as),

@@ -164,3 +164,54 @@ Built 2026-11-28, on branch `claude/t12-new-rows-write-6f3def` off dev at 967a18
   History tables their WRITE line (`converting.proposed_write_of_hive` of their write()'s
   Hive, as `proposed_kind_of_logic` reads it), and its docs teach the answer. The Copilot
   evaluation's tasks tied to file 06 re-ask only when a round is run.
+- **Found by the whole suite, fixed**: the decisions cell's new comment first named
+  `INSERT_INTO(..., only_new_rows=True)`, and an Upgrade reads a cell holding `...` as a step
+  cell you write in, so it wrote the run cell in its place: the comment names no `...` now.
+  check()'s line on proposed lines said to accept any but a Key by taking off its `# proposed`
+  comment, which would make a WRITE line unreadable: it says "write": "proposed" accepts a
+  write, as "key" a Key (the README shows the line, written again).
+
+## Review
+
+The code review of the branch against dev (2026-11-28), its two axes on Sonnet, each finding
+fixed or answered.
+
+Spec (no requirement missing or wrong):
+
+1. **"Accepted as 8.5's proposals are"**: the made proposal meets it, as 8.5's map Q14 has
+   its proposals; the reviewer notes an append or replace_partition proposal may go unread.
+   Answered: check() lists it among the lines proposed, as it lists a proposed Key and Seed,
+   and the user may answer it at any time; the user may still want it open, which is
+   theirs to say.
+2. **How-to 33's DECISIONS**: Done-when's "how-to 33's DECISIONS show it" isn't met. Answered:
+   left to ticket 14, as the coordinator asked, no docs test needing it.
+3. **Behaviour beyond the spec**: `<=>` taught to the executor and written by the dialect,
+   `reads_whole_table=`, the WRITE line coming and going with the kind, write() rewritten
+   through ast, a New-rows write read back from its Hive. Answered: each follows from a
+   Settled line (5, 7, 2 and 6) or makes a test of one possible; none adds a public name the
+   ticket didn't settle but the opt-out's keyword, which Settled 7 asks for.
+4. **A write outside the three refused**: held by `test_a_write_that_cant_be_written_is_
+   refused`. Nothing to fix.
+5. **CONTEXT.md** holds New-rows write already. Nothing to fix.
+
+Standards (no hard violation):
+
+1. **`call[:-1]` in the Warning's opt-out**: answered: it is the form the other Warnings
+   build their opt-out with (`warning_unchecked_partition_filter`), kept so the Warnings
+   read alike.
+2. **Names**: fixed: `_no_write_to_decide` is `_why_no_write_to_decide`, and `_matched` is
+   `_column_match`.
+3. **The proposal as a (write, why) tuple**: answered: it is the shape the kind and the seed
+   proposals already travel in (`proposed_table_kind`, `_seed_proposal`, `kind_block(*kind)`),
+   one way for the three.
+4. **Duplicated shapes**: the WRITE set mirrors KIND's and SEED's, and the two
+   `_proposed_..._of_write_hive` share a guard. Answered: `_proposal_on` and `_answer_on` are
+   shared by KIND and WRITE already, and `_with_blocks_for_its_kind` writes both blocks; what
+   is left differs by the words it says, plainer repeated (standards, "Simple over short").
+5. **`_seed_line_number` a Middle Man**: answered: it has three callers, and its name says
+   its job.
+6. **INSERT_INTO's docstring dense, two booleans**: answered: the interface is the ticket's.
+7. **`_new_rows_tree`'s two name fallbacks**: fixed: a comment says why each is there.
+8. **project.py and decisions.py grew**: answered: a split of the Table reference's lines out
+   of decisions.py is a ticket of its own, not this change's.
+9. **`from __future__ import annotations` in the tests**: passes; nothing to fix.

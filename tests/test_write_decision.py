@@ -85,14 +85,14 @@ def test_each_write_proposes_how_it_adds_its_rows_saying_why(placed: Path, write
     said = repr(project.check())
     if proposed is None:
         assert lines == []  # a Rebuilt table has no write to decide
-        assert '"write"' not in said
+        assert "write: " not in said
         return
     # Made and marked # proposed, as its write() does it already: it waits on nothing, and
     # check() names it among the lines proposed, which an answer may still change.
     line = f'WRITE = "{proposed}"  # proposed {proposed}: {why}'
     assert lines == [line]
     assert line in said
-    assert "write: " not in said and '"write"' not in said
+    assert "write: how each write" not in said and '"write": "<FILL IN>"' not in said
 
 
 def test_a_final_query_is_proposed_a_history_table_with_a_new_rows_write() -> None:

@@ -106,7 +106,8 @@ def test_check_names_each_proposed_line_left_until_it_is_accepted(converted: Pat
             "used as it is." in said)
     assert (f"  references/mart_dev__daily_close_mart.py, line 12: {PROPOSED_LINE.strip()}"
             in said)
-    project.write_decisions({"all_tables": {"key": "proposed"}}, tables=BATCH)
+    project.write_decisions({"all_tables": {"key": "proposed", "write": "proposed"}},
+                            tables=BATCH)
     # Since 8.10 the Table references convert added from DESCRIBE have their lines proposed
     # too, as the references Workflow proposes them: only the batch's are accepted here. Each
     # kind and Seed left open is named apart, by file alone, with no line (Toolbox 8.10).
