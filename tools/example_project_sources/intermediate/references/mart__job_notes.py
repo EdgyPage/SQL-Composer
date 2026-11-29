@@ -33,7 +33,7 @@ job_notes = Table(
 # each write keeps the rows already there, adding rows or replacing some, such as one
 # day's Partition, so the table needs its past rows loaded first, its Seed. Answer
 # "kind" in the decisions cell: "proposed" accepts the kind proposed below.
-KIND = "rebuilt"  # answered, proposed rebuilt: its INSERT OVERWRITE names no Partition, so it replaces the whole table
+KIND = "rebuilt"  # answered, accepting the proposed rebuilt: its INSERT OVERWRITE names no Partition, so it replaces the whole table
 
 # --- Aliases ------------------------------------------------------------------------------
 # Your own names for this table's columns and conditions, written by hand below.

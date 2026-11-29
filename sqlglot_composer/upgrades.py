@@ -2670,10 +2670,14 @@ def _write_write_line(upgrade: Upgrade, name: str) -> None:
 
 # What 8.10's step writes on the SEED line it asks for, after "nothing proposed: ", and what
 # the checklist says of it (ticket 05's story 14: a History table is always asked about its
-# Seed). The months form is proposed only where a partition column's every value is a date,
-# which only SHOW PARTITIONS tells, so the Upgrade, which reads no Partitions, proposes none.
-SEED_ASKED_WHY_8_10 = ("project.upgrade() reads no Partitions, so nothing says which "
-                       "partition column, if any, holds dates")
+# Seed). It names the Upgrade, not project.upgrade(), as a table new_table made gets it too,
+# and says what a partition column of no dates takes (ticket 16). The months form is proposed
+# only where a partition column's every value is a date, which only SHOW PARTITIONS tells, so
+# the Upgrade, which reads no Partitions, proposes none.
+SEED_ASKED_WHY_8_10 = ("the Upgrade to 8.10 added this SEED, reading no Partitions, so nothing "
+                       "says which partition column, if any, holds dates, as the months form "
+                       "needs; a partition column of other values, such as a region, is "
+                       "answered with the values to load, or every Partition")
 SEED_ASKED_8_10 = ("asked {table}'s Seed in {reference}: a History table written before 8.10 "
                    "has no SEED, so its seed limits are an open Decision, nothing proposed, "
                    "as the Upgrade reads no Partitions. project.check() names it. Answer "

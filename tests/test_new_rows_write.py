@@ -3,8 +3,10 @@
 A History table's write that adds only the rows the table doesn't hold yet, row for row: a row
 identical to one it holds, NULLs matching NULLs, is left out, and so is a second copy within one
 write. It is one INSERT INTO, each piece read once: the new rows, each once, LEFT JOINed on
-every column to the rows the table holds, = on a partition column its rows fill, so Hive reads
-only the Partitions they land in, and <=> on the rest, keeping those with no match. A table with
+every column to the rows the table holds, = on a partition column its rows fill, and <=> on
+the rest, keeping those with no match: a Partition named with partition={...} filters the
+rows held by it, and whether Hive reads only the Partitions the rows land in otherwise is for
+its Plan to say (ticket 16). A table with
 no Partition is read whole by each write, which warns, with reads_whole_table=True its opt-out.
 """
 

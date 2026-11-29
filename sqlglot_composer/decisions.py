@@ -168,14 +168,21 @@ class TableWrite(StrEnum):
 #     KIND = "history"  # TODO: proposed history: its INSERT OVERWRITE replaces one Partition
 #     KIND = None  # TODO: nothing proposed: its INSERT OVERWRITE fills Partitions from ...
 # Answered, its TODO is ANSWERED_KIND and the rest kept, so check() never lists it as a line
-# marked # proposed, as in
-#     KIND = "rebuilt"  # answered, proposed history: its INSERT OVERWRITE replaces one ...
+# marked # proposed; what was proposed is said as accepted or answered in place of (ticket 16,
+# so the comment reads as one state), as in
+#     KIND = "history"  # answered, accepting the proposed history: its INSERT OVERWRITE ...
+#     KIND = "rebuilt"  # answered, in place of the proposed history: its INSERT OVERWRITE ...
+#     KIND = "history"  # answered, nothing proposed: its INSERT OVERWRITE fills dt from ...
+# A line written before ticket 16 says "answered, proposed history: ...", which it still reads.
 # This line is the one place a table's kind is stored; table_kind reads it.
 ANSWERED_KIND = "answered, "
+ACCEPTING = "accepting the "
+IN_PLACE_OF = "in place of the "
+_ANSWERED = rf"{ANSWERED_KIND}(?:{ACCEPTING}|{IN_PLACE_OF})?"
 NOTHING_PROPOSED = "nothing proposed"
 _EACH_KIND = "|".join(TableKind)
 KIND_LINE = re.compile(rf'^KIND = (?P<value>"(?:{_EACH_KIND})"|None)  '
-                       rf"# (?:(?P<todo>TODO: )|{ANSWERED_KIND})"
+                       rf"# (?:(?P<todo>TODO: )|{_ANSWERED})"
                        rf"(?P<what>(?:proposed (?P<proposal>{_EACH_KIND})|{NOTHING_PROPOSED}): "
                        r"(?P<why>.+))$")
 KIND_COMMENT = (
@@ -195,13 +202,13 @@ KIND_COMMENT = (
 # with none, why nothing is, open while it holds TODO:, as in
 #     WRITE = "append"  # proposed append: its INSERT INTO adds every row it gives
 #     WRITE = None  # TODO: nothing proposed: its INSERT OVERWRITE writes the whole table ...
-# Answered, it is marked ANSWERED_KIND, what was proposed kept, so check() never lists it as a
-# line marked # proposed. A Rebuilt table has none. This line is the one place a table's write
-# is stored; table_write reads it.
+# Answered, it is marked ANSWERED_KIND, what was proposed kept, said as a KIND line says it, so
+# check() never lists it as a line marked # proposed. A Rebuilt table has none. This line is
+# the one place a table's write is stored; table_write reads it.
 _EACH_WRITE = "|".join(TableWrite)
 WRITE_START = "WRITE = "
 WRITE_LINE = re.compile(rf'^WRITE = (?P<value>"(?:{_EACH_WRITE})"|None)  '
-                        rf"# (?:(?P<todo>TODO: )|{ANSWERED_KIND})?"
+                        rf"# (?:(?P<todo>TODO: )|{_ANSWERED})?"
                         rf"(?P<what>(?:proposed (?P<proposal>{_EACH_WRITE})|"
                         rf"{NOTHING_PROPOSED}): (?P<why>.+))$")
 WRITE_COMMENT = (
@@ -658,7 +665,7 @@ def write_block(proposal: TableWrite | None, why: str, *, answered: bool = False
         return [*WRITE_COMMENT, f"WRITE = None  # TODO: {NOTHING_PROPOSED}: {why}"]
     if answered:
         return [*WRITE_COMMENT,
-                f'WRITE = "{proposal}"  # {ANSWERED_KIND}proposed {proposal}: {why}']
+                f'WRITE = "{proposal}"  # {ANSWERED_KIND}{ACCEPTING}proposed {proposal}: {why}']
     return [*WRITE_COMMENT, f'WRITE = "{proposal}"  # proposed {proposal}: {why}']
 
 
@@ -670,7 +677,18 @@ def _answered_write(line: str, write: object) -> tuple[str | None, str]:
     if write not in tuple(TableWrite):
         return None, ""
     found = WRITE_LINE.match(line)
-    return f'WRITE = "{write}"  # {ANSWERED_KIND}{found["what"]}', ANSWERS[TABLE_WRITE]
+    return f'WRITE = "{write}"  # {_answered_comment(write, found)}', ANSWERS[TABLE_WRITE]
+
+
+def _answered_comment(answer: str, found: re.Match[str]) -> str:
+    """The comment of a KIND or WRITE line `found` once `answer` is written into it: answered,
+    and what was proposed kept, said as accepted where `answer` is it, or answered in place
+    of where it isn't, so it reads as one state; "nothing proposed" kept as it is."""
+    if found["proposal"] is None:
+        return f'{ANSWERED_KIND}{found["what"]}'
+    if answer == found["proposal"]:
+        return f'{ANSWERED_KIND}{ACCEPTING}{found["what"]}'
+    return f'{ANSWERED_KIND}{IN_PLACE_OF}{found["what"]}'
 
 
 def _without_block(text: str, start: str) -> str:
@@ -1413,7 +1431,7 @@ def _answered_kind(line: str, kind: object) -> tuple[str | None, str]:
     if kind not in tuple(TableKind):
         return None, ""
     found = KIND_LINE.match(line)
-    return f'KIND = "{kind}"  # {ANSWERED_KIND}{found["what"]}', ANSWERS[TABLE_KIND]
+    return f'KIND = "{kind}"  # {_answered_comment(kind, found)}', ANSWERS[TABLE_KIND]
 
 
 def kind_block(proposal: TableKind | None, why: str, *, answered: bool = False) -> list[str]:
@@ -1425,7 +1443,7 @@ def kind_block(proposal: TableKind | None, why: str, *, answered: bool = False) 
         return [*KIND_COMMENT, f"KIND = None  # TODO: {NOTHING_PROPOSED}: {why}"]
     if answered:
         return [*KIND_COMMENT,
-                f'KIND = "{proposal}"  # {ANSWERED_KIND}proposed {proposal}: {why}']
+                f'KIND = "{proposal}"  # {ANSWERED_KIND}{ACCEPTING}proposed {proposal}: {why}']
     return [*KIND_COMMENT, f'KIND = "{proposal}"  # TODO: proposed {proposal}: {why}']
 
 

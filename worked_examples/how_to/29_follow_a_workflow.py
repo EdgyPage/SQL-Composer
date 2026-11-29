@@ -234,13 +234,15 @@ Its decisions cell, under that, where you answer each open Decision:
     # the kind proposed from its write, which project.check() names, and under
     # "all_tables" accepts each table's. A History table's "write" says how each write
     # adds its rows: "append", every row; "replace_partition", replacing each Partition its
-    # rows land in; or "new_rows", only the rows the table doesn't hold yet, a row
-    # identical to one it holds left out, which writes only_new_rows=True into the
-    # INSERT_INTO of its write(); "proposed" accepts the one proposed.
+    # rows land in; or "new_rows", only the rows the table doesn't hold yet. With
+    # "new_rows", a row identical to one the table holds is left out, and the answer
+    # rewrites its write() to call INSERT_INTO with only_new_rows=True. "proposed"
+    # accepts the write proposed, and under "all_tables" each table's, as "kind" does.
     # In convert's notebook, "keep": False leaves out the table made from a script's Final
-    # query, its last query, and lists that query as Hive; "keep": True makes it again.
-    # "original", such as "ops.job_history", names the table outside the script that
-    # stores that query's rows, which its Seed copies and its compare reads; None, none.
+    # query, its last query, and the batch's batch.md lists that query as Hive instead;
+    # "keep": True makes it again. "original", such as "ops.job_history", names the table
+    # outside the script that stores that query's rows, which its Seed copies and its
+    # compare reads; "original": None takes away the one you named.
     # A tag may be answered with a Run value's function of your Project's, imported above
     # DECISIONS, such as "PERIOD_END": period_end. For a table's latest Partition, write
     # project.new_run_value("period_end", latest_partition="ops.job_runs.dt",
@@ -374,13 +376,15 @@ Its decisions cell, under that, where you answer each open Decision:
     # the kind proposed from its write, which project.check() names, and under
     # "all_tables" accepts each table's. A History table's "write" says how each write
     # adds its rows: "append", every row; "replace_partition", replacing each Partition its
-    # rows land in; or "new_rows", only the rows the table doesn't hold yet, a row
-    # identical to one it holds left out, which writes only_new_rows=True into the
-    # INSERT_INTO of its write(); "proposed" accepts the one proposed.
+    # rows land in; or "new_rows", only the rows the table doesn't hold yet. With
+    # "new_rows", a row identical to one the table holds is left out, and the answer
+    # rewrites its write() to call INSERT_INTO with only_new_rows=True. "proposed"
+    # accepts the write proposed, and under "all_tables" each table's, as "kind" does.
     # In convert's notebook, "keep": False leaves out the table made from a script's Final
-    # query, its last query, and lists that query as Hive; "keep": True makes it again.
-    # "original", such as "ops.job_history", names the table outside the script that
-    # stores that query's rows, which its Seed copies and its compare reads; None, none.
+    # query, its last query, and the batch's batch.md lists that query as Hive instead;
+    # "keep": True makes it again. "original", such as "ops.job_history", names the table
+    # outside the script that stores that query's rows, which its Seed copies and its
+    # compare reads; "original": None takes away the one you named.
     # A tag may be answered with a Run value's function of your Project's, imported above
     # DECISIONS, such as "PERIOD_END": period_end. For a table's latest Partition, write
     # project.new_run_value("period_end", latest_partition="ops.job_runs.dt",
@@ -527,13 +531,15 @@ Its decisions cell, under that, where you answer each open Decision:
     # the kind proposed from its write, which project.check() names, and under
     # "all_tables" accepts each table's. A History table's "write" says how each write
     # adds its rows: "append", every row; "replace_partition", replacing each Partition its
-    # rows land in; or "new_rows", only the rows the table doesn't hold yet, a row
-    # identical to one it holds left out, which writes only_new_rows=True into the
-    # INSERT_INTO of its write(); "proposed" accepts the one proposed.
+    # rows land in; or "new_rows", only the rows the table doesn't hold yet. With
+    # "new_rows", a row identical to one the table holds is left out, and the answer
+    # rewrites its write() to call INSERT_INTO with only_new_rows=True. "proposed"
+    # accepts the write proposed, and under "all_tables" each table's, as "kind" does.
     # In convert's notebook, "keep": False leaves out the table made from a script's Final
-    # query, its last query, and lists that query as Hive; "keep": True makes it again.
-    # "original", such as "ops.job_history", names the table outside the script that
-    # stores that query's rows, which its Seed copies and its compare reads; None, none.
+    # query, its last query, and the batch's batch.md lists that query as Hive instead;
+    # "keep": True makes it again. "original", such as "ops.job_history", names the table
+    # outside the script that stores that query's rows, which its Seed copies and its
+    # compare reads; "original": None takes away the one you named.
     # A tag may be answered with a Run value's function of your Project's, imported above
     # DECISIONS, such as "PERIOD_END": period_end. For a table's latest Partition, write
     # project.new_run_value("period_end", latest_partition="ops.job_runs.dt",
@@ -668,13 +674,15 @@ Its decisions cell, under that, where you answer each open Decision:
     # the kind proposed from its write, which project.check() names, and under
     # "all_tables" accepts each table's. A History table's "write" says how each write
     # adds its rows: "append", every row; "replace_partition", replacing each Partition its
-    # rows land in; or "new_rows", only the rows the table doesn't hold yet, a row
-    # identical to one it holds left out, which writes only_new_rows=True into the
-    # INSERT_INTO of its write(); "proposed" accepts the one proposed.
+    # rows land in; or "new_rows", only the rows the table doesn't hold yet. With
+    # "new_rows", a row identical to one the table holds is left out, and the answer
+    # rewrites its write() to call INSERT_INTO with only_new_rows=True. "proposed"
+    # accepts the write proposed, and under "all_tables" each table's, as "kind" does.
     # In convert's notebook, "keep": False leaves out the table made from a script's Final
-    # query, its last query, and lists that query as Hive; "keep": True makes it again.
-    # "original", such as "ops.job_history", names the table outside the script that
-    # stores that query's rows, which its Seed copies and its compare reads; None, none.
+    # query, its last query, and the batch's batch.md lists that query as Hive instead;
+    # "keep": True makes it again. "original", such as "ops.job_history", names the table
+    # outside the script that stores that query's rows, which its Seed copies and its
+    # compare reads; "original": None takes away the one you named.
     # A tag may be answered with a Run value's function of your Project's, imported above
     # DECISIONS, such as "PERIOD_END": period_end. For a table's latest Partition, write
     # project.new_run_value("period_end", latest_partition="ops.job_runs.dt",

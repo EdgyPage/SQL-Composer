@@ -397,9 +397,15 @@ def test_an_original_that_lacks_a_column_is_refused(started: Path) -> None:
 def test_an_original_for_a_table_no_final_query_made_is_refused(started: Path) -> None:
     convert(started, "fails", {"fails.hql": FAILS})
     written = f"{DEV}.job_fails_ops_reports"
-    with pytest.raises(ValueError, match=r"(?s)original: .*no Final query"):
+    with pytest.raises(ValueError, match=r"(?s)original: .*no Final query") as refused:
         project.write_decisions({written: {"original": "ops.jobs"}},
                                 query=example_database.query)
+    # Every converted table has an Original (CONTEXT.md): this one is compared with the
+    # table its statement writes, so the refusal never says it has none (ticket 16).
+    said = " ".join(str(refused.value).split())
+    assert "only a Final query's table takes an Original you name" in said
+    assert "compared with the table its statement writes" in said
+    assert "has no Original" not in said
 
 
 def test_an_original_that_is_no_tables_name_is_refused(started: Path,

@@ -7409,7 +7409,7 @@ alerted_runs_ops_reports = Table(
 # each write keeps the rows already there, adding rows or replacing some, such as one
 # day&#x27;s Partition, so the table needs its past rows loaded first, its Seed. Answer
 # &quot;kind&quot; in the decisions cell: &quot;proposed&quot; accepts the kind proposed below.
-KIND = &quot;history&quot;  # answered, proposed history: its INSERT OVERWRITE replaces one Partition, keeping the others
+KIND = &quot;history&quot;  # answered, accepting the proposed history: its INSERT OVERWRITE replaces one Partition, keeping the others
 
 # How each write adds its rows: &quot;append&quot; adds every row it gives; &quot;replace_partition&quot;
 # replaces each Partition its rows land in; &quot;new_rows&quot; adds only the rows the table
@@ -7461,7 +7461,7 @@ TAGS = {
 # each write keeps the rows already there, adding rows or replacing some, such as one
 # day&#x27;s Partition, so the table needs its past rows loaded first, its Seed. Answer
 # &quot;kind&quot; in the decisions cell: &quot;proposed&quot; accepts the kind proposed below.
-KIND = &quot;history&quot;  # answered, proposed history: its INSERT OVERWRITE replaces one Partition, keeping the others
+KIND = &quot;history&quot;  # answered, accepting the proposed history: its INSERT OVERWRITE replaces one Partition, keeping the others
 
 # How each write adds its rows: &quot;append&quot; adds every row it gives; &quot;replace_partition&quot;
 # replaces each Partition its rows land in; &quot;new_rows&quot; adds only the rows the table
@@ -7509,7 +7509,7 @@ fail_history = Table(
 # each write keeps the rows already there, adding rows or replacing some, such as one
 # day&#x27;s Partition, so the table needs its past rows loaded first, its Seed. Answer
 # &quot;kind&quot; in the decisions cell: &quot;proposed&quot; accepts the kind proposed below.
-KIND = &quot;history&quot;  # answered, proposed history: its write reads its own table, adding to the rows it holds
+KIND = &quot;history&quot;  # answered, accepting the proposed history: its write reads its own table, adding to the rows it holds
 
 # How each write adds its rows: &quot;append&quot; adds every row it gives; &quot;replace_partition&quot;
 # replaces each Partition its rows land in; &quot;new_rows&quot; adds only the rows the table
@@ -7827,7 +7827,7 @@ TAGS = {
 # each write keeps the rows already there, adding rows or replacing some, such as one
 # day&#x27;s Partition, so the table needs its past rows loaded first, its Seed. Answer
 # &quot;kind&quot; in the decisions cell: &quot;proposed&quot; accepts the kind proposed below.
-KIND = &quot;history&quot;  # answered, proposed history: its INSERT OVERWRITE replaces one Partition, keeping the others
+KIND = &quot;history&quot;  # answered, accepting the proposed history: its INSERT OVERWRITE replaces one Partition, keeping the others
 
 # How each write adds its rows: &quot;append&quot; adds every row it gives; &quot;replace_partition&quot;
 # replaces each Partition its rows land in; &quot;new_rows&quot; adds only the rows the table
@@ -8309,7 +8309,7 @@ WHERE
 <p class="label">It builds, with a Warning</p><pre class="refusal">WholeTableReadWarning:
   What happened:  INSERT_INTO(job_fails, only_new_rows=True) reads every row mart.job_fails holds, as it has no Partition, to leave out the rows it holds already.
   Why it matters: Each write adds rows, so each reads more than the one before: a table that grows for years makes every write slower.
-  Usual fix:      Give mart.job_fails a partitioned_by=, such as the day its rows are for, and fill it from the rows: each write then reads only the Partitions its rows land in.
+  Usual fix:      Give mart.job_fails a partitioned_by=, such as the day its rows are for. With partition={...} naming the Partition each write fills, it reads that Partition alone; filled from the rows, whether it reads only the Partitions they land in is for its Plan to say, which run_query(explain(...), query) shows.
   Opt-out:        INSERT_INTO(job_fails, only_new_rows=True, reads_whole_table=True), which says you mean each write to read it whole.</pre>
 <p>Answer its Decisions in the decisions cell, as step 6 does. Its kind is open, as every table&#x27;s is until you answer it: <code>&quot;kind&quot;: &quot;proposed&quot;</code> accepts History, as keeping the line convert printed, <code>&quot;kind&quot;: &quot;history&quot;</code>, does. Its Key and its write are proposed and kept, so answer them only to change them. Two answers are a Final query&#x27;s own, and neither is ever open: <code>&quot;keep&quot;</code> and <code>&quot;original&quot;</code>. At work, with the query&#x27;s rows stored in ops_reports.job_fails, a table with no Partition:</p>
 <pre class="python">DECISIONS = {
@@ -8317,7 +8317,7 @@ WHERE
 }</pre>
 <p>Or, to leave the table out, <code>&quot;mart.job_fails&quot;: {&quot;keep&quot;: False}</code>. Each answer:</p>
 <ul><li><strong>&quot;keep&quot;</strong>: False leaves the table out: its Table folder and Table reference move to admin/removed/, and the batch&#x27;s batch.md lists the query as Hive again. True brings it back. With no &quot;keep&quot;, the table is kept.</li><li><strong>&quot;write&quot;</strong>: how each write adds its rows: <code>&quot;new_rows&quot;</code>, as proposed; <code>&quot;append&quot;</code>, to add every row each write gives; or <code>&quot;replace_partition&quot;</code>, to replace each Partition its rows land in, for a table with a Partition. The answer is written into its Table reference, and into its write() too. Every History table has this Decision, not only a Final query&#x27;s, proposed from its write: an INSERT INTO is proposed <code>&quot;append&quot;</code>, and a Partition overwrite <code>&quot;replace_partition&quot;</code>.</li><li><strong>&quot;original&quot;</strong>: the table the query&#x27;s rows are stored in at work, its Original, which no statement of the script names. The step reads its DESCRIBE and refuses a table that isn&#x27;t there, or whose columns differ from the query&#x27;s, naming each difference: the same columns, of the same kinds of type, in the same order, as its Seed copies them by place. With one, its Seed copies the Original&#x27;s rows, and the compare step compares the dev table with it. With none, the table is compared with its query, and its Seed is a History table&#x27;s with no Original, as <a href="#load_a_history_tables_past_days">Load a History table&#x27;s past days</a> shows. None takes a named Original away.</li></ul>
-<p>A Final query&#x27;s table has no Partition, since a query names none. So its New-rows write reads the whole table each time it is written, which grows, and the Warning under the step above says so; and its Seed copies its Original whole, as its seed limits have no Partition to limit. Where the Original is partitioned by a column the query gives, such as dt, partition the dev table by it too, before you answer &quot;original&quot; and before you create it: in its Table reference, move dt last in its columns and add <code>partitioned_by=[&quot;dt&quot;]</code> under them; in its logic cell, move dt last in rows()&#x27;s SELECT. A partitioned Original lists its partition column last, so the dev table&#x27;s columns then come in its order, and &quot;original&quot; is accepted. Each write then reads only the Partitions its rows land in, the Warning goes, and <code>&quot;seed&quot;: {&quot;months&quot;: 1}</code> limits its Seed to the last month, as for any History table. The Toolbox proposes no Partition for it: only you know how the Original is stored.</p>
+<p>A Final query&#x27;s table has no Partition, since a query names none. So its New-rows write reads the whole table each time it is written, which grows, and the Warning under the step above says so; and its Seed copies its Original whole, as its seed limits have no Partition to limit. Where the Original is partitioned by a column the query gives, such as dt, partition the dev table by it too, before you answer &quot;original&quot; and before you create it: in its Table reference, move dt last in its columns and add <code>partitioned_by=[&quot;dt&quot;]</code> under them; in its logic cell, move dt last in rows()&#x27;s SELECT. A partitioned Original lists its partition column last, so the dev table&#x27;s columns then come in its order, and &quot;original&quot; is accepted. The Warning goes, as each write&#x27;s rows then land in Partitions (whether Hive reads only those of the table is for its Plan to say, which <a href="#keep_reads_and_joins_fast">Keep reads and joins fast</a> shows how to read), and <code>&quot;seed&quot;: {&quot;months&quot;: 1}</code> limits its Seed to the last month, as for any History table. The Toolbox proposes no Partition for it: only you know how the Original is stored.</p>
 <h4>Check it worked</h4>
 <p>Before you go on, check that:</p>
 <ul><li>RUN_DAY&#x27;s line in TAGS, in references/mart__alerts_by_severity_ops_reports.py, names run_day, and the Hive <code>show_hive</code> shows holds the day it gave;</li><li>each Seed&#x27;s Hive, step 11&#x27;s, ends with the WHERE its &quot;seed&quot; answer gave, here <code>WHERE dt &gt;= &#x27;2026-09-01&#x27;</code>;</li><li>each table&#x27;s conversion/compare.md says &quot;Passed:&quot;, or you have read the warning at its top and checked that table&#x27;s rows yourself;</li><li><code>project.check()</code> names no step of the batch;</li><li>the batch is in admin/workflows/convert/finished/;</li><li>if a script ends in a Final query, its table&#x27;s Table reference has its KIND and WRITE lines, and you named its Original if its rows are stored in one;</li><li>the promote Workflow has written each table in prod.</li></ul>
@@ -20305,13 +20305,15 @@ project.run_workflow(&quot;convert&quot;, query=query, execute=execute)</pre>
 # the kind proposed from its write, which project.check() names, and under
 # &quot;all_tables&quot; accepts each table&#x27;s. A History table&#x27;s &quot;write&quot; says how each write
 # adds its rows: &quot;append&quot;, every row; &quot;replace_partition&quot;, replacing each Partition its
-# rows land in; or &quot;new_rows&quot;, only the rows the table doesn&#x27;t hold yet, a row
-# identical to one it holds left out, which writes only_new_rows=True into the
-# INSERT_INTO of its write(); &quot;proposed&quot; accepts the one proposed.
+# rows land in; or &quot;new_rows&quot;, only the rows the table doesn&#x27;t hold yet. With
+# &quot;new_rows&quot;, a row identical to one the table holds is left out, and the answer
+# rewrites its write() to call INSERT_INTO with only_new_rows=True. &quot;proposed&quot;
+# accepts the write proposed, and under &quot;all_tables&quot; each table&#x27;s, as &quot;kind&quot; does.
 # In convert&#x27;s notebook, &quot;keep&quot;: False leaves out the table made from a script&#x27;s Final
-# query, its last query, and lists that query as Hive; &quot;keep&quot;: True makes it again.
-# &quot;original&quot;, such as &quot;ops.job_history&quot;, names the table outside the script that
-# stores that query&#x27;s rows, which its Seed copies and its compare reads; None, none.
+# query, its last query, and the batch&#x27;s batch.md lists that query as Hive instead;
+# &quot;keep&quot;: True makes it again. &quot;original&quot;, such as &quot;ops.job_history&quot;, names the table
+# outside the script that stores that query&#x27;s rows, which its Seed copies and its
+# compare reads; &quot;original&quot;: None takes away the one you named.
 # A tag may be answered with a Run value&#x27;s function of your Project&#x27;s, imported above
 # DECISIONS, such as &quot;PERIOD_END&quot;: period_end. For a table&#x27;s latest Partition, write
 # project.new_run_value(&quot;period_end&quot;, latest_partition=&quot;ops.job_runs.dt&quot;,
@@ -20414,13 +20416,15 @@ project.run_workflow(&quot;promote&quot;, query=query, execute=execute)</pre>
 # the kind proposed from its write, which project.check() names, and under
 # &quot;all_tables&quot; accepts each table&#x27;s. A History table&#x27;s &quot;write&quot; says how each write
 # adds its rows: &quot;append&quot;, every row; &quot;replace_partition&quot;, replacing each Partition its
-# rows land in; or &quot;new_rows&quot;, only the rows the table doesn&#x27;t hold yet, a row
-# identical to one it holds left out, which writes only_new_rows=True into the
-# INSERT_INTO of its write(); &quot;proposed&quot; accepts the one proposed.
+# rows land in; or &quot;new_rows&quot;, only the rows the table doesn&#x27;t hold yet. With
+# &quot;new_rows&quot;, a row identical to one the table holds is left out, and the answer
+# rewrites its write() to call INSERT_INTO with only_new_rows=True. &quot;proposed&quot;
+# accepts the write proposed, and under &quot;all_tables&quot; each table&#x27;s, as &quot;kind&quot; does.
 # In convert&#x27;s notebook, &quot;keep&quot;: False leaves out the table made from a script&#x27;s Final
-# query, its last query, and lists that query as Hive; &quot;keep&quot;: True makes it again.
-# &quot;original&quot;, such as &quot;ops.job_history&quot;, names the table outside the script that
-# stores that query&#x27;s rows, which its Seed copies and its compare reads; None, none.
+# query, its last query, and the batch&#x27;s batch.md lists that query as Hive instead;
+# &quot;keep&quot;: True makes it again. &quot;original&quot;, such as &quot;ops.job_history&quot;, names the table
+# outside the script that stores that query&#x27;s rows, which its Seed copies and its
+# compare reads; &quot;original&quot;: None takes away the one you named.
 # A tag may be answered with a Run value&#x27;s function of your Project&#x27;s, imported above
 # DECISIONS, such as &quot;PERIOD_END&quot;: period_end. For a table&#x27;s latest Partition, write
 # project.new_run_value(&quot;period_end&quot;, latest_partition=&quot;ops.job_runs.dt&quot;,
@@ -20532,13 +20536,15 @@ project.run_workflow(&quot;new_table&quot;, query=query, execute=execute)</pre>
 # the kind proposed from its write, which project.check() names, and under
 # &quot;all_tables&quot; accepts each table&#x27;s. A History table&#x27;s &quot;write&quot; says how each write
 # adds its rows: &quot;append&quot;, every row; &quot;replace_partition&quot;, replacing each Partition its
-# rows land in; or &quot;new_rows&quot;, only the rows the table doesn&#x27;t hold yet, a row
-# identical to one it holds left out, which writes only_new_rows=True into the
-# INSERT_INTO of its write(); &quot;proposed&quot; accepts the one proposed.
+# rows land in; or &quot;new_rows&quot;, only the rows the table doesn&#x27;t hold yet. With
+# &quot;new_rows&quot;, a row identical to one the table holds is left out, and the answer
+# rewrites its write() to call INSERT_INTO with only_new_rows=True. &quot;proposed&quot;
+# accepts the write proposed, and under &quot;all_tables&quot; each table&#x27;s, as &quot;kind&quot; does.
 # In convert&#x27;s notebook, &quot;keep&quot;: False leaves out the table made from a script&#x27;s Final
-# query, its last query, and lists that query as Hive; &quot;keep&quot;: True makes it again.
-# &quot;original&quot;, such as &quot;ops.job_history&quot;, names the table outside the script that
-# stores that query&#x27;s rows, which its Seed copies and its compare reads; None, none.
+# query, its last query, and the batch&#x27;s batch.md lists that query as Hive instead;
+# &quot;keep&quot;: True makes it again. &quot;original&quot;, such as &quot;ops.job_history&quot;, names the table
+# outside the script that stores that query&#x27;s rows, which its Seed copies and its
+# compare reads; &quot;original&quot;: None takes away the one you named.
 # A tag may be answered with a Run value&#x27;s function of your Project&#x27;s, imported above
 # DECISIONS, such as &quot;PERIOD_END&quot;: period_end. For a table&#x27;s latest Partition, write
 # project.new_run_value(&quot;period_end&quot;, latest_partition=&quot;ops.job_runs.dt&quot;,
@@ -20634,13 +20640,15 @@ project.run_workflow(&quot;references&quot;, query=query, execute=execute)</pre>
 # the kind proposed from its write, which project.check() names, and under
 # &quot;all_tables&quot; accepts each table&#x27;s. A History table&#x27;s &quot;write&quot; says how each write
 # adds its rows: &quot;append&quot;, every row; &quot;replace_partition&quot;, replacing each Partition its
-# rows land in; or &quot;new_rows&quot;, only the rows the table doesn&#x27;t hold yet, a row
-# identical to one it holds left out, which writes only_new_rows=True into the
-# INSERT_INTO of its write(); &quot;proposed&quot; accepts the one proposed.
+# rows land in; or &quot;new_rows&quot;, only the rows the table doesn&#x27;t hold yet. With
+# &quot;new_rows&quot;, a row identical to one the table holds is left out, and the answer
+# rewrites its write() to call INSERT_INTO with only_new_rows=True. &quot;proposed&quot;
+# accepts the write proposed, and under &quot;all_tables&quot; each table&#x27;s, as &quot;kind&quot; does.
 # In convert&#x27;s notebook, &quot;keep&quot;: False leaves out the table made from a script&#x27;s Final
-# query, its last query, and lists that query as Hive; &quot;keep&quot;: True makes it again.
-# &quot;original&quot;, such as &quot;ops.job_history&quot;, names the table outside the script that
-# stores that query&#x27;s rows, which its Seed copies and its compare reads; None, none.
+# query, its last query, and the batch&#x27;s batch.md lists that query as Hive instead;
+# &quot;keep&quot;: True makes it again. &quot;original&quot;, such as &quot;ops.job_history&quot;, names the table
+# outside the script that stores that query&#x27;s rows, which its Seed copies and its
+# compare reads; &quot;original&quot;: None takes away the one you named.
 # A tag may be answered with a Run value&#x27;s function of your Project&#x27;s, imported above
 # DECISIONS, such as &quot;PERIOD_END&quot;: period_end. For a table&#x27;s latest Partition, write
 # project.new_run_value(&quot;period_end&quot;, latest_partition=&quot;ops.job_runs.dt&quot;,
@@ -23583,18 +23591,18 @@ PROD = {&quot;database&quot;: &quot;&lt;PROD_DATABASE&gt;&quot;, &quot;location_
     for line in path.read_text(encoding=&quot;utf-8&quot;).splitlines():
         if line.startswith((&quot;KIND = &quot;, &quot;SEED = &quot;)):
             print(f&quot;{path.stem}: {line}&quot;)</pre>
-<p class="label">Python prints</p><pre class="output">mart__budget_overruns: KIND = &quot;history&quot;  # answered, proposed history: its INSERT OVERWRITE replaces one Partition, keeping the others
-mart__budget_overruns: SEED = {}  # TODO: nothing proposed: project.upgrade() reads no Partitions, so nothing says which partition column, if any, holds dates
+<p class="label">Python prints</p><pre class="output">mart__budget_overruns: KIND = &quot;history&quot;  # answered, accepting the proposed history: its INSERT OVERWRITE replaces one Partition, keeping the others
+mart__budget_overruns: SEED = {}  # TODO: nothing proposed: the Upgrade to 8.10 added this SEED, reading no Partitions, so nothing says which partition column, if any, holds dates, as the months form needs; a partition column of other values, such as a region, is answered with the values to load, or every Partition
 mart__job_day_costs: KIND = None  # TODO: nothing proposed: its INSERT OVERWRITE fills dt from its rows&#x27; own values, PARTITION (dt), so it may replace every Partition or only some
 mart__job_day_facts: KIND = &quot;history&quot;  # answered, nothing proposed: its INSERT OVERWRITE fills dt from its rows&#x27; own values, PARTITION (dt), so it may replace every Partition or only some
 mart__job_day_facts: SEED = {&quot;months&quot;: 1}
 mart__job_events_checks: KIND = None  # TODO: nothing proposed: its INSERT OVERWRITE fills dt from its rows&#x27; own values, PARTITION (dt), so it may replace every Partition or only some
-mart__job_hours: KIND = &quot;rebuilt&quot;  # answered, proposed rebuilt: it is a query alone, which each write writes whole
-mart__job_notes: KIND = &quot;rebuilt&quot;  # answered, proposed rebuilt: its INSERT OVERWRITE names no Partition, so it replaces the whole table
+mart__job_hours: KIND = &quot;rebuilt&quot;  # answered, accepting the proposed rebuilt: it is a query alone, which each write writes whole
+mart__job_notes: KIND = &quot;rebuilt&quot;  # answered, accepting the proposed rebuilt: its INSERT OVERWRITE names no Partition, so it replaces the whole table
 mart__team_days: KIND = None  # TODO: nothing proposed: its INSERT OVERWRITE fills dt from its rows&#x27; own values, PARTITION (dt), so it may replace every Partition or only some
 mart__team_failures: KIND = None  # TODO: nothing proposed: its INSERT OVERWRITE fills dt from its rows&#x27; own values, PARTITION (dt), so it may replace every Partition or only some</pre>
 <p>What each line says:</p>
-<ul><li>A kind is proposed from what the write does, never from what its query works out. mart.budget_overruns writes PARTITION (region = &#x27;eu&#x27;), one Partition, keeping the others: History. mart.job_notes names no Partition, so each write replaces the whole table: Rebuilt. mart.job_hours is a query alone: Rebuilt.</li><li>A line&#x27;s comment says which of three it is. <code># TODO:</code> marks a Decision still open, which promote waits on: <code>KIND = None</code> is a kind with nothing proposed. <code># answered,</code> marks a kind made: what follows it is what was proposed when it was asked, kept for the record, so <code>answered, nothing proposed</code> means you answered it yourself, since nothing was proposed. <code># proposed</code>, as step 4 shows, marks a proposal the Toolbox made and uses as it is, which blocks nothing. A line with no comment, as mart.job_day_facts&#x27;s SEED, is an answer you wrote.</li><li>A write that fills its Partitions from its rows&#x27; own values, PARTITION (dt), may replace every Partition or only some, so nothing is proposed. mart.job_day_facts writes its last 3 days that way and keeps the rest: it was answered &quot;history&quot;, with a SEED of one month.</li><li>mart.budget_overruns was written before 8.10, so it had no SEED: <code>project.upgrade()</code> asked for one. It reads no Partitions, so it proposed nothing, and the table is partitioned by region alone, which holds no dates: <code>{&quot;months&quot;: 1}</code> can&#x27;t apply, and <code>{}</code>, every region, is the answer that fits.</li></ul>
+<ul><li>A kind is proposed from what the write does, never from what its query works out. mart.budget_overruns writes PARTITION (region = &#x27;eu&#x27;), one Partition, keeping the others: History. mart.job_notes names no Partition, so each write replaces the whole table: Rebuilt. mart.job_hours is a query alone: Rebuilt.</li><li>A line&#x27;s comment says which of three it is. <code># TODO:</code> marks a Decision still open, which promote waits on: <code>KIND = None</code> is a kind with nothing proposed. <code># answered,</code> marks a kind made, and says how: <code>answered, accepting the proposed history</code> took what was proposed, <code>answered, in place of the proposed history</code> gave another kind, and <code>answered, nothing proposed</code> means you answered it yourself, since nothing was proposed. What was proposed, and why, is kept for the record. <code># proposed</code>, as step 4 shows, marks a proposal the Toolbox made and uses as it is, which blocks nothing. A line with no comment, as mart.job_day_facts&#x27;s SEED, is an answer you wrote.</li><li>A write that fills its Partitions from its rows&#x27; own values, PARTITION (dt), may replace every Partition or only some, so nothing is proposed. mart.job_day_facts writes its last 3 days that way and keeps the rest: it was answered &quot;history&quot;, with a SEED of one month.</li><li>mart.budget_overruns was written before 8.10, so it had no SEED: <code>project.upgrade()</code> asked for one. It reads no Partitions, so it proposed nothing, and the table is partitioned by region alone, which holds no dates: <code>{&quot;months&quot;: 1}</code> can&#x27;t apply, and <code>{}</code>, every region, is the answer that fits.</li></ul>
 <p>The four <code>KIND = None</code> and that SEED block nothing in dev: your notebooks still write those tables, and only promote refuses them, as each Decision is made before a table reaches prod. <code>project.check()</code> names each, with where to answer it:</p>
 <pre class="python">project.check()</pre>
 <p class="label">Python shows</p><pre class="output">Every Table folder, Table reference, Building block and Scheduled run is registered, and each one registered is there.

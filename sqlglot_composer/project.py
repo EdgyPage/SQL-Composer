@@ -5410,9 +5410,10 @@ def _unmatched_original(table: str, answer: dict[str, object],
         return []
     original = answer[decisions.ORIGINAL]
     if table not in finals:
-        return [f"{table}: original: {table} is made by no Final query, so it has no Original "
-                "to name: a table converted from a statement that writes a table is compared "
-                "with that table, and a query alone with its query"]
+        return [f"{table}: original: {table} is made by no Final query, and only a Final "
+                "query's table takes an Original you name: any other table is compared with "
+                "the table its statement writes, or, for a query alone, with its query's rows, "
+                'so take "original" out of its answer']
     if original is not None and not _is_a_table_name(original):
         return [f"{table}: original: give the table its Final query's rows are stored in, "
                 f"written as database.table, such as ops.job_history, or None, not "
@@ -6042,8 +6043,9 @@ def write_decisions(answers: dict[str, dict[str, object]],
     admin/removed/, takes it off project.batch_tables, and batch.md lists its query as Hive
     again; converting the batch again leaves it out still. "keep": True makes it again, moving
     both back. A table with no "keep" answer is kept: it is no open Decision. While a table is
-    left out, its other answers are set aside, written once "keep": True makes it again and
-    the step runs again.
+    left out, its other answers in the cell are set aside, not written: run the convert
+    notebook's step that writes the answers once with "keep": True, which makes the table
+    again, then once more, which writes them.
 
     A Final query's rows are stored outside its script, in a table no statement of the script
     names, so its table has no Original until you name one (ticket 13): "original":

@@ -30,14 +30,16 @@ compare never stops you, and the Toolbox works on sqlglot 30.24.0 and later.
   promote's own decisions cell names prod copies, so it is no place for it.
 - **Each History table gets its write.** Each History table's Table reference gains a
   `WRITE` line after its `KIND`, how each write adds its rows, proposed from its `write()` and
-  written in as answered, as `write()` does it already: `"append"` for an `INSERT INTO`,
+  written in as answered, since `write()` does it already: `"append"` for an `INSERT INTO`,
   `"replace_partition"` for a Partition overwrite. Where nothing is proposed, as for a logic
-  that stops, it is left open, `WRITE = None`, and `admin/upgrade_8.10.md` and
+  that stops, or a `write()` that replaces the whole table though its kind says History, it
+  is left open, `WRITE = None`, and `admin/upgrade_8.10.md` and
   `project.check()` name the table: answer `"write"` for it the same way as `"kind"`. A
   Rebuilt table, or one whose kind is left open, gets none.
 - **No Seed runs, and every `seed()` and `SEED` is kept.** Your tables hold their Partitions
   already, so the Upgrade loads nothing, and sends nothing. A History table whose Table
-  reference has no `SEED`, as one converted before 8.10 whose write doesn't read itself, is
+  reference has no `SEED`, as one written before 8.10, converted or made with new_table,
+  whose write doesn't read itself, is
   asked for one: its `SEED` is an open Decision, `SEED = {}  # TODO: nothing proposed`, since
   the months form needs a partition column whose every value is a date and the Upgrade reads
   no Partitions to find one. `admin/upgrade_8.10.md` and `project.check()` name the table.
@@ -104,8 +106,11 @@ compare never stops you, and the Toolbox works on sqlglot 30.24.0 and later.
   An answer is written into the Table notebook's `write()`, as
   `INSERT_INTO(..., only_new_rows=True)` for a New-rows write. On a table with no Partition,
   as a Final query's, a New-rows write reads the whole table each time, and a Warning says
-  so: partition the table by a column its rows give, such as dt, to end it, as how-to
-  "Convert someone else's Hive" shows.
+  so: partition the table by a column its rows give, such as dt, which ends the Warning, as
+  how-to "Convert someone else's Hive" shows (whether Hive then reads only the Partitions the
+  rows land in is for its Plan to say, which `explain` shows), or write
+  `INSERT_INTO(..., only_new_rows=True, reads_whole_table=True)` to say you mean it, which
+  silences the Warning.
 - **Table references added for you.** new_table with `QUERIES`, `project.new_run_value(...)`
   and the `"sources"` Decision add the Table reference of a table they read that has none,
   from its DESCRIBE through your query, as convert does, saying what they added, where 8.9

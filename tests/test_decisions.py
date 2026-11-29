@@ -420,13 +420,16 @@ def test_a_proposed_kind_is_open_until_accepted_then_read_as_answered(placed: Pa
     assert decisions.table_kind(reference.read_text(encoding="utf-8")) is None
     project.write_decisions({"mart_dev.t_mart": {"kind": "proposed"}})
     text = reference.read_text(encoding="utf-8")
-    assert ('KIND = "history"  # answered, proposed history: its INSERT OVERWRITE replaces '
-            "one Partition, keeping the others") in text
+    assert ('KIND = "history"  # answered, accepting the proposed history: its INSERT '
+            "OVERWRITE replaces one Partition, keeping the others") in text
     assert decisions.table_kind(text) == decisions.TableKind.HISTORY
     assert not decisions.open_decisions(text, "mart_dev.t_mart", (decisions.TABLE_KIND,))
     # Answering again changes it, and check() never lists the answered line as # proposed.
     project.write_decisions({"mart_dev.t_mart": {"kind": "rebuilt"}})
-    assert decisions.table_kind(reference.read_text(encoding="utf-8")) == "rebuilt"
+    text = reference.read_text(encoding="utf-8")
+    assert decisions.table_kind(text) == "rebuilt"
+    # An answer that isn't the proposal says so, so the comment reads as one state (ticket 16).
+    assert 'KIND = "rebuilt"  # answered, in place of the proposed history: ' in text
     assert "KIND = " not in repr(project.check())
 
 

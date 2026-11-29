@@ -135,8 +135,8 @@ def test_accepting_new_rows_writes_it_into_write_and_answering_again_changes_it_
     assert "return statement(INSERT_INTO(t_mart), *rows())" in _logic(placed)
     report = repr(project.write_decisions({"mart_dev.t_mart": {"write": "new_rows"}}))
     text = reference.read_text(encoding="utf-8")
-    assert ('WRITE = "new_rows"  # answered, proposed append: its INSERT INTO adds every row '
-            "it gives") in text
+    assert ('WRITE = "new_rows"  # answered, in place of the proposed append: its INSERT '
+            "INTO adds every row it gives") in text
     assert decisions.table_write(text) == decisions.TableWrite.NEW_ROWS
     assert "return statement(INSERT_INTO(t_mart, only_new_rows=True), *rows())" in (
         _logic(placed))

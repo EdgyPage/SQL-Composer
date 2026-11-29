@@ -97,7 +97,9 @@ GAINED_BY_HAND: dict[str, dict[str, tuple[str, ...]]] = {
     "8.10": {"starter": ("README.md",),
              "intermediate": ("references/mart__job_day_facts.py",
                               "references/mart__job_hours.py",
-                              "tables/mart__job_hours/conversion/checklist.md", "README.md")},
+                              "tables/mart__job_hours/conversion/checklist.md", "README.md",
+                              # Ticket 16: its docstring's sentence on why it is History.
+                              "references/mart__budget_overruns.py")},
 }
 # What a version's Upgrade leaves as the version before wrote it, on purpose, by the version,
 # such as {"8.4": ("admin/check_project.ipynb",)}: left out the same way, and kept the same
@@ -1887,10 +1889,10 @@ def test_8_10_writes_each_kind_proposed_as_answered_and_names_each_left_open(
     _upgraded(copy, monkeypatch)
     # A write() of several Statements, one per region, is read as one script.
     assert _kind_line(copy, "mart.budget_overruns") == (
-        'KIND = "history"  # answered, proposed history: its INSERT OVERWRITE replaces one '
-        "Partition, keeping the others")
+        'KIND = "history"  # answered, accepting the proposed history: its INSERT OVERWRITE '
+        "replaces one Partition, keeping the others")
     assert _kind_line(copy, "mart.job_notes").startswith(
-        'KIND = "rebuilt"  # answered, proposed rebuilt: ')
+        'KIND = "rebuilt"  # answered, accepting the proposed rebuilt: ')
     assert _kind_line(copy, "mart.team_days").startswith(
         "KIND = None  # TODO: nothing proposed: its INSERT OVERWRITE fills dt from its rows' "
         "own values")
@@ -1924,8 +1926,10 @@ def test_8_10_asks_each_history_table_with_no_seed_for_its_seed_limit(
                          + '\nKIND = "history"  # answered, nothing proposed: mine\n',
                          encoding="utf-8")
     _upgraded(copy, monkeypatch)
-    asked = ("SEED = {}  # TODO: nothing proposed: project.upgrade() reads no Partitions, so "
-             "nothing says which partition column, if any, holds dates")
+    asked = ("SEED = {}  # TODO: nothing proposed: the Upgrade to 8.10 added this SEED, "
+             "reading no Partitions, so nothing says which partition column, if any, holds "
+             "dates, as the months form needs; a partition column of other values, such as a "
+             "region, is answered with the values to load, or every Partition")
     for table in ("mart.budget_overruns", "mart.team_failures"):
         reference = copy / "references" / f"{table.replace('.', '__')}.py"
         text = reference.read_text(encoding="utf-8")
@@ -1937,7 +1941,7 @@ def test_8_10_asks_each_history_table_with_no_seed_for_its_seed_limit(
     checklist = (copy / "tables" / "mart__team_failures" / "conversion" / "checklist.md"
                  ).read_text(encoding="utf-8")
     assert ("seed: which past rows its Seed loads, if it is a History table, nothing proposed, "
-            "as project.upgrade() reads no Partitions" in checklist)
+            "as the Upgrade to 8.10 added this SEED, reading no Partitions" in checklist)
     # A Rebuilt table, a kind left open and a SEED there already are left as they were.
     for rebuilt in ("mart__job_notes", "mart__team_days"):
         assert "SEED" not in (copy / "references" / f"{rebuilt}.py").read_text(
@@ -1954,7 +1958,8 @@ def test_8_10_keeps_a_seed_and_a_kind_already_there_and_goes_on_past_a_logic_tha
         ALIASES_HEADING, f"{seed}\n\n{ALIASES_HEADING}", 1), encoding="utf-8")
     kept = copy / "references" / "mart__daily_job_runs.py"
     kept.write_text(kept.read_text(encoding="utf-8").replace(
-        ALIASES_HEADING, 'KIND = "rebuilt"  # answered, proposed rebuilt: mine\n\n'
+        ALIASES_HEADING,
+        'KIND = "rebuilt"  # answered, accepting the proposed rebuilt: mine\n\n'
         f"{ALIASES_HEADING}", 1), encoding="utf-8")
     kept_before = kept.read_bytes()
     stops = copy / "tables" / "mart__alerts_per_job" / "mart__alerts_per_job.ipynb"
@@ -1993,8 +1998,9 @@ def test_8_10_writes_each_history_tables_write_proposed_from_its_hive_as_answere
                        + '\nKIND = "history"  # answered, nothing proposed: mine\n',
                        encoding="utf-8")
     _upgraded(copy, monkeypatch)
-    replaces = ('WRITE = "replace_partition"  # answered, proposed replace_partition: its '
-                "INSERT OVERWRITE replaces each Partition it writes, keeping the others")
+    replaces = ('WRITE = "replace_partition"  # answered, accepting the proposed '
+                "replace_partition: its INSERT OVERWRITE replaces each Partition it writes, "
+                "keeping the others")
     assert _write_line(copy, "mart.budget_overruns") == replaces
     assert _write_line(copy, "mart.team_failures") == replaces
     # KIND, then WRITE, then SEED, as convert writes them.
@@ -2043,8 +2049,8 @@ def test_8_10_writes_an_insert_intos_write_as_append_and_leaves_one_it_cant_prop
     _upgraded(copy, monkeypatch)
     assert _kind_line(copy, "mart.daily_job_runs").startswith('KIND = "history"  # answered, ')
     assert _write_line(copy, "mart.daily_job_runs") == (
-        'WRITE = "append"  # answered, proposed append: its INSERT INTO adds every row it '
-        "gives")
+        'WRITE = "append"  # answered, accepting the proposed append: its INSERT INTO adds '
+        "every row it gives")
     assert _write_line(copy, "mart.team_day") == mine
     assert _write_line(copy, "mart.alerts_per_job") == (
         "WRITE = None  # TODO: nothing proposed: its logic stops before its write() builds, so "

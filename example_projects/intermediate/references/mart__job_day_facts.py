@@ -40,7 +40,7 @@ KIND = "history"  # answered, nothing proposed: its INSERT OVERWRITE fills dt fr
 # doesn't hold yet, leaving out a row identical to one it holds. The one proposed below
 # is kept unless you answer "write" in the decisions cell, which writes it into the
 # Table notebook's write() too. A Rebuilt table has none.
-WRITE = "replace_partition"  # answered, proposed replace_partition: its INSERT OVERWRITE replaces each Partition it writes, keeping the others
+WRITE = "replace_partition"  # answered, accepting the proposed replace_partition: its INSERT OVERWRITE replaces each Partition it writes, keeping the others
 
 # The Seed: if this is a History table, the past rows loaded once, before its first
 # write. Answer "seed" in the decisions cell: {"months": 1} loads one month back from

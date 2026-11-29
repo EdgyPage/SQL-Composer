@@ -516,8 +516,10 @@ def warning_whole_table_read(call: str, table: str) -> None:
         "the rows it holds already.",
         why="Each write adds rows, so each reads more than the one before: a table that grows "
         "for years makes every write slower.",
-        fix=f"Give {table} a partitioned_by=, such as the day its rows are for, and fill it "
-        "from the rows: each write then reads only the Partitions its rows land in.",
+        fix=f"Give {table} a partitioned_by=, such as the day its rows are for. With "
+        "partition={...} naming the Partition each write fills, it reads that Partition "
+        "alone; filled from the rows, whether it reads only the Partitions they land in is "
+        "for its Plan to say, which run_query(explain(...), query) shows.",
         opt_out=f"{call[:-1]}, reads_whole_table=True), which says you mean each write to read "
         "it whole.",
     )

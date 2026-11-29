@@ -791,7 +791,9 @@ the dev table by it too, before you answer "original" and before you create it: 
 reference, move dt last in its columns and add `partitioned_by=["dt"]` under them; in its
 logic cell, move dt last in rows()'s SELECT. A partitioned Original lists its partition
 column last, so the dev table's columns then come in its order, and "original" is accepted.
-Each write then reads only the Partitions its rows land in, the Warning goes, and
+The Warning goes, as each write's rows then land in Partitions (whether Hive reads only those
+of the table is for its Plan to say, which [Keep reads and joins
+fast](#keep_reads_and_joins_fast) shows how to read), and
 `"seed": {"months": 1}` limits its Seed to the last month, as for any History table. The
 Toolbox proposes no Partition for it: only you know how the Original is stored.
 

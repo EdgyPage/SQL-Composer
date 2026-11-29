@@ -82,14 +82,14 @@ on its KIND line, and a History table its SEED line:
 ...     for line in path.read_text(encoding="utf-8").splitlines():
 ...         if line.startswith(("KIND = ", "SEED = ")):
 ...             print(f"{path.stem}: {line}")
-mart__budget_overruns: KIND = "history"  # answered, proposed history: its INSERT OVERWRITE replaces one Partition, keeping the others
-mart__budget_overruns: SEED = {}  # TODO: nothing proposed: project.upgrade() reads no Partitions, so nothing says which partition column, if any, holds dates
+mart__budget_overruns: KIND = "history"  # answered, accepting the proposed history: its INSERT OVERWRITE replaces one Partition, keeping the others
+mart__budget_overruns: SEED = {}  # TODO: nothing proposed: the Upgrade to 8.10 added this SEED, reading no Partitions, so nothing says which partition column, if any, holds dates, as the months form needs; a partition column of other values, such as a region, is answered with the values to load, or every Partition
 mart__job_day_costs: KIND = None  # TODO: nothing proposed: its INSERT OVERWRITE fills dt from its rows' own values, PARTITION (dt), so it may replace every Partition or only some
 mart__job_day_facts: KIND = "history"  # answered, nothing proposed: its INSERT OVERWRITE fills dt from its rows' own values, PARTITION (dt), so it may replace every Partition or only some
 mart__job_day_facts: SEED = {"months": 1}
 mart__job_events_checks: KIND = None  # TODO: nothing proposed: its INSERT OVERWRITE fills dt from its rows' own values, PARTITION (dt), so it may replace every Partition or only some
-mart__job_hours: KIND = "rebuilt"  # answered, proposed rebuilt: it is a query alone, which each write writes whole
-mart__job_notes: KIND = "rebuilt"  # answered, proposed rebuilt: its INSERT OVERWRITE names no Partition, so it replaces the whole table
+mart__job_hours: KIND = "rebuilt"  # answered, accepting the proposed rebuilt: it is a query alone, which each write writes whole
+mart__job_notes: KIND = "rebuilt"  # answered, accepting the proposed rebuilt: its INSERT OVERWRITE names no Partition, so it replaces the whole table
 mart__team_days: KIND = None  # TODO: nothing proposed: its INSERT OVERWRITE fills dt from its rows' own values, PARTITION (dt), so it may replace every Partition or only some
 mart__team_failures: KIND = None  # TODO: nothing proposed: its INSERT OVERWRITE fills dt from its rows' own values, PARTITION (dt), so it may replace every Partition or only some
 
@@ -101,8 +101,10 @@ What each line says:
   Rebuilt. mart.job_hours is a query alone: Rebuilt.
 - A line's comment says which of three it is. `# TODO:` marks a Decision still open, which
   promote waits on: `KIND = None` is a kind with nothing proposed. `# answered,` marks a kind
-  made: what follows it is what was proposed when it was asked, kept for the record, so
-  `answered, nothing proposed` means you answered it yourself, since nothing was proposed.
+  made, and says how: `answered, accepting the proposed history` took what was proposed,
+  `answered, in place of the proposed history` gave another kind, and `answered, nothing
+  proposed` means you answered it yourself, since nothing was proposed. What was proposed,
+  and why, is kept for the record.
   `# proposed`, as step 4 shows, marks a proposal the Toolbox made and uses as it is, which
   blocks nothing. A line with no comment, as mart.job_day_facts's SEED, is an answer you
   wrote.

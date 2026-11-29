@@ -1171,19 +1171,21 @@ def INSERT_INTO(
     Sending the same INSERT_INTO twice adds its rows twice, so to redo it, start again from
     its INSERT_OVERWRITE. A Saved table's Key is checked as INSERT_OVERWRITE checks it, on the
     rows this write adds: rows the table holds already may share a Key with them, which
-    check_key(t, query=..., where=...) finds once they are written. In the example above, a
-    day of failed runs gets the runs with a high alert added, each run once, by its Key, run_id.
+    check_key(t, query=..., where=...) finds once they are written. In the example above, the
+    runs to review of 2026-09-24 get each run with a high alert that day added, each run once,
+    as SELECT_DISTINCT keeps it; its Key, run_id, is checked as above.
 
     only_new_rows=True makes it a New-rows write: it adds only the rows the table doesn't hold
     yet, so sending it twice adds nothing the second time. A row identical to one the table
     holds is left out, NULL matching NULL, and so is a second copy within the write; a row
     differing in any column is new. It is the answer "new_rows" of a History table's "write"
     in a Workflow's decisions cell, which writes it into the Table notebook's write(). Its
-    Hive reads each piece once: its rows, each once, as new_rows, LEFT JOINed to the rows the
-    table holds on every column, and keeps the ones with no match. A partition column the
-    rows fill is matched with =, so Hive reads only the Partitions they land in; every other
-    column with <=>, Hive's = that matches NULL with NULL. Below, each job's statuses of a day,
-    a row for each that the table doesn't hold:
+    Hive reads each table once: the rows it adds, each row once, as new_rows, LEFT JOINed to
+    the rows the table holds on every column. Each row the table holds is marked TRUE AS
+    held, so a new row that matches none has held NULL, and WHERE ... held IS NULL keeps
+    those rows alone, leaving out each row the table holds already. A partition column the
+    rows fill is matched with =, every other column with <=>, Hive's = that matches NULL with
+    NULL. Below, each job's statuses of a day, a row for each that the table doesn't hold:
 
     >>> job_statuses = Table("mart.job_statuses", partitioned_by=["dt"],
     ...     columns={"job_id": "bigint", "status": "string", "dt": "string"},
@@ -1220,10 +1222,14 @@ def INSERT_INTO(
     WHERE
       job_statuses.held IS NULL
 
-    With partition={...} the rows held are read from that Partition alone. Each row it adds
-    is one of a kind, so a Key of every column always holds; a narrower Key is checked on the
-    rows it adds, as above. A table with no Partition is read whole by each such write, and
-    grows, so the write warns; reads_whole_table=True says you mean it and silences it.
+    With partition={...} the rows held are read from that Partition alone, as its WHERE says.
+    Without it, as above, the held side names no Partition: whether Hive reads only the
+    Partitions the new rows land in, from the = on dt, or the whole table, is for its Plan to
+    say: check it by sending explain of the same Statement, run_query(explain(statement(...)),
+    query), on your warehouse. Each row it adds is one of a kind, so a Key of every column
+    always holds; a narrower Key is checked on the rows it adds, as above. A table with no
+    Partition is read whole by each such write, and grows, so the write warns;
+    reads_whole_table=True says you mean it and silences it.
     """
     return _write_clause("INSERT_INTO", table, unproven_key, partition, only_new_rows,
                          reads_whole_table)

@@ -1850,13 +1850,15 @@ DECISIONS_CELL = (
     "# the kind proposed from its write, which project.check() names, and under\n"
     '# "all_tables" accepts each table\'s. A History table\'s "write" says how each write\n'
     '# adds its rows: "append", every row; "replace_partition", replacing each Partition its\n'
-    '# rows land in; or "new_rows", only the rows the table doesn\'t hold yet, a row\n'
-    "# identical to one it holds left out, which writes only_new_rows=True into the\n"
-    '# INSERT_INTO of its write(); "proposed" accepts the one proposed.\n'
+    '# rows land in; or "new_rows", only the rows the table doesn\'t hold yet. With\n'
+    '# "new_rows", a row identical to one the table holds is left out, and the answer\n'
+    "# rewrites its write() to call INSERT_INTO with only_new_rows=True. \"proposed\"\n"
+    '# accepts the write proposed, and under "all_tables" each table\'s, as "kind" does.\n'
     '# In convert\'s notebook, "keep": False leaves out the table made from a script\'s Final\n'
-    "# query, its last query, and lists that query as Hive; \"keep\": True makes it again.\n"
-    '# "original", such as "ops.job_history", names the table outside the script that\n'
-    "# stores that query's rows, which its Seed copies and its compare reads; None, none.\n"
+    "# query, its last query, and the batch's batch.md lists that query as Hive instead;\n"
+    '# "keep": True makes it again. "original", such as "ops.job_history", names the table\n'
+    "# outside the script that stores that query's rows, which its Seed copies and its\n"
+    '# compare reads; "original": None takes away the one you named.\n'
     "# A tag may be answered with a Run value's function of your Project's, imported above\n"
     '# DECISIONS, such as "PERIOD_END": period_end. For a table\'s latest Partition, write\n'
     '# project.new_run_value("period_end", latest_partition="ops.job_runs.dt",\n'
