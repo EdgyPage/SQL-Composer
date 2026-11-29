@@ -175,6 +175,10 @@ KIND_COMMENT = (
 # (8.10). A location is placed under its Database's location_root, a Database setting (8.5).
 ALL_TABLES = "all_tables"
 SEED = "seed"
+# The decisions cell's answer that leaves out the table of a script's Final query, its last
+# query, or keeps it (Toolbox 8.10, ticket 11): False leaves it out, True keeps it. Never open,
+# as a table no answer leaves out is kept, it is written into the batch's record, not a line.
+KEEP = "keep"
 ALL_TABLES_ANSWERS = (ANSWERS[KEY], SEED, ANSWERS[TAG], ANSWERS[TABLE_KIND])
 # What a line still to decide holds.
 OPEN = re.compile(r"TODO:|<[A-Z][A-Z_]*>")

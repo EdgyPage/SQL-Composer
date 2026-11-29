@@ -3370,12 +3370,18 @@ def convert(name: str, hive: str | None = None, *, file: str | None = None,
     such as mart_dev.weekly_events_ops_reports, or the name rename={"ops_reports.weekly_events":
     "weekly"} gives it; one query alone, which writes no table, becomes mart_dev.<name>, and of
     several scripts, each that holds one query alone becomes a Saved table named for its file,
-    such as mart_dev.sales for sales.hql. Two tables with one name in dev are refused, naming
-    both, before anything is written, and so are two files of one name, from different folders,
-    and a query alone named as a table the batch reads or writes, such as job_runs.hql in a
-    batch that reads ops.job_runs. A statement that reads a table the batch writes before it
-    reads its copy in dev; one that reads it before its write, in the same script, reads it as
-    it was; a table it only reads keeps its name, and gets a Table reference from DESCRIBE.
+    such as mart_dev.sales for sales.hql. A script's Final query, its last query, after the
+    statements that write what it reads, with only SET lines and DROPs after it, is named as
+    a query alone is: mart_dev.<name> when the batch is that one script, and for its file
+    otherwise; "keep": False in the decisions cell leaves it out, as
+    help(project.write_decisions) says. Any other query among other statements is listed in
+    batch.md as Hive. Two tables with one name in dev are refused, naming both, before
+    anything is written, and so are two files of one name, from different folders, and a
+    query alone or a Final query named as a table the batch reads or writes, such as
+    job_runs.hql in a batch that reads ops.job_runs. A statement that reads a table the batch
+    writes before it reads its copy in dev; one that reads it before its write, in the same
+    script, reads it as it was; a table it only reads keeps its name, and gets a Table
+    reference from DESCRIBE.
 
     A staging table, a table one CREATE TABLE ... AS SELECT of the batch writes and a
     statement after it reads, is either kept, a Saved table of its own in dev, or folded: its
@@ -3549,6 +3555,11 @@ class _BatchFiles:
         # The Workbook check of each workbook it read (ticket 09), which batch.md and the
         # report end with.
         self.workbook_checks: list[WorkbookCheck] = []
+        # Each Final query's table (Toolbox 8.10, ticket 11), by its name in dev: batch.md's
+        # lines for it, made and left out, which its "keep" answer swaps; and each one that
+        # answer left out, with where its files were moved, as the batch last recorded it.
+        self.final_queries: dict[str, dict[str, object]] = {}
+        self.left_out: dict[str, dict[str, object]] = _left_out_before(index)
 
     def write_text(self, relative: str, text: str) -> str:
         """Write a text file, as the batch writes it: the path it went to."""
@@ -3589,6 +3600,10 @@ class _BatchFiles:
         self.index.mkdir(parents=True, exist_ok=True)
         record = {"tables": self.tables, "seeded": self.seeded, "originals": self.originals,
                   "files": {**self.before, **self.after}}
+        if self.final_queries:
+            record[FINAL_QUERIES] = self.final_queries
+        if self.left_out:
+            record[LEFT_OUT] = self.left_out
         if self.made_for:
             record["made_for"] = self.made_for
         record.update(self.workbook_parts())
@@ -3611,6 +3626,15 @@ class _BatchFiles:
             parts[WORKBOOK_FINALS] = {table: dataclasses.asdict(origin)
                                       for table, origin in self.origins.items()}
         return parts
+
+
+def _left_out_before(index: Path) -> dict[str, dict[str, object]]:
+    """Each Final query's table a batch's record says its "keep" answer left out, with where
+    its files were moved; none the first time."""
+    record = index / BATCH_RECORD
+    if not record.is_file():
+        return {}
+    return json.loads(record.read_text(encoding="utf-8")).get(LEFT_OUT, {})
 
 
 def _written_before(index: Path) -> dict[str, str]:
@@ -3689,7 +3713,7 @@ def _convert_batch(name: str, scripts: list[tuple[str, str]], query: Callable[[s
     staging_found = converting.staging_tables(statements)
     folded, unfoldable = converting.fold_staging(
         statements, _staging_choices(call, staging_found, staging, database), database)
-    _refuse_a_query_named_like_another(call, statements)
+    _refuse_a_query_named_like_another(call, statements, _names_queries_for_files(workbooks))
     names, ordered = _batch_plan(call, statements, dev, rename)
     if not names:
         _check_hive_sqlglot_can_read(call, statements)
@@ -3706,7 +3730,7 @@ def _convert_batch(name: str, scripts: list[tuple[str, str]], query: Callable[[s
     files.source_references = _write_source_references(root, files.workbooks, skipped)
     skipped += _finals_not_converted(files.workbooks.every_final())
     made, created_only = [], []
-    for table in _tables_in_order(ordered):
+    for table in _tables_to_make(ordered, names, files.left_out):
         failure = _convert_one_table(files, table, name, ordered, names, query, database)
         if failure:
             skipped.append(f"{names[table]} ({failure})")
@@ -3717,7 +3741,7 @@ def _convert_batch(name: str, scripts: list[tuple[str, str]], query: Callable[[s
             created_only.append(names[table])
     files.workbook_checks = _workbook_checks(files, scripts, dev, database)
     _write_batch_index(files, name, scripts, ordered, names, database, dev, made, read_from)
-    files.tables = [names[table] for table in _tables_in_order(ordered)]
+    files.tables = [names[table] for table in _tables_to_make(ordered, names, files.left_out)]
     files.save()
     registry = Registry(root)
     if not registry.listed(CONVERSION_FOLDER, name):
@@ -3961,30 +3985,40 @@ def _original_of(ordered: list[converting.BatchStatement], table: str) -> str | 
 
 
 def _refuse_a_query_named_like_another(call: str,
-                                       statements: list[converting.BatchStatement]) -> None:
-    """Refuse a query alone named as a table the batch reads or writes, saying whether its
-    file's name or the batch's is the one to change."""
+                                       statements: list[converting.BatchStatement],
+                                       named_for_files: bool) -> None:
+    """Refuse a query alone or a Final query named as a table the batch reads or writes,
+    saying whether its file's name or the batch's is the one to change: the batch's when the
+    batch is that one script, unless, as for a workbook's finals, `named_for_files`."""
     clash = converting.query_named_like_another(statements)
     if clash is None:
         return
     short = split_table_name(clash.table)[1]
-    # A query alone in the whole batch is named for the batch; one of several, for its file.
-    rest = [each for each in statements
-            if each is not clash and each.kind != converting.SETTING]
-    if rest:
+    scripts = {each.script for each in statements}
+    if len(scripts) > 1 or named_for_files:
         named_for = f"its file, {clash.script}"
         fix = f"Rename {clash.script}, such as {short}_report.hql, and FILES with it"
     else:
         named_for, fix = "the batch", f'Name the batch otherwise, such as "{short}_report"'
+    query = "query alone"
+    if clash.final_query:
+        query = "Final query"
     refuse(
-        what=f"{call}: the query alone in {clash.script} is named {short}, for {named_for}, "
+        what=f"{call}: the {query} in {clash.script} is named {short}, for {named_for}, "
         f"and so is {clash.table}, a table the batch reads or writes.",
-        why="A query alone becomes a Saved table named for its file, or for the batch when it "
-        "is all the batch holds, and taken as a table of the database the Hive names none "
-        "in: named as a table the batch reads, it would read itself in its place.",
+        why="A query alone, or a script's Final query, its last query, becomes a Saved table "
+        "named for its file, or for the batch when the batch is that one script, and taken "
+        "as a table of the database the Hive names none in: named as a table the batch "
+        "reads, it would read itself in its place.",
         fix=f"{fix}, then run it again.",
         error=ValueError,
     )
+
+
+def _names_queries_for_files(workbooks: BatchWorkbooks | None) -> bool:
+    """Whether a batch names each query alone for its file, as it does where it reads
+    `workbooks`, whose finals are each a query alone."""
+    return workbooks is not None and bool(workbooks.workbooks)
 
 
 def _batch_statements(call: str, scripts: list[tuple[str, str]], database: str,
@@ -3994,7 +4028,7 @@ def _batch_statements(call: str, scripts: list[tuple[str, str]], database: str,
     query alone named for its file where the batch reads `workbooks`, as a workbook's finals
     are; refused, before anything is written, where a Script tag's shape isn't the one a
     Conversion reads, or a tag stands where no value goes."""
-    named_for_files = workbooks is not None and bool(workbooks.workbooks)
+    named_for_files = _names_queries_for_files(workbooks)
     try:
         return converting.batch_statements(scripts, database, query_table, named_for_files)
     except converting.ConversionRefused as why:
@@ -4263,7 +4297,7 @@ def _convert_one_table(files: _BatchFiles, table: str, batch: str,
     scan += _hive_compared(built, text, stopped)
     items = [*_checklist_notes(opt_outs, hive_read, stopped, proposed), SEED_NOTE]
     items += [*workbook_notes, *_pivot_filter_notes(dev, files.pivot_filters[dev], text)]
-    _write_conversion_folder(files, dev, pieces, text, scan, items)
+    _write_conversion_folder(files, dev, pieces, text, scan, items, database)
     _register_table(files.root, dev, folder=True)
     return ""
 
@@ -4421,13 +4455,19 @@ def _write_table_files(files: _BatchFiles, dev: str, batch: str,
 
 def _write_conversion_folder(files: _BatchFiles, dev: str,
                              pieces: list[converting.BatchStatement], text: str,
-                             scan: list[str], items: list[str]) -> None:
+                             scan: list[str], items: list[str], database: str) -> None:
     """Write a dev table's conversion/ folder: each statement of its write as its script wrote
-    it, the Hive its logic was built from, what the scan found, and its checklist, a view of
-    its open Decisions and its notes."""
+    it, or, for a Final query a Staging table was folded into, its query with each one's in
+    its WITH, a table the Hive names without a database in `database`; the Hive its logic was
+    built from, what the scan found, and its checklist, a view of its open Decisions and its
+    notes."""
     first = pieces[0]
     conversion = f"{TABLE_FOLDER.shown(TABLE_FOLDER.stem(dev))}{CONVERSION}"
     written = list(dict.fromkeys(each.text for each in pieces))
+    if first.kind == converting.QUERY and first.folded:
+        # The compare step sends its query, and its script drops each Staging table folded
+        # into it, so the query holds each one's query, as its tables are named in the scripts.
+        written = [converting.with_dev_names(first, {}, database)]
     files.write_text(f"{conversion}/{STATEMENT}", "".join(f"{each};\n" for each in written))
     files.write_text(f"{conversion}/{IN_DEV}", text)
     files.write_text(f"{conversion}/{SCAN_REPORT}", _scan_report_text(dev, scan))
@@ -5029,8 +5069,13 @@ def _write_batch_index(files: _BatchFiles, name: str, scripts: list[tuple[str, s
              f"{_scripts_where(scripts, read_from or {}, files.workbooks)} Each table they "
              f"write is a Saved table in the Dev Database, {dev}; one they only create has its "
              "Table reference alone.", "", "## Tables", ""]
+    _record_final_query_lines(files, ordered, names, database, made)
     for table in _tables_in_order(ordered):
-        lines += _table_lines(files, table, ordered, names, made)
+        final = files.final_queries.get(names[table])
+        if final is None:
+            lines += _table_lines(files, table, ordered, names, made)
+        else:
+            lines += final[_final_query_form(files, names[table])][TABLES_LINES]
     for workbook in files.workbooks.workbooks:
         lines += _workbook_lines(workbook, index)
     for check in files.workbook_checks:
@@ -5045,10 +5090,281 @@ def _write_batch_index(files: _BatchFiles, name: str, scripts: list[tuple[str, s
             parts[id(pieces[0])] = _FIRST
             for each in _writes_to(ordered, table):
                 parts.setdefault(id(each), _REPLACED)
-    for number, each in enumerate(ordered, 1):
-        result = _result_of(each, parts.get(id(each), ""), ordered, names, database)
-        lines.append(f"{number}. {each.where()}, `{_first_words(each.text)}`: {result}")
+    lines += _statement_lines(files, ordered, names, database, parts)
     files.write_text(f"{index}{BATCH_LIST}", "\n".join(lines) + "\n")
+
+
+def _statement_lines(files: _BatchFiles, ordered: list[converting.BatchStatement],
+                     names: dict[str, str], database: str, parts: dict[int, str]) -> list[str]:
+    """batch.md's line for each statement, in the order they run, saying what it became:
+    `parts` gives each write's part in its table's write, by the write's id; a Final query's
+    line is the one its form, made or left out, gives."""
+    lines = []
+    for number, each in enumerate(ordered, 1):
+        if _is_final_querys_write(each):
+            copy = names[each.table]
+            lines.append(files.final_queries[copy][_final_query_form(files, copy)][
+                STATEMENT_LINE])
+            continue
+        result = _result_of(each, parts.get(id(each), ""), ordered, names, database)
+        lines.append(f"{_statement_line_start(number, each)}{result}")
+    return lines
+
+
+def _statement_line_start(number: int, statement: converting.BatchStatement) -> str:
+    """How batch.md's line for a statement starts, before what it became: its number in the
+    order they run, where it is, and its first words."""
+    return f"{number}. {statement.where()}, `{_first_words(statement.text)}`: "
+
+
+# --- A Final query, made or left out (Toolbox 8.10, ticket 11) -------------------------------
+
+# What a batch's record, written.json, keeps of each Final query's table, by its name in dev:
+# batch.md's lines for it in each form, made and left out; and of each one its "keep" answer
+# left out, where its Table folder and Table reference were moved, its place among the
+# batch's tables, and whether the write step seeds it.
+FINAL_QUERIES = "final_queries"
+LEFT_OUT = "left_out"
+MADE_FORM, LEFT_OUT_FORM = "made", "left_out"
+TABLES_LINES, STATEMENT_LINE = "tables", "statement"
+# What batch.md says of a Final query's table its "keep" answer left out.
+LEFT_OUT_TEXT = 'left out, as "keep": False answers'
+
+
+def _is_final_querys_write(statement: converting.BatchStatement) -> bool:
+    """Whether a statement is a Final query, which writes a table named as a query alone is."""
+    return statement.final_query and statement.kind == converting.QUERY
+
+
+def _final_query_tables(ordered: list[converting.BatchStatement],
+                        names: dict[str, str]) -> list[str]:
+    """The name in dev of each table a Final query of the batch writes."""
+    return [names[each.table] for each in ordered if _is_final_querys_write(each)]
+
+
+def _tables_to_make(ordered: list[converting.BatchStatement], names: dict[str, str],
+                    left_out: dict[str, dict[str, object]]) -> list[str]:
+    """Each table the batch writes, once, in the order of its first write, but each Final
+    query's table a "keep" answer left out, which `left_out` names in dev."""
+    finals = _final_query_tables(ordered, names)
+    return [table for table in _tables_in_order(ordered)
+            if names[table] not in left_out or names[table] not in finals]
+
+
+def _final_query_form(files: _BatchFiles, copy: str) -> str:
+    """Which of a Final query's forms batch.md shows for its table `copy`: left out, where
+    its "keep" answer left it out, or made."""
+    if copy in files.left_out:
+        return LEFT_OUT_FORM
+    return MADE_FORM
+
+
+def _record_final_query_lines(files: _BatchFiles, ordered: list[converting.BatchStatement],
+                              names: dict[str, str], database: str, made: list[str]) -> None:
+    """Keep in files.final_queries, for each Final query's table, batch.md's lines for it made
+    and left out: its line under Tables, and its statement's, which a "keep" answer swaps in
+    place. Where it is left out, its made form says it is made, as it is once that answer
+    brings it back. One the record left out that no Final query makes now is forgotten."""
+    finals = _final_query_tables(ordered, names)
+    files.left_out = {table: left for table, left in files.left_out.items() if table in finals}
+    for number, each in enumerate(ordered, 1):
+        if not _is_final_querys_write(each):
+            continue
+        copy = names[each.table]
+        made_as = made
+        if copy in files.left_out:
+            made_as = [*made, copy]
+        start = _statement_line_start(number, each)
+        kept = _kept_hive(each, ordered, names, database)
+        made_form = {TABLES_LINES: _table_lines(files, each.table, ordered, names, made_as),
+                     STATEMENT_LINE: start + _write_result(each, _FIRST, ordered, names,
+                                                           database)}
+        left_out_form = {
+            TABLES_LINES: [f"- {copy}, from its Final query: {LEFT_OUT_TEXT}, so its query is "
+                           "kept as Hive below"],
+            STATEMENT_LINE: f"{start}{LEFT_OUT_TEXT}: kept as Hive, an Unchecked statement: "
+            f"{kept}"}
+        files.final_queries[copy] = {MADE_FORM: made_form, LEFT_OUT_FORM: left_out_form}
+
+
+def _left_out_report_lines(files: _BatchFiles) -> list[str]:
+    """What convert's report says of each Final query's table a "keep" answer left out: that
+    it stays out, and how to make it again."""
+    if not files.left_out:
+        return []
+    left_out = list(files.left_out)
+    each = singular_or_plural(len(left_out), "its", "each")
+    return [f'Left out, as "keep": False answers in the decisions cell: {in_words(left_out)}; '
+            f"batch.md lists {each} Final query as Hive. Answer \"keep\": True to make "
+            f"{singular_or_plural(len(left_out), 'it', 'them')} again."]
+
+
+def _final_query_batches(root: Path) -> dict[str, str]:
+    """Each Final query's table, made or left out, by its name in dev, and the batch whose
+    record keeps it."""
+    found = {}
+    for batch in _batch_names(root):
+        for table in workflows.batch_record(root, batch).get(FINAL_QUERIES, {}):
+            found[table] = batch
+    return found
+
+
+def _left_out_tables(root: Path) -> set[str]:
+    """Each Final query's table a "keep" answer left out, as its batch's record says."""
+    found = set()
+    for batch in _batch_names(root):
+        found.update(workflows.batch_record(root, batch).get(LEFT_OUT, {}))
+    return found
+
+
+def _keeps_set_apart(root: Path, answers: dict[str, dict[str, object]], tables: list[str]
+                     ) -> tuple[dict[str, object], dict[str, dict[str, object]], list[str]]:
+    """A decisions cell's "keep" answers, by table; then its other answers, and `tables`,
+    without each table a "keep" leaves out or left out already, which has no Table reference
+    to write into."""
+    keeps = {table: answer[decisions.KEEP] for table, answer in answers.items()
+             if decisions.KEEP in answer}
+    set_aside = _final_queries_set_aside(root, keeps)
+    others = {}
+    for table, answer in answers.items():
+        if table not in set_aside:
+            others[table] = {kind: given for kind, given in answer.items()
+                             if kind != decisions.KEEP}
+    return keeps, others, [table for table in tables if table not in set_aside]
+
+
+def _final_queries_set_aside(root: Path, keeps: dict[str, object]) -> set[str]:
+    """The tables whose answers, other than "keep", write_decisions sets aside: each a "keep"
+    of `keeps` leaves out, and each left out already, which has no Table reference to write
+    into until "keep": True makes it again."""
+    leaving = {table for table, keep in keeps.items() if keep is False}
+    return leaving | _left_out_tables(root)
+
+
+def _unmatched_keeps(root: Path, keeps: dict[str, object]) -> list[str]:
+    """A line naming each "keep" of `keeps` that can't be written: one for a table no Final
+    query made, and one that is neither True nor False."""
+    finals = _final_query_batches(root)
+    problems = []
+    for table, keep in keeps.items():
+        if table not in finals:
+            problems.append(f"{table}: keep: {table} is made by no Final query, so it can't be "
+                            "left out: only the table of a script's Final query, its last "
+                            "query, may be")
+        elif not isinstance(keep, bool):
+            problems.append(f"{table}: keep: give True or False, not {keep!r}")
+    return problems
+
+
+def _keep_answered(root: Path, keeps: dict[str, object]) -> list[str]:
+    """Write each "keep" of `keeps`, by its Final query's table: False leaves the table out,
+    True makes again one left out, and either, as the table is already, changes nothing. A
+    line saying each change."""
+    lines = []
+    finals, left_out_before = _final_query_batches(root), _left_out_tables(root)
+    for table, keep in keeps.items():
+        left_out = table in left_out_before
+        if keep is False and left_out:
+            lines.append(f"{table}: left out already, as \"keep\": False answers.")
+        elif keep is False:
+            lines.append(_leave_out_final_query(root, finals[table], table))
+        elif left_out:
+            lines.append(_make_final_query_again(root, finals[table], table))
+    return lines
+
+
+def _keep_logged(lines: list[str]) -> list[str]:
+    """The lines of write_decisions' report the Admin log keeps of its "keep" answers: each
+    table it left out or made again."""
+    return [line for line in lines if line.startswith(("Left out ", "Made again "))]
+
+
+def _leave_out_final_query(root: Path, batch: str, table: str) -> str:
+    """Leave out a Final query's table, as "keep": False answers: its Table folder and Table
+    reference moved to admin/removed/, as remove_table and remove_reference move them, its
+    registry rows marked removed, its batch's record naming it among the left out, with
+    where each went, and batch.md listing its Final query as Hive. The line saying so."""
+    record = workflows.batch_record(root, batch)
+    stem, now = table_stem(table), unchecked.now()
+    listed = record.get("tables", [])
+    left = {"at": len(listed), "seeded": table in record.get("seeded", [])}
+    if table in listed:
+        left["at"] = listed.index(table)
+    registry = Registry(root)
+    for kind in (TABLE_FOLDER, REFERENCE):
+        if kind.path(root, stem).exists():
+            left[kind.kind] = kind.archive(root, stem, now)
+        registry.mark_removed(kind, table, now)
+    record["tables"] = [each for each in listed if each != table]
+    record["seeded"] = [each for each in record.get("seeded", []) if each != table]
+    record.get("originals", {}).pop(table, None)
+    record.setdefault(LEFT_OUT, {})[table] = left
+    _swap_final_query_lines(root, batch, record, table, LEFT_OUT_FORM)
+    workflows.write_batch_record(root, batch, record)
+    _write_databases(root)
+    moved = in_words([left[kind.kind] for kind in (TABLE_FOLDER, REFERENCE)
+                      if kind.kind in left])
+    return (f'Left out {table}, as "keep": False answers: moved its Table folder and Table '
+            f"reference to {moved}, and batch.md lists its Final query as Hive. To make it "
+            'again, answer "keep": True.')
+
+
+def _make_final_query_again(root: Path, batch: str, table: str) -> str:
+    """Make again a Final query's table "keep": False left out, as "keep": True answers: its
+    Table folder and Table reference moved back from admin/removed/, its registry rows added,
+    its batch's record listing it where it stood, and batch.md naming it again. Where either
+    is gone from admin/removed/, it is no longer left out, so converting the batch again makes
+    it. The line saying so."""
+    record = workflows.batch_record(root, batch)
+    left = record[LEFT_OUT].pop(table)
+    if not record[LEFT_OUT]:
+        del record[LEFT_OUT]
+    stem = table_stem(table)
+    kinds = (TABLE_FOLDER, REFERENCE)
+    gone = [kind.label for kind in kinds
+            if kind.kind not in left or not (root / left[kind.kind]).exists()]
+    if gone:
+        workflows.write_batch_record(root, batch, record)
+        are = singular_or_plural(len(gone), "is", "are")
+        return (f'{table}: "keep": True, but its {in_words(gone)} moved to admin/removed/ '
+                f"{are} gone, so it can't be moved back: convert the batch {batch} again, "
+                "with its Workflow's first step, to make it.")
+    for kind in kinds:
+        (root / left[kind.kind]).rename(kind.path(root, stem))
+    Registry(root).add([(REFERENCE, table), (TABLE_FOLDER, table)], unchecked.now())
+    listed = record.get("tables", [])
+    listed.insert(min(left["at"], len(listed)), table)
+    record["tables"] = listed
+    if left["seeded"]:
+        record["seeded"] = [*record.get("seeded", []), table]
+    record.setdefault("originals", {})[table] = None
+    _swap_final_query_lines(root, batch, record, table, MADE_FORM)
+    workflows.write_batch_record(root, batch, record)
+    _write_databases(root)
+    return (f'Made again {table}, as "keep": True answers: moved its Table folder and Table '
+            f"reference back, to {TABLE_FOLDER.shown(stem)} and {REFERENCE.shown(stem)}, and "
+            "batch.md names it again.")
+
+
+def _swap_final_query_lines(root: Path, batch: str, record: dict[str, object], table: str,
+                            form: str) -> None:
+    """Write batch.md again with a Final query's table in `form`, made or left out, in place
+    of the other, as `record`, its batch's, keeps both; and the record's hash of batch.md
+    with it, where batch.md was still as the batch wrote it, so converting again writes it
+    afresh."""
+    index = workflows.batch_record_path(root, batch).parent / BATCH_LIST
+    forms = record[FINAL_QUERIES][table]
+    other = forms[LEFT_OUT_FORM if form == MADE_FORM else MADE_FORM]
+    text = index.read_text(encoding="utf-8")
+    swapped = text.replace("\n".join(other[TABLES_LINES]) + "\n",
+                           "\n".join(forms[form][TABLES_LINES]) + "\n", 1)
+    swapped = swapped.replace(other[STATEMENT_LINE] + "\n", forms[form][STATEMENT_LINE] + "\n",
+                              1)
+    index.write_text(swapped, encoding="utf-8")
+    files = record.get("files", {})
+    relative = index.relative_to(root).as_posix()
+    if files.get(relative) == _hash(text.encode("utf-8")):
+        files[relative] = _hash(swapped.encode("utf-8"))
 
 
 def _scripts_where(scripts: list[tuple[str, str]], read_from: dict[str, str],
@@ -5143,6 +5459,7 @@ def _batch_report(name: str, scripts: list[tuple[str, str]],
                      f"{in_words(files.archived)}.")
     if skipped:
         lines.append("Skipped, each with why: " + "; ".join(skipped) + ".")
+    lines += _left_out_report_lines(files)
     lines.append(f"{CONVERSION_FOLDER.shown(name)}{BATCH_LIST} lists each statement, in the "
                  "order they run, and what it became.")
     lines += _workbook_check_lines(files.workbook_checks)
@@ -5504,8 +5821,17 @@ def write_decisions(answers: dict[str, dict[str, object]],
     write that fills its Partitions from its rows' own values, PARTITION (dt), has none
     proposed. Answering again changes it.
 
+    A table convert made from a script's Final query, its last query, may be left out
+    (Toolbox 8.10): "keep": False moves its Table folder and Table reference to
+    admin/removed/, takes it off project.batch_tables, and batch.md lists its query as Hive
+    again; converting the batch again leaves it out still. "keep": True makes it again, moving
+    both back. A table with no "keep" answer is kept: it is no open Decision. While a table is
+    left out, its other answers are set aside, written once "keep": True makes it again and
+    the step runs again.
+
     Nothing is written if any answer matches no Decision: a table with no Table reference, a
-    kind other than location, key, types, tags, name, sources, pivot_filters, kind and seed, a
+    kind other than location, key, types, tags, name, sources, pivot_filters, kind, seed and
+    keep, a "keep" for a table no Final query made or one that is neither True nor False, a
     "types", "tags", "sources", "pivot_filters" or "seed" that isn't a dict, a seed limit on
     a column that isn't a partition column, a column the table doesn't have, a tag its TAGS
     doesn't hold, a name it can't take, as one another table has, or once it is created in
@@ -5539,9 +5865,10 @@ def write_decisions(answers: dict[str, dict[str, object]],
     if isinstance(tables, str):
         tables = [tables]
     _refuse_all_tables_with_no_tables(call, answers, tables)
-    tables = tables or []
-    _refuse_answers_matching_nothing(call, root, answers, tables)
-    lines = _add_references_for(call, root, _sources_given(answers), query, frame)
+    keeps, answers, tables = _keeps_set_apart(root, answers, tables or [])
+    _refuse_answers_matching_nothing(call, root, answers, tables, keeps)
+    lines = _keep_answered(root, keeps)
+    lines += _add_references_for(call, root, _sources_given(answers), query, frame)
     named = [table for table in answers if table != decisions.ALL_TABLES]
     if decisions.ALL_TABLES in answers:
         named = list(dict.fromkeys([*tables, *named]))
@@ -5576,7 +5903,7 @@ def write_decisions(answers: dict[str, dict[str, object]],
     lines += _all_tables_report_lines(answers, before, written)
     if keys_written:
         lines += _take_out_needless_many_matches(root)
-    _log(root, call, named, files, frame)
+    _log(root, call, [*named, *keeps], [*files, *_keep_logged(lines)], frame)
     return ProjectReport(lines or ["Wrote no answer: the decisions cell answers no table."])
 
 
@@ -5811,13 +6138,14 @@ def _refuse_all_tables_with_no_tables(call: str, answers: dict[str, dict[str, ob
 
 def _refuse_answers_matching_nothing(call: str, root: Path,
                                      answers: dict[str, dict[str, object]],
-                                     tables: list[str]) -> None:
+                                     tables: list[str], keeps: dict[str, object]) -> None:
     """Refuse, before anything is written, a decisions cell holding an answer that matches no
     Decision of the Project's tables: a table with no Table reference, among them one of
     `tables`, a kind of answer the cell doesn't take, a column the table doesn't have, or a tag
-    it doesn't hold, or, under "all_tables", that no table of `tables` holds; each named, with
-    the nearest name where there is one."""
-    problems = []
+    it doesn't hold, or, under "all_tables", that no table of `tables` holds; and a "keep" of
+    `keeps` for a table no Final query made, or one that is neither True nor False; each
+    named, with the nearest name where there is one."""
+    problems = _unmatched_keeps(root, keeps)
     references = {path.stem: path for path in table_references(root)}
     names = [REFERENCE.name_of(stem) for stem in references]
     # Each table's columns by its Table reference's file name, as `references` is keyed.
@@ -5979,7 +6307,7 @@ def _months_problems(said: str, limits: dict[str, object]) -> list[str]:
 def _unmatched_kinds(table: str, answer: dict[str, object]) -> list[str]:
     """A line naming each kind of answer the decisions cell doesn't take, and each "types",
     "tags" or "seed" that isn't a dict, in one table's answer."""
-    kinds = list(decisions.ANSWERS.values())
+    kinds = [*decisions.ANSWERS.values(), decisions.KEEP]
     problems = [f"{table}: {name!r} is no kind of answer; the decisions cell answers "
                 f"{in_words(kinds)}{_nearest(name, kinds)}"
                 for name in answer if name not in kinds]
