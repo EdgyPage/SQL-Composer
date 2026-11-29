@@ -39,7 +39,15 @@ from .project_files import TABLE_FOLDER
 from .run_values import HIVEVAR_IN_HIVE, note_read, refuse_failed_run_values
 from .shared import counted, in_words
 from .stacking import STACK_HOW
-from .tables import Column, Table, is_unchecked, python_text, source, table_node
+from .tables import (
+    Column,
+    Table,
+    is_unchecked,
+    null_stand_in,
+    python_text,
+    source,
+    table_node,
+)
 from .trees import Node, combined, unchecked_calls
 from .unchecked import (
     SHIPPED,
@@ -242,11 +250,24 @@ def _write_tree(s: Statement) -> Node:
     return Node("Insert", target=target, select=select, overwrite=s._replaces_rows)
 
 
-def _column_match(column: str, held_as: str, how: str) -> Node:
-    """One column of a New-rows write's rows matched to the rows held, by `how`: "EQ", =, or
-    "NullSafeEQ", <=>."""
-    return Node(how, this=Node("Column", name=column, table=NEW_ROWS),
+def _partition_column_match(column: str, held_as: str) -> Node:
+    """A partition column of a New-rows write's rows matched to the rows held with =."""
+    return Node("EQ", this=Node("Column", name=column, table=NEW_ROWS),
                 expression=Node("Column", name=column, table=held_as))
+
+
+def _null_safe_match(column: str, held_as: str, stand_in: Node) -> list[Node]:
+    """Any other column matched as <=> would match it, NULL with NULL, but by two plain =
+    (Toolbox 8.10, ticket 18): (new_rows.a IS NULL) = (held.a IS NULL), so a NULL matches only
+    a NULL, and COALESCE(new_rows.a, v) = COALESCE(held.a, v), `stand_in` v, so two values
+    match when they are equal. Hive 3.1 makes no dynamic partition pruning for a join with
+    any <=> in it, and turns its cost-based optimizer off for the whole statement."""
+    sides = [Node("Column", name=column, table=side) for side in (NEW_ROWS, held_as)]
+    is_null = [Node("Paren", this=Node("Is", this=side.copy(), expression=Node("Null")))
+               for side in sides]
+    filled = [Node("Coalesce", this=side, expressions=[stand_in.copy()]) for side in sides]
+    return [Node("EQ", this=is_null[0], expression=is_null[1]),
+            Node("EQ", this=filled[0], expression=filled[1])]
 
 
 # The column a New-rows write marks each row the table holds with, TRUE, so a row with no
@@ -257,9 +278,11 @@ HELD = "held"
 def _new_rows_tree(s: Statement, new_rows: Node) -> Node:
     """A New-rows write's SELECT (Toolbox 8.10): its rows, `new_rows`, a SELECT DISTINCT,
     LEFT JOINed on every column to each different row the Saved table holds, keeping those
-    with no match. A partition column its rows fill is matched with =, so Hive reads only the
-    Partitions they land in; every other column with <=>, so NULL matches NULL. A Partition
-    partition={...} names filters the rows held by its value. Each piece is read once."""
+    with no match. A partition column its rows fill is matched with =, so Hive can read only
+    the Partitions they land in, by its dynamic partition pruning, where the join stays a
+    shuffle join; every other column by _null_safe_match's two =, so NULL matches NULL. A
+    Partition partition={...} names filters the rows held by its value. Each piece is read
+    once."""
     table = s._write
     columns = written_columns(s)
     # The rows held are named for the table, and marked by a column called held, but where
@@ -278,8 +301,9 @@ def _new_rows_tree(s: Statement, new_rows: Node) -> Node:
                 where=combined("And", named) if named else None)
     filled = [column for column in table._partitioned_by if column in columns]
     others = [column for column in columns if column not in filled]
-    matches = [_column_match(column, held_as, "EQ") for column in filled]
-    matches += [_column_match(column, held_as, "NullSafeEQ") for column in others]
+    matches = [_partition_column_match(column, held_as) for column in filled]
+    for column in others:
+        matches += _null_safe_match(column, held_as, null_stand_in(table._columns[column]))
     joined = Node("Join", how="LEFT JOIN", this=Node("Subquery", this=held, alias=held_as),
                   on=combined("And", matches))
     no_match = Node("Is", this=Node("Column", name=marker, table=held_as),

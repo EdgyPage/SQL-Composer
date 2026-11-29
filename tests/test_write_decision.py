@@ -119,7 +119,8 @@ def test_a_new_rows_write_is_read_back_from_its_hive() -> None:
     hive = """INSERT INTO mart.t PARTITION(dt)
 SELECT new_rows.* FROM (SELECT DISTINCT r.job_id, r.dt FROM ops.job_runs AS r) AS new_rows
 LEFT JOIN (SELECT DISTINCT job_id, dt, TRUE AS held FROM mart.t) AS t
-  ON new_rows.dt = t.dt AND new_rows.job_id <=> t.job_id
+  ON new_rows.dt = t.dt AND (new_rows.job_id IS NULL) = (t.job_id IS NULL)
+  AND COALESCE(new_rows.job_id, 0) = COALESCE(t.job_id, 0)
 WHERE t.held IS NULL"""
     assert converting.proposed_write_of_hive(hive, "mart.t") == (
         decisions.TableWrite.NEW_ROWS, "its INSERT INTO adds only the rows it doesn't hold yet")

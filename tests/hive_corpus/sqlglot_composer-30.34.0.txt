@@ -1356,8 +1356,18 @@ LEFT JOIN (
   FROM mart.job_statuses
 ) AS job_statuses
   ON new_rows.dt = job_statuses.dt
-  AND new_rows.job_id <=> job_statuses.job_id
-  AND new_rows.status <=> job_statuses.status
+  AND (
+    new_rows.job_id IS NULL
+  ) = (
+    job_statuses.job_id IS NULL
+  )
+  AND COALESCE(new_rows.job_id, 0) = COALESCE(job_statuses.job_id, 0)
+  AND (
+    new_rows.status IS NULL
+  ) = (
+    job_statuses.status IS NULL
+  )
+  AND COALESCE(new_rows.status, '') = COALESCE(job_statuses.status, '')
 WHERE
   job_statuses.held IS NULL
 -- Statement 2: the Statement
@@ -1439,8 +1449,18 @@ LEFT JOIN (
   FROM mart.job_statuses
 ) AS job_statuses
   ON new_rows.dt = job_statuses.dt
-  AND new_rows.job_id <=> job_statuses.job_id
-  AND new_rows.status <=> job_statuses.status
+  AND (
+    new_rows.job_id IS NULL
+  ) = (
+    job_statuses.job_id IS NULL
+  )
+  AND COALESCE(new_rows.job_id, 0) = COALESCE(job_statuses.job_id, 0)
+  AND (
+    new_rows.status IS NULL
+  ) = (
+    job_statuses.status IS NULL
+  )
+  AND COALESCE(new_rows.status, '') = COALESCE(job_statuses.status, '')
 WHERE
   job_statuses.held IS NULL
 ```

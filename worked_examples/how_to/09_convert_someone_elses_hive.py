@@ -714,7 +714,9 @@ KIND = "history"  # TODO: proposed history: a Final query's rows are stored outs
 WRITE = "new_rows"  # proposed new_rows: a Final query's rows are stored outside the script, as a table that grows
 
 Its write() calls INSERT_INTO with only_new_rows=True, which writes one INSERT INTO that
-reads the table's own rows and adds the new ones alone:
+reads the table's own rows and adds the new ones alone. Each column is matched with two =, so
+a NULL matches a NULL: one says both are NULL or neither is, and one compares the values,
+with a value of the column's type, '' or 0, in place of NULL:
 
 >>> text = show_hive(project.load("mart.job_fails").write())  # -> str
 WITH failed_today AS (
@@ -746,9 +748,24 @@ LEFT JOIN (
     TRUE AS held
   FROM mart.job_fails
 ) AS job_fails
-  ON new_rows.job_id <=> job_fails.job_id
-  AND new_rows.dt <=> job_fails.dt
-  AND new_rows.fails <=> job_fails.fails
+  ON (
+    new_rows.job_id IS NULL
+  ) = (
+    job_fails.job_id IS NULL
+  )
+  AND COALESCE(new_rows.job_id, 0) = COALESCE(job_fails.job_id, 0)
+  AND (
+    new_rows.dt IS NULL
+  ) = (
+    job_fails.dt IS NULL
+  )
+  AND COALESCE(new_rows.dt, '') = COALESCE(job_fails.dt, '')
+  AND (
+    new_rows.fails IS NULL
+  ) = (
+    job_fails.fails IS NULL
+  )
+  AND COALESCE(new_rows.fails, 0) = COALESCE(job_fails.fails, 0)
 WHERE
   job_fails.held IS NULL;
 
@@ -811,12 +828,15 @@ SEED = {"months": 1}  # proposed: dt holds dates in ops.job_runs
 
 The answer writes `partitioned_by=["dt"]` into its Table reference and moves dt last in its
 columns, where Hive keeps a partition column, so its write() fills each Partition from its
-rows and the Warning goes. Whether Hive then reads only the Partitions the rows land in, or
-the whole table, is for its Plan to say, which [Keep reads and joins
-fast](#keep_reads_and_joins_fast) shows how to read. Its SEED is proposed again from the
-Partition, `{"months": 1}`, the last month, as for any History table, from a partition column
-of dates in a table it reads, or in its Original once you name one; a SEED you answered is
-kept.
+rows and the Warning goes. Its write() then matches dt with a plain =, so Hive can read only
+the Partitions the rows land in, by its dynamic partition pruning, unless it makes the join
+a map join, which it does when the rows held are few enough to keep in memory: those few are
+then read whole. The Plan of its write(), sent at work, shows the pruning as a Dynamic
+Partitioning Event Operator on dt: [Keep reads and joins fast](#keep_reads_and_joins_fast) shows how to get a Plan and read
+it. A row whose dt is NULL never matches with =, so each write adds it again. Its SEED is
+proposed again from the Partition, `{"months": 1}`, the last month, as for any History table,
+from a partition column of dates in a table it reads, or in its Original once you name one; a
+SEED you answered is kept.
 
 Answering "original" with a table partitioned by columns the query gives proposes them, in
 its order, marked `# proposed`: a proposal made, which blocks nothing. A partitioned Original

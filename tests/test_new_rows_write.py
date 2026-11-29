@@ -3,11 +3,12 @@
 A History table's write that adds only the rows the table doesn't hold yet, row for row: a row
 identical to one it holds, NULLs matching NULLs, is left out, and so is a second copy within one
 write. It is one INSERT INTO, each piece read once: the new rows, each once, LEFT JOINed on
-every column to the rows the table holds, = on a partition column its rows fill, and <=> on
-the rest, keeping those with no match: a Partition named with partition={...} filters the
-rows held by it, and whether Hive reads only the Partitions the rows land in otherwise is for
-its Plan to say (ticket 16). A table with
-no Partition is read whole by each write, which warns, with reads_whole_table=True its opt-out.
+every column to the rows the table holds, = on a partition column its rows fill, and on the
+rest two plain =, (a IS NULL) = (b IS NULL) and COALESCE(a, v) = COALESCE(b, v), v a value of
+the column's type, matching as <=> would with no <=> in it, which Hive 3.1 prunes for (ticket
+18), keeping those with no match. A Partition named with partition={...} filters the rows held
+by it. A table with no Partition is read whole by each write, which warns, with
+reads_whole_table=True its opt-out.
 """
 
 from __future__ import annotations
@@ -78,8 +79,18 @@ LEFT JOIN (
   FROM ops.job_statuses
 ) AS job_statuses
   ON new_rows.dt = job_statuses.dt
-  AND new_rows.job_id <=> job_statuses.job_id
-  AND new_rows.status <=> job_statuses.status
+  AND (
+    new_rows.job_id IS NULL
+  ) = (
+    job_statuses.job_id IS NULL
+  )
+  AND COALESCE(new_rows.job_id, 0) = COALESCE(job_statuses.job_id, 0)
+  AND (
+    new_rows.status IS NULL
+  ) = (
+    job_statuses.status IS NULL
+  )
+  AND COALESCE(new_rows.status, '') = COALESCE(job_statuses.status, '')
 WHERE
   job_statuses.held IS NULL"""
 
@@ -112,8 +123,18 @@ LEFT JOIN (
   WHERE
     dt = '2026-09-24'
 ) AS job_statuses
-  ON new_rows.job_id <=> job_statuses.job_id
-  AND new_rows.status <=> job_statuses.status
+  ON (
+    new_rows.job_id IS NULL
+  ) = (
+    job_statuses.job_id IS NULL
+  )
+  AND COALESCE(new_rows.job_id, 0) = COALESCE(job_statuses.job_id, 0)
+  AND (
+    new_rows.status IS NULL
+  ) = (
+    job_statuses.status IS NULL
+  )
+  AND COALESCE(new_rows.status, '') = COALESCE(job_statuses.status, '')
 WHERE
   job_statuses.held IS NULL"""
 
@@ -145,6 +166,69 @@ def test_only_new_rows_and_its_opt_out_are_true_or_false_and_the_opt_out_needs_i
         given: dict[str, object]) -> None:
     with pytest.raises((TypeError, ValueError), match=r"INSERT_INTO\(job_status_list"):
         INSERT_INTO(job_status_list, **given)
+
+
+# --- Each type's stand-in for NULL ------------------------------------------------------------
+
+# A column of each type a Table reference may name, and the value each is matched by in place
+# of NULL, coalesce(new_rows.a, v) = coalesce(held.a, v): of the column's own type (ticket 18).
+STAND_INS = {
+    "text": ("string", "''"),
+    "short_text": ("varchar(20)", "''"),
+    "code": ("char(3)", "''"),
+    "count": ("bigint", "0"),
+    "small": ("tinyint", "0"),
+    "ratio": ("double", "0"),
+    "amount": ("decimal(10,2)", "0"),
+    "flag": ("boolean", "FALSE"),
+    "day": ("date", "CAST('1970-01-01' AS DATE)"),
+    "at": ("timestamp", "CAST('1970-01-01 00:00:00' AS TIMESTAMP)"),
+    "bytes": ("binary", "CAST('' AS BINARY)"),
+}
+
+
+def _of_types(columns: dict[str, str | None]) -> tuple[Table, Table]:
+    """A table someone else owns with `columns` and a day's Partition, and a Saved table of
+    the same columns to write its rows into, with a New-rows write."""
+    every = {**columns, "dt": "string"}
+    source = Table("ops.kinds_source", columns=every, partitioned_by=["dt"])
+    saved = Table("ops.kinds_saved", columns=every, partitioned_by=["dt"],
+                  location="/data/your_team/ops.db/kinds_saved")
+    return source, saved
+
+
+def _new_rows_of(source: Table, saved: Table) -> Statement:
+    """Each row of `source` on 2026-09-24, as a New-rows write into `saved`."""
+    columns = [getattr(source, name) for name in source._columns]
+    return statement(INSERT_INTO(saved, only_new_rows=True), SELECT(*columns), FROM(source),
+                     WHERE(equals(source.dt, "2026-09-24")))
+
+
+def test_each_type_is_matched_by_a_value_of_its_own_type_in_place_of_null() -> None:
+    source, saved = _of_types({name: kind for name, (kind, _) in STAND_INS.items()})
+    hive = to_hive(_new_rows_of(source, saved))
+    assert "<=>" not in hive
+    assert "  ON new_rows.dt = kinds_saved.dt\n" in hive
+    for name, (_, stand_in) in STAND_INS.items():
+        assert (f"  AND (\n    new_rows.{name} IS NULL\n  ) = (\n    kinds_saved.{name} IS NULL"
+                f"\n  )\n  AND COALESCE(new_rows.{name}, {stand_in}) = "
+                f"COALESCE(kinds_saved.{name}, {stand_in})\n") in hive
+
+
+@pytest.mark.parametrize("kind", [None, "array<string>", "map<string,int>",
+                                  "struct<name:string,runs:int>"])
+def test_a_column_with_no_type_or_of_values_held_together_is_refused(
+        kind: str | None) -> None:
+    _, saved = _of_types({"job_id": "bigint", "tags": kind})
+    with pytest.raises(ValueError, match=r"(?s)INSERT_INTO\(kinds_saved, only_new_rows=True\)"
+                       r".*tags"):
+        INSERT_INTO(saved, only_new_rows=True)
+
+
+def test_a_partition_column_of_any_type_is_matched_with_equals_alone() -> None:
+    saved = Table("ops.kinds_saved", columns={"job_id": "bigint", "load": None},
+                  partitioned_by=["load"], location="/data/your_team/ops.db/kinds_saved")
+    INSERT_INTO(saved, only_new_rows=True)
 
 
 # --- The rows it adds, on the Example database's executor ------------------------------------

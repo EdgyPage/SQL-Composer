@@ -265,8 +265,6 @@ KINDS = {
     "LTE": ("this", "expression"),
     "Like": ("this", "expression"),
     "Is": ("this", "expression"),
-    # <=>, Hive's = that matches NULL with NULL, as a New-rows write matches each column.
-    "NullSafeEQ": ("this", "expression"),
     "Add": ("this", "expression"),
     "Sub": ("this", "expression"),
     "Mul": ("this", "expression"),

@@ -110,12 +110,19 @@ compare never stops you, and the Toolbox works on sqlglot 30.24.0 and later.
   the rows the table doesn't hold yet, a row identical to one it holds left out, NULLs
   matching NULLs. A Final query's table is proposed `"new_rows"`, with every column its Key.
   An answer is written into the Table notebook's `write()`, as
-  `INSERT_INTO(..., only_new_rows=True)` for a New-rows write. On a table with no Partition,
-  as a Final query's, a New-rows write reads the whole table each time, and a Warning says
-  so: partition the table by a column its rows give, such as dt, which ends the Warning, as
-  a Final query's `"partition"` answer does and how-to "Convert someone else's Hive" shows
-  (whether Hive then reads only the Partitions the
-  rows land in is for its Plan to say, which `explain` shows), or write
+  `INSERT_INTO(..., only_new_rows=True)` for a New-rows write. Its Hive matches a partition
+  column with one plain `=`, and each other column with two, `(a IS NULL) = (b IS NULL)` and
+  `COALESCE(a, v) = COALESCE(b, v)`, `v` a value of the column's type, so a NULL matches a
+  NULL, as Hive 3.1 skips no Partition for a join with `<=>`; a column with no type, or an
+  array, a map or a struct, is refused. On a table with no Partition, as a Final query's, a
+  New-rows write reads the whole table each time, and a Warning says so: partition the
+  table by a column its rows give, such as dt, which ends the Warning, as a Final query's
+  `"partition"` answer does and how-to "Convert someone else's Hive" shows. Hive can then
+  read only the Partitions the rows land in, by its dynamic partition pruning, unless it
+  makes the join a map join, which it does when the rows held are few enough to keep in
+  memory: those few are then read whole. `explain` shows the pruning as a Dynamic
+  Partitioning Event Operator on the partition column; a row whose partition column is NULL
+  is added again by each write. Or write
   `INSERT_INTO(..., only_new_rows=True, reads_whole_table=True)` to say you mean it, which
   silences the Warning.
 - **Table references added for you.** new_table with `QUERIES`, `project.new_run_value(...)`

@@ -366,6 +366,29 @@ def type_family(hive_type: str | None) -> str | None:
     return None
 
 
+def null_stand_in(hive_type: str | None) -> Node | None:
+    """A value of a column's type, `hive_type` as its Table reference gives it, that a New-rows
+    write puts in place of NULL on both sides of one =, coalesce(new_rows.a, v) =
+    coalesce(held.a, v) (Toolbox 8.10, ticket 18): '' for text, 0 for a number, FALSE for
+    True or False, and a date, a timestamp or a binary made from text. Any value of the type
+    does, as the IS NULL = beside it keeps a NULL from matching v. None for a column with no
+    type, or an array, a map or a struct, for which COALESCE needs a v of exactly that type:
+    the Hive sqlglot writes has no plain one (it writes NAMED_STRUCT as STRUCT, and a varchar
+    CAST as a string)."""
+    family = type_family(hive_type)
+    if family == "string":
+        return string("")
+    if family == "number":
+        return number("0")
+    if family == "boolean":
+        return Node("Boolean", this=False)
+    typed = {"date": "1970-01-01", "timestamp": "1970-01-01 00:00:00", "binary": ""}
+    name = hive_type_name(hive_type)
+    if name in typed:
+        return Node("Cast", this=string(typed[name]), to=name.upper())
+    return None
+
+
 def _python_family(value: bool | int | float | decimal.Decimal | str | datetime.date) -> str:
     if isinstance(value, bool):
         return "boolean"

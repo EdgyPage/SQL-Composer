@@ -1205,8 +1205,7 @@ def read_unchecked_select(text: str) -> SelectFacts:
 _SAME_PARTS = {
     "Null": exp.Null, "Boolean": exp.Boolean, "Star": exp.Star, "Var": exp.Var,
     "RowNumber": exp.RowNumber, "EQ": exp.EQ, "NEQ": exp.NEQ, "GT": exp.GT, "GTE": exp.GTE,
-    "LT": exp.LT, "LTE": exp.LTE, "Like": exp.Like, "Is": exp.Is, "NullSafeEQ": exp.NullSafeEQ,
-    "Add": exp.Add,
+    "LT": exp.LT, "LTE": exp.LTE, "Like": exp.Like, "Is": exp.Is, "Add": exp.Add,
     "Sub": exp.Sub, "Mul": exp.Mul, "Div": exp.Div, "And": exp.And, "Or": exp.Or,
     "Paren": exp.Paren, "Not": exp.Not, "Count": exp.Count, "Sum": exp.Sum, "Avg": exp.Avg,
     "Min": exp.Min, "Max": exp.Max, "Between": exp.Between, "In": exp.In, "If": exp.If,

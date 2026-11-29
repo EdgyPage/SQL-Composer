@@ -421,9 +421,15 @@ _Avoid_: historical table, incremental table, aggregate table
 **New-rows write**:
 A History table's write that adds only the rows the table doesn't hold yet, row for row: a row
 identical to one it holds, NULLs matching NULLs, is left out, and so is a second copy within
-one write. A row with the same Key but other values is a new row. With a Partition named, it
-reads only that Partition of the table; filled from its rows, whether Hive reads only the
-Partitions they land in is for its Plan to say; a table with no Partition it reads whole. Proposed for a Final query's table, as
+one write. A row with the same Key but other values is a new row. Its Hive matches a partition
+column with one plain =, and each other column with two, so a NULL matches a NULL, as Hive
+3.1 skips no Partition for a join with <=>; a row whose partition column is NULL matches
+nothing, so each write adds it again. With a Partition named, it reads only that Partition
+of the table; filled from its rows, Hive can read only the Partitions they land in, by its
+dynamic partition pruning, unless it makes the join a map join, which it does when the rows
+held are few enough to keep in memory: those few are then read whole. The Plan shows the
+pruning as a Dynamic Partitioning Event Operator on the partition column. A table with no
+Partition it reads whole. Proposed for a Final query's table, as
 what stores a Final query's rows outside its script most often does.
 _Avoid_: merge (Hive's MERGE is another statement), dedupe, upsert, distinct append
 
