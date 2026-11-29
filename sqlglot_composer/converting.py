@@ -2015,11 +2015,14 @@ def batch_statements(scripts: list[tuple[str, str]], database: str,
             each.table = query_table
         elif for_its_script:
             each.table = _script_query_table(each, statements, database)
-        if each.table is None and _is_final_query(each, statements):
-            each.final_query = True
-            each.table = query_table
+        if each.table is None and _ends_its_script(each, statements):
             if for_its_script:
                 each.table = _named_for_its_script(each, database)
+            else:
+                each.table = query_table
+            # Only a query that writes a table is a Final query: with no query_table given, a
+            # batch of one script's is listed as Hive, as any other query is.
+            each.final_query = each.table is not None
         if each.table is None:
             each.kind = OTHER
         else:
@@ -2045,10 +2048,10 @@ def _named_for_its_script(query: BatchStatement, database: str) -> str:
     return f"{database}.{stem}"
 
 
-def _is_final_query(query: BatchStatement, statements: list[BatchStatement]) -> bool:
-    """Whether a query is its script's Final query (Toolbox 8.10, ticket 11): the last
-    statement of its script but SET lines and DROPs, which a script ends with to take out its
-    Staging tables."""
+def _ends_its_script(query: BatchStatement, statements: list[BatchStatement]) -> bool:
+    """Whether a query ends its script, which makes it its script's Final query (Toolbox 8.10,
+    ticket 11): the last statement of its script but SET lines and DROPs, which a script ends
+    with to take out its Staging tables."""
     own = [each for each in statements if each.script == query.script
            and each.kind != SETTING and not isinstance(each.tree, exp.Drop)]
     return own[-1] is query
@@ -2459,8 +2462,9 @@ def proposed_table_kind(ordered: list[BatchStatement], table: str,
 
 def is_final_query(statement: BatchStatement) -> bool:
     """Whether a batch's statement is its script's Final query, a query a Saved table is made
-    of, as batch_statements marks it (ticket 11)."""
-    return statement.final_query and statement.kind == QUERY
+    of, as batch_statements marks it (ticket 11). Only a query that writes a table is marked,
+    so its kind is QUERY."""
+    return statement.final_query
 
 
 # Why a Final query's table is proposed a History table with a New-rows write (Toolbox 8.10).

@@ -229,3 +229,42 @@ Standards (no hard violation):
 8. **project.py and decisions.py grew**: answered: a split of the Table reference's lines out
    of decisions.py is a ticket of its own, not this change's.
 9. **`from __future__ import annotations` in the tests**: passes; nothing to fix.
+
+### Code review of the merge with ticket 11 (Sonnet, `review-standards` and `review-spec`, on ef960ec2 against 967a189b)
+
+Standards: no hard breach. Settled:
+
+- **Fixed**: `converting._is_final_query` (is it last in its script) and the public
+  `is_final_query` (did batch_statements mark it) differed by an underscore and tested
+  different things: the private one is `_ends_its_script`.
+- **Fixed**: `batch_statements` assigned `query_table` and then overwrote it for a script's
+  name: an if/else now. `final_query` is set only on a query that writes a table, so
+  `is_final_query` reads the flag alone, its docstring saying why its kind is QUERY.
+- **Fixed**: `_tables_to_make`'s double negative reads `not (left out and a Final query's)`.
+- **Answered, not changed** (ticket 11's code, settled in its own review): the string-keyed
+  forms in written.json's `final_queries` and their `dict[str, object]` hints, the two loops
+  over the batches' records, and `LEFT_OUT` and `LEFT_OUT_FORM` sharing a value (a record's
+  key and a form's name, each read in one place). Every batch record is a plain dict from
+  json, and the standards' "No abstraction to study first" weighs against a class for one.
+- **Answered, not changed**: the "named for its script" rule is worked out in
+  `batch_statements` and again in the clash refusal, from the same two inputs; sharing it
+  means passing it through `_batch_statements`, a change to 11's refusal path for no
+  behaviour, and the clash tests hold both.
+- **Answered, not changed**: `_keeps_and_other_answers` rebinding `answers` and `tables`,
+  `_swap_final_query_lines`' `shown`/`to_show` (renamed so in 11's review) and the `keep`
+  refusal naming the table twice, `<table>: keep: <table> is made by no Final query`, which
+  is every per-table refusal's `<table>: <answer>:` prefix; changing it changes a message
+  both snapshots hold.
+
+Spec: nothing blocking. Settled:
+
+- **Fixed**: ticket 11's Settled 5 now says 12 landed, and what its kind is.
+- **Fixed**: `final_query` set on a query that writes no table (above).
+- **Left open, for ticket 13 or 14**: the WholeTableReadWarning a Final query's table gives
+  on every build, as it has no Partition (proposing one, or saying so in how-to 09); and no
+  test yet promotes a Final query's table (History, new_rows, every column its Key) or writes
+  one with a folded Staging table through `only_new_rows`. Ticket 14's journeys are where
+  they fit.
+- **Answered, not changed**: a trailing ALTER, MSCK or TRUNCATE leaves the query no Final
+  query, listed as Hive: Settled 1 names only DROPs and SET lines, and 11's review settled
+  that rule.

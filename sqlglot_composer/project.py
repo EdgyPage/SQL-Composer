@@ -5162,7 +5162,7 @@ def _tables_to_make(ordered: list[converting.BatchStatement], names: dict[str, s
     query's table a "keep" answer left out, which `left_out` names in dev."""
     finals = _final_query_tables(ordered, names)
     return [table for table in _tables_in_order(ordered)
-            if names[table] not in left_out or names[table] not in finals]
+            if not (names[table] in left_out and names[table] in finals)]
 
 
 def _final_query_form(files: _BatchFiles, copy: str) -> str:

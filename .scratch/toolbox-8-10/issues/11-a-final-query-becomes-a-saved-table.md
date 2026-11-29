@@ -29,7 +29,8 @@ Settled in the map's "Final queries" (rounds 1 to 4, 2026-11-28); CONTEXT.md's *
 4. **The Staging rules are unchanged**: a Staging table the Final query reads is folded into it,
    or kept a Saved table of its own, as the batch proposes and the user answers today.
 5. **Its kind** is proposed by ticket 12 (History, with a New-rows write); until 12 lands, the
-   query-alone rule (Rebuilt) proposes it.
+   query-alone rule (Rebuilt) proposes it. (12 landed on dev with this ticket, 2026-11-28:
+   History, its write new_rows, as the Answer's "Its kind" says.)
 
 ## Done when
 
@@ -54,7 +55,8 @@ Settled in the map's "Final queries" (rounds 1 to 4, 2026-11-28); CONTEXT.md's *
 Built 2026-11-28, on `claude/t11-final-query-37e96e` off dev at 967a189b, beside ticket 12.
 
 - **Which query** (`converting.batch_statements`): a script's Final query is its last statement
-  but SET lines and DROPs (`_is_final_query`), when the script holds more than that query. It
+  but SET lines and DROPs (`_is_final_query`, `_ends_its_script` since the merge with 12),
+  when the script holds more than that query. It
   keeps the kind `QUERY`, so it is named, compared and proposed as a query alone is, and is
   marked `BatchStatement.final_query`, which ticket 12's proposal can read. Named for the batch
   when the batch is that one script, else for its file (`_named_for_its_script`, shared with
