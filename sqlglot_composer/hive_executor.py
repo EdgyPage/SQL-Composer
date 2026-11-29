@@ -144,12 +144,20 @@ def _hive_3_equality(this: object, other: object) -> object:
     return _TEXT_AND_NUMBER_EQUAL(this, other)
 
 
+def _null_safe_equality(this: object, other: object) -> bool:
+    """Hive's <=>, which the executor hasn't got (Toolbox 8.10, ticket 12): two NULLs match,
+    a NULL and a value don't, and two values compare as Hive 3's = compares them."""
+    if this is None or other is None:
+        return this is None and other is None
+    return _hive_3_equality(this, other) is True
+
+
 # The executor's comparisons, by its name for each, each comparing text and a number as Hive
-# does: taught to it each time it runs.
+# does: taught to it each time it runs; and <=>, which it hasn't got.
 _HIVE_COMPARISONS: dict[str, Callable[..., object]] = {
     **{name: _compared_as_hive_compares(env.ENV[name])
        for name in ("NEQ", "GT", "GTE", "LT", "LTE", "BETWEEN", "IN")},
-    "EQ": _hive_3_equality}
+    "EQ": _hive_3_equality, "NULLSAFEEQ": _null_safe_equality}
 
 
 def _hive_calculation_of(calculate: Callable[..., object]) -> Callable[..., object]:

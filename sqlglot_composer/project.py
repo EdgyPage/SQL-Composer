@@ -4245,7 +4245,8 @@ def _convert_one_table(files: _BatchFiles, table: str, batch: str,
         return ("neither its query nor DESCRIBE of the original names a column, so it can't "
                 "have a Table reference: it is kept as Hive in batch.md")
     files.marks[dev] = list(opt_outs)
-    proposed = _proposed_keys(built, partitions)
+    write = converting.proposed_table_write(ordered, first.table, database)
+    proposed = _proposed_keys_of_write(built, partitions, list(columns), write[0])
     storage = _storage_from_create(table, ordered)
     workbook_notes = _record_workbook_parts(files, dev, pieces)
     seed = _seed_proposal(query, _original_of(ordered, table), partitions, built)
@@ -4254,11 +4255,12 @@ def _convert_one_table(files: _BatchFiles, table: str, batch: str,
                            tag_is_quoted=hive_read.tag_is_quoted,
                            tag_places=_first_place_of_each_tag(pieces),
                            decided=_decision_blocks(files, ordered, pieces, dev, database,
-                                                    seed))
+                                                    seed, write))
     whole_hive = None
     if hive_read.kept_whole:
         whole_hive = write_hive
-    _write_table_files(files, dev, batch, hive_read, logic, whole_hive)
+    _write_table_files(files, dev, batch, hive_read, logic, whole_hive,
+                       only_new_rows=write[0] == decisions.TableWrite.NEW_ROWS)
     scan = _batch_scan_lines(text, hive_read, pieces, ordered, list(opt_outs))
     scan += _hive_compared(built, text, stopped)
     items = [*_checklist_notes(opt_outs, hive_read, stopped, proposed), SEED_NOTE]
@@ -4297,17 +4299,19 @@ def _record_workbook_parts(files: _BatchFiles, dev: str,
 
 def _decision_blocks(files: _BatchFiles, ordered: list[converting.BatchStatement],
                      pieces: list[converting.BatchStatement], dev: str, database: str,
-                     seed: tuple[dict[str, object] | None, str]) -> list[list[str]]:
+                     seed: tuple[dict[str, object] | None, str],
+                     write: tuple[decisions.TableWrite | None, str]) -> list[list[str]]:
     """The Decisions a batch table's Table reference, `dev`'s, holds besides its columns: its
     kind, Rebuilt or History, proposed from what its writes, `pieces`, do to the rows already
-    there, and its seed limits, `seed`, proposed or not, and why (Toolbox 8.10), after a
-    workbook's Decisions (`_workbook_decision_blocks`): none for a table proposed Rebuilt,
-    which has no Seed unless you answer it History."""
+    there, how each write adds its rows, `write` (ticket 12), and its seed limits, `seed`, each
+    proposed or not, and why (Toolbox 8.10), after a workbook's Decisions
+    (`_workbook_decision_blocks`): neither of the last two for a table proposed Rebuilt, which
+    has no write to decide and no Seed unless you answer it History."""
     first = pieces[0]
     kind = converting.proposed_table_kind(ordered, first.table, database)
     blocks = [*_workbook_decision_blocks(files, first.script, dev), decisions.kind_block(*kind)]
     if kind[0] != decisions.TableKind.REBUILT:
-        blocks.append(decisions.seed_block(*seed))
+        blocks += [decisions.write_block(*write), decisions.seed_block(*seed)]
     return blocks
 
 
@@ -4406,13 +4410,15 @@ def _first_place_of_each_tag(pieces: list[converting.BatchStatement]) -> dict[st
 
 def _write_table_files(files: _BatchFiles, dev: str, batch: str,
                        hive_read: converting.ConvertedQuery, logic: str,
-                       whole_hive: str | None) -> None:
+                       whole_hive: str | None, only_new_rows: bool = False) -> None:
     """Write a dev table's notebook, its logic a Saved table's, with write() kept as Hive,
-    `whole_hive`, when its query is; and its lineage/ folder."""
+    `whole_hive`, when its query is, and a New-rows write when its WRITE proposes one,
+    `only_new_rows` (Toolbox 8.10, ticket 12); and its lineage/ folder."""
     stem = TABLE_FOLDER.stem(dev)
     short = split_table_name(dev)[1]
     table_logic = converting.saved_table_logic(logic, dev, short, hive_read.write,
-                                               hive_read.static_partition, whole_hive)
+                                               hive_read.static_partition, whole_hive,
+                                               only_new_rows)
     files.write_notebook(table_notebook(stem),
                          _converted_table_cells(dev, batch, table_logic, hive_read,
                                                 files.made_for))
@@ -4936,6 +4942,18 @@ def _proposed_keys(built: Statement | UncheckedStatement | None,
             added = [column for column in partitions if column not in found.names]
             proposed.append([*found.names, *added])
     return tuple(proposed)
+
+
+def _proposed_keys_of_write(built: Statement | UncheckedStatement | None, partitions: list[str],
+                            columns: list[str],
+                            write: decisions.TableWrite | None) -> tuple[list[str], ...]:
+    """Each Key proposed for a converted table: those _proposed_keys works out of its query,
+    or, where its write is proposed a New-rows write, every column, `columns`, the one Key it
+    is sure to keep, as it adds a row differing in any column from those the table holds
+    (Toolbox 8.10, ticket 12)."""
+    if write == decisions.TableWrite.NEW_ROWS:
+        return (columns,)
+    return _proposed_keys(built, partitions)
 
 
 def _guessed(columns: dict[str, str]) -> tuple[str, ...]:
@@ -5504,14 +5522,26 @@ def write_decisions(answers: dict[str, dict[str, object]],
     write that fills its Partitions from its rows' own values, PARTITION (dt), has none
     proposed. Answering again changes it.
 
+    A History table convert or new_table writes has a write too (ticket 12), its WRITE line:
+    how each write adds its rows. "write" answers it: "append", every row it gives;
+    "replace_partition", replacing each Partition its rows land in; "new_rows", a New-rows
+    write, adding only the rows the table doesn't hold yet, a row identical to one it holds,
+    NULLs matching NULLs, left out; or "proposed", which accepts the one proposed from its
+    write. The answer is written into the table's write() too, as INSERT_INTO(...),
+    INSERT_OVERWRITE(...) or INSERT_INTO(..., only_new_rows=True), and the report says so; a
+    write() that doesn't call one of them once for the table is left to change by hand, and
+    the report says what to write. A Rebuilt table has no write to decide.
+
     Nothing is written if any answer matches no Decision: a table with no Table reference, a
-    kind other than location, key, types, tags, name, sources, pivot_filters, kind and seed, a
-    "types", "tags", "sources", "pivot_filters" or "seed" that isn't a dict, a seed limit on
-    a column that isn't a partition column, a column the table doesn't have, a tag its TAGS
-    doesn't hold, a name it can't take, as one another table has, or once it is created in
+    kind other than location, key, types, tags, name, sources, pivot_filters, kind, write and
+    seed, a "types", "tags", "sources", "pivot_filters" or "seed" that isn't a dict, a seed
+    limit on a column that isn't a partition column, a column the table doesn't have, a tag its
+    TAGS doesn't hold, a name it can't take, as one another table has, or once it is created in
     dev, a Pivot filter it doesn't have or an answer its Hive can't take, as "tables" for
-    a value filter, or a "kind" for a table with no KIND line, one that is no kind, or
-    "proposed" where none was. The refusal names each
+    a value filter, a "kind" for a table with no KIND line, one that is no kind, or
+    "proposed" where none was, or a "write" for a Rebuilt table or one with no WRITE line,
+    one that is no write, "proposed" where none was, or "replace_partition" for a table with
+    no Partition. The refusal names each
     one, and the name it may have meant, as in
     "ops.job_runs: 'keys' is no kind of answer; ...; did you mean key?".
 
@@ -5566,6 +5596,8 @@ def write_decisions(answers: dict[str, dict[str, object]],
                          f"{REFERENCE.shown(stem)}.")
             lines += _point_sources_answered(root, table, before[table], answered.text)
             renamed.update(_name_answered_change(table, before[table], answered.text))
+            if decisions.ANSWERS[decisions.TABLE_WRITE] in answered.written:
+                lines += _write_answered_into_logic(root, table, answered.text)
             if (decisions.pivot_filter_answers(before[table])
                     != decisions.pivot_filter_answers(answered.text)):
                 filters_answered.append(table)
@@ -5578,6 +5610,42 @@ def write_decisions(answers: dict[str, dict[str, object]],
         lines += _take_out_needless_many_matches(root)
     _log(root, call, named, files, frame)
     return ProjectReport(lines or ["Wrote no answer: the decisions cell answers no table."])
+
+
+def _write_answered_into_logic(root: Path, table: str, text: str) -> list[str]:
+    """Write how a History table's write adds its rows, as its Table reference's text, `text`,
+    answers it, into its Table notebook's write() (Toolbox 8.10, ticket 12): INSERT_INTO(...)
+    to append, INSERT_INTO(..., only_new_rows=True) for a New-rows write, INSERT_OVERWRITE(...)
+    to replace each Partition its rows land in; and what write_decisions says of it. A write()
+    that doesn't call one of them once for the table is left to you, and said."""
+    write = decisions.table_write(text)
+    stem = table_stem(table)
+    short = split_table_name(table)[1]
+    notebook = TABLE_FOLDER.path(root, stem) / f"{stem}.ipynb"
+    found = _logic_cell_of(notebook)
+    rewritten = None
+    if found is not None:
+        rewritten = converting.with_write_answered(found[1], short, write)
+    if rewritten is None:
+        return [f"{table}: write: {write} is written into its Table reference, but write() in "
+                f"{table_notebook(stem)} doesn't call INSERT_INTO({short}, ...) or "
+                f"INSERT_OVERWRITE({short}, ...) once, so change it by hand: "
+                f"{_WRITE_BY_HAND[write].format(short=short)}"]
+    logic, written_call = rewritten
+    if logic == found[1]:
+        return []
+    write_cell_text(notebook, found[0], logic)
+    return [f"{table}: write: wrote {written_call} into write() in {table_notebook(stem)}."]
+
+
+# What write() calls for each answer of a History table's write, for one changed by hand.
+_WRITE_BY_HAND = {
+    decisions.TableWrite.APPEND: "INSERT_INTO({short}, ...) adds every row it gives",
+    decisions.TableWrite.REPLACE_PARTITION: "INSERT_OVERWRITE({short}, ...) replaces each "
+    "Partition its rows land in",
+    decisions.TableWrite.NEW_ROWS: "INSERT_INTO({short}, ..., only_new_rows=True) adds only "
+    "the rows the table doesn't hold yet",
+}
 
 
 def _answered_lines(root: Path, table: str, answer: dict[str, object],
@@ -5621,29 +5689,30 @@ def _all_tables_report_lines(answers: dict[str, dict[str, object]], before: dict
         lines.append(_all_tables_tag_line(name, answers, before, written))
     if decisions.SEED in every:
         lines.append(_all_tables_seed_line(answers, written))
-    if decisions.ANSWERS[decisions.TABLE_KIND] in every:
-        lines.append(_all_tables_kind_line(answers, before, written))
+    for kind in (decisions.TABLE_KIND, decisions.TABLE_WRITE):
+        if decisions.ANSWERS[kind] in every:
+            lines.append(_all_tables_line_answer(answers, before, written, kind))
     return lines
 
 
-def _all_tables_kind_line(answers: dict[str, dict[str, object]], before: dict[str, str],
-                          written: dict[str, list[str]]) -> str:
-    """What write_decisions says of DECISIONS["all_tables"]'s "kind": each table it was
-    written into, each that keeps its own answer, and, for "proposed", each with nothing
-    proposed, whose kind stays open."""
-    name = decisions.ANSWERS[decisions.TABLE_KIND]
+def _all_tables_line_answer(answers: dict[str, dict[str, object]], before: dict[str, str],
+                            written: dict[str, list[str]], kind: str) -> str:
+    """What write_decisions says of DECISIONS["all_tables"]'s "kind" or "write", by `kind`, its
+    Decision: each table it was written into, each that keeps its own answer, and, for
+    "proposed", each with nothing proposed, whose answer stays open."""
+    name = decisions.ANSWERS[kind]
     given = answers[decisions.ALL_TABLES][name]
     if decisions.is_left_to_fill_in(given):
-        return f"all_tables: kind {decisions.still_to_fill_in('its answer')}."
+        return f"all_tables: {name} {decisions.still_to_fill_in('its answer')}."
     own = [table for table in written if name in answers.get(table, {})]
     into = [table for table in written if name in written[table] and table not in own]
-    said = (f"all_tables: kind {escaped_literal(given)}: written into "
-            f"{in_words(into) or 'no table'}.{_kept_their_own_text(own, 'kind')}")
+    said = (f"all_tables: {name} {escaped_literal(given)}: written into "
+            f"{in_words(into) or 'no table'}.{_kept_their_own_text(own, name)}")
     still_open = [table for table in written if table not in own and table not in into
-                  and decisions.open_decisions(before[table], table, (decisions.TABLE_KIND,))]
+                  and decisions.open_decisions(before[table], table, (kind,))]
     if still_open:
         has = singular_or_plural(len(still_open), "has", "have")
-        stays = singular_or_plural(len(still_open), "its kind stays", "their kinds stay")
+        stays = singular_or_plural(len(still_open), f"its {name} stays", f"their {name}s stay")
         said += (f" {in_words(still_open)} {has} nothing proposed, so {stays} open: answer "
                  f'"{name}" under {singular_or_plural(len(still_open), "its", "each")} name.')
     return said
@@ -5922,7 +5991,52 @@ def _unmatched_answers(table: str, answer: dict[str, object], reference_text: st
     if isinstance(seed, dict):
         partitions = decisions.seed_partitions(reference_text)
         problems += _unmatched_seed(table, seed, partitions)
-    return problems + _unmatched_kind(table, answer, reference_text)
+    return [*problems, *_unmatched_kind(table, answer, reference_text),
+            *_unmatched_write(table, answer, reference_text)]
+
+
+def _no_write_to_decide(table: str, answer: dict[str, object],
+                        reference_text: str) -> str | None:
+    """Why a table has no write to decide, for a "write" answered for it, or None where it has
+    one: a Rebuilt table, answered, proposed or answered so beside it, has none; nor has a
+    table with no WRITE line that isn't answered History beside it."""
+    kind = answer.get(decisions.ANSWERS[decisions.TABLE_KIND])
+    if kind is None or kind == decisions.ACCEPT_PROPOSED:
+        kind = decisions.table_kind(reference_text) or decisions.proposed_kind(reference_text)
+    if kind == decisions.TableKind.REBUILT:
+        return (f"{table}: write: {table} is a Rebuilt table, which each write replaces whole, "
+                'so it has no write to decide: answer its "kind" "history" beside it if each '
+                "write keeps the rows already there")
+    if not decisions.has_write_line(reference_text) and kind != decisions.TableKind.HISTORY:
+        return (f"{table}: write: {table} has no write to decide: only a History table the "
+                "convert or new_table Workflow writes has one")
+    return None
+
+
+def _unmatched_write(table: str, answer: dict[str, object], reference_text: str) -> list[str]:
+    """A line naming a table's own "write" that can't be written (Toolbox 8.10, ticket 12): one
+    for a table with no write to decide (_no_write_to_decide); one that is none of the three
+    writes nor "proposed"; "proposed" where nothing was; and "replace_partition" for a table
+    with no Partition."""
+    name = decisions.ANSWERS[decisions.TABLE_WRITE]
+    given = answer.get(name)
+    if name not in answer or decisions.is_left_to_fill_in(given):
+        return []
+    none_to_decide = _no_write_to_decide(table, answer, reference_text)
+    if none_to_decide is not None:
+        return [none_to_decide]
+    if given not in (*decisions.TableWrite, decisions.ACCEPT_PROPOSED):
+        return [f"{table}: write: {given!r} is no write of a History table: answer "
+                f'"{decisions.TableWrite.APPEND}", "{decisions.TableWrite.REPLACE_PARTITION}", '
+                f'"{decisions.TableWrite.NEW_ROWS}" or "{decisions.ACCEPT_PROPOSED}"']
+    if given == decisions.ACCEPT_PROPOSED and decisions.proposed_write(reference_text) is None:
+        return [f"{table}: write: nothing was proposed for {table}, so there is nothing to "
+                f"accept: answer {decisions.WRITES_IN_WORDS}"]
+    if (given == decisions.TableWrite.REPLACE_PARTITION
+            and not decisions.partition_columns(reference_text)):
+        return [f"{table}: write: {table} has no Partition to replace: answer "
+                f'"{decisions.TableWrite.APPEND}" or "{decisions.TableWrite.NEW_ROWS}"']
+    return []
 
 
 def _unmatched_kind(table: str, answer: dict[str, object], reference_text: str) -> list[str]:
@@ -6032,7 +6146,19 @@ def _unmatched_all_tables(every: dict[str, object], texts: dict[str, str]) -> li
     if isinstance(every.get(tags), dict):
         problems += _tags_no_table_holds(list(every[tags]), texts)
     return [*problems, *_unmatched_all_tables_seed(every, texts),
-            *_unmatched_all_tables_kind(every)]
+            *_unmatched_all_tables_kind(every), *_unmatched_all_tables_write(every)]
+
+
+def _unmatched_all_tables_write(every: dict[str, object]) -> list[str]:
+    """A line naming DECISIONS["all_tables"]'s "write" when it is none of the three writes nor
+    "proposed" (Toolbox 8.10, ticket 12)."""
+    write = every.get(decisions.ANSWERS[decisions.TABLE_WRITE])
+    if write is None or decisions.is_left_to_fill_in(write) or write in (
+            *decisions.TableWrite, decisions.ACCEPT_PROPOSED):
+        return []
+    return [f"all_tables: write: {write!r} is no write of a History table: answer "
+            f'{decisions.WRITES_IN_WORDS}, or "{decisions.ACCEPT_PROPOSED}", which accepts '
+            "each table's proposed write"]
 
 
 def _unmatched_all_tables_seed(every: dict[str, object], texts: dict[str, str]) -> list[str]:
@@ -8973,7 +9099,11 @@ def reference_from_logic(name: str | list[str], *,
     location: the folder its files go in; mart_dev.daily_runs: kind: Rebuilt or History table,
     nothing proposed, as its write() doesn't build yet, so nothing says what it does to the
     rows already there: answer "rebuilt" if each write replaces the whole table, "history" if
-    it keeps the rows already there.
+    it keeps the rows already there; mart_dev.daily_runs: write: how each write adds its rows,
+    if it is a History table, nothing proposed, as its write() doesn't build yet, so nothing
+    says what it does to the rows already there: answer "append" to add every row each write
+    gives, "replace_partition" to replace each Partition its rows land in, or "new_rows" to add
+    only the rows the table doesn't hold yet.
 
     It runs the table's logic cell, as project.load does, and builds its preview(): the
     Table reference lists each column preview() gives, in its order, typed as the tables it
@@ -9025,9 +9155,12 @@ def _reference_from_logic_one(name: str, frame: FrameType,
                                 proposed=proposed, proposed_mark=decisions.PROPOSED_FROM_LOGIC)
     text = _with_location_placed(root, text, name)
     path.write_text(text, encoding="utf-8")
-    blocks = [_kind_block_of_logic(root, name, call)]
-    # A table proposed Rebuilt has no Seed unless you answer it History (Toolbox 8.10).
+    hive = _write_hive_of_logic(root, name, call)
+    blocks = [decisions.kind_block(*_proposed_kind_of_write_hive(hive, name))]
+    # A table proposed Rebuilt has no write to decide and no Seed unless you answer it
+    # History (Toolbox 8.10).
     if decisions.proposed_kind("\n".join(blocks[0])) != decisions.TableKind.REBUILT:
+        blocks.append(decisions.write_block(*_proposed_write_of_write_hive(hive, name)))
         reads = [table._name for table in tables_read_by(preview)]
         blocks.append(decisions.seed_block(*seeding.proposed_seed(query, reads, partitions,
                                                                   original=False)))
@@ -9048,14 +9181,6 @@ def _reference_from_logic_one(name: str, frame: FrameType,
     return ProjectReport(lines)
 
 
-def _kind_block_of_logic(root: Path, name: str, call: str) -> list[str]:
-    """The kind block of a table's Table reference, its kind proposed from what its logic's
-    write() does to the rows already there, as project.convert proposes one from its write
-    (Toolbox 8.10): its logic is run again, its Table reference just written from it, so its
-    write() builds on the columns that reference lists."""
-    return decisions.kind_block(*proposed_kind_of_logic(root, name, call))
-
-
 def proposed_kind_of_logic(root: Path, name: str, call: str
                            ) -> tuple[decisions.TableKind | None, str]:
     """The kind proposed for a Saved table from what its logic's write() does to the rows
@@ -9063,17 +9188,44 @@ def proposed_kind_of_logic(root: Path, name: str, call: str
     new_table's Table reference and for project.upgrade() to 8.10, a write() of several
     Statements, as one per region, read as one script. Nothing is proposed where write()
     doesn't build yet, as before its location is answered."""
+    return _proposed_kind_of_write_hive(_write_hive_of_logic(root, name, call), name)
+
+
+# Why nothing is proposed for a table whose logic's write() doesn't build yet.
+_WRITE_DOESNT_BUILD = ("its write() doesn't build yet, so nothing says what it does to the "
+                       "rows already there")
+
+
+def _write_hive_of_logic(root: Path, name: str, call: str) -> str | None:
+    """The Hive a Saved table's logic's write() gives, its Statements, as one per region, read
+    as one script; None where write() doesn't build yet, as before its location is answered.
+    Its logic is run again, its Table reference just written from it, so write() builds on the
+    columns that reference lists."""
     try:
         # Its preview() said each warning already: building write() says none again.
         with warnings.catch_warnings():
             warnings.simplefilter("ignore")
             namespace = _logic_namespace(root, name, table_notebook(table_stem(name)), call)
-            hive = ";\n".join(to_hive(each) for each in items_of(namespace["write"]()))
+            return ";\n".join(to_hive(each) for each in items_of(namespace["write"]()))
     # What stops write() is the logic's to mend, as its notebook's cells say.
     except (GuardRefused, LoadRefused, ValueError, TypeError):
-        return None, ("its write() doesn't build yet, so nothing says what it does to the rows "
-                      "already there")
+        return None
+
+
+def _proposed_kind_of_write_hive(hive: str | None, name: str
+                                 ) -> tuple[decisions.TableKind | None, str]:
+    """The kind proposed from a write()'s Hive, `hive`, and why; nothing where it is None."""
+    if hive is None:
+        return None, _WRITE_DOESNT_BUILD
     return converting.proposed_kind_of_hive(hive, name)
+
+
+def _proposed_write_of_write_hive(hive: str | None, name: str
+                                  ) -> tuple[decisions.TableWrite | None, str]:
+    """The write proposed from a write()'s Hive, `hive`, and why; nothing where it is None."""
+    if hive is None:
+        return None, _WRITE_DOESNT_BUILD
+    return converting.proposed_write_of_hive(hive, name)
 
 
 def _preview_of(namespace: dict[str, object], name: str, call: str) -> Statement:

@@ -7411,6 +7411,13 @@ alerted_runs_ops_reports = Table(
 # &quot;kind&quot; in the decisions cell: &quot;proposed&quot; accepts the kind proposed below.
 KIND = &quot;history&quot;  # answered, proposed history: its INSERT OVERWRITE replaces one Partition, keeping the others
 
+# How each write adds its rows: &quot;append&quot; adds every row it gives; &quot;replace_partition&quot;
+# replaces each Partition its rows land in; &quot;new_rows&quot; adds only the rows the table
+# doesn&#x27;t hold yet, leaving out a row identical to one it holds. The one proposed below
+# is kept unless you answer &quot;write&quot; in the decisions cell, which writes it into the
+# Table notebook&#x27;s write() too. A Rebuilt table has none.
+WRITE = &quot;replace_partition&quot;  # proposed replace_partition: its INSERT OVERWRITE replaces each Partition it writes, keeping the others
+
 # The Seed: if this is a History table, the past rows loaded once, before its first
 # write. Answer &quot;seed&quot; in the decisions cell: {&quot;months&quot;: 1} loads one month back from
 # the newest Partition, by the partition column whose every value is a date; or, by
@@ -7456,6 +7463,13 @@ TAGS = {
 # &quot;kind&quot; in the decisions cell: &quot;proposed&quot; accepts the kind proposed below.
 KIND = &quot;history&quot;  # answered, proposed history: its INSERT OVERWRITE replaces one Partition, keeping the others
 
+# How each write adds its rows: &quot;append&quot; adds every row it gives; &quot;replace_partition&quot;
+# replaces each Partition its rows land in; &quot;new_rows&quot; adds only the rows the table
+# doesn&#x27;t hold yet, leaving out a row identical to one it holds. The one proposed below
+# is kept unless you answer &quot;write&quot; in the decisions cell, which writes it into the
+# Table notebook&#x27;s write() too. A Rebuilt table has none.
+WRITE = &quot;replace_partition&quot;  # proposed replace_partition: its INSERT OVERWRITE replaces each Partition it writes, keeping the others
+
 # The Seed: if this is a History table, the past rows loaded once, before its first
 # write. Answer &quot;seed&quot; in the decisions cell: {&quot;months&quot;: 1} loads one month back from
 # the newest Partition, by the partition column whose every value is a date; or, by
@@ -7496,6 +7510,13 @@ fail_history = Table(
 # day&#x27;s Partition, so the table needs its past rows loaded first, its Seed. Answer
 # &quot;kind&quot; in the decisions cell: &quot;proposed&quot; accepts the kind proposed below.
 KIND = &quot;history&quot;  # answered, proposed history: its write reads its own table, adding to the rows it holds
+
+# How each write adds its rows: &quot;append&quot; adds every row it gives; &quot;replace_partition&quot;
+# replaces each Partition its rows land in; &quot;new_rows&quot; adds only the rows the table
+# doesn&#x27;t hold yet, leaving out a row identical to one it holds. The one proposed below
+# is kept unless you answer &quot;write&quot; in the decisions cell, which writes it into the
+# Table notebook&#x27;s write() too. A Rebuilt table has none.
+WRITE = &quot;append&quot;  # proposed append: its INSERT INTO adds every row it gives
 
 # The Seed: if this is a History table, the past rows loaded once, before its first
 # write. Answer &quot;seed&quot; in the decisions cell: {&quot;months&quot;: 1} loads one month back from
@@ -7807,6 +7828,13 @@ TAGS = {
 # day&#x27;s Partition, so the table needs its past rows loaded first, its Seed. Answer
 # &quot;kind&quot; in the decisions cell: &quot;proposed&quot; accepts the kind proposed below.
 KIND = &quot;history&quot;  # answered, proposed history: its INSERT OVERWRITE replaces one Partition, keeping the others
+
+# How each write adds its rows: &quot;append&quot; adds every row it gives; &quot;replace_partition&quot;
+# replaces each Partition its rows land in; &quot;new_rows&quot; adds only the rows the table
+# doesn&#x27;t hold yet, leaving out a row identical to one it holds. The one proposed below
+# is kept unless you answer &quot;write&quot; in the decisions cell, which writes it into the
+# Table notebook&#x27;s write() too. A Rebuilt table has none.
+WRITE = &quot;replace_partition&quot;  # proposed replace_partition: its INSERT OVERWRITE replaces each Partition it writes, keeping the others
 
 # The Seed: if this is a History table, the past rows loaded once, before its first
 # write. Answer &quot;seed&quot; in the decisions cell: {&quot;months&quot;: 1} loads one month back from
@@ -23966,6 +23994,13 @@ job_day_events = Table(
 # &quot;kind&quot; in the decisions cell: &quot;proposed&quot; accepts the kind proposed below.
 KIND = None  # TODO: nothing proposed: its INSERT OVERWRITE fills dt from its rows&#x27; own values, PARTITION (dt), so it may replace every Partition or only some
 
+# How each write adds its rows: &quot;append&quot; adds every row it gives; &quot;replace_partition&quot;
+# replaces each Partition its rows land in; &quot;new_rows&quot; adds only the rows the table
+# doesn&#x27;t hold yet, leaving out a row identical to one it holds. The one proposed below
+# is kept unless you answer &quot;write&quot; in the decisions cell, which writes it into the
+# Table notebook&#x27;s write() too. A Rebuilt table has none.
+WRITE = &quot;replace_partition&quot;  # proposed replace_partition: its INSERT OVERWRITE replaces each Partition it writes, keeping the others
+
 # The Seed: if this is a History table, the past rows loaded once, before its first
 # write. Answer &quot;seed&quot; in the decisions cell: {&quot;months&quot;: 1} loads one month back from
 # the newest Partition, by the partition column whose every value is a date; or, by
@@ -24220,6 +24255,13 @@ job_day_events = Table(
 # day&#x27;s Partition, so the table needs its past rows loaded first, its Seed. Answer
 # &quot;kind&quot; in the decisions cell: &quot;proposed&quot; accepts the kind proposed below.
 KIND = &quot;history&quot;  # answered, nothing proposed: its INSERT OVERWRITE fills dt from its rows&#x27; own values, PARTITION (dt), so it may replace every Partition or only some
+
+# How each write adds its rows: &quot;append&quot; adds every row it gives; &quot;replace_partition&quot;
+# replaces each Partition its rows land in; &quot;new_rows&quot; adds only the rows the table
+# doesn&#x27;t hold yet, leaving out a row identical to one it holds. The one proposed below
+# is kept unless you answer &quot;write&quot; in the decisions cell, which writes it into the
+# Table notebook&#x27;s write() too. A Rebuilt table has none.
+WRITE = &quot;replace_partition&quot;  # proposed replace_partition: its INSERT OVERWRITE replaces each Partition it writes, keeping the others
 
 # The Seed: if this is a History table, the past rows loaded once, before its first
 # write. Answer &quot;seed&quot; in the decisions cell: {&quot;months&quot;: 1} loads one month back from

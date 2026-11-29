@@ -1,7 +1,7 @@
 # How a History table's write adds its rows, and the New-rows write
 
 Type: task
-Status: open
+Status: resolved
 Blocked by: -
 Size: L
 
@@ -63,3 +63,104 @@ to 4, 2026-11-28); CONTEXT.md's **New-rows write** and **History table**.
 - CONTEXT.md (already holds **New-rows write**, 2026-11-28); `INSERT_INTO`'s docstring and the
   decisions cell's comment name the answer; how-to 33's DECISIONS show it. The beginner reader
   runs in ticket 14.
+
+## Answer
+
+Built 2026-11-28, on branch `claude/t12-new-rows-write-6f3def` off dev at 967a189b.
+
+- **The New-rows write**: `INSERT_INTO(table, ..., only_new_rows=True)` writes Settled 5's
+  Hive (`running._new_rows_tree`): the Statement's own SELECT, made DISTINCT, as
+  `(...) AS new_rows`, LEFT JOINed to `(SELECT DISTINCT <each column written>, TRUE AS held
+  FROM <table> [WHERE <each named Partition>]) AS <table>`, `=` on each partition column the
+  rows fill, `<=>` on every other column, `WHERE <table>.held IS NULL`; each piece read once.
+  A Partition named with `partition={...}` filters the held side by its value and is left out
+  of the match, as it is of SELECT. Two new Node kinds, `Subquery` and `NullSafeEQ`, and
+  `new_rows.*` as a Column named `*`. sqlglot's Hive writes `<=>` as `IS NOT DISTINCT FROM`,
+  which Hive reads only from 3.0, so the Toolbox's dialect writes `<=>` (`writing.py`); the
+  Example database's executor, which has no `<=>`, is taught Hive's (`hive_executor.py`), as
+  it is taught Hive's `=`. The marker is `held`, `held_row` where the table has a column
+  called held; the held side is named for the table, `held_rows` where that is `new_rows`.
+- **The Key** (Settled 4): a New-rows write's Keys are its query's and every column it writes
+  (`keys.statement_keys`), so a GROUP_BY's Key is still proven and a narrower Key is checked
+  on the rows each write adds, as today; the refusal says "only_new_rows=True keeps one row
+  for each different ...". convert proposes every column as the Key of a table whose write is
+  proposed `new_rows` (`project._proposed_keys_of_write`).
+- **The Warning** (Settled 7): `refusals.warning_whole_table_read`, a `WholeTableReadWarning`
+  at the user's line, for a New-rows write into a table with no Partition; its opt-out is
+  `INSERT_INTO(..., only_new_rows=True, reads_whole_table=True)`, a keyword this ticket names.
+  `reads_whole_table=True` without `only_new_rows=True` is refused, as is either given as
+  anything but True or False.
+- **The `"write"` Decision**: a `WRITE = ...` line after KIND in each History table's Table
+  reference (`decisions.WRITE_LINE`; `TableWrite`, a StrEnum; `table_write`, `proposed_write`,
+  `has_write_line`, `write_block`), none for a table proposed or answered Rebuilt: answering
+  "rebuilt" takes it out with SEED, answering "history" adds it, open, as SEED is added
+  (`_with_blocks_for_its_kind`), and a write answered beside it is written into it. Proposed
+  from the write (`converting.proposed_table_write`, and `proposed_write_of_hive` for
+  new_table, which also reads a New-rows write's own Hive back as `new_rows`): `INSERT INTO`
+  append; a Partition overwrite, named or dynamic, replace_partition; a Final query's table
+  new_rows, its kind History, both "a Final query's rows are stored outside the script, as a
+  table that grows"; nothing for an INSERT OVERWRITE of the whole table that reads it.
+- **Accepted as 8.5's proposals are**: 8.5's map (Q14) has a proposal "written `# proposed`,
+  as a proposed Key is", made, as ticket 05's SEED is. So a proposed write is made, `WRITE =
+  "append"  # proposed append: its INSERT INTO adds every row it gives`, which check() lists
+  among the lines proposed, blocks nothing, and the Table notebook's write() already does (a
+  Final query's is written `INSERT_INTO(..., only_new_rows=True)` from the start, by
+  `saved_table_logic(..., only_new_rows=True)`). Only a write with nothing proposed is open,
+  `WRITE = None  # TODO: nothing proposed: <why>`, which check() asks and offers in DECISIONS,
+  once under all_tables where several tables share it; the step and promote wait on it, as on
+  any open Decision. A first build made a proposed write open, as KIND is: 69 tests failed,
+  every journey that answers only "kind" waiting on it, the user's extra action this avoids.
+- **Answered**, under a table or all_tables, "proposed" accepting the proposal: the WRITE line
+  is marked answered, what was proposed kept, and the answer is written into the Table
+  notebook's write() (`converting.with_write_answered`, through Python's ast: the one call of
+  INSERT_OVERWRITE or INSERT_INTO on the table, its other arguments kept, the name imported
+  where it isn't); the report says `wrote INSERT_INTO(t, only_new_rows=True) into write() in
+  tables/...`. A write() that doesn't call one of them once for the table, as a write kept as
+  Hive, keeps the answer in its Table reference, and the report says what to write by hand.
+  Answering again changes both. write_decisions refuses a write that is none of the three nor
+  "proposed", "proposed" where nothing was, "replace_partition" for a table with no
+  Partition, any for a Rebuilt table (answered, proposed, or answered so beside it), and any
+  for a table with no WRITE line.
+- **new_table**: `reference_from_logic` writes the WRITE block from write()'s Hive beside the
+  kind; the Template's dynamic overwrite proposes replace_partition. Where write() doesn't
+  build yet (no location placed), nothing is proposed and the write is open, as the kind is.
+- **Texts a beginner sees, changed**: INSERT_INTO's signature and docstring (a New-rows write
+  example), the Warning, the WRITE comment block and line in a Table reference, check()'s
+  write question and DECISIONS line, write_decisions' docstring, report and refusals, the
+  decisions cell's comment (every Workflow notebook), `reference_from_logic`'s docstring
+  example, the Key refusal's "only_new_rows=True keeps". How-tos 09, 33 and 34 needed nothing,
+  their tables' writes being proposed and made, so how-to 33's DECISIONS showing "write" is
+  left to ticket 14, the docs ticket, as the coordinator asked. Copilot file 06's names block grew with
+  INSERT_INTO's two keywords, so its source lost three phrases to stay under 9,000.
+- **Tests**: `tests/test_new_rows_write.py` (the Hive, a dynamic and a named Partition; the
+  Warning and its opt-out; the argument checks; on the Example database's executor, a second
+  write adds none, a row differing in one column is added, a row with a NULL isn't added
+  twice, a duplicate within one write is stored once, a row held on another day is new; a Key
+  of every column, and a narrower one checked); `tests/test_write_decision.py` (each write
+  shape's proposal through convert and check(); a Final query's History, new_rows and
+  every-column Key; the Hive read back; new_rows, then append, rewriting write(); a named
+  Partition kept; the refusals; a Rebuilt table answered History beside its write; all_tables
+  offered once and written; promote refusing an open write); `tests/test_refusals.py`'s
+  Warning pair; and the journeys on the stand-in warehouse
+  `test_new_table_answered_a_new_rows_write_adds_nothing_written_again` and
+  `test_convert_proposes_an_append_and_the_user_answers_a_new_rows_write`, the second showing
+  the Seed's copy of the Original, then the write adding none of that day's rows again.
+  Updated: the answer lists in test_decisions and test_decisions_for_every_table, W2's
+  reference end (`tools/usability_scenario_files.py`, `where_each_goes(..., write=)`), the
+  Example projects, the pages, the Copilot files, both Hive corpus goldens (still the same)
+  and `tests/snapshot/known.txt`.
+- **For ticket 11's merge**: the Final query is told by `converting.is_final_query`: a QUERY
+  BatchStatement whose `note` is `converting.FINAL_QUERY`. 11's `batch_statements` must set
+  that note on the Final query it makes a Saved table (or 11's own marker must replace
+  `is_final_query`'s test), and nothing else: the kind, the write, the every-column Key and the
+  New-rows write() follow from it. `test_a_final_querys_table_is_proposed_history_new_rows_
+  and_every_column_its_key` stands in with a query alone marked so (a monkeypatched
+  `batch_statements`); once 11 lands it should convert a real Final query instead. A Final
+  query's table has no Partition, so its write() gives the Warning each time it builds, telling
+  the user to partition it: ticket 13 or 14 may want to propose one, or say so in how-to 09.
+- **Left**: `tests/snapshot/known-30.34.0.txt` must be written again at sqlglot 30.34.0
+  (`SNAPSHOT_WRITE=1`, whole suite), as after tickets 07 to 10: this machine has no 30.34.0
+  environment, and making one downloads packages. Ticket 14's `to_8_10` gives existing
+  History tables their WRITE line (`converting.proposed_write_of_hive` of their write()'s
+  Hive, as `proposed_kind_of_logic` reads it), and its docs teach the answer. The Copilot
+  evaluation's tasks tied to file 06 re-ask only when a round is run.

@@ -4,7 +4,7 @@
 columns and values, then tick the Self-check. Add nothing the user didn't ask for.**
 
 Objective: write a Saved table from a Statement, in its Table notebook. Load this file when
-the user saves rows into their own table, a day of it or more, or writes a logic cell.
+the user saves rows into their own table or writes a logic cell.
 
 ## Patterns: when the user says X, do Y
 
@@ -50,14 +50,14 @@ the user saves rows into their own table, a day of it or more, or writes a logic
 - **R7** Several days a run, or a Scheduled run's period (file 18):
   `rows(first_day, last_day)` bounds its read with `between(...)`;
   `write_days(first_day, last_day)` is `statement(INSERT_OVERWRITE(t), *rows(first_day,
-  last_day))`; `write()` takes nothing and returns `write_days(...)` with its own days.
+  last_day))`; `write()` returns `write_days(...)` with its own days.
 - **R8** Sent by hand: `run_execute(create(), execute)` once, then
   `run_execute(hive_settings("dynamic_partitions"), execute)`, then
   `run_execute(write(), execute)`.
 - **R9** Otherwise the next cell runs `show_hive([create(), write()])` and
   `run_query(preview(), query)`; `project.run_tables(execute=execute)` sends the writes.
 - **R10** `project.new_table(...)` (file 14) makes the notebook; its `export_hive()` cell
-  writes its .hql beside it.
+  writes its .hql.
 - **R11** Kind (file 14): `"history"` if a write keeps the rows there, else `"rebuilt"`.
 
 {always}

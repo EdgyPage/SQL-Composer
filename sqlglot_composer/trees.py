@@ -265,6 +265,8 @@ KINDS = {
     "LTE": ("this", "expression"),
     "Like": ("this", "expression"),
     "Is": ("this", "expression"),
+    # <=>, Hive's = that matches NULL with NULL, as a New-rows write matches each column.
+    "NullSafeEQ": ("this", "expression"),
     "Add": ("this", "expression"),
     "Sub": ("this", "expression"),
     "Mul": ("this", "expression"),
@@ -332,6 +334,8 @@ KINDS = {
     # how: "JOIN", "LEFT JOIN", "CROSS JOIN", "LEFT SEMI JOIN" or "FULL JOIN".
     "Join": ("how", "this", "on"),
     "CTE": ("this", "alias"),
+    # A SELECT in brackets read as a table, by the name `alias`, as (SELECT ...) AS new_rows.
+    "Subquery": ("this", "alias"),
     "Partition": ("expressions",),
     "Insert": ("derived_tables", "target", "select", "overwrite"),
     # CREATE EXTERNAL TABLE: its columns, Partitions and Buckets, its file format, its folder,

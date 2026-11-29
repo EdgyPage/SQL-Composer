@@ -938,15 +938,20 @@ def add_references(root: Path, keys: dict[str, list[str]], warehouse: SavedWareh
     finish("references", warehouse)
 
 
-def where_each_goes(tables: list[str], kind: str | None = None) -> dict[str, dict[str, object]]:
+def where_each_goes(tables: list[str], kind: str | None = None,
+                    write: str | None = None) -> dict[str, dict[str, object]]:
     """Each table's decisions answered with its location, and its kind when `kind` gives one
     (Toolbox 8.10): "history" for a table that keeps its past rows, "proposed" to accept the
-    kind proposed from its write, as the user answers them."""
+    kind proposed from its write, as the user answers them; and how a History table's write
+    adds its rows when `write` gives it (ticket 12), as for one whose write() didn't build yet
+    when its Table reference was written, so nothing was proposed."""
     answers: dict[str, dict[str, object]] = {table: {"location": location(table)}
                                              for table in tables}
-    if kind is not None:
-        for answer in answers.values():
+    for answer in answers.values():
+        if kind is not None:
             answer["kind"] = kind
+        if write is not None:
+            answer["write"] = write
     return answers
 
 
@@ -1084,8 +1089,9 @@ def fill_runs_per_day_logic(text: str) -> str:
 def reference_w2(root: Path, warehouse: SavedWarehouse) -> None:
     add_references(root, {"ops.job_runs": ["run_id"]}, warehouse)
     table = f"{DEV}.runs_per_day"
+    # The Template's write() replaces each Partition its rows land in.
     type_into(root, "new_table", TABLES=[table],
-              DECISIONS=where_each_goes([table], "history"))
+              DECISIONS=where_each_goes([table], "history", "replace_partition"))
     run_the_workflow("new_table", warehouse)
     notebook = root / "tables" / "mart_dev__runs_per_day" / "mart_dev__runs_per_day.ipynb"
     for number, (_, text) in enumerate(notebooks.read_cells(notebook), 1):

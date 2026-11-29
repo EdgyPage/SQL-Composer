@@ -1334,14 +1334,45 @@ WHERE
 output run_id: run_alerts.run_id
 WHERE: run_alerts.dt = '2026-09-24'
 WHERE: run_alerts.severity = 'high'
+-- Statement 2: to_hive
+INSERT INTO mart.job_statuses PARTITION(dt)
+SELECT
+  new_rows.*
+FROM (
+  SELECT DISTINCT
+    job_runs.job_id,
+    job_runs.status,
+    job_runs.dt
+  FROM ops.job_runs AS job_runs
+  WHERE
+    job_runs.dt = '2026-09-24'
+) AS new_rows
+LEFT JOIN (
+  SELECT DISTINCT
+    job_id,
+    status,
+    dt,
+    TRUE AS held
+  FROM mart.job_statuses
+) AS job_statuses
+  ON new_rows.dt = job_statuses.dt
+  AND new_rows.job_id <=> job_statuses.job_id
+  AND new_rows.status <=> job_statuses.status
+WHERE
+  job_statuses.held IS NULL
+-- Statement 2: the Statement
+output job_id: job_runs.job_id
+output status: job_runs.status
+output dt: job_runs.dt
+WHERE: job_runs.dt = '2026-09-24'
 -- export_lineage
-# Lineage: statement
+# Lineage: statement_1, statement_2
 
 Made by `export_lineage`. Each Statement has a section: what it reads and writes, its Run values and the Session settings sent before it, its Hive, then where each of its columns comes from.
 
 Written as two files side by side, named alike: an HTML page, which draws the lineage, and a Markdown twin, the same sections as text, with no drawing. On the page, click a box, or press Tab until it is outlined and press Enter, to light up every box that feeds it and every box it feeds, and to open a panel on the right: for a calculated column, the column first, then the section of the Statement that makes it; for a table's column, the section of each Statement that writes or reads it. Escape, or a click on empty space, closes it.
 
-## statement
+## statement_1
 
 It adds to the Saved table mart.runs_to_review.
 
@@ -1373,8 +1404,65 @@ None: every column is copied.
 
 The columns that tell each step's rows apart, as the Toolbox works them out. A column in one is marked "in the Key" on its box in the drawing.
 
-- statement: Key (run_id), since SELECT_DISTINCT makes one row for each different run_id.
+- statement_1: Key (run_id), since SELECT_DISTINCT makes one row for each different run_id.
 - mart.runs_to_review's Key (run_id) holds: each row written has its own.
+
+## statement_2
+
+It adds to the Saved table mart.job_statuses.
+
+- Reads: ops.job_runs
+- Writes: mart.job_statuses
+- Session settings dynamic_partitions, sent before it: SET hive.exec.dynamic.partition=true; SET hive.exec.dynamic.partition.mode=nonstrict
+
+### Hive as submitted
+
+```sql
+INSERT INTO mart.job_statuses PARTITION(dt)
+SELECT
+  new_rows.*
+FROM (
+  SELECT DISTINCT
+    job_runs.job_id,
+    job_runs.status,
+    job_runs.dt
+  FROM ops.job_runs AS job_runs
+  WHERE
+    job_runs.dt = '2026-09-24'
+) AS new_rows
+LEFT JOIN (
+  SELECT DISTINCT
+    job_id,
+    status,
+    dt,
+    TRUE AS held
+  FROM mart.job_statuses
+) AS job_statuses
+  ON new_rows.dt = job_statuses.dt
+  AND new_rows.job_id <=> job_statuses.job_id
+  AND new_rows.status <=> job_statuses.status
+WHERE
+  job_statuses.held IS NULL
+```
+
+### Calculated columns
+
+Every column that is calculated rather than copied, in the order it is calculated.
+
+None: every column is copied.
+
+### Copied columns
+
+- `job_id` comes from ops.job_runs.job_id
+- `status` comes from ops.job_runs.status
+- `dt` comes from ops.job_runs.dt
+
+### Keys
+
+The columns that tell each step's rows apart, as the Toolbox works them out. A column in one is marked "in the Key" on its box in the drawing.
+
+- statement_2: Key (job_id, status), since only_new_rows=True keeps one row for each different job_id, status.
+- mart.job_statuses declares no Key, so its rows aren't checked.
 
 ---
 

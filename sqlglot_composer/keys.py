@@ -8,7 +8,8 @@ out from how it makes its rows:
 - a UNION, INTERSECT or EXCEPT gives distinct rows, so its Key is every column it returns (an
   EXCEPT keeps its first Statement's Keys too, an INTERSECT every Statement's); a UNION_ALL
   has none;
-- SELECT_DISTINCT makes one row for each different row, so its Key is every column it returns;
+- SELECT_DISTINCT makes one row for each different row, and so does a New-rows write,
+  INSERT_INTO(..., only_new_rows=True), so its Key is every column it returns;
 - a SELECT of only totals makes one row, so its Key has no columns at all;
 - otherwise its rows are those of the table in FROM, so its Key is that table's Key, once SELECT
   returns the Key's columns. A join that matches its table's whole Key adds at most one row to
@@ -242,18 +243,35 @@ def _columns_less_decided(columns: list[tuple[str, str]],
 
 
 def statement_keys(s: Statement) -> Keys:
-    """Every Key the Toolbox can see for a Statement's rows, as output names."""
+    """Every Key the Toolbox can see for a Statement's rows, as output names: a New-rows write's
+    (Toolbox 8.10, ticket 12) are those of its query and every column it returns, as it keeps
+    each of its rows once."""
+    keys = _query_keys(s)
+    if not s._only_new_rows:
+        return keys
+    every = _every_column_key(s, "only_new_rows=True keeps")
+    return Keys(_distinct_findings([*keys.found, every]), None)
+
+
+def _every_column_key(s: Statement, made_by: str) -> Found:
+    """The Key of a Statement that keeps each different row once, as SELECT_DISTINCT does,
+    `made_by` saying how: every column it returns, less those the others decide."""
+    entries = [(name, column._tree) for column, name in s._outputs]
+    names = _names_less_decided(entries, _ColumnFacts(s))
+    return Found(names, f"{made_by} one row for each different " + _names_or_nothing(names),
+                 "not one for each")
+
+
+def _query_keys(s: Statement) -> Keys:
+    """Every Key the Toolbox can see for the rows a Statement's query makes."""
     if s._stack is not None:
         return _stack_keys(s)
     if s._grouping_sets is not None:
         return Keys([], f"GROUP_BY({s._subtotals_call}) adds subtotal rows, with NULL in each "
                     "column they total over, as a real row may have")
-    facts = _ColumnFacts(s)
     if s._distinct:
-        entries = [(name, column._tree) for column, name in s._outputs]
-        names = _names_less_decided(entries, facts)
-        return Keys([Found(names, "SELECT_DISTINCT makes one row for each different "
-                           + _names_or_nothing(names), "not one for each")], None)
+        return Keys([_every_column_key(s, "SELECT_DISTINCT makes")], None)
+    facts = _ColumnFacts(s)
     if s._group_by:
         return _grouped_keys(s, facts)
     if any(column._aggregate for column, _ in s._outputs):
