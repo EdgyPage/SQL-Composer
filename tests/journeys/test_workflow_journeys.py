@@ -725,7 +725,7 @@ WHERE j.job_id = 1;
 FINAL_TABLE = "mart_dev.fails"
 
 
-def _converted_final_query(started: Started) -> Journey:
+def _convert_the_final_query(started: Started) -> Journey:
     """The convert journey of FINAL_QUERY_SCRIPT, run to its decision step."""
     journey = started.journey("convert")
     journey.save_by_hand(journey.folder / "fails.hql", FINAL_QUERY_SCRIPT)
@@ -734,7 +734,7 @@ def _converted_final_query(started: Started) -> Journey:
     return journey
 
 
-def _final_querys_end(journey: Journey) -> str:
+def _run_the_final_query_to_its_end(journey: Journey) -> str:
     """The convert journey run to its end, its New-rows write giving the Warning a table with
     no Partition gives: what it reports."""
     with pytest.warns(UserWarning, match=r"only_new_rows=True\) reads every row"):
@@ -746,10 +746,10 @@ def _final_querys_end(journey: Journey) -> str:
 def test_a_final_query_with_its_original_is_seeded_from_it_and_compared_with_it(
         started: Started) -> None:
     started.warehouse.execute(JOB_HISTORY)
-    journey = _converted_final_query(started)
+    journey = _convert_the_final_query(started)
     journey.type_names(DECISIONS={FINAL_TABLE: {"kind": "proposed",
                                                 "original": "ops.job_history"}})
-    _final_querys_end(journey)
+    _run_the_final_query_to_its_end(journey)
     # Its Seed copied every row of its Original, the earlier run's among them; its New-rows
     # write, sent after, added none of today's again.
     assert ("INSERT OVERWRITE TABLE mart_dev.fails SELECT * FROM ops.job_history"
@@ -770,10 +770,10 @@ def test_a_final_query_with_its_original_is_seeded_from_it_and_compared_with_it(
 
 def test_a_final_query_with_no_original_is_compared_with_its_query(started: Started) -> None:
     started.warehouse.execute(JOB_HISTORY)
-    journey = _converted_final_query(started)
+    journey = _convert_the_final_query(started)
     sent = len(started.warehouse.executed)
     journey.type_names(DECISIONS={FINAL_TABLE: {"kind": "proposed"}})
-    _final_querys_end(journey)
+    _run_the_final_query_to_its_end(journey)
     assert not any("ops.job_history" in hive for hive in started.warehouse.executed[sent:])
     assert len(started.warehouse.rows_of(FINAL_TABLE)) == 2
     compared = (started.root / "tables" / _stem(FINAL_TABLE) / "conversion" /

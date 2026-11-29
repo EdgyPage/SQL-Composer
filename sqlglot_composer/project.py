@@ -3566,6 +3566,13 @@ class _BatchFiles:
         # the batch last recorded it, which converting again keeps.
         self.originals_answered: dict[str, str] = _originals_answered_before(index)
 
+    def original_of(self, ordered: list[converting.BatchStatement], table: str,
+                    dev: str) -> str | None:
+        """What a table the batch writes, `dev` in dev, is seeded from and compared with: the
+        original table; for a Final query's table, the Original an "original" answer named
+        before, which converting again keeps (ticket 13); or None, compared with its query."""
+        return _original_of(ordered, table) or self.originals_answered.get(dev)
+
     def write_text(self, relative: str, text: str) -> str:
         """Write a text file, as the batch writes it: the path it went to."""
         return self._write(relative, text.encode("utf-8"))
@@ -3633,34 +3640,34 @@ class _BatchFiles:
         return parts
 
 
-def _left_out_before(index: Path) -> dict[str, dict[str, object]]:
-    """Each Final query's table a batch's record says its "keep" answer left out, with where
-    its files were moved; none the first time."""
+def _record_before(index: Path) -> dict[str, object]:
+    """What a batch's record, written.json in its folder `index`, said the last time it ran;
+    nothing the first time."""
     record = index / BATCH_RECORD
     if not record.is_file():
         return {}
-    return json.loads(record.read_text(encoding="utf-8")).get(LEFT_OUT, {})
+    return json.loads(record.read_text(encoding="utf-8"))
+
+
+def _left_out_before(index: Path) -> dict[str, dict[str, object]]:
+    """Each Final query's table a batch's record says its "keep" answer left out, with where
+    its files were moved; none the first time."""
+    return _record_before(index).get(LEFT_OUT, {})
 
 
 def _originals_answered_before(index: Path) -> dict[str, str]:
     """Each Final query's table whose "original" answer a batch's record keeps, and the
     Original it named (Toolbox 8.10, ticket 13); none the first time, or where none was
     named."""
-    record = index / BATCH_RECORD
-    if not record.is_file():
-        return {}
-    read = json.loads(record.read_text(encoding="utf-8"))
-    finals = read.get(FINAL_QUERIES, {})
-    return {table: original for table, original in read.get("originals", {}).items()
+    record = _record_before(index)
+    finals = record.get(FINAL_QUERIES, {})
+    return {table: original for table, original in record.get("originals", {}).items()
             if table in finals and original is not None}
 
 
 def _written_before(index: Path) -> dict[str, str]:
     """Each file a batch wrote the last time it ran, and its hash then; none the first time."""
-    record = index / BATCH_RECORD
-    if not record.is_file():
-        return {}
-    return json.loads(record.read_text(encoding="utf-8"))["files"]
+    return _record_before(index).get("files", {})
 
 
 def _hash(content: bytes) -> str:
@@ -3754,7 +3761,7 @@ def _convert_batch(name: str, scripts: list[tuple[str, str]], query: Callable[[s
             skipped.append(f"{names[table]} ({failure})")
         elif _writes_to(ordered, table):
             made.append(names[table])
-            files.originals[names[table]] = _batch_original(files, ordered, table, names[table])
+            files.originals[names[table]] = files.original_of(ordered, table, names[table])
         else:
             created_only.append(names[table])
     files.workbook_checks = _workbook_checks(files, scripts, dev, database)
@@ -3992,14 +3999,6 @@ def _refuse_a_finished_name(root: Path, name: str, call: str) -> None:
             f'project.remove_conversion("{name}"), which frees its name.',
             error=FileExistsError,
         )
-
-
-def _batch_original(files: _BatchFiles, ordered: list[converting.BatchStatement], table: str,
-                    dev: str) -> str | None:
-    """What a table the batch writes, `dev` in dev, is seeded from and compared with: the
-    original table; for a Final query's table, the Original an "original" answer named before,
-    which converting again keeps (ticket 13); or None, compared with its query."""
-    return _original_of(ordered, table) or files.originals_answered.get(dev)
 
 
 def _original_of(ordered: list[converting.BatchStatement], table: str) -> str | None:
@@ -4309,7 +4308,7 @@ def _convert_one_table(files: _BatchFiles, table: str, batch: str,
     proposed = _proposed_keys_of_write(built, partitions, list(columns), write[0])
     storage = _storage_from_create(table, ordered)
     workbook_notes = _record_workbook_parts(files, dev, pieces)
-    seed = _seed_proposal(query, _batch_original(files, ordered, table, dev), partitions, built)
+    seed = _seed_proposal(query, files.original_of(ordered, table, dev), partitions, built)
     _write_table_reference(files, dev, _untyped_as_string(columns), partitions, storage,
                            _guessed(columns), proposed=proposed,
                            tag_is_quoted=hive_read.tag_is_quoted,
@@ -5553,13 +5552,20 @@ def _write_seed_proposed_again(root: Path, table: str, original: str | None) -> 
     path = REFERENCE.path(root, table_stem(table))
     text = path.read_text(encoding="utf-8")
     line = decisions.seed_line(text)
-    found = None if line is None else decisions.SEED_LINE.match(line)
-    if (found is None or found["what"] is None or not found["what"].startswith("proposed")
-            or "TODO:" in line or decisions.partition_columns(text)):
+    if line is None or decisions.partition_columns(text):
         return []
-    sources = [] if original is None else [original]
-    proposed = decisions.seed_block(*seeding.proposed_seed(None, sources, [],
-                                                           original is not None))[-1]
+    found = decisions.SEED_LINE.match(line)
+    # A proposal made is "proposed: ...": not "nothing proposed", nor "TODO: proposed".
+    if found is None or found["what"] is None or "TODO:" in line:
+        return []
+    if not found["what"].startswith("proposed"):
+        return []
+    sources = []
+    if original is not None:
+        sources = [original]
+    no_partitions: list[str] = []
+    limits, why = seeding.proposed_seed(None, sources, no_partitions, original is not None)
+    proposed = decisions.seed_block(limits, why)[-1]
     if proposed == line:
         return []
     path.write_text(text.replace(line, proposed, 1), encoding="utf-8")

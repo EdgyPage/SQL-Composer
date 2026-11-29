@@ -296,7 +296,7 @@ def warehouse(started: Path) -> Warehouse:
     return held
 
 
-def original_answered(warehouse: Warehouse, original: object) -> str:
+def answer_original(warehouse: Warehouse, original: object) -> str:
     """Answer FINAL's Original in the decisions cell, and write it in: the report."""
     return repr(project.write_decisions({FINAL: {"original": original}},
                                         tables=project.batch_tables("fails"),
@@ -312,7 +312,7 @@ def recorded_original(root: Path) -> object:
 def test_its_original_answered_is_recorded_for_its_seed_and_compare(
         started: Path, warehouse: Warehouse) -> None:
     assert recorded_original(started) is None
-    report = original_answered(warehouse, "ops.job_history")
+    report = answer_original(warehouse, "ops.job_history")
     assert f"{FINAL}: original: ops.job_history" in report
     assert recorded_original(started) == "ops.job_history"
     seeding = toolbox_module("seeding")
@@ -322,12 +322,12 @@ def test_its_original_answered_is_recorded_for_its_seed_and_compare(
 def test_its_original_answered_again_changes_it_and_none_forgets_it(
         started: Path, warehouse: Warehouse) -> None:
     reference = started / "references" / "mart_dev__fails.py"
-    original_answered(warehouse, "ops.job_history")
-    original_answered(warehouse, "ops.job_history_old")
+    answer_original(warehouse, "ops.job_history")
+    answer_original(warehouse, "ops.job_history_old")
     assert recorded_original(started) == "ops.job_history_old"
     assert "every row of ops.job_history_old" in reference.read_text(encoding="utf-8")
     # None: no Original again, compared with its query, its SEED proposed as before.
-    report = original_answered(warehouse, None)
+    report = answer_original(warehouse, None)
     assert "compares it with its query" in report
     assert recorded_original(started) is None
     assert ("SEED = {\"months\": 1}  # proposed: no Partitions, no Original"
@@ -336,14 +336,14 @@ def test_its_original_answered_again_changes_it_and_none_forgets_it(
 
 def test_its_original_is_kept_when_the_batch_is_converted_again(
         started: Path, warehouse: Warehouse) -> None:
-    original_answered(warehouse, "ops.job_history")
+    answer_original(warehouse, "ops.job_history")
     project.convert("fails", files=["fails.hql"], query=warehouse.query, database="ops")
     assert recorded_original(started) == "ops.job_history"
 
 
 def test_its_original_is_kept_while_keep_false_leaves_it_out(
         started: Path, warehouse: Warehouse) -> None:
-    original_answered(warehouse, "ops.job_history")
+    answer_original(warehouse, "ops.job_history")
     for keep in (False, True):
         project.write_decisions({FINAL: {"keep": keep}}, query=warehouse.query)
     assert recorded_original(started) == "ops.job_history"
@@ -353,7 +353,7 @@ def test_an_answered_seed_is_kept_when_its_original_is_answered(
         started: Path, warehouse: Warehouse) -> None:
     reference = started / "references" / "mart_dev__fails.py"
     project.write_decisions({FINAL: {"seed": {"months": 2}}}, query=warehouse.query)
-    original_answered(warehouse, "ops.job_history")
+    answer_original(warehouse, "ops.job_history")
     assert '\nSEED = {"months": 2}\n' in reference.read_text(encoding="utf-8")
 
 
@@ -361,14 +361,14 @@ def test_an_original_that_doesnt_exist_is_refused(started: Path,
                                                   warehouse: Warehouse) -> None:
     with pytest.raises(ValueError, match=r"(?s)wrote nothing.*original: DESCRIBE "
                        r"ops\.job_hist failed"):
-        original_answered(warehouse, "ops.job_hist")
+        answer_original(warehouse, "ops.job_hist")
     assert recorded_original(started) is None
 
 
 def test_an_original_whose_columns_differ_is_refused_naming_each_difference(
         started: Path, warehouse: Warehouse) -> None:
     with pytest.raises(ValueError) as refused:
-        original_answered(warehouse, "ops.job_tallies")
+        answer_original(warehouse, "ops.job_tallies")
     said = " ".join(str(refused.value).split())
     assert "ops.job_tallies has dt, which its Final query doesn't give" in said
     assert "failures is bigint in its Final query and string in ops.job_tallies" in said
@@ -378,7 +378,7 @@ def test_an_original_whose_columns_differ_is_refused_naming_each_difference(
 def test_an_original_whose_columns_are_in_another_order_is_refused(
         started: Path, warehouse: Warehouse) -> None:
     with pytest.raises(ValueError) as refused:
-        original_answered(warehouse, "ops.job_order")
+        answer_original(warehouse, "ops.job_order")
     said = " ".join(str(refused.value).split())
     assert "in another order: failures, job_id, where its Final query gives job_id, " \
            "failures" in said
@@ -390,7 +390,7 @@ def test_an_original_that_lacks_a_column_is_refused(started: Path) -> None:
     (started / "fails.hql").write_text(STAGED, encoding="utf-8")
     project.convert("fails", files=["fails.hql"], query=held.query, database="ops")
     with pytest.raises(ValueError) as refused:
-        original_answered(held, "ops.job_counts")
+        answer_original(held, "ops.job_counts")
     assert "ops.job_counts lacks failures" in " ".join(str(refused.value).split())
 
 
@@ -405,4 +405,4 @@ def test_an_original_for_a_table_no_final_query_made_is_refused(started: Path) -
 def test_an_original_that_is_no_tables_name_is_refused(started: Path,
                                                       warehouse: Warehouse) -> None:
     with pytest.raises(ValueError, match=r"original: .*database\.table"):
-        original_answered(warehouse, ["ops.job_history"])
+        answer_original(warehouse, ["ops.job_history"])

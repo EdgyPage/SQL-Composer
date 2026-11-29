@@ -1,7 +1,7 @@
 # A Final query's Original, named by the user
 
 Type: task
-Status: open
+Status: resolved
 Blocked by: 11, 12
 Size: M
 
@@ -67,8 +67,8 @@ Built 2026-11-28, on dev at a816a4fd, after tickets 11 and 12 merged.
   Original; an answered SEED is kept. The report says its Seed copies it "while the table
   holds no rows": an Original answered after the Seed ran leaves the rows the Seed wrote.
 - **Kept, as an answer is**: converting the batch again keeps the answered Original
-  (`_BatchFiles.originals_answered`, `_batch_original`), and proposes the SEED from it; a
-  `"keep": False` that leaves the table out keeps it with the left-out record, and
+  (`_BatchFiles.originals_answered`, `_BatchFiles.original_of`), and proposes the SEED from
+  it; a `"keep": False` that leaves the table out keeps it with the left-out record, and
   `"keep": True` brings it back. Each answer that changes the record is in the Admin log.
 - **Words**: write_decisions' docstring and the decisions cell's comment (every Workflow
   notebook, so the Example projects, how-to 29 and the pages are written again by their
@@ -94,3 +94,59 @@ Built 2026-11-28, on dev at a816a4fd, after tickets 11 and 12 merged.
   holds. Nothing here proposes it; how-to 09's section may say so. The checks read the
   Original's DESCRIBE, not its Partitions, so a partitioned Original with the same columns is
   accepted today.
+
+## Review
+
+The code review of ef08c5e6 against a816a4fd (2026-11-28), its two axes on Sonnet,
+`review-standards` and `review-spec`, each finding fixed or answered.
+
+Standards (no hard violation):
+
+1. **Names, fixed**: the test helpers that act start with a verb, `answer_original`,
+   `_convert_the_final_query` and `_run_the_final_query_to_its_end`.
+2. **Two functions for the Original, fixed**: `_batch_original` wrapped `_original_of` with the
+   answer; it is now `_BatchFiles.original_of`, beside the answers it reads, so its name says
+   whose Original it is.
+3. **The SEED guard, fixed**: one test to an `if`, its comment saying which line is a
+   proposal made, and the proposal's pieces named (`limits`, `why`, `no_partitions`).
+4. **Duplicated Code, fixed**: `_left_out_before`, `_written_before` and
+   `_originals_answered_before` read written.json each its own way; `_record_before` is the
+   one reader now.
+5. **`_answers_checked` hides its refusals, answered**: it returns the checked answers, and
+   "Names" keeps `check_` for one that returns nothing; its docstring names each refusal.
+6. **`others` built in a loop, answered**: a comprehension inside one is what
+   `tests/repo/test_standard.py` refuses.
+7. **"original" as a key of the left-out record, answered**: it is one of that record's keys,
+   written as its others (`at`, `seeded`) are, not the decisions cell's answer.
+8. **Feature Envy and Data Clumps (mild), answered**: three places edit the record's
+   `originals` as `keep` already edits it, each for its one job; `(root, table, original,
+   described)` travel through two functions only.
+9. **`keeps` hinted `dict[str, object]`, answered**: it is the user's answer as given, which
+   `_unmatched_keeps` checks ("Type hints": `object` for the user's value as given).
+
+Spec (nothing blocking):
+
+1. **"writes it into the Table reference"**: answered, not changed: written.json's
+   `originals` is where every Original is recorded and read, by the Seed, the compare step,
+   its dry run, check() and a prod copy's Seed; a Table reference line would be a second
+   record of it (above, "Where it is written"). The SEED proposal names the Original in the
+   Table reference while it is a proposal. The coordinator or the user may still want a line.
+2. **A prod copy's Original**: answered: `seeding.source_to_copy`'s prod branch reads its dev
+   copy's Original from the same record, unchanged and held by ticket 05's promote tests; no
+   test yet promotes a Final query's table, which ticket 12's review left to ticket 14's
+   journeys, where this fits too.
+3. **Answered after the Seed ran**: answered: the report says the Seed copies it "while the
+   table holds no rows", as Settled 3's "Answered before the Seed runs" orders it, and a Seed
+   never runs twice; nothing refuses a later answer, which still changes the compare.
+4. **The DESCRIBE-failure refusal**: answered: a missing table is that refusal, held by
+   `test_an_original_that_doesnt_exist_is_refused` (the stand-in fails DESCRIBE of it).
+5. **Beyond Settled 3, answered**: the SEED proposed again keeps the Table reference saying
+   what its Seed does (its proposal named "no Original" otherwise); keeping the answer when
+   converting again, and through keep False then True, is what ticket 11 did for `keep`, so
+   the step's next run doesn't undo it; the Admin log keeps every write_decisions change.
+6. **The type-family and order rules, answered**: Settled 2's "naming each difference" of the
+   columns; the order matters as the Seed copies `SELECT *` by place, and a family, not the
+   exact type, as bigint and int copy alike.
+7. **A guessed type skipped, answered**: a guessed column's "string" is no type the Final
+   query gives, only a placeholder its open "types" Decision replaces, so comparing it would
+   refuse a right Original for the guess.
