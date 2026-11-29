@@ -178,7 +178,8 @@ from .shared import (counted, escaped_literal, in_words, items_of, possessive,
                      python_literal, singular_or_plural, split_table_name)
 from .conditions import all_of, equals
 from .tables import (ALIASES_HEADING, TABLE_NAME, Table, Verdict, all_columns, check_key,
-                     proposed_key_from_rows, table_reference_text, write_table_reference)
+                     proposed_key_from_rows, table_reference_text, type_family,
+                     write_table_reference)
 from .unchecked import (
     SessionSettings,
     UncheckedStatement,
@@ -3561,6 +3562,9 @@ class _BatchFiles:
         # answer left out, with where its files were moved, as the batch last recorded it.
         self.final_queries: dict[str, dict[str, object]] = {}
         self.left_out: dict[str, dict[str, object]] = _left_out_before(index)
+        # Each Original an "original" answer named for a Final query's table (ticket 13), as
+        # the batch last recorded it, which converting again keeps.
+        self.originals_answered: dict[str, str] = _originals_answered_before(index)
 
     def write_text(self, relative: str, text: str) -> str:
         """Write a text file, as the batch writes it: the path it went to."""
@@ -3636,6 +3640,19 @@ def _left_out_before(index: Path) -> dict[str, dict[str, object]]:
     if not record.is_file():
         return {}
     return json.loads(record.read_text(encoding="utf-8")).get(LEFT_OUT, {})
+
+
+def _originals_answered_before(index: Path) -> dict[str, str]:
+    """Each Final query's table whose "original" answer a batch's record keeps, and the
+    Original it named (Toolbox 8.10, ticket 13); none the first time, or where none was
+    named."""
+    record = index / BATCH_RECORD
+    if not record.is_file():
+        return {}
+    read = json.loads(record.read_text(encoding="utf-8"))
+    finals = read.get(FINAL_QUERIES, {})
+    return {table: original for table, original in read.get("originals", {}).items()
+            if table in finals and original is not None}
 
 
 def _written_before(index: Path) -> dict[str, str]:
@@ -3737,7 +3754,7 @@ def _convert_batch(name: str, scripts: list[tuple[str, str]], query: Callable[[s
             skipped.append(f"{names[table]} ({failure})")
         elif _writes_to(ordered, table):
             made.append(names[table])
-            files.originals[names[table]] = _original_of(ordered, table)
+            files.originals[names[table]] = _batch_original(files, ordered, table, names[table])
         else:
             created_only.append(names[table])
     files.workbook_checks = _workbook_checks(files, scripts, dev, database)
@@ -3975,6 +3992,14 @@ def _refuse_a_finished_name(root: Path, name: str, call: str) -> None:
             f'project.remove_conversion("{name}"), which frees its name.',
             error=FileExistsError,
         )
+
+
+def _batch_original(files: _BatchFiles, ordered: list[converting.BatchStatement], table: str,
+                    dev: str) -> str | None:
+    """What a table the batch writes, `dev` in dev, is seeded from and compared with: the
+    original table; for a Final query's table, the Original an "original" answer named before,
+    which converting again keeps (ticket 13); or None, compared with its query."""
+    return _original_of(ordered, table) or files.originals_answered.get(dev)
 
 
 def _original_of(ordered: list[converting.BatchStatement], table: str) -> str | None:
@@ -4284,7 +4309,7 @@ def _convert_one_table(files: _BatchFiles, table: str, batch: str,
     proposed = _proposed_keys_of_write(built, partitions, list(columns), write[0])
     storage = _storage_from_create(table, ordered)
     workbook_notes = _record_workbook_parts(files, dev, pieces)
-    seed = _seed_proposal(query, _original_of(ordered, table), partitions, built)
+    seed = _seed_proposal(query, _batch_original(files, ordered, table, dev), partitions, built)
     _write_table_reference(files, dev, _untyped_as_string(columns), partitions, storage,
                            _guessed(columns), proposed=proposed,
                            tag_is_quoted=hive_read.tag_is_quoted,
@@ -5309,7 +5334,8 @@ def _leave_out_final_query(root: Path, batch: str, table: str) -> str:
         registry.mark_removed(kind, table, now)
     record["tables"] = [each for each in listed if each != table]
     record["seeded"] = [each for each in record.get("seeded", []) if each != table]
-    record.get("originals", {}).pop(table, None)
+    # An Original its "original" answer named comes back with the table.
+    left["original"] = record.get("originals", {}).pop(table, None)
     record.setdefault(LEFT_OUT, {})[table] = left
     _swap_final_query_lines(root, batch, record, table, MADE_FORM, LEFT_OUT_FORM)
     workflows.write_batch_record(root, batch, record)
@@ -5349,7 +5375,7 @@ def _make_final_query_again(root: Path, batch: str, table: str) -> str:
     record["tables"] = listed
     if left["seeded"]:
         record["seeded"] = [*record.get("seeded", []), table]
-    record.setdefault("originals", {})[table] = None
+    record.setdefault("originals", {})[table] = left.get("original")
     _swap_final_query_lines(root, batch, record, table, LEFT_OUT_FORM, MADE_FORM)
     workflows.write_batch_record(root, batch, record)
     _write_databases(root)
@@ -5375,6 +5401,170 @@ def _swap_final_query_lines(root: Path, batch: str, record: dict[str, object], t
     relative = index.relative_to(root).as_posix()
     if files.get(relative) == _hash(text.encode("utf-8")):
         files[relative] = _hash(swapped.encode("utf-8"))
+
+
+def _unmatched_original(table: str, answer: dict[str, object],
+                        finals: dict[str, str]) -> list[str]:
+    """A line naming one table's "original" answer where it can't be written (Toolbox 8.10,
+    ticket 13): for a table no Final query of `finals` made, or one that names no table."""
+    if decisions.ORIGINAL not in answer:
+        return []
+    original = answer[decisions.ORIGINAL]
+    if table not in finals:
+        return [f"{table}: original: {table} is made by no Final query, so it has no Original "
+                "to name: a table converted from a statement that writes a table is compared "
+                "with that table, and a query alone with its query"]
+    if original is not None and not _is_a_table_name(original):
+        return [f"{table}: original: give the table its Final query's rows are stored in, "
+                f"written as database.table, such as ops.job_history, or None, not "
+                f"{original!r}"]
+    return []
+
+
+def _originals_and_other_answers(
+        answers: dict[str, dict[str, object]],
+) -> tuple[dict[str, str | None], dict[str, dict[str, object]]]:
+    """A decisions cell's "original" answers, by table, and its other answers without them,
+    which are written into the Table references."""
+    originals = {table: answer[decisions.ORIGINAL] for table, answer in answers.items()
+                 if decisions.ORIGINAL in answer}
+    others = {}
+    for table, answer in answers.items():
+        others[table] = {kind: given for kind, given in answer.items()
+                         if kind != decisions.ORIGINAL}
+    return originals, others
+
+
+def _check_originals(call: str, root: Path, originals: dict[str, str | None],
+                     query: Callable[[str], pd.DataFrame] | None) -> None:
+    """Refuse, before anything is written, each Original an "original" answer names that its
+    Final query's table can't have: one whose DESCRIBE, through your query, fails, and one
+    whose columns differ from the Final query's, naming each difference."""
+    named = {table: original for table, original in originals.items() if original is not None}
+    if not named:
+        return
+    need_warehouse_call(call, "query", query, 'It reads the DESCRIBE of each Original an '
+                        '"original" answer names, to check it holds its Final query\'s '
+                        "columns.")
+    problems = []
+    for table, original in named.items():
+        try:
+            described = describe.describe_table(original, query, call).columns
+        # What the warehouse says of a table it can't describe is the refusal's to name.
+        except Exception as error:  # noqa: BLE001
+            problems.append(f"{table}: original: DESCRIBE {original} failed: "
+                            f"{_what_happened(str(error))}")
+            continue
+        problems += [f"{table}: original: {difference}"
+                     for difference in _columns_differing(root, table, original, described)]
+    if not problems:
+        return
+    refuse(
+        what=f"{call} wrote nothing: {counted(len(problems), 'problem')} with an Original the "
+        "decisions cell names:\n" + "\n".join(f"  {problem}" for problem in problems),
+        why="A Final query's Original is the table its rows are stored in outside its script: "
+        "its Seed copies every column of it by place, and the compare step reads it beside the "
+        "table, so it must exist, and hold the Final query's columns, in the same order.",
+        fix='Check the name, by sending DESCRIBE with it yourself, and answer "original" with '
+        'the table that stores the Final query\'s rows; or leave "original" out, and the table '
+        "is compared with its query.",
+        error=ValueError,
+    )
+
+
+def _columns_differing(root: Path, table: str, original: str,
+                       described: dict[str, str]) -> list[str]:
+    """Each way the columns of `original`, as its DESCRIBE gives them, differ from those of
+    the Final query's table `table`: a column one has and the other lacks, a type of another
+    family, as bigint and string are, and, with the same columns, another order. A column
+    whose type was guessed, which is open still, is no difference."""
+    text = REFERENCE.path(root, table_stem(table)).read_text(encoding="utf-8")
+    ours = {column.lower(): kind for column, kind in _reference_types(root)[table].items()}
+    theirs = {column.lower(): kind for column, kind in described.items()}
+    lacked = [column for column in ours if column not in theirs]
+    added = [column for column in theirs if column not in ours]
+    differences = []
+    if lacked:
+        differences.append(f"{original} lacks {in_words(lacked)}, which its Final query gives")
+    if added:
+        differences.append(f"{original} has {in_words(added)}, which its Final query doesn't "
+                           "give")
+    # A column written "string" as a guess, an open Decision its "types" answer decides.
+    guessed = {decision.subject.lower() for decision in decisions.open_decisions(
+        text, table, (decisions.GUESSED_TYPE,))}
+    for column, kind in ours.items():
+        if (column in theirs and column not in guessed
+                and _types_differ(kind, theirs[column])):
+            differences.append(f"{column} is {kind} in its Final query and {theirs[column]} in "
+                               f"{original}")
+    if not lacked and not added and list(ours) != list(theirs):
+        differences.append(f"{original} holds them in another order: {', '.join(theirs)}, "
+                           f"where its Final query gives {', '.join(ours)}, and its Seed "
+                           "copies each column by its place")
+    return differences
+
+
+def _types_differ(ours: str, theirs: str) -> bool:
+    """Whether two Hive types differ for a Seed's copy: by family, as bigint and string do, or,
+    where neither has one, as array<string> hasn't, by name."""
+    if type_family(ours) is None and type_family(theirs) is None:
+        return ours.strip().lower() != theirs.strip().lower()
+    return type_family(ours) != type_family(theirs)
+
+
+def _write_originals(root: Path, originals: dict[str, str | None]
+                     ) -> tuple[list[str], list[str]]:
+    """Write each "original" of `originals`, by its Final query's table, into its batch's
+    record, where the Seed and the compare step read every Original, and its SEED's proposal
+    again where it is still a proposal; the lines of the report saying each, and what the
+    Admin log keeps of each change."""
+    finals = _final_query_batches(root)
+    lines, logged = [], []
+    for table, original in originals.items():
+        record = workflows.batch_record(root, finals[table])
+        recorded = workflows.batch_record_path(root, finals[table]).relative_to(root)
+        if record.get("originals", {}).get(table) == original:
+            lines.append(f"{table}: original: {original}, as {recorded.as_posix()} records it "
+                         "already.")
+            continue
+        record.setdefault("originals", {})[table] = original
+        workflows.write_batch_record(root, finals[table], record)
+        lines.append(_original_answered_line(table, original))
+        logged.append(f"recorded {original} as the Original of {table} in "
+                      f"{recorded.as_posix()}")
+        lines += _write_seed_proposed_again(root, table, original)
+    return lines, logged
+
+
+def _original_answered_line(table: str, original: str | None) -> str:
+    """What write_decisions says of a Final query's table whose "original" answer it wrote."""
+    if original is None:
+        return (f"{table}: original: None: it has no Original now, so the compare step "
+                "compares it with its query.")
+    return (f"{table}: original: {original} is its Original now: the write step's Seed copies "
+            f"it while {table} holds no rows, and the compare step compares {table} with it.")
+
+
+def _write_seed_proposed_again(root: Path, table: str, original: str | None) -> list[str]:
+    """Write again the SEED line of a Final query's table whose Original an answer changed,
+    where it is still a proposal, made and marked # proposed, and the table has no Partitions,
+    as a Final query's hasn't: its Original copied whole, or, with none, one month of its own
+    write; the line saying so. An answered SEED is kept."""
+    path = REFERENCE.path(root, table_stem(table))
+    text = path.read_text(encoding="utf-8")
+    line = decisions.seed_line(text)
+    found = None if line is None else decisions.SEED_LINE.match(line)
+    if (found is None or found["what"] is None or not found["what"].startswith("proposed")
+            or "TODO:" in line or decisions.partition_columns(text)):
+        return []
+    sources = [] if original is None else [original]
+    proposed = decisions.seed_block(*seeding.proposed_seed(None, sources, [],
+                                                           original is not None))[-1]
+    if proposed == line:
+        return []
+    path.write_text(text.replace(line, proposed, 1), encoding="utf-8")
+    return [f"{table}: seed: proposed again in {REFERENCE.shown(table_stem(table))}, as its "
+            f"Original changed: {proposed}"]
 
 
 def _scripts_where(scripts: list[tuple[str, str]], read_from: dict[str, str],
@@ -5849,18 +6039,31 @@ def write_decisions(answers: dict[str, dict[str, object]],
     left out, its other answers are set aside, written once "keep": True makes it again and
     the step runs again.
 
+    A Final query's rows are stored outside its script, in a table no statement of the script
+    names, so its table has no Original until you name one (ticket 13): "original":
+    "ops.job_history" names the table they are stored in, read through your query by its
+    DESCRIBE, which must hold the Final query's columns, in the same order, each a number,
+    text or date where the Final query's is, as bigint and int both are numbers. It is written
+    into its batch's record, admin/workflows/convert/<name>/written.json, where every Original
+    is: the write step's Seed copies it, while the table holds no rows, in place of running
+    its write as of each past day, and the compare step compares the table with it, not with
+    its query. A SEED still as proposed is proposed again, as its Original is copied whole.
+    Answering again changes it; "original": None takes it away, so the table is compared with
+    its query again. With no answer, none is named: it blocks nothing.
+
     Nothing is written if any answer matches no Decision: a table with no Table reference, a
     kind other than location, key, types, tags, name, sources, pivot_filters, kind, write,
-    seed and keep, a "keep" for a table no Final query made or one that is neither True nor
-    False, a "types", "tags", "sources", "pivot_filters" or "seed" that isn't a dict, a seed
-    limit on a column that isn't a partition column, a column the table doesn't have, a tag its
-    TAGS doesn't hold, a name it can't take, as one another table has, or once it is created in
-    dev, a Pivot filter it doesn't have or an answer its Hive can't take, as "tables" for
-    a value filter, a "kind" for a table with no KIND line, one that is no kind, or
-    "proposed" where none was, or a "write" for a Rebuilt table or one with no WRITE line,
-    one that is no write, "proposed" where none was, or "replace_partition" for a table with
-    no Partition. The refusal names each
-    one, and the name it may have meant, as in
+    seed, keep and original, a "keep" for a table no Final query made or one that is neither
+    True nor False, an "original" for a table no Final query made, one that is no table's
+    name, one whose DESCRIBE fails, or one whose columns differ from the Final query's, each
+    difference named, a "types", "tags", "sources", "pivot_filters" or "seed" that isn't a
+    dict, a seed limit on a column that isn't a partition column, a column the table doesn't
+    have, a tag its TAGS doesn't hold, a name it can't take, as one another table has, or
+    once it is created in dev, a Pivot filter it doesn't have or an answer its Hive can't
+    take, as "tables" for a value filter, a "kind" for a table with no KIND line, one that is
+    no kind, or "proposed" where none was, or a "write" for a Rebuilt table or one with no
+    WRITE line, one that is no write, "proposed" where none was, or "replace_partition" for a
+    table with no Partition. The refusal names each one, and the name it may have meant, as in
     "ops.job_runs: 'keys' is no kind of answer; ...; did you mean key?".
 
     DECISIONS["all_tables"] answers for every table the Workflow's notebook names, which
@@ -5883,12 +6086,7 @@ def write_decisions(answers: dict[str, dict[str, object]],
     frame = callers_frame()
     call = "project.write_decisions(...)"
     root = _project_root(call)
-    _refuse_answers_not_by_table(call, answers)
-    if isinstance(tables, str):
-        tables = [tables]
-    _refuse_all_tables_with_no_tables(call, answers, tables)
-    keeps, answers, tables = _keeps_and_other_answers(root, answers, tables or [])
-    _refuse_answers_matching_nothing(call, root, answers, tables, keeps)
+    keeps, originals, answers, tables = _answers_checked(call, root, answers, tables, query)
     lines, keeps_logged = _write_keeps(root, keeps)
     lines += _add_references_for(call, root, _sources_given(answers), query, frame)
     named = [table for table in answers if table != decisions.ALL_TABLES]
@@ -5927,8 +6125,31 @@ def write_decisions(answers: dict[str, dict[str, object]],
     lines += _all_tables_report_lines(answers, before, written)
     if keys_written:
         lines += _take_out_needless_many_matches(root)
-    _log(root, call, [*named, *keeps], [*files, *keeps_logged], frame)
+    originals_lines, originals_logged = _write_originals(root, originals)
+    lines += originals_lines
+    _log(root, call, [*named, *keeps, *originals],
+         [*files, *keeps_logged, *originals_logged], frame)
     return ProjectReport(lines or ["Wrote no answer: the decisions cell answers no table."])
+
+
+def _answers_checked(call: str, root: Path, answers: dict[str, dict[str, object]],
+                     tables: str | list[str] | None,
+                     query: Callable[[str], pd.DataFrame] | None
+                     ) -> tuple[dict[str, object], dict[str, str | None],
+                                dict[str, dict[str, object]], list[str]]:
+    """A decisions cell, checked before write_decisions writes anything, each refusal in turn:
+    its "keep" answers, by table; its "original" answers, each Original's DESCRIBE read
+    through your query; its other answers; and the tables `tables` names. Each table a "keep"
+    leaves out, or left out already, is set aside from the last two."""
+    _refuse_answers_not_by_table(call, answers)
+    if isinstance(tables, str):
+        tables = [tables]
+    _refuse_all_tables_with_no_tables(call, answers, tables)
+    keeps, answers, tables = _keeps_and_other_answers(root, answers, tables or [])
+    _refuse_answers_matching_nothing(call, root, answers, tables, keeps)
+    originals, answers = _originals_and_other_answers(answers)
+    _check_originals(call, root, originals, query)
+    return keeps, originals, answers, tables
 
 
 def _write_answered_into_logic(root: Path, table: str, text: str) -> list[str]:
@@ -6203,10 +6424,12 @@ def _refuse_answers_matching_nothing(call: str, root: Path,
     """Refuse, before anything is written, a decisions cell holding an answer that matches no
     Decision of the Project's tables: a table with no Table reference, among them one of
     `tables`, a kind of answer the cell doesn't take, a column the table doesn't have, or a tag
-    it doesn't hold, or, under "all_tables", that no table of `tables` holds; and a "keep" of
-    `keeps` for a table no Final query made, or one that is neither True nor False; each
-    named, with the nearest name where there is one."""
+    it doesn't hold, or, under "all_tables", that no table of `tables` holds; a "keep" of
+    `keeps` for a table no Final query made, or one that is neither True nor False; and an
+    "original" for a table no Final query made, or one that names no table; each named, with
+    the nearest name where there is one."""
     problems = _unmatched_keeps(root, keeps)
+    finals = _final_query_batches(root)
     references = {path.stem: path for path in table_references(root)}
     names = [REFERENCE.name_of(stem) for stem in references]
     # Each table's columns by its Table reference's file name, as `references` is keyed.
@@ -6228,6 +6451,7 @@ def _refuse_answers_matching_nothing(call: str, root: Path,
         problems += _unmatched_answers(table, answer, texts[table],
                                        types_by_stem.get(path.stem, {}))
         problems += _unmatched_workbook_answers(root, table, answer, texts[table])
+        problems += _unmatched_original(table, answer, finals)
     if decisions.ALL_TABLES in answers:
         for table in tables:
             if table_stem(table) in references:
@@ -6413,7 +6637,7 @@ def _months_problems(said: str, limits: dict[str, object]) -> list[str]:
 def _unmatched_kinds(table: str, answer: dict[str, object]) -> list[str]:
     """A line naming each kind of answer the decisions cell doesn't take, and each "types",
     "tags" or "seed" that isn't a dict, in one table's answer."""
-    kinds = [*decisions.ANSWERS.values(), decisions.KEEP]
+    kinds = [*decisions.ANSWERS.values(), decisions.KEEP, decisions.ORIGINAL]
     problems = [f"{table}: {name!r} is no kind of answer; the decisions cell answers "
                 f"{in_words(kinds)}{_nearest(name, kinds)}"
                 for name in answer if name not in kinds]

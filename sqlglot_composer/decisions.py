@@ -217,6 +217,11 @@ SEED = "seed"
 # query, or keeps it (Toolbox 8.10, ticket 11): False leaves it out, True keeps it. Never open,
 # as a table no answer leaves out is kept, it is written into the batch's record, not a line.
 KEEP = "keep"
+# The decisions cell's answer that names the Original of a Final query's table, the table its
+# rows are stored in outside its script, such as "ops.job_history" (Toolbox 8.10, ticket 13),
+# or None for none. Never open, and none is proposed: it is written into the batch's record,
+# where every Original is, not a line.
+ORIGINAL = "original"
 ALL_TABLES_ANSWERS = (ANSWERS[KEY], SEED, ANSWERS[TAG], ANSWERS[TABLE_KIND],
                       ANSWERS[TABLE_WRITE])
 # What a line still to decide holds.

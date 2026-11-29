@@ -1,6 +1,7 @@
 """A Final query becomes a Saved table (Toolbox 8.10, ticket 11): a script's last query,
 after the statements that write the tables it reads, converted through the convert Workflow on
-its stand-in warehouse, the Example database."""
+its stand-in warehouse, the Example database. And its Original, named by the user (ticket 13),
+on the stand-in warehouse that keeps what each write gives it, which holds the outside table."""
 
 from __future__ import annotations
 
@@ -15,6 +16,7 @@ from pathlib import Path
 import pandas as pd
 import pytest
 from conftest import forget_the_projects_modules, toolbox_module
+from workflow_warehouse import Warehouse
 
 import example_database
 from sqlglot_composer import project, set_admin_log, to_hive
@@ -270,3 +272,137 @@ def test_keep_true_once_its_moved_files_are_gone_says_to_convert_again(started: 
     record = json.loads((started / "admin" / "workflows" / "convert" / "fails" /
                          "written.json").read_text(encoding="utf-8"))
     assert "left_out" not in record
+
+
+# --- Its Original, named by the user: {"original": "ops.job_history"} (ticket 13) ------------
+
+# The tables the system that runs STAGED adds its rows to, as the stand-in warehouse holds
+# them: one with the Final query's columns, a second like it, and one whose columns differ.
+OUTSIDE_TABLES = """\
+CREATE TABLE ops.job_history (job_id BIGINT, failures BIGINT);
+CREATE TABLE ops.job_history_old (job_id BIGINT, failures BIGINT);
+CREATE TABLE ops.job_tallies (failures STRING, job_id BIGINT, dt STRING);
+CREATE TABLE ops.job_order (failures BIGINT, job_id BIGINT);
+"""
+
+
+@pytest.fixture
+def warehouse(started: Path) -> Warehouse:
+    """The stand-in warehouse, holding OUTSIDE_TABLES, with STAGED converted through it."""
+    held = Warehouse(database="ops")
+    held.execute(OUTSIDE_TABLES)
+    (started / "fails.hql").write_text(STAGED, encoding="utf-8")
+    project.convert("fails", files=["fails.hql"], query=held.query, database="ops")
+    return held
+
+
+def original_answered(warehouse: Warehouse, original: object) -> str:
+    """Answer FINAL's Original in the decisions cell, and write it in: the report."""
+    return repr(project.write_decisions({FINAL: {"original": original}},
+                                        tables=project.batch_tables("fails"),
+                                        query=warehouse.query))
+
+
+def recorded_original(root: Path) -> object:
+    record = json.loads((root / "admin" / "workflows" / "convert" / "fails" /
+                         "written.json").read_text(encoding="utf-8"))
+    return record["originals"][FINAL]
+
+
+def test_its_original_answered_is_recorded_for_its_seed_and_compare(
+        started: Path, warehouse: Warehouse) -> None:
+    assert recorded_original(started) is None
+    report = original_answered(warehouse, "ops.job_history")
+    assert f"{FINAL}: original: ops.job_history" in report
+    assert recorded_original(started) == "ops.job_history"
+    seeding = toolbox_module("seeding")
+    assert seeding.source_to_copy(started, FINAL)[0] == "ops.job_history"
+
+
+def test_its_original_answered_again_changes_it_and_none_forgets_it(
+        started: Path, warehouse: Warehouse) -> None:
+    reference = started / "references" / "mart_dev__fails.py"
+    original_answered(warehouse, "ops.job_history")
+    original_answered(warehouse, "ops.job_history_old")
+    assert recorded_original(started) == "ops.job_history_old"
+    assert "every row of ops.job_history_old" in reference.read_text(encoding="utf-8")
+    # None: no Original again, compared with its query, its SEED proposed as before.
+    report = original_answered(warehouse, None)
+    assert "compares it with its query" in report
+    assert recorded_original(started) is None
+    assert ("SEED = {\"months\": 1}  # proposed: no Partitions, no Original"
+            in reference.read_text(encoding="utf-8"))
+
+
+def test_its_original_is_kept_when_the_batch_is_converted_again(
+        started: Path, warehouse: Warehouse) -> None:
+    original_answered(warehouse, "ops.job_history")
+    project.convert("fails", files=["fails.hql"], query=warehouse.query, database="ops")
+    assert recorded_original(started) == "ops.job_history"
+
+
+def test_its_original_is_kept_while_keep_false_leaves_it_out(
+        started: Path, warehouse: Warehouse) -> None:
+    original_answered(warehouse, "ops.job_history")
+    for keep in (False, True):
+        project.write_decisions({FINAL: {"keep": keep}}, query=warehouse.query)
+    assert recorded_original(started) == "ops.job_history"
+
+
+def test_an_answered_seed_is_kept_when_its_original_is_answered(
+        started: Path, warehouse: Warehouse) -> None:
+    reference = started / "references" / "mart_dev__fails.py"
+    project.write_decisions({FINAL: {"seed": {"months": 2}}}, query=warehouse.query)
+    original_answered(warehouse, "ops.job_history")
+    assert '\nSEED = {"months": 2}\n' in reference.read_text(encoding="utf-8")
+
+
+def test_an_original_that_doesnt_exist_is_refused(started: Path,
+                                                  warehouse: Warehouse) -> None:
+    with pytest.raises(ValueError, match=r"(?s)wrote nothing.*original: DESCRIBE "
+                       r"ops\.job_hist failed"):
+        original_answered(warehouse, "ops.job_hist")
+    assert recorded_original(started) is None
+
+
+def test_an_original_whose_columns_differ_is_refused_naming_each_difference(
+        started: Path, warehouse: Warehouse) -> None:
+    with pytest.raises(ValueError) as refused:
+        original_answered(warehouse, "ops.job_tallies")
+    said = " ".join(str(refused.value).split())
+    assert "ops.job_tallies has dt, which its Final query doesn't give" in said
+    assert "failures is bigint in its Final query and string in ops.job_tallies" in said
+    assert recorded_original(started) is None
+
+
+def test_an_original_whose_columns_are_in_another_order_is_refused(
+        started: Path, warehouse: Warehouse) -> None:
+    with pytest.raises(ValueError) as refused:
+        original_answered(warehouse, "ops.job_order")
+    said = " ".join(str(refused.value).split())
+    assert "in another order: failures, job_id, where its Final query gives job_id, " \
+           "failures" in said
+
+
+def test_an_original_that_lacks_a_column_is_refused(started: Path) -> None:
+    held = Warehouse(database="ops")
+    held.execute("CREATE TABLE ops.job_counts (job_id BIGINT);")
+    (started / "fails.hql").write_text(STAGED, encoding="utf-8")
+    project.convert("fails", files=["fails.hql"], query=held.query, database="ops")
+    with pytest.raises(ValueError) as refused:
+        original_answered(held, "ops.job_counts")
+    assert "ops.job_counts lacks failures" in " ".join(str(refused.value).split())
+
+
+def test_an_original_for_a_table_no_final_query_made_is_refused(started: Path) -> None:
+    convert(started, "fails", {"fails.hql": FAILS})
+    written = f"{DEV}.job_fails_ops_reports"
+    with pytest.raises(ValueError, match=r"(?s)original: .*no Final query"):
+        project.write_decisions({written: {"original": "ops.jobs"}},
+                                query=example_database.query)
+
+
+def test_an_original_that_is_no_tables_name_is_refused(started: Path,
+                                                      warehouse: Warehouse) -> None:
+    with pytest.raises(ValueError, match=r"original: .*database\.table"):
+        original_answered(warehouse, ["ops.job_history"])

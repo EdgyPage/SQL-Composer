@@ -701,6 +701,86 @@ def test_convert_proposes_an_append_and_the_user_answers_a_new_rows_write(
     assert started.warehouse.rows_of(table).values.tolist() == original.values.tolist()
 
 
+# A Final query's Original (Toolbox 8.10, ticket 13): a long script ending in a SELECT, whose
+# rows the system that runs it adds to ops.job_history, a table no statement of it names.
+# Its Staging table is folded into the Final query, as the script drops it.
+FINAL_QUERY_SCRIPT = """\
+CREATE TABLE ops_reports.failed_runs AS
+SELECT r.run_id, r.job_id FROM ops.job_runs r WHERE r.status = 'FAILED';
+SELECT f.job_id, COUNT(*) AS failures FROM ops_reports.failed_runs f
+GROUP BY f.job_id;
+DROP TABLE ops_reports.failed_runs;
+"""
+# ops.job_history as that system left it: today's rows, which the Final query gives, and a row
+# from an earlier run, which no write of today gives.
+JOB_HISTORY = """\
+CREATE TABLE ops.job_history (job_id BIGINT, failures BIGINT);
+INSERT INTO TABLE ops.job_history
+SELECT f.job_id, COUNT(*) AS failures
+FROM (SELECT r.run_id, r.job_id FROM ops.job_runs r WHERE r.status = 'FAILED') f
+GROUP BY f.job_id;
+INSERT INTO TABLE ops.job_history SELECT 99 AS job_id, 7 AS failures FROM ops.jobs j
+WHERE j.job_id = 1;
+"""
+FINAL_TABLE = "mart_dev.fails"
+
+
+def _converted_final_query(started: Started) -> Journey:
+    """The convert journey of FINAL_QUERY_SCRIPT, run to its decision step."""
+    journey = started.journey("convert")
+    journey.save_by_hand(journey.folder / "fails.hql", FINAL_QUERY_SCRIPT)
+    journey.type_names(NAME="fails", FILES=["fails.hql"], DATABASE="ops")
+    assert "2. Answer each table's open Decisions" in journey.run_workflow()
+    return journey
+
+
+def _final_querys_end(journey: Journey) -> str:
+    """The convert journey run to its end, its New-rows write giving the Warning a table with
+    no Partition gives: what it reports."""
+    with pytest.warns(UserWarning, match=r"only_new_rows=True\) reads every row"):
+        said = journey.run_workflow()
+    assert "convert, fails: every step is done." in said
+    return said
+
+
+def test_a_final_query_with_its_original_is_seeded_from_it_and_compared_with_it(
+        started: Started) -> None:
+    started.warehouse.execute(JOB_HISTORY)
+    journey = _converted_final_query(started)
+    journey.type_names(DECISIONS={FINAL_TABLE: {"kind": "proposed",
+                                                "original": "ops.job_history"}})
+    _final_querys_end(journey)
+    # Its Seed copied every row of its Original, the earlier run's among them; its New-rows
+    # write, sent after, added none of today's again.
+    assert ("INSERT OVERWRITE TABLE mart_dev.fails SELECT * FROM ops.job_history"
+            in started.warehouse.executed)
+    held = started.warehouse.rows_of("ops.job_history").values.tolist()
+    assert len(held) == 3 and [99, 7] in held
+    assert sorted(started.warehouse.rows_of(FINAL_TABLE).values.tolist()) == sorted(held)
+    # Compared with its Original, not its query.
+    compared = (started.root / "tables" / _stem(FINAL_TABLE) / "conversion" /
+                "compare.md").read_text(encoding="utf-8")
+    assert "# mart_dev.fails against ops.job_history" in compared
+    assert "give the same rows: 3 rows each" in compared
+    # Its SEED's proposal says what its Seed copies now.
+    assert ("SEED = {}  # proposed: no Partitions: its Seed copies every row of "
+            "ops.job_history") in _reference(started.root, FINAL_TABLE).read_text(
+                encoding="utf-8")
+
+
+def test_a_final_query_with_no_original_is_compared_with_its_query(started: Started) -> None:
+    started.warehouse.execute(JOB_HISTORY)
+    journey = _converted_final_query(started)
+    sent = len(started.warehouse.executed)
+    journey.type_names(DECISIONS={FINAL_TABLE: {"kind": "proposed"}})
+    _final_querys_end(journey)
+    assert not any("ops.job_history" in hive for hive in started.warehouse.executed[sent:])
+    assert len(started.warehouse.rows_of(FINAL_TABLE)) == 2
+    compared = (started.root / "tables" / _stem(FINAL_TABLE) / "conversion" /
+                "compare.md").read_text(encoding="utf-8")
+    assert "# mart_dev.fails against its query" in compared
+
+
 def test_the_runner_waits_on_a_kind_nothing_was_proposed_for(started: Started) -> None:
     # ONE_SCRIPT fills dt from its rows' own values, PARTITION (dt): it may replace every
     # Partition or only some, which only the user knows.

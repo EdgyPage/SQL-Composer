@@ -20215,6 +20215,8 @@ project.run_workflow(&quot;convert&quot;, query=query, execute=execute)</pre>
 # INSERT_INTO of its write(); &quot;proposed&quot; accepts the one proposed.
 # In convert&#x27;s notebook, &quot;keep&quot;: False leaves out the table made from a script&#x27;s Final
 # query, its last query, and lists that query as Hive; &quot;keep&quot;: True makes it again.
+# &quot;original&quot;, such as &quot;ops.job_history&quot;, names the table outside the script that
+# stores that query&#x27;s rows, which its Seed copies and its compare reads; None, none.
 # A tag may be answered with a Run value&#x27;s function of your Project&#x27;s, imported above
 # DECISIONS, such as &quot;PERIOD_END&quot;: period_end. For a table&#x27;s latest Partition, write
 # project.new_run_value(&quot;period_end&quot;, latest_partition=&quot;ops.job_runs.dt&quot;,
@@ -20322,6 +20324,8 @@ project.run_workflow(&quot;promote&quot;, query=query, execute=execute)</pre>
 # INSERT_INTO of its write(); &quot;proposed&quot; accepts the one proposed.
 # In convert&#x27;s notebook, &quot;keep&quot;: False leaves out the table made from a script&#x27;s Final
 # query, its last query, and lists that query as Hive; &quot;keep&quot;: True makes it again.
+# &quot;original&quot;, such as &quot;ops.job_history&quot;, names the table outside the script that
+# stores that query&#x27;s rows, which its Seed copies and its compare reads; None, none.
 # A tag may be answered with a Run value&#x27;s function of your Project&#x27;s, imported above
 # DECISIONS, such as &quot;PERIOD_END&quot;: period_end. For a table&#x27;s latest Partition, write
 # project.new_run_value(&quot;period_end&quot;, latest_partition=&quot;ops.job_runs.dt&quot;,
@@ -20438,6 +20442,8 @@ project.run_workflow(&quot;new_table&quot;, query=query, execute=execute)</pre>
 # INSERT_INTO of its write(); &quot;proposed&quot; accepts the one proposed.
 # In convert&#x27;s notebook, &quot;keep&quot;: False leaves out the table made from a script&#x27;s Final
 # query, its last query, and lists that query as Hive; &quot;keep&quot;: True makes it again.
+# &quot;original&quot;, such as &quot;ops.job_history&quot;, names the table outside the script that
+# stores that query&#x27;s rows, which its Seed copies and its compare reads; None, none.
 # A tag may be answered with a Run value&#x27;s function of your Project&#x27;s, imported above
 # DECISIONS, such as &quot;PERIOD_END&quot;: period_end. For a table&#x27;s latest Partition, write
 # project.new_run_value(&quot;period_end&quot;, latest_partition=&quot;ops.job_runs.dt&quot;,
@@ -20538,6 +20544,8 @@ project.run_workflow(&quot;references&quot;, query=query, execute=execute)</pre>
 # INSERT_INTO of its write(); &quot;proposed&quot; accepts the one proposed.
 # In convert&#x27;s notebook, &quot;keep&quot;: False leaves out the table made from a script&#x27;s Final
 # query, its last query, and lists that query as Hive; &quot;keep&quot;: True makes it again.
+# &quot;original&quot;, such as &quot;ops.job_history&quot;, names the table outside the script that
+# stores that query&#x27;s rows, which its Seed copies and its compare reads; None, none.
 # A tag may be answered with a Run value&#x27;s function of your Project&#x27;s, imported above
 # DECISIONS, such as &quot;PERIOD_END&quot;: period_end. For a table&#x27;s latest Partition, write
 # project.new_run_value(&quot;period_end&quot;, latest_partition=&quot;ops.job_runs.dt&quot;,

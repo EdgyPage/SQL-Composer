@@ -239,6 +239,8 @@ Its decisions cell, under that, where you answer each open Decision:
     # INSERT_INTO of its write(); "proposed" accepts the one proposed.
     # In convert's notebook, "keep": False leaves out the table made from a script's Final
     # query, its last query, and lists that query as Hive; "keep": True makes it again.
+    # "original", such as "ops.job_history", names the table outside the script that
+    # stores that query's rows, which its Seed copies and its compare reads; None, none.
     # A tag may be answered with a Run value's function of your Project's, imported above
     # DECISIONS, such as "PERIOD_END": period_end. For a table's latest Partition, write
     # project.new_run_value("period_end", latest_partition="ops.job_runs.dt",
@@ -377,6 +379,8 @@ Its decisions cell, under that, where you answer each open Decision:
     # INSERT_INTO of its write(); "proposed" accepts the one proposed.
     # In convert's notebook, "keep": False leaves out the table made from a script's Final
     # query, its last query, and lists that query as Hive; "keep": True makes it again.
+    # "original", such as "ops.job_history", names the table outside the script that
+    # stores that query's rows, which its Seed copies and its compare reads; None, none.
     # A tag may be answered with a Run value's function of your Project's, imported above
     # DECISIONS, such as "PERIOD_END": period_end. For a table's latest Partition, write
     # project.new_run_value("period_end", latest_partition="ops.job_runs.dt",
@@ -528,6 +532,8 @@ Its decisions cell, under that, where you answer each open Decision:
     # INSERT_INTO of its write(); "proposed" accepts the one proposed.
     # In convert's notebook, "keep": False leaves out the table made from a script's Final
     # query, its last query, and lists that query as Hive; "keep": True makes it again.
+    # "original", such as "ops.job_history", names the table outside the script that
+    # stores that query's rows, which its Seed copies and its compare reads; None, none.
     # A tag may be answered with a Run value's function of your Project's, imported above
     # DECISIONS, such as "PERIOD_END": period_end. For a table's latest Partition, write
     # project.new_run_value("period_end", latest_partition="ops.job_runs.dt",
@@ -667,6 +673,8 @@ Its decisions cell, under that, where you answer each open Decision:
     # INSERT_INTO of its write(); "proposed" accepts the one proposed.
     # In convert's notebook, "keep": False leaves out the table made from a script's Final
     # query, its last query, and lists that query as Hive; "keep": True makes it again.
+    # "original", such as "ops.job_history", names the table outside the script that
+    # stores that query's rows, which its Seed copies and its compare reads; None, none.
     # A tag may be answered with a Run value's function of your Project's, imported above
     # DECISIONS, such as "PERIOD_END": period_end. For a table's latest Partition, write
     # project.new_run_value("period_end", latest_partition="ops.job_runs.dt",
