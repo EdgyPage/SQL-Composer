@@ -664,6 +664,43 @@ def test_convert_proposes_each_tables_kind_and_the_user_accepts_both(started: St
     assert _kind_of(started.root, totals) == "rebuilt"
 
 
+# A daily append, as the systems a Final query's rows go to make one (Toolbox 8.10, ticket 12):
+# sent again for the same day, as a rerun is, it adds that day's rows twice.
+DAILY_STATUSES = """CREATE TABLE IF NOT EXISTS mart.run_statuses (job_id BIGINT, status STRING)
+PARTITIONED BY (dt STRING);
+INSERT INTO TABLE mart.run_statuses PARTITION (dt = '2026-09-24')
+SELECT r.job_id, r.status FROM ops.job_runs r WHERE r.dt = '2026-09-24';
+"""
+
+
+def test_convert_proposes_an_append_and_the_user_answers_a_new_rows_write(
+        started: Started) -> None:
+    started.warehouse.execute(DAILY_STATUSES)
+    journey = started.journey("convert")
+    journey.save_by_hand(journey.folder / "statuses.hql", DAILY_STATUSES)
+    journey.type_names(NAME="statuses", FILES=["statuses.hql"], DATABASE="ops")
+    said = journey.run_workflow()
+    table = "mart_dev.run_statuses_mart"
+    assert "2. Answer each table's open Decisions" in said  # its Key, which none names
+    assert ('WRITE = "append"  # proposed append: its INSERT INTO adds every row it gives'
+            in _reference(started.root, table).read_text(encoding="utf-8"))
+    # The user answers new_rows over the append proposed, before the first write.
+    journey.type_names(DECISIONS={table: {"kind": "proposed", "write": "new_rows",
+                                          "key": ["job_id", "status", "dt"]}})
+    assert "convert, statuses: every step is done." in journey.run_workflow()
+    logic = repr(notebooks.read_cells(_notebook(started.root, table)))
+    assert ('INSERT_INTO(run_statuses_mart, partition={"dt": "2026-09-24"}, '
+            "only_new_rows=True)") in logic
+    # Its Seed copied the Original's 2026-09-24 as it is, job 1's two successes that day
+    # among them, so its write, sent after, added none of that day's rows again, where an
+    # append would have added each a second time.
+    assert any("LEFT JOIN" in hive and f"INSERT INTO {table}" in hive
+               for hive in started.warehouse.executed)
+    original = started.warehouse.rows_of("mart.run_statuses")
+    assert len(original) == 4
+    assert started.warehouse.rows_of(table).values.tolist() == original.values.tolist()
+
+
 def test_the_runner_waits_on_a_kind_nothing_was_proposed_for(started: Started) -> None:
     # ONE_SCRIPT fills dt from its rows' own values, PARTITION (dt): it may replace every
     # Partition or only some, which only the user knows.
@@ -1329,6 +1366,35 @@ def test_new_table_then_change_it_through_the_runner(started: Started) -> None:
     change.run_to(3)
     assert "change_a_saved_table: every step is done." in change.run_workflow()
     assert "2026-09-24" not in set(started.warehouse.rows_of(table)["dt"])
+
+
+def test_new_table_answered_a_new_rows_write_adds_nothing_written_again(
+        started: Started) -> None:
+    # Toolbox 8.10, ticket 12: the Template's write fills dt from its rows, replacing each
+    # Partition they land in, as its WRITE proposes; answered "new_rows", write() is a New-rows
+    # write, and a second write of the same rows adds none.
+    table = "mart_dev.daily_runs"
+    _run_references(started, "ops.job_runs", ["run_id"])
+    journey = started.journey("new_table")
+    journey.type_names(TABLES=[table])
+    journey.run_to(1)
+    journey.make_by_hand("fill in the logic's <...>", _edit_notebook,
+                         _notebook(started.root, table), _fill_daily_runs_logic, "# logic")
+    journey.run_to(4)
+    assert ('WRITE = "replace_partition"  # proposed replace_partition: its INSERT OVERWRITE '
+            "replaces each Partition it writes, keeping the others") in repr(project.check())
+    journey.paste_decisions({table: {"kind": "history"}})
+    journey.run_to()
+    written = len(started.warehouse.rows_of(table))
+    assert written > 0
+    # Answered again, steps 5 and 7 run again: the answer is written into write(), which
+    # adds only the rows the table doesn't hold, none of them.
+    journey.type_names(DECISIONS={table: {"write": "new_rows"}})
+    journey.run_to(7, again=(5, 7))
+    logic = notebooks.read_cells(_notebook(started.root, table))
+    assert "INSERT_INTO(daily_runs, only_new_rows=True)" in repr(logic)
+    assert "LEFT JOIN" in started.warehouse.executed[-1]
+    assert len(started.warehouse.rows_of(table)) == written
 
 
 JOB_COUNTS = ("SELECT r.job_id, COUNT(*) AS runs FROM ops.job_runs r "

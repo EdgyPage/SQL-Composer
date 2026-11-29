@@ -20,6 +20,10 @@ open while it holds a `TODO:` or a `<...>`, or, for `location=`, while it is Non
 - kind: its `KIND = ...` line, whether it is a Rebuilt table, which each write replaces whole,
   or a History table, which each write adds to and so needs a Seed (Toolbox 8.10), proposed
   from its write where the write says, open until an answer accepts or changes it;
+- write: its `WRITE = ...` line, how each write of a History table adds its rows (Toolbox
+  8.10, ticket 12): "append", every row it gives; "replace_partition", replacing each Partition
+  its rows land in; or "new_rows", a New-rows write, only the rows the table doesn't hold yet;
+  proposed from its write, open until an answer accepts or changes it; a Rebuilt table has none;
 - seed limit: its `SEED = {...}` line, which of a History table's past rows its Seed loads
   (Toolbox 8.10): `{"months": 1}` proposed where a partition column holds dates alone, made
   and marked `# proposed`, else open; a Rebuilt table has none;
@@ -39,7 +43,7 @@ change it: the answer is kept unwritten, to name.
 
 `DECISIONS["all_tables"]` (Toolbox 8.4) answers for every table the Workflow's notebook names:
 "seed", the limits of the seed's copy, "tags", each for the tables that hold it, and "kind"
-(8.10), for each table with a KIND line.
+(8.10), for each table with a KIND line, and "write", for each with a WRITE line.
 `table_answer` gives one table's answer: all_tables' first, then the table's own over it, kind
 by kind and, for tags, tag by tag. A Key, a type and a location are each table's own: the
 folder every table's own goes under is a Database setting since 8.5, "location_root" in
@@ -66,10 +70,12 @@ NAME = "name"
 SOURCE = "source"
 PIVOT_FILTER = "Pivot filter"
 TABLE_KIND = "table kind"
+TABLE_WRITE = "table write"
 SEED_LIMIT = "seed limit"
 PLACEHOLDER = "placeholder"
 # Every kind that waits for you, in the order check() names them.
-KINDS = (LOCATION, KEY, GUESSED_TYPE, TAG, NAME, SOURCE, PIVOT_FILTER, TABLE_KIND, SEED_LIMIT,
+KINDS = (LOCATION, KEY, GUESSED_TYPE, TAG, NAME, SOURCE, PIVOT_FILTER, TABLE_KIND, TABLE_WRITE,
+         SEED_LIMIT,
          PLACEHOLDER)
 # What check() and step 1's report write for each answer still to give, in the DECISIONS
 # they print to paste: an answer left so is no answer.
@@ -80,7 +86,7 @@ DECISIONS_NAME = "DECISIONS"
 # hand.
 ANSWERS = {LOCATION: "location", KEY: "key", GUESSED_TYPE: "types", TAG: "tags", NAME: "name",
            SOURCE: "sources", PIVOT_FILTER: "pivot_filters", TABLE_KIND: "kind",
-           SEED_LIMIT: "seed"}
+           TABLE_WRITE: "write", SEED_LIMIT: "seed"}
 ANSWERED_KINDS = tuple(ANSWERS)
 # A table's name proposed for a workbook's final, as a Conversion writes it in the table's
 # Table reference above its Aliases, open while it holds TODO: (Toolbox 8.9), such as
@@ -146,6 +152,16 @@ class TableKind(StrEnum):
     HISTORY = "history"
 
 
+class TableWrite(StrEnum):
+    """How each write of a History table adds its rows (Toolbox 8.10, ticket 12): it appends
+    every row it gives; it replaces each Partition its rows land in; or it is a New-rows write,
+    adding only the rows the table doesn't hold yet, INSERT_INTO(..., only_new_rows=True)."""
+
+    APPEND = "append"
+    REPLACE_PARTITION = "replace_partition"
+    NEW_ROWS = "new_rows"
+
+
 # A Saved table's kind, Rebuilt or History, a line of its Table reference above its Aliases,
 # as convert and new_table write it, open while it holds TODO: (Toolbox 8.10), its proposal and
 # why in the comment, or why nothing is proposed, such as
@@ -173,13 +189,36 @@ KIND_COMMENT = (
 # the Key, accepting each table's proposed one (8.5), the limits of the seed's copy, Script
 # tags, and the kind, Rebuilt or History, or "proposed", accepting each table's proposed one
 # (8.10). A location is placed under its Database's location_root, a Database setting (8.5).
+# How a History table's write adds its rows, a line of its Table reference after its KIND, as
+# convert and new_table write it (Toolbox 8.10, ticket 12): the write proposed from its write
+# and why, made and marked # proposed, as a proposed Key and Seed are, so it blocks nothing; or,
+# with none, why nothing is, open while it holds TODO:, as in
+#     WRITE = "append"  # proposed append: its INSERT INTO adds every row it gives
+#     WRITE = None  # TODO: nothing proposed: its INSERT OVERWRITE writes the whole table ...
+# Answered, it is marked ANSWERED_KIND, what was proposed kept, so check() never lists it as a
+# line marked # proposed. A Rebuilt table has none. This line is the one place a table's write
+# is stored; table_write reads it.
+_EACH_WRITE = "|".join(TableWrite)
+WRITE_START = "WRITE = "
+WRITE_LINE = re.compile(rf'^WRITE = (?P<value>"(?:{_EACH_WRITE})"|None)  '
+                        rf"# (?:(?P<todo>TODO: )|{ANSWERED_KIND})?"
+                        rf"(?P<what>(?:proposed (?P<proposal>{_EACH_WRITE})|"
+                        rf"{NOTHING_PROPOSED}): (?P<why>.+))$")
+WRITE_COMMENT = (
+    '# How each write adds its rows: "append" adds every row it gives; "replace_partition"',
+    '# replaces each Partition its rows land in; "new_rows" adds only the rows the table',
+    "# doesn't hold yet, leaving out a row identical to one it holds. The one proposed below",
+    '# is kept unless you answer "write" in the decisions cell, which writes it into the',
+    "# Table notebook's write() too. A Rebuilt table has none.",
+)
 ALL_TABLES = "all_tables"
 SEED = "seed"
 # The decisions cell's answer that leaves out the table of a script's Final query, its last
 # query, or keeps it (Toolbox 8.10, ticket 11): False leaves it out, True keeps it. Never open,
 # as a table no answer leaves out is kept, it is written into the batch's record, not a line.
 KEEP = "keep"
-ALL_TABLES_ANSWERS = (ANSWERS[KEY], SEED, ANSWERS[TAG], ANSWERS[TABLE_KIND])
+ALL_TABLES_ANSWERS = (ANSWERS[KEY], SEED, ANSWERS[TAG], ANSWERS[TABLE_KIND],
+                      ANSWERS[TABLE_WRITE])
 # What a line still to decide holds.
 OPEN = re.compile(r"TODO:|<[A-Z][A-Z_]*>")
 PLACEHOLDER_WORD = re.compile(r"<[A-Z][A-Z_]*>")
@@ -323,12 +362,19 @@ class Decision:
                     f'or "{PivotFilterAnswer.FOLD}", "{PivotFilterAnswer.BATCH}" or '
                     f'"{PivotFilterAnswer.TABLES}" to keep every value instead, as its '
                     "checklist says")
-        if self.kind == TABLE_KIND:
-            return kind_question(self.subject, self.where)
-        if self.kind == SEED_LIMIT:
-            return seed_question(self.where, self.proposal)
+        if self.kind in (TABLE_KIND, TABLE_WRITE, SEED_LIMIT):
+            return self._table_question()
         return (f"sources: {self.subject}, proposed as the database table {self.where} "
                 'samples: keep it with "proposed", or answer the table it samples')
+
+    def _table_question(self) -> str:
+        """What a Decision about the whole table asks (Toolbox 8.10): its kind, how a History
+        table's write adds its rows, or which past rows its Seed loads."""
+        if self.kind == TABLE_KIND:
+            return kind_question(self.subject, self.where)
+        if self.kind == TABLE_WRITE:
+            return write_question(self.where)
+        return seed_question(self.where, self.proposal)
 
 
 def _sentence(text: str) -> str:
@@ -373,6 +419,21 @@ def seed_proposal(line: str) -> str:
     if found is None or not is_open(line) or not (found["what"] or "").startswith("proposed"):
         return ""
     return found["value"]
+
+
+# What each write a History table may have does, as check()'s question and DECISIONS say it.
+_WRITE_ANSWERS = (f'"{TableWrite.APPEND}" to add every row each write gives, '
+                  f'"{TableWrite.REPLACE_PARTITION}" to replace each Partition its rows land '
+                  f'in, or "{TableWrite.NEW_ROWS}" to add only the rows the table '
+                  "doesn't hold yet")
+
+
+def write_question(why: str) -> str:
+    """What a History table's write with nothing proposed asks, as check() names it: to answer
+    it, saying why nothing was proposed, `why`, its WRITE line's comment after
+    "nothing proposed: ". A write proposed is made, so it asks nothing."""
+    return (f"write: how each write adds its rows, if it is a History table, nothing proposed, "
+            f"as {why}: answer {_WRITE_ANSWERS}")
 
 
 def _kind_words(kind: str) -> str:
@@ -553,8 +614,13 @@ def with_run_value_imports_kept(text: str, kept_from: str) -> str:
 
 def _seed_line_number(lines: list[str]) -> int | None:
     """Where a Table reference's SEED line is among its lines, or None when it has none."""
+    return _line_number_starting(lines, SEED_START.removesuffix("{"))
+
+
+def _line_number_starting(lines: list[str], start: str) -> int | None:
+    """Where the first of `lines` starting with `start` is, or None when none does."""
     for number, line in enumerate(lines):
-        if line.startswith(SEED_START.removesuffix("{")):
+        if line.startswith(start):
             return number
     return None
 
@@ -576,11 +642,32 @@ def seed_block(proposal: dict[str, object] | None, why: str) -> list[str]:
     return [*SEED_COMMENT, f"SEED = {seed_python(proposal)}  # proposed: {why}"]
 
 
-def _without_seed_block(text: str) -> str:
-    """A Table reference's text with no SEED line, nor the comment above it and the blank line
-    after it: a Rebuilt table has no Seed."""
+def write_block(proposal: TableWrite | None, why: str) -> list[str]:
+    """The lines of a History table's write, as convert and new_table write them into its Table
+    reference after its kind (Toolbox 8.10, ticket 12): the write proposed from its write and
+    why, made and marked # proposed, as its write() does it already; or, with none, why nothing
+    is, an open Decision."""
+    if proposal is None:
+        return [*WRITE_COMMENT, f"WRITE = None  # TODO: {NOTHING_PROPOSED}: {why}"]
+    return [*WRITE_COMMENT, f'WRITE = "{proposal}"  # proposed {proposal}: {why}']
+
+
+def _answered_write(line: str, write: object) -> tuple[str | None, str]:
+    """A WRITE line written with its answer, marked answered in place of its TODO and what was
+    proposed kept, and the answer's name; None for no answer, or one that is none of the
+    three, which project.write_decisions refuses first. table_answer has turned "proposed"
+    into the write proposed already."""
+    if write not in tuple(TableWrite):
+        return None, ""
+    found = WRITE_LINE.match(line)
+    return f'WRITE = "{write}"  # {ANSWERED_KIND}{found["what"]}', ANSWERS[TABLE_WRITE]
+
+
+def _without_block(text: str, start: str) -> str:
+    """A Table reference's text with no line starting with `start`, its SEED or WRITE line, nor
+    the comment above it and the blank line after it: a Rebuilt table has neither."""
     lines = text.split("\n")
-    at = _seed_line_number(lines)
+    at = _line_number_starting(lines, start)
     if at is None:
         return text
     above = at
@@ -592,21 +679,43 @@ def _without_seed_block(text: str) -> str:
     return "\n".join([*lines[:above], *lines[after:]])
 
 
-def _with_seed_for_its_kind(text: str) -> str:
-    """A Table reference's text as its kind, just answered, says of its SEED: none for a
-    Rebuilt table; for a History table that has none, as one proposed or answered Rebuilt
-    before has none, an open one, written above its Aliases."""
+def _with_blocks_for_its_kind(text: str) -> str:
+    """A Table reference's text as its kind, just answered, says of its WRITE and its SEED:
+    neither for a Rebuilt table; for a History table that lacks one, as one proposed or
+    answered Rebuilt before does, an open one, written above its Aliases."""
     kind = table_kind(text)
     if kind == TableKind.REBUILT:
-        return _without_seed_block(text)
-    if kind != TableKind.HISTORY or _seed_line_number(text.split("\n")) is not None:
+        return _without_block(_without_block(text, SEED_START.removesuffix("{")), WRITE_START)
+    if kind != TableKind.HISTORY:
         return text
     # tables.py imports this file: its heading is read here.
     from .tables import ALIASES_HEADING
 
-    block = seed_block(None, "it was a Rebuilt table, proposed or answered, which has no Seed")
-    at = text.index(ALIASES_HEADING)
-    return text[:at] + "\n".join(block) + "\n\n" + text[at:]
+    was_rebuilt = "it was a Rebuilt table, proposed or answered, which has no"
+    blocks = []
+    if not has_write_line(text):
+        blocks.append(write_block(None, f"{was_rebuilt} write to decide"))
+    if _seed_line_number(text.split("\n")) is None:
+        blocks.append(seed_block(None, f"{was_rebuilt} Seed"))
+    for block in blocks:
+        at = text.index(ALIASES_HEADING)
+        text = text[:at] + "\n".join(block) + "\n\n" + text[at:]
+    return text
+
+
+def _with_added_write_answered(text: str, answer: dict[str, object]) -> str | None:
+    """A Table reference's text with its WRITE line answered, where an answer of "history" has
+    just added it, open, to a table that had none; None where the answer gives no write it
+    can write."""
+    lines = text.split("\n")
+    at = _line_number_starting(lines, WRITE_START)
+    if at is None or not is_open(lines[at]):
+        return None
+    written, _ = _answered_write(lines[at], answer.get(ANSWERS[TABLE_WRITE]))
+    if written is None:
+        return None
+    lines[at] = written
+    return "\n".join(lines)
 
 
 def seed_python(value: object) -> str:
@@ -651,6 +760,12 @@ def seed_partitions(text: str) -> list[str] | None:
     read itself."""
     if not any(line.startswith(SEED_START.removesuffix("{")) for line in text.split("\n")):
         return None
+    return partition_columns(text)
+
+
+def partition_columns(text: str) -> list[str]:
+    """The partition columns a Table reference's text names in its partitioned_by=, none where
+    it has no such line."""
     found = re.search(r"partitioned_by=\[([^\]]*)\]", text)
     return re.findall(r'"([^"]+)"', found.group(1)) if found else []
 
@@ -821,13 +936,13 @@ def _bare_answer_problem(value: str) -> str | None:
 
 def open_decisions(text: str, table: str, kinds: tuple[str, ...] = KINDS) -> list[Decision]:
     """Each Decision of `kinds` a Table reference's text leaves open, top to bottom: a seed
-    limit only while the table isn't a Rebuilt table, answered or proposed, which has no
-    Seed."""
+    limit and a write only while the table isn't a Rebuilt table, answered or proposed, which
+    has no Seed and no write to decide."""
     still_open = []
     rebuilt = (table_kind(text) or proposed_kind(text)) == TableKind.REBUILT
     for line in code_of(text).split("\n"):
         kind = kind_of(line)
-        if kind == SEED_LIMIT and rebuilt:
+        if kind in (SEED_LIMIT, TABLE_WRITE) and rebuilt:
             continue
         if kind in kinds and is_open(line):
             where, quoted, proposal, set_up = "", False, "", ""
@@ -856,7 +971,7 @@ def _subject_of(kind: str, line: str) -> str:
     if kind in LINE_KINDS:
         read = LINE_KINDS[kind]
         subject = read.line.match(line)[read.subject]
-        if subject is None:  # a KIND line with nothing proposed
+        if subject is None:  # a KIND or WRITE line with nothing proposed
             return ""
         return ast.literal_eval(subject) if read.subject_in_quotes else subject
     if kind == PLACEHOLDER:
@@ -900,8 +1015,9 @@ def is_left_to_fill_in(value: object) -> bool:
 def is_answered(decision: Decision, answer: dict[str, object]) -> bool:
     """Whether a table's answer in the decisions cell answers this Decision: one left
     <FILL IN>, as check() prints it to paste, doesn't. A seed limit is answered too by the
-    answer's kind, "rebuilt", since a Rebuilt table has no Seed."""
-    if decision.kind == SEED_LIMIT and answer.get(ANSWERS[TABLE_KIND]) == TableKind.REBUILT:
+    answer's kind, "rebuilt", since a Rebuilt table has no Seed; and so is a write."""
+    if decision.kind in (SEED_LIMIT, TABLE_WRITE) and (
+            answer.get(ANSWERS[TABLE_KIND]) == TableKind.REBUILT):
         return True
     if decision.kind in ANSWERED_BY_SUBJECT:
         answers = answer.get(ANSWERS[decision.kind])
@@ -928,38 +1044,77 @@ def table_answer(answers: dict[str, object], table: str, text: str) -> dict[str,
             answer[kind] = {**answer[kind], **value}
         else:
             answer[kind] = value
-    if answer.get(ANSWERS[KEY]) == ACCEPT_PROPOSED:
-        del answer[ANSWERS[KEY]]
-        proposed = proposed_key(text)
-        if proposed is not None:
-            answer[ANSWERS[KEY]] = proposed
-    if answer.get(ANSWERS[TABLE_KIND]) == ACCEPT_PROPOSED:
-        del answer[ANSWERS[TABLE_KIND]]
-        kind = proposed_kind(text)
-        if kind is not None:
-            answer[ANSWERS[TABLE_KIND]] = kind
+    return _with_proposals_accepted(answer, text)
+
+
+def _with_proposals_accepted(answer: dict[str, object], text: str) -> dict[str, object]:
+    """A table's answer with each "proposed" of its "key", "kind" and "write" made the Key,
+    the kind or the write its Table reference's text proposes, or left out where it proposes
+    none."""
+    for kind, proposal_of in ((KEY, proposed_key), (TABLE_KIND, proposed_kind),
+                              (TABLE_WRITE, proposed_write)):
+        if answer.get(ANSWERS[kind]) != ACCEPT_PROPOSED:
+            continue
+        del answer[ANSWERS[kind]]
+        proposal = proposal_of(text)
+        if proposal is not None:
+            answer[ANSWERS[kind]] = proposal
     return answer
+
+
+def _proposal_on(text: str, pattern: re.Pattern[str]) -> str | None:
+    """What the line of a Table reference matching `pattern`, its KIND or WRITE line, proposes,
+    or None when it proposes nothing, or there is no such line."""
+    for line in code_of(text).split("\n"):
+        found = pattern.match(line)
+        if found and found["proposal"]:
+            return found["proposal"]
+    return None
+
+
+def _answer_on(text: str, pattern: re.Pattern[str]) -> str | None:
+    """The answer the line of a Table reference matching `pattern`, its KIND or WRITE line,
+    holds, or None while it is open, or where there is no such line."""
+    for line in code_of(text).split("\n"):
+        found = pattern.match(line)
+        if found and not found["todo"]:
+            return ast.literal_eval(found["value"])
+    return None
 
 
 def proposed_kind(text: str) -> TableKind | None:
     """The kind a Table reference's KIND line proposes, which an answer of "proposed" accepts,
     or None when it proposes none, or has no KIND line."""
-    for line in code_of(text).split("\n"):
-        found = KIND_LINE.match(line)
-        if found and found["proposal"]:
-            return TableKind(found["proposal"])
-    return None
+    proposal = _proposal_on(text, KIND_LINE)
+    return None if proposal is None else TableKind(proposal)
 
 
 def table_kind(text: str) -> TableKind | None:
     """A Saved table's kind as its Table reference's KIND line answers it, Rebuilt or History;
     None while it is open, or where the Table reference has no KIND line, as a table made before
     8.10 has none until it is upgraded. Each place that asks a table's kind asks it here."""
-    for line in code_of(text).split("\n"):
-        found = KIND_LINE.match(line)
-        if found and not found["todo"]:
-            return TableKind(ast.literal_eval(found["value"]))
-    return None
+    answer = _answer_on(text, KIND_LINE)
+    return None if answer is None else TableKind(answer)
+
+
+def proposed_write(text: str) -> TableWrite | None:
+    """The write a Table reference's WRITE line proposes, which an answer of "proposed"
+    accepts, or None when it proposes none, or has no WRITE line."""
+    proposal = _proposal_on(text, WRITE_LINE)
+    return None if proposal is None else TableWrite(proposal)
+
+
+def table_write(text: str) -> TableWrite | None:
+    """How a History table's write adds its rows, as its Table reference's WRITE line answers
+    it (Toolbox 8.10, ticket 12); None while it is open, or where there is no WRITE line, as a
+    Rebuilt table has none. Each place that asks a table's write asks it here."""
+    answer = _answer_on(text, WRITE_LINE)
+    return None if answer is None else TableWrite(answer)
+
+
+def has_write_line(text: str) -> bool:
+    """Whether a Table reference holds a WRITE line, open or answered."""
+    return any(WRITE_LINE.match(line) for line in code_of(text).split("\n"))
 
 
 def has_kind_line(text: str) -> bool:
@@ -995,6 +1150,9 @@ def all_tables_answer(every: dict[str, object], table: str, text: str) -> dict[s
     kind = every.get(ANSWERS[TABLE_KIND])
     if kind is not None and not is_left_to_fill_in(kind) and has_kind_line(text):
         answer[ANSWERS[TABLE_KIND]] = kind
+    write = every.get(ANSWERS[TABLE_WRITE])
+    if write is not None and not is_left_to_fill_in(write) and has_write_line(text):
+        answer[ANSWERS[TABLE_WRITE]] = write
     if SEED in every and not is_left_to_fill_in(every[SEED]):
         answer[SEED] = every[SEED]
     tags = every.get(ANSWERS[TAG])
@@ -1095,7 +1253,12 @@ def answered_text(text: str, answer: dict[str, object], reference: str) -> Answe
         answered.written.append(name)
     seeded = "\n".join(lines)
     if ANSWERS[TABLE_KIND] in answered.written:
-        seeded = _with_seed_for_its_kind(seeded)
+        seeded = _with_blocks_for_its_kind(seeded)
+        # A WRITE line the kind's answer just added takes the write answered beside it.
+        with_write = _with_added_write_answered(seeded, answer)
+        if with_write is not None and ANSWERS[TABLE_WRITE] not in answered.written:
+            seeded = with_write
+            answered.written.append(ANSWERS[TABLE_WRITE])
     if ANSWERS[KEY] in answered.written:
         seeded = _with_row_line_proposed_again(seeded, answer[ANSWERS[KEY]])
     answered.text = _with_run_value_imports(seeded, answer)
@@ -1108,9 +1271,10 @@ def _unwritten(answer: dict[str, object], written: list[str], reference: str) ->
     """A line naming each answer `answer` gives that wasn't written into `reference`, and
     why."""
     unwritten = []
-    if is_left_to_fill_in(answer.get(SEED)) and answer.get(ANSWERS[TABLE_KIND]) != (
-            TableKind.REBUILT):
-        unwritten.append(f"{SEED} {still_to_fill_in('its answer')}")
+    rebuilt = answer.get(ANSWERS[TABLE_KIND]) == TableKind.REBUILT
+    for name in (SEED, ANSWERS[TABLE_WRITE]):
+        if is_left_to_fill_in(answer.get(name)) and not rebuilt:
+            unwritten.append(f"{name} {still_to_fill_in('its answer')}")
     for name in (ANSWERS[LOCATION], ANSWERS[KEY]):
         if is_left_to_fill_in(answer.get(name)):
             unwritten.append(f"{name} {still_to_fill_in('its answer')}")
@@ -1450,6 +1614,7 @@ def paste_lines(still_open: list[Decision], proposed: list[str] | None = None) -
         lines += _sources_lines([each for each in decided if each.kind == SOURCE])
         lines += _pivot_filters_lines([each for each in decided if each.kind == PIVOT_FILTER])
         lines += _kind_lines([each for each in decided if each.kind == TABLE_KIND])
+        lines += _write_answer_lines([each for each in decided if each.kind == TABLE_WRITE])
         lines += _seed_lines([each for each in decided if each.kind == SEED_LIMIT])
         lines.append("    },")
     return [*lines, "}"]
@@ -1461,8 +1626,8 @@ def _shared_kind(decision: Decision) -> tuple[str, str, bool] | None:
     Key, a type or a kind proposed, which each table answers itself."""
     if decision.kind == TAG:
         return (TAG, decision.subject, decision.quoted)
-    if decision.kind == TABLE_KIND and not decision.subject:
-        return (TABLE_KIND, "", False)
+    if decision.kind in (TABLE_KIND, TABLE_WRITE) and not decision.subject:
+        return (decision.kind, "", False)
     if decision.kind == SEED_LIMIT and not decision.proposal:
         return (SEED_LIMIT, "", False)
     return None
@@ -1502,6 +1667,9 @@ def _all_tables_lines(shared: list[Decision], accepts_every_key: bool) -> list[s
         lines.append(f'        "{ANSWERS[TABLE_KIND]}": "{FILL_IN}",  # "{TableKind.REBUILT}" '
                      f'or "{TableKind.HISTORY}", for each table nothing was proposed for, as '
                      "check() says why")
+    if any(decision.kind == TABLE_WRITE for decision in shared):
+        lines.append(f'        "{ANSWERS[TABLE_WRITE]}": "{FILL_IN}",  # {WRITES_IN_WORDS}, '
+                     "for each History table nothing was proposed for, as check() says why")
     if any(decision.kind == SEED_LIMIT for decision in shared):
         lines.append(f'        "{SEED}": "{FILL_IN}",  # the past rows each History table\'s '
                      'Seed loads, nothing proposed, as check() says why: by partition column, '
@@ -1572,6 +1740,20 @@ def _kind_lines(kinds: list[Decision]) -> list[str]:
                 f'"{_other_kind(decision.subject)}"']
     return [f'        "{ANSWERS[TABLE_KIND]}": "{FILL_IN}",  # "{TableKind.REBUILT}" or '
             f'"{TableKind.HISTORY}": nothing proposed, as {decision.where}']
+
+
+# Each write a History table may have, as DECISIONS' comments name them.
+WRITES_IN_WORDS = (f'"{TableWrite.APPEND}", "{TableWrite.REPLACE_PARTITION}" or '
+                        f'"{TableWrite.NEW_ROWS}"')
+
+
+def _write_answer_lines(writes: list[Decision]) -> list[str]:
+    """The line of one table's "write" in DECISIONS to paste, for its write with nothing
+    proposed, the one kind of write left open: <FILL IN>, saying why."""
+    if not writes:
+        return []
+    return [f'        "{ANSWERS[TABLE_WRITE]}": "{FILL_IN}",  # {WRITES_IN_WORDS}: '
+            f"nothing proposed, as {writes[0].where}"]
 
 
 def _seed_lines(seeds: list[Decision]) -> list[str]:
@@ -1652,6 +1834,7 @@ LINE_KINDS = {
     SOURCE: LineKind(SOURCE_LINE, "proposed", False, "what", _answered_source),
     PIVOT_FILTER: LineKind(PIVOT_FILTER_LINE, "field", True, "what", _answered_pivot_filter),
     TABLE_KIND: LineKind(KIND_LINE, "proposal", False, "why", _answered_kind),
+    TABLE_WRITE: LineKind(WRITE_LINE, "proposal", False, "why", _answered_write),
     SEED_LIMIT: LineKind(SEED_LINE, "value", False, "why", _answered_seed),
 }
 # The kinds whose answer in the decisions cell is a dict, one answer by what each is about.

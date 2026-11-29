@@ -232,7 +232,11 @@ Its decisions cell, under that, where you answer each open Decision:
     # "kind" says whether each write replaces the whole table, "rebuilt", or keeps the
     # rows already there, "history", as a daily table keeps each day: "proposed" accepts
     # the kind proposed from its write, which project.check() names, and under
-    # "all_tables" accepts each table's.
+    # "all_tables" accepts each table's. A History table's "write" says how each write
+    # adds its rows: "append", every row; "replace_partition", replacing each Partition its
+    # rows land in; or "new_rows", only the rows the table doesn't hold yet, a row
+    # identical to one it holds left out, which writes only_new_rows=True into the
+    # INSERT_INTO of its write(); "proposed" accepts the one proposed.
     # In convert's notebook, "keep": False leaves out the table made from a script's Final
     # query, its last query, and lists that query as Hive; "keep": True makes it again.
     # A tag may be answered with a Run value's function of your Project's, imported above
@@ -366,7 +370,11 @@ Its decisions cell, under that, where you answer each open Decision:
     # "kind" says whether each write replaces the whole table, "rebuilt", or keeps the
     # rows already there, "history", as a daily table keeps each day: "proposed" accepts
     # the kind proposed from its write, which project.check() names, and under
-    # "all_tables" accepts each table's.
+    # "all_tables" accepts each table's. A History table's "write" says how each write
+    # adds its rows: "append", every row; "replace_partition", replacing each Partition its
+    # rows land in; or "new_rows", only the rows the table doesn't hold yet, a row
+    # identical to one it holds left out, which writes only_new_rows=True into the
+    # INSERT_INTO of its write(); "proposed" accepts the one proposed.
     # In convert's notebook, "keep": False leaves out the table made from a script's Final
     # query, its last query, and lists that query as Hive; "keep": True makes it again.
     # A tag may be answered with a Run value's function of your Project's, imported above
@@ -513,7 +521,11 @@ Its decisions cell, under that, where you answer each open Decision:
     # "kind" says whether each write replaces the whole table, "rebuilt", or keeps the
     # rows already there, "history", as a daily table keeps each day: "proposed" accepts
     # the kind proposed from its write, which project.check() names, and under
-    # "all_tables" accepts each table's.
+    # "all_tables" accepts each table's. A History table's "write" says how each write
+    # adds its rows: "append", every row; "replace_partition", replacing each Partition its
+    # rows land in; or "new_rows", only the rows the table doesn't hold yet, a row
+    # identical to one it holds left out, which writes only_new_rows=True into the
+    # INSERT_INTO of its write(); "proposed" accepts the one proposed.
     # In convert's notebook, "keep": False leaves out the table made from a script's Final
     # query, its last query, and lists that query as Hive; "keep": True makes it again.
     # A tag may be answered with a Run value's function of your Project's, imported above
@@ -648,7 +660,11 @@ Its decisions cell, under that, where you answer each open Decision:
     # "kind" says whether each write replaces the whole table, "rebuilt", or keeps the
     # rows already there, "history", as a daily table keeps each day: "proposed" accepts
     # the kind proposed from its write, which project.check() names, and under
-    # "all_tables" accepts each table's.
+    # "all_tables" accepts each table's. A History table's "write" says how each write
+    # adds its rows: "append", every row; "replace_partition", replacing each Partition its
+    # rows land in; or "new_rows", only the rows the table doesn't hold yet, a row
+    # identical to one it holds left out, which writes only_new_rows=True into the
+    # INSERT_INTO of its write(); "proposed" accepts the one proposed.
     # In convert's notebook, "keep": False leaves out the table made from a script's Final
     # query, its last query, and lists that query as Hive; "keep": True makes it again.
     # A tag may be answered with a Run value's function of your Project's, imported above

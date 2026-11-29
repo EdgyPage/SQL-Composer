@@ -144,12 +144,14 @@ def test_a_final_query_named_for_its_file_like_a_table_the_batch_reads_is_refuse
 
 # --- Its rows, and its compare ----------------------------------------------------------------
 
-# A script whose Final query reads its Staging table, which the script DROPs at its end.
+# A script whose Final query reads its Staging table, which the script DROPs at its end. Its
+# count is named failures: its Key is every column (ticket 12), and the Example database's
+# executor can't group by a column named as its table, mart_dev.fails, is (fails.fails).
 STAGED = """\
 CREATE TABLE ops_reports.failed_runs AS
 SELECT r.run_id, r.job_id FROM ops.job_runs r
 WHERE r.dt = '2026-09-24' AND r.status = 'FAILED';
-SELECT f.job_id, COUNT(*) AS fails FROM ops_reports.failed_runs f
+SELECT f.job_id, COUNT(*) AS failures FROM ops_reports.failed_runs f
 GROUP BY f.job_id;
 DROP TABLE ops_reports.failed_runs;
 """
@@ -160,7 +162,11 @@ def test_its_statement_gives_the_same_rows_and_is_compared_with_its_query(
     dev = f"{DEV}.fails"
     convert(started, "fails", {"fails.hql": STAGED})
     project.write_decisions({dev: {"location": "/data/dev/fails"}})
-    project.run_tables(tables=[dev], execute=example_database.execute)
+    # Its write is the New-rows write proposed for it (ticket 12), which, as it has no
+    # Partition, reads the whole table each time, and says so.
+    with pytest.warns(UserWarning, match=r"INSERT_INTO\(fails, only_new_rows=True\) reads "
+                      "every row mart_dev.fails holds"):
+        project.run_tables(tables=[dev], execute=example_database.execute)
     # The Example database holds no dev table: it reads the dev table as its Statement.
     written = re.sub(r"\b([rf])\b", r"dev_\1", to_hive(project.load(dev).preview()))
     sent: list[str] = []

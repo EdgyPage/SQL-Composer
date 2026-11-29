@@ -169,7 +169,7 @@ def test_a_seed_under_all_tables_is_passed_through_for_each_table() -> None:
      f"table at once: answer it under the name of each table it is for, {DAILY} and {WEEKLY}"),
     ({"location": "/data/team"},
      "all_tables: 'location' is no kind of answer for every table; all_tables answers key, "
-     "seed, tags and kind"),
+     "seed, tags, kind and write"),
     # Toolbox 8.10, ticket 04.
     ({"kind": "daily"},
      "all_tables: kind: 'daily' is no kind of table: answer \"rebuilt\", \"history\" or "

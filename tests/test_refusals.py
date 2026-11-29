@@ -25,6 +25,7 @@ from sqlglot_composer import (
     FROM,
     FULL_JOIN,
     GROUP_BY,
+    INSERT_INTO,
     INSERT_OVERWRITE,
     JOIN,
     LEFT_JOIN,
@@ -67,7 +68,11 @@ from example_database import (
     region_costs,
     run_alerts,
 )
-from sqlglot_composer.refusals import RepeatedRowsWarning, UncheckedWarning
+from sqlglot_composer.refusals import (
+    RepeatedRowsWarning,
+    UncheckedWarning,
+    WholeTableReadWarning,
+)
 from conftest import FOLDER, toolbox_folder
 
 DAYS = between(job_runs.dt, "2026-09-23", "2026-09-24")
@@ -398,6 +403,21 @@ def test_warning_repeated_rows_opt_out() -> None:
     with warnings.catch_warnings():
         warnings.simplefilter("error")
         JOIN(run_alerts, ON=equals(run_alerts.run_id, job_runs.run_id), many_matches=True)
+
+
+# A Saved table with no Partition, which each New-rows write reads whole (Toolbox 8.10).
+_STATUS_LIST = Table("mart.status_list", columns={"job_id": "bigint", "status": "string"},
+                     location="/data/your_team/mart.db/status_list")
+
+
+def test_warning_whole_table_read_warns() -> None:
+    with pytest.warns(WholeTableReadWarning, match="reads_whole_table=True") as caught:
+        INSERT_INTO(_STATUS_LIST, only_new_rows=True)
+    assert caught[0].filename == __file__, "the warning points at the user's own line"
+
+
+def test_warning_whole_table_read_opt_out() -> None:
+    _quietly(lambda: INSERT_INTO(_STATUS_LIST, only_new_rows=True, reads_whole_table=True))
 
 
 # --- Where a Guard or Load limit can't look inside Unchecked Hive (Toolbox 7.2, ticket 03) ----

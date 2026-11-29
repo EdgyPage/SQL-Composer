@@ -28,7 +28,7 @@ from dataclasses import dataclass, field
 import sqlglot
 from sqlglot import exp
 
-from .decisions import TableKind
+from .decisions import TableKind, TableWrite
 from .engine import sort_array_class
 from .script_tags import (
     TAG,
@@ -46,7 +46,7 @@ from .shared import (
     split_table_name,
     unchecked_expression_text,
 )
-from .writing import read_hive, replace_text_in_arithmetic, sql_text, typed_hive
+from .writing import NEW_ROWS, read_hive, replace_text_in_arithmetic, sql_text, typed_hive
 
 # An IN list with at least this many values becomes a named constant.
 LONG_LIST = 4
@@ -271,14 +271,17 @@ def _tags_quoted(lines: list[str]) -> dict[str, bool]:
 
 
 def saved_table_logic(logic: str, saved_table: str, short: str, write: str | None,
-                      static_partition: dict[str, str], whole_hive: str | None = None) -> str:
+                      static_partition: dict[str, str], whole_hive: str | None = None,
+                      only_new_rows: bool = False) -> str:
     """A converted query's logic, `logic`, with each opt-out convert added, made a Table
     notebook's: the Saved table's own Table reference, `short`, imported, and create(),
     preview() and write(), as the saved_table Template has them. write() writes `saved_table`
     as the original's INSERT did, `write` (INSERT_OVERWRITE when it had none), with its static
-    partition values: through rows() when the logic has one, else through converted() as a
-    Derived table; or, when the whole query stayed an Unchecked statement, as `whole_hive`,
-    the INSERT's Hive, an Unchecked statement too."""
+    partition values, or, `only_new_rows`, as a New-rows write, INSERT_INTO(...,
+    only_new_rows=True), as a Final query's is proposed (Toolbox 8.10, ticket 12): through
+    rows() when the logic has one, else through converted() as a Derived table; or, when the
+    whole query stayed an Unchecked statement, as `whole_hive`, the INSERT's Hive, an
+    Unchecked statement too."""
     stem = saved_table.replace(".", "__", 1)
     lines = logic.rstrip("\n").split("\n")
     own = f"from references.{stem} import {short}  # the Saved table's own Table reference"
@@ -293,7 +296,10 @@ def saved_table_logic(logic: str, saved_table: str, short: str, write: str | Non
         own = (f"from references.{stem} import {short}, TAGS  "
                "# its Table reference, and its Script tags")
     imports = ["from sqlglot_composer import create_table  # for create()", own]
-    returns, body = _write_body(logic, short, write, static_partition, whole_hive)
+    if only_new_rows:
+        write = "INSERT_INTO"
+    returns, body = _write_body(logic, short, write, static_partition, whole_hive,
+                                only_new_rows)
     imports.insert(1, f"from sqlglot_composer import {', '.join(sorted(returns))}  "
                       "# for write()")
     at = _after_imports(lines)
@@ -326,7 +332,7 @@ def saved_table_logic(logic: str, saved_table: str, short: str, write: str | Non
 
 
 def _write_body(logic: str, short: str, write: str | None, static_partition: dict[str, str],
-                whole_hive: str | None) -> tuple[list[str], list[str]]:
+                whole_hive: str | None, only_new_rows: bool) -> tuple[list[str], list[str]]:
     """What a Saved table's write() gives and the names it needs, the type it gives first,
     and its body's lines."""
     if whole_hive is not None:
@@ -344,6 +350,8 @@ def _write_body(logic: str, short: str, write: str | None, static_partition: dic
         values = ", ".join(f"{python_literal(name)}: {value}"
                            for name, value in static_partition.items())
         given = f", partition={{{values}}}"
+    if only_new_rows:
+        given += ", only_new_rows=True"
     if re.search(r"^def rows\(", logic, re.MULTILINE):
         return (["Statement", mode, "statement", *tag_imports],
                 [f"    return statement({mode}({short}{given}), *rows())"])
@@ -2428,8 +2436,9 @@ def proposed_table_kind(ordered: list[BatchStatement], table: str,
     None, and why nothing is proposed, where the write doesn't say (Toolbox 8.10). `ordered`
     is the batch's statements in the order they run, and `table` is named as they name it.
 
-    A write reading its own table, as an incremental INSERT does, is History. A DROP or a
-    TRUNCATE of it before its first write, or a CREATE ... AS, or a query alone, is Rebuilt;
+    A write reading its own table, as an incremental INSERT does, is History, and so is a
+    script's Final query (ticket 12). A DROP or a TRUNCATE of it before its first write, or a
+    CREATE ... AS, or a query alone, is Rebuilt;
     then by its first write: an INSERT INTO is History; an INSERT OVERWRITE with no PARTITION
     is Rebuilt; one giving each partition column its value, PARTITION (dt = ...), is History;
     one filling a Partition from its rows' own values, PARTITION (dt), has no proposal, as it
@@ -2441,9 +2450,21 @@ def proposed_table_kind(ordered: list[BatchStatement], table: str,
     for each in ordered[:ordered.index(first)]:
         if each.table == table and each.note in _EMPTIED_FIRST:
             return TableKind.REBUILT, _EMPTIED_FIRST[each.note]
+    if is_final_query(first):
+        return TableKind.HISTORY, _STORED_OUTSIDE
     if first.kind in _WRITTEN_WHOLE:
         return TableKind.REBUILT, _WRITTEN_WHOLE[first.kind]
     return _kind_of_insert(first)
+
+
+def is_final_query(statement: BatchStatement) -> bool:
+    """Whether a batch's statement is its script's Final query, a query a Saved table is made
+    of, as batch_statements marks it (ticket 11)."""
+    return statement.final_query and statement.kind == QUERY
+
+
+# Why a Final query's table is proposed a History table with a New-rows write (Toolbox 8.10).
+_STORED_OUTSIDE = "a Final query's rows are stored outside the script, as a table that grows"
 
 
 # Why a table is proposed Rebuilt when its script drops or empties it before its first write,
@@ -2471,6 +2492,118 @@ def _kind_of_insert(insert: BatchStatement) -> tuple[TableKind | None, str]:
     return None, (f"its INSERT OVERWRITE fills {in_words(filled)} from its rows' own values, "
                   f"PARTITION ({', '.join(named)}), so it may replace every Partition or only "
                   "some")
+
+
+def proposed_table_write(ordered: list[BatchStatement], table: str,
+                         database: str) -> tuple[TableWrite | None, str]:
+    """How each write of a table a batch writes is proposed to add its rows, from its first
+    write, and why (Toolbox 8.10, ticket 12): a Final query's is a New-rows write; an INSERT
+    INTO appends; an INSERT OVERWRITE with a PARTITION, a value given or filled from its rows,
+    replaces each Partition it writes. None, and why, where none of the three fits, as for an
+    INSERT OVERWRITE of the whole table that reads it; None and "" for a table proposed
+    Rebuilt, which has no write to decide. `ordered` and `table` are as proposed_table_kind
+    takes them."""
+    if proposed_table_kind(ordered, table, database)[0] == TableKind.REBUILT:
+        return None, ""
+    (first, *_) = [each for each in ordered if each.kind in WRITES and each.table == table]
+    if is_final_query(first):
+        return TableWrite.NEW_ROWS, _STORED_OUTSIDE
+    if first.kind != INSERT:
+        return None, "its write makes the table, so nothing says how a later write adds rows"
+    if not is_overwrite(first):
+        return TableWrite.APPEND, "its INSERT INTO adds every row it gives"
+    if insert_partitions(first):
+        return (TableWrite.REPLACE_PARTITION,
+                "its INSERT OVERWRITE replaces each Partition it writes, keeping the others")
+    return None, "its INSERT OVERWRITE writes the whole table again, from the rows it holds"
+
+
+def proposed_write_of_hive(hive: str, table: str) -> tuple[TableWrite | None, str]:
+    """The write proposed_table_write proposes for `table`, db.table, from its write as Hive,
+    such as to_hive gives a table's write(), and why; a New-rows write as the Toolbox writes
+    it, its rows read FROM (...) AS new_rows, is one again."""
+    for tree in read_hive(hive):
+        source = tree.expression.args.get("from_") if isinstance(tree, exp.Insert) else None
+        if (source is not None and isinstance(source.this, exp.Subquery)
+                and source.this.alias == NEW_ROWS):
+            return TableWrite.NEW_ROWS, "its INSERT INTO adds only the rows it doesn't hold yet"
+    database = split_table_name(table)[0]
+    statements = batch_statements([("write.hql", hive)], database, table)
+    return proposed_table_write(statements, table.lower(), database)
+
+
+# What follows the import with_write_answered adds, for the write it names.
+WRITE_IMPORT_NOTE = '  # for write(), as its "write" answer says'
+
+
+def with_write_answered(logic: str, short: str,
+                        write: TableWrite) -> tuple[str, str] | None:
+    """A Table notebook's logic with the one write of `short`, its Saved table, written as the
+    answer `write` says (Toolbox 8.10, ticket 12): INSERT_INTO(...) to append; INSERT_INTO(...,
+    only_new_rows=True), a New-rows write; INSERT_OVERWRITE(...) to replace each Partition its
+    rows land in; its other arguments, such as partition={...}, kept as written, and the name
+    it calls imported where it isn't; and the call as written. None where the logic doesn't
+    call INSERT_OVERWRITE or INSERT_INTO of `short` exactly once, as a write kept as Hive
+    doesn't, or doesn't read as Python."""
+    try:
+        tree = ast.parse(logic)
+    except SyntaxError:
+        return None
+    calls = [node for node in ast.walk(tree) if _is_a_write_of(node, short)]
+    if len(calls) != 1:
+        return None
+    call = calls[0]
+    name = "INSERT_INTO"
+    if write == TableWrite.REPLACE_PARTITION:
+        name = "INSERT_OVERWRITE"
+    arguments = [ast.get_source_segment(logic, each) for each in call.args]
+    reads_whole_table = []
+    for each in call.keywords:
+        value = ast.get_source_segment(logic, each.value)
+        if each.arg is None:
+            arguments.append(f"**{value}")
+        elif each.arg == "reads_whole_table":
+            reads_whole_table = [f"reads_whole_table={value}"]
+        elif each.arg != "only_new_rows":
+            arguments.append(f"{each.arg}={value}")
+    if write == TableWrite.NEW_ROWS:
+        # In INSERT_INTO's order: its opt-out, reads_whole_table=, kept, after it.
+        arguments += ["only_new_rows=True", *reads_whole_table]
+    start = _offset_in(logic, call.lineno, call.col_offset)
+    end = _offset_in(logic, call.end_lineno, call.end_col_offset)
+    written_call = f"{name}({', '.join(arguments)})"
+    written = logic[:start] + written_call + logic[end:]
+    return _with_imported(written, tree, name), written_call
+
+
+def _is_a_write_of(node: ast.AST, short: str) -> bool:
+    """Whether a node of a logic cell's Python is INSERT_OVERWRITE(short, ...) or
+    INSERT_INTO(short, ...)."""
+    return (isinstance(node, ast.Call) and isinstance(node.func, ast.Name)
+            and node.func.id in ("INSERT_OVERWRITE", "INSERT_INTO") and bool(node.args)
+            and isinstance(node.args[0], ast.Name) and node.args[0].id == short)
+
+
+def _offset_in(text: str, line: int, column: int) -> int:
+    """Where in `text` the place Python's ast gives is: its line, from 1, and its column, a
+    count of UTF-8 bytes, as ast counts them."""
+    lines = text.split("\n")
+    before = sum(len(each) + 1 for each in lines[:line - 1])
+    return before + len(lines[line - 1].encode("utf-8")[:column].decode("utf-8"))
+
+
+def _with_imported(logic: str, tree: ast.Module, name: str) -> str:
+    """A logic cell's Python with `name` imported from sqlglot_composer, after its last import
+    from there, where none of its imports names it already."""
+    imports = [node for node in tree.body if isinstance(node, ast.ImportFrom)
+               and node.module == "sqlglot_composer"]
+    for node in imports:
+        if name in [alias.name for alias in node.names]:
+            return logic
+    lines = logic.split("\n")
+    at = imports[-1].end_lineno if imports else 0
+    lines.insert(at, f"from sqlglot_composer import {name}{WRITE_IMPORT_NOTE}")
+    return "\n".join(lines)
 
 
 def proposed_kind_of_hive(hive: str, table: str) -> tuple[TableKind | None, str]:

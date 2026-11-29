@@ -92,8 +92,15 @@ Built 2026-11-28, on `claude/t11-final-query-37e96e` off dev at 967a189b, beside
     reference to write into.
   - Each leave-out and make-again is in the Admin log, as every action write_decisions takes
     is.
-- **Its kind**: proposed Rebuilt by the query-alone rule, its reason still "it is a query
-  alone", as ticket 12 replaces that proposal.
+- **Its kind**: built here as Rebuilt, by the query-alone rule, its reason still "it is a query
+  alone", until ticket 12 replaced that proposal. Since 12's merge into dev (2026-11-28) it is
+  History with a New-rows write and every column its Key, as Settled 5 says: 12's
+  `converting.is_final_query` reads `BatchStatement.final_query`, and project.py's own
+  `_is_final_querys_write` gave way to it. Its write() is `INSERT_INTO(..., only_new_rows=True)`,
+  which, as the table has no Partition, gives the WholeTableReadWarning each time it builds:
+  `test_its_statement_gives_the_same_rows_and_is_compared_with_its_query` expects it, and its
+  count is named `failures`, as the Example database's executor can't check the every-column
+  Key's `fails.fails`.
 - **Words**: CONTEXT.md's Conversion names the Final query. `convert`'s and
   `write_decisions`' docstrings, the decisions cell's comment (every Workflow notebook, so the
   Example projects, how-to 29 and the pages are written again) and the clash refusal name it

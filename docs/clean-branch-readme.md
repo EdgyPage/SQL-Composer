@@ -724,7 +724,7 @@ Goal: every file the registry lists is there, and every file there is registered
 ```python
 >>> project.check()
 Every Table folder, Table reference, Building block and Scheduled run is registered, and each one registered is there.
-Proposed by the Toolbox, which blocks nothing: each line marked # proposed is used as it is. Accept a proposed Key in its Workflow's decisions cell, with "key": "proposed" under its table's name or under "all_tables"; accept any other line by taking off its # proposed comment, or change it.
+Proposed by the Toolbox, which blocks nothing: each line marked # proposed is used as it is. Accept a proposed Key or write in its Workflow's decisions cell, with "key" or "write": "proposed" under its table's name or under "all_tables"; accept any other line by taking off its # proposed comment, or change it.
   references/ops__job_runs.py, line 1: """ops.job_runs - One row per run_id."""  # proposed from its Key
   references/ops__job_runs.py, line 16: does_not_add_up=["avg_retry_secs"],  # proposed from its columns' names
   references/ops__jobs.py, line 1: """ops.jobs - One row per job_id."""  # proposed from its Key

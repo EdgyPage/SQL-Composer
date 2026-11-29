@@ -68,6 +68,16 @@ def _sort_array_hive(generator: sqlglot.Generator, sort: exp.Expression) -> str:
     return generator.func("SORT_ARRAY", sort.this, ascending)
 
 
+# The name a New-rows write's Hive gives its own rows, each once: FROM (...) AS new_rows.
+NEW_ROWS = "new_rows"
+
+
+def _null_safe_equals_hive(generator: sqlglot.Generator, equals: exp.NullSafeEQ) -> str:
+    """sqlglot's NullSafeEQ as Hive writes it, a <=> b: sqlglot's Hive writes IS NOT
+    DISTINCT FROM, which Hive reads only from 3.0."""
+    return generator.binary(equals, "<=>")
+
+
 def _hive_with_hints() -> sqlglot.Dialect:
     """sqlglot's Hive, but writing a query's hint, such as /*+ MAPJOIN(jobs) */, which Hive
     reads and sqlglot's Hive leaves out. Only this copy of the dialect is changed.
@@ -90,6 +100,7 @@ def _hive_with_hints() -> sqlglot.Dialect:
             **hive.generator_class.TRANSFORMS,
             exp.Variance: _sample_variance_hive,
             exp.VariancePop: _population_variance_hive,
+            exp.NullSafeEQ: _null_safe_equals_hive,
             **sorting,
         },
     })
@@ -721,7 +732,10 @@ def _all_built(node: Node, part: str) -> list[exp.Expression]:
 
 
 def _sqlglot_column(node: Node) -> exp.Column:
-    """A column, by its name, and its table's when it is named with one."""
+    """A column, by its name, and its table's when it is named with one; "*", every column
+    of that table, as in new_rows.*."""
+    if node.name == "*":
+        return exp.Column(this=exp.Star(), table=_identifier(node.table))
     if node.table:
         return exp.column(_identifier(node.name), table=_identifier(node.table))
     return exp.column(_identifier(node.name))
@@ -1191,7 +1205,8 @@ def read_unchecked_select(text: str) -> SelectFacts:
 _SAME_PARTS = {
     "Null": exp.Null, "Boolean": exp.Boolean, "Star": exp.Star, "Var": exp.Var,
     "RowNumber": exp.RowNumber, "EQ": exp.EQ, "NEQ": exp.NEQ, "GT": exp.GT, "GTE": exp.GTE,
-    "LT": exp.LT, "LTE": exp.LTE, "Like": exp.Like, "Is": exp.Is, "Add": exp.Add,
+    "LT": exp.LT, "LTE": exp.LTE, "Like": exp.Like, "Is": exp.Is, "NullSafeEQ": exp.NullSafeEQ,
+    "Add": exp.Add,
     "Sub": exp.Sub, "Mul": exp.Mul, "Div": exp.Div, "And": exp.And, "Or": exp.Or,
     "Paren": exp.Paren, "Not": exp.Not, "Count": exp.Count, "Sum": exp.Sum, "Avg": exp.Avg,
     "Min": exp.Min, "Max": exp.Max, "Between": exp.Between, "In": exp.In, "If": exp.If,
@@ -1246,6 +1261,12 @@ def _sqlglot_hive_function(node: Node) -> exp.Expression:
     return _hive_function_tree(node.parts["name"], _all_built(node, "args"))
 
 
+def _sqlglot_subquery(node: Node) -> exp.Subquery:
+    """A SELECT in brackets read as a table, AS its name."""
+    return exp.Subquery(this=_built(node, "this"),
+                        alias=exp.TableAlias(this=_identifier(node.parts["alias"])))
+
+
 def _sqlglot_cte(node: Node) -> exp.CTE:
     """A Derived table, as WITH holds it: its name, then AS (...)."""
     return exp.CTE(this=_built(node, "this"),
@@ -1280,6 +1301,7 @@ _REPLAY = {
     "Table": _sqlglot_table,
     "Join": _sqlglot_join,
     "CTE": _sqlglot_cte,
+    "Subquery": _sqlglot_subquery,
     "Insert": _sqlglot_insert,
     "Create": _sqlglot_create,
     "ColumnDef": _sqlglot_column_def,
