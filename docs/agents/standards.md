@@ -45,6 +45,7 @@ calls it:
 | A value written as Python, for code the Toolbox writes | `shared.python_literal` |
 | The same, in a Table reference or its messages, each letter outside ASCII escaped | `shared.escaped_literal` |
 | A table's name split into its Database and its table | `shared.split_table_name` |
+| The day text writes, as 2026-09-24 or 20260924 does, or None | `shared.day_written` |
 | Hive written as an Unchecked expression's text: each brace doubled, a Hive variable as it is | `shared.unchecked_expression_text` |
 | One thing or a list of them, as a list: a list's or a tuple's items, or the thing alone | `shared.items_of` |
 | A list with its repeats dropped, in order | `list(dict.fromkeys(items))`, Python's own |

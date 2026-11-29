@@ -7,6 +7,7 @@ the Toolbox's files, so any of them may import it.
 
 from __future__ import annotations
 
+import datetime
 import json
 import re
 
@@ -123,3 +124,14 @@ def is_written_as_a_number(text: str) -> bool:
     or "-3", with no space around it and no + before it. Hive makes an = with any other text,
     such as " 30", false."""
     return number_read_from(text) is not None and text == text.strip() and text[0] != "+"
+
+
+def day_written(text: str) -> datetime.date | None:
+    """The day text writes, as 2026-09-24 or 20260924 does; None for text that isn't a day."""
+    for pattern, written in ((r"\d{4}-\d{2}-\d{2}", "%Y-%m-%d"), (r"\d{8}", "%Y%m%d")):
+        if re.fullmatch(pattern, text):
+            try:
+                return datetime.datetime.strptime(text, written).date()
+            except ValueError:
+                return None
+    return None

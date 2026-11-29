@@ -168,7 +168,7 @@ class TableWrite(StrEnum):
 # A Saved table's kind, Rebuilt or History, a line of its Table reference above its Aliases,
 # as convert and new_table write it, open while it holds TODO: (Toolbox 8.10), its proposal and
 # why in the comment, or why nothing is proposed, such as
-#     KIND = "history"  # TODO: proposed history: its INSERT OVERWRITE replaces one Partition
+#     KIND = "history"  # TODO: proposed history: its INSERT OVERWRITE replaces each ...
 #     KIND = None  # TODO: nothing proposed: its INSERT OVERWRITE fills Partitions from ...
 # Answered, its TODO is ANSWERED_KIND and the rest kept, so check() never lists it as a line
 # marked # proposed; what was proposed is said as accepted or answered in place of (ticket 16,
@@ -293,8 +293,9 @@ SEED_COMMENT = (
     "# The Seed: if this is a History table, the past rows loaded once, before its first",
     '# write. Answer "seed" in the decisions cell: {"months": 1} loads one month back from',
     "# the newest Partition, by the partition column whose every value is a date; or, by",
-    '# partition column, a value, that value or later, a range {"from": ..., "to": ...}, or a',
-    "# list, those values alone; {} loads every Partition. A Rebuilt table has no Seed.",
+    "# partition column, a date: that day or later; any other value: that value alone; a range",
+    '# {"from": ..., "to": ...}; or a list, those values alone; {} loads every Partition. A',
+    "# Rebuilt table has no Seed.",
 )
 # The answer seed_block proposes where a partition column holds dates alone: one month.
 PROPOSED_MONTHS = {MONTHS: 1}
@@ -427,9 +428,9 @@ def seed_question(why: str, proposal: str = "") -> str:
     written before 8.10, the limit proposed, as Python, and why (Toolbox 8.10). `why` is its
     SEED line's comment after "nothing proposed: " or "proposed: "."""
     forms = ('{"months": 1}, one calendar month back from the newest Partition, where a '
-             "partition column's every value is a date; or, by partition column, a value, "
-             'that value or later, such as {"dt": "2026-09-01"}, a range {"from": ..., '
-             '"to": ...} or a list; or {} for every Partition')
+             "partition column's every value is a date; or, by partition column, a date, "
+             'that day or later, such as {"dt": "2026-09-01"}, any other value, that value '
+             'alone, a range {"from": ..., "to": ...} or a list; or {} for every Partition')
     if proposal:
         return (f"seed: which past rows its Seed loads, proposed {proposal}, as {why}: "
                 f"answer it to accept it, or answer {forms}")

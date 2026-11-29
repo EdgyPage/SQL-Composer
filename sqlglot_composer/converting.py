@@ -42,6 +42,7 @@ from .shared import (
     escaped_literal,
     in_words,
     python_literal,
+    day_written,
     singular_or_plural,
     split_table_name,
     unchecked_expression_text,
@@ -2492,7 +2493,7 @@ def _kind_of_insert(insert: BatchStatement) -> tuple[TableKind | None, str]:
     filled = [column for column in named if column not in static_partition(insert)]
     if not filled:
         return (TableKind.HISTORY,
-                "its INSERT OVERWRITE replaces one Partition, keeping the others")
+                "its INSERT OVERWRITE replaces each Partition it writes, keeping the others")
     return None, (f"its INSERT OVERWRITE fills {in_words(filled)} from its rows' own values, "
                   f"PARTITION ({', '.join(named)}), so it may replace every Partition or only "
                   "some")
@@ -2673,17 +2674,6 @@ def _whole_number_of(node: exp.Expression) -> int | None:
         return left * right
     if isinstance(node, exp.Literal) and not node.is_string and node.this.isdigit():
         return int(node.this)
-    return None
-
-
-def day_written(text: str) -> datetime.date | None:
-    """The day text writes, as 2026-09-24 or 20260924 does; None for text that isn't a day."""
-    for pattern, written in ((r"\d{4}-\d{2}-\d{2}", "%Y-%m-%d"), (r"\d{8}", "%Y%m%d")):
-        if re.fullmatch(pattern, text):
-            try:
-                return datetime.datetime.strptime(text, written).date()
-            except ValueError:
-                return None
     return None
 
 

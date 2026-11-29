@@ -1890,7 +1890,7 @@ def test_8_10_writes_each_kind_proposed_as_answered_and_names_each_left_open(
     # A write() of several Statements, one per region, is read as one script.
     assert _kind_line(copy, "mart.budget_overruns") == (
         'KIND = "history"  # answered, accepting the proposed history: its INSERT OVERWRITE '
-        "replaces one Partition, keeping the others")
+        "replaces each Partition it writes, keeping the others")
     assert _kind_line(copy, "mart.job_notes").startswith(
         'KIND = "rebuilt"  # answered, accepting the proposed rebuilt: ')
     assert _kind_line(copy, "mart.team_days").startswith(
@@ -1929,7 +1929,8 @@ def test_8_10_asks_each_history_table_with_no_seed_for_its_seed_limit(
     asked = ("SEED = {}  # TODO: nothing proposed: the Upgrade to 8.10 added this SEED, "
              "reading no Partitions, so nothing says which partition column, if any, holds "
              "dates, as the months form needs; a partition column of other values, such as a "
-             "region, is answered with the values to load, or every Partition")
+             "region, is answered with the values to load, or kept empty to load every "
+             "Partition: then delete this TODO")
     for table in ("mart.budget_overruns", "mart.team_failures"):
         reference = copy / "references" / f"{table.replace('.', '__')}.py"
         text = reference.read_text(encoding="utf-8")

@@ -1359,7 +1359,9 @@ project.run_workflow(&quot;convert&quot;, query=query, execute=execute)</pre>
 # &quot;dt&quot; or [&quot;region&quot;, &quot;dt&quot;], partitions that table on columns its query gives; answer it
 # before the table is created in dev, as Hive can&#x27;t partition it again. An Original
 # partitioned on columns its query gives proposes them, which &quot;proposed&quot; accepts,
-# and &quot;partition&quot;: None takes a Partition away.
+# and &quot;partition&quot;: None takes a Partition away. Three names alike: &quot;replace_partition&quot;
+# is a &quot;write&quot; answer, &quot;partition&quot; the columns a table is partitioned on, and
+# PARTITIONS, in convert&#x27;s names cell, the Partitions its compare step compares.
 # A tag may be answered with a Run value&#x27;s function of your Project&#x27;s, imported above
 # DECISIONS, such as &quot;PERIOD_END&quot;: period_end. For a table&#x27;s latest Partition, write
 # project.new_run_value(&quot;period_end&quot;, latest_partition=&quot;ops.job_runs.dt&quot;,
@@ -1497,7 +1499,9 @@ project.run_workflow(&quot;new_table&quot;, query=query, execute=execute)</pre>
 # &quot;dt&quot; or [&quot;region&quot;, &quot;dt&quot;], partitions that table on columns its query gives; answer it
 # before the table is created in dev, as Hive can&#x27;t partition it again. An Original
 # partitioned on columns its query gives proposes them, which &quot;proposed&quot; accepts,
-# and &quot;partition&quot;: None takes a Partition away.
+# and &quot;partition&quot;: None takes a Partition away. Three names alike: &quot;replace_partition&quot;
+# is a &quot;write&quot; answer, &quot;partition&quot; the columns a table is partitioned on, and
+# PARTITIONS, in convert&#x27;s names cell, the Partitions its compare step compares.
 # A tag may be answered with a Run value&#x27;s function of your Project&#x27;s, imported above
 # DECISIONS, such as &quot;PERIOD_END&quot;: period_end. For a table&#x27;s latest Partition, write
 # project.new_run_value(&quot;period_end&quot;, latest_partition=&quot;ops.job_runs.dt&quot;,
@@ -1645,7 +1649,9 @@ project.run_workflow(&quot;promote&quot;, query=query, execute=execute)</pre>
 # &quot;dt&quot; or [&quot;region&quot;, &quot;dt&quot;], partitions that table on columns its query gives; answer it
 # before the table is created in dev, as Hive can&#x27;t partition it again. An Original
 # partitioned on columns its query gives proposes them, which &quot;proposed&quot; accepts,
-# and &quot;partition&quot;: None takes a Partition away.
+# and &quot;partition&quot;: None takes a Partition away. Three names alike: &quot;replace_partition&quot;
+# is a &quot;write&quot; answer, &quot;partition&quot; the columns a table is partitioned on, and
+# PARTITIONS, in convert&#x27;s names cell, the Partitions its compare step compares.
 # A tag may be answered with a Run value&#x27;s function of your Project&#x27;s, imported above
 # DECISIONS, such as &quot;PERIOD_END&quot;: period_end. For a table&#x27;s latest Partition, write
 # project.new_run_value(&quot;period_end&quot;, latest_partition=&quot;ops.job_runs.dt&quot;,
@@ -1780,7 +1786,9 @@ project.run_workflow(&quot;references&quot;, query=query, execute=execute)</pre>
 # &quot;dt&quot; or [&quot;region&quot;, &quot;dt&quot;], partitions that table on columns its query gives; answer it
 # before the table is created in dev, as Hive can&#x27;t partition it again. An Original
 # partitioned on columns its query gives proposes them, which &quot;proposed&quot; accepts,
-# and &quot;partition&quot;: None takes a Partition away.
+# and &quot;partition&quot;: None takes a Partition away. Three names alike: &quot;replace_partition&quot;
+# is a &quot;write&quot; answer, &quot;partition&quot; the columns a table is partitioned on, and
+# PARTITIONS, in convert&#x27;s names cell, the Partitions its compare step compares.
 # A tag may be answered with a Run value&#x27;s function of your Project&#x27;s, imported above
 # DECISIONS, such as &quot;PERIOD_END&quot;: period_end. For a table&#x27;s latest Partition, write
 # project.new_run_value(&quot;period_end&quot;, latest_partition=&quot;ops.job_runs.dt&quot;,
@@ -5116,7 +5124,9 @@ project.run_workflow(&quot;convert&quot;, query=query, execute=execute)</pre>
 # &quot;dt&quot; or [&quot;region&quot;, &quot;dt&quot;], partitions that table on columns its query gives; answer it
 # before the table is created in dev, as Hive can&#x27;t partition it again. An Original
 # partitioned on columns its query gives proposes them, which &quot;proposed&quot; accepts,
-# and &quot;partition&quot;: None takes a Partition away.
+# and &quot;partition&quot;: None takes a Partition away. Three names alike: &quot;replace_partition&quot;
+# is a &quot;write&quot; answer, &quot;partition&quot; the columns a table is partitioned on, and
+# PARTITIONS, in convert&#x27;s names cell, the Partitions its compare step compares.
 # A tag may be answered with a Run value&#x27;s function of your Project&#x27;s, imported above
 # DECISIONS, such as &quot;PERIOD_END&quot;: period_end. For a table&#x27;s latest Partition, write
 # project.new_run_value(&quot;period_end&quot;, latest_partition=&quot;ops.job_runs.dt&quot;,
@@ -5291,8 +5301,8 @@ GROUP BY
 <details><summary>Show its 18 lines</summary><pre>{
  &quot;files&quot;: {
   &quot;admin/workflows/convert/team_failures/batch.md&quot;: &quot;4816147a4abf8d90f57337f639bcbe1be91c6b4d93470bdb2bfd63cdac300d10&quot;,
-  &quot;references/mart__team_failures.py&quot;: &quot;bbbe8b91c09b7099b6283b2a1508e4b1c421b1ea3573bc8125ae5569a22c5548&quot;,
-  &quot;tables/mart__team_failures/conversion/checklist.md&quot;: &quot;b0b831b540824d2d9ecf434186a14fcf6e11de405b302974a092c55ebea22648&quot;,
+  &quot;references/mart__team_failures.py&quot;: &quot;3309b65786203721a8c863d255b270e3b26431d0971df8f4a02848f440e9cf19&quot;,
+  &quot;tables/mart__team_failures/conversion/checklist.md&quot;: &quot;38c3c9b97599089bebc397cb37743f6b588e58f40d04da22e1bf3cd7e660efcd&quot;,
   &quot;tables/mart__team_failures/conversion/in_dev.hql&quot;: &quot;11c2e136c6835bd56ad9b6af897a7b6794632cdf3cb613a76c1661ae79254766&quot;,
   &quot;tables/mart__team_failures/conversion/scan.md&quot;: &quot;aabcee7c9b773f3edc43004da6b44640413bf249e97cd23bdcf0a901aaaf6a7a&quot;,
   &quot;tables/mart__team_failures/conversion/statement.hql&quot;: &quot;cf4372551ad613ed0ea9442177e30c34fcd9d4ac98ffaf456a446509ad39c678&quot;,
@@ -5598,7 +5608,9 @@ project.run_workflow(&quot;new_table&quot;, query=query, execute=execute)</pre>
 # &quot;dt&quot; or [&quot;region&quot;, &quot;dt&quot;], partitions that table on columns its query gives; answer it
 # before the table is created in dev, as Hive can&#x27;t partition it again. An Original
 # partitioned on columns its query gives proposes them, which &quot;proposed&quot; accepts,
-# and &quot;partition&quot;: None takes a Partition away.
+# and &quot;partition&quot;: None takes a Partition away. Three names alike: &quot;replace_partition&quot;
+# is a &quot;write&quot; answer, &quot;partition&quot; the columns a table is partitioned on, and
+# PARTITIONS, in convert&#x27;s names cell, the Partitions its compare step compares.
 # A tag may be answered with a Run value&#x27;s function of your Project&#x27;s, imported above
 # DECISIONS, such as &quot;PERIOD_END&quot;: period_end. For a table&#x27;s latest Partition, write
 # project.new_run_value(&quot;period_end&quot;, latest_partition=&quot;ops.job_runs.dt&quot;,
@@ -5756,7 +5768,9 @@ project.run_workflow(&quot;promote&quot;, query=query, execute=execute)</pre>
 # &quot;dt&quot; or [&quot;region&quot;, &quot;dt&quot;], partitions that table on columns its query gives; answer it
 # before the table is created in dev, as Hive can&#x27;t partition it again. An Original
 # partitioned on columns its query gives proposes them, which &quot;proposed&quot; accepts,
-# and &quot;partition&quot;: None takes a Partition away.
+# and &quot;partition&quot;: None takes a Partition away. Three names alike: &quot;replace_partition&quot;
+# is a &quot;write&quot; answer, &quot;partition&quot; the columns a table is partitioned on, and
+# PARTITIONS, in convert&#x27;s names cell, the Partitions its compare step compares.
 # A tag may be answered with a Run value&#x27;s function of your Project&#x27;s, imported above
 # DECISIONS, such as &quot;PERIOD_END&quot;: period_end. For a table&#x27;s latest Partition, write
 # project.new_run_value(&quot;period_end&quot;, latest_partition=&quot;ops.job_runs.dt&quot;,
@@ -5901,7 +5915,9 @@ project.run_workflow(&quot;references&quot;, query=query, execute=execute)</pre>
 # &quot;dt&quot; or [&quot;region&quot;, &quot;dt&quot;], partitions that table on columns its query gives; answer it
 # before the table is created in dev, as Hive can&#x27;t partition it again. An Original
 # partitioned on columns its query gives proposes them, which &quot;proposed&quot; accepts,
-# and &quot;partition&quot;: None takes a Partition away.
+# and &quot;partition&quot;: None takes a Partition away. Three names alike: &quot;replace_partition&quot;
+# is a &quot;write&quot; answer, &quot;partition&quot; the columns a table is partitioned on, and
+# PARTITIONS, in convert&#x27;s names cell, the Partitions its compare step compares.
 # A tag may be answered with a Run value&#x27;s function of your Project&#x27;s, imported above
 # DECISIONS, such as &quot;PERIOD_END&quot;: period_end. For a table&#x27;s latest Partition, write
 # project.new_run_value(&quot;period_end&quot;, latest_partition=&quot;ops.job_runs.dt&quot;,
@@ -6253,7 +6269,7 @@ def __dir__() -&gt; list[str]:
     return list(_TABLES)
 </pre></details></section>
 <section class="file"><h3 id="intermediate/references/mart__budget_overruns.py"><code>references/mart__budget_overruns.py</code></h3>
-<details><summary>Show its 69 lines</summary><pre>&quot;&quot;&quot;mart.budget_overruns - one row per job and region: its budget and days over it.
+<details><summary>Show its 72 lines</summary><pre>&quot;&quot;&quot;mart.budget_overruns - one row per job and region: its budget and days over it.
 
 Why: its notebook saves, for each region, how often each job&#x27;s daily cost went over its
 budget there, so whoever pays for a region reads its own Partition without adding up every
@@ -6264,9 +6280,11 @@ holds no day: each write replaces a region&#x27;s Partition whole, with the days
 FIRST_DAY and LAST_DAY name. It is a History table, not a Rebuilt one: each INSERT OVERWRITE
 its write() gives replaces one region&#x27;s Partition and keeps the other regions&#x27;, so a write()
 of one region alone, with REGIONS naming only it, leaves the others&#x27; rows as they were.
+Its Seed adds nothing its first write() won&#x27;t replace, as REGIONS names every region.
 
 project.new_table wrote this file from admin/templates/saved_table_reference.py; it was
 filled in by hand, since the table doesn&#x27;t exist until its notebook&#x27;s create() makes it.
+The Upgrade to 8.10 added its KIND, WRITE and SEED lines.
 &quot;&quot;&quot;
 
 from sqlglot_composer import Table
@@ -6295,7 +6313,7 @@ budget_overruns = Table(
 # each write keeps the rows already there, adding rows or replacing some, such as one
 # day&#x27;s Partition, so the table needs its past rows loaded first, its Seed. Answer
 # &quot;kind&quot; in the decisions cell: &quot;proposed&quot; accepts the kind proposed below.
-KIND = &quot;history&quot;  # answered, accepting the proposed history: its INSERT OVERWRITE replaces one Partition, keeping the others
+KIND = &quot;history&quot;  # answered, accepting the proposed history: its INSERT OVERWRITE replaces each Partition it writes, keeping the others
 
 # How each write adds its rows: &quot;append&quot; adds every row it gives; &quot;replace_partition&quot;
 # replaces each Partition its rows land in; &quot;new_rows&quot; adds only the rows the table
@@ -6307,9 +6325,10 @@ WRITE = &quot;replace_partition&quot;  # answered, accepting the proposed replac
 # The Seed: if this is a History table, the past rows loaded once, before its first
 # write. Answer &quot;seed&quot; in the decisions cell: {&quot;months&quot;: 1} loads one month back from
 # the newest Partition, by the partition column whose every value is a date; or, by
-# partition column, a value, that value or later, a range {&quot;from&quot;: ..., &quot;to&quot;: ...}, or a
-# list, those values alone; {} loads every Partition. A Rebuilt table has no Seed.
-SEED = {}  # TODO: nothing proposed: the Upgrade to 8.10 added this SEED, reading no Partitions, so nothing says which partition column, if any, holds dates, as the months form needs; a partition column of other values, such as a region, is answered with the values to load, or every Partition
+# partition column, a date: that day or later; any other value: that value alone; a range
+# {&quot;from&quot;: ..., &quot;to&quot;: ...}; or a list, those values alone; {} loads every Partition. A
+# Rebuilt table has no Seed.
+SEED = {}  # TODO: nothing proposed: the Upgrade to 8.10 added this SEED, reading no Partitions, so nothing says which partition column, if any, holds dates, as the months form needs; a partition column of other values, such as a region, is answered with the values to load, or kept empty to load every Partition: then delete this TODO
 
 # --- Aliases ------------------------------------------------------------------------------
 # Your own names for this table&#x27;s columns and conditions, written by hand below.
@@ -6371,7 +6390,7 @@ KIND = None  # TODO: nothing proposed: its INSERT OVERWRITE fills dt from its ro
 #     &lt;alias&gt; = equals(job_day_costs.&lt;column&gt;, &lt;value&gt;)
 </pre></details></section>
 <section class="file"><h3 id="intermediate/references/mart__job_day_facts.py"><code>references/mart__job_day_facts.py</code></h3>
-<details><summary>Show its 62 lines</summary><pre>&quot;&quot;&quot;mart.job_day_facts - one row per job and day: events, runs, minutes and team.
+<details><summary>Show its 63 lines</summary><pre>&quot;&quot;&quot;mart.job_day_facts - one row per job and day: events, runs, minutes and team.
 
 Why: its notebook saves each job&#x27;s day beside the team that owned the job that day, so
 mart.team_days counts each team&#x27;s day from a few saved rows.
@@ -6418,8 +6437,9 @@ WRITE = &quot;replace_partition&quot;  # answered, accepting the proposed replac
 # The Seed: if this is a History table, the past rows loaded once, before its first
 # write. Answer &quot;seed&quot; in the decisions cell: {&quot;months&quot;: 1} loads one month back from
 # the newest Partition, by the partition column whose every value is a date; or, by
-# partition column, a value, that value or later, a range {&quot;from&quot;: ..., &quot;to&quot;: ...}, or a
-# list, those values alone; {} loads every Partition. A Rebuilt table has no Seed.
+# partition column, a date: that day or later; any other value: that value alone; a range
+# {&quot;from&quot;: ..., &quot;to&quot;: ...}; or a list, those values alone; {} loads every Partition. A
+# Rebuilt table has no Seed.
 SEED = {&quot;months&quot;: 1}
 
 # --- Aliases ------------------------------------------------------------------------------

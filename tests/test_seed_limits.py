@@ -2,11 +2,12 @@
 Partitions its SEED names. Toolbox 8.4, ticket 09, for a table that reads itself; since 8.10,
 ticket 05, for every History table.
 
-A limit is by partition column, any of its partition columns, a date or not: a value, that
-value or later; a range, {"from": ..., "to": ...}; a list, those values alone. A value may be
-a Run value's function. Since 8.10 the months form, {"months": N}, is proposed where a
-partition column holds dates alone (tests/test_seed_widened.py); here the Example database
-can't list the originals' Partitions, so nothing is proposed, and the limits are answered.
+A limit is by partition column, any of its partition columns, a date or not: a date, that
+day or later; any other value, that value alone (since 8.10, ticket 19); a range, {"from":
+..., "to": ...}; a list, those values alone. A value may be a Run value's function. Since 8.10
+the months form, {"months": N}, is proposed where a partition column holds dates alone
+(tests/test_seed_widened.py); here the Example database can't list the originals'
+Partitions, so nothing is proposed, and the limits are answered.
 """
 
 from __future__ import annotations
@@ -40,16 +41,33 @@ def latest_day() -> datetime.date:
      " WHERE dt >= '2026-09-01' AND dt <= '2026-09-24'"),
     ({"dt": {"to": "2026-09-24"}}, " WHERE dt <= '2026-09-24'"),
     ({"team": ["US", "CA"]}, " WHERE team IN ('US', 'CA')"),
-    ({"batch_no": 400}, " WHERE batch_no >= 400"),
+    ({"batch_no": 400}, " WHERE batch_no = 400"),
+    ({"team": "web"}, " WHERE team = 'web'"),
+    ({"batch_no": "20260924"}, " WHERE batch_no >= 20260924"),
     ({"batch_no": [7, 9]}, " WHERE batch_no IN (7, 9)"),
-    ({"dt": latest_day, "team": "web"}, " WHERE dt >= '2026-09-24' AND team >= 'web'"),
+    ({"dt": latest_day, "team": "web"}, " WHERE dt >= '2026-09-24' AND team = 'web'"),
     ({"dt": datetime.date(2026, 9, 1)}, " WHERE dt >= '2026-09-01'"),
-], ids=["none", "empty", "a value", "a range", "a top end", "a list", "a number",
-        "a list of numbers", "a Run value", "a date"])
+], ids=["none", "empty", "a day", "a range", "a top end", "a list", "a number alone",
+        "a text alone", "a number that writes a day", "a list of numbers", "a Run value",
+        "a date"])
 def test_a_seed_copies_the_partitions_its_limits_name(limits: dict[str, object] | None,
                                                       where: str) -> None:
     assert to_hive(seed_copy(LOG, "mart.team_log", limits)) == COPY + "mart.team_log" + where
 
+
+
+def test_a_run_values_function_is_called_once_for_its_limit() -> None:
+    # Ticket 19: whether a single value is a date, loaded from on, is read from the value the
+    # function gives, the same one the copy is limited by.
+    calls = []
+
+    def run_day() -> str:
+        calls.append(run_day)
+        return "2026-09-24"
+
+    assert to_hive(seed_copy(LOG, "mart.team_log", {"dt": run_day})).endswith(
+        " WHERE dt >= '2026-09-24'")
+    assert len(calls) == 1
 
 @pytest.mark.parametrize(("limits", "said"), [
     ({"run_id": 5}, "run_id isn't a partition column of mart_dev.team_log"),

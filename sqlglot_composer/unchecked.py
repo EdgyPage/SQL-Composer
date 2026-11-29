@@ -29,7 +29,7 @@ from .conditions import Condition
 from .keys import Found, Keys
 from .refusals import callers_frame, refuse, warn_at_callers_line
 from .run_values import last_hivevar_values
-from .shared import HIVE_VARIABLE, in_words, python_literal, split_table_name
+from .shared import HIVE_VARIABLE, day_written, in_words, python_literal, split_table_name
 from .tables import Column, Table, UncheckedSelect, literal, python_text, type_family
 from .trees import SIMPLE_NAME, Node
 from .writing import (
@@ -421,9 +421,9 @@ def seed_copy(table: Table, original: str,
     A Conversion writes it as a table's seed(), for a table whose write reads its own table,
     as an incremental INSERT does: its copy starts empty, so its first write would start from
     nothing. `limits` is the table's SEED, in its Table reference, which the decisions cell
-    answers under "seed": by partition column, a value, that value or later, as above; a
-    range, {"from": ..., "to": ...}, either end left out as you like; or a list, those values
-    alone, as {"region": ["US", "CA"]}. A value may be a Run value's function, called each
+    answers under "seed": by partition column, a date, that day or later, as above, or any
+    other value, that value alone; a range, {"from": ..., "to": ...}, either end left out as
+    you like; or a list, those values alone, as {"region": ["US", "CA"]}. A value may be a Run value's function, called each
     time seed() is built. A partition column it leaves out is copied whole, and with no limits
     every Partition is. Each value is written as the column's type in the Table reference
     says: text and dates in quotes, numbers as they are. It refuses a column that isn't one of
@@ -453,8 +453,8 @@ def seed_copy(table: Table, original: str,
 
 def _seed_conditions(call: str, column: str, hive_type: str | None,
                      limit: object) -> list[str]:
-    """The conditions of one partition column's seed limit: a value, >=; a range, >= and
-    <=; or a list, IN."""
+    """The conditions of one partition column's seed limit: a date, >=, that day or later;
+    any other value, =, that value alone; a range, >= and <=; or a list, IN."""
     if isinstance(limit, dict):
         unknown = set(limit) - {"from", "to"}
         if unknown or not limit:
@@ -482,7 +482,20 @@ def _seed_conditions(call: str, column: str, hive_type: str | None,
             )
         values = ", ".join(_seed_value(call, column, hive_type, each) for each in limit)
         return [f"{column} IN ({values})"]
-    return [f"{column} >= {_seed_value(call, column, hive_type, limit)}"]
+    # A Run value's function is called once, so the day it gives is the one compared.
+    value = limit() if callable(limit) else limit
+    compared = ">=" if is_a_day(value) else "="
+    return [f"{column} {compared} {_seed_value(call, column, hive_type, value)}"]
+
+
+def is_a_day(value: object) -> bool:
+    """Whether one value of a seed limit, a Run value's function already called, is a date,
+    which a Seed loads from on, that day or later: a datetime.date, or text that writes a day,
+    as 2026-09-24 or 20260924 does. Any other value, a number such as 20260924 too, is loaded
+    alone."""
+    if isinstance(value, datetime.date):
+        return True
+    return isinstance(value, str) and day_written(value.strip()) is not None
 
 
 def _seed_value(call: str, column: str, hive_type: str | None, value: object) -> str:

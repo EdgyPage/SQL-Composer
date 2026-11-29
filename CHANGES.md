@@ -32,8 +32,8 @@ compare never stops you, and the Toolbox works on sqlglot 30.24.0 and later.
   `WRITE` line after its `KIND`, how each write adds its rows, proposed from its `write()` and
   written in as answered, since `write()` does it already: `"append"` for an `INSERT INTO`,
   `"replace_partition"` for a Partition overwrite. Where nothing is proposed, as for a logic
-  that stops, or a `write()` that replaces the whole table though its kind says History, it
-  is left open, `WRITE = None`, and `admin/upgrade_8.10.md` and
+  that raises an error when it's built, or a `write()` that replaces the whole table though
+  its kind says History, it is left open, `WRITE = None`, and `admin/upgrade_8.10.md` and
   `project.check()` name the table: answer `"write"` for it the same way as `"kind"`. A
   Rebuilt table, or one whose kind is left open, gets none.
 - **No Seed runs, and every `seed()` and `SEED` is kept.** Your tables hold their Partitions
@@ -44,7 +44,13 @@ compare never stops you, and the Toolbox works on sqlglot 30.24.0 and later.
   the months form needs a partition column whose every value is a date and the Upgrade reads
   no Partitions to find one. `admin/upgrade_8.10.md` and `project.check()` name the table.
   Answer `"seed"` for it the same way, before you promote it, as promote waits on it:
-  `{"months": 1}` where a partition column holds dates, or `{}` for every Partition.
+  `{"months": 1}` where a partition column holds dates, or `{}` for every Partition, which
+  you may also answer by keeping the `{}` and deleting its TODO, as the line says.
+- **A single seed limit that isn't a date is that value alone.** Before 8.10, `{"region":
+  "US"}` or `{"batch_no": 400}` loaded that value or later, as text or numbers sort; now it
+  loads that value alone, as a list of one does, and only a date, `{"dt": "2026-09-01"}`,
+  loads that day or later. A `SEED` you answered is kept as it is: to load a number or later,
+  write `{"batch_no": {"from": 400}}`. It matters only to a History table not seeded yet.
 - **Every Workflow notebook is written again**, each name you gave, each step cell you wrote
   in and your answered decisions cell kept, the notebook as it was kept in `admin/removed/`:
   their write steps run the Seed, new_table's first step and convert's decisions step add a

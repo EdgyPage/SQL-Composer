@@ -655,8 +655,8 @@ def test_convert_proposes_each_tables_kind_and_the_user_accepts_both(started: St
     said = journey.run_workflow()
     assert "2. Answer each table's open Decisions" in said
     daily, totals = "mart_dev.daily_runs_mart", "mart_dev.job_totals_mart"
-    assert ("kind: proposed a History table, as its INSERT OVERWRITE replaces one Partition, "
-            "keeping the others") in said
+    assert ("kind: proposed a History table, as its INSERT OVERWRITE replaces each Partition "
+            "it writes, keeping the others") in said
     assert "kind: proposed a Rebuilt table, as its script drops it first" in said
     # The DECISIONS it prints holds each proposal: pasted as it is, it accepts both.
     journey.paste_decisions({}, printed=said)
@@ -824,6 +824,27 @@ def test_a_final_querys_table_partitioned_as_its_original_is_seeded_its_last_mon
     held = started.warehouse.rows_of(FINAL_TABLE)
     assert [98, 6, "2026-09-24"] in held.values.tolist()
     assert "2026-08-10" not in held["dt"].tolist()
+
+
+def test_a_final_query_reading_a_typed_in_day_with_no_original_has_no_seed(
+        started: Started) -> None:
+    # Ticket 19: partitioned by dt with no Original, its SEED is the month proposed, but its
+    # write reads a day typed into it, not today, so a run as of each past day would write that
+    # day again each time: the Seed loads nothing and says so, and its first write loads it.
+    journey = started.journey("convert")
+    journey.save_by_hand(journey.folder / "fails.hql", FINAL_QUERY_BY_DAY.replace(
+        "WHERE r.status = 'FAILED'", "WHERE r.status = 'FAILED' AND r.dt = '2026-09-24'"))
+    journey.type_names(NAME="fails", FILES=["fails.hql"], DATABASE="ops")
+    assert "2. Answer each table's open Decisions" in journey.run_workflow()
+    journey.type_names(DECISIONS={FINAL_TABLE: {"kind": "proposed", "partition": "dt"}})
+    with warnings.catch_warnings():
+        warnings.simplefilter("error")
+        said = journey.run_workflow()
+    assert "convert, fails: every step is done." in said
+    reference = _reference(started.root, FINAL_TABLE).read_text(encoding="utf-8")
+    assert 'SEED = {"months": 1}  # proposed: dt holds dates in ops.job_runs' in reference
+    assert f"{FINAL_TABLE}: no Seed: its write reads no today" in said
+    assert started.warehouse.rows_of(FINAL_TABLE)["dt"].unique().tolist() == ["2026-09-24"]
 
 
 def test_a_final_querys_table_is_promoted_its_prod_seed_copying_its_original(

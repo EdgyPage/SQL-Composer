@@ -361,7 +361,8 @@ WRITES = {
     "overwrite of one partition": (
         "INSERT OVERWRITE TABLE mart.t PARTITION (dt = '2026-09-24')\n"
         f"{SELECTED} WHERE r.dt = '2026-09-24' GROUP BY r.job_id;\n",
-        "history", "its INSERT OVERWRITE replaces one Partition, keeping the others"),
+        "history",
+        "its INSERT OVERWRITE replaces each Partition it writes, keeping the others"),
     "insert into": (
         f"INSERT INTO TABLE mart.t\n{SELECTED} GROUP BY r.job_id;\n",
         "history", "its INSERT INTO adds rows to the ones it holds"),
@@ -422,7 +423,7 @@ def test_a_proposed_kind_is_open_until_accepted_then_read_as_answered(placed: Pa
     project.write_decisions({"mart_dev.t_mart": {"kind": "proposed"}})
     text = reference.read_text(encoding="utf-8")
     assert ('KIND = "history"  # answered, accepting the proposed history: its INSERT '
-            "OVERWRITE replaces one Partition, keeping the others") in text
+            "OVERWRITE replaces each Partition it writes, keeping the others") in text
     assert decisions.table_kind(text) == decisions.TableKind.HISTORY
     assert not decisions.open_decisions(text, "mart_dev.t_mart", (decisions.TABLE_KIND,))
     # Answering again changes it, and check() never lists the answered line as # proposed.

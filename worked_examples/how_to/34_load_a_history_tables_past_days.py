@@ -82,8 +82,8 @@ on its KIND line, and a History table its SEED line:
 ...     for line in path.read_text(encoding="utf-8").splitlines():
 ...         if line.startswith(("KIND = ", "SEED = ")):
 ...             print(f"{path.stem}: {line}")
-mart__budget_overruns: KIND = "history"  # answered, accepting the proposed history: its INSERT OVERWRITE replaces one Partition, keeping the others
-mart__budget_overruns: SEED = {}  # TODO: nothing proposed: the Upgrade to 8.10 added this SEED, reading no Partitions, so nothing says which partition column, if any, holds dates, as the months form needs; a partition column of other values, such as a region, is answered with the values to load, or every Partition
+mart__budget_overruns: KIND = "history"  # answered, accepting the proposed history: its INSERT OVERWRITE replaces each Partition it writes, keeping the others
+mart__budget_overruns: SEED = {}  # TODO: nothing proposed: the Upgrade to 8.10 added this SEED, reading no Partitions, so nothing says which partition column, if any, holds dates, as the months form needs; a partition column of other values, such as a region, is answered with the values to load, or kept empty to load every Partition: then delete this TODO
 mart__job_day_costs: KIND = None  # TODO: nothing proposed: its INSERT OVERWRITE fills dt from its rows' own values, PARTITION (dt), so it may replace every Partition or only some
 mart__job_day_facts: KIND = "history"  # answered, nothing proposed: its INSERT OVERWRITE fills dt from its rows' own values, PARTITION (dt), so it may replace every Partition or only some
 mart__job_day_facts: SEED = {"months": 1}

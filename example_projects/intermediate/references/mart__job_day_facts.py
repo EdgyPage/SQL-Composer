@@ -45,8 +45,9 @@ WRITE = "replace_partition"  # answered, accepting the proposed replace_partitio
 # The Seed: if this is a History table, the past rows loaded once, before its first
 # write. Answer "seed" in the decisions cell: {"months": 1} loads one month back from
 # the newest Partition, by the partition column whose every value is a date; or, by
-# partition column, a value, that value or later, a range {"from": ..., "to": ...}, or a
-# list, those values alone; {} loads every Partition. A Rebuilt table has no Seed.
+# partition column, a date: that day or later; any other value: that value alone; a range
+# {"from": ..., "to": ...}; or a list, those values alone; {} loads every Partition. A
+# Rebuilt table has no Seed.
 SEED = {"months": 1}
 
 # --- Aliases ------------------------------------------------------------------------------

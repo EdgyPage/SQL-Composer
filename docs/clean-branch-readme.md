@@ -877,8 +877,9 @@ project.convert("ops_reports", files=["daily.hql", "weekly.hql"], query=query)
      once, before its first write: `{"seed": {"months": 1}}`, proposed where a partition column
      holds dates, copies one month back from the newest Partition; by partition column,
      `{"seed": {"dt": {"from": "2026-01-01"}}}` copies those from 2026-01-01 on, and a list,
-     `{"region": ["US", "CA"]}`, those values alone. A single value, `{"dt": "2026-01-01"}`,
-     means **that value or later**. A Rebuilt table has no Seed.
+     `{"region": ["US", "CA"]}`, those values alone. A single date, `{"dt": "2026-01-01"}`,
+     means **that day or later**; any other single value, that value alone. A Rebuilt table
+     has no Seed.
    - If a table is a History table, its `"write"` says how each write adds its rows:
      `"append"` adds every row it gives, `"replace_partition"` replaces each Partition its
      rows land in, and `"new_rows"`, a **New-rows write**, adds only the rows the table

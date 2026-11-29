@@ -52,6 +52,7 @@ from .unchecked import (
     SessionSettings,
     UncheckedStatement,
     hive_settings,
+    is_a_day,
     logged_run,
     record_sent,
     seed_copy,
@@ -858,9 +859,9 @@ def _days_copied_from(run: SeedRun, source: str, limits: dict[str, object]
 
 def _is_kept_by(value: str | None, limit: object) -> bool:
     """Whether a partition column's value, as SHOW PARTITIONS lists it, is one a seed limit
-    keeps, as seed_copy's WHERE keeps it: a value, it or later; a range, within it, both ends
-    included; a list, one of them. A Run value's function is called first, as seed_copy calls
-    it."""
+    keeps, as seed_copy's WHERE keeps it: a date, it or later; any other value, it alone; a
+    range, within it, both ends included; a list, one of them. A Run value's function is
+    called first, as seed_copy calls it."""
     if value is None:
         return False
     if isinstance(limit, dict):
@@ -868,7 +869,11 @@ def _is_kept_by(value: str | None, limit: object) -> bool:
                 and ("to" not in limit or _ordering(value, limit["to"]) <= 0))
     if isinstance(limit, (list, tuple)):
         return any(_ordering(value, each) == 0 for each in limit)
-    return _ordering(value, limit) >= 0
+    # A Run value's function is called once, so the day it gives is the one compared.
+    resolved = limit() if callable(limit) else limit
+    if is_a_day(resolved):
+        return _ordering(value, resolved) >= 0
+    return _ordering(value, resolved) == 0
 
 
 def _ordering(value: str, limit: object) -> int:

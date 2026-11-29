@@ -184,9 +184,9 @@ conversion/checklist.md lists its open Decisions, and project.check() names each
 - seed: which past rows its Seed loads, if it is a History table, nothing proposed, as the
   Partitions of ops_reports.fail_history couldn't be read through your query: answer
   {"months": 1}, one calendar month back from the newest Partition, where a partition
-  column's every value is a date; or, by partition column, a value, that value or later,
-  such as {"dt": "2026-09-01"}, a range {"from": ..., "to": ...} or a list; or {} for every
-  Partition, in references/mart__fail_history.py
+  column's every value is a date; or, by partition column, a date, that day or later, such
+  as {"dt": "2026-09-01"}, any other value, that value alone, a range {"from": ..., "to":
+  ...} or a list; or {} for every Partition, in references/mart__fail_history.py
 
 Each Script tag is a Decision of the table it ends up in, named RUN_DAY, as the tag is.
 project.check() says where it stands and how to answer it. A tag that stands alone, as
@@ -247,9 +247,10 @@ Each answer, by its kind:
   original holds.
 - "seed", under "all_tables", is each History table's Seed: step 12 copies its original's
   rows into it once, before its first write. `{}` would copy every Partition the original
-  holds, years of them perhaps; here it copies only those from 2026-09-01 on. **A single value
-  means that value or later**, not that one alone: for one Partition alone, give a list of one,
-  `{"dt": ["2026-09-24"]}`. At work, where `{"months": 1}` is proposed, you needn't answer it.
+  holds, years of them perhaps; here it copies only those from 2026-09-01 on. **A single date
+  means that day or later**, not that one alone: for one day alone, give a list of one,
+  `{"dt": ["2026-09-24"]}`. Any other single value, such as `{"region": "US"}`, is that value
+  alone. At work, where `{"months": 1}` is proposed, you needn't answer it.
 
 A TODO line left, such as does_not_add_up=, waits on nothing.
 
@@ -630,15 +631,18 @@ What happened:  Nothing was sent: the Statement holds a Run value that failed, .
 
 "seed" limits the Partitions the seed copies, by partition column, each column on its own:
 
-- a value, **that value or later**, never that one alone: `{"dt": "2026-09-01"}`;
+- a date, **that day or later**, never that one alone: `{"dt": "2026-09-01"}`, a date as
+  text, "2026-09-01" or "20260901", or a `datetime.date`;
+- any other value, that value alone: `{"region": "US"}` or `{"batch_no": 400}`, a number
+  such as 20260901 too;
 - a range, either end left out as you like: `{"dt": {"from": "2026-01-01", "to": "2026-06-30"}}`;
 - a list, those values alone, one value alone as a list of one: `{"region": ["US", "CA"]}`.
 
 It works the same on any partition column, not only days: `{"dt": {"from": "2026-01-01"},
-"region": ["US", "CA"], "batch_no": 400}` copies the Partitions from 2026-01-01 on, of the US
-and Canada, from batch 400 on. Each value is written as the column's type says: a number as it
-is, text and dates in quotes. Any value may be a Run value's function, called as the seed is
-built. A partition column it leaves out is copied whole, and there is no top end unless "to"
+"region": ["US", "CA"], "batch_no": {"from": 400}}` copies the Partitions from 2026-01-01 on,
+of the US and Canada, from batch 400 on. Each value is written as the column's type says: a
+number as it is, text and dates in quotes. Any value may be a Run value's function, called as
+the seed is built. A partition column it leaves out is copied whole, and there is no top end unless "to"
 gives one. A limit on a column that isn't one of the table's partition columns is refused, as
 is one for a Rebuilt table, which has no Seed. Under "all_tables", a limit applies only to
 the tables with that partition column; the notebook's step 3 report and the Seed's report
@@ -819,7 +823,7 @@ mart.job_fails: 2 TODO lines left in references/mart__job_fails.py, which wait o
   line 13: does_not_add_up=[],  # TODO: columns that are averages, ratios or distinct counts
 Still open in mart.job_fails: kind: proposed a History table, as a Final query's rows are stored outside the script, as a table that grows: accept it with "proposed", or answer "rebuilt" if each write replaces the whole table, "history" if it keeps the rows already there.
 mart.job_fails: partition: dt, written into references/mart__job_fails.py: partitioned_by=["dt"], dt moved last in its columns, where Hive keeps a partition column, so its write() fills each Partition from its rows.
-mart.job_fails: seed: proposed again in references/mart__job_fails.py, as its Original or Partition changed: SEED = {"months": 1}  # proposed: dt holds dates in ops.job_runs
+mart.job_fails: seed: proposed again in references/mart__job_fails.py, since its "original" or "partition" answer changed: SEED = {"months": 1}  # proposed: dt holds dates in ops.job_runs
 >>> for line in reference.read_text(encoding="utf-8").splitlines():
 ...     if line.startswith(("    partitioned_by=", "SEED = ")):
 ...         print(line)
@@ -832,11 +836,15 @@ rows and the Warning goes. Its write() then matches dt with a plain =, so Hive c
 the Partitions the rows land in, by its dynamic partition pruning, unless it makes the join
 a map join, which it does when the rows held are few enough to keep in memory: those few are
 then read whole. The Plan of its write(), sent at work, shows the pruning as a Dynamic
-Partitioning Event Operator on dt: [Keep reads and joins fast](#keep_reads_and_joins_fast) shows how to get a Plan and read
-it. A row whose dt is NULL never matches with =, so each write adds it again. Its SEED is
-proposed again from the Partition, `{"months": 1}`, the last month, as for any History table,
-from a partition column of dates in a table it reads, or in its Original once you name one; a
-SEED you answered is kept.
+Partitioning Event Operator on dt: [Keep reads and joins fast](#keep_reads_and_joins_fast)
+shows how to get a Plan and read it. A row whose dt is NULL never matches with =, so each
+write adds it again. Its SEED is proposed again from the Partition, `{"months": 1}`, the last
+month, as for any History table, from a partition column holding dates, whatever its name, in
+a table it reads, or in its Original once you name one; a SEED you answered is kept. Its
+query reads a day typed into it, '2026-09-24', not today. So with an Original partitioned by
+dt, that month's Seed copies the Original's last month by dt. With no Original, it loads
+nothing, and the write step's report says "no Seed: its write reads no today": running the
+write as of each past day would write that same day each time, and its first write loads it.
 
 Answering "original" with a table partitioned by columns the query gives proposes them, in
 its order, marked `# proposed`: a proposal made, which blocks nothing. A partitioned Original

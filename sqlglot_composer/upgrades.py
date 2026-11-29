@@ -2677,7 +2677,8 @@ def _write_write_line(upgrade: Upgrade, name: str) -> None:
 SEED_ASKED_WHY_8_10 = ("the Upgrade to 8.10 added this SEED, reading no Partitions, so nothing "
                        "says which partition column, if any, holds dates, as the months form "
                        "needs; a partition column of other values, such as a region, is "
-                       "answered with the values to load, or every Partition")
+                       "answered with the values to load, or kept empty to load every "
+                       "Partition: then delete this TODO")
 SEED_ASKED_8_10 = ("asked {table}'s Seed in {reference}: a History table written before 8.10 "
                    "has no SEED, so its seed limits are an open Decision, nothing proposed, "
                    "as the Upgrade reads no Partitions. project.check() names it. Answer "

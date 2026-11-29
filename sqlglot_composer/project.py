@@ -5658,8 +5658,22 @@ def _partition_proposed(root: Path, table: str, original: str | None, columns: l
         return {}
     if original is None:
         return {table: ([], "it has no Original now")}
-    return {table: ([], f"{original}, its Original, is partitioned by no column its Final "
-                        "query gives")}
+    return {table: ([], f"{original}, its Original, {_partition_not_given(lowered, gives)}")}
+
+
+def _partition_not_given(columns: list[str], gives: list[str]) -> str:
+    """Why an Original partitioned by `columns` proposes no Partition for a Final query's
+    table that gives `gives`: it has none; it is partitioned only by columns the query doesn't
+    give, or by one or more of those too; or by every column the query gives, which would leave
+    the table none that isn't a partition column."""
+    if not columns:
+        return "has no Partition"
+    missing = [column for column in columns if column not in gives]
+    if len(missing) == len(columns):
+        return "is partitioned only by columns its Final query doesn't give"
+    if missing:
+        return f"is partitioned by {in_words(missing)} too, which its Final query doesn't give"
+    return "is partitioned by every column its Final query gives"
 
 
 def _refuse_originals(call: str, problems: list[str]) -> NoReturn:
@@ -5802,8 +5816,8 @@ def _write_seed_proposed_again(root: Path, table: str, original: str | None,
     if proposed == line:
         return []
     path.write_text(text.replace(line, proposed, 1), encoding="utf-8")
-    return [f"{table}: seed: proposed again in {REFERENCE.shown(table_stem(table))}, as its "
-            f"Original or Partition changed: {proposed}"]
+    return [f"{table}: seed: proposed again in {REFERENCE.shown(table_stem(table))}, since "
+            f"its \"original\" or \"partition\" answer changed: {proposed}"]
 
 
 def _tables_read_by_logic(root: Path, name: str) -> list[str]:
@@ -6276,7 +6290,7 @@ def write_decisions(answers: dict[str, dict[str, object]],
     write that fills its Partitions from its rows' own values, PARTITION (dt), has none
     proposed. Answering again changes it.
 
-    A History table convert or new_table writes has a write too (ticket 12), its WRITE line:
+    A History table convert or new_table writes has a write too, its WRITE line:
     how each write adds its rows. "write" answers it: "append", every row it gives;
     "replace_partition", replacing each Partition its rows land in; "new_rows", a New-rows
     write, adding only the rows the table doesn't hold yet, a row identical to one it holds,
@@ -6296,7 +6310,7 @@ def write_decisions(answers: dict[str, dict[str, object]],
     again, then once more, which writes them.
 
     A Final query's rows are stored outside its script, in a table no statement of the script
-    names, so its table has no Original until you name one (ticket 13): "original":
+    names, so its table has no Original until you name one: "original":
     "ops.job_history" names the table they are stored in, read through your query by its
     DESCRIBE, which must hold the Final query's columns, in the same order, each a number,
     text or date where the Final query's is, as bigint and int both are numbers. It is written
@@ -6308,24 +6322,27 @@ def write_decisions(answers: dict[str, dict[str, object]],
     its query again. With no answer, none is named: it blocks nothing.
 
     A Final query's table has no Partition, as a query names none, so its New-rows write reads
-    the whole table each time, and the write warns (ticket 15). "partition": "dt", or a list of
-    columns in order, such as ["region", "dt"], partitions it. Any column the Final query gives
-    may be one, as its Table reference lists them, including one you add to its logic's SELECT
-    and to its Table reference's columns. Its Table reference gains partitioned_by=, each
-    partition column moved last in its columns, as Hive lists a partition column after the
-    others, so its write() fills each Partition from its rows and the Warning goes; its SEED,
-    where it isn't answered, is proposed again from the Partition, as convert proposes one,
-    {"months": 1} where a partition column of its Original, or else of a table its write reads,
-    holds dates. An "original" partitioned by columns the Final query gives proposes them, in
-    its order, made and marked # proposed, as a Key proposed from a query is; the order check
-    reads the table's columns as the Partition leaves them, so a dt-partitioned Original, which
-    lists dt last, matches. An answered Partition is kept over any proposal; "partition":
-    "proposed" accepts one, as if typed. With an Original, pick the Partition it has, or none
-    where it has none: another moves the columns out of its order, which is refused. Answering
-    again changes it; "partition": None takes it away, the columns left as they are, a partition
-    column still last. With no answer and no partitioned Original, the table stays as it is: it
-    blocks nothing. Hive can't partition a table again in place, so the answer is refused once
-    the table is created in dev.
+    the whole table each time, and the write warns. "partition": "dt", or a list of columns in
+    order, such as ["region", "dt"], partitions it. Any column the Final query gives may be one,
+    as its Table reference lists them, including one you add to its logic's SELECT and to its
+    Table reference's columns. Its Table reference gains partitioned_by=, each partition column
+    moved last in its columns, as Hive lists a partition column after the others, so its
+    write() fills each Partition from its rows and the Warning goes; its SEED, where it isn't
+    answered, is proposed again from the Partition, as convert proposes one, {"months": 1}
+    where a partition column of its Original, or else of a table its write reads, holds dates,
+    whatever its name. An "original" partitioned by columns the Final query gives proposes
+    them, in its order, made and marked # proposed, as a Key proposed from a query is; the
+    order check reads the table's columns as the Partition leaves them, so a dt-partitioned
+    Original, which lists dt last, matches. An answered Partition is kept over any proposal;
+    "partition": "proposed" accepts one, as if typed. With an Original, pick the Partition it
+    has, or none where it has none: another moves the columns out of its order, which is
+    refused. Answering again changes it; "partition": None takes it away, the columns left as
+    they are, a partition column still last. With no answer and no partitioned Original, the
+    table stays as it is: it blocks nothing. Hive can't partition a table again in place, so
+    the answer is refused once the table is created in dev. Only a Final query's table has a
+    "partition" answer: any other History table's Partition comes from its script, as its
+    INSERT's PARTITION (...) names it, or, for one new_table made, from partitioned_by= in its
+    Table reference, as you write it.
 
     Nothing is written if any answer matches no Decision: a table with no Table reference, a
     kind other than location, key, types, tags, name, sources, pivot_filters, kind, write, seed,
@@ -10367,8 +10384,9 @@ def seed_tables(tables: str | list[str], *, query: Callable[[str], pd.DataFrame]
     which past rows: {"months": 1}, proposed, loads one calendar month back from the newest
     Partition, both ends included, so from a newest of 2026-09-24 the days 2026-08-24 to
     2026-09-24, by the one partition column whose every value reads as a date, 2026-09-24 or
-    20260924, each kept as written; or, by partition column, a value, that value or later, a
-    range {"from": ..., "to": ...}, or a list, those values alone; {} loads every Partition.
+    20260924, each kept as written; or, by partition column, a date, that day or later, any
+    other value, that value alone, a range {"from": ..., "to": ...}, or a list, those values
+    alone; {} loads every Partition.
 
     A table converted from another's Hive copies those Partitions from its Original. A table
     with no Original, as new_table makes, runs its own write once for each past day, oldest

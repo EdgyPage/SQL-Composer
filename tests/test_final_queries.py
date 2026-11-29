@@ -571,6 +571,20 @@ def test_an_original_taken_away_takes_its_proposal_with_it(started: Path,
         answer(by_day, {"original": "ops.job_history_whole"})
 
 
+def test_an_original_with_no_partition_named_after_takes_the_proposal_away_saying_so(
+        started: Path, by_day: Warehouse) -> None:
+    # Ticket 19: the reason says what the Original has, where it said it was "partitioned by no
+    # column its Final query gives" of one partitioned by none.
+    answer(by_day, {"original": "ops.job_history_by_day"})
+    by_day.execute("CREATE TABLE ops.job_history_flat (job_id BIGINT, failures BIGINT, "
+                   "dt STRING);")
+    report = answer(by_day, {"original": "ops.job_history_flat"})
+    assert (f"{FINAL}: partition: its proposed Partition taken out of "
+            "references/mart_dev__fails.py, as ops.job_history_flat, its Original, has no "
+            "Partition") in report
+    assert "partitioned_by=" not in reference_text(started)
+
+
 def test_a_partition_answered_is_kept_over_any_proposal(started: Path,
                                                         by_day: Warehouse) -> None:
     answer(by_day, {"original": "ops.job_history_by_day"})

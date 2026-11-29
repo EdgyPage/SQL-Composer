@@ -9,9 +9,11 @@ holds no day: each write replaces a region's Partition whole, with the days its 
 FIRST_DAY and LAST_DAY name. It is a History table, not a Rebuilt one: each INSERT OVERWRITE
 its write() gives replaces one region's Partition and keeps the other regions', so a write()
 of one region alone, with REGIONS naming only it, leaves the others' rows as they were.
+Its Seed adds nothing its first write() won't replace, as REGIONS names every region.
 
 project.new_table wrote this file from admin/templates/saved_table_reference.py; it was
 filled in by hand, since the table doesn't exist until its notebook's create() makes it.
+The Upgrade to 8.10 added its KIND, WRITE and SEED lines.
 """
 
 from sqlglot_composer import Table
@@ -40,7 +42,7 @@ budget_overruns = Table(
 # each write keeps the rows already there, adding rows or replacing some, such as one
 # day's Partition, so the table needs its past rows loaded first, its Seed. Answer
 # "kind" in the decisions cell: "proposed" accepts the kind proposed below.
-KIND = "history"  # answered, accepting the proposed history: its INSERT OVERWRITE replaces one Partition, keeping the others
+KIND = "history"  # answered, accepting the proposed history: its INSERT OVERWRITE replaces each Partition it writes, keeping the others
 
 # How each write adds its rows: "append" adds every row it gives; "replace_partition"
 # replaces each Partition its rows land in; "new_rows" adds only the rows the table
@@ -52,9 +54,10 @@ WRITE = "replace_partition"  # answered, accepting the proposed replace_partitio
 # The Seed: if this is a History table, the past rows loaded once, before its first
 # write. Answer "seed" in the decisions cell: {"months": 1} loads one month back from
 # the newest Partition, by the partition column whose every value is a date; or, by
-# partition column, a value, that value or later, a range {"from": ..., "to": ...}, or a
-# list, those values alone; {} loads every Partition. A Rebuilt table has no Seed.
-SEED = {}  # TODO: nothing proposed: the Upgrade to 8.10 added this SEED, reading no Partitions, so nothing says which partition column, if any, holds dates, as the months form needs; a partition column of other values, such as a region, is answered with the values to load, or every Partition
+# partition column, a date: that day or later; any other value: that value alone; a range
+# {"from": ..., "to": ...}; or a list, those values alone; {} loads every Partition. A
+# Rebuilt table has no Seed.
+SEED = {}  # TODO: nothing proposed: the Upgrade to 8.10 added this SEED, reading no Partitions, so nothing says which partition column, if any, holds dates, as the months form needs; a partition column of other values, such as a region, is answered with the values to load, or kept empty to load every Partition: then delete this TODO
 
 # --- Aliases ------------------------------------------------------------------------------
 # Your own names for this table's columns and conditions, written by hand below.
