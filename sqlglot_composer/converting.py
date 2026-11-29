@@ -1889,7 +1889,7 @@ NOTHING = "nothing"  # DROP, TRUNCATE, ADD PARTITION, MSCK REPAIR: the Saved tab
 OTHER = "other"  # anything else, or what sqlglot can't read: an Unchecked statement
 # The note of a statement sqlglot can't read, before what sqlglot found.
 UNREAD = "sqlglot can't read it: "
-QUERY = "query"  # a query alone: a Saved table named for the batch, or for its script
+QUERY = "query"  # a query alone, or a Final query: a Saved table named for the batch or script
 WRITES = (CREATE_AS, INSERT, QUERY)
 # The kinds that make a table of the batch, and those that name one.
 MAKES = (CREATE_AS, CREATE, INSERT, QUERY)
@@ -1927,6 +1927,9 @@ class BatchStatement:
     note: str = ""
     # Each staging table's CREATE ... AS folded into it, whose query it now holds as a CTE.
     folded: list[BatchStatement] = field(default_factory=list)
+    # Whether it is its script's Final query, a query after the statements that write what it
+    # reads, which writes a table named as a query alone is (Toolbox 8.10, ticket 11).
+    final_query: bool = False
 
     def where(self) -> str:
         """Its script and its line there, such as "daily.hql line 3"."""
@@ -1984,8 +1987,10 @@ def batch_statements(scripts: list[tuple[str, str]], database: str,
     `database`. A query alone, the only statement but SET lines, writes `query_table`; of
     several scripts, or of one with `named_for_files`, as a workbook's finals are, a script
     that holds one query alone, but SET lines, writes the table named for the script,
-    <database>.<its file's name>; a query among other statements writes nothing, and is
-    listed as Hive."""
+    <database>.<its file's name>. A script's Final query, its last query when only SET lines
+    and DROPs follow it, as of its Staging tables, writes a table named as a query alone is:
+    `query_table` when the batch is that one script, else the one named for the script (Toolbox
+    8.10). Any other query among other statements writes nothing, and is listed as Hive."""
     statements = []
     for script, text in scripts:
         for line, piece in split_statements(text):
@@ -1994,12 +1999,19 @@ def batch_statements(scripts: list[tuple[str, str]], database: str,
     rest = [each for each in statements if each.kind not in (SETTING, QUERY)]
     alone = (len(queries) == 1 and not rest and query_table is not None
              and not named_for_files)
+    # Of several scripts, or a workbook's finals, each query is named for its script.
+    for_its_script = len(scripts) > 1 or named_for_files
     for each in queries:
         each.table = None
         if alone:
             each.table = query_table
-        elif len(scripts) > 1 or named_for_files:
+        elif for_its_script:
             each.table = _script_query_table(each, statements, database)
+        if each.table is None and _is_final_query(each, statements):
+            each.final_query = True
+            each.table = query_table
+            if for_its_script:
+                each.table = _named_for_its_script(each, database)
         if each.table is None:
             each.kind = OTHER
         else:
@@ -2015,8 +2027,23 @@ def _script_query_table(query: BatchStatement, statements: list[BatchStatement],
     own = [each for each in statements if each.script == query.script and each.kind != SETTING]
     if len(own) != 1 or own[0] is not query:
         return None
+    return _named_for_its_script(query, database)
+
+
+def _named_for_its_script(query: BatchStatement, database: str) -> str:
+    """The table a query named for its script writes, <database>.<its file's name>, in
+    lowercase with _ for each other character."""
     stem = re.sub(r"[^a-z0-9_]", "_", query.script.rsplit("/", 1)[-1].rsplit(".", 1)[0].lower())
     return f"{database}.{stem}"
+
+
+def _is_final_query(query: BatchStatement, statements: list[BatchStatement]) -> bool:
+    """Whether a query is its script's Final query (Toolbox 8.10, ticket 11): the last
+    statement of its script but SET lines and DROPs, which a script ends with to take out its
+    Staging tables."""
+    own = [each for each in statements if each.script == query.script
+           and each.kind != SETTING and not isinstance(each.tree, exp.Drop)]
+    return own[-1] is query
 
 
 def _read_statements(script: str, line: int, text: str,
@@ -2743,10 +2770,11 @@ def fold_staging(statements: list[BatchStatement], choices: dict[str, str],
 
 
 def _is_foldable_into(reader: BatchStatement, table: str, query: exp.Expression) -> bool:
-    """Whether a statement can take a staging table's query as CTEs of its own: an INSERT or
-    a CREATE ... AS sqlglot read, holding no CTE of the table's name, nor of one the query's
-    own WITH names."""
-    if not isinstance(reader.tree, (exp.Insert, exp.Create)):
+    """Whether a statement can take a staging table's query as CTEs of its own: an INSERT, a
+    CREATE ... AS or a query that writes a table, as a Final query does, sqlglot read, holding
+    no CTE of the table's name, nor of one the query's own WITH names."""
+    is_a_write = isinstance(reader.tree, (exp.Insert, exp.Create))
+    if not is_a_write and reader.kind != QUERY:
         return False
     needed = {split_table_name(table)[1]} | {cte.alias_or_name.lower()
                                              for cte in query.find_all(exp.CTE)}
@@ -2763,8 +2791,11 @@ def _fold_into(reader: BatchStatement, table: str, query: exp.Expression,
     for each in list(tree.find_all(exp.Table)):
         if _full_name(each, database) == table:
             each.replace(exp.Table(this=exp.to_identifier(short), alias=each.args.get("alias")))
-    # An INSERT holds its own WITH, as Hive writes it before INSERT; a CREATE ... AS, its query.
-    holder = tree if isinstance(tree, exp.Insert) else tree.expression
+    # An INSERT holds its own WITH, as Hive writes it before INSERT; a CREATE ... AS, its
+    # query; a query, itself.
+    holder = tree
+    if isinstance(tree, exp.Create):
+        holder = tree.expression
     key = _with_key(holder)
     copied = query.copy()
     own = copied.args.get(_with_key(copied))
@@ -2773,7 +2804,11 @@ def _fold_into(reader: BatchStatement, table: str, query: exp.Expression,
     earlier = holder.args.get(key)
     holder.set(key, exp.With(expressions=[*(own.expressions if own else []), cte,
                                           *(earlier.expressions if earlier else [])]))
-    reader.reads = _tables_it_reads(tree, reader.table, database)
+    # A query writes no table of its own to leave out of what it reads.
+    writes = None
+    if reader.kind != QUERY:
+        writes = reader.table
+    reader.reads = _tables_it_reads(tree, writes, database)
 
 
 def _with_key(tree: exp.Expression) -> str:
