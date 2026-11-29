@@ -369,6 +369,13 @@ Written 2026-11-27, once the user confirmed the plan ("Yes, write the tickets").
   [14 Final queries taught, and Projects upgraded to the write Decision](issues/14-final-queries-taught-and-upgraded.md),
   added 2026-11-28 from the "Final queries" grilling above; 11 and 12 block nothing, 13 waits
   on both, 14 on all three, and 8.10's export on 14
+- [15 A Partition picked for a Final query's table](issues/15-a-partition-picked-for-a-final-querys-table.md),
+  [16 Final queries' wording, and two change notes](issues/16-final-query-wording-and-change-notes.md)
+  and [17 Does Hive 3 on Tez prune a New-rows write's held side?](issues/17-does-hive-3-prune-a-new-rows-writes-held-side.md),
+  added 2026-11-29 from what 11 to 14 left: the user picks a Partition ("allow users to pick a
+  column to partition on"), keeps the DISTINCT over a GROUP BY ("assume the weirdness is
+  intentional design"), and took the rest as recommended; 15 waits on 16, 17 blocks nothing,
+  and 8.10's export waits on 15 and 16
 
 One at a time, by number, the user's habit; 01 first, since anyone on sqlglot 30.24.0 or newer
 is broken today. 01 to 04 block nothing of each other; 05 waits on 04, 06 on 05, 07 on 01 to
