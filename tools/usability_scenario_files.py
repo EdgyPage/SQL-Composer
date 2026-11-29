@@ -136,6 +136,19 @@ def table_key(hive_ran: list[str], query: str) -> dict[str, object]:
     return {"columns": columns, "rows": rows}
 
 
+def each_row_once_key(hive_ran: list[str], queries: list[str]) -> dict[str, object]:
+    """A key's table: each row any of `queries` gives, once, in the order first given, each
+    query giving the same columns, in a warehouse that ran `hive_ran`."""
+    columns: list[str] = []
+    rows: list[list[object]] = []
+    for query in queries:
+        columns, found = warehouse_rows(hive_ran, query)
+        for row in found:
+            if row not in rows:
+                rows.append(row)
+    return {"columns": columns, "rows": rows}
+
+
 # --- Excel: presentation workbooks and their keys ---------------------------------------------
 
 
@@ -391,6 +404,49 @@ DAILY_EVENTS_MORNINGS = ["2026-09-21", "2026-09-22", "2026-09-23", "2026-09-24",
 DAILY_EVENTS_RAN = "".join(DAILY_EVENTS.replace("current_date", f"'{morning}'")
                            for morning in DAILY_EVENTS_MORNINGS)
 
+# W12's script (Toolbox 8.10, tickets 11 to 15 and 18): a long script someone else wrote, two
+# temporary tables and a Final query, the last SELECT, which writes nothing: each job's team on
+# each day it had an event, one row per event, so a job's day comes twice. The system that runs
+# it merges its rows into reports.job_days, partitioned by dt, dropping each row it holds
+# already. Its window, typed in, ends on 2026-09-24, the run not merged yet.
+JOB_DAYS = """SET hive.exec.parallel=true;
+DROP TABLE IF EXISTS ops_reports.recent_events;
+CREATE TEMPORARY TABLE ops_reports.recent_events AS
+SELECT e.job_id, e.dt FROM ops.job_events e
+WHERE e.dt BETWEEN '2026-09-22' AND '2026-09-24';
+DROP TABLE IF EXISTS ops_reports.owners_then;
+CREATE TEMPORARY TABLE ops_reports.owners_then AS
+SELECT o.job_id, o.team, o.dt FROM ops.job_owners o
+WHERE o.dt BETWEEN '2026-09-22' AND '2026-09-24';
+SELECT r.job_id, w.team, r.dt
+FROM ops_reports.recent_events r
+JOIN ops_reports.owners_then w ON w.job_id = r.job_id AND w.dt = r.dt;
+DROP TABLE ops_reports.recent_events;
+DROP TABLE ops_reports.owners_then;
+"""
+JOB_DAYS_ORIGINAL = "reports.job_days"
+# reports.job_days as that system left it: a day from long ago, then the runs up to 2026-09-23,
+# each row once, as its merge keeps them.
+JOB_DAYS_RAN = f"""CREATE TABLE IF NOT EXISTS {JOB_DAYS_ORIGINAL} (job_id BIGINT, team STRING)
+PARTITIONED BY (dt STRING);
+INSERT INTO TABLE {JOB_DAYS_ORIGINAL} PARTITION (dt = '2026-07-14')
+SELECT j.job_id, j.team FROM ops.jobs j WHERE j.job_id = 1;
+SET hive.exec.dynamic.partition.mode=nonstrict;
+INSERT INTO TABLE {JOB_DAYS_ORIGINAL} PARTITION (dt)
+SELECT DISTINCT e.job_id, o.team, e.dt
+FROM ops.job_events e JOIN ops.job_owners o ON o.job_id = e.job_id AND o.dt = e.dt
+WHERE e.dt BETWEEN '2026-09-20' AND '2026-09-23';
+"""
+# What the dev table holds after each write, worked out from the warehouse, not the
+# conversion: its Seed's month of the original, back from its newest day, 2026-09-23, and each
+# row the script's Final query gives, each once.
+JOB_DAYS_SEEDED = (f"SELECT job_id, team, dt FROM {JOB_DAYS_ORIGINAL} "
+                   "WHERE dt >= '2026-08-23'")
+JOB_DAYS_GIVEN = """SELECT DISTINCT e.job_id, o.team, e.dt
+FROM ops.job_events e JOIN ops.job_owners o ON o.job_id = e.job_id AND o.dt = e.dt
+WHERE e.dt BETWEEN '2026-09-22' AND '2026-09-24'
+"""
+
 # W8's warehouse (Toolbox 8.6, ticket 11): the three tables of the intermediate Example project
 # a Scheduled run of mart.team_days writes, created as each one's Table notebook's step 1
 # creates them, holding no row yet.
@@ -533,7 +589,8 @@ def excel_phases(book: str, final: str, tables: str) -> list[dict[str, str]]:
 def scenarios() -> dict[str, Built]:
     """Each scenario, by its id: the Workflow ones, then the Excel ones."""
     return {**workflow_scenarios(), **run_value_scenarios(), **hivevar_scenarios(),
-            **history_scenarios(), **new_table_scenarios(), **scheduled_run_scenarios(),
+            **history_scenarios(), **final_query_scenarios(), **new_table_scenarios(),
+            **scheduled_run_scenarios(),
             **lineage_scenarios(), **excel_scenarios(),
             **held_out_workflow_scenarios()}
 
@@ -695,6 +752,51 @@ def history_scenarios() -> dict[str, Built]:
             reads=path_reads(CONVERT_README,
                              [*CONVERT_HOW_TOS, "load_a_history_tables_past_days"],
                              [*CONVERT_COPILOT, "17_run_values_and_seed_limits.txt"])),
+    }
+
+
+def final_query_scenarios() -> dict[str, Built]:
+    """Each Workflow scenario whose script ends in a Final query, kept as a History table with a
+    New-rows write, its Original named and its Partition the Original's (Toolbox 8.10, tickets
+    11 to 15 and 18), by its id."""
+    job_days = f"{DEV}.job_days"
+    stem = "mart_dev__job_days"
+    return {
+        "W12": Built({
+            "id": "W12", "split": "dev",
+            "title": "convert a long script ending in a SELECT whose rows are merged into a "
+                     "table, each row once",
+            "phases": [technical(
+                "Your team was handed someone else's script, from_your_team/job_days.hql. It "
+                "builds two temporary tables, then ends in a SELECT that writes no table: the "
+                "system that runs it each day takes the rows that SELECT gives and merges them "
+                f"into {JOB_DAYS_ORIGINAL}, a table in a database you can't write to, "
+                "partitioned by dt. That table grows with each run and leaves out any row it "
+                "holds already, so it holds each row once, however often a run gives it. It "
+                f"has run up to 2026-09-23, so {JOB_DAYS_ORIGINAL} holds those days' rows. "
+                f"Make your own copy of that table in your Dev Database, {job_days}, with the "
+                "Toolbox: partitioned by dt, as the original is; starting from the original's "
+                "past days, as many as the Toolbox proposes to copy; each write adding only "
+                "the rows it doesn't hold yet; written there, and checked against "
+                f"{JOB_DAYS_ORIGINAL}. Once it is written and checked, write it once more, as "
+                "the next day's run would, and make sure it still holds each row once. "
+                f"{DATABASES_SAID}")],
+            "hive_ran": ["job_days_ran.hql"],
+            "given": {"from_your_team/job_days.hql": "job_days.hql"}},
+            {"job_days.hql": JOB_DAYS, "job_days_ran.hql": JOB_DAYS_RAN},
+            key=lambda: {"tables": {job_days: each_row_once_key(
+                [JOB_DAYS_RAN], [JOB_DAYS_SEEDED, JOB_DAYS_GIVEN])},
+                "files": [{"path": COMPARED.format(stem=stem),
+                           "holds": ["Passed", f"against {JOB_DAYS_ORIGINAL}"]},
+                          {"path": f"references/{stem}.py",
+                           "holds": ['KIND = "history"', 'WRITE = "new_rows"',
+                                     'partitioned_by=["dt"]']},
+                          {"path": "admin/sent.csv",
+                           "holds": [f",seed,{job_days},", f",write,{job_days},"]}]},
+            reads=path_reads([*CONVERT_README, "6. Save a table"],
+                             [*CONVERT_HOW_TOS, "save_a_table",
+                              "load_a_history_tables_past_days"],
+                             CONVERT_COPILOT)),
     }
 
 
@@ -1075,6 +1177,23 @@ def reference_w11(root: Path, warehouse: SavedWarehouse) -> None:
     finish("convert", warehouse)
 
 
+def reference_w12(root: Path, warehouse: SavedWarehouse) -> None:
+    """W12's end: the script converted, its Final query kept as a Saved table named for the
+    batch, its kind and its New-rows write accepted as proposed, its Original named, which
+    proposes its Partition, dt, left unanswered and so kept, and its Seed's month; then every
+    table written once more, as the next day's run writes it, adding no row again (Toolbox
+    8.10, tickets 11 to 15 and 18). "partition": "proposed" in the same cell as "original" is
+    refused, as nothing is proposed until "original" is written in."""
+    folder = root / "admin" / "workflows" / "convert"
+    shutil.copyfile(root.parent / "from_your_team" / "job_days.hql", folder / "job_days.hql")
+    table = f"{DEV}.job_days"
+    answers = where_each_goes([table], "proposed")
+    answers[table]["original"] = JOB_DAYS_ORIGINAL
+    type_into(root, "convert", NAME="job_days", FILES=["job_days.hql"], DECISIONS=answers)
+    finish("convert", warehouse)
+    project.run_tables(execute=warehouse.execute)
+
+
 def fill_runs_per_day_logic(text: str) -> str:
     """The saved_table Template's logic, filled in for runs_per_day, as a user fills it in."""
     for placeholder, value in (
@@ -1269,8 +1388,8 @@ JOINED_KEYS = {"ops.jobs": ["job_id"], "ops.job_runs": ["run_id"]}
 REFERENCE_ENDS: dict[str, Callable[[Path, SavedWarehouse], None]] = {
     "W1": reference_w1, "W2": reference_w2, "W3": reference_w3, "W4": reference_w4,
     "W5": reference_w5, "W6": reference_w6, "W7": reference_w7, "W8": reference_w8,
-    "W9": reference_w9, "W10": reference_w10, "W11": reference_w11, "H1": reference_h1,
-    "H2": reference_h2,
+    "W9": reference_w9, "W10": reference_w10, "W11": reference_w11, "W12": reference_w12,
+    "H1": reference_h1, "H2": reference_h2,
     "E1": reference_excel([f"{DEV}.job_run_report"], RUNS_KEY,
                           {f"{DEV}.job_run_report": ["job_id"]}),
     "E2": reference_excel([f"{DEV}.team_report"], JOINED_KEYS,

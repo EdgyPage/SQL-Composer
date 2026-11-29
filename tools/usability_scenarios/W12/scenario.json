@@ -1,0 +1,17 @@
+{
+ "id": "W12",
+ "split": "dev",
+ "title": "convert a long script ending in a SELECT whose rows are merged into a table, each row once",
+ "phases": [
+  {
+   "role": "technical",
+   "job": "Your team was handed someone else's script, from_your_team/job_days.hql. It builds two temporary tables, then ends in a SELECT that writes no table: the system that runs it each day takes the rows that SELECT gives and merges them into reports.job_days, a table in a database you can't write to, partitioned by dt. That table grows with each run and leaves out any row it holds already, so it holds each row once, however often a run gives it. It has run up to 2026-09-23, so reports.job_days holds those days' rows. Make your own copy of that table in your Dev Database, mart_dev.job_days, with the Toolbox: partitioned by dt, as the original is; starting from the original's past days, as many as the Toolbox proposes to copy; each write adding only the rows it doesn't hold yet; written there, and checked against reports.job_days. Once it is written and checked, write it once more, as the next day's run would, and make sure it still holds each row once. Your Dev Database is mart_dev, and your Prod Database is team_prod. Each new table you make goes in the folder /data/team/<its database>.db/<its name>, such as /data/team/mart_dev.db/weekly; a table someone else made stays where it is."
+  }
+ ],
+ "hive_ran": [
+  "job_days_ran.hql"
+ ],
+ "given": {
+  "from_your_team/job_days.hql": "job_days.hql"
+ }
+}
