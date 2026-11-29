@@ -5,7 +5,8 @@ sqlglot's executor runs a query in Python, over rows held in memory: it reaches 
 warehouse and no file. It knows only part of Hive, so `run_on_executor` first works out, in
 Hive's own way, what it has no Python for: GROUPING SETS and ROLLUP, window functions, a
 grouped column beside an aggregate, an escaped LIKE, a CASE on one column, a CAST to text, and
-two reads of one table stacked with UNION ALL. A part it still can't run, such as a function
+two reads of one table stacked with UNION ALL; and it compares text with a number as Hive
+does, reading the text as a number. A part it still can't run, such as a function
 it has no Python for, stops it with a MissingPart naming that part, never a guess.
 
 Two places run Hive on it: the Workbook check (`workbook_check.py`), over a Formula
@@ -17,6 +18,7 @@ from __future__ import annotations
 
 import contextlib
 import datetime
+import decimal
 import functools
 import re
 from collections.abc import Callable, Iterator
@@ -28,7 +30,14 @@ from sqlglot.executor import env
 from sqlglot.executor import table as executed
 from sqlglot.optimizer.scope import traverse_scope
 
-from .writing import executed_hive, optimized_hive, qualified_hive, sql_text
+from .shared import is_written_as_a_number, number_read_from, whole_number_read_from
+from .writing import (
+    executed_hive,
+    optimized_hive,
+    qualified_hive,
+    replace_text_in_arithmetic,
+    sql_text,
+)
 
 # The database the tables made while windows are worked out are held in, apart from any the
 # query reads.
@@ -97,6 +106,86 @@ def _next_day(day: object, weekday: object) -> str | None:
 HIVE_DAYS: dict[str, Callable[..., object]] = {"TSORDSADD": _date_add, "NEXTDAY": _next_day}
 
 
+def _compared_as_hive_compares(compare: Callable[..., object]) -> Callable[..., object]:
+    """One of the executor's comparisons, made to compare as Hive does (Toolbox 8.10, ticket
+    09): given text and a number, it reads the text as a number, or as NULL where it reads as
+    none, as job_id = '3' matches 3 in Hive. Python's own == would match nothing."""
+    def compared(*values: object) -> object:
+        has_text = any(isinstance(value, str) for value in values)
+        has_number = any(isinstance(value, (int, float, decimal.Decimal))
+                         and not isinstance(value, bool) for value in values)
+        if has_text and has_number:
+            values = tuple(_number_or_value(value) for value in values)
+        return compare(*values)
+    return compared
+
+
+def _number_or_value(value: object) -> object:
+    """Text as the number Hive reads it as, None where it reads as none; any other value as it
+    is."""
+    if isinstance(value, str):
+        return number_read_from(value)
+    return value
+
+
+# The executor's own =, comparing text and a number as Hive does, for the one Hive 3 makes.
+_TEXT_AND_NUMBER_EQUAL = _compared_as_hive_compares(env.ENV["EQ"])
+
+
+def _hive_3_equality(this: object, other: object) -> object:
+    """The executor's =, as Hive 3 makes it of text and a whole number (TypeCheckProcFactory,
+    Toolbox 8.10, ticket 10): text Hive can't narrow to the number's type, and that is no
+    number as Java writes one, such as ' 30', is false; the rest compare as the others do."""
+    for text, whole in ((this, other), (other, this)):
+        if (isinstance(text, str) and isinstance(whole, int) and not isinstance(whole, bool)
+                and whole_number_read_from(text) is None
+                and not is_written_as_a_number(text)):
+            return False
+    return _TEXT_AND_NUMBER_EQUAL(this, other)
+
+
+def _null_safe_equality(this: object, other: object) -> bool:
+    """Hive's <=>, which the executor hasn't got (Toolbox 8.10, ticket 12): two NULLs match,
+    a NULL and a value don't, and two values compare as Hive 3's = compares them."""
+    if this is None or other is None:
+        return this is None and other is None
+    return _hive_3_equality(this, other) is True
+
+
+# The executor's comparisons, by its name for each, each comparing text and a number as Hive
+# does: taught to it each time it runs; and <=>, which it hasn't got.
+_HIVE_COMPARISONS: dict[str, Callable[..., object]] = {
+    **{name: _compared_as_hive_compares(env.ENV[name])
+       for name in ("NEQ", "GT", "GTE", "LT", "LTE", "BETWEEN", "IN")},
+    "EQ": _hive_3_equality, "NULLSAFEEQ": _null_safe_equality}
+
+
+def _hive_calculation_of(calculate: Callable[..., object]) -> Callable[..., object]:
+    """One of the executor's +, -, *, / and %, made to calculate as Hive 3 does (Toolbox 8.10,
+    ticket 10): it reads text as a number, a double, or as NULL where it reads as none, as '2'
+    + 1 is 3.0 in Hive. Python's own + would join two texts, or stop at text and a number."""
+    def calculated(*values: object) -> object:
+        return calculate(*(_number_or_value(value) for value in values))
+    return calculated
+
+
+def _hive_aggregate_of(add_up: Callable[[list[object]], object]
+                       ) -> Callable[[list[object]], object]:
+    """The executor's SUM or AVG, made to add up as Hive 3 does (Toolbox 8.10, ticket 10): it
+    reads each text as a number, a double, or as NULL where it reads as none."""
+    def added_up(values: list[object]) -> object:
+        return add_up([_number_or_value(value) for value in values])
+    return added_up
+
+
+# The executor's arithmetic and its SUM and AVG, by its name for each, each reading text as a
+# number as Hive does: taught to it each time it runs.
+_HIVE_ARITHMETIC: dict[str, Callable[..., object]] = {
+    **{name: _hive_calculation_of(env.ENV[name])
+       for name in ("ADD", "SUB", "MUL", "DIV", "MOD")},
+    **{name: _hive_aggregate_of(env.ENV[name]) for name in ("SUM", "AVG")}}
+
+
 def run_on_executor(tree: exp.Expression, schema: dict[str, dict[str, dict[str, str]]],
                     rows: dict[str, dict[str, list[dict[str, object]]]],
                     functions: dict[str, Callable[..., object]]
@@ -112,9 +201,12 @@ def run_on_executor(tree: exp.Expression, schema: dict[str, dict[str, dict[str, 
     _check_parts_it_runs_right(tree)
     try:
         # Grouping sets stack a SELECT per set, so they are worked out before the stacked reads
-        # are told apart.
-        tree = _stacked_reads_told_apart(_work_out_grouping_sets(tree), schema)
-        with _joined_tables_kept_apart(), _functions_taught(functions):
+        # are told apart; text in arithmetic is read first, before sqlglot works out any of it.
+        tree = _stacked_reads_told_apart(
+            _work_out_grouping_sets(replace_text_in_arithmetic(tree)), schema)
+        with _joined_tables_kept_apart(), _functions_taught({**_HIVE_COMPARISONS,
+                                                             **_HIVE_ARITHMETIC,
+                                                             **functions}):
             def run(query: exp.Expression) -> executed.Table:
                 spelled_out = _make_casts_plain(_spell_out_cases(_spell_out_likes(query)))
                 return executed_hive(_work_out_mixed_groups(spelled_out), schema, rows)

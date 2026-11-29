@@ -20,6 +20,7 @@ from typing import TYPE_CHECKING, NoReturn
 import pandas as pd
 
 from . import _FOLDER, kinds, writing
+from .writing import NEW_ROWS
 from .clauses import Clause, Statement, derived_tables, stack_steps
 from .conditions import Condition
 from .joins import HOW, anti_join_tests, broadcast
@@ -38,7 +39,15 @@ from .project_files import TABLE_FOLDER
 from .run_values import HIVEVAR_IN_HIVE, note_read, refuse_failed_run_values
 from .shared import counted, in_words
 from .stacking import STACK_HOW
-from .tables import Column, Table, is_unchecked, python_text, source, table_node
+from .tables import (
+    Column,
+    Table,
+    is_unchecked,
+    null_stand_in,
+    python_text,
+    source,
+    table_node,
+)
 from .trees import Node, combined, unchecked_calls
 from .unchecked import (
     SHIPPED,
@@ -46,6 +55,7 @@ from .unchecked import (
     UncheckedStatement,
     hive_settings,
     logged_run,
+    record_run_values,
     record_sent,
     settings_text,
     tables_read_and_written,
@@ -125,18 +135,15 @@ def _select_tree(s: Statement, order: list[str] | None = None) -> Node:
     order of those names, as a Stack puts each Statement's in its first one's order."""
     outputs = s._outputs
     if kinds.kind(s) == kinds.WRITE:
-        # The table's columns in its order, then the partition columns its rows fill, which
-        # Hive fills from the last columns; partition={...} gives the others their values.
-        partitioned_by = s._write._partitioned_by
-        later = [column for column in partitioned_by if column not in s._partitions.values]
         # A write's own order wins over `order`: a write is never stacked.
-        order = [column for column in s._write._columns if column not in partitioned_by] + later
+        order = written_columns(s)
     if order is not None:
         outputs = sorted(outputs, key=lambda output: order.index(output[1]))
     return Node(
         "Select",
         outputs=[_select_entry(column, name) for column, name in outputs],
-        distinct=s._distinct,
+        # A New-rows write keeps each of its rows once, as SELECT_DISTINCT does.
+        distinct=s._distinct or s._only_new_rows,
         broadcast=broadcast(s),
         source=source(s._reads[0].table),
         joins=[_join_tree(read) for read in s._reads[1:]],
@@ -220,15 +227,90 @@ def tables_read_by(s: Statement) -> list[Table]:
     return tables
 
 
+def written_columns(s: Statement) -> list[str]:
+    """The columns a write gives, in the order Hive takes them: the Saved table's columns in
+    its order, then the partition columns its rows fill, which Hive fills from the last
+    columns; partition={...} gives the others their values, so the write leaves them out."""
+    partitioned_by = s._write._partitioned_by
+    later = [column for column in partitioned_by if column not in s._partitions.values]
+    return [column for column in s._write._columns if column not in partitioned_by] + later
+
+
 def _write_tree(s: Statement) -> Node:
     """INSERT OVERWRITE or INSERT INTO the Saved table, then its SELECT: into the Partitions
     its rows fill, and those partition={...} names, or the whole of a table that isn't
-    partitioned."""
+    partitioned. A New-rows write's SELECT keeps only its rows the table doesn't hold."""
     partition = s._partitions.tree
     if partition is not None:
         partition = partition.copy()
     target = table_node(s._write._name, partition=partition)
-    return Node("Insert", target=target, select=_select_tree(s), overwrite=s._replaces_rows)
+    select = _select_tree(s)
+    if s._only_new_rows:
+        select = _new_rows_tree(s, select)
+    return Node("Insert", target=target, select=select, overwrite=s._replaces_rows)
+
+
+def _partition_column_match(column: str, held_as: str) -> Node:
+    """A partition column of a New-rows write's rows matched to the rows held with =."""
+    return Node("EQ", this=Node("Column", name=column, table=NEW_ROWS),
+                expression=Node("Column", name=column, table=held_as))
+
+
+def _null_safe_match(column: str, held_as: str, stand_in: Node) -> list[Node]:
+    """Any other column matched as <=> would match it, NULL with NULL, but by two plain =
+    (Toolbox 8.10, ticket 18): (new_rows.a IS NULL) = (held.a IS NULL), so a NULL matches only
+    a NULL, and COALESCE(new_rows.a, v) = COALESCE(held.a, v), `stand_in` v, so two values
+    match when they are equal. Hive 3.1 makes no dynamic partition pruning for a join with
+    any <=> in it, and turns its cost-based optimizer off for the whole statement."""
+    sides = [Node("Column", name=column, table=side) for side in (NEW_ROWS, held_as)]
+    is_null = [Node("Paren", this=Node("Is", this=side.copy(), expression=Node("Null")))
+               for side in sides]
+    filled = [Node("Coalesce", this=side, expressions=[stand_in.copy()]) for side in sides]
+    return [Node("EQ", this=is_null[0], expression=is_null[1]),
+            Node("EQ", this=filled[0], expression=filled[1])]
+
+
+# The column a New-rows write marks each row the table holds with, TRUE, so a row with no
+# match is the one whose mark is NULL.
+HELD = "held"
+
+
+def _new_rows_tree(s: Statement, new_rows: Node) -> Node:
+    """A New-rows write's SELECT (Toolbox 8.10): its rows, `new_rows`, a SELECT DISTINCT,
+    LEFT JOINed on every column to each different row the Saved table holds, keeping those
+    with no match. A partition column its rows fill is matched with =, so Hive can read only
+    the Partitions they land in, by its dynamic partition pruning, where the join stays a
+    shuffle join; every other column by _null_safe_match's two =, so NULL matches NULL. A
+    Partition partition={...} names filters the rows held by its value. Each piece is read
+    once."""
+    table = s._write
+    columns = written_columns(s)
+    # The rows held are named for the table, and marked by a column called held, but where
+    # either name is taken, by a table called new_rows or a column called held, as the Hive
+    # would then read one name as two things.
+    held_as = table._alias if table._alias != NEW_ROWS else f"{HELD}_rows"
+    marker = HELD if HELD not in table._columns else f"{HELD}_row"
+    # Each partition column partition={...} names, as PARTITION(...) holds it: dt = '...'.
+    named = []
+    if s._partitions.tree is not None:
+        named = [each.copy() for each in s._partitions.tree.parts["expressions"]
+                 if each.kind == "EQ"]
+    outputs = [Node("Column", name=column) for column in columns]
+    outputs.append(Node("Alias", this=Node("Boolean", this=True), alias=marker))
+    held = Node("Select", outputs=outputs, distinct=True, source=table_node(table._name),
+                where=combined("And", named) if named else None)
+    filled = [column for column in table._partitioned_by if column in columns]
+    others = [column for column in columns if column not in filled]
+    matches = [_partition_column_match(column, held_as) for column in filled]
+    for column in others:
+        matches += _null_safe_match(column, held_as, null_stand_in(table._columns[column]))
+    joined = Node("Join", how="LEFT JOIN", this=Node("Subquery", this=held, alias=held_as),
+                  on=combined("And", matches))
+    no_match = Node("Is", this=Node("Column", name=marker, table=held_as),
+                    expression=Node("Null"))
+    return Node("Select", outputs=[Node("Column", name="*", table=NEW_ROWS)],
+                source=Node("Subquery", this=new_rows, alias=NEW_ROWS), joins=[joined],
+                where=no_match)
 
 
 def statement_tree(s: Statement) -> Node:
@@ -1038,6 +1120,8 @@ def run_execute(s: Statement | SessionSettings | UncheckedStatement,
         sent = to_hive(s)
         send_logged(s, sent, execute)
     record_sent(kind, sent, callers_frame())
+    if kind == kinds.WRITE:
+        record_run_values(sent, s._run_values_given, callers_frame())
 
 
 def send_logged(s: Statement, text: str, warehouse_call: Callable[[str], object],

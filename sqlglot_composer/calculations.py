@@ -12,13 +12,13 @@ import datetime
 from typing import TYPE_CHECKING
 
 from .conditions import Condition
+from .hive_types import common_type
 from .refusals import (
     guard_unsafe_regrouping,
     refuse,
 )
 from .shared import with_article
 from .tables import (
-    COMPARABLE_VALUES,
     FRACTIONS,
     WHOLE_NUMBERS,
     Column,
@@ -26,7 +26,6 @@ from .tables import (
     literal_type,
     made_by,
     python_text,
-    shared_type,
     type_family,
     value_family,
 )
@@ -120,9 +119,9 @@ def _aggregate_column(name: str, kind: str, column: object, where: object, *,
 
 def aggregate_type(kind: str, read: str | None) -> str | None:
     """The Hive type an aggregate of `kind` gives, by the type of the column it reads: a count a
-    bigint whatever it reads; a sum a bigint of whole numbers, a double of fractions; an average
-    a double; a smallest or largest value its column's type; None where what it reads doesn't
-    tell."""
+    bigint whatever it reads; a sum a bigint of whole numbers, a double of fractions or of text,
+    which Hive 3 reads as numbers; an average a double; a smallest or largest value its column's
+    type; None where what it reads doesn't tell."""
     if kind == "Count":
         return "bigint"
     if read is None:
@@ -130,7 +129,8 @@ def aggregate_type(kind: str, read: str | None) -> str | None:
     read = read.strip().lower()
     if kind == "Sum" and read in WHOLE_NUMBERS:
         return "bigint"
-    if kind in ("Sum", "Avg") and read in WHOLE_NUMBERS + FRACTIONS:
+    is_text = type_family(read) == "string"
+    if kind in ("Sum", "Avg") and (read in WHOLE_NUMBERS + FRACTIONS or is_text):
         return "double"
     if kind in ("Min", "Max"):
         return read
@@ -138,14 +138,23 @@ def aggregate_type(kind: str, read: str | None) -> str | None:
 
 
 def values_type(values: list[object]) -> str | None:
-    """The type a CASE's values share, its THENs and ELSE as the user gave them: a Python None,
-    a NULL, goes with any; None where a column's type is untold, or they share none."""
+    """The one type Hive 3.1.3 gives a CASE's values, its THENs and ELSE as the user gave them,
+    or a COALESCE's (hive_types.common_type): a Python None, a NULL, goes with any; None where
+    a column's type is untold, or Hive has none for them."""
     types = []
     for value in values:
         if value is None:
             continue
-        types.append(value._type if isinstance(value, Column) else literal_type(value))
-    return shared_type(types)
+        types.append(_value_type(value))
+    return common_type(types)
+
+
+def _value_type(value: object) -> str | None:
+    """The Hive type of a value given to a calculation: a column's, or a Python value's as the
+    Toolbox writes it."""
+    if isinstance(value, Column):
+        return value._type
+    return literal_type(value)
 
 
 # Why a value worked out over a Window doesn't add up again: guard_unsafe_regrouping's reason.
@@ -270,7 +279,7 @@ def max_of(column: Column, where: Condition | None = None,
 def _as_column(value: object, call: str) -> Column:
     if isinstance(value, Column):
         return value
-    return Column(literal(value, call=call, in_condition=False), type=literal_type(value))
+    return Column(literal(value, call=call, use="value"), type=literal_type(value))
 
 
 def if_else(condition: Condition,
@@ -338,10 +347,15 @@ def first_match(
 
     It writes a whole if/else chain as one CASE, however many pairs it has. For one condition,
     if_else(...) is shorter; where every pair tests one column against a value, mapped(...)
-    reads plainer. Each value is a number, a string, a date, True or False, None or a column,
-    and all of them, otherwise= included, are of one kind, as a column's values are: numbers,
-    whole or not; text and dates, which Hive compares as text; or True and False. A string
-    beside a number is refused, as is a condition where a value goes.
+    reads plainer. Each value is a number, a string, a date, True or False, None or a column.
+
+    The CASE gives back one column, so Hive 3 makes all its values, otherwise= included, one
+    type. Numbers get the widest number type among them: an int beside a bigint is a bigint,
+    and a whole number beside a fraction a double. A number or a date beside text becomes text,
+    as Hive turns 1 into '1'. So a CASE of 1 and "n/a" is a string column, and is text from
+    then on: it sorts as text, "10" before "9". Values Hive 3 makes no one type of, a number
+    beside a date, or True or False beside anything else, are refused, as Hive 3 refuses them,
+    and so is a condition where a value goes.
     """
     call = "first_match(...)"
     if not isinstance(cases, list):
@@ -445,10 +459,13 @@ def mapped(column: Column,
     CASE COALESCE(job_runs.status, 'RUNNING') WHEN 'SUCCESS' THEN 'passed' WHEN 'FAILED' THEN 'failed' WHEN 'RUNNING' THEN 'still running' END
 
     It is first_match(...) for the chain that tests one column against a value in each pair,
-    written shorter. Each key is a value of the column's own type: a key it can't hold, such as
-    "one" for a bigint column, is refused, as equals(...) refuses it. The values are checked
-    as first_match's are: all one type, otherwise= included, and never a condition. A key
-    written twice in the dict is one key to Python, which keeps its last value.
+    written shorter. Its keys are checked twice. First, each key against the column, as
+    equals(...) checks a value: "3" for a bigint column is read as 3, and a key it can't be
+    compared with, such as "one" for a bigint column, is refused. Second, the keys against each
+    other, as first_match's values are: 3 beside "4" is fine, since Hive 3 makes them one type,
+    text, and True beside "4" is refused. The values are checked as first_match's are: of one
+    type Hive 3 makes of them, otherwise= included, and never a condition. A key written twice
+    in the dict is one key to Python, which keeps its last value.
     """  # noqa: E501 - its example's Hive is one line, as the Toolbox writes it
     call = f"mapped({python_text(column)}, ...)"
     column = need_column(column, call)
@@ -574,20 +591,22 @@ _FAMILY_WORDS = {"number": "a number", "string": "a string", "date": "a date",
 
 def _check_one_type(given: list[object], call: str, what: str,
                     otherwise: object = None) -> None:
-    """Refuse `what`, first_match's or mapped's values or mapped's keys, when two of them are of
-    types that can't stand in one column; one whose type isn't known, as NULL's, goes with any.
-    When `otherwise`, the otherwise= value, which `given` holds last, is one of the two, the fix
-    says it may be left out."""
+    """Refuse `what`, first_match's or mapped's values or mapped's keys, when Hive 3.1.3 has no
+    one type for them (hive_types.common_type), as for a number and a date; one whose type
+    isn't known, as NULL's, goes with any. When `otherwise`, the otherwise= value, which `given`
+    holds last, is one of the two, the fix says it may be left out."""
     known = []
     for place, value in enumerate(given):
         family = value_family(value)
-        if family is not None:
+        if family is not None and _value_type(value) is not None:
             known.append((place, value, family))
     if len(known) < 2:
         return
     _, first, first_family = known[0]
+    together = _value_type(first)
     for place, value, family in known[1:]:
-        if family in COMPARABLE_VALUES[first_family]:
+        together = common_type([together, _value_type(value)])
+        if together is not None:
             continue
         fix = _MIXED_FIX[what]
         # Told apart by its place, since a pair's value may be the very same object.
@@ -603,19 +622,22 @@ def _check_one_type(given: list[object], call: str, what: str,
 
 # What to do instead, for values or for keys.
 _MIXED_FIX = {
-    "values": 'Give all the values one kind: all numbers, all text, or all True or False, such '
-    'as "1" in place of 1 beside text. Where one is a column, make the others its kind.',
-    "keys": "Give every key the type of the values the column holds: for a string column, "
-    '"1" in place of 1.',
+    "values": "Give values Hive 3 can make one type of: numbers with numbers or text, dates "
+    "with dates or text, and True or False only with each other. Where one is a column, give "
+    "the others a kind that goes with its type.",
+    "keys": "Give keys Hive 3 can make one type of, with each other and with the column: "
+    "numbers with numbers or text, dates with dates or text, and True or False only with each "
+    "other.",
 }
-# Why values, or keys, of types that don't mix give a wrong answer.
+# Why values, or keys, Hive has no one type for are refused, ending in Hive 3's own words.
 _MIXED_WHY = {
-    "values": "A CASE gives back one column, of one type, so the warehouse would turn one into "
-    "the other's type: a row could quietly get NULL or a changed value, or the whole Statement "
-    "stop with an error.",
-    "keys": "Each key is compared with the column's value, so the warehouse would turn one "
-    "into the other's type: a row could quietly match the wrong key or none, or the whole "
-    "Statement stop with an error.",
+    "values": "A CASE gives back one column, of one type. Hive 3 turns a number or a date "
+    "beside text into text, but has no one type for these two, so it refuses the Statement. "
+    "Its words for that are \"The expressions after THEN should have the same type\".",
+    "keys": "Each key is compared with the column's value, as one type. Hive 3 turns a number "
+    "or a date beside text into text, but has no one type for these two, so it refuses the "
+    "Statement. Its words for that are \"The expressions after WHEN should have the same type "
+    "with that after CASE\".",
 }
 
 
@@ -633,14 +655,24 @@ def fill_null(column: Column, value: Column | str | int | float | datetime.date)
 
     >>> fill_null(job_runs.status, "RUNNING")
     COALESCE(job_runs.status, 'RUNNING')
+
+    Its type is the one Hive 3 makes of the column's and the value's, as for a CASE's values:
+    fill_null(job_runs.job_id, "none") is a string column, since Hive turns each number into
+    text to give back one column. It is text from then on: it sorts as text, "10" before "9".
     """
     call = f"fill_null({python_text(column)}, ...)"
     column = need_column(column, call)
     other = _as_column(value, call)
+    if column._type is None:
+        kind = values_type([value])
+    else:
+        # Hive 3 refuses a COALESCE it has no one type for, as for True and a number, which
+        # the Toolbox doesn't refuse yet (ticket 10's Settled 4); it keeps the column's type.
+        kind = values_type([column, value]) or column._type
     return Column(
         made_by(Node("Coalesce", this=column._tree.copy(), expressions=[other._tree.copy()]),
                 "fill_null", column, value),
-        type=column._type or values_type([value]),
+        type=kind,
         adds_up=column._adds_up,
         not_adding_up_because=column._not_adding_up_because,
     )
@@ -781,7 +813,7 @@ def hive_function(name: str, *args: Column | str | int | float | datetime.date) 
         )
     call = f"hive_function({name!r}, ...)"
     trees = [
-        literal(arg, call=call, position=f"argument {number}", in_condition=False)
+        literal(arg, call=call, position=f"argument {number}", use="value")
         for number, arg in enumerate(args, start=1)
     ]
     _check_function(name, len(trees), call)

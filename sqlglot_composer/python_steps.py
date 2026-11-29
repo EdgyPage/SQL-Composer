@@ -286,7 +286,7 @@ def _saved_value(value: object, column: Column, call: str) -> str:
             "the function gives back, or change its type in the Table reference.",
             error=ValueError,
         )
-    written = hive_text(literal(value, call=call, column=column, in_condition=False))
+    written = hive_text(literal(value, call=call, column=column, use="value"))
     return f"CAST({written} AS {column._type})"
 
 

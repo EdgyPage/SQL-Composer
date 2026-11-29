@@ -8,6 +8,8 @@ is no `not_(...)`. Values are escaped by the Toolbox, so any string is safe to p
 from __future__ import annotations
 
 import datetime
+from collections.abc import Iterator
+from contextlib import contextmanager
 from typing import NoReturn
 
 from .refusals import (
@@ -17,6 +19,7 @@ from .refusals import (
 )
 from .tables import (
     Column,
+    check_compare_is_safe,
     literal,
     made_by,
     python_text,
@@ -48,7 +51,25 @@ def today(utc_offset_hours: float = 0) -> datetime.date:
             fix="Give a number of hours between -24 and 24, such as -6 or 5.5.",
             error=ValueError,
         )
+    if _DAYS_RUN_AS_OF:
+        return _DAYS_RUN_AS_OF[-1]
     return (utc_now() + datetime.timedelta(hours=utc_offset_hours)).date()
+
+
+# While a Seed runs a History table's write as of a past day (Toolbox 8.10), that day, which
+# today() gives whatever its offset: only the run's today changes, never the logic.
+_DAYS_RUN_AS_OF: list[datetime.date] = []
+
+
+@contextmanager
+def run_as_of(day: datetime.date) -> Iterator[None]:
+    """While the block runs, today() gives `day`, as when a Seed runs a write as of that day:
+    a Run value's function that starts from today(), and last_n_days, count from it."""
+    _DAYS_RUN_AS_OF.append(day)
+    try:
+        yield
+    finally:
+        _DAYS_RUN_AS_OF.pop()
 
 
 def utc_now() -> datetime.datetime:
@@ -160,8 +181,11 @@ def _comparison(name: str, kind: str, column: object, value: object,
     column = _condition_column(column, call)
     if value is None:
         guard_none_in_condition(f"{name}({python_text(column)}, None)")
+    if isinstance(value, Column) and not is_built_of_values(value):
+        check_compare_is_safe(column, value, call)
+    use = "equals" if kind == "EQ" else "comparison"
     tree = Node(kind, this=column._tree.copy(),
-                expression=literal(value, call=call, column=column))
+                expression=literal(value, call=call, column=column, use=use))
     made_by(tree, name, column, value)
     # A Script tag, or a day moved from one, is a value, as a plain one is; any other Column
     # holds nothing to a value.
@@ -179,8 +203,37 @@ def equals(column: Column,
     >>> equals(job_runs.status, "O'Brien")
     job_runs.status = 'O\\'Brien'
 
-    To find missing values use is_null(column): equals(column, None) is refused, because in
-    SQL nothing equals NULL.
+    Hive compares a number column with text by reading the text as a number, so text that
+    reads as one is written as you gave it, and matches the rows of that number:
+
+    >>> equals(job_runs.job_id, "3")
+    job_runs.job_id = '3'
+
+    Text that reads as no number, such as "one", is refused, since Hive reads it as NULL. A
+    string column may be compared with a number the same way, Hive reading each row's text as
+    a number, so it matches the rows whose text reads as that number:
+
+    >>> equals(job_runs.status, 1)
+    job_runs.status = 1
+
+    Text beside a number column is read as a number, so equals(job_runs.job_id, "3") is fine.
+    Three such compares Hive 3 refuses, at the warehouse's default settings, and so does the
+    Toolbox, since Hive 3 would compare both sides as doubles, and a bigint can lose its last
+    digits as a double:
+
+    - a bigint column with text that isn't written as a whole number, such as "2.5" or "3.0":
+      pass the number itself, as in equals(job_runs.job_id, 3). This is for a bigint column
+      only: beside an int column, such as job_runs.duration_mins, a double holds every value
+      exactly, so equals(job_runs.duration_mins, "2.5") runs, and matches no row;
+    - a string column with a whole number bigger than an int holds, 2147483647 (about 2.1
+      billion), such as 10000000000: pass it as text, "10000000000";
+    - a bigint column with a string column, as in equals(job_runs.job_id, job_runs.status):
+      where the text column holds whole numbers, turn it into a bigint with a CAST, written
+      by hand, as in unchecked_condition("{number} = CAST({text} AS BIGINT)",
+      number=job_runs.job_id, text=job_runs.status).
+
+    To find missing values use
+    is_null(column): equals(column, None) is refused, because in SQL nothing equals NULL.
     """
     return _comparison("equals", "EQ", column, value)
 

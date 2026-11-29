@@ -20,8 +20,9 @@ from sqlglot.optimizer import optimize
 from sqlglot.optimizer.annotate_types import annotate_types
 from sqlglot.optimizer.qualify import qualify
 
+from .engine import sort_array_class
 from .refusals import four_part_message, refuse
-from .shared import singular_or_plural, unchecked_expression_text
+from .shared import number_read_from, singular_or_plural, unchecked_expression_text
 from .trees import (
     ARITHMETIC,
     CONNECTORS,
@@ -55,6 +56,28 @@ def _population_variance_hive(generator: sqlglot.Generator,
     return generator.func(variance.meta_get("hive_name", "VAR_POP"), variance.this)
 
 
+def _sort_array_hive(generator: sqlglot.Generator, sort: exp.Expression) -> str:
+    """Hive's SORT_ARRAY on a sqlglot from 30.24.0, which reads it as ArraySort: a second
+    argument written as the Hive held it, SORT_ARRAY(x, FALSE), as sqlglot up to 30.23.0 writes
+    it, where sqlglot's own Hive refuses it; any other, a comparator among them, as sqlglot's
+    own Hive writes it, or refuses it in its own words."""
+    ascending = sort.args.get("asc")
+    if ascending is None or sort.expression is not None:
+        sqlglots_own = sqlglot.Dialect.get_or_raise("hive").generator_class.TRANSFORMS
+        return sqlglots_own[exp.ArraySort](generator, sort)
+    return generator.func("SORT_ARRAY", sort.this, ascending)
+
+
+# The name a New-rows write's Hive gives its own rows, each once: FROM (...) AS new_rows.
+NEW_ROWS = "new_rows"
+
+
+def _null_safe_equals_hive(generator: sqlglot.Generator, equals: exp.NullSafeEQ) -> str:
+    """sqlglot's NullSafeEQ as Hive writes it, a <=> b: sqlglot's Hive writes IS NOT
+    DISTINCT FROM, which Hive reads only from 3.0."""
+    return generator.binary(equals, "<=>")
+
+
 def _hive_with_hints() -> sqlglot.Dialect:
     """sqlglot's Hive, but writing a query's hint, such as /*+ MAPJOIN(jobs) */, which Hive
     reads and sqlglot's Hive leaves out. Only this copy of the dialect is changed.
@@ -63,7 +86,11 @@ def _hive_with_hints() -> sqlglot.Dialect:
     whatever sqlglot version runs; and keeps each variance's meaning and Hive's name for it.
     sqlglot's Hive writes VAR_SAMP as VARIANCE, which Hive reads as the population variance,
     and VAR_POP as VARIANCE_POP, which Hive hasn't got; and reads VARIANCE as the sample one.
+    Where SORT_ARRAY reads as ArraySort, it writes SORT_ARRAY's second argument as given.
     """
+    sorting = {}
+    if sort_array_class() is exp.ArraySort:
+        sorting = {exp.ArraySort: _sort_array_hive}
     hive = type(sqlglot.Dialect.get_or_raise("hive"))()
     hive.parser_class = type("HiveVariances", (hive.parser_class,), {
         "FUNCTIONS": {**hive.parser_class.FUNCTIONS, "VARIANCE": _population_variance}})
@@ -73,6 +100,8 @@ def _hive_with_hints() -> sqlglot.Dialect:
             **hive.generator_class.TRANSFORMS,
             exp.Variance: _sample_variance_hive,
             exp.VariancePop: _population_variance_hive,
+            exp.NullSafeEQ: _null_safe_equals_hive,
+            **sorting,
         },
     })
     # A string value's characters are escaped by the Toolbox's table, not sqlglot's own,
@@ -131,6 +160,19 @@ def executed_hive(query: str | exp.Expression,
     what the executor gives back (`hive_executor.py`). Through its module, each call, so a test
     can stand another executor in."""
     return sqlglot.executor.execute(query, schema=schema, tables=tables, dialect=_DIALECT)
+
+
+def replace_text_in_arithmetic(tree: exp.Expression) -> exp.Expression:
+    """Write each text in a +, -, *, / or % of `tree` as the number Hive 3 reads it as, a
+    double, or as NULL where it reads as none (GenericUDFBaseNumeric): '1' + '2' is 3.0 in
+    Hive, where sqlglot's optimizer, and Python, would join the two into '12'. It changes
+    `tree`, and gives it back."""
+    for calculation in list(tree.find_all(exp.Add, exp.Sub, exp.Mul, exp.Div, exp.Mod)):
+        for side in (calculation.this, calculation.expression):
+            if isinstance(side, exp.Literal) and side.is_string:
+                read = number_read_from(side.this)
+                side.replace(exp.Null() if read is None else exp.Literal.number(read))
+    return tree
 
 
 def hive_text(node: Node) -> str:
@@ -690,7 +732,10 @@ def _all_built(node: Node, part: str) -> list[exp.Expression]:
 
 
 def _sqlglot_column(node: Node) -> exp.Column:
-    """A column, by its name, and its table's when it is named with one."""
+    """A column, by its name, and its table's when it is named with one; "*", every column
+    of that table, as in new_rows.*."""
+    if node.name == "*":
+        return exp.Column(this=exp.Star(), table=_identifier(node.table))
     if node.table:
         return exp.column(_identifier(node.name), table=_identifier(node.table))
     return exp.column(_identifier(node.name))
@@ -1215,6 +1260,12 @@ def _sqlglot_hive_function(node: Node) -> exp.Expression:
     return _hive_function_tree(node.parts["name"], _all_built(node, "args"))
 
 
+def _sqlglot_subquery(node: Node) -> exp.Subquery:
+    """A SELECT in brackets read as a table, AS its name."""
+    return exp.Subquery(this=_built(node, "this"),
+                        alias=exp.TableAlias(this=_identifier(node.parts["alias"])))
+
+
 def _sqlglot_cte(node: Node) -> exp.CTE:
     """A Derived table, as WITH holds it: its name, then AS (...)."""
     return exp.CTE(this=_built(node, "this"),
@@ -1249,6 +1300,7 @@ _REPLAY = {
     "Table": _sqlglot_table,
     "Join": _sqlglot_join,
     "CTE": _sqlglot_cte,
+    "Subquery": _sqlglot_subquery,
     "Insert": _sqlglot_insert,
     "Create": _sqlglot_create,
     "ColumnDef": _sqlglot_column_def,

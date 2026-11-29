@@ -17,6 +17,7 @@ know: with_opt_out adds the one a Guard's or Load limit's refusal names to the c
 from __future__ import annotations
 
 import ast
+import datetime
 import io
 import keyword
 import re
@@ -27,6 +28,8 @@ from dataclasses import dataclass, field
 import sqlglot
 from sqlglot import exp
 
+from .decisions import TableKind, TableWrite
+from .engine import sort_array_class
 from .script_tags import (
     TAG,
     misshapen_tag_line,
@@ -39,11 +42,12 @@ from .shared import (
     escaped_literal,
     in_words,
     python_literal,
+    day_written,
     singular_or_plural,
     split_table_name,
     unchecked_expression_text,
 )
-from .writing import read_hive, sql_text, typed_hive
+from .writing import NEW_ROWS, read_hive, replace_text_in_arithmetic, sql_text, typed_hive
 
 # An IN list with at least this many values becomes a named constant.
 LONG_LIST = 4
@@ -268,14 +272,17 @@ def _tags_quoted(lines: list[str]) -> dict[str, bool]:
 
 
 def saved_table_logic(logic: str, saved_table: str, short: str, write: str | None,
-                      static_partition: dict[str, str], whole_hive: str | None = None) -> str:
+                      static_partition: dict[str, str], whole_hive: str | None = None,
+                      only_new_rows: bool = False) -> str:
     """A converted query's logic, `logic`, with each opt-out convert added, made a Table
     notebook's: the Saved table's own Table reference, `short`, imported, and create(),
     preview() and write(), as the saved_table Template has them. write() writes `saved_table`
     as the original's INSERT did, `write` (INSERT_OVERWRITE when it had none), with its static
-    partition values: through rows() when the logic has one, else through converted() as a
-    Derived table; or, when the whole query stayed an Unchecked statement, as `whole_hive`,
-    the INSERT's Hive, an Unchecked statement too."""
+    partition values, or, `only_new_rows`, as a New-rows write, INSERT_INTO(...,
+    only_new_rows=True), as a Final query's is proposed (Toolbox 8.10, ticket 12): through
+    rows() when the logic has one, else through converted() as a Derived table; or, when the
+    whole query stayed an Unchecked statement, as `whole_hive`, the INSERT's Hive, an
+    Unchecked statement too."""
     stem = saved_table.replace(".", "__", 1)
     lines = logic.rstrip("\n").split("\n")
     own = f"from references.{stem} import {short}  # the Saved table's own Table reference"
@@ -290,7 +297,10 @@ def saved_table_logic(logic: str, saved_table: str, short: str, write: str | Non
         own = (f"from references.{stem} import {short}, TAGS  "
                "# its Table reference, and its Script tags")
     imports = ["from sqlglot_composer import create_table  # for create()", own]
-    returns, body = _write_body(logic, short, write, static_partition, whole_hive)
+    if only_new_rows:
+        write = "INSERT_INTO"
+    returns, body = _write_body(logic, short, write, static_partition, whole_hive,
+                                only_new_rows)
     imports.insert(1, f"from sqlglot_composer import {', '.join(sorted(returns))}  "
                       "# for write()")
     at = _after_imports(lines)
@@ -323,7 +333,7 @@ def saved_table_logic(logic: str, saved_table: str, short: str, write: str | Non
 
 
 def _write_body(logic: str, short: str, write: str | None, static_partition: dict[str, str],
-                whole_hive: str | None) -> tuple[list[str], list[str]]:
+                whole_hive: str | None, only_new_rows: bool) -> tuple[list[str], list[str]]:
     """What a Saved table's write() gives and the names it needs, the type it gives first,
     and its body's lines."""
     if whole_hive is not None:
@@ -341,6 +351,8 @@ def _write_body(logic: str, short: str, write: str | None, static_partition: dic
         values = ", ".join(f"{python_literal(name)}: {value}"
                            for name, value in static_partition.items())
         given = f", partition={{{values}}}"
+    if only_new_rows:
+        given += ", only_new_rows=True"
     if re.search(r"^def rows\(", logic, re.MULTILINE):
         return (["Statement", mode, "statement", *tag_imports],
                 [f"    return statement({mode}({short}{given}), *rows())"])
@@ -410,6 +422,19 @@ def python_of_literal(node: exp.Expression) -> str | None:
     if isinstance(node, exp.Boolean):
         return "True" if node.this else "False"
     return None
+
+
+def _is_values_alone(node: exp.Expression) -> bool:
+    """Whether `node` is a plain value (python_of_literal), or a +, -, * or / of values alone,
+    bracketed or not, as '1' + '2': no column and no function. True and False, which Hive does
+    no arithmetic on, are values alone only by themselves."""
+    if isinstance(node, exp.Paren):
+        return _is_values_alone(node.this)
+    if isinstance(node, tuple(_BINARY)):
+        sides = (node.this, node.expression)
+        return (not any(isinstance(side, exp.Boolean) for side in sides)
+                and all(_is_values_alone(side) for side in sides))
+    return python_of_literal(node) is not None
 
 
 def _is_plain_value(node: exp.Expression) -> bool:
@@ -592,8 +617,15 @@ class _Converter:
     def leave_out_sort_arrays_true(self, tree: exp.Expression) -> None:
         """Leave out each SORT_ARRAY's TRUE, Spark's second argument, which Hive's refuses, as
         ascending is how Hive's sorts; a second argument of any other kind is kept, with a
-        finding that the user's Hive may refuse it."""
-        for node in list(tree.find_all(exp.SortArray)):
+        finding that the user's Hive may refuse it.
+
+        From sqlglot 30.24.0, SORT_ARRAY reads as ArraySort, which also says where its NULLs
+        go: that is left out too, as Hive's SORT_ARRAY takes no such argument, so the Python
+        written holds only the Hive's own."""
+        sorts = sort_array_class()
+        for node in list(tree.find_all(sorts)):
+            if sorts is exp.ArraySort:
+                node.set("nulls_first", None)
             ascending = node.args.get("asc")
             if ascending is None:
                 continue
@@ -700,7 +732,7 @@ class _Converter:
                 continue
             name = item.alias_or_name if isinstance(item, (exp.Alias, exp.Column)) else ""
             inner = item.this if isinstance(item, exp.Alias) else item
-            if python_of_literal(inner) is not None or isinstance(inner, exp.Null):
+            if _is_values_alone(inner) or isinstance(inner, exp.Null):
                 value = self.unchecked(
                     inner, scope, "unchecked_column",
                     "no Toolbox function gives a plain value as a column yet")
@@ -961,7 +993,16 @@ class _Converter:
         return "None"
 
     def arithmetic(self, node: exp.Expression, scope: dict[str, _Source]) -> str:
-        """+, -, * or /, written in Python as in Hive."""
+        """+, -, * or /, written in Python as in Hive. Where it is of values alone, each text
+        is written as the number Hive 3 reads it as (replace_text_in_arithmetic), so Python
+        works it out as Hive does: '3' + 1 is 3.0 + 1, 4.0, where Python's own + would stop,
+        and '1' + '2' is 1.0 + 2.0, 3.0, where it would join them into '12'."""
+        if _is_values_alone(node):
+            read = replace_text_in_arithmetic(node.copy())
+            if any(isinstance(part, exp.Null) for part in read.walk()):
+                raise Unconvertible(f"Hive reads a text in {sql_text(node)} as NULL, which no "
+                                    "Toolbox function writes")
+            node = read
         return (f"{self.column_or_unchecked(node.this, scope)} {_BINARY[type(node)]} "
                 f"{self.column_or_unchecked(node.expression, scope)}")
 
@@ -1857,7 +1898,7 @@ NOTHING = "nothing"  # DROP, TRUNCATE, ADD PARTITION, MSCK REPAIR: the Saved tab
 OTHER = "other"  # anything else, or what sqlglot can't read: an Unchecked statement
 # The note of a statement sqlglot can't read, before what sqlglot found.
 UNREAD = "sqlglot can't read it: "
-QUERY = "query"  # a query alone: a Saved table named for the batch, or for its script
+QUERY = "query"  # a query alone, or a Final query: a Saved table named for the batch or script
 WRITES = (CREATE_AS, INSERT, QUERY)
 # The kinds that make a table of the batch, and those that name one.
 MAKES = (CREATE_AS, CREATE, INSERT, QUERY)
@@ -1895,6 +1936,9 @@ class BatchStatement:
     note: str = ""
     # Each staging table's CREATE ... AS folded into it, whose query it now holds as a CTE.
     folded: list[BatchStatement] = field(default_factory=list)
+    # Whether it is its script's Final query, a query after the statements that write what it
+    # reads, which writes a table named as a query alone is (Toolbox 8.10, ticket 11).
+    final_query: bool = False
 
     def where(self) -> str:
         """Its script and its line there, such as "daily.hql line 3"."""
@@ -1952,8 +1996,10 @@ def batch_statements(scripts: list[tuple[str, str]], database: str,
     `database`. A query alone, the only statement but SET lines, writes `query_table`; of
     several scripts, or of one with `named_for_files`, as a workbook's finals are, a script
     that holds one query alone, but SET lines, writes the table named for the script,
-    <database>.<its file's name>; a query among other statements writes nothing, and is
-    listed as Hive."""
+    <database>.<its file's name>. A script's Final query, its last query when only SET lines
+    and DROPs follow it, as of its Staging tables, writes a table named as a query alone is:
+    `query_table` when the batch is that one script, else the one named for the script (Toolbox
+    8.10). Any other query among other statements writes nothing, and is listed as Hive."""
     statements = []
     for script, text in scripts:
         for line, piece in split_statements(text):
@@ -1962,12 +2008,22 @@ def batch_statements(scripts: list[tuple[str, str]], database: str,
     rest = [each for each in statements if each.kind not in (SETTING, QUERY)]
     alone = (len(queries) == 1 and not rest and query_table is not None
              and not named_for_files)
+    # Of several scripts, or a workbook's finals, each query is named for its script.
+    for_its_script = len(scripts) > 1 or named_for_files
     for each in queries:
         each.table = None
         if alone:
             each.table = query_table
-        elif len(scripts) > 1 or named_for_files:
+        elif for_its_script:
             each.table = _script_query_table(each, statements, database)
+        if each.table is None and _ends_its_script(each, statements):
+            if for_its_script:
+                each.table = _named_for_its_script(each, database)
+            else:
+                each.table = query_table
+            # Only a query that writes a table is a Final query: with no query_table given, a
+            # batch of one script's is listed as Hive, as any other query is.
+            each.final_query = each.table is not None
         if each.table is None:
             each.kind = OTHER
         else:
@@ -1983,8 +2039,23 @@ def _script_query_table(query: BatchStatement, statements: list[BatchStatement],
     own = [each for each in statements if each.script == query.script and each.kind != SETTING]
     if len(own) != 1 or own[0] is not query:
         return None
+    return _named_for_its_script(query, database)
+
+
+def _named_for_its_script(query: BatchStatement, database: str) -> str:
+    """The table a query named for its script writes, <database>.<its file's name>, in
+    lowercase with _ for each other character."""
     stem = re.sub(r"[^a-z0-9_]", "_", query.script.rsplit("/", 1)[-1].rsplit(".", 1)[0].lower())
     return f"{database}.{stem}"
+
+
+def _ends_its_script(query: BatchStatement, statements: list[BatchStatement]) -> bool:
+    """Whether a query ends its script, which makes it its script's Final query (Toolbox 8.10,
+    ticket 11): the last statement of its script but SET lines and DROPs, which a script ends
+    with to take out its Staging tables."""
+    own = [each for each in statements if each.script == query.script
+           and each.kind != SETTING and not isinstance(each.tree, exp.Drop)]
+    return own[-1] is query
 
 
 def _read_statements(script: str, line: int, text: str,
@@ -2355,33 +2426,255 @@ def _static_values(insert: exp.Expression) -> dict[str, exp.Expression]:
     return values
 
 
-def with_seed(logic: str, short: str, original: str) -> str:
-    """A Table notebook's logic with seed(): the original's rows copied into the dev copy once,
-    before the first write, for a table that reads itself, limited by SEED, its Table
-    reference's seed limits, which the logic imports from there with the table."""
-    lines = logic.rstrip("\n").split("\n")
-    imported = "from sqlglot_composer import UncheckedStatement, seed_copy"
-    if not any(line.startswith(imported) for line in lines):
-        at = _after_imports(lines)
-        lines[at:at] = [f"{imported}  # for seed()"]
-    own = re.compile(rf"^(from references\.\w+ import {re.escape(short)}(?:, TAGS)?)(\s|$)")
-    lines = [own.sub(r"\1, SEED\2", line, count=1) for line in lines]
-    return "\n".join(lines + [
-        "",
-        "",
-        "def seed() -> UncheckedStatement:",
-        '    """Copy the original\'s rows into this table once, before its first write():',
-        "    its write reads its own table, which starts empty. SEED, in its Table reference,",
-        '    limits the Partitions it copies."""',
-        f"    return seed_copy({short}, {python_literal(original)}, SEED)",
-    ]) + "\n"
-
-
 def reads_itself(statement: BatchStatement, database: str) -> bool:
     """Whether a write reads the table it writes, as an incremental INSERT does."""
     named = [table for table in statement.tree.find_all(exp.Table)
              if _full_name(table, database) == statement.table]
     return len(named) > 1
+
+
+def proposed_table_kind(ordered: list[BatchStatement], table: str,
+                        database: str) -> tuple[TableKind | None, str]:
+    """The kind proposed for a table a batch writes, Rebuilt or History, from what its writes
+    do to the rows already there, never from what its query computes, and why, in words; or
+    None, and why nothing is proposed, where the write doesn't say (Toolbox 8.10). `ordered`
+    is the batch's statements in the order they run, and `table` is named as they name it.
+
+    A write reading its own table, as an incremental INSERT does, is History, and so is a
+    script's Final query (ticket 12). A DROP or a TRUNCATE of it before its first write, or a
+    CREATE ... AS, or a query alone, is Rebuilt;
+    then by its first write: an INSERT INTO is History; an INSERT OVERWRITE with no PARTITION
+    is Rebuilt; one giving each partition column its value, PARTITION (dt = ...), is History;
+    one filling a Partition from its rows' own values, PARTITION (dt), has no proposal, as it
+    may replace every Partition or only some."""
+    writes = [each for each in ordered if each.kind in WRITES and each.table == table]
+    if any(reads_itself(each, database) for each in writes):
+        return TableKind.HISTORY, "its write reads its own table, adding to the rows it holds"
+    first = writes[0]
+    for each in ordered[:ordered.index(first)]:
+        if each.table == table and each.note in _EMPTIED_FIRST:
+            return TableKind.REBUILT, _EMPTIED_FIRST[each.note]
+    if is_final_query(first):
+        return TableKind.HISTORY, _STORED_OUTSIDE
+    if first.kind in _WRITTEN_WHOLE:
+        return TableKind.REBUILT, _WRITTEN_WHOLE[first.kind]
+    return _kind_of_insert(first)
+
+
+def is_final_query(statement: BatchStatement) -> bool:
+    """Whether a batch's statement is its script's Final query, a query a Saved table is made
+    of, as batch_statements marks it (ticket 11). Only a query that writes a table is marked,
+    so its kind is QUERY."""
+    return statement.final_query
+
+
+# Why a Final query's table is proposed a History table with a New-rows write (Toolbox 8.10).
+_STORED_OUTSIDE = "a Final query's rows are stored outside the script, as a table that grows"
+
+
+# Why a table is proposed Rebuilt when its script drops or empties it before its first write,
+# by the DROP's or the TRUNCATE's note; and when its first write is a CREATE ... AS or a query
+# alone.
+_EMPTIED_FIRST = {DROPPED: "its script drops it first, then writes it whole",
+                  TRUNCATED: "its script empties it first, then writes it whole"}
+_WRITTEN_WHOLE = {CREATE_AS: "its CREATE ... AS writes it whole",
+                  QUERY: "it is a query alone, which each write writes whole"}
+
+
+def _kind_of_insert(insert: BatchStatement) -> tuple[TableKind | None, str]:
+    """The kind proposed for a table from its first write, an INSERT, and why, as
+    proposed_table_kind says."""
+    if not is_overwrite(insert):
+        return TableKind.HISTORY, "its INSERT INTO adds rows to the ones it holds"
+    named = insert_partitions(insert)
+    if not named:
+        return (TableKind.REBUILT,
+                "its INSERT OVERWRITE names no Partition, so it replaces the whole table")
+    filled = [column for column in named if column not in static_partition(insert)]
+    if not filled:
+        return (TableKind.HISTORY,
+                "its INSERT OVERWRITE replaces each Partition it writes, keeping the others")
+    return None, (f"its INSERT OVERWRITE fills {in_words(filled)} from its rows' own values, "
+                  f"PARTITION ({', '.join(named)}), so it may replace every Partition or only "
+                  "some")
+
+
+def proposed_table_write(ordered: list[BatchStatement], table: str,
+                         database: str) -> tuple[TableWrite | None, str]:
+    """How each write of a table a batch writes is proposed to add its rows, from its first
+    write, and why (Toolbox 8.10, ticket 12): a Final query's is a New-rows write; an INSERT
+    INTO appends; an INSERT OVERWRITE with a PARTITION, a value given or filled from its rows,
+    replaces each Partition it writes. None, and why, where none of the three fits, as for an
+    INSERT OVERWRITE of the whole table that reads it; None and "" for a table proposed
+    Rebuilt, which has no write to decide. `ordered` and `table` are as proposed_table_kind
+    takes them."""
+    if proposed_table_kind(ordered, table, database)[0] == TableKind.REBUILT:
+        return None, ""
+    (first, *_) = [each for each in ordered if each.kind in WRITES and each.table == table]
+    if is_final_query(first):
+        return TableWrite.NEW_ROWS, _STORED_OUTSIDE
+    if first.kind != INSERT:
+        return None, "its write makes the table, so nothing says how a later write adds rows"
+    if not is_overwrite(first):
+        return TableWrite.APPEND, "its INSERT INTO adds every row it gives"
+    if insert_partitions(first):
+        return (TableWrite.REPLACE_PARTITION,
+                "its INSERT OVERWRITE replaces each Partition it writes, keeping the others")
+    return None, "its INSERT OVERWRITE writes the whole table again, from the rows it holds"
+
+
+def proposed_write_of_hive(hive: str, table: str) -> tuple[TableWrite | None, str]:
+    """The write proposed_table_write proposes for `table`, db.table, from its write as Hive,
+    such as to_hive gives a table's write(), and why; a New-rows write as the Toolbox writes
+    it, its rows read FROM (...) AS new_rows, is one again."""
+    for tree in read_hive(hive):
+        source = tree.expression.args.get("from_") if isinstance(tree, exp.Insert) else None
+        if (source is not None and isinstance(source.this, exp.Subquery)
+                and source.this.alias == NEW_ROWS):
+            return TableWrite.NEW_ROWS, "its INSERT INTO adds only the rows it doesn't hold yet"
+    database = split_table_name(table)[0]
+    statements = batch_statements([("write.hql", hive)], database, table)
+    return proposed_table_write(statements, table.lower(), database)
+
+
+# What follows the import with_write_answered adds, for the write it names.
+WRITE_IMPORT_NOTE = '  # for write(), as its "write" answer says'
+
+
+def with_write_answered(logic: str, short: str,
+                        write: TableWrite) -> tuple[str, str] | None:
+    """A Table notebook's logic with the one write of `short`, its Saved table, written as the
+    answer `write` says (Toolbox 8.10, ticket 12): INSERT_INTO(...) to append; INSERT_INTO(...,
+    only_new_rows=True), a New-rows write; INSERT_OVERWRITE(...) to replace each Partition its
+    rows land in; its other arguments, such as partition={...}, kept as written, and the name
+    it calls imported where it isn't; and the call as written. None where the logic doesn't
+    call INSERT_OVERWRITE or INSERT_INTO of `short` exactly once, as a write kept as Hive
+    doesn't, or doesn't read as Python."""
+    try:
+        tree = ast.parse(logic)
+    except SyntaxError:
+        return None
+    calls = [node for node in ast.walk(tree) if _is_a_write_of(node, short)]
+    if len(calls) != 1:
+        return None
+    call = calls[0]
+    name = "INSERT_INTO"
+    if write == TableWrite.REPLACE_PARTITION:
+        name = "INSERT_OVERWRITE"
+    arguments = [ast.get_source_segment(logic, each) for each in call.args]
+    reads_whole_table = []
+    for each in call.keywords:
+        value = ast.get_source_segment(logic, each.value)
+        if each.arg is None:
+            arguments.append(f"**{value}")
+        elif each.arg == "reads_whole_table":
+            reads_whole_table = [f"reads_whole_table={value}"]
+        elif each.arg != "only_new_rows":
+            arguments.append(f"{each.arg}={value}")
+    if write == TableWrite.NEW_ROWS:
+        # In INSERT_INTO's order: its opt-out, reads_whole_table=, kept, after it.
+        arguments += ["only_new_rows=True", *reads_whole_table]
+    start = _offset_in(logic, call.lineno, call.col_offset)
+    end = _offset_in(logic, call.end_lineno, call.end_col_offset)
+    written_call = f"{name}({', '.join(arguments)})"
+    written = logic[:start] + written_call + logic[end:]
+    return _with_imported(written, tree, name), written_call
+
+
+def _is_a_write_of(node: ast.AST, short: str) -> bool:
+    """Whether a node of a logic cell's Python is INSERT_OVERWRITE(short, ...) or
+    INSERT_INTO(short, ...)."""
+    return (isinstance(node, ast.Call) and isinstance(node.func, ast.Name)
+            and node.func.id in ("INSERT_OVERWRITE", "INSERT_INTO") and bool(node.args)
+            and isinstance(node.args[0], ast.Name) and node.args[0].id == short)
+
+
+def _offset_in(text: str, line: int, column: int) -> int:
+    """Where in `text` the place Python's ast gives is: its line, from 1, and its column, a
+    count of UTF-8 bytes, as ast counts them."""
+    lines = text.split("\n")
+    before = sum(len(each) + 1 for each in lines[:line - 1])
+    return before + len(lines[line - 1].encode("utf-8")[:column].decode("utf-8"))
+
+
+def _with_imported(logic: str, tree: ast.Module, name: str) -> str:
+    """A logic cell's Python with `name` imported from sqlglot_composer, after its last import
+    from there, where none of its imports names it already."""
+    imports = [node for node in tree.body if isinstance(node, ast.ImportFrom)
+               and node.module == "sqlglot_composer"]
+    for node in imports:
+        if name in [alias.name for alias in node.names]:
+            return logic
+    lines = logic.split("\n")
+    at = imports[-1].end_lineno if imports else 0
+    lines.insert(at, f"from sqlglot_composer import {name}{WRITE_IMPORT_NOTE}")
+    return "\n".join(lines)
+
+
+def proposed_kind_of_hive(hive: str, table: str) -> tuple[TableKind | None, str]:
+    """The kind proposed_table_kind proposes for `table`, db.table, from its write as Hive,
+    such as to_hive gives a table's write(), and why."""
+    database = split_table_name(table)[0]
+    statements = batch_statements([("write.hql", hive)], database, table)
+    return proposed_table_kind(statements, table.lower(), database)
+
+
+def day_on_column(hive: str, column: str) -> datetime.date | None:
+    """The day a write's Hive gives the column named `column`, for a Seed to tell which day a
+    run writes (Toolbox 8.10): the value of a static PARTITION (dt = ...), else of the first
+    `dt = ...` it compares, worked out where that is a date, written 2026-09-24 or 20260924, or
+    date_add or date_sub of one, as date_sub('2026-09-25', 1) gives 2026-09-24. None where it
+    holds no day it can work out."""
+    try:
+        trees = read_hive(hive)
+    except sqlglot.errors.SqlglotError:
+        return None
+    for tree in trees:
+        given = []
+        for partition in tree.find_all(exp.Partition):
+            given += [each for each in partition.expressions if isinstance(each, exp.EQ)]
+        for compared in [*given, *tree.find_all(exp.EQ)]:
+            if compared.this.name.lower() != column.lower():
+                continue
+            day = _day_given_by(compared.expression)
+            if day is not None:
+                return day
+    return None
+
+
+def _day_given_by(node: exp.Expression) -> datetime.date | None:
+    """The day a piece of Hive gives, where it is a date written as text, or date_add or
+    date_sub of one by a whole number of days; None where it is anything else."""
+    if isinstance(node, (exp.Paren, exp.Cast)):
+        return _day_given_by(node.this)
+    if isinstance(node, exp.Literal) and node.is_string:
+        return day_written(node.this)
+    if not isinstance(node, (exp.TsOrDsAdd, exp.DateAdd, exp.DateSub)):
+        return None
+    day, days = _day_given_by(node.this), _whole_number_of(node.expression)
+    if day is None or days is None:
+        return None
+    if isinstance(node, exp.DateSub):
+        days = -days
+    return day + datetime.timedelta(days=days)
+
+
+def _whole_number_of(node: exp.Expression) -> int | None:
+    """The whole number a piece of Hive gives, as 1 * -1 gives -1; None where it is anything
+    else."""
+    if isinstance(node, exp.Paren):
+        return _whole_number_of(node.this)
+    if isinstance(node, exp.Neg):
+        inner = _whole_number_of(node.this)
+        return None if inner is None else -inner
+    if isinstance(node, exp.Mul):
+        left, right = _whole_number_of(node.this), _whole_number_of(node.expression)
+        if left is None or right is None:
+            return None
+        return left * right
+    if isinstance(node, exp.Literal) and not node.is_string and node.this.isdigit():
+        return int(node.this)
+    return None
 
 
 def names_by_then(ordered: list[BatchStatement], statement: BatchStatement,
@@ -2604,10 +2897,11 @@ def fold_staging(statements: list[BatchStatement], choices: dict[str, str],
 
 
 def _is_foldable_into(reader: BatchStatement, table: str, query: exp.Expression) -> bool:
-    """Whether a statement can take a staging table's query as CTEs of its own: an INSERT or
-    a CREATE ... AS sqlglot read, holding no CTE of the table's name, nor of one the query's
-    own WITH names."""
-    if not isinstance(reader.tree, (exp.Insert, exp.Create)):
+    """Whether a statement can take a staging table's query as CTEs of its own: an INSERT, a
+    CREATE ... AS or a query that writes a table, as a Final query does, sqlglot read, holding
+    no CTE of the table's name, nor of one the query's own WITH names."""
+    is_a_write = isinstance(reader.tree, (exp.Insert, exp.Create))
+    if not is_a_write and reader.kind != QUERY:
         return False
     needed = {split_table_name(table)[1]} | {cte.alias_or_name.lower()
                                              for cte in query.find_all(exp.CTE)}
@@ -2624,8 +2918,11 @@ def _fold_into(reader: BatchStatement, table: str, query: exp.Expression,
     for each in list(tree.find_all(exp.Table)):
         if _full_name(each, database) == table:
             each.replace(exp.Table(this=exp.to_identifier(short), alias=each.args.get("alias")))
-    # An INSERT holds its own WITH, as Hive writes it before INSERT; a CREATE ... AS, its query.
-    holder = tree if isinstance(tree, exp.Insert) else tree.expression
+    # An INSERT holds its own WITH, as Hive writes it before INSERT; a CREATE ... AS, its
+    # query; a query, itself.
+    holder = tree
+    if isinstance(tree, exp.Create):
+        holder = tree.expression
     key = _with_key(holder)
     copied = query.copy()
     own = copied.args.get(_with_key(copied))
@@ -2634,7 +2931,11 @@ def _fold_into(reader: BatchStatement, table: str, query: exp.Expression,
     earlier = holder.args.get(key)
     holder.set(key, exp.With(expressions=[*(own.expressions if own else []), cte,
                                           *(earlier.expressions if earlier else [])]))
-    reader.reads = _tables_it_reads(tree, reader.table, database)
+    # A query writes no table of its own to leave out of what it reads.
+    writes = None
+    if reader.kind != QUERY:
+        writes = reader.table
+    reader.reads = _tables_it_reads(tree, writes, database)
 
 
 def _with_key(tree: exp.Expression) -> str:

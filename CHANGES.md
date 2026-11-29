@@ -2,6 +2,216 @@
 
 What changed in each Toolbox version, in plain words. The newest version comes first.
 
+## 8.10
+
+8.10 asks of each table whether it is a Rebuilt table or a History table, and loads a History
+table's past days once, before its first write, so a new copy of it is usable from its first
+day. A script's last query becomes a Saved table of its own, and a History table's write may
+add only the rows it doesn't hold yet. Workflows add a Table reference you lack for you, a
+compare never stops you, and the Toolbox works on sqlglot 30.24.0 and later.
+
+### To update from 8.9
+
+- **Copy in 8.10's `sqlglot_composer` folder**, as the README's Update says, **restart your
+  notebook's kernel**, so Python reads the new folder, then **run `project.upgrade()`**, step
+  1's cell of `admin/workflows/upgrade/upgrade.ipynb`, and read `admin/upgrade_8.10.md`. A
+  Project any older version last wrote, from 7.1 on, upgrades straight to 8.10 the same way,
+  each step in turn, as how-to "Upgrade your Project to a new Toolbox version" shows from 7.2.
+- **Each table gets its kind.** Each Table reference of a Saved table gains a `KIND` line,
+  its kind proposed from what its `write()` does to the rows already there and written in as
+  answered, since the table is written already: `"rebuilt"` where each write replaces the
+  whole table, `"history"` where it replaces one Partition or adds rows. Where nothing is
+  proposed, as for a write that fills `dt` from its rows' own values, `PARTITION (dt)`, the
+  kind is left open, `KIND = None`, and `admin/upgrade_8.10.md` and `project.check()` name
+  the table. Before you promote it, answer `"kind"` for it, `"rebuilt"` or `"history"`, by
+  the dev table's name: in `admin/check_project.ipynb`, with
+  `project.write_decisions({"mart.x": {"kind": "history"}})`, or in the decisions cell of the
+  next Workflow notebook you run on the table, as promote refuses a table whose kind is open.
+  promote's own decisions cell names prod copies, so it is no place for it.
+- **Each History table gets its write.** Each History table's Table reference gains a
+  `WRITE` line after its `KIND`, how each write adds its rows, proposed from its `write()` and
+  written in as answered, since `write()` does it already: `"append"` for an `INSERT INTO`,
+  `"replace_partition"` for a Partition overwrite. Where nothing is proposed, as for a logic
+  that raises an error when it's built, or a `write()` that replaces the whole table though
+  its kind says History, it is left open, `WRITE = None`, and `admin/upgrade_8.10.md` and
+  `project.check()` name the table: answer `"write"` for it the same way as `"kind"`. A
+  Rebuilt table, or one whose kind is left open, gets none.
+- **No Seed runs, and every `seed()` and `SEED` is kept.** Your tables hold their Partitions
+  already, so the Upgrade loads nothing, and sends nothing. A History table whose Table
+  reference has no `SEED`, as one written before 8.10, converted or made with new_table,
+  whose write doesn't read itself, is
+  asked for one: its `SEED` is an open Decision, `SEED = {}  # TODO: nothing proposed`, since
+  the months form needs a partition column whose every value is a date and the Upgrade reads
+  no Partitions to find one. `admin/upgrade_8.10.md` and `project.check()` name the table.
+  Answer `"seed"` for it the same way, before you promote it, as promote waits on it:
+  `{"months": 1}` where a partition column holds dates, or `{}` for every Partition, which
+  you may also answer by keeping the `{}` and deleting its TODO, as the line says.
+- **A single seed limit that isn't a date is that value alone.** Before 8.10, `{"region":
+  "US"}` or `{"batch_no": 400}` loaded that value or later, as text or numbers sort; now it
+  loads that value alone, as a list of one does, and only a date, `{"dt": "2026-09-01"}`,
+  loads that day or later. A `SEED` you answered is kept as it is: to load a number or later,
+  write `{"batch_no": {"from": 400}}`. It matters only to a History table not seeded yet.
+- **Every Workflow notebook is written again**, each name you gave, each step cell you wrote
+  in and your answered decisions cell kept, the notebook as it was kept in `admin/removed/`:
+  their write steps run the Seed, new_table's first step and convert's decisions step add a
+  Table reference a table reads that you lack, and their text says no compare stops you.
+  Each converted table's `checklist.md` is written again, its kind among its Decisions.
+- **`admin/check_project.ipynb` connects**, with the connection your Workflow notebooks give,
+  and runs `project.check(query=query)`, which warns of each History table short of the days
+  its Seed loads. A Warning stops nothing.
+- **Each setup cell ends in an empty line, and the lines its comment offers run once you
+  delete their `#`.** A notebook's setup cell is its first
+  code cell, the one with `from warehouse import ...` and the line `connect(...)` you fill
+  in. Your `connect(...)` line, and each other line of yours in the cell, is kept as it is.
+  Two things change. The cell ends in an empty line, so a line you add at its end starts a
+  line of its own: one added at the end of a line starting with `#` would be part of that
+  comment, and never run. And the comment's lines for a connection kept in a file, such as
+  `#from team_connection import conn`, start right after their `#`, so deleting the `#`
+  leaves a line Python runs, with no space before it. The same comment in each Template in
+  `admin/templates/` changes the same way. As with each file the Upgrade changes, a copy of
+  the notebook as it was is kept in `admin/removed/`, for you to compare; nothing reads it.
+- **Your Scheduled runs keep their paths.** The Upgrade moves, renames, deletes and rewrites
+  nothing under `scheduled_runs/`, so a Scheduled run's setup cell stays as it was.
+- **The Upgrade records the Lineage state**, as `project.upgrade()`, each change it finds
+  marked `toolbox`. It needs no `connect(...)` and sends nothing.
+
+### What's new
+
+- **Rebuilt and History tables.** Each table convert and new_table write has a kind, a
+  Decision proposed from its write: a Rebuilt table, which each write replaces whole, such as
+  a DROP and CREATE or an `INSERT OVERWRITE` with no `PARTITION`, or a History table, which
+  each write keeps, such as an `INSERT OVERWRITE ... PARTITION (dt = ...)` or an `INSERT
+  INTO`. Accept it with `"kind": "proposed"` in the decisions cell, or answer `"rebuilt"` or
+  `"history"`; a dynamic `PARTITION (dt)` gets no proposal.
+- **The Seed, widened.** Every History table loads its past rows once, before its first
+  write, in the step that writes it: copied from its original, or, for a table with none, by
+  running its own write as of each past day, oldest first, so each day writes the Partition
+  folder a scheduled write writes. `"seed": {"months": N}` limits it to N calendar months
+  back from the newest Partition, both ends included, proposed as 1; the value, range and list forms stay. Its report
+  lists the days loaded, each run of days in a row as one range, each day not loaded, with
+  the warehouse's error, and each with no rows, and a rerun
+  loads nothing twice. A Seed run as of each past day never runs as of today: that run is the
+  table's first write, which follows it, so no day is written twice. A write that reads no
+  today, such as one reading a day typed in, has no Seed of that kind. In prod, a table with
+  no original copies the days you checked in dev. `project.check(query=query)` warns while a
+  History table with a Seed lacks days its Seed loads, and `project.check()` names each kind
+  and Seed left open, which promote waits on. The how-to "Load a History table's past days"
+  shows it.
+- **A script's Final query is a Saved table.** A long script that ends in a SELECT, with
+  only DROPs and SET lines after it, as one whose rows the system that runs it stores
+  elsewhere, makes that query, its Final query, a Saved table, named for the batch, or for its
+  file in a batch of several; a Staging table it reads is folded into it. In 8.9 it was listed
+  as Hive. `{"keep": False}` in the convert notebook's decisions cell leaves it out, and
+  `{"original": "ops.job_history"}` names the table its rows are stored in, its Original,
+  checked by its DESCRIBE, which its Seed copies and the compare step compares it with.
+  `{"partition": "dt"}`, or a list of columns in order, partitions its table on any column the
+  query gives, before it is created in dev: dt moves last in its columns, its `write()` fills
+  each Partition from its rows, and its SEED is proposed again from it, `{"months": 1}` for a
+  column of dates. An Original partitioned by columns the query gives proposes them, marked
+  `# proposed`, which `"partition": "proposed"` accepts, in the same cell as `"original"` or
+  after it, so the dev table's columns come in the Original's order. A day typed into the
+  script stays as typed, each write reading it again: how-to "Convert someone else's Hive"
+  shows how to make it move each run.
+- **How a History table's write adds its rows.** Each History table has a `"write"`
+  Decision, proposed from its write: `"append"` adds every row, `"replace_partition"`
+  replaces each Partition its rows land in, and `"new_rows"`, the New-rows write, adds only
+  the rows the table doesn't hold yet, a row identical to one it holds left out, NULLs
+  matching NULLs. A Final query's table is proposed `"new_rows"`, with every column its Key.
+  `"append"` and `"replace_partition"` save every row a write gives, so they are refused where
+  the Toolbox can't see that no row comes twice, saying to answer `"new_rows"`; a
+  `"replace_partition"` answered with the `"partition"` or `"original"` that gives the table
+  its Partition, in the same cell, is accepted. An answer is written into the
+  Table notebook's `write()`, as
+  `INSERT_INTO(..., only_new_rows=True)` for a New-rows write. Its Hive matches a partition
+  column with one plain `=`, and each other column with two, `(a IS NULL) = (b IS NULL)` and
+  `COALESCE(a, v) = COALESCE(b, v)`, `v` a value of the column's type, so a NULL matches a
+  NULL, as Hive 3.1 skips no Partition for a join with `<=>`; a column with no type, or an
+  array, a map or a struct, is refused. On a table with no Partition, as a Final query's, a
+  New-rows write reads the whole table each time, and a Warning says so: partition the
+  table by a column its rows give, such as dt, which ends the Warning, as a Final query's
+  `"partition"` answer does and how-to "Convert someone else's Hive" shows. Hive can then
+  read only the Partitions the rows land in, by its dynamic partition pruning, unless it
+  makes the join a map join, which it does when the rows held are few enough to keep in
+  memory: those few are then read whole. `explain` shows the pruning as a Dynamic
+  Partitioning Event Operator on the partition column; a row whose partition column is NULL
+  is added again by each write. Or write
+  `INSERT_INTO(..., only_new_rows=True, reads_whole_table=True)` to say you mean it, which
+  silences the Warning.
+- **Table references added for you.** new_table with `QUERIES`, `project.new_run_value(...)`
+  and the `"sources"` Decision add the Table reference of a table they read that has none,
+  from its DESCRIBE through your query, as convert does, saying what they added, where 8.9
+  sent you to the references Workflow first. Each has its Key proposed, to accept, convert's
+  too; a dry run of `project.run_workflow` says the DESCRIBE it would send, and writes
+  nothing.
+- **Compares that never stop you.** A query alone with Script tags, Hivevars or Run values is
+  compared once each is filled with the value its dev table was written with; one whose value
+  only your program knows is listed as not compared, and why. No compare result stops the
+  batch, or promote: `compare.md` says each failed or skipped table first, in plain words, and
+  promote names each table it promotes that didn't pass, as promoting is your call.
+
+### Fixed
+
+- **A notebook that hasn't connected yet is told so at once.** Five Project actions send a
+  table's DESCRIBE to add a Table reference you lack: `project.convert(...)`,
+  `project.add_references(...)`, `project.new_run_value(...)`, `project.new_table(...)` given
+  its `queries=`, and `project.write_decisions(...)` given a `"sources"` answer, the Decision
+  that names the warehouse table a workbook's Table read its rows from (how-to "Convert an
+  Excel workbook" shows it). Run in a notebook whose setup cell hasn't connected yet, each
+  now stops before it writes any file, with one message that starts "... wrote nothing: this
+  notebook hasn't connected to the warehouse yet" and says how to fill in `connect(...)`.
+  Before, convert went on, skipping each table its scripts read as "DESCRIBE failed".
+- **A batch that wrote none of its tables converts again.** When convert writes none of a
+  batch's tables, as when the DESCRIBE of a table its scripts read fails, the batch isn't
+  converted yet: mend what its report's Skipped line says, then run the convert notebook's
+  "Run up to your Decisions" again, which converts the batch again. Before, the notebook went
+  on to step 2, with no table to answer.
+- **A line you write at a setup cell's end is a line of its own.** Each setup cell the
+  Toolbox writes ends in an empty line, so a line you add at its end starts a line of its own.
+  Before, one pasted at the end of its last line, `# connect(your_connection)`, was part of
+  that comment, and never ran. And the comment's lines of code for a connection kept in a
+  file, such as `#from team_connection import conn`, start right after their `#`, so deleting
+  the `#` leaves a line Python runs. Before, spaces were left before it, which Python refused.
+- **SORT_ARRAY on sqlglot 30.24.0 and later.** sqlglot 30.24.0 merged its `SortArray` into
+  `ArraySort`, so every Conversion stopped with an error there. 8.10 reads both: `SORT_ARRAY(x,
+  TRUE)` loses its `TRUE`, `SORT_ARRAY(x, FALSE)` is kept as written with its finding, and
+  Spark's `ARRAY_SORT(x)` becomes `SORT_ARRAY(x)`, on 30.23.0 and on 30.34.0 alike, which CI
+  now tests too.
+- **A number and a string compared as Hive 3 compares them.** Hive 3 reads text beside a
+  number as a number, so `job_id = '3'` matches job 3, and `status = 1` the rows whose text
+  reads as the number 1. 8.9 refused both, in `equals(job_runs.job_id, "3")` and in a
+  Conversion of Hive you already run, which stopped the convert Workflow. 8.10 takes them, and
+  writes the value as you gave it. Text that reads as no number, such as `"one"` beside a
+  number column, is still refused, as Hive 3 reads it as NULL, which matches no row. So is
+  text with spaces around a number, such as `" 3"`, beside a whole-number column in
+  `equals`: Hive 3 makes that = false.
+- **Hive 3's other conversions, as Hive 3 makes them.** The Toolbox writes Hive for Hive 3,
+  and now runs what Hive 3 runs, types a result as Hive 3 types it, and refuses only what
+  Hive 3 refuses at the warehouse's default settings, as read from Hive 3.1.3's own code. An
+  older Hive may differ. The bullets below say what changed.
+- **A CASE of a number and text is a string column.** In `first_match`, in `mapped` and in a
+  Conversion, Hive 3 turns the number into text, so the column is text from then on, and
+  sorts as text. `CASE job_id WHEN '3' ... WHEN 4` converts too. 8.9 refused both.
+- **`fill_null`, COALESCE and NVL get Hive 3's type.** `COALESCE(job_id, 'x')` is a string,
+  and `NVL(job_id, 2.5)` a double. 8.9 typed both bigint, so the table a Conversion made in
+  your Dev Database turned `'x'` into NULL, and 2.5 into 2.
+- **Stacked columns get Hive 3's type.** With `UNION_ALL`, an int stacked on a bigint is a
+  bigint, and a date stacked on a timestamp a timestamp, which 8.9 refused.
+- **Text in arithmetic is a double.** `job_runs.job_id + "1"` builds, and so does a
+  Conversion of `job_id + '1'`; SUM and AVG of a string column are doubles too. A Conversion
+  of `'3' + 1` no longer stops with a Python error, and `job_id = '1' + '2'` compares with
+  3.0, as Hive 3 adds them, never with `'12'`.
+- **A number names a Partition of a string partition column.** A Conversion of
+  `INSERT ... PARTITION (dt=20260924)`, with `dt` a string, now writes the table, as Hive 3
+  does, where 8.9 refused it.
+- **The compares Hive 3 refuses as unsafe are refused.** Hive 3 compares a bigint and text it
+  can't turn into a whole number as doubles, which can change a bigint's last digits, so it
+  refuses them. The Toolbox now does too, with Hive 3's own words, "Unsafe compares between
+  different types are disabled": a bigint column beside text such as `"2.5"` or `"3.0"`, a
+  bigint column beside a string column, and a string column beside a whole number bigger than
+  an int holds, such as 10000000000. Each refusal says the fix. The refusal of `"2.5"` is for
+  a bigint column only: beside an int column, a double holds every value exactly, so Hive 3
+  runs the compare, and so does the Toolbox.
+
 ## 8.9
 
 8.9 converts an Excel workbook full of formulas, Power Query and PivotTables into Saved tables,

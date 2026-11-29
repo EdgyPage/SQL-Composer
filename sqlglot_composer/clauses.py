@@ -47,8 +47,10 @@ from .refusals import (
     warning_unchecked_derived_read,
     warning_unchecked_partition_filter,
     warning_unchecked_where_on_kept_rows,
+    warning_whole_table_read,
 )
-from .run_values import last_hivevar_values
+from .run_values import last_hivevar_values, last_values_given
+from .shared import in_words
 from .tables import (
     Column,
     NamedPartitions,
@@ -56,6 +58,7 @@ from .tables import (
     aliased,
     is_unchecked,
     need_saved_table,
+    null_stand_in,
     partitioned_by_name,
     partitions_named,
     python_text,
@@ -107,7 +110,8 @@ class Clause:
                  group_columns: list[Column | str | Subtotals] | None = None,
                  sort_keys: list[Node] | None = None, sorts_everything: bool = False,
                  n: int | None = None, unproven_key: bool = False,
-                 partition: NamedPartitions | None = None, broadcast: bool = False) -> None:
+                 partition: NamedPartitions | None = None, broadcast: bool = False,
+                 only_new_rows: bool = False) -> None:
         self._name = name  # the clause function's name: "SELECT", "LEFT_JOIN", ...
         # SELECT and SELECT_DISTINCT: the (column, output name) pairs, and whether DISTINCT.
         self.outputs = outputs
@@ -122,6 +126,8 @@ class Clause:
         self.unproven_key = unproven_key  # the writes' opt-out of the Key check
         # The writes' partition={...}, checked: partitions_named(...)'s answer.
         self.partition = partition
+        # INSERT_INTO's only_new_rows=True: a New-rows write, adding only the rows not held yet.
+        self.only_new_rows = only_new_rows
         # WHERE and HAVING: the conditions. GROUP_BY: its columns and output names.
         self.conditions = conditions
         self.group_columns = group_columns
@@ -209,6 +215,9 @@ class Statement:
         # and the partition columns its partition={...} names, each with its value as Hive text.
         self._partitions = None
         self._unproven_key = False  # the write's opt-out of the Key check
+        # Whether it is a New-rows write, INSERT_INTO(..., only_new_rows=True): its rows each
+        # once, less those the table holds already (Toolbox 8.10).
+        self._only_new_rows = False
         self._outputs = []  # SELECT's (column, output name) pairs
         self._distinct = False  # whether it is SELECT_DISTINCT
         self._reads = []  # the FROM clause, then each join clause
@@ -240,6 +249,9 @@ class Statement:
         # Each Hivevar's value as last worked out when it was made, tag_text's in its strings
         # among them (Toolbox 8.7): the values its SET hivevar lines send.
         self._hivevar_values = last_hivevar_values()
+        # What each Run value's function called with nothing last gave as it was made
+        # (Toolbox 8.10, ticket 03): what a write of it records for its table's compare.
+        self._run_values_given = last_values_given()
 
     def __repr__(self) -> str:
         if not kinds.is_a_query(self):
@@ -947,10 +959,11 @@ def _check_not_derived(call: str, table: Table) -> None:
 
 
 def _write_clause(call: str, table: object, unproven_key: object,
-                  partition: object) -> Clause:
+                  partition: object, only_new_rows: object = False,
+                  reads_whole_table: object = False) -> Clause:
     """The clause for INSERT_OVERWRITE(table) or INSERT_INTO(table), once each argument is
     checked in turn: the table, unproven_key=, that the table is one of your Saved tables,
-    and partition=."""
+    partition=, and INSERT_INTO's only_new_rows= and its opt-out, reads_whole_table=."""
     table = _need_table(table, f"{call}(...)")
     _check_unproven_key(call, table, unproven_key)
     _check_not_derived(call, table)
@@ -958,7 +971,76 @@ def _write_clause(call: str, table: object, unproven_key: object,
     # the rows, or the Partitions, the write replaces.
     need_saved_table(table, f"{call}({table._alias})")
     partitions = partitions_named(table, partition, call, _WRITE_LEAVES_OUT)
-    return Clause(call, table=table, unproven_key=unproven_key, partition=partitions)
+    _check_only_new_rows(table, only_new_rows, reads_whole_table)
+    if only_new_rows:
+        _check_each_column_matched(table)
+    if only_new_rows and not table._partitioned_by and not reads_whole_table:
+        warning_whole_table_read(f"{call}({table._alias}, only_new_rows=True)", table._name)
+    return Clause(call, table=table, unproven_key=unproven_key, partition=partitions,
+                  only_new_rows=only_new_rows)
+
+
+def _check_only_new_rows(table: Table, only_new_rows: object,
+                         reads_whole_table: object) -> None:
+    """Refuse INSERT_INTO's only_new_rows= or reads_whole_table= that isn't True or False,
+    and reads_whole_table=True without only_new_rows=True, whose Warning it is the opt-out
+    of."""
+    for name, given in (("only_new_rows", only_new_rows),
+                        ("reads_whole_table", reads_whole_table)):
+        if not isinstance(given, bool):
+            refuse(
+                what=f"INSERT_INTO({table._alias}, {name}={given!r}): {name}= is True or "
+                "False.",
+                why="only_new_rows=True adds only the rows the table doesn't hold yet, and "
+                "reads_whole_table=True says you mean such a write to read a table with no "
+                "Partition whole.",
+                fix=f"Write INSERT_INTO({table._alias}, {name}=True), or leave it out.",
+                error=ValueError,
+            )
+    if reads_whole_table and not only_new_rows:
+        refuse(
+            what=f"INSERT_INTO({table._alias}, reads_whole_table=True) adds every row, so it "
+            "reads none the table holds.",
+            why="reads_whole_table=True is the opt-out of the Warning only_new_rows=True gives "
+            "on a table with no Partition, which each such write reads whole.",
+            fix=f"Write INSERT_INTO({table._alias}, only_new_rows=True, "
+            "reads_whole_table=True), or leave reads_whole_table out.",
+            error=ValueError,
+        )
+
+
+def _check_each_column_matched(table: Table) -> None:
+    """Refuse a New-rows write into a Saved table with a column, other than a partition
+    column, that has no value of its own type to stand in for NULL, null_stand_in's: one with
+    no type, or an array, a map or a struct (Toolbox 8.10, ticket 18)."""
+    unmatched = [column for column, kind in table._columns.items()
+                 if column not in table._partitioned_by and null_stand_in(kind) is None]
+    if not unmatched:
+        return
+    untyped = [column for column in unmatched if not table._columns[column]]
+    nested = [column for column in unmatched if table._columns[column]]
+    fixes = []
+    if untyped:
+        its = "its type" if len(untyped) == 1 else "their types"
+        fixes.append(f"Give {in_words(untyped)} {its} in {table._name}'s Table reference, "
+                     "as DESCRIBE prints it, such as string or bigint.")
+    if nested:
+        fixes.append(f"For {in_words(nested)}, whose type is an array, a map or a struct, "
+                     f"write INSERT_INTO({table._alias}) without only_new_rows=True, which "
+                     "adds every row.")
+    first = unmatched[0]
+    refuse(
+        what=f"INSERT_INTO({table._alias}, only_new_rows=True) can't match "
+        f"{in_words(unmatched)} to the rows {table._name} holds.",
+        why="A New-rows write matches each column that isn't a partition column with two =, "
+        f"(new_rows.{first} IS NULL) = ({table._alias}.{first} IS NULL) AND "
+        f"COALESCE(new_rows.{first}, v) = COALESCE({table._alias}.{first}, v), v a value "
+        "of the column's type, so NULL matches NULL. A column with no type has no such v, "
+        "and for an array, a map or a struct the Toolbox can't write a v of exactly that "
+        "type, which COALESCE needs.",
+        fix=" ".join(fixes),
+        error=ValueError,
+    )
 
 
 def INSERT_OVERWRITE(
@@ -1098,8 +1180,9 @@ def INSERT_OVERWRITE(
 def INSERT_INTO(
         table: Table, unproven_key: bool = False,
         partition: dict[str, str | int | float | bool | datetime.date | Column] | None = None,
+        only_new_rows: bool = False, reads_whole_table: bool = False,
 ) -> Clause:
-    """Add rows to a Saved table or its Partitions; sent twice, it adds twice.
+    """Add rows to a Saved table or its Partitions, or only the new ones.
 
     >>> runs_to_review = Table("mart.runs_to_review", partitioned_by=["dt"], key=["run_id"],
     ...     columns={"run_id": "bigint", "dt": "string"},
@@ -1126,10 +1209,90 @@ def INSERT_INTO(
     Sending the same INSERT_INTO twice adds its rows twice, so to redo it, start again from
     its INSERT_OVERWRITE. A Saved table's Key is checked as INSERT_OVERWRITE checks it, on the
     rows this write adds: rows the table holds already may share a Key with them, which
-    check_key(t, query=..., where=...) finds once they are written. In the example above, a
-    day of failed runs gets the runs with a high alert added, each run once, by its Key, run_id.
+    check_key(t, query=..., where=...) finds once they are written. In the example above, the
+    runs to review of 2026-09-24 get each run with a high alert that day added, each run once,
+    as SELECT_DISTINCT keeps it; its Key, run_id, is checked as above.
+
+    only_new_rows=True makes it a New-rows write: it adds only the rows the table doesn't hold
+    yet, so sending it twice adds nothing the second time (but see a NULL partition value,
+    below). A row identical to one the table
+    holds is left out, NULL matching NULL, and so is a second copy within the write; a row
+    differing in any column is new. It is the answer "new_rows" of a History table's "write"
+    in a Workflow's decisions cell, which writes it into the Table notebook's write(). Its
+    Hive reads each table once: the rows it adds, each row once, as new_rows, LEFT JOINed to
+    the rows the table holds on every column. Each row the table holds is marked TRUE AS
+    held, so a new row that matches none has held NULL, and WHERE ... held IS NULL keeps
+    those rows alone, leaving out each row the table holds already. A partition column the
+    rows fill is matched with =. Every other column is matched with two =, so NULL matches
+    NULL, as in the example below: (new_rows.status IS NULL) = (job_statuses.status IS NULL),
+    so a NULL matches only a NULL, never a real '' or 0; and COALESCE(new_rows.status, v) =
+    COALESCE(job_statuses.status, v), v a value of the column's type in place of NULL: '' for
+    text, 0 for a number, FALSE for True or False, and 1970-01-01 for a date or a timestamp.
+    Hive's <=>, an = that matches NULL with NULL, would match the same rows, but Hive 3.1 then
+    reads every Partition the table holds. A column with no type, or an array, a map or a
+    struct, has no such v, so it is refused. Below, each job's statuses of a day, a row for
+    each that the table doesn't hold:
+
+    >>> job_statuses = Table("mart.job_statuses", partitioned_by=["dt"],
+    ...     columns={"job_id": "bigint", "status": "string", "dt": "string"},
+    ...     location="/data/your_team/mart.db/job_statuses")
+    >>> print(to_hive(statement(
+    ...     INSERT_INTO(job_statuses, only_new_rows=True),
+    ...     SELECT(job_runs.job_id, job_runs.status, job_runs.dt),
+    ...     FROM(job_runs),
+    ...     WHERE(equals(job_runs.dt, "2026-09-24")),
+    ... )))
+    INSERT INTO mart.job_statuses PARTITION(dt)
+    SELECT
+      new_rows.*
+    FROM (
+      SELECT DISTINCT
+        job_runs.job_id,
+        job_runs.status,
+        job_runs.dt
+      FROM ops.job_runs AS job_runs
+      WHERE
+        job_runs.dt = '2026-09-24'
+    ) AS new_rows
+    LEFT JOIN (
+      SELECT DISTINCT
+        job_id,
+        status,
+        dt,
+        TRUE AS held
+      FROM mart.job_statuses
+    ) AS job_statuses
+      ON new_rows.dt = job_statuses.dt
+      AND (
+        new_rows.job_id IS NULL
+      ) = (
+        job_statuses.job_id IS NULL
+      )
+      AND COALESCE(new_rows.job_id, 0) = COALESCE(job_statuses.job_id, 0)
+      AND (
+        new_rows.status IS NULL
+      ) = (
+        job_statuses.status IS NULL
+      )
+      AND COALESCE(new_rows.status, '') = COALESCE(job_statuses.status, '')
+    WHERE
+      job_statuses.held IS NULL
+
+    With partition={...} the rows held are read from that Partition alone, as its WHERE says.
+    Without it, as above, Hive can read only the Partitions the new rows land in, from the =
+    on dt, by its dynamic partition pruning. It doesn't when Hive makes the join a map join,
+    which it does when the rows held are few enough to keep in memory: those few are then read
+    whole. The Plan shows the pruning as a Dynamic Partitioning Event Operator on dt: check it
+    by sending explain of the same Statement, run_query(explain(statement(...)), query), on
+    your warehouse. A row whose partition column is NULL never matches with =, so each write
+    adds it again: leave such rows out with WHERE(is_not_null(...)) where you don't want
+    them. Other than those, each row it adds is one of a kind, so a Key of every column
+    holds; a narrower Key is checked on the rows it adds, as above. A table with no
+    Partition is read whole by each such write, and grows, so the write warns;
+    reads_whole_table=True says you mean it and silences it.
     """
-    return _write_clause("INSERT_INTO", table, unproven_key, partition)
+    return _write_clause("INSERT_INTO", table, unproven_key, partition, only_new_rows,
+                         reads_whole_table)
 
 
 # --- statement(...) ------------------------------------------------------------------------
@@ -1233,6 +1396,7 @@ def _set_write(s: Statement, write: Clause) -> None:
     s._replaces_rows = write._name == "INSERT_OVERWRITE"
     s._partitions = write.partition
     s._unproven_key = write.unproven_key
+    s._only_new_rows = write.only_new_rows
 
 
 def group_by_columns(s: Statement, items: list[Column | str]) -> list[Column]:
