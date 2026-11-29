@@ -376,6 +376,10 @@ Written 2026-11-27, once the user confirmed the plan ("Yes, write the tickets").
   column to partition on"), keeps the DISTINCT over a GROUP BY ("assume the weirdness is
   intentional design"), and took the rest as recommended; 15 waits on 16, 17 blocks nothing,
   and 8.10's export waits on 15 and 16
+- [18 A New-rows write Hive 3 prunes](issues/18-a-new-rows-write-hive-3-prunes.md) and
+  [19 The stops tickets 15 and 16 left](issues/19-the-stops-tickets-15-and-16-left.md), added
+  2026-11-29 from ticket 17's research and 15 and 16's beginner readers, every recommendation
+  taken ("All as you said"); 19 waits on 18, and 8.10's export on both
 
 One at a time, by number, the user's habit; 01 first, since anyone on sqlglot 30.24.0 or newer
 is broken today. 01 to 04 block nothing of each other; 05 waits on 04, 06 on 05, 07 on 01 to
