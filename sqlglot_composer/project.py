@@ -5217,8 +5217,10 @@ def _left_out_tables(root: Path) -> set[str]:
     return found
 
 
-def _keeps_set_apart(root: Path, answers: dict[str, dict[str, object]], tables: list[str]
-                     ) -> tuple[dict[str, object], dict[str, dict[str, object]], list[str]]:
+def _keeps_and_other_answers(root: Path, answers: dict[str, dict[str, object]],
+                             tables: list[str]
+                             ) -> tuple[dict[str, object], dict[str, dict[str, object]],
+                                        list[str]]:
     """A decisions cell's "keep" answers, by table; then its other answers, and `tables`,
     without each table a "keep" leaves out or left out already, which has no Table reference
     to write into."""
@@ -5256,11 +5258,11 @@ def _unmatched_keeps(root: Path, keeps: dict[str, object]) -> list[str]:
     return problems
 
 
-def _keep_answered(root: Path, keeps: dict[str, object]) -> list[str]:
+def _write_keeps(root: Path, keeps: dict[str, object]) -> tuple[list[str], list[str]]:
     """Write each "keep" of `keeps`, by its Final query's table: False leaves the table out,
-    True makes again one left out, and either, as the table is already, changes nothing. A
-    line saying each change."""
-    lines = []
+    True makes again one left out, and either, as the table is already, changes nothing. The
+    lines of the report saying each, and what the Admin log keeps of each change."""
+    lines, logged = [], []
     finals, left_out_before = _final_query_batches(root), _left_out_tables(root)
     for table, keep in keeps.items():
         left_out = table in left_out_before
@@ -5268,15 +5270,11 @@ def _keep_answered(root: Path, keeps: dict[str, object]) -> list[str]:
             lines.append(f"{table}: left out already, as \"keep\": False answers.")
         elif keep is False:
             lines.append(_leave_out_final_query(root, finals[table], table))
+            logged.append(f"left out {table}, as \"keep\": False answers")
         elif left_out:
             lines.append(_make_final_query_again(root, finals[table], table))
-    return lines
-
-
-def _keep_logged(lines: list[str]) -> list[str]:
-    """The lines of write_decisions' report the Admin log keeps of its "keep" answers: each
-    table it left out or made again."""
-    return [line for line in lines if line.startswith(("Left out ", "Made again "))]
+            logged.append(f"made {table} again, as \"keep\": True answers")
+    return lines, logged
 
 
 def _leave_out_final_query(root: Path, batch: str, table: str) -> str:
@@ -5299,7 +5297,7 @@ def _leave_out_final_query(root: Path, batch: str, table: str) -> str:
     record["seeded"] = [each for each in record.get("seeded", []) if each != table]
     record.get("originals", {}).pop(table, None)
     record.setdefault(LEFT_OUT, {})[table] = left
-    _swap_final_query_lines(root, batch, record, table, LEFT_OUT_FORM)
+    _swap_final_query_lines(root, batch, record, table, MADE_FORM, LEFT_OUT_FORM)
     workflows.write_batch_record(root, batch, record)
     _write_databases(root)
     moved = in_words([left[kind.kind] for kind in (TABLE_FOLDER, REFERENCE)
@@ -5338,7 +5336,7 @@ def _make_final_query_again(root: Path, batch: str, table: str) -> str:
     if left["seeded"]:
         record["seeded"] = [*record.get("seeded", []), table]
     record.setdefault("originals", {})[table] = None
-    _swap_final_query_lines(root, batch, record, table, MADE_FORM)
+    _swap_final_query_lines(root, batch, record, table, LEFT_OUT_FORM, MADE_FORM)
     workflows.write_batch_record(root, batch, record)
     _write_databases(root)
     return (f'Made again {table}, as "keep": True answers: moved its Table folder and Table '
@@ -5347,19 +5345,17 @@ def _make_final_query_again(root: Path, batch: str, table: str) -> str:
 
 
 def _swap_final_query_lines(root: Path, batch: str, record: dict[str, object], table: str,
-                            form: str) -> None:
-    """Write batch.md again with a Final query's table in `form`, made or left out, in place
-    of the other, as `record`, its batch's, keeps both; and the record's hash of batch.md
-    with it, where batch.md was still as the batch wrote it, so converting again writes it
-    afresh."""
+                            shown: str, to_show: str) -> None:
+    """Write batch.md again with a Final query's table in the form `to_show`, made or left
+    out, in place of the form `shown`, as `record`, its batch's, keeps both; and the record's
+    hash of batch.md with it, where batch.md was still as the batch wrote it, so converting
+    again writes it afresh."""
     index = workflows.batch_record_path(root, batch).parent / BATCH_LIST
-    forms = record[FINAL_QUERIES][table]
-    other = forms[LEFT_OUT_FORM if form == MADE_FORM else MADE_FORM]
+    before, after = record[FINAL_QUERIES][table][shown], record[FINAL_QUERIES][table][to_show]
     text = index.read_text(encoding="utf-8")
-    swapped = text.replace("\n".join(other[TABLES_LINES]) + "\n",
-                           "\n".join(forms[form][TABLES_LINES]) + "\n", 1)
-    swapped = swapped.replace(other[STATEMENT_LINE] + "\n", forms[form][STATEMENT_LINE] + "\n",
-                              1)
+    swapped = text.replace("\n".join(before[TABLES_LINES]) + "\n",
+                           "\n".join(after[TABLES_LINES]) + "\n", 1)
+    swapped = swapped.replace(before[STATEMENT_LINE] + "\n", after[STATEMENT_LINE] + "\n", 1)
     index.write_text(swapped, encoding="utf-8")
     files = record.get("files", {})
     relative = index.relative_to(root).as_posix()
@@ -5865,9 +5861,9 @@ def write_decisions(answers: dict[str, dict[str, object]],
     if isinstance(tables, str):
         tables = [tables]
     _refuse_all_tables_with_no_tables(call, answers, tables)
-    keeps, answers, tables = _keeps_set_apart(root, answers, tables or [])
+    keeps, answers, tables = _keeps_and_other_answers(root, answers, tables or [])
     _refuse_answers_matching_nothing(call, root, answers, tables, keeps)
-    lines = _keep_answered(root, keeps)
+    lines, keeps_logged = _write_keeps(root, keeps)
     lines += _add_references_for(call, root, _sources_given(answers), query, frame)
     named = [table for table in answers if table != decisions.ALL_TABLES]
     if decisions.ALL_TABLES in answers:
@@ -5903,7 +5899,7 @@ def write_decisions(answers: dict[str, dict[str, object]],
     lines += _all_tables_report_lines(answers, before, written)
     if keys_written:
         lines += _take_out_needless_many_matches(root)
-    _log(root, call, [*named, *keeps], [*files, *_keep_logged(lines)], frame)
+    _log(root, call, [*named, *keeps], [*files, *keeps_logged], frame)
     return ProjectReport(lines or ["Wrote no answer: the decisions cell answers no table."])
 
 

@@ -1999,16 +1999,18 @@ def batch_statements(scripts: list[tuple[str, str]], database: str,
     rest = [each for each in statements if each.kind not in (SETTING, QUERY)]
     alone = (len(queries) == 1 and not rest and query_table is not None
              and not named_for_files)
+    # Of several scripts, or a workbook's finals, each query is named for its script.
+    for_its_script = len(scripts) > 1 or named_for_files
     for each in queries:
         each.table = None
         if alone:
             each.table = query_table
-        elif len(scripts) > 1 or named_for_files:
+        elif for_its_script:
             each.table = _script_query_table(each, statements, database)
         if each.table is None and _is_final_query(each, statements):
             each.final_query = True
             each.table = query_table
-            if len(scripts) > 1 or named_for_files:
+            if for_its_script:
                 each.table = _named_for_its_script(each, database)
         if each.table is None:
             each.kind = OTHER
