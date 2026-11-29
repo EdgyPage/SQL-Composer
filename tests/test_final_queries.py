@@ -680,3 +680,137 @@ def test_a_partition_answered_once_its_dev_table_is_dropped_is_written(
     by_day.execute("DROP TABLE mart_dev.fails;")
     answer(by_day, {"partition": "dt"})
     assert 'partitioned_by=["dt"],\n' in reference_text(started)
+
+
+# --- What usability scenario W12 found (ticket 20) --------------------------------------------
+
+
+def test_proposed_beside_its_original_accepts_the_partition_the_original_proposes(
+        started: Path, by_day: Warehouse) -> None:
+    # How-to 09 says to answer both in one cell: the proposal is worked out from the Original
+    # answered beside it, as if "original" had been written in first.
+    report = answer(by_day, {"original": "ops.job_history_by_day", "partition": "proposed"})
+    assert f"{FINAL}: partition: dt, written into" in report
+    assert 'partitioned_by=["dt"],\n' in reference_text(started)
+    assert columns_in_order(started) == ["job_id", "failures", "dt"]
+
+
+def test_proposed_beside_an_original_with_no_partition_is_refused_saying_why(
+        started: Path, by_day: Warehouse) -> None:
+    with pytest.raises(ValueError) as refused:
+        answer(by_day, {"original": "ops.job_history_whole", "partition": "proposed"})
+    said = " ".join(str(refused.value).split())
+    assert ('partition: "proposed" accepts the Partition proposed from its Original, and '
+            "ops.job_history_whole, its Original, has no Partition") in said
+    assert "partitioned_by=" not in reference_text(started)
+
+
+@pytest.mark.parametrize("answers", [
+    {"original": "ops.job_history_by_day", "write": "replace_partition"},
+    {"partition": "dt", "write": "replace_partition"},
+])
+def test_replace_partition_beside_the_partition_it_replaces_is_written(
+        started: Path, by_day: Warehouse, answers: dict[str, object]) -> None:
+    # Its Partition, answered or proposed from its Original in the same cell, is the one each
+    # write replaces: "replace_partition" reads it as written in.
+    answer(by_day, answers)
+    assert "WRITE = \"replace_partition\"" in reference_text(started)
+    assert "INSERT OVERWRITE TABLE mart_dev.fails PARTITION(dt)" in write_hive(started)
+
+
+def test_append_for_a_final_query_whose_rows_have_a_key_of_their_own_is_written(
+        started: Path, by_day: Warehouse) -> None:
+    # Its GROUP BY gives one row for each job_id and dt, so no row comes twice in one write.
+    answer(by_day, {"partition": "dt", "write": "append"})
+    assert "INSERT INTO mart_dev.fails PARTITION(dt)" in write_hive(started)
+
+
+# W12's shape: a temporary table of each event's job and day, folded into the Final query, which
+# gives a row for each event, so a job's day comes as often as it had events.
+EVENT_DAYS = """\
+CREATE TEMPORARY TABLE ops_reports.recent_events AS
+SELECT e.job_id, e.dt FROM ops.job_events e WHERE e.dt = '2026-09-24';
+SELECT r.job_id, r.dt FROM ops_reports.recent_events r;
+DROP TABLE ops_reports.recent_events;
+"""
+EVENT_DAYS_TABLE = f"{DEV}.event_days"
+
+
+@pytest.fixture
+def by_event(started: Path) -> Warehouse:
+    """The stand-in warehouse, holding an outside table partitioned by dt, with EVENT_DAYS
+    converted through it."""
+    held = Warehouse(database="ops")
+    held.execute("CREATE TABLE ops.event_days_kept (job_id BIGINT) PARTITIONED BY (dt STRING);")
+    (started / "event_days.hql").write_text(EVENT_DAYS, encoding="utf-8")
+    project.convert("event_days", files=["event_days.hql"], query=held.query, database="ops")
+    return held
+
+
+@pytest.mark.parametrize(("answers", "write"), [
+    ({"write": "append"}, "append"),
+    ({"original": "ops.event_days_kept", "write": "replace_partition"}, "replace_partition"),
+])
+def test_a_write_that_would_save_a_row_its_final_query_gives_twice_is_refused(
+        started: Path, by_event: Warehouse, answers: dict[str, object], write: str) -> None:
+    # Right to refuse: its rows repeat, so their Key, every column, isn't one of each. The
+    # refusal names the answer and the table, not the staging table folded into it.
+    with pytest.raises(ValueError) as refused:
+        project.write_decisions(
+            {EVENT_DAYS_TABLE: {"location": "/data/dev/event_days", **answers}},
+            tables=project.batch_tables("event_days"), query=by_event.query)
+    said = " ".join(str(refused.value).split())
+    assert (f'{EVENT_DAYS_TABLE}: write: "{write}" saves every row its Final query gives, '
+            "and the Toolbox can't see that no row comes twice") in said
+    assert 'Answer "new_rows", which saves each row once' in said
+    assert "recent_events" not in said
+    reference = (started / "references" / "mart_dev__event_days.py").read_text(encoding="utf-8")
+    assert 'WRITE = "new_rows"  # proposed' in reference
+
+
+def test_new_rows_for_a_final_query_whose_rows_repeat_is_written(started: Path,
+                                                                 by_event: Warehouse) -> None:
+    project.write_decisions({EVENT_DAYS_TABLE: {"location": "/data/dev/event_days",
+                                                "write": "new_rows"}},
+                            tables=project.batch_tables("event_days"), query=by_event.query)
+    forget_the_projects_modules()
+    with pytest.warns(UserWarning, match="reads every row"):
+        assert "INSERT INTO mart_dev.event_days" in to_hive(
+            project.load(EVENT_DAYS_TABLE).write())
+
+
+def test_a_write_after_its_cell_was_refused_says_its_location_wasnt_written(
+        started: Path, by_event: Warehouse) -> None:
+    # W12's stop: "location" was in the refused cell, so nothing was written, and the write
+    # step then met a Table reference with no location=. It says why, and what to answer.
+    with pytest.raises(ValueError):
+        project.write_decisions(
+            {EVENT_DAYS_TABLE: {"location": "/data/dev/event_days", "write": "append"}},
+            tables=project.batch_tables("event_days"), query=by_event.query)
+    forget_the_projects_modules()
+    with pytest.raises(ValueError) as refused:
+        project.load(EVENT_DAYS_TABLE).write()
+    said = " ".join(str(refused.value).split())
+    assert "its Table reference has no location=" in said
+    assert (f'answer its location in the decisions cell of the Workflow you are in, such as '
+            f'DECISIONS = {{"{EVENT_DAYS_TABLE}": {{"location": '
+            '"/data/your_team/mart_dev.db/event_days"}}, then run its step that writes each '
+            "answer in. If that step refused another answer, it wrote none of the cell's "
+            "answers, your location too: mend that answer first") in said
+
+
+def test_append_is_written_once_write_opts_out_with_unproven_key(started: Path,
+                                                               by_event: Warehouse) -> None:
+    # The refusal's way out, for rows the user knows don't repeat: unproven_key=True in
+    # write() by hand, then "append" answered again, which keeps it.
+    notebooks = toolbox_module("notebooks")
+    notebook = started / "tables" / "mart_dev__event_days" / "mart_dev__event_days.ipynb"
+    for number, (_, text) in enumerate(notebooks.read_cells(notebook), 1):
+        if text.startswith("# logic"):
+            notebooks.write_cell_text(notebook, number, text.replace(
+                "only_new_rows=True)", "only_new_rows=True, unproven_key=True)"))
+    project.write_decisions({EVENT_DAYS_TABLE: {"location": "/data/dev/event_days",
+                                                "write": "append"}},
+                            tables=project.batch_tables("event_days"), query=by_event.query)
+    forget_the_projects_modules()
+    assert "INSERT INTO mart_dev.event_days" in to_hive(project.load(EVENT_DAYS_TABLE).write())

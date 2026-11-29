@@ -807,7 +807,11 @@ Or, to leave the table out, `"mart.job_fails": {"keep": False}`. Each answer:
   replace each Partition its rows land in, for a table with a Partition. The answer is
   written into its Table reference, and into its write() too. Every History table has this
   Decision, proposed from its write: an INSERT INTO is proposed `"append"`, and a Partition
-  overwrite `"replace_partition"`.
+  overwrite `"replace_partition"`. `"append"` and `"replace_partition"` save every row the
+  query gives, so they are refused where the Toolbox can't see that no row comes twice: a
+  query giving one row per event, where a job's day comes as often as it had events, is
+  refused; this page's, whose GROUP BY gives one row for each job_id and dt, isn't. Answer
+  `"new_rows"` then, which saves each row once.
 
 A Final query's table has no Partition, since a query names none. So its New-rows write reads
 the whole table each time it is written, which grows, and the Warning under the step above
@@ -846,11 +850,24 @@ dt, that month's Seed copies the Original's last month by dt. With no Original, 
 nothing, and the write step's report says "no Seed: its write reads no today": running the
 write as of each past day would write that same day each time, and its first write loads it.
 
+A day typed into a script stays as typed: each write reads that same day, and a window such
+as `BETWEEN '2026-09-22' AND '2026-09-24'` stays that window, run after run. Nothing warns of
+it, as a day meant to stay looks like one meant to move. To make it move, change the table's
+logic, in its Table notebook, where the day is, here equals(r.dt, "2026-09-24"), r being
+ops.job_runs as the staging query's FROM names it: in its place, last_n_days(r.dt, 1) reads
+the day before the day it is written, and last_n_days(r.dt, 3) the three days before, once
+you add last_n_days to the logic cell's import from sqlglot_composer: pick the one that reads
+the days the script read on the day it ran at work. Or `run_value(...)` puts in the day a function of yours gives each
+time, as "Run values, in full" above shows. Or, before you convert, put a Script tag in the
+script in place of the day, its quotes too, `r.dt = <PARM="RUN_DAY"/>`, as step 2's
+daily.hql has it, and answer it with a Run value, as step 8 does.
+
 Answering "original" with a table partitioned by columns the query gives proposes them, in
 its order, marked `# proposed`: a proposal made, which blocks nothing. A partitioned Original
 lists its partition columns last, and so does the dev table then, so its columns come in its
-order and "original" is accepted. `"partition": "proposed"` accepts the proposal, and an
-answer of your own is kept when you name an Original. With an Original, pick the Partition it
+order and "original" is accepted. `"partition": "proposed"` accepts the proposal, whether
+"original" is answered in the same cell or in an earlier run of the step, and an answer of your own is kept when you name an
+Original. With an Original, pick the Partition it
 has, or none where it has none, as ops_reports.job_fails above has none: any other moves the
 dev table's columns out of the Original's order, which its Seed copies by place, so it is
 refused, whether "original" is in the same cell or was answered before.

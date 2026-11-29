@@ -467,6 +467,13 @@ def wanted_key(table: Table, static: dict[str, str] | None = None) -> list[str]:
     return [column for column in table._key or [] if column not in (static or {})]
 
 
+def has_a_key_within(keys: Keys, wanted: list[str]) -> bool:
+    """Whether a Key the Toolbox sees for a Statement's rows, of `keys`, shows they are one for
+    each `wanted`, the Key of the table they are written into: one of those columns, or a few,
+    tell its rows apart. statement_keys gives `keys`."""
+    return any(set(found.names) <= set(wanted) for found in keys.found)
+
+
 def why_key_unproven(s: Statement) -> str | None:
     """Why the Toolbox can't see that a write's rows each have a Key of their own, or None
     when it can, or when its Saved table declares no Key."""
@@ -475,7 +482,7 @@ def why_key_unproven(s: Statement) -> str | None:
         return None
     wanted = wanted_key(table, s._partitions.values)
     keys = statement_keys(s)
-    if any(set(found.names) <= set(wanted) for found in keys.found):
+    if has_a_key_within(keys, wanted):
         return None
     if not keys.found:
         return _why_unproven_with_no_key(keys.lost, wanted)

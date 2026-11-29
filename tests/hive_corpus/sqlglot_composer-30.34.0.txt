@@ -13465,7 +13465,7 @@ LOCATION '/data/your_team/mart.db/runs_per_job_day'
 ValueError:
   What happened:  create_table(stored): its Table reference has no location=.
   Why it matters: Each of your Saved tables is an external table, in a folder of its own: its location=.
-  Usual fix:      Answer its location in the decisions cell of the Workflow you are in, such as DECISIONS = {"mart.stored": {"location": "/data/your_team/mart.db/stored"}}, then run its step that writes each answer in; or add location=... to its Table(...) call, its own folder, yourself.
+  Usual fix:      Answer its location in the decisions cell of the Workflow you are in, such as DECISIONS = {"mart.stored": {"location": "/data/your_team/mart.db/stored"}}, then run its step that writes each answer in. If that step refused another answer, it wrote none of the cell's answers, your location too: mend that answer first. Or add location=... to its Table(...) call, its own folder, yourself.
   Opt-out:        none - this one can't be switched off.
 
 == edge:storage:location_with_a_scheme
@@ -15064,7 +15064,7 @@ LoadRefused:
 ValueError:
   What happened:  INSERT_OVERWRITE(theirs) was given ops.theirs, which isn't one of your Saved tables: its Table reference has no location=.
   Why it matters: It changes a table, or what the warehouse keeps about it, so it takes only your own Saved tables, each in a folder of its own, its location=. A Table reference with no location= is a table someone else owns, and changing it could break their work.
-  Usual fix:      If ops.theirs is yours, add location=... to its Table(...) call, its own folder, such as location="/data/your_team/mart.db/daily_runs". If it isn't yours, ask whoever owns it.
+  Usual fix:      If ops.theirs is yours, answer its location in the decisions cell of the Workflow you are in, such as DECISIONS = {"ops.theirs": {"location": "/data/your_team/ops.db/theirs"}}, then run its step that writes each answer in. If that step refused another answer, it wrote none of the cell's answers, your location too: mend that answer first. Or add location=... to its Table(...) call, its own folder, yourself. If it isn't yours, ask whoever owns it.
   Opt-out:        none - this one can't be switched off.
 
 == edge:write:unpartitioned:keeps_one_day_above
@@ -15290,7 +15290,7 @@ DROP TABLE IF EXISTS mart.admin_runs;
 ValueError:
   What happened:  admin.drop_table(...) was given ops.job_runs, which isn't one of your Saved tables: its Table reference has no location=.
   Why it matters: It changes a table, or what the warehouse keeps about it, so it takes only your own Saved tables, each in a folder of its own, its location=. A Table reference with no location= is a table someone else owns, and changing it could break their work.
-  Usual fix:      If ops.job_runs is yours, add location=... to its Table(...) call, its own folder, such as location="/data/your_team/mart.db/daily_runs". If it isn't yours, ask whoever owns it.
+  Usual fix:      If ops.job_runs is yours, answer its location in the decisions cell of the Workflow you are in, such as DECISIONS = {"ops.job_runs": {"location": "/data/your_team/ops.db/job_runs"}}, then run its step that writes each answer in. If that step refused another answer, it wrote none of the cell's answers, your location too: mend that answer first. Or add location=... to its Table(...) call, its own folder, yourself. If it isn't yours, ask whoever owns it.
   Opt-out:        none - this one can't be switched off.
 
 == edge:admin:drop_partitions:purge_True
@@ -15488,7 +15488,7 @@ ValueError:
 ValueError:
   What happened:  admin.drop_partitions(...) was given ops.job_runs, which isn't one of your Saved tables: its Table reference has no location=.
   Why it matters: It changes a table, or what the warehouse keeps about it, so it takes only your own Saved tables, each in a folder of its own, its location=. A Table reference with no location= is a table someone else owns, and changing it could break their work.
-  Usual fix:      If ops.job_runs is yours, add location=... to its Table(...) call, its own folder, such as location="/data/your_team/mart.db/daily_runs". If it isn't yours, ask whoever owns it.
+  Usual fix:      If ops.job_runs is yours, answer its location in the decisions cell of the Workflow you are in, such as DECISIONS = {"ops.job_runs": {"location": "/data/your_team/ops.db/job_runs"}}, then run its step that writes each answer in. If that step refused another answer, it wrote none of the cell's answers, your location too: mend that answer first. Or add location=... to its Table(...) call, its own folder, yourself. If it isn't yours, ask whoever owns it.
   Opt-out:        none - this one can't be switched off.
 
 == edge:admin:add_columns:one
@@ -18407,7 +18407,7 @@ MSCK REPAIR TABLE mart.region_runs
 ValueError:
   What happened:  repair_partitions(...) was given ops.job_runs, which isn't one of your Saved tables: its Table reference has no location=.
   Why it matters: It changes a table, or what the warehouse keeps about it, so it takes only your own Saved tables, each in a folder of its own, its location=. A Table reference with no location= is a table someone else owns, and changing it could break their work.
-  Usual fix:      If ops.job_runs is yours, add location=... to its Table(...) call, its own folder, such as location="/data/your_team/mart.db/daily_runs". If it isn't yours, ask whoever owns it.
+  Usual fix:      If ops.job_runs is yours, answer its location in the decisions cell of the Workflow you are in, such as DECISIONS = {"ops.job_runs": {"location": "/data/your_team/ops.db/job_runs"}}, then run its step that writes each answer in. If that step refused another answer, it wrote none of the cell's answers, your location too: mend that answer first. Or add location=... to its Table(...) call, its own folder, yourself. If it isn't yours, ask whoever owns it.
   Opt-out:        none - this one can't be switched off.
 
 == edge:upkeep:repair_partitions:unpartitioned
@@ -18459,7 +18459,7 @@ ANALYZE TABLE mart.daily_runs PARTITION(dt) COMPUTE STATISTICS
 ValueError:
   What happened:  compute_statistics(...) was given ops.job_runs, which isn't one of your Saved tables: its Table reference has no location=.
   Why it matters: It changes a table, or what the warehouse keeps about it, so it takes only your own Saved tables, each in a folder of its own, its location=. A Table reference with no location= is a table someone else owns, and changing it could break their work.
-  Usual fix:      If ops.job_runs is yours, add location=... to its Table(...) call, its own folder, such as location="/data/your_team/mart.db/daily_runs". If it isn't yours, ask whoever owns it.
+  Usual fix:      If ops.job_runs is yours, answer its location in the decisions cell of the Workflow you are in, such as DECISIONS = {"ops.job_runs": {"location": "/data/your_team/ops.db/job_runs"}}, then run its step that writes each answer in. If that step refused another answer, it wrote none of the cell's answers, your location too: mend that answer first. Or add location=... to its Table(...) call, its own folder, yourself. If it isn't yours, ask whoever owns it.
   Opt-out:        none - this one can't be switched off.
 
 == edge:upkeep:compute_statistics:refused:day

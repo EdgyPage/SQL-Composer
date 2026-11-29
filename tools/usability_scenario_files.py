@@ -1182,8 +1182,8 @@ def reference_w12(root: Path, warehouse: SavedWarehouse) -> None:
     batch, its kind and its New-rows write accepted as proposed, its Original named, which
     proposes its Partition, dt, left unanswered and so kept, and its Seed's month; then every
     table written once more, as the next day's run writes it, adding no row again (Toolbox
-    8.10, tickets 11 to 15 and 18). "partition": "proposed" in the same cell as "original" is
-    refused, as nothing is proposed until "original" is written in."""
+    8.10, tickets 11 to 15 and 18). "partition": "proposed" in the same cell as "original"
+    would accept the same proposal (ticket 20)."""
     folder = root / "admin" / "workflows" / "convert"
     shutil.copyfile(root.parent / "from_your_team" / "job_days.hql", folder / "job_days.hql")
     table = f"{DEV}.job_days"

@@ -1600,9 +1600,8 @@ def need_saved_table(t: object, what: str) -> Table:
             "your own Saved tables, each in a folder of its own, its location=. A Table "
             "reference with no location= is a table someone else owns, and changing it could "
             "break their work.",
-            fix=f"If {t._name} is yours, add location=... to its Table(...) call, its own "
-            'folder, such as location="/data/your_team/mart.db/daily_runs". If it '
-            "isn't yours, ask whoever owns it.",
+            fix=f"If {t._name} is yours, answer {_location_answered(t)} If it isn't yours, "
+            "ask whoever owns it.",
             error=ValueError,
         )
     return t
@@ -2153,13 +2152,22 @@ def _check_has_location(t: Table) -> None:
             what=f"create_table({t._alias}): its Table reference has no location=.",
             why="Each of your Saved tables is an external table, in a folder of its own: its "
             "location=.",
-            fix="Answer its location in the decisions cell of the Workflow you are in, such "
-            f'as DECISIONS = {{"{t._name}": {{"location": "/data/your_team/'
-            f'{split_table_name(t._name)[0]}.db/{t._alias}"}}}}, '
-            "then run its step that writes each answer in; or add location=... to its "
-            "Table(...) call, its own folder, yourself.",
+            fix=f"Answer {_location_answered(t)}",
             error=ValueError,
         )
+
+
+def _location_answered(t: Table) -> str:
+    """How to give one of your Saved tables, `t`, the location= its Table reference lacks, as
+    the refusals of create_table and of a write say it after "answer" (Toolbox 8.10, ticket
+    20): its answer in the decisions cell, which a step writes only when it refuses none of the
+    cell's answers, or location=... by hand."""
+    return ("its location in the decisions cell of the Workflow you are in, such as "
+            f'DECISIONS = {{"{t._name}": {{"location": "/data/your_team/'
+            f'{split_table_name(t._name)[0]}.db/{t._alias}"}}}}, then run its step that '
+            "writes each answer in. If that step refused another answer, it wrote none of the "
+            "cell's answers, your location too: mend that answer first. Or add location=... "
+            "to its Table(...) call, its own folder, yourself.")
 
 
 def property_pairs(t: Table) -> list[tuple[str, str]]:

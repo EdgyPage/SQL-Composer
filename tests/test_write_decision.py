@@ -238,7 +238,12 @@ def test_a_final_querys_table_is_proposed_history_new_rows_and_every_column_its_
     # Its write() is the New-rows write proposed, from the start, as its WRITE is made.
     assert "return statement(INSERT_INTO(t, only_new_rows=True), *rows())" in (
         _logic(placed, "t"))
-    project.write_decisions({"mart_dev.t": {"kind": "proposed", "write": "append"}})
+    # Its rows can repeat, so "append" with its Key is refused (ticket 20); with no Key, each
+    # row it gives is saved.
+    with pytest.raises(ValueError, match='"append" saves every row its Final query gives'):
+        project.write_decisions({"mart_dev.t": {"kind": "proposed", "write": "append"}})
+    project.write_decisions({"mart_dev.t": {"kind": "proposed", "write": "append",
+                                            "key": None}})
     assert "return statement(INSERT_INTO(t), *rows())" in _logic(placed, "t")
 
 

@@ -108,14 +108,20 @@ compare never stops you, and the Toolbox works on sqlglot 30.24.0 and later.
   query gives, before it is created in dev: dt moves last in its columns, its `write()` fills
   each Partition from its rows, and its SEED is proposed again from it, `{"months": 1}` for a
   column of dates. An Original partitioned by columns the query gives proposes them, marked
-  `# proposed`, which `"partition": "proposed"` accepts, so the dev table's columns come in
-  the Original's order.
+  `# proposed`, which `"partition": "proposed"` accepts, in the same cell as `"original"` or
+  after it, so the dev table's columns come in the Original's order. A day typed into the
+  script stays as typed, each write reading it again: how-to "Convert someone else's Hive"
+  shows how to make it move each run.
 - **How a History table's write adds its rows.** Each History table has a `"write"`
   Decision, proposed from its write: `"append"` adds every row, `"replace_partition"`
   replaces each Partition its rows land in, and `"new_rows"`, the New-rows write, adds only
   the rows the table doesn't hold yet, a row identical to one it holds left out, NULLs
   matching NULLs. A Final query's table is proposed `"new_rows"`, with every column its Key.
-  An answer is written into the Table notebook's `write()`, as
+  `"append"` and `"replace_partition"` save every row a write gives, so they are refused where
+  the Toolbox can't see that no row comes twice, saying to answer `"new_rows"`; a
+  `"replace_partition"` answered with the `"partition"` or `"original"` that gives the table
+  its Partition, in the same cell, is accepted. An answer is written into the
+  Table notebook's `write()`, as
   `INSERT_INTO(..., only_new_rows=True)` for a New-rows write. Its Hive matches a partition
   column with one plain `=`, and each other column with two, `(a IS NULL) = (b IS NULL)` and
   `COALESCE(a, v) = COALESCE(b, v)`, `v` a value of the column's type, so a NULL matches a

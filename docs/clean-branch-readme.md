@@ -892,8 +892,12 @@ project.convert("ops_reports", files=["daily.hql", "weekly.hql"], query=query)
      New-rows write and every column its Key. `{"keep": False}` leaves it out, and
      `{"original": "ops.job_history"}` names the table its rows are stored in at work, which
      its Seed copies and the compare step compares it with, once its DESCRIBE shows the same
-     columns. Neither is open: leave both out to keep the table, with no Original. How-to
-     "Convert someone else's Hive" shows a Final query, and why to partition its table.
+     columns. `{"partition": "dt"}` partitions its table on a column the query gives; an
+     Original partitioned on such a column proposes it, and `"partition": "proposed"` accepts
+     it, beside its `"original"` or in a later run. None of "keep", "original" and
+     "partition" is a Decision left open: leave them out to keep the table, with no Original
+     and no Partition. How-to "Convert someone else's Hive" shows a Final query, and why to
+     partition its table.
    - If an answer was wrong, answer it again and run "Run the rest" again: it writes the
      answers in, writes each table, and compares each. Each table is made and seeded already,
      so those steps stay done.
