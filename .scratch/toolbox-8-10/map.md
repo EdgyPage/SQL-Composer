@@ -380,6 +380,8 @@ Written 2026-11-27, once the user confirmed the plan ("Yes, write the tickets").
   [19 The stops tickets 15 and 16 left](issues/19-the-stops-tickets-15-and-16-left.md), added
   2026-11-29 from ticket 17's research and 15 and 16's beginner readers, every recommendation
   taken ("All as you said"); 19 waits on 18, and 8.10's export on both
+- [20 What W12 found](issues/20-what-w12-found.md), added 2026-11-29 from usability scenario
+  W12's writing and first run ("Fix the issues you found"); 8.10's export waits on it
 
 One at a time, by number, the user's habit; 01 first, since anyone on sqlglot 30.24.0 or newer
 is broken today. 01 to 04 block nothing of each other; 05 waits on 04, 06 on 05, 07 on 01 to
