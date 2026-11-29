@@ -1969,6 +1969,93 @@ def test_8_10_keeps_a_seed_and_a_kind_already_there_and_goes_on_past_a_logic_tha
         "nothing says what it does to the rows already there")
 
 
+def _write_line(copy: Path, table: str) -> str | None:
+    """A table's WRITE line, in its Table reference, or None where it has none."""
+    reference = copy / "references" / f"{table.replace('.', '__')}.py"
+    lines = [line for line in reference.read_text(encoding="utf-8").split("\n")
+             if line.startswith("WRITE = ")]
+    assert len(lines) <= 1
+    return lines[0] if lines else None
+
+
+def test_8_10_writes_each_history_tables_write_proposed_from_its_hive_as_answered(
+        tmp_path: Path, monkeypatch: pytest.MonkeyPatch, pinned: None) -> None:
+    # Ticket 14: a History table written before 8.10 has no WRITE line, how each write adds
+    # its rows. The Upgrade proposes it from its write()'s Hive, as convert does, and writes it
+    # in as answered, as it writes the kind, since the table is written already: an INSERT
+    # INTO appends, a Partition overwrite replaces each Partition it writes.
+    decisions = toolbox_module("decisions")
+    copy = _copy_of_8_9(tmp_path, "intermediate")
+    sent_before = (copy / "admin" / "sent.csv").read_bytes()
+    # A table answered History by hand before the Upgrade, its write filling dt from its rows.
+    by_hand = copy / "references" / "mart__team_failures.py"
+    by_hand.write_text(by_hand.read_text(encoding="utf-8")
+                       + '\nKIND = "history"  # answered, nothing proposed: mine\n',
+                       encoding="utf-8")
+    _upgraded(copy, monkeypatch)
+    replaces = ('WRITE = "replace_partition"  # answered, proposed replace_partition: its '
+                "INSERT OVERWRITE replaces each Partition it writes, keeping the others")
+    assert _write_line(copy, "mart.budget_overruns") == replaces
+    assert _write_line(copy, "mart.team_failures") == replaces
+    # KIND, then WRITE, then SEED, as convert writes them.
+    lines = (copy / "references" / "mart__budget_overruns.py").read_text(
+        encoding="utf-8").split("\n")
+    order = [line.split(" = ")[0] for line in lines
+             if line.startswith(("KIND", "WRITE", "SEED"))]
+    assert order == ["KIND", "WRITE", "SEED"]
+    # Neither write is left open.
+    for table in ("mart.budget_overruns", "mart.team_failures"):
+        text = (copy / "references" / f"{table.replace('.', '__')}.py").read_text(
+            encoding="utf-8")
+        assert decisions.TABLE_WRITE not in [
+            each.kind for each in decisions.open_decisions(text, table)]
+    # A Rebuilt table, and one whose kind is open, has no WRITE line.
+    for table in ("mart.job_notes", "mart.team_days"):
+        assert _write_line(copy, table) is None
+    checklist = _checklist_8_10(copy)
+    assert ("- wrote mart.budget_overruns's write, replace_partition, proposed from its "
+            "write, in references/mart__budget_overruns.py: its INSERT OVERWRITE replaces each "
+            "Partition it writes, keeping the others" in checklist)
+    assert "Nothing: 8.10 needs nothing changed by hand." in checklist
+    assert (copy / "admin" / "sent.csv").read_bytes() == sent_before
+
+
+def test_8_10_writes_an_insert_intos_write_as_append_and_leaves_one_it_cant_propose_open(
+        tmp_path: Path, monkeypatch: pytest.MonkeyPatch, pinned: None) -> None:
+    decisions = toolbox_module("decisions")
+    copy = _copy_of_8_9(tmp_path)
+    appends = copy / "tables" / "mart__daily_job_runs" / "mart__daily_job_runs.ipynb"
+    appends.write_text(appends.read_text(encoding="utf-8").replace(
+        "INSERT_OVERWRITE", "INSERT_INTO"), encoding="utf-8")
+    # A table answered History by hand whose logic stops, so nothing is proposed for it.
+    stops = copy / "tables" / "mart__alerts_per_job" / "mart__alerts_per_job.ipynb"
+    notebooks.write_notebook(stops, [("code", "# logic\nraise RuntimeError('mine')")])
+    stopped = copy / "references" / "mart__alerts_per_job.py"
+    stopped.write_text(stopped.read_text(encoding="utf-8").replace(
+        ALIASES_HEADING, 'KIND = "history"  # answered, nothing proposed: mine\n\n'
+        f"{ALIASES_HEADING}", 1), encoding="utf-8")
+    # A WRITE line there already is kept as it is.
+    kept = copy / "references" / "mart__team_day.py"
+    mine = 'WRITE = "new_rows"  # answered, nothing proposed: mine'
+    kept.write_text(kept.read_text(encoding="utf-8").replace(
+        ALIASES_HEADING, f'KIND = "history"  # answered, nothing proposed: mine\n{mine}\n\n'
+        f"{ALIASES_HEADING}", 1), encoding="utf-8")
+    _upgraded(copy, monkeypatch)
+    assert _kind_line(copy, "mart.daily_job_runs").startswith('KIND = "history"  # answered, ')
+    assert _write_line(copy, "mart.daily_job_runs") == (
+        'WRITE = "append"  # answered, proposed append: its INSERT INTO adds every row it '
+        "gives")
+    assert _write_line(copy, "mart.team_day") == mine
+    assert _write_line(copy, "mart.alerts_per_job") == (
+        "WRITE = None  # TODO: nothing proposed: its logic stops before its write() builds, so "
+        "nothing says what it does to the rows already there")
+    text = stopped.read_text(encoding="utf-8")
+    assert [each.kind for each in decisions.open_decisions(text, "mart.alerts_per_job")
+            if each.kind == decisions.TABLE_WRITE] == [decisions.TABLE_WRITE]
+    assert ("- left mart.alerts_per_job's write open in references/mart__alerts_per_job.py, as "
+            "nothing was proposed: " in _checklist_8_10(copy))
+
+
 def test_8_10_connects_check_project_and_gives_check_your_query(
         tmp_path: Path, monkeypatch: pytest.MonkeyPatch, pinned: None) -> None:
     copy = _copy_of_8_9(tmp_path)

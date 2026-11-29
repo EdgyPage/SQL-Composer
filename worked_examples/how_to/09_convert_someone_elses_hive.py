@@ -33,6 +33,9 @@ so you get the rest converted rather than none of it.
   under "all_tables", as step 6 does.
 - If the scripts are simple and read none of each other's tables, convert each as a batch of
   its own, as One batch per script, below, says.
+- If a long script ends in a SELECT whose rows something else stores, its Final query, keep
+  it, leave it out or name the table it is stored in, as A long script ending in a Final
+  query, below, says.
 - If your Database settings aren't filled in yet, do
   [Set your Database settings](#set_your_database_settings) first: each table is placed under
   DEV's "location_root", so its folder is no Decision.
@@ -611,10 +614,11 @@ What happened:  Nothing was sent: the Statement holds a Run value that failed, .
   by tag: `{"all_tables": {"tags": {"RUN_DAY": run_day, "TEAM": "'ops'"}},
   "mart_dev.web_fails": {"tags": {"TEAM": "'web'"}}}` answers mart_dev.web_fails's RUN_DAY
   with run_day and its TEAM with 'web', and each other table's with run_day and 'ops'.
-- It takes "key", only as "proposed", "tags", "seed" and "kind". "key": "proposed" accepts
-  each table's proposed Key as if typed; a table with none keeps its Key open, named in the
-  report. "kind": "proposed" accepts each table's proposed kind, and leaves a table with none
-  open, named in the report.
+- It takes "key", only as "proposed", "tags", "seed", "kind" and "write". "key": "proposed"
+  accepts each table's proposed Key as if typed; a table with none keeps its Key open, named
+  in the report. "kind": "proposed" accepts each table's proposed kind, and leaves a table
+  with none open, named in the report. "write" is written into each table with a WRITE line,
+  "proposed" accepting each one's proposed write.
   Any other Key, and a type, is each table's own: under "all_tables" it is refused, naming the
   tables to answer it for.
 - "location_root" is refused: it is a Database setting since 8.5, given in DEV and PROD in
@@ -668,6 +672,129 @@ one decisions cell, where "all_tables" spans them all. Two scripts where one rea
 other writes are refused before anything is written, naming the pair: convert them as one
 batch, as this page does. Two files of one name are refused too.
 
+### A long script ending in a Final query
+
+Many scripts at work run for a thousand lines and end in a SELECT, not an INSERT: the system
+that runs them stores what that query gives in a table of its own, outside the script, often
+adding each run's rows to a table that grows, and leaving out rows it holds already. A script's
+last query, with only DROPs and SET lines after it, is its Final query, and convert makes it a
+Saved table of its own, named for the batch when the batch is one script, else for its file,
+in a batch of several. Here a short one stands in for the long one, saved beside the convert
+notebook as before, and converted as a batch of its own, job_fails:
+
+The file `admin/workflows/convert/job_fails.hql`, after you save it:
+
+    SET hive.exec.parallel=true;
+    DROP TABLE IF EXISTS ops_reports.failed_today;
+    CREATE TEMPORARY TABLE ops_reports.failed_today AS
+    SELECT r.job_id, r.dt FROM ops.job_runs r
+    WHERE r.dt = '2026-09-24' AND r.status = 'FAILED';
+    SELECT f.job_id, f.dt, COUNT(*) AS fails
+    FROM ops_reports.failed_today f
+    GROUP BY f.job_id, f.dt;
+    DROP TABLE ops_reports.failed_today;
+
+>>> os.chdir("admin/workflows/convert")
+>>> print(project.convert("job_fails", files=["job_fails.hql"], query=query, database="ops"))
+Converted job_fails: ...
+>>> os.chdir("../../..")
+
+The temporary table is a Staging table the Final query reads, so it is folded into it, as into
+an INSERT. The Final query's table, mart.job_fails, is proposed a History table, and its write
+a New-rows write: each write adds only the rows the table doesn't hold yet, leaving out a row
+identical to one it holds, as the system that stored the query's rows did. Every column is
+proposed as its Key, the one Key a New-rows write is sure to keep:
+
+>>> reference = Path("references/mart__job_fails.py")
+>>> for line in reference.read_text(encoding="utf-8").splitlines():
+...     if line.startswith(("    key=", "KIND = ", "WRITE = ")):
+...         print(line)
+    key=["job_id", "dt", "fails"],  # proposed from its query; if it is wrong, answer "key" in the decisions cell
+KIND = "history"  # TODO: proposed history: a Final query's rows are stored outside the script, as a table that grows
+WRITE = "new_rows"  # proposed new_rows: a Final query's rows are stored outside the script, as a table that grows
+
+Its write() calls INSERT_INTO with only_new_rows=True, which writes one INSERT INTO that
+reads the table's own rows and adds the new ones alone:
+
+>>> text = show_hive(project.load("mart.job_fails").write())  # -> str
+WITH failed_today AS (
+  SELECT
+    r.job_id,
+    r.dt
+  FROM ops.job_runs AS r
+  WHERE
+    r.dt = '2026-09-24' AND r.status = 'FAILED'
+)
+INSERT INTO mart.job_fails
+SELECT
+  new_rows.*
+FROM (
+  SELECT DISTINCT
+    f.job_id,
+    f.dt,
+    COUNT(*) AS fails
+  FROM failed_today AS f
+  GROUP BY
+    f.job_id,
+    f.dt
+) AS new_rows
+LEFT JOIN (
+  SELECT DISTINCT
+    job_id,
+    dt,
+    fails,
+    TRUE AS held
+  FROM mart.job_fails
+) AS job_fails
+  ON new_rows.job_id <=> job_fails.job_id
+  AND new_rows.dt <=> job_fails.dt
+  AND new_rows.fails <=> job_fails.fails
+WHERE
+  job_fails.held IS NULL;
+
+Answer its Decisions in the decisions cell, as step 6 does. Its kind is open, as every
+table's is until you answer it: `"kind": "proposed"` accepts History, as keeping the line
+convert printed, `"kind": "history"`, does. Its Key and its write are proposed and kept, so
+answer them only to change them. Two answers are a Final query's own, and neither is ever
+open: `"keep"` and `"original"`. At work, with the query's rows stored in
+ops_reports.job_fails, a table with no Partition:
+
+    DECISIONS = {
+        "mart.job_fails": {"kind": "proposed", "original": "ops_reports.job_fails"},
+    }
+
+Or, to leave the table out, `"mart.job_fails": {"keep": False}`. Each answer:
+
+- **"keep"**: False leaves the table out: its Table folder and Table reference move to
+  admin/removed/, and the batch's batch.md lists the query as Hive again. True brings it
+  back. With no "keep", the table is kept.
+- **"write"**: how each write adds its rows: `"new_rows"`, as proposed; `"append"`, to add
+  every row each write gives; or `"replace_partition"`, to replace each Partition its rows
+  land in, for a table with a Partition. The answer is written into its Table reference, and
+  into its write() too. Every History table has this Decision, not only a Final query's,
+  proposed from its write: an INSERT INTO is proposed `"append"`, and a Partition overwrite
+  `"replace_partition"`.
+- **"original"**: the table the query's rows are stored in at work, its Original, which no
+  statement of the script names. The step reads its DESCRIBE and refuses a table that isn't
+  there, or whose columns differ from the query's, naming each difference: the same columns,
+  of the same kinds of type, in the same order, as its Seed copies them by place. With one,
+  its Seed copies the Original's rows, and the compare step compares the dev table with it.
+  With none, the table is compared with its query, and its Seed is a History table's with no
+  Original, as [Load a History table's past days](#load_a_history_tables_past_days) shows.
+  None takes a named Original away.
+
+A Final query's table has no Partition, since a query names none. So its New-rows write reads
+the whole table each time it is written, which grows, and the Warning under the step above
+says so; and its Seed copies its Original whole, as its seed limits have no Partition to
+limit. Where the Original is partitioned by a column the query gives, such as dt, partition
+the dev table by it too, before you answer "original" and before you create it: in its Table
+reference, move dt last in its columns and add `partitioned_by=["dt"]` under them; in its
+logic cell, move dt last in rows()'s SELECT. A partitioned Original lists its partition
+column last, so the dev table's columns then come in its order, and "original" is accepted.
+Each write then reads only the Partitions its rows land in, the Warning goes, and
+`"seed": {"months": 1}` limits its Seed to the last month, as for any History table. The
+Toolbox proposes no Partition for it: only you know how the Original is stored.
+
 ## Check it worked
 
 Before you go on, check that:
@@ -680,6 +807,8 @@ Before you go on, check that:
   and checked that table's rows yourself;
 - `project.check()` names no step of the batch;
 - the batch is in admin/workflows/convert/finished/;
+- if a script ends in a Final query, its table's Table reference has its KIND and WRITE lines,
+  and you named its Original if its rows are stored in one;
 - the promote Workflow has written each table in prod.
 
 ## Common mistakes

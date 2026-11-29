@@ -647,13 +647,18 @@ def seed_block(proposal: dict[str, object] | None, why: str) -> list[str]:
     return [*SEED_COMMENT, f"SEED = {seed_python(proposal)}  # proposed: {why}"]
 
 
-def write_block(proposal: TableWrite | None, why: str) -> list[str]:
+def write_block(proposal: TableWrite | None, why: str, *, answered: bool = False) -> list[str]:
     """The lines of a History table's write, as convert and new_table write them into its Table
     reference after its kind (Toolbox 8.10, ticket 12): the write proposed from its write and
     why, made and marked # proposed, as its write() does it already; or, with none, why nothing
-    is, an open Decision."""
+    is, an open Decision. With `answered`, as project.upgrade() writes it for a History table
+    written before 8.10 (ticket 14), a write proposed is written in as answered, as kind_block
+    writes a kind; one with none stays open."""
     if proposal is None:
         return [*WRITE_COMMENT, f"WRITE = None  # TODO: {NOTHING_PROPOSED}: {why}"]
+    if answered:
+        return [*WRITE_COMMENT,
+                f'WRITE = "{proposal}"  # {ANSWERED_KIND}proposed {proposal}: {why}']
     return [*WRITE_COMMENT, f'WRITE = "{proposal}"  # proposed {proposal}: {why}']
 
 

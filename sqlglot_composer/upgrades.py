@@ -2494,7 +2494,11 @@ def to_8_10(upgrade: Upgrade) -> None:
     its logic's write() does to the rows already there, as convert and new_table propose it,
     and written in as answered, since the table is written already; one with nothing proposed,
     such as a write filling dt from its rows' own values, is left open, KIND = None, and named
-    in the checklist, a Decision promote waits on, which project.check() names. Every seed()
+    in the checklist, a Decision promote waits on, which project.check() names. Each History
+    table gets its WRITE line after its KIND, how each write adds its rows, proposed from its
+    write() as convert proposes it, an INSERT INTO "append" and a Partition overwrite
+    "replace_partition", and written in as answered, since write() does it already; one with
+    nothing proposed is left open and named in the checklist, as a kind is. Every seed()
     and SEED is kept as it is, and no Seed runs: the tables hold their Partitions already. A
     History table with neither is asked for its SEED, an open Decision, named in the
     checklist: nothing is proposed, as the months form needs a partition column whose every
@@ -2517,6 +2521,7 @@ def to_8_10(upgrade: Upgrade) -> None:
     promoted = _promoted_code_hashes(upgrade.root)
     for name in _saved_tables_with_references(upgrade.root):
         _write_kind(upgrade, name)
+        _write_write_line(upgrade, name)
         _ask_seed_limit(upgrade, name)
     _write_checklists_again(upgrade)
     _write_workflow_notebooks_again(upgrade)
@@ -2582,6 +2587,9 @@ KIND_LEFT_OPEN_8_10 = ("left {table}'s kind open in {reference}, as nothing was 
                        "project.write_decisions({{\"{table}\": {{\"kind\": \"history\"}}}}), "
                        "or in the decisions cell of the next Workflow notebook you run on the "
                        "table; promote refuses it until you do")
+# Why nothing is proposed, for its kind or its write, for a table whose logic stops.
+LOGIC_STOPS_8_10 = ("its logic stops before its write() builds, so nothing says what it does "
+                    "to the rows already there")
 
 
 def _write_kind(upgrade: Upgrade, name: str) -> None:
@@ -2601,14 +2609,63 @@ def _write_kind(upgrade: Upgrade, name: str) -> None:
         kind, why = proposed_kind_of_logic(upgrade.root, name, "project.upgrade()")
     # Whatever stops your logic is yours to mend in its notebook: the Upgrade goes on.
     except Exception:  # noqa: BLE001
-        kind, why = None, ("its logic stops before its write() builds, so nothing says what "
-                           "it does to the rows already there")
+        kind, why = None, LOGIC_STOPS_8_10
     block = decisions.kind_block(kind, why, answered=True)
     relative = path.relative_to(upgrade.root).as_posix()
     said = KIND_LEFT_OPEN_8_10.format(table=name, reference=relative, why=why)
     if kind is not None:
         said = KIND_WRITTEN_8_10.format(table=name, kind=kind, reference=relative, why=why)
     upgrade.rewrite(relative, _text_with_block(text, block), said)
+
+
+# What the checklist says of a History table whose write 8.10's step wrote in, and of one it
+# left open (ticket 14).
+WRITE_WRITTEN_8_10 = ("wrote {table}'s write, {write}, proposed from its write, in "
+                      "{reference}: {why}")
+WRITE_LEFT_OPEN_8_10 = ("left {table}'s write open in {reference}, as nothing was proposed: "
+                        '{why}. project.check() names it. Answer it, "append", '
+                        '"replace_partition" or "new_rows", by the table\'s name, in '
+                        "admin/check_project.ipynb with project.write_decisions({{\"{table}\": "
+                        "{{\"write\": \"append\"}}}}), or in the decisions cell of the next "
+                        "Workflow notebook you run on the table; promote refuses it until you "
+                        "do")
+# Why nothing is proposed for the write of a table answered History whose write() replaces it
+# whole, as a Rebuilt table's does.
+WRITE_REPLACES_WHOLE_TABLE_8_10 = ("its write() replaces the whole table, as a Rebuilt "
+                                   "table's does, so nothing says how it adds its rows")
+
+
+def _write_write_line(upgrade: Upgrade, name: str) -> None:
+    """Write a History table's write into its Table reference, as 8.10 does (ticket 14):
+    proposed from its logic's write(), as convert proposes it, and written in as answered,
+    since write() does it already; or left open where nothing is proposed, after its KIND
+    line. Nothing for a table that isn't History, nor one with a WRITE line already."""
+    # Each of these imports this file, or what imports it, so each is read here.
+    from . import decisions
+    from .project import proposed_write_of_logic
+    from .project_files import REFERENCE
+
+    path = REFERENCE.path(upgrade.root, name.replace(".", "__", 1))
+    text = path.read_text(encoding="utf-8")
+    if (decisions.table_kind(text) != decisions.TableKind.HISTORY
+            or decisions.has_write_line(text)):
+        return
+    try:
+        write, why = proposed_write_of_logic(upgrade.root, name, "project.upgrade()")
+    # Whatever stops your logic is yours to mend in its notebook: the Upgrade goes on.
+    except Exception:  # noqa: BLE001
+        write, why = None, LOGIC_STOPS_8_10
+    if not why:
+        why = WRITE_REPLACES_WHOLE_TABLE_8_10
+    lines = text.split("\n")
+    (kind_at,) = [number for number, line in enumerate(lines)
+                  if decisions.KIND_LINE.match(line)]
+    lines[kind_at + 1:kind_at + 1] = ["", *decisions.write_block(write, why, answered=True)]
+    relative = path.relative_to(upgrade.root).as_posix()
+    said = WRITE_LEFT_OPEN_8_10.format(table=name, reference=relative, why=why)
+    if write is not None:
+        said = WRITE_WRITTEN_8_10.format(table=name, write=write, reference=relative, why=why)
+    upgrade.rewrite(relative, "\n".join(lines), said)
 
 
 # What 8.10's step writes on the SEED line it asks for, after "nothing proposed: ", and what

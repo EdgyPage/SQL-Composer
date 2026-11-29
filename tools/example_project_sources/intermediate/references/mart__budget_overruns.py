@@ -40,6 +40,13 @@ budget_overruns = Table(
 # "kind" in the decisions cell: "proposed" accepts the kind proposed below.
 KIND = "history"  # answered, proposed history: its INSERT OVERWRITE replaces one Partition, keeping the others
 
+# How each write adds its rows: "append" adds every row it gives; "replace_partition"
+# replaces each Partition its rows land in; "new_rows" adds only the rows the table
+# doesn't hold yet, leaving out a row identical to one it holds. The one proposed below
+# is kept unless you answer "write" in the decisions cell, which writes it into the
+# Table notebook's write() too. A Rebuilt table has none.
+WRITE = "replace_partition"  # answered, proposed replace_partition: its INSERT OVERWRITE replaces each Partition it writes, keeping the others
+
 # The Seed: if this is a History table, the past rows loaded once, before its first
 # write. Answer "seed" in the decisions cell: {"months": 1} loads one month back from
 # the newest Partition, by the partition column whose every value is a date; or, by

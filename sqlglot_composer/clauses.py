@@ -1144,7 +1144,7 @@ def INSERT_INTO(
         partition: dict[str, str | int | float | bool | datetime.date | Column] | None = None,
         only_new_rows: bool = False, reads_whole_table: bool = False,
 ) -> Clause:
-    """Add rows to a Saved table or its Partitions; sent twice, it adds twice.
+    """Add rows to a Saved table or its Partitions, or only the new ones.
 
     >>> runs_to_review = Table("mart.runs_to_review", partitioned_by=["dt"], key=["run_id"],
     ...     columns={"run_id": "bigint", "dt": "string"},

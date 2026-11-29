@@ -6,8 +6,9 @@ What changed in each Toolbox version, in plain words. The newest version comes f
 
 8.10 asks of each table whether it is a Rebuilt table or a History table, and loads a History
 table's past days once, before its first write, so a new copy of it is usable from its first
-day. Workflows add a Table reference you lack for you, a compare never stops you, and the
-Toolbox works on sqlglot 30.24.0 and later.
+day. A script's last query becomes a Saved table of its own, and a History table's write may
+add only the rows it doesn't hold yet. Workflows add a Table reference you lack for you, a
+compare never stops you, and the Toolbox works on sqlglot 30.24.0 and later.
 
 ### To update from 8.9
 
@@ -27,6 +28,13 @@ Toolbox works on sqlglot 30.24.0 and later.
   `project.write_decisions({"mart.x": {"kind": "history"}})`, or in the decisions cell of the
   next Workflow notebook you run on the table, as promote refuses a table whose kind is open.
   promote's own decisions cell names prod copies, so it is no place for it.
+- **Each History table gets its write.** Each History table's Table reference gains a
+  `WRITE` line after its `KIND`, how each write adds its rows, proposed from its `write()` and
+  written in as answered, as `write()` does it already: `"append"` for an `INSERT INTO`,
+  `"replace_partition"` for a Partition overwrite. Where nothing is proposed, as for a logic
+  that stops, it is left open, `WRITE = None`, and `admin/upgrade_8.10.md` and
+  `project.check()` name the table: answer `"write"` for it the same way as `"kind"`. A
+  Rebuilt table, or one whose kind is left open, gets none.
 - **No Seed runs, and every `seed()` and `SEED` is kept.** Your tables hold their Partitions
   already, so the Upgrade loads nothing, and sends nothing. A History table whose Table
   reference has no `SEED`, as one converted before 8.10 whose write doesn't read itself, is
@@ -81,6 +89,23 @@ Toolbox works on sqlglot 30.24.0 and later.
   History table with a Seed lacks days its Seed loads, and `project.check()` names each kind
   and Seed left open, which promote waits on. The how-to "Load a History table's past days"
   shows it.
+- **A script's Final query is a Saved table.** A long script that ends in a SELECT, with
+  only DROPs and SET lines after it, as one whose rows the system that runs it stores
+  elsewhere, makes that query, its Final query, a Saved table, named for the batch, or for its
+  file in a batch of several; a Staging table it reads is folded into it. In 8.9 it was listed
+  as Hive. `{"keep": False}` in the convert notebook's decisions cell leaves it out, and
+  `{"original": "ops.job_history"}` names the table its rows are stored in, its Original,
+  checked by its DESCRIBE, which its Seed copies and the compare step compares it with.
+- **How a History table's write adds its rows.** Each History table has a `"write"`
+  Decision, proposed from its write: `"append"` adds every row, `"replace_partition"`
+  replaces each Partition its rows land in, and `"new_rows"`, the New-rows write, adds only
+  the rows the table doesn't hold yet, a row identical to one it holds left out, NULLs
+  matching NULLs. A Final query's table is proposed `"new_rows"`, with every column its Key.
+  An answer is written into the Table notebook's `write()`, as
+  `INSERT_INTO(..., only_new_rows=True)` for a New-rows write. On a table with no Partition,
+  as a Final query's, a New-rows write reads the whole table each time, and a Warning says
+  so: partition the table by a column its rows give, such as dt, to end it, as how-to
+  "Convert someone else's Hive" shows.
 - **Table references added for you.** new_table with `QUERIES`, `project.new_run_value(...)`
   and the `"sources"` Decision add the Table reference of a table they read that has none,
   from its DESCRIBE through your query, as convert does, saying what they added, where 8.9

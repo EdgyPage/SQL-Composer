@@ -109,8 +109,9 @@ Read each step's checklist, in order: admin/upgrade_8.0.md, admin/upgrade_8.1.md
 
 8.10's step had nothing to change here: this copy holds each table's KIND already, as 8.10's
 Upgrade writes it. In a Project 8.9 last wrote, it writes each table's kind, Rebuilt or
-History, from its write, leaves open a kind it can't tell, and asks a History table with no
-SEED for one; its checklist says so, and `project.check()` names each it left open. Those are
+History, from its write, and each History table's WRITE, how each write adds its rows,
+leaves open a kind or a write it can't tell, and asks a History table with no SEED for one;
+its checklist says so, and `project.check()` names each it left open. Those are
 Decisions, not changes marked `# UPGRADE`: only promote waits on them.
 
 Done when it prints "Upgraded the Project from 7.2 to 8.10.". Then step 4.

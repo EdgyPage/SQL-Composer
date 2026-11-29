@@ -879,6 +879,20 @@ project.convert("ops_reports", files=["daily.hql", "weekly.hql"], query=query)
      `{"seed": {"dt": {"from": "2026-01-01"}}}` copies those from 2026-01-01 on, and a list,
      `{"region": ["US", "CA"]}`, those values alone. A single value, `{"dt": "2026-01-01"}`,
      means **that value or later**. A Rebuilt table has no Seed.
+   - If a table is a History table, its `"write"` says how each write adds its rows:
+     `"append"` adds every row it gives, `"replace_partition"` replaces each Partition its
+     rows land in, and `"new_rows"`, a **New-rows write**, adds only the rows the table
+     doesn't hold yet. It is proposed from its write, an `INSERT INTO` `"append"` and a
+     Partition overwrite `"replace_partition"`, and kept unanswered; an answer is written into
+     the Table notebook's `write()` too.
+   - If a script ends in a query, with only DROPs and SET lines after it, that is its **Final
+     query**: what runs the script stores its rows elsewhere. It becomes a Saved table, named
+     for the batch, or for its file in a batch of several, proposed a History table with a
+     New-rows write and every column its Key. `{"keep": False}` leaves it out, and
+     `{"original": "ops.job_history"}` names the table its rows are stored in at work, which
+     its Seed copies and the compare step compares it with, once its DESCRIBE shows the same
+     columns. Neither is open: leave both out to keep the table, with no Original. How-to
+     "Convert someone else's Hive" shows a Final query, and why to partition its table.
    - If an answer was wrong, answer it again and run "Run the rest" again: it writes the
      answers in, writes each table, and compares each. Each table is made and seeded already,
      so those steps stay done.
@@ -1990,7 +2004,10 @@ Goal: the new Toolbox copied in, and your Project carried to its version.
      fills `dt` from its rows' own values, it stays open, `KIND = None`, and
      the Upgrade's checklist and `project.check()` name the table: answer `"kind"` for it by
      its dev name before you promote it, in `admin/check_project.ipynb` with
-     `project.write_decisions({"mart.x": {"kind": "history"}})`. A History table with no
+     `project.write_decisions({"mart.x": {"kind": "history"}})`. Each History table gets its
+     `WRITE` line too, how each write adds its rows, proposed from its write and written in
+     as answered: `"append"` for an `INSERT INTO`, `"replace_partition"` for a Partition
+     overwrite. A History table with no
      `SEED` is asked for one the same way, nothing proposed. No Seed runs and nothing is sent,
      since your tables hold their Partitions already, and each `seed()` and `SEED` is
      kept. Each Workflow notebook is

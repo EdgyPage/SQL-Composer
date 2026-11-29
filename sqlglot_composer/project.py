@@ -6076,9 +6076,10 @@ def write_decisions(answers: dict[str, dict[str, object]],
     `tables` gives, as each Workflow's step cell does: project.batch_tables(NAME) in convert's
     notebook, project.promoted_tables(TABLES) in promote's, and TABLES in the others. It takes
     "tags", each written into each table that holds it, "seed", the limits of the seed's
-    copy, and "kind", written into each table with a KIND line, "proposed" accepting each
-    one's proposal and leaving open each with none. It loads first, and a table's own answer
-    overwrites it, kind by kind and, for tags, tag by tag:
+    copy, "kind", written into each table with a KIND line, "proposed" accepting each
+    one's proposal and leaving open each with none, and "write", written into each table
+    with a WRITE line, a History table's, "proposed" accepting each one's. It loads first,
+    and a table's own answer overwrites it, kind by kind and, for tags, tag by tag:
     {"all_tables": {"tags": {"PERIOD_END": "'2026-10-31'"}},
     "mart_dev.weekly_ops": {"tags": {"PERIOD_END": "'2026-10-25'"}}}. Its "key" takes only
     "proposed", which accepts each table's proposed Key; a table's own "key" wins, and a table
@@ -9739,6 +9740,16 @@ def proposed_kind_of_logic(root: Path, name: str, call: str
     Statements, as one per region, read as one script. Nothing is proposed where write()
     doesn't build yet, as before its location is answered."""
     return _proposed_kind_of_write_hive(_write_hive_of_logic(root, name, call), name)
+
+
+def proposed_write_of_logic(root: Path, name: str, call: str
+                            ) -> tuple[decisions.TableWrite | None, str]:
+    """How each write of a History table is proposed to add its rows, from its logic's
+    write(), and why, as project.convert proposes it from its write (Toolbox 8.10, ticket 12),
+    for project.upgrade() to 8.10 (ticket 14), read as proposed_kind_of_logic reads it.
+    Nothing is proposed where write() doesn't build yet, nor, with "" as why, where its write
+    is proposed Rebuilt."""
+    return _proposed_write_of_write_hive(_write_hive_of_logic(root, name, call), name)
 
 
 # Why nothing is proposed for a table whose logic's write() doesn't build yet.

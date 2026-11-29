@@ -781,6 +781,27 @@ def test_a_final_query_with_no_original_is_compared_with_its_query(started: Star
     assert "# mart_dev.fails against its query" in compared
 
 
+def test_a_final_querys_table_is_promoted_its_prod_seed_copying_its_original(
+        started: Started) -> None:
+    # Ticket 14, what tickets 12 and 13 left open: no journey promoted a Final query's table,
+    # a History table with a New-rows write and every column its Key. Its prod copy's Seed
+    # copies its dev copy's Original, as any prod copy's does, and its New-rows write, sent
+    # after, adds none of today's rows again.
+    started.warehouse.execute(JOB_HISTORY)
+    journey = _convert_the_final_query(started)
+    journey.type_names(DECISIONS={FINAL_TABLE: {"kind": "proposed",
+                                                "original": "ops.job_history"}})
+    _run_the_final_query_to_its_end(journey)
+    with pytest.warns(UserWarning, match=r"only_new_rows=True\) reads every row"):
+        (prod,) = _promote(started, [FINAL_TABLE])
+    assert (f"INSERT OVERWRITE TABLE {prod} SELECT * FROM ops.job_history"
+            in started.warehouse.executed)
+    held = started.warehouse.rows_of("ops.job_history").values.tolist()
+    assert sorted(started.warehouse.rows_of(prod).values.tolist()) == sorted(held)
+    reference = _reference(started.root, prod).read_text(encoding="utf-8")
+    assert 'WRITE = "new_rows"  # proposed new_rows: ' in reference
+
+
 def test_the_runner_waits_on_a_kind_nothing_was_proposed_for(started: Started) -> None:
     # ONE_SCRIPT fills dt from its rows' own values, PARTITION (dt): it may replace every
     # Partition or only some, which only the user knows.

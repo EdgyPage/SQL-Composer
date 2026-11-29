@@ -307,7 +307,9 @@ Each answer, by its kind:
   "batch" instead.
 - "kind": "proposed" accepts the Rebuilt table proposed: each write replaces the whole table,
   as a PivotTable refreshed shows only what its source holds now. A table that keeps its past
-  rows, each write adding a day, is a History table, answered "history".
+  rows, each write adding a day, is a History table, answered "history". A History table has
+  a "write" answer too, how each write adds its rows, proposed from its write, as
+  [Convert someone else's Hive](#convert_someone_elses_hive) shows; a Rebuilt table has none.
 
 Done when DECISIONS holds the name, the sources, the Pivot filter's answer and the kind. Then
 step 8.
