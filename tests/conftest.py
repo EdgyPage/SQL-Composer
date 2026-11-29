@@ -59,6 +59,12 @@ offline_trap.install()
 # No .pyc, here or in a Python a test starts.
 sys.dont_write_bytecode = True
 os.environ["PYTHONDONTWRITEBYTECODE"] = "1"
+# No git a test starts runs a file-watching daemon: where git's own config turns on
+# core.fsmonitor, each throwaway repository would start one that outlives the run.
+_git_settings = int(os.environ.get("GIT_CONFIG_COUNT", "0"))
+os.environ[f"GIT_CONFIG_KEY_{_git_settings}"] = "core.fsmonitor"
+os.environ[f"GIT_CONFIG_VALUE_{_git_settings}"] = "false"
+os.environ["GIT_CONFIG_COUNT"] = str(_git_settings + 1)
 
 ROOT = Path(__file__).resolve().parent.parent
 TESTS = ROOT / "tests"

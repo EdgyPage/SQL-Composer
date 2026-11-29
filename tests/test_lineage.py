@@ -234,6 +234,12 @@ needs_git = pytest.mark.skipif(shutil.which("git") is None, reason="needs the gi
 
 
 @needs_git
+def test_a_tests_git_runs_no_fsmonitor_daemon(tmp_path: Path) -> None:
+    git(tmp_path, "init", "-q")
+    assert git(tmp_path, "config", "--get", "core.fsmonitor") == "false"
+
+
+@needs_git
 def test_the_name_carries_the_commit_of_the_scripts_repository(tmp_path: Path) -> None:
     commit = git_repository(tmp_path)
     html_file, _ = run_script(tmp_path, SCRIPT)
