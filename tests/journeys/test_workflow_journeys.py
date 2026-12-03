@@ -77,7 +77,7 @@ KNOWN_FIDDLING = {
     "references": (),
     # The Admin statement is the change itself, a decision the user writes (8.1's Q15).
     "change_a_saved_table": (
-        "write the Admin statement's where=",
+        "write step 1's change",
     ),
     "upgrade": (
         "make each change an UPGRADE mark asks for",
@@ -1490,7 +1490,7 @@ def test_new_table_then_change_it(started: Started) -> None:
 
     change = started.journey("change_a_saved_table")
     change.type_names(TABLE=table)
-    change.make_by_hand("write the Admin statement's where=", _edit_notebook, change.notebook,
+    change.make_by_hand("write step 1's change", _edit_notebook, change.notebook,
                         _drop_one_partition, "admin.drop_partitions")
     change.run_to()
     days = set(started.warehouse.rows_of(table)["dt"])
@@ -1520,7 +1520,7 @@ def test_new_table_then_change_it_through_the_runner(started: Started) -> None:
 
     change = started.journey("change_a_saved_table")
     change.type_names(TABLE=table)
-    change.make_by_hand("write the Admin statement's where=", _edit_notebook, change.notebook,
+    change.make_by_hand("write step 1's change", _edit_notebook, change.notebook,
                         _drop_one_partition, "admin.drop_partitions")
     change.run_to(1)  # the change, which only the notebook holds, passed as change=change
     sent = list(started.warehouse.executed)
@@ -1533,6 +1533,141 @@ def test_new_table_then_change_it_through_the_runner(started: Started) -> None:
     change.run_to(3)
     assert "change_a_saved_table: every step is done." in change.run_workflow()
     assert "2026-09-24" not in set(started.warehouse.rows_of(table)["dt"])
+
+
+def _daily_runs_written(started: Started, table: str) -> None:
+    """The Template's table made, its logic filled in, its kind answered, created and written
+    in dev, as test_new_table_then_change_it does, to change it after."""
+    _run_references(started, "ops.job_runs", ["run_id"])
+    journey = started.journey("new_table")
+    journey.type_names(TABLES=[table])
+    journey.run_to(1)
+    journey.make_by_hand("fill in the logic's <...>", _edit_notebook,
+                         _notebook(started.root, table), _fill_daily_runs_logic, "# logic")
+    journey.run_to(4)
+    journey.paste_decisions({table: {"kind": "history"}})
+    journey.run_to()
+    assert len(started.warehouse.rows_of(table)) > 0
+
+
+def _write_the_change(line: str) -> Callable[[str], str]:
+    """An edit that writes `line` in place of step 1's change line, as the user does."""
+    return lambda text: text.replace("change = admin.drop_partitions(table, where=...)", line)
+
+
+DROP_THE_DAY = "ALTER TABLE {TABLE} DROP IF EXISTS PARTITION (dt = '2026-09-24')"
+KEEP_A_NOTE = "ALTER TABLE {TABLE} SET TBLPROPERTIES ('comment' = 'changed by hand')"
+
+
+def test_new_table_then_change_it_with_an_unchecked_alter(started: Started) -> None:
+    """Toolbox 8.11, ticket 05: the Workflow finishes on `change = unchecked_hive(...)`, where
+    no admin function does the job, each cell run in turn."""
+    table = "mart_dev.daily_runs"
+    _daily_runs_written(started, table)
+    change = started.journey("change_a_saved_table")
+    change.type_names(TABLE=table)
+    change.make_by_hand("write step 1's change", _edit_notebook, change.notebook,
+                        _write_the_change(f'change = unchecked_hive(f"{DROP_THE_DAY}")'),
+                        "admin.drop_partitions")
+    with pytest.warns(UserWarning, match="This Unchecked statement alters a table"):
+        change.run_to()
+    assert "2026-09-24" not in set(started.warehouse.rows_of(table)["dt"])
+    assert started.warehouse.executed[-1] == DROP_THE_DAY.format(TABLE=table)
+    sent = (started.root / "admin" / "sent.csv").read_text(encoding="utf-8")
+    assert [row[1:3] for row in csv.reader(sent.splitlines())][-1] == ["unchecked", table]
+    assert "change_a_saved_table: every step is done." in change.run_workflow()
+
+
+def test_new_table_then_change_it_with_an_unchecked_alter_through_the_runner(
+        started: Started) -> None:
+    table = "mart_dev.daily_runs"
+    _daily_runs_written(started, table)
+    change = started.journey("change_a_saved_table")
+    change.type_names(TABLE=table)
+    change.make_by_hand("write step 1's change", _edit_notebook, change.notebook,
+                        _write_the_change(f'change = unchecked_hive(f"{DROP_THE_DAY}")'),
+                        "admin.drop_partitions")
+    with pytest.warns(UserWarning, match="This Unchecked statement alters a table"):
+        change.run_to(1)
+    sent = list(started.warehouse.executed)
+    dry = change.run_workflow(dry_run=True)
+    assert "DROP IF EXISTS PARTITION" in dry
+    assert started.warehouse.executed == sent, "a dry run sent something"
+    # An Unchecked statement names no check to read, but the runner still stops at step 2,
+    # for the user to read its Hive: step 3's cell, theirs, sends it.
+    stopped = change.run_workflow()
+    assert "Stopped: read what it printed" in stopped
+    assert "-- Unchecked statement, written by hand" in stopped
+    assert started.warehouse.executed == sent, "the runner sent the change"
+    change.run_to(3)
+    assert "change_a_saved_table: every step is done." in change.run_workflow()
+    assert "2026-09-24" not in set(started.warehouse.rows_of(table)["dt"])
+
+
+def test_new_table_then_change_it_with_a_list_of_steps_each_sent_in_turn(
+        started: Started) -> None:
+    table = "mart_dev.daily_runs"
+    _daily_runs_written(started, table)
+    change = started.journey("change_a_saved_table")
+    change.type_names(TABLE=table)
+    steps = (f'change = [unchecked_hive(f"{KEEP_A_NOTE}"),\n'
+             f'          unchecked_hive(f"{DROP_THE_DAY}")]')
+    change.make_by_hand("write step 1's change", _edit_notebook, change.notebook,
+                        _write_the_change(steps), "admin.drop_partitions")
+    with pytest.warns(UserWarning, match="This Unchecked statement alters a table"):
+        change.run_to(1)
+    sent = list(started.warehouse.executed)
+    stopped = change.run_workflow()
+    assert "-- 1 of 2: change[0]" in stopped and "-- 2 of 2: change[1]" in stopped
+    assert started.warehouse.executed == sent
+    change.run_to(3)
+    assert started.warehouse.executed[len(sent):] == [KEEP_A_NOTE.format(TABLE=table),
+                                                      DROP_THE_DAY.format(TABLE=table)]
+    assert "2026-09-24" not in set(started.warehouse.rows_of(table)["dt"])
+    assert "change_a_saved_table: every step is done." in change.run_workflow()
+
+
+def test_new_table_then_move_it_to_its_own_folder_each_step_sent_in_turn(
+        started: Started) -> None:
+    """The move, a list of steps, checked between its halves as the notebook says: step 1's
+    cell is written again with admin.check_the_copy, and steps 2 and 3 run again."""
+    table = "mart_dev.daily_runs"
+    _daily_runs_written(started, table)
+    change = started.journey("change_a_saved_table")
+    change.type_names(TABLE=table)
+    change.make_by_hand("write step 1's change", _edit_notebook, change.notebook,
+                        _write_the_change("change = admin.move_to_own_folder(table, "
+                                          "query=query)"), "admin.drop_partitions")
+    # As if its files sat in a folder shared with other tables, which is what a move is for:
+    # the warehouse says so, and the folder the copy is made in is no longer taken.
+    started.warehouse.tables[table].table._location = "/data/shared/tables"
+    change.run_to(1)
+    toolbox_module("tables")._FOLDERS[table] = "/data/shared/tables"
+    change.run_to(2)
+    shown = change.run_workflow()
+    assert "-- 1 of 2: change[0]" in shown and "-- 2 of 2: change[1]" in shown
+    # The copy needs the Session setting, which step 2's Hive says and the user sends first.
+    change.took("ran", "the Session setting's cell")
+    notebook_runner.run_cell('run_execute(hive_settings("dynamic_partitions"), execute)',
+                             change.scope)
+    change.run_to(3)
+    copied = f"{table}_moving"
+    assert any(hive.startswith(f"CREATE EXTERNAL TABLE IF NOT EXISTS {copied}")
+               for hive in started.warehouse.executed)
+    assert len(started.warehouse.rows_of(copied)) == len(started.warehouse.rows_of(table))
+    assert table in started.warehouse.tables, "nothing is dropped before its check"
+    # The check between the halves: step 1 again with admin.check_the_copy, then 2 and 3.
+    # (The stand-in makes the copy in this Python, so its folder is taken here; at work it
+    # is the warehouse's.)
+    toolbox_module("tables")._FOLDERS.pop(copied)
+    _edit_notebook(change.notebook,
+                   lambda text: text.replace("admin.move_to_own_folder(table, query=query)",
+                                             "admin.check_the_copy(table, query=query)"),
+                   "admin.move_to_own_folder(table, query=query)")
+    change.run_to(3, again=(1, 2, 3))
+    assert any(hive.startswith(f"DROP TABLE IF EXISTS {table}")
+               for hive in started.warehouse.executed)
+    assert "change_a_saved_table: every step is done." in change.run_workflow()
 
 
 def test_new_table_answered_a_new_rows_write_adds_nothing_written_again(

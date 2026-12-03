@@ -1,7 +1,7 @@
 # The change_a_saved_table Workflow takes any change
 
 Type: task
-Status: open
+Status: claimed
 Blocked by: -
 Size: S
 
