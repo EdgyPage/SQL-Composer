@@ -1,12 +1,13 @@
-# Copilot file 10: labels, Hive functions, hand-written Hive and upkeep (sqlglot Composer 8.10)
+# Copilot file 10: labels, Hive functions and hand-written Hive (sqlglot Composer 8.10)
 
 **Find the request in Patterns, copy the worked pattern it names, change only the tables,
 columns and values, then tick the Self-check. Add nothing the user didn't ask for.**
 
 Objective: label rows from a lookup or a chain of conditions, call a Hive function the
-Toolbox doesn't wrap, write a piece of Hive by hand, and keep a Saved table in order.
+Toolbox doesn't wrap, or write a piece of Hive by hand.
 Load this file when the user asks for a label column, a Hive function such as upper or
-datediff, Hive no Toolbox function writes, or dropping, repairing or counting a table.
+datediff, or Hive no Toolbox function writes. Changing, dropping or removing a Saved
+table: file 25.
 
 ## Patterns: when the user says X, do Y
 
@@ -19,9 +20,7 @@ datediff, Hive no Toolbox function writes, or dropping, repairing or counting a 
 | P5 | Hive no function writes | `unchecked_column("{m} DIV 60", m=t.minutes)` | R6 |
 | P6 | a test no Condition writes | `unchecked_condition(...)` | R6 |
 | P7 | a whole statement by hand | `unchecked_hive("...")` | R6 |
-| P8 | "drop this day", "drop the table" | `admin.drop_partitions`, `admin.drop_table` | R8 |
-| P9 | "repair", "count its rows again" | `repair_partitions`, `compute_statistics` | R8 |
-| P10 | "add the new columns" | `admin.add_columns(t, query=query)` | R8 |
+| P8 | an ALTER no admin function writes | `unchecked_hive("ALTER TABLE ...")` | R8 |
 
 ## Terms
 
@@ -50,13 +49,10 @@ datediff, Hive no Toolbox function writes, or dropping, repairing or counting a 
 - **R7** `${hivevar:x}` is Hive as written, never a placeholder. A Script tag left as a
   Hivevar is answered `hivevar(...)` (files 07 and 17); a day worked out when the Hive is
   built is a Run value, written in by `hive_date(day)` (file 17).
-- **R8** Upkeep, each sent with `run_execute(..., execute)`, after `from sqlglot_composer
-  import admin`: `repair_partitions(t)` finds Partitions written outside Hive;
-  `compute_statistics(t, partition={"dt": day})` counts rows again;
-  `admin.drop_partitions(t, where=equals(t.dt, day))` and `admin.drop_table(t)` drop, only
-  when asked; `admin.add_columns(t, query=query)` adds the columns its reference gained.
-  Show each first with `show_hive(change)`; file 14's change_a_saved_table Workflow takes
-  one through as a whole job.
+- **R8** **No admin function does it: `unchecked_hive`**, sent with `run_execute(...,
+  execute)`, such as a Partition's CONCATENATE, a view, or another team's table. The admin
+  functions, `set_properties`, the move, `project.rename_table` and the removers are file
+  25's: where one does the job, say so and name file 25.
 
 ## Always: rules A1 to A11
 
@@ -103,11 +99,6 @@ datediff, Hive no Toolbox function writes, or dropping, repairing or counting a 
 - unchecked_condition(text, **columns)
 - unchecked_derived(name, text, columns, key=None)
 - unchecked_hive(text)
-- repair_partitions(t)
-- compute_statistics(t, partition=None, columns=False)
-- admin.drop_table(t)
-- admin.drop_partitions(t, *, where)
-- admin.add_columns(t, *, query=None)
 - run_execute(s, execute=None)
 - show_hive(*statements)
 
@@ -162,4 +153,4 @@ naming each hand-written piece.
 - [ ] **C1** Each label has AS; a long lookup is a constant; no if_else is nested.
 - [ ] **C2** A `mapped` dict's keys are values the column holds.
 - [ ] **C3** Hand-written Hive is the smallest piece, each column a `{name}` placeholder.
-- [ ] **C4** Upkeep goes to run_execute; a drop only if the user asked.
+- [ ] **C4** An ALTER is unchecked_hive only where file 25 has no admin function for it.

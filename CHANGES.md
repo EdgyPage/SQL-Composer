@@ -2,6 +2,85 @@
 
 What changed in each Toolbox version, in plain words. The newest version comes first.
 
+## 8.11
+
+8.11 changes and cleans up your own Saved tables: new Admin statements rename a column or
+change its type, set a table's folder and add Partitions, `project.rename_table` renames a
+table, and the change_a_saved_table Workflow takes any change, Hive of your own too. A fresh
+start archives a table or a whole Conversion with what it made, and a Project action that
+refuses writes nothing. And a state-based script converts: a table reading its own rows is
+never a loop, and a History table may keep only the newest version of each row.
+
+### To update from 8.10
+
+- **Copy in 8.11's `sqlglot_composer` folder**, as the README's Update says, **restart your
+  notebook's kernel**, so Python reads the new folder, then **run `project.upgrade()`**, step
+  1's cell of `admin/workflows/upgrade/upgrade.ipynb`, and read `admin/upgrade_8.11.md`. A
+  Project any older version last wrote, from 7.1 on, upgrades straight to 8.11 the same way,
+  each step in turn.
+- **Three notebooks are written again**, each cell you wrote kept, the notebook as it was kept
+  in `admin/removed/`: `admin/remove.ipynb`, whose removers now take what goes with what they
+  remove; the change_a_saved_table Workflow's, whose `change` takes any Admin statement, an
+  Unchecked statement or a list; and `admin/check_project.ipynb`, whose text says what
+  `project.check()` now names.
+- **Your tables and Table references don't change.** The Upgrade sends nothing, records the
+  Lineage state as `project.upgrade()`, and moves, renames, deletes and rewrites nothing under
+  `scheduled_runs/`.
+- **A batch converted before 8.11** doesn't record the Table references convert added for the
+  tables it reads, so `project.remove_conversion` leaves those in place: archive one you no
+  longer need with `project.remove_reference`.
+
+### What's new
+
+- **Admin statements for the ALTERs that had none**, each for your own Saved tables, the
+  ones whose Table reference has `location=`: `admin.change_column(t, "old", name="new",
+  type="bigint")` renames a column or changes its type, writing its line in the Table
+  reference again and naming each notebook whose logic names the old column, a type Hive 3
+  refuses refused; `admin.set_location(t)` points a table with no Partitions at the folder its
+  Table reference names, moving no file; and `admin.add_partitions(t, where=...)` lists
+  Partitions, each at its own folder unless `location=` gives another.
+- **`project.rename_table("mart.a", "mart.b")`** renames a table's Table folder, Table
+  reference, Database module and each notebook that imports it, keeping the old files in
+  `admin/removed/`, and gives back the `ALTER TABLE ... RENAME TO` to send.
+- **`unchecked_hive` where no admin function does the job.** Merging a Partition's files,
+  making a view, or a table that isn't yours: Hive you write yourself, sent as written. Every
+  admin function's refusal of a table that isn't yours names it, and an Unchecked statement
+  that alters a table warns you as you build it, naming the admin function that does that
+  job, where one does.
+- **The change_a_saved_table Workflow takes any change**: an Admin statement, an Unchecked
+  statement, or a list of them, each sent in turn; moving a table to its own folder is two rounds of its steps.
+- **A fresh start.** `project.remove_table` takes the table's Table reference with it, and
+  `project.remove_conversion` every Table folder and Table reference its batch made, and those
+  convert added for it, each kept and named while something outside reads it. Every remover
+  takes the name out of each Workflow notebook's names and decisions cells, so
+  `project.check()` names nothing removed, and prints the `admin.drop_table` Hive of each
+  table created in your Dev Database, for you to send: removing sends nothing. Nothing is
+  deleted: `admin/removed/` keeps each file, for you to empty.
+- **Nothing left behind.** A Project action that refuses partway, such as `project.convert`,
+  `project.write_decisions`, `project.new_table` or `project.new_run_value`, puts back each
+  file it wrote. `project.check()` names each file no registry row lists, with the call that
+  registers it and the one that removes it, each Conversion folder no batch lists, and each
+  fresh copy a convert run left; convert moves a batch's old `fresh/` copy to `admin/removed/`
+  before it writes a new one.
+- **A Self-read is never a loop.** A table's write that reads its own rows reads the rows the
+  table held before that write, so the table waits on no write of itself, in `run_tables`, a
+  Scheduled run's build, `project.check()` and the Project lineage.
+- **A table written, read, then written again** keeps as its logic the write its readers saw;
+  each write after it, such as a staging table filled again for the next run, is noted in
+  `batch.md` and the table's checklist as the state the next run reads.
+- **The Newest-version write.** A History table's fourth way to write,
+  `{"write": "newest_version", "version": "version_n"}`, keeps for each Key the row with the
+  highest Version column, of its new rows and the rows held in the Partitions they land in,
+  a tie going to the new row; `INSERT_OVERWRITE(t, partition=..., newest_version=t.version_n)`
+  in a logic cell. convert proposes it where a script keeps one row per Key by the highest of
+  a column, and folds the staging table and the view the script kept that state in. A view
+  is now a Staging table, proposed folded.
+- **Copilot file 25**, changing and cleaning up a Saved table, takes the upkeep that file 10
+  held, with every admin function, `project.rename_table`, `unchecked_hive` where none does
+  the job, and the removers; file 13 gives the Newest-version write. The how-to "Change and
+  clean up a Saved table" shows each change, and "Convert someone else's Hive" a state-based
+  script and giving up a batch.
+
 ## 8.10
 
 8.10 asks of each table whether it is a Rebuilt table or a History table, and loads a History

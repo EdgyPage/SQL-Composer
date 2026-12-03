@@ -9,10 +9,9 @@ paste or attach the separate files in copilot/, as 00_start_here.txt says.
 **Find the words you would type in the Index, load the file it names into a new chat, then
 follow the steps below in order.**
 
-sqlglot Composer 8.10 writes Hive, the SQL of your warehouse, from Python: you build a Statement from
-Clause functions, such as SELECT, FROM and WHERE, and the Toolbox writes its Hive and refuses
-one that would give a wrong number or read too much. These files teach Microsoft Copilot to
-write that Python, so you can ask it in plain words.
+sqlglot Composer 8.10 writes Hive, the SQL of your warehouse, from Python Clause functions, such as
+SELECT and FROM, refusing a Statement that would give a wrong number or read too much. These
+files teach Copilot to write that Python.
 
 ## Index: when you would type X, load Y
 
@@ -27,7 +26,7 @@ write that Python, so you can ask it in plain words.
 | P7 | "show me this Hive as Toolbox code", "piece by piece" | 07 |
 | P8 | "the same rows as my team's Hive", "compare", "check the Key holds" with no Table reference named, "lineage" | 08 |
 | P9 | a Toolbox message: GuardRefused, LoadRefused, a TypeError | 09 |
-| P10 | "a label for", "else", "in capitals", "drop a day", "repair" | 10 |
+| P10 | "a label for", "else", "in capitals", "by hand" | 10 |
 | P11 | "convert these scripts into my Dev Database", "batch", "staging" | 13 |
 | P12 | "a new Saved table", "from my query", "add Table references" | 14 |
 | P13 | "promote to prod" | 16 |
@@ -40,6 +39,7 @@ write that Python, so you can ask it in plain words.
 | P20 | its Pivot filter, "how many tables?" | 22, 06, 17 |
 | P21 | a workbook with a Total Row or "SUM(t[v])" | 15, 11, 12, 23 |
 | P22 | a PivotTable with a slicer, Filter or Top 10 | 15, 11, 12, 20, 24 |
+| P23 | "drop a day", "rename a column", "ALTER", "start over" | 25 |
 
 ## Rules: when two lines seem to fit
 
@@ -101,23 +101,23 @@ write that Python, so you can ask it in plain words.
 - `03_build_a_statement.txt`: read rows: pick columns, filter, count, add up, group, sort,
   and build in steps with Derived tables.
 - `04_joins.txt`: combine tables with JOIN, LEFT_JOIN and the others.
-- `05_windows_and_subtotals.txt`: a rank or row number in each group, the latest row or top N
-  of each group, the row before, running totals; subtotals; stacking Statements.
+- `05_windows_and_subtotals.txt`: a rank in each group, the latest row or top N of each
+  group, the row before, running totals; subtotals; stacking Statements.
 - `06_save_a_table.txt`: write a Saved table: its Table notebook's logic cell, with
   create(), rows(), preview() and write().
-- `07_convert_hive.txt`: turn one query of Hive someone else wrote into Toolbox code; for
-  their Hive made into tables, a whole job, file 13.
+- `07_convert_hive.txt`: turn one query of Hive someone else wrote into Toolbox code; their
+  Hive made into tables: file 13.
 - `08_check_and_compare.txt`: compare a Statement with the Hive it replaces, check a Key, see
   what is left to do in the Project, follow lineage.
 - `09_fix_a_refusal.txt`: fix code the Toolbox refused.
 - `10_hand_written_hive_and_functions.txt`: labels from a lookup or a chain of if/else,
-  Hive functions the Toolbox doesn't wrap, Hive written by hand, and upkeep of a table.
+  Hive functions the Toolbox doesn't wrap, and Hive written by hand.
 - `11_excel_formula_workbooks.txt`: each formula of a Formula workbook, an Excel workbook
   laid out as `formula_workbook.xlsx` shows, as Hive.
 - `12_excel_power_query.txt`: the same workbook's Power Query as Hive.
 - `13_workflows.txt`: converting Hive into Saved tables in dev, step by step.
-- `14_workflows_new_tables_and_upkeep.txt`: a new Saved table, from a query or by hand,
-  Table references, an upgrade, a change to a Saved table, each step by step.
+- `14_workflows_new_tables_and_upkeep.txt`: a new Saved table, Table references, an
+  upgrade, a change to a Saved table, step by step.
 - `15_excel_workbook_steps.txt`: turn a Formula workbook into Hive, step by step: each
   piece's role, and the reply.
 - `16_workflows_promote.txt`: promoting dev tables to prod, step by step.
@@ -125,8 +125,8 @@ write that Python, so you can ask it in plain words.
   Hivevar; answers for every table; seed limits.
 - `18_scheduled_runs.txt`: a Scheduled run, a notebook your scheduler (papermill) runs:
   its parameters, Statements and Build cell.
-- `19_metric_request.txt`: a new metric, a question at a time from your column
-  definitions, ending in a Metric request for your chatbot, not code.
+- `19_metric_request.txt`: a new metric, a question at a time, ending in a Metric request
+  for your chatbot, not code.
 - `20_excel_pivot_tables.txt`: the same workbook's PivotTables as Hive.
 - `21_growing_a_converted_pivot.txt`: add to a table made from a PivotTable: a share, a
   rank, a month, the wide shape, totals.
@@ -134,11 +134,13 @@ write that Python, so you can ask it in plain words.
   of two pivots.
 - `23_excel_totals.txt`: its Total Rows and whole-column totals as Hive.
 - `24_excel_pivot_filters.txt`: its PivotTables' Pivot filters as Hive.
+- `25_change_and_clean_up_a_saved_table.txt`: change, drop or rename a Saved table, its
+  columns or Partitions; remove one, or a Conversion, for a fresh start.
 
 ## Fitting Copilot
 
-- Each file is at most 9,000 characters, one message to Copilot. Count an edited copy
-  from the download's top folder: `python copilot/count_characters.py my_copy.txt`.
+- Each file is at most 9,000 characters, one message to Copilot. Count an edited copy in
+  the download's folder: `python copilot/count_characters.py my_copy.txt`.
 
 ## Self-check
 
@@ -1727,15 +1729,16 @@ The fixed code in one ```python block, then a sentence on what changed and why.
 
 ===== 10_hand_written_hive_and_functions.txt =====
 
-# Copilot file 10: labels, Hive functions, hand-written Hive and upkeep (sqlglot Composer 8.10)
+# Copilot file 10: labels, Hive functions and hand-written Hive (sqlglot Composer 8.10)
 
 **Find the request in Patterns, copy the worked pattern it names, change only the tables,
 columns and values, then tick the Self-check. Add nothing the user didn't ask for.**
 
 Objective: label rows from a lookup or a chain of conditions, call a Hive function the
-Toolbox doesn't wrap, write a piece of Hive by hand, and keep a Saved table in order.
+Toolbox doesn't wrap, or write a piece of Hive by hand.
 Load this file when the user asks for a label column, a Hive function such as upper or
-datediff, Hive no Toolbox function writes, or dropping, repairing or counting a table.
+datediff, or Hive no Toolbox function writes. Changing, dropping or removing a Saved
+table: file 25.
 
 ## Patterns: when the user says X, do Y
 
@@ -1748,9 +1751,7 @@ datediff, Hive no Toolbox function writes, or dropping, repairing or counting a 
 | P5 | Hive no function writes | `unchecked_column("{m} DIV 60", m=t.minutes)` | R6 |
 | P6 | a test no Condition writes | `unchecked_condition(...)` | R6 |
 | P7 | a whole statement by hand | `unchecked_hive("...")` | R6 |
-| P8 | "drop this day", "drop the table" | `admin.drop_partitions`, `admin.drop_table` | R8 |
-| P9 | "repair", "count its rows again" | `repair_partitions`, `compute_statistics` | R8 |
-| P10 | "add the new columns" | `admin.add_columns(t, query=query)` | R8 |
+| P8 | an ALTER no admin function writes | `unchecked_hive("ALTER TABLE ...")` | R8 |
 
 ## Terms
 
@@ -1779,13 +1780,10 @@ datediff, Hive no Toolbox function writes, or dropping, repairing or counting a 
 - **R7** `${hivevar:x}` is Hive as written, never a placeholder. A Script tag left as a
   Hivevar is answered `hivevar(...)` (files 07 and 17); a day worked out when the Hive is
   built is a Run value, written in by `hive_date(day)` (file 17).
-- **R8** Upkeep, each sent with `run_execute(..., execute)`, after `from sqlglot_composer
-  import admin`: `repair_partitions(t)` finds Partitions written outside Hive;
-  `compute_statistics(t, partition={"dt": day})` counts rows again;
-  `admin.drop_partitions(t, where=equals(t.dt, day))` and `admin.drop_table(t)` drop, only
-  when asked; `admin.add_columns(t, query=query)` adds the columns its reference gained.
-  Show each first with `show_hive(change)`; file 14's change_a_saved_table Workflow takes
-  one through as a whole job.
+- **R8** **No admin function does it: `unchecked_hive`**, sent with `run_execute(...,
+  execute)`, such as a Partition's CONCATENATE, a view, or another team's table. The admin
+  functions, `set_properties`, the move, `project.rename_table` and the removers are file
+  25's: where one does the job, say so and name file 25.
 
 ## Always: rules A1 to A11
 
@@ -1832,11 +1830,6 @@ datediff, Hive no Toolbox function writes, or dropping, repairing or counting a 
 - unchecked_condition(text, **columns)
 - unchecked_derived(name, text, columns, key=None)
 - unchecked_hive(text)
-- repair_partitions(t)
-- compute_statistics(t, partition=None, columns=False)
-- admin.drop_table(t)
-- admin.drop_partitions(t, *, where)
-- admin.add_columns(t, *, query=None)
 - run_execute(s, execute=None)
 - show_hive(*statements)
 
@@ -1891,7 +1884,7 @@ naming each hand-written piece.
 - [ ] **C1** Each label has AS; a long lookup is a constant; no if_else is nested.
 - [ ] **C2** A `mapped` dict's keys are values the column holds.
 - [ ] **C3** Hand-written Hive is the smallest piece, each column a `{name}` placeholder.
-- [ ] **C4** Upkeep goes to run_execute; a drop only if the user asked.
+- [ ] **C4** An ALTER is unchecked_hive only where file 25 has no admin function for it.
 
 ===== 11_excel_formula_workbooks.txt =====
 
@@ -2188,8 +2181,7 @@ then tick the Self-check. Add no step or call the user didn't ask for.**
 
 Objective: take the user through converting Hive into Saved tables in their Dev Database
 with sqlglot Composer 8.10, each step a cell of the convert Workflow's notebook, in order.
-Load this file when the user asks to turn Hive into tables. File 16 promotes to prod; file
-14 covers new tables, Table references, upgrades and changes to a Saved table.
+Load this file when the user asks to turn Hive into tables. File 16 promotes to prod.
 
 ## Patterns: when the user says X, do Y
 
@@ -2210,13 +2202,14 @@ Load this file when the user asks to turn Hive into tables. File 16 promotes to 
 | P13 | a day worked out each run; a seed of some days | file 17 | R9 |
 | P14 | "promote to prod" | file 16, once compared | R12 |
 | P15 | a script ending in a SELECT | "keep", "original", "partition", "write" | R13 |
+| P16 | "keep each key's highest version_n" | `"write": "newest_version"` | R14 |
 
 ## Terms
 
 - **Workflow**: ordered steps to one end goal; each step is a cell of its notebook,
   admin/workflows/<name>/<name>.ipynb. Its **names cell** holds its inputs in capitals.
-- **Decision**: one thing about one table only the user decides, such as its location, Key
-  or a column type, answered in the **decisions cell**, DECISIONS.
+- **Decision**: one thing about one table only the user decides, such as its Key, answered
+  in the **decisions cell**, DECISIONS.
 - **Saved table**: a table the user's own code writes; its **Table reference** is the file
   of its columns, partitions, Key and location.
 - **DEV**: the Dev Database, in admin/databases.py; **query**, **execute**: the user's
@@ -2225,13 +2218,11 @@ Load this file when the user asks to turn Hive into tables. File 16 promotes to 
 ## Rules
 
 - **R1** **The names cell comes first, filled in, every time**: the cells after it read NAME
-  and the other inputs. Then only the cells asked, each as the steps list it; a step's cell
-  runs once the steps before it are done.
+  and the other inputs. Then only the cells asked, each as the steps list it.
 - **R2** Asked for every step's cell, or through the compare: the names cell, step 1, the
   decisions cell, then steps 3 to 7 as listed, in order.
 - **R3** FILES: .hql files by name beside the notebook, `["daily.hql"]`, else by full path;
-  `HIVE = None`. Hive given as text: `FILES = []`, `HIVE = """..."""`. A query that only
-  SELECTs makes a Saved table too.
+  `HIVE = None`. Hive given as text: `FILES = []`, `HIVE = """..."""`.
 - **R4** DATABASE: the database of a table the Hive names without one; else
   `DATABASE = "default"`.
 - **R5** Each dev copy is named `<table>_<its database>` in DEV, as mart_dev.team_fails_mart;
@@ -2257,9 +2248,10 @@ Load this file when the user asks to turn Hive into tables. File 16 promotes to 
   each to the first step only the user can do; `dry_run=True` sends nothing.
 - **R13** A script's last SELECT, its Final query, is a Saved table named for the batch
   (its file, of several). `"keep": False` leaves it out; `"original": "ops.x"` names its
-  outside table; `"partition": "dt"`, before it is created, partitions it. A History
-  table's `"write"`: `"append"`, `"replace_partition"` or `"new_rows"` (rows it lacks;
-  proposed here). Only as the user says.
+  outside table; `"partition": "dt"`, before it is created, partitions it.
+- **R14** A History table's `"write"`, only as the user says: `"append"`,
+  `"replace_partition"`, `"new_rows"` (rows it lacks), or `"newest_version"` with
+  `"version": "version_n"`, its Version column (each Key's highest kept); staging, view fold.
 
 ## Names for this objective, with their arguments
 
@@ -2404,7 +2396,7 @@ change to a Saved table. File 13 converts Hive, file 16 promotes to prod.
 - **R7** A `# TODO` line, such as the first line or `does_not_add_up=`, is no Decision.
 - **R8** At an upgrade, naming DEV and PROD renames nothing: each Saved table keeps its name
   and folder.
-- **R9** A change to a Saved table: its Admin statement, its Hive shown, then sent.
+- **R9** A change to a Saved table: file 25 writes its call; show its Hive, then send it.
 - **R10** "Run up to your Decisions" and "Run the rest" (new_table, references): one call
   before and after the answers, each to the user's next step; `dry_run=True` sends nothing.
 
@@ -3970,3 +3962,173 @@ GROUP BY status
 
 - [ ] **C1** Each Pivot filter's condition has its `-- Pivot filter:` line, in each block.
 - [ ] **C2** A blank item the pivot keeps is kept with `IS NULL`, as no IN list holds NULL.
+
+===== 25_change_and_clean_up_a_saved_table.txt =====
+
+# Copilot file 25: change and clean up a Saved table, maintenance and ALTER (sqlglot Composer 8.10)
+
+**Find the request in Patterns, copy the call it names, with the user's table, columns and
+values, then tick the Self-check. Add nothing the user didn't ask for.**
+
+Objective: change one of the user's own Saved tables in the warehouse, or remove what they no
+longer need from their Project, for a fresh start.
+Load this file when the user asks to drop, alter, rename, repartition, repair or remove a
+table, a column, a Partition or a Conversion.
+
+## Patterns: when the user says X, do Y
+
+| ID | The user says | Do | Copy |
+|---|---|---|---|
+| P1 | "drop this day", "drop the table" | `admin.drop_partitions`, `admin.drop_table` | W1 |
+| P2 | "rename column a to b", "make x bigint" | `admin.change_column(t, "a", name="b")` | W2 |
+| P3 | "add the new columns" | `admin.add_columns(t, query=query)` | R3 |
+| P4 | "add this day's Partition" | `admin.add_partitions(t, where=...)` | W1 |
+| P5 | "set its properties", "point it at its folder" | `admin.set_properties(t)`, `admin.set_location(t)` | R3 |
+| P6 | "move it to its own folder" | `admin.move_to_own_folder`, then `admin.check_the_copy` | R4 |
+| P7 | "rename the table" | `project.rename_table("db.old", "db.new")` | W2 |
+| P8 | "repair", "count its rows again" | `repair_partitions(t)`, `compute_statistics(t, ...)` | R3 |
+| P9 | CONCATENATE, a view, another team's table | `unchecked_hive("...")` | R6 |
+| P10 | "remove this table", "start over", "give up the batch" | a remover | R7 |
+
+## Terms
+
+- **Saved table**: a table of the user's, its **Table reference** holding `location=`; a
+  **Partition**, the rows sharing one value of a partition column.
+- **Admin statement**: a Statement that changes a Saved table's definition or deletes its
+  data, from `from sqlglot_composer import admin`; it shows what it changes before its Hive.
+- **Unchecked statement**: Hive written by hand, `unchecked_hive("...")`, sent as written.
+- **Conversion**: a batch of someone else's Hive made into the user's Saved tables.
+
+## Rules
+
+- **R1** Build the change, show it with `show_hive(change)`, then send it with
+  `run_execute(change, execute)`; a list, each in turn. A drop only when asked.
+- **R2** Every admin function refuses a table whose Table reference has no `location=`.
+- **R3** One table, one call: `admin.change_column(t, "old", name="new", type="bigint")`, a
+  type only to one holding every old value; `admin.add_columns(t, query=query)` adds what
+  its reference gained; `admin.set_properties(t)`, its purge=, compression=, properties=;
+  `admin.set_location(t)`, no Partitions; `admin.add_partitions(t, where=...)`;
+  `repair_partitions(t)`; `compute_statistics(t, partition={"dt": day})`.
+- **R4** Moving a table to its own folder is two lists, each sent in turn:
+  `admin.move_to_own_folder(t, query=query)`, then `admin.check_the_copy(t, query=query)`,
+  never a DROP before it.
+- **R5** `project.rename_table("mart.a", "mart.b")` renames the files, then gives back the
+  ALTER TABLE ... RENAME TO: send it with run_execute at once.
+- **R6** **No admin function does it: `unchecked_hive("...")`**, such as `ALTER TABLE t
+  PARTITION (dt = '2026-09-24') CONCATENATE`, or a table that isn't the user's. Hive refuses
+  TRUNCATE on a Saved table: drop its Partitions instead.
+- **R7** Removing, each from admin/remove.ipynb, one name or a list, archives in
+  admin/removed/ and sends nothing: `project.remove_table("mart_dev.a")` takes its Table
+  reference too and prints its DROP for a dev table; `project.remove_conversion("batch")`
+  takes all the batch made, for a fresh start; `project.remove_reference`,
+  `project.remove_block`, `project.remove_scheduled_run`. Never delete files by hand.
+- **R8** Asked to go a step at a time: file 14's change_a_saved_table Workflow takes any
+  change, a cell for each step.
+
+## Always: rules A1 to A11
+
+- **A1** Import each name you use, by name: `from sqlglot_composer import FROM, SELECT,
+  statement`, never `import *`. Write only Toolbox names this file or the user's code shows:
+  there is no COUNT, SUM, AND, CASE or ALIAS function.
+- **A2** One `statement(...)`, its Clause functions in SQL order: a write's INSERT_OVERWRITE
+  or INSERT_INTO first, then SELECT or SELECT_DISTINCT, FROM, the joins, WHERE, GROUP_BY,
+  HAVING, ORDER_BY, LIMIT.
+- **A3** Name every calculation with AS: `AS(count_rows(), "runs")`; a plain column needs
+  none. `+ - * /` work on Columns; comparisons are A4's.
+- **A4** Write each Condition with a function, never Python's ==, <, >, and, or, not on a
+  Column: equals, not_equals, more_than, less_than, at_least, at_most, between, is_in,
+  is_not_in, is_null, is_not_null, all_of, any_of. WHERE(a, b) keeps rows where both hold.
+- **A5** **Bound every read of a partitioned table** with a value for one of its partition
+  columns, such as `equals(t.dt, "2026-09-24")`, `between(...)`, `is_in(...)` or
+  `last_n_days(t.dt, 7)`: in WHERE for FROM, JOIN and CROSS_JOIN; inside ON= for LEFT_JOIN,
+  SEMI_JOIN and ANTI_JOIN; for FULL_JOIN, in a Derived table it reads. Matching it to another
+  table's column bounds nothing. A table with no partitions needs no bound.
+- **A6** Give every ORDER_BY a LIMIT.
+- **A7** Run a read with `run_query(s, query)` and a write with `run_execute(s, execute)`,
+  after `from warehouse import query, execute`. Never call query or execute yourself.
+- **A8** Add an opt-out, such as `reads_all_partitions=True`, only when the user asks for
+  what it allows, and say why in a comment.
+- **A9** Reach a column as `table.column`, from the user's Table reference:
+  `from references.ops__job_runs import job_runs`, then `job_runs.dt`.
+- **A10** If this file doesn't cover the request, say so and name the file to load in a new
+  chat: 01 the Project, 02 Table references, 03 a Statement, 04 joins, 05 windows and
+  subtotals, 06 saving a table, 07 converting Hive, 08 checks, 09 a refusal, 10 labels and
+  Hive by hand, 13 convert, 14 new tables and upkeep, 16 promote, 17 Run values and seeds, 18
+  a Scheduled run, 19 a Metric request; an Excel workbook, 15 with 11 and 12.
+- **A11** Read each Derived table once; SELECT in it only what is read after; filter and
+  group before joining; fix rows a join repeats by its whole Key or a total first, not
+  SELECT_DISTINCT.
+
+## Names for this objective, with their arguments
+
+- admin.drop_table(t)
+- admin.drop_partitions(t, *, where)
+- admin.add_partitions(t, *, where, location=None)
+- admin.add_columns(t, *, query=None)
+- admin.change_column(t, column, *, name=None, type=None)
+- admin.set_properties(t)
+- admin.set_location(t)
+- admin.move_to_own_folder(t, *, query=None)
+- admin.check_the_copy(t, *, query=None)
+- project.rename_table(old, new)
+- project.remove_table(name)
+- project.remove_conversion(name)
+- unchecked_hive(text)
+- repair_partitions(t)
+- compute_statistics(t, partition=None, columns=False)
+- run_execute(s, execute=None)
+- show_hive(*statements)
+
+## Worked patterns
+
+### W1: drop the first three days of September, and add the 26th's Partition
+
+```python
+from sqlglot_composer import admin, between, equals, run_execute, show_hive
+from warehouse import execute
+from references.mart__job_day_events import job_day_events
+
+changes = [
+    admin.drop_partitions(job_day_events,
+                          where=between(job_day_events.dt, "2026-09-01", "2026-09-03")),
+    admin.add_partitions(job_day_events, where=equals(job_day_events.dt, "2026-09-26")),
+]
+for change in changes:
+    show_hive(change)
+# Read each before the lines below send them; a drop can't be undone.
+for change in changes:
+    run_execute(change, execute)
+```
+
+### W2: rename column note to note_text, then table job_hours to job_team_hours
+
+```python
+from sqlglot_composer import admin, project, run_execute, show_hive
+from warehouse import execute
+from references.mart__job_notes import job_notes
+
+change = admin.change_column(job_notes, "note", name="note_text")
+show_hive(change)
+run_execute(change, execute)
+
+rename = project.rename_table("mart.job_hours", "mart.job_team_hours")
+show_hive(rename)
+run_execute(rename, execute)
+```
+
+## Steps
+
+1. **Find.** Match each part of the request to a Patterns row. Then step 2.
+2. **Copy.** Write the call it names with the user's table and values. Then step 3.
+3. **Check.** Tick each Self-check line; fix any that fails, then reply as Output says.
+
+## Output
+
+One ```python block the user can paste into a notebook cell, then a few plain sentences:
+what can't be undone, and the check to run first.
+
+## Self-check
+
+- [ ] **C1** Each change is an admin function's where one does it; else unchecked_hive.
+- [ ] **C2** Each is shown with show_hive, then sent with run_execute; a drop only if asked.
+- [ ] **C3** Removing is a remover's call, never files deleted by hand.

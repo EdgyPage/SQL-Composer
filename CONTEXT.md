@@ -121,10 +121,14 @@ _Avoid_: manifest, inventory, index
 A one-time change to a Project's files - starting a Project, creating or removing a Table
 folder, a Building block or a Scheduled run, adding Table references, renaming a Saved table,
 upgrading the Project, converting Hive,
-comparing a Conversion's tables, promoting tables and archiving a Conversion folder - run from
+comparing a Conversion's tables, promoting tables and removing a Conversion - run from
 the admin folder or a Workflow's notebook, and recorded in the Admin log. One that takes a name
-takes a list of names too, each done in turn. Where an Admin statement changes the warehouse, a
-Project action changes only files. The user makes only the Project's folder and the copy of the
+takes a list of names too, each done in turn. Removing archives, never deletes: a Saved table
+goes with its Table reference, and a Conversion with what it made, each kept while something
+else reads it, and the name leaves every Workflow notebook. One that refuses writes nothing,
+putting back each file it wrote before it stopped. Where an Admin statement changes the
+warehouse, a Project action changes only files: removing a table created in the Dev Database
+prints its Admin statement's Hive, for the user to send. The user makes only the Project's folder and the copy of the
 Toolbox in it; a Project action makes every other file, for the user to fill in. Renaming a
 Saved table is the one that gives back an Admin statement too: it renames the files, then the
 user sends the ALTER TABLE ... RENAME TO it gives.
@@ -177,6 +181,10 @@ Table or its PivotTable.
 Each gets its Table folder, whose notebook's Statement gives the same rows, its Table
 reference, and a checklist of what only the user can decide. What no Toolbox function writes yet is left as Unchecked
 pieces, and each risk the original took is marked `# CONVERSION:` for the user to decide.
+A table the scripts write, then read, then write again keeps as its logic the write its
+readers saw; each write after it is noted as the state the next run reads. Removing a
+Conversion archives its Conversion folder with each Table folder and Table reference it made,
+for a fresh start.
 _Avoid_: migration, port, translation, import, upgrade
 
 **Original**:

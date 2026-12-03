@@ -119,6 +119,7 @@ says the type of each value it makes in a comment, such as <code># -&gt; Stateme
 <li data-for="find_what_changed_a_column"><a href="#find_what_changed_a_column">32. Find what changed a column</a></li>
 <li data-for="convert_an_excel_workbook"><a href="#convert_an_excel_workbook">33. Convert an Excel workbook</a></li>
 <li data-for="load_a_history_tables_past_days"><a href="#load_a_history_tables_past_days">34. Load a History table&#x27;s past days</a></li>
+<li data-for="change_and_clean_up_a_saved_table"><a href="#change_and_clean_up_a_saved_table">35. Change and clean up a Saved table</a></li>
 </ul>
 </div>
 </nav>
@@ -5943,7 +5944,7 @@ Made by export_lineage on 2026-09-25 09:00, from your scripts at commit 1a2b3c4,
 <h4>Goal</h4>
 <p>Keep your Project&#x27;s files and its tables in step as they change. A Project is your folder of scripts at work, in the Toolbox&#x27;s fixed layout, and a Project action is a one-time change to its files, such as <code>project.new_table</code>. The registry is the Project&#x27;s list of every Table folder, Table reference, Building block and Conversion folder a Project action made: <code>project.check()</code> says what it gets wrong, and <code>project.register</code> adopts a file made by hand. A Table reference is the file that describes one table; a Table folder holds everything about one Saved table, a table your Statements write; a Building block is a piece of your own code reused across notebooks. The Reference sheet lists every column of every table in one CSV file. admin/check_references.ipynb compares each Table reference with its table in the warehouse. The <code>project.remove_*</code> actions archive what you no longer need, deleting nothing. And the Levels, the three tiers of your own files, say which of your files may import which.</p>
 <h4>When you&#x27;d use it</h4>
-<ul><li>If you copy in a file by hand, such as a colleague&#x27;s Table reference, run <code>project.check()</code> and adopt it with <code>project.register</code> (steps 3 and 4).</li><li>If you move or delete a file by hand, run <code>project.check()</code>: it says the call that mends the registry.</li><li>If you look for a column and don&#x27;t know which table has it, or someone new asks what the Project&#x27;s tables hold, read the Reference sheet (steps 6 and 7).</li><li>If a table&#x27;s owners say it changed, or on a schedule, say every Monday, check each Table reference against its table (steps 8 and 9): a table goes on changing after its Table reference is written, and a Table reference out of date lets through Statements the warehouse then refuses.</li><li>If a Saved table, a Table reference or a Building block is no longer needed, archive it (step 10).</li></ul>
+<ul><li>If you copy in a file by hand, such as a colleague&#x27;s Table reference, run <code>project.check()</code> and adopt it with <code>project.register</code> (steps 3 and 4).</li><li>If you move or delete a file by hand, run <code>project.check()</code>: it says the call that mends the registry.</li><li>If you look for a column and don&#x27;t know which table has it, or someone new asks what the Project&#x27;s tables hold, read the Reference sheet (steps 6 and 7).</li><li>If a table&#x27;s owners say it changed, or on a schedule, say every Monday, check each Table reference against its table (steps 8 and 9): a table goes on changing after its Table reference is written, and a Table reference out of date lets through Statements the warehouse then refuses.</li><li>If a Saved table, a Table reference, a Building block, a Scheduled run or a Conversion is no longer needed, archive it (step 10), and drop a table you created (step 11).</li></ul>
 <h4>Steps</h4>
 <h5>1. Set up the Project the last how-to left</h5>
 <p>Goal: a Project with Table references, a Building block and a Saved table to keep in order.</p>
@@ -6602,7 +6603,7 @@ Notes:
 <ul><li>If the check lists a Note, add the line it gives if you want the column; your Statements stay right either way.</li><li>If the check lists a Problem, write the line it gives into the Table reference, then refresh the table&#x27;s rows in the Reference sheet.</li></ul>
 <p>Done when the check lists the Note about owner. Then step 10.</p>
 <h5>10. Archive what you no longer need</h5>
-<p>Goal: a Table folder and its Table reference moved to admin/removed/, nothing deleted. Say you made a Table folder for mart.job_minutes, and then found mart.daily_job_runs holds its numbers already:</p>
+<p>Goal: a Table folder and its Table reference moved to admin/removed/, nothing deleted. Say you made a Table folder for mart.job_minutes, each job&#x27;s minutes a day, and then found that mart.alerts_per_severity&#x27;s notebook could give them as well, so you no longer need it:</p>
 <pre class="python">project.new_table(&quot;mart.job_minutes&quot;)</pre>
 <p class="label">Python shows</p><pre class="output">Made tables/mart__job_minutes/: mart__job_minutes.ipynb and lineage/, from
 admin/templates/saved_table.py.
@@ -6758,12 +6759,15 @@ Each Admin statement, Unchecked statement, Statement holding an Unchecked expres
 <p class="note">It writes <code>admin/removed/20260925-090000-mart__job_minutes.py</code> too, line for line the same as <code>references/mart__job_minutes.py</code> above.</p>
 <p class="note">It writes <code>admin/registry.csv</code> too.</p>
 <p class="note">It writes <code>admin/removed/20260925-090000-mart__job_minutes/mart__job_minutes.ipynb</code> too.</p>
-<p>It keeps the Table reference, naming what reads it, while another table&#x27;s logic or a Building block still does. <code>project.remove_block</code> archives a Building block the same way, from admin/remove.ipynb, and refuses while a Table notebook or another Building block imports it, naming each.</p>
+<p>references/mart.py, mart&#x27;s Database module, stays, as mart.alerts_per_severity is still in the Database mart: a Database module goes, as Common mistakes below shows, only once no Table reference names its Database. Each remover also:</p>
+<ul><li>keeps a Table reference that another table&#x27;s logic or a Building block still reads, and names what reads it;</li><li>takes the name out of each Workflow notebook&#x27;s names cell, the cell near its top that holds its inputs, and its decisions cell, so <code>project.check()</code> names nothing removed: reload a Workflow notebook open in Jupyter before you save it, or its old cells put the name back;</li><li>prints, for a table created in your Dev Database, the Hive of the <code>admin.drop_table</code> that drops it from the warehouse, step 11&#x27;s Admin statement, since removing changes only files.</li></ul>
+<p>The other removers, each in admin/remove.ipynb: <code>project.remove_reference</code> archives a Table reference with no Table folder, <code>project.remove_block</code> a Building block, refusing while a Table notebook or another Building block imports it, <code>project.remove_scheduled_run</code> a Scheduled run, and <code>project.remove_conversion</code> a Conversion you gave up, with every Table folder and Table reference it made, as Giving up a batch, in <a href="#convert_someone_elses_hive">Convert someone else&#x27;s Hive</a>, shows. Each takes one name or a list of names.</p>
+<p>A Project action that refuses writes nothing: one that stops partway, such as <code>project.convert</code> or <code>project.write_decisions</code> refusing a table after writing another&#x27;s files, puts back each file as it was, so a refusal leaves nothing to tidy up. <code>project.check()</code> names any file left over all the same, such as one copied in by hand, with the call that registers it and the one that removes it.</p>
 <p>Done when both are moved to admin/removed/. Then step 11.</p>
 <h5>11. Drop a table you created, with an Admin statement</h5>
-<p>Goal: a table you created gone from the warehouse, once you mean it. Nothing is deleted, and nothing in the warehouse changes: a table you created stays there until you drop it with an Admin statement, a Statement that changes one of your Saved tables in the warehouse, such as dropping it. The admin module makes them; import it by name, since the star import leaves it out:</p>
+<p>Goal: a table you created gone from the warehouse, once you mean it. Removing changes only your Project&#x27;s files: a table you created stays in the warehouse until you drop it with an Admin statement, a Statement that changes a Saved table&#x27;s definition in the warehouse or deletes its data, such as dropping it. The admin module makes them; import it by name, since the star import leaves it out:</p>
 <pre class="python">from sqlglot_composer import admin</pre>
-<p><code>admin.drop_table(...)</code> gives the one that drops a table, which you send with <code>run_execute(..., execute)</code>, as admin/workflows/change_a_saved_table/change_a_saved_table.ipynb does. <code>help(admin)</code> lists every Admin statement.</p>
+<p><code>admin.drop_table</code>, given a table&#x27;s Table reference, gives the one that drops it, which you send with <code>run_execute</code>: that way the Admin log keeps it. Import the table&#x27;s Table reference before you remove it, so it is there to drop; or paste the Hive the remover printed where you run Hive, such as Hue or Beeline. admin/workflows/change_a_saved_table/change_a_saved_table.ipynb takes any Admin statement through, step by step, and <code>help(admin)</code> lists them: <a href="#change_and_clean_up_a_saved_table">Change and clean up a Saved table</a> shows each.</p>
 <p>Done when <code>from sqlglot_composer import admin</code> runs; this page drops nothing, since mart.job_minutes was never created. Then check it worked, below.</p>
 <h4>Check it worked</h4>
 <p>The registry lists the archived table and reference as removed, and <code>project.check()</code> finds nothing amiss:</p>
@@ -6942,7 +6946,7 @@ Each Admin statement, Unchecked statement, Statement holding an Unchecked expres
 <h5>Editing the Reference sheet by hand</h5>
 <p>Each refresh writes the sheet again from the Table references, so a change typed into the CSV file is gone the next time. Write a description in the Table reference&#x27;s <code>descriptions={...}</code>, and an Alias below its Table(...) call, then refresh: the file is where it lives, and the sheet only shows it.</p>
 <h4>Next</h4>
-<ul><li>Start the Intermediate how-tos, from the Intermediate Example project, such as <a href="#rewrite_some_partitions">Rewrite some partitions</a>.</li><li>A History table&#x27;s past days, and the warning <code>project.check(query=query)</code> gives while one is missing: <a href="#load_a_history_tables_past_days">Load a History table&#x27;s past days</a>.</li><li>Move a Saved table that shares its folder: <a href="#move_a_saved_table_to_its_own_folder">Move a Saved table to its own folder</a>.</li><li>The gallery&#x27;s <a href="examples.html#check_table_reference"><code>check_table_reference</code></a> and <a href="examples.html#check_key"><code>check_key</code></a> entries.</li></ul>
+<ul><li>Start the Intermediate how-tos, from the Intermediate Example project, such as <a href="#rewrite_some_partitions">Rewrite some partitions</a>.</li><li>A History table&#x27;s past days, and the warning <code>project.check(query=query)</code> gives while one is missing: <a href="#load_a_history_tables_past_days">Load a History table&#x27;s past days</a>.</li><li>Move a Saved table that shares its folder: <a href="#move_a_saved_table_to_its_own_folder">Move a Saved table to its own folder</a>.</li><li>Change a Saved table, or start again without one: <a href="#change_and_clean_up_a_saved_table">Change and clean up a Saved table</a>.</li><li>The gallery&#x27;s <a href="examples.html#check_table_reference"><code>check_table_reference</code></a> and <a href="examples.html#check_key"><code>check_key</code></a> entries.</li></ul>
 <p class="names">Toolbox names used: <code>check_table_reference</code>, <code>project.start</code>, <code>project.new_table</code>, <code>project.remove_table</code>, <code>project.new_block</code>, <code>project.add_references</code>, <code>project.register</code>, <code>project.check</code>, <code>project.refresh_reference_sheet</code></p>
 </section>
 <section class="entry" id="convert_someone_elses_hive">
@@ -6987,7 +6991,7 @@ Each Admin statement, Unchecked statement, Statement holding an Unchecked expres
 <h4>Goal</h4>
 <p>Turn scripts of Hive someone else wrote, with their temporary tables, their FROMs with several INSERTs, their incremental INSERTs and their Script tags, into your own code. Hive is the SQL your warehouse runs. You end with a Saved table, a real table your own Statements write, in your Dev Database for each table the scripts write; your Dev Database is the database where you may create and write tables of your own. Each Saved table&#x27;s notebook builds the same query from the Toolbox&#x27;s functions, is compared with the table it copies, its original, and is then promoted to your Prod Database, the database others read your finished tables from. That is a Conversion, and the convert Workflow, an ordered list of steps in a notebook of its own, takes you through it, step by step. What no Toolbox function writes yet stays Hive, at the smallest size it can, so you get the rest converted rather than none of it.</p>
 <h4>When you&#x27;d use it</h4>
-<ul><li>If you inherit Hive that works but that you can&#x27;t maintain, such as a nightly job another team wrote or a folder of scripts that has grown for years, convert it as the steps below do. Converted, the Guards check it, Lineage traces it, and you change it in one place, dev, before promoting it.</li><li>If one script writes a table another reads, convert both in one batch, as step 3 does.</li><li>If a Script tag stands for a day that changes each run, such as the latest day a table holds, answer it with a Run value, the value a function of yours gives at each write, as step 8 does.</li><li>If a History table, which each write adds to, has years of rows you don&#x27;t need, limit its Seed, the one copy of the original&#x27;s past rows before its first write, as step 6 does. <a href="#load_a_history_tables_past_days">Load a History table&#x27;s past days</a> shows the Seed of a table with no original.</li><li>If several tables share an answer, such as accepting each one&#x27;s proposed Key, give it once under &quot;all_tables&quot;, as step 6 does.</li><li>If the scripts are simple and read none of each other&#x27;s tables, convert each as a batch of its own, as One batch per script, below, says.</li><li>If a long script ends in a SELECT whose rows something else stores, its Final query, keep it, leave it out or name the table it is stored in, as A long script ending in a Final query, below, says.</li><li>If your Database settings aren&#x27;t filled in yet, do <a href="#set_your_database_settings">Set your Database settings</a> first: each table is placed under DEV&#x27;s &quot;location_root&quot;, so its folder is no Decision.</li><li>If you have no Project yet, do <a href="#start_a_project">Start a Project</a> first.</li><li>If you have not yet written a Saved table of your own, read <a href="#save_a_table">Save a table</a> first.</li></ul>
+<ul><li>If you inherit Hive that works but that you can&#x27;t maintain, such as a nightly job another team wrote or a folder of scripts that has grown for years, convert it as the steps below do. Converted, the Guards check it, Lineage traces it, and you change it in one place, dev, before promoting it.</li><li>If one script writes a table another reads, convert both in one batch, as step 3 does.</li><li>If a Script tag stands for a day that changes each run, such as the latest day a table holds, answer it with a Run value, the value a function of yours gives at each write, as step 8 does.</li><li>If a History table, which each write adds to, has years of rows you don&#x27;t need, limit its Seed, the one copy of the original&#x27;s past rows before its first write, as step 6 does. <a href="#load_a_history_tables_past_days">Load a History table&#x27;s past days</a> shows the Seed of a table with no original.</li><li>If several tables share an answer, such as accepting each one&#x27;s proposed Key, give it once under &quot;all_tables&quot;, as step 6 does.</li><li>If the scripts are simple and read none of each other&#x27;s tables, convert each as a batch of its own, as One batch per script, below, says.</li><li>If a long script ends in a SELECT whose rows something else stores, its Final query, keep it, leave it out or name the table it is stored in, as A long script ending in a Final query, below, says.</li><li>If a script keeps the newest version of each row, with a staging table and a view filled again for the next run, convert it as it is, as A script that keeps the newest version of each row, below, does: nothing in it is a loop.</li><li>If you give up a batch, archive it with what it made, as Giving up a batch, below, does, so <code>project.check()</code> names none of it.</li><li>If your Database settings aren&#x27;t filled in yet, do <a href="#set_your_database_settings">Set your Database settings</a> first: each table is placed under DEV&#x27;s &quot;location_root&quot;, so its folder is no Decision.</li><li>If you have no Project yet, do <a href="#start_a_project">Start a Project</a> first.</li><li>If you have not yet written a Saved table of your own, read <a href="#save_a_table">Save a table</a> first.</li></ul>
 <h4>Steps</h4>
 <h5>1. Start from the Project the story leaves</h5>
 <p>Goal: a Project to convert into. A Project is your folder of scripts at work, in the Toolbox&#x27;s fixed layout. Work in your own Project. This page uses a copy of the Starter Example project, which the download&#x27;s Example projects page shows file by file, made in the folder the page runs in by <code>example_project(&quot;starter&quot;)</code>, a line you leave out in your own Project. It is much like the one the how-tos before this one build, and its Dev Database, DEV&#x27;s &quot;database&quot; in admin/databases.py, is mart (yours is any database you own, such as mart_dev). Fill in DEV&#x27;s &quot;location_root&quot;, the folder its tables&#x27; files go under, as <a href="#set_your_database_settings">Set your Database settings</a> shows; this page stands in for your edit:</p>
@@ -8452,6 +8456,96 @@ SEED = {&quot;months&quot;: 1}  # proposed: dt holds dates in ops.job_runs</pre>
 <p>The answer writes <code>partitioned_by=[&quot;dt&quot;]</code> into its Table reference and moves dt last in its columns, where Hive keeps a partition column, so its write() fills each Partition from its rows and the Warning goes. Its write() then matches dt with a plain =, so Hive can read only the Partitions the rows land in, by its dynamic partition pruning, unless it makes the join a map join, which it does when the rows held are few enough to keep in memory: those few are then read whole. The Plan of its write(), sent at work, shows the pruning as a Dynamic Partitioning Event Operator on dt: <a href="#keep_reads_and_joins_fast">Keep reads and joins fast</a> shows how to get a Plan and read it. A row whose dt is NULL never matches with =, so each write adds it again. Its SEED is proposed again from the Partition, <code>{&quot;months&quot;: 1}</code>, the last month, as for any History table, from a partition column holding dates, whatever its name, in a table it reads, or in its Original once you name one; a SEED you answered is kept. Its query reads a day typed into it, &#x27;2026-09-24&#x27;, not today. So with an Original partitioned by dt, that month&#x27;s Seed copies the Original&#x27;s last month by dt. With no Original, it loads nothing, and the write step&#x27;s report says &quot;no Seed: its write reads no today&quot;: running the write as of each past day would write that same day each time, and its first write loads it.</p>
 <p>A day typed into a script stays as typed: each write reads that same day, and a window such as <code>BETWEEN &#x27;2026-09-22&#x27; AND &#x27;2026-09-24&#x27;</code> stays that window, run after run. Nothing warns of it, as a day meant to stay looks like one meant to move. To make it move, change the table&#x27;s logic, in its Table notebook, where the day is, here equals(r.dt, &quot;2026-09-24&quot;), r being ops.job_runs as the staging query&#x27;s FROM names it: in its place, last_n_days(r.dt, 1) reads the day before the day it is written, and last_n_days(r.dt, 3) the three days before, once you add last_n_days to the logic cell&#x27;s import from sqlglot_composer: pick the one that reads the days the script read on the day it ran at work. Or <code>run_value(...)</code> puts in the day a function of yours gives each time, as &quot;Run values, in full&quot; above shows. Or, before you convert, put a Script tag in the script in place of the day, its quotes too, <code>r.dt = &lt;PARM=&quot;RUN_DAY&quot;/&gt;</code>, as step 2&#x27;s daily.hql has it, and answer it with a Run value, as step 8 does.</p>
 <p>Answering &quot;original&quot; with a table partitioned by columns the query gives proposes them, in its order, marked <code># proposed</code>: a proposal made, which blocks nothing. A partitioned Original lists its partition columns last, and so does the dev table then, so its columns come in its order and &quot;original&quot; is accepted. <code>&quot;partition&quot;: &quot;proposed&quot;</code> accepts the proposal, whether &quot;original&quot; is answered in the same cell or in an earlier run of the step, and an answer of your own is kept when you name an Original. With an Original, pick the Partition it has, or none where it has none, as ops_reports.job_fails above has none: any other moves the dev table&#x27;s columns out of the Original&#x27;s order, which its Seed copies by place, so it is refused, whether &quot;original&quot; is in the same cell or was answered before.</p>
+<h5>A script that keeps the newest version of each row</h5>
+<p>Some scripts keep, for each Key, only the newest version of a row, by a column whose higher value marks a newer one, such as version_n: a staging table gets the new rows, a view takes the highest version of each Key from the staging table and the main table, the main table overwrites its Partition from the view and itself, then the staging table and the view are filled again from the main table, for the next run. Here that column is ops.job_runs&#x27;s run_id, so mart&#x27;s copy keeps each job&#x27;s latest run of a day:</p>
+<p class="label">The file <code>admin/workflows/convert/latest_runs.hql</code>, after you save it</p>
+<pre class="file">CREATE TABLE IF NOT EXISTS ops_reports.latest_runs (job_id BIGINT, run_id BIGINT,
+  status STRING) PARTITIONED BY (dt STRING) STORED AS ORC;
+CREATE TABLE IF NOT EXISTS ops_reports.latest_staging (job_id BIGINT, run_id BIGINT,
+  status STRING) STORED AS ORC;
+INSERT OVERWRITE TABLE ops_reports.latest_staging
+SELECT r.job_id, r.run_id, r.status FROM ops.job_runs r WHERE r.dt = &#x27;2026-09-24&#x27;;
+DROP VIEW IF EXISTS ops_reports.latest_snapshot;
+CREATE VIEW ops_reports.latest_snapshot AS
+SELECT u.job_id, MAX(u.run_id) AS run_id FROM (
+  SELECT s.job_id, s.run_id FROM ops_reports.latest_staging s
+  UNION ALL
+  SELECT h.job_id, h.run_id FROM ops_reports.latest_runs h WHERE h.dt = &#x27;2026-09-24&#x27;) u
+GROUP BY u.job_id;
+INSERT OVERWRITE TABLE ops_reports.latest_runs PARTITION (dt = &#x27;2026-09-24&#x27;)
+SELECT u.job_id, u.run_id, u.status FROM (
+  SELECT s.job_id, s.run_id, s.status FROM ops_reports.latest_staging s
+  UNION ALL
+  SELECT h.job_id, h.run_id, h.status FROM ops_reports.latest_runs h
+  WHERE h.dt = &#x27;2026-09-24&#x27;) u
+JOIN ops_reports.latest_snapshot n ON u.job_id = n.job_id AND u.run_id = n.run_id;
+INSERT OVERWRITE TABLE ops_reports.latest_staging
+SELECT h.job_id, h.run_id, h.status FROM ops_reports.latest_runs h
+WHERE h.dt = &#x27;2026-09-24&#x27;;
+DROP VIEW IF EXISTS ops_reports.latest_snapshot;
+CREATE VIEW ops_reports.latest_snapshot AS
+SELECT h.job_id, MAX(h.run_id) AS run_id FROM ops_reports.latest_runs h
+GROUP BY h.job_id;</pre>
+<pre class="python">os.chdir(&quot;admin/workflows/convert&quot;)
+print(project.convert(&quot;latest_runs&quot;, files=[&quot;latest_runs.hql&quot;], query=query,
+                      database=&quot;ops&quot;))</pre>
+<p class="label">Python prints</p><pre class="output">Converted latest_runs: 1 script, 9 statements, into 1 Saved table in mart: mart.latest_runs_ops_reports.
+Folded ops_reports.latest_snapshot and ops_reports.latest_staging, each a staging table, a Derived table in the tables that read it: batch.md says where.
+admin/workflows/convert/latest_runs/batch.md lists each statement, in the order they run, and what it became.
+Next: answer each table&#x27;s open Decisions in the decisions cell of admin/workflows/convert/convert.ipynb, then run its next steps: write the answers in, create each table in dev, write each, each History table&#x27;s Seed first, and compare each with its original.
+Paste this over the DECISIONS = ... line of admin/workflows/convert/convert.ipynb, latest_runs&#x27;s decisions cell, or over a DECISIONS you pasted before (each answer written into a Table reference already is kept), then fill in each &lt;FILL IN&gt; and check each guessed type:
+
+DECISIONS = {
+    &quot;mart.latest_runs_ops_reports&quot;: {
+        &quot;kind&quot;: &quot;history&quot;,  # proposed, as its INSERT OVERWRITE replaces each Partition it writes, keeping the others: keep it to accept it, or answer &quot;rebuilt&quot;
+        &quot;seed&quot;: &quot;&lt;FILL IN&gt;&quot;,  # nothing proposed, as the Partitions of ops_reports.latest_runs couldn&#x27;t be read through your query: by partition column, such as {&quot;dt&quot;: {&quot;from&quot;: &quot;2026-09-01&quot;}}, or {} for every Partition; none for a &quot;rebuilt&quot; kind
+    },
+}</pre>
+<p class="label">It writes 12 files</p>
+<pre class="file">admin/admin_log.md
+admin/lineage/lineage_state.csv
+admin/registry.csv
+admin/workflows/convert/latest_runs/batch.md
+admin/workflows/convert/latest_runs/written.json
+references/mart.py
+references/mart__latest_runs_ops_reports.py
+tables/mart__latest_runs_ops_reports/conversion/checklist.md
+tables/mart__latest_runs_ops_reports/conversion/in_dev.hql
+tables/mart__latest_runs_ops_reports/conversion/scan.md
+tables/mart__latest_runs_ops_reports/conversion/statement.hql
+tables/mart__latest_runs_ops_reports/mart__latest_runs_ops_reports.ipynb</pre>
+<pre class="python">os.chdir(&quot;../../..&quot;)</pre>
+<p>Each table here reads another that reads it, and still nothing goes round in a loop, which convert would refuse. The main table reads its own rows, a Self-read: a write reads the rows its table held before that write, so a table never waits on itself. The staging table and the view are each written, read, then written again. Convert keeps, as each one&#x27;s logic, the write its readers saw: the load of the day&#x27;s runs, and the view&#x27;s MAX over both. The fills from the main table after that only leave the state the next run reads. Both are proposed folded, as Staging tables, tables only another table in the batch reads: a folded one has no table of its own, as its query goes inside the query that reads it. So the main table&#x27;s query is the day&#x27;s runs alone, and its write is proposed a Newest-version write: for each Key, it keeps the row with the highest Version column, of the new rows and the rows held in the Partitions they land in, a tie going to the new row:</p>
+<pre class="python">reference = Path(&quot;references/mart__latest_runs_ops_reports.py&quot;)
+for line in reference.read_text(encoding=&quot;utf-8&quot;).splitlines():
+    if line.startswith((&quot;    key=&quot;, &quot;WRITE = &quot;, &quot;VERSION = &quot;)):
+        print(line)</pre>
+<p class="label">Python prints</p><pre class="output">    key=[&quot;job_id&quot;, &quot;dt&quot;],  # proposed from its query; if it is wrong, answer &quot;key&quot; in the decisions cell
+WRITE = &quot;newest_version&quot;  # proposed newest_version: its write keeps, of its new rows and the rows it holds, the row with the highest run_id for each job_id, by a join to MAX(run_id)
+VERSION = &quot;run_id&quot;  # proposed run_id: its write kept the highest run_id for each Key</pre>
+<p>So what the staging table and the view did is one write, and the main table, holding each Key&#x27;s newest row, is itself the state the next run reads: the fills for the next run leave nothing to write. Kept, as <code>STAGING = {&quot;ops_reports.latest_staging&quot;: &quot;keep&quot;}</code> in the names cell keeps it, the staging table is a Saved table of its own, and batch.md and its checklist note its fill as the state the next run reads, with its Hive. The write&#x27;s two Decisions are answered as any other, <code>{&quot;write&quot;: &quot;newest_version&quot;, &quot;version&quot;: &quot;run_id&quot;}</code>, or accepted with <code>&quot;write&quot;: &quot;proposed&quot;</code>, which keeps the VERSION proposed with it. A Version column may be of any type Hive orders but an array, a map or a struct; a string one is warned of, as &#x27;10&#x27; sorts before &#x27;9&#x27;. Each write reads and replaces only the Partitions its new rows land in: where a newer row of a job lands in another day&#x27;s Partition, the older one stays in its own.</p>
+<h5>Giving up a batch</h5>
+<p>A batch you won&#x27;t finish, such as one whose scripts you will convert again another way, is archived whole by <code>project.remove_conversion</code>, run from admin/remove.ipynb with the batch&#x27;s name, the NAME you gave convert. It moves the batch&#x27;s Conversion folder, its index in the convert Workflow&#x27;s folder, to admin/removed/, with every Table folder and Table reference the batch made, and each Table reference convert added for a table the batch reads, keeping and naming any that something outside the batch reads. It takes the batch&#x27;s names out of each Workflow notebook, so <code>project.check()</code> names none of it, and prints the DROP TABLE Hive for each table it created in your Dev Database, for you to send: removing sends nothing. Here latest_runs, whose table this page never created, so there is no DROP to print; and ops.job_runs&#x27;s Table reference stays, as the Project held it before this batch:</p>
+<pre class="python">print(project.remove_conversion(&quot;latest_runs&quot;))  # the time it ran, as yyyymmdd-hhmmss</pre>
+<p class="label">Python prints</p><pre class="output">Moved admin/workflows/convert/latest_runs/ to admin/removed/20260925-090000-latest_runs/.
+Moved tables/mart__latest_runs_ops_reports/ to admin/removed/20260925-090000-mart__latest_runs_ops_reports/.
+Moved references/mart__latest_runs_ops_reports.py to admin/removed/20260925-090000-mart__latest_runs_ops_reports.py.
+Wrote references/mart.py: from references import mart gives mart.alerted_runs_ops_reports, mart.alerts_by_severity_ops_reports, mart.alerts_per_job, mart.alerts_per_severity, mart.daily_job_runs, mart.fail_history, mart.job_fails and mart.team_day.
+Restart the kernel of a notebook that imported references, to see a table added since.</pre>
+<p class="label">It writes 12 files</p>
+<pre class="file">admin/admin_log.md
+admin/lineage/lineage_state.csv
+admin/registry.csv
+admin/removed/20260925-090000-latest_runs/batch.md
+admin/removed/20260925-090000-latest_runs/written.json
+admin/removed/20260925-090000-mart__latest_runs_ops_reports.py
+admin/removed/20260925-090000-mart__latest_runs_ops_reports/conversion/checklist.md
+admin/removed/20260925-090000-mart__latest_runs_ops_reports/conversion/in_dev.hql
+admin/removed/20260925-090000-mart__latest_runs_ops_reports/conversion/scan.md
+admin/removed/20260925-090000-mart__latest_runs_ops_reports/conversion/statement.hql
+admin/removed/20260925-090000-mart__latest_runs_ops_reports/mart__latest_runs_ops_reports.ipynb
+references/mart.py</pre>
+<p>Each file is moved, never deleted, so the batch can be put back by hand; admin/removed/ is yours to empty. Only references/mart.py, the Database module that imports the Table references, is written again, without the table. To convert the scripts again, convert them as a new batch, or under the same name once this one is removed.</p>
 <h4>Check it worked</h4>
 <p>Before you go on, check that:</p>
 <ul><li>RUN_DAY&#x27;s line in TAGS, in references/mart__alerts_by_severity_ops_reports.py, names run_day, and the Hive <code>show_hive</code> shows holds the day it gave;</li><li>each Seed&#x27;s Hive, step 11&#x27;s, ends with the WHERE its &quot;seed&quot; answer gave, here <code>WHERE dt &gt;= &#x27;2026-09-01&#x27;</code>;</li><li>each table&#x27;s conversion/compare.md says &quot;Passed:&quot;, or you have read the warning at its top and checked that table&#x27;s rows yourself;</li><li><code>project.check()</code> names no step of the batch;</li><li>the batch is in admin/workflows/convert/finished/;</li><li>if a script ends in a Final query, its table&#x27;s Table reference has its KIND and WRITE lines, you named its Original if its rows are stored in one, and its partitioned_by= names the Partition you picked or accepted, so its write() gives no Warning;</li><li>the promote Workflow has written each table in prod.</li></ul>
@@ -8469,12 +8563,12 @@ SEED = {&quot;months&quot;: 1}  # proposed: dt holds dates in ops.job_runs</pre>
 <h5>Writing the function&#x27;s name with brackets</h5>
 <p>Answer a tag with the function itself, <code>run_day</code>, never <code>run_day()</code>: with brackets, Python calls it once, as the decisions cell runs, and the answer is that one day. The Workflow&#x27;s step 3 leaves a date given so unwritten, naming it in its report, and the tag stays open: answer with the name alone.</p>
 <h5>Working on a table converted before 8.4</h5>
-<p>A table converted before 8.4 keeps its seed() as it was, copying every Partition, with no SEED for a &quot;seed&quot; answer to fill: the 8.4 Upgrade marks it so. Its tags in strings the Upgrade writes through tag_text, as 8.4 writes them, so a Run value&#x27;s function may answer them. To limit its seed, convert its scripts again as a new batch, with a new name for each table in RENAME, and remove the old one once the new one&#x27;s compare passes, with <code>project.remove_table</code> in admin/remove.ipynb.</p>
+<p>A table converted before 8.4 keeps its seed() as it was, copying every Partition, with no SEED for a &quot;seed&quot; answer to fill: the 8.4 Upgrade marks it so. Its tags in strings the Upgrade writes through tag_text, as 8.4 writes them, so a Run value&#x27;s function may answer them. To limit its seed, convert its scripts again as a new batch, with a new name for each table in RENAME, and remove the old batch once the new one&#x27;s compare passes, with <code>project.remove_conversion</code> in admin/remove.ipynb, as Giving up a batch, above, does.</p>
 <h5>Promoting a table whose compare didn&#x27;t pass</h5>
 <p>promote promotes a table whose compare failed, or that wasn&#x27;t compared, naming it first, since promoting is your call: prod may then get rows that differ from the original&#x27;s. Read the warning at the top of its conversion/compare.md, and fix the table in dev, or check its rows yourself, before you promote it.</p>
 <h4>Next</h4>
 <ul><li><a href="#follow_a_workflow">Follow a Workflow</a>: every Workflow&#x27;s steps, drawn and listed.</li><li><a href="#load_a_history_tables_past_days">Load a History table&#x27;s past days</a>: a History table&#x27;s kind and Seed, for a table with no original.</li><li><a href="#hand_written_hive_with_your_table_references">Hand-written Hive with your Table references</a>: the Unchecked pieces a Conversion leaves, and how to replace them.</li></ul>
-<p class="names">Toolbox names used: <code>SELECT</code>, <code>AS</code>, <code>FROM</code>, <code>WHERE</code>, <code>statement</code>, <code>equals</code>, <code>at_least</code>, <code>max_of</code>, <code>to_hive</code>, <code>show_hive</code>, <code>run_query</code>, <code>run_execute</code>, <code>latest_partition</code>, <code>run_value</code>, <code>project.check</code>, <code>project.load</code>, <code>project.run_tables</code>, <code>project.convert</code>, <code>project.batch_tables</code>, <code>project.compare_batch</code>, <code>project.promote</code>, <code>project.write_decisions</code>, <code>project.new_run_value</code>, <code>project.seed_tables</code></p>
+<p class="names">Toolbox names used: <code>SELECT</code>, <code>AS</code>, <code>FROM</code>, <code>WHERE</code>, <code>statement</code>, <code>equals</code>, <code>at_least</code>, <code>max_of</code>, <code>to_hive</code>, <code>show_hive</code>, <code>run_query</code>, <code>run_execute</code>, <code>latest_partition</code>, <code>run_value</code>, <code>project.check</code>, <code>project.load</code>, <code>project.run_tables</code>, <code>project.convert</code>, <code>project.remove_conversion</code>, <code>project.batch_tables</code>, <code>project.compare_batch</code>, <code>project.promote</code>, <code>project.write_decisions</code>, <code>project.new_run_value</code>, <code>project.seed_tables</code></p>
 </section>
 <h2 id="intermediate">Intermediate</h2>
 <section class="entry" id="describe_a_table_by_hand">
@@ -24655,6 +24749,554 @@ project.run_tables(tables=[&quot;mart.job_day_events&quot;], execute=execute)</p
 <h4>Next</h4>
 <ul><li><a href="#convert_someone_elses_hive">Convert someone else&#x27;s Hive</a>: a converted table&#x27;s Seed, copied from its original, and Seed limits by partition column.</li><li><a href="#follow_a_workflow">Follow a Workflow</a>: every Workflow&#x27;s steps, the new_table Workflow&#x27;s among them.</li></ul>
 <p class="names">Toolbox names used: <code>last_n_days</code>, <code>project.new_table</code>, <code>project.check</code>, <code>project.write_decisions</code>, <code>project.reference_from_logic</code>, <code>project.seed_tables</code></p>
+</section>
+<section class="entry" id="change_and_clean_up_a_saved_table">
+<h3>35. Change and clean up a Saved table <span class="badge intermediate">Intermediate</span></h3>
+<div class="tables"><p class="note">It reads none of the Example database's tables.</p></div>
+<h4>Goal</h4>
+<p>Maintenance, the ALTER TABLE work of Hive: change one of your own Saved tables after it is made, and clean up what you no longer need. A Saved table is a real table in your warehouse that your own Statements, the queries you build with the Toolbox, write. The admin module writes and checks each change for you as an Admin statement: a Statement that changes a Saved table&#x27;s definition or deletes its data, and says what it changes, and what can&#x27;t be undone, before its Hive. Where no admin function does the job, <code>unchecked_hive</code> sends Hive you write yourself. And when a table was a false start, one call archives it with what goes with it, for a fresh start.</p>
+<h4>When you&#x27;d use it</h4>
+<ul><li>If a column needs a new name, or a type that holds more, change it with <code>admin.change_column</code>, as step 3 does.</li><li>If you added a column to a table&#x27;s Table reference, add it to the table with <code>admin.add_columns</code>, as step 4 does.</li><li>If you want a Partition listed before its files are written, or some Partitions gone, use <code>admin.add_partitions</code> or <code>admin.drop_partitions</code>, as step 5 does.</li><li>If you changed a table&#x27;s properties or its folder in its Table reference, set them with <code>admin.set_properties</code> or <code>admin.set_location</code>, as step 6 does.</li><li>If a table needs a new name, rename it with <code>project.rename_table</code>, as step 7 does.</li><li>If no admin function does the job, such as merging a Partition&#x27;s small files with CONCATENATE, write the Hive with <code>unchecked_hive</code>, as step 8 does.</li><li>If you want a change taken through as a Workflow, each step a cell, run admin/workflows/change_a_saved_table/change_a_saved_table.ipynb, as step 9 says.</li><li>If a table was a false start, remove it with its Table reference, as step 10 does; for a whole batch you gave up, see Giving up a batch in <a href="#convert_someone_elses_hive">Convert someone else&#x27;s Hive</a>.</li><li>If the table shares its folder with other tables, move it first, as <a href="#move_a_saved_table_to_its_own_folder">Move a Saved table to its own folder</a> does.</li><li>If you have not saved a table yet, do <a href="#save_a_table">Save a table</a> first.</li></ul>
+<h4>Steps</h4>
+<h5>1. Start from the Intermediate Example project</h5>
+<p>Goal: a Project, your folder of scripts at work, holding Saved tables. Work in your own Project, at its top. This page works in a copy of the Intermediate Example project, which the download&#x27;s Example projects page shows file by file: <code>example_project(&quot;intermediate&quot;)</code> makes that copy in the folder the page runs in. It is a line of this page alone, not a Toolbox name, as <code>conn</code> is this page&#x27;s connection: in your own Project leave it out.</p>
+<pre class="python">example_project(&quot;intermediate&quot;)</pre>
+<p class="label">It writes 110 files</p>
+<pre class="file">README.md
+admin/admin_log.md
+admin/check_project.ipynb
+admin/check_references.ipynb
+admin/databases.py
+admin/lineage.ipynb
+admin/lineage/20260925-080000-difference.html
+admin/lineage/20260925-080000-difference.md
+admin/lineage/lineage_state.csv
+admin/new_block.ipynb
+admin/project_version.txt
+admin/refresh_reference_sheet.ipynb
+admin/registry.csv
+admin/remove.ipynb
+admin/removed/20260925-060000-mart__teams_pivot.py
+admin/removed/20260925-060000-mart__teams_pivot/conversion/checklist.md
+admin/removed/20260925-060000-mart__teams_pivot/conversion/in_dev.hql
+admin/removed/20260925-060000-mart__teams_pivot/conversion/scan.md
+admin/removed/20260925-060000-mart__teams_pivot/conversion/statement.hql
+admin/removed/20260925-060000-mart__teams_pivot/mart__teams_pivot.ipynb
+admin/run_tables.ipynb
+admin/scheduled_runs.ipynb
+admin/sent.csv
+admin/templates/building_block.py
+admin/templates/quality_checks.py
+admin/templates/saved_table.py
+admin/templates/saved_table_reference.py
+admin/templates/scheduled_run.py
+admin/workflows/change_a_saved_table/change_a_saved_table.ipynb
+admin/workflows/convert/convert.ipynb
+admin/workflows/convert/finished/job_hours/batch.md
+admin/workflows/convert/finished/job_hours/scripts/job_hours.hql
+admin/workflows/convert/finished/job_hours/written.json
+admin/workflows/convert/finished/team_failures/batch.md
+admin/workflows/convert/finished/team_failures/written.json
+admin/workflows/convert/job_hours.xlsx
+admin/workflows/convert/team_failures.hql
+admin/workflows/new_table/new_table.ipynb
+admin/workflows/promote/promote.ipynb
+admin/workflows/references/references.ipynb
+admin/workflows/schedule/schedule.ipynb
+admin/workflows/upgrade/upgrade.ipynb
+building_blocks/costs_per_job.py
+building_blocks/days_rewritten.py
+building_blocks/events_per_job.py
+building_blocks/owner_on_day.py
+references/mart.py
+references/mart__budget_overruns.py
+references/mart__job_day_costs.py
+references/mart__job_day_facts.py
+references/mart__job_events_checks.py
+references/mart__job_hours.py
+references/mart__job_notes.py
+references/mart__team_days.py
+references/mart__team_failures.py
+references/ops.py
+references/ops__job_events.py
+references/ops__job_owners.py
+references/ops__region_budgets.py
+references/ops__region_costs.py
+references/ops__team_notes.py
+references/reference_sheet.csv
+scheduled_runs/weekly_team/lineage/20260925-060000-weekly_team.html
+scheduled_runs/weekly_team/lineage/20260925-060000-weekly_team.md
+scheduled_runs/weekly_team/weekly_team.hql
+scheduled_runs/weekly_team/weekly_team.ipynb
+tables/mart__budget_overruns/lineage/20260925-060000-mart__budget_overruns.html
+tables/mart__budget_overruns/lineage/20260925-060000-mart__budget_overruns.md
+tables/mart__budget_overruns/mart__budget_overruns.hql
+tables/mart__budget_overruns/mart__budget_overruns.ipynb
+tables/mart__job_day_costs/lineage/20260925-060000-mart__job_day_costs.html
+tables/mart__job_day_costs/lineage/20260925-060000-mart__job_day_costs.md
+tables/mart__job_day_costs/mart__job_day_costs.hql
+tables/mart__job_day_costs/mart__job_day_costs.ipynb
+tables/mart__job_day_facts/lineage/20260925-060000-mart__job_day_facts.html
+tables/mart__job_day_facts/lineage/20260925-060000-mart__job_day_facts.md
+tables/mart__job_day_facts/mart__job_day_facts.hql
+tables/mart__job_day_facts/mart__job_day_facts.ipynb
+tables/mart__job_events_checks/lineage/20260925-060000-mart__job_events_checks.html
+tables/mart__job_events_checks/lineage/20260925-060000-mart__job_events_checks.md
+tables/mart__job_events_checks/mart__job_events_checks.hql
+tables/mart__job_events_checks/mart__job_events_checks.ipynb
+tables/mart__job_hours/conversion/checklist.md
+tables/mart__job_hours/conversion/compare.md
+tables/mart__job_hours/conversion/in_dev.hql
+tables/mart__job_hours/conversion/pivot_filters.json
+tables/mart__job_hours/conversion/scan.md
+tables/mart__job_hours/conversion/statement.hql
+tables/mart__job_hours/lineage/20260925-060000-mart__job_hours.html
+tables/mart__job_hours/lineage/20260925-060000-mart__job_hours.md
+tables/mart__job_hours/mart__job_hours.hql
+tables/mart__job_hours/mart__job_hours.ipynb
+tables/mart__job_notes/lineage/20260925-060000-mart__job_notes.html
+tables/mart__job_notes/lineage/20260925-060000-mart__job_notes.md
+tables/mart__job_notes/mart__job_notes.hql
+tables/mart__job_notes/mart__job_notes.ipynb
+tables/mart__team_days/lineage/20260925-060000-mart__team_days.html
+tables/mart__team_days/lineage/20260925-060000-mart__team_days.md
+tables/mart__team_days/mart__team_days.hql
+tables/mart__team_days/mart__team_days.ipynb
+tables/mart__team_failures/conversion/checklist.md
+tables/mart__team_failures/conversion/compare.md
+tables/mart__team_failures/conversion/in_dev.hql
+tables/mart__team_failures/conversion/scan.md
+tables/mart__team_failures/conversion/statement.hql
+tables/mart__team_failures/lineage/20260925-060000-mart__team_failures.html
+tables/mart__team_failures/lineage/20260925-060000-mart__team_failures.md
+tables/mart__team_failures/mart__team_failures.hql
+tables/mart__team_failures/mart__team_failures.ipynb
+warehouse.py</pre>
+<p>Done when the folder you work in holds the Project&#x27;s admin/, references/ and tables/ folders. Then step 2.</p>
+<h5>2. Import the admin module</h5>
+<p>Goal: the admin module, beside the everyday names. The star import leaves it out, so import it by name, and it is plain where a notebook changes a table:</p>
+<pre class="python">from pathlib import Path
+from sqlglot_composer import *
+from sqlglot_composer import admin, project
+from warehouse import connect, query, execute
+connect(conn)
+from references import mart
+job_notes = mart.job_notes  # -&gt; Table</pre>
+<p>mart.job_notes holds each note a team wrote, once for each job the team owned that day; its Table reference, the file that describes the table, is references/mart__job_notes.py. Each admin function takes only your own Saved tables, the ones whose Table reference has <code>location=</code>, and gives back an Admin statement, which <code>show_hive</code> prints and <code>run_execute(..., execute)</code> sends, as any Statement. Each one sent adds an entry to the Admin log, admin/admin_log.md, and a row to admin/sent.csv. <code>show_hive</code> sends nothing. This page sends nothing to change a table, since the Example database is never written to: at work, send each change once you have read it, and run the check its <code>Check first</code> line names before you do.</p>
+<p>Done when <code>job_notes</code> is set. Then step 3.</p>
+<h5>3. Rename a column or change its type</h5>
+<p>Goal: a column with a new name. <code>admin.change_column</code>, given the table, the column and a <code>name=</code>, a <code>type=</code> or both, renames a column, changes its type, or both. As it makes the Statement it writes the column&#x27;s line in the Table reference again, so the reference matches the table once you send it:</p>
+<pre class="python">change = admin.change_column(job_notes, &quot;note&quot;, name=&quot;note_text&quot;)  # -&gt; Statement</pre>
+<p class="label">It writes references/mart__job_notes.py</p>
+<pre class="python">&quot;&quot;&quot;mart.job_notes - one row per note and each job its team owned that day.
+
+Why: a note in ops.team_notes names only a team, so finding the jobs it is about means looking
+up which jobs the team owned that day; its notebook does it once and saves it.
+
+It isn&#x27;t partitioned, so each write replaces the whole table, and it has no Key: nothing names
+one row, since a team can write the same note twice on one day.
+
+project.new_table wrote this file from admin/templates/saved_table_reference.py; it was
+filled in by hand, since the table doesn&#x27;t exist until its notebook&#x27;s create() makes it.
+&quot;&quot;&quot;
+
+from sqlglot_composer import Table
+
+job_notes = Table(
+    &quot;mart.job_notes&quot;,
+    columns={
+        &quot;job_id&quot;: &quot;bigint&quot;,
+        &quot;team&quot;: &quot;string&quot;,
+        &quot;note_text&quot;: &quot;string&quot;,
+        &quot;written_on&quot;: &quot;string&quot;,
+    },
+    partitioned_by=[],  # none: a write replaces the whole table
+    key=None,  # none: nothing names one row
+    location=&quot;/data/your_team/mart.db/job_notes&quot;,  # its own folder
+    descriptions={
+        &quot;job_id&quot;: &quot;a job the team owned on the day the note was written&quot;,
+        &quot;written_on&quot;: &quot;the day the note was written, as yyyy-MM-dd&quot;,
+    },
+)
+
+# Rebuilt or History: &quot;rebuilt&quot; if each write replaces the whole table; &quot;history&quot; if
+# each write keeps the rows already there, adding rows or replacing some, such as one
+# day&#x27;s Partition, so the table needs its past rows loaded first, its Seed. Answer
+# &quot;kind&quot; in the decisions cell: &quot;proposed&quot; accepts the kind proposed below.
+KIND = &quot;rebuilt&quot;  # answered, accepting the proposed rebuilt: its INSERT OVERWRITE names no Partition, so it replaces the whole table
+
+# --- Aliases ------------------------------------------------------------------------------
+# Your own names for this table&#x27;s columns and conditions, written by hand below.
+# Import one beside the table, such as:
+#     from references.mart__job_notes import job_notes, &lt;alias&gt;
+#
+# A column Alias is a shorter name for one column, for you: the Hive, and the DataFrame you
+# get back, still call the column by its own name. To rename an output, use AS(...).
+#     &lt;alias&gt; = job_notes.&lt;column&gt;
+# A condition Alias names a condition on this table alone, for WHERE or
+# count_rows(where=...). Add what it calls, such as equals, to the import at the top.
+#     &lt;alias&gt; = equals(job_notes.&lt;column&gt;, &lt;value&gt;)</pre>
+<pre class="python">text = show_hive(change)</pre>
+<p class="label">Hive, ready to paste</p><pre class="hive">-- admin.change_column(mart.job_notes, &quot;note&quot;, name=&quot;note_text&quot;) renames the column note of
+-- mart.job_notes to note_text. No file is written: Hive changes the table&#x27;s definition
+-- alone.
+-- A file stored as ORC or Parquet names its columns inside it, so the rows written before
+-- may read NULL in note_text, by how your warehouse matches a file&#x27;s columns: check them
+-- after, and write them again if they do.
+-- A new name can be undone: change note_text back the same way.
+-- Check first: DESCRIBE mart.job_notes lists the table&#x27;s columns and their types now.
+-- Wrote references/mart__job_notes.py&#x27;s line for note again, as &quot;note_text&quot;: &quot;string&quot;, so it
+-- matches the table once this is sent.
+ALTER TABLE mart.job_notes CHANGE COLUMN note note_text STRING;</pre>
+<p>So build it once you mean to send it. Changed your mind before sending? Build the change back, <code>admin.change_column(job_notes, &quot;note_text&quot;, name=&quot;note&quot;)</code>, which writes the line back, and send neither. A notebook whose logic names the old column is named in the notes, never rewritten: change each by hand, or its next run stops at the old name. A type is changed only to one that holds every value of the old one, such as int to bigint, as Hive 3 allows; any other is refused, as Common mistakes shows.</p>
+<p>Done when <code>change</code> holds the ALTER TABLE ... CHANGE COLUMN. Then step 4.</p>
+<h5>4. Add the columns its Table reference gained</h5>
+<p>Goal: a new column in the table. Add the column&#x27;s line to its Table reference first, here noted_by, after written_on; this page stands in for your edit:</p>
+<pre class="python">reference = Path(&quot;references/mart__job_notes.py&quot;)
+_ = reference.write_text(reference.read_text(encoding=&quot;utf-8&quot;).replace(
+    &#x27;&quot;written_on&quot;: &quot;string&quot;,&#x27;, &#x27;&quot;written_on&quot;: &quot;string&quot;,\n        &quot;noted_by&quot;: &quot;string&quot;,&#x27;),
+    encoding=&quot;utf-8&quot;)</pre>
+<p class="label">It writes references/mart__job_notes.py</p>
+<pre class="python">&quot;&quot;&quot;mart.job_notes - one row per note and each job its team owned that day.
+
+Why: a note in ops.team_notes names only a team, so finding the jobs it is about means looking
+up which jobs the team owned that day; its notebook does it once and saves it.
+
+It isn&#x27;t partitioned, so each write replaces the whole table, and it has no Key: nothing names
+one row, since a team can write the same note twice on one day.
+
+project.new_table wrote this file from admin/templates/saved_table_reference.py; it was
+filled in by hand, since the table doesn&#x27;t exist until its notebook&#x27;s create() makes it.
+&quot;&quot;&quot;
+
+from sqlglot_composer import Table
+
+job_notes = Table(
+    &quot;mart.job_notes&quot;,
+    columns={
+        &quot;job_id&quot;: &quot;bigint&quot;,
+        &quot;team&quot;: &quot;string&quot;,
+        &quot;note_text&quot;: &quot;string&quot;,
+        &quot;written_on&quot;: &quot;string&quot;,
+        &quot;noted_by&quot;: &quot;string&quot;,
+    },
+    partitioned_by=[],  # none: a write replaces the whole table
+    key=None,  # none: nothing names one row
+    location=&quot;/data/your_team/mart.db/job_notes&quot;,  # its own folder
+    descriptions={
+        &quot;job_id&quot;: &quot;a job the team owned on the day the note was written&quot;,
+        &quot;written_on&quot;: &quot;the day the note was written, as yyyy-MM-dd&quot;,
+    },
+)
+
+# Rebuilt or History: &quot;rebuilt&quot; if each write replaces the whole table; &quot;history&quot; if
+# each write keeps the rows already there, adding rows or replacing some, such as one
+# day&#x27;s Partition, so the table needs its past rows loaded first, its Seed. Answer
+# &quot;kind&quot; in the decisions cell: &quot;proposed&quot; accepts the kind proposed below.
+KIND = &quot;rebuilt&quot;  # answered, accepting the proposed rebuilt: its INSERT OVERWRITE names no Partition, so it replaces the whole table
+
+# --- Aliases ------------------------------------------------------------------------------
+# Your own names for this table&#x27;s columns and conditions, written by hand below.
+# Import one beside the table, such as:
+#     from references.mart__job_notes import job_notes, &lt;alias&gt;
+#
+# A column Alias is a shorter name for one column, for you: the Hive, and the DataFrame you
+# get back, still call the column by its own name. To rename an output, use AS(...).
+#     &lt;alias&gt; = job_notes.&lt;column&gt;
+# A condition Alias names a condition on this table alone, for WHERE or
+# count_rows(where=...). Add what it calls, such as equals, to the import at the top.
+#     &lt;alias&gt; = equals(job_notes.&lt;column&gt;, &lt;value&gt;)</pre>
+<pre class="python">job_notes = project.table_reference(&quot;mart.job_notes&quot;)  # -&gt; Table, read from the file again</pre>
+<p><code>admin.add_columns(job_notes, query=query)</code> sends DESCRIBE through your query, to see which columns the table has, and adds each one its Table reference has that the table doesn&#x27;t. The Example database holds no mart.job_notes, so a stand-in query plays the warehouse at work, answering DESCRIBE with the columns the table has:</p>
+<pre class="python">import pandas as pd
+def query_at_work(hive: str) -&gt; pd.DataFrame:
+    return pd.DataFrame([
+        (&quot;job_id&quot;, &quot;bigint&quot;, &quot;&quot;), (&quot;team&quot;, &quot;string&quot;, &quot;&quot;), (&quot;note_text&quot;, &quot;string&quot;, &quot;&quot;),
+        (&quot;written_on&quot;, &quot;string&quot;, &quot;&quot;),
+    ], columns=[&quot;col_name&quot;, &quot;data_type&quot;, &quot;comment&quot;])
+text = show_hive(admin.add_columns(job_notes, query=query_at_work))</pre>
+<p class="label">Hive, ready to paste</p><pre class="hive">-- admin.add_columns(mart.job_notes, query=...) adds the column noted_by to mart.job_notes,
+-- after its other columns. The rows already there read NULL in it until they are written
+-- again.
+-- Hard to undo: Hive drops a column only when every other column is listed again by hand,
+-- with ALTER TABLE ... REPLACE COLUMNS.
+-- Check first: DESCRIBE mart.job_notes lists the table&#x27;s columns now.
+ALTER TABLE mart.job_notes ADD COLUMNS (
+  noted_by STRING
+);</pre>
+<p>Done when its Hive adds noted_by. Then step 5.</p>
+<h5>5. Add or drop Partitions</h5>
+<p>Goal: Partitions listed, or dropped, by a Condition on the partition columns. A Partition is the rows of a table that share one value of each column it is partitioned by. mart.job_day_facts is partitioned by dt. <code>admin.add_partitions</code>, given a <code>where=</code>, lists a Partition each value names, at its own folder inside the table&#x27;s, unless <code>location=</code> gives another; <code>admin.drop_partitions</code> drops each Partition the Condition holds for, every row of it:</p>
+<pre class="python">job_day_facts = mart.job_day_facts  # -&gt; Table
+text = show_hive(admin.add_partitions(job_day_facts,
+                                      where=equals(job_day_facts.dt, &quot;2026-09-26&quot;)))</pre>
+<p class="label">Hive, ready to paste</p><pre class="hive">-- admin.add_partitions(mart.job_day_facts, where=equals(job_day_facts.dt, &quot;2026-09-26&quot;))
+-- adds the Partition dt=2026-09-26 to mart.job_day_facts: the warehouse lists it, and reads
+-- the files in its folder, none if it is empty.
+-- Each is at its own folder inside the table&#x27;s, /data/your_team/mart.db/job_day_facts, where
+-- a write would put it.
+-- No file is written or moved, and a Partition already listed stays as it is.
+-- Can be undone: admin.drop_partitions(t, where=...) takes it off the list again; with
+-- external.table.purge true in the table, that deletes the files in its folder too.
+-- Check first: SHOW PARTITIONS mart.job_day_facts lists the Partitions it has now.
+ALTER TABLE mart.job_day_facts ADD IF NOT EXISTS
+  PARTITION(dt = &#x27;2026-09-26&#x27;) LOCATION &#x27;/data/your_team/mart.db/job_day_facts/dt=2026-09-26&#x27;;</pre>
+<pre class="python">text = show_hive(admin.drop_partitions(
+    job_day_facts, where=between(job_day_facts.dt, &quot;2026-09-01&quot;, &quot;2026-09-03&quot;)))</pre>
+<p class="label">Hive, ready to paste</p><pre class="hive">-- admin.drop_partitions(mart.job_day_facts, where=between(job_day_facts.dt, &quot;2026-09-01&quot;,
+-- &quot;2026-09-03&quot;)) drops each Partition of mart.job_day_facts where dt &gt;= &#x27;2026-09-01&#x27; and dt
+-- &lt;= &#x27;2026-09-03&#x27;, every row of it, so no Statement reads it again.
+-- Those Partitions&#x27; files stay in the table&#x27;s folder, /data/your_team/mart.db/job_day_facts,
+-- unless the table itself has external.table.purge true: purge=True isn&#x27;t in its Table
+-- reference. The warehouse reads them again once repair_partitions(t) lists their
+-- Partitions, even in a table made there again, and an INSERT_INTO of one of those
+-- Partitions adds to its old rows; only someone with access to the folder can delete them.
+-- Check first: SHOW PARTITIONS mart.job_day_facts lists its Partitions: the ones where dt &gt;=
+-- &#x27;2026-09-01&#x27; and dt &lt;= &#x27;2026-09-03&#x27; go.
+ALTER TABLE mart.job_day_facts DROP IF EXISTS PARTITION (dt &gt;= &#x27;2026-09-01&#x27;, dt &lt;= &#x27;2026-09-03&#x27;);</pre>
+<p>A dropped Partition can&#x27;t be got back from the warehouse: write it again from its sources, as <a href="#rewrite_some_partitions">Rewrite some partitions</a> does.</p>
+<p>Done when you have read both. Then step 6.</p>
+<h5>6. Set its properties or its folder</h5>
+<p>Goal: the table as its Table reference says. <code>admin.set_properties(job_notes)</code> sets the properties its Table reference gives, <code>purge=</code>, <code>compression=</code> and <code>properties=</code>: here purge=True, added to the reference after its location= line, so that dropping the table deletes its files too:</p>
+<pre class="python">_ = reference.write_text(reference.read_text(encoding=&quot;utf-8&quot;).replace(
+    &#x27;# its own folder\n&#x27;, &#x27;# its own folder\n    purge=True,\n&#x27;), encoding=&quot;utf-8&quot;)</pre>
+<p class="label">It writes references/mart__job_notes.py</p>
+<pre class="python">&quot;&quot;&quot;mart.job_notes - one row per note and each job its team owned that day.
+
+Why: a note in ops.team_notes names only a team, so finding the jobs it is about means looking
+up which jobs the team owned that day; its notebook does it once and saves it.
+
+It isn&#x27;t partitioned, so each write replaces the whole table, and it has no Key: nothing names
+one row, since a team can write the same note twice on one day.
+
+project.new_table wrote this file from admin/templates/saved_table_reference.py; it was
+filled in by hand, since the table doesn&#x27;t exist until its notebook&#x27;s create() makes it.
+&quot;&quot;&quot;
+
+from sqlglot_composer import Table
+
+job_notes = Table(
+    &quot;mart.job_notes&quot;,
+    columns={
+        &quot;job_id&quot;: &quot;bigint&quot;,
+        &quot;team&quot;: &quot;string&quot;,
+        &quot;note_text&quot;: &quot;string&quot;,
+        &quot;written_on&quot;: &quot;string&quot;,
+        &quot;noted_by&quot;: &quot;string&quot;,
+    },
+    partitioned_by=[],  # none: a write replaces the whole table
+    key=None,  # none: nothing names one row
+    location=&quot;/data/your_team/mart.db/job_notes&quot;,  # its own folder
+    purge=True,
+    descriptions={
+        &quot;job_id&quot;: &quot;a job the team owned on the day the note was written&quot;,
+        &quot;written_on&quot;: &quot;the day the note was written, as yyyy-MM-dd&quot;,
+    },
+)
+
+# Rebuilt or History: &quot;rebuilt&quot; if each write replaces the whole table; &quot;history&quot; if
+# each write keeps the rows already there, adding rows or replacing some, such as one
+# day&#x27;s Partition, so the table needs its past rows loaded first, its Seed. Answer
+# &quot;kind&quot; in the decisions cell: &quot;proposed&quot; accepts the kind proposed below.
+KIND = &quot;rebuilt&quot;  # answered, accepting the proposed rebuilt: its INSERT OVERWRITE names no Partition, so it replaces the whole table
+
+# --- Aliases ------------------------------------------------------------------------------
+# Your own names for this table&#x27;s columns and conditions, written by hand below.
+# Import one beside the table, such as:
+#     from references.mart__job_notes import job_notes, &lt;alias&gt;
+#
+# A column Alias is a shorter name for one column, for you: the Hive, and the DataFrame you
+# get back, still call the column by its own name. To rename an output, use AS(...).
+#     &lt;alias&gt; = job_notes.&lt;column&gt;
+# A condition Alias names a condition on this table alone, for WHERE or
+# count_rows(where=...). Add what it calls, such as equals, to the import at the top.
+#     &lt;alias&gt; = equals(job_notes.&lt;column&gt;, &lt;value&gt;)</pre>
+<pre class="python">job_notes = project.table_reference(&quot;mart.job_notes&quot;)  # -&gt; Table
+text = show_hive(admin.set_properties(job_notes))</pre>
+<p class="label">Hive, ready to paste</p><pre class="hive">-- admin.set_properties(mart.job_notes) sets 1 table property of mart.job_notes, as its Table
+-- reference says. Its other properties, and its rows, stay as they are.
+-- With external.table.purge true, dropping the table or its Partitions deletes their files
+-- too, from now on.
+-- Can be undone: change purge=, compression= or properties= in the Table reference back to
+-- what the table had, and send this again.
+-- Check first: DESCRIBE FORMATTED mart.job_notes lists the table&#x27;s properties now, under
+-- Table Parameters.
+ALTER TABLE mart.job_notes SET TBLPROPERTIES (
+  &#x27;external.table.purge&#x27;=&#x27;true&#x27;
+);</pre>
+<p><code>admin.set_location</code> points a table with no Partitions at the folder its Table reference&#x27;s <code>location=</code> names, for a table made somewhere else. No file moves:</p>
+<pre class="python">text = show_hive(admin.set_location(job_notes))</pre>
+<p class="label">Hive, ready to paste</p><pre class="hive">-- admin.set_location(mart.job_notes) makes mart.job_notes read its files from
+-- /data/your_team/mart.db/job_notes from now on, the folder its Table reference&#x27;s location=
+-- names.
+-- No file moves: the files in its old folder stay there, and it reads none of them. It reads
+-- the files in its new folder, none if there are none: copy them there first, or write the
+-- table again after.
+-- Can be undone: give location= its old folder again, and send this again.
+-- Check first: DESCRIBE FORMATTED mart.job_notes shows its folder now, under Location.
+ALTER TABLE mart.job_notes SET LOCATION &#x27;/data/your_team/mart.db/job_notes&#x27;;</pre>
+<p>A table with Partitions is refused, as each Partition keeps its own folder: move it instead, as <a href="#move_a_saved_table_to_its_own_folder">Move a Saved table to its own folder</a> does, with <code>admin.move_to_own_folder</code>, then <code>admin.check_the_copy</code>.</p>
+<p>Done when you have read both. Then step 7.</p>
+<h5>7. Rename the table</h5>
+<p>Goal: a table with a new name, in your Project and in the warehouse. <code>project.rename_table</code>, given the old name and the new, is a Project action, a change to your Project&#x27;s files: it moves and rewrites the Table folder, the Table reference, the Database module and each notebook that imports the table, keeping the old ones in admin/removed/, then gives back the <code>ALTER TABLE ... RENAME TO</code> for you to send. mart.job_hours, which counts each job&#x27;s hours by team, becomes mart.job_team_hours:</p>
+<pre class="python">rename = project.rename_table(&quot;mart.job_hours&quot;, &quot;mart.job_team_hours&quot;)  # -&gt; Statement</pre>
+<p class="label">It writes 29 files</p>
+<pre class="file">admin/admin_log.md
+admin/lineage/lineage_state.csv
+admin/registry.csv
+admin/removed/20260925-090000-mart__job_hours.py
+admin/removed/20260925-090000-mart__job_hours/conversion/checklist.md
+admin/removed/20260925-090000-mart__job_hours/conversion/compare.md
+admin/removed/20260925-090000-mart__job_hours/conversion/in_dev.hql
+admin/removed/20260925-090000-mart__job_hours/conversion/pivot_filters.json
+admin/removed/20260925-090000-mart__job_hours/conversion/scan.md
+admin/removed/20260925-090000-mart__job_hours/conversion/statement.hql
+admin/removed/20260925-090000-mart__job_hours/lineage/20260925-060000-mart__job_hours.html
+admin/removed/20260925-090000-mart__job_hours/lineage/20260925-060000-mart__job_hours.md
+admin/removed/20260925-090000-mart__job_hours/mart__job_hours.hql
+admin/removed/20260925-090000-mart__job_hours/mart__job_hours.ipynb
+admin/workflows/convert/finished/job_hours/batch.md
+admin/workflows/convert/finished/job_hours/scripts/job_team_hours.hql
+admin/workflows/convert/finished/job_hours/written.json
+references/mart.py
+references/mart__job_team_hours.py
+tables/mart__job_team_hours/conversion/checklist.md
+tables/mart__job_team_hours/conversion/compare.md
+tables/mart__job_team_hours/conversion/in_dev.hql
+tables/mart__job_team_hours/conversion/pivot_filters.json
+tables/mart__job_team_hours/conversion/scan.md
+tables/mart__job_team_hours/conversion/statement.hql
+tables/mart__job_team_hours/lineage/20260925-060000-mart__job_team_hours.html
+tables/mart__job_team_hours/lineage/20260925-060000-mart__job_team_hours.md
+tables/mart__job_team_hours/mart__job_team_hours.hql
+tables/mart__job_team_hours/mart__job_team_hours.ipynb</pre>
+<pre class="python">text = show_hive(rename)</pre>
+<p class="label">Hive, ready to paste</p><pre class="hive">-- project.rename_table(&quot;mart.job_hours&quot;, &quot;mart.job_team_hours&quot;) renamed its files:
+-- references/mart__job_team_hours.py, tables/mart__job_team_hours/conversion/checklist.md,
+-- tables/mart__job_team_hours/conversion/compare.md,
+-- tables/mart__job_team_hours/conversion/in_dev.hql,
+-- tables/mart__job_team_hours/conversion/pivot_filters.json,
+-- tables/mart__job_team_hours/conversion/scan.md,
+-- tables/mart__job_team_hours/conversion/statement.hql,
+-- tables/mart__job_team_hours/lineage/20260925-060000-mart__job_team_hours.html,
+-- tables/mart__job_team_hours/lineage/20260925-060000-mart__job_team_hours.md,
+-- tables/mart__job_team_hours/mart__job_team_hours.hql and
+-- tables/mart__job_team_hours/mart__job_team_hours.ipynb; the old ones are in
+-- admin/removed/.
+-- This ALTER TABLE renames the table in the warehouse: send it now, or each notebook that
+-- reads it stops at the name mart.job_team_hours, which the warehouse hasn&#x27;t got yet.
+-- Its files stay in /data/mart.db/job_hours: Hive renames a table whose files are in a
+-- folder you give without moving them, and its Table reference keeps location=.
+-- Can be undone: project.rename_table(&quot;mart.job_team_hours&quot;, &quot;mart.job_hours&quot;), and send
+-- what it gives back.
+-- Check first: SHOW TABLES IN mart LIKE &#x27;job_team_hours&#x27; lists nothing: no table has the
+-- name yet.
+-- Wrote references/mart.py: from references import mart gives mart.budget_overruns,
+-- mart.job_day_costs, mart.job_day_facts, mart.job_events_checks, mart.job_notes,
+-- mart.job_team_hours, mart.team_days and mart.team_failures.
+-- Restart the kernel of a notebook that imported references, to see a table added since.
+ALTER TABLE mart.job_hours RENAME TO mart.job_team_hours;</pre>
+<p>Send it as soon as you can: each notebook now reads the new name, which the warehouse hasn&#x27;t got until it is sent.</p>
+<p>Done when references/mart__job_team_hours.py is there. Then step 8.</p>
+<h5>8. Write the Hive yourself where no admin function does it</h5>
+<p>Goal: any other change, sent as you wrote it. No admin function merges a Partition&#x27;s small files, makes a view, or changes one Partition&#x27;s own folder: write the Hive yourself with <code>unchecked_hive(&quot;...&quot;)</code>, an Unchecked statement, which <code>run_execute</code> sends as written, with no Guard, Warning or Load limit looking inside it. Read it before you send it. As you build it, it warns you, under the cell: its note, which isn&#x27;t part of the Hive, says no admin function does the job, and the Admin log keeps it as something the Toolbox should learn to write:</p>
+<pre class="python">text = show_hive(unchecked_hive(
+    &quot;ALTER TABLE mart.job_day_facts PARTITION (dt = &#x27;2026-09-24&#x27;) CONCATENATE&quot;))</pre>
+<p class="label">Hive, ready to paste</p><pre class="hive">-- Unchecked statement, written by hand: no Guard, Warning or Load limit looked inside
+ALTER TABLE mart.job_day_facts PARTITION (dt = &#x27;2026-09-24&#x27;) CONCATENATE;</pre>
+<p class="label">It builds, with a Warning</p><pre class="refusal">UncheckedNote:
+This Unchecked statement alters something, and no admin function does that job yet. It runs as you wrote it, and the Admin log keeps it as something the Toolbox should learn to write.</pre>
+<p>Where an admin function does the job, the Warning names it, here <code>admin.drop_partitions</code>, so you can use the one that checks for you:</p>
+<pre class="python">text = show_hive(unchecked_hive(
+    &quot;ALTER TABLE mart.job_day_facts DROP PARTITION (dt = &#x27;2026-09-01&#x27;)&quot;))</pre>
+<p class="label">Hive, ready to paste</p><pre class="hive">-- Unchecked statement, written by hand: no Guard, Warning or Load limit looked inside
+ALTER TABLE mart.job_day_facts DROP PARTITION (dt = &#x27;2026-09-01&#x27;);</pre>
+<p class="label">It builds, with a Warning</p><pre class="refusal">UncheckedNote:
+This Unchecked statement alters a table. admin.drop_partitions(t, where=...) does the same job with its checks: it refuses a table that isn&#x27;t one of your Saved tables, and says first what it changes and what can&#x27;t be undone.</pre>
+<p>TRUNCATE TABLE is no way to empty one: Hive refuses it on an external table, one whose files stay in the folder you give it, and every Saved table of yours is one. Drop its Partitions with <code>admin.drop_partitions</code>, or write a Partition again with INSERT_OVERWRITE, which replaces it. <code>unchecked_hive</code> is also the way to change a table that isn&#x27;t one of your Saved tables, once its owner agrees, since every admin function refuses one.</p>
+<p>Done when you have read each. Then step 9.</p>
+<h5>9. Or take a change through its Workflow</h5>
+<p>Goal: a change made a step at a time, in a notebook. The change_a_saved_table Workflow, admin/workflows/change_a_saved_table/change_a_saved_table.ipynb, takes one change through in three steps: write it, print its Hive and run its check, then send it. Fill in its names cell, <code>TABLE = &quot;mart.job_notes&quot;</code>, then in step 1&#x27;s cell set <code>change</code> to any of the above: an Admin statement, an Unchecked statement, or a list of them, which step 3 sends in turn. Moving a table to its own folder, step 6, is two rounds of steps 1 to 3: <code>admin.move_to_own_folder</code>, then <code>admin.check_the_copy</code>. <a href="#follow_a_workflow">Follow a Workflow</a> shows how to run one.</p>
+<p>Done when you know which step sends the change. Then step 10.</p>
+<h5>10. Start again: remove a table with what goes with it</h5>
+<p>Goal: a table you no longer need gone from your Project, for a fresh start. Say mart.job_notes was created in your Dev Database, and then you found you didn&#x27;t need it. This page sends its CREATE to the Example database, which stands in for your warehouse, and prints the first line of what it sent:</p>
+<pre class="python">run_execute(project.load(&quot;mart.job_notes&quot;).create(), execute)</pre>
+<p class="label">Python prints</p><pre class="output">execute: CREATE EXTERNAL TABLE IF NOT EXISTS mart.job_notes (</pre>
+<p class="note">It writes <code>admin/sent.csv</code> too.</p>
+<p><code>project.remove_table</code>, from admin/remove.ipynb, moves its Table folder to admin/removed/, with its Table reference, unless another table&#x27;s logic or a Building block reads it, which the report then names. It takes the table&#x27;s name out of every Workflow notebook&#x27;s names cell and decisions cell, and for a table created in your Dev Database it prints the <code>admin.drop_table</code> Hive, since removing changes only files, never the warehouse:</p>
+<pre class="python">print(project.remove_table(&quot;mart.job_notes&quot;))  # the time it ran, as yyyymmdd-hhmmss</pre>
+<p class="label">Python prints</p><pre class="output">Moved tables/mart__job_notes/ to admin/removed/20260925-090000-mart__job_notes/.
+Moved references/mart__job_notes.py to admin/removed/20260925-090000-mart__job_notes.py.
+mart.job_notes was created in your Dev Database, as admin/sent.csv says, and stays there, as nothing here calls the warehouse. To drop it, send this Hive where you run Hive, such as Hue or Beeline:
+-- admin.drop_table(mart.job_notes) drops the table mart.job_notes: the warehouse forgets it,
+-- and every Statement that reads it fails until it is created again.
+-- Can&#x27;t be undone when the table itself has external.table.purge true, as purge=True in its
+-- Table reference asks: then the table&#x27;s files go too, and nothing brings them back.
+-- Check first: DESCRIBE FORMATTED mart.job_notes shows, under Table Parameters, whether
+-- external.table.purge is true in the table itself: that, not the Table reference, decides
+-- whether the files go.
+DROP TABLE IF EXISTS mart.job_notes;
+Wrote references/mart.py: from references import mart gives mart.budget_overruns, mart.job_day_costs, mart.job_day_facts, mart.job_events_checks, mart.job_team_hours, mart.team_days and mart.team_failures.
+Restart the kernel of a notebook that imported references, to see a table added since.</pre>
+<p class="label">It writes 9 files</p>
+<pre class="file">admin/admin_log.md
+admin/lineage/lineage_state.csv
+admin/registry.csv
+admin/removed/20260925-090000-mart__job_notes.py
+admin/removed/20260925-090000-mart__job_notes/lineage/20260925-060000-mart__job_notes.html
+admin/removed/20260925-090000-mart__job_notes/lineage/20260925-060000-mart__job_notes.md
+admin/removed/20260925-090000-mart__job_notes/mart__job_notes.hql
+admin/removed/20260925-090000-mart__job_notes/mart__job_notes.ipynb
+references/mart.py</pre>
+<p>Send the drop with <code>run_execute(admin.drop_table(job_notes), execute)</code>: <code>job_notes</code>, imported before the remove, still describes the table, though its file is now in admin/removed/; or paste the Hive where you run Hive, such as Hue or Beeline. A table in your Prod Database gets no drop printed: others read it, so drop it only by your own call. Nothing is deleted from your Project: admin/removed/ keeps each file, and is yours to empty.</p>
+<p>Done when the report names both files moved. Then check it worked, below.</p>
+<h4>Check it worked</h4>
+<p><code>project.check()</code> names nothing of the removed table, nor of the renamed one&#x27;s old name:</p>
+<pre class="python">project.check()</pre>
+<p class="label">Python shows</p><pre class="output">Every Table folder, Table reference, Building block and Scheduled run is registered, and each one registered is there.
+Open in a Table reference, which only promote waits on: each table&#x27;s kind, Rebuilt or History, or its Seed, below. Answer each by the table&#x27;s name in the decisions cell of the Workflow you run next on it, or in admin/check_project.ipynb, such as project.write_decisions({&quot;mart.x&quot;: {&quot;kind&quot;: &quot;history&quot;}}).
+  references/mart__budget_overruns.py: mart.budget_overruns&#x27; seed, nothing proposed
+  references/mart__job_day_costs.py: mart.job_day_costs&#x27; kind, nothing proposed
+  references/mart__job_events_checks.py: mart.job_events_checks&#x27; kind, nothing proposed
+  references/mart__team_days.py: mart.team_days&#x27; kind, nothing proposed
+  references/mart__team_failures.py: mart.team_failures&#x27; kind, nothing proposed
+Done: each convert batch below.
+  admin/workflows/convert/convert.ipynb, job_hours: every table the batch wrote passed its compare, and its folder is admin/workflows/convert/finished/job_hours/.
+  admin/workflows/convert/convert.ipynb, team_failures: every table the batch wrote passed its compare, and its folder is admin/workflows/convert/finished/team_failures/.</pre>
+<p>Before you go on, check that:</p>
+<ul><li>references/mart__job_team_hours.py is there, and references/mart__job_hours.py isn&#x27;t;</li><li>admin/removed/ holds mart__job_notes&#x27; folder and file;</li><li><code>project.check()</code> names no Table folder or Table reference of mart.job_notes or mart.job_hours;</li><li>at work, admin/sent.csv records each change you sent, and admin/admin_log.md logs it.</li></ul>
+<h4>Common mistakes</h4>
+<h5>Changing a table someone else owns</h5>
+<p>Every admin function refuses a table whose Table reference has no <code>location=</code>, a table someone else owns, before anything is sent, and says how to send the change anyway:</p>
+<pre class="python">from references import ops
+admin.drop_table(ops.job_events)</pre>
+<p class="label">Python stops with this message</p><pre class="refusal">ValueError:
+  What happened:  admin.drop_table(...) was given ops.job_events, which isn&#x27;t one of your Saved tables: its Table reference has no location=.
+  Why it matters: It changes a table, or what the warehouse keeps about it, so it takes only your own Saved tables, each in a folder of its own, its location=. A Table reference with no location= is a table someone else owns, and changing it could break their work.
+  Usual fix:      If ops.job_events is yours, answer its location in the decisions cell of the Workflow you are in, such as DECISIONS = {&quot;ops.job_events&quot;: {&quot;location&quot;: &quot;/data/your_team/ops.db/job_events&quot;}}, then run its step that writes each answer in. If that step refused another answer, it wrote none of the cell&#x27;s answers, your location too: mend that answer first. Or add location=... to its Table(...) call, its own folder, yourself. If it isn&#x27;t yours, ask whoever owns it; or, to send the change anyway, write its Hive yourself and send it as unchecked_hive(&quot;...&quot;), which checks nothing in it (help(unchecked_hive)).
+  Opt-out:        none - this one can&#x27;t be switched off.</pre>
+<p>Ask its owner first; only then send your own Hive with <code>unchecked_hive</code>.</p>
+<h5>A type change Hive refuses</h5>
+<p>Hive 3 changes a column&#x27;s type only to one that holds every value of the old one. Any other is refused before anything is sent, naming the way round, which writes the table again:</p>
+<pre class="python">admin.change_column(job_day_facts, &quot;team&quot;, type=&quot;int&quot;)</pre>
+<p class="label">Python stops with this message</p><pre class="refusal">ValueError:
+  What happened:  admin.change_column(mart.job_day_facts, &quot;team&quot;, type=&quot;int&quot;): team is string, and Hive 3 refuses to make it int.
+  Why it matters: With hive.metastore.disallow.incompatible.col.type.changes true, as Hive 3 sets it, a column&#x27;s type changes only to one that holds every value of the old one: a wider number, or text. The files already written hold the old type&#x27;s values.
+  Usual fix:      Give its Table reference purge=True and send admin.set_properties(job_day_facts), or its old files come back; drop it with admin.drop_table(job_day_facts); give its Table reference the new type; create it again with create_table(job_day_facts); and write its rows again. If your warehouse sets that setting false, write the ALTER TABLE yourself and send it as unchecked_hive(&quot;...&quot;), which checks nothing in it.
+  Opt-out:        none - this one can&#x27;t be switched off.</pre>
+<h5>Setting the folder of a table with Partitions</h5>
+<pre class="python">admin.set_location(job_day_facts)</pre>
+<p class="label">Python stops with this message</p><pre class="refusal">ValueError:
+  What happened:  admin.set_location(...) was given mart.job_day_facts, which has Partitions: its Table reference has partitioned_by=.
+  Why it matters: SET LOCATION changes the table&#x27;s own folder alone. Each Partition keeps the folder it was added at, so the table would read its old Partitions where they are, and only new ones in its new folder.
+  Usual fix:      Move it with admin.move_to_own_folder(job_day_facts, query=query), which copies its rows into a table at its own folder, then drops the old one.
+  Opt-out:        none - this one can&#x27;t be switched off.</pre>
+<p>Move it with <code>admin.move_to_own_folder</code>, as <a href="#move_a_saved_table_to_its_own_folder">Move a Saved table to its own folder</a> does.</p>
+<h5>Deleting a table&#x27;s files by hand</h5>
+<p>A Table folder or Table reference deleted by hand is still in the registry, the Project&#x27;s list of its files: <code>project.check()</code> names it, with the call that marks it removed. Remove a table with <code>project.remove_table</code>, as step 10 does, and its files stay in admin/removed/.</p>
+<h4>Next</h4>
+<ul><li>Move a table to a folder of its own: <a href="#move_a_saved_table_to_its_own_folder">Move a Saved table to its own folder</a>.</li><li>Give up a whole batch, with every table it made: Giving up a batch, in <a href="#convert_someone_elses_hive">Convert someone else&#x27;s Hive</a>.</li><li>Keep the Project&#x27;s files in order: <a href="#keep_the_project_in_order">Keep the Project in order</a>.</li><li>Each admin function has its entry in the gallery: <a href="examples.html#admin.change_column"><code>admin.change_column</code></a>, <a href="examples.html#admin.add_columns"><code>admin.add_columns</code></a>, <a href="examples.html#admin.add_partitions"><code>admin.add_partitions</code></a>, <a href="examples.html#admin.drop_partitions"><code>admin.drop_partitions</code></a>, <a href="examples.html#admin.set_properties"><code>admin.set_properties</code></a>, <a href="examples.html#admin.set_location"><code>admin.set_location</code></a> and <a href="examples.html#admin.drop_table"><code>admin.drop_table</code></a>.</li></ul>
+<p class="names">Toolbox names used: <code>equals</code>, <code>between</code>, <code>show_hive</code>, <code>run_execute</code>, <code>unchecked_hive</code>, <code>admin.drop_table</code>, <code>admin.drop_partitions</code>, <code>admin.add_columns</code>, <code>admin.set_properties</code>, <code>admin.change_column</code>, <code>admin.set_location</code>, <code>admin.add_partitions</code>, <code>project.remove_table</code>, <code>project.check</code>, <code>project.load</code>, <code>project.table_reference</code>, <code>project.rename_table</code></p>
 </section>
 </main>
 <script>

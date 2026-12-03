@@ -3,10 +3,9 @@
 **Find the words you would type in the Index, load the file it names into a new chat, then
 follow the steps below in order.**
 
-sqlglot Composer 8.10 writes Hive, the SQL of your warehouse, from Python: you build a Statement from
-Clause functions, such as SELECT, FROM and WHERE, and the Toolbox writes its Hive and refuses
-one that would give a wrong number or read too much. These files teach Microsoft Copilot to
-write that Python, so you can ask it in plain words.
+sqlglot Composer 8.10 writes Hive, the SQL of your warehouse, from Python Clause functions, such as
+SELECT and FROM, refusing a Statement that would give a wrong number or read too much. These
+files teach Copilot to write that Python.
 
 ## Index: when you would type X, load Y
 
@@ -21,7 +20,7 @@ write that Python, so you can ask it in plain words.
 | P7 | "show me this Hive as Toolbox code", "piece by piece" | 07 |
 | P8 | "the same rows as my team's Hive", "compare", "check the Key holds" with no Table reference named, "lineage" | 08 |
 | P9 | a Toolbox message: GuardRefused, LoadRefused, a TypeError | 09 |
-| P10 | "a label for", "else", "in capitals", "drop a day", "repair" | 10 |
+| P10 | "a label for", "else", "in capitals", "by hand" | 10 |
 | P11 | "convert these scripts into my Dev Database", "batch", "staging" | 13 |
 | P12 | "a new Saved table", "from my query", "add Table references" | 14 |
 | P13 | "promote to prod" | 16 |
@@ -34,6 +33,7 @@ write that Python, so you can ask it in plain words.
 | P20 | its Pivot filter, "how many tables?" | 22, 06, 17 |
 | P21 | a workbook with a Total Row or "SUM(t[v])" | 15, 11, 12, 23 |
 | P22 | a PivotTable with a slicer, Filter or Top 10 | 15, 11, 12, 20, 24 |
+| P23 | "drop a day", "rename a column", "ALTER", "start over" | 25 |
 
 ## Rules: when two lines seem to fit
 
@@ -95,23 +95,23 @@ write that Python, so you can ask it in plain words.
 - `03_build_a_statement.txt`: read rows: pick columns, filter, count, add up, group, sort,
   and build in steps with Derived tables.
 - `04_joins.txt`: combine tables with JOIN, LEFT_JOIN and the others.
-- `05_windows_and_subtotals.txt`: a rank or row number in each group, the latest row or top N
-  of each group, the row before, running totals; subtotals; stacking Statements.
+- `05_windows_and_subtotals.txt`: a rank in each group, the latest row or top N of each
+  group, the row before, running totals; subtotals; stacking Statements.
 - `06_save_a_table.txt`: write a Saved table: its Table notebook's logic cell, with
   create(), rows(), preview() and write().
-- `07_convert_hive.txt`: turn one query of Hive someone else wrote into Toolbox code; for
-  their Hive made into tables, a whole job, file 13.
+- `07_convert_hive.txt`: turn one query of Hive someone else wrote into Toolbox code; their
+  Hive made into tables: file 13.
 - `08_check_and_compare.txt`: compare a Statement with the Hive it replaces, check a Key, see
   what is left to do in the Project, follow lineage.
 - `09_fix_a_refusal.txt`: fix code the Toolbox refused.
 - `10_hand_written_hive_and_functions.txt`: labels from a lookup or a chain of if/else,
-  Hive functions the Toolbox doesn't wrap, Hive written by hand, and upkeep of a table.
+  Hive functions the Toolbox doesn't wrap, and Hive written by hand.
 - `11_excel_formula_workbooks.txt`: each formula of a Formula workbook, an Excel workbook
   laid out as `formula_workbook.xlsx` shows, as Hive.
 - `12_excel_power_query.txt`: the same workbook's Power Query as Hive.
 - `13_workflows.txt`: converting Hive into Saved tables in dev, step by step.
-- `14_workflows_new_tables_and_upkeep.txt`: a new Saved table, from a query or by hand,
-  Table references, an upgrade, a change to a Saved table, each step by step.
+- `14_workflows_new_tables_and_upkeep.txt`: a new Saved table, Table references, an
+  upgrade, a change to a Saved table, step by step.
 - `15_excel_workbook_steps.txt`: turn a Formula workbook into Hive, step by step: each
   piece's role, and the reply.
 - `16_workflows_promote.txt`: promoting dev tables to prod, step by step.
@@ -119,8 +119,8 @@ write that Python, so you can ask it in plain words.
   Hivevar; answers for every table; seed limits.
 - `18_scheduled_runs.txt`: a Scheduled run, a notebook your scheduler (papermill) runs:
   its parameters, Statements and Build cell.
-- `19_metric_request.txt`: a new metric, a question at a time from your column
-  definitions, ending in a Metric request for your chatbot, not code.
+- `19_metric_request.txt`: a new metric, a question at a time, ending in a Metric request
+  for your chatbot, not code.
 - `20_excel_pivot_tables.txt`: the same workbook's PivotTables as Hive.
 - `21_growing_a_converted_pivot.txt`: add to a table made from a PivotTable: a share, a
   rank, a month, the wide shape, totals.
@@ -128,11 +128,13 @@ write that Python, so you can ask it in plain words.
   of two pivots.
 - `23_excel_totals.txt`: its Total Rows and whole-column totals as Hive.
 - `24_excel_pivot_filters.txt`: its PivotTables' Pivot filters as Hive.
+- `25_change_and_clean_up_a_saved_table.txt`: change, drop or rename a Saved table, its
+  columns or Partitions; remove one, or a Conversion, for a fresh start.
 
 ## Fitting Copilot
 
-- Each file is at most 9,000 characters, one message to Copilot. Count an edited copy
-  from the download's top folder: `python copilot/count_characters.py my_copy.txt`.
+- Each file is at most 9,000 characters, one message to Copilot. Count an edited copy in
+  the download's folder: `python copilot/count_characters.py my_copy.txt`.
 
 ## Self-check
 
