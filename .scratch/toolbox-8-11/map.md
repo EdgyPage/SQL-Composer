@@ -202,6 +202,13 @@ they merge one after the other.
   check(), the Project lineage and export_lineage; a loop of two or more tables is refused as
   before; export_lineage draws the columns read of its own table as "<table>, before this
   write", and the Project lineage says it on the table's Reads line.
+- [02 A table written, read, then written again](issues/02-written-read-then-written-again.md):
+  `converting.writes_after_their_readers` gives each write of a table after the last write
+  in its script of another table reading it; convert builds the table's logic, proposals
+  and Seed from the writes before, and notes each later one in batch.md and its checklist as
+  "the state the next run reads", with its Hive. Staging and main no longer read each other;
+  the tests stop at convert's output until ticket 01. A CREATE of main at the script's top
+  still pairs the snapshot view and main, left to ticket 03's fold (Q27).
 
 ## Out of scope
 

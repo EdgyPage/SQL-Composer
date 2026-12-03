@@ -2855,6 +2855,28 @@ def readers_after(statements: list[BatchStatement],
             and not (each.script == writer.script and each.line < writer.line)]
 
 
+def writes_after_their_readers(statements: list[BatchStatement],
+                               table: str) -> list[BatchStatement]:
+    """Each write of `table` that comes, in its script, after the last write there of another
+    table that reads it after one of its own writes (Toolbox 8.11, ticket 02). Those readers
+    saw the writes before, which are the table's logic; each write after them only leaves the
+    state the next run reads, a note in its Conversion. Empty for a table no write reads
+    between its writes, whose writes are all its logic, as before. A read in another script
+    splits nothing: it runs after every write of the table there. Nor does a write's read of
+    its own table, which its `reads` never names."""
+    writes = [each for each in statements if each.kind in WRITES and each.table == table]
+    after_readers = []
+    for script in dict.fromkeys(each.script for each in writes):
+        first_line = min(each.line for each in writes if each.script == script)
+        read_lines = [each.line for each in statements
+                      if each.script == script and each.kind in WRITES
+                      and table in each.reads and each.line > first_line]
+        if read_lines:
+            after_readers += [each for each in writes
+                              if each.script == script and each.line > max(read_lines)]
+    return after_readers
+
+
 def _is_dropped_after(statements: list[BatchStatement], writer: BatchStatement) -> bool:
     """Whether a DROP later in its script removes the table `writer` writes."""
     for each in statements:
