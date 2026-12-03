@@ -216,6 +216,7 @@ they merge one after the other.
   state written when it is made; a type Hive 3 refuses, or a narrower decimal, refused),
   `admin.set_location` and `admin.add_partitions` (an empty value refused); every refusal of
   a table that isn't yours names `unchecked_hive`, whose notes name each new function.
+- [05 The change_a_saved_table Workflow takes any change](issues/05-change-a-saved-table-takes-any-change.md): `change` is an Admin statement, an Unchecked statement or a list, each sent in turn; the move is two rounds through steps 1 to 3; Copilot file 14 has 215 characters spare.
 
 ## Out of scope
 

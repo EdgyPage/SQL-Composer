@@ -19,7 +19,8 @@ import pytest
 from conftest import toolbox_module
 
 import example_database
-from sqlglot_composer import project, set_admin_log
+import notebook_runner
+from sqlglot_composer import UncheckedStatement, project, set_admin_log
 
 NOW = datetime.datetime(2026, 10, 31, 9, 30, 0)
 TABLE = "mart.daily_runs"
@@ -112,6 +113,144 @@ def test_the_change_is_written_once_the_change_cell_names_an_admin_statement(
              for kind, text in commented]
     path.write_bytes(notebooks.notebook_bytes(cells))
     assert workflows.change_written(started, inputs)
+
+
+def _unchecked(text: str) -> UncheckedStatement:
+    """An Unchecked statement, whose note about an ALTER is expected."""
+    from sqlglot_composer import unchecked_hive
+
+    with pytest.warns(UserWarning):
+        return unchecked_hive(text)
+
+
+def write_step_one_with(started: Path, line: str) -> None:
+    """Step 1's cell with its `change` line written as `line`, as the user writes it."""
+    path = started / "admin" / "workflows" / "change_a_saved_table" / (
+        "change_a_saved_table.ipynb")
+    cells = [(kind, text.replace("change = admin.drop_partitions(table, where=...)", line))
+             for kind, text in notebooks.read_cells(path)]
+    path.write_bytes(notebooks.notebook_bytes(cells))
+
+
+@pytest.mark.parametrize("line", [
+    'change = unchecked_hive(f"ALTER TABLE {table._name} SET TBLPROPERTIES (\'a\' = \'b\')")',
+    'change = unchecked_hive(\n    "ALTER TABLE mart.daily_runs SET LOCATION \'/data/x\'",\n)',
+    'change = admin.move_to_own_folder(table, query=query)',
+    'change = [unchecked_hive("ALTER TABLE mart.daily_runs ADD COLUMNS (a int)"),\n'
+    '          unchecked_hive("ALTER TABLE mart.daily_runs ADD COLUMNS (b int)")]',
+])
+def test_the_change_is_written_once_it_is_an_unchecked_statement_or_a_list(
+        started: Path, line: str) -> None:
+    inputs = {"TABLE": [TABLE]}
+    assert not workflows.change_written(started, inputs)
+    write_step_one_with(started, line)
+    assert workflows.change_written(started, inputs)
+
+
+@pytest.mark.parametrize("line", [
+    "change = unchecked_hive()",
+    "change = unchecked_hive(...)",
+    "change = []",
+    "change = [unchecked_hive('ALTER TABLE mart.daily_runs RENAME TO mart.d'),\n"
+    "          admin.drop_partitions(table, where=...)]",
+    "# change = unchecked_hive('ALTER TABLE a.b RENAME TO a.c')",
+])
+def test_the_change_is_not_written_while_its_line_is_empty_or_commented(
+        started: Path, line: str) -> None:
+    write_step_one_with(started, line)
+    assert not workflows.change_written(started, {"TABLE": [TABLE]})
+
+
+def test_step_one_teaches_unchecked_hive_and_the_list() -> None:
+    step = workflows.CHANGE_A_SAVED_TABLE.steps[0]
+    assert "unchecked_hive" in step.call.split(chr(10))[0]
+    assert "Unchecked statement" in step.goal and "list" in step.goal
+    assert "unchecked_hive" in step.action
+    # Its comment names where none does the job; only its own `change =` line counts.
+    assert "unchecked_hive(...)" in step.call.split(chr(10))[-1]
+    assert "admin.move_to_own_folder" in step.action
+    assert "isinstance(change, list)" in workflows.CHANGE_A_SAVED_TABLE.steps[2].call
+
+
+def test_the_send_cell_sends_a_statement_an_unchecked_statement_or_each_of_a_list(
+        started: Path) -> None:
+    from sqlglot_composer import hive_settings, run_execute
+
+    cell = workflows.CHANGE_A_SAVED_TABLE.steps[2].call
+    sent: list[str] = []
+    first = _unchecked("ALTER TABLE mart.daily_runs SET TBLPROPERTIES ('a' = '1')")
+    second = _unchecked("ALTER TABLE mart.daily_runs SET TBLPROPERTIES ('b' = '2')")
+    for change, expected in ((first, 1), ([first, second], 2)):
+        sent.clear()
+        notebook_runner.run_cell(cell, {"change": change, "run_execute": run_execute,
+                                        "execute": sent.append,
+                                        "hive_settings": hive_settings, "project": project})
+        assert len(sent) == expected
+    assert "TBLPROPERTIES ('b' = '2')" in sent[-1]
+
+
+def test_an_unchecked_change_is_sent_once_admin_sent_csv_records_it(started: Path) -> None:
+    from sqlglot_composer import run_execute
+
+    inputs = {"TABLE": [TABLE]}
+    assert not workflows.every_change_sent(started, inputs)
+    run_execute(_unchecked("ALTER TABLE mart.daily_runs SET TBLPROPERTIES ('a' = '1')"),
+                example_database.execute)
+    assert workflows.every_change_sent(started, inputs)
+
+
+def test_the_change_to_show_is_an_unchecked_statement_with_no_check_to_read() -> None:
+    asked: list[str] = []
+
+    def query(hive: str) -> pd.DataFrame:
+        asked.append(hive)
+        return pd.DataFrame()
+
+    change = _unchecked("ALTER TABLE mart.daily_runs SET TBLPROPERTIES ('a' = '1')")
+    said = workflows.show_the_change({}, workflows.Calls(query, None, change=change))
+    assert said[0].startswith("-- Unchecked statement, written by hand")
+    assert "ALTER TABLE mart.daily_runs SET TBLPROPERTIES ('a' = '1');" in said
+    assert asked == [], "an Unchecked statement names no check"
+    dry = workflows.show_the_change({}, workflows.Calls(query, None, dry_run=True,
+                                                        change=change))
+    assert not any(line.startswith("would read") for line in dry)
+
+
+def test_the_change_to_show_is_a_list_each_step_printed_and_each_check_read_once() -> None:
+    from sqlglot_composer import Table, admin
+
+    at_work = pd.DataFrame([
+        ("job_id", "bigint", ""), ("runs", "bigint", ""),
+        ("# Partition Information", None, None), ("dt", "string", ""),
+        ("# Detailed Table Information", None, None),
+        ("Location:", "hdfs://namenode:8020/data/your_team/tables", None),
+        ("Table Type:", "EXTERNAL_TABLE", None),
+    ], columns=["col_name", "data_type", "comment"])
+    asked: list[str] = []
+
+    def query(hive: str) -> pd.DataFrame:
+        asked.append(hive)
+        return at_work
+
+    daily_runs = Table("mart.daily_runs", partitioned_by=["dt"],
+                       columns={"job_id": "bigint", "runs": "bigint", "dt": "string"},
+                       location="/data/your_team/mart.db/daily_runs")
+    moves = admin.move_to_own_folder(daily_runs, query=query)
+    asked.clear()
+    said = "\n".join(workflows.show_the_change({}, workflows.Calls(query, None, change=moves)))
+    assert "-- 1 of 2" in said and "-- 2 of 2" in said
+    assert "CREATE EXTERNAL TABLE" in said and "INSERT OVERWRITE TABLE" in said
+    assert len(asked) == len(set(asked)), "a check read twice"
+    mixed = [moves[0], _unchecked("ALTER TABLE mart.daily_runs SET TBLPROPERTIES ('a'='1')")]
+    dry = workflows.show_the_change({}, workflows.Calls(query, None, dry_run=True,
+                                                        change=mixed))
+    assert any("ALTER TABLE mart.daily_runs SET TBLPROPERTIES" in line for line in dry)
+
+
+def test_a_change_of_none_and_a_list_of_none_are_refused() -> None:
+    for given in (None, []):
+        with pytest.raises(ValueError, match="change="):
+            workflows.show_the_change({}, workflows.Calls(None, None, change=given))
 
 
 def test_the_check_is_run_before_the_send_from_the_hive_show_hive_prints() -> None:

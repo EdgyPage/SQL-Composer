@@ -98,7 +98,7 @@ HAND_OFFS = (
     HandOff("promote", "schedule", "Saved tables, for a run to write on your scheduler's "
             "timetable"),
     HandOff("promote", "change_a_saved_table", "a Saved table in the warehouse, to change "
-            "with an Admin statement"),
+            "with an Admin statement or your own Hive"),
 )
 
 # What tripped people up in the usability rounds, said as what to do: for every Workflow

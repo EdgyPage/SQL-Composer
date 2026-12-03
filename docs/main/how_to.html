@@ -20388,7 +20388,7 @@ warehouse.py</pre>
 <p>Done when <code>project.start()</code> says it started a Project. Then step 2.</p>
 <h5>2. Choose the Workflow for your job</h5>
 <p>Goal: the one Workflow whose end goal is yours. Each Workflow is described after these steps, with its chart, its names cell and its steps.</p>
-<ul><li>If you want a Workflow that turns Hive someone else wrote, one query or a batch of scripts, into your own code, choose convert: admin/workflows/convert/convert.ipynb.</li><li>If you want a Workflow that carries Saved tables from your Dev Database to your Prod Database, choose promote: admin/workflows/promote/promote.ipynb.</li><li>If you want a Workflow that makes a Table folder for each new Saved table, choose new_table: admin/workflows/new_table/new_table.ipynb.</li><li>If you want a Workflow that writes a Table reference for each table your Project reads, from its DESCRIBE, choose references: admin/workflows/references/references.ipynb.</li><li>If you want a Workflow that carries the Project&#x27;s files to the Toolbox you copied in, once you have restarted the kernel, choose upgrade: admin/workflows/upgrade/upgrade.ipynb.</li><li>If you want a Workflow that changes a Saved table in the warehouse with one of the admin module&#x27;s Admin statements, each logged in admin/admin_log.md, choose change_a_saved_table: admin/workflows/change_a_saved_table/change_a_saved_table.ipynb.</li><li>If you want a Workflow that makes a Scheduled run, a notebook an outside scheduler runs top to bottom, from admin/templates/scheduled_run.py, choose schedule: admin/workflows/schedule/schedule.ipynb.</li></ul>
+<ul><li>If you want a Workflow that turns Hive someone else wrote, one query or a batch of scripts, into your own code, choose convert: admin/workflows/convert/convert.ipynb.</li><li>If you want a Workflow that carries Saved tables from your Dev Database to your Prod Database, choose promote: admin/workflows/promote/promote.ipynb.</li><li>If you want a Workflow that makes a Table folder for each new Saved table, choose new_table: admin/workflows/new_table/new_table.ipynb.</li><li>If you want a Workflow that writes a Table reference for each table your Project reads, from its DESCRIBE, choose references: admin/workflows/references/references.ipynb.</li><li>If you want a Workflow that carries the Project&#x27;s files to the Toolbox you copied in, once you have restarted the kernel, choose upgrade: admin/workflows/upgrade/upgrade.ipynb.</li><li>If you want a Workflow that changes a Saved table in the warehouse with one of the admin module&#x27;s Admin statements, or with Hive of your own where none does the job, each logged in admin/admin_log.md, choose change_a_saved_table: admin/workflows/change_a_saved_table/change_a_saved_table.ipynb.</li><li>If you want a Workflow that makes a Scheduled run, a notebook an outside scheduler runs top to bottom, from admin/templates/scheduled_run.py, choose schedule: admin/workflows/schedule/schedule.ipynb.</li></ul>
 <p>In each chart, a plain box is a step that changes only files, or only prints; a box with double edges a call to the warehouse, yours to run; a diamond a decision, yours to make; and a box with round corners something a step needs or makes.</p>
 <p>Done when you know the notebook to open. Then step 3.</p>
 <h5>3. Open its notebook</h5>
@@ -20932,16 +20932,16 @@ flowchart TD
 # execute: help(project.run_workflow) says the steps it still runs:
 project.run_workflow(&quot;upgrade&quot;)</pre>
 <h5>The change_a_saved_table Workflow</h5>
-<p>Changes a Saved table in the warehouse with one of the admin module&#x27;s Admin statements, each logged in admin/admin_log.md.</p>
+<p>Changes a Saved table in the warehouse with one of the admin module&#x27;s Admin statements, or with Hive of your own where none does the job, each logged in admin/admin_log.md.</p>
 <p>Its chart, drawn from the steps of its notebook, admin/workflows/change_a_saved_table/change_a_saved_table.ipynb:</p>
 <details><summary>Its chart, as Mermaid text, which GitHub and VS Code draw</summary><pre class="chart">```mermaid
 flowchart TD
-    s0{&quot;1. Write the Admin statement for the change&quot;}:::your_decision
+    s0{&quot;1. Write the change&quot;}:::your_decision
     s1[[&quot;2. Print its Hive, and run the check its Check first line names&quot;]]:::warehouse_call
     s2[[&quot;3. Send it, then any check after it, such as admin.check_the_copy&quot;]]:::warehouse_call
     t0(&quot;a Saved table&quot;):::thing
     t1(&quot;the change wanted&quot;):::thing
-    t2(&quot;an Admin statement&quot;):::thing
+    t2(&quot;the change written&quot;):::thing
     t3(&quot;its Hive, read and checked&quot;):::thing
     t4(&quot;the change sent&quot;):::thing
     t5(&quot;the change logged&quot;):::thing
@@ -20961,17 +20961,18 @@ flowchart TD
 <pre class="python"># the Saved table to change, such as &quot;mart.daily_job_runs&quot;
 TABLE = &#x27;&#x27;</pre>
 <p>Its steps&#x27; own cells, in order:</p>
-<ol start="1"><li>Write the Admin statement for the change (it is a decision, yours to make).</li></ol>
-<pre class="python">from sqlglot_composer import between, equals  # where= takes a Condition
+<ol start="1"><li>Write the change (it is a decision, yours to make).</li></ol>
+<pre class="python">from sqlglot_composer import between, equals, unchecked_hive  # where= takes a Condition
 table = project.table_reference(TABLE)
 # such as where=equals(table.dt, &quot;2026-09-24&quot;), or a range of days,
 # where=between(table.dt, &quot;2026-09-01&quot;, &quot;2026-09-30&quot;), dt its partition column
-change = admin.drop_partitions(table, where=...)  # or another: help(admin)</pre>
+change = admin.drop_partitions(table, where=...)  # or another, or unchecked_hive(...)</pre>
 <ol start="2"><li>Print its Hive, and run the check its Check first line names (it is a call to the warehouse, yours to run).</li></ol>
 <pre class="python">show_hive(change)
 print(query(&quot;SHOW PARTITIONS &quot; + TABLE))</pre>
 <ol start="3"><li>Send it, then any check after it, such as admin.check_the_copy (it is a call to the warehouse, yours to run).</li></ol>
-<pre class="python">run_execute(change, execute)
+<pre class="python">for each in change if isinstance(change, list) else [change]:
+    run_execute(each, execute)
 project.record_lineage_state()</pre>
 <p>Its last cell runs every step left, in place of their cells:</p>
 <pre class="python"># Every step left, in place of their cells, up to the first only you can do.

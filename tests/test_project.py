@@ -1648,7 +1648,7 @@ def test_a_conversion_is_started_once_it_is_named(started: Path) -> None:
 def test_a_step_the_files_cant_tell_of_is_passed_once_a_later_one_is_done(
         started: Path) -> None:
     fill_in(started, "change_a_saved_table", 'TABLE = "mart.daily_job_runs"')
-    assert "change_a_saved_table.ipynb: 1. Write the Admin statement" in repr(project.check())
+    assert "change_a_saved_table.ipynb: 1. Write the change" in repr(project.check())
     daily_job_runs = Table("mart.daily_job_runs", columns={"job_id": "bigint", "dt": "string"},
                            partitioned_by=["dt"], location="/data/mart.db/daily_job_runs")
     run_execute(admin.drop_table(daily_job_runs), example_database.execute)

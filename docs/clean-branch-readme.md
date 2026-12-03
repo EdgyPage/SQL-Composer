@@ -1377,12 +1377,12 @@ flowchart TD
 <!-- chart: change_a_saved_table -->
 ```mermaid
 flowchart TD
-    s0{"1. Write the Admin statement for the change"}:::your_decision
+    s0{"1. Write the change"}:::your_decision
     s1[["2. Print its Hive, and run the check its Check first line names"]]:::warehouse_call
     s2[["3. Send it, then any check after it, such as admin.check_the_copy"]]:::warehouse_call
     t0("a Saved table"):::thing
     t1("the change wanted"):::thing
-    t2("an Admin statement"):::thing
+    t2("the change written"):::thing
     t3("its Hive, read and checked"):::thing
     t4("the change sent"):::thing
     t5("the change logged"):::thing
@@ -1399,13 +1399,13 @@ flowchart TD
     classDef thing fill:#ffffff,stroke:#888888
 ```
 
-1. Write the Admin statement for the change (it is a decision, yours to make).
+1. Write the change (it is a decision, yours to make).
 
-       from sqlglot_composer import between, equals  # where= takes a Condition
+       from sqlglot_composer import between, equals, unchecked_hive  # where= takes a Condition
        table = project.table_reference(TABLE)
        # such as where=equals(table.dt, "2026-09-24"), or a range of days,
        # where=between(table.dt, "2026-09-01", "2026-09-30"), dt its partition column
-       change = admin.drop_partitions(table, where=...)  # or another: help(admin)
+       change = admin.drop_partitions(table, where=...)  # or another, or unchecked_hive(...)
 
 2. Print its Hive, and run the check its Check first line names (it is a call to the warehouse,
    yours to run).
@@ -1416,7 +1416,8 @@ flowchart TD
 3. Send it, then any check after it, such as admin.check_the_copy (it is a call to the
    warehouse, yours to run).
 
-       run_execute(change, execute)
+       for each in change if isinstance(change, list) else [change]:
+           run_execute(each, execute)
        project.record_lineage_state()
 
 <!-- /chart -->

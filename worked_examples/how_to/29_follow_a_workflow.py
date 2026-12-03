@@ -62,7 +62,8 @@ with its chart, its names cell and its steps.
 - If you want a Workflow that carries the Project's files to the Toolbox you copied in, once you
   have restarted the kernel, choose upgrade: admin/workflows/upgrade/upgrade.ipynb.
 - If you want a Workflow that changes a Saved table in the warehouse with one of the admin
-  module's Admin statements, each logged in admin/admin_log.md, choose change_a_saved_table:
+  module's Admin statements, or with Hive of your own where none does the job, each logged in
+  admin/admin_log.md, choose change_a_saved_table:
   admin/workflows/change_a_saved_table/change_a_saved_table.ipynb.
 - If you want a Workflow that makes a Scheduled run, a notebook an outside scheduler runs top to
   bottom, from admin/templates/scheduled_run.py, choose schedule:
@@ -789,20 +790,20 @@ Its last cell runs every step left, in place of their cells:
 
 ### The change_a_saved_table Workflow
 
-Changes a Saved table in the warehouse with one of the admin module's Admin statements, each
-logged in admin/admin_log.md.
+Changes a Saved table in the warehouse with one of the admin module's Admin statements, or with
+Hive of your own where none does the job, each logged in admin/admin_log.md.
 
 Its chart, drawn from the steps of its notebook,
 admin/workflows/change_a_saved_table/change_a_saved_table.ipynb:
 
 ```mermaid
 flowchart TD
-    s0{"1. Write the Admin statement for the change"}:::your_decision
+    s0{"1. Write the change"}:::your_decision
     s1[["2. Print its Hive, and run the check its Check first line names"]]:::warehouse_call
     s2[["3. Send it, then any check after it, such as admin.check_the_copy"]]:::warehouse_call
     t0("a Saved table"):::thing
     t1("the change wanted"):::thing
-    t2("an Admin statement"):::thing
+    t2("the change written"):::thing
     t3("its Hive, read and checked"):::thing
     t4("the change sent"):::thing
     t5("the change logged"):::thing
@@ -826,13 +827,13 @@ Its names cell, which you fill in and save first:
 
 Its steps' own cells, in order:
 
-1. Write the Admin statement for the change (it is a decision, yours to make).
+1. Write the change (it is a decision, yours to make).
 
-    from sqlglot_composer import between, equals  # where= takes a Condition
+    from sqlglot_composer import between, equals, unchecked_hive  # where= takes a Condition
     table = project.table_reference(TABLE)
     # such as where=equals(table.dt, "2026-09-24"), or a range of days,
     # where=between(table.dt, "2026-09-01", "2026-09-30"), dt its partition column
-    change = admin.drop_partitions(table, where=...)  # or another: help(admin)
+    change = admin.drop_partitions(table, where=...)  # or another, or unchecked_hive(...)
 
 2. Print its Hive, and run the check its Check first line names (it is a call to the warehouse,
    yours to run).
@@ -843,7 +844,8 @@ Its steps' own cells, in order:
 3. Send it, then any check after it, such as admin.check_the_copy (it is a call to the
    warehouse, yours to run).
 
-    run_execute(change, execute)
+    for each in change if isinstance(change, list) else [change]:
+        run_execute(each, execute)
     project.record_lineage_state()
 
 

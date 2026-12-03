@@ -2913,7 +2913,8 @@ def _run_file_steps(root: Path, workflow: workflows.Workflow,
 
 def run_workflow(workflow: str, *, query: Callable[[str], pd.DataFrame] | None = None,
                  execute: Callable[[str], None] | None = None, dry_run: bool = False,
-                 change: Statement | None = None) -> ProjectReport:
+                 change: Statement | UncheckedStatement | list[Statement | UncheckedStatement]
+                 | None = None) -> ProjectReport:
     """Run every step left of a Workflow, up to the first only you can do.
 
     >>> from sqlglot_composer import project
@@ -3002,8 +3003,11 @@ def run_workflow(workflow: str, *, query: Callable[[str], pd.DataFrame] | None =
     stops, as a run does, at a Decision still open. Run one before you send anything for the
     first time.
 
-    `change` is change_a_saved_table's Admin statement, which its notebook's step 1 writes: its
-    last cell passes it, change=change.
+    `change` is change_a_saved_table's change, which its notebook's step 1 writes: an Admin
+    statement, an Unchecked statement written with unchecked_hive where no admin function does
+    the job, or a list of Statements, such as admin.move_to_own_folder's, which step 3's cell
+    sends in turn. Its last cell passes it, change=change. The run stops after step 2, as it
+    does at any check you read, and never sends the change: step 3's cell, yours, does.
     """
     root = _project_root(f"project.run_workflow({workflow!r})")
     found = _workflow_named(workflow)
