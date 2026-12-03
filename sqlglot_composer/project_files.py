@@ -11,13 +11,18 @@ would be one more entry in KINDS.
 The registry, admin/registry.csv, is read here and nowhere else: a Project action reads it once,
 as a Registry, asks it what it lists, and has the rows it adds, or marks removed, written at
 once.
+
+FilesBefore keeps a Project's files as they are, and puts them back: a Project action that
+refuses partway writes nothing (Toolbox 8.11, ticket 07).
 """
 
 from __future__ import annotations
 
+import contextlib
 import csv
 import datetime
 import shutil
+from collections.abc import Iterator
 from pathlib import Path
 from typing import NamedTuple
 
@@ -226,3 +231,70 @@ def _write_registry(root: Path, rows: list[dict[str, str]]) -> None:
         writer = csv.DictWriter(registry, REGISTRY_COLUMNS, lineterminator="\n")
         writer.writeheader()
         writer.writerows(rows)
+
+
+# --- Nothing left behind (Toolbox 8.11, ticket 07) --------------------------------------------
+
+# A Project's own parts, from its top: every file a Project action writes is in one of them.
+PROJECT_PARTS = ("admin", "references", "building_blocks", "tables", "scheduled_runs",
+                 "warehouse.py")
+
+
+class FilesBefore:
+    """Each file and folder in `parts` of the Project at `root`, each part a path from the
+    Project's top, such as "references", as they are when it is made: put_back() makes them so
+    again, byte for byte."""
+
+    def __init__(self, root: Path, parts: tuple[str, ...] = PROJECT_PARTS) -> None:
+        self.root = root
+        self.parts = parts
+        self.bytes_by_path = _files_and_folders(root, parts)
+
+    def put_back(self) -> None:
+        """Take out each file and folder made in the parts since, the deepest first, then write
+        back each folder and file changed or taken out since, the highest first."""
+        now = _files_and_folders(self.root, self.parts)
+        made = sorted(now.keys() - self.bytes_by_path.keys(), key=lambda path: len(path.parts),
+                      reverse=True)
+        for path in made:
+            if path.is_dir():
+                path.rmdir()
+            else:
+                path.unlink()
+        for path in sorted(self.bytes_by_path, key=lambda path: len(path.parts)):
+            content = self.bytes_by_path[path]
+            if content is None:
+                path.mkdir(exist_ok=True)
+            elif now.get(path) != content:
+                path.write_bytes(content)
+
+
+def _files_and_folders(root: Path, parts: tuple[str, ...]) -> dict[Path, bytes | None]:
+    """Each file in `parts` of the Project at `root`, by its path, with its bytes, and each
+    folder, the parts' own included, with None."""
+    found: dict[Path, bytes | None] = {}
+    for part in parts:
+        top = root / part
+        paths = [top]
+        if top.is_dir():
+            paths += top.rglob("*")
+        for path in paths:
+            if path.is_file():
+                found[path] = path.read_bytes()
+            elif path.is_dir():
+                found[path] = None
+    return found
+
+
+@contextlib.contextmanager
+def put_back_if_refused(root: Path) -> Iterator[None]:
+    """Run the block; if it raises, as a Project action does when it is refused partway, put
+    the Project at `root` back as it was before the block, byte for byte, then raise it again:
+    a Project action that refuses writes nothing."""
+    before = FilesBefore(root)
+    try:
+        yield
+    # Any exception, a KeyboardInterrupt too, puts the files back, then goes on as it was.
+    except BaseException:
+        before.put_back()
+        raise

@@ -393,8 +393,8 @@ def test_a_batch_run_again_writes_afresh_only_what_you_left_as_it_wrote_it(
     assert (started / fresh).is_file() and fresh in report
     # A file left as the batch wrote it is written afresh, no fresh copy beside.
     assert not (batch_folder(started) / "fresh" / "references").exists()
-    # The fresh copy, apart from your files, adds no mark for check() to list.
-    assert "fresh/" not in repr(project.check())
+    # check() names the fresh copy, with the call that clears it (Toolbox 8.11, ticket 07).
+    assert f'  {fresh}: project.convert("ops_reports", ...)' in repr(project.check())
 
 
 def test_a_batch_run_again_with_overwrite_keeps_each_file_it_writes_over(

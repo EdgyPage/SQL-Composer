@@ -113,7 +113,7 @@ _Avoid_: table script, pipeline notebook, job
 
 **Registry**:
 The Project's list of every Table folder, Table reference, Building block, Scheduled run and
-Conversion folder a Project action made, and when each was removed. What is in the Project but not in the Registry was made by hand; what is in
+Conversion folder a Project action made, and when each was removed. What is in the Project but not in the Registry was made by hand, or left behind by a Project action stopped partway before 8.11; what is in
 the Registry but not in the Project was moved or deleted by hand.
 _Avoid_: manifest, inventory, index
 
