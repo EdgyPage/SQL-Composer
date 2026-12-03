@@ -447,6 +447,108 @@ FROM ops.job_events e JOIN ops.job_owners o ON o.job_id = e.job_id AND o.dt = e.
 WHERE e.dt BETWEEN '2026-09-22' AND '2026-09-24'
 """
 
+# W13's scripts (Toolbox 8.11, ticket 09), the user's state-based shape (map Q13): each run
+# loads the day's new rows into a staging table, by INSERT INTO or INSERT OVERWRITE; a snapshot
+# view finds each job's highest version_n, of staging and of the table; the table overwrites the
+# day's Partition with each job's newest row, of staging and itself; then staging and the
+# snapshot are filled again from the table, for the next run. The first script keeps each job's
+# newest by ROW_NUMBER() kept at 1, the second by a join to MAX(version_n), as the journeys of
+# tests/journeys/test_workflow_journeys.py do.
+STATE_BY_ROW_NUMBER = """INSERT {load} TABLE reports.{p}_staging
+SELECT c.job_id, c.{v}, c.version_n FROM reports.{p}_changes c WHERE c.dt = '2026-09-24';
+DROP VIEW IF EXISTS reports.{p}_snapshot;
+CREATE VIEW reports.{p}_snapshot AS
+SELECT u.job_id, u.{v}, u.version_n,
+  ROW_NUMBER() OVER (PARTITION BY u.job_id ORDER BY u.version_n DESC) AS rn
+FROM (
+  SELECT s.job_id, s.{v}, s.version_n FROM reports.{p}_staging s
+  UNION ALL
+  SELECT h.job_id, h.{v}, h.version_n FROM reports.{p}_history h WHERE h.dt = '2026-09-24') u;
+INSERT OVERWRITE TABLE reports.{p}_history PARTITION (dt = '2026-09-24')
+SELECT n.job_id, n.{v}, n.version_n FROM reports.{p}_snapshot n WHERE n.rn = 1;
+INSERT OVERWRITE TABLE reports.{p}_staging
+SELECT h.job_id, h.{v}, h.version_n FROM reports.{p}_history h WHERE h.dt = '2026-09-24';
+DROP VIEW IF EXISTS reports.{p}_snapshot;
+CREATE VIEW reports.{p}_snapshot AS
+SELECT h.job_id, h.{v}, h.version_n, 1 AS rn FROM reports.{p}_history h
+WHERE h.dt = '2026-09-24';
+"""
+STATE_BY_MAX = """INSERT {load} TABLE reports.{p}_staging
+SELECT c.job_id, c.{v}, c.version_n FROM reports.{p}_changes c WHERE c.dt = '2026-09-24';
+DROP VIEW IF EXISTS reports.{p}_snapshot;
+CREATE VIEW reports.{p}_snapshot AS
+SELECT u.job_id, MAX(u.version_n) AS version_n FROM (
+  SELECT s.job_id, s.version_n FROM reports.{p}_staging s
+  UNION ALL
+  SELECT h.job_id, h.version_n FROM reports.{p}_history h WHERE h.dt = '2026-09-24') u
+GROUP BY u.job_id;
+INSERT OVERWRITE TABLE reports.{p}_history PARTITION (dt = '2026-09-24')
+SELECT u.job_id, u.{v}, u.version_n FROM (
+  SELECT s.job_id, s.{v}, s.version_n FROM reports.{p}_staging s
+  UNION ALL
+  SELECT h.job_id, h.{v}, h.version_n FROM reports.{p}_history h
+  WHERE h.dt = '2026-09-24') u
+JOIN reports.{p}_snapshot n ON u.job_id = n.job_id AND u.version_n = n.version_n;
+INSERT OVERWRITE TABLE reports.{p}_staging
+SELECT h.job_id, h.{v}, h.version_n FROM reports.{p}_history h WHERE h.dt = '2026-09-24';
+DROP VIEW IF EXISTS reports.{p}_snapshot;
+CREATE VIEW reports.{p}_snapshot AS
+SELECT h.job_id, MAX(h.version_n) AS version_n FROM reports.{p}_history h
+GROUP BY h.job_id;
+"""
+OWNER_STATE = STATE_BY_ROW_NUMBER.format(load="INTO", p="owner", v="owner")
+PRIORITY_STATE = STATE_BY_MAX.format(load="OVERWRITE", p="priority", v="priority")
+# The two families of tables as their team's warehouse holds them before the scripts run: each
+# job's value on the 23rd, the 24th's rows already in the history table for job 2, and the
+# 24th's changes, job 1's newer than the 23rd's and job 2's older than the 24th's (owner), the
+# same of priority; each row selected from ops.jobs, which has no VALUES to take its place.
+STATE_ROWS = {
+    "owner": {"history": [(1, "ann", 1, "2026-09-23"), (2, "bo", 5, "2026-09-24")],
+              "changes": [(1, "cy", 2, "2026-09-24"), (2, "di", 4, "2026-09-24")]},
+    "priority": {"history": [(1, "low", 1, "2026-09-23"), (2, "high", 5, "2026-09-24")],
+                 "changes": [(1, "mid", 2, "2026-09-24"), (2, "low", 4, "2026-09-24")]},
+}
+
+
+def state_tables_made(prefix: str) -> str:
+    """The Hive that makes a state-based script's three tables and fills `prefix`'s history
+    table and changes as STATE_ROWS holds them, one INSERT for each Partition."""
+    value = prefix
+    hive = (f"CREATE TABLE IF NOT EXISTS reports.{prefix}_changes (job_id BIGINT, {value} "
+            "STRING, version_n BIGINT)\nPARTITIONED BY (dt STRING);\n"
+            f"CREATE TABLE IF NOT EXISTS reports.{prefix}_history (job_id BIGINT, {value} "
+            "STRING, version_n BIGINT)\nPARTITIONED BY (dt STRING);\n"
+            f"CREATE TABLE IF NOT EXISTS reports.{prefix}_staging (job_id BIGINT, {value} "
+            "STRING, version_n BIGINT);\n")
+    for table in ("history", "changes"):
+        for day in sorted({row[3] for row in STATE_ROWS[prefix][table]}):
+            selects = " UNION ALL ".join(
+                f"SELECT j.job_id, '{row[1]}', {row[2]} FROM ops.jobs j "
+                f"WHERE j.job_id = {row[0]}"
+                for row in STATE_ROWS[prefix][table] if row[3] == day)
+            hive += (f"INSERT INTO TABLE reports.{prefix}_{table} PARTITION (dt = '{day}')\n"
+                     f"{selects};\n")
+    return hive
+
+
+# The Hive W13's team ran: the tables made and filled, then each script once.
+STATE_RAN = (state_tables_made("owner") + OWNER_STATE
+             + state_tables_made("priority") + PRIORITY_STATE)
+STATE_HISTORIES = {"owner": "reports.owner_history", "priority": "reports.priority_history"}
+# The two tables of each family a conversion folds into its history table, which W13's end
+# leaves out of the Dev Database, named as convert names them there: <table>_<its database>.
+STAGING_AND_SNAPSHOT = ("staging", "snapshot")
+
+
+def folded_tables_in_dev() -> list[str]:
+    """Each staging table and snapshot view of W13's scripts, as it would be named in the Dev
+    Database had its conversion kept it as a table."""
+    names = []
+    for family in STATE_HISTORIES:
+        for extra in STAGING_AND_SNAPSHOT:
+            names.append(f"{DEV}.{family}_{extra}_reports")
+    return names
+
 # W8's warehouse (Toolbox 8.6, ticket 11): the three tables of the intermediate Example project
 # a Scheduled run of mart.team_days writes, created as each one's Table notebook's step 1
 # creates them, holding no row yet.
@@ -589,7 +691,9 @@ def excel_phases(book: str, final: str, tables: str) -> list[dict[str, str]]:
 def scenarios() -> dict[str, Built]:
     """Each scenario, by its id: the Workflow ones, then the Excel ones."""
     return {**workflow_scenarios(), **run_value_scenarios(), **hivevar_scenarios(),
-            **history_scenarios(), **final_query_scenarios(), **new_table_scenarios(),
+            **history_scenarios(), **final_query_scenarios(), **state_scenarios(),
+            **fresh_start_scenarios(),
+            **new_table_scenarios(),
             **scheduled_run_scenarios(),
             **lineage_scenarios(), **excel_scenarios(),
             **held_out_workflow_scenarios()}
@@ -796,6 +900,108 @@ def final_query_scenarios() -> dict[str, Built]:
             reads=path_reads([*CONVERT_README, "6. Save a table"],
                              [*CONVERT_HOW_TOS, "save_a_table",
                               "load_a_history_tables_past_days"],
+                             CONVERT_COPILOT)),
+    }
+
+
+def state_scenarios() -> dict[str, Built]:
+    """Each Workflow scenario whose scripts keep a table's state, a staging table and a snapshot
+    view, converted into one write that keeps each Key's newest version (Toolbox 8.11, tickets
+    01 to 03), by its id."""
+    return {
+        "W13": Built({
+            "id": "W13", "split": "dev",
+            "title": "convert two scripts that keep a table's newest version of each job, "
+                     "through a staging table and a snapshot view",
+            "phases": [technical(
+                "Your team was handed two scripts, from_your_team/owner_state.hql and "
+                "from_your_team/priority_state.hql. Each keeps a table in reports, a database "
+                "you can't write to, that holds each job's owner (the first) or priority (the "
+                "second) as of each day, partitioned by dt, and a job's value changes with a "
+                "higher version_n. Each run of a script loads that day's changes into a "
+                "staging table of its own, works out each job's highest version_n in a view "
+                "over the staging table and the day's rows already in the table, writes the "
+                "day's Partition of the table with each job's newest row, and then fills the "
+                "staging table and the view again from the table, ready for the next run. The "
+                "first script loads its staging table with INSERT INTO, the second with INSERT "
+                "OVERWRITE. Both have run once, so reports.owner_history and "
+                "reports.priority_history hold their rows. Make your own copy of those two "
+                f"tables in your Dev Database, {DEV}.owner_history and {DEV}.priority_history, "
+                "with the Toolbox, in one Conversion of both scripts: written there and "
+                "checked against their originals. The staging tables and views are only how "
+                "your team's scripts get there, so you want neither as a table of your own, "
+                "and your copies need no staging table to write the next day's changes. Once "
+                "they are written and checked, write both once more, as the next day's run "
+                "would, and make sure each still holds each job's newest row once. "
+                f"{DATABASES_SAID}")],
+            "hive_ran": ["state_ran.hql"],
+            "given": {"from_your_team/owner_state.hql": "owner_state.hql",
+                      "from_your_team/priority_state.hql": "priority_state.hql"}},
+            {"owner_state.hql": OWNER_STATE, "priority_state.hql": PRIORITY_STATE,
+             "state_ran.hql": STATE_RAN},
+            key=lambda: {
+                "tables": {f"{DEV}.{name}_history": table_key(
+                    [STATE_RAN], f"SELECT job_id, {name}, version_n, dt FROM {original}")
+                    for name, original in STATE_HISTORIES.items()},
+                "files": [*({"path": COMPARED.format(stem=f"{DEV}__{name}_history"),
+                             "holds": ["Passed", f"against {STATE_HISTORIES[name]}"]}
+                            for name in STATE_HISTORIES),
+                          *({"path": f"references/{DEV}__{name}_history.py",
+                             "holds": ['WRITE = "newest_version"', 'VERSION = "version_n"']}
+                            for name in STATE_HISTORIES)],
+                "gone": {"tables": folded_tables_in_dev()}},
+            reads=path_reads([*CONVERT_README, "6. Save a table"],
+                             [*CONVERT_HOW_TOS, "save_a_table"], CONVERT_COPILOT)),
+    }
+
+
+def fresh_start_scenarios() -> dict[str, Built]:
+    """Each Workflow scenario whose user gives a Conversion up and starts afresh: the Conversion
+    taken out of the Project with all it made, its tables out of the Dev Database, and the
+    Project checked clean (Toolbox 8.11, tickets 06 and 07), by its id."""
+    stems = [f"{DEV}__{name}_history" for name in STATE_HISTORIES]
+    return {
+        "W14": Built({
+            "id": "W14", "split": "dev",
+            "title": "give a Conversion up and start afresh, nothing of it left behind",
+            "phases": [technical(
+                "In your team's Project, my_project, you converted two scripts, "
+                "from_your_team/owner_state.hql and from_your_team/priority_state.hql, in one "
+                "Conversion named state: it made your own copies of reports.owner_history and "
+                "reports.priority_history, which are written in your Dev Database, "
+                f"{DEV}.owner_history and {DEV}.priority_history. They were not what you "
+                "wanted, and you are giving the Conversion up, to start afresh another day. "
+                "With the Toolbox, take the Conversion out of the Project, with everything it "
+                "made there: each Table folder, each Table reference, and its place in the "
+                "Workflow notebooks, so that checking the Project names nothing of it; and "
+                "take both tables out of your Dev Database, which the Toolbox doesn't do for "
+                "you. What you take out of the Project must stay in the Project's archive, "
+                f"never deleted for good. {DATABASES_SAID}")],
+            "hive_ran": ["state_ran.hql"],
+            "given": {"from_your_team/owner_state.hql": "owner_state.hql",
+                      "from_your_team/priority_state.hql": "priority_state.hql"},
+            "start_from": "W13"},
+            {"owner_state.hql": OWNER_STATE, "priority_state.hql": PRIORITY_STATE,
+             "state_ran.hql": STATE_RAN},
+            key=lambda: {
+                "files": [{"path": "admin/workflows/convert/convert.ipynb",
+                           "holds": ["NAME = ''"],
+                           # NAME and DECISIONS, as the removal leaves them: not RENAME, which
+                           # it leaves as it was typed.
+                           "lacks": ["state'", f"{DEV}.owner_history",
+                                     f"{DEV}.priority_history"]}],
+                "gone": {
+                    "tables": [f"{DEV}.{name}_history" for name in STATE_HISTORIES],
+                    "paths": [*(f"tables/{stem}" for stem in stems),
+                              *(f"references/{stem}.py" for stem in stems),
+                              *(f"references/reports__{name}_changes.py"
+                                for name in STATE_HISTORIES),
+                              "admin/workflows/convert/state",
+                              "admin/workflows/convert/finished/state"]}},
+            reads=path_reads([*CONVERT_README], ["start_a_project", "keep_the_project_in_order",
+                                                 "convert_someone_elses_hive",
+                                                 "follow_a_workflow",
+                                                 "set_your_database_settings"],
                              CONVERT_COPILOT)),
     }
 
@@ -1194,6 +1400,41 @@ def reference_w12(root: Path, warehouse: SavedWarehouse) -> None:
     project.run_tables(execute=warehouse.execute)
 
 
+def reference_w13(root: Path, warehouse: SavedWarehouse) -> None:
+    """W13's end: both scripts converted in one Conversion, each proposal accepted as it is
+    (the Newest-version write among them, its staging table and snapshot view folded into the
+    table), each table's location answered; then every table written once more, as the next
+    day's run writes it (Toolbox 8.11, tickets 01 to 03)."""
+    folder = root / "admin" / "workflows" / "convert"
+    for name in ("owner_state.hql", "priority_state.hql"):
+        shutil.copyfile(root.parent / "from_your_team" / name, folder / name)
+    tables = [f"{DEV}.{name}_history" for name in STATE_HISTORIES]
+    type_into(root, "convert", NAME="state",
+              FILES=["owner_state.hql", "priority_state.hql"],
+              RENAME={original: original.split(".")[1]
+                      for original in STATE_HISTORIES.values()},
+              DECISIONS=where_each_goes(tables, "proposed"))
+    finish("convert", warehouse)
+    project.run_tables(execute=warehouse.execute)
+
+
+def reference_w14(root: Path, warehouse: SavedWarehouse) -> None:
+    """W14's end: the Conversion removed whole, its Table folders and Table references, the
+    Table references convert added for the tables it read, and its place in the convert
+    notebook's names and decisions cells; then each DROP TABLE the removal printed for a table
+    created in the Dev Database sent, as the user sends it; and the Project checked, which
+    names nothing of it (Toolbox 8.11, tickets 06 and 07)."""
+    said = repr(project.remove_conversion("state"))
+    dropped = [line for line in said.splitlines() if line.startswith("DROP TABLE")]
+    if len(dropped) != len(STATE_HISTORIES):
+        raise AssertionError(said)
+    for hive in dropped:
+        warehouse.execute(hive)
+    checked = repr(project.check())
+    if "state" in checked:
+        raise AssertionError(checked)
+
+
 def fill_runs_per_day_logic(text: str) -> str:
     """The saved_table Template's logic, filled in for runs_per_day, as a user fills it in."""
     for placeholder, value in (
@@ -1389,7 +1630,7 @@ REFERENCE_ENDS: dict[str, Callable[[Path, SavedWarehouse], None]] = {
     "W1": reference_w1, "W2": reference_w2, "W3": reference_w3, "W4": reference_w4,
     "W5": reference_w5, "W6": reference_w6, "W7": reference_w7, "W8": reference_w8,
     "W9": reference_w9, "W10": reference_w10, "W11": reference_w11, "W12": reference_w12,
-    "H1": reference_h1, "H2": reference_h2,
+    "W13": reference_w13, "W14": reference_w14, "H1": reference_h1, "H2": reference_h2,
     "E1": reference_excel([f"{DEV}.job_run_report"], RUNS_KEY,
                           {f"{DEV}.job_run_report": ["job_id"]}),
     "E2": reference_excel([f"{DEV}.team_report"], JOINED_KEYS,

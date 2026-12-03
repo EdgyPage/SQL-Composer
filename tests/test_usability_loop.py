@@ -293,6 +293,46 @@ def test_a_wrong_end_fails_on_the_check_meant_to_catch_it(
     assert getattr(result, check) and not result.passed, usability_loop.report_text(result, run)
 
 
+def _key_with(chosen: usability_loop.Scenario, **more: object) -> None:
+    """Add to the scenario's answer key, as a scenario that checks for a fresh start does."""
+    path = chosen.folder / chosen.id / "key.json"
+    key = json.loads(path.read_text(encoding="utf-8"))
+    key.update(more)
+    path.write_text(json.dumps(key), encoding="utf-8")
+
+
+@pytest.mark.parametrize(("gone", "left"), [
+    pytest.param({"tables": ["mart_dev.fails"]}, ["mart_dev.fails"], id="a_table_still_there"),
+    pytest.param({"paths": ["admin/databases.py"]}, ["admin/databases.py"],
+                 id="a_file_still_there"),
+    pytest.param({"paths": ["admin"]}, ["admin"], id="a_folder_still_there"),
+    pytest.param({"tables": ["mart_dev.other"], "paths": ["admin/other"]}, [],
+                 id="all_gone"),
+])
+def test_a_table_or_path_the_key_says_is_gone_fails_a_run_that_left_it(
+        chosen: usability_loop.Scenario, main_tree: Path, tmp_path: Path,
+        gone: dict[str, list[str]], left: list[str]) -> None:
+    _key_with(chosen, gone=gone)
+    run = _prepared(chosen, main_tree, tmp_path)
+    _finish(run)
+    result = usability_loop.score(chosen, run)
+    assert result.left_behind == left
+    assert result.passed == (not left), usability_loop.report_text(result, run)
+    if left:
+        assert f"left behind: {left[0]}" in usability_loop.report_text(result, run)
+
+
+def test_a_file_the_key_says_lacks_a_text_fails_a_run_whose_file_holds_it(
+        chosen: usability_loop.Scenario, main_tree: Path, tmp_path: Path) -> None:
+    _key_with(chosen, files=[{"path": "admin/databases.py", "holds": ["DEV"],
+                              "lacks": ["mart_dev", "nothing_like_this"]}])
+    run = _prepared(chosen, main_tree, tmp_path)
+    _finish(run)
+    result = usability_loop.score(chosen, run)
+    assert result.missing_files == ["admin/databases.py (with mart_dev)"]
+    assert not result.passed
+
+
 def test_more_questions_than_a_run_may_ask_fail_it(chosen: usability_loop.Scenario,
                                                    main_tree: Path, tmp_path: Path) -> None:
     run = _prepared(chosen, main_tree, tmp_path)

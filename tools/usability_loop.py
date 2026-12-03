@@ -249,7 +249,9 @@ def read_scenario(scenario_id: str, folder: Path = SCENARIOS) -> Scenario:
 
 def read_answer_key(chosen: Scenario) -> dict[str, dict]:
     """A scenario's answer key: "tables", by name, each with its "columns" and "rows", and
-    "files", each a path from the Project's folder or {"path": ..., "holds": [...]}."""
+    "files", each a path from the Project's folder or {"path": ..., "holds": [...], "lacks":
+    [...]} (text it must not hold); and "gone", the "tables" and "paths" (files or folders) a
+    fresh start leaves none of."""
     return json.loads((chosen.folder / chosen.id / "key.json").read_text(encoding="utf-8"))
 
 
@@ -1208,6 +1210,9 @@ class RunScore:
     other_columns: list[str] = field(default_factory=list)
     other_rows: list[str] = field(default_factory=list)
     missing_files: list[str] = field(default_factory=list)
+    # Each table and path the key says is gone (Toolbox 8.11, ticket 09), which the run's end
+    # still holds, as a fresh start leaves none of what it took out.
+    left_behind: list[str] = field(default_factory=list)
     # Each Workflow notebook the run added code cells to, and how many (Toolbox 8.4, ticket
     # 14): on the intended path a user makes no cell of their own.
     added_cells: list[str] = field(default_factory=list)
@@ -1230,7 +1235,7 @@ class RunScore:
     @property
     def passed(self) -> bool:
         failures = [self.missing_tables, self.other_columns, self.other_rows,
-                    self.missing_files, self.added_cells]
+                    self.missing_files, self.left_behind, self.added_cells]
         return not any(failures) and self.questions <= eval_runs.CAPS["usability"].turns
 
 
@@ -1293,12 +1298,28 @@ def check_files(result: RunScore, key: dict[str, dict]) -> None:
     for wanted in key.get("files", []):
         path = wanted if isinstance(wanted, str) else wanted["path"]
         holds = [] if isinstance(wanted, str) else wanted.get("holds", [])
+        lacks = [] if isinstance(wanted, str) else wanted.get("lacks", [])
         if result.project is None or not (result.project / path).is_file():
             result.missing_files.append(path)
             continue
         text = (result.project / path).read_text(encoding="utf-8")
         if not all(each in text for each in holds):
             result.missing_files.append(f"{path} (without {in_words(holds)})")
+        else:
+            present = [each for each in lacks if each in text]
+            if present:
+                result.missing_files.append(f"{path} (with {in_words(present)})")
+
+
+def check_gone(result: RunScore, key: dict[str, dict], run: Path) -> None:
+    """Note on `result` each table and each path (a file or a folder, from the Project's
+    folder) the key's "gone" lists that the run's end still holds."""
+    gone = key.get("gone", {})
+    held = json.loads((run / "_loop" / "warehouse.json").read_text(encoding="utf-8"))
+    result.left_behind.extend(name for name in gone.get("tables", []) if name in held)
+    if result.project is not None:
+        result.left_behind.extend(path for path in gone.get("paths", [])
+                                  if (result.project / path).exists())
 
 
 def score(chosen: Scenario, run: Path) -> RunScore:
@@ -1310,6 +1331,7 @@ def score(chosen: Scenario, run: Path) -> RunScore:
                       project=find_the_project(run))
     check_tables(result, key, run)
     check_files(result, key)
+    check_gone(result, key, run)
     check_cells(result)
     count_actions(result, run)
     result.long_replies = long_question_replies(run)
@@ -1380,6 +1402,7 @@ def report_text(result: RunScore, run: Path) -> str:
                          ("other columns in", result.other_columns),
                          ("other rows in", result.other_rows),
                          ("missing files", result.missing_files),
+                         ("left behind", result.left_behind),
                          ("cells added to", result.added_cells)):
         if names:
             lines.append(f"  {label}: {in_words(names)}")

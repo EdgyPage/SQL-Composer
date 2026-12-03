@@ -10,8 +10,12 @@ a Saved table; a Scheduled run made through the schedule Workflow (W8, since 8.7
 found in the Lineage difference (W10, Toolbox 8.8); a History table whose day Hive works out,
 its kind accepted and its Seed copied from its original (W11, Toolbox 8.10); a long script's
 Final query kept as a History table with a New-rows write, its Original named, partitioned as
-its Original, and written twice with no row added again (W12, Toolbox 8.10); an upgrade.
-An Excel
+its Original, and written twice with no row added again (W12, Toolbox 8.10); two scripts that
+keep a table's newest version of each job through a staging table and a snapshot view, one
+loading staging by INSERT INTO and one by INSERT OVERWRITE, converted into Newest-version
+writes with neither staging table nor snapshot view kept (W13, Toolbox 8.11); a Conversion
+given up and taken out whole, its tables out of the Dev Database and nothing of it left in the
+Project (W14, Toolbox 8.11); an upgrade. An Excel
 scenario's key is computed in Python from its workbook's raw rows, so its end passing checks the
 SQL its formulas map to: COUNTIFS and AVERAGEIFS as a GROUP BY, a VLOOKUP as a join, a Power
 Query filter as a WHERE, a fixed value and a value typed over a formula, each with no type left
@@ -72,6 +76,27 @@ def test_a_run_that_reached_no_end_fails_its_key(scenario_id: str, main_tree: Pa
     run = prepared_run(scenario_id, main_tree, tmp_path)
     result = usability_loop.score(usability_loop.read_scenario(scenario_id), run)
     assert not result.passed and result.missing_tables
+
+
+def test_w14_fails_its_key_until_the_conversion_is_taken_out(main_tree: Path,
+                                                             tmp_path: Path) -> None:
+    # Its start, W13's end: the Conversion, its tables in dev and its files all there.
+    run = prepared_run("W14", main_tree, tmp_path)
+    result = usability_loop.score(usability_loop.read_scenario("W14"), run)
+    assert not result.passed
+    assert result.left_behind[:2] == ["mart_dev.owner_history", "mart_dev.priority_history"]
+    assert "tables/mart_dev__owner_history" in result.left_behind
+    assert "admin/workflows/convert/finished/state" in result.left_behind
+    assert result.missing_files == [
+        "admin/workflows/convert/convert.ipynb (without NAME = '')"]
+
+
+def test_w13_fails_its_key_before_the_scripts_are_converted(main_tree: Path,
+                                                            tmp_path: Path) -> None:
+    run = prepared_run("W13", main_tree, tmp_path)
+    result = usability_loop.score(usability_loop.read_scenario("W13"), run)
+    assert not result.passed
+    assert result.missing_tables == ["mart_dev.owner_history", "mart_dev.priority_history"]
 
 
 def test_the_scenarios_are_split_and_phased_as_the_map_says() -> None:
