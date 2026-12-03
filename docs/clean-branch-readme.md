@@ -1382,7 +1382,7 @@ flowchart TD
     s2[["3. Send it, then any check after it, such as admin.check_the_copy"]]:::warehouse_call
     t0("a Saved table"):::thing
     t1("the change wanted"):::thing
-    t2("an Admin statement"):::thing
+    t2("the change written"):::thing
     t3("its Hive, read and checked"):::thing
     t4("the change sent"):::thing
     t5("the change logged"):::thing
@@ -1405,7 +1405,7 @@ flowchart TD
        table = project.table_reference(TABLE)
        # such as where=equals(table.dt, "2026-09-24"), or a range of days,
        # where=between(table.dt, "2026-09-01", "2026-09-30"), dt its partition column
-       change = admin.drop_partitions(table, where=...)  # or another: help(admin); unchecked_hive(...)
+       change = admin.drop_partitions(table, where=...)  # or another, or unchecked_hive(...)
 
 2. Print its Hive, and run the check its Check first line names (it is a call to the warehouse,
    yours to run).
@@ -1416,8 +1416,8 @@ flowchart TD
 3. Send it, then any check after it, such as admin.check_the_copy (it is a call to the
    warehouse, yours to run).
 
-       for step in change if isinstance(change, list) else [change]:
-           run_execute(step, execute)
+       for each in change if isinstance(change, list) else [change]:
+           run_execute(each, execute)
        project.record_lineage_state()
 
 <!-- /chart -->

@@ -20941,7 +20941,7 @@ flowchart TD
     s2[[&quot;3. Send it, then any check after it, such as admin.check_the_copy&quot;]]:::warehouse_call
     t0(&quot;a Saved table&quot;):::thing
     t1(&quot;the change wanted&quot;):::thing
-    t2(&quot;an Admin statement&quot;):::thing
+    t2(&quot;the change written&quot;):::thing
     t3(&quot;its Hive, read and checked&quot;):::thing
     t4(&quot;the change sent&quot;):::thing
     t5(&quot;the change logged&quot;):::thing
@@ -20966,13 +20966,13 @@ TABLE = &#x27;&#x27;</pre>
 table = project.table_reference(TABLE)
 # such as where=equals(table.dt, &quot;2026-09-24&quot;), or a range of days,
 # where=between(table.dt, &quot;2026-09-01&quot;, &quot;2026-09-30&quot;), dt its partition column
-change = admin.drop_partitions(table, where=...)  # or another: help(admin); unchecked_hive(...)</pre>
+change = admin.drop_partitions(table, where=...)  # or another, or unchecked_hive(...)</pre>
 <ol start="2"><li>Print its Hive, and run the check its Check first line names (it is a call to the warehouse, yours to run).</li></ol>
 <pre class="python">show_hive(change)
 print(query(&quot;SHOW PARTITIONS &quot; + TABLE))</pre>
 <ol start="3"><li>Send it, then any check after it, such as admin.check_the_copy (it is a call to the warehouse, yours to run).</li></ol>
-<pre class="python">for step in change if isinstance(change, list) else [change]:
-    run_execute(step, execute)
+<pre class="python">for each in change if isinstance(change, list) else [change]:
+    run_execute(each, execute)
 project.record_lineage_state()</pre>
 <p>Its last cell runs every step left, in place of their cells:</p>
 <pre class="python"># Every step left, in place of their cells, up to the first only you can do.

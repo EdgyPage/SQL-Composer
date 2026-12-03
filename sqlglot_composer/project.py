@@ -2693,8 +2693,9 @@ def run_workflow(workflow: str, *, query: Callable[[str], pd.DataFrame] | None =
 
     `change` is change_a_saved_table's change, which its notebook's step 1 writes: an Admin
     statement, an Unchecked statement written with unchecked_hive where no admin function does
-    the job, or a list of steps, such as admin.move_to_own_folder's, which step 3 sends in turn.
-    Its last cell passes it, change=change.
+    the job, or a list of Statements, such as admin.move_to_own_folder's, which step 3's cell
+    sends in turn. Its last cell passes it, change=change. The run stops after step 2, as it
+    does at any check you read, and never sends the change: step 3's cell, yours, does.
     """
     root = _project_root(f"project.run_workflow({workflow!r})")
     found = _workflow_named(workflow)

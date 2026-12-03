@@ -36,7 +36,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import TYPE_CHECKING
 
-from . import decisions
+from . import decisions, kinds
 from .notebooks import cell_as_written
 from .project_files import REFERENCE, SCHEDULED_RUN, table_stem
 from .run_values import hivevar
@@ -868,20 +868,38 @@ def no_upgrade_mark_left(root: Path, inputs: dict[str, object]) -> bool:
     return not marks_in(root, MARK_LINE)
 
 
-# The line of step 1's cell that sets `change`: an Admin statement or an Unchecked statement,
-# written as a call, or a list of them; its arguments are what is captured.
-CHANGE_LINE = re.compile(r"^change = (?:(?:admin\.\w+|unchecked_hive)\(|\[)\s*(.*?)\s*[)\]]",
-                         re.MULTILINE | re.DOTALL)
-
-
 def change_written(root: Path, inputs: dict[str, object]) -> bool:
-    """Whether the change_a_saved_table notebook's code sets change to an Admin statement, an
-    Unchecked statement or a list of them, with its arguments, on one line or several, not the
-    (...) it starts with."""
+    """Whether the change_a_saved_table notebook's code, as it was last saved, sets change to
+    an Admin statement, an Unchecked statement or a list of them, each with its arguments, on
+    one line or several, and no ... left in any of them, as the (...) it starts with."""
     path = root / WORKFLOWS_FOLDER / "change_a_saved_table" / "change_a_saved_table.ipynb"
-    found = CHANGE_LINE.search(notebook_code(path))
-    return (bool(names_in(inputs, "TABLE")) and found is not None
-            and found.group(1) != "" and "..." not in found.group(1))
+    try:
+        tree = ast.parse(notebook_code(path))
+    except SyntaxError:
+        return False
+    # The last `change = ...` of the cells' top level, as the notebook runs them in order.
+    assigned = [node.value for node in tree.body
+                if isinstance(node, ast.Assign) and len(node.targets) == 1
+                and isinstance(node.targets[0], ast.Name) and node.targets[0].id == "change"]
+    return (bool(names_in(inputs, "TABLE")) and bool(assigned)
+            and _is_a_change_written(assigned[-1]))
+
+
+def _is_a_change_written(value: ast.expr) -> bool:
+    """Whether `value` is a call of an admin function or unchecked_hive with arguments, or a
+    list of such calls, with no ... anywhere inside it."""
+    if any(isinstance(node, ast.Constant) and node.value is Ellipsis
+           for node in ast.walk(value)):
+        return False
+    if isinstance(value, ast.List):
+        return bool(value.elts) and all(_is_a_change_written(each) for each in value.elts)
+    if not isinstance(value, ast.Call) or not (value.args or value.keywords):
+        return False
+    called = value.func
+    if isinstance(called, ast.Name):
+        return called.id == "unchecked_hive"
+    return (isinstance(called, ast.Attribute) and isinstance(called.value, ast.Name)
+            and called.value.id == "admin")
 
 
 def notebook_code(path: Path) -> str:
@@ -1112,10 +1130,15 @@ def show_the_change(inputs: dict[str, object], calls: Calls) -> list[str]:
     prints its Hive alone."""
     from .running import show_hive  # running imports what imports this
 
-    change = the_changes(calls)  # named as the notebook's cell names it, in each heading
+    # The list is named change, as the notebook's cell names it: show_hive heads each of its
+    # Statements by that name, as change[0].
+    change = the_changes(calls)
     printed = io.StringIO()
     with contextlib.redirect_stdout(printed):
-        show_hive(calls.change if len(change) == 1 else change)
+        if len(change) == 1:
+            show_hive(change[0])
+        else:
+            show_hive(change)
     lines = printed.getvalue().rstrip("\n").split("\n")
     for check in dict.fromkeys(first_check_hive(each) for each in change):
         if check is None:
@@ -1137,7 +1160,9 @@ def first_check_hive(change: Statement | UncheckedStatement) -> str | None:
     """The Hive of the check an Admin statement's Check first line names, such as
     SHOW PARTITIONS mart.daily_runs; None for one with no such line, as an Unchecked
     statement has none."""
-    for said in getattr(change, "_admin_about", ()):
+    if kinds.kind(change) != kinds.ADMIN:
+        return None
+    for said in change._admin_about:
         found = CHECK_FIRST.match(said)
         if found:
             return found["check"]
@@ -1738,28 +1763,31 @@ CHANGE_A_SAVED_TABLE = Workflow(
     end_artifacts=("the change sent", "the change logged"),
     steps=(
         Step("Write the change", DECISION,
-             ("a Saved table", "the change wanted"), ("an Admin statement",),
+             ("a Saved table", "the change wanted"), ("the change written",),
              "from sqlglot_composer import between, equals, unchecked_hive  # where= takes a "
              "Condition\n"
              "table = project.table_reference(TABLE)\n"
              '# such as where=equals(table.dt, "2026-09-24"), or a range of days,\n'
              '# where=between(table.dt, "2026-09-01", "2026-09-30"), dt its partition column\n'
-             "change = admin.drop_partitions(table, where=...)  # or another: help(admin); unchecked_hive(...)",
+             "change = admin.drop_partitions(table, where=...)  "
+             "# or another, or unchecked_hive(...)",
              change_written,
              goal="`change`, what makes the change you want to `TABLE`: an Admin statement, "
-             "Hive of your own written with `unchecked_hive`, or a list of steps",
+             "an Unchecked statement, or a list of Statements to send in turn",
              action="in the cell below, write the Partitions to change in place of the `...` "
              "in `where=...`, or call another Admin statement in place of "
              "`admin.drop_partitions` (`help(admin)` lists them). Where no admin function does "
              "the job, write `change = unchecked_hive(...)`, the Hive of one command, in place "
              "of that line: an Unchecked statement is sent as you wrote it, with no check "
-             "inside it, so read its Hive in step 2. A change of several steps, such as "
-             "`admin.move_to_own_folder`'s two, gives a list, which `change` may hold as it "
-             "is. Then run the cell.",
+             "inside it, so read its Hive in step 2. `change` may also be a list of "
+             "Statements, sent in turn: `[unchecked_hive(...), unchecked_hive(...)]` for "
+             "several commands, or what `admin.move_to_own_folder(table, query=query)` gives, "
+             "the first half of a move, which step 3 says how to finish. Then run the "
+             "cell.",
              done_when="the cell sets `change` with its arguments, no `...` left, and runs "
              "with no error"),
         Step("Print its Hive, and run the check its Check first line names", PERMISSION,
-             ("an Admin statement",), ("its Hive, read and checked",),
+             ("the change written",), ("its Hive, read and checked",),
              "show_hive(change)\n"
              'print(query("SHOW PARTITIONS " + TABLE))',
              send=show_the_change,
@@ -1767,33 +1795,36 @@ CHANGE_A_SAVED_TABLE = Workflow(
              action="run the cell below. It prints the change's Hive, with what it changes and "
              "its `Check first` line, then sends the check that line names through your "
              "query, a `SHOW PARTITIONS` for `admin.drop_partitions`, and prints what it "
-             "reads. For a list, it prints each step. If you wrote another Admin statement in "
-             "step 1, first write the check its "
+             "reads. For a list, it prints each Statement. If you wrote another Admin "
+             "statement in step 1, first write the check its "
              '`Check first` line names in place of `"SHOW PARTITIONS "`, such as '
              '`"DESCRIBE FORMATTED "` for `admin.drop_table` or `"DESCRIBE "` for '
-             "`admin.add_columns`. An Unchecked statement has no `Check first` line: write the "
-             "check that suits your Hive, such as `SHOW PARTITIONS` or `DESCRIBE FORMATTED`. "
-             "Read the Hive and the rows the check prints. The Example "
-             "database holds no Saved table, so on it the check stops, naming the table it "
-             "can't find: run this step at work.",
+             "`admin.add_columns`. An Unchecked statement, and the move, print no `Check "
+             "first` line: write the check that suits the change, such as `SHOW PARTITIONS` "
+             "or `DESCRIBE FORMATTED`. Read the Hive and the rows the check prints. The "
+             "Example database holds no Saved table, so on it the check stops, naming the "
+             "table it can't find: run this step at work.",
              done_when="that check shows the change reaches only what you mean it to"),
         Step("Send it, then any check after it, such as admin.check_the_copy", PERMISSION,
              ("its Hive, read and checked",),
              ("the change sent", "the change logged"),
-             "for step in change if isinstance(change, list) else [change]:\n"
-             "    run_execute(step, execute)\n"
+             "for each in change if isinstance(change, list) else [change]:\n"
+             "    run_execute(each, execute)\n"
              "project.record_lineage_state()",
              every_change_sent,
              goal="the change made in the warehouse, and logged",
-             action="run the cell below. It sends `change` through your execute, each step of "
-             "a list in turn, then records the Project's Lineage state. If step 2's Hive "
-             'said a Session setting is needed first, send it before, as `run_execute('
-             'hive_settings("dynamic_partitions"), execute)`, as the two steps of a move '
-             "need. "
-             "Then run any check after it, such as `admin.check_the_copy`: for the move, "
-             "write `change = admin.check_the_copy(table, query=query)` in step 1's cell in "
-             "place of `admin.move_to_own_folder`, run it, and run steps 2 and 3 again, to "
-             "read and send the Statements that finish it.",
+             action="run the cell below. It sends `change` through your execute, each "
+             "Statement of a list in turn, then records the Project's Lineage state. If step "
+             "2's Hive said a Session setting is needed first, as it does before the move's "
+             "copy of the rows, write this line above the `for` in this cell, once: "
+             '`run_execute(hive_settings("dynamic_partitions"), execute)`. Then run any check '
+             "after it. The move has one: write `change = admin.check_the_copy(table, "
+             "query=query)` in step 1's cell in place of `admin.move_to_own_folder` (that "
+             "cell then reads through your query, though step 1 is a decision), run it, and "
+             "run steps 2 and 3 again, to read and send the Statements that finish the move. "
+             "If it stops the move, naming a Partition that differs, write "
+             "`admin.move_to_own_folder` in step 1 again, run steps 2 and 3 to send the copy "
+             "again, then check again. The move is done once those last Statements are sent.",
              done_when="admin/sent.csv records the Admin statement, or the Unchecked "
              "statement, on `TABLE`, and admin/admin_log.md logs it"),
     ),
@@ -1983,6 +2014,8 @@ NOTEBOOK_TERMS = {
     "Admin statement": "a Statement from the Toolbox's admin module that changes a Saved "
                        "table's definition or deletes its data, such as dropping some of its "
                        "Partitions; it shows what it will change before its Hive.",
+    "Unchecked statement": "Hive you write yourself with `unchecked_hive(...)`, sent as you "
+                           "wrote it, with no check inside it; each send is logged.",
     "Statement": "a query your code builds, which becomes one Hive string.",
     "Project action": "a one-time change to a Project's files, run from the admin folder or a "
                       "Workflow's notebook, and recorded in admin/admin_log.md.",

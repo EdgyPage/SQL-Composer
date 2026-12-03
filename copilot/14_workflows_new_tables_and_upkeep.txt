@@ -141,7 +141,7 @@ change to a Saved table. File 13 converts Hive, file 16 promotes to prod.
        table = project.table_reference(TABLE)
        # such as where=equals(table.dt, "2026-09-24"), or a range of days,
        # where=between(table.dt, "2026-09-01", "2026-09-30"), dt its partition column
-       change = admin.drop_partitions(table, where=...)  # or another: help(admin); unchecked_hive(...)
+       change = admin.drop_partitions(table, where=...)  # or another, or unchecked_hive(...)
 
 2. Print its Hive, and run the check its Check first line names (it is a call to the warehouse,
    yours to run).
@@ -152,8 +152,8 @@ change to a Saved table. File 13 converts Hive, file 16 promotes to prod.
 3. Send it, then any check after it, such as admin.check_the_copy (it is a call to the
    warehouse, yours to run).
 
-       for step in change if isinstance(change, list) else [change]:
-           run_execute(step, execute)
+       for each in change if isinstance(change, list) else [change]:
+           run_execute(each, execute)
        project.record_lineage_state()
 
 

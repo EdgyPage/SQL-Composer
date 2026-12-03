@@ -20,7 +20,7 @@ from conftest import toolbox_module
 
 import example_database
 import notebook_runner
-from sqlglot_composer import project, set_admin_log
+from sqlglot_composer import UncheckedStatement, project, set_admin_log
 
 NOW = datetime.datetime(2026, 10, 31, 9, 30, 0)
 TABLE = "mart.daily_runs"
@@ -115,7 +115,7 @@ def test_the_change_is_written_once_the_change_cell_names_an_admin_statement(
     assert workflows.change_written(started, inputs)
 
 
-def _unchecked(text: str) -> object:
+def _unchecked(text: str) -> UncheckedStatement:
     """An Unchecked statement, whose note about an ALTER is expected."""
     from sqlglot_composer import unchecked_hive
 
@@ -123,7 +123,7 @@ def _unchecked(text: str) -> object:
         return unchecked_hive(text)
 
 
-def _step_one_with(started: Path, line: str) -> None:
+def write_step_one_with(started: Path, line: str) -> None:
     """Step 1's cell with its `change` line written as `line`, as the user writes it."""
     path = started / "admin" / "workflows" / "change_a_saved_table" / (
         "change_a_saved_table.ipynb")
@@ -136,14 +136,14 @@ def _step_one_with(started: Path, line: str) -> None:
     'change = unchecked_hive(f"ALTER TABLE {table._name} SET TBLPROPERTIES (\'a\' = \'b\')")',
     'change = unchecked_hive(\n    "ALTER TABLE mart.daily_runs SET LOCATION \'/data/x\'",\n)',
     'change = admin.move_to_own_folder(table, query=query)',
-    'change = [_unchecked("ALTER TABLE mart.daily_runs ADD COLUMNS (a int)"),\n'
-    '          _unchecked("ALTER TABLE mart.daily_runs ADD COLUMNS (b int)")]',
+    'change = [unchecked_hive("ALTER TABLE mart.daily_runs ADD COLUMNS (a int)"),\n'
+    '          unchecked_hive("ALTER TABLE mart.daily_runs ADD COLUMNS (b int)")]',
 ])
 def test_the_change_is_written_once_it_is_an_unchecked_statement_or_a_list(
         started: Path, line: str) -> None:
     inputs = {"TABLE": [TABLE]}
     assert not workflows.change_written(started, inputs)
-    _step_one_with(started, line)
+    write_step_one_with(started, line)
     assert workflows.change_written(started, inputs)
 
 
@@ -151,18 +151,21 @@ def test_the_change_is_written_once_it_is_an_unchecked_statement_or_a_list(
     "change = unchecked_hive()",
     "change = unchecked_hive(...)",
     "change = []",
+    "change = [unchecked_hive('ALTER TABLE mart.daily_runs RENAME TO mart.d'),\n"
+    "          admin.drop_partitions(table, where=...)]",
     "# change = unchecked_hive('ALTER TABLE a.b RENAME TO a.c')",
 ])
 def test_the_change_is_not_written_while_its_line_is_empty_or_commented(
         started: Path, line: str) -> None:
-    _step_one_with(started, line)
+    write_step_one_with(started, line)
     assert not workflows.change_written(started, {"TABLE": [TABLE]})
 
 
 def test_step_one_teaches_unchecked_hive_and_the_list() -> None:
     step = workflows.CHANGE_A_SAVED_TABLE.steps[0]
     assert "unchecked_hive" in step.call.split(chr(10))[0]
-    assert "unchecked_hive" in step.goal and "list" in step.goal
+    assert "Unchecked statement" in step.goal and "list" in step.goal
+    assert "unchecked_hive" in step.action
     # Its comment names where none does the job; only its own `change =` line counts.
     assert "unchecked_hive(...)" in step.call.split(chr(10))[-1]
     assert "admin.move_to_own_folder" in step.action

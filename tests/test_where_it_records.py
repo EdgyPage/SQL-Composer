@@ -219,8 +219,8 @@ def teams_written() -> dict[str, object]:
 def test_change_a_saved_tables_last_step_records() -> None:
     last = workflows.CHANGE_A_SAVED_TABLE.steps[-1]
     assert last.call.splitlines() == [
-        "for step in change if isinstance(change, list) else [change]:",
-        "    run_execute(step, execute)", "project.record_lineage_state()"]
+        "for each in change if isinstance(change, list) else [change]:",
+        "    run_execute(each, execute)", "project.record_lineage_state()"]
 
 
 def test_the_table_notebook_templates_cell_5_says_it_records() -> None:

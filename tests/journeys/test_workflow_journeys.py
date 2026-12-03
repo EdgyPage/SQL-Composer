@@ -1535,7 +1535,7 @@ def test_new_table_then_change_it_through_the_runner(started: Started) -> None:
     assert "2026-09-24" not in set(started.warehouse.rows_of(table)["dt"])
 
 
-def _daily_runs_written(started: Started, table: str) -> None:
+def write_daily_runs(started: Started, table: str) -> None:
     """The Template's table made, its logic filled in, its kind answered, created and written
     in dev, as test_new_table_then_change_it does, to change it after."""
     _run_references(started, "ops.job_runs", ["run_id"])
@@ -1563,7 +1563,7 @@ def test_new_table_then_change_it_with_an_unchecked_alter(started: Started) -> N
     """Toolbox 8.11, ticket 05: the Workflow finishes on `change = unchecked_hive(...)`, where
     no admin function does the job, each cell run in turn."""
     table = "mart_dev.daily_runs"
-    _daily_runs_written(started, table)
+    write_daily_runs(started, table)
     change = started.journey("change_a_saved_table")
     change.type_names(TABLE=table)
     change.make_by_hand("write step 1's change", _edit_notebook, change.notebook,
@@ -1581,7 +1581,7 @@ def test_new_table_then_change_it_with_an_unchecked_alter(started: Started) -> N
 def test_new_table_then_change_it_with_an_unchecked_alter_through_the_runner(
         started: Started) -> None:
     table = "mart_dev.daily_runs"
-    _daily_runs_written(started, table)
+    write_daily_runs(started, table)
     change = started.journey("change_a_saved_table")
     change.type_names(TABLE=table)
     change.make_by_hand("write step 1's change", _edit_notebook, change.notebook,
@@ -1607,7 +1607,7 @@ def test_new_table_then_change_it_with_an_unchecked_alter_through_the_runner(
 def test_new_table_then_change_it_with_a_list_of_steps_each_sent_in_turn(
         started: Started) -> None:
     table = "mart_dev.daily_runs"
-    _daily_runs_written(started, table)
+    write_daily_runs(started, table)
     change = started.journey("change_a_saved_table")
     change.type_names(TABLE=table)
     steps = (f'change = [unchecked_hive(f"{KEEP_A_NOTE}"),\n'
@@ -1632,7 +1632,7 @@ def test_new_table_then_move_it_to_its_own_folder_each_step_sent_in_turn(
     """The move, a list of steps, checked between its halves as the notebook says: step 1's
     cell is written again with admin.check_the_copy, and steps 2 and 3 run again."""
     table = "mart_dev.daily_runs"
-    _daily_runs_written(started, table)
+    write_daily_runs(started, table)
     change = started.journey("change_a_saved_table")
     change.type_names(TABLE=table)
     change.make_by_hand("write step 1's change", _edit_notebook, change.notebook,

@@ -197,6 +197,8 @@ they merge one after the other.
 
 (each ticket's pointer, as it resolves)
 
+- [05 The change_a_saved_table Workflow takes any change](issues/05-change-a-saved-table-takes-any-change.md): `change` is an Admin statement, an Unchecked statement or a list, each sent in turn; the move is two rounds through steps 1 to 3; Copilot file 14 has 215 characters spare.
+
 ## Out of scope
 
 - A table over someone else's files (Q8): only the user's own Saved tables.
