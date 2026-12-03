@@ -183,8 +183,10 @@ def test_check_reports_a_scheduled_run_made_by_hand_and_the_call_that_adopts_it(
         started: Path) -> None:
     (started / "scheduled_runs" / "by_hand").mkdir()
     said = repr(project.check())
-    assert ("Not registered, made by hand. Adopt each with the call beside it:\n"
-            '  scheduled_runs/by_hand/: project.register("by_hand")') in said
+    assert ("Not registered, made by hand or left behind. Adopt each with its register "
+            "call, or archive it with its remove call:\n"
+            '  scheduled_runs/by_hand/: project.register("by_hand"), or '
+            'project.remove_scheduled_run("by_hand")') in said
     project.register("by_hand")
     assert ("scheduled_run", "by_hand") in [(row["kind"], row["table"])
                                            for row in registry_rows(started)]

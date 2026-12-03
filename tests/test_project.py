@@ -393,9 +393,12 @@ def test_check_reports_what_was_made_or_moved_by_hand(started: Path) -> None:
     (started / "tables" / "mart__by_hand").mkdir()
     (started / "references" / "mart__daily_job_runs.py").unlink()
     assert repr(project.check()) == (
-        "Not registered, made by hand. Adopt each with the call beside it:\n"
-        '  references/ops__jobs.py: project.register("ops.jobs")\n'
-        '  tables/mart__by_hand/: project.register("mart.by_hand")\n'
+        "Not registered, made by hand or left behind. Adopt each with its register call, "
+        "or archive it with its remove call:\n"
+        '  references/ops__jobs.py: project.register("ops.jobs"), or '
+        'project.remove_reference("ops.jobs")\n'
+        '  tables/mart__by_hand/: project.register("mart.by_hand"), or '
+        'project.remove_table("mart.by_hand")\n'
         "Registered, but not there. Put each back, or mark it removed with the "
         "call beside it:\n"
         '  references/mart__daily_job_runs.py: project.remove_reference("mart.daily_job_runs")')
@@ -407,7 +410,8 @@ def test_check_reads_a_database_holding_two_underscores_back_at_its_first(
     so my__db.jobs's file is offered to register as my.db__jobs, which names the same file."""
     (started / "references" / "my__db__jobs.py").write_text("# by hand", encoding="utf-8")
     assert repr(project.check()).splitlines()[1] == (
-        '  references/my__db__jobs.py: project.register("my.db__jobs")')
+        '  references/my__db__jobs.py: project.register("my.db__jobs"), or '
+        'project.remove_reference("my.db__jobs")')
     project.register("my.db__jobs")
     assert [(row["kind"], row["table"]) for row in registry(started)] == [
         ("reference", "my.db__jobs")]
@@ -660,8 +664,10 @@ def test_a_building_block_made_by_hand_is_adopted_with_register(started: Path) -
     block.write_text("# by hand", encoding="utf-8")
     (started / "building_blocks" / "__init__.py").write_text("", encoding="utf-8")
     assert repr(project.check()) == (
-        "Not registered, made by hand. Adopt each with the call beside it:\n"
-        '  building_blocks/runs_per_job.py: project.register("runs_per_job")')
+        "Not registered, made by hand or left behind. Adopt each with its register call, "
+        "or archive it with its remove call:\n"
+        '  building_blocks/runs_per_job.py: project.register("runs_per_job"), or '
+        'project.remove_block("runs_per_job")')
     with pytest.raises(FileExistsError, match="is already there"):
         project.new_block("runs_per_job")
     assert repr(project.register("runs_per_job")) == (

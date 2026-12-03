@@ -121,13 +121,14 @@ import inspect
 import json
 import keyword
 import re
+import shutil
 import sys
 import textwrap
 import warnings
 from collections.abc import Callable, Iterator
 from pathlib import Path
 from types import FrameType
-from typing import TYPE_CHECKING, NoReturn
+from typing import TYPE_CHECKING, NamedTuple, NoReturn
 
 import pandas as pd
 
@@ -160,9 +161,11 @@ from .project_files import (
     SCHEDULED_RUN,
     TABLE_FOLDER,
     FileKind,
+    FilesBefore,
     Registry,
     is_database_module,
     kinds_named_by,
+    put_back_if_refused,
     start_registry,
     table_notebook,
     table_references,
@@ -788,8 +791,9 @@ def new_table(name: str | list[str], template: str = "saved_table",
     no Table reference gets one first, written from its DESCRIBE through your `query`, as the
     references Workflow writes one, its Key proposed for you to accept: the report names each
     file it added. A query for a table it isn't given, or outside DEV, or Hive that is more
-    than one query, is refused before anything is made, and so is a table whose DESCRIBE
-    fails, naming it.
+    than one query, is refused before anything is made; so is a table whose DESCRIBE fails,
+    naming it. A refusal after its Table references are added takes them back, so the table
+    refused leaves nothing written.
 
     `name` may also be a list of names, each done in turn, in one report. A name refused
     stops the rest, and its refusal says which were done before it, which stay done, and
@@ -797,16 +801,11 @@ def new_table(name: str | list[str], template: str = "saved_table",
     """
     frame = callers_frame()
     queries = queries or {}
-    unreferenced = _refuse_queries_it_cant_make(name, queries)
-    added = []
-    if unreferenced:
-        added = _add_references_for("project.new_table(..., queries=...)",
-                                    _project_root("project.new_table"), unreferenced, query,
-                                    frame)
+    _refuse_queries_it_cant_make(name, queries)
     more = _template_shown(template) + (", queries=..." if queries else "")
     report = _run_for_each_name(name, "project.new_table", _new_table_one, template, frame,
-                                queries, more=more)
-    return _report_once_recorded(ProjectReport([*added, *report.lines]), "new_table", name)
+                                queries, query, more=more)
+    return _report_once_recorded(report, "new_table", name)
 
 
 def references_new_table_adds(names: str | list[str], queries: dict[str, str]) -> list[str]:
@@ -906,17 +905,29 @@ def _query_scripts(call: str, query_or_file: str) -> list[tuple[str, str]]:
     return [(HIVE_GIVEN, query_or_file)]
 
 
-def _new_table_from_query(name: str, query_or_file: str, frame: FrameType) -> ProjectReport:
+def _new_table_from_query(name: str, query_or_file: str,
+                          query: Callable[[str], pd.DataFrame] | None,
+                          frame: FrameType) -> ProjectReport:
     """A new table made from its query, Hive text or a .hql file's name: converted in the Dev
-    Database, a batch of one named for the table, which new_table's Workflow takes on."""
+    Database, a batch of one named for the table, which new_table's Workflow takes on. Each
+    table the query reads that has no Table reference gets one first, from its DESCRIBE through
+    your `query`; a refusal after that puts every file back as it was (Toolbox 8.11, ticket
+    07)."""
     call = f"project.new_table({python_literal(name)}, queries=...)"
-    _project_root(call)
+    root = _project_root(call)
     table = split_table_name(name)[1]
+    unreferenced = _refuse_a_query_it_cant_make(root, _dev_database(root, call), name,
+                                                query_or_file, call)
     read_from = {}
     if query_or_file.strip().lower().endswith(".hql"):
-        read_from = _where_each_is(_project_root(call), query_or_file.strip())
-    return _convert_batch(table, _query_scripts(call, query_or_file), None, "default", {},
-                          False, frame, {}, made_for=NEW_TABLE_WORKFLOW, read_from=read_from)
+        read_from = _where_each_is(root, query_or_file.strip())
+    with put_back_if_refused(root):
+        added = _add_references_for("project.new_table(..., queries=...)", root,
+                                    unreferenced, query, frame)
+        report = _convert_batch(table, _query_scripts(call, query_or_file), None, "default",
+                                {}, False, frame, {}, made_for=NEW_TABLE_WORKFLOW,
+                                read_from=read_from)
+    return ProjectReport([*added, *report.lines])
 
 
 def _template_shown(template: str) -> str:
@@ -926,16 +937,16 @@ def _template_shown(template: str) -> str:
     return f", template={python_literal(template)}"
 
 
-def _new_table_one(name: str, template: str, frame: FrameType,
-                   queries: dict[str, str]) -> ProjectReport:
+def _new_table_one(name: str, template: str, frame: FrameType, queries: dict[str, str],
+                   query: Callable[[str], pd.DataFrame] | None) -> ProjectReport:
     """new_table(...) for one name: from its query when `queries` gives one, by the table's
-    name without its database, else from its Template. `frame` is its caller's, for the Admin
-    log."""
+    name without its database, through your `query` for each Table reference it adds, else
+    from its Template. `frame` is its caller's, for the Admin log."""
     short = ""
     if isinstance(name, str) and "." in name:
         short = split_table_name(name)[1]
     if short in queries:
-        return _new_table_from_query(name, queries[short], frame)
+        return _new_table_from_query(name, queries[short], query, frame)
     call = _action_call("new_table", name, _template_shown(template))
     root = _project_root(call)
     database, table, stem = _table_name_parts(name, call)
@@ -1853,6 +1864,18 @@ def new_run_value(name: str, *, latest_partition: str,
     root = _project_root(call)
     _check_run_value_name(name, call)
     table_name, column = _partition_column_given(latest_partition, call)
+    # A refusal once the table's Table reference is added takes it back (Toolbox 8.11, ticket
+    # 07).
+    with put_back_if_refused(root):
+        return _new_run_value(call, root, name, table_name, column, query, frame)
+
+
+def _new_run_value(call: str, root: Path, name: str, table_name: str, column: str,
+                   query: Callable[[str], pd.DataFrame] | None,
+                   frame: FrameType) -> ProjectReport:
+    """new_run_value(...) in the Project at `root`, once its name and latest_partition are
+    checked: `table_name`'s Run value `name`, the latest Partition by `column`. `frame` is its
+    caller's, for the Admin log."""
     added = _add_references_for(call, root, [table_name], query, frame)
     table = _partition_column_of(root, table_name, column, call)
     shown = BUILDING_BLOCK.shown(RUN_VALUES_BLOCK)
@@ -2275,8 +2298,8 @@ def _add_references_for(call: str, root: Path, tables: list[str],
     proposed for you to accept, then its rows in the Reference sheet; then log it and record
     the Lineage state. What it says: a line naming each file added, then what it proposed. A
     reference there already is left as it is. A DESCRIBE that fails is refused, naming the
-    table and the warehouse's error, once the rest are written: nothing is written for that
-    table."""
+    table and the warehouse's error, once the rest are written, which the Project action
+    calling it takes back, as it writes nothing when refused (Toolbox 8.11, ticket 07)."""
     missing = [table for table in dict.fromkeys(tables)
                if not REFERENCE.path(root, table_stem(table)).is_file()]
     if not missing:
@@ -2293,24 +2316,23 @@ def _add_references_for(call: str, root: Path, tables: list[str],
         result = f"{len(files)} of {len(missing)} written; the rest refused, above"
     _log(root, call, missing, [f"created {file}" for file in files], frame, skipped, result)
     if skipped:
-        _refuse_a_reference_not_added(call, skipped, files)
+        _refuse_a_reference_not_added(call, skipped)
     return [*lines, *_unrecorded_lines(root, call)]
 
 
-def _refuse_a_reference_not_added(call: str, skipped: list[str], files: list[str]) -> NoReturn:
-    """Refuse `call`, once each Table reference that could be is added, naming each table
-    whose reference couldn't be, with the warehouse's error."""
-    written = ""
-    if files:
-        written = f" {in_words(files)} {singular_or_plural(len(files), 'was', 'were')} added."
+def _refuse_a_reference_not_added(call: str, skipped: list[str]) -> NoReturn:
+    """Refuse `call`, naming each table whose Table reference couldn't be added, with the
+    warehouse's error: the Project action calling it takes back each one added, so it says
+    nothing was written."""
     refuse(
         what=f"{call} couldn't write a Table reference for a table it reads, so it stopped: "
         + "; ".join(skipped) + ".",
         why="It reads each table through its Table reference, written from the table's "
-        f"DESCRIBE, sent through your query; with none, it can't go on.{written}",
+        "DESCRIBE, sent through your query; with none, it can't go on, so it wrote nothing "
+        "for this table: your files are as they were before it.",
         fix="Check the table's name, and that your query can read it, such as by sending "
-        "DESCRIBE with that name yourself, then run this again: a Table reference added "
-        "already is kept.",
+        "DESCRIBE with that name yourself, then run it again; for a list of names, the note "
+        "below gives the call that runs the rest.",
         error=ValueError,
     )
 
@@ -2436,13 +2458,18 @@ def check(*, query: Callable[[str], pd.DataFrame] | None = None) -> ProjectRepor
     >>> from pathlib import Path
     >>> _ = Path("references/ops__jobs.py").write_text("# written by hand")
     >>> project.check()
-    Not registered, made by hand. Adopt each with the call beside it:
-      references/ops__jobs.py: project.register("ops.jobs")
+    Not registered, made by hand or left behind. Adopt each with its register call, or archive
+        it with its remove call:
+      references/ops__jobs.py: project.register("ops.jobs"), or
+        project.remove_reference("ops.jobs")
 
     It reports each Table folder, Table reference, Building block and Scheduled run the
-    registry doesn't list, and each it lists that isn't there, each with
-    the call that mends it, and changes nothing. It also reports a send.py from before 7.0
-    with no warehouse.py beside it; a Project an older Toolbox last wrote, which
+    registry doesn't list, with the call that adopts it and the call that archives it. It
+    reports each it lists that isn't there, with the call that mends it. It reports each
+    Conversion folder it doesn't list, in admin/workflows/convert/ or its finished/, with the
+    call that archives it. It reports each fresh copy a convert run wrote beside a file of
+    yours, with the convert call that clears it. It changes nothing. It also reports a send.py
+    from before 7.0 with no warehouse.py beside it; a Project an older Toolbox last wrote, which
     project.upgrade() carries on to this one; a Project a newer Toolbox last wrote, which
     needs that newer Toolbox copied in; an admin/project_version.txt that holds no version;
     each `# UPGRADE <version>:` mark an Upgrade left for you, with its file and line; each file
@@ -2487,9 +2514,10 @@ def check(*, query: Callable[[str], pd.DataFrame] | None = None) -> ProjectRepor
     table whose Partitions your query can't read is named, with what your query said.
     Without your query, it reads nothing of the warehouse.
 
-    One made by hand, such as a reference file copied in, is adopted with register(...). One
-    moved or deleted by hand is put back, or has its registry row marked removed with
-    remove_table, remove_reference, remove_block or remove_scheduled_run.
+    One made by hand, such as a reference file copied in, is adopted with register(...), or
+    archived with remove_table, remove_reference, remove_block or remove_scheduled_run, as one
+    a Project action stopped partway left behind before 8.11 is. One moved or deleted by hand
+    is put back, or has its registry row marked removed with the same calls.
     """
     root = _project_root("project.check()")
     if query is not None:
@@ -3306,8 +3334,10 @@ def _stop_after(root: Path, step: workflows.Step, inputs: dict[str, object],
 
 def _registry_mismatch_lines(root: Path, registry: Registry) -> list[str]:
     """What check() says of each Table folder, Table reference, Building block and Scheduled run
-    on disk that the registry doesn't list, and each it lists that isn't there, with the call
-    that mends each."""
+    on disk that the registry doesn't list, with the call that adopts it and the call that
+    archives it, as a Project action may have left one behind before 8.11, and each it lists
+    that isn't there, with the call that mends each; then of each Conversion folder it doesn't
+    list (Toolbox 8.11, ticket 07)."""
     # Each (kind, stem) the registry lists, with the name it lists it by, and each on disk.
     named: dict[tuple[FileKind, str], str] = {}
     on_disk: set[tuple[FileKind, str]] = set()
@@ -3319,9 +3349,11 @@ def _registry_mismatch_lines(root: Path, registry: Registry) -> list[str]:
     lines = []
     unlisted = sorted(on_disk - set(named), key=lambda found: found[0].shown(found[1]))
     if unlisted:
-        lines.append("Not registered, made by hand. Adopt each with the call beside it:")
+        lines.append("Not registered, made by hand or left behind. Adopt each with its "
+                     "register call, or archive it with its remove call:")
         lines += [f"  {kind.shown(stem)}: "
-                  f"project.register({python_literal(kind.name_of(stem))})"
+                  f"project.register({python_literal(kind.name_of(stem))}), or "
+                  f"project.{kind.remover}({python_literal(kind.name_of(stem))})"
                   for kind, stem in unlisted]
     missing = sorted(set(named) - on_disk, key=lambda found: found[0].shown(found[1]))
     if missing:
@@ -3329,7 +3361,64 @@ def _registry_mismatch_lines(root: Path, registry: Registry) -> list[str]:
                      "call beside it:")
         lines += [f"  {kind.shown(stem)}: project.{kind.remover}"
                   f"({python_literal(named[kind, stem])})" for kind, stem in missing]
+    return lines + _unregistered_batch_lines(root, registry) + _fresh_copy_lines(root)
+
+
+def _unregistered_batch_lines(root: Path, registry: Registry) -> list[str]:
+    """What check() says of each Conversion folder the registry doesn't list, as a
+    Conversion refused partway left one before 8.11: its folder, in admin/workflows/convert/
+    or its finished/, and the call that archives it (Toolbox 8.11, ticket 07)."""
+    listed = set(registry.in_force(CONVERSION_FOLDER))
+    unlisted = {name: shown for name, shown in _batches_on_disk(root).items()
+                if name not in listed}
+    if not unlisted:
+        return []
+    lines = ["Not registered, a Conversion folder left behind. Archive each with the call "
+             "beside it:"]
+    lines += [f"  {shown}: project.remove_conversion({python_literal(name)})"
+              for name, shown in sorted(unlisted.items())]
     return lines
+
+
+def _fresh_copy_lines(root: Path) -> list[str]:
+    """What check() says of each fresh copy convert wrote, in a batch's folder's fresh/,
+    where you had changed a file the batch wrote: the call that clears it, converting the batch
+    again, which archives the copies first (Toolbox 8.11, ticket 07)."""
+    copies: list[tuple[Path, str]] = []
+    for fresh in sorted((root / BATCHES).glob(f"*/{FRESH}")):
+        copies += [(path, fresh.parent.name) for path in sorted(fresh.rglob("*"))
+                   if path.is_file()]
+    if not copies:
+        return []
+    lines = ["Fresh copies, each written by convert where you had changed a file its batch "
+             "writes. Compare each with your own file, at the same path without "
+             "admin/workflows/convert/<batch>/fresh/.",
+             "Then run the convert notebook's convert call again, as the call beside each: "
+             "with overwrite=True added, each copy replaces your file, yours kept in "
+             "admin/removed/; without it, the copies move to admin/removed/, and one is "
+             "written again only where your file still differs:"]
+    lines += [f"  {path.relative_to(root).as_posix()}: "
+              f"project.convert({python_literal(batch)}, ...)" for path, batch in copies]
+    return lines
+
+
+def _batches_on_disk(root: Path) -> dict[str, str]:
+    """Each batch's folder in admin/workflows/convert/ and its finished/, by the batch's
+    name, as messages show it: a folder holding batch.md or written.json, so a folder of your
+    own scripts there is none."""
+    found = {}
+    for folder in (root / BATCHES, root / BATCHES / FINISHED):
+        if not folder.is_dir():
+            continue
+        for batch in sorted(folder.iterdir()):
+            if batch.name != FINISHED and _is_a_batch_folder(batch):
+                found[batch.name] = f"{batch.relative_to(root).as_posix()}/"
+    return found
+
+
+def _is_a_batch_folder(folder: Path) -> bool:
+    """Whether `folder` is a batch's folder, holding its batch.md or its written.json."""
+    return (folder / BATCH_LIST).is_file() or (folder / BATCH_RECORD).is_file()
 
 
 # --- upgrade ----------------------------------------------------------------------------------
@@ -3744,10 +3833,11 @@ def convert(name: str, hive: str | None = None, *, file: str | None = None,
     as text in scripts/, and written.json, each
     file it wrote, in admin/workflows/convert/<name>/: a SET line becomes the Session settings
     of the writes after it, a DROP, TRUNCATE, ADD PARTITION or MSCK REPAIR nothing, and any
-    other statement an Unchecked statement, with its names in dev. Run again, it writes afresh
-    each file still as it wrote it; it keeps one you changed, and
-    writes a fresh copy of it into the batch's folder, under fresh/, for you to compare; and
-    with overwrite=True it writes over each, kept as it was in admin/removed/. A batch that
+    other statement an Unchecked statement, with its names in dev. Run again, it first moves
+    the fresh copies its last run wrote into admin/removed/; then it writes afresh each file
+    still as it wrote it, keeps each one you changed, and writes a fresh copy of it into the
+    batch's folder, under fresh/, for you to compare; with overwrite=True it writes over
+    each, kept as it was in admin/removed/. A batch that
     wrote none of its tables, as when the DESCRIBE of a table it reads failed, isn't converted
     yet: mend what the report said, then convert the batch again by running the convert
     notebook's "Run up to your Decisions" cell again. A batch whose
@@ -3776,8 +3866,9 @@ def convert(name: str, hive: str | None = None, *, file: str | None = None,
             script = Path(file).name
             read_from = _where_each_is(root, [file])
         scripts = [(script, _hive_given(call, hive, file))]
-    report = _convert_batch(name, scripts, query, database, rename or {}, overwrite, frame,
-                            staging or {}, read_from=read_from, workbooks=workbooks)
+    with put_back_if_refused(root):
+        report = _convert_batch(name, scripts, query, database, rename or {}, overwrite,
+                                frame, staging or {}, read_from=read_from, workbooks=workbooks)
     if not beside:
         return report
     # After its first line, which says what it converted: the files it found to read.
@@ -3834,6 +3925,36 @@ STATEMENT = "statement.hql"
 IN_DEV = "in_dev.hql"
 
 
+class _BeforeFirstReference(NamedTuple):
+    """What a batch kept before a table reading itself had its Table reference written first,
+    for _BatchFiles.take_back (Toolbox 8.11, ticket 07): the files as they were, and the
+    batch's own record of what it had written, kept as you changed it, and archived."""
+
+    files: FilesBefore
+    after: dict[str, str]
+    fresh: list[str]
+    archived: list[str]
+
+
+def _archive_fresh_copies(root: Path, index: Path, now: datetime.datetime) -> str:
+    """Move a batch's fresh copies, its folder `index`'s fresh/, whole, into admin/removed/,
+    named by `now` and the batch, with -2, -3 and on after it where a run in the same second
+    moved some there already: the folder it went to, as messages show it, or "" where there
+    were none (Toolbox 8.11, ticket 07)."""
+    fresh = index / FRESH
+    if not fresh.is_dir():
+        return ""
+    named = f"{now.strftime(unchecked.TIME_IN_A_NAME)}-{index.name}"
+    removed_folder = Path(REMOVED) / named / FRESH
+    number = 1
+    while (root / removed_folder).exists():
+        number += 1
+        removed_folder = Path(REMOVED) / f"{named}-{number}" / FRESH
+    (root / removed_folder).parent.mkdir(parents=True, exist_ok=True)
+    shutil.move(str(fresh), str(root / removed_folder))
+    return f"{removed_folder.as_posix()}/"
+
+
 class _BatchFiles:
     """Writes a batch's files so that running it again is safe: a file still as the batch
     last wrote it is written afresh; one changed since, or not the batch's, is kept, and the
@@ -3886,6 +4007,10 @@ class _BatchFiles:
         # Each Original an "original" answer named for a Final query's table (ticket 13), as
         # the batch last recorded it, which converting again keeps.
         self.originals_answered: dict[str, str] = _originals_answered_before(index)
+        # What take_back puts back, by each table reading itself (Toolbox 8.11, ticket 07).
+        self.before_first_reference: dict[str, _BeforeFirstReference] = {}
+        # Where archive_fresh_copies moved the run before's fresh/, or "" (ticket 07).
+        self.fresh_archived = ""
 
     def original_of(self, ordered: list[converting.BatchStatement], table: str,
                     dev: str) -> str | None:
@@ -3893,6 +4018,31 @@ class _BatchFiles:
         original table; for a Final query's table, the Original an "original" answer named
         before, which converting again keeps (ticket 13); or None, compared with its query."""
         return _original_of(ordered, table) or self.originals_answered.get(dev)
+
+    def archive_fresh_copies(self) -> None:
+        """Move the fresh copies the batch's run before wrote into admin/removed/, before this
+        run writes again those still needed, where your file still differs from what it writes
+        (Toolbox 8.11, ticket 07, the user's decision: "Convert archives it"): a copy you have
+        dealt with is never left behind."""
+        self.fresh_archived = _archive_fresh_copies(self.root, self.index, self.now)
+
+    def keep_what_is_there(self, dev: str) -> None:
+        """Keep the Table references, the batch's folder and admin/removed/ as they are, and
+        what the batch has written, before `dev`'s Table reference is written first, for
+        take_back."""
+        parts = (REFERENCE.folder, self.index.relative_to(self.root).as_posix(), REMOVED)
+        self.before_first_reference[dev] = _BeforeFirstReference(
+            FilesBefore(self.root, parts), dict(self.after), list(self.fresh),
+            list(self.archived))
+
+    def take_back(self, dev: str) -> None:
+        """Put back what keep_what_is_there kept for `dev`, if it kept any: a table that
+        fails leaves no Table reference behind, which nothing would register."""
+        if dev not in self.before_first_reference:
+            return
+        before = self.before_first_reference.pop(dev)
+        before.files.put_back()
+        self.after, self.fresh, self.archived = before.after, before.fresh, before.archived
 
     def write_text(self, relative: str, text: str) -> str:
         """Write a text file, as the batch writes it: the path it went to."""
@@ -4072,12 +4222,13 @@ def _convert_batch(name: str, scripts: list[tuple[str, str]], query: Callable[[s
         )
     added, skipped = _write_missing_references(call, root, ordered, names, query)
     files = _BatchFiles(root, index, overwrite, made_for, workbooks)
+    files.archive_fresh_copies()
     files.proposals = _write_proposals_of_added(root, ordered, names, added, query)
     files.source_references = _write_source_references(root, files.workbooks, skipped)
     skipped += _finals_not_converted(files.workbooks.every_final())
     made, created_only = [], []
     for table in _tables_to_make(ordered, names, files.left_out):
-        failure = _convert_one_table(files, table, name, ordered, names, query, database)
+        failure = _convert_or_take_back(files, table, name, ordered, names, query, database)
         if failure:
             skipped.append(f"{names[table]} ({failure})")
         elif _writes_to(ordered, table):
@@ -4089,9 +4240,7 @@ def _convert_batch(name: str, scripts: list[tuple[str, str]], query: Callable[[s
     _write_batch_index(files, name, scripts, ordered, names, database, dev, made, read_from)
     files.tables = [names[table] for table in _tables_to_make(ordered, names, files.left_out)]
     files.save()
-    registry = Registry(root)
-    if not registry.listed(CONVERSION_FOLDER, name):
-        registry.add([(CONVERSION_FOLDER, name)], unchecked.now())
+    _register_batch(root, name)
     _log(root, call, made, _batch_log_lines(name, scripts, made, files), frame, skipped)
     report = _batch_report(name, scripts, statements, made, created_only, added, skipped,
                            files, dev)
@@ -4100,6 +4249,14 @@ def _convert_batch(name: str, scripts: list[tuple[str, str]], query: Callable[[s
     report[1:1] = [*_staging_lines(staging_found, folded, unfoldable),
                    *_workbook_report_lines(files, names), *_pivot_filter_report_lines(files)]
     return ProjectReport([*report, *_unrecorded_lines(root, call)])
+
+
+def _register_batch(root: Path, name: str) -> None:
+    """Register the batch `name`'s Conversion folder, unless it is listed already, as it is
+    when the batch runs again."""
+    registry = Registry(root)
+    if not registry.listed(CONVERSION_FOLDER, name):
+        registry.add([(CONVERSION_FOLDER, name)], unchecked.now())
 
 
 def _workbook_check_lines(checks: list[WorkbookCheck]) -> list[str]:
@@ -4173,6 +4330,24 @@ def _with_tables_per_value(root: Path, record: dict[str, object]) -> dict[str, o
     return record
 
 
+def _your_files_kept_lines(files: _BatchFiles) -> list[str]:
+    """What convert's report says of each file of yours it kept: each changed since the batch
+    wrote it, with the fresh copy written beside, each kept in admin/removed/ before writing
+    over it, and where the fresh copies of the run before went (Toolbox 8.11, ticket 07)."""
+    lines = []
+    if files.fresh:
+        lines.append("Kept as you changed them, a fresh copy of each written for you to "
+                     f"compare: {in_words(files.fresh)}.")
+    if files.archived:
+        lines.append("Kept as they were, before writing over them: "
+                     f"{in_words(files.archived)}.")
+    if files.fresh_archived:
+        lines.append("Moved the fresh copies the run before wrote to "
+                     f"{files.fresh_archived}: each is written again where your file still "
+                     "differs.")
+    return lines
+
+
 def _batch_log_lines(name: str, scripts: list[tuple[str, str]], made: list[str],
                      files: _BatchFiles) -> list[str]:
     """What admin's log says a batch's convert did: what it converted, the batch's folder it
@@ -4183,6 +4358,8 @@ def _batch_log_lines(name: str, scripts: list[tuple[str, str]], made: list[str],
     done += [f"wrote {each}, as you changed the file it is a fresh copy of"
              for each in files.fresh]
     done += [f"kept {each}, before writing over it" for each in files.archived]
+    if files.fresh_archived:
+        done.append(f"moved the run before's fresh copies to {files.fresh_archived}")
     return done
 
 
@@ -4605,6 +4782,18 @@ def _first_words(text: str) -> str:
     if len(one_line) > 80:
         return one_line[:77] + "..."
     return one_line
+
+
+def _convert_or_take_back(files: _BatchFiles, table: str, batch: str,
+                          ordered: list[converting.BatchStatement], names: dict[str, str],
+                          query: Callable[[str], pd.DataFrame] | None, database: str) -> str:
+    """_convert_one_table: what went wrong, or "" when nothing did. A table that fails has
+    the Table reference written for it first, as one reading itself has, taken back, so it
+    leaves nothing behind (Toolbox 8.11, ticket 07)."""
+    failure = _convert_one_table(files, table, batch, ordered, names, query, database)
+    if failure:
+        files.take_back(names[table])
+    return failure
 
 
 def _convert_one_table(files: _BatchFiles, table: str, batch: str,
@@ -5357,9 +5546,11 @@ def _write_first_reference(files: _BatchFiles, table: str, dev: str,
     """Write a dev table's Table reference before its query is converted, as one that reads
     itself needs: its CREATE's columns, else DESCRIBE of the original's, else the names its
     SELECT gives, each typed from the Table references of the tables it reads, "string" where
-    none tells, until convert writes it again with the types its query tells."""
+    none tells, until convert writes it again with the types its query tells. What was there
+    before is kept, for files.take_back if the table then fails (Toolbox 8.11, ticket 07)."""
     columns, partitions = _batch_columns(files.root, table, ordered, first, None, query)
     if columns:
+        files.keep_what_is_there(dev)
         _write_table_reference(files, dev, _untyped_as_string(columns), partitions,
                                _storage_from_create(table, ordered), _guessed(columns))
 
@@ -6358,12 +6549,7 @@ def _batch_report(name: str, scripts: list[tuple[str, str]],
     if added:
         lines.append(f"Added Table references, from DESCRIBE: {in_words(added)}.")
         lines += files.proposals
-    if files.fresh:
-        lines.append("Kept as you changed them, a fresh copy of each written for you to "
-                     f"compare: {in_words(files.fresh)}.")
-    if files.archived:
-        lines.append("Kept as they were, before writing over them: "
-                     f"{in_words(files.archived)}.")
+    lines += _your_files_kept_lines(files)
     if skipped:
         lines.append("Skipped, each with why: " + "; ".join(skipped) + ".")
     lines += _left_out_report_lines(files)
@@ -6590,9 +6776,7 @@ def compare_batch(name: str, *, query: Callable[[str], pd.DataFrame] | None = No
             workflows.compare_result(root, dev) is not None for dev in originals):
         finished = root / BATCHES / FINISHED / name
         finished.parent.mkdir(parents=True, exist_ok=True)
-        index.rename(finished)
-        moved = (f"moved {CONVERSION_FOLDER.shown(name)} to admin/workflows/convert/"
-                 f"{FINISHED}/{name}/")
+        moved = _finish_batch(root, index, finished)
         written.append(moved)
         finished_line = (f"Every table the batch wrote passed, so it is finished: {moved}, "
                          "and project.check() names it done.")
@@ -6603,6 +6787,19 @@ def compare_batch(name: str, *, query: Callable[[str], pd.DataFrame] | None = No
         lines.append(finished_line)
     _log(root, call, chosen, written, frame)
     return ProjectReport(lines)
+
+
+def _finish_batch(root: Path, index: Path, finished: Path) -> str:
+    """Move a batch's folder, `index`, to `finished`, its fresh copies first into
+    admin/removed/, as no convert of a finished batch runs to move them (Toolbox 8.11, ticket
+    07): what moved where, as compare_batch's report and the Admin log say it."""
+    archived = _archive_fresh_copies(root, index, unchecked.now())
+    index.rename(finished)
+    moved = (f"moved {CONVERSION_FOLDER.shown(index.name)} to admin/workflows/convert/"
+             f"{FINISHED}/{index.name}/")
+    if archived:
+        moved += f", its fresh copies to {archived}"
+    return moved
 
 
 # What compare_batch says of a table that didn't pass.
@@ -6828,6 +7025,18 @@ def write_decisions(answers: dict[str, dict[str, object]],
     frame = callers_frame()
     call = "project.write_decisions(...)"
     root = _project_root(call)
+    # A refusal partway, as a "sources" answer's DESCRIBE failing once "keep" has moved files,
+    # puts every file back (Toolbox 8.11, ticket 07).
+    with put_back_if_refused(root):
+        return _write_decisions(call, root, answers, tables, query, frame)
+
+
+def _write_decisions(call: str, root: Path, answers: dict[str, dict[str, object]],
+                     tables: str | list[str] | None,
+                     query: Callable[[str], pd.DataFrame] | None,
+                     frame: FrameType) -> ProjectReport:
+    """write_decisions(...) in the Project at `root`, as its docstring says: `frame` is its
+    caller's, for the Admin log."""
     keeps, originals, partitions, answers, tables = _answers_checked(call, root, answers,
                                                                      tables, query)
     lines, keeps_logged = _write_keeps(root, keeps)

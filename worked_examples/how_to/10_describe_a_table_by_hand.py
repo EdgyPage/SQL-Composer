@@ -129,8 +129,10 @@ hand, with the call that adopts it. Its last lines say a batch of Hive the Examp
 converted earlier is done, which needs nothing from you (how-to 29 says more):
 
 >>> project.check()  # -> a report, printed
-Not registered, made by hand. Adopt each with the call beside it:
-  references/mart__job_day.py: project.register("mart.job_day")
+Not registered, made by hand or left behind. Adopt each with its register call, or archive
+    it with its remove call:
+  references/mart__job_day.py: project.register("mart.job_day"), or
+    project.remove_reference("mart.job_day")
 Open in a Table reference, which only promote waits on: each table's kind, Rebuilt or
     History, or its Seed, below. Answer each by the table's name in the decisions cell of the
     Workflow you run next on it, or in admin/check_project.ipynb, such as

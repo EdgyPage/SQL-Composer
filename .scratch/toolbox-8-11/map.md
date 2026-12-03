@@ -217,6 +217,13 @@ they merge one after the other.
   `admin.set_location` and `admin.add_partitions` (an empty value refused); every refusal of
   a table that isn't yours names `unchecked_hive`, whose notes name each new function.
 - [05 The change_a_saved_table Workflow takes any change](issues/05-change-a-saved-table-takes-any-change.md): `change` is an Admin statement, an Unchecked statement or a list, each sent in turn; the move is two rounds through steps 1 to 3; Copilot file 14 has 215 characters spare.
+- [07 Nothing left behind](issues/07-nothing-left-behind.md): a Project action that
+  refuses partway puts its files back byte for byte (`project_files.put_back_if_refused`:
+  write_decisions, new_table per name, convert, and new_run_value too); a convert table
+  that fails takes back the Table reference written first; check() names each unregistered
+  file with its register and remove calls, each Conversion folder no row lists, and each
+  fresh copy; and, the user's decision, convert (and finishing a batch) moves the old
+  fresh/ to admin/removed/ first.
 
 ## Out of scope
 

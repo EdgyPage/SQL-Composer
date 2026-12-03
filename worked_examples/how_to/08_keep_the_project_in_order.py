@@ -198,8 +198,10 @@ No Project action made it, so the registry doesn't list it, and `project.check()
 the call that mends it:
 
 >>> project.check()
-Not registered, made by hand. Adopt each with the call beside it:
-  references/ops__scheduler_runs.py: project.register("ops.scheduler_runs")
+Not registered, made by hand or left behind. Adopt each with its register call, or archive
+    it with its remove call:
+  references/ops__scheduler_runs.py: project.register("ops.scheduler_runs"), or
+    project.remove_reference("ops.scheduler_runs")
 The Lineage state is behind: 3 columns' logic differs from its last recording, in
     ops.scheduler_runs. Record it with project.record_lineage_state(), in admin/lineage.ipynb; a
     Table notebook's cell 5, export_hive(), records the whole Project too.

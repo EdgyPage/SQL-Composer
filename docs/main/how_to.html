@@ -6404,8 +6404,8 @@ scheduler_runs = Table(
 )</pre>
 <p>No Project action made it, so the registry doesn&#x27;t list it, and <code>project.check()</code> says so, with the call that mends it:</p>
 <pre class="python">project.check()</pre>
-<p class="label">Python shows</p><pre class="output">Not registered, made by hand. Adopt each with the call beside it:
-  references/ops__scheduler_runs.py: project.register(&quot;ops.scheduler_runs&quot;)
+<p class="label">Python shows</p><pre class="output">Not registered, made by hand or left behind. Adopt each with its register call, or archive it with its remove call:
+  references/ops__scheduler_runs.py: project.register(&quot;ops.scheduler_runs&quot;), or project.remove_reference(&quot;ops.scheduler_runs&quot;)
 The Lineage state is behind: 3 columns&#x27; logic differs from its last recording, in ops.scheduler_runs. Record it with project.record_lineage_state(), in admin/lineage.ipynb; a Table notebook&#x27;s cell 5, export_hive(), records the whole Project too.</pre>
 <pre class="python">project.register(&quot;ops.scheduler_runs&quot;)</pre>
 <p class="label">Python shows</p><pre class="output">Registered references/ops__scheduler_runs.py.
@@ -8728,8 +8728,8 @@ job_day = Table(
 <h5>5. Register it</h5>
 <p>Goal: the Project knows the file. A file you write by hand isn&#x27;t in the Project&#x27;s Registry yet, the Project&#x27;s list of every file a Project action made. <code>project.check()</code> lists it as made by hand, with the call that adopts it. Its last lines say a batch of Hive the Example project converted earlier is done, which needs nothing from you (how-to 29 says more):</p>
 <pre class="python">project.check()  # -&gt; a report, printed</pre>
-<p class="label">Python shows</p><pre class="output">Not registered, made by hand. Adopt each with the call beside it:
-  references/mart__job_day.py: project.register(&quot;mart.job_day&quot;)
+<p class="label">Python shows</p><pre class="output">Not registered, made by hand or left behind. Adopt each with its register call, or archive it with its remove call:
+  references/mart__job_day.py: project.register(&quot;mart.job_day&quot;), or project.remove_reference(&quot;mart.job_day&quot;)
 Open in a Table reference, which only promote waits on: each table&#x27;s kind, Rebuilt or History, or its Seed, below. Answer each by the table&#x27;s name in the decisions cell of the Workflow you run next on it, or in admin/check_project.ipynb, such as project.write_decisions({&quot;mart.x&quot;: {&quot;kind&quot;: &quot;history&quot;}}).
   references/mart__budget_overruns.py: mart.budget_overruns&#x27; seed, nothing proposed
   references/mart__job_day_costs.py: mart.job_day_costs&#x27; kind, nothing proposed
