@@ -3368,7 +3368,12 @@ def convert(name: str, hive: str | None = None, *, file: str | None = None,
     SELECT ..., gives each target a Saved table of its own. Several writes to one table give it
     one write, their queries stacked in script order with UNION ALL, each naming its columns as
     the first does: a later INSERT OVERWRITE of the same Partition replaces the writes before
-    it, and writes to different Partitions are all kept. Each is named <table>_<its database>,
+    it, and writes to different Partitions are all kept. Where a script writes a table A, then
+    writes a table B that reads A, then writes A again, as when it fills A again for its next
+    run, A's logic is its writes before B's, the rows B saw. Each write of A after the last
+    table that reads it, a view among them, is the state the next run reads: left out of A's
+    logic, and a note in batch.md and A's checklist, with its Hive. Each Saved table is named
+    <table>_<its database>,
     such as mart_dev.weekly_events_ops_reports, or the name rename={"ops_reports.weekly_events":
     "weekly"} gives it; one query alone, which writes no table, becomes mart_dev.<name>, and of
     several scripts, each that holds one query alone becomes a Saved table named for its file,
@@ -4212,17 +4217,20 @@ def _described_columns(table: str, query: Callable[[str], pd.DataFrame]) -> dict
 
 
 # A write's part in its table's write, as batch.md tells it: the first, one stacked after
-# it, or one a later INSERT OVERWRITE replaces.
+# it, one a later INSERT OVERWRITE replaces, or one after the tables reading it were written,
+# which leaves only the state the next run reads (Toolbox 8.11, ticket 02).
 _FIRST = "first"
 _STACKED = "stacked"
 _REPLACED = "replaced"
+_NEXT_RUN = "next run"
 
 
 def _result_of(statement: converting.BatchStatement, part: str,
                ordered: list[converting.BatchStatement], names: dict[str, str],
                database: str) -> str:
     """What one statement became, as batch.md says it: `part` is a write's in its table's
-    write, _FIRST, _STACKED or _REPLACED, or "" for one its table's notebook doesn't make."""
+    write, _FIRST, _STACKED, _REPLACED or _NEXT_RUN, or "" for one its table's notebook
+    doesn't make."""
     if statement.kind in converting.WRITES:
         return _write_result(statement, part, ordered, names, database)
     if statement.kind == converting.CREATE:
@@ -4250,17 +4258,29 @@ def _write_result(statement: converting.BatchStatement, part: str,
         return f"stacked into {table}'s write after the one before it, with UNION ALL"
     if part == _REPLACED:
         return f"nothing: a later INSERT OVERWRITE of {table} replaces it"
+    if part == _NEXT_RUN:
+        return (f"the state the next run reads, left out of {possessive(table)} logic, as the "
+                "tables that read it saw the write before it; a note on its checklist. This "
+                f"write's Hive: `{_next_run_hive(statement, ordered, names, database)}`")
     return (f"a write to {table} its notebook doesn't make, kept as Hive: "
             f"{_kept_hive(statement, ordered, names, database)}")
 
 
 def _kept_hive(statement: converting.BatchStatement, ordered: list[converting.BatchStatement],
                names: dict[str, str], database: str) -> str:
-    """A statement kept as Hive, as batch.md writes it: unchecked_hive(...) of its Hive, each
-    table it reads named as it is by then in dev."""
-    now_names = converting.names_by_then(ordered, statement, names)
-    hive = python_literal(converting.with_dev_names(statement, now_names, database))
+    """A statement kept as Hive, as batch.md writes it: unchecked_hive(...) of its Hive in dev,
+    as _hive_in_dev gives it."""
+    hive = python_literal(_hive_in_dev(statement, ordered, names, database))
     return f"unchecked_hive({hive})"
+
+
+def _hive_in_dev(statement: converting.BatchStatement,
+                 ordered: list[converting.BatchStatement], names: dict[str, str],
+                 database: str) -> str:
+    """A statement's Hive with each table it reads named as it is by then in dev: the copy in
+    dev of each table the batch writes before it, and of the one it writes."""
+    now_names = converting.names_by_then(ordered, statement, names)
+    return converting.with_dev_names(statement, now_names, database)
 
 
 def _first_words(text: str) -> str:
@@ -4278,19 +4298,21 @@ def _convert_one_table(files: _BatchFiles, table: str, batch: str,
     its query reads its own table; its Table folder, its logic built from its write, each piece
     of it stacked with UNION ALL; and its conversion/ folder: what went wrong, or "" when
     nothing did. Its Seed, if it is a History table, is SEED in its Table reference (Toolbox
-    8.10), which the write step reads."""
-    writes = _writes_to(ordered, table)
+    8.10), which the write step reads. A write its script makes after the tables reading it
+    were written is left out of its logic, a note on its checklist (Toolbox 8.11, ticket 02)."""
+    logic_order = _without_next_run_writes(ordered, table)
+    writes = _writes_to(logic_order, table)
     if not writes:
         _write_reference_of_a_create_alone(files, table, ordered, names)
         return ""
     pieces = _pieces_of(writes)
     first = pieces[0]
-    write_hive = _write_of_pieces(table, pieces, ordered, names, database)
-    text = _settings_before(first, ordered) + write_hive
+    write_hive = _write_of_pieces(table, pieces, logic_order, names, database)
+    text = _settings_before(first, logic_order) + write_hive
     dev = names[table]
     if any(converting.reads_itself(each, database) for each in pieces):
         # Its query reads its own copy in dev, whose Table reference it needs first.
-        _write_first_reference(files, table, dev, ordered, first, query)
+        _write_first_reference(files, table, dev, logic_order, first, query)
     try:
         hive_read = _converted_query(f"project.convert(...) on {dev}", text, files.root,
                                      database)
@@ -4299,30 +4321,31 @@ def _convert_one_table(files: _BatchFiles, table: str, batch: str,
     if hive_read.missing:
         return f"it reads {in_words(hive_read.missing)}, which has no Table reference"
     logic, built, opt_outs, stopped = _logic_with_opt_outs(files.root, hive_read)
-    columns, partitions = _batch_columns(files.root, table, ordered, first, built, query)
+    columns, partitions = _batch_columns(files.root, table, logic_order, first, built, query)
     if not columns:
         return ("neither its query nor DESCRIBE of the original names a column, so it can't "
                 "have a Table reference: it is kept as Hive in batch.md")
     files.marks[dev] = list(opt_outs)
-    write = converting.proposed_table_write(ordered, first.table, database)
+    write = converting.proposed_table_write(logic_order, first.table, database)
     proposed = _proposed_keys_of_write(built, partitions, list(columns), write[0])
-    storage = _storage_from_create(table, ordered)
+    storage = _storage_from_create(table, logic_order)
     workbook_notes = _record_workbook_parts(files, dev, pieces)
-    seed = _seed_proposal(query, files.original_of(ordered, table, dev), partitions, built)
+    seed = _seed_proposal(query, files.original_of(logic_order, table, dev), partitions, built)
     _write_table_reference(files, dev, _untyped_as_string(columns), partitions, storage,
                            _guessed(columns), proposed=proposed,
                            tag_is_quoted=hive_read.tag_is_quoted,
                            tag_places=_first_place_of_each_tag(pieces),
-                           decided=_decision_blocks(files, ordered, pieces, dev, database,
-                                                    seed, write))
+                           decided=_decision_blocks(files, logic_order, pieces, dev,
+                                                    database, seed, write))
     whole_hive = None
     if hive_read.kept_whole:
         whole_hive = write_hive
     _write_table_files(files, dev, batch, hive_read, logic, whole_hive,
                        only_new_rows=write[0] == decisions.TableWrite.NEW_ROWS)
-    scan = _batch_scan_lines(text, hive_read, pieces, ordered, list(opt_outs))
+    scan = _batch_scan_lines(text, hive_read, pieces, logic_order, list(opt_outs))
     scan += _hive_compared(built, text, stopped)
-    items = [*_checklist_notes(opt_outs, hive_read, stopped, proposed), SEED_NOTE]
+    items = [*_checklist_notes(opt_outs, hive_read, stopped, proposed),
+             *_next_run_notes(ordered, table, names, database), SEED_NOTE]
     items += [*workbook_notes, *_pivot_filter_notes(dev, files.pivot_filters[dev], text)]
     _write_conversion_folder(files, dev, pieces, text, scan, items, database)
     _register_table(files.root, dev, folder=True)
@@ -4954,6 +4977,38 @@ def _pieces_of(writes: list[converting.BatchStatement]) -> list[converting.Batch
     return [each for each in writes if id(each) in kept_ids]
 
 
+def _without_next_run_writes(ordered: list[converting.BatchStatement],
+                             table: str) -> list[converting.BatchStatement]:
+    """The batch's statements, in the order they run, but each write of `table` that only
+    leaves the state the next run reads, which its logic leaves out (Toolbox 8.11, ticket
+    02)."""
+    next_run_writes = {id(each)
+                       for each in converting.writes_after_their_readers(ordered, table)}
+    return [each for each in ordered if id(each) not in next_run_writes]
+
+
+def _next_run_hive(statement: converting.BatchStatement,
+                   ordered: list[converting.BatchStatement], names: dict[str, str],
+                   database: str) -> str:
+    """A write that leaves the state the next run reads, as its table's checklist and batch.md
+    note it: its Hive in dev, as _hive_in_dev gives it, on one line, since a note isn't sent
+    and batch.md gives each statement one line."""
+    return " ".join(_hive_in_dev(statement, ordered, names, database).split())
+
+
+def _next_run_notes(ordered: list[converting.BatchStatement], table: str,
+                    names: dict[str, str], database: str) -> list[str]:
+    """The checklist's note of each write of `table` its logic leaves out, as it only leaves
+    the state the next run reads, with its Hive (Toolbox 8.11, ticket 02)."""
+    return [f"The state the next run reads: {each.where()} writes this table again after the "
+            "tables that read it. That write isn't part of its logic, which is the write those "
+            "tables saw, and nothing runs it for you: each run writes this table from its "
+            "logic alone. The original, your warehouse's table, holds what that later write "
+            "left, so a compare with it shows differences you should expect. That write's "
+            f"Hive: `{_next_run_hive(each, ordered, names, database)}`"
+            for each in converting.writes_after_their_readers(ordered, table)]
+
+
 def _settings_before(first: converting.BatchStatement,
                      ordered: list[converting.BatchStatement]) -> str:
     """The SET lines before a table's first write in its script, each ending in ;."""
@@ -5128,9 +5183,11 @@ def _write_batch_index(files: _BatchFiles, name: str, scripts: list[tuple[str, s
     parts: dict[int, str] = {}
     for table, copy in names.items():
         if copy in made:
-            pieces = _pieces_of(_writes_to(ordered, table))
+            pieces = _pieces_of(_writes_to(_without_next_run_writes(ordered, table), table))
             parts.update({id(each): _STACKED for each in pieces[1:]})
             parts[id(pieces[0])] = _FIRST
+            parts.update({id(each): _NEXT_RUN
+                          for each in converting.writes_after_their_readers(ordered, table)})
             for each in _writes_to(ordered, table):
                 parts.setdefault(id(each), _REPLACED)
     lines += _statement_lines(files, ordered, names, database, parts)
