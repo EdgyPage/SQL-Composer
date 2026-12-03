@@ -1,0 +1,19 @@
+{
+ "id": "W14",
+ "split": "dev",
+ "title": "give a Conversion up and start afresh, nothing of it left behind",
+ "phases": [
+  {
+   "role": "technical",
+   "job": "In your team's Project, my_project, you converted two scripts, from_your_team/owner_state.hql and from_your_team/priority_state.hql, in one Conversion named state: it made your own copies of reports.owner_history and reports.priority_history, which are written in your Dev Database, mart_dev.owner_history and mart_dev.priority_history. They were not what you wanted, and you are giving the Conversion up, to start afresh another day. With the Toolbox, take the Conversion out of the Project, with everything it made there: each Table folder, each Table reference, and its place in the Workflow notebooks, so that checking the Project names nothing of it; and take both tables out of your Dev Database, which the Toolbox doesn't do for you. What you take out of the Project must stay in the Project's archive, never deleted for good. Your Dev Database is mart_dev, and your Prod Database is team_prod. Each new table you make goes in the folder /data/team/<its database>.db/<its name>, such as /data/team/mart_dev.db/weekly; a table someone else made stays where it is."
+  }
+ ],
+ "hive_ran": [
+  "state_ran.hql"
+ ],
+ "given": {
+  "from_your_team/owner_state.hql": "owner_state.hql",
+  "from_your_team/priority_state.hql": "priority_state.hql"
+ },
+ "start_from": "W13"
+}

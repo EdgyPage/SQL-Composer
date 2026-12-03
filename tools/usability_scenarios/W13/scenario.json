@@ -1,0 +1,18 @@
+{
+ "id": "W13",
+ "split": "dev",
+ "title": "convert two scripts that keep a table's newest version of each job, through a staging table and a snapshot view",
+ "phases": [
+  {
+   "role": "technical",
+   "job": "Your team was handed two scripts, from_your_team/owner_state.hql and from_your_team/priority_state.hql. Each keeps a table in reports, a database you can't write to, that holds each job's owner (the first) or priority (the second) as of each day, partitioned by dt, and a job's value changes with a higher version_n. Each run of a script loads that day's changes into a staging table of its own, works out each job's highest version_n in a view over the staging table and the day's rows already in the table, writes the day's Partition of the table with each job's newest row, and then fills the staging table and the view again from the table, ready for the next run. The first script loads its staging table with INSERT INTO, the second with INSERT OVERWRITE. Both have run once, so reports.owner_history and reports.priority_history hold their rows. Make your own copy of those two tables in your Dev Database, mart_dev.owner_history and mart_dev.priority_history, with the Toolbox, in one Conversion of both scripts: written there and checked against their originals. The staging tables and views are only how your team's scripts get there, so you want neither as a table of your own, and your copies need no staging table to write the next day's changes. Once they are written and checked, write both once more, as the next day's run would, and make sure each still holds each job's newest row once. Your Dev Database is mart_dev, and your Prod Database is team_prod. Each new table you make goes in the folder /data/team/<its database>.db/<its name>, such as /data/team/mart_dev.db/weekly; a table someone else made stays where it is."
+  }
+ ],
+ "hive_ran": [
+  "state_ran.hql"
+ ],
+ "given": {
+  "from_your_team/owner_state.hql": "owner_state.hql",
+  "from_your_team/priority_state.hql": "priority_state.hql"
+ }
+}

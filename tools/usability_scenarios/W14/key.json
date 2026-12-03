@@ -1,0 +1,31 @@
+{
+ "files": [
+  {
+   "path": "admin/workflows/convert/convert.ipynb",
+   "holds": [
+    "NAME = ''"
+   ],
+   "lacks": [
+    "state'",
+    "mart_dev.owner_history",
+    "mart_dev.priority_history"
+   ]
+  }
+ ],
+ "gone": {
+  "tables": [
+   "mart_dev.owner_history",
+   "mart_dev.priority_history"
+  ],
+  "paths": [
+   "tables/mart_dev__owner_history",
+   "tables/mart_dev__priority_history",
+   "references/mart_dev__owner_history.py",
+   "references/mart_dev__priority_history.py",
+   "references/reports__owner_changes.py",
+   "references/reports__priority_changes.py",
+   "admin/workflows/convert/state",
+   "admin/workflows/convert/finished/state"
+  ]
+ }
+}

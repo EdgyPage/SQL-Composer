@@ -240,6 +240,11 @@ they merge one after the other.
   gets its `admin.drop_table` Hive printed, never prod's; every remover takes the name out of
   each Workflow notebook's names and decisions cells, so `check()` names nothing removed;
   remove.ipynb's new text waits on ticket 10's step (`AWAITING_ITS_STEP`).
+- [09 Usability scenarios W13 and W14](issues/09-usability-scenarios-w13-and-w14.md): W13
+  converts two state-based scripts (staging by INSERT INTO with ROW_NUMBER, by INSERT OVERWRITE
+  with a MAX join) in one Conversion into two Newest-version writes; W14 starts from its end and
+  gives the Conversion up, its tables, files and notebook cells gone; the key gained `gone` and
+  `lacks`; neither run yet.
 
 ## Out of scope
 
