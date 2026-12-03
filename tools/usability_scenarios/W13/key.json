@@ -93,6 +93,16 @@
    "mart_dev.owner_snapshot_reports",
    "mart_dev.priority_staging_reports",
    "mart_dev.priority_snapshot_reports"
+  ],
+  "paths": [
+   "tables/mart_dev__owner_staging_reports",
+   "references/mart_dev__owner_staging_reports.py",
+   "tables/mart_dev__owner_snapshot_reports",
+   "references/mart_dev__owner_snapshot_reports.py",
+   "tables/mart_dev__priority_staging_reports",
+   "references/mart_dev__priority_staging_reports.py",
+   "tables/mart_dev__priority_snapshot_reports",
+   "references/mart_dev__priority_snapshot_reports.py"
   ]
  }
 }

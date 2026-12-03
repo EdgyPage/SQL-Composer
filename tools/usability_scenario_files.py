@@ -453,51 +453,53 @@ WHERE e.dt BETWEEN '2026-09-22' AND '2026-09-24'
 # day's Partition with each job's newest row, of staging and itself; then staging and the
 # snapshot are filled again from the table, for the next run. The first script keeps each job's
 # newest by ROW_NUMBER() kept at 1, the second by a join to MAX(version_n), as the journeys of
-# tests/journeys/test_workflow_journeys.py do.
-STATE_BY_ROW_NUMBER = """INSERT {load} TABLE reports.{p}_staging
-SELECT c.job_id, c.{v}, c.version_n FROM reports.{p}_changes c WHERE c.dt = '2026-09-24';
-DROP VIEW IF EXISTS reports.{p}_snapshot;
-CREATE VIEW reports.{p}_snapshot AS
-SELECT u.job_id, u.{v}, u.version_n,
+# tests/journeys/test_workflow_journeys.py do. {name} is the family's name, which its tables
+# and its value column share: owner_changes holds an owner, priority_changes a priority.
+STATE_BY_ROW_NUMBER = """INSERT {load} TABLE reports.{name}_staging
+SELECT c.job_id, c.{name}, c.version_n FROM reports.{name}_changes c WHERE c.dt = '2026-09-24';
+DROP VIEW IF EXISTS reports.{name}_snapshot;
+CREATE VIEW reports.{name}_snapshot AS
+SELECT u.job_id, u.{name}, u.version_n,
   ROW_NUMBER() OVER (PARTITION BY u.job_id ORDER BY u.version_n DESC) AS rn
 FROM (
-  SELECT s.job_id, s.{v}, s.version_n FROM reports.{p}_staging s
+  SELECT s.job_id, s.{name}, s.version_n FROM reports.{name}_staging s
   UNION ALL
-  SELECT h.job_id, h.{v}, h.version_n FROM reports.{p}_history h WHERE h.dt = '2026-09-24') u;
-INSERT OVERWRITE TABLE reports.{p}_history PARTITION (dt = '2026-09-24')
-SELECT n.job_id, n.{v}, n.version_n FROM reports.{p}_snapshot n WHERE n.rn = 1;
-INSERT OVERWRITE TABLE reports.{p}_staging
-SELECT h.job_id, h.{v}, h.version_n FROM reports.{p}_history h WHERE h.dt = '2026-09-24';
-DROP VIEW IF EXISTS reports.{p}_snapshot;
-CREATE VIEW reports.{p}_snapshot AS
-SELECT h.job_id, h.{v}, h.version_n, 1 AS rn FROM reports.{p}_history h
+  SELECT h.job_id, h.{name}, h.version_n FROM reports.{name}_history h
+  WHERE h.dt = '2026-09-24') u;
+INSERT OVERWRITE TABLE reports.{name}_history PARTITION (dt = '2026-09-24')
+SELECT n.job_id, n.{name}, n.version_n FROM reports.{name}_snapshot n WHERE n.rn = 1;
+INSERT OVERWRITE TABLE reports.{name}_staging
+SELECT h.job_id, h.{name}, h.version_n FROM reports.{name}_history h WHERE h.dt = '2026-09-24';
+DROP VIEW IF EXISTS reports.{name}_snapshot;
+CREATE VIEW reports.{name}_snapshot AS
+SELECT h.job_id, h.{name}, h.version_n, 1 AS rn FROM reports.{name}_history h
 WHERE h.dt = '2026-09-24';
 """
-STATE_BY_MAX = """INSERT {load} TABLE reports.{p}_staging
-SELECT c.job_id, c.{v}, c.version_n FROM reports.{p}_changes c WHERE c.dt = '2026-09-24';
-DROP VIEW IF EXISTS reports.{p}_snapshot;
-CREATE VIEW reports.{p}_snapshot AS
+STATE_BY_MAX = """INSERT {load} TABLE reports.{name}_staging
+SELECT c.job_id, c.{name}, c.version_n FROM reports.{name}_changes c WHERE c.dt = '2026-09-24';
+DROP VIEW IF EXISTS reports.{name}_snapshot;
+CREATE VIEW reports.{name}_snapshot AS
 SELECT u.job_id, MAX(u.version_n) AS version_n FROM (
-  SELECT s.job_id, s.version_n FROM reports.{p}_staging s
+  SELECT s.job_id, s.version_n FROM reports.{name}_staging s
   UNION ALL
-  SELECT h.job_id, h.version_n FROM reports.{p}_history h WHERE h.dt = '2026-09-24') u
+  SELECT h.job_id, h.version_n FROM reports.{name}_history h WHERE h.dt = '2026-09-24') u
 GROUP BY u.job_id;
-INSERT OVERWRITE TABLE reports.{p}_history PARTITION (dt = '2026-09-24')
-SELECT u.job_id, u.{v}, u.version_n FROM (
-  SELECT s.job_id, s.{v}, s.version_n FROM reports.{p}_staging s
+INSERT OVERWRITE TABLE reports.{name}_history PARTITION (dt = '2026-09-24')
+SELECT u.job_id, u.{name}, u.version_n FROM (
+  SELECT s.job_id, s.{name}, s.version_n FROM reports.{name}_staging s
   UNION ALL
-  SELECT h.job_id, h.{v}, h.version_n FROM reports.{p}_history h
+  SELECT h.job_id, h.{name}, h.version_n FROM reports.{name}_history h
   WHERE h.dt = '2026-09-24') u
-JOIN reports.{p}_snapshot n ON u.job_id = n.job_id AND u.version_n = n.version_n;
-INSERT OVERWRITE TABLE reports.{p}_staging
-SELECT h.job_id, h.{v}, h.version_n FROM reports.{p}_history h WHERE h.dt = '2026-09-24';
-DROP VIEW IF EXISTS reports.{p}_snapshot;
-CREATE VIEW reports.{p}_snapshot AS
-SELECT h.job_id, MAX(h.version_n) AS version_n FROM reports.{p}_history h
+JOIN reports.{name}_snapshot n ON u.job_id = n.job_id AND u.version_n = n.version_n;
+INSERT OVERWRITE TABLE reports.{name}_staging
+SELECT h.job_id, h.{name}, h.version_n FROM reports.{name}_history h WHERE h.dt = '2026-09-24';
+DROP VIEW IF EXISTS reports.{name}_snapshot;
+CREATE VIEW reports.{name}_snapshot AS
+SELECT h.job_id, MAX(h.version_n) AS version_n FROM reports.{name}_history h
 GROUP BY h.job_id;
 """
-OWNER_STATE = STATE_BY_ROW_NUMBER.format(load="INTO", p="owner", v="owner")
-PRIORITY_STATE = STATE_BY_MAX.format(load="OVERWRITE", p="priority", v="priority")
+OWNER_STATE = STATE_BY_ROW_NUMBER.format(load="INTO", name="owner")
+PRIORITY_STATE = STATE_BY_MAX.format(load="OVERWRITE", name="priority")
 # The two families of tables as their team's warehouse holds them before the scripts run: each
 # job's value on the 23rd, the 24th's rows already in the history table for job 2, and the
 # 24th's changes, job 1's newer than the 23rd's and job 2's older than the 24th's (owner), the
@@ -510,44 +512,56 @@ STATE_ROWS = {
 }
 
 
-def state_tables_made(prefix: str) -> str:
-    """The Hive that makes a state-based script's three tables and fills `prefix`'s history
-    table and changes as STATE_ROWS holds them, one INSERT for each Partition."""
-    value = prefix
-    hive = (f"CREATE TABLE IF NOT EXISTS reports.{prefix}_changes (job_id BIGINT, {value} "
-            "STRING, version_n BIGINT)\nPARTITIONED BY (dt STRING);\n"
-            f"CREATE TABLE IF NOT EXISTS reports.{prefix}_history (job_id BIGINT, {value} "
-            "STRING, version_n BIGINT)\nPARTITIONED BY (dt STRING);\n"
-            f"CREATE TABLE IF NOT EXISTS reports.{prefix}_staging (job_id BIGINT, {value} "
-            "STRING, version_n BIGINT);\n")
+def state_tables_hive(name: str) -> str:
+    """The Hive that makes the three tables of the family `name`, owner or priority, and fills
+    its history table and its changes as STATE_ROWS holds them, an INSERT for each Partition."""
+    columns = f"(job_id BIGINT, {name} STRING, version_n BIGINT)"
+    hive = (f"CREATE TABLE IF NOT EXISTS reports.{name}_changes {columns}\n"
+            "PARTITIONED BY (dt STRING);\n"
+            f"CREATE TABLE IF NOT EXISTS reports.{name}_history {columns}\n"
+            "PARTITIONED BY (dt STRING);\n"
+            f"CREATE TABLE IF NOT EXISTS reports.{name}_staging {columns};\n")
     for table in ("history", "changes"):
-        for day in sorted({row[3] for row in STATE_ROWS[prefix][table]}):
+        rows = STATE_ROWS[name][table]
+        for day in sorted({day for _, _, _, day in rows}):
             selects = " UNION ALL ".join(
-                f"SELECT j.job_id, '{row[1]}', {row[2]} FROM ops.jobs j "
-                f"WHERE j.job_id = {row[0]}"
-                for row in STATE_ROWS[prefix][table] if row[3] == day)
-            hive += (f"INSERT INTO TABLE reports.{prefix}_{table} PARTITION (dt = '{day}')\n"
+                f"SELECT j.job_id, '{value}', {version} FROM ops.jobs j WHERE j.job_id = {job}"
+                for job, value, version, each_day in rows if each_day == day)
+            hive += (f"INSERT INTO TABLE reports.{name}_{table} PARTITION (dt = '{day}')\n"
                      f"{selects};\n")
     return hive
 
 
 # The Hive W13's team ran: the tables made and filled, then each script once.
-STATE_RAN = (state_tables_made("owner") + OWNER_STATE
-             + state_tables_made("priority") + PRIORITY_STATE)
+STATE_RAN = (state_tables_hive("owner") + OWNER_STATE
+             + state_tables_hive("priority") + PRIORITY_STATE)
+# The files W13 and W14 each hold: the scripts and the Hive their team ran, and the two scripts
+# as the user is given them.
+STATE_FILES = {"owner_state.hql": OWNER_STATE, "priority_state.hql": PRIORITY_STATE,
+               "state_ran.hql": STATE_RAN}
+STATE_GIVEN = {"from_your_team/owner_state.hql": "owner_state.hql",
+               "from_your_team/priority_state.hql": "priority_state.hql"}
 STATE_HISTORIES = {"owner": "reports.owner_history", "priority": "reports.priority_history"}
-# The two tables of each family a conversion folds into its history table, which W13's end
-# leaves out of the Dev Database, named as convert names them there: <table>_<its database>.
-STAGING_AND_SNAPSHOT = ("staging", "snapshot")
+# The staging table and the snapshot view of each family, which a conversion folds into the
+# history table, and what W13's end leaves of them in the Dev Database if it kept them, named
+# as convert names a table there, <table>_<its database>: the table, its Table folder and its
+# Table reference.
+FOLDED = ("owner_staging", "owner_snapshot", "priority_staging", "priority_snapshot")
 
 
 def folded_tables_in_dev() -> list[str]:
-    """Each staging table and snapshot view of W13's scripts, as it would be named in the Dev
-    Database had its conversion kept it as a table."""
-    names = []
-    for family in STATE_HISTORIES:
-        for extra in STAGING_AND_SNAPSHOT:
-            names.append(f"{DEV}.{family}_{extra}_reports")
-    return names
+    """Each folded table, named as the Dev Database would hold it had it been kept."""
+    return [f"{DEV}.{name}_reports" for name in FOLDED]
+
+
+def folded_paths_in_project() -> list[str]:
+    """The Table folder and the Table reference each folded table would have, had it been
+    kept."""
+    paths = []
+    for name in FOLDED:
+        paths += [f"tables/{DEV}__{name}_reports", f"references/{DEV}__{name}_reports.py"]
+    return paths
+
 
 # W8's warehouse (Toolbox 8.6, ticket 11): the three tables of the intermediate Example project
 # a Scheduled run of mart.team_days writes, created as each one's Table notebook's step 1
@@ -935,10 +949,8 @@ def state_scenarios() -> dict[str, Built]:
                 "would, and make sure each still holds each job's newest row once. "
                 f"{DATABASES_SAID}")],
             "hive_ran": ["state_ran.hql"],
-            "given": {"from_your_team/owner_state.hql": "owner_state.hql",
-                      "from_your_team/priority_state.hql": "priority_state.hql"}},
-            {"owner_state.hql": OWNER_STATE, "priority_state.hql": PRIORITY_STATE,
-             "state_ran.hql": STATE_RAN},
+            "given": STATE_GIVEN},
+            STATE_FILES,
             key=lambda: {
                 "tables": {f"{DEV}.{name}_history": table_key(
                     [STATE_RAN], f"SELECT job_id, {name}, version_n, dt FROM {original}")
@@ -949,7 +961,7 @@ def state_scenarios() -> dict[str, Built]:
                           *({"path": f"references/{DEV}__{name}_history.py",
                              "holds": ['WRITE = "newest_version"', 'VERSION = "version_n"']}
                             for name in STATE_HISTORIES)],
-                "gone": {"tables": folded_tables_in_dev()}},
+                "gone": {"tables": folded_tables_in_dev(), "paths": folded_paths_in_project()}},
             reads=path_reads([*CONVERT_README, "6. Save a table"],
                              [*CONVERT_HOW_TOS, "save_a_table"], CONVERT_COPILOT)),
     }
@@ -978,11 +990,8 @@ def fresh_start_scenarios() -> dict[str, Built]:
                 "you. What you take out of the Project must stay in the Project's archive, "
                 f"never deleted for good. {DATABASES_SAID}")],
             "hive_ran": ["state_ran.hql"],
-            "given": {"from_your_team/owner_state.hql": "owner_state.hql",
-                      "from_your_team/priority_state.hql": "priority_state.hql"},
-            "start_from": "W13"},
-            {"owner_state.hql": OWNER_STATE, "priority_state.hql": PRIORITY_STATE,
-             "state_ran.hql": STATE_RAN},
+            "given": STATE_GIVEN, "start_from": "W13"},
+            STATE_FILES,
             key=lambda: {
                 "files": [{"path": "admin/workflows/convert/convert.ipynb",
                            "holds": ["NAME = ''"],
@@ -1431,7 +1440,7 @@ def reference_w14(root: Path, warehouse: SavedWarehouse) -> None:
     for hive in dropped:
         warehouse.execute(hive)
     checked = repr(project.check())
-    if "state" in checked:
+    if "is registered, and each one registered is there" not in checked:
         raise AssertionError(checked)
 
 
