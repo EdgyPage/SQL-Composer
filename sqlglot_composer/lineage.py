@@ -59,9 +59,11 @@ def box_lines(box: dict[str, object]) -> list[str]:
     """The lines of text a box shows: its name, then its formula line unless that is empty,
     then "in the Key" for a column that is part of its table's or its step's Key, then, for a
     partition column a write fills with one value, what it writes, such as
-    "writes region = 'EU'"; for a Python step, the line its function starts on."""
+    "writes region = 'EU'"; for a Python step, the line its function starts on; for a column
+    a Self-read reads, that its rows are those held before this write."""
     key = KEY_LINE if box.get("in_key") else ""
-    lines = [box["name"], formula_line(box), key, box.get("static", ""), box.get("line", "")]
+    lines = [box["name"], formula_line(box), key, box.get("static", ""), box.get("line", ""),
+             box.get("before", "")]
     return [line for line in lines if line]
 
 
@@ -84,6 +86,10 @@ class Graph:
         self.boxes: dict[str, dict[str, object]] = {}
         # Each arrow as (source, target, kind).
         self.arrows: list[tuple[str, str, str]] = []
+        # The Saved table the Statement being added writes, while its reads are added: a read
+        # of it is a Self-read, of the rows it held before this write, drawn in boxes of their
+        # own, so its write's arrows never lead back into what it reads.
+        self.writing: str | None = None
 
     def add(self, key: str, **facts: object) -> str:
         """Add a box and return its key. A box already added keeps its first facts."""
@@ -117,13 +123,29 @@ def _box_key(kind: str, *parts: int | str) -> str:
     return ":".join([kind] + [str(part) for part in parts])
 
 
-def _table_box(graph: Graph, table: Table, column: str) -> str:
-    """The key of a table column's box, added the first time the column is read or written."""
-    return graph.add(_box_key("table", f"{table._name}.{column}"), kind="table",
-                     group=table._name, name=f"{table._name}.{column}",
-                     full=f"{table._name}.{column}",
-                     type=table._columns.get(column), formula="", calculated=False,
-                     in_key=column in (table._key or []))
+# What a Self-read's group is called after its table's name, such as "mart.daily, before this
+# write"; the line each of its boxes shows; and what its full name, which the text trees, the
+# copied columns and the hover title show, says after the column's.
+SELF_READ_GROUP = "before this write"
+SELF_READ_LINE = "rows held before this write"
+SELF_READ_FULL = "held before this write"
+
+
+def _table_box(graph: Graph, table: Table, column: str, written: bool = False) -> str:
+    """The key of a table column's box, added the first time the column is read or written:
+    one `written` by the Statement being added, or read; a read of the table that Statement
+    writes, a Self-read, is of the rows held before this write, in a box of its own."""
+    name = f"{table._name}.{column}"
+    if not written and table._name == graph.writing:
+        return graph.add(_box_key("table", name, SELF_READ_GROUP), kind="table",
+                         group=f"{table._name}, {SELF_READ_GROUP}", name=name,
+                         full=f"{name}, {SELF_READ_FULL}",
+                         type=table._columns.get(column), formula="", calculated=False,
+                         in_key=column in (table._key or []), before=SELF_READ_LINE)
+    return graph.add(_box_key("table", name), kind="table", group=table._name, name=name,
+                     full=name, type=table._columns.get(column), formula="",
+                     calculated=False, in_key=column in (table._key or []))
+
 
 
 # The group a Run value's box is drawn in, as a table's column is: where a value comes from.
@@ -517,7 +539,14 @@ UNCHECKED = "\u26a0"
 
 def _whole_table_box(graph: Graph, name: str) -> str:
     """The key of a box standing for a whole table, which an Unchecked statement's text names:
-    the Toolbox can't tell which of its columns the text reads or writes."""
+    the Toolbox can't tell which of its columns the text reads or writes. Read by the Statement
+    that writes it, a Self-read, it is the rows held before this write, in a box of its own."""
+    if name == graph.writing:
+        return graph.add(_box_key("whole", name, SELF_READ_GROUP), kind="table",
+                         group=f"{name}, {SELF_READ_GROUP}", name=name,
+                         full=f"{name}, {SELF_READ_FULL}",
+                         type="(the whole table)", formula="", calculated=False,
+                         before=SELF_READ_LINE)
     return graph.add(_box_key("whole", name), kind="table", group=name, name=name, full=name,
                      type="(the whole table)", formula="", calculated=False)
 
@@ -603,7 +632,7 @@ def _add_write(graph: Graph, s: Statement, index: int) -> list[str]:
     an arrow into it from each Run value that value is."""
     table, written = s._write, []
     for _, name in s._outputs:
-        target = _table_box(graph, table, name)
+        target = _table_box(graph, table, name, written=True)
         graph.arrow(_box_key("output", index, name), target, "value")
         written.append(target)
     named = {}
@@ -611,7 +640,7 @@ def _add_write(graph: Graph, s: Statement, index: int) -> list[str]:
         named = {part.parts["this"].parts["name"]: part.parts["expression"]
                  for part in s._partitions.tree.parts["expressions"] if part.kind == "EQ"}
     for column, value in s._partitions.values.items():
-        target = _table_box(graph, table, column)
+        target = _table_box(graph, table, column, written=True)
         graph.boxes[target]["static"] = f"writes {column} = {value}"
         for key in _run_value_boxes(graph, named[column]):
             graph.arrow(key, target, "value")
@@ -631,6 +660,8 @@ def build_graph(ordered: list[tuple[Statement | UncheckedStatement | PythonStep,
         if kinds.kind(s) == kinds.PYTHON:
             ends += _add_python_step(graph, s, index, name)
             continue
+        # Its reads of the table it writes, a Self-read, are of the rows held before it.
+        graph.writing = s._write._name if kinds.kind(s) == kinds.WRITE else None
         for table in derived_tables(s):
             if is_unchecked(table):
                 _add_unchecked_derived(graph, table, index, groups[(index, table._name)])
@@ -641,6 +672,7 @@ def build_graph(ordered: list[tuple[Statement | UncheckedStatement | PythonStep,
         ends += [_box_key("output", index, output) for _, output in s._outputs]
         if kinds.kind(s) == kinds.WRITE:
             ends += _add_write(graph, s, index)
+        graph.writing = None
     _link_whole_tables(graph)
     keep = set(ends)
     for key in ends:
@@ -712,12 +744,15 @@ def _derived_tables_of(s: Statement | UncheckedStatement | PythonStep) -> list[T
 def in_order(named: list[tuple[Statement | UncheckedStatement | PythonStep, str]],
              call: str | None = None, leave_one_out_with: str = "tables=[...]"
              ) -> list[tuple[Statement | UncheckedStatement | PythonStep, str]]:
-    """The Statements with every writer before the Statements that read what it writes. An
-    Unchecked statement or a Python step that reads a table it changes, as many do, waits
-    only on others. `call`, given by project.run_tables and project.build_run, names it in the
-    refusal of a loop, which says to leave one out with `leave_one_out_with`."""
-    reads = [tables_read(s) for s, _ in named]
-    needs = _needs(named, reads)
+    """The Statements with every writer before the Statements that read what it writes. A
+    Self-read, a write reading the table it writes, is never a loop: it reads the rows held
+    before this write, so it waits on a write of its own table passed before it in the list,
+    never on itself or a later one. An Unchecked statement or a Python step that reads a
+    table it changes, as many do, waits only on others. `call`, given by project.run_tables
+    and project.build_run, names it in the refusal of a loop, which says to leave one out with
+    `leave_one_out_with`."""
+    reads = [_tables_waited_on(s) for s, _ in named]
+    needs = _needs(named)
     placed = _placed(needs)
     if len(placed) < len(named):
         _refuse_loop(named, reads, _in_the_loop(needs, placed), call, leave_one_out_with)
@@ -729,7 +764,7 @@ def names_in_a_loop(named: list[tuple[Statement | UncheckedStatement | PythonSte
     """The name of each Statement that goes round in a loop, as in_order would refuse them,
     each once, in the order given; [] when none does. project.check and
     project.export_project_lineage report a loop with it, refusing nothing (Toolbox 8.6)."""
-    needs = _needs(named, [tables_read(s) for s, _ in named])
+    needs = _needs(named)
     placed = _placed(needs)
     if len(placed) == len(named):
         return []
@@ -737,20 +772,29 @@ def names_in_a_loop(named: list[tuple[Statement | UncheckedStatement | PythonSte
     return list(dict.fromkeys(named[i][1] for i in sorted(stuck)))
 
 
-def _needs(named: list[tuple[Statement | UncheckedStatement | PythonStep, str]],
-           reads: list[set[str]]) -> list[set[int]]:
-    """For each Statement, by its place, the place of each Statement that writes a table it
-    reads. An Unchecked statement or a Python step that changes a table it reads waits only on
-    others."""
+def _tables_waited_on(s: Statement | UncheckedStatement | PythonStep) -> set[str]:
+    """The tables a Statement reads whose every writer it waits on: each it reads, less, for
+    a Statement that writes, the Saved table it writes, a Self-read, which reads the rows held
+    before this write."""
+    if kinds.kind(s) == kinds.WRITE:
+        return tables_read(s) - set(tables_written(s))
+    return tables_read(s)
+
+
+def _needs(named: list[tuple[Statement | UncheckedStatement | PythonStep, str]]
+           ) -> list[set[int]]:
+    """For each Statement, by its place, the place of each other Statement it waits on: one
+    that writes a table it reads, but, for a Self-read, only a write of its table passed
+    before it in the list, whose rows are among those held before this write. An Unchecked
+    statement or a Python step that changes a table it reads waits only on others."""
     needs = []
-    for i in range(len(named)):
+    for i, (s, _) in enumerate(named):
+        waited_on, read = _tables_waited_on(s), tables_read(s)
         needed = set()
         for j, (writer, _) in enumerate(named):
-            if not set(tables_written(writer)) & reads[i]:
-                continue
-            if j == i and kinds.kind(writer) in (kinds.UNCHECKED, kinds.PYTHON):
-                continue  # it changes a table it reads, and waits only on others
-            needed.add(j)
+            written = set(tables_written(writer))
+            if j != i and (written & waited_on or (j < i and written & read)):
+                needed.add(j)
         needs.append(needed)
     return needs
 
@@ -1060,6 +1104,10 @@ def _about(s: Statement, index: int,
     """One sentence on how a Statement joins the others through Saved tables."""
     parts = []
     for table in sorted(tables_read(s)):
+        if table in tables_written(s):
+            parts.append(f"It reads the rows that {table} held before this write: a "
+                         "Self-read.")
+            continue
         writers = [name for other, name in ordered[:index] if table in tables_written(other)]
         if writers:
             parts.append(f"It reads the Saved table {table}, written by "

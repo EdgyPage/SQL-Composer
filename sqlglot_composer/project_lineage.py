@@ -349,8 +349,9 @@ class ProjectLineage(NamedTuple):
     """What the page draws: every table, each a box, in name order; those with a Table folder;
     the tables each table a write of the Project writes reads, by the table written; each
     arrow, from a table to a table whose write reads it; each table a Scheduled run writes,
-    with the runs that write it; each table in a loop; each Scheduled run; each Table folder
-    passed over, with why; and the Statements that write each table, by the table."""
+    with the runs that write it; each table in a loop; each table whose write reads it, a
+    Self-read, which is never a loop; each Scheduled run; each Table folder passed over, with
+    why; and the Statements that write each table, by the table."""
 
     tables: list[str]
     table_folders: list[str]
@@ -358,6 +359,7 @@ class ProjectLineage(NamedTuple):
     arrows: list[tuple[str, str]]
     writers: dict[str, list[str]]
     loop: list[str]
+    self_reads: list[str]
     runs: list[RunSection]
     passed_over: dict[str, Exception]
     writes: dict[str, list[TableWrite]]
@@ -400,7 +402,17 @@ def project_lineage(root: Path, call: str) -> ProjectLineage:
     for table, _ in arrows:
         tables.add(table)
     return ProjectLineage(sorted(tables), table_folders, reads, arrows, writers, project.loop,
-                          runs, project.passed_over, _writes_of_each_table(writes))
+                          _tables_reading_themselves(statements), runs, project.passed_over,
+                          _writes_of_each_table(writes))
+
+
+def _tables_reading_themselves(statements: list[NamedStatement]) -> list[str]:
+    """Each table a write of which reads it, a Self-read, in the order met."""
+    found: list[str] = []
+    for statement, _ in statements:
+        read = tables_read(statement)
+        found += [table for table in tables_written(statement) if table in read]
+    return list(dict.fromkeys(found))
 
 
 def _settings_of(settings: dict[str, SessionSettings], table: str) -> list[SessionSettings]:
@@ -535,6 +547,19 @@ def _loop_note(lineage: ProjectLineage) -> str:
             "reads them; project.check() names the logic cell to mend.")
 
 
+# What a table's Reads line says of a write of it reading it, a Self-read.
+SELF_READ_READS = "its own rows held before each write (a Self-read, never a loop)"
+
+
+def _reads_line(lineage: ProjectLineage, table: str) -> str:
+    """A table's Reads line: each other table its writes read, then its own rows, when a write
+    of it reads it, a Self-read; "no table" when there is neither."""
+    read = ", ".join(lineage.reads.get(table, []))
+    if table in lineage.self_reads:
+        read = f"{read}, and {SELF_READ_READS}" if read else SELF_READ_READS
+    return f"Reads: {read or 'no table'}"
+
+
 def table_key(lineage: ProjectLineage, table: str) -> str:
     """The id of a table's box and of its Part on the page, by its place in name order."""
     return f"table-{lineage.tables.index(table)}"
@@ -547,8 +572,7 @@ def _table_part(lineage: ProjectLineage, table: str) -> html_page.Part:
     before it and its Hive."""
     readers = [written for read, written in lineage.arrows if read == table]
     runs = lineage.writers.get(table, [])
-    facts = [f"What it is: {_kind_label(lineage, table)}",
-             f"Reads: {', '.join(lineage.reads.get(table, [])) or 'no table'}",
+    facts = [f"What it is: {_kind_label(lineage, table)}", _reads_line(lineage, table),
              f"Read by: {', '.join(readers) or 'no table'}",
              f"Written by Scheduled runs: {in_words(runs) or 'none'}"
              + (" ⚠" if len(runs) > 1 else "")]

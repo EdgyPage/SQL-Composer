@@ -10499,25 +10499,26 @@ def run_tables(*, execute: Callable[[str], None] | None = None,
 
     Each table's write() comes from its notebook's logic cell, through load; one that gives a
     list, such as a write per region, sends each in turn. Each write() gives Statements that
-    write, an Admin statement among them, Unchecked statements or Python steps: anything else
-    is refused before anything is sent, Session settings too, which belong in the logic's
-    session_settings(), below. A Python step
-    (help(python_step)) sends nothing, so it is passed over, and its table isn't written: run
-    its own notebook, whose call saves the rows. They run in the order lineage draws them: a
-    table is written before any table that reads it, and a loop, two tables each reading the
-    other, is refused. `tables` names some, such as ["mart.team_day"]; left out, it is every
-    Table folder the registry lists. With no `execute` it prints each one's Hive in that order,
-    headed like -- 1 of 2: mart.daily_job_runs, and sends nothing: a dry run, to read before you
-    send. With your execute, it sends the Session setting "dynamic_partitions" first when a
-    write fills Partitions from its rows, then each in turn, printing a line as each one works,
-    and stops at the first that fails: the tables after it aren't written. A table whose logic
-    defines session_settings(), as a Conversion's does for the SET lines its original sent,
-    has them sent before its first write, and again before a later one when another table's
-    write came between; a dry run prints them where they would be sent. It adds no entry of
-    its own to the Admin log, since what it writes is in the warehouse, not your files; a
-    write() that gives an Admin or Unchecked statement is logged by run_execute, as anywhere
-    else. Everything a write() gives is sent through your execute, so one that gives a read is
-    refused before anything is sent.
+    write, an Admin statement among them, Unchecked statements or Python steps: anything else is
+    refused before anything is sent, Session settings too, which belong in the logic's
+    session_settings(), below. A Python step (help(python_step)) sends nothing, so it is passed
+    over, and its table isn't written: run its own notebook, whose call saves the rows. They run
+    in the order lineage draws them: a table is written before any table that reads it, and a
+    loop, two tables each reading the other, is refused. A table whose write reads its own rows,
+    a Self-read, reads those held before the write, and is never a loop. `tables` names some,
+    such as ["mart.team_day"]; left out, it is every Table folder the registry lists. With no
+    `execute` it prints each one's Hive in that order, headed like -- 1 of 2:
+    mart.daily_job_runs, and sends nothing: a dry run, to read before you send. With your
+    execute, it sends the Session setting "dynamic_partitions" first when a write fills
+    Partitions from its rows, then each in turn, printing a line as each one works, and stops at
+    the first that fails: the tables after it aren't written. A table whose logic defines
+    session_settings(), as a Conversion's does for the SET lines its original sent, has them
+    sent before its first write, and again before a later one when another table's write came
+    between; a dry run prints them where they would be sent. It adds no entry of its own to the
+    Admin log, since what it writes is in the warehouse, not your files; a write() that gives an
+    Admin or Unchecked statement is logged by run_execute, as anywhere else. Everything a
+    write() gives is sent through your execute, so one that gives a read is refused before
+    anything is sent.
     """
     refuse_removed_arguments("project.run_tables", removed, run_tables)
     from .lineage import in_order  # lineage imports what imports this
@@ -10792,11 +10793,12 @@ def build_run(statements: Callable[[], dict[str, object] | list[object]], *,
        of each table added only because mart.daily_job_runs reads it; a name it wouldn't add
        is refused, naming those it would.
     4. The order: all in lineage order, a writer before each that reads its table, as
-       run_tables orders them; a loop is refused, naming its tables. A table's
-       session_settings() are printed before its first write. A START_FROM parameter that
-       names a table, as a run that failed prints it, passes over each Statement before that
-       table's first write; one that names a SELECT, as a run whose SELECT failed prints it,
-       passes over each Statement before that SELECT.
+       run_tables orders them; a loop is refused, naming its tables, and a table whose write
+       reads its own rows, a Self-read, is never one. A table's session_settings() are printed
+       before its first write. A START_FROM parameter that names a table, as a run that failed
+       prints it, passes over each Statement before that table's first write; one that names a
+       SELECT, as a run whose SELECT failed prints it, passes over each Statement before that
+       SELECT.
     5. The Guards: while statements() runs, a Guard tripped by a Statement this notebook's own
        code composes only warns, with its what, why and fix and its opt-out named, so a quick
        Statement needs no opt-out; the build lists each one it let through, with its line, and
@@ -10883,7 +10885,8 @@ def export_project_lineage() -> ProjectReport:
     its box, and a table more than one run writes is marked: two runs may write one table,
     so it is shown, never refused. A loop, tables each waiting on another, so that none can
     be written first, is drawn red, its tables listed at the top; project.check() names the
-    logic cell to mend.
+    logic cell to mend. A table whose write reads its own rows, a Self-read, is never a loop:
+    its Reads line says so.
 
     Of the cells above a run's # scheduled cell, the # parameters cell runs, but of the others
     only the imports, never their connect(...) nor your own lines, so a constant or a function

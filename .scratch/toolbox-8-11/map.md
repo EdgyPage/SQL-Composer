@@ -197,6 +197,12 @@ they merge one after the other.
 
 (each ticket's pointer, as it resolves)
 
+- [01 A Self-read is never a loop](issues/01-a-self-read-is-never-a-loop.md): a write waits on
+  no writer of its own table but one passed before it in the list, in run_tables, build_run,
+  check(), the Project lineage and export_lineage; a loop of two or more tables is refused as
+  before; export_lineage draws the columns read of its own table as "<table>, before this
+  write", and the Project lineage says it on the table's Reads line.
+
 ## Out of scope
 
 - A table over someone else's files (Q8): only the user's own Saved tables.

@@ -875,12 +875,8 @@ def test_the_loop_refusal_names_only_the_statements_in_the_loop() -> None:
     assert "three" not in message and "four" not in message
 
 
-def test_a_statement_reading_the_saved_table_it_writes_is_a_loop() -> None:
-    again = statement(INSERT_OVERWRITE(daily_runs),
-                      SELECT(daily_runs.job_id, daily_runs.runs, daily_runs.dt),
-                      FROM(daily_runs), WHERE(equals(daily_runs.dt, "2026-09-24")))
-    with pytest.raises(ValueError, match="again writes mart.daily_runs, which again reads"):
-        export_lineage(again)
+# A Statement reading the Saved table it writes, a Self-read, is never a loop:
+# tests/test_self_read.py (Toolbox 8.11, ticket 01).
 
 
 # --- Unchecked statements: one opaque step each (ticket toolbox-5/03) -------------------------
