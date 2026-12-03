@@ -95,7 +95,7 @@ send nothing, and read the warehouse only through a Run value's function that re
 as a table's latest Partition, worked out as they build each write, through the connection of
 the notebook they run in; the rest never touch the warehouse. start, new_table, new_block,
 new_run_value, new_scheduled_run, remove_table, remove_reference, remove_block,
-remove_scheduled_run, register, add_references, upgrade, record_lineage_state and
+remove_scheduled_run, rename_table, register, add_references, upgrade, record_lineage_state and
 export_lineage_difference, the Project actions, each add an entry to admin/admin_log.md, the
 log that also keeps every Admin statement run inside the Project. The rest add no entry of
 their own: check and load change no file, nor does describe_logic; export_project_lineage
@@ -142,6 +142,7 @@ from .workbook_pivot_hive import ConvertedPivotFilter, pivot_filter_text
 from .workflows import (BATCH_LIST, BATCH_RECORD, BATCHES, CHECKED_AT, CHECKLIST, COMPARED,
                         COMPARED_AT, CONVERSION, FAILED, FINISHED, NOT_COMPARED, PASSED,
                         REFERENCE_SHEET)
+from .admin import rename_statement
 from .clauses import FROM, SELECT, Statement, statement
 from .comparisons import compare_hive, compare_with_original
 from .notebooks import (LOGIC, cell_as_written, logic_cell, notebook_bytes, read_cells,
@@ -155,6 +156,7 @@ from .project_files import (
     PROD_BLOCK,
     REFERENCE,
     REGISTRY,
+    REMOVED,
     SCHEDULED_RUN,
     TABLE_FOLDER,
     FileKind,
@@ -178,8 +180,8 @@ from .shared import (counted, escaped_literal, in_words, items_of, possessive,
                      python_literal, singular_or_plural, split_table_name)
 from .conditions import all_of, equals
 from .tables import (ALIASES_HEADING, TABLE_NAME, Table, Verdict, all_columns, check_key,
-                     proposed_key_from_rows, table_reference_text, type_family,
-                     write_table_reference)
+                     give_back_folder, need_saved_table, proposed_key_from_rows,
+                     table_reference_text, type_family, write_table_reference)
 from .unchecked import (
     SessionSettings,
     UncheckedStatement,
@@ -211,7 +213,8 @@ __all__ = ["start", "new_table", "remove_table", "new_block", "remove_block", "a
            "reference_from_logic", "new_run_value", "new_scheduled_run",
            "remove_scheduled_run", "build_run", "export_project_lineage",
            "export_run_lineage", "export_run_hive", "describe_logic",
-           "record_lineage_state", "export_lineage_difference", "seed_tables"]
+           "record_lineage_state", "export_lineage_difference", "seed_tables",
+           "rename_table"]
 
 # The folders and the file start() makes, which a Project has and a folder about to be one
 # can't.
@@ -1166,6 +1169,315 @@ def _remove(root: Path, kind: FileKind, name: str, call: str,
         changed, databases_report = _write_databases(root)
     _log(root, call, [name], [f"moved {shown} to {moved}", *changed], frame)
     return ProjectReport([f"Moved {shown} to {moved}.", *databases_report])
+
+
+# --- rename_table, and admin.change_column's Table reference (Toolbox 8.11, ticket 04) -------
+
+
+def rename_table(old: str, new: str) -> Statement:
+    r"""Rename one of your Saved tables, in the Project and then in the warehouse.
+
+    >>> from pathlib import Path
+    >>> from sqlglot_composer import project
+    >>> project.start()
+    Started a Project in the folder you're working in: admin/, references/, building_blocks/,
+    tables/, scheduled_runs/ and warehouse.py.
+    Next: at the top of each notebook, fill in connect(...) with your connection.
+    >>> _ = Path("references/mart__daily_runs.py").write_text(
+    ...     'from sqlglot_composer import Table\n\n'
+    ...     'daily_runs = Table("mart.daily_runs", columns={"job_id": "bigint"},\n'
+    ...     '                   location="/data/your_team/mart.db/daily_runs")\n')
+    >>> rename = project.rename_table("mart.daily_runs", "mart.runs_per_day")
+    >>> print(to_hive(rename))
+    ALTER TABLE mart.daily_runs RENAME TO mart.runs_per_day
+
+    A Project action, then an Admin statement. First it renames the table's files in your
+    Project: its Table reference and its Table folder, written again at the new name, the
+    table named so in each of their files; the Database module, such as references/mart.py;
+    and each Table notebook, Building block and Scheduled run that reads the table, and each
+    table's Hive beside its notebook, naming it so now. The old files go to admin/removed/,
+    the registry follows, and the Project's Lineage state is recorded. Then send the Statement
+    it gives back, ALTER TABLE ... RENAME TO, with run_execute(rename, execute): until you do,
+    each notebook reading the table stops at a name the warehouse doesn't have yet. show_hive
+    prints first which files it renamed, and how to undo it.
+
+    The table's files stay where they are: Hive renames a table whose files are in a folder
+    you give without moving them, and its Table reference keeps its location=. Rename it back
+    with project.rename_table(new, old), and send what that gives back.
+
+    It refuses, writing nothing, a new name in another Database, a name another Table
+    reference or Table folder has, a table promote's record names (help(project.promote)), and
+    a table that isn't one of your Saved tables, a Table reference with no location=.
+    """
+    frame = callers_frame()
+    call = f"project.rename_table({python_literal(old)}, {python_literal(new)})"
+    root = _project_root(call)
+    t = _table_to_rename(root, old, new, call)
+    readers = _files_reading(root, old)
+    written = _write_table_renamed(root, old, new)
+    give_back_folder(old)
+    for path in readers:
+        _write_reader_renamed(path, old, new)
+    read_by = [path.relative_to(root).as_posix() for path in readers]
+    changed, databases_report = _write_databases(root)
+    _log(root, call, [old, new], [f"renamed {old} to {new} in {in_words([*written, *read_by])}",
+                                  f"moved the old files to {REMOVED}/", *changed], frame)
+    database, short = split_table_name(new)
+    about = [f"{call} renamed its files: {in_words(written)}; the old ones are in {REMOVED}/."]
+    if read_by:
+        about.append(f"{in_words(read_by)} read {old}, and name it {new} now.")
+    about += [f"This ALTER TABLE renames the table in the warehouse: send it now, or each "
+              f"notebook that reads it stops at the name {new}, which the warehouse hasn't got "
+              "yet.",
+              f"Its files stay in {t._location}: Hive renames a table whose files are in a "
+              "folder you give without moving them, and its Table reference keeps location=.",
+              f"Can be undone: project.rename_table({python_literal(new)}, "
+              f"{python_literal(old)}), and send what it gives back.",
+              f"Check first: SHOW TABLES IN {database} LIKE '{short}' lists nothing: no table "
+              "has the name yet.",
+              *databases_report, *_unrecorded_lines(root, call)]
+    return rename_statement(t, new, call, about)
+
+
+def _table_to_rename(root: Path, old: str, new: str, call: str) -> Table:
+    """The Table reference of the table rename_table renames, refused, before anything is
+    written, where it can't be: see rename_table's docstring."""
+    old_database, _, old_stem = _table_name_parts(old, call)
+    new_database, new_short, new_stem = _table_name_parts(new, call)
+    if new == old:
+        refuse(what=f"{call}: {new} is the name it has.",
+               why="It gives a table a new name.",
+               fix="Give the name you want it to have.", error=ValueError)
+    if new_database != old_database:
+        refuse(what=f"{call}: {new} is in the Database {new_database}, and {old} in "
+               f"{old_database}.",
+               why="It renames a table within its own Database: your Database settings, in "
+               "admin/databases.py, put each table in one, and promote copies a dev table to "
+               "prod.",
+               fix=f"Give it a new name in {old_database}, such as "
+               f'"{old_database}.{new_short}".',
+               error=ValueError)
+    if not REFERENCE.path(root, old_stem).is_file():
+        refuse(what=f"{call}: there is no {REFERENCE.shown(old_stem)}.",
+               why="It renames a table by its Table reference, and the files named for it.",
+               fix="Check the name: admin/check_project.ipynb lists what the registry knows.",
+               error=FileNotFoundError)
+    _check_table_isnt_a_keyword(new_database, new_short, call)
+    registry = Registry(root)
+    for kind in (REFERENCE, TABLE_FOLDER):
+        if kind.path(root, new_stem).exists() or registry.listed(kind, new):
+            refuse(what=f"{call}: {new} has a {kind.label} already, {kind.shown(new_stem)}.",
+                   why="Two tables can't share a name, nor their files.",
+                   fix=f"Give it a name no table has, or archive the other first with "
+                   f"project.{kind.remover}({python_literal(new)}).", error=ValueError)
+    _check_not_promoted(root, old, call)
+    return need_saved_table(_table_in(root, old), call)
+
+
+def _check_not_promoted(root: Path, table: str, call: str) -> None:
+    """Refuse renaming a table promote's record names, as a dev table or its prod copy."""
+    for prod, entry in workflows.promoted_record(root).items():
+        if table in (prod, entry["dev"]):
+            refuse(
+                what=f"{call}: promote's record ties {entry['dev']} to its prod copy, {prod}, "
+                "in admin/workflows/promote/promoted.json.",
+                why="promote finds each prod table's dev table, and says when it changed, by "
+                "their names: renaming one would lose that.",
+                fix="Rename a dev table before you promote it. To give a prod table another "
+                "name, promote its dev table again with rename=, as help(project.promote) "
+                "says.",
+                error=ValueError,
+            )
+
+
+def _files_reading(root: Path, table: str) -> list[Path]:
+    """Each Table notebook and its Hive, Building block, and Scheduled run and its Hive, of
+    the Project, outside the table's own Table folder, whose text imports the table's Table
+    reference or names it in full, as mart.daily_runs."""
+    stem = table_stem(table)
+    names_it = re.compile(rf"\breferences\.{re.escape(stem)}\b|(?<![\w.]){re.escape(table)}"
+                          r"(?!\w)")
+    own = TABLE_FOLDER.path(root, stem)
+    return [path for path in _files_holding_logic(root)
+            if path.parent != own and names_it.search(path.read_text(encoding="utf-8"))]
+
+
+def _files_holding_logic(root: Path) -> list[Path]:
+    """Each file of the Project that holds a table's logic, in path order: each Table notebook
+    and its Hive, each Building block, and each Scheduled run and its Hive."""
+    return sorted([*root.glob(f"{TABLE_FOLDER.folder}/*/*.ipynb"),
+                   *root.glob(f"{TABLE_FOLDER.folder}/*/*.hql"),
+                   *root.glob(f"{BUILDING_BLOCK.folder}/*.py"),
+                   *root.glob(f"{SCHEDULED_RUN.folder}/*/*.ipynb"),
+                   *root.glob(f"{SCHEDULED_RUN.folder}/*/*.hql")])
+
+
+def _write_table_renamed(root: Path, old: str, new: str) -> list[str]:
+    """Write a table's Table reference and Table folder again at `new`'s paths, its location=
+    kept, archive the old ones, and follow it in the registry and in any batch's record that
+    made it: each file written, as messages show it."""
+    old_reference = REFERENCE.path(root, table_stem(old)).read_text(encoding="utf-8")
+    has_folder = TABLE_FOLDER.path(root, table_stem(old)).is_dir()
+    moved = _write_table_files_as(root, old, new)
+    reference = REFERENCE.path(root, table_stem(new))
+    reference.write_text(_with_location_of(old_reference, reference.read_text(
+        encoding="utf-8")), encoding="utf-8")
+    _archive_converted_table(root, old)
+    _rename_in_batch_records(root, old, new, moved)
+    made = [(REFERENCE, new)]
+    if has_folder:
+        made.append((TABLE_FOLDER, new))
+    Registry(root).add(made, unchecked.now())
+    _write_checklist_again(root, new)
+    return list(moved.values())
+
+
+def _with_location_of(old_text: str, new_text: str) -> str:
+    """A renamed Table reference's text, `new_text`, with the location= the table had before,
+    in `old_text`: renaming the table moves none of its files."""
+    location = re.compile(r"""\blocation\s*=\s*("[^"\n]*"|'[^'\n]*')""")
+    before, after = location.search(old_text), location.search(new_text)
+    if before is None or after is None:
+        return new_text
+    return new_text[:after.start()] + before.group(0) + new_text[after.end():]
+
+
+def _write_reader_renamed(path: Path, old: str, new: str) -> None:
+    """Write a file that reads the table `old` naming it `new`: its full name and its Table
+    reference's file, and, where it imports the Table reference by its file, the variable it
+    imports too. A notebook's cells are written one at a time, the rest of it kept."""
+    text = path.read_text(encoding="utf-8")
+    imports_it = f"references.{table_stem(old)} import" in text
+    if path.suffix != ".ipynb":
+        path.write_text(_table_renamed(text, old, new, imports_it), encoding="utf-8")
+        return
+    for number, (_, cell) in enumerate(read_cells(path), start=1):
+        renamed = _table_renamed(cell, old, new, imports_it)
+        if renamed != cell:
+            write_cell_text(path, number, renamed)
+
+
+def write_column_changed(t: Table, column: str, name: str, column_type: str,
+                         call: str) -> list[str]:
+    """For admin.change_column, as `call`: in the Project you're working in, write the
+    column's line in the table's Table reference again, as `name` of `column_type`, the column
+    named so in the rest of its Table(...) call and in its Aliases too, and record the Lineage
+    state; then name each notebook, Building block and Scheduled run whose logic names the old
+    column, writing none. A line saying each, for show_hive to print; outside a Project, the
+    line to write by hand."""
+    line = f"{python_literal(name)}: {python_literal(column_type)}"
+    root = project_folder(_working_folder())
+    if root is None or not REFERENCE.path(root, table_stem(t._name)).is_file():
+        return [f"Change the column in its Table reference to match, its line as {line}."]
+    path = REFERENCE.path(root, table_stem(t._name))
+    shown = REFERENCE.shown(table_stem(t._name))
+    text = path.read_text(encoding="utf-8")
+    written = _reference_with_column_changed(text, t, column, name, column_type)
+    if written is None and f"{python_literal(name)}:" in text:
+        lines = [f"{shown}'s line for {name} is there already: check it says {line}."]
+    elif written is None:
+        lines = [f"{shown} has no line for {column} in its columns: change it by hand, its "
+                 f"line as {line}."]
+    else:
+        path.write_text(written, encoding="utf-8")
+        lines = [f"Wrote {shown}'s line for {column} again, as {line}, so it matches the "
+                 "table once this is sent.", *_unrecorded_lines(root, call)]
+    naming = _logic_naming_column(root, t, column)
+    if naming:
+        lines.append(f"{in_words(naming)} name {column} in their logic, which this doesn't "
+                     "change: change each by hand, or its next run stops at the old name.")
+    return lines
+
+
+def _reference_with_column_changed(text: str, t: Table, column: str, name: str,
+                                   column_type: str) -> str | None:
+    """A Table reference's text with `column` written as `name` of `column_type`: its key and
+    value in columns=, each item naming it in the Table(...) call's other lists, such as key=,
+    and each Alias naming it, as daily_runs.runs; None when columns= has no key `column`."""
+    call = _table_call_in(text, t._name)
+    if call is None:
+        return None
+    data = text.encode("utf-8")
+    starts = [0]
+    for line in data.splitlines(keepends=True):
+        starts.append(starts[-1] + len(line))
+    edits = []
+    is_in_columns = False
+    for argument in call.keywords:
+        constants = _column_constants(argument, column, name, column_type)
+        if argument.arg == "columns" and constants:
+            is_in_columns = True
+        for constant, written in constants:
+            edits.append((starts[constant.lineno - 1] + constant.col_offset,
+                          starts[constant.end_lineno - 1] + constant.end_col_offset, written))
+    if not is_in_columns:
+        return None
+    for start, end, written in sorted(edits, reverse=True):
+        data = data[:start] + written.encode("utf-8") + data[end:]
+    variable = re.escape(split_table_name(t._name)[1])
+    return re.sub(rf"(?<![\w.])({variable})\.{re.escape(column)}(?!\w)", rf"\1.{name}",
+                  data.decode("utf-8"))
+
+
+def _table_call_in(text: str, name: str) -> ast.Call | None:
+    """The Table(...) call of a Table reference's text that makes the table `name`, or None."""
+    try:
+        tree = ast.parse(text)
+    except SyntaxError:
+        return None
+    for node in ast.walk(tree):
+        is_table = (isinstance(node, ast.Call) and isinstance(node.func, ast.Name)
+                    and node.func.id == "Table")
+        if is_table and node.args and isinstance(node.args[0], ast.Constant) and (
+                node.args[0].value == name):
+            return node
+    return None
+
+
+def _column_constants(keyword: ast.keyword, column: str, name: str, column_type: str
+                      ) -> list[tuple[ast.Constant, str]]:
+    """Each text of a Table(...) call's keyword that names `column`, with what to write in
+    its place: in columns=, its key first, as `name`, then its type, as `column_type`; in a
+    list, such as key=, each item naming it."""
+    value = keyword.value
+    if keyword.arg == "columns" and isinstance(value, ast.Dict):
+        for key, kind in zip(value.keys, value.values, strict=True):
+            if isinstance(key, ast.Constant) and key.value == column:
+                found = [(key, python_literal(name))]
+                if isinstance(kind, ast.Constant):
+                    found.append((kind, python_literal(column_type)))
+                return found
+        return []
+    if isinstance(value, (ast.List, ast.Tuple)):
+        return [(item, python_literal(name)) for item in value.elts
+                if isinstance(item, ast.Constant) and item.value == column]
+    return []
+
+
+def _logic_naming_column(root: Path, t: Table, column: str) -> list[str]:
+    """Each Table notebook, Building block and Scheduled run of the Project whose code names
+    the column of `t`: as daily_runs.runs or mart.daily_runs.runs, or, in the table's own
+    notebook, which writes it, by its name in quotes. By their paths in the Project."""
+    database, short = split_table_name(t._name)
+    attribute = re.compile(rf"(?<![\w.])(?:{re.escape(database)}\.)?{re.escape(short)}\."
+                           rf"{re.escape(column)}(?!\w)")
+    quoted = re.compile(rf"([\"']){re.escape(column)}\1")
+    own = TABLE_FOLDER.path(root, table_stem(t._name))
+    found = []
+    for path in _files_holding_logic(root):
+        if path.suffix == ".hql":
+            # The Hive export_hive wrote from the notebook beside it, which it writes again.
+            continue
+        code = path.read_text(encoding="utf-8")
+        if path.suffix == ".ipynb":
+            cells = read_cells_if_readable(path)
+            if cells is None:
+                # A notebook Jupyter can't open, which the search passes over.
+                continue
+            code = "\n".join(text for kind, text in cells if kind == "code")
+        if attribute.search(code) or (path.parent == own and quoted.search(code)):
+            found.append(path.relative_to(root).as_posix())
+    return found
 
 
 # --- new_block and remove_block ---------------------------------------------------------------

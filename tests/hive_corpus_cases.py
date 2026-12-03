@@ -911,6 +911,7 @@ def _admin_cases() -> dict[str, Callable[..., list[Statement]]]:
     found["admin:set_properties:purge"] = lambda: [admin.set_properties(_saved(purge=True))]
     found["admin:set_properties:none"] = lambda: [admin.set_properties(_saved())]
     found.update(_move_cases())
+    found.update(_alter_cases())
     return found
 
 
@@ -980,6 +981,40 @@ def _add_columns_cases() -> dict[str, Callable[..., list[Statement]]]:
             query=warehouse(_saved(), lacking=("fails",)))],
         "admin:add_columns:a_partition": lambda: [admin.add_columns(
             region_runs, query=warehouse(region_runs, lacking=("region",)))],
+    }
+
+
+def _alter_cases() -> dict[str, Callable[..., list[Statement]]]:
+    """change_column, set_location and add_partitions (Toolbox 8.11, ticket 04): each one's
+    options, and what each refuses."""
+    whole = {"job_id": "bigint", "runs": "int"}
+    return {
+        "admin:change_column:name": lambda: [admin.change_column(
+            _saved(), "runs", name="run_count")],
+        "admin:change_column:type": lambda: [admin.change_column(
+            _saved(columns=whole, partitioned_by=None), "runs", type="bigint")],
+        "admin:change_column:name_and_type": lambda: [admin.change_column(
+            _saved(), "runs", name="run_count", type="decimal(20,2)")],
+        "admin:change_column:refused:narrower": lambda: [admin.change_column(
+            _saved(), "runs", type="int")],
+        "admin:change_column:refused:a_partition": lambda: [admin.change_column(
+            _saved(), "dt", name="day")],
+        "admin:change_column:refused:not_saved": lambda: [admin.change_column(
+            job_runs, "status", name="state")],
+        "admin:set_location:unpartitioned": lambda: [admin.set_location(
+            _saved(columns=whole, partitioned_by=None))],
+        "admin:set_location:refused:partitioned": lambda: [admin.set_location(_saved())],
+        "admin:add_partitions:one": lambda: [admin.add_partitions(
+            daily_runs, where=equals(daily_runs.dt, DAY))],
+        "admin:add_partitions:a_region_of_two_days": lambda: [admin.add_partitions(
+            region_runs, where=[equals(region_runs.region, "EU"),
+                                is_in(region_runs.dt, [FIRST_DAY, DAY])])],
+        "admin:add_partitions:its_own_location": lambda: [admin.add_partitions(
+            daily_runs, where=equals(daily_runs.dt, DAY), location="/data/landed/2026-09-24")],
+        "admin:add_partitions:refused:a_range": lambda: [admin.add_partitions(
+            daily_runs, where=less_than(daily_runs.dt, DAY))],
+        "admin:add_partitions:refused:unpartitioned": lambda: [admin.add_partitions(
+            job_teams, where=equals(job_teams.team, "data"))],
     }
 
 

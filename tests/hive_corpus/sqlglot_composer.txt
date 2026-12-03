@@ -3480,6 +3480,43 @@ FROM ops.job_runs AS job_runs
 WHERE
   job_runs.dt = '2026-09-24'
 
+== doc:admin.add_partitions
+-- Statement 1: to_hive
+ALTER TABLE mart.daily_runs ADD IF NOT EXISTS
+  PARTITION(dt = '2026-09-24') LOCATION '/data/your_team/mart.db/daily_runs/dt=2026-09-24'
+  PARTITION(dt = '2026-09-25') LOCATION '/data/your_team/mart.db/daily_runs/dt=2026-09-25'
+-- Statement 1: show_hive
+-- admin.add_partitions(mart.daily_runs, where=is_in(daily_runs.dt, ["2026-09-24",
+-- "2026-09-25"])) adds the Partitions dt=2026-09-24 and dt=2026-09-25 to mart.daily_runs:
+-- the warehouse lists them, and reads the files in its folder, none if it is empty.
+-- Each is at its own folder inside the table's, /data/your_team/mart.db/daily_runs, where a
+-- write would put it.
+-- No file is written or moved, and a Partition already listed stays as it is.
+-- Can be undone: admin.drop_partitions(t, where=...) takes it off the list again; with
+-- external.table.purge true in the table, that deletes the files in its folder too.
+-- Check first: SHOW PARTITIONS mart.daily_runs lists the Partitions it has now.
+ALTER TABLE mart.daily_runs ADD IF NOT EXISTS
+  PARTITION(dt = '2026-09-24') LOCATION '/data/your_team/mart.db/daily_runs/dt=2026-09-24'
+  PARTITION(dt = '2026-09-25') LOCATION '/data/your_team/mart.db/daily_runs/dt=2026-09-25';
+
+== doc:admin.change_column
+-- Statement 1: to_hive
+ALTER TABLE mart.daily_runs CHANGE COLUMN runs run_count BIGINT CASCADE
+-- Statement 1: show_hive
+-- admin.change_column(mart.daily_runs, "runs", name="run_count", type="bigint") renames the
+-- column runs of mart.daily_runs to run_count and makes the type of runs bigint, from int.
+-- No file is written: Hive changes the table's definition alone.
+-- A file stored as ORC or Parquet names its columns inside it, so the rows written before
+-- may read NULL in run_count, by how your warehouse matches a file's columns: check them
+-- after, and write them again if they do.
+-- CASCADE changes it in each Partition already in the table too, so each reads it as the
+-- table does.
+-- A new name can be undone: change run_count back the same way.
+-- A new type can't be undone: Hive 3 refuses to make it the old one again.
+-- Check first: DESCRIBE mart.daily_runs lists the table's columns and their types now.
+-- Change the column in its Table reference to match, its line as "run_count": "bigint".
+ALTER TABLE mart.daily_runs CHANGE COLUMN runs run_count BIGINT CASCADE;
+
 == doc:admin.check_the_copy
 -- Statement 1: to_hive
 DROP TABLE IF EXISTS mart.daily_runs
@@ -3530,6 +3567,38 @@ SELECT
   daily_runs.runs,
   daily_runs.dt
 FROM mart.daily_runs AS daily_runs;
+
+== doc:admin.set_location
+-- Statement 1: to_hive
+ALTER TABLE mart.job_teams SET LOCATION '/data/your_team/mart.db/job_teams'
+-- Statement 1: show_hive
+-- admin.set_location(mart.job_teams) makes mart.job_teams read its files from
+-- /data/your_team/mart.db/job_teams from now on, the folder its Table reference's location=
+-- names.
+-- No file moves: the files in its old folder stay there, and it reads none of them. It reads
+-- the files in its new folder, none if there are none: copy them there first, or write the
+-- table again after.
+-- Can be undone: give location= its old folder again, and send this again.
+-- Check first: DESCRIBE FORMATTED mart.job_teams shows its folder now, under Location.
+ALTER TABLE mart.job_teams SET LOCATION '/data/your_team/mart.db/job_teams';
+
+== doc:project.rename_table
+-- Statement 1: to_hive
+ALTER TABLE mart.daily_runs RENAME TO mart.runs_per_day
+-- Statement 1: show_hive
+-- project.rename_table("mart.daily_runs", "mart.runs_per_day") renamed its files:
+-- references/mart__runs_per_day.py; the old ones are in admin/removed/.
+-- This ALTER TABLE renames the table in the warehouse: send it now, or each notebook that
+-- reads it stops at the name mart.runs_per_day, which the warehouse hasn't got yet.
+-- Its files stay in /data/your_team/mart.db/daily_runs: Hive renames a table whose files are
+-- in a folder you give without moving them, and its Table reference keeps location=.
+-- Can be undone: project.rename_table("mart.runs_per_day", "mart.daily_runs"), and send what
+-- it gives back.
+-- Check first: SHOW TABLES IN mart LIKE 'runs_per_day' lists nothing: no table has the name
+-- yet.
+-- Wrote references/mart.py: from references import mart gives mart.runs_per_day.
+-- Restart the kernel of a notebook that imported references, to see a table added since.
+ALTER TABLE mart.daily_runs RENAME TO mart.runs_per_day;
 
 == worked:groups_and_top_n:teams
 -- Statement 1: to_hive
@@ -15064,7 +15133,7 @@ LoadRefused:
 ValueError:
   What happened:  INSERT_OVERWRITE(theirs) was given ops.theirs, which isn't one of your Saved tables: its Table reference has no location=.
   Why it matters: It changes a table, or what the warehouse keeps about it, so it takes only your own Saved tables, each in a folder of its own, its location=. A Table reference with no location= is a table someone else owns, and changing it could break their work.
-  Usual fix:      If ops.theirs is yours, answer its location in the decisions cell of the Workflow you are in, such as DECISIONS = {"ops.theirs": {"location": "/data/your_team/ops.db/theirs"}}, then run its step that writes each answer in. If that step refused another answer, it wrote none of the cell's answers, your location too: mend that answer first. Or add location=... to its Table(...) call, its own folder, yourself. If it isn't yours, ask whoever owns it.
+  Usual fix:      If ops.theirs is yours, answer its location in the decisions cell of the Workflow you are in, such as DECISIONS = {"ops.theirs": {"location": "/data/your_team/ops.db/theirs"}}, then run its step that writes each answer in. If that step refused another answer, it wrote none of the cell's answers, your location too: mend that answer first. Or add location=... to its Table(...) call, its own folder, yourself. If it isn't yours, ask whoever owns it; or, to send the change anyway, write its Hive yourself and send it as unchecked_hive("..."), which checks nothing in it (help(unchecked_hive)).
   Opt-out:        none - this one can't be switched off.
 
 == edge:write:unpartitioned:keeps_one_day_above
@@ -15290,7 +15359,7 @@ DROP TABLE IF EXISTS mart.admin_runs;
 ValueError:
   What happened:  admin.drop_table(...) was given ops.job_runs, which isn't one of your Saved tables: its Table reference has no location=.
   Why it matters: It changes a table, or what the warehouse keeps about it, so it takes only your own Saved tables, each in a folder of its own, its location=. A Table reference with no location= is a table someone else owns, and changing it could break their work.
-  Usual fix:      If ops.job_runs is yours, answer its location in the decisions cell of the Workflow you are in, such as DECISIONS = {"ops.job_runs": {"location": "/data/your_team/ops.db/job_runs"}}, then run its step that writes each answer in. If that step refused another answer, it wrote none of the cell's answers, your location too: mend that answer first. Or add location=... to its Table(...) call, its own folder, yourself. If it isn't yours, ask whoever owns it.
+  Usual fix:      If ops.job_runs is yours, answer its location in the decisions cell of the Workflow you are in, such as DECISIONS = {"ops.job_runs": {"location": "/data/your_team/ops.db/job_runs"}}, then run its step that writes each answer in. If that step refused another answer, it wrote none of the cell's answers, your location too: mend that answer first. Or add location=... to its Table(...) call, its own folder, yourself. If it isn't yours, ask whoever owns it; or, to send the change anyway, write its Hive yourself and send it as unchecked_hive("..."), which checks nothing in it (help(unchecked_hive)).
   Opt-out:        none - this one can't be switched off.
 
 == edge:admin:drop_partitions:purge_True
@@ -15488,7 +15557,7 @@ ValueError:
 ValueError:
   What happened:  admin.drop_partitions(...) was given ops.job_runs, which isn't one of your Saved tables: its Table reference has no location=.
   Why it matters: It changes a table, or what the warehouse keeps about it, so it takes only your own Saved tables, each in a folder of its own, its location=. A Table reference with no location= is a table someone else owns, and changing it could break their work.
-  Usual fix:      If ops.job_runs is yours, answer its location in the decisions cell of the Workflow you are in, such as DECISIONS = {"ops.job_runs": {"location": "/data/your_team/ops.db/job_runs"}}, then run its step that writes each answer in. If that step refused another answer, it wrote none of the cell's answers, your location too: mend that answer first. Or add location=... to its Table(...) call, its own folder, yourself. If it isn't yours, ask whoever owns it.
+  Usual fix:      If ops.job_runs is yours, answer its location in the decisions cell of the Workflow you are in, such as DECISIONS = {"ops.job_runs": {"location": "/data/your_team/ops.db/job_runs"}}, then run its step that writes each answer in. If that step refused another answer, it wrote none of the cell's answers, your location too: mend that answer first. Or add location=... to its Table(...) call, its own folder, yourself. If it isn't yours, ask whoever owns it; or, to send the change anyway, write its Hive yourself and send it as unchecked_hive("..."), which checks nothing in it (help(unchecked_hive)).
   Opt-out:        none - this one can't be switched off.
 
 == edge:admin:add_columns:one
@@ -15924,6 +15993,169 @@ ValueError:
   What happened:  admin.move_to_own_folder(mart.daily_runs, query=...): mart.daily_runs has no column runs, which its Table reference lists.
   Why it matters: The move copies the Table reference's columns from the table, so each must be there.
   Usual fix:      Make the Table reference match the table first: check_table_reference(t, query=...) lists what differs.
+  Opt-out:        none - this one can't be switched off.
+
+== edge:admin:change_column:name
+-- Statement 1: to_hive
+ALTER TABLE mart.admin_runs CHANGE COLUMN runs run_count BIGINT CASCADE
+-- Statement 1: show_hive
+-- admin.change_column(mart.admin_runs, "runs", name="run_count") renames the column runs of
+-- mart.admin_runs to run_count. No file is written: Hive changes the table's definition
+-- alone.
+-- A file stored as ORC or Parquet names its columns inside it, so the rows written before
+-- may read NULL in run_count, by how your warehouse matches a file's columns: check them
+-- after, and write them again if they do.
+-- CASCADE changes it in each Partition already in the table too, so each reads it as the
+-- table does.
+-- A new name can be undone: change run_count back the same way.
+-- Check first: DESCRIBE mart.admin_runs lists the table's columns and their types now.
+-- Change the column in its Table reference to match, its line as "run_count": "bigint".
+ALTER TABLE mart.admin_runs CHANGE COLUMN runs run_count BIGINT CASCADE;
+
+== edge:admin:change_column:type
+-- Statement 1: to_hive
+ALTER TABLE mart.admin_runs CHANGE COLUMN runs runs BIGINT
+-- Statement 1: show_hive
+-- admin.change_column(mart.admin_runs, "runs", type="bigint") makes the type of runs bigint,
+-- from int. No file is written: Hive changes the table's definition alone.
+-- A new type can't be undone: Hive 3 refuses to make it the old one again.
+-- Check first: DESCRIBE mart.admin_runs lists the table's columns and their types now.
+-- Change the column in its Table reference to match, its line as "runs": "bigint".
+ALTER TABLE mart.admin_runs CHANGE COLUMN runs runs BIGINT;
+
+== edge:admin:change_column:name_and_type
+-- Statement 1: to_hive
+ALTER TABLE mart.admin_runs CHANGE COLUMN runs run_count DECIMAL(20, 2) CASCADE
+-- Statement 1: show_hive
+-- admin.change_column(mart.admin_runs, "runs", name="run_count", type="decimal(20,2)")
+-- renames the column runs of mart.admin_runs to run_count and makes the type of runs
+-- decimal(20,2), from bigint. No file is written: Hive changes the table's definition alone.
+-- A file stored as ORC or Parquet names its columns inside it, so the rows written before
+-- may read NULL in run_count, by how your warehouse matches a file's columns: check them
+-- after, and write them again if they do.
+-- CASCADE changes it in each Partition already in the table too, so each reads it as the
+-- table does.
+-- A new name can be undone: change run_count back the same way.
+-- A new type can't be undone: Hive 3 refuses to make it the old one again.
+-- Check first: DESCRIBE mart.admin_runs lists the table's columns and their types now.
+-- Change the column in its Table reference to match, its line as "run_count":
+-- "decimal(20,2)".
+ALTER TABLE mart.admin_runs CHANGE COLUMN runs run_count DECIMAL(20, 2) CASCADE;
+
+== edge:admin:change_column:refused:narrower
+-- refused
+ValueError:
+  What happened:  admin.change_column(mart.admin_runs, "runs", type="int"): runs is bigint, and Hive 3 refuses to make it int.
+  Why it matters: With hive.metastore.disallow.incompatible.col.type.changes true, as Hive 3 sets it, a column's type changes only to one that holds every value of the old one: a wider number, or text. The files already written hold the old type's values.
+  Usual fix:      Give its Table reference purge=True and send admin.set_properties(admin_runs), or its old files come back; drop it with admin.drop_table(admin_runs); give its Table reference the new type; create it again with create_table(admin_runs); and write its rows again. If your warehouse sets that setting false, write the ALTER TABLE yourself and send it as unchecked_hive("..."), which checks nothing in it.
+  Opt-out:        none - this one can't be switched off.
+
+== edge:admin:change_column:refused:a_partition
+-- refused
+ValueError:
+  What happened:  admin.change_column(mart.admin_runs, "dt", name="day"): dt is one of mart.admin_runs's partition columns.
+  Why it matters: Each Partition is a folder named for its partition columns' values, such as dt=2026-09-24, so Hive can't rename or retype one in place.
+  Usual fix:      Create a new table with the column as you want it, copy the rows into it, and drop this one with admin.drop_table(admin_runs).
+  Opt-out:        none - this one can't be switched off.
+
+== edge:admin:change_column:refused:not_saved
+-- refused
+ValueError:
+  What happened:  admin.change_column(...) was given ops.job_runs, which isn't one of your Saved tables: its Table reference has no location=.
+  Why it matters: It changes a table, or what the warehouse keeps about it, so it takes only your own Saved tables, each in a folder of its own, its location=. A Table reference with no location= is a table someone else owns, and changing it could break their work.
+  Usual fix:      If ops.job_runs is yours, answer its location in the decisions cell of the Workflow you are in, such as DECISIONS = {"ops.job_runs": {"location": "/data/your_team/ops.db/job_runs"}}, then run its step that writes each answer in. If that step refused another answer, it wrote none of the cell's answers, your location too: mend that answer first. Or add location=... to its Table(...) call, its own folder, yourself. If it isn't yours, ask whoever owns it; or, to send the change anyway, write its Hive yourself and send it as unchecked_hive("..."), which checks nothing in it (help(unchecked_hive)).
+  Opt-out:        none - this one can't be switched off.
+
+== edge:admin:set_location:unpartitioned
+-- Statement 1: to_hive
+ALTER TABLE mart.admin_runs SET LOCATION '/data/your_team/mart.db/admin_runs'
+-- Statement 1: show_hive
+-- admin.set_location(mart.admin_runs) makes mart.admin_runs read its files from
+-- /data/your_team/mart.db/admin_runs from now on, the folder its Table reference's location=
+-- names.
+-- No file moves: the files in its old folder stay there, and it reads none of them. It reads
+-- the files in its new folder, none if there are none: copy them there first, or write the
+-- table again after.
+-- Can be undone: give location= its old folder again, and send this again.
+-- Check first: DESCRIBE FORMATTED mart.admin_runs shows its folder now, under Location.
+ALTER TABLE mart.admin_runs SET LOCATION '/data/your_team/mart.db/admin_runs';
+
+== edge:admin:set_location:refused:partitioned
+-- refused
+ValueError:
+  What happened:  admin.set_location(...) was given mart.admin_runs, which has Partitions: its Table reference has partitioned_by=.
+  Why it matters: SET LOCATION changes the table's own folder alone. Each Partition keeps the folder it was added at, so the table would read its old Partitions where they are, and only new ones in its new folder.
+  Usual fix:      Move it with admin.move_to_own_folder(admin_runs, query=query), which copies its rows into a table at its own folder, then drops the old one.
+  Opt-out:        none - this one can't be switched off.
+
+== edge:admin:add_partitions:one
+-- Statement 1: to_hive
+ALTER TABLE mart.daily_runs ADD IF NOT EXISTS
+  PARTITION(dt = '2026-09-24') LOCATION '/data/your_team/mart.db/daily_runs/dt=2026-09-24'
+-- Statement 1: show_hive
+-- admin.add_partitions(mart.daily_runs, where=equals(daily_runs.dt, "2026-09-24")) adds the
+-- Partition dt=2026-09-24 to mart.daily_runs: the warehouse lists it, and reads the files in
+-- its folder, none if it is empty.
+-- Each is at its own folder inside the table's, /data/your_team/mart.db/daily_runs, where a
+-- write would put it.
+-- No file is written or moved, and a Partition already listed stays as it is.
+-- Can be undone: admin.drop_partitions(t, where=...) takes it off the list again; with
+-- external.table.purge true in the table, that deletes the files in its folder too.
+-- Check first: SHOW PARTITIONS mart.daily_runs lists the Partitions it has now.
+ALTER TABLE mart.daily_runs ADD IF NOT EXISTS
+  PARTITION(dt = '2026-09-24') LOCATION '/data/your_team/mart.db/daily_runs/dt=2026-09-24';
+
+== edge:admin:add_partitions:a_region_of_two_days
+-- Statement 1: to_hive
+ALTER TABLE mart.region_runs ADD IF NOT EXISTS
+  PARTITION(dt = '2026-09-23', region = 'EU') LOCATION '/data/your_team/mart.db/region_runs/dt=2026-09-23/region=EU'
+  PARTITION(dt = '2026-09-24', region = 'EU') LOCATION '/data/your_team/mart.db/region_runs/dt=2026-09-24/region=EU'
+-- Statement 1: show_hive
+-- admin.add_partitions(mart.region_runs, where=[equals(region_runs.region, "EU"),
+-- is_in(region_runs.dt, ["2026-09-23", "2026-09-24"])]) adds the Partitions
+-- dt=2026-09-23/region=EU and dt=2026-09-24/region=EU to mart.region_runs: the warehouse
+-- lists them, and reads the files in its folder, none if it is empty.
+-- Each is at its own folder inside the table's, /data/your_team/mart.db/region_runs, where a
+-- write would put it.
+-- No file is written or moved, and a Partition already listed stays as it is.
+-- Can be undone: admin.drop_partitions(t, where=...) takes it off the list again; with
+-- external.table.purge true in the table, that deletes the files in its folder too.
+-- Check first: SHOW PARTITIONS mart.region_runs lists the Partitions it has now.
+ALTER TABLE mart.region_runs ADD IF NOT EXISTS
+  PARTITION(dt = '2026-09-23', region = 'EU') LOCATION '/data/your_team/mart.db/region_runs/dt=2026-09-23/region=EU'
+  PARTITION(dt = '2026-09-24', region = 'EU') LOCATION '/data/your_team/mart.db/region_runs/dt=2026-09-24/region=EU';
+
+== edge:admin:add_partitions:its_own_location
+-- Statement 1: to_hive
+ALTER TABLE mart.daily_runs ADD IF NOT EXISTS
+  PARTITION(dt = '2026-09-24') LOCATION '/data/landed/2026-09-24'
+-- Statement 1: show_hive
+-- admin.add_partitions(mart.daily_runs, where=equals(daily_runs.dt, "2026-09-24"),
+-- location="/data/landed/2026-09-24") adds the Partition dt=2026-09-24 to mart.daily_runs:
+-- the warehouse lists it, and reads the files in its folder, none if it is empty.
+-- Its folder is /data/landed/2026-09-24, which location= gives, in place of its own inside
+-- the table's folder, /data/your_team/mart.db/daily_runs.
+-- No file is written or moved, and a Partition already listed stays as it is.
+-- Can be undone: admin.drop_partitions(t, where=...) takes it off the list again; with
+-- external.table.purge true in the table, that deletes the files in its folder too.
+-- Check first: SHOW PARTITIONS mart.daily_runs lists the Partitions it has now.
+ALTER TABLE mart.daily_runs ADD IF NOT EXISTS
+  PARTITION(dt = '2026-09-24') LOCATION '/data/landed/2026-09-24';
+
+== edge:admin:add_partitions:refused:a_range
+-- refused
+ValueError:
+  What happened:  admin.add_partitions(mart.daily_runs, where=less_than(daily_runs.dt, "2026-09-24")): where= holds less_than(daily_runs.dt, "2026-09-24"), which ADD PARTITION can't take.
+  Why it matters: ADD PARTITION names each Partition by its value: one value of each partition column, as equals(...) gives, or several, as is_in(...) gives, never a range.
+  Usual fix:      Name the Partitions to add with equals or is_in, such as equals(daily_runs.dt, "2026-09-24").
+  Opt-out:        none - this one can't be switched off.
+
+== edge:admin:add_partitions:refused:unpartitioned
+-- refused
+ValueError:
+  What happened:  admin.add_partitions(...) was given mart.job_teams, whose Table reference has no partitioned_by=.
+  Why it matters: It adds Partitions, and a table with no partitioned_by= has none: it reads every file in its folder.
+  Usual fix:      To have it read the files of another folder, give its Table reference that location= and send admin.set_location(job_teams).
   Opt-out:        none - this one can't be switched off.
 
 == edge:windows:totals
@@ -18407,7 +18639,7 @@ MSCK REPAIR TABLE mart.region_runs
 ValueError:
   What happened:  repair_partitions(...) was given ops.job_runs, which isn't one of your Saved tables: its Table reference has no location=.
   Why it matters: It changes a table, or what the warehouse keeps about it, so it takes only your own Saved tables, each in a folder of its own, its location=. A Table reference with no location= is a table someone else owns, and changing it could break their work.
-  Usual fix:      If ops.job_runs is yours, answer its location in the decisions cell of the Workflow you are in, such as DECISIONS = {"ops.job_runs": {"location": "/data/your_team/ops.db/job_runs"}}, then run its step that writes each answer in. If that step refused another answer, it wrote none of the cell's answers, your location too: mend that answer first. Or add location=... to its Table(...) call, its own folder, yourself. If it isn't yours, ask whoever owns it.
+  Usual fix:      If ops.job_runs is yours, answer its location in the decisions cell of the Workflow you are in, such as DECISIONS = {"ops.job_runs": {"location": "/data/your_team/ops.db/job_runs"}}, then run its step that writes each answer in. If that step refused another answer, it wrote none of the cell's answers, your location too: mend that answer first. Or add location=... to its Table(...) call, its own folder, yourself. If it isn't yours, ask whoever owns it; or, to send the change anyway, write its Hive yourself and send it as unchecked_hive("..."), which checks nothing in it (help(unchecked_hive)).
   Opt-out:        none - this one can't be switched off.
 
 == edge:upkeep:repair_partitions:unpartitioned
@@ -18459,7 +18691,7 @@ ANALYZE TABLE mart.daily_runs PARTITION(dt) COMPUTE STATISTICS
 ValueError:
   What happened:  compute_statistics(...) was given ops.job_runs, which isn't one of your Saved tables: its Table reference has no location=.
   Why it matters: It changes a table, or what the warehouse keeps about it, so it takes only your own Saved tables, each in a folder of its own, its location=. A Table reference with no location= is a table someone else owns, and changing it could break their work.
-  Usual fix:      If ops.job_runs is yours, answer its location in the decisions cell of the Workflow you are in, such as DECISIONS = {"ops.job_runs": {"location": "/data/your_team/ops.db/job_runs"}}, then run its step that writes each answer in. If that step refused another answer, it wrote none of the cell's answers, your location too: mend that answer first. Or add location=... to its Table(...) call, its own folder, yourself. If it isn't yours, ask whoever owns it.
+  Usual fix:      If ops.job_runs is yours, answer its location in the decisions cell of the Workflow you are in, such as DECISIONS = {"ops.job_runs": {"location": "/data/your_team/ops.db/job_runs"}}, then run its step that writes each answer in. If that step refused another answer, it wrote none of the cell's answers, your location too: mend that answer first. Or add location=... to its Table(...) call, its own folder, yourself. If it isn't yours, ask whoever owns it; or, to send the change anyway, write its Hive yourself and send it as unchecked_hive("..."), which checks nothing in it (help(unchecked_hive)).
   Opt-out:        none - this one can't be switched off.
 
 == edge:upkeep:compute_statistics:refused:day

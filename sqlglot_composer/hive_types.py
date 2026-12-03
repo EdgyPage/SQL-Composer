@@ -3,7 +3,9 @@ ticket 10).
 
 `common_type` is the one type Hive gives values together: a CASE's, an if_else's or a
 COALESCE's, or a column of Statements stacked with UNION ALL. `hive_type_name` writes a type
-as Hive names it. Both read type names alone, with nothing of the Toolbox's own.
+as Hive names it. `is_type_change_allowed` says whether Hive 3 lets a column's type change, as
+admin.change_column asks (Toolbox 8.11, ticket 04). Each reads type names alone, with nothing of
+the Toolbox's own.
 """
 
 from __future__ import annotations
@@ -15,6 +17,8 @@ STRING_TYPES = ("string", "varchar", "char")
 # Hive 3.1.3's number types by the rank it widens one to another in (TypeInfoUtils's
 # numericTypes): a decimal ranks below a float and a double.
 NUMBER_RANKS = ("tinyint", "smallint", "int", "bigint", "decimal", "float", "double")
+# The types that hold a single value, each of which Hive 3 lets a column change to text from.
+_SINGLE_VALUE_TYPES = (*NUMBER_RANKS, *STRING_TYPES, "boolean", "date", "timestamp", "binary")
 # The digits of each whole-number type, as Hive counts them to make it a decimal
 # (HiveDecimalUtils.getPrecisionForType), and the most digits a decimal holds.
 _WHOLE_DIGITS = {"tinyint": 3, "smallint": 5, "int": 10, "bigint": 19}
@@ -40,6 +44,28 @@ def common_type(types: list[str | None], stacked: bool = False) -> str | None:
         if found is None:
             return None
     return found
+
+
+def is_type_change_allowed(old: str, new: str) -> bool:
+    """Whether Hive 3.1.3 lets a column of type `old` become `new` with
+    hive.metastore.disallow.incompatible.col.type.changes true, as it sets it by default
+    (ColumnType.areColTypesCompatible): the same type; a number made a number of the same rank
+    or a higher one, as decimal(10,2) a decimal(12,2) or an int a bigint; or a single value,
+    such as a number or a date, made text. A decimal made one with fewer whole or fraction
+    digits is not, as it no longer holds every value the old one did."""
+    old, new = hive_type_name(old), hive_type_name(new)
+    if old == new:
+        return True
+    old_word, new_word = _type_word(old), _type_word(new)
+    if new_word in STRING_TYPES and old_word in _SINGLE_VALUE_TYPES:
+        return True
+    if old_word == new_word == "decimal":
+        old_whole, old_fraction = _decimal_digits(old)
+        new_whole, new_fraction = _decimal_digits(new)
+        return new_whole >= old_whole and new_fraction >= old_fraction
+    if old_word in NUMBER_RANKS and new_word in NUMBER_RANKS:
+        return NUMBER_RANKS.index(new_word) >= NUMBER_RANKS.index(old_word)
+    return False
 
 
 def hive_type_name(hive_type: str | None) -> str:

@@ -1069,6 +1069,12 @@ def _checked_folder(name: str, location: object) -> str:
     return folder
 
 
+def give_back_folder(name: str) -> None:
+    """Free the folder the Saved table `name` took in this Python, for the table it is renamed
+    to, as project.rename_table does, so that the renamed one, or the name back, can take it."""
+    _FOLDERS.pop(name.lower(), None)
+
+
 def _folder_overlap(path: str, their_path: str) -> str | None:
     """Where a folder is against another Saved table's, as a refusal says it, or None when
     neither holds the other."""
@@ -1601,7 +1607,9 @@ def need_saved_table(t: object, what: str) -> Table:
             "reference with no location= is a table someone else owns, and changing it could "
             "break their work.",
             fix=f"If {t._name} is yours, answer {_location_answered(t)} If it isn't yours, "
-            "ask whoever owns it.",
+            "ask whoever owns it; or, to send the change anyway, write its Hive yourself and "
+            'send it as unchecked_hive("..."), which checks nothing in it '
+            "(help(unchecked_hive)).",
             error=ValueError,
         )
     return t

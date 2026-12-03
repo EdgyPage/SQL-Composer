@@ -197,6 +197,14 @@ they merge one after the other.
 
 (each ticket's pointer, as it resolves)
 
+- [04 Admin statements for the ALTERs](issues/04-admin-statements-for-the-alters.md):
+  `project.rename_table` writes the files, keeps `location=`, gives the old name's folder back
+  and returns `ALTER TABLE ... RENAME TO`, refusing another Database and a promoted table too;
+  `admin.change_column` (CASCADE only when partitioned; the Table reference and the Lineage
+  state written when it is made; a type Hive 3 refuses, or a narrower decimal, refused),
+  `admin.set_location` and `admin.add_partitions` (an empty value refused); every refusal of
+  a table that isn't yours names `unchecked_hive`, whose notes name each new function.
+
 ## Out of scope
 
 - A table over someone else's files (Q8): only the user's own Saved tables.
