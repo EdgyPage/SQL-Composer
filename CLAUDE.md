@@ -86,7 +86,12 @@ compares that fill the user's params and never stop the user; Table references a
 in the Workflows that refuse without one; and each table a Rebuilt or a History table, a
 History table's Seed loading its last months) is charted through
 `.scratch/toolbox-8-10/map.md`; read its Notes and its Settled rounds before working one of
-its tickets. The
+its tickets. Toolbox 8.11 (Admin statements for the ALTERs that had none, and the
+change_a_saved_table Workflow taking any change; a fresh start, removing a table or a
+Conversion with what it made; nothing left behind by a refused Project action; and
+state-based History tables: a Self-read never a loop, a table written, read and written again,
+and the Newest-version write) is charted through `.scratch/toolbox-8-11/map.md`; read its
+Notes and its Settled rounds before working one of its tickets. The
 evaluation system (dev-only, no version: the testing pipelines on
 one module, `tools/eval_runs.py`, rounds run by script, a local token ledger and cost report,
 sources tied to doc ids, records kept out of git in `.eval-local/`, and the history scrubbed of

@@ -415,7 +415,7 @@ run's date, keeping the rest: what reads it expects its past rows to be there. A
 holds only what its writes have added since, so it needs a Seed to be usable from its first
 day. A daily summary that keeps every day's Partition is a History table. How each write adds
 its rows is one of its Decisions: it appends them, replaces the Partitions they land in, or
-is a New-rows write.
+is a New-rows write or a Newest-version write.
 _Avoid_: historical table, incremental table, aggregate table
 
 **New-rows write**:
@@ -432,6 +432,27 @@ pruning as a Dynamic Partitioning Event Operator on the partition column. A tabl
 Partition it reads whole. Proposed for a Final query's table, as
 what stores a Final query's rows outside its script most often does.
 _Avoid_: merge (Hive's MERGE is another statement), dedupe, upsert, distinct append
+
+**Newest-version write**:
+A History table's write that keeps, for each Key, only the row with the highest Version
+column: a new row replaces the row it holds for that Key in the same Partition when its
+version is higher or the same, and is left out when lower. It reads and replaces only the
+Partitions its new rows land in, so a Key whose newer version lands in another Partition
+keeps its older row there too. What a script did with a staging table and a snapshot view
+it does in one write, the table itself holding the state the next write reads.
+_Avoid_: upsert, merge, SCD, snapshot table
+
+**Version column**:
+The column of a History table whose higher value marks a newer version of a row with the same
+Key, such as version_n, read by its Newest-version write. Which column it is, is one of the
+table's Decisions.
+_Avoid_: tracking column, sequence column
+
+**Self-read**:
+A table's write reading the table's own rows, such as a History table's write keeping the
+rows a newer one doesn't replace. It reads the rows held before this write, so the table
+never waits on itself and a Self-read is never a loop, however its Statement reads them.
+_Avoid_: circular reference, cycle, recursive table
 
 **Seed**:
 The one-time load of a History table's past rows, in dev or in prod, before its first write,
