@@ -314,11 +314,12 @@ def test_a_static_partitions_row_compare_reads_every_partition(started: Path) ->
     assert "compare_with_original(preview(), ORIGINAL, query=query, partition=" not in code
 
 
-def test_a_conversion_removed_is_archived_and_its_tables_stay(converted: Path,
-                                                              started: Path) -> None:
+def test_a_conversion_removed_is_archived_with_its_tables(converted: Path,
+                                                          started: Path) -> None:
+    # Toolbox 8.11, ticket 06: what the batch made goes with it (tests/test_fresh_start.py).
     said = repr(project.remove_conversion("job_outcomes"))
     assert said.startswith("Moved admin/workflows/convert/job_outcomes/ to admin/removed/")
-    assert converted.is_dir()
+    assert not converted.is_dir()
 
 
 # --- Shapes, round trip -----------------------------------------------------------------------

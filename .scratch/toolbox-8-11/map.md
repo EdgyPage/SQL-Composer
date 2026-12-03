@@ -216,6 +216,13 @@ they merge one after the other.
   state written when it is made; a type Hive 3 refuses, or a narrower decimal, refused),
   `admin.set_location` and `admin.add_partitions` (an empty value refused); every refusal of
   a table that isn't yours names `unchecked_hive`, whose notes name each new function.
+- [06 A fresh start](issues/06-a-fresh-start.md): `remove_table` takes the Table reference
+  and `remove_conversion` every Table folder and Table reference its batch made, and those
+  convert added (now in written.json's `references_added`), each kept and named while
+  something outside reads it, a list of names order-free; each removed table created in dev
+  gets its `admin.drop_table` Hive printed, never prod's; every remover takes the name out of
+  each Workflow notebook's names and decisions cells, so `check()` names nothing removed;
+  remove.ipynb's new text waits on ticket 10's step (`AWAITING_ITS_STEP`).
 
 ## Out of scope
 

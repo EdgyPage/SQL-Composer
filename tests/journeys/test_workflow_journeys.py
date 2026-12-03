@@ -2367,6 +2367,10 @@ def intermediate(tmp_path: Path, monkeypatch: pytest.MonkeyPatch,
     sys.path.insert(0, str(root))
     monkeypatch.chdir(root)
     project.remove_scheduled_run(WEEKLY)
+    # Removing takes its name out of the schedule notebook (8.11, ticket 06): the notebook is
+    # put back as committed, naming it, as the journey makes the same run again.
+    schedule = Path("admin") / "workflows" / "schedule" / "schedule.ipynb"
+    shutil.copyfile(ROOT / "example_projects" / "intermediate" / schedule, root / schedule)
     warehouse = Warehouse(database="ops")
     conn = types.ModuleType("journey_conn")
     conn.conn = warehouse
