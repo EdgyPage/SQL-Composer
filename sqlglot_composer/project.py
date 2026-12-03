@@ -4173,12 +4173,11 @@ class _BatchFiles:
         # Each Original an "original" answer named for a Final query's table (ticket 13), as
         # the batch last recorded it, which converting again keeps.
         self.originals_answered: dict[str, str] = _originals_answered_before(index)
-        # What take_back puts back, by each table reading itself (Toolbox 8.11, ticket 07).
+        # Toolbox 8.11: what take_back puts back, by each table reading itself, and where
+        # archive_fresh_copies moved the run before's fresh/, or "" (ticket 07); and each table
+        # convert added a Table reference for, which remove_conversion takes (ticket 06).
         self.before_first_reference: dict[str, _BeforeFirstReference] = {}
-        # Where archive_fresh_copies moved the run before's fresh/, or "" (ticket 07).
         self.fresh_archived = ""
-        # Each table convert added a Table reference for, as the batch last recorded them too,
-        # which remove_conversion takes with the batch (Toolbox 8.11, ticket 06).
         self.references_added: list[str] = list(_record_before(index).get(REFERENCES_ADDED, []))
 
     def note_references(self, added: list[str], source_references: list[str]) -> None:
