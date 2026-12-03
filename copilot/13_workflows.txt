@@ -5,8 +5,7 @@ then tick the Self-check. Add no step or call the user didn't ask for.**
 
 Objective: take the user through converting Hive into Saved tables in their Dev Database
 with sqlglot Composer 8.10, each step a cell of the convert Workflow's notebook, in order.
-Load this file when the user asks to turn Hive into tables. File 16 promotes to prod; file
-14 covers new tables, Table references, upgrades and changes to a Saved table.
+Load this file when the user asks to turn Hive into tables. File 16 promotes to prod.
 
 ## Patterns: when the user says X, do Y
 
@@ -27,13 +26,14 @@ Load this file when the user asks to turn Hive into tables. File 16 promotes to 
 | P13 | a day worked out each run; a seed of some days | file 17 | R9 |
 | P14 | "promote to prod" | file 16, once compared | R12 |
 | P15 | a script ending in a SELECT | "keep", "original", "partition", "write" | R13 |
+| P16 | "keep each key's highest version_n" | `"write": "newest_version"` | R14 |
 
 ## Terms
 
 - **Workflow**: ordered steps to one end goal; each step is a cell of its notebook,
   admin/workflows/<name>/<name>.ipynb. Its **names cell** holds its inputs in capitals.
-- **Decision**: one thing about one table only the user decides, such as its location, Key
-  or a column type, answered in the **decisions cell**, DECISIONS.
+- **Decision**: one thing about one table only the user decides, such as its Key, answered
+  in the **decisions cell**, DECISIONS.
 - **Saved table**: a table the user's own code writes; its **Table reference** is the file
   of its columns, partitions, Key and location.
 - **DEV**: the Dev Database, in admin/databases.py; **query**, **execute**: the user's
@@ -42,13 +42,11 @@ Load this file when the user asks to turn Hive into tables. File 16 promotes to 
 ## Rules
 
 - **R1** **The names cell comes first, filled in, every time**: the cells after it read NAME
-  and the other inputs. Then only the cells asked, each as the steps list it; a step's cell
-  runs once the steps before it are done.
+  and the other inputs. Then only the cells asked, each as the steps list it.
 - **R2** Asked for every step's cell, or through the compare: the names cell, step 1, the
   decisions cell, then steps 3 to 7 as listed, in order.
 - **R3** FILES: .hql files by name beside the notebook, `["daily.hql"]`, else by full path;
-  `HIVE = None`. Hive given as text: `FILES = []`, `HIVE = """..."""`. A query that only
-  SELECTs makes a Saved table too.
+  `HIVE = None`. Hive given as text: `FILES = []`, `HIVE = """..."""`.
 - **R4** DATABASE: the database of a table the Hive names without one; else
   `DATABASE = "default"`.
 - **R5** Each dev copy is named `<table>_<its database>` in DEV, as mart_dev.team_fails_mart;
@@ -74,9 +72,10 @@ Load this file when the user asks to turn Hive into tables. File 16 promotes to 
   each to the first step only the user can do; `dry_run=True` sends nothing.
 - **R13** A script's last SELECT, its Final query, is a Saved table named for the batch
   (its file, of several). `"keep": False` leaves it out; `"original": "ops.x"` names its
-  outside table; `"partition": "dt"`, before it is created, partitions it. A History
-  table's `"write"`: `"append"`, `"replace_partition"` or `"new_rows"` (rows it lacks;
-  proposed here). Only as the user says.
+  outside table; `"partition": "dt"`, before it is created, partitions it.
+- **R14** A History table's `"write"`, only as the user says: `"append"`,
+  `"replace_partition"`, `"new_rows"` (rows it lacks), or `"newest_version"` with
+  `"version": "version_n"`, its Version column (each Key's highest kept); staging, view fold.
 
 ## Names for this objective, with their arguments
 

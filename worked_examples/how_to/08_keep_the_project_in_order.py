@@ -28,8 +28,8 @@ the three tiers of your own files, say which of your files may import which.
   reference against its table (steps 8 and 9): a table goes on changing after its Table
   reference is written, and a Table reference out of date lets through Statements the
   warehouse then refuses.
-- If a Saved table, a Table reference or a Building block is no longer needed, archive it
-  (step 10).
+- If a Saved table, a Table reference, a Building block, a Scheduled run or a Conversion is
+  no longer needed, archive it (step 10), and drop a table you created (step 11).
 
 ## Steps
 
@@ -358,8 +358,8 @@ Done when the check lists the Note about owner. Then step 10.
 ### 10. Archive what you no longer need
 
 Goal: a Table folder and its Table reference moved to admin/removed/, nothing deleted. Say you
-made a Table folder for mart.job_minutes, and then found mart.daily_job_runs holds its numbers
-already:
+made a Table folder for mart.job_minutes, each job's minutes a day, and then found that
+mart.alerts_per_severity's notebook could give them as well, so you no longer need it:
 
 >>> project.new_table("mart.job_minutes")
 Made tables/mart__job_minutes/: mart__job_minutes.ipynb and lineage/, from
@@ -374,27 +374,50 @@ registry rows removed:
 Moved tables/mart__job_minutes/ to admin/removed/...-mart__job_minutes/.
 Moved references/mart__job_minutes.py to admin/removed/...-mart__job_minutes.py.
 
-It keeps the Table reference, naming what reads it, while another table's logic or a Building
-block still does. `project.remove_block` archives a Building block the same way, from
-admin/remove.ipynb, and refuses while a Table notebook or another Building block imports it,
-naming each.
+references/mart.py, mart's Database module, stays, as mart.alerts_per_severity is still in the
+Database mart: a Database module goes, as Common mistakes below shows, only once no Table
+reference names its Database. Each remover also:
+
+- keeps a Table reference that another table's logic or a Building block still reads, and
+  names what reads it;
+- takes the name out of each Workflow notebook's names cell, the cell near its top that holds
+  its inputs, and its decisions cell, so `project.check()` names nothing removed: reload a
+  Workflow notebook open in Jupyter before you save it, or its old cells put the name back;
+- prints, for a table created in your Dev Database, the Hive of the `admin.drop_table` that
+  drops it from the warehouse, step 11's Admin statement, since removing changes only files.
+
+The other removers, each in admin/remove.ipynb: `project.remove_reference` archives a Table
+reference with no Table folder, `project.remove_block` a Building block, refusing while a
+Table notebook or another Building block imports it, `project.remove_scheduled_run` a
+Scheduled run, and `project.remove_conversion` a Conversion you gave up, with every Table
+folder and Table reference it made, as Giving up a batch, in [Convert someone else's
+Hive](#convert_someone_elses_hive), shows. Each takes one name or a list of names.
+
+A Project action that refuses writes nothing: one that stops partway, such as
+`project.convert` or `project.write_decisions` refusing a table after writing another's files,
+puts back each file as it was, so a refusal leaves nothing to tidy up. `project.check()` names
+any file left over all the same, such as one copied in by hand, with the call that registers
+it and the one that removes it.
 
 Done when both are moved to admin/removed/. Then step 11.
 
 ### 11. Drop a table you created, with an Admin statement
 
-Goal: a table you created gone from the warehouse, once you mean it. Nothing is deleted, and
-nothing in the warehouse changes: a table you created stays there until you drop it with an
-Admin statement, a Statement that changes one of your Saved tables in the warehouse, such as
-dropping it. The admin module makes them; import it by name, since the star import leaves it
-out:
+Goal: a table you created gone from the warehouse, once you mean it. Removing changes only your
+Project's files: a table you created stays in the warehouse until you drop it with an Admin
+statement, a Statement that changes a Saved table's definition in the warehouse or deletes its
+data, such as dropping it. The admin module makes them; import it by name, since the star
+import leaves it out:
 
 >>> from sqlglot_composer import admin
 
-`admin.drop_table(...)` gives the one that drops a table, which you send with
-`run_execute(..., execute)`, as
-admin/workflows/change_a_saved_table/change_a_saved_table.ipynb does. `help(admin)` lists
-every Admin statement.
+`admin.drop_table`, given a table's Table reference, gives the one that drops it, which you
+send with `run_execute`: that way the Admin log keeps it. Import the table's Table reference
+before you remove it, so it is there to drop; or paste the Hive the
+remover printed where you run Hive, such as Hue or Beeline.
+admin/workflows/change_a_saved_table/change_a_saved_table.ipynb takes any Admin statement
+through, step by step, and `help(admin)` lists them: [Change and clean up a Saved
+table](#change_and_clean_up_a_saved_table) shows each.
 
 Done when `from sqlglot_composer import admin` runs; this page drops nothing, since
 mart.job_minutes was never created. Then check it worked, below.
@@ -467,6 +490,8 @@ only shows it.
   is missing: [Load a History table's past days](#load_a_history_tables_past_days).
 - Move a Saved table that shares its folder: [Move a Saved table to its own
   folder](#move_a_saved_table_to_its_own_folder).
+- Change a Saved table, or start again without one: [Change and clean up a Saved
+  table](#change_and_clean_up_a_saved_table).
 - The gallery's [`check_table_reference`](examples.html#check_table_reference) and
   [`check_key`](examples.html#check_key) entries.
 """  # noqa: E501 - a Levels table row, and the files it writes, byte for byte

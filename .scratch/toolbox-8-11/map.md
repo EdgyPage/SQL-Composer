@@ -241,6 +241,12 @@ they merge one after the other.
   each Workflow notebook's names and decisions cells, so `check()` names nothing removed;
   remove.ipynb's new text waits on ticket 10's step (`AWAITING_ITS_STEP`).
 
+- [08 The docs and Copilot](issues/08-the-docs-and-copilot.md): how-to 35, Change and
+  clean up a Saved table; how-to 09's newest-version script and Giving up a batch; how-to
+  08's removers; README, CONTEXT.md and CHANGES.md `## 8.11`; Copilot file 25 split out of
+  file 10 (`unchecked_hive` where no admin function does it), file 13's Newest-version
+  write; file 25 has no evaluation tasks yet.
+
 ## Out of scope
 
 - A table over someone else's files (Q8): only the user's own Saved tables.

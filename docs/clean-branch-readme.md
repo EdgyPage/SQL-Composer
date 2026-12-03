@@ -739,13 +739,30 @@ Proposed by the Toolbox, which blocks nothing: each line marked # proposed is us
 3. **Check the Table references.** Goal: each Table reference true to its table. Action: run
    `admin/check_references.ipynb`, which checks each against its table. Done when it finds
    nothing wrong; then step 4.
-4. **Archive what you no longer need.** Action: run `project.remove_table(...)`,
-   `project.remove_reference(...)` or `project.remove_block(...)`, which archive it in
-   admin/removed/, deleting nothing. Done when `project.check()` prints its first line again;
-   then go on to section 9, "Convert someone else's Hive".
+4. **Archive what you no longer need.** Action: run the remover for it, in
+   `admin/remove.ipynb`, which archives it in admin/removed/, deleting nothing. Done when
+   `project.check()` prints its first line again; then go on to section 9, "Convert someone
+   else's Hive". Each remover, by the rules below:
+   - If it is a Saved table, `project.remove_table(...)` archives its Table folder with its
+     Table reference; a reference another table's logic or a Building block still reads, it
+     keeps, and names what reads it. For a table created in your Dev Database it prints the
+     Hive of its `admin.drop_table`: removing changes only files, so send the drop yourself,
+     with `run_execute(admin.drop_table(t), execute)`, `t` the table's Table reference,
+     imported before you remove it.
+   - If it is a Table reference with no Table folder, `project.remove_reference(...)`; a
+     Building block, `project.remove_block(...)`, refused while something imports it; a
+     Scheduled run, `project.remove_scheduled_run(...)`.
+   - If it is a Conversion you gave up, `project.remove_conversion(...)`, with the batch's
+     name, archives its Conversion folder and every Table folder and Table reference the batch
+     made, for a fresh start (section 9).
+   - Each takes one name or a list, and takes each name out of every Workflow notebook's names
+     and decisions cells, so `project.check()` names nothing removed.
 
 How a Project stays in order:
 
+- A Project action that refuses writes nothing: one that stops partway, such as
+  `project.convert`, puts back each file it wrote. `project.check()` names any file left over
+  all the same, with the call that registers it and the one that removes it.
 - Your files sit in three **Levels**, each importing only from the Toolbox and the Levels below
   it: the Table references and `warehouse.py`, then the Building blocks, then each Table
   notebook's logic.
@@ -886,6 +903,15 @@ project.convert("ops_reports", files=["daily.hql", "weekly.hql"], query=query)
      doesn't hold yet. It is proposed from its write, an `INSERT INTO` `"append"` and a
      Partition overwrite `"replace_partition"`, and kept unanswered; an answer is written into
      the Table notebook's `write()` too.
+   - If a table keeps only the newest version of each row, by a column whose higher value
+     marks a newer one, such as `version_n`, its `"write"` is `"newest_version"`, a
+     **Newest-version write**, and its `"version"` names that column, its **Version column**:
+     `{"write": "newest_version", "version": "version_n"}`. Each write keeps, for each Key,
+     the row with the highest Version column, of its new rows and the rows held in the
+     Partitions they land in, a tie going to the new row. It is proposed where the script's
+     write keeps one row per Key by the highest of a column, by `ROW_NUMBER()` kept at 1 or
+     a join to `MAX(...)`, over its new rows and its own; the staging table and the view the
+     script kept that state in are then folded into it.
    - If a script ends in a query, with only DROPs and SET lines after it, that is its **Final
      query**: what runs the script stores its rows elsewhere. It becomes a Saved table, named
      for the batch, or for its file in a batch of several, proposed a History table with a
@@ -938,6 +964,20 @@ project.convert("ops_reports", files=["daily.hql", "weekly.hql"], query=query)
      by hand.
 
 Dev stays the source: to change a promoted table, change it in dev and promote it again.
+
+What convert does with a script that writes a table again, by the rules below:
+
+- If a table's write reads its own rows, a **Self-read**, such as a History table keeping the
+  rows a newer one doesn't replace, it reads the rows the table held before that write: a
+  table never waits on itself, so a Self-read is never a loop, however the Statement reads
+  them.
+- If a table is written, read by another, then written again, as a state-based script fills
+  its staging table again for the next run, its logic is the write the tables reading it
+  saw. Each write after that one is there only for the next run, which reads what it leaves:
+  `batch.md` and the table's checklist note it, with its Hive.
+- If you give a batch up, `project.remove_conversion(NAME)`, in `admin/remove.ipynb`, archives
+  it with every Table folder and Table reference it made, for a fresh start, and prints the
+  `admin.drop_table` Hive of each table it created in your Dev Database.
 
 How-to: [Convert someone else's Hive](../docs/how_to.html#convert_someone_elses_hive).
 
@@ -1374,6 +1414,22 @@ flowchart TD
 
 ### change_a_saved_table
 
+Changes one of your own Saved tables in the warehouse, a table whose Table reference has
+`location=`. Its `change` is an Admin statement, an Unchecked statement or a list of them,
+each sent in turn:
+
+- an admin function's, from `from sqlglot_composer import admin`: `admin.drop_table`,
+  `admin.drop_partitions`, `admin.add_partitions`, `admin.add_columns`,
+  `admin.change_column`, `admin.set_properties`, `admin.set_location`, and the move,
+  `admin.move_to_own_folder` then `admin.check_the_copy`, two rounds of the steps;
+- the `ALTER TABLE ... RENAME TO` that `project.rename_table("mart.a", "mart.b")` gives back,
+  once it has renamed the table's files;
+- anything else, such as merging a Partition's files or making a view, as Hive you write
+  yourself: `unchecked_hive("...")`, sent as written, with no check inside it.
+
+How-to: [Change and clean up a Saved
+table](../docs/how_to.html#change_and_clean_up_a_saved_table).
+
 <!-- chart: change_a_saved_table -->
 ```mermaid
 flowchart TD
@@ -1546,7 +1602,8 @@ To make one:
      value the run sends for each Hivevar: to read, as that `.hql` is, never to send.
    - It builds the Hive fresh each time, so each Run value is worked out as it builds: one
      that reads the warehouse needs `connect(...)` first.
-   - A loop among the tables, each waiting on another, is refused, naming its tables.
+   - A loop among the tables, each waiting on another, is refused, naming its tables. A
+     table that reads its own rows, a Self-read, waits on no write of itself: no loop.
 7. **Run.** Goal: the Statements sent and the SELECTs' rows back. Action: run the Run cell, or
    have the scheduler run the notebook. Done when it ends with no error: `results["week_totals"]`
    is that SELECT's rows, for the cells of your own after it.
@@ -1586,7 +1643,8 @@ the cells of `admin/scheduled_runs.ipynb`, each run when you want it. Each list 
 `RUNS` or `TABLES`, left `[]` is passed over.
 
 - `project.check()` reports a loop among your tables, naming the logic cell to mend, and each
-  Table folder whose logic fails to load, with what stops it.
+  Table folder whose logic fails to load, with what stops it. A table reading its own rows
+  is no loop.
 - `project.export_project_lineage()` writes `admin/lineage/<time>-project.html` and its
   Markdown twin: every Saved table, what reads it and which Scheduled runs write it, a table
   more than one run writes marked, and a loop drawn red. Two runs may write the same table:
@@ -1736,6 +1794,9 @@ and promote's, and file 14 the other Workflows', from the steps each notebook ru
 `project.describe_logic([...])` prints. Files 15, 11 and 12 write an Excel workbook's Hive,
 as below, with 23 for its totals, 20 for a PivotTable and 24 for a PivotTable's filters; file
 21 grows a table converted from a PivotTable, and file 22 weighs its Pivot filters at scale.
+`copilot/25_change_and_clean_up_a_saved_table.txt` changes or removes one of your Saved
+tables: each admin function, `project.rename_table`, `unchecked_hive` where none does the
+job, and the removers for a fresh start.
 `copilot/19_metric_request.txt` writes no code: it asks you about a new metric a question at a
 time and ends with a Metric request, plain text for a chatbot that knows your databases to
 define the columns from.

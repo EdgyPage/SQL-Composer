@@ -36,6 +36,11 @@ so you get the rest converted rather than none of it.
 - If a long script ends in a SELECT whose rows something else stores, its Final query, keep
   it, leave it out or name the table it is stored in, as A long script ending in a Final
   query, below, says.
+- If a script keeps the newest version of each row, with a staging table and a view filled
+  again for the next run, convert it as it is, as A script that keeps the newest version of
+  each row, below, does: nothing in it is a loop.
+- If you give up a batch, archive it with what it made, as Giving up a batch, below, does,
+  so `project.check()` names none of it.
 - If your Database settings aren't filled in yet, do
   [Set your Database settings](#set_your_database_settings) first: each table is placed under
   DEV's "location_root", so its folder is no Decision.
@@ -872,6 +877,107 @@ has, or none where it has none, as ops_reports.job_fails above has none: any oth
 dev table's columns out of the Original's order, which its Seed copies by place, so it is
 refused, whether "original" is in the same cell or was answered before.
 
+### A script that keeps the newest version of each row
+
+Some scripts keep, for each Key, only the newest version of a row, by a column whose higher
+value marks a newer one, such as version_n: a staging table gets the new rows, a view takes the
+highest version of each Key from the staging table and the main table, the main table
+overwrites its Partition from the view and itself, then the staging table and the view are
+filled again from the main table, for the next run. Here that column is ops.job_runs's run_id,
+so mart's copy keeps each job's latest run of a day:
+
+The file `admin/workflows/convert/latest_runs.hql`, after you save it:
+
+    CREATE TABLE IF NOT EXISTS ops_reports.latest_runs (job_id BIGINT, run_id BIGINT,
+      status STRING) PARTITIONED BY (dt STRING) STORED AS ORC;
+    CREATE TABLE IF NOT EXISTS ops_reports.latest_staging (job_id BIGINT, run_id BIGINT,
+      status STRING) STORED AS ORC;
+    INSERT OVERWRITE TABLE ops_reports.latest_staging
+    SELECT r.job_id, r.run_id, r.status FROM ops.job_runs r WHERE r.dt = '2026-09-24';
+    DROP VIEW IF EXISTS ops_reports.latest_snapshot;
+    CREATE VIEW ops_reports.latest_snapshot AS
+    SELECT u.job_id, MAX(u.run_id) AS run_id FROM (
+      SELECT s.job_id, s.run_id FROM ops_reports.latest_staging s
+      UNION ALL
+      SELECT h.job_id, h.run_id FROM ops_reports.latest_runs h WHERE h.dt = '2026-09-24') u
+    GROUP BY u.job_id;
+    INSERT OVERWRITE TABLE ops_reports.latest_runs PARTITION (dt = '2026-09-24')
+    SELECT u.job_id, u.run_id, u.status FROM (
+      SELECT s.job_id, s.run_id, s.status FROM ops_reports.latest_staging s
+      UNION ALL
+      SELECT h.job_id, h.run_id, h.status FROM ops_reports.latest_runs h
+      WHERE h.dt = '2026-09-24') u
+    JOIN ops_reports.latest_snapshot n ON u.job_id = n.job_id AND u.run_id = n.run_id;
+    INSERT OVERWRITE TABLE ops_reports.latest_staging
+    SELECT h.job_id, h.run_id, h.status FROM ops_reports.latest_runs h
+    WHERE h.dt = '2026-09-24';
+    DROP VIEW IF EXISTS ops_reports.latest_snapshot;
+    CREATE VIEW ops_reports.latest_snapshot AS
+    SELECT h.job_id, MAX(h.run_id) AS run_id FROM ops_reports.latest_runs h
+    GROUP BY h.job_id;
+
+>>> os.chdir("admin/workflows/convert")
+>>> print(project.convert("latest_runs", files=["latest_runs.hql"], query=query,
+...                       database="ops"))
+Converted latest_runs: ...
+>>> os.chdir("../../..")
+
+Each table here reads another that reads it, and still nothing goes round in a loop, which
+convert would refuse. The main table reads its own rows, a Self-read: a write reads the rows
+its table held before that write, so a table never waits on itself. The staging table and the
+view are each written, read, then written again. Convert keeps, as each one's logic, the write
+its readers saw: the load of the day's runs, and the view's MAX over both. The fills from the
+main table after that only leave the state the next run reads. Both are proposed folded, as
+Staging tables, tables only another table in the batch reads: a folded one has no table of its
+own, as its query goes inside the query that reads it. So the main table's query is the day's
+runs alone, and its write is proposed a Newest-version write: for each Key, it keeps the row
+with the highest Version column, of the new rows and the rows held in the Partitions they land
+in, a tie going to the new row:
+
+>>> reference = Path("references/mart__latest_runs_ops_reports.py")
+>>> for line in reference.read_text(encoding="utf-8").splitlines():
+...     if line.startswith(("    key=", "WRITE = ", "VERSION = ")):
+...         print(line)
+    key=["job_id", "dt"],  # proposed from its query; if it is wrong, answer "key" in the decisions cell
+WRITE = "newest_version"  # proposed newest_version: its write keeps, of its new rows and the rows it holds, the row with the highest run_id for each job_id, by a join to MAX(run_id)
+VERSION = "run_id"  # proposed run_id: its write kept the highest run_id for each Key
+
+So what the staging table and the view did is one write, and the main table, holding each Key's
+newest row, is itself the state the next run reads: the fills for the next run leave nothing to
+write. Kept, as `STAGING = {"ops_reports.latest_staging": "keep"}` in the names cell keeps it,
+the staging table is a Saved table of its own, and batch.md and its checklist note its fill as
+the state the next run reads, with its Hive. The write's two Decisions are answered as any
+other, `{"write": "newest_version", "version": "run_id"}`, or accepted with `"write":
+"proposed"`, which keeps the VERSION proposed with it. A Version column may be of any type Hive
+orders but an array, a map or a struct; a string one is warned of, as '10' sorts before '9'.
+Each write reads and replaces only the Partitions its new rows land in: where a newer row of a
+job lands in another day's Partition, the older one stays in its own.
+
+### Giving up a batch
+
+A batch you won't finish, such as one whose scripts you will convert again another way, is
+archived whole by `project.remove_conversion`, run from admin/remove.ipynb with the batch's
+name, the NAME you gave convert. It moves the batch's Conversion folder, its index in the
+convert Workflow's folder, to admin/removed/, with every Table folder and Table reference the
+batch made, and each Table reference convert added for a table the batch reads, keeping and
+naming any that something outside the batch reads. It takes the batch's names out of each
+Workflow notebook, so `project.check()` names none of it, and prints the DROP TABLE
+Hive for each table it created in your Dev Database, for you to send: removing sends nothing.
+Here latest_runs, whose table this page never created, so there is no DROP to print; and
+ops.job_runs's Table reference stays, as the Project held it before this batch:
+
+>>> print(project.remove_conversion("latest_runs"))  # the time it ran, as yyyymmdd-hhmmss
+Moved admin/workflows/convert/latest_runs/ to admin/removed/...-latest_runs/.
+Moved tables/mart__latest_runs_ops_reports/ to admin/removed/...-mart__latest_runs_ops_reports/.
+Moved references/mart__latest_runs_ops_reports.py to admin/removed/...-mart__latest_runs_ops_reports.py.
+Wrote references/mart.py: from references import mart gives mart.alerted_runs_ops_reports, mart.alerts_by_severity_ops_reports, mart.alerts_per_job, mart.alerts_per_severity, mart.daily_job_runs, mart.fail_history, mart.job_fails and mart.team_day.
+Restart the kernel of a notebook that imported references, to see a table added since.
+
+Each file is moved, never deleted, so the batch can be put back by hand; admin/removed/ is
+yours to empty. Only references/mart.py, the Database module that imports the Table
+references, is written again, without the table. To convert the scripts again, convert them
+as a new batch, or under the same name once this one is removed.
+
 ## Check it worked
 
 Before you go on, check that:
@@ -943,8 +1049,8 @@ A table converted before 8.4 keeps its seed() as it was, copying every Partition
 for a "seed" answer to fill: the 8.4 Upgrade marks it so. Its tags in strings the Upgrade
 writes through tag_text, as 8.4 writes them, so a Run value's function may answer them. To
 limit its seed, convert its scripts again as a new batch, with a new name for each table in
-RENAME, and remove the old one once the new one's compare passes, with `project.remove_table`
-in admin/remove.ipynb.
+RENAME, and remove the old batch once the new one's compare passes, with
+`project.remove_conversion` in admin/remove.ipynb, as Giving up a batch, above, does.
 
 ### Promoting a table whose compare didn't pass
 

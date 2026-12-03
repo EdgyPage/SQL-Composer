@@ -101,7 +101,9 @@ def test_the_folder_holds_the_files_the_counter_the_workbooks_and_all_in_one() -
     assert all(path.suffix == ".xlsx" for path in (COPILOT / "examples").iterdir())
     assert ([path.name for path in (COPILOT / "all_in_one").iterdir()]
             == ["all_copilot_files.txt"])
-    assert [path.name[:2] for path in FILES] == [f"{n:02d}" for n in range(25)]
+    # Toolbox 8.11 (ticket 08) adds file 25, changing and cleaning up a Saved table, split
+    # out of file 10.
+    assert [path.name[:2] for path in FILES] == [f"{n:02d}" for n in range(26)]
 
 
 def test_all_in_one_merges_every_file_in_order() -> None:
