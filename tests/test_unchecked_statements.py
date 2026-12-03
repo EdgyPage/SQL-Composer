@@ -172,7 +172,7 @@ def test_it_runs_on_the_example_database() -> None:
     ("ALTER TABLE mart.daily_runs SET TBLPROPERTIES ('external.table.purge'='true')",
      "admin.set_properties"),
     ("ALTER TABLE mart.daily_runs SET LOCATION '/data/mart/daily_runs'",
-     "admin.move_to_own_folder"),
+     "admin.set_location"),
     ("-- tidy up\n  Drop table mart.daily_runs", "admin.drop_table"),
 ], ids=["truncate", "truncate a partition", "drop table", "drop partition", "add columns",
         "tblproperties", "location", "after a comment"])
@@ -192,8 +192,9 @@ def test_truncate_notes_that_hive_refuses_it_on_an_external_table() -> None:
         unchecked_hive("TRUNCATE TABLE mart.daily_runs")
 
 
-@pytest.mark.parametrize("text", ["DROP VIEW mart.v", "ALTER TABLE mart.daily_runs RENAME TO "
-                                  "mart.d"], ids=["drop view", "rename"])
+@pytest.mark.parametrize("text", ["DROP VIEW mart.v", "ALTER TABLE mart.daily_runs REPLACE "
+                                  "COLUMNS (job_id bigint)"], ids=["drop view",
+                                                                   "replace columns"])
 def test_a_change_no_admin_function_does_gets_a_note_naming_none(text: str) -> None:
     with pytest.warns(UserWarning) as noted:
         unchecked_hive(text)

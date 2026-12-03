@@ -209,6 +209,13 @@ they merge one after the other.
   "the state the next run reads", with its Hive. Staging and main no longer read each other;
   the tests stop at convert's output until ticket 01. A CREATE of main at the script's top
   still pairs the snapshot view and main, left to ticket 03's fold (Q27).
+- [04 Admin statements for the ALTERs](issues/04-admin-statements-for-the-alters.md):
+  `project.rename_table` writes the files, keeps `location=`, gives the old name's folder back
+  and returns `ALTER TABLE ... RENAME TO`, refusing another Database and a promoted table too;
+  `admin.change_column` (CASCADE only when partitioned; the Table reference and the Lineage
+  state written when it is made; a type Hive 3 refuses, or a narrower decimal, refused),
+  `admin.set_location` and `admin.add_partitions` (an empty value refused); every refusal of
+  a table that isn't yours names `unchecked_hive`, whose notes name each new function.
 
 ## Out of scope
 

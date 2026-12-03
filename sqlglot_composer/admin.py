@@ -7,15 +7,32 @@ It isn't brought by `from sqlglot_composer import *`. Import it by name:
 Each function makes an Admin statement, an ordinary Statement that run_execute(s, execute) sends
 like any other; admin.move_to_own_folder makes a list of them, sent one at a time, and
 admin.check_the_copy compares the counts through your query before it gives the steps that
-finish the move. show_hive prints, before an Admin statement's Hive, what it changes, what can't
-be undone, and what to check first. Each refuses a table that isn't one of your Saved tables: a
-Table reference with no location= is a table someone else owns. Each run of one adds an entry to
-the Admin log (help(set_admin_log)).
+finish the move. They are:
+
+- drop_table and drop_partitions: drop a table, or some of its Partitions;
+- add_columns and change_column: add the columns its Table reference gained, or rename a
+  column or change its type;
+- set_properties: set its table properties as its Table reference gives them;
+- set_location: point a table with no Partitions at the folder its Table reference names;
+- add_partitions: add Partitions to its list, each at its own folder;
+- move_to_own_folder, then check_the_copy: move it to a folder of its own, copying its rows.
+
+project.rename_table renames a table: its files in the Project, then the ALTER TABLE ... RENAME
+TO it gives back. Any other change, such as TRUNCATE or a view, is Hive you write yourself and
+send with unchecked_hive, which checks nothing in it.
+
+show_hive prints, before an Admin statement's Hive, what it changes, what can't be undone, and
+what to check first. Each refuses a table that isn't one of your Saved tables: a Table reference
+with no location= is a table someone else owns, and the refusal says how to send the change
+anyway, with unchecked_hive. Each run of one adds an entry to the Admin log
+(help(set_admin_log)).
 """
 
 from __future__ import annotations
 
 import copy
+import itertools
+import re
 import urllib.parse
 from collections.abc import Callable
 from typing import NoReturn
@@ -23,6 +40,7 @@ from typing import NoReturn
 import pandas as pd
 
 from . import describe, kinds
+from .hive_types import hive_type_name, is_type_change_allowed
 from .clauses import Statement
 from .unchecked import logged_run
 from .upkeep import ddl_statement
@@ -34,7 +52,7 @@ from .refusals import (
     refuse_removed_arguments,
     refuse_what_isnt_a_dataframe,
 )
-from .shared import counted, escaped_literal, in_words, singular_or_plural
+from .shared import counted, escaped_literal, in_words, python_literal, singular_or_plural
 from .tables import (
     FILE_FORMATS,
     PURGE,
@@ -147,10 +165,11 @@ def drop_table(t: Table) -> Statement:
     back at once. It refuses a table that isn't one of your Saved tables, a Table reference
     with no location=, such as job_runs, which others fill.
 
-    The usual reason is a change to a Saved table's columns that admin.add_columns can't
-    make, such as removing or renaming one: drop the table, create it again, and write its
-    rows again, with purge=True set in the table first, or the old rows come back. IF EXISTS
-    means that sending it for a table that isn't there does nothing, rather than failing.
+    The usual reason is a change to a Saved table's columns that admin.add_columns and
+    admin.change_column can't make, such as removing one: drop the table, create it again,
+    and write its rows again, with purge=True set in the table first, or the old rows come
+    back. IF EXISTS means that sending it for a table that isn't there does nothing, rather
+    than failing.
     """
     t = need_saved_table(t, "admin.drop_table(...)")
     call = f"admin.drop_table({t._name})"
@@ -207,8 +226,8 @@ def drop_partitions(t: Table, *, where: Condition | list[Condition]) -> Statemen
     ALTER TABLE mart.daily_runs DROP IF EXISTS PARTITION (dt >= '2025-01-01', dt < '2025-02-01')
     """  # noqa: E501 - its examples' Hive and show_hive's lines are as the Toolbox writes them
     t = need_saved_table(t, "admin.drop_partitions(...)")
-    _check_has_partitions(t)
-    conditions = _checked_conditions(t, where)
+    _check_has_partitions(t, "drop_partitions")
+    conditions = _checked_conditions(t, where, "drop_partitions")
     call = f"admin.drop_partitions({t._name}, where={python_text(where)})"
     comparisons = []
     for condition in conditions:
@@ -225,27 +244,37 @@ def drop_partitions(t: Table, *, where: Condition | list[Condition]) -> Statemen
     return _admin_statement(call, about, table_node(t._name), hive)
 
 
-def _check_has_partitions(t: Table) -> None:
-    """Refuse a table with no partitioned_by=, which has no Partitions to drop."""
+def _check_has_partitions(t: Table, function: str) -> None:
+    """Refuse a table with no partitioned_by=, which has no Partitions to drop or add, for
+    admin.<function>, drop_partitions or add_partitions."""
     if t._partitioned_by:
         return
+    if function == "drop_partitions":
+        why = "It drops whole Partitions, and a table with no partitioned_by= has none."
+        fix = (f"To keep fewer rows, write the table again with INSERT_OVERWRITE({t._alias}), "
+               "which replaces all its rows with the ones its Statement gives. To empty it, "
+               f"drop it with admin.drop_table({t._alias}) and create it again, after "
+               f"admin.set_properties({t._alias}) with purge=True in its Table reference, so "
+               "its files go too.")
+    else:
+        why = ("It adds Partitions, and a table with no partitioned_by= has none: it reads "
+               "every file in its folder.")
+        fix = (f"To have it read the files of another folder, give its Table reference that "
+               f"location= and send admin.set_location({t._alias}).")
     refuse(
-        what=f"admin.drop_partitions(...) was given {t._name}, whose Table reference has no "
+        what=f"admin.{function}(...) was given {t._name}, whose Table reference has no "
         "partitioned_by=.",
-        why="It drops whole Partitions, and a table with no partitioned_by= has none.",
-        fix=f"To keep fewer rows, write the table again with INSERT_OVERWRITE({t._alias}), "
-        "which replaces all its rows with the ones its Statement gives. To empty it, drop "
-        f"it with admin.drop_table({t._alias}) and create it again, after "
-        f"admin.set_properties({t._alias}) with purge=True in its Table reference, so its "
-        "files go too.",
+        why=why,
+        fix=fix,
         error=ValueError,
     )
 
 
-def _checked_conditions(t: Table, where: object) -> list[Condition]:
-    """The conditions of drop_partitions' where=, one or a list, refused when it holds what
-    isn't a condition, or none."""
-    call = f"admin.drop_partitions({t._name}, where=...)"
+def _checked_conditions(t: Table, where: object, function: str) -> list[Condition]:
+    """The conditions of a where= that picks Partitions, admin.<function>'s, drop_partitions'
+    or add_partitions', one or a list, refused when it holds what isn't a condition, or
+    none."""
+    call = f"admin.{function}({t._name}, where=...)"
     if isinstance(where, tuple):
         refuse(
             what=f"{call} was given a tuple in where=.",
@@ -268,12 +297,14 @@ def _checked_conditions(t: Table, where: object) -> list[Condition]:
     if not conditions:
         refuse(
             what=f"{call} was given no conditions in where=.",
-            why="where= says which Partitions to drop.",
+            why="where= says which Partitions it picks.",
             fix=f"Pass at least one, such as {example}.",
         )
     return conditions
 
 
+# The clauses of ALTER TABLE that name Partitions, as the refusals name them.
+_DROP_CLAUSE, _ADD_CLAUSE = "DROP PARTITION", "ADD PARTITION"
 # The comparisons DROP PARTITION takes, by the kind of Node a condition holds.
 _DROPPED_BY = ("EQ", "NEQ", "LT", "LTE", "GT", "GTE")
 
@@ -288,15 +319,15 @@ def _dropped(t: Table, tree: Node, call: str) -> list[Node]:
             comparisons += _dropped(t, side, call)
         return comparisons
     if tree.kind == "Between":
-        name = _partition_compared(t, tree.parts["this"], call)
-        return [Node("GTE", this=Node("Column", name=name),
-                     expression=_value_compared(t, tree.parts["low"], name, call)),
-                Node("LTE", this=Node("Column", name=name),
-                     expression=_value_compared(t, tree.parts["high"], name, call))]
+        name = _partition_compared(t, tree.parts["this"], call, _DROP_CLAUSE)
+        low = _value_compared(t, tree.parts["low"], name, call, _DROP_CLAUSE)
+        high = _value_compared(t, tree.parts["high"], name, call, _DROP_CLAUSE)
+        return [Node("GTE", this=Node("Column", name=name), expression=low),
+                Node("LTE", this=Node("Column", name=name), expression=high)]
     if tree.kind in _DROPPED_BY:
-        name = _partition_compared(t, tree.parts["this"], call)
-        return [Node(tree.kind, this=Node("Column", name=name),
-                     expression=_value_compared(t, tree.parts["expression"], name, call))]
+        name = _partition_compared(t, tree.parts["this"], call, _DROP_CLAUSE)
+        value = _value_compared(t, tree.parts["expression"], name, call, _DROP_CLAUSE)
+        return [Node(tree.kind, this=Node("Column", name=name), expression=value)]
     if tree.kind == "Or":
         refuse(
             what=f"{call}: where= holds any_of(...).",
@@ -316,9 +347,9 @@ def _dropped(t: Table, tree: Node, call: str) -> list[Node]:
     )
 
 
-def _partition_compared(t: Table, column: Node, call: str) -> str:
+def _partition_compared(t: Table, column: Node, call: str, clause: str) -> str:
     """The name of the partition column of `t` a comparison tests, refused when it tests
-    anything else."""
+    anything else, as `clause`, DROP PARTITION or ADD PARTITION, can't."""
     is_own_column = column.kind == "Column" and column.table == t._alias
     if is_own_column and column.name in t._partitioned_by:
         return column.name
@@ -331,22 +362,25 @@ def _partition_compared(t: Table, column: Node, call: str) -> str:
         what = "it compares a calculation, not a partition column"
     refuse(
         what=f"{call}: {what}.",
-        why="DROP PARTITION picks whole Partitions, by the values of the columns the table is "
+        why=f"{clause} picks whole Partitions, by the values of the columns the table is "
         "partitioned by, and can't test any other column.",
         fix=f"Compare {t._alias}'s partition columns: {', '.join(t._partitioned_by)}.",
         error=ValueError,
     )
 
 
-def _value_compared(t: Table, value: Node, name: str, call: str) -> Node:
-    """The value a partition column is compared with, refused when it isn't a value."""
+def _value_compared(t: Table, value: Node, name: str, call: str, clause: str) -> Node:
+    """The value a partition column is compared with, refused when it isn't a value, which
+    `clause`, DROP PARTITION or ADD PARTITION, needs."""
     if value.kind in ("Literal", "Boolean"):
         return value.copy()
+    compared = "less_than" if clause == _DROP_CLAUSE else "equals"
     refuse(
         what=f"{call}: {name} is compared with {readable(value)}, which isn't a value.",
-        why="DROP PARTITION compares a partition column with a value written out, such as "
+        why=f"{clause} compares a partition column with a value written out, such as "
         "'2025-10-01', never with another column or a calculation.",
-        fix=f'Compare {name} with a value, such as less_than({t._alias}.{name}, "2025-10-01").',
+        fix=f"Compare {name} with a value, such as {compared}({t._alias}.{name}, "
+        '"2025-10-01").',
         error=ValueError,
     )
 
@@ -536,6 +570,429 @@ def set_properties(t: Table) -> Statement:
               "reference back to what the table had, and send this again.",
               f"Check first: DESCRIBE FORMATTED {_hive_table_name(t)} lists the table's "
               "properties now, under Table Parameters."]
+    return _admin_statement(call, about, table_node(t._name), hive)
+
+
+# --- Changing a column ------------------------------------------------------------------------
+
+
+def change_column(t: Table, column: str, *, name: str | None = None,
+                  type: str | None = None) -> Statement:  # noqa: A002 - Hive's own word
+    """Rename a column of a Saved table, or change its type, or both.
+
+    >>> from sqlglot_composer import admin
+    >>> daily_runs = Table("mart.daily_runs", partitioned_by=["dt"],
+    ...     columns={"job_id": "bigint", "runs": "int", "dt": "string"},
+    ...     location="/data/your_team/mart.db/daily_runs")
+    >>> print(to_hive(admin.change_column(daily_runs, "runs", name="run_count", type="bigint")))
+    ALTER TABLE mart.daily_runs CHANGE COLUMN runs run_count BIGINT CASCADE
+
+    `column` is the column's name now; name= is its new name, type= its new type, and
+    whichever you leave out stays as it is. Hive changes only the table's definition: no file
+    is written. For a table with partitioned_by= it writes CASCADE, so each Partition already
+    there changes too, and reads the column as the table does.
+
+    Made in a Project, it writes the column's line in the table's Table reference again
+    there and then, before you send it, in references/, so the two match once you send it,
+    and records the Lineage state; anywhere else, it says the line to write. Each notebook,
+    Building block or Scheduled run whose logic names the old column is named in what
+    show_hive prints, never changed: its next run would stop at the old name, so change each
+    by hand.
+
+    By default Hive 3 takes only some new types
+    (hive.metastore.disallow.incompatible.col.type.changes): the same type, a wider number
+    (tinyint, smallint, int, bigint, decimal, float, double, in that order), or text, such as
+    string, from any single value. change_column refuses every other new type before Hive
+    does, and a decimal with fewer digits: drop the table, create it again with the new type
+    and write its rows again. It refuses a
+    partition column, which names the folder of each Partition; a column the table hasn't
+    got; a new name another column has; and a table that isn't one of your Saved tables.
+    """
+    t = need_saved_table(t, "admin.change_column(...)")
+    given = [t._name, python_literal(column)]
+    if name is not None:
+        given.append(f"name={python_literal(name)}")
+    if type is not None:
+        given.append(f"type={python_literal(type)}")
+    call = f"admin.change_column({', '.join(given)})"
+    _check_column_to_change(t, column, call)
+    new_name = column if name is None else name
+    new_type = t._columns[column] if type is None else type
+    changed = copy.copy(t)
+    changed._columns = {**t._columns, new_name: new_type}
+    _check_new_name(t, column, name, type, call)
+    definition = hive_text(column_definition(changed, new_name, call))
+    _check_new_type(t, column, new_name, new_type, call)
+    hive = (f"ALTER TABLE {_hive_table_name(t)} CHANGE COLUMN "
+            f"{hive_text(Node('Column', name=column))} {definition}")
+    if t._partitioned_by:
+        hive += " CASCADE"
+    from .project import write_column_changed  # project.py imports this file
+
+    about = [*_change_notes(t, call, column, new_name, new_type),
+             *write_column_changed(t, column, new_name, new_type, call)]
+    return _admin_statement(call, about, table_node(t._name), hive)
+
+
+def _check_column_to_change(t: Table, column: object, call: str) -> None:
+    """Refuse a column change_column can't change: one the table hasn't got, a partition
+    column, or one whose type the Table reference doesn't give."""
+    if column not in t._columns:
+        refuse(
+            what=f"{call}: {t._name} has no column {column}.",
+            why="It changes a column the table has, as its Table reference lists them.",
+            fix=f"Name one of its columns: {in_words(list(t._columns))}.",
+            error=ValueError,
+        )
+    if column in t._partitioned_by:
+        refuse(
+            what=f"{call}: {column} is one of {t._name}'s partition columns.",
+            why="Each Partition is a folder named for its partition columns' values, such as "
+            "dt=2026-09-24, so Hive can't rename or retype one in place.",
+            fix="Create a new table with the column as you want it, copy the rows into it, and "
+            f"drop this one with admin.drop_table({t._alias}).",
+            error=ValueError,
+        )
+    if t._columns[column] is None:
+        refuse(
+            what=f"{call}: {column} has no type in the Table reference: its line says None.",
+            why="CHANGE COLUMN writes the column's type, and whether Hive takes a new type "
+            "depends on the old one.",
+            fix=f"Give it the type DESCRIBE {_hive_table_name(t)} shows for it first, such as "
+            f'{python_literal(column)}: "bigint".',
+            error=ValueError,
+        )
+
+
+def _check_new_name(t: Table, column: str, name: object, column_type: object,
+                    call: str) -> None:
+    """Refuse change_column's name= and type= where it was given neither, or where name= isn't
+    a column's name or is another column's."""
+    if name is None and column_type is None:
+        refuse(
+            what=f"{call} was given neither name= nor type=.",
+            why="It renames the column, changes its type, or both.",
+            fix='Give name="..." for its new name, type="..." for its new type, or both.',
+            error=ValueError,
+        )
+    new_name = column if name is None else name
+    if not isinstance(new_name, str) or not re.fullmatch(r"[a-z_][a-z0-9_]*", new_name):
+        refuse(
+            what=f"{call}: {new_name!r} isn't a column's name.",
+            why="Hive keeps a column's name in small letters, digits and _.",
+            fix='Write it like "run_count".',
+            error=ValueError,
+        )
+    if new_name != column and new_name in t._columns:
+        refuse(
+            what=f"{call}: {t._name} has a column {new_name} already.",
+            why="Two columns of a table can't share a name.",
+            fix="Give it a name no other column has.",
+            error=ValueError,
+        )
+
+
+def _check_new_type(t: Table, column: str, new_name: str, new_type: str, call: str) -> None:
+    """Refuse change_column's change where it would change nothing, or where Hive 3 refuses
+    the new type by default."""
+    old_type = t._columns[column]
+    if new_name == column and hive_type_name(new_type) == hive_type_name(old_type):
+        refuse(
+            what=f"{call} would change nothing: {column} is {old_type} already.",
+            why="It renames the column, changes its type, or both.",
+            fix="Give the new name or the new type.",
+            error=ValueError,
+        )
+    if not is_type_change_allowed(old_type, new_type):
+        _refuse_type_change(t, column, old_type, new_type, call)
+
+
+def _refuse_type_change(t: Table, column: str, old_type: str, new_type: str,
+                        call: str) -> NoReturn:
+    """Refuse a type Hive 3 refuses by default for a column of `old_type`."""
+    refuse(
+        what=f"{call}: {column} is {old_type}, and Hive 3 refuses to make it {new_type}.",
+        why="With hive.metastore.disallow.incompatible.col.type.changes true, as Hive 3 sets "
+        "it, a column's type changes only to one that holds every value of the old one: a "
+        "wider number, or text. The files already written hold the old type's values.",
+        fix=f"Give its Table reference purge=True and send admin.set_properties({t._alias}), "
+        f"or its old files come back; drop it with admin.drop_table({t._alias}); give its "
+        f"Table reference the new type; create it again with create_table({t._alias}); and "
+        "write its rows again. "
+        "If your warehouse sets that setting false, write the ALTER TABLE yourself and send "
+        'it as unchecked_hive("..."), which checks nothing in it.',
+        error=ValueError,
+    )
+
+
+def _change_notes(t: Table, call: str, column: str, new_name: str, new_type: str
+                  ) -> list[str]:
+    """What show_hive prints before change_column's Hive: what changes, what the rows read
+    then, and what can't be undone."""
+    old_type = t._columns[column]
+    changes = []
+    if new_name != column:
+        changes.append(f"renames the column {column} of {t._name} to {new_name}")
+    if hive_type_name(new_type) != hive_type_name(old_type):
+        changes.append(f"makes the type of {column} {new_type}, from {old_type}")
+    about = [f"{call} {' and '.join(changes)}. No file is written: Hive changes the table's "
+             "definition alone."]
+    if new_name != column:
+        about.append("A file stored as ORC or Parquet names its columns inside it, so the "
+                     f"rows written before may read NULL in {new_name}, by how your warehouse "
+                     "matches a file's columns: check them after, and write them again if "
+                     "they do.")
+    if t._partitioned_by:
+        about.append("CASCADE changes it in each Partition already in the table too, so each "
+                     "reads it as the table does.")
+    if new_name != column:
+        about.append(f"A new name can be undone: change {new_name} back the same way.")
+    if hive_type_name(new_type) != hive_type_name(old_type):
+        about.append("A new type can't be undone: Hive 3 refuses to make it the old one again.")
+    about += [f"Check first: DESCRIBE {_hive_table_name(t)} lists the table's columns and "
+              "their types now."]
+    return about
+
+
+# --- Setting a location -----------------------------------------------------------------------
+
+
+def set_location(t: Table) -> Statement:
+    """Point a Saved table with no Partitions at the folder its Table reference names.
+
+    >>> from sqlglot_composer import admin
+    >>> job_teams = Table("mart.job_teams", columns={"job_id": "bigint", "team": "string"},
+    ...     location="/data/your_team/mart.db/job_teams")
+    >>> print(to_hive(admin.set_location(job_teams)))
+    ALTER TABLE mart.job_teams SET LOCATION '/data/your_team/mart.db/job_teams'
+
+    The table reads its files from its Table reference's location= from then on. No file
+    moves: the files in its old folder stay there, and it reads none of them; it reads the
+    rows of the files in its new folder, none if there are none. So copy the files there
+    first, or write the table again after. To put it back, give location= its old folder,
+    and send this again.
+
+    It refuses a table with partitioned_by=: each Partition keeps the folder it was added
+    at, so the table would go on reading its old Partitions where they are.
+    admin.move_to_own_folder(t, query=query) moves such a table, copying its rows. It refuses
+    a table that isn't one of your Saved tables, too.
+    """
+    t = need_saved_table(t, "admin.set_location(...)")
+    if t._partitioned_by:
+        refuse(
+            what=f"admin.set_location(...) was given {t._name}, which has Partitions: its "
+            "Table reference has partitioned_by=.",
+            why="SET LOCATION changes the table's own folder alone. Each Partition keeps the "
+            "folder it was added at, so the table would read its old Partitions where they "
+            "are, and only new ones in its new folder.",
+            fix=f"Move it with admin.move_to_own_folder({t._alias}, query=query), which "
+            "copies its rows into a table at its own folder, then drops the old one.",
+            error=ValueError,
+        )
+    call = f"admin.set_location({t._name})"
+    table = _hive_table_name(t)
+    hive = f"ALTER TABLE {table} SET LOCATION {_hive_string(t._location)}"
+    about = [f"{call} makes {t._name} read its files from {t._location} from now on, the "
+             "folder its Table reference's location= names.",
+             "No file moves: the files in its old folder stay there, and it reads none of "
+             "them. It reads the files in its new folder, none if there are none: copy them "
+             "there first, or write the table again after.",
+             "Can be undone: give location= its old folder again, and send this again.",
+             f"Check first: DESCRIBE FORMATTED {table} shows its folder now, under Location."]
+    return _admin_statement(call, about, table_node(t._name), hive)
+
+
+# --- Adding Partitions ------------------------------------------------------------------------
+
+# The characters Hive writes as %XX in a Partition's folder name, as dt=2026%2F09%2F24 for the
+# value 2026/09/24 (FileUtils.escapePathName).
+_ESCAPED_IN_A_FOLDER = frozenset('"#%\'*/:=?\\\x7f{[]^') | {chr(code) for code in range(1, 32)}
+
+
+def add_partitions(t: Table, *, where: Condition | list[Condition],
+                   location: str | None = None) -> Statement:
+    """Add Partitions to a Saved table's list, each at its own folder, writing no file.
+
+    >>> from sqlglot_composer import admin
+    >>> daily_runs = Table("mart.daily_runs", partitioned_by=["dt"],
+    ...     columns={"job_id": "bigint", "runs": "bigint", "dt": "string"},
+    ...     location="/data/your_team/mart.db/daily_runs")
+    >>> print(to_hive(admin.add_partitions(daily_runs,
+    ...     where=is_in(daily_runs.dt, ["2026-09-24", "2026-09-25"]))))
+    ALTER TABLE mart.daily_runs ADD IF NOT EXISTS
+      PARTITION(dt = '2026-09-24') LOCATION '/data/your_team/mart.db/daily_runs/dt=2026-09-24'
+      PARTITION(dt = '2026-09-25') LOCATION '/data/your_team/mart.db/daily_runs/dt=2026-09-25'
+
+    The warehouse keeps a list of each table's Partitions and reads only the folders on it.
+    This adds the Partitions `where` names, each at the folder a write would put it in, inside
+    the table's own, unless location= gives its folder. It writes and moves no file: the
+    table reads the files already in each folder, none if it is empty. IF NOT EXISTS leaves a
+    Partition already on the list as it is. repair_partitions(t) adds every folder it finds
+    in the table's folder at once; this adds only those you name, at any folder.
+
+    `where` names each Partition by its value, as WHERE(...) picks rows: a condition, or a
+    list of conditions that must all hold, each giving every partition column a value, with
+    equals, or several, with is_in, all_of(...) of them; each mix of values is one Partition.
+    location= is one folder, so it takes one Partition. It refuses any other condition, a
+    column named twice or not at all, a column that isn't one of the table's partition
+    columns, a table with no partitioned_by=, and one that isn't one of your Saved tables.
+    """
+    t = need_saved_table(t, "admin.add_partitions(...)")
+    _check_has_partitions(t, "add_partitions")
+    conditions = _checked_conditions(t, where, "add_partitions")
+    call = f"admin.add_partitions({t._name}, where={python_text(where)}"
+    if location is not None:
+        call += f", location={python_literal(location)}"
+    call += ")"
+    values = _values_added(t, conditions, call)
+    partitions = list(itertools.product(*[values[column] for column in t._partitioned_by]))
+    _check_location_given(location, len(partitions), call)
+    lines, names = [], []
+    for partition in partitions:
+        pairs = list(zip(t._partitioned_by, partition, strict=True))
+        spec = Node("Partition", expressions=[
+            Node("EQ", this=Node("Column", name=column), expression=value.copy())
+            for column, value in pairs])
+        folder = "/".join(f"{column}={_folder_value(value)}" for column, value in pairs)
+        folder_location = location
+        if folder_location is None:
+            folder_location = t._location.rstrip("/") + "/" + folder
+        lines.append(f"  {hive_text(spec)} LOCATION {_hive_string(folder_location)}")
+        names.append(folder)
+    hive = f"ALTER TABLE {_hive_table_name(t)} ADD IF NOT EXISTS\n" + "\n".join(lines)
+    about = _added_notes(t, call, names, location)
+    return _admin_statement(call, about, table_node(t._name), hive)
+
+
+def _values_added(t: Table, conditions: list[Condition], call: str) -> dict[str, list[Node]]:
+    """Each partition column of `t` with the values add_partitions' where= gives it, refused
+    where a column is given twice or not at all."""
+    values: dict[str, list[Node]] = {}
+    for condition in conditions:
+        for column, given in _values_named(t, condition._tree, call):
+            if column in values:
+                refuse(
+                    what=f"{call}: where= gives {column} twice.",
+                    why="ADD PARTITION names each Partition by one value of each partition "
+                    "column.",
+                    fix=f"Give {column} once: its several values in one is_in(...).",
+                    error=ValueError,
+                )
+            values[column] = given
+    for column in t._partitioned_by:
+        if column not in values:
+            refuse(
+                what=f"{call}: where= gives no value for {column}.",
+                why="ADD PARTITION names a whole Partition: a value of each partition column, "
+                f"{in_words(t._partitioned_by)}.",
+                fix=f'Add equals({t._alias}.{column}, "...") to where=, in a list.',
+                error=ValueError,
+            )
+    return values
+
+
+def _values_named(t: Table, tree: Node, call: str) -> list[tuple[str, list[Node]]]:
+    """Each partition column a condition's tree gives values, with them: equals gives one,
+    is_in several, all_of(...) its parts'; refused where ADD PARTITION can't take it."""
+    tree = tree.unnest()
+    if tree.kind == "And":
+        named = []
+        for side in tree.flatten():
+            named += _values_named(t, side, call)
+        return named
+    if tree.kind in ("EQ", "In"):
+        column = _partition_compared(t, tree.parts["this"], call, _ADD_CLAUSE)
+        if tree.kind == "In":
+            given = tree.parts["expressions"]
+        else:
+            given = [tree.parts["expression"]]
+        values = [_value_compared(t, value, column, call, _ADD_CLAUSE) for value in given]
+        _check_no_empty_value(values, column, call)
+        return [(column, values)]
+    first = t._partitioned_by[0]
+    refuse(
+        what=f"{call}: where= holds {readable(tree)}, which ADD PARTITION can't take.",
+        why="ADD PARTITION names each Partition by its value: one value of each partition "
+        "column, as equals(...) gives, or several, as is_in(...) gives, never a range.",
+        fix=f'Name the Partitions to add with equals or is_in, such as equals({t._alias}.'
+        f'{first}, "2026-09-24").',
+        error=ValueError,
+    )
+
+
+def _check_location_given(location: object, count: int, call: str) -> None:
+    """Refuse a location= that isn't a folder's path, or one given for several Partitions."""
+    if location is None:
+        return
+    if not isinstance(location, str) or not location.strip():
+        refuse(
+            what=f"{call}: location= is {location!r}, which isn't a folder.",
+            why="location= is the folder of the Partition it adds.",
+            fix='Give its path, such as location="/data/landed/2026-09-24", or leave it out '
+            "for its own folder inside the table's.",
+            error=ValueError,
+        )
+    if count > 1:
+        refuse(
+            what=f"{call}: location= is one folder, for one Partition, but where= names "
+            f"{count}.",
+            why="Two Partitions in one folder would each read the other's files.",
+            fix="Add each with a Statement of its own, each with its folder; or leave "
+            "location= out, for each its own folder inside the table's.",
+            error=ValueError,
+        )
+
+
+def _check_no_empty_value(values: list[Node], column: str, call: str) -> None:
+    """Refuse an empty value for a Partition to add, which Hive refuses in a Partition's
+    spec."""
+    if any(value.kind == "Literal" and not str(value.parts["this"]) for value in values):
+        refuse(
+            what=f'{call}: {column} is given the empty value "".',
+            why="Hive refuses a Partition whose value is empty: a write puts rows with no "
+            f"value in a partition column in the Partition {column}={ROWS_WITH_NO_VALUE}.",
+            fix=f"Give {column} a value that isn't empty.",
+            error=ValueError,
+        )
+
+
+def _folder_value(value: Node) -> str:
+    """A Partition's value as its folder's name writes it: its characters Hive escapes as
+    %XX, as Hive does."""
+    text = str(value.parts["this"])
+    if value.kind == "Boolean":
+        text = text.lower()
+    return "".join(f"%{ord(character):02X}" if character in _ESCAPED_IN_A_FOLDER
+                   else character for character in text)
+
+
+def _added_notes(t: Table, call: str, names: list[str], location: str | None) -> list[str]:
+    """What show_hive prints before add_partitions' Hive."""
+    partitions = singular_or_plural(len(names), "the Partition", "the Partitions")
+    them = singular_or_plural(len(names), "it", "them")
+    about = [f"{call} adds {partitions} {in_words(names)} to {t._name}: the warehouse lists "
+             f"{them}, and reads the files in its folder, none if it is empty."]
+    if location is not None:
+        about.append(f"Its folder is {location}, which location= gives, in place of its own "
+                     f"inside the table's folder, {t._location}.")
+    else:
+        about.append(f"Each is at its own folder inside the table's, {t._location}, where a "
+                     "write would put it.")
+    about += ["No file is written or moved, and a Partition already listed stays as it is.",
+              "Can be undone: admin.drop_partitions(t, where=...) takes it off the list again; "
+              f"with {PURGE} true in the table, that deletes the files in its folder too.",
+              f"Check first: SHOW PARTITIONS {_hive_table_name(t)} lists the Partitions it "
+              "has now."]
+    return about
+
+
+# --- Renaming a table, for project.rename_table -----------------------------------------------
+
+
+def rename_statement(t: Table, new: str, call: str, about: list[str]) -> Statement:
+    """The Admin statement project.rename_table gives back, once the table's files are renamed:
+    ALTER TABLE ... RENAME TO `new`, logged as `call`, show_hive printing `about` first."""
+    hive = f"ALTER TABLE {_hive_table_name(t)} RENAME TO {hive_text(table_node(new))}"
     return _admin_statement(call, about, table_node(t._name), hive)
 
 
@@ -906,4 +1363,5 @@ def _rename_step(t: Table, copy_of: Table) -> Statement:
 
 
 __all__ = ["drop_table", "drop_partitions", "add_columns", "set_properties",
-           "move_to_own_folder", "check_the_copy"]
+           "move_to_own_folder", "check_the_copy", "change_column", "set_location",
+           "add_partitions"]

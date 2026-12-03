@@ -101,9 +101,10 @@ PUBLIC_NAMES = [
 # ticket 04: drop_table moved here from the names above. Toolbox 7.0, ticket 03: tables have no
 # days, so drop_partitions replaced drop_days and by_day left the names above. Toolbox 7.0,
 # ticket 09, 7.1: check_the_copy compares a move's copy through query, then gives its last
-# steps.
+# steps. Toolbox 8.11, ticket 04: the ALTERs that had no Admin statement.
 ADMIN_NAMES = ["drop_table", "drop_partitions", "add_columns", "set_properties",
-               "move_to_own_folder", "check_the_copy"]
+               "move_to_own_folder", "check_the_copy", "change_column", "set_location",
+               "add_partitions"]
 # The project module's names, `from sqlglot_composer import project`, as decided in Toolbox
 # 6.0's ticket 06. Toolbox 7.0, ticket 06: new_block and remove_block, for Building blocks.
 PROJECT_NAMES = ["start", "new_table", "remove_table", "new_block", "remove_block",
@@ -143,7 +144,9 @@ PROJECT_NAMES = ["start", "new_table", "remove_table", "new_block", "remove_bloc
                  "export_lineage_difference",
                  # Toolbox 8.10, ticket 05: each History table's past rows, its Seed, loaded
                  # once before its first write (listed here by ticket 06).
-                 "seed_tables"]
+                 "seed_tables",
+                 # Toolbox 8.11, ticket 04: a Saved table renamed, its files then its ALTER.
+                 "rename_table"]
 
 
 FOLDER = ROOT / toolbox_registry.FOLDER

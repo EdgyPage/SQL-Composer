@@ -566,14 +566,23 @@ def _what_it_does(text: str) -> str:
     return SAID.sub(blank, text).upper()
 
 
-# The admin function that does each job, as the note writes its call, and what the text that
-# does it by hand starts with, after ALTER TABLE <name>.
+# The admin function, or the Project action, that does each job, as the note writes its call,
+# and what the text that does it by hand holds after ALTER TABLE <name>. Renaming a Partition,
+# RENAME TO PARTITION, has none (Toolbox 8.11, ticket 04).
 _ALTERED_BY = (
     (r"\bDROP\s+(IF\s+EXISTS\s+)?PARTITION\b", "admin.drop_partitions(t, where=...)"),
+    (r"\bADD\s+(IF\s+NOT\s+EXISTS\s+)?PARTITION\b",
+     "admin.add_partitions(t, where=..., location=...)"),
     (r"\bADD\s+COLUMNS\b", "admin.add_columns(t, query=...)"),
+    (r"\bCHANGE\b", "admin.change_column(t, column, name=..., type=...)"),
     (r"\bSET\s+TBLPROPERTIES\b", "admin.set_properties(t)"),
-    (r"\bSET\s+LOCATION\b", "admin.move_to_own_folder(t, query=...)"),
+    (r"\bSET\s+LOCATION\b", "admin.set_location(t)"),
+    (r"\bRENAME\s+TO\s+(?!PARTITION\b)", 'project.rename_table("db.old", "db.new")'),
 )
+
+
+# An ALTER of one Partition's own folder or column, which no admin function does.
+_A_PARTITIONS_OWN = r"\bPARTITION\s*\(.*\b(SET\s+LOCATION|CHANGE)\b"
 
 
 def _note_a_change(text: str) -> None:
@@ -616,8 +625,10 @@ def _change_note(does: str) -> str | None:
 
 
 def _admin_call_altering(does: str) -> str | None:
-    """The admin function's call that does the ALTER TABLE job of `does`, None where no admin
-    function does it."""
+    """The call of the admin function, or of project.rename_table, that does the ALTER TABLE
+    job of `does`, None where none does it."""
+    if re.search(_A_PARTITIONS_OWN, does):
+        return None
     for pattern, call in _ALTERED_BY:
         if re.search(pattern, does):
             return call

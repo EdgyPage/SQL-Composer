@@ -119,12 +119,15 @@ _Avoid_: manifest, inventory, index
 
 **Project action**:
 A one-time change to a Project's files - starting a Project, creating or removing a Table
-folder, a Building block or a Scheduled run, adding Table references, upgrading the Project, converting Hive,
+folder, a Building block or a Scheduled run, adding Table references, renaming a Saved table,
+upgrading the Project, converting Hive,
 comparing a Conversion's tables, promoting tables and archiving a Conversion folder - run from
 the admin folder or a Workflow's notebook, and recorded in the Admin log. One that takes a name
 takes a list of names too, each done in turn. Where an Admin statement changes the warehouse, a
 Project action changes only files. The user makes only the Project's folder and the copy of the
-Toolbox in it; a Project action makes every other file, for the user to fill in.
+Toolbox in it; a Project action makes every other file, for the user to fill in. Renaming a
+Saved table is the one that gives back an Admin statement too: it renames the files, then the
+user sends the ALTER TABLE ... RENAME TO it gives.
 _Avoid_: admin statement, migration, setup step
 
 **Workflow**:
@@ -508,10 +511,14 @@ _Avoid_: transform, pandas step, UDF
 
 **Admin statement**:
 A Statement from the Toolbox's admin module that changes a Saved table's definition or deletes its
-data, such as dropping a table or some of its Partitions, adding columns, setting its properties or moving
+data, such as dropping a table or some of its Partitions, adding columns, renaming a column or
+changing its type, setting its properties or its location, adding Partitions or moving
 it to a folder of its own. It runs like any Statement, shows what it will change and what can't
 be undone before its Hive, and is refused for any table that isn't one of the user's Saved
-tables. The admin module is imported by name, apart from the everyday names.
+tables, the refusal naming `unchecked_hive` as the way to send the change anyway. Renaming a
+column or changing its type writes the column's line in its Table reference too, in a Project,
+when the Statement is made. The admin module is imported by name, apart from the everyday
+names.
 _Avoid_: one-time action, migration, maintenance
 
 **Admin log**:

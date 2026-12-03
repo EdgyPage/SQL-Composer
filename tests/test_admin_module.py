@@ -77,7 +77,9 @@ def test_admin_is_imported_by_name_and_the_star_import_leaves_it_out() -> None:
     assert "drop_table" not in sqlglot_composer.__all__
     assert not hasattr(sqlglot_composer, "drop_table")
     assert admin.__all__ == ["drop_table", "drop_partitions", "add_columns", "set_properties",
-                             "move_to_own_folder", "check_the_copy"]
+                             "move_to_own_folder", "check_the_copy",
+                             # Toolbox 8.11, ticket 04: the ALTERs that had none.
+                             "change_column", "set_location", "add_partitions"]
 
 
 def test_drop_days_is_gone() -> None:
@@ -96,6 +98,10 @@ def _refusing(call: str) -> Callable[[object], Statement | list[Statement]]:
         "set_properties": lambda t: admin.set_properties(t),
         "move_to_own_folder": lambda t: admin.move_to_own_folder(t, query=at_work(saved())),
         "check_the_copy": lambda t: admin.check_the_copy(t, query=at_work(saved())),
+        "change_column": lambda t: admin.change_column(t, "runs", name="run_count"),
+        "set_location": lambda t: admin.set_location(t),
+        "add_partitions": lambda t: admin.add_partitions(
+            t, where=equals(job_runs.dt, "2025-01-01")),
     }[call]
 
 
