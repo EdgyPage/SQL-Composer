@@ -224,6 +224,13 @@ they merge one after the other.
   file with its register and remove calls, each Conversion folder no row lists, and each
   fresh copy; and, the user's decision, convert (and finishing a batch) moves the old
   fresh/ to admin/removed/ first.
+- [06 A fresh start](issues/06-a-fresh-start.md): `remove_table` takes the Table reference
+  and `remove_conversion` every Table folder and Table reference its batch made, and those
+  convert added (now in written.json's `references_added`), each kept and named while
+  something outside reads it, a list of names order-free; each removed table created in dev
+  gets its `admin.drop_table` Hive printed, never prod's; every remover takes the name out of
+  each Workflow notebook's names and decisions cells, so `check()` names nothing removed;
+  remove.ipynb's new text waits on ticket 10's step (`AWAITING_ITS_STEP`).
 
 ## Out of scope
 

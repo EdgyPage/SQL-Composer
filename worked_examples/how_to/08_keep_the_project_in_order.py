@@ -367,19 +367,17 @@ admin/templates/saved_table.py.
 Wrote references/mart__job_minutes.py: project.reference_from_logic writes it.
 
 `project.remove_table`, from admin/remove.ipynb, moves the Table folder, whole, into
-admin/removed/, named by the time, and marks its registry row removed.
-`project.remove_reference` then archives its Table reference the same way:
+admin/removed/, named by the time, then its Table reference the same way, and marks their
+registry rows removed:
 
 >>> project.remove_table("mart.job_minutes")  # the time it ran, as yyyymmdd-hhmmss
 Moved tables/mart__job_minutes/ to admin/removed/...-mart__job_minutes/.
->>> project.remove_reference("mart.job_minutes")
 Moved references/mart__job_minutes.py to admin/removed/...-mart__job_minutes.py.
 
-`project.remove_block` archives a Building block the same way, from admin/remove.ipynb. Each
-refuses while something still needs what it archives: `project.remove_reference` while the
-table has a Table folder, whose notebook imports it, and `project.remove_block` while a Table
-notebook or another Building block imports the block, naming each. So archive the Table folder
-first, then its Table reference, as here.
+It keeps the Table reference, naming what reads it, while another table's logic or a Building
+block still does. `project.remove_block` archives a Building block the same way, from
+admin/remove.ipynb, and refuses while a Table notebook or another Building block imports it,
+naming each.
 
 Done when both are moved to admin/removed/. Then step 11.
 
@@ -436,6 +434,8 @@ Registered, but not there. Put each back, or mark it removed with the call besid
   tables/mart__alerts_per_severity/: project.remove_table("mart.alerts_per_severity")
 >>> project.remove_table("mart.alerts_per_severity")
 tables/mart__alerts_per_severity/ wasn't there, so only its registry row is marked removed.
+Moved references/mart__alerts_per_severity.py to admin/removed/...-mart__alerts_per_severity.py.
+Removed references/mart.py, since no Table reference left names the Database mart.
 
 Archive with `project.remove_table` instead of deleting by hand: it keeps the notebook and its
 Lineage in admin/removed/, where you can find them again.

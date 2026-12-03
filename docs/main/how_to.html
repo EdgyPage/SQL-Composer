@@ -6693,9 +6693,10 @@ job_minutes = Table(
 #     &lt;alias&gt; = equals(job_minutes.&lt;column&gt;, &lt;value&gt;)</pre>
 <p class="note">It writes <code>admin/registry.csv</code> too.</p>
 <p class="note">It writes <code>tables/mart__job_minutes/mart__job_minutes.ipynb</code> too.</p>
-<p><code>project.remove_table</code>, from admin/remove.ipynb, moves the Table folder, whole, into admin/removed/, named by the time, and marks its registry row removed. <code>project.remove_reference</code> then archives its Table reference the same way:</p>
+<p><code>project.remove_table</code>, from admin/remove.ipynb, moves the Table folder, whole, into admin/removed/, named by the time, then its Table reference the same way, and marks their registry rows removed:</p>
 <pre class="python">project.remove_table(&quot;mart.job_minutes&quot;)  # the time it ran, as yyyymmdd-hhmmss</pre>
-<p class="label">Python shows</p><pre class="output">Moved tables/mart__job_minutes/ to admin/removed/20260925-090000-mart__job_minutes/.</pre>
+<p class="label">Python shows</p><pre class="output">Moved tables/mart__job_minutes/ to admin/removed/20260925-090000-mart__job_minutes/.
+Moved references/mart__job_minutes.py to admin/removed/20260925-090000-mart__job_minutes.py.</pre>
 <p class="label">It writes admin/admin_log.md</p>
 <pre class="file"># Admin log
 
@@ -6751,82 +6752,13 @@ Each Admin statement, Unchecked statement, Statement holding an Unchecked expres
 
 - Call: `project.remove_table(&quot;mart.job_minutes&quot;)`
 - Tables named: mart.job_minutes
-- Files: moved tables/mart__job_minutes/ to admin/removed/20260925-090000-mart__job_minutes/
-- Script: a notebook, at commit 1a2b3c4
-- Result: worked</pre>
-<p class="note">It writes <code>admin/registry.csv</code> too.</p>
-<p class="note">It writes <code>admin/removed/20260925-090000-mart__job_minutes/mart__job_minutes.ipynb</code> too.</p>
-<pre class="python">project.remove_reference(&quot;mart.job_minutes&quot;)</pre>
-<p class="label">Python shows</p><pre class="output">Moved references/mart__job_minutes.py to admin/removed/20260925-090000-mart__job_minutes.py.</pre>
-<p class="label">It writes admin/admin_log.md</p>
-<pre class="file"># Admin log
-
-Each Admin statement, Unchecked statement, Statement holding an Unchecked expression or Unchecked derived table, and Project action the Toolbox has run, oldest first. The Toolbox only ever adds to this file. Its Unchecked statements, expressions and derived tables are the list of what the Toolbox should learn to write next.
-
-## 2026-09-25 09:00:00, Project action
-
-- Call: `project.start()`
-- Files: created admin/, references/, building_blocks/, tables/, scheduled_runs/, warehouse.py
-- Script: a notebook, at commit 1a2b3c4
-- Result: worked
-
-## 2026-09-25 09:00:00, Project action
-
-- Call: `project.add_references([&quot;ops.jobs&quot;, &quot;ops.job_runs&quot;, &quot;ops.run_alerts&quot;], query=...)`
-- Tables named: ops.jobs, ops.job_runs, ops.run_alerts
-- Files: created references/ops__jobs.py; created references/ops__job_runs.py; created references/ops__run_alerts.py; wrote references/ops.py
-- Script: a notebook, at commit 1a2b3c4
-- Result: worked
-
-## 2026-09-25 09:00:00, Project action
-
-- Call: `project.new_block(&quot;runs_per_job&quot;)`
-- Files: created building_blocks/runs_per_job.py
-- Script: a notebook, at commit 1a2b3c4
-- Result: worked
-
-## 2026-09-25 09:00:00, Project action
-
-- Call: `project.new_table(&quot;mart.alerts_per_severity&quot;)`
-- Tables named: mart.alerts_per_severity
-- Files: created tables/mart__alerts_per_severity/ (mart__alerts_per_severity.ipynb, lineage/); created references/mart__alerts_per_severity.py
-- Script: a notebook, at commit 1a2b3c4
-- Result: worked
-
-## 2026-09-25 09:00:00, Project action
-
-- Call: `project.register(&quot;ops.scheduler_runs&quot;)`
-- Tables named: ops.scheduler_runs
-- Files: registered references/ops__scheduler_runs.py; wrote references/mart.py; wrote references/ops.py
-- Script: a notebook, at commit 1a2b3c4
-- Result: worked
-
-## 2026-09-25 09:00:00, Project action
-
-- Call: `project.new_table(&quot;mart.job_minutes&quot;)`
-- Tables named: mart.job_minutes
-- Files: created tables/mart__job_minutes/ (mart__job_minutes.ipynb, lineage/); created references/mart__job_minutes.py
-- Script: a notebook, at commit 1a2b3c4
-- Result: worked
-
-## 2026-09-25 09:00:00, Project action
-
-- Call: `project.remove_table(&quot;mart.job_minutes&quot;)`
-- Tables named: mart.job_minutes
-- Files: moved tables/mart__job_minutes/ to admin/removed/20260925-090000-mart__job_minutes/
-- Script: a notebook, at commit 1a2b3c4
-- Result: worked
-
-## 2026-09-25 09:00:00, Project action
-
-- Call: `project.remove_reference(&quot;mart.job_minutes&quot;)`
-- Tables named: mart.job_minutes
-- Files: moved references/mart__job_minutes.py to admin/removed/20260925-090000-mart__job_minutes.py
+- Files: moved tables/mart__job_minutes/ to admin/removed/20260925-090000-mart__job_minutes/; moved references/mart__job_minutes.py to admin/removed/20260925-090000-mart__job_minutes.py
 - Script: a notebook, at commit 1a2b3c4
 - Result: worked</pre>
 <p class="note">It writes <code>admin/removed/20260925-090000-mart__job_minutes.py</code> too, line for line the same as <code>references/mart__job_minutes.py</code> above.</p>
 <p class="note">It writes <code>admin/registry.csv</code> too.</p>
-<p><code>project.remove_block</code> archives a Building block the same way, from admin/remove.ipynb. Each refuses while something still needs what it archives: <code>project.remove_reference</code> while the table has a Table folder, whose notebook imports it, and <code>project.remove_block</code> while a Table notebook or another Building block imports the block, naming each. So archive the Table folder first, then its Table reference, as here.</p>
+<p class="note">It writes <code>admin/removed/20260925-090000-mart__job_minutes/mart__job_minutes.ipynb</code> too.</p>
+<p>It keeps the Table reference, naming what reads it, while another table&#x27;s logic or a Building block still does. <code>project.remove_block</code> archives a Building block the same way, from admin/remove.ipynb, and refuses while a Table notebook or another Building block imports it, naming each.</p>
 <p>Done when both are moved to admin/removed/. Then step 11.</p>
 <h5>11. Drop a table you created, with an Admin statement</h5>
 <p>Goal: a table you created gone from the warehouse, once you mean it. Nothing is deleted, and nothing in the warehouse changes: a table you created stays there until you drop it with an Admin statement, a Statement that changes one of your Saved tables in the warehouse, such as dropping it. The admin module makes them; import it by name, since the star import leaves it out:</p>
@@ -6855,7 +6787,9 @@ project.check()</pre>
 <p class="label">Python shows</p><pre class="output">Registered, but not there. Put each back, or mark it removed with the call beside it:
   tables/mart__alerts_per_severity/: project.remove_table(&quot;mart.alerts_per_severity&quot;)</pre>
 <pre class="python">project.remove_table(&quot;mart.alerts_per_severity&quot;)</pre>
-<p class="label">Python shows</p><pre class="output">tables/mart__alerts_per_severity/ wasn&#x27;t there, so only its registry row is marked removed.</pre>
+<p class="label">Python shows</p><pre class="output">tables/mart__alerts_per_severity/ wasn&#x27;t there, so only its registry row is marked removed.
+Moved references/mart__alerts_per_severity.py to admin/removed/20260925-090000-mart__alerts_per_severity.py.
+Removed references/mart.py, since no Table reference left names the Database mart.</pre>
 <p class="label">It writes admin/admin_log.md</p>
 <pre class="file"># Admin log
 
@@ -6911,15 +6845,7 @@ Each Admin statement, Unchecked statement, Statement holding an Unchecked expres
 
 - Call: `project.remove_table(&quot;mart.job_minutes&quot;)`
 - Tables named: mart.job_minutes
-- Files: moved tables/mart__job_minutes/ to admin/removed/20260925-090000-mart__job_minutes/
-- Script: a notebook, at commit 1a2b3c4
-- Result: worked
-
-## 2026-09-25 09:00:00, Project action
-
-- Call: `project.remove_reference(&quot;mart.job_minutes&quot;)`
-- Tables named: mart.job_minutes
-- Files: moved references/mart__job_minutes.py to admin/removed/20260925-090000-mart__job_minutes.py
+- Files: moved tables/mart__job_minutes/ to admin/removed/20260925-090000-mart__job_minutes/; moved references/mart__job_minutes.py to admin/removed/20260925-090000-mart__job_minutes.py
 - Script: a notebook, at commit 1a2b3c4
 - Result: worked
 
@@ -6927,10 +6853,10 @@ Each Admin statement, Unchecked statement, Statement holding an Unchecked expres
 
 - Call: `project.remove_table(&quot;mart.alerts_per_severity&quot;)`
 - Tables named: mart.alerts_per_severity
-- Files: tables/mart__alerts_per_severity/ wasn&#x27;t there: marked its registry row removed
+- Files: tables/mart__alerts_per_severity/ wasn&#x27;t there: marked its registry row removed; moved references/mart__alerts_per_severity.py to admin/removed/20260925-090000-mart__alerts_per_severity.py; removed references/mart.py
 - Script: a notebook, at commit 1a2b3c4
 - Result: worked</pre>
-<p class="note">It writes <code>admin/lineage/lineage_state.csv</code> too.</p>
+<p class="note">It writes <code>admin/removed/20260925-090000-mart__alerts_per_severity.py</code> too, line for line the same as <code>references/mart__alerts_per_severity.py</code> above.</p>
 <p class="note">It writes <code>admin/registry.csv</code> too.</p>
 <p>Archive with <code>project.remove_table</code> instead of deleting by hand: it keeps the notebook and its Lineage in admin/removed/, where you can find them again.</p>
 <h5>Deleting an admin notebook by mistake</h5>
@@ -6993,15 +6919,7 @@ Each Admin statement, Unchecked statement, Statement holding an Unchecked expres
 
 - Call: `project.remove_table(&quot;mart.job_minutes&quot;)`
 - Tables named: mart.job_minutes
-- Files: moved tables/mart__job_minutes/ to admin/removed/20260925-090000-mart__job_minutes/
-- Script: a notebook, at commit 1a2b3c4
-- Result: worked
-
-## 2026-09-25 09:00:00, Project action
-
-- Call: `project.remove_reference(&quot;mart.job_minutes&quot;)`
-- Tables named: mart.job_minutes
-- Files: moved references/mart__job_minutes.py to admin/removed/20260925-090000-mart__job_minutes.py
+- Files: moved tables/mart__job_minutes/ to admin/removed/20260925-090000-mart__job_minutes/; moved references/mart__job_minutes.py to admin/removed/20260925-090000-mart__job_minutes.py
 - Script: a notebook, at commit 1a2b3c4
 - Result: worked
 
@@ -7009,7 +6927,7 @@ Each Admin statement, Unchecked statement, Statement holding an Unchecked expres
 
 - Call: `project.remove_table(&quot;mart.alerts_per_severity&quot;)`
 - Tables named: mart.alerts_per_severity
-- Files: tables/mart__alerts_per_severity/ wasn&#x27;t there: marked its registry row removed
+- Files: tables/mart__alerts_per_severity/ wasn&#x27;t there: marked its registry row removed; moved references/mart__alerts_per_severity.py to admin/removed/20260925-090000-mart__alerts_per_severity.py; removed references/mart.py
 - Script: a notebook, at commit 1a2b3c4
 - Result: worked
 
@@ -7025,7 +6943,7 @@ Each Admin statement, Unchecked statement, Statement holding an Unchecked expres
 <p>Each refresh writes the sheet again from the Table references, so a change typed into the CSV file is gone the next time. Write a description in the Table reference&#x27;s <code>descriptions={...}</code>, and an Alias below its Table(...) call, then refresh: the file is where it lives, and the sheet only shows it.</p>
 <h4>Next</h4>
 <ul><li>Start the Intermediate how-tos, from the Intermediate Example project, such as <a href="#rewrite_some_partitions">Rewrite some partitions</a>.</li><li>A History table&#x27;s past days, and the warning <code>project.check(query=query)</code> gives while one is missing: <a href="#load_a_history_tables_past_days">Load a History table&#x27;s past days</a>.</li><li>Move a Saved table that shares its folder: <a href="#move_a_saved_table_to_its_own_folder">Move a Saved table to its own folder</a>.</li><li>The gallery&#x27;s <a href="examples.html#check_table_reference"><code>check_table_reference</code></a> and <a href="examples.html#check_key"><code>check_key</code></a> entries.</li></ul>
-<p class="names">Toolbox names used: <code>check_table_reference</code>, <code>project.start</code>, <code>project.new_table</code>, <code>project.remove_table</code>, <code>project.new_block</code>, <code>project.add_references</code>, <code>project.remove_reference</code>, <code>project.register</code>, <code>project.check</code>, <code>project.refresh_reference_sheet</code></p>
+<p class="names">Toolbox names used: <code>check_table_reference</code>, <code>project.start</code>, <code>project.new_table</code>, <code>project.remove_table</code>, <code>project.new_block</code>, <code>project.add_references</code>, <code>project.register</code>, <code>project.check</code>, <code>project.refresh_reference_sheet</code></p>
 </section>
 <section class="entry" id="convert_someone_elses_hive">
 <h3>9. Convert someone else&#x27;s Hive <span class="badge getting-started">Getting started</span></h3>

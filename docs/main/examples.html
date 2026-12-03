@@ -5191,7 +5191,7 @@ fill in its &lt;...&gt; and TODO lines.</pre>
 </section>
 <section class="entry" id="project.remove_conversion">
 <h3><code>project.remove_conversion</code></h3>
-<p class="why">Archive a batch&#x27;s folder you no longer want, into admin/removed/.</p>
+<p class="why">Remove a batch you gave up, with everything it made, into admin/removed/.</p>
 <pre class="python">from sqlglot_composer import project</pre>
 <pre class="python">project.start()</pre>
 <p class="label">Python shows</p>
@@ -5207,34 +5207,37 @@ Next: at the top of each notebook, fill in connect(...) with your connection.</p
                     query=query, database=&quot;ops&quot;)</pre>
 <pre class="python">project.remove_conversion(&quot;spare&quot;)</pre>
 <p class="label">Python shows</p>
-<pre class="output">Moved admin/workflows/convert/spare/ to admin/removed/...-spare/.</pre>
-<p>It moves admin/workflows/convert/&lt;name&gt;/, the batch&#x27;s scripts and its lists, or admin/workflows/convert/finished/&lt;name&gt;/ once compare_batch has finished the batch, into admin/removed/, named by the time, and marks its registry row removed, as remove_table does a Table folder: nothing is deleted, and a finished batch&#x27;s name is free again. The Saved tables it made stay: archive each with remove_table and remove_reference. One the registry lists but that was deleted by hand, in neither folder, only has its row marked.</p>
+<pre class="output">Moved admin/workflows/convert/spare/ to admin/removed/...-spare/.
+Moved tables/mart_dev__spare/ to admin/removed/...-mart_dev__spare/.
+Moved references/mart_dev__spare.py to admin/removed/...-mart_dev__spare.py.
+Moved references/ops__job_runs.py to admin/removed/...-ops__job_runs.py, which convert
+added for spare to read.
+Removed references/mart_dev.py, since no Table reference left names the Database mart_dev.
+Removed references/ops.py, since no Table reference left names the Database ops.</pre>
+<p>A fresh start, which you can undo: it moves admin/workflows/convert/&lt;name&gt;/, the batch&#x27;s scripts and its lists, or admin/workflows/convert/finished/&lt;name&gt;/ once compare_batch has finished the batch, into admin/removed/, named by the time, and with it each Table folder and Table reference the batch made, and each Table reference convert added for a table it reads, and marks their registry rows removed. A query alone, as here, made one Saved table in your Dev Database named for the batch, mart_dev.spare. Nothing you wrote is deleted, and the batch&#x27;s name is free again; a Database module, such as references/mart_dev.py, goes once no Table reference names its Database, as it is written from them. A table something outside the batch reads, another table&#x27;s logic, a Building block or a Scheduled run, is kept, with what reads it named, and so is what it reads. One the registry lists but that was deleted by hand only has its row marked.</p>
+<p>Nothing here calls the warehouse. For each table it removes that was created in your Dev Database, as admin/sent.csv says, it prints the Hive of admin.drop_table, for you to send where you run Hive. Each name it removes, the batch&#x27;s and each table&#x27;s, is taken out of each Workflow notebook&#x27;s names cell and decisions cell, so project.check() names nothing of the batch: reload a notebook you have open, such as the convert notebook, before you save it. A batch converted before Toolbox 8.11 kept no list of the Table references convert added: archive each you don&#x27;t want with remove_reference.</p>
 <p><code>name</code> may also be a list of names, each done in turn, in one report. A name refused stops the rest, and its refusal says which were done before it, which stay done, and how to run the rest.</p>
 <p class="names">Toolbox names used: <code>project.start</code>, <code>project.convert</code></p>
 </section>
 <section class="entry" id="project.remove_reference">
 <h3><code>project.remove_reference</code></h3>
 <p class="why">Move a Table reference into admin/removed/, deleting nothing of yours.</p>
+<pre class="python">from pathlib import Path</pre>
 <pre class="python">from sqlglot_composer import project</pre>
 <pre class="python">project.start()</pre>
 <p class="label">Python shows</p>
 <pre class="output">Started a Project in the folder you&#x27;re working in: admin/, references/, building_blocks/,
 tables/, scheduled_runs/ and warehouse.py.
 Next: at the top of each notebook, fill in connect(...) with your connection.</pre>
-<pre class="python">project.new_table(&quot;mart.daily_job_runs&quot;)</pre>
+<pre class="python">_ = Path(&quot;references/ops__jobs.py&quot;).write_text(
+    &#x27;from sqlglot_composer import Table\n\n&#x27;
+    &#x27;jobs = Table(&quot;ops.jobs&quot;, columns={&quot;job_id&quot;: &quot;bigint&quot;})\n&#x27;)</pre>
+<pre class="python">project.remove_reference(&quot;ops.jobs&quot;)</pre>
 <p class="label">Python shows</p>
-<pre class="output">Made tables/mart__daily_job_runs/: mart__daily_job_runs.ipynb and lineage/, from
-admin/templates/saved_table.py.
-Wrote references/mart__daily_job_runs.py: project.reference_from_logic writes it.</pre>
-<pre class="python">project.remove_table(&quot;mart.daily_job_runs&quot;)</pre>
-<p class="label">Python shows</p>
-<pre class="output">Moved tables/mart__daily_job_runs/ to admin/removed/...-mart__daily_job_runs/.</pre>
-<pre class="python">project.remove_reference(&quot;mart.daily_job_runs&quot;)</pre>
-<p class="label">Python shows</p>
-<pre class="output">Moved references/mart__daily_job_runs.py to admin/removed/...-mart__daily_job_runs.py.</pre>
-<p>references/ops__jobs.py moves to a file named by the time, such as admin/removed/20261021-093000-ops__jobs.py, and its registry row is marked removed. Only its Database&#x27;s module, such as references/ops.py, which the Project actions write, is deleted, once no Table reference is left in that Database. It refuses while the table has a Table folder, whose notebook imports the reference: remove_table first. A Table reference the registry lists but that was deleted by hand only has its row marked.</p>
+<pre class="output">Moved references/ops__jobs.py to admin/removed/...-ops__jobs.py.</pre>
+<p>references/ops__jobs.py moves to a file named by the time, such as admin/removed/20261021-093000-ops__jobs.py, and its registry row is marked removed. Only its Database&#x27;s module, such as references/ops.py, which the Project actions write, is deleted, once no Table reference is left in that Database. It refuses while the table has a Table folder, whose notebook imports the reference: remove_table, which takes the Table reference with it. A Table reference the registry lists but that was deleted by hand only has its row marked. The table&#x27;s name is taken out of each Workflow notebook&#x27;s names cell and decisions cell, as remove_table does.</p>
 <p><code>name</code> may also be a list of names, each done in turn, in one report. A name refused stops the rest, and its refusal says which were done before it, which stay done, and how to run the rest.</p>
-<p class="names">Toolbox names used: <code>project.start</code>, <code>project.new_table</code>, <code>project.remove_table</code></p>
+<p class="names">Toolbox names used: <code>project.start</code></p>
 </section>
 <section class="entry" id="project.remove_scheduled_run">
 <h3><code>project.remove_scheduled_run</code></h3>
@@ -5258,7 +5261,7 @@ Fill in its &lt;...&gt;: its parameters, its connection and the Statements it ru
 </section>
 <section class="entry" id="project.remove_table">
 <h3><code>project.remove_table</code></h3>
-<p class="why">Move a Table folder into admin/removed/, named by the time, deleting nothing.</p>
+<p class="why">Move a table&#x27;s Table folder and Table reference into admin/removed/.</p>
 <pre class="python">from sqlglot_composer import project</pre>
 <pre class="python">project.start()</pre>
 <p class="label">Python shows</p>
@@ -5272,8 +5275,10 @@ admin/templates/saved_table.py.
 Wrote references/mart__daily_job_runs.py: project.reference_from_logic writes it.</pre>
 <pre class="python">project.remove_table(&quot;mart.daily_job_runs&quot;)  # the time it ran, as yyyymmdd-hhmmss</pre>
 <p class="label">Python shows</p>
-<pre class="output">Moved tables/mart__daily_job_runs/ to admin/removed/...-mart__daily_job_runs/.</pre>
-<p>tables/mart__daily_job_runs/ moves, whole, to a folder such as admin/removed/20261021-093000-mart__daily_job_runs/, and its registry row is marked removed. The table stays in the warehouse, and its Table reference in references/: drop the table with admin.drop_table, and archive the reference with remove_reference. A Table folder the registry lists but that was deleted by hand only has its row marked.</p>
+<pre class="output">Moved tables/mart__daily_job_runs/ to admin/removed/...-mart__daily_job_runs/.
+Moved references/mart__daily_job_runs.py to admin/removed/...-mart__daily_job_runs.py.</pre>
+<p>tables/mart__daily_job_runs/ moves, whole, to a folder such as admin/removed/20261021-093000-mart__daily_job_runs/, and its Table reference to a file such as admin/removed/20261021-093000-mart__daily_job_runs.py, and their registry rows are marked removed: a fresh start you can undo, by moving them back. The Table reference stays while another table&#x27;s logic, a Building block or a Scheduled run reads it, and the report names what does: archive it with remove_reference once nothing does. A Table folder or Table reference the registry lists but that was deleted by hand only has its row marked.</p>
+<p>Nothing here calls the warehouse, so the table stays there. For a table created in your Dev Database, as admin/sent.csv says, it prints the Hive of admin.drop_table, for you to send where you run Hive; never one for a table in your Prod Database. The table&#x27;s name is taken out of each Workflow notebook&#x27;s names cell and decisions cell, so project.check() names nothing of it: reload a notebook you have open before you save it.</p>
 <p><code>name</code> may also be a list of names, each done in turn, in one report. A name refused stops the rest, and its refusal says which were done before it, which stay done, and how to run the rest.</p>
 <p class="names">Toolbox names used: <code>project.start</code>, <code>project.new_table</code></p>
 </section>

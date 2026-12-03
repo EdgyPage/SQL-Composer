@@ -37,7 +37,7 @@ from pathlib import Path
 from typing import TYPE_CHECKING
 
 from . import decisions, kinds
-from .notebooks import cell_as_written
+from .notebooks import cell_as_written, read_cells_if_readable, write_cell_text
 from .project_files import REFERENCE, SCHEDULED_RUN, table_stem
 from .run_values import hivevar
 from .shared import escaped_literal, in_words, items_of, split_table_name
@@ -2484,3 +2484,155 @@ def ready_call(call: str, inputs: dict[str, object]) -> str:
     pieces = re.split(rf"\b({names})\b", call)
     return "".join(escaped_literal(inputs[piece]) if piece in inputs else piece
                    for piece in pieces)
+
+
+# --- A removed name, taken out of the Workflow notebooks (Toolbox 8.11, ticket 06) -----------
+
+
+def take_names_out(root: Path, tables: list[str], *, batches: list[str] | None = None,
+                   runs: list[str] | None = None) -> dict[str, list[str]]:
+    """Take each of `tables` out of every Workflow notebook's names cell and decisions cell,
+    each of `batches` out of convert's NAME and each of `runs`, Scheduled runs, out of
+    schedule's, as a Project action removes them, so check() names nothing removed. Each other
+    line and character of each cell is kept as it was. Gives each notebook written, as
+    messages show it, in path order, with the names taken out of it, in the order given."""
+    named = [*(batches or []), *tables, *(runs or [])]
+    taken: dict[str, list[str]] = {}
+    for workflow in WORKFLOWS:
+        path = notebook_path(root, workflow)
+        cells = read_cells_if_readable(path) if path.is_file() else None
+        if not cells or not workflow.inputs:
+            continue
+        first = f"{workflow.inputs[0].name} ="
+        found: set[str] = set()
+        for number, (kind, text) in enumerate(cells, 1):
+            if kind != "code":
+                continue
+            lines = text.split("\n")
+            edited = text
+            if any(line.startswith(first) for line in lines):
+                edited = _names_cell_without(edited, workflow, set(tables), set(batches or []),
+                                             set(runs or []), found)
+            elif any(line.startswith(f"{DECISIONS} =") for line in lines):
+                edited = _cut_names(edited, DECISIONS, set(tables), found)
+            if edited != text:
+                write_cell_text(path, number, edited)
+        if found:
+            taken[path.relative_to(root).as_posix()] = [name for name in named
+                                                        if name in found]
+    return dict(sorted(taken.items()))
+
+
+def _names_cell_without(text: str, workflow: Workflow, tables: set[str], batches: set[str],
+                        runs: set[str], found: set[str]) -> str:
+    """A Workflow notebook's names cell with each of `tables` out of TABLES, TABLE and, by its
+    name without its database, out of QUERIES where TABLES named it; each of `batches` out of
+    convert's NAME, and, for a batch named for its file, that file out of FILES; and each of
+    `runs` out of schedule's NAME. Each name taken out is added to `found`."""
+    given = _plain_assignments(text, {each.name for each in workflow.inputs})
+    shorts = {split_table_name(table)[1]: table for table in tables
+              if table in names_in(given, "TABLES")}
+    text = _cut_names(text, "TABLES", tables, found)
+    text = _cut_names(text, "TABLE", tables, found)
+    text = _cut_names(text, "QUERIES", set(shorts), set())
+    names = {CONVERT.name: batches, SCHEDULE.name: runs}.get(workflow.name, set())
+    text = _cut_names(text, "NAME", names, found)
+    if workflow is CONVERT and given.get(EACH_SCRIPT_ITS_OWN_BATCH) is True:
+        files = {file for file in names_in(given, "FILES") if Path(file).stem in batches}
+        text = _cut_names(text, "FILES", files, set())
+        found.update(Path(file).stem for file in files)
+    return text
+
+
+def without_names(source: str, variable: str, names: set[str]) -> str:
+    """`source`, a cell's code, with each of `names` taken out of what its line
+    `variable = ...` assigns: text that is one of them becomes '', and an item of a list, or
+    a key of a dict and its value, that is one of them goes, with its comma; a line left
+    holding nothing but a comment goes too. Every other character is kept. A source that
+    isn't Python, or assigns `variable` nothing, comes back as it is."""
+    return _cut_names(source, variable, names, set())
+
+
+def _cut_names(source: str, variable: str, names: set[str], found: set[str]) -> str:
+    """without_names(source, variable, names), adding each name it took out to `found`."""
+    if not names:
+        return source
+    try:
+        tree = ast.parse(source)
+    except SyntaxError:
+        return source
+    data = source.encode("utf-8")
+    starts = [0]
+    for line in data.split(b"\n"):
+        starts.append(starts[-1] + len(line) + 1)
+    for node in reversed(tree.body):
+        if (isinstance(node, ast.Assign) and len(node.targets) == 1
+                and isinstance(node.targets[0], ast.Name) and node.targets[0].id == variable):
+            data = _value_without(data, starts, node.value, names, found)
+    return data.decode("utf-8")
+
+
+def _value_without(data: bytes, starts: list[int], value: ast.expr, names: set[str],
+                   found: set[str]) -> bytes:
+    """`data`, a cell's code as bytes, each line starting at `starts`, with each of `names`
+    taken out of `value`, as without_names says, each added to `found`."""
+
+    def at(line: int | None, column: int | None) -> int:
+        """A place in `data`, from ast's line, counted from 1, and its column, in bytes."""
+        return starts[(line or 1) - 1] + (column or 0)
+
+    if _is_one_of(value, names):
+        found.add(value.value)
+        return (data[:at(value.lineno, value.col_offset)] + b"''"
+                + data[at(value.end_lineno, value.end_col_offset):])
+    pairs: list[tuple[ast.expr, ast.expr]] = []
+    if isinstance(value, (ast.List, ast.Tuple)):
+        pairs = [(each, each) for each in value.elts]
+    elif isinstance(value, ast.Dict):
+        pairs = [(key, each) for key, each in zip(value.keys, value.values, strict=True)
+                 if key is not None]
+    for first, last in reversed(pairs):
+        if _is_one_of(first, names):
+            found.add(first.value)
+            data = _cut(data, at(first.lineno, first.col_offset),
+                        at(last.end_lineno, last.end_col_offset))
+    return data
+
+
+def _is_one_of(node: ast.expr, names: set[str]) -> bool:
+    """Whether `node` is text that is one of `names`."""
+    return isinstance(node, ast.Constant) and isinstance(node.value, str) and (
+        node.value in names)
+
+
+def _cut(data: bytes, start: int, end: int) -> bytes:
+    """`data` with an item of a list or dict, from `start` to `end`, cut out with its comma:
+    the one after it, else the one before it on its line. A line left holding nothing but
+    spaces and a comment goes, with its line break."""
+    after = _past_spaces(data, end)
+    if data[after:after + 1] == b",":
+        end = after + 1
+        past = _past_spaces(data, end)
+        if data[past:past + 1] not in (b"#", b"\n", b"\r", b""):
+            end = past
+    else:
+        before = start
+        while before and data[before - 1:before] in (b" ", b"\t"):
+            before -= 1
+        if data[before - 1:before] == b",":
+            start = before - 1
+    line_start = data.rfind(b"\n", 0, start) + 1
+    line_end = data.find(b"\n", end)
+    if line_end == -1:
+        line_end = len(data)
+    rest = data[end:line_end].strip()
+    if not data[line_start:start].strip() and (not rest or rest.startswith(b"#")):
+        return data[:line_start] + data[line_end + 1:]
+    return data[:start] + data[end:]
+
+
+def _past_spaces(data: bytes, at: int) -> int:
+    """The first place at or after `at` in `data` that isn't a space or a tab."""
+    while data[at:at + 1] in (b" ", b"\t"):
+        at += 1
+    return at

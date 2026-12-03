@@ -125,7 +125,7 @@ import shutil
 import sys
 import textwrap
 import warnings
-from collections.abc import Callable, Iterator
+from collections.abc import Callable, Iterable, Iterator
 from pathlib import Path
 from types import FrameType
 from typing import TYPE_CHECKING, NamedTuple, NoReturn
@@ -143,7 +143,7 @@ from .workbook_pivot_hive import ConvertedPivotFilter, pivot_filter_text
 from .workflows import (BATCH_LIST, BATCH_RECORD, BATCHES, CHECKED_AT, CHECKLIST, COMPARED,
                         COMPARED_AT, CONVERSION, FAILED, FINISHED, NOT_COMPARED, PASSED,
                         REFERENCE_SHEET)
-from .admin import rename_statement
+from .admin import drop_table, rename_statement
 from .clauses import FROM, SELECT, Statement, statement
 from .comparisons import compare_hive, compare_with_original
 from .notebooks import (LOGIC, cell_as_written, logic_cell, notebook_bytes, read_cells,
@@ -177,7 +177,7 @@ from .refusals import (GuardRefused, LoadRefused, RepeatedRowsWarning, callers_f
                        need_warehouse_call, refuse, refuse_removed_arguments,
                        warn_upgrade_needed)
 from .run_values import Hivevar, filled_query
-from .running import tables_read_by, to_hive
+from .running import statement_text, tables_read_by, to_hive
 from .script_tags import FoundTag, tag_name, tags_in
 from .shared import (counted, escaped_literal, in_words, items_of, possessive,
                      python_literal, singular_or_plural, split_table_name)
@@ -455,15 +455,23 @@ ADMIN_NOTEBOOKS = {
          "if BLOCKS:\n    print(project.new_block(BLOCKS))"],
     ),
     "remove": (
-        "# Remove\n\nMoves Table folders, Table references, Building blocks, Conversion "
-        "folders and Scheduled runs into `admin/removed/`, each named by the time, and logs "
-        "it. Nothing is deleted, and a table stays in the warehouse: drop it with "
-        "`admin.drop_table` in `workflows/change_a_saved_table/`. Name what to archive in the "
-        "cell below, then run the rest: each list left empty is passed over.",
-        ['TABLES = []  # Table folders to archive, such as ["mart.daily_job_runs"]\n'
-         "REFERENCES = []  # Table references to archive, by their tables' names\n"
+        "# Remove\n\nA fresh start: moves Table folders, Table references, Building blocks, "
+        "Conversion folders and Scheduled runs into `admin/removed/`, each named by the time, "
+        "and logs it. Nothing you wrote is deleted, so it can be undone. A table goes with its "
+        "Table reference, and a Conversion with each Table folder and Table reference it made; "
+        "one something else still reads is kept, and named. Each name removed is taken out of "
+        "the Workflow notebooks, so `project.check()` names none of it: reload a notebook you "
+        "have open before you save it. A table stays in the warehouse: for each created in "
+        "your Dev Database, the report prints its `admin.drop_table` Hive, for you to send. "
+        "Name one or many in each list below, then run the rest: each list left empty is "
+        "passed over.",
+        ['TABLES = []  # tables to archive, each with its Table reference, such as '
+         '["mart.daily_job_runs"]\n'
+         "REFERENCES = []  # Table references alone, by their tables' names, such as "
+         '["ops.jobs"]\n'
          'BLOCKS = []  # Building blocks to archive, such as ["runs_per_job"]\n'
-         'CONVERSIONS = []  # Conversion folders to archive, such as ["weekly"]\n'
+         "CONVERSIONS = []  # batches to archive, by the name you gave convert, each with what "
+         'it made, such as ["weekly"]\n'
          'SCHEDULED_RUNS = []  # Scheduled runs to archive, such as ["weekly"]',
          "if TABLES:\n    print(project.remove_table(TABLES))",
          "if REFERENCES:\n    print(project.remove_reference(REFERENCES))",
@@ -1060,7 +1068,7 @@ def _registry_for_new(call: str, kind: FileKind, name: str, root: Path, path: Pa
 
 
 def remove_table(name: str | list[str]) -> ProjectReport:
-    """Move a Table folder into admin/removed/, named by the time, deleting nothing.
+    """Move a table's Table folder and Table reference into admin/removed/.
 
     >>> from sqlglot_composer import project
     >>> project.start()
@@ -1073,12 +1081,22 @@ def remove_table(name: str | list[str]) -> ProjectReport:
     Wrote references/mart__daily_job_runs.py: project.reference_from_logic writes it.
     >>> project.remove_table("mart.daily_job_runs")  # the time it ran, as yyyymmdd-hhmmss
     Moved tables/mart__daily_job_runs/ to admin/removed/...-mart__daily_job_runs/.
+    Moved references/mart__daily_job_runs.py to admin/removed/...-mart__daily_job_runs.py.
 
     tables/mart__daily_job_runs/ moves, whole, to a folder such as
-    admin/removed/20261021-093000-mart__daily_job_runs/, and its registry row is marked
-    removed. The table stays in the warehouse, and its Table reference in references/: drop
-    the table with admin.drop_table, and archive the reference with remove_reference. A
-    Table folder the registry lists but that was deleted by hand only has its row marked.
+    admin/removed/20261021-093000-mart__daily_job_runs/, and its Table reference to a file
+    such as admin/removed/20261021-093000-mart__daily_job_runs.py, and their registry rows are
+    marked removed: a fresh start you can undo, by moving them back. The Table reference
+    stays while another table's logic, a Building block or a Scheduled run reads it, and the
+    report names what does: archive it with remove_reference once nothing does. A Table
+    folder or Table reference the registry lists but that was deleted by hand only has its row
+    marked.
+
+    Nothing here calls the warehouse, so the table stays there. For a table created in your
+    Dev Database, as admin/sent.csv says, it prints the Hive of admin.drop_table, for you to
+    send where you run Hive; never one for a table in your Prod Database. The table's name is
+    taken out of each Workflow notebook's names cell and decisions cell, so project.check()
+    names nothing of it: reload a notebook you have open before you save it.
 
     `name` may also be a list of names, each done in turn, in one report. A name refused
     stops the rest, and its refusal says which were done before it, which stay done, and
@@ -1086,41 +1104,68 @@ def remove_table(name: str | list[str]) -> ProjectReport:
     """
     frame = callers_frame()
 
-    report = _run_for_each_name(name, "project.remove_table", _remove_table_one, frame)
+    going = name if isinstance(name, (list, tuple)) else [name]
+    report = _run_for_each_name(name, "project.remove_table", _remove_table_one, frame, going)
     return _report_once_recorded(report, "remove_table", name)
 
 
-def _remove_table_one(name: str, frame: FrameType) -> ProjectReport:
-    """remove_table(...) for one name: `frame` is its caller's, for the Admin log."""
+def _remove_table_one(name: str, frame: FrameType, going: list[str]) -> ProjectReport:
+    """remove_table(...) for one name: `frame` is its caller's, for the Admin log, and `going`
+    every name of the call, whose Table folders go too, so none of them keeps a Table
+    reference, whatever their order."""
     call = _action_call("remove_table", name)
     root = _project_root(call)
     _table_name_parts(name, call)
-    return _remove(root, TABLE_FOLDER, name, call, frame)
+    registry = Registry(root)
+    _check_there_or_listed(root, registry, TABLE_FOLDER, name, call)
+    readers = _readers_of(root, name, going)
+    drops = []
+    if not readers:
+        drops = _drop_lines(root, name)
+    now = unchecked.now()
+    report_line, log_line = _archive_or_mark(root, registry, TABLE_FOLDER, name, now)
+    lines, log = [report_line], [log_line]
+    changed, databases_report = [], []
+    stem = table_stem(name)
+    if readers:
+        lines.append(f"Kept {REFERENCE.shown(stem)}: {_read_by_line(readers, name)} Remove it "
+                     f"with {_action_call('remove_reference', name)} once nothing does.")
+        log.append(_kept_log(REFERENCE.shown(stem), readers))
+    elif _is_there_or_listed(root, registry, REFERENCE, name):
+        was_there = REFERENCE.path(root, stem).exists()
+        report_line, log_line = _archive_or_mark(root, registry, REFERENCE, name, now)
+        lines += [report_line, *drops]
+        log.append(log_line)
+        if was_there:
+            changed, databases_report = _write_databases(root)
+    taken = workflows.take_names_out(root, [name])
+    _log(root, call, [name], [*log, *changed, *_taken_out_log(taken)], frame)
+    return ProjectReport([*lines, *databases_report, *_taken_out_lines(taken)])
 
 
 def remove_reference(name: str | list[str]) -> ProjectReport:
     """Move a Table reference into admin/removed/, deleting nothing of yours.
 
+    >>> from pathlib import Path
     >>> from sqlglot_composer import project
     >>> project.start()
     Started a Project in the folder you're working in: admin/, references/, building_blocks/,
     tables/, scheduled_runs/ and warehouse.py.
     Next: at the top of each notebook, fill in connect(...) with your connection.
-    >>> project.new_table("mart.daily_job_runs")
-    Made tables/mart__daily_job_runs/: mart__daily_job_runs.ipynb and lineage/, from
-    admin/templates/saved_table.py.
-    Wrote references/mart__daily_job_runs.py: project.reference_from_logic writes it.
-    >>> project.remove_table("mart.daily_job_runs")
-    Moved tables/mart__daily_job_runs/ to admin/removed/...-mart__daily_job_runs/.
-    >>> project.remove_reference("mart.daily_job_runs")
-    Moved references/mart__daily_job_runs.py to admin/removed/...-mart__daily_job_runs.py.
+    >>> _ = Path("references/ops__jobs.py").write_text(
+    ...     'from sqlglot_composer import Table\\n\\n'
+    ...     'jobs = Table("ops.jobs", columns={"job_id": "bigint"})\\n')
+    >>> project.remove_reference("ops.jobs")
+    Moved references/ops__jobs.py to admin/removed/...-ops__jobs.py.
 
     references/ops__jobs.py moves to a file named by the time, such as
     admin/removed/20261021-093000-ops__jobs.py, and its registry row is marked removed. Only
     its Database's module, such as references/ops.py, which the Project actions write, is
     deleted, once no Table reference is left in that Database. It refuses while the table has
-    a Table folder, whose notebook imports the reference: remove_table first. A Table
-    reference the registry lists but that was deleted by hand only has its row marked.
+    a Table folder, whose notebook imports the reference: remove_table, which takes the Table
+    reference with it. A Table reference the registry lists but that was deleted by hand only
+    has its row marked. The table's name is taken out of each Workflow notebook's names cell
+    and decisions cell, as remove_table does.
 
     `name` may also be a list of names, each done in turn, in one report. A name refused
     stops the rest, and its refusal says which were done before it, which stay done, and
@@ -1142,7 +1187,8 @@ def _remove_reference_one(name: str, frame: FrameType) -> ProjectReport:
             f"{REFERENCE.shown(stem)}.",
             why="Without its Table reference, the table's notebook would stop at its first "
             "import.",
-            fix=f'Archive the Table folder first, with project.remove_table("{name}").',
+            fix=f'Archive the Table folder first, with project.remove_table("{name}"), which '
+            "takes the Table reference with it.",
             error=ValueError,
         )
     return _remove(root, REFERENCE, name, call, frame)
@@ -1150,36 +1196,141 @@ def _remove_reference_one(name: str, frame: FrameType) -> ProjectReport:
 
 def _remove(root: Path, kind: FileKind, name: str, call: str,
             frame: FrameType) -> ProjectReport:
-    """Archive a Table folder, Table reference, Building block or Scheduled run, mark its
-    registry row removed, and log it.
+    """Archive a Table reference, Building block, Scheduled run or Conversion folder, mark its
+    registry row removed, take its name out of the Workflow notebooks, and log it.
     One the registry lists that was deleted by hand has only its row marked; one neither
     there nor listed is refused."""
-    stem = kind.stem(name)
-    shown = kind.shown(stem)
     registry = Registry(root)
-    if not kind.path(root, stem).exists():
-        if not registry.listed(kind, name):
-            refuse(
-                what=f"{call}: there is no {shown} to remove, and the registry lists none.",
-                why=f"It archives a {kind.label} that is there, or marks one the registry "
-                "lists removed.",
-                fix="Check the name: admin/check_project.ipynb lists what the registry knows, "
-                f"and {kind.named_as}.",
-                error=FileNotFoundError,
-            )
-        registry.mark_removed(kind, name, unchecked.now())
-        _log(root, call, [name], [f"{shown} wasn't there: marked its registry row removed"],
-             frame)
-        return ProjectReport([f"{shown} wasn't there, so only its registry row is marked "
-                              "removed."])
-    now = unchecked.now()
-    moved = kind.archive(root, stem, now)
-    registry.mark_removed(kind, name, now)
+    _check_there_or_listed(root, registry, kind, name, call)
+    was_there = kind.path(root, kind.stem(name)).exists()
+    report_line, log_line = _archive_or_mark(root, registry, kind, name, unchecked.now())
     changed, databases_report = ([], [])
-    if kind.writes_databases:
+    if was_there and kind.writes_databases:
         changed, databases_report = _write_databases(root)
-    _log(root, call, [name], [f"moved {shown} to {moved}", *changed], frame)
-    return ProjectReport([f"Moved {shown} to {moved}.", *databases_report])
+    taken = _take_out_of_workflows(root, kind, name)
+    _log(root, call, [name], [log_line, *changed, *_taken_out_log(taken)], frame)
+    return ProjectReport([report_line, *databases_report, *_taken_out_lines(taken)])
+
+
+def _is_there_or_listed(root: Path, registry: Registry, kind: FileKind, name: str) -> bool:
+    """Whether a `kind` of `name` is in the Project, or the registry lists it."""
+    return kind.path(root, kind.stem(name)).exists() or registry.listed(kind, name)
+
+
+def _check_there_or_listed(root: Path, registry: Registry, kind: FileKind, name: str,
+                           call: str) -> None:
+    """Refuse removing a `kind` of `name` that is neither there nor listed in the registry."""
+    if _is_there_or_listed(root, registry, kind, name):
+        return
+    refuse(
+        what=f"{call}: there is no {kind.shown(kind.stem(name))} to remove, and the registry "
+        "lists none.",
+        why=f"It archives a {kind.label} that is there, or marks one the registry lists "
+        "removed.",
+        fix="Check the name: admin/check_project.ipynb lists what the registry knows, "
+        f"and {kind.named_as}.",
+        error=FileNotFoundError,
+    )
+
+
+def _archive_or_mark(root: Path, registry: Registry, kind: FileKind, name: str,
+                     now: datetime.datetime) -> tuple[str, str]:
+    """Move a `kind` of `name` into admin/removed/, named by `now`, and mark its registry row
+    removed; one deleted by hand only has its row marked. Gives what the report says of it,
+    and what the Admin log does."""
+    shown = kind.shown(kind.stem(name))
+    if not kind.path(root, kind.stem(name)).exists():
+        registry.mark_removed(kind, name, now)
+        return (f"{shown} wasn't there, so only its registry row is marked removed.",
+                f"{shown} wasn't there: marked its registry row removed")
+    moved = kind.archive(root, kind.stem(name), now)
+    registry.mark_removed(kind, name, now)
+    return f"Moved {shown} to {moved}.", f"moved {shown} to {moved}"
+
+
+def _readers_of(root: Path, table: str, going: Iterable[str] = ()) -> list[str]:
+    """Each file, as messages show it, that reads `table` and isn't in its own Table folder or
+    that of a table in `going`, the tables removed with it: another Table notebook or its Hive,
+    a Building block, a Scheduled run or its Hive."""
+    leaving = [TABLE_FOLDER.path(root, table_stem(each)) for each in (table, *going)]
+    readers = []
+    for path in _files_reading(root, table):
+        if not any(path.is_relative_to(folder) for folder in leaving) and (
+                _is_named_in_code(path, table)):
+            readers.append(path.relative_to(root).as_posix())
+    return readers
+
+
+def _is_named_in_code(path: Path, table: str) -> bool:
+    """Whether a notebook's code cells name `table`, as _files_reading finds it, or any other
+    file's text does: a markdown cell naming it, as a prod copy's names its dev table, reads
+    nothing."""
+    if path.suffix != ".ipynb":
+        return True
+    cells = read_cells_if_readable(path) or []
+    return bool(_naming_pattern(table).search("\n".join(text for kind, text in cells
+                                                if kind == "code")))
+
+
+def _read_by_line(readers: list[str], table: str) -> str:
+    """What a report says of the files that read a table, keeping its files: "x reads t."."""
+    return f"{_readers_read(readers)} {table}."
+
+
+def _kept_log(shown: str, readers: list[str]) -> str:
+    """What the Admin log says of files kept, as `shown`, as `readers` read them."""
+    return f"kept {shown}, which {_readers_read(readers)}"
+
+
+def _readers_read(readers: list[str]) -> str:
+    """The files that read something, with the verb: "x reads", or "x and y read"."""
+    return f"{in_words(readers)} {singular_or_plural(len(readers), 'reads', 'read')}"
+
+
+def _drop_lines(root: Path, table: str) -> list[str]:
+    """What a remover prints of a table it removes that admin/sent.csv says was created in
+    the Dev Database: that it stays there, and the Hive of its admin.drop_table, to send. None
+    for a table in any other Database, the Prod Database's included, one never created, and
+    one whose Table reference has no location=, which no create_table made."""
+    if split_table_name(table)[0] != workflows.database_name(root, "DEV"):
+        return []
+    if not workflows.was_sent(root, kinds.CREATE, table):
+        return []
+    referenced = _table_in(root, table)
+    if referenced._location is None:
+        return []
+    return [f"{table} was created in your Dev Database, as admin/sent.csv says, and stays "
+            "there, as nothing here calls the warehouse. To drop it, send this Hive where you "
+            "run Hive, such as Hue or Beeline:", statement_text(drop_table(referenced))]
+
+
+def _take_out_of_workflows(root: Path, kind: FileKind, name: str) -> dict[str, list[str]]:
+    """Take a removed `kind`'s name out of the Workflow notebooks, as workflows.take_names_out
+    does: a table's, a batch's or a Scheduled run's; a Building block's is in none."""
+    if kind.by_table:
+        return workflows.take_names_out(root, [name])
+    if kind is CONVERSION_FOLDER:
+        return workflows.take_names_out(root, [], batches=[name])
+    if kind is SCHEDULED_RUN:
+        return workflows.take_names_out(root, [], runs=[name])
+    return {}
+
+
+def _taken_out_lines(taken: dict[str, list[str]]) -> list[str]:
+    """What a remover's report says of the names it took out of the Workflow notebooks."""
+    if not taken:
+        return []
+    names: list[str] = []
+    for each in taken.values():
+        names += each
+    names = list(dict.fromkeys(names))
+    return [f"Took {in_words(names)} out of {in_words(list(taken))}: if one is open in "
+            "Jupyter, reload it before you save it, or saving puts the name back."]
+
+
+def _taken_out_log(taken: dict[str, list[str]]) -> list[str]:
+    """What the Admin log says of the names a remover took out of the Workflow notebooks."""
+    return [f"took {in_words(names)} out of {notebook}" for notebook, names in taken.items()]
 
 
 # --- rename_table, and admin.change_column's Table reference (Toolbox 8.11, ticket 04) -------
@@ -1305,12 +1456,18 @@ def _files_reading(root: Path, table: str) -> list[Path]:
     """Each Table notebook and its Hive, Building block, and Scheduled run and its Hive, of
     the Project, outside the table's own Table folder, whose text imports the table's Table
     reference or names it in full, as mart.daily_runs."""
-    stem = table_stem(table)
-    names_it = re.compile(rf"\breferences\.{re.escape(stem)}\b|(?<![\w.]){re.escape(table)}"
-                          r"(?!\w)")
-    own = TABLE_FOLDER.path(root, stem)
+    names_it = _naming_pattern(table)
+    own = TABLE_FOLDER.path(root, table_stem(table))
     return [path for path in _files_holding_logic(root)
             if path.parent != own and names_it.search(path.read_text(encoding="utf-8"))]
+
+
+def _naming_pattern(table: str) -> re.Pattern[str]:
+    """What finds a table named in a file's text: the import of its Table reference, or its
+    name in full, as mart.daily_runs."""
+    stem = table_stem(table)
+    return re.compile(rf"\breferences\.{re.escape(stem)}\b|(?<![\w.]){re.escape(table)}"
+                      r"(?!\w)")
 
 
 def _files_holding_logic(root: Path) -> list[Path]:
@@ -3923,6 +4080,10 @@ FRESH = "fresh"
 # script wrote it, and the Hive in dev its logic was built from.
 STATEMENT = "statement.hql"
 IN_DEV = "in_dev.hql"
+# In a batch's record, written.json: each table convert added a Table reference for, from
+# DESCRIBE or from a workbook's rows, which remove_conversion takes with the batch (Toolbox
+# 8.11, ticket 06).
+REFERENCES_ADDED = "references_added"
 
 
 class _BeforeFirstReference(NamedTuple):
@@ -4011,6 +4172,19 @@ class _BatchFiles:
         self.before_first_reference: dict[str, _BeforeFirstReference] = {}
         # Where archive_fresh_copies moved the run before's fresh/, or "" (ticket 07).
         self.fresh_archived = ""
+        # Each table convert added a Table reference for, as the batch last recorded them too,
+        # which remove_conversion takes with the batch (Toolbox 8.11, ticket 06).
+        self.references_added: list[str] = list(_record_before(index).get(REFERENCES_ADDED, []))
+
+    def note_references(self, added: list[str], source_references: list[str]) -> None:
+        """Keep the Table references convert added, each file as messages show it: `added`,
+        from DESCRIBE, and `source_references`, from a workbook's rows, which batch.md and the
+        report name; and each one's table among those the record keeps."""
+        self.source_references = source_references
+        for written in [*added, *source_references]:
+            table = REFERENCE.name_of(Path(written).stem)
+            if table not in self.references_added:
+                self.references_added.append(table)
 
     def original_of(self, ordered: list[converting.BatchStatement], table: str,
                     dev: str) -> str | None:
@@ -4089,11 +4263,12 @@ class _BatchFiles:
             record[LEFT_OUT] = self.left_out
         if self.made_for:
             record["made_for"] = self.made_for
+        if self.references_added:
+            record[REFERENCES_ADDED] = self.references_added
         record.update(self.workbook_parts())
         record = _with_tables_per_value(self.root, record)
         (self.index / BATCH_RECORD).write_text(json.dumps(record, indent=1, sort_keys=True),
                                                encoding="utf-8")
-
 
     def workbook_parts(self) -> dict[str, object]:
         """What written.json keeps of the workbooks the batch read, where it read any: each
@@ -4224,7 +4399,7 @@ def _convert_batch(name: str, scripts: list[tuple[str, str]], query: Callable[[s
     files = _BatchFiles(root, index, overwrite, made_for, workbooks)
     files.archive_fresh_copies()
     files.proposals = _write_proposals_of_added(root, ordered, names, added, query)
-    files.source_references = _write_source_references(root, files.workbooks, skipped)
+    files.note_references(added, _write_source_references(root, files.workbooks, skipped))
     skipped += _finals_not_converted(files.workbooks.every_final())
     made, created_only = [], []
     for table in _tables_to_make(ordered, names, files.left_out):
@@ -10008,7 +10183,7 @@ def _prod_blocks_edited_lines(root: Path, blocks: dict[str, str]) -> list[str]:
 
 
 def remove_conversion(name: str | list[str]) -> ProjectReport:
-    """Archive a batch's folder you no longer want, into admin/removed/.
+    """Remove a batch you gave up, with everything it made, into admin/removed/.
 
     >>> from sqlglot_composer import project
     >>> project.start()
@@ -10024,13 +10199,32 @@ def remove_conversion(name: str | list[str]) -> ProjectReport:
     ...                     query=query, database="ops")
     >>> project.remove_conversion("spare")
     Moved admin/workflows/convert/spare/ to admin/removed/...-spare/.
+    Moved tables/mart_dev__spare/ to admin/removed/...-mart_dev__spare/.
+    Moved references/mart_dev__spare.py to admin/removed/...-mart_dev__spare.py.
+    Moved references/ops__job_runs.py to admin/removed/...-ops__job_runs.py, which convert
+    added for spare to read.
+    Removed references/mart_dev.py, since no Table reference left names the Database mart_dev.
+    Removed references/ops.py, since no Table reference left names the Database ops.
 
-    It moves admin/workflows/convert/<name>/, the batch's scripts and its lists, or
-    admin/workflows/convert/finished/<name>/ once compare_batch has finished the batch, into
-    admin/removed/, named by the time, and marks its registry row removed, as remove_table does
-    a Table folder: nothing is deleted, and a finished batch's name is free again. The Saved
-    tables it made stay: archive each with remove_table and remove_reference. One the registry
-    lists but that was deleted by hand, in neither folder, only has its row marked.
+    A fresh start, which you can undo: it moves admin/workflows/convert/<name>/, the batch's
+    scripts and its lists, or admin/workflows/convert/finished/<name>/ once compare_batch has
+    finished the batch, into admin/removed/, named by the time, and with it each Table folder
+    and Table reference the batch made, and each Table reference convert added for a table it
+    reads, and marks their registry rows removed. A query alone, as here, made one Saved table
+    in your Dev Database named for the batch, mart_dev.spare. Nothing you wrote is deleted,
+    and the batch's name is free again; a Database module, such as references/mart_dev.py,
+    goes once no Table reference names its Database, as it is written from them. A table
+    something outside the batch reads, another table's logic, a Building block or a Scheduled
+    run, is kept, with what reads it named, and so is what it reads. One the registry lists
+    but that was deleted by hand only has its row marked.
+
+    Nothing here calls the warehouse. For each table it removes that was created in your Dev
+    Database, as admin/sent.csv says, it prints the Hive of admin.drop_table, for you to send
+    where you run Hive. Each name it removes, the batch's and each table's, is taken out of each
+    Workflow notebook's names cell and decisions cell, so project.check() names nothing of the
+    batch: reload a notebook you have open, such as the convert notebook, before you save it.
+    A batch converted before Toolbox 8.11 kept no list of the Table references convert added:
+    archive each you don't want with remove_reference.
 
     `name` may also be a list of names, each done in turn, in one report. A name refused
     stops the rest, and its refusal says which were done before it, which stay done, and
@@ -10038,7 +10232,9 @@ def remove_conversion(name: str | list[str]) -> ProjectReport:
     """
     frame = callers_frame()
 
-    return _run_for_each_name(name, "project.remove_conversion", _remove_conversion_one, frame)
+    report = _run_for_each_name(name, "project.remove_conversion", _remove_conversion_one,
+                                frame)
+    return _report_once_recorded(report, "remove_conversion", name)
 
 
 def _remove_conversion_one(name: str, frame: FrameType) -> ProjectReport:
@@ -10046,11 +10242,98 @@ def _remove_conversion_one(name: str, frame: FrameType) -> ProjectReport:
     call = _action_call("remove_conversion", name)
     root = _project_root(call)
     _check_conversion_name(name, call)
+    registry = Registry(root)
     finished = root / BATCHES / FINISHED / name
+    if not finished.is_dir():
+        _check_there_or_listed(root, registry, CONVERSION_FOLDER, name, call)
+    record = workflows.batch_record(root, name)
+    made = [str(table) for table in record.get("tables", [])]
+    added = [str(table) for table in record.get(REFERENCES_ADDED, []) if table not in made]
+    kept = _kept_of_the_batch(root, made)
+    going = [table for table in made if table not in kept]
+    drops = {table: _drop_lines(root, table) for table in going}
     if finished.is_dir() and not CONVERSION_FOLDER.path(root, name).exists():
         # A finished batch is archived from where its registry row says it is.
         finished.rename(CONVERSION_FOLDER.path(root, name))
-    return _remove(root, CONVERSION_FOLDER, name, call, frame)
+    now = unchecked.now()
+    report_line, log_line = _archive_or_mark(root, registry, CONVERSION_FOLDER, name, now)
+    tables_lines, tables_log = _batch_tables_removed(root, registry, going, kept, drops, now)
+    lines, log = [report_line, *tables_lines], [log_line, *tables_log]
+    taken_references = []
+    for table in added:
+        report_line, log_line, archived = _added_reference_removed(root, registry, table, name,
+                                                                   now)
+        lines.append(report_line)
+        log.append(log_line)
+        if archived:
+            taken_references.append(table)
+    changed, databases_report = _write_databases(root)
+    taken = workflows.take_names_out(root, [*going, *taken_references], batches=[name])
+    _log(root, call, [name, *going], [*log, *changed, *_taken_out_log(taken)], frame)
+    return ProjectReport([*lines, *databases_report, *_taken_out_lines(taken)])
+
+
+def _batch_tables_removed(root: Path, registry: Registry, going: list[str],
+                          kept: dict[str, list[str]], drops: dict[str, list[str]],
+                          now: datetime.datetime) -> tuple[list[str], list[str]]:
+    """Archive the Table folder and Table reference of each table of a batch `going`, each
+    followed by its `drops`, and say of each `kept` what reads it: what the report says, and
+    what the Admin log does."""
+    lines, log = [], []
+    for table in going:
+        for kind in (TABLE_FOLDER, REFERENCE):
+            if _is_there_or_listed(root, registry, kind, table):
+                report_line, log_line = _archive_or_mark(root, registry, kind, table, now)
+                lines.append(report_line)
+                log.append(log_line)
+        lines += drops[table]
+    for table, readers in kept.items():
+        stem = table_stem(table)
+        lines.append(f"Kept {TABLE_FOLDER.shown(stem)} and {REFERENCE.shown(stem)}: "
+                     f"{_read_by_line(readers, table)} Remove it with "
+                     f"{_action_call('remove_table', table)} once nothing does.")
+        log.append(_kept_log(f"{TABLE_FOLDER.shown(stem)} and {REFERENCE.shown(stem)}",
+                             readers))
+    return lines, log
+
+
+def _kept_of_the_batch(root: Path, made: list[str]) -> dict[str, list[str]]:
+    """Each table of `made`, a batch's, that something outside the batch reads, by its name,
+    with each file reading it, as messages show it: a file in another table's Table folder,
+    a Building block or a Scheduled run, or in the Table folder of a table of the batch kept
+    so, as each table a kept one reads is kept too."""
+    kept: dict[str, list[str]] = {}
+    going = list(made)
+    while True:  # until a pass keeps none more: one kept can keep those it reads
+        newly: dict[str, list[str]] = {}
+        for table in going:
+            readers = _readers_of(root, table, going)
+            if readers:
+                newly[table] = readers
+        if not newly:
+            return kept
+        kept |= newly
+        going = [table for table in going if table not in newly]
+
+
+def _added_reference_removed(root: Path, registry: Registry, table: str, batch: str,
+                             now: datetime.datetime) -> tuple[str, str, bool]:
+    """Archive the Table reference convert added for `table`, a table the batch `batch` read,
+    or keep it, naming what reads it: what the report says of it, what the Admin log does,
+    and whether it was archived, or its row marked."""
+    stem = table_stem(table)
+    shown = REFERENCE.shown(stem)
+    if not _is_there_or_listed(root, registry, REFERENCE, table):
+        return (f"{shown}, which convert added for {batch} to read, was archived already.",
+                f"{shown} was archived already", False)
+    readers = _readers_of(root, table)
+    if readers:
+        return (f"Kept {shown}, which convert added for {batch} to read: "
+                f"{_read_by_line(readers, table)}",
+                _kept_log(shown, readers), False)
+    report_line, log_line = _archive_or_mark(root, registry, REFERENCE, table, now)
+    return (f"{report_line.removesuffix('.')}, which convert added for {batch} to read.",
+            f"{log_line}, which convert added for {batch} to read", True)
 
 
 def _check_conversion_name(name: object, call: str) -> None:

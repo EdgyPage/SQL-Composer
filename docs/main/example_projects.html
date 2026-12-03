@@ -421,17 +421,17 @@ reference,mart.team_day,2026-09-25 06:00:00,
 </pre></details></section>
 <section class="file"><h3 id="starter/admin/remove.ipynb"><code>admin/remove.ipynb</code></h3>
 <div class="md"><h3>Remove</h3>
-<p>Moves Table folders, Table references, Building blocks, Conversion folders and Scheduled runs into <code>admin/removed/</code>, each named by the time, and logs it. Nothing is deleted, and a table stays in the warehouse: drop it with <code>admin.drop_table</code> in <code>workflows/change_a_saved_table/</code>. Name what to archive in the cell below, then run the rest: each list left empty is passed over.</p></div>
+<p>A fresh start: moves Table folders, Table references, Building blocks, Conversion folders and Scheduled runs into <code>admin/removed/</code>, each named by the time, and logs it. Nothing you wrote is deleted, so it can be undone. A table goes with its Table reference, and a Conversion with each Table folder and Table reference it made; one something else still reads is kept, and named. Each name removed is taken out of the Workflow notebooks, so <code>project.check()</code> names none of it: reload a notebook you have open before you save it. A table stays in the warehouse: for each created in your Dev Database, the report prints its <code>admin.drop_table</code> Hive, for you to send. Name one or many in each list below, then run the rest: each list left empty is passed over.</p></div>
 <p class="label">Code cell 1</p><pre>import pathlib
 import sys
 sys.path.insert(0, str(pathlib.Path.cwd().parent))  # the Project: one up from admin/
 
 from sqlglot_composer import project</pre>
 <p class="muted">It shows nothing.</p>
-<p class="label">Code cell 2</p><pre>TABLES = []  # Table folders to archive, such as [&quot;mart.daily_job_runs&quot;]
-REFERENCES = []  # Table references to archive, by their tables&#x27; names
+<p class="label">Code cell 2</p><pre>TABLES = []  # tables to archive, each with its Table reference, such as [&quot;mart.daily_job_runs&quot;]
+REFERENCES = []  # Table references alone, by their tables&#x27; names, such as [&quot;ops.jobs&quot;]
 BLOCKS = []  # Building blocks to archive, such as [&quot;runs_per_job&quot;]
-CONVERSIONS = []  # Conversion folders to archive, such as [&quot;weekly&quot;]
+CONVERSIONS = []  # batches to archive, by the name you gave convert, each with what it made, such as [&quot;weekly&quot;]
 SCHEDULED_RUNS = []  # Scheduled runs to archive, such as [&quot;weekly&quot;]</pre>
 <p class="muted">It shows nothing.</p>
 <p class="label">Code cell 3</p><pre>if TABLES:
@@ -3793,17 +3793,17 @@ scheduled_run,weekly_team,2026-09-25 06:00:00,
 </pre></details></section>
 <section class="file"><h3 id="intermediate/admin/remove.ipynb"><code>admin/remove.ipynb</code></h3>
 <div class="md"><h3>Remove</h3>
-<p>Moves Table folders, Table references, Building blocks, Conversion folders and Scheduled runs into <code>admin/removed/</code>, each named by the time, and logs it. Nothing is deleted, and a table stays in the warehouse: drop it with <code>admin.drop_table</code> in <code>workflows/change_a_saved_table/</code>. Name what to archive in the cell below, then run the rest: each list left empty is passed over.</p></div>
+<p>A fresh start: moves Table folders, Table references, Building blocks, Conversion folders and Scheduled runs into <code>admin/removed/</code>, each named by the time, and logs it. Nothing you wrote is deleted, so it can be undone. A table goes with its Table reference, and a Conversion with each Table folder and Table reference it made; one something else still reads is kept, and named. Each name removed is taken out of the Workflow notebooks, so <code>project.check()</code> names none of it: reload a notebook you have open before you save it. A table stays in the warehouse: for each created in your Dev Database, the report prints its <code>admin.drop_table</code> Hive, for you to send. Name one or many in each list below, then run the rest: each list left empty is passed over.</p></div>
 <p class="label">Code cell 1</p><pre>import pathlib
 import sys
 sys.path.insert(0, str(pathlib.Path.cwd().parent))  # the Project: one up from admin/
 
 from sqlglot_composer import project</pre>
 <p class="muted">It shows nothing.</p>
-<p class="label">Code cell 2</p><pre>TABLES = []  # Table folders to archive, such as [&quot;mart.daily_job_runs&quot;]
-REFERENCES = []  # Table references to archive, by their tables&#x27; names
+<p class="label">Code cell 2</p><pre>TABLES = []  # tables to archive, each with its Table reference, such as [&quot;mart.daily_job_runs&quot;]
+REFERENCES = []  # Table references alone, by their tables&#x27; names, such as [&quot;ops.jobs&quot;]
 BLOCKS = []  # Building blocks to archive, such as [&quot;runs_per_job&quot;]
-CONVERSIONS = []  # Conversion folders to archive, such as [&quot;weekly&quot;]
+CONVERSIONS = []  # batches to archive, by the name you gave convert, each with what it made, such as [&quot;weekly&quot;]
 SCHEDULED_RUNS = []  # Scheduled runs to archive, such as [&quot;weekly&quot;]</pre>
 <p class="muted">It shows nothing.</p>
 <p class="label">Code cell 3</p><pre>if TABLES:

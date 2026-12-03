@@ -307,18 +307,25 @@ def test_a_project_action_runs_from_any_folder_inside_it(
 # --- remove_table and remove_reference --------------------------------------------------------
 
 
-def test_remove_table_archives_the_folder_and_keeps_the_reference(started: Path) -> None:
+def test_remove_table_archives_the_folder_and_its_reference(started: Path) -> None:
+    # Toolbox 8.11, ticket 06: the Table reference goes with its Table folder.
     project.new_table("mart.daily_job_runs")
     report = project.remove_table("mart.daily_job_runs")
     archived = started / "admin" / "removed" / "20261021-093000-mart__daily_job_runs"
     assert (archived / "mart__daily_job_runs.ipynb").is_file()
     assert (archived / "lineage").is_dir()
     assert not (started / "tables" / "mart__daily_job_runs").exists()
-    assert (started / "references" / "mart__daily_job_runs.py").is_file()
+    assert not (started / "references" / "mart__daily_job_runs.py").exists()
+    assert "daily_job_runs = Table(" in (
+        started / "admin" / "removed" / "20261021-093000-mart__daily_job_runs.py").read_text(
+        encoding="utf-8")
     assert [(row["kind"], row["removed_at"]) for row in registry(started)] == [
-        ("table_folder", "2026-10-21 09:30:00"), ("reference", "")]
-    assert repr(report) == ("Moved tables/mart__daily_job_runs/ to "
-                            "admin/removed/20261021-093000-mart__daily_job_runs/.")
+        ("table_folder", "2026-10-21 09:30:00"), ("reference", "2026-10-21 09:30:00")]
+    assert repr(report).splitlines()[:2] == [
+        "Moved tables/mart__daily_job_runs/ to "
+        "admin/removed/20261021-093000-mart__daily_job_runs/.",
+        "Moved references/mart__daily_job_runs.py to "
+        "admin/removed/20261021-093000-mart__daily_job_runs.py."]
     assert "- Files: moved tables/mart__daily_job_runs/ to admin/removed/" in log_text(started)
     # Removed, the table can have a new Table folder.
     project.new_table("mart.daily_job_runs")
@@ -338,23 +345,28 @@ def test_remove_table_marks_removed_a_registered_folder_deleted_by_hand(started:
     for path in sorted(folder.rglob("*"), reverse=True):
         path.rmdir() if path.is_dir() else path.unlink()
     folder.rmdir()
-    assert repr(project.remove_table("mart.daily_job_runs")) == (
+    (started / "references" / "mart__daily_job_runs.py").unlink()
+    assert repr(project.remove_table("mart.daily_job_runs")).splitlines()[:2] == [
         "tables/mart__daily_job_runs/ wasn't there, so only its registry row is marked "
-        "removed.")
+        "removed.",
+        "references/mart__daily_job_runs.py wasn't there, so only its registry row is marked "
+        "removed."]
     assert [(row["kind"], row["removed_at"]) for row in registry(started)] == [
-        ("table_folder", "2026-10-21 09:30:00"), ("reference", "")]
+        ("table_folder", "2026-10-21 09:30:00"), ("reference", "2026-10-21 09:30:00")]
     assert "Registered, but not there" not in repr(project.check())
     assert not (started / "admin" / "removed").exists()
 
 
 def test_remove_reference_archives_the_file(started: Path) -> None:
-    project.new_table("mart.daily_job_runs")
-    project.remove_table("mart.daily_job_runs")
-    project.remove_reference("mart.daily_job_runs")
-    archived = started / "admin" / "removed" / "20261021-093000-mart__daily_job_runs.py"
-    assert "daily_job_runs = Table(" in archived.read_text(encoding="utf-8")
-    assert not (started / "references" / "mart__daily_job_runs.py").exists()
-    assert [row["removed_at"] for row in registry(started)] == ["2026-10-21 09:30:00"] * 2
+    (started / "references" / "ops__jobs.py").write_text(
+        'from sqlglot_composer import Table\n\njobs = Table("ops.jobs", columns={"job_id": '
+        '"bigint"})\n', encoding="utf-8")
+    project.register("ops.jobs")
+    project.remove_reference("ops.jobs")
+    archived = started / "admin" / "removed" / "20261021-093000-ops__jobs.py"
+    assert "jobs = Table(" in archived.read_text(encoding="utf-8")
+    assert not (started / "references" / "ops__jobs.py").exists()
+    assert [row["removed_at"] for row in registry(started)] == ["2026-10-21 09:30:00"]
 
 
 def test_remove_reference_refuses_while_its_table_folder_is_there(started: Path) -> None:
@@ -371,7 +383,10 @@ def test_remove_reference_refuses_a_file_that_isnt_there(started: Path) -> None:
 
 def test_new_table_doesnt_register_a_reference_twice(started: Path) -> None:
     project.new_table("mart.daily_job_runs")
-    project.remove_table("mart.daily_job_runs")
+    # Its Table folder archived and its Table reference deleted by hand, still registered.
+    project_files.TABLE_FOLDER.archive(started, "mart__daily_job_runs", NOW)
+    project_files.Registry(started).mark_removed(project_files.TABLE_FOLDER,
+                                                 "mart.daily_job_runs", NOW)
     (started / "references" / "mart__daily_job_runs.py").unlink()
     project.new_table("mart.daily_job_runs")
     assert [(row["kind"], row["removed_at"]) for row in registry(started)] == [
@@ -464,9 +479,9 @@ def test_an_action_on_several_names_reads_the_registry_once(
         project.register("mart.by_hand")
         project.new_block("runs_per_job")
         project.remove_block("runs_per_job")
+        # It takes the Table reference too (8.11, ticket 06), on the one read.
         project.remove_table("mart.daily_job_runs")
-        project.remove_reference("mart.daily_job_runs")
-    assert len(reads) == 6
+    assert len(reads) == 5
     project.remove_table("mart.by_hand")
     with registry_reads() as reads:
         project.run_tables()
