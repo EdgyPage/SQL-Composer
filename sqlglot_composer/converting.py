@@ -273,13 +273,15 @@ def _tags_quoted(lines: list[str]) -> dict[str, bool]:
 
 def saved_table_logic(logic: str, saved_table: str, short: str, write: str | None,
                       static_partition: dict[str, str], whole_hive: str | None = None,
-                      only_new_rows: bool = False) -> str:
+                      only_new_rows: bool = False, newest_version: str | None = None) -> str:
     """A converted query's logic, `logic`, with each opt-out convert added, made a Table
     notebook's: the Saved table's own Table reference, `short`, imported, and create(),
     preview() and write(), as the saved_table Template has them. write() writes `saved_table`
     as the original's INSERT did, `write` (INSERT_OVERWRITE when it had none), with its static
     partition values, or, `only_new_rows`, as a New-rows write, INSERT_INTO(...,
-    only_new_rows=True), as a Final query's is proposed (Toolbox 8.10, ticket 12): through
+    only_new_rows=True), as a Final query's is proposed (Toolbox 8.10, ticket 12), or, given
+    `newest_version`, its Version column, as a Newest-version write, INSERT_OVERWRITE(...,
+    newest_version=<short>.<column>) (Toolbox 8.11, ticket 03): through
     rows() when the logic has one, else through converted() as a Derived table; or, when the
     whole query stayed an Unchecked statement, as `whole_hive`, the INSERT's Hive, an
     Unchecked statement too."""
@@ -299,8 +301,10 @@ def saved_table_logic(logic: str, saved_table: str, short: str, write: str | Non
     imports = ["from sqlglot_composer import create_table  # for create()", own]
     if only_new_rows:
         write = "INSERT_INTO"
+    if newest_version is not None:
+        write = "INSERT_OVERWRITE"
     returns, body = _write_body(logic, short, write, static_partition, whole_hive,
-                                only_new_rows)
+                                only_new_rows, newest_version)
     imports.insert(1, f"from sqlglot_composer import {', '.join(sorted(returns))}  "
                       "# for write()")
     at = _after_imports(lines)
@@ -333,7 +337,8 @@ def saved_table_logic(logic: str, saved_table: str, short: str, write: str | Non
 
 
 def _write_body(logic: str, short: str, write: str | None, static_partition: dict[str, str],
-                whole_hive: str | None, only_new_rows: bool) -> tuple[list[str], list[str]]:
+                whole_hive: str | None, only_new_rows: bool,
+                newest_version: str | None = None) -> tuple[list[str], list[str]]:
     """What a Saved table's write() gives and the names it needs, the type it gives first,
     and its body's lines."""
     if whole_hive is not None:
@@ -353,6 +358,8 @@ def _write_body(logic: str, short: str, write: str | None, static_partition: dic
         given = f", partition={{{values}}}"
     if only_new_rows:
         given += ", only_new_rows=True"
+    if newest_version is not None:
+        given += f", newest_version={short}.{newest_version}"
     if re.search(r"^def rows\(", logic, re.MULTILINE):
         return (["Statement", mode, "statement", *tag_imports],
                 [f"    return statement({mode}({short}{given}), *rows())"])
@@ -1920,6 +1927,17 @@ TRUNCATED = "nothing: the write after it replaces every row"
 PARTITIONED = "nothing: write() adds each Partition it writes"
 
 
+@dataclass(frozen=True)
+class NewestVersion:
+    """A write convert found keeps, for each Key, the row with the highest Version column, a
+    Newest-version write (Toolbox 8.11, ticket 03): the Key's columns and the Version column,
+    by the names its rows give them, and how its script did it, for the proposal's why."""
+
+    key: list[str]
+    version: str
+    why: str
+
+
 @dataclass
 class BatchStatement:
     """One statement of a batch: the script it is in and its line there, its Hive as written,
@@ -1939,6 +1957,9 @@ class BatchStatement:
     # Whether it is its script's Final query, a query after the statements that write what it
     # reads, which writes a table named as a query alone is (Toolbox 8.10, ticket 11).
     final_query: bool = False
+    # The Newest-version write convert found its write to be, and made its query the new rows
+    # alone (Toolbox 8.11, ticket 03); None for any other.
+    newest: NewestVersion | None = None
 
     def where(self) -> str:
         """Its script and its line there, such as "daily.hql line 3"."""
@@ -2532,24 +2553,45 @@ def proposed_write_of_hive(hive: str, table: str) -> tuple[TableWrite | None, st
         if (source is not None and isinstance(source.this, exp.Subquery)
                 and source.this.alias == NEW_ROWS):
             return TableWrite.NEW_ROWS, "its INSERT INTO adds only the rows it doesn't hold yet"
+    version = newest_version_of_hive(hive)
+    if version is not None:
+        return TableWrite.NEWEST_VERSION, ("its INSERT OVERWRITE keeps, for each Key, only "
+                                           f"the row with the highest {version}")
     database = split_table_name(table)[0]
     statements = batch_statements([("write.hql", hive)], database, table)
     return proposed_table_write(statements, table.lower(), database)
+
+
+def newest_version_of_hive(hive: str) -> str | None:
+    """The Version column of a Newest-version write as the Toolbox writes it (Toolbox 8.11,
+    ticket 03), its rows numbered ORDER BY <column> DESC, then the new row first, as
+    version_rank; None for Hive that holds none."""
+    for tree in read_hive(hive):
+        for alias in tree.find_all(exp.Alias):
+            window = alias.this
+            order = window.args.get("order") if isinstance(window, exp.Window) else None
+            if (alias.alias.startswith("version_rank")
+                    and isinstance(window.this, exp.RowNumber) and order is not None
+                    and len(order.expressions) == 2
+                    and isinstance(order.expressions[0].this, exp.Column)):
+                return order.expressions[0].this.name
+    return None
 
 
 # What follows the import with_write_answered adds, for the write it names.
 WRITE_IMPORT_NOTE = '  # for write(), as its "write" answer says'
 
 
-def with_write_answered(logic: str, short: str,
-                        write: TableWrite) -> tuple[str, str] | None:
+def with_write_answered(logic: str, short: str, write: TableWrite,
+                        version: str | None = None) -> tuple[str, str] | None:
     """A Table notebook's logic with the one write of `short`, its Saved table, written as the
     answer `write` says (Toolbox 8.10, ticket 12): INSERT_INTO(...) to append; INSERT_INTO(...,
     only_new_rows=True), a New-rows write; INSERT_OVERWRITE(...) to replace each Partition its
-    rows land in; its other arguments, such as partition={...}, kept as written, and the name
-    it calls imported where it isn't; and the call as written. None where the logic doesn't
-    call INSERT_OVERWRITE or INSERT_INTO of `short` exactly once, as a write kept as Hive
-    doesn't, or doesn't read as Python."""
+    rows land in; INSERT_OVERWRITE(..., newest_version=<short>.<version>), a Newest-version
+    write by its Version column, `version` (Toolbox 8.11, ticket 03); its other arguments,
+    such as partition={...}, kept as written, and the name it calls imported where it isn't;
+    and the call as written. None where the logic doesn't call INSERT_OVERWRITE or INSERT_INTO
+    of `short` exactly once, as a write kept as Hive doesn't, or doesn't read as Python."""
     try:
         tree = ast.parse(logic)
     except SyntaxError:
@@ -2559,7 +2601,7 @@ def with_write_answered(logic: str, short: str,
         return None
     call = calls[0]
     name = "INSERT_INTO"
-    if write == TableWrite.REPLACE_PARTITION:
+    if write in (TableWrite.REPLACE_PARTITION, TableWrite.NEWEST_VERSION):
         name = "INSERT_OVERWRITE"
     arguments = [ast.get_source_segment(logic, each) for each in call.args]
     reads_whole_table = []
@@ -2569,11 +2611,13 @@ def with_write_answered(logic: str, short: str,
             arguments.append(f"**{value}")
         elif each.arg == "reads_whole_table":
             reads_whole_table = [f"reads_whole_table={value}"]
-        elif each.arg != "only_new_rows":
+        elif each.arg not in ("only_new_rows", "newest_version"):
             arguments.append(f"{each.arg}={value}")
     if write == TableWrite.NEW_ROWS:
         # In INSERT_INTO's order: its opt-out, reads_whole_table=, kept, after it.
         arguments += ["only_new_rows=True", *reads_whole_table]
+    if write == TableWrite.NEWEST_VERSION:
+        arguments.append(f"newest_version={short}.{version}")
     start = _offset_in(logic, call.lineno, call.col_offset)
     end = _offset_in(logic, call.end_lineno, call.end_col_offset)
     written_call = f"{name}({', '.join(arguments)})"
@@ -2831,19 +2875,43 @@ KEEP = "keep"
 
 def staging_tables(statements: list[BatchStatement]) -> dict[str, str]:
     """Each staging table of a batch, with the choice proposed for it: a table one CREATE ...
-    AS writes and a statement after it reads. Fold is proposed for a temporary table, or one a
-    DROP later in its script removes; keep for the rest."""
+    AS, or a view, writes and a statement after it reads (a view since Toolbox 8.11, ticket
+    03). Fold is proposed for a temporary table, or one a DROP later in its script removes;
+    keep for the rest. A write the script makes again after its readers, for the next run, is
+    no write here (ticket 02). A table one INSERT writes, read after, that its script fills
+    again for the next run, as a state-based script's staging table is, is one too, proposed
+    kept until a Newest-version write reads it (refilled_for_newest_version)."""
     found = {}
     for each in statements:
-        if each.kind != CREATE_AS or each.tree is None or each.tree.args.get("kind") == "VIEW":
+        if each.kind not in (CREATE_AS, INSERT) or each.tree is None or each.table in found:
             continue
-        writes = [other for other in statements
-                  if other.table == each.table and other.kind in MAKES]
-        if len(writes) != 1 or not readers_after(statements, each):
+        later = writes_after_their_readers(statements, each.table)
+        kinds = MAKES if each.kind == CREATE_AS else WRITES
+        writes = [other for other in statements if other.table == each.table
+                  and other.kind in kinds and not _is_among(other, later)]
+        if len(writes) != 1 or writes[0] is not each or not readers_after(statements, each):
+            continue
+        if each.kind == INSERT:
+            if later and _is_foldable_insert(each):
+                found[each.table] = KEEP
             continue
         scratch = each.note == TEMPORARY or _is_dropped_after(statements, each)
         found[each.table] = FOLD if scratch else KEEP
     return found
+
+
+def _is_among(statement: BatchStatement, statements: list[BatchStatement]) -> bool:
+    """Whether a statement is one of `statements`, itself, not one equal to it: two of one
+    script may hold the same Hive."""
+    return any(each is statement for each in statements)
+
+
+def _is_foldable_insert(insert: BatchStatement) -> bool:
+    """Whether an INSERT's query alone gives every row it writes, so it can be folded as a
+    CREATE ... AS is: one with no WITH of its own before it and no Partition named, whose rows
+    are each of its query's."""
+    return (isinstance(insert.tree, exp.Insert) and insert.tree.args.get("with_") is None
+            and insert.tree.args.get("with") is None and not static_partition(insert))
 
 
 def readers_after(statements: list[BatchStatement],
@@ -2887,19 +2955,27 @@ def _is_dropped_after(statements: list[BatchStatement], writer: BatchStatement) 
 
 
 def fold_staging(statements: list[BatchStatement], choices: dict[str, str],
-                 database: str) -> tuple[list[str], list[str]]:
-    """Fold each staging table whose choice, `choices`' or else the one proposed, is fold:
-    its query a CTE of each statement after it that reads it, and its CREATE ... AS and the
-    statements after it on the table nothing. A table one of them can't take, one sqlglot
-    didn't read as an INSERT or a CREATE, or one holding a CTE of a name the fold needs, is
-    kept, and its note says why. The tables folded, and those kept that it couldn't fold."""
+                 database: str, found: dict[str, str] | None = None
+                 ) -> tuple[list[str], list[str]]:
+    """Fold each staging table of `found`, by default staging_tables', whose choice,
+    `choices`' or else the one proposed, is fold: its query a CTE of each statement after it
+    that reads it, and its write and each other statement of the table nothing. The last is
+    folded first, so a staging table read by another's query is folded into what that one
+    is folded into. A table one of them can't take, one sqlglot didn't read as an INSERT or a
+    CREATE, or one holding a CTE of a name the fold needs, is kept, and its note says why. The
+    tables folded, and those kept that it couldn't fold."""
     folded, unfoldable = [], []
-    for table, proposed in staging_tables(statements).items():
+    if found is None:
+        found = staging_tables(statements)
+    for table, proposed in reversed(found.items()):
         if choices.get(table, proposed) != FOLD:
             continue
-        writer = next(each for each in statements
-                      if each.table == table and each.kind == CREATE_AS)
-        readers = readers_after(statements, writer)
+        later = writes_after_their_readers(statements, table)
+        writer = next(each for each in statements if each.table == table
+                      and each.kind in (CREATE_AS, INSERT)
+                      and not _is_among(each, later))
+        readers = [each for each in readers_after(statements, writer)
+                   if each.kind != NOTHING and not _is_among(each, later)]
         query = writer.tree.expression
         if not all(_is_foldable_into(reader, table, query) for reader in readers):
             writer.note = KEPT
@@ -2910,12 +2986,14 @@ def fold_staging(statements: list[BatchStatement], choices: dict[str, str],
             reader.folded.append(writer)
         read_by = [reader.table or "a query" for reader in readers]
         note = FOLDED.format(readers=in_words(read_by))
-        # Its DROPs too, before its CREATE as well as after: it has no Saved table to make new.
+        # Its DROPs too, before its CREATE as well as after, and each write of it again for the
+        # next run: it has no Saved table to make new. What they read is read where it is
+        # folded, so they read nothing.
         for each in statements:
-            if each.table == table and each.kind in (CREATE_AS, NOTHING):
-                each.kind, each.note = NOTHING, note
+            if each.table == table and each.kind in (CREATE_AS, CREATE, INSERT, NOTHING):
+                each.kind, each.note, each.reads = NOTHING, note, []
         folded.append(table)
-    return folded, unfoldable
+    return list(reversed(folded)), list(reversed(unfoldable))
 
 
 def _is_foldable_into(reader: BatchStatement, table: str, query: exp.Expression) -> bool:
@@ -2946,7 +3024,7 @@ def _fold_into(reader: BatchStatement, table: str, query: exp.Expression,
     if isinstance(tree, exp.Create):
         holder = tree.expression
     key = _with_key(holder)
-    copied = query.copy()
+    copied = _with_subqueries_named_apart(query.copy(), tree, short)
     own = copied.args.get(_with_key(copied))
     copied.set(_with_key(copied), None)
     cte = exp.CTE(this=copied, alias=exp.TableAlias(this=exp.to_identifier(short)))
@@ -2960,6 +3038,326 @@ def _fold_into(reader: BatchStatement, table: str, query: exp.Expression,
     reader.reads = _tables_it_reads(tree, writes, database)
 
 
+def _with_subqueries_named_apart(query: exp.Expression, reader: exp.Expression,
+                                 short: str) -> exp.Expression:
+    """A staging table's query with each subquery named as one of the reader's is, such as
+    u, named for the table too, u_<short>, and each column read from it: a statement's Derived
+    tables need names of their own (Toolbox 8.11, ticket 03, which folds a view, often
+    written with the same names as the table reading it)."""
+    taken = {each.alias.lower() for each in reader.find_all(exp.Subquery) if each.alias}
+    for subquery in list(query.find_all(exp.Subquery)):
+        name = subquery.alias
+        if not name or name.lower() not in taken:
+            continue
+        apart = f"{name}_{short}"
+        subquery.set("alias", exp.TableAlias(this=exp.to_identifier(apart)))
+        for column in query.find_all(exp.Column):
+            if column.table.lower() == name.lower():
+                column.set("table", exp.to_identifier(apart))
+    return query
+
+
 def _with_key(tree: exp.Expression) -> str:
     """The name sqlglot keeps a statement's WITH under: "with_" in newer versions."""
     return "with_" if "with_" in type(tree).arg_types else "with"
+
+
+# --- The Newest-version write: a write that keeps the newest row of each Key ------------------
+
+# Why a write is proposed a Newest-version write, by how its script kept one row per Key.
+_KEPT_BY_ROW_NUMBER = ("its write keeps, of its new rows and the rows it holds, the row with "
+                       "the highest {version} for each {key}, by ROW_NUMBER() kept at 1")
+_KEPT_BY_MAX = ("its write keeps, of its new rows and the rows it holds, the row with the "
+                "highest {version} for each {key}, by a join to MAX({version})")
+
+
+@dataclass
+class _Keeper:
+    """Where a write keeps one row per Key: the SELECT that keeps it, the UNION ALL of its new
+    rows and the rows the table holds (the branches reading the table), and the Key and the
+    Version column by its own names; and what to take out to leave the new rows alone."""
+
+    select: exp.Select
+    union: exp.Expression
+    held: list[exp.Expression]
+    key: list[str]
+    version: str
+    why: str
+    rank: exp.Expression | None = None  # ROW_NUMBER's column, taken out with its WHERE
+    join: exp.Join | None = None  # the join to MAX(...), taken out
+
+
+def refilled_for_newest_version(statements: list[BatchStatement], found: dict[str, str],
+                                database: str) -> list[str]:
+    """Each staging table of `found` one INSERT writes, filled again for the next run, that a
+    write's new rows read where the write keeps the newest row of each Key, so folding it is
+    proposed: the Newest-version write reads its own rows, so the rows the next run would read
+    from the staging table are the table's own (Toolbox 8.11, ticket 03)."""
+    inserted = {each.table for each in statements if each.kind == INSERT}
+    refilled = [table for table, choice in found.items()
+                if choice == KEEP and table in inserted]
+    proposed = []
+    for each in statements:
+        keeper = _keeper_of(each, database) if each.kind == INSERT else None
+        if keeper is None:
+            continue
+        new_rows = [branch for branch in _union_branches(keeper.union)
+                    if branch not in keeper.held]
+        for branch in new_rows:
+            proposed += [table for table in _tables_it_reads(branch, None, database)
+                         if table in refilled]
+        # A staging table the CTEs read, which the new rows read in turn.
+        for cte in _ctes_of(each.tree).values():
+            if any(_reads_cte(branch, cte.alias_or_name) for branch in new_rows):
+                proposed += [table for table in _tables_it_reads(cte.this, None, database)
+                             if table in refilled]
+    return list(dict.fromkeys(proposed))
+
+
+def make_newest_version_writes(statements: list[BatchStatement], database: str) -> None:
+    """Make each INSERT that keeps, for each Key, the row with the highest version, of its new
+    rows and the rows its table holds, a Newest-version write (Toolbox 8.11, ticket 03): its
+    query the new rows alone, with the branch reading its own table, and the ROW_NUMBER kept at
+    1 or the join to MAX(...), taken out, and each CTE nothing reads any more; and its `newest`
+    the Key and the Version column its write() keeps the newest row by."""
+    for each in statements:
+        if each.kind != INSERT:
+            continue
+        keeper = _keeper_of(each, database)
+        if keeper is None:
+            continue
+        _leave_the_new_rows(keeper)
+        _without_unread_ctes(each.tree)
+        each.tree = _without_pass_throughs(each.tree)
+        each.reads = _tables_it_reads(each.tree, each.table, database)
+        each.newest = NewestVersion(keeper.key, keeper.version, keeper.why)
+
+
+def _keeper_of(statement: BatchStatement, database: str) -> _Keeper | None:
+    """Where an INSERT keeps one row per Key by the highest of a column, of a UNION ALL one of
+    whose branches reads the table it writes: the one such SELECT, whose Key and Version column
+    its rows give by name; None where there is none, or more than one."""
+    tree = statement.tree
+    if not isinstance(tree, exp.Insert) or statement.table is None:
+        return None
+    ctes = _ctes_of(tree)
+    given = set(static_partition(statement))
+    if isinstance(tree.expression, exp.Query):
+        given |= set(tree.expression.named_selects)
+    found = []
+    for select in tree.find_all(exp.Select):
+        keeper = _row_number_keeper(select, ctes) or _max_keeper(select, ctes)
+        if keeper is None:
+            continue
+        keeper.held = [branch for branch in _union_branches(keeper.union)
+                       if statement.table in _tables_it_reads(branch, None, database)]
+        new_rows = len(_union_branches(keeper.union)) - len(keeper.held)
+        if keeper.held and new_rows and {*keeper.key, keeper.version} <= given:
+            found.append(keeper)
+    return found[0] if len(found) == 1 else None
+
+
+def _row_number_keeper(select: exp.Select, ctes: dict[str, exp.CTE]) -> _Keeper | None:
+    """A SELECT keeping, of the rows of the query it reads, those whose ROW_NUMBER() OVER
+    (PARTITION BY <key> ORDER BY <version> DESC) is 1, that query reading a UNION ALL."""
+    where = select.args.get("where")
+    if where is None or not isinstance(where.this, exp.EQ):
+        return None
+    sides = [where.this.this, where.this.expression]
+    columns = [side for side in sides if isinstance(side, exp.Column)]
+    ones = [side for side in sides if isinstance(side, exp.Literal) and side.name == "1"]
+    ranked = _query_read(select, ctes)
+    if not columns or not ones or not isinstance(ranked, exp.Select):
+        return None
+    ranks = [each for each in ranked.expressions if each.alias_or_name == columns[0].name
+             and isinstance(each.unalias(), exp.Window)]
+    if not ranks:
+        return None
+    rank = ranks[0]
+    window = rank.unalias()
+    order = window.args.get("order")
+    by = window.args.get("partition_by") or []
+    if (not isinstance(window.this, exp.RowNumber) or order is None
+            or len(order.expressions) != 1 or not order.expressions[0].args.get("desc")
+            or not isinstance(order.expressions[0].this, exp.Column)
+            or not by or not all(isinstance(each, exp.Column) for each in by)):
+        return None
+    union = _query_read(ranked, ctes)
+    if union is None:
+        return None
+    key = [each.name for each in by]
+    version = order.expressions[0].this.name
+    why = _KEPT_BY_ROW_NUMBER.format(version=version, key=in_words(key))
+    return _Keeper(select, union, [], key, version, why, rank=rank)
+
+
+def _max_keeper(select: exp.Select, ctes: dict[str, exp.CTE]) -> _Keeper | None:
+    """A SELECT keeping, of the rows of a UNION ALL it reads, those matching MAX(<version>)
+    for each Key, by one join to a query of GROUP BY <key> and MAX(...), on each."""
+    joins = select.args.get("joins") or []
+    if len(joins) != 1 or joins[0].side or joins[0].kind not in ("", "INNER"):
+        return None
+    join = joins[0]
+    most = _query_read(join, ctes)
+    if not isinstance(most, exp.Select) or most.args.get("group") is None:
+        return None
+    grouped = [each.name for each in most.args["group"].expressions
+               if isinstance(each, exp.Column)]
+    maxed = [each for each in most.expressions if isinstance(each.unalias(), exp.Max)
+             and isinstance(each.unalias().this, exp.Column)]
+    if len(maxed) != 1 or len(most.expressions) != len(grouped) + 1:
+        return None
+    matched = _join_matches(join, select)
+    if matched is None or set(matched) != {*grouped, maxed[0].alias_or_name}:
+        return None
+    union = _query_read(select, ctes)
+    if union is None:
+        return None
+    key = [matched[each] for each in grouped]
+    version = matched[maxed[0].alias_or_name]
+    why = _KEPT_BY_MAX.format(version=version, key=in_words(key))
+    return _Keeper(select, union, [], key, version, why, join=join)
+
+
+def _join_matches(join: exp.Join, select: exp.Select) -> dict[str, str] | None:
+    """Each column of a joined query matched with = to a column of the query FROM reads, by
+    the joined query's name for it; None where ON holds anything else."""
+    on = join.args.get("on")
+    joined = join.this.alias_or_name
+    source = select.args["from_"].this.alias_or_name if select.args.get("from_") else None
+    matched = {}
+    for part in (on.flatten() if isinstance(on, exp.And) else [on]):
+        if not isinstance(part, exp.EQ) or not all(isinstance(side, exp.Column)
+                                                   for side in (part.this, part.expression)):
+            return None
+        sides = {side.table: side.name for side in (part.this, part.expression)}
+        if set(sides) != {joined, source}:
+            return None
+        matched[sides[joined]] = sides[source]
+    return matched
+
+
+def _query_read(holder: exp.Expression, ctes: dict[str, exp.CTE]) -> exp.Expression | None:
+    """The query a SELECT's FROM, or a join, reads: a subquery's, or a CTE's by its name."""
+    source = holder.args.get("from_") if isinstance(holder, exp.Select) else holder
+    if source is None:
+        return None
+    read = source.this
+    if isinstance(read, exp.Subquery):
+        return read.this
+    if isinstance(read, exp.Table) and not read.db and read.name.lower() in ctes:
+        return ctes[read.name.lower()].this
+    return None
+
+
+def _union_branches(query: exp.Expression) -> list[exp.Expression]:
+    """Each query a UNION ALL stacks, in order, or the query itself."""
+    if isinstance(query, exp.Union) and not query.args.get("distinct"):
+        return [*_union_branches(query.this), *_union_branches(query.expression)]
+    return [query]
+
+
+def _ctes_of(tree: exp.Expression) -> dict[str, exp.CTE]:
+    """Each CTE a statement holds, by its name in small letters."""
+    return {cte.alias_or_name.lower(): cte for cte in tree.find_all(exp.CTE)}
+
+
+def _reads_cte(query: exp.Expression, name: str) -> bool:
+    """Whether a query reads the CTE called `name`."""
+    return any(not table.db and table.name.lower() == name.lower()
+               for table in query.find_all(exp.Table))
+
+
+def _leave_the_new_rows(keeper: _Keeper) -> None:
+    """A keeper's rows made its new rows alone: the branches reading its own table out of the
+    UNION ALL, and the ROW_NUMBER and its WHERE, or the join to MAX(...), taken out."""
+    new_rows = [branch for branch in _union_branches(keeper.union) if branch not in keeper.held]
+    stacked = new_rows[0].copy()
+    for branch in new_rows[1:]:
+        stacked = exp.union(stacked, branch.copy(), distinct=False)
+    keeper.union.replace(stacked)
+    if keeper.rank is not None:
+        keeper.rank.pop()
+        keeper.select.set("where", None)
+    if keeper.join is not None:
+        keeper.select.set("joins", None)
+
+
+def _without_unread_ctes(tree: exp.Expression) -> None:
+    """Take out each CTE of a statement that nothing reads, last first, as one nothing reads
+    may be the one thing reading another."""
+    changed = True
+    while changed:
+        changed = False
+        for cte in reversed(list(tree.find_all(exp.CTE))):
+            if not _cte_readers(tree, cte):
+                holder = cte.parent
+                cte.pop()
+                if isinstance(holder, exp.With) and not holder.expressions:
+                    holder.pop()
+                changed = True
+                break
+
+
+def _cte_readers(tree: exp.Expression, cte: exp.CTE) -> list[exp.Table]:
+    """Each read of a CTE in a statement, outside the CTE itself."""
+    name = cte.alias_or_name.lower()
+    return [table for table in tree.find_all(exp.Table)
+            if not table.db and table.name.lower() == name and not _is_within(table, cte)]
+
+
+def _is_within(node: exp.Expression, holder: exp.Expression) -> bool:
+    """Whether a node is inside another, by identity, not by the text they hold."""
+    return any(parent is holder for parent in _parents(node))
+
+
+def _parents(node: exp.Expression) -> list[exp.Expression]:
+    """Each node a node is inside, nearest first."""
+    found = []
+    while node.parent is not None:
+        node = node.parent
+        found.append(node)
+    return found
+
+
+def _without_pass_throughs(tree: exp.Expression) -> exp.Expression:
+    """A statement with each SELECT that only passes on, in order, every column of the one
+    query it reads, a subquery or a CTE read once, made that query, until none is left."""
+    changed = True
+    while changed:
+        changed = False
+        ctes = _ctes_of(tree)
+        for select in list(tree.find_all(exp.Select)):
+            read = _query_read(select, ctes)
+            if read is None or not _passes_on(select, read):
+                continue
+            source = select.args["from_"].this
+            cte = ctes.get(source.name.lower()) if isinstance(source, exp.Table) else None
+            if cte is not None and len(_cte_readers(tree, cte)) != 1:
+                continue
+            replacement = read.copy()
+            own_with = select.args.get("with_")
+            if own_with is not None:
+                replacement.set("with_", own_with.copy())
+            select.replace(replacement)
+            if cte is not None:
+                _without_unread_ctes(tree)
+            changed = True
+            break
+    return tree
+
+
+def _passes_on(select: exp.Select, read: exp.Expression) -> bool:
+    """Whether a SELECT gives, in order and by the same names, exactly the columns of the
+    query it reads, as they are, with nothing else: no join, WHERE, GROUP BY or other part."""
+    if any(select.args.get(part) for part in ("joins", "where", "group", "having", "order",
+                                              "limit", "distinct", "qualify")):
+        return False
+    if not isinstance(read, exp.Query):
+        return False
+    alias = select.args["from_"].this.alias_or_name
+    outputs = select.expressions
+    if not all(isinstance(each, exp.Column) and each.table in ("", alias) for each in outputs):
+        return False
+    return [each.name for each in outputs] == list(read.named_selects)
+

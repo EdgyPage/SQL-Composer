@@ -170,7 +170,7 @@ def test_a_named_partition_is_kept_as_the_answer_rewrites_the_write(placed: Path
 
 @pytest.mark.parametrize("given, said", [
     ("daily", "mart_dev.t_mart: write: 'daily' is no write of a History table: answer "
-     '"append", "replace_partition", "new_rows" or "proposed"'),
+     '"append", "replace_partition", "new_rows" or "newest_version", or "proposed"'),
     ("replace_partition", "mart_dev.t_mart: write: mart_dev.t_mart has no Partition to "
      'replace: answer "append" or "new_rows"'),
 ], ids=["no write", "no partition"])

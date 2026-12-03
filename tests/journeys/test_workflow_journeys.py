@@ -2236,6 +2236,133 @@ def _answer_each_upgrade_mark(root: Path) -> None:
             _delete_lines_holding(path, "# UPGRADE")
 
 
+# --- the Newest-version write: a state-based script ------------------------------------------
+
+# Toolbox 8.11, ticket 03: the user's state-based script (map Q13). The new rows land in a
+# staging table, by INSERT INTO or INSERT OVERWRITE; a snapshot view finds each job's highest
+# version_n, of staging and main; main overwrites the day's Partition with each job's newest
+# row, of staging and itself; then staging and the snapshot are filled again from main, for
+# the next run. Each load is paired with one of the two ways main keeps one row per job: a
+# join to MAX(version_n), or ROW_NUMBER() kept at 1.
+NEWEST_BY_MAX = """\
+INSERT {load} TABLE ops_reports.owner_staging
+SELECT c.job_id, c.owner, c.version_n FROM ops_reports.owner_changes c
+WHERE c.dt = '2026-09-24';
+DROP VIEW IF EXISTS ops_reports.owner_snapshot;
+CREATE VIEW ops_reports.owner_snapshot AS
+SELECT u.job_id, MAX(u.version_n) AS version_n FROM (
+  SELECT s.job_id, s.version_n FROM ops_reports.owner_staging s
+  UNION ALL
+  SELECT h.job_id, h.version_n FROM ops_reports.owner_history h WHERE h.dt = '2026-09-24') u
+GROUP BY u.job_id;
+INSERT OVERWRITE TABLE ops_reports.owner_history PARTITION (dt = '2026-09-24')
+SELECT u.job_id, u.owner, u.version_n FROM (
+  SELECT s.job_id, s.owner, s.version_n FROM ops_reports.owner_staging s
+  UNION ALL
+  SELECT h.job_id, h.owner, h.version_n FROM ops_reports.owner_history h
+  WHERE h.dt = '2026-09-24') u
+JOIN ops_reports.owner_snapshot n ON u.job_id = n.job_id AND u.version_n = n.version_n;
+INSERT OVERWRITE TABLE ops_reports.owner_staging
+SELECT h.job_id, h.owner, h.version_n FROM ops_reports.owner_history h
+WHERE h.dt = '2026-09-24';
+DROP VIEW IF EXISTS ops_reports.owner_snapshot;
+CREATE VIEW ops_reports.owner_snapshot AS
+SELECT h.job_id, MAX(h.version_n) AS version_n FROM ops_reports.owner_history h
+GROUP BY h.job_id;
+"""
+NEWEST_BY_ROW_NUMBER = """\
+INSERT {load} TABLE ops_reports.owner_staging
+SELECT c.job_id, c.owner, c.version_n FROM ops_reports.owner_changes c
+WHERE c.dt = '2026-09-24';
+DROP VIEW IF EXISTS ops_reports.owner_snapshot;
+CREATE VIEW ops_reports.owner_snapshot AS
+SELECT u.job_id, u.owner, u.version_n,
+  ROW_NUMBER() OVER (PARTITION BY u.job_id ORDER BY u.version_n DESC) AS rn
+FROM (
+  SELECT s.job_id, s.owner, s.version_n FROM ops_reports.owner_staging s
+  UNION ALL
+  SELECT h.job_id, h.owner, h.version_n FROM ops_reports.owner_history h
+  WHERE h.dt = '2026-09-24') u;
+INSERT OVERWRITE TABLE ops_reports.owner_history PARTITION (dt = '2026-09-24')
+SELECT n.job_id, n.owner, n.version_n FROM ops_reports.owner_snapshot n WHERE n.rn = 1;
+INSERT OVERWRITE TABLE ops_reports.owner_staging
+SELECT h.job_id, h.owner, h.version_n FROM ops_reports.owner_history h
+WHERE h.dt = '2026-09-24';
+DROP VIEW IF EXISTS ops_reports.owner_snapshot;
+CREATE VIEW ops_reports.owner_snapshot AS
+SELECT h.job_id, h.owner, h.version_n, 1 AS rn FROM ops_reports.owner_history h
+WHERE h.dt = '2026-09-24';
+"""
+# The three tables as the user's warehouse holds them before the script runs: job 1's owner
+# on the 23rd, job 2's on the 24th, and the 24th's changes, job 1's newer than the 23rd's and
+# job 2's older than the 24th's.
+OWNER_TABLES = """\
+CREATE TABLE ops_reports.owner_changes (job_id BIGINT, owner STRING, version_n BIGINT)
+PARTITIONED BY (dt STRING);
+CREATE TABLE ops_reports.owner_history (job_id BIGINT, owner STRING, version_n BIGINT)
+PARTITIONED BY (dt STRING);
+CREATE TABLE ops_reports.owner_staging (job_id BIGINT, owner STRING, version_n BIGINT);
+"""
+OWNER_HISTORY = [(1, "ann", 1, "2026-09-23"), (2, "bo", 5, "2026-09-24")]
+OWNER_CHANGES = [(1, "cy", 2, "2026-09-24"), (2, "di", 4, "2026-09-24")]
+NEWEST = "mart_dev.owner_history_ops_reports"
+
+
+def _owner_rows(started: Started) -> list[tuple[object, ...]]:
+    return sorted(tuple(row) for row in started.warehouse.rows_of(NEWEST).values.tolist())
+
+
+@pytest.mark.parametrize(("load", "script", "kept_by"), [
+    ("INTO", NEWEST_BY_ROW_NUMBER, "by ROW_NUMBER() kept at 1"),
+    ("OVERWRITE", NEWEST_BY_MAX, "by a join to MAX(version_n)"),
+], ids=["insert_into_staging", "insert_overwrite_staging"])
+def test_convert_a_state_based_script_into_a_newest_version_write(
+        started: Started, load: str, script: str, kept_by: str) -> None:
+    warehouse = started.warehouse
+    warehouse.execute(OWNER_TABLES)
+    warehouse.tables["ops_reports.owner_history"].rows = list(OWNER_HISTORY)
+    warehouse.tables["ops_reports.owner_changes"].rows = list(OWNER_CHANGES)
+    script = script.format(load=load)
+    warehouse.execute(script)
+    journey = started.journey("convert")
+    journey.save_by_hand(journey.folder / "owners.hql", script)
+    journey.type_names(NAME="owners", FILES=["owners.hql"], DATABASE="ops")
+    journey.run_to(1)
+    # The proposal: the staging table and the snapshot view folded into main, whose write is
+    # a Newest-version write, its Version column version_n, its Key the job and the day.
+    assert project.batch_tables("owners") == [NEWEST]
+    index = (journey.folder / "owners" / "batch.md").read_text(encoding="utf-8")
+    assert index.count("folded into ops_reports.owner_history: a Derived table there") == 6
+    reference = _reference(started.root, NEWEST).read_text(encoding="utf-8")
+    assert ('WRITE = "newest_version"  # proposed newest_version: its write keeps, of its new '
+            "rows and the rows it holds, the row with the highest version_n for each job_id, "
+            f"{kept_by}") in reference
+    assert 'VERSION = "version_n"  # proposed version_n' in reference
+    assert '    key=["job_id", "dt"],  # proposed' in reference
+    logic = repr(notebooks.read_cells(_notebook(started.root, NEWEST)))
+    assert "newest_version=owner_history_ops_reports.version_n" in logic
+    assert "owner_staging" not in logic and "owner_snapshot" not in logic
+    # The DECISIONS check() prints accepts each proposal, pasted as it is.
+    journey.paste_decisions({})
+    journey.run_to()
+    compared = started.root / "tables" / _stem(NEWEST) / "conversion" / "compare.md"
+    assert "Passed: " in compared.read_text(encoding="utf-8")
+    # The Seed copied the Original as it was; the write after it, of the same changes, kept
+    # it so, and the compare passed.
+    assert _owner_rows(started) == [(1, "ann", 1, "2026-09-23"), (1, "cy", 2, "2026-09-24"),
+                                    (2, "bo", 5, "2026-09-24")]
+    # The next run's changes: job 1's newer still, job 2's a tie with the 5 it holds, job 3's
+    # its first, beside job 2's older 4, which stays left out.
+    warehouse.tables["ops_reports.owner_changes"].rows += [
+        (1, "dee", 3, "2026-09-24"), (2, "eve", 5, "2026-09-24"), (3, "fay", 1, "2026-09-24")]
+    for _ in range(2):  # written twice: the second keeps what the first wrote
+        journey.run_again(5)
+        assert _owner_rows(started) == [
+            # Job 1's older row on the 23rd stays there, beside its newest on the 24th.
+            (1, "ann", 1, "2026-09-23"), (1, "dee", 3, "2026-09-24"),
+            (2, "eve", 5, "2026-09-24"), (3, "fay", 1, "2026-09-24")]
+
+
 def test_every_workflow_has_a_journey() -> None:
     named = {workflow.name for workflow in toolbox_module("workflows").WORKFLOWS}
     assert set(KNOWN_FIDDLING) == named

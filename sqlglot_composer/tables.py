@@ -27,7 +27,7 @@ import pandas as pd
 
 from . import _FOLDER, describe, kinds
 from .decisions import GUESSED, PROPOSED, ROW_TODO
-from .hive_types import STRING_TYPES, hive_type_name
+from .hive_types import STRING_TYPES, hive_type_name, is_ordered
 from .shared import (
     escaped_literal,
     in_words,
@@ -1128,7 +1128,7 @@ def _check_partitions(t: Table) -> None:
     """Refuse a partitioned_by= that names a column twice, or one that holds no plain value."""
     _check_names_once(t, "partitioned_by", t._partitioned_by)
     for column in t._partitioned_by:
-        if (t._columns[column] or "").strip().lower().startswith(("array", "map", "struct")):
+        if not is_ordered(t._columns[column]):
             refuse(
                 what=f"Table({t._name!r}): partitioned_by= names {column!r}, whose type is "
                 f"{t._columns[column]}.",

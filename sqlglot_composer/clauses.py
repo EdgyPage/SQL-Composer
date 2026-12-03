@@ -47,10 +47,12 @@ from .refusals import (
     warning_unchecked_derived_read,
     warning_unchecked_partition_filter,
     warning_unchecked_where_on_kept_rows,
+    warning_text_version,
     warning_whole_table_read,
 )
 from .run_values import last_hivevar_values, last_values_given
 from .shared import in_words
+from .hive_types import hive_type_name, is_ordered
 from .tables import (
     Column,
     NamedPartitions,
@@ -62,6 +64,7 @@ from .tables import (
     partitioned_by_name,
     partitions_named,
     python_text,
+    type_family,
 )
 from .trees import (
     SIMPLE_NAME,
@@ -111,7 +114,7 @@ class Clause:
                  sort_keys: list[Node] | None = None, sorts_everything: bool = False,
                  n: int | None = None, unproven_key: bool = False,
                  partition: NamedPartitions | None = None, broadcast: bool = False,
-                 only_new_rows: bool = False) -> None:
+                 only_new_rows: bool = False, newest_version: str | None = None) -> None:
         self._name = name  # the clause function's name: "SELECT", "LEFT_JOIN", ...
         # SELECT and SELECT_DISTINCT: the (column, output name) pairs, and whether DISTINCT.
         self.outputs = outputs
@@ -128,6 +131,8 @@ class Clause:
         self.partition = partition
         # INSERT_INTO's only_new_rows=True: a New-rows write, adding only the rows not held yet.
         self.only_new_rows = only_new_rows
+        # INSERT_OVERWRITE's newest_version=: a Newest-version write, by its Version column.
+        self.newest_version = newest_version
         # WHERE and HAVING: the conditions. GROUP_BY: its columns and output names.
         self.conditions = conditions
         self.group_columns = group_columns
@@ -218,6 +223,8 @@ class Statement:
         # Whether it is a New-rows write, INSERT_INTO(..., only_new_rows=True): its rows each
         # once, less those the table holds already (Toolbox 8.10).
         self._only_new_rows = False
+        # A Newest-version write's Version column, by name (8.11); None for any other write.
+        self._newest_version = None
         self._outputs = []  # SELECT's (column, output name) pairs
         self._distinct = False  # whether it is SELECT_DISTINCT
         self._reads = []  # the FROM clause, then each join clause
@@ -960,10 +967,11 @@ def _check_not_derived(call: str, table: Table) -> None:
 
 def _write_clause(call: str, table: object, unproven_key: object,
                   partition: object, only_new_rows: object = False,
-                  reads_whole_table: object = False) -> Clause:
+                  reads_whole_table: object = False, newest_version: object = None) -> Clause:
     """The clause for INSERT_OVERWRITE(table) or INSERT_INTO(table), once each argument is
     checked in turn: the table, unproven_key=, that the table is one of your Saved tables,
-    partition=, and INSERT_INTO's only_new_rows= and its opt-out, reads_whole_table=."""
+    partition=, INSERT_INTO's only_new_rows= and its opt-out, reads_whole_table=, and
+    INSERT_OVERWRITE's newest_version=."""
     table = _need_table(table, f"{call}(...)")
     _check_unproven_key(call, table, unproven_key)
     _check_not_derived(call, table)
@@ -976,8 +984,9 @@ def _write_clause(call: str, table: object, unproven_key: object,
         _check_each_column_matched(table)
     if only_new_rows and not table._partitioned_by and not reads_whole_table:
         warning_whole_table_read(f"{call}({table._alias}, only_new_rows=True)", table._name)
+    version = _version_column_name(table, newest_version)
     return Clause(call, table=table, unproven_key=unproven_key, partition=partitions,
-                  only_new_rows=only_new_rows)
+                  only_new_rows=only_new_rows, newest_version=version)
 
 
 def _check_only_new_rows(table: Table, only_new_rows: object,
@@ -1043,9 +1052,67 @@ def _check_each_column_matched(table: Table) -> None:
     )
 
 
+def _version_column_name(table: Table, newest_version: object) -> str | None:
+    """The name of the Version column INSERT_OVERWRITE's newest_version= names, refusing what
+    can't be one (Toolbox 8.11, ticket 03); None for none. Refused: anything but one of the
+    table's own columns, a column the Saved table's Table reference lacks, a partition column,
+    one value in each Partition, a table with no Key, which the write keeps one row for, and a
+    column whose type Hive can't order, an array, a map or a struct. A column of text warns,
+    as '10' sorts before '9'."""
+    if newest_version is None:
+        return None
+    call = f"INSERT_OVERWRITE({table._alias}, newest_version=...)"
+    others = [column for column in table._columns if column not in table._partitioned_by]
+    example = "version_n"
+    if others:
+        example = others[-1]
+    is_its_column = (isinstance(newest_version, Column) and newest_version._table is not None
+                     and newest_version._table._name == table._name
+                     and newest_version._name in others)
+    if not is_its_column:
+        refuse(
+            what=f"{call} was given {python_text(newest_version)}, not a column of "
+            f"{table._name} outside its partitioned_by.",
+            why="newest_version= names the table's Version column: for each Key, the write "
+            "keeps the row whose value of it is highest, which a partition column, one value "
+            "in each Partition, can't tell.",
+            fix=f"Give one of {table._name}'s own columns, such as "
+            f"newest_version={table._alias}.{example}.",
+            given=newest_version, call="INSERT_OVERWRITE",
+        )
+    name = newest_version._name
+    if not table._key:
+        refuse(
+            what=f"{call}: {table._name} has no Key, so the write can't tell which rows are "
+            f"versions of one another.",
+            why="A Newest-version write keeps, for each Key, the row with the highest "
+            f"{name}: rows sharing a Key are versions of one row.",
+            fix=f"Give {table._name}'s Table reference its key=, the columns whose values name "
+            'one row, such as key=["job_id", "dt"]; for a table a Workflow made, answer its '
+            "\"key\" in the Workflow's decisions cell.",
+            error=ValueError,
+        )
+    kind = table._columns[name] or ""
+    if not is_ordered(kind):
+        refuse(
+            what=f"{call}: {name}'s type is {hive_type_name(kind)}, which Hive can't order, "
+            "so no version of a row is the highest.",
+            why="A Newest-version write keeps, for each Key, the row with the highest value "
+            "of its Version column: a number, a date, a timestamp or text, any type Hive "
+            "orders, except an array, a map or a struct.",
+            fix="Give newest_version= a column that orders the versions of a row, such as a "
+            "number each new version adds 1 to.",
+            error=ValueError,
+        )
+    if type_family(kind) == "string":
+        warning_text_version(call, name, kind)
+    return name
+
+
 def INSERT_OVERWRITE(
         table: Table, unproven_key: bool = False,
         partition: dict[str, str | int | float | bool | datetime.date | Column] | None = None,
+        newest_version: Column | None = None,
 ) -> Clause:
     """Write rows into a Saved table, replacing the Partitions they fill, or all of it.
 
@@ -1173,8 +1240,74 @@ def INSERT_OVERWRITE(
       job_runs.dt BETWEEN '2026-09-23' AND '2026-09-24'
     GROUP BY
       jobs.team
-    """
-    return _write_clause("INSERT_OVERWRITE", table, unproven_key, partition)
+
+    newest_version= makes it a Newest-version write. Its Version column is one of the table's
+    own columns, such as run_id below. In each Partition it writes, it puts the Statement's
+    rows beside the rows the table holds there, and keeps, for each Key, only the row with the
+    highest Version column. So a row the table holds is replaced only by a newer version of
+    it, and two rows of the same version keep the one written now. It reads the table's rows
+    only in the Partitions it writes: job 1's newer version written on another day leaves its
+    row of the day before as it was. The table needs a Key, which this write makes one row
+    for, so its rows need no GROUP_BY to prove it. The Version column may be of any type Hive
+    orders, except an array, a map or a struct, which are refused; a string warns, as '10'
+    comes before '9'.
+
+    Below, each job's latest run of a day, by its run_id. In its Hive, every_version stacks
+    the new rows, is_new 1, on the rows held that day, is_new 0. ROW_NUMBER() numbers the rows
+    of each job_id, the Key without dt, which partition= names: highest run_id first, and of
+    two of the same run_id the new one first. WHERE keeps each job's row numbered 1.
+
+    >>> latest_runs = Table("mart.latest_runs", partitioned_by=["dt"], key=["job_id", "dt"],
+    ...     columns={"job_id": "bigint", "status": "string", "run_id": "bigint",
+    ...              "dt": "string"},
+    ...     location="/data/your_team/mart.db/latest_runs")
+    >>> print(to_hive(statement(
+    ...     INSERT_OVERWRITE(latest_runs, partition={"dt": "2026-09-24"},
+    ...                      newest_version=latest_runs.run_id),
+    ...     SELECT(job_runs.job_id, job_runs.status, job_runs.run_id),
+    ...     FROM(job_runs),
+    ...     WHERE(equals(job_runs.dt, "2026-09-24")),
+    ... )))
+    INSERT OVERWRITE TABLE mart.latest_runs PARTITION(dt = '2026-09-24')
+    SELECT
+      job_id,
+      status,
+      run_id
+    FROM (
+      SELECT
+        job_id,
+        status,
+        run_id,
+        ROW_NUMBER() OVER (PARTITION BY job_id ORDER BY run_id DESC, is_new DESC) AS version_rank
+      FROM (
+        SELECT
+          new_rows.*,
+          1 AS is_new
+        FROM (
+          SELECT
+            job_runs.job_id,
+            job_runs.status,
+            job_runs.run_id
+          FROM ops.job_runs AS job_runs
+          WHERE
+            job_runs.dt = '2026-09-24'
+        ) AS new_rows
+        UNION ALL
+        SELECT
+          latest_runs.job_id,
+          latest_runs.status,
+          latest_runs.run_id,
+          0 AS is_new
+        FROM mart.latest_runs AS latest_runs
+        WHERE
+          latest_runs.dt = '2026-09-24'
+      ) AS every_version
+    ) AS ranked
+    WHERE
+      ranked.version_rank = 1
+    """  # noqa: E501 - its example's ROW_NUMBER line is one line, as the Toolbox writes it
+    return _write_clause("INSERT_OVERWRITE", table, unproven_key, partition,
+                         newest_version=newest_version)
 
 
 def INSERT_INTO(
@@ -1397,6 +1530,7 @@ def _set_write(s: Statement, write: Clause) -> None:
     s._partitions = write.partition
     s._unproven_key = write.unproven_key
     s._only_new_rows = write.only_new_rows
+    s._newest_version = write.newest_version
 
 
 def group_by_columns(s: Statement, items: list[Column | str]) -> list[Column]:

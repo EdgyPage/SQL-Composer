@@ -170,9 +170,10 @@ from .project_files import (
 )
 from .project_templates import CONNECT_LINES, TEMPLATES
 from .python_steps import PythonStep
+from .hive_types import hive_type_name, is_ordered
 from .refusals import (GuardRefused, LoadRefused, RepeatedRowsWarning, callers_frame,
                        need_warehouse_call, refuse, refuse_removed_arguments,
-                       warn_upgrade_needed)
+                       text_version_said, warn_upgrade_needed)
 from .run_values import Hivevar, filled_query
 from .running import tables_read_by, to_hive
 from .script_tags import FoundTag, tag_name, tags_in
@@ -3702,11 +3703,15 @@ def convert(name: str, hive: str | None = None, *, file: str | None = None,
     script, reads it as it was; a table it only reads keeps its name, and gets a Table
     reference from DESCRIBE.
 
-    A staging table, a table one CREATE TABLE ... AS SELECT of the batch writes and a
-    statement after it reads, is either kept, a Saved table of its own in dev, or folded: its
-    query a Derived table in each table that reads it, never created, written, compared or
-    promoted. Left out of `staging`, a temporary table, or one a DROP later in its script
-    removes, is folded, as it was scratch; any other is kept, as something else may read it.
+    A staging table, a table one CREATE TABLE ... AS SELECT, or a CREATE VIEW, of the batch
+    writes and a statement after it reads, is either kept, a Saved table of its own in dev, or
+    folded: its query a Derived table in each table that reads it, never created, written,
+    compared or promoted. Left out of `staging`, a temporary table, or one a DROP later in its
+    script removes, is folded, as it was scratch; any other is kept, as something else may
+    read it. A table one INSERT fills, read after, that its script fills again for the next
+    run, as a state-based script's staging table is, is one too: folded where a
+    Newest-version write's new rows came through it, which holds that state itself, and kept
+    otherwise.
     `staging` chooses for each, by its name as db.table, such as {"ops_reports.failed":
     "keep"} or "fold"; a name without its database is in `database`. The report names each
     staging table, folded or kept, so convert, choose, then convert again with
@@ -4052,9 +4057,8 @@ def _convert_batch(name: str, scripts: list[tuple[str, str]], query: Callable[[s
     index = CONVERSION_FOLDER.path(root, name)
     _refuse_a_finished_name(root, name, call)
     statements = _batch_statements(call, scripts, database, f"{database}.{name}", workbooks)
-    staging_found = converting.staging_tables(statements)
-    folded, unfoldable = converting.fold_staging(
-        statements, _staging_choices(call, staging_found, staging, database), database)
+    staging_found, folded, unfoldable = _fold_staging_tables(call, statements, staging,
+                                                             database)
     _refuse_a_query_named_like_another(call, statements, _names_queries_for_files(workbooks))
     names, ordered = _batch_plan(call, statements, dev, rename)
     if not names:
@@ -4097,6 +4101,25 @@ def _convert_batch(name: str, scripts: list[tuple[str, str]], query: Callable[[s
                    *_workbook_report_lines(files, names), *_pivot_filter_report_lines(files)]
     return ProjectReport([*report, *_unrecorded_lines(root, call)])
 
+
+def _fold_staging_tables(call: str, statements: list[converting.BatchStatement],
+                         staging: dict[str, str], database: str
+                         ) -> tuple[dict[str, str], list[str], list[str]]:
+    """Each staging table of a batch, with convert's choice for it, those folded and those
+    that couldn't be; then each write that keeps the newest row of each Key made a
+    Newest-version write. A staging table a state-based script fills again for the next run,
+    which such a write's new rows read, is proposed folded too, once the views it read through
+    are (Toolbox 8.11, ticket 03)."""
+    staging_found = converting.staging_tables(statements)
+    choices = _staging_choices(call, staging_found, staging, database)
+    folded, unfoldable = converting.fold_staging(statements, choices, database)
+    for table in converting.refilled_for_newest_version(statements, staging_found, database):
+        staging_found[table] = converting.FOLD
+        folded_now, kept_now = converting.fold_staging(statements, choices, database,
+                                                       {table: converting.FOLD})
+        folded, unfoldable = [*folded, *folded_now], [*unfoldable, *kept_now]
+    converting.make_newest_version_writes(statements, database)
+    return staging_found, folded, unfoldable
 
 def _workbook_check_lines(checks: list[WorkbookCheck]) -> list[str]:
     """What convert's report says of each workbook's Workbook check."""
@@ -4296,8 +4319,9 @@ def _staging_choices(call: str, found: dict[str, str], staging: dict[str, str],
         if table not in found:
             refuse(what=f"{call} was given {given}, but {table} isn't one of its staging "
                    "tables.",
-                   why="A staging table is one CREATE TABLE ... AS SELECT of the batch writes "
-                   "and a statement after it reads.",
+                   why="A staging table is one CREATE TABLE ... AS SELECT, or a view, of the "
+                   "batch writes and a statement after it reads, or one INSERT fills that its "
+                   "script fills again for the next run.",
                    fix=f"Its staging tables are {in_words(list(found)) or 'none'}.",
                    error=ValueError)
         choices[table] = choice
@@ -4638,8 +4662,8 @@ def _convert_one_table(files: _BatchFiles, table: str, batch: str,
         return ("neither its query nor DESCRIBE of the original names a column, so it can't "
                 "have a Table reference: it is kept as Hive in batch.md")
     files.marks[dev] = list(opt_outs)
-    write = converting.proposed_table_write(logic_order, first.table, database)
-    proposed = _proposed_keys_of_write(built, partitions, list(columns), write[0])
+    write = _proposed_write_of(logic_order, first, database)
+    proposed = _proposed_keys_of_write(built, partitions, list(columns), write[0], first.newest)
     storage = _storage_from_create(table, logic_order)
     workbook_notes = _record_workbook_parts(files, dev, pieces)
     seed = _seed_proposal(query, files.original_of(logic_order, table, dev), partitions, built)
@@ -4649,11 +4673,10 @@ def _convert_one_table(files: _BatchFiles, table: str, batch: str,
                            tag_places=_first_place_of_each_tag(pieces),
                            decided=_decision_blocks(files, logic_order, pieces, dev,
                                                     database, seed, write))
-    whole_hive = None
-    if hive_read.kept_whole:
-        whole_hive = write_hive
+    whole_hive = write_hive if hive_read.kept_whole else None
     _write_table_files(files, dev, batch, hive_read, logic, whole_hive,
-                       only_new_rows=write[0] == decisions.TableWrite.NEW_ROWS)
+                       only_new_rows=write[0] == decisions.TableWrite.NEW_ROWS,
+                       newest_version=first.newest.version if first.newest else None)
     scan = _batch_scan_lines(text, hive_read, pieces, logic_order, list(opt_outs))
     scan += _hive_compared(built, text, stopped)
     items = [*_checklist_notes(opt_outs, hive_read, stopped, proposed),
@@ -4663,6 +4686,16 @@ def _convert_one_table(files: _BatchFiles, table: str, batch: str,
     _register_table(files.root, dev, folder=True)
     return ""
 
+
+def _proposed_write_of(ordered: list[converting.BatchStatement],
+                       first: converting.BatchStatement, database: str
+                       ) -> tuple[decisions.TableWrite, str]:
+    """The write proposed for a converted table, and why: a Newest-version write where its
+    first piece keeps the newest row of each Key (Toolbox 8.11, ticket 03), else as its
+    writes show."""
+    if first.newest is not None:
+        return decisions.TableWrite.NEWEST_VERSION, first.newest.why
+    return converting.proposed_table_write(ordered, first.table, database)
 
 def _record_workbook_parts(files: _BatchFiles, dev: str,
                           pieces: list[converting.BatchStatement]) -> list[str]:
@@ -4705,7 +4738,12 @@ def _decision_blocks(files: _BatchFiles, ordered: list[converting.BatchStatement
     kind = converting.proposed_table_kind(ordered, first.table, database)
     blocks = [*_workbook_decision_blocks(files, first.script, dev), decisions.kind_block(*kind)]
     if kind[0] != decisions.TableKind.REBUILT:
-        blocks += [decisions.write_block(*write), decisions.seed_block(*seed)]
+        blocks.append(decisions.write_block(*write))
+        if first.newest is not None:
+            # Its Version column, after its WRITE (Toolbox 8.11, ticket 03).
+            why = f"its write kept the highest {first.newest.version} for each Key"
+            blocks.append(decisions.version_block(first.newest.version, why))
+        blocks.append(decisions.seed_block(*seed))
     return blocks
 
 
@@ -4804,15 +4842,18 @@ def _first_place_of_each_tag(pieces: list[converting.BatchStatement]) -> dict[st
 
 def _write_table_files(files: _BatchFiles, dev: str, batch: str,
                        hive_read: converting.ConvertedQuery, logic: str,
-                       whole_hive: str | None, only_new_rows: bool = False) -> None:
+                       whole_hive: str | None, only_new_rows: bool = False,
+                       newest_version: str | None = None) -> None:
     """Write a dev table's notebook, its logic a Saved table's, with write() kept as Hive,
-    `whole_hive`, when its query is, and a New-rows write when its WRITE proposes one,
-    `only_new_rows` (Toolbox 8.10, ticket 12); and its lineage/ folder."""
+    `whole_hive`, when its query is, a New-rows write when its WRITE proposes one,
+    `only_new_rows` (Toolbox 8.10, ticket 12), and a Newest-version write by its Version
+    column, `newest_version`, when its WRITE proposes that (Toolbox 8.11, ticket 03); and its
+    lineage/ folder."""
     stem = TABLE_FOLDER.stem(dev)
     short = split_table_name(dev)[1]
     table_logic = converting.saved_table_logic(logic, dev, short, hive_read.write,
                                                hive_read.static_partition, whole_hive,
-                                               only_new_rows)
+                                               only_new_rows, newest_version)
     files.write_notebook(table_notebook(stem),
                          _converted_table_cells(dev, batch, table_logic, hive_read,
                                                 files.made_for))
@@ -5378,13 +5419,19 @@ def _proposed_keys(built: Statement | UncheckedStatement | None,
 
 def _proposed_keys_of_write(built: Statement | UncheckedStatement | None, partitions: list[str],
                             columns: list[str],
-                            write: decisions.TableWrite | None) -> tuple[list[str], ...]:
+                            write: decisions.TableWrite | None,
+                            newest: converting.NewestVersion | None = None
+                            ) -> tuple[list[str], ...]:
     """Each Key proposed for a converted table: those _proposed_keys works out of its query,
     or, where its write is proposed a New-rows write, every column, `columns`, the one Key it
     is sure to keep, as it adds a row differing in any column from those the table holds
-    (Toolbox 8.10, ticket 12)."""
+    (Toolbox 8.10, ticket 12); or, where it is proposed a Newest-version write, the Key its
+    script kept one row for, `newest`'s, with its Partition columns (Toolbox 8.11, ticket
+    03), as the write keeps one row for each of those in each Partition."""
     if write == decisions.TableWrite.NEW_ROWS:
         return (columns,)
+    if newest is not None:
+        return ([*newest.key, *(column for column in partitions if column not in newest.key)],)
     return _proposed_keys(built, partitions)
 
 
@@ -6650,6 +6697,12 @@ def _tables_compared(call: str, tables: str | list[str] | None,
     return list(tables)
 
 
+# The answers that rewrite a table's write() as well as its Table reference: "write", and
+# "version", a Newest-version write's Version column (Toolbox 8.11, ticket 03).
+_ANSWERS_OF_THE_WRITE = frozenset({decisions.ANSWERS[decisions.TABLE_WRITE],
+                                   decisions.ANSWERS[decisions.TABLE_VERSION]})
+
+
 def write_decisions(answers: dict[str, dict[str, object]],
                     tables: str | list[str] | None = None, *,
                     query: Callable[[str], pd.DataFrame] | None = None) -> ProjectReport:
@@ -6728,13 +6781,22 @@ def write_decisions(answers: dict[str, dict[str, object]],
     how each write adds its rows. "write" answers it: "append", every row it gives;
     "replace_partition", replacing each Partition its rows land in; "new_rows", a New-rows
     write, adding only the rows the table doesn't hold yet, a row identical to one it holds,
-    NULLs matching NULLs, left out; or "proposed", which accepts the one proposed from its
-    write. The answer is written into the table's write() too, as INSERT_INTO(...),
-    INSERT_OVERWRITE(...) or INSERT_INTO(..., only_new_rows=True), and the report says so; a
-    write() that doesn't call one of them once for the table is left to change by hand, and
-    the report says what to write. "append" and "replace_partition" save every row the
-    table's logic gives, so each is refused where the Toolbox can't see that no row comes
-    twice, by its Key, saying to answer "new_rows". A Rebuilt table has no write to decide.
+    NULLs matching NULLs, left out; "newest_version", a Newest-version write (Toolbox 8.11),
+    keeping for each Key and Partition only the row with the highest Version column, which
+    "version" names beside it, such as {"write": "newest_version", "version": "version_n"},
+    a tie going to the new row; or "proposed", which accepts the one proposed from its write.
+    "version" is written into the table's VERSION line, added after its WRITE, and taken out
+    again by any other write answered later; answered alone, it changes the column of a
+    Newest-version write already answered or proposed, and "proposed" accepts the one convert
+    proposed. A Version column of text, which Hive orders letter by letter, so '10' comes
+    before '9', is written, and the report says so. The answer is written into the table's
+    write() too, as INSERT_INTO(...), INSERT_OVERWRITE(...), INSERT_INTO(...,
+    only_new_rows=True) or INSERT_OVERWRITE(..., newest_version=<table>.<version>), and the
+    report says so; a write() that doesn't call one of them once for the table is left to
+    change by hand, and the report says what to write. "append" and "replace_partition" save
+    every row the table's logic gives, so each is refused where the Toolbox can't see that no
+    row comes twice, by its Key, saying to answer "new_rows". A Rebuilt table has no write to
+    decide.
 
     A table convert made from a script's Final query, its last query, may be left out
     (Toolbox 8.10): "keep": False moves its Table folder and Table reference to
@@ -6783,14 +6845,14 @@ def write_decisions(answers: dict[str, dict[str, object]],
     partitioned_by= in its Table reference, as you write it.
 
     Nothing is written if any answer matches no Decision: a table with no Table reference, a
-    kind other than location, key, types, tags, name, sources, pivot_filters, kind, write, seed,
-    keep, original and partition, a "keep" for a table no Final query made or one that is
-    neither True nor False, an "original" for a table no Final query made, one that is no
-    table's name, one whose DESCRIBE fails, or one whose columns differ from the Final query's,
-    each difference named, a "partition" for a table no Final query made, one that is no
-    column's name, list of them, None or "proposed", "proposed" where nothing is, a column the
-    Final query doesn't give, naming those it does, a column twice, every column, or, while the
-    table is created in dev, a Partition other than the one it has, a "types", "tags",
+    kind other than location, key, types, tags, name, sources, pivot_filters, kind, write,
+    version, seed, keep, original and partition, a "keep" for a table no Final query made or one
+    that is neither True nor False, an "original" for a table no Final query made, one that is
+    no table's name, one whose DESCRIBE fails, or one whose columns differ from the Final
+    query's, each difference named, a "partition" for a table no Final query made, one that is
+    no column's name, list of them, None or "proposed", "proposed" where nothing is, a column
+    the Final query doesn't give, naming those it does, a column twice, every column, or, while
+    the table is created in dev, a Partition other than the one it has, a "types", "tags",
     "sources", "pivot_filters" or "seed" that isn't a dict, a seed limit on a column that isn't
     a partition column, a column the table doesn't have, a tag its TAGS doesn't hold, a name it
     can't take, as one another table has, or once it is created in dev, a Pivot filter it
@@ -6798,10 +6860,13 @@ def write_decisions(answers: dict[str, dict[str, object]],
     a table with no KIND line, one that is no kind, or "proposed" where none was, or a "write"
     for a Rebuilt table or one with no WRITE line, one that is no write, "proposed" where none
     was, "replace_partition" for a table with no Partition, even once the "partition" or
-    "original" in the same answer is written in, or "append" or "replace_partition" for rows
-    that may come twice. The refusal names each one, and
-    the name it may have meant, as in "ops.job_runs: 'keys' is no kind of answer; ...; did you
-    mean key?".
+    "original" in the same answer is written in, "append" or "replace_partition" for rows that
+    may come twice, or "newest_version" for a table with no Key, with no Version column answered
+    beside it or proposed, or under "all_tables", as each table names its own, or a "version"
+    for a table whose write isn't "newest_version", one that is no column of the table,
+    "proposed" where none was, or a column whose type Hive can't order, an array, a map or a
+    struct. The refusal names each one, and the name it may have meant, as in "ops.job_runs:
+    'keys' is no kind of answer; ...; did you mean key?".
 
     DECISIONS["all_tables"] answers for every table the Workflow's notebook names, which
     `tables` gives, as each Workflow's step cell does: project.batch_tables(NAME) in convert's
@@ -6852,7 +6917,7 @@ def write_decisions(answers: dict[str, dict[str, object]],
                          f"{REFERENCE.shown(stem)}.")
             lines += _point_sources_answered(root, table, before[table], answered.text)
             renamed.update(_name_answered_change(table, before[table], answered.text))
-            if decisions.ANSWERS[decisions.TABLE_WRITE] in answered.written:
+            if _ANSWERS_OF_THE_WRITE & set(answered.written):
                 lines += _write_answered_into_logic(root, table, answered.text)
             if (decisions.pivot_filter_answers(before[table])
                     != decisions.pivot_filter_answers(answered.text)):
@@ -6903,26 +6968,44 @@ def _write_answered_into_logic(root: Path, table: str, text: str) -> list[str]:
     """Write how a History table's write adds its rows, as its Table reference's text, `text`,
     answers it, into its Table notebook's write() (Toolbox 8.10, ticket 12): INSERT_INTO(...)
     to append, INSERT_INTO(..., only_new_rows=True) for a New-rows write, INSERT_OVERWRITE(...)
-    to replace each Partition its rows land in; and what write_decisions says of it. A write()
-    that doesn't call one of them once for the table is left to you, and said."""
+    to replace each Partition its rows land in, INSERT_OVERWRITE(..., newest_version=...) for a
+    Newest-version write by its Version column (Toolbox 8.11, ticket 03); and what
+    write_decisions says of it, a Version column of text warned of. A write() that doesn't
+    call one of them once for the table is left to you, and said."""
     write = decisions.table_write(text)
+    version = decisions.table_version(text)
     stem = table_stem(table)
     short = split_table_name(table)[1]
     notebook = TABLE_FOLDER.path(root, stem) / f"{stem}.ipynb"
     found = _logic_cell_of(notebook)
     rewritten = None
     if found is not None:
-        rewritten = converting.with_write_answered(found[1], short, write)
+        rewritten = converting.with_write_answered(found[1], short, write, version)
+    warned = _text_version_lines(root, table, write, version)
     if rewritten is None:
         return [f"{table}: write: {write} is written into its Table reference, but write() in "
                 f"{table_notebook(stem)} doesn't call INSERT_INTO({short}, ...) or "
                 f"INSERT_OVERWRITE({short}, ...) once, so change it by hand: "
-                f"{_WRITE_BY_HAND[write].format(short=short)}"]
+                f"{_WRITE_BY_HAND[write].format(short=short, version=version)}", *warned]
     logic, written_call = rewritten
     if logic == found[1]:
-        return []
+        return warned
     write_cell_text(notebook, found[0], logic)
-    return [f"{table}: write: wrote {written_call} into write() in {table_notebook(stem)}."]
+    return [f"{table}: write: wrote {written_call} into write() in {table_notebook(stem)}.",
+            *warned]
+
+
+def _text_version_lines(root: Path, table: str, write: decisions.TableWrite | None,
+                        version: str | None) -> list[str]:
+    """What write_decisions says of a Newest-version write whose Version column holds text,
+    which Hive orders letter by letter (Toolbox 8.11, ticket 03), as its write() warns too."""
+    if write != decisions.TableWrite.NEWEST_VERSION or version is None:
+        return []
+    kind = _reference_types(root).get(table, {}).get(version, "")
+    if type_family(kind) != "string":
+        return []
+    return [f"{table}: version: {text_version_said(version, kind)} Make it a number if its "
+            "versions are counted."]
 
 
 # What write() calls for each answer of a History table's write, for one changed by hand.
@@ -6932,6 +7015,8 @@ _WRITE_BY_HAND = {
     "Partition its rows land in",
     decisions.TableWrite.NEW_ROWS: "INSERT_INTO({short}, ..., only_new_rows=True) adds only "
     "the rows the table doesn't hold yet",
+    decisions.TableWrite.NEWEST_VERSION: "INSERT_OVERWRITE({short}, ..., "
+    "newest_version={short}.{version}) keeps, for each Key, the row with the highest {version}",
 }
 
 
@@ -7369,24 +7454,27 @@ def _unmatched_answers(table: str, answer: dict[str, object], reference_text: st
         partitions = decisions.seed_partitions(reference_text)
         problems += _unmatched_seed(table, seed, partitions)
     return [*problems, *_unmatched_kind(table, answer, reference_text),
-            *_unmatched_write(table, answer, reference_text)]
+            *_unmatched_write(table, answer, reference_text),
+            *_unmatched_version(table, answer, reference_text, columns)]
 
 
-def _why_no_write_to_decide(table: str, answer: dict[str, object],
-                        reference_text: str) -> str | None:
-    """Why a table has no write to decide, for a "write" answered for it, or None where it has
-    one: a Rebuilt table, answered, proposed or answered so beside it, has none; nor has a
-    table with no WRITE line that isn't answered History beside it."""
+def _why_no_write_to_decide(table: str, answer: dict[str, object], reference_text: str,
+                            answered: str = "write") -> str | None:
+    """Why a table has no write to decide, for a "write" answered for it, or a "version",
+    `answered` (Toolbox 8.11, ticket 03), or None where it has one: a Rebuilt table, answered,
+    proposed or answered so beside it, has none; nor has a table with no WRITE line that isn't
+    answered History beside it."""
     kind = answer.get(decisions.ANSWERS[decisions.TABLE_KIND])
     if kind is None or kind == decisions.ACCEPT_PROPOSED:
         kind = decisions.table_kind(reference_text) or decisions.proposed_kind(reference_text)
     if kind == decisions.TableKind.REBUILT:
-        return (f"{table}: write: {table} is a Rebuilt table, which each write replaces whole, "
+        return (f"{table}: {answered}: {table} is a Rebuilt table, which each write replaces "
+                "whole, "
                 'so it has no write to decide: answer its "kind" "history" beside it if each '
                 "write keeps the rows already there")
     if not decisions.has_write_line(reference_text) and kind != decisions.TableKind.HISTORY:
-        return (f"{table}: write: {table} has no write to decide: only a History table the "
-                "convert or new_table Workflow writes has one")
+        return (f"{table}: {answered}: {table} has no write to decide: only a History table "
+                "the convert or new_table Workflow writes has one")
     return None
 
 
@@ -7404,8 +7492,16 @@ def _unmatched_write(table: str, answer: dict[str, object], reference_text: str)
         return [why_none]
     if given not in (*decisions.TableWrite, decisions.ACCEPT_PROPOSED):
         return [f"{table}: write: {given!r} is no write of a History table: answer "
-                f'"{decisions.TableWrite.APPEND}", "{decisions.TableWrite.REPLACE_PARTITION}", '
-                f'"{decisions.TableWrite.NEW_ROWS}" or "{decisions.ACCEPT_PROPOSED}"']
+                f'{decisions.WRITES_IN_WORDS}, or "{decisions.ACCEPT_PROPOSED}"']
+    if given == decisions.TableWrite.NEWEST_VERSION:
+        return _newest_version_problems(table, answer, reference_text)
+    return _unmatched_proposed_or_replaced(table, given, answer, reference_text)
+
+
+def _unmatched_proposed_or_replaced(table: str, given: object, answer: dict[str, object],
+                                    reference_text: str) -> list[str]:
+    """A line naming a "write" of "proposed" where nothing was, or of "replace_partition"
+    for a table with no Partition."""
     if given == decisions.ACCEPT_PROPOSED and decisions.proposed_write(reference_text) is None:
         return [f"{table}: write: nothing was proposed for {table}, so there is nothing to "
                 f"accept: answer {decisions.WRITES_IN_WORDS}"]
@@ -7414,6 +7510,89 @@ def _unmatched_write(table: str, answer: dict[str, object], reference_text: str)
     if (given == decisions.TableWrite.REPLACE_PARTITION and not _has_a_partition_beside(answer)
             and not decisions.partition_columns(reference_text)):
         return [_no_partition_to_replace(table)]
+    return []
+
+
+def _newest_version_problems(table: str, answer: dict[str, object],
+                             reference_text: str) -> list[str]:
+    """A line naming why a table's "write": "newest_version" can't be written (Toolbox 8.11,
+    ticket 03): a table with no Key, answered beside it or in its Table reference, as the write
+    keeps one row for each; and one with no Version column, neither answered beside it nor made
+    in its Table reference."""
+    problems = []
+    key = _answered_or_written(answer, decisions.KEY, decisions.table_key(reference_text)
+                               or decisions.proposed_key(reference_text))
+    if not key:
+        problems.append(f'{table}: write: "{decisions.TableWrite.NEWEST_VERSION}" keeps, '
+                        "for each Key, the row with the highest Version column, and "
+                        f'{table} has no Key: answer its "key" beside it, the columns whose '
+                        "values name one row")
+    version = answer.get(decisions.ANSWERS[decisions.TABLE_VERSION])
+    if (version is None or decisions.is_left_to_fill_in(version)) and not (
+            decisions.table_version(reference_text)):
+        problems.append(f'{table}: write: "{decisions.TableWrite.NEWEST_VERSION}" keeps, for '
+                        "each Key, the row with the highest Version column, and none is named: "
+                        'answer "version" beside it, the column whose highest value marks the '
+                        'newest version of a row, such as "version_n"')
+    return problems
+
+
+def _unmatched_version(table: str, answer: dict[str, object], reference_text: str,
+                       columns: dict[str, str]) -> list[str]:
+    """A line naming a table's own "version" that can't be written (Toolbox 8.11, ticket 03):
+    one for a table whose write, answered beside it or in its Table reference, isn't
+    "newest_version"; "proposed" where nothing was; one that is no column of the table; and one
+    whose type Hive can't order, an array, a map or a struct."""
+    name = decisions.ANSWERS[decisions.TABLE_VERSION]
+    given = answer.get(name)
+    if name not in answer or decisions.is_left_to_fill_in(given):
+        return []
+    why_none = _why_no_write_to_decide(table, answer, reference_text, answered=name)
+    if why_none is not None:
+        return [why_none]
+    write = _answered_or_written(answer, decisions.TABLE_WRITE,
+                                 decisions.table_write(reference_text)
+                                 or decisions.proposed_write(reference_text))
+    if write != decisions.TableWrite.NEWEST_VERSION:
+        return [f"{table}: version: only a Newest-version write has a Version column, and "
+                f"{table}'s write isn't one: answer "
+                f'"write": "{decisions.TableWrite.NEWEST_VERSION}" beside it, if each write '
+                "keeps only the newest version of each Key"]
+    if given == decisions.ACCEPT_PROPOSED:
+        if decisions.proposed_version(reference_text) is None:
+            return [f"{table}: version: nothing was proposed for {table}, so there is nothing "
+                    'to accept: answer the column, such as "version_n"']
+        return []
+    return _unusable_version(table, given, columns, decisions.partition_columns(reference_text))
+
+
+def _answered_or_written(answer: dict[str, object], kind: str, written: object) -> object:
+    """A table's answer of a kind, beside the one being checked, or, where it isn't answered,
+    is "proposed" or is left to fill in, the one its Table reference holds, `written`."""
+    given = answer.get(decisions.ANSWERS[kind])
+    if given is None or given == decisions.ACCEPT_PROPOSED or decisions.is_left_to_fill_in(
+            given):
+        return written
+    return given
+
+
+def _unusable_version(table: str, given: object, columns: dict[str, str],
+                      partitions: list[str]) -> list[str]:
+    """A line naming a "version" that is no column of the table, a partition column, one
+    value in each Partition, or one whose type Hive can't order, an array, a map or a
+    struct."""
+    if not isinstance(given, str) or given not in columns:
+        return [f"{table}: version: {given!r} is no column of {table}"
+                f"{_nearest_or_all(str(given), list(columns), 'columns')}"]
+    if given in partitions:
+        return [f"{table}: version: {given} is a partition column of {table}, one value in "
+                "each Partition, so it can't tell the versions of a row in one apart: answer "
+                "another column"]
+    kind = hive_type_name(columns[given])
+    if not is_ordered(kind):
+        return [f"{table}: version: {given}'s type is {kind}, which Hive can't order, so no "
+                "version of a row is the highest: answer a column of a number, a date, a "
+                "timestamp or text"]
     return []
 
 
@@ -7567,6 +7746,10 @@ def _unmatched_all_tables_write(every: dict[str, object]) -> list[str]:
     """A line naming DECISIONS["all_tables"]'s "write" when it is none of the three writes nor
     "proposed" (Toolbox 8.10, ticket 12)."""
     write = every.get(decisions.ANSWERS[decisions.TABLE_WRITE])
+    if write == decisions.TableWrite.NEWEST_VERSION:
+        return [f'all_tables: write: "{write}" is answered for each table on its own, as '
+                'each names its own Version column: answer it, with "version" beside it, '
+                "under the name of each table it is for"]
     if write is None or decisions.is_left_to_fill_in(write) or write in (
             *decisions.TableWrite, decisions.ACCEPT_PROPOSED):
         return []
@@ -10516,8 +10699,9 @@ def reference_from_logic(name: str | list[str], *,
     it keeps the rows already there; mart_dev.daily_runs: write: how each write adds its rows,
     if it is a History table, nothing proposed, as its write() doesn't build yet, so nothing
     says what it does to the rows already there: answer "append" to add every row each write
-    gives, "replace_partition" to replace each Partition its rows land in, or "new_rows" to add
-    only the rows the table doesn't hold yet.
+    gives, "replace_partition" to replace each Partition its rows land in, "new_rows" to add
+    only the rows the table doesn't hold yet, or "newest_version" to keep, for each Key, only
+    the row with the highest Version column, its "version" answered beside it.
 
     It runs the table's logic cell, as project.load does, and builds its preview(): the
     Table reference lists each column preview() gives, in its order, typed as the tables it
@@ -10574,7 +10758,12 @@ def _reference_from_logic_one(name: str, frame: FrameType,
     # A table proposed Rebuilt has no write to decide and no Seed unless you answer it
     # History (Toolbox 8.10).
     if decisions.proposed_kind("\n".join(blocks[0])) != decisions.TableKind.REBUILT:
-        blocks.append(decisions.write_block(*_proposed_write_of_write_hive(hive, name)))
+        write = _proposed_write_of_write_hive(hive, name)
+        blocks.append(decisions.write_block(*write))
+        if write[0] == decisions.TableWrite.NEWEST_VERSION and hive is not None:
+            # Its Version column, as its write() names it (Toolbox 8.11, ticket 03).
+            version = converting.newest_version_of_hive(hive)
+            blocks.append(decisions.version_block(version, "its write() names it"))
         reads = [table._name for table in tables_read_by(preview)]
         blocks.append(decisions.seed_block(*seeding.proposed_seed(query, reads, partitions,
                                                                   original=False)))

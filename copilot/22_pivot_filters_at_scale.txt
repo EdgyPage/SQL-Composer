@@ -96,7 +96,7 @@ the decisions cell), whose functions and rules it uses. Other add-ons: file 21.
 - project.batch_tables(name, seeded=False)
 - project.new_run_value(name, *, latest_partition, query=None)
 - hivevar(name, *, default)
-- INSERT_OVERWRITE(table, unproven_key=False, partition=None)
+- INSERT_OVERWRITE(table, unproven_key=False, partition=None, newest_version=None)
 - is_in(column, values)
 
 ## Worked patterns

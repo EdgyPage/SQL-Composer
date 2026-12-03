@@ -209,6 +209,15 @@ they merge one after the other.
   "the state the next run reads", with its Hive. Staging and main no longer read each other;
   the tests stop at convert's output until ticket 01. A CREATE of main at the script's top
   still pairs the snapshot view and main, left to ticket 03's fold (Q27).
+- [03 The Newest-version write](issues/03-the-newest-version-write.md):
+  `INSERT_OVERWRITE(..., newest_version=<table>.<column>)` keeps, for each Key, the row with
+  the highest Version column of the new rows and those held in the Partitions written, a tie
+  to the new row; "write": "newest_version" with "version" answers it (refused under
+  all_tables, on a Rebuilt table, for a partition column or a type Hive can't order; text
+  warns). convert proposes both from a ROW_NUMBER kept at 1 or a join to MAX(v) over a UNION
+  ALL reading the table itself, folds the snapshot view and then the refilled staging table,
+  and keeps only the new rows in the logic. Filled from the rows, the new rows are a CTE read
+  twice, so Hive reads only the Partitions they land in: answered in the ticket.
 - [04 Admin statements for the ALTERs](issues/04-admin-statements-for-the-alters.md):
   `project.rename_table` writes the files, keeps `location=`, gives the old name's folder back
   and returns `ALTER TABLE ... RENAME TO`, refusing another Database and a promoted table too;

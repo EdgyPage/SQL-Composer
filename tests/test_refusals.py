@@ -420,6 +420,16 @@ def test_warning_whole_table_read_opt_out() -> None:
     _quietly(lambda: INSERT_INTO(_STATUS_LIST, only_new_rows=True, reads_whole_table=True))
 
 
+def test_warning_text_version_warns() -> None:
+    texts = Table("mart.owner_history", columns={"job_id": "bigint", "version_n": "string",
+                                                 "dt": "string"},
+                  partitioned_by=["dt"], key=["job_id", "dt"],
+                  location="/data/your_team/mart.db/owner_history")
+    with pytest.warns(refusals.TextVersionWarning, match="'10' comes before '9'") as caught:
+        INSERT_OVERWRITE(texts, newest_version=texts.version_n)
+    assert caught[0].filename == __file__, "the warning points at the user's own line"
+
+
 # --- Where a Guard or Load limit can't look inside Unchecked Hive (Toolbox 7.2, ticket 03) ----
 
 

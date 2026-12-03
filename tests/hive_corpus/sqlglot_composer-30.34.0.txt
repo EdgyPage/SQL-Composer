@@ -1156,8 +1156,51 @@ output team: jobs.team
 output runs: COUNT(*)
 read 2 ON: jobs.job_id = job_runs.job_id
 WHERE: job_runs.dt BETWEEN '2026-09-23' AND '2026-09-24'
+-- Statement 4: to_hive
+INSERT OVERWRITE TABLE mart.latest_runs PARTITION(dt = '2026-09-24')
+SELECT
+  job_id,
+  status,
+  run_id
+FROM (
+  SELECT
+    job_id,
+    status,
+    run_id,
+    ROW_NUMBER() OVER (PARTITION BY job_id ORDER BY run_id DESC, is_new DESC) AS version_rank
+  FROM (
+    SELECT
+      new_rows.*,
+      1 AS is_new
+    FROM (
+      SELECT
+        job_runs.job_id,
+        job_runs.status,
+        job_runs.run_id
+      FROM ops.job_runs AS job_runs
+      WHERE
+        job_runs.dt = '2026-09-24'
+    ) AS new_rows
+    UNION ALL
+    SELECT
+      latest_runs.job_id,
+      latest_runs.status,
+      latest_runs.run_id,
+      0 AS is_new
+    FROM mart.latest_runs AS latest_runs
+    WHERE
+      latest_runs.dt = '2026-09-24'
+  ) AS every_version
+) AS ranked
+WHERE
+  ranked.version_rank = 1
+-- Statement 4: the Statement
+output job_id: job_runs.job_id
+output status: job_runs.status
+output run_id: job_runs.run_id
+WHERE: job_runs.dt = '2026-09-24'
 -- export_lineage
-# Lineage: statement_1, statement_2, statement_3
+# Lineage: statement_1, statement_2, statement_3, statement_4
 
 Made by `export_lineage`. Each Statement has a section: what it reads and writes, its Run values and the Session settings sent before it, its Hive, then where each of its columns comes from.
 
@@ -1318,6 +1361,74 @@ The columns that tell each step's rows apart, as the Toolbox works them out. A c
 
 - statement_3: Key (team), since GROUP_BY makes one row for each team.
 - mart.team_runs' Key (team) holds: each row written has its own.
+
+## statement_4
+
+It writes the Saved table mart.latest_runs, replacing each partition its rows fill.
+
+- Reads: ops.job_runs
+- Writes: mart.latest_runs
+
+### Hive as submitted
+
+```sql
+INSERT OVERWRITE TABLE mart.latest_runs PARTITION(dt = '2026-09-24')
+SELECT
+  job_id,
+  status,
+  run_id
+FROM (
+  SELECT
+    job_id,
+    status,
+    run_id,
+    ROW_NUMBER() OVER (PARTITION BY job_id ORDER BY run_id DESC, is_new DESC) AS version_rank
+  FROM (
+    SELECT
+      new_rows.*,
+      1 AS is_new
+    FROM (
+      SELECT
+        job_runs.job_id,
+        job_runs.status,
+        job_runs.run_id
+      FROM ops.job_runs AS job_runs
+      WHERE
+        job_runs.dt = '2026-09-24'
+    ) AS new_rows
+    UNION ALL
+    SELECT
+      latest_runs.job_id,
+      latest_runs.status,
+      latest_runs.run_id,
+      0 AS is_new
+    FROM mart.latest_runs AS latest_runs
+    WHERE
+      latest_runs.dt = '2026-09-24'
+  ) AS every_version
+) AS ranked
+WHERE
+  ranked.version_rank = 1
+```
+
+### Calculated columns
+
+Every column that is calculated rather than copied, in the order it is calculated.
+
+None: every column is copied.
+
+### Copied columns
+
+- `job_id` comes from ops.job_runs.job_id
+- `status` comes from ops.job_runs.status
+- `run_id` comes from ops.job_runs.run_id
+
+### Keys
+
+The columns that tell each step's rows apart, as the Toolbox works them out. A column in one is marked "in the Key" on its box in the drawing.
+
+- statement_4: Key (job_id), since newest_version= keeps one row for each job_id; or Key (run_id), since job_runs' rows are told apart by run_id.
+- mart.latest_runs' Key (job_id, dt) holds: each row written has its own.
 
 ---
 

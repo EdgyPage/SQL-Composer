@@ -101,6 +101,11 @@ class WholeTableReadWarning(UserWarning):
     time it is sent, and the table grows with each write."""
 
 
+class TextVersionWarning(UserWarning):
+    """A Newest-version write's Version column holds text, which Hive orders letter by letter,
+    so '10' comes before '9'."""
+
+
 class GuardWarning(UserWarning):
     """A Guard a Scheduled run's own cell tripped, let through while project.build_run builds
     the run: the Statement is built as written, and the build lists it."""
@@ -527,6 +532,29 @@ def warning_whole_table_read(call: str, table: str) -> None:
         "it whole.",
     )
     warn_at_callers_line(message, WholeTableReadWarning)
+
+
+def text_version_said(column: str, kind: str) -> str:
+    """What is said of a Version column of text (Toolbox 8.11, ticket 03), by the warning a
+    write() gives and by write_decisions' report: Hive orders text letter by letter."""
+    return (f"{column} is a {kind}, so the highest version is the last in alphabetical order, "
+            "not the biggest number: '10' comes before '9'.")
+
+
+def warning_text_version(call: str, column: str, kind: str) -> None:
+    """A Newest-version write whose Version column holds text (Toolbox 8.11, ticket 03): Hive
+    orders text letter by letter, so '10' comes before '9'. It warns, and still writes.
+    No opt-out."""
+    message = four_part_message(
+        what=f"{call}: {text_version_said(column, kind)}",
+        why="A Newest-version write keeps, for each Key, the row with the highest value of "
+        "its Version column, as Hive orders it.",
+        fix=f"Make {column} a number, such as a bigint, in the table and its Table reference, "
+        "or keep its values the same length, such as '0009' and '0010', or written as dates "
+        "or timestamps, year first, such as '2026-09-24', which text orders rightly.",
+        opt_out=None,
+    )
+    warn_at_callers_line(message, TextVersionWarning)
 
 
 def warning_unchecked_derived_read(call: str, name: str,

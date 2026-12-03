@@ -97,10 +97,15 @@ def started(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Iterator[Path]:
     forget_the_projects_modules()
 
 
-def convert(root: Path, text: str, name: str = "state") -> str:
+# Since ticket 03 a view a statement after it reads is offered for folding, and the snapshot,
+# which its script DROPs, is proposed folded: kept, as these tests hold each table's logic.
+KEEP_THE_SNAPSHOT = {"ops_reports.owner_snapshot": "keep"}
+
+
+def convert(root: Path, text: str, name: str = "state", **given: object) -> str:
     (root / f"{name}.hql").write_text(text, encoding="utf-8")
     return repr(project.convert(name, files=[f"{name}.hql"], query=warehouse,
-                                database="ops"))
+                                database="ops", **given))
 
 
 def batch_md(root: Path, name: str = "state") -> str:
@@ -138,7 +143,7 @@ def statement_line(index: str, line: int) -> str:
 ], ids=["insert_into", "insert_overwrite"])
 def test_a_state_based_script_keeps_the_write_its_readers_saw(started: Path, load: str,
                                                               kind: str) -> None:
-    report = convert(started, STATE_BASED.format(load=load))
+    report = convert(started, STATE_BASED.format(load=load), staging=KEEP_THE_SNAPSHOT)
     assert "Skipped" not in report
     assert f"into 3 Saved tables in {DEV}" in report
     # Staging's logic is its load, never its fill from main, so the two don't read each other.
@@ -152,7 +157,7 @@ def test_a_state_based_script_keeps_the_write_its_readers_saw(started: Path, loa
 
 
 def test_each_later_write_is_a_note_in_batch_md_with_its_hive(started: Path) -> None:
-    convert(started, STATE_BASED.format(load="INTO"))
+    convert(started, STATE_BASED.format(load="INTO"), staging=KEEP_THE_SNAPSHOT)
     index = batch_md(started)
     assert statement_line(index, 1).endswith(f"{STAGING}, written by its notebook")
     assert statement_line(index, 5).endswith(
@@ -170,7 +175,7 @@ def test_each_later_write_is_a_note_in_batch_md_with_its_hive(started: Path) -> 
 
 
 def test_each_later_write_is_a_note_in_its_tables_checklist(started: Path) -> None:
-    convert(started, STATE_BASED.format(load="OVERWRITE"))
+    convert(started, STATE_BASED.format(load="OVERWRITE"), staging=KEEP_THE_SNAPSHOT)
     notes = checklist(started, STAGING).split("## Notes", 1)[1]
     assert (
         "- The state the next run reads: state.hql line 17 writes this table again after "
@@ -187,7 +192,7 @@ def test_only_the_tables_read_as_they_were_get_a_table_reference_from_describe(
         started: Path) -> None:
     # The source, and main, which the snapshot reads before this run writes it; never staging
     # or the snapshot, whose later writes read nothing as it was.
-    report = convert(started, STATE_BASED.format(load="INTO"))
+    report = convert(started, STATE_BASED.format(load="INTO"), staging=KEEP_THE_SNAPSHOT)
     assert ("Added Table references, from DESCRIBE: references/ops__job_owners.py and "
             "references/ops_reports__owner_history.py.") in report
 
