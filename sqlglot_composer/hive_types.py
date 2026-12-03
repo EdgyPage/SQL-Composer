@@ -68,6 +68,12 @@ def is_type_change_allowed(old: str, new: str) -> bool:
     return False
 
 
+def is_ordered(hive_type: str | None) -> bool:
+    """Whether Hive orders values of a type, as ORDER BY needs: every type but an array, a map
+    and a struct, which each hold several values together (Toolbox 8.11, ticket 03)."""
+    return hive_type_name(hive_type).split("<")[0] not in ("array", "map", "struct")
+
+
 def hive_type_name(hive_type: str | None) -> str:
     """A type as Hive names it: in small letters, with no spaces around its sizes, an integer
     an int; "" for a type that isn't known."""

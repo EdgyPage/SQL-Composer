@@ -31,9 +31,9 @@ reader can judge.
 ## One way per job
 
 Each recurring job of the Toolbox has one function, in `sqlglot_composer/shared.py` but for the
-refusal, in `sqlglot_composer/refusals.py`, and Hive's common type, in
-`sqlglot_composer/hive_types.py`, which knows Hive's types, and every place that does the job
-calls it:
+refusal, in `sqlglot_composer/refusals.py`, and Hive's common type and whether Hive orders a
+type, in `sqlglot_composer/hive_types.py`, which knows Hive's types, and every place that does
+the job calls it:
 
 | Job | The one function |
 |---|---|
@@ -53,6 +53,7 @@ calls it:
 | The whole number Hive 3 narrows text to beside a whole-number column, or None | `shared.whole_number_read_from` |
 | Whether text is a number as Java writes one, which Hive 3 asks before it makes an = false | `shared.is_written_as_a_number` |
 | The one type Hive 3 gives values together: a CASE's, a COALESCE's, a stacked column's | `hive_types.common_type` |
+| Whether Hive orders a type's values: every type but an array, a map and a struct | `hive_types.is_ordered` |
 | Each text in +, -, *, / or % written as the number Hive 3 reads it as, or NULL | `writing.replace_text_in_arithmetic` |
 | A refusal, with its four parts | `refusals.refuse` |
 

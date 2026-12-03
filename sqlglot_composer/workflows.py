@@ -1915,9 +1915,12 @@ DECISIONS_CELL = (
     "# the kind proposed from its write, which project.check() names, and under\n"
     '# "all_tables" accepts each table\'s. A History table\'s "write" says how each write\n'
     '# adds its rows: "append", every row; "replace_partition", replacing each Partition its\n'
-    '# rows land in; or "new_rows", only the rows the table doesn\'t hold yet. With\n'
+    '# rows land in; "new_rows", only the rows the table doesn\'t hold yet; or\n'
+    '# "newest_version", for each Key, only the row with the highest Version column. With\n'
     '# "new_rows", a row identical to one the table holds is left out, and the answer\n'
-    "# rewrites its write() to call INSERT_INTO with only_new_rows=True. \"proposed\"\n"
+    "# rewrites its write() to call INSERT_INTO with only_new_rows=True. With\n"
+    '# "newest_version", "version" names the Version column beside it, such as\n'
+    '# "version_n", for each table on its own, never under "all_tables". "proposed"\n'
     '# accepts the write proposed, and under "all_tables" each table\'s, as "kind" does.\n'
     '# In convert\'s notebook, "keep": False leaves out the table made from a script\'s Final\n'
     "# query, its last query, and the batch's batch.md lists that query as Hive instead;\n"

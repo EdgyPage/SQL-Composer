@@ -10,6 +10,8 @@ out from how it makes its rows:
   has none;
 - SELECT_DISTINCT makes one row for each different row, and so does a New-rows write,
   INSERT_INTO(..., only_new_rows=True), so its Key is every column it returns;
+- a Newest-version write, INSERT_OVERWRITE(..., newest_version=...), keeps one row for each of
+  its table's Key, the one with the highest Version column, so that Key is its own;
 - a SELECT of only totals makes one row, so its Key has no columns at all;
 - otherwise its rows are those of the table in FROM, so its Key is that table's Key, once SELECT
   returns the Key's columns. A join that matches its table's whole Key adds at most one row to
@@ -247,10 +249,21 @@ def statement_keys(s: Statement) -> Keys:
     (Toolbox 8.10, ticket 12) are those of its query and every column it returns, as it keeps
     each of its rows once."""
     keys = _query_keys(s)
+    if s._newest_version is not None:
+        return Keys(_distinct_findings([*keys.found, _newest_version_key(s)]), None)
     if not s._only_new_rows:
         return keys
     every = _every_column_key(s, "only_new_rows=True keeps")
     return Keys(_distinct_findings([*keys.found, every]), None)
+
+
+def _newest_version_key(s: Statement) -> Found:
+    """The Key of a Newest-version write (Toolbox 8.11, ticket 03): its table's own, less the
+    partition columns partition={...} names, as it keeps one row for each, the one with the
+    highest Version column."""
+    names = wanted_key(s._write, s._partitions.values)
+    return Found(names, f"newest_version= keeps one row for each {_names_or_nothing(names)}",
+                 "not one for each")
 
 
 def _every_column_key(s: Statement, made_by: str) -> Found:

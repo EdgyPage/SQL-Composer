@@ -7331,9 +7331,11 @@ KIND = &quot;history&quot;  # answered, accepting the proposed history: its INSE
 
 # How each write adds its rows: &quot;append&quot; adds every row it gives; &quot;replace_partition&quot;
 # replaces each Partition its rows land in; &quot;new_rows&quot; adds only the rows the table
-# doesn&#x27;t hold yet, leaving out a row identical to one it holds. The one proposed below
-# is kept unless you answer &quot;write&quot; in the decisions cell, which writes it into the
-# Table notebook&#x27;s write() too. A Rebuilt table has none.
+# doesn&#x27;t hold yet, leaving out a row identical to one it holds; &quot;newest_version&quot;
+# keeps, for each Key, only the row with the highest Version column, which a VERSION line
+# names under it. The one proposed below is kept unless you answer &quot;write&quot; in the
+# decisions cell, which writes it into the Table notebook&#x27;s write() too. A Rebuilt table
+# has none.
 WRITE = &quot;replace_partition&quot;  # proposed replace_partition: its INSERT OVERWRITE replaces each Partition it writes, keeping the others
 
 # The Seed: if this is a History table, the past rows loaded once, before its first
@@ -7384,9 +7386,11 @@ KIND = &quot;history&quot;  # answered, accepting the proposed history: its INSE
 
 # How each write adds its rows: &quot;append&quot; adds every row it gives; &quot;replace_partition&quot;
 # replaces each Partition its rows land in; &quot;new_rows&quot; adds only the rows the table
-# doesn&#x27;t hold yet, leaving out a row identical to one it holds. The one proposed below
-# is kept unless you answer &quot;write&quot; in the decisions cell, which writes it into the
-# Table notebook&#x27;s write() too. A Rebuilt table has none.
+# doesn&#x27;t hold yet, leaving out a row identical to one it holds; &quot;newest_version&quot;
+# keeps, for each Key, only the row with the highest Version column, which a VERSION line
+# names under it. The one proposed below is kept unless you answer &quot;write&quot; in the
+# decisions cell, which writes it into the Table notebook&#x27;s write() too. A Rebuilt table
+# has none.
 WRITE = &quot;replace_partition&quot;  # proposed replace_partition: its INSERT OVERWRITE replaces each Partition it writes, keeping the others
 
 # The Seed: if this is a History table, the past rows loaded once, before its first
@@ -7433,9 +7437,11 @@ KIND = &quot;history&quot;  # answered, accepting the proposed history: its writ
 
 # How each write adds its rows: &quot;append&quot; adds every row it gives; &quot;replace_partition&quot;
 # replaces each Partition its rows land in; &quot;new_rows&quot; adds only the rows the table
-# doesn&#x27;t hold yet, leaving out a row identical to one it holds. The one proposed below
-# is kept unless you answer &quot;write&quot; in the decisions cell, which writes it into the
-# Table notebook&#x27;s write() too. A Rebuilt table has none.
+# doesn&#x27;t hold yet, leaving out a row identical to one it holds; &quot;newest_version&quot;
+# keeps, for each Key, only the row with the highest Version column, which a VERSION line
+# names under it. The one proposed below is kept unless you answer &quot;write&quot; in the
+# decisions cell, which writes it into the Table notebook&#x27;s write() too. A Rebuilt table
+# has none.
 WRITE = &quot;append&quot;  # proposed append: its INSERT INTO adds every row it gives
 
 # The Seed: if this is a History table, the past rows loaded once, before its first
@@ -7752,9 +7758,11 @@ KIND = &quot;history&quot;  # answered, accepting the proposed history: its INSE
 
 # How each write adds its rows: &quot;append&quot; adds every row it gives; &quot;replace_partition&quot;
 # replaces each Partition its rows land in; &quot;new_rows&quot; adds only the rows the table
-# doesn&#x27;t hold yet, leaving out a row identical to one it holds. The one proposed below
-# is kept unless you answer &quot;write&quot; in the decisions cell, which writes it into the
-# Table notebook&#x27;s write() too. A Rebuilt table has none.
+# doesn&#x27;t hold yet, leaving out a row identical to one it holds; &quot;newest_version&quot;
+# keeps, for each Key, only the row with the highest Version column, which a VERSION line
+# names under it. The one proposed below is kept unless you answer &quot;write&quot; in the
+# decisions cell, which writes it into the Table notebook&#x27;s write() too. A Rebuilt table
+# has none.
 WRITE = &quot;replace_partition&quot;  # proposed replace_partition: its INSERT OVERWRITE replaces each Partition it writes, keeping the others
 
 # The Seed: if this is a History table, the past rows loaded once, before its first
@@ -8411,9 +8419,11 @@ KIND = &quot;history&quot;  # TODO: proposed history: a Final query&#x27;s rows 
 
 # How each write adds its rows: &quot;append&quot; adds every row it gives; &quot;replace_partition&quot;
 # replaces each Partition its rows land in; &quot;new_rows&quot; adds only the rows the table
-# doesn&#x27;t hold yet, leaving out a row identical to one it holds. The one proposed below
-# is kept unless you answer &quot;write&quot; in the decisions cell, which writes it into the
-# Table notebook&#x27;s write() too. A Rebuilt table has none.
+# doesn&#x27;t hold yet, leaving out a row identical to one it holds; &quot;newest_version&quot;
+# keeps, for each Key, only the row with the highest Version column, which a VERSION line
+# names under it. The one proposed below is kept unless you answer &quot;write&quot; in the
+# decisions cell, which writes it into the Table notebook&#x27;s write() too. A Rebuilt table
+# has none.
 WRITE = &quot;new_rows&quot;  # proposed new_rows: a Final query&#x27;s rows are stored outside the script, as a table that grows
 
 # The Seed: if this is a History table, the past rows loaded once, before its first
@@ -20429,9 +20439,12 @@ project.run_workflow(&quot;convert&quot;, query=query, execute=execute)</pre>
 # the kind proposed from its write, which project.check() names, and under
 # &quot;all_tables&quot; accepts each table&#x27;s. A History table&#x27;s &quot;write&quot; says how each write
 # adds its rows: &quot;append&quot;, every row; &quot;replace_partition&quot;, replacing each Partition its
-# rows land in; or &quot;new_rows&quot;, only the rows the table doesn&#x27;t hold yet. With
+# rows land in; &quot;new_rows&quot;, only the rows the table doesn&#x27;t hold yet; or
+# &quot;newest_version&quot;, for each Key, only the row with the highest Version column. With
 # &quot;new_rows&quot;, a row identical to one the table holds is left out, and the answer
-# rewrites its write() to call INSERT_INTO with only_new_rows=True. &quot;proposed&quot;
+# rewrites its write() to call INSERT_INTO with only_new_rows=True. With
+# &quot;newest_version&quot;, &quot;version&quot; names the Version column beside it, such as
+# &quot;version_n&quot;, for each table on its own, never under &quot;all_tables&quot;. &quot;proposed&quot;
 # accepts the write proposed, and under &quot;all_tables&quot; each table&#x27;s, as &quot;kind&quot; does.
 # In convert&#x27;s notebook, &quot;keep&quot;: False leaves out the table made from a script&#x27;s Final
 # query, its last query, and the batch&#x27;s batch.md lists that query as Hive instead;
@@ -20546,9 +20559,12 @@ project.run_workflow(&quot;promote&quot;, query=query, execute=execute)</pre>
 # the kind proposed from its write, which project.check() names, and under
 # &quot;all_tables&quot; accepts each table&#x27;s. A History table&#x27;s &quot;write&quot; says how each write
 # adds its rows: &quot;append&quot;, every row; &quot;replace_partition&quot;, replacing each Partition its
-# rows land in; or &quot;new_rows&quot;, only the rows the table doesn&#x27;t hold yet. With
+# rows land in; &quot;new_rows&quot;, only the rows the table doesn&#x27;t hold yet; or
+# &quot;newest_version&quot;, for each Key, only the row with the highest Version column. With
 # &quot;new_rows&quot;, a row identical to one the table holds is left out, and the answer
-# rewrites its write() to call INSERT_INTO with only_new_rows=True. &quot;proposed&quot;
+# rewrites its write() to call INSERT_INTO with only_new_rows=True. With
+# &quot;newest_version&quot;, &quot;version&quot; names the Version column beside it, such as
+# &quot;version_n&quot;, for each table on its own, never under &quot;all_tables&quot;. &quot;proposed&quot;
 # accepts the write proposed, and under &quot;all_tables&quot; each table&#x27;s, as &quot;kind&quot; does.
 # In convert&#x27;s notebook, &quot;keep&quot;: False leaves out the table made from a script&#x27;s Final
 # query, its last query, and the batch&#x27;s batch.md lists that query as Hive instead;
@@ -20672,9 +20688,12 @@ project.run_workflow(&quot;new_table&quot;, query=query, execute=execute)</pre>
 # the kind proposed from its write, which project.check() names, and under
 # &quot;all_tables&quot; accepts each table&#x27;s. A History table&#x27;s &quot;write&quot; says how each write
 # adds its rows: &quot;append&quot;, every row; &quot;replace_partition&quot;, replacing each Partition its
-# rows land in; or &quot;new_rows&quot;, only the rows the table doesn&#x27;t hold yet. With
+# rows land in; &quot;new_rows&quot;, only the rows the table doesn&#x27;t hold yet; or
+# &quot;newest_version&quot;, for each Key, only the row with the highest Version column. With
 # &quot;new_rows&quot;, a row identical to one the table holds is left out, and the answer
-# rewrites its write() to call INSERT_INTO with only_new_rows=True. &quot;proposed&quot;
+# rewrites its write() to call INSERT_INTO with only_new_rows=True. With
+# &quot;newest_version&quot;, &quot;version&quot; names the Version column beside it, such as
+# &quot;version_n&quot;, for each table on its own, never under &quot;all_tables&quot;. &quot;proposed&quot;
 # accepts the write proposed, and under &quot;all_tables&quot; each table&#x27;s, as &quot;kind&quot; does.
 # In convert&#x27;s notebook, &quot;keep&quot;: False leaves out the table made from a script&#x27;s Final
 # query, its last query, and the batch&#x27;s batch.md lists that query as Hive instead;
@@ -20782,9 +20801,12 @@ project.run_workflow(&quot;references&quot;, query=query, execute=execute)</pre>
 # the kind proposed from its write, which project.check() names, and under
 # &quot;all_tables&quot; accepts each table&#x27;s. A History table&#x27;s &quot;write&quot; says how each write
 # adds its rows: &quot;append&quot;, every row; &quot;replace_partition&quot;, replacing each Partition its
-# rows land in; or &quot;new_rows&quot;, only the rows the table doesn&#x27;t hold yet. With
+# rows land in; &quot;new_rows&quot;, only the rows the table doesn&#x27;t hold yet; or
+# &quot;newest_version&quot;, for each Key, only the row with the highest Version column. With
 # &quot;new_rows&quot;, a row identical to one the table holds is left out, and the answer
-# rewrites its write() to call INSERT_INTO with only_new_rows=True. &quot;proposed&quot;
+# rewrites its write() to call INSERT_INTO with only_new_rows=True. With
+# &quot;newest_version&quot;, &quot;version&quot; names the Version column beside it, such as
+# &quot;version_n&quot;, for each table on its own, never under &quot;all_tables&quot;. &quot;proposed&quot;
 # accepts the write proposed, and under &quot;all_tables&quot; each table&#x27;s, as &quot;kind&quot; does.
 # In convert&#x27;s notebook, &quot;keep&quot;: False leaves out the table made from a script&#x27;s Final
 # query, its last query, and the batch&#x27;s batch.md lists that query as Hive instead;
@@ -24280,9 +24302,11 @@ KIND = None  # TODO: nothing proposed: its INSERT OVERWRITE fills dt from its ro
 
 # How each write adds its rows: &quot;append&quot; adds every row it gives; &quot;replace_partition&quot;
 # replaces each Partition its rows land in; &quot;new_rows&quot; adds only the rows the table
-# doesn&#x27;t hold yet, leaving out a row identical to one it holds. The one proposed below
-# is kept unless you answer &quot;write&quot; in the decisions cell, which writes it into the
-# Table notebook&#x27;s write() too. A Rebuilt table has none.
+# doesn&#x27;t hold yet, leaving out a row identical to one it holds; &quot;newest_version&quot;
+# keeps, for each Key, only the row with the highest Version column, which a VERSION line
+# names under it. The one proposed below is kept unless you answer &quot;write&quot; in the
+# decisions cell, which writes it into the Table notebook&#x27;s write() too. A Rebuilt table
+# has none.
 WRITE = &quot;replace_partition&quot;  # proposed replace_partition: its INSERT OVERWRITE replaces each Partition it writes, keeping the others
 
 # The Seed: if this is a History table, the past rows loaded once, before its first
@@ -24543,9 +24567,11 @@ KIND = &quot;history&quot;  # answered, nothing proposed: its INSERT OVERWRITE f
 
 # How each write adds its rows: &quot;append&quot; adds every row it gives; &quot;replace_partition&quot;
 # replaces each Partition its rows land in; &quot;new_rows&quot; adds only the rows the table
-# doesn&#x27;t hold yet, leaving out a row identical to one it holds. The one proposed below
-# is kept unless you answer &quot;write&quot; in the decisions cell, which writes it into the
-# Table notebook&#x27;s write() too. A Rebuilt table has none.
+# doesn&#x27;t hold yet, leaving out a row identical to one it holds; &quot;newest_version&quot;
+# keeps, for each Key, only the row with the highest Version column, which a VERSION line
+# names under it. The one proposed below is kept unless you answer &quot;write&quot; in the
+# decisions cell, which writes it into the Table notebook&#x27;s write() too. A Rebuilt table
+# has none.
 WRITE = &quot;replace_partition&quot;  # proposed replace_partition: its INSERT OVERWRITE replaces each Partition it writes, keeping the others
 
 # The Seed: if this is a History table, the past rows loaded once, before its first

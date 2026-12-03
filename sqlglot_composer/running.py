@@ -48,7 +48,7 @@ from .tables import (
     source,
     table_node,
 )
-from .trees import Node, combined, unchecked_calls
+from .trees import Node, combined, number, unchecked_calls
 from .unchecked import (
     SHIPPED,
     SessionSettings,
@@ -180,9 +180,11 @@ def _query_tree(s: Statement) -> Node:
 
 
 def _put_derived_tables_in_with(tree: Node, s: Statement) -> Node:
-    """Put each Derived table the Statement reads at the top, as WITH name AS (...)."""
-    tree.set("derived_tables", [Node("CTE", this=_derived_tree(table), alias=table._name)
-                                for table in derived_tables(s)])
+    """Put each Derived table the Statement reads at the top, as WITH name AS (...), before
+    any CTE the tree holds already, as a Newest-version write's new_rows, which reads them."""
+    own = tree.parts.get("derived_tables") or []
+    tree.set("derived_tables", [*[Node("CTE", this=_derived_tree(table), alias=table._name)
+                                  for table in derived_tables(s)], *own])
     return tree
 
 
@@ -247,6 +249,8 @@ def _write_tree(s: Statement) -> Node:
     select = _select_tree(s)
     if s._only_new_rows:
         select = _new_rows_tree(s, select)
+    if s._newest_version is not None:
+        return _newest_version_insert(s, target, select)
     return Node("Insert", target=target, select=select, overwrite=s._replaces_rows)
 
 
@@ -311,6 +315,95 @@ def _new_rows_tree(s: Statement, new_rows: Node) -> Node:
     return Node("Select", outputs=[Node("Column", name="*", table=NEW_ROWS)],
                 source=Node("Subquery", this=new_rows, alias=NEW_ROWS), joins=[joined],
                 where=no_match)
+
+
+# What a Newest-version write's Hive names its pieces (Toolbox 8.11, ticket 03): each row,
+# new or held, as every_version; each marked new or not; each numbered within its Key and
+# Partition, highest version first, as version_rank; and the Partitions the new rows land in.
+EVERY_VERSION = "every_version"
+IS_NEW = "is_new"
+VERSION_RANK = "version_rank"
+RANKED = "ranked"
+LANDED = "landed"
+
+
+def _newest_version_insert(s: Statement, target: Node, new_rows: Node) -> Node:
+    """A Newest-version write (Toolbox 8.11, ticket 03): INSERT OVERWRITE of the Partitions
+    its new rows land in, from those rows and the rows the table holds there, one row per Key
+    and Partition, the one with the highest Version column, a tie to the new row:
+    ROW_NUMBER() OVER (PARTITION BY <Key>, <partition> ORDER BY <version> DESC, is_new DESC)
+    kept at 1. The table's own rows are a Self-read, of the rows held before this write. A
+    Partition partition={...} names filters the rows held by its value, and each piece is read
+    once. Filled from the rows, the new rows are a CTE, new_rows, read twice: once as rows, and
+    once for the Partitions they land in, which the rows held are joined to, so Hive reads
+    only those Partitions of the table, by its dynamic partition pruning."""
+    table = s._write
+    columns = written_columns(s)
+    filled = [column for column in table._partitioned_by if column in columns]
+    is_new = _name_not_in(IS_NEW, table._columns)
+    rank = _name_not_in(VERSION_RANK, table._columns)
+    held_as = table._alias
+    if held_as in (NEW_ROWS, EVERY_VERSION, RANKED, LANDED):
+        held_as = f"{held_as}_held"
+    held = _versions_held(s, held_as, columns, is_new)
+    new_outputs = [Node("Column", name="*", table=NEW_ROWS),
+                   Node("Alias", this=number("1"), alias=is_new)]
+    derived = []
+    if filled:
+        # The new rows read twice, as a CTE: as rows, and for the Partitions they land in.
+        derived = [Node("CTE", this=new_rows, alias=NEW_ROWS)]
+        new_source = table_node(NEW_ROWS)
+        landed = Node("Select", distinct=True,
+                      outputs=[Node("Column", name=column) for column in filled],
+                      source=table_node(NEW_ROWS))
+        matches = [Node("EQ", this=Node("Column", name=column, table=held_as),
+                        expression=Node("Column", name=column, table=LANDED))
+                   for column in filled]
+        held.set("joins", [Node("Join", how="JOIN",
+                                this=Node("Subquery", this=landed, alias=LANDED),
+                                on=combined("And", matches))])
+    else:
+        new_source = Node("Subquery", this=new_rows, alias=NEW_ROWS)
+    every = Node("Stack", how="UNION ALL",
+                 branches=[Node("Select", outputs=new_outputs, source=new_source), held])
+    key = [column for column in table._key if column not in s._partitions.values]
+    by = list(dict.fromkeys([*key, *filled]))
+    window = Node("Window", this=Node("RowNumber"),
+                  partition_by=[Node("Column", name=column) for column in by],
+                  order=Node("Order", expressions=[
+                      Node("Ordered", this=Node("Column", name=s._newest_version), desc=True),
+                      Node("Ordered", this=Node("Column", name=is_new), desc=True)]),
+                  rows=None)
+    ranked = Node("Select",
+                  outputs=[*[Node("Column", name=column) for column in columns],
+                           Node("Alias", this=window, alias=rank)],
+                  source=Node("Subquery", this=every, alias=EVERY_VERSION))
+    newest = Node("Select", outputs=[Node("Column", name=column) for column in columns],
+                  source=Node("Subquery", this=ranked, alias=RANKED),
+                  where=Node("EQ", this=Node("Column", name=rank, table=RANKED),
+                             expression=number("1")))
+    return Node("Insert", derived_tables=derived, target=target, select=newest,
+                overwrite=True)
+
+
+def _versions_held(s: Statement, held_as: str, columns: list[str], is_new: str) -> Node:
+    """The rows a Newest-version write's table holds, each marked 0 as not new, read as
+    `held_as`: in the Partition its partition={...} names, if it names one."""
+    outputs = [Node("Column", name=column, table=held_as) for column in columns]
+    outputs.append(Node("Alias", this=number("0"), alias=is_new))
+    named = []
+    if s._partitions.tree is not None:
+        named = [each.copy() for each in s._partitions.tree.parts["expressions"]
+                 if each.kind == "EQ"]
+        for each in named:
+            each.parts["this"].set("table", held_as)
+    return Node("Select", outputs=outputs, source=table_node(s._write._name, alias=held_as),
+                where=combined("And", named) if named else None)
+
+def _name_not_in(name: str, columns: dict[str, str]) -> str:
+    """`name`, or, where the table has a column of that name, the name with _row added, so the
+    Hive never reads one name as two things."""
+    return name if name not in columns else f"{name}_row"
 
 
 def statement_tree(s: Statement) -> Node:

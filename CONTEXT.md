@@ -349,7 +349,10 @@ _Avoid_: view, temp table, CTE (the CTE is how it lands in the string, not what 
 A table a long script writes with a CREATE TABLE ... AS SELECT only so a statement after it can
 read it, as a temporary table, or one the script DROPs later. A Conversion
 folds one, its query a Derived table in each table that reads it, or keeps it a Saved table of
-its own, as the user chooses: folded is proposed for a temporary or DROPped one.
+its own, as the user chooses: folded is proposed for a temporary or DROPped one. A view a
+statement after it reads is offered for folding the same way, as is a table one INSERT fills
+and the script fills again for the next run, folded into the Newest-version write its new rows
+came through.
 _Avoid_: temp table, scratch table, intermediate table
 
 **Window**:
@@ -440,8 +443,8 @@ _Avoid_: merge (Hive's MERGE is another statement), dedupe, upsert, distinct app
 A History table's write that keeps, for each Key, only the row with the highest Version
 column: a new row replaces the row it holds for that Key in the same Partition when its
 version is higher or the same, and is left out when lower. It reads and replaces only the
-Partitions its new rows land in, so a Key whose newer version lands in another Partition
-keeps its older row there too. What a script did with a staging table and a snapshot view
+Partitions its new rows land in, so where a row's newer version, the same Key but for its
+partition columns, lands in another Partition, its older row stays where it was too. What a script did with a staging table and a snapshot view
 it does in one write, the table itself holding the state the next write reads.
 _Avoid_: upsert, merge, SCD, snapshot table
 

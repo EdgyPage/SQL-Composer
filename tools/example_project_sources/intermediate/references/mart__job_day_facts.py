@@ -37,9 +37,11 @@ KIND = "history"  # answered, nothing proposed: its INSERT OVERWRITE fills dt fr
 
 # How each write adds its rows: "append" adds every row it gives; "replace_partition"
 # replaces each Partition its rows land in; "new_rows" adds only the rows the table
-# doesn't hold yet, leaving out a row identical to one it holds. The one proposed below
-# is kept unless you answer "write" in the decisions cell, which writes it into the
-# Table notebook's write() too. A Rebuilt table has none.
+# doesn't hold yet, leaving out a row identical to one it holds; "newest_version"
+# keeps, for each Key, only the row with the highest Version column, which a VERSION line
+# names under it. The one proposed below is kept unless you answer "write" in the
+# decisions cell, which writes it into the Table notebook's write() too. A Rebuilt table
+# has none.
 WRITE = "replace_partition"  # answered, accepting the proposed replace_partition: its INSERT OVERWRITE replaces each Partition it writes, keeping the others
 
 # The Seed: if this is a History table, the past rows loaded once, before its first

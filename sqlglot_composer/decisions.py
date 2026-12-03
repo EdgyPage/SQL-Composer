@@ -22,8 +22,14 @@ open while it holds a `TODO:` or a `<...>`, or, for `location=`, while it is Non
   from its write where the write says, open until an answer accepts or changes it;
 - write: its `WRITE = ...` line, how each write of a History table adds its rows (Toolbox
   8.10, ticket 12): "append", every row it gives; "replace_partition", replacing each Partition
-  its rows land in; or "new_rows", a New-rows write, only the rows the table doesn't hold yet;
-  proposed from its write, open until an answer accepts or changes it; a Rebuilt table has none;
+  its rows land in; "new_rows", a New-rows write, only the rows the table doesn't hold yet; or
+  "newest_version", a Newest-version write (Toolbox 8.11, ticket 03), per Key and Partition
+  only the row with the highest Version column; proposed from its write, open until an answer
+  accepts or changes it; a Rebuilt table has none;
+- version: its `VERSION = ...` line, the Version column of a Newest-version write, whose
+  highest value marks a row's newest version (Toolbox 8.11, ticket 03): proposed where convert
+  proposes the write, or written by the answer of the write beside it; only a table whose
+  write is "newest_version" has one;
 - seed limit: its `SEED = {...}` line, which of a History table's past rows its Seed loads
   (Toolbox 8.10): `{"months": 1}` proposed where a partition column holds dates alone, made
   and marked `# proposed`, else open; a Rebuilt table has none;
@@ -74,11 +80,12 @@ SOURCE = "source"
 PIVOT_FILTER = "Pivot filter"
 TABLE_KIND = "table kind"
 TABLE_WRITE = "table write"
+TABLE_VERSION = "version column"
 SEED_LIMIT = "seed limit"
 PLACEHOLDER = "placeholder"
 # Every kind that waits for you, in the order check() names them.
 KINDS = (LOCATION, KEY, GUESSED_TYPE, TAG, NAME, SOURCE, PIVOT_FILTER, TABLE_KIND, TABLE_WRITE,
-         SEED_LIMIT,
+         TABLE_VERSION, SEED_LIMIT,
          PLACEHOLDER)
 # What check() and step 1's report write for each answer still to give, in the DECISIONS
 # they print to paste: an answer left so is no answer.
@@ -89,7 +96,7 @@ DECISIONS_NAME = "DECISIONS"
 # hand.
 ANSWERS = {LOCATION: "location", KEY: "key", GUESSED_TYPE: "types", TAG: "tags", NAME: "name",
            SOURCE: "sources", PIVOT_FILTER: "pivot_filters", TABLE_KIND: "kind",
-           TABLE_WRITE: "write", SEED_LIMIT: "seed"}
+           TABLE_WRITE: "write", TABLE_VERSION: "version", SEED_LIMIT: "seed"}
 ANSWERED_KINDS = tuple(ANSWERS)
 # A table's name proposed for a workbook's final, as a Conversion writes it in the table's
 # Table reference above its Aliases, open while it holds TODO: (Toolbox 8.9), such as
@@ -157,12 +164,15 @@ class TableKind(StrEnum):
 
 class TableWrite(StrEnum):
     """How each write of a History table adds its rows (Toolbox 8.10, ticket 12): it appends
-    every row it gives; it replaces each Partition its rows land in; or it is a New-rows write,
-    adding only the rows the table doesn't hold yet, INSERT_INTO(..., only_new_rows=True)."""
+    every row it gives; it replaces each Partition its rows land in; it is a New-rows write,
+    adding only the rows the table doesn't hold yet, INSERT_INTO(..., only_new_rows=True); or
+    it is a Newest-version write, keeping per Key and Partition only the row with the highest
+    Version column, INSERT_OVERWRITE(..., newest_version=...) (Toolbox 8.11, ticket 03)."""
 
     APPEND = "append"
     REPLACE_PARTITION = "replace_partition"
     NEW_ROWS = "new_rows"
+    NEWEST_VERSION = "newest_version"
 
 
 # A Saved table's kind, Rebuilt or History, a line of its Table reference above its Aliases,
@@ -217,9 +227,29 @@ WRITE_LINE = re.compile(rf'^WRITE = (?P<value>"(?:{_EACH_WRITE})"|None)  '
 WRITE_COMMENT = (
     '# How each write adds its rows: "append" adds every row it gives; "replace_partition"',
     '# replaces each Partition its rows land in; "new_rows" adds only the rows the table',
-    "# doesn't hold yet, leaving out a row identical to one it holds. The one proposed below",
-    '# is kept unless you answer "write" in the decisions cell, which writes it into the',
-    "# Table notebook's write() too. A Rebuilt table has none.",
+    "# doesn't hold yet, leaving out a row identical to one it holds; \"newest_version\"",
+    "# keeps, for each Key, only the row with the highest Version column, which a VERSION line",
+    '# names under it. The one proposed below is kept unless you answer "write" in the',
+    "# decisions cell, which writes it into the Table notebook's write() too. A Rebuilt table",
+    "# has none.",
+)
+# The Version column of a Newest-version write, a line of its Table reference after its
+# WRITE (Toolbox 8.11, ticket 03): the column proposed and why, made and marked # proposed, as
+# convert writes it beside the write it proposes; or, answered, marked ANSWERED_KIND as a
+# WRITE line is, as write_decisions writes it, adding it where "write": "newest_version" is
+# answered with the "version" beside it; or, with none, open while it holds TODO:. Only a
+# table whose write is "newest_version" has one, as in
+#     VERSION = "version_n"  # proposed version_n: its write keeps the row with the highest ...
+# This line is the one place a table's Version column is stored; table_version reads it.
+VERSION_START = "VERSION = "
+VERSION_LINE = re.compile(rf'^VERSION = (?P<value>"\w+"|None)  '
+                          rf"# (?:(?P<todo>TODO: )|{_ANSWERED})?"
+                          rf"(?P<what>(?:proposed (?P<proposal>\w+)|{NOTHING_PROPOSED}): "
+                          r"(?P<why>.+))$")
+VERSION_COMMENT = (
+    "# The Version column of its Newest-version write: for each Key, each write keeps only the",
+    '# row where this column is highest. To use another column, answer "version" in the',
+    "# decisions cell.",
 )
 ALL_TABLES = "all_tables"
 SEED = "seed"
@@ -389,7 +419,7 @@ class Decision:
                     f'or "{PivotFilterAnswer.FOLD}", "{PivotFilterAnswer.BATCH}" or '
                     f'"{PivotFilterAnswer.TABLES}" to keep every value instead, as its '
                     "checklist says")
-        if self.kind in (TABLE_KIND, TABLE_WRITE, SEED_LIMIT):
+        if self.kind in (TABLE_KIND, TABLE_WRITE, TABLE_VERSION, SEED_LIMIT):
             return self._table_question()
         return (f"sources: {self.subject}, proposed as the database table {self.where} "
                 'samples: keep it with "proposed", or answer the table it samples')
@@ -401,6 +431,8 @@ class Decision:
             return kind_question(self.subject, self.where)
         if self.kind == TABLE_WRITE:
             return write_question(self.where)
+        if self.kind == TABLE_VERSION:
+            return version_question(self.where)
         return seed_question(self.where, self.proposal)
 
 
@@ -451,8 +483,11 @@ def seed_proposal(line: str) -> str:
 # What each write a History table may have does, as check()'s question and DECISIONS say it.
 _WRITE_ANSWERS = (f'"{TableWrite.APPEND}" to add every row each write gives, '
                   f'"{TableWrite.REPLACE_PARTITION}" to replace each Partition its rows land '
-                  f'in, or "{TableWrite.NEW_ROWS}" to add only the rows the table '
-                  "doesn't hold yet")
+                  f'in, "{TableWrite.NEW_ROWS}" to add only the rows the table '
+                  f"doesn't hold yet, or \"{TableWrite.NEWEST_VERSION}\" to keep, for each "
+                  "Key, "
+                  'only the row with the highest Version column, its "version" answered beside '
+                  "it")
 
 
 def write_question(why: str) -> str:
@@ -461,6 +496,14 @@ def write_question(why: str) -> str:
     "nothing proposed: ". A write proposed is made, so it asks nothing."""
     return (f"write: how each write adds its rows, if it is a History table, nothing proposed, "
             f"as {why}: answer {_WRITE_ANSWERS}")
+
+
+def version_question(why: str) -> str:
+    """What a Newest-version write's Version column with nothing proposed asks, as check()
+    names it (Toolbox 8.11, ticket 03), saying why nothing was proposed, `why`."""
+    return (f"version: the Version column of its Newest-version write, nothing proposed, as "
+            f"{why}: answer the column whose highest value marks the newest version of a row "
+            'with the same Key, such as "version_n"')
 
 
 def _kind_words(kind: str) -> str:
@@ -684,6 +727,31 @@ def write_block(proposal: TableWrite | None, why: str, *, answered: bool = False
     return [*WRITE_COMMENT, f'WRITE = "{proposal}"  # proposed {proposal}: {why}']
 
 
+def version_block(proposal: str | None, why: str, *, answered: bool = False) -> list[str]:
+    """The lines of a Newest-version write's Version column, written into its Table reference
+    after its WRITE (Toolbox 8.11, ticket 03): the column proposed and why, made and marked
+    # proposed, as convert writes it; with `answered`, the column named in the decisions cell,
+    as write_decisions writes it with the write beside it; or, with none, why nothing is, an
+    open Decision."""
+    if proposal is None:
+        return [*VERSION_COMMENT, f"VERSION = None  # TODO: {NOTHING_PROPOSED}: {why}"]
+    if answered:
+        return [*VERSION_COMMENT,
+                f'VERSION = "{proposal}"  # {ANSWERED_KIND}{NOTHING_PROPOSED}: {why}']
+    return [*VERSION_COMMENT, f'VERSION = "{proposal}"  # proposed {proposal}: {why}']
+
+
+def _answered_version(line: str, version: object) -> tuple[str | None, str]:
+    """A VERSION line written with its answer, a column's name, marked answered as a WRITE
+    line is, and the answer's name; None for no answer, or one that isn't a name, which
+    project.write_decisions refuses first."""
+    if not isinstance(version, str) or not re.fullmatch(r"\w+", version):
+        return None, ""
+    found = VERSION_LINE.match(line)
+    comment = _answered_comment(version, found)
+    return f'VERSION = "{version}"  # {comment}', ANSWERS[TABLE_VERSION]
+
+
 def _answered_write(line: str, write: object) -> tuple[str | None, str]:
     """A WRITE line written with its answer, marked answered in place of its TODO and what was
     proposed kept, and the answer's name; None for no answer, or one that is none of the
@@ -728,7 +796,9 @@ def _with_blocks_for_its_kind(text: str) -> str:
     answered Rebuilt before does, an open one, written above its Aliases."""
     kind = table_kind(text)
     if kind == TableKind.REBUILT:
-        return _without_block(_without_block(text, SEED_START.removesuffix("{")), WRITE_START)
+        for start in (SEED_START.removesuffix("{"), VERSION_START, WRITE_START):
+            text = _without_block(text, start)
+        return text
     if kind != TableKind.HISTORY:
         return text
     # tables.py imports this file: its heading is read here.
@@ -744,6 +814,25 @@ def _with_blocks_for_its_kind(text: str) -> str:
         at = text.index(ALIASES_HEADING)
         text = text[:at] + "\n".join(block) + "\n\n" + text[at:]
     return text
+
+
+def _with_version_for_its_write(text: str, answer: dict[str, object]) -> tuple[str, bool]:
+    """A Table reference's text with a VERSION line as its write, just answered, says
+    (Toolbox 8.11, ticket 03): added after its WRITE for "newest_version", answered with the
+    "version" beside it, where it has none; taken out for any other write. And whether a
+    VERSION line was added."""
+    write = table_write(text)
+    if write != TableWrite.NEWEST_VERSION:
+        return _without_block(text, VERSION_START), False
+    version = answer.get(ANSWERS[TABLE_VERSION])
+    lines = text.split("\n")
+    if _line_number_starting(lines, VERSION_START) is not None or not isinstance(version, str):
+        return text, False
+    at = _line_number_starting(lines, WRITE_START) + 1
+    if at < len(lines) and not lines[at].strip():
+        at += 1
+    block = version_block(version, "named in the decisions cell", answered=True)
+    return "\n".join([*lines[:at], *block, "", *lines[at:]]), True
 
 
 def _with_added_write_answered(text: str, answer: dict[str, object]) -> str | None:
@@ -1014,9 +1103,13 @@ def open_decisions(text: str, table: str, kinds: tuple[str, ...] = KINDS) -> lis
     has no Seed and no write to decide."""
     still_open = []
     rebuilt = (table_kind(text) or proposed_kind(text)) == TableKind.REBUILT
+    # A Version column waits only on a table whose write is a Newest-version write.
+    newest = (table_write(text) or proposed_write(text)) == TableWrite.NEWEST_VERSION
     for line in code_of(text).split("\n"):
         kind = kind_of(line)
-        if kind in (SEED_LIMIT, TABLE_WRITE) and rebuilt:
+        if kind in (SEED_LIMIT, TABLE_WRITE, TABLE_VERSION) and rebuilt:
+            continue
+        if kind == TABLE_VERSION and not newest:
             continue
         if kind in kinds and is_open(line):
             where, quoted, proposal, set_up = "", False, "", ""
@@ -1090,7 +1183,7 @@ def is_answered(decision: Decision, answer: dict[str, object]) -> bool:
     """Whether a table's answer in the decisions cell answers this Decision: one left
     <FILL IN>, as check() prints it to paste, doesn't. A seed limit is answered too by the
     answer's kind, "rebuilt", since a Rebuilt table has no Seed; and so is a write."""
-    if decision.kind in (SEED_LIMIT, TABLE_WRITE) and (
+    if decision.kind in (SEED_LIMIT, TABLE_WRITE, TABLE_VERSION) and (
             answer.get(ANSWERS[TABLE_KIND]) == TableKind.REBUILT):
         return True
     if decision.kind in ANSWERED_BY_SUBJECT:
@@ -1126,7 +1219,7 @@ def _with_proposals_accepted(answer: dict[str, object], text: str) -> dict[str, 
     the kind or the write its Table reference's text proposes, or left out where it proposes
     none."""
     for kind, proposal_of in ((KEY, proposed_key), (TABLE_KIND, proposed_kind),
-                              (TABLE_WRITE, proposed_write)):
+                              (TABLE_WRITE, proposed_write), (TABLE_VERSION, proposed_version)):
         if answer.get(ANSWERS[kind]) != ACCEPT_PROPOSED:
             continue
         del answer[ANSWERS[kind]]
@@ -1184,6 +1277,30 @@ def table_write(text: str) -> TableWrite | None:
     Rebuilt table has none. Each place that asks a table's write asks it here."""
     answer = _answer_on(text, WRITE_LINE)
     return None if answer is None else TableWrite(answer)
+
+
+def proposed_version(text: str) -> str | None:
+    """The Version column a Table reference's VERSION line proposes, which an answer of
+    "proposed" accepts, or None when it proposes none, or has no VERSION line."""
+    return _proposal_on(text, VERSION_LINE)
+
+
+def table_version(text: str) -> str | None:
+    """The Version column of a table's Newest-version write, as its Table reference's VERSION
+    line names it (Toolbox 8.11, ticket 03); None while it is open, or where there is no
+    VERSION line, as only a table whose write is "newest_version" has one."""
+    return _answer_on(text, VERSION_LINE)
+
+
+def table_key(text: str) -> list[str] | None:
+    """The Key a Table reference's key= line holds, made or proposed, or None for none, or one
+    still open."""
+    for line in code_of(text).split("\n"):
+        written = _ANSWERED_KEY.match(line)
+        if written and kind_of(line) == KEY and not is_open(line):
+            key = ast.literal_eval(written["value"])
+            return key if isinstance(key, list) else None
+    return None
 
 
 def has_write_line(text: str) -> bool:
@@ -1333,6 +1450,10 @@ def answered_text(text: str, answer: dict[str, object], reference: str) -> Answe
         if with_write is not None and ANSWERS[TABLE_WRITE] not in answered.written:
             seeded = with_write
             answered.written.append(ANSWERS[TABLE_WRITE])
+    if ANSWERS[TABLE_WRITE] in answered.written:
+        seeded, added = _with_version_for_its_write(seeded, answer)
+        if added:
+            answered.written.append(ANSWERS[TABLE_VERSION])
     if ANSWERS[KEY] in answered.written:
         seeded = _with_row_line_proposed_again(seeded, answer[ANSWERS[KEY]])
     answered.text = _with_run_value_imports(seeded, answer)
@@ -1689,6 +1810,7 @@ def paste_lines(still_open: list[Decision], proposed: list[str] | None = None) -
         lines += _pivot_filters_lines([each for each in decided if each.kind == PIVOT_FILTER])
         lines += _kind_lines([each for each in decided if each.kind == TABLE_KIND])
         lines += _write_answer_lines([each for each in decided if each.kind == TABLE_WRITE])
+        lines += _version_lines([each for each in decided if each.kind == TABLE_VERSION])
         lines += _seed_lines([each for each in decided if each.kind == SEED_LIMIT])
         lines.append("    },")
     return [*lines, "}"]
@@ -1742,8 +1864,9 @@ def _all_tables_lines(shared: list[Decision], accepts_every_key: bool) -> list[s
                      f'or "{TableKind.HISTORY}", for each table nothing was proposed for, as '
                      "check() says why")
     if any(decision.kind == TABLE_WRITE for decision in shared):
-        lines.append(f'        "{ANSWERS[TABLE_WRITE]}": "{FILL_IN}",  # {WRITES_IN_WORDS}, '
-                     "for each History table nothing was proposed for, as check() says why")
+        lines.append(f'        "{ANSWERS[TABLE_WRITE]}": "{FILL_IN}",  '
+                     f"# {SHARED_WRITES_IN_WORDS}, for each History table nothing was proposed "
+                     "for, as check() says why")
     if any(decision.kind == SEED_LIMIT for decision in shared):
         lines.append(f'        "{SEED}": "{FILL_IN}",  # the past rows each History table\'s '
                      'Seed loads, nothing proposed, as check() says why: by partition column, '
@@ -1817,8 +1940,21 @@ def _kind_lines(kinds: list[Decision]) -> list[str]:
 
 
 # Each write a History table may have, as DECISIONS' comments name them.
-WRITES_IN_WORDS = (f'"{TableWrite.APPEND}", "{TableWrite.REPLACE_PARTITION}" or '
-                        f'"{TableWrite.NEW_ROWS}"')
+WRITES_IN_WORDS = (f'"{TableWrite.APPEND}", "{TableWrite.REPLACE_PARTITION}", '
+                   f'"{TableWrite.NEW_ROWS}" or "{TableWrite.NEWEST_VERSION}"')
+# Each one "all_tables" may answer: not the Newest-version write, whose Version column is
+# each table's own (Toolbox 8.11, ticket 03).
+SHARED_WRITES_IN_WORDS = (f'"{TableWrite.APPEND}", "{TableWrite.REPLACE_PARTITION}" or '
+                          f'"{TableWrite.NEW_ROWS}"')
+
+
+def _version_lines(versions: list[Decision]) -> list[str]:
+    """The line of one table's "version" in DECISIONS to paste, for a Newest-version write's
+    Version column with nothing proposed (Toolbox 8.11, ticket 03): <FILL IN>, saying why."""
+    if not versions:
+        return []
+    return [f'        "{ANSWERS[TABLE_VERSION]}": "{FILL_IN}",  # the column whose highest '
+            f"value marks a row's newest version: nothing proposed, as {versions[0].where}"]
 
 
 def _write_answer_lines(writes: list[Decision]) -> list[str]:
@@ -1909,6 +2045,7 @@ LINE_KINDS = {
     PIVOT_FILTER: LineKind(PIVOT_FILTER_LINE, "field", True, "what", _answered_pivot_filter),
     TABLE_KIND: LineKind(KIND_LINE, "proposal", False, "why", _answered_kind),
     TABLE_WRITE: LineKind(WRITE_LINE, "proposal", False, "why", _answered_write),
+    TABLE_VERSION: LineKind(VERSION_LINE, "proposal", False, "why", _answered_version),
     SEED_LIMIT: LineKind(SEED_LINE, "value", False, "why", _answered_seed),
 }
 # The kinds whose answer in the decisions cell is a dict, one answer by what each is about.
