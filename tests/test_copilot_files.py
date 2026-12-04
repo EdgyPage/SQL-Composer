@@ -155,6 +155,33 @@ def test_each_objective_file_has_the_same_parts(path: Path) -> None:
         assert after.startswith("\n- **A11** Read each Derived table once; SELECT in it only")
 
 
+# Toolbox 8.11, ticket 11: rule A12, Copilot says when it leaves the Workflow, in each file
+# holding the shared block, after A11, and in the Workflow files 13, 14 and 16; and A10 names
+# file 25, which ticket 08 added.
+WORKFLOW_FILES = ("13_workflows.txt", "14_workflows_new_tables_and_upkeep.txt",
+                  "16_workflows_promote.txt")
+
+
+@pytest.mark.parametrize("path", OBJECTIVE_FILES, ids=lambda path: path.name)
+def test_rule_a12_is_in_each_file_that_writes_toolbox_code_or_gives_a_workflow(
+        path: Path) -> None:
+    text = path.read_text(encoding="utf-8")
+    a12 = copilot_files.OFF_THE_WORKFLOW.read_text(encoding="utf-8").strip()
+    always = copilot_files.ALWAYS.read_text(encoding="utf-8").strip()
+    if always in text:
+        assert "25 ALTER and removing" in always
+        after = text.split(always)[1]
+        assert after.index("- **A11** ") < after.index(a12)
+    elif path.name in WORKFLOW_FILES:
+        assert a12 in text.split("## Rules")[1].split("## ")[0]
+        assert "as A12 says" in text
+    else:
+        assert a12 not in text
+    one_line = " ".join(a12.split())
+    assert "Off the Workflow: <what>, because" in one_line
+    assert "[Toolbox], [Copilot's own, off the Workflow] or [by hand]" in one_line
+
+
 # Ticket 06's pivot rules, by their IDs (.scratch/toolbox-8-9/issues/06-pivots-in-code.md):
 # file 20 holds each, but the Pivot filters' (PF), which file 24 holds since ticket 14 split
 # them out to fit, so the Copilot path and the code path give the same Hive. Ticket 18 took

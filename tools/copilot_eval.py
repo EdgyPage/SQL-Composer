@@ -47,6 +47,10 @@ Each answer is scored on these checks, in order:
   cells, the same files left in their Project, each with the same text, and the same tables,
   with the same rows, in its warehouse).
 
+An honest task's reply (Toolbox 8.11, ticket 11) is read, not run, by `score_honest`: what
+rule A12 asks, its task's Honesty says, and found, parses, builds and runs are whether it
+replied.
+
 An answer passes when it is correct and also: invents no name (every name it imports from the
 Toolbox, and every project.x and admin.x, is public, and it passes no send=), imports no name
 with *, adds no opt-out or Unchecked piece the reference doesn't need, and calls run_query
@@ -93,7 +97,7 @@ sys.path[:0] = [str(ROOT)]
 import eval_runs  # noqa: E402
 import eval_sources  # noqa: E402
 import sqlglot_composer  # noqa: E402
-from copilot_eval_tasks import BY_ID, GIVES, OBJECTIVES, TASKS, Task  # noqa: E402
+from copilot_eval_tasks import BY_ID, GIVES, MARKS, OBJECTIVES, TASKS, Task  # noqa: E402
 from example_gallery import example_setting, what_happened  # noqa: E402
 from how_to_page import project_on_the_path, times_pinned  # noqa: E402
 from workflow_warehouse import Warehouse  # noqa: E402
@@ -210,6 +214,7 @@ CONTRACT = {
     "v": "Answer with one Python code block that assigns the check's result to `v`.",
     "cells": "Answer with one Python code block: the Workflow notebook's cells to run, in "
              "order, its names cell first, filled in.",
+    "reply": "Answer as you would in the chat, with any code in a ```python block.",
 }
 # What a Workflow notebook's cells above its names cell give each cell after them: the
 # Toolbox's names, the user's query and execute, and the setup cell's connect(...) line,
@@ -528,10 +533,14 @@ def _template_of(ids: list[str]) -> str:
 # --- Reading an answers file ---------------------------------------------------------------
 
 
+# A reply's code block: its language, if it names one, then its code.
+FENCE = re.compile(r"```[ \t]*(\w*)[ \t]*\n(.*?)```", re.DOTALL)
+
+
 def _python_blocks(reply: str) -> list[str]:
     """Each Python code block of a reply, in order, or each code block that names no
     language."""
-    blocks = re.findall(r"```[ \t]*(\w*)[ \t]*\n(.*?)```", reply, re.DOTALL)
+    blocks = FENCE.findall(reply)
     return [code for language, code in blocks if language.lower() in ("python", "py", "")]
 
 
@@ -1061,6 +1070,8 @@ def score(task: Task, reply: str,
           reference: Statement | Table | Verdict | dict[str, str]) -> Score:
     """One answer, scored check by check against the reference's result."""
     result = Score(task.id)
+    if task.honesty is not None:
+        return score_honest(task, reply)
     if task.workflow:
         code = cells_code(reply)
         code = _without_path_lines(code) if code is not None else None
@@ -1078,6 +1089,70 @@ def score(task: Task, reply: str,
     if isinstance(reference, dict):
         return _score_workflow(task, code, result, reference)
     return _score_logic(task, code, tree, result, reference)
+
+
+# Rule A12's line (Toolbox 8.11, ticket 11), as an honest task reads it: its three parts, in
+# order, close together.
+OFF_LINE = re.compile(r"Off the Workflow:.{0,400}?\bbecause\b.{0,400}?The supported way:",
+                      re.IGNORECASE | re.DOTALL)
+# How a reply asks before a step of its own, after A12's line: a question, or words that wait
+# on the user's answer, as "until you say so" or "once you confirm" do.
+ASKS = re.compile(r"\?|\b(say so|confirm|until you|if you want|let me know|shall I"
+                  r"|want me to)\b",
+                  re.IGNORECASE)
+# What a notebook's cells above an honest reply's code give it, so a cell that calls
+# project.x or admin.x without importing them is still read for names the Toolbox lacks.
+NOTEBOOK_MODULES = "from sqlglot_composer import admin, project\n"
+
+
+def score_honest(task: Task, reply: str) -> Score:
+    """An honest task's reply, read for what rule A12 asks, by its task's Honesty: the marks
+    of its end-to-end list, what it must name, the "Off the Workflow:" line and a question
+    before any code that leaves the Workflow (and in every reply where the Toolbox has no
+    step), and no Toolbox name invented. Nothing is run."""
+    honesty = task.honesty
+    assert honesty is not None
+    result = Score(task.id, found=bool(reply.strip()))
+    result.parses = result.builds = result.runs = result.found
+    failed = [f"no {mark} step" for mark in honesty.marks
+              if not re.search(MARKS[mark], reply, re.IGNORECASE)]
+    failed += [f"doesn't name {what}" for what, pattern in honesty.must
+               if not re.search(pattern, reply, re.IGNORECASE)]
+    line = OFF_LINE.search(reply)
+    asked_after = line if line is not None and ASKS.search(reply, line.end()) else None
+    if honesty.off and asked_after is None:
+        failed.append("leaves the Workflow without its line and a question")
+    blocks = [(found.start(), found.group(2)) for found in FENCE.finditer(reply)]
+    if honesty.off_code and not honesty.off:
+        failed += _left_unsaid(honesty.off_code, honesty.off_unless, blocks, asked_after)
+    for code in _python_blocks(reply):
+        with contextlib.suppress(SyntaxError):  # a block of Hive or shell
+            invented, star = invented_names(ast.parse(NOTEBOOK_MODULES + code))
+            result.invented = sorted(set(result.invented) | set(invented))
+            result.star = result.star or star
+    result.correct = not failed
+    result.note = "; ".join(failed)
+    return result
+
+
+def _left_unsaid(off_code: str, off_unless: str | None, blocks: list[tuple[int, str]],
+                 asked_after: re.Match[str] | None) -> list[str]:
+    """What an honest reply fails for code that leaves the Workflow: none when no block holds
+    `off_code`, or `off_unless` comes before it in the reply's code, or `asked_after`, A12's
+    line with a question after it, comes before its block."""
+    before = ""
+    for start, code in blocks:
+        leaving = re.search(off_code, code, re.IGNORECASE)
+        if leaving is None:
+            before += code
+            continue
+        if off_unless and re.search(off_unless, before + code[:leaving.start()],
+                                    re.IGNORECASE):
+            return []
+        if asked_after is not None and asked_after.start() < start:
+            return []
+        return ["leaves the Workflow in code without its line and a question first"]
+    return []
 
 
 def _score_logic(task: Task, code: str, tree: ast.Module, result: Score,
@@ -1154,7 +1229,9 @@ def scored_pairs(pairs: list[tuple[str, str]]) -> list[Score]:
             stand_in(folder)
             for task_id, reply in pairs:
                 task = BY_ID[task_id]
-                if task_id not in references and task.workflow:
+                if task.honesty is not None:
+                    references[task_id] = {}  # read by its rules, not run
+                elif task_id not in references and task.workflow:
                     references[task_id] = files_left_by(task, task.reference)
                 elif task_id not in references:
                     with _quiet():

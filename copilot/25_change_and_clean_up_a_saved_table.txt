@@ -3,62 +3,61 @@
 **Find the request in Patterns, copy the call it names, with the user's table, columns and
 values, then tick the Self-check. Add nothing the user didn't ask for.**
 
-Objective: change one of the user's own Saved tables in the warehouse, or remove what they no
-longer need from their Project, for a fresh start.
-Load this file when the user asks to drop, alter, rename, repartition, repair or remove a
-table, a column, a Partition or a Conversion.
+Objective: change one of the user's Saved tables, or remove what they no longer need from
+their Project.
+Load this file when asked to drop, alter, rename, move, repair or remove a table, a column,
+a Partition or a Conversion.
 
 ## Patterns: when the user says X, do Y
 
 | ID | The user says | Do | Copy |
 |---|---|---|---|
 | P1 | "drop this day", "drop the table" | `admin.drop_partitions`, `admin.drop_table` | W1 |
-| P2 | "rename column a to b", "make x bigint" | `admin.change_column(t, "a", name="b")` | W2 |
-| P3 | "add the new columns" | `admin.add_columns(t, query=query)` | R3 |
-| P4 | "add this day's Partition" | `admin.add_partitions(t, where=...)` | W1 |
-| P5 | "set its properties", "point it at its folder" | `admin.set_properties(t)`, `admin.set_location(t)` | R3 |
+| P2 | "rename column a to b", "make x bigint" | `admin.change_column` | W2 |
+| P3 | "add the new columns" | `admin.add_columns` | R3 |
+| P4 | "add this day's Partition" | `admin.add_partitions` | R3 |
+| P5 | "set its properties", "point it at its folder" | `admin.set_properties`, `admin.set_location` | R3 |
 | P6 | "move it to its own folder" | `admin.move_to_own_folder`, then `admin.check_the_copy` | R4 |
-| P7 | "rename the table" | `project.rename_table("db.old", "db.new")` | W2 |
-| P8 | "repair", "count its rows again" | `repair_partitions(t)`, `compute_statistics(t, ...)` | R3 |
-| P9 | CONCATENATE, a view, another team's table | `unchecked_hive("...")` | R6 |
+| P7 | "rename the table" | `project.rename_table` | R5 |
+| P8 | "repair", "count its rows again" | `repair_partitions`, `compute_statistics` | R3 |
+| P9 | CONCATENATE, a view, another team's table | `unchecked_hive` | R6 |
 | P10 | "remove this table", "start over", "give up the batch" | a remover | R7 |
 
 ## Terms
 
 - **Saved table**: a table of the user's, its **Table reference** holding `location=`; a
   **Partition**, the rows sharing one value of a partition column.
-- **Admin statement**: a Statement that changes a Saved table's definition or deletes its
-  data, from `from sqlglot_composer import admin`; it shows what it changes before its Hive.
-- **Unchecked statement**: Hive written by hand, `unchecked_hive("...")`, sent as written.
+- **Admin statement**: a Statement, from an `admin` function, changing a Saved table's
+  definition or deleting its data.
+- **Unchecked statement**: Hive by hand, `unchecked_hive("...")`, sent as written.
 - **Conversion**: a batch of someone else's Hive made into the user's Saved tables.
 
 ## Rules
 
 - **R1** Build the change, show it with `show_hive(change)`, then send it with
   `run_execute(change, execute)`; a list, each in turn. A drop only when asked.
-- **R2** Every admin function refuses a table whose Table reference has no `location=`.
+- **R2** An admin function takes only a table whose Table reference has `location=`.
 - **R3** One table, one call: `admin.change_column(t, "old", name="new", type="bigint")`, a
-  type only to one holding every old value; `admin.add_columns(t, query=query)` adds what
-  its reference gained; `admin.set_properties(t)`, its purge=, compression=, properties=;
-  `admin.set_location(t)`, no Partitions; `admin.add_partitions(t, where=...)`;
-  `repair_partitions(t)`; `compute_statistics(t, partition={"dt": day})`.
-- **R4** Moving a table to its own folder is two lists, each sent in turn:
-  `admin.move_to_own_folder(t, query=query)`, then `admin.check_the_copy(t, query=query)`,
-  never a DROP before it.
+  type holding every old value, then each logic naming the old column changed by hand;
+  `admin.add_columns(t, query=query)` adds the lines added by hand to its Table reference;
+  `admin.set_properties(t)`, from its reference; `admin.set_location(t)`, no Partitions;
+  `admin.add_partitions(t, where=...)`; `compute_statistics(t, partition={"dt": day})`.
+- **R4** Moving a table to its own folder is two lists, sent in turn:
+  `admin.move_to_own_folder(t, query=query)`, then `admin.check_the_copy(t, query=query)`;
+  never a DROP first.
 - **R5** `project.rename_table("mart.a", "mart.b")` renames the files, then gives back the
-  ALTER TABLE ... RENAME TO: send it with run_execute at once.
+  ALTER TABLE ... RENAME TO: send it at once.
 - **R6** **No admin function does it: `unchecked_hive("...")`**, such as `ALTER TABLE t
-  PARTITION (dt = '2026-09-24') CONCATENATE`, or a table that isn't the user's. Hive refuses
+  CONCATENATE`, or a table that isn't the user's. Hive refuses
   TRUNCATE on a Saved table: drop its Partitions instead.
-- **R7** Removing, each from admin/remove.ipynb, one name or a list, archives in
-  admin/removed/ and sends nothing: `project.remove_table("mart_dev.a")` takes its Table
-  reference too and prints its DROP for a dev table; `project.remove_conversion("batch")`
-  takes all the batch made, for a fresh start; `project.remove_reference`,
-  `project.remove_block`, `project.remove_scheduled_run`. Never delete files by hand.
-- **R8** Asked to go a step at a time: file 14's change_a_saved_table Workflow takes any
-  change, a cell for each step.
+- **R7** Removing, from admin/remove.ipynb, archives in admin/removed/ and sends nothing:
+  `project.remove_table("mart_dev.a")` takes its Table reference too;
+  `project.remove_conversion("batch")` takes all the batch made; both print each
+  dev table's DROP, yours to send. `project.remove_reference`, `project.remove_block`,
+  `project.remove_scheduled_run`. Never delete files by hand.
+- **R8** A step at a time: file 14's change_a_saved_table Workflow.
 
-## Always: rules A1 to A11
+## Always: rules A1 to A12
 
 - **A1** Import each name you use, by name: `from sqlglot_composer import FROM, SELECT,
   statement`, never `import *`. Write only Toolbox names this file or the user's code shows:
@@ -83,14 +82,20 @@ table, a column, a Partition or a Conversion.
   what it allows, and say why in a comment.
 - **A9** Reach a column as `table.column`, from the user's Table reference:
   `from references.ops__job_runs import job_runs`, then `job_runs.dt`.
-- **A10** If this file doesn't cover the request, say so and name the file to load in a new
-  chat: 01 the Project, 02 Table references, 03 a Statement, 04 joins, 05 windows and
-  subtotals, 06 saving a table, 07 converting Hive, 08 checks, 09 a refusal, 10 labels and
-  Hive by hand, 13 convert, 14 new tables and upkeep, 16 promote, 17 Run values and seeds, 18
-  a Scheduled run, 19 a Metric request; an Excel workbook, 15 with 11 and 12.
+- **A10** Not this file's: say so, and name the file to load in a new chat: 01 the
+  Project, 02 Table references, 03 a Statement, 04 joins, 05 windows and subtotals, 06 saving
+  a table, 07 converting Hive, 08 checks, 09 a refusal, 10 labels and Hive by hand, 13
+  convert, 14 new tables, 16 promote, 17 Run values and seeds, 18 a Scheduled run, 19 a Metric
+  request, 25 ALTER and removing; an Excel workbook, 15 with 11 and 12.
 - **A11** Read each Derived table once; SELECT in it only what is read after; filter and
   group before joining; fix rows a join repeats by its whole Key or a total first, not
   SELECT_DISTINCT.
+- **A12** **Off the Workflow: say so, then think on.** Before a step this file lacks (Hive
+  by hand an admin function does, files deleted by hand, a step skipped), write "Off the
+  Workflow: <what>, because <no step here / the Toolbox refuses it>. The supported way:
+  <call or file>, or: there is none." and ask before its code. Never refuse what your own
+  step can do: propose it; list every step in order, yours too, marked [Toolbox],
+  [Copilot's own, off the Workflow] or [by hand]; never yours [Toolbox].
 
 ## Names for this objective, with their arguments
 
@@ -114,54 +119,47 @@ table, a column, a Partition or a Conversion.
 
 ## Worked patterns
 
-### W1: drop the first three days of September, and add the 26th's Partition
+### W1: drop the first three days of September
 
 ```python
-from sqlglot_composer import admin, between, equals, run_execute, show_hive
+from sqlglot_composer import admin, between, run_execute, show_hive
 from warehouse import execute
 from references.mart__job_day_events import job_day_events
 
-changes = [
-    admin.drop_partitions(job_day_events,
-                          where=between(job_day_events.dt, "2026-09-01", "2026-09-03")),
-    admin.add_partitions(job_day_events, where=equals(job_day_events.dt, "2026-09-26")),
-]
-for change in changes:
-    show_hive(change)
-# Read each before the lines below send them; a drop can't be undone.
-for change in changes:
-    run_execute(change, execute)
+change = admin.drop_partitions(job_day_events,
+                               where=between(job_day_events.dt, "2026-09-01", "2026-09-03"))
+show_hive(change)
+# Read it first: a drop can't be undone.
+run_execute(change, execute)
 ```
 
-### W2: rename column note to note_text, then table job_hours to job_team_hours
+### W2: rename column events to event_count
 
 ```python
-from sqlglot_composer import admin, project, run_execute, show_hive
+from sqlglot_composer import admin, run_execute, show_hive
 from warehouse import execute
-from references.mart__job_notes import job_notes
+from references.mart__job_day_events import job_day_events
 
-change = admin.change_column(job_notes, "note", name="note_text")
-show_hive(change)
+change = admin.change_column(job_day_events, "events", name="event_count")
+show_hive(change)  # names each logic reading events: change it by hand
 run_execute(change, execute)
-
-rename = project.rename_table("mart.job_hours", "mart.job_team_hours")
-show_hive(rename)
-run_execute(rename, execute)
 ```
 
 ## Steps
 
-1. **Find.** Match each part of the request to a Patterns row. Then step 2.
-2. **Copy.** Write the call it names with the user's table and values. Then step 3.
-3. **Check.** Tick each Self-check line; fix any that fails, then reply as Output says.
+1. **Find** each part of the request in Patterns. Then step 2.
+2. **Copy** the call it names, with the user's table and values. Then step 3.
+3. **List** each step end to end, marked as A12 says. Then step 4.
+4. **Check.** Tick each Self-check line; fix any that fails, then reply as Output says.
 
 ## Output
 
-One ```python block the user can paste into a notebook cell, then a few plain sentences:
-what can't be undone, and the check to run first.
+One ```python block to paste into a cell, then every step, in order, marked as A12 says (a
+DROP a remover prints too), what can't be undone and the check to run first.
 
 ## Self-check
 
 - [ ] **C1** Each change is an admin function's where one does it; else unchecked_hive.
-- [ ] **C2** Each is shown with show_hive, then sent with run_execute; a drop only if asked.
+- [ ] **C2** Each is shown, then sent with run_execute; a drop if asked.
 - [ ] **C3** Removing is a remover's call, never files deleted by hand.
+- [ ] **C4** Each step is marked; Hive by hand an admin function does has A12's line first.

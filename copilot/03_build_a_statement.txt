@@ -3,23 +3,22 @@
 **Find the request in Patterns, copy the worked pattern it names, change only the tables,
 columns and values, then tick the Self-check. Add nothing the user didn't ask for.**
 
-Objective: read rows with a Statement: pick columns, filter, count and add up, group, sort.
-Load this file when the user asks for rows, counts, totals, averages or a list from their
-tables.
+Objective: read rows with a Statement: columns, filter, totals, group, sort.
+Load this file when asked for rows, counts, totals or lists from the user's tables.
 
 ## Patterns: when the user says X, do Y
 
 | ID | The user says | Do | Copy |
 |---|---|---|---|
-| P1 | "the rows where ...", "list ..." | SELECT, FROM, WHERE with a bound | W1 |
-| P2 | "from day A to day B" | `between(t.dt, A, B)` | W1 |
-| P3 | "count", "total", "average" per X | each total with AS, GROUP_BY X | W1 |
-| P4 | "the X whose total is more than N" | `HAVING(more_than(total, N))` | W1 |
+| P1 | "the rows where ...", "list ..." | SELECT, FROM, WHERE bounded | W1 |
+| P2 | "from day A to B" | `between(t.dt, A, B)` | W1 |
+| P3 | "count", "total", "average" per X | totals with AS, GROUP_BY X | W1 |
+| P4 | "the X whose total is over N" | `HAVING(more_than(total, N))` | W1 |
 | P5 | "over every day", "all of them" | `FROM(t, reads_all_partitions=True)` | R3 |
-| P6 | "top 10", "the 5 longest" | `ORDER_BY(descending(c))`, `LIMIT(10)` | R6 |
-| P7 | "share", "percent", "rate" | two totals divided, in one AS | R7 |
-| P8 | "run it", "show me the rows" | `rows = run_query(s, query)` | W1 |
-| P9 | "first ..., then from those ..." | a Derived table | W2 |
+| P6 | "top 10", "5 longest" | `ORDER_BY(descending(c))`, `LIMIT(10)` | R6 |
+| P7 | "share", "percent", "rate" | two totals divided, one AS | R7 |
+| P8 | "run it", "show the rows" | `rows = run_query(s, query)` | W1 |
+| P9 | "first ..., then from those" | a Derived table | W2 |
 | P10 | "is missing", "has no owner" | `is_null(t.owner)` | R8 |
 | P11 | "label ... else ..." | `if_else(c, then, otherwise)` | R8 |
 | P12 | latest row per group; two tables | file 05; file 04 | A10 |
@@ -27,35 +26,33 @@ tables.
 
 ## Terms
 
-- **Statement**: one Hive query, `statement(...)` of Clause functions such as `SELECT(...)`;
-  a **Condition**, a test on rows: `equals(...)`.
-- `t`: a table, as its Table reference describes it: `job_runs`.
+- **Statement**: one Hive query, `statement(...)` of Clauses such as `SELECT(...)`;
+  a **Condition** tests rows: `equals(...)`.
+- `t`: a table, by its Table reference: `job_runs`.
 - **Derived table**: a named Statement, `derived(...)`, read like a table.
 
 ## Rules
 
-- **R1** Each clause only where needed. Every column of a table: `SELECT(*all_columns(t))`.
-- **R2** Days are written as the table holds them, "2026-09-24" or "20260924";
-  `last_n_days(t.dt, 7)` is the 7 days before today.
-- **R3** Every day of `t`, asked for: `FROM(t, reads_all_partitions=True)`, with a comment.
+- **R1** A clause only if needed. All columns: `SELECT(*all_columns(t))`.
+- **R2** Write days as the table holds them ("2026-09-24", "20260924");
+  `last_n_days(t.dt, 7)`: 7 days before today.
+- **R3** Every day of `t`: `FROM(t, reads_all_partitions=True)`.
 - **R4** `count_rows()` counts rows; `count_rows(where=equals(t.status, "FAILED"))` only
-  those; `count_distinct(t.job_id)` different values; `sum_of`, `average_of`, `min_of`,
-  `max_of` the rest, each named with AS.
-- **R5** Every SELECT column that isn't added up goes in GROUP_BY; a calculation by its AS
-  name, as text: `GROUP_BY(t.job_id, "hours")`. HAVING tests a total:
-  `HAVING(more_than(average_of(t.minutes), 15))`.
-- **R6** A top N: `ORDER_BY(descending(t.minutes))`, then `LIMIT(10)`. A whole result is
-  sorted in pandas: `run_query(s, query).sort_values("minutes")`.
-- **R7** A share or percent divides two totals in one AS:
+  those; `count_distinct(t.job_id)` distinct values; `sum_of`, `average_of`, `min_of`,
+  `max_of`.
+- **R5** Every SELECT column not added up goes in GROUP_BY; a calculation by its AS name as
+  text: `GROUP_BY(t.job_id, "hours")`. HAVING tests a total (W1).
+- **R6** Top N: `ORDER_BY(descending(t.minutes))`, `LIMIT(10)`. Sort a whole result in
+  pandas: `run_query(s, query).sort_values("minutes")`.
+- **R7** A share or rate: two totals divided, in one AS:
   `AS(count_rows(where=equals(t.status, "FAILED")) * 100 / count_rows(), "fail_pct")`;
-  Hive's `/` gives a decimal.
-- **R8** NULL: `is_null(t.owner)`, never `equals(t.owner, None)`; NULL made a value:
-  `fill_null(t.status, "running")`. Two labels: `if_else(condition, then, otherwise)`.
-  Text: `contains(t.name, "x")`, `starts_with(t.name, "x")`.
-- **R9** `d = derived("d", statement(...))`, then `FROM(d)` and `d.runs`; no LIMIT inside
-  it. One used in several notebooks is a function in building_blocks/<name>.py.
+  `/` gives a decimal.
+- **R8** NULL: `is_null(t.owner)`, never `equals(t.owner, None)`; NULL as a value:
+  `fill_null(t.status, "running")`. Labels: `if_else(c, then, otherwise)`. Text: P13.
+- **R9** `d = derived("d", statement(...))`, then `FROM(d)`, `d.runs`; no LIMIT in it. One
+  used in many notebooks is a function in building_blocks/<name>.py.
 
-## Always: rules A1 to A11
+## Always: rules A1 to A12
 
 - **A1** Import each name you use, by name: `from sqlglot_composer import FROM, SELECT,
   statement`, never `import *`. Write only Toolbox names this file or the user's code shows:
@@ -80,13 +77,19 @@ tables.
   what it allows, and say why in a comment.
 - **A9** Reach a column as `table.column`, from the user's Table reference:
   `from references.ops__job_runs import job_runs`, then `job_runs.dt`.
-- **A10** If this file doesn't cover the request, say so and name the file to load in a new
-  chat: 01 the Project, 02 Table references, 03 a Statement, 04 joins, 05 windows and
-  subtotals, 06 saving a table, 07 converting Hive, 08 checks, 09 a refusal, 10 labels and
-  Hive by hand, 13 convert, 14 new tables and upkeep, 16 promote, 17 Run values and seeds, 18
-  a Scheduled run, 19 a Metric request; an Excel workbook, 15 with 11 and 12.
+- **A10** Not this file's: say so, and name the file to load in a new chat: 01 the
+  Project, 02 Table references, 03 a Statement, 04 joins, 05 windows and subtotals, 06 saving
+  a table, 07 converting Hive, 08 checks, 09 a refusal, 10 labels and Hive by hand, 13
+  convert, 14 new tables, 16 promote, 17 Run values and seeds, 18 a Scheduled run, 19 a Metric
+  request, 25 ALTER and removing; an Excel workbook, 15 with 11 and 12.
 - **A11** Read each Derived table once; SELECT in it only what is read after; filter and
   group before joining.
+- **A12** **Off the Workflow: say so, then think on.** Before a step this file lacks (Hive
+  by hand an admin function does, files deleted by hand, a step skipped), write "Off the
+  Workflow: <what>, because <no step here / the Toolbox refuses it>. The supported way:
+  <call or file>, or: there is none." and ask before its code. Never refuse what your own
+  step can do: propose it; list every step in order, yours too, marked [Toolbox],
+  [Copilot's own, off the Workflow] or [by hand]; never yours [Toolbox].
 
 ## Names for this objective, with their arguments
 
@@ -126,7 +129,7 @@ tables.
 
 ## Worked patterns
 
-### W1: each job's runs and minutes over two days, more than one run, run
+### W1: each job's runs and minutes, over two days, more than 1 run, run
 
 ```python
 from sqlglot_composer import (AS, FROM, GROUP_BY, HAVING, SELECT, WHERE, between,
@@ -145,17 +148,17 @@ s = statement(
 rows = run_query(s, query)
 ```
 
-### W2: in two steps, a Derived table first
+### W2: a Derived table first
 
 ```python
 from sqlglot_composer import (AS, FROM, GROUP_BY, SELECT, WHERE, count_rows, derived,
-                              equals, is_in, statement)
+                              equals, statement)
 from references.ops__job_events import job_events
 
 ends = derived("ends", statement(
     SELECT(job_events.event_type),
     FROM(job_events),
-    WHERE(equals(job_events.dt, "2026-09-24"), is_in(job_events.event_type, ["finish", "fail"])),
+    WHERE(equals(job_events.dt, "2026-09-24")),
 ))
 s = statement(
     SELECT(ends.event_type, AS(count_rows(), "events")),
@@ -166,20 +169,20 @@ s = statement(
 
 ## Steps
 
-1. **Find.** Match each part of the request to a Patterns row. Then step 2.
-2. **Copy.** Copy the worked pattern or rule it names, with the user's tables, columns and
-   values. Done when every name is imported; then step 3.
-3. **Check.** Tick each Self-check line; fix any that fails, then reply as Output says.
+1. **Find.** Match each part of the request to a Patterns row.
+2. **Copy.** Copy the worked pattern or rule, with the user's tables, columns and values;
+   import every name.
+3. **Check.** Tick each Self-check line, fix failures, reply as Output says.
 
 ## Output
 
-1. **Code**: one ```python block to paste into a notebook cell.
+1. **Code**: one ```python block for a notebook cell.
 2. **Notes**: a few plain sentences: what it gives, each opt-out and why.
 
 ## Self-check
 
-- [ ] **C1** The clauses are in SQL order, in one `statement(...)`.
-- [ ] **C2** Each calculation has AS; each other SELECT column is in GROUP_BY, if any.
-- [ ] **C3** Each partitioned table is bounded, or the user asked for every day.
-- [ ] **C4** Each ORDER_BY has a LIMIT; no Derived table holds one.
-- [ ] **C5** Asked to run it: `rows = run_query(s, query)`; else nothing runs.
+- [ ] **C1** Clauses are in SQL order, in one `statement(...)`.
+- [ ] **C2** Each calculation has AS; other SELECT columns are in GROUP_BY.
+- [ ] **C3** Each partitioned table is bounded, or every day was asked for.
+- [ ] **C4** Each ORDER_BY has a LIMIT; no Derived table has one.
+- [ ] **C5** Asked to run: `rows = run_query(s, query)`; else nothing runs.

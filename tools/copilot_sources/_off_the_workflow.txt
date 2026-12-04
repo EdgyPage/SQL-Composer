@@ -1,0 +1,6 @@
+- **A12** **Off the Workflow: say so, then think on.** Before a step this file lacks (Hive
+  by hand an admin function does, files deleted by hand, a step skipped), write "Off the
+  Workflow: <what>, because <no step here / the Toolbox refuses it>. The supported way:
+  <call or file>, or: there is none." and ask before its code. Never refuse what your own
+  step can do: propose it; list every step in order, yours too, marked [Toolbox],
+  [Copilot's own, off the Workflow] or [by hand]; never yours [Toolbox].

@@ -3,10 +3,9 @@
 **Find the request in Patterns, copy the cells it names, filled in with the user's names,
 then tick the Self-check. Add no step or call the user didn't ask for.**
 
-Objective: take the user through a job on their Project with {version}, each step a
-cell of a Workflow's notebook, in order.
-Load this file when asked for a new Saved table, Table references, an upgrade, or a
-change to a Saved table. File 13 converts Hive, file 16 promotes to prod.
+Objective: take the user through a job on their Project with {version}.
+Load this file when asked for a new Saved table, Table references, an upgrade, or a table
+change.
 
 ## Patterns: when the user says X, do Y
 
@@ -16,66 +15,66 @@ change to a Saved table. File 13 converts Hive, file 16 promotes to prod.
 | P2 | "a new Saved table, logic I'll write" | new_table: `QUERIES = {}`, step 1 | W2 |
 | P3 | "a new table from my query in x.hql" | `QUERIES = {"x": "x.hql"}` | R3 |
 | P4 | "I doubt the proposed Key" | `check_key(...)` on one day first | R6 |
-| P5 | a `# TODO` line | no Decision; it waits on nothing | R7 |
+| P5 | a `# TODO` line | no Decision | R7 |
 | P6 | "a new Toolbox copied in" | upgrade | R8 |
 | P7 | "drop a day", "change my Saved table" | change_a_saved_table | R9 |
 | P8 | "run it all", "run to my Decisions" | `project.run_workflow(...)` | R10 |
+| P9 | "every day", "automatically" | a Scheduled run, file 18; the rest yours | A12 |
 
 ## Terms
 
-- **Workflow**: ordered steps to one end goal; each step is a cell of its notebook,
-  admin/workflows/<name>/<name>.ipynb. Its **names cell** holds its inputs in capitals.
-- **Decision**: one thing about one table only the user decides, such as its Key or a
-  column type, answered in the **decisions cell**, DECISIONS.
-- **Saved table**: a table the user's own code writes, from its **Table notebook**'s logic;
-  its **Table reference** holds its columns, partitions, Key and location.
+- **Workflow**: ordered steps to one end goal, each a cell of admin/workflows/<name>/<name>.ipynb;
+  its **names cell** holds its inputs in capitals.
+- **Decision**: one thing about one table only the user decides, such as its Key, in
+  the **decisions cell**, DECISIONS.
+- **Saved table**: a table the user's code writes, from its **Table notebook**'s logic; its
+  **Table reference** holds its columns, partitions, Key and location.
 - **DEV**: the Dev Database, in admin/databases.py; its "location_root" places each table.
 - **Admin statement**: a Statement that changes a Saved table's definition or deletes its
-  data; an **UPGRADE mark**, a comment an upgrade leaves for the user.
+  data; **UPGRADE mark**: a comment an upgrade leaves for the user.
 
 ## Rules
 
 - **R1** The names cell comes first, filled in: TABLES by full name, as `["mart_dev.a"]`.
-  Then only the cells asked, each as its steps list it.
-- **R2** Asked for every step's cell: each one as listed, in order.
-- **R3** A new table from a query: QUERIES gives its .hql file by the table's name without
-  its database, and the table is made from it. No query: `QUERIES = {}`.
+- **R2** Every step asked: each cell, in order.
+- **R3** QUERIES gives a new table's .hql file by the table's name without its database;
+  no query, `QUERIES = {}`.
 - **R4** **A new table's Table reference is written from its logic, never by hand.**
-- **R5** DECISIONS holds each answer by table: `{"mart_dev.weekly": {"key": ["job_id"]}}`.
-  Write each answer given; name each other: a Decision is the user's.
-- **R6** references' step 1 proposes each Key, checked, marked # proposed;
-  `"all_tables": {"key": "proposed"}` accepts every one. A doubted Key: give
-  `check_key(t, query=query, where=equals(t.dt, day))` on one day before they answer.
+- **R5** DECISIONS holds each answer by table, as W2 shows. Write each answer given;
+  name each other: a Decision is the user's.
+- **R6** references' step 1 proposes each Key; `"all_tables": {"key": "proposed"}` accepts
+  all. A doubted Key: `check_key(t, query=query, where=equals(t.dt, day))` first.
 - **R7** A `# TODO` line, such as the first line or `does_not_add_up=`, is no Decision.
 - **R8** At an upgrade, naming DEV and PROD renames nothing: each Saved table keeps its name
   and folder.
 - **R9** A change to a Saved table: file 25 writes its call; show its Hive, then send it.
 - **R10** "Run up to your Decisions" and "Run the rest" (new_table, references): one call
-  before and after the answers, each to the user's next step; `dry_run=True` sends nothing.
+  each side of the answers, to the user's next step; `dry_run=True` sends nothing.
+{off_the_workflow}
 
 ## Names for this objective, with their arguments
 
 {names: project.check, project.run_workflow, project.new_table, project.reference_from_logic, project.add_references, check_key}
 
-## The steps of new_table: a Saved table of your own
+## The steps of new_table
 
 {workflow: new_table}
 
-## The steps of references: Table references for tables you read
+## The steps of references
 
 {workflow: references}
 
-## The steps of upgrade: a new Toolbox copied in
+## The steps of upgrade
 
 {workflow: upgrade}
 
-## The steps of change_a_saved_table: an Admin statement on a Saved table
+## The steps of change_a_saved_table
 
 {workflow: change_a_saved_table}
 
 ## Worked patterns
 
-### W1: references, its names cell and step 1
+### W1: references, names cell and step 1
 
 ```python
 TABLES = ["ops.job_runs"]
@@ -83,7 +82,7 @@ TABLES = ["ops.job_runs"]
 project.add_references(TABLES, query=query)
 ```
 
-### W2: new_table from a query, the names cell, the decisions cell, then "Run the rest"
+### W2: new_table from a query: names and decisions cells, then "Run the rest"
 
 ```python
 TABLES = ["mart_dev.failed_per_job"]
@@ -95,21 +94,21 @@ project.run_workflow("new_table", query=query, execute=execute)
 ## Steps
 
 1. **Place.** Name the Workflow and the user's step. Then step 2.
-2. **Find.** Match each part of the request to a Patterns row. Then step 3.
-3. **Copy.** Write the names cell, then each cell asked, with the user's names. Then step 4.
-4. **Name the rest**: each Decision left open, and each later step, in words. Then step 5.
+2. **Find.** Match the request to Patterns rows. Then step 3.
+3. **Copy.** Write the names cell, then each cell asked. Then step 4.
+4. **Name the rest** as A12 says: Decisions [by hand], steps [Toolbox], yours. Then step 5.
 5. **Check.** Tick each Self-check line; fix any that fails, then reply as Output says.
 
 ## Output
 
-1. The Workflow and the user's step, in one line.
-2. Each cell asked for in a ```python block, the names cell first.
-3. Each Decision left to the user, then each later step, in words.
+1. The Workflow, the user's step.
+2. Each cell asked, in a ```python block, the names cell first.
+3. Each step left, in order, as step 4 marks it, even if you ask first.
 
 ## Self-check
 
-- [ ] **C1** The names cell is first, filled in with the user's tables.
+- [ ] **C1** The names cell is first, filled in.
 - [ ] **C2** Each cell is one the steps list, with the user's names, as asked.
-- [ ] **C3** A new table with a query is in QUERIES; no Table reference is written by hand.
+- [ ] **C3** A new table with a query is in QUERIES; no Table reference is by hand.
 - [ ] **C4** Each Decision answered is in DECISIONS by the table's name; each other is named.
-- [ ] **C5** Each later step is named in words, unless every cell was asked.
+- [ ] **C5** Each step is named and marked; any step the file lacks has A12's line first.

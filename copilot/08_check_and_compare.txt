@@ -1,11 +1,11 @@
 # Copilot file 08: checking and comparing (sqlglot Composer 8.11)
 
 **Find the request in Patterns, copy the worked pattern it names, change only the tables,
-columns and values, then tick the Self-check. Add nothing the user didn't ask for.**
+columns and values, then tick the Self-check. Add nothing else.**
 
-Objective: check that a Statement gives what it should, and that the Project is in order.
-Load this file when the user asks whether their Statement matches the Hive it replaces,
-whether a table's Key holds, what is left to do in the Project, or where a column comes from.
+Objective: check that a Statement gives what it should and the Project is in order.
+Load this file when the user asks if a Statement matches the Hive it replaces, a Key holds,
+what is left in the Project, or where a column comes from.
 
 ## Patterns: when the user says X, do Y
 
@@ -26,39 +26,39 @@ whether a table's Key holds, what is left to do in the Project, or where a colum
 ## Terms
 
 - **Statement**: one Hive query, built with `statement(...)`.
-- **Verdict**: what each check gives back: `print(v)` says what it found, and `if v:` reads
-  true when it holds.
-- **Partition**: the rows sharing one value of each partition column. **Key**: the columns
-  whose values tell each row apart.
-- **Table reference**: the user's file describing one table: its columns, Partitions and Key.
+- **Verdict**: what a check gives back: `print(v)` says what it found; `if v:` is true when
+  it holds.
+- **Partition**: rows sharing one value of each partition column. **Key**: columns whose
+  values tell each row apart.
+- **Table reference**: the user's file for one table: its columns, Partitions and Key.
 - **Lineage**: which table columns feed each output column.
 
 ## Rules
 
-- **R1** `compare_hive(s, original)` compares the Statement's Hive with `original`, the Hive
-  as a string, by its text, and sends nothing. Spacing, case, comments and short table names
-  don't count; a different condition does, even one giving the same rows.
+- **R1** `compare_hive(s, original)` compares the Statement's Hive with the string
+  `original` by text, running nothing. Spacing, case, comments and short table names don't
+  count; a different condition does, even one giving the same rows.
 - **R2** `compare_with_original(s, original, query=query, partition={"dt": day})` reads both
-  through the user's query on one Partition and counts the rows in one and not the other.
-  The original's columns must be the Statement's, same names, same order. No day given: ask.
-- **R3** Every Partition, asked for: `reads_all_partitions=True` in place of `partition=`.
+  through the user's query on one Partition and counts rows in one only. The original's
+  columns must match the Statement's names and order. No day given: ask.
+- **R3** Every Partition: `reads_all_partitions=True` in place of `partition=`.
 - **R4** `check_key(t, query=query, where=...)` says whether the Key tells each row apart
-  on the Partitions `where=` names, one day or a range.
-- **R5** `check_table_reference(t, query=query)` lists what differs from the table now.
+  on `where=`'s Partitions.
+- **R5** `check_table_reference(t, query=query)` lists what differs from the table.
 - **R6** `project.check()` lists what is left: a Decision to answer, a Workflow's next step;
   it notes each `# CONVERSION:` mark, which blocks nothing.
-- **R7** A converted batch again, on another Partition, once finished too:
+- **R7** A batch again, on another Partition, even once finished:
   `project.compare_batch("ops_reports", query=query, partitions=[{"dt": "2026-09-23"}])`.
 - **R8** `export_lineage(write())` writes the Lineage page beside the notebook, as HTML, a
-  box's Hive shown in a side panel when clicked, and as Markdown.
-  `project.export_project_lineage()` draws every Saved table, in admin/lineage/.
+  clicked box's Hive in a side panel, and as Markdown.
+  `project.export_project_lineage()` draws every Saved table into admin/lineage/.
 - **R9** `run_query(explain(s), query)` gives Hive's plan without running;
   `print(to_hive(s))` or `show_hive(s)` shows the Hive.
 - **R10** A Table notebook's Hive: save it, then run its `export_hive()` cell, after the
-  lineage cell; it writes <db>__<table>.hql beside it, to read, never to edit. One
-  Statement's: `export_hive(weekly)` writes weekly.hql, one call per variable.
+  lineage cell; it writes <db>__<table>.hql beside it, to read, never edit. A Statement's:
+  `export_hive(weekly)` writes weekly.hql.
 
-## Always: rules A1 to A11
+## Always: rules A1 to A12
 
 - **A1** Import each name you use, by name: `from sqlglot_composer import FROM, SELECT,
   statement`, never `import *`. Write only Toolbox names this file or the user's code shows:
@@ -83,14 +83,20 @@ whether a table's Key holds, what is left to do in the Project, or where a colum
   what it allows, and say why in a comment.
 - **A9** Reach a column as `table.column`, from the user's Table reference:
   `from references.ops__job_runs import job_runs`, then `job_runs.dt`.
-- **A10** If this file doesn't cover the request, say so and name the file to load in a new
-  chat: 01 the Project, 02 Table references, 03 a Statement, 04 joins, 05 windows and
-  subtotals, 06 saving a table, 07 converting Hive, 08 checks, 09 a refusal, 10 labels and
-  Hive by hand, 13 convert, 14 new tables and upkeep, 16 promote, 17 Run values and seeds, 18
-  a Scheduled run, 19 a Metric request; an Excel workbook, 15 with 11 and 12.
+- **A10** Not this file's: say so, and name the file to load in a new chat: 01 the
+  Project, 02 Table references, 03 a Statement, 04 joins, 05 windows and subtotals, 06 saving
+  a table, 07 converting Hive, 08 checks, 09 a refusal, 10 labels and Hive by hand, 13
+  convert, 14 new tables, 16 promote, 17 Run values and seeds, 18 a Scheduled run, 19 a Metric
+  request, 25 ALTER and removing; an Excel workbook, 15 with 11 and 12.
 - **A11** Read each Derived table once; SELECT in it only what is read after; filter and
   group before joining; fix rows a join repeats by its whole Key or a total first, not
   SELECT_DISTINCT.
+- **A12** **Off the Workflow: say so, then think on.** Before a step this file lacks (Hive
+  by hand an admin function does, files deleted by hand, a step skipped), write "Off the
+  Workflow: <what>, because <no step here / the Toolbox refuses it>. The supported way:
+  <call or file>, or: there is none." and ask before its code. Never refuse what your own
+  step can do: propose it; list every step in order, yours too, marked [Toolbox],
+  [Copilot's own, off the Workflow] or [by hand]; never yours [Toolbox].
 
 ## Names for this objective, with their arguments
 
@@ -112,7 +118,7 @@ whether a table's Key holds, what is left to do in the Project, or where a colum
 
 ## Worked patterns
 
-### W1: the team's Hive compared with the Statement, by rows on one day, then by text
+### W1: the team's Hive compared by rows on one day, then by text
 
 ```python
 from sqlglot_composer import (FROM, SELECT, WHERE, compare_hive, compare_with_original,
@@ -132,7 +138,7 @@ print(v)
 print(compare_hive(s, HIVE))
 ```
 
-### W2: a Key of a table partitioned by two columns, on one day
+### W2: a Key on one day
 
 ```python
 from sqlglot_composer import check_key, equals
@@ -145,20 +151,20 @@ print(v)
 
 ## Steps
 
-1. **Find.** Match each part of the request to a Patterns row. Then step 2.
+1. **Find.** Match each request part to a Patterns row. Then step 2.
 2. **Copy.** Copy the worked pattern or rule it names, with the user's tables, Hive and
-   days; assign each Verdict to `v` and print it. Then step 3.
+   days; name and print each Verdict as `v`. Then step 3.
 3. **Check.** Tick each Self-check line; fix any that fails, then reply as Output says.
 
 ## Output
 
-One ```python block the user can paste into a notebook cell, then a few plain sentences
-on what the Verdict means when it holds and when it doesn't.
+One ```python block for a cell, then plain sentences on what each Verdict means,
+held or not.
 
 ## Self-check
 
-- [ ] **C1** Each check reads through the user's `query`, never `execute`.
-- [ ] **C2** Each partitioned table is bounded with `partition=` or `where=`, or the user
-  asked for every Partition.
+- [ ] **C1** Each check reads through `query`, never `execute`.
+- [ ] **C2** Each partitioned table has `partition=` or `where=`, or every
+  Partition was asked for.
 - [ ] **C3** The original Hive is a string as the user gave it, never `to_hive(s)`.
-- [ ] **C4** Each Verdict is assigned to a name and printed; the answer says what it means.
+- [ ] **C4** Each Verdict is assigned and printed; the answer says what it means.
