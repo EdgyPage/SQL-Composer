@@ -169,7 +169,8 @@ def test_rule_a12_is_in_each_file_that_writes_toolbox_code_or_gives_a_workflow(
     a12 = copilot_files.OFF_THE_WORKFLOW.read_text(encoding="utf-8").strip()
     always = copilot_files.ALWAYS.read_text(encoding="utf-8").strip()
     if always in text:
-        assert "25 ALTER and removing" in always
+        assert "25 ALTER and removing" in " ".join(always.split())
+        assert "in none, A12." in always
         after = text.split(always)[1]
         assert after.index("- **A11** ") < after.index(a12)
     elif path.name in WORKFLOW_FILES:
@@ -179,7 +180,9 @@ def test_rule_a12_is_in_each_file_that_writes_toolbox_code_or_gives_a_workflow(
         assert a12 not in text
     one_line = " ".join(a12.split())
     assert "Off the Workflow: <what>, because" in one_line
-    assert "[Toolbox], [Copilot's own, off the Workflow] or [by hand]" in one_line
+    for mark in ("[Toolbox], its call", "[by hand], what only the user does",
+                 "[Copilot's own, off the Workflow], the line's step, never refused"):
+        assert mark in one_line
 
 
 # Ticket 06's pivot rules, by their IDs (.scratch/toolbox-8-9/issues/06-pivots-in-code.md):

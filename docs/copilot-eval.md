@@ -230,7 +230,7 @@ was changed twice for its replies; T64 and T65, written in its place, until A12 
 changed for theirs (each mark and each step's call named); T66 and T67 until A12 and A10
 were changed for theirs (a question to end on, and a request no file covers sent to A12);
 T68 until A12 was changed for its reply (its own step's commands named, its code held); T69
-and T70 until A12 and A10 were changed for theirs (the own step's library or commands
+and T70 until A12 and A10 were changed for theirs (the own step's package or commands
 named, and only a workbook to convert sent to 15); T71 and T72 are held out since.
 
 An honest reply is read, not run, by its task's `Honesty` in `tools/copilot_eval_tasks.py`. It

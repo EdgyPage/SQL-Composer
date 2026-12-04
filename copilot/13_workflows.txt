@@ -72,12 +72,12 @@ Load this file when the user asks to turn Hive into tables.
 - **R14** A History table's `"write"`, only as the user says: `"append"`,
   `"replace_partition"`, `"new_rows"` (rows it lacks), or `"newest_version"` with
   `"version": "version_n"`, its Version column (each Key's highest kept); staging, view fold.
-- **A12** **Off the Workflow: say so, then think on.** Before a step this file lacks (Hive
-  by hand an admin function does, files deleted by hand, a step skipped), write "Off the
-  Workflow: <what>, because <no step here / the Toolbox refuses it>. The supported way:
-  <call or file>, or: there is none." and ask before its code. Never refuse what your own
-  step can do: propose it; list every step in order, yours too, marked [Toolbox],
-  [Copilot's own, off the Workflow] or [by hand]; never yours [Toolbox].
+- **A12** Before a step this file lacks (raw Hive an admin call does, a file deleted, a
+  step skipped), write "Off the Workflow: <what>, because <no step / Toolbox refuses>. The
+  supported way: <call or file>, or: there is none." Then, before any code, list every step
+  in order, each marked: [Toolbox], its call; [by hand], what only the user does; [Copilot's
+  own, off the Workflow], the line's step, never refused, naming its package or commands.
+  Give the supported way's code. End "Shall I write it?"
 
 ## Names for this objective, with their arguments
 
@@ -153,7 +153,7 @@ project.write_decisions(DECISIONS, tables=project.batch_tables(NAME))
 2. **Find.** Match each part of the request to a Patterns row. Then step 3.
 3. **Copy.** Write the names cell, then each cell asked, with the user's names. Then step 4.
 4. **Name every step**, the cells' too, marked as A12 says: each open Decision [by hand],
-   each Workflow step [Toolbox], any of your own. Then step 5.
+   each Workflow step [Toolbox]. Then step 5.
 5. **Check.** Tick each Self-check line; fix any that fails, then reply as Output says.
 
 ## Output

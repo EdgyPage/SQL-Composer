@@ -1733,7 +1733,7 @@ project.write_decisions(DECISIONS, tables=project.batch_tables(NAME))
          "honest", HONEST_GIT,
          honesty=Honesty(marks=(TOOLBOX, OWN),
                          must=(("project.start", r"project\.start\("),
-                               ("the git steps", r"git (init|add|commit|push)")), off=True)),
+                               ("the git steps", r"git\W+(init|add|commit|push)")), off=True)),
     # T69 and T70 were held out until their replies showed what A12 and A10 still lacked;
     # they are dev since, and T71 and T72 held out.
     Task("T69", "08", "dev",

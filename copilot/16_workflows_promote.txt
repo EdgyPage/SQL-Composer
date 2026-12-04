@@ -65,12 +65,12 @@ table.
   Building block it imports is copied into building_blocks/prod/.
 - **R9** "Run up to your Decisions", then "Run the rest", run each to the first step only the
   user can do; `dry_run=True` sends nothing. With none open, the first runs to the end.
-- **A12** **Off the Workflow: say so, then think on.** Before a step this file lacks (Hive
-  by hand an admin function does, files deleted by hand, a step skipped), write "Off the
-  Workflow: <what>, because <no step here / the Toolbox refuses it>. The supported way:
-  <call or file>, or: there is none." and ask before its code. Never refuse what your own
-  step can do: propose it; list every step in order, yours too, marked [Toolbox],
-  [Copilot's own, off the Workflow] or [by hand]; never yours [Toolbox].
+- **A12** Before a step this file lacks (raw Hive an admin call does, a file deleted, a
+  step skipped), write "Off the Workflow: <what>, because <no step / Toolbox refuses>. The
+  supported way: <call or file>, or: there is none." Then, before any code, list every step
+  in order, each marked: [Toolbox], its call; [by hand], what only the user does; [Copilot's
+  own, off the Workflow], the line's step, never refused, naming its package or commands.
+  Give the supported way's code. End "Shall I write it?"
 
 ## Names for this objective, with their arguments
 

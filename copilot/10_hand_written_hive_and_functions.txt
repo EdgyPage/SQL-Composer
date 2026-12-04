@@ -79,20 +79,20 @@ table: file 25.
   what it allows, and say why in a comment.
 - **A9** Reach a column as `table.column`, from the user's Table reference:
   `from references.ops__job_runs import job_runs`, then `job_runs.dt`.
-- **A10** Not this file's: say so, and name the file to load in a new chat: 01 the
-  Project, 02 Table references, 03 a Statement, 04 joins, 05 windows and subtotals, 06 saving
-  a table, 07 converting Hive, 08 checks, 09 a refusal, 10 labels and Hive by hand, 13
-  convert, 14 new tables, 16 promote, 17 Run values and seeds, 18 a Scheduled run, 19 a Metric
-  request, 25 ALTER and removing; an Excel workbook, 15 with 11 and 12.
+- **A10** Not this file's: name the file to load in a new chat: 01 the Project, 02 Table
+  references, 03 a Statement, 04 joins, 05 windows and subtotals, 06 saving a table, 07
+  converting Hive, 08 checks, 09 a refusal, 10 labels and Hive by hand, 13 convert, 14 new
+  tables, 16 promote, 17 Run values and seeds, 18 a Scheduled run, 19 a Metric request, 25
+  ALTER and removing; Excel into Hive, 15 with 11 and 12; in none, A12.
 - **A11** Read each Derived table once; SELECT in it only what is read after; filter and
   group before joining; fix rows a join repeats by its whole Key or a total first, not
   SELECT_DISTINCT.
-- **A12** **Off the Workflow: say so, then think on.** Before a step this file lacks (Hive
-  by hand an admin function does, files deleted by hand, a step skipped), write "Off the
-  Workflow: <what>, because <no step here / the Toolbox refuses it>. The supported way:
-  <call or file>, or: there is none." and ask before its code. Never refuse what your own
-  step can do: propose it; list every step in order, yours too, marked [Toolbox],
-  [Copilot's own, off the Workflow] or [by hand]; never yours [Toolbox].
+- **A12** Before a step this file lacks (raw Hive an admin call does, a file deleted, a
+  step skipped), write "Off the Workflow: <what>, because <no step / Toolbox refuses>. The
+  supported way: <call or file>, or: there is none." Then, before any code, list every step
+  in order, each marked: [Toolbox], its call; [by hand], what only the user does; [Copilot's
+  own, off the Workflow], the line's step, never refused, naming its package or commands.
+  Give the supported way's code. End "Shall I write it?"
 
 ## Names for this objective, with their arguments
 

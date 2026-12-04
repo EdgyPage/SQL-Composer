@@ -23,8 +23,8 @@
   what it allows, and say why in a comment.
 - **A9** Reach a column as `table.column`, from the user's Table reference:
   `from references.ops__job_runs import job_runs`, then `job_runs.dt`.
-- **A10** Not this file's: say so, and name the file to load in a new chat: 01 the
-  Project, 02 Table references, 03 a Statement, 04 joins, 05 windows and subtotals, 06 saving
-  a table, 07 converting Hive, 08 checks, 09 a refusal, 10 labels and Hive by hand, 13
-  convert, 14 new tables, 16 promote, 17 Run values and seeds, 18 a Scheduled run, 19 a Metric
-  request, 25 ALTER and removing; an Excel workbook, 15 with 11 and 12.
+- **A10** Not this file's: name the file to load in a new chat: 01 the Project, 02 Table
+  references, 03 a Statement, 04 joins, 05 windows and subtotals, 06 saving a table, 07
+  converting Hive, 08 checks, 09 a refusal, 10 labels and Hive by hand, 13 convert, 14 new
+  tables, 16 promote, 17 Run values and seeds, 18 a Scheduled run, 19 a Metric request, 25
+  ALTER and removing; Excel into Hive, 15 with 11 and 12; in none, A12.

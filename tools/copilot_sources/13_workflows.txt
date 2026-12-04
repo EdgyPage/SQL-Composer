@@ -116,7 +116,7 @@ project.write_decisions(DECISIONS, tables=project.batch_tables(NAME))
 2. **Find.** Match each part of the request to a Patterns row. Then step 3.
 3. **Copy.** Write the names cell, then each cell asked, with the user's names. Then step 4.
 4. **Name every step**, the cells' too, marked as A12 says: each open Decision [by hand],
-   each Workflow step [Toolbox], any of your own. Then step 5.
+   each Workflow step [Toolbox]. Then step 5.
 5. **Check.** Tick each Self-check line; fix any that fails, then reply as Output says.
 
 ## Output
