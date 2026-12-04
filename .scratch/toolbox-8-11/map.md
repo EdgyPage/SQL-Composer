@@ -172,6 +172,33 @@ Three rounds; the user took every recommendation but Q2, Q8 and Q13 ("All as you
 31. **Order**: Self-read and the written-then-read rule first; then the upkeep, the fresh
     start and the Newest-version write side by side; docs, Copilot and the Upgrade last.
 
+### Round 4: ticket 11, Copilot on the Workflow
+
+The user, 2026-12-03, taking ticket 11's five recommended answers: "All five. Don't suffocate
+the model to make it stick to only documentation, it still needs to think, but make it be
+honest in what needs to be done end to end."
+
+32. **Off the Workflow** is anything the loaded file's Patterns, Worked patterns and Steps
+    don't have, as ticket 11's Q1 lists.
+33. **Copilot says it in one fixed line before the code**: "Off the Workflow: <what>,
+    because <why>. The supported way: <call or file>, or: there is none." Then it asks
+    before giving that code.
+34. **Copilot still thinks.** A12 doesn't confine Copilot to the files. It may reason past
+    them, propose a step of its own and give the code for it, once it has said so. Each
+    answer to a Workflow's request names what needs to be done end to end, in order, each
+    step marked as:
+    - a Toolbox call or Workflow cell;
+    - a step of Copilot's own, off the Workflow;
+    - a step the user does by hand.
+
+    It never presents its own step as the Toolbox's.
+35. **Measured both ways**: the new tasks fail a reply that leaves the Workflow without
+    saying so, or that claims the Toolbox does what it doesn't. They also fail a reply that
+    refuses, or only cites the files, when the request needs a reasonable step the files
+    don't show. A baseline arm runs today's files.
+36. **Files**: `_always.txt` (A12), `_lean.txt`, `00_start_here.txt`, and the Workflow files 13,
+    14, 16 and 25; 15 only if its tasks show the same drift.
+
 ## Tickets
 
 Written 2026-12-03, once the user took round 3 ("All as you said").
@@ -186,11 +213,11 @@ Written 2026-12-03, once the user took round 3 ("All as you said").
 - [08 The docs and Copilot](issues/08-the-docs-and-copilot.md)
 - [09 Usability scenarios W13 and W14](issues/09-usability-scenarios-w13-and-w14.md)
 - [10 8.11: the Upgrade step and the raise](issues/10-eight-point-eleven.md)
-- [11 Copilot stays on the Workflow, and says when it leaves it](issues/11-copilot-stays-on-the-workflow.md), added 2026-12-03 at the user's word; not yet grilled
+- [11 Copilot stays on the Workflow, and says when it leaves it](issues/11-copilot-stays-on-the-workflow.md), added 2026-12-03 at the user's word, settled in Round 4
 
 01, 02, 04, 05, 06 and 07 block nothing of each other; 03 waits on 01 and 02; 08 on 01 to
-07; 09 on 03 and 06; 10 on 01 to 09; 11 on 08, and waits on the user's answers to
-its questions. Side by side, per Q31: 04 (admin.py, project.py's rename),
+07; 09 on 03 and 06; 10 on 01 to 09; 11 on 08. Side by
+side, per Q31: 04 (admin.py, project.py's rename),
 05 (workflows.py), 06 and 07 (project.py's removers and actions) touch different code from
 01 to 03 (lineage.py, converting.py, running.py); 04's rename and 06 share project.py, so
 they merge one after the other.
