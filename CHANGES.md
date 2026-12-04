@@ -87,6 +87,13 @@ never a loop, and a History table may keep only the newest version of each row.
   the job, and the removers; file 13 gives the Newest-version write. The how-to "Change and
   clean up a Saved table" shows each change, and "Convert someone else's Hive" a state-based
   script and giving up a batch.
+- **Copilot says when it leaves a Workflow.** Before a step its file doesn't have, Copilot
+  writes "Off the Workflow: ..." with the reason and the supported way, if there is one, and
+  asks before giving the code. It still proposes a step of its own where one is needed, and
+  lists every step in order, each marked [Toolbox], [by hand] or [Copilot's own, off the
+  Workflow]; it ends "Shall I write it?". File 00 explains the marks in its Terms and step 4,
+  and sends a few more requests to the right file. Files 00 to 17 are reworded shorter to
+  make room.
 
 ## 8.10
 

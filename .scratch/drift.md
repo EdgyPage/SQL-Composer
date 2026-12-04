@@ -537,6 +537,7 @@ any item is open.
 - [x] D526 | f9a7f2d | docstring | this commit has the report read each round's pass count from `.eval-local/rounds.csv` (`main` passes `eval_runs.read_rounds(given.local)` to `page_text`), so a round the memo answered whole, with no ledger row, now shows from that file alone; but the page's own note, in the `page_text` the commit changed (`tools/eval_report.py` lines 416-417), still says it is "Built from the ledger, the kept sources and the commits file", and the module docstring's first line (line 1) "one local HTML page from the ledger and the attribution records". Say e.g. "Built from the ledger, the kept sources, the rounds each score kept and the commits file" in the note, and "from the ledger, the rounds each score kept and the attribution records" in the docstring - fixed in fbf6a290
 - [x] D527 | 560c0aa | standing-docs | docs/clean-branch-readme.md's "In admin/" list (about line 177) says admin/lineage/ holds only the Project lineage, "Made by `project.export_project_lineage()`", and "you fill in nothing"; since 8.8 it also holds lineage_state.csv (written by Project actions, cell 5 and `record_lineage_state()`) and each Lineage difference page and its Markdown twin (`export_lineage_difference`), and `admin/lineage.ipynb` is a top-level admin notebook not named there. Say so in that bullet. - closed by c9c4ce1
 - [x] D528 | 68a0c58 | standing-docs | CLAUDE.md's Maintainer paragraph (Toolbox 7.2) says ticket 20 split Copilot file 11 into "its Power Query and totals into file 12", but 8.9 moved whole-column totals and Total Rows into the new file 23_excel_totals.txt (and Pivot filters into 24); change it to "its Power Query into file 12, and since 8.9 its totals into file 23" - fixed in fa6ab7c
+- [ ] D529 | cf34af0 | change-notes | CHANGES.md's 8.11 section names Copilot file 25 but not what a user of Copilot now sees from the ticket 11 commits: Copilot's rule A12 (before a step the file lacks it writes "Off the Workflow: ...", lists every step in order marked [Toolbox], [by hand] or [Copilot's own, off the Workflow], and ends "Shall I write it?"), the new Marks term and step 4 of file 00, and files 00 to 17 rewritten shorter; add a plain-words bullet under "What's new" saying so.
 
 ## Reviewed commits
 
@@ -1275,3 +1276,42 @@ any item is open.
 - 7666508: clean
 - 1779a44: clean
 - c47f741: clean
+- 5fc3218: clean
+- 9e722aa: clean
+- 478df9a: clean
+- 845b960: clean
+- 5510cb3: clean
+- 23bc738: clean
+- 46207b0: clean
+- 9e4d800: clean
+- 4d50566: clean
+- 9d7a883: clean
+- 8e5e0d6: clean
+- cfe6700: clean
+- e63dbd8: clean
+- e47a17e: clean
+- 9439222: clean
+- 784e447: clean
+- fdf0c36: clean
+- ace7853: clean
+- 87d739a: clean
+- 7860f34: clean
+- 567511a: clean
+- 3efe2b7: clean
+- dae7c79: clean
+- 7fb2311: clean
+- b80aa9f: clean
+- d686509: clean
+- 09ee7b9: clean
+- 2032da4: clean
+- f52f638: clean
+- 0937d59: clean
+- 11f43e9: clean
+- dcd5aaa: clean
+- 8c1bbaa: clean
+- f7c1da1: clean
+- cf34af0: D529
+- 029d3a1: clean
+- 245fc6e: clean
+- c4836e5: clean
+- 7f014c1: clean
