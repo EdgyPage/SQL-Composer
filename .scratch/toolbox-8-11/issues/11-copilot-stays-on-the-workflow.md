@@ -303,3 +303,22 @@ Beginner reader (15 stops):
   of `.eval-local/` is tracked.
 - Not pushed, merged or exported, and the version stays 8.11. No drift review ran: it runs
   before a push of dev.
+
+### After the merge: no failing task left (2026-12-04)
+
+The user, after the merge: "We shouldn't be pushing intructions that fail. Fix them and do it
+agian." Every task of arms C and R was scored on dev's files after the merge:
+
+- **C**: T49 (17, held out) failed: its decisions cell answered `"type"`, which file 17 never
+  spelled. File 17 now has P16 (`"types": {"dt": "string"}`) and P17 (`"kind": "proposed"`),
+  R6 names "types" (never "type"), and R11 says to add no import cell, as a reply gave a
+  `from sqlglot_composer import *` cell. Rounds 2026-12-04-fix17-a and -b, then -17-3 and
+  -22-3 (22 loads 17): T47, T48, T49, T51, T52 and T54 pass; all 72 pass.
+- **R**, never run on A12's file 00: 68 of 72 (2026-12-04-route-811). T52 and T54 (a Pivot
+  filter in a convert) went to 13, T63 (days dropped every day) to 25, T64 (a step after a
+  compare) to 03. File 00's R2 now sends a step after a convert's compare to 13, and a new R9
+  sends a Pivot filter's Decision to 22 and days dropped on a schedule to 14; its Which file
+  lines are shorter to keep it under 9,000. Round -2: 71 of 72, T29 (in capitals) a slip, its
+  proxy's own note naming 10; round -3, file 10's tasks asked again: 3 of 3. All 72 pass.
+- The Excel files and file 19 changed nothing but the version line in 8.11, and every Excel
+  task's latest reply passes; they were not asked again.

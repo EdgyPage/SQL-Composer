@@ -45,7 +45,7 @@ files teach Copilot to write that Python.
 
 - **R1** The Toolbox refused your code: 09, whatever the code does.
 - **R2** Someone else's Hive: as Toolbox code to read, 07; made into Saved tables in your
-  Project, end to end, 13; carried from dev to prod once compared, 16.
+  Project, end to end, or a step after its compare, 13; carried from dev to prod once compared, 16.
 - **R3** A Script tag's day worked out at each run, such as the latest Partition a table
   holds, one answer for every table, or a seed of only some Partitions: 17, even in the
   middle of a convert. A tag's value given once, for this run: in a convert, 13; as Toolbox
@@ -62,6 +62,8 @@ files teach Copilot to write that Python.
   Database module", is 01, whatever it reads; checking a Key holds on the warehouse, even
   "with my query", is 08; but a request that names a Table reference you are writing is 02,
   even when it asks to check the Key first.
+- **R9** A Pivot filter's Decision (a slicer or Report filter), even in a convert: 22.
+  Days dropped on a schedule ("every day", "keep only the last N days"): 14; once: 25.
 
 ## Terms
 
@@ -99,21 +101,20 @@ files teach Copilot to write that Python.
 
 - `01_imports_and_project.txt`: start a Project, import the Toolbox, your Table
   references and warehouse.py's query and execute, and run a Statement.
-- `02_table_references.txt`: describe a table: add its Table reference, or write one by
-  hand for a Saved table, with its columns, partitions and Key.
-- `03_build_a_statement.txt`: read rows: pick columns, filter, count, add up, group, sort,
-  and build in steps with Derived tables.
+- `02_table_references.txt`: a table's Table reference, added, or by hand for a Saved
+  table.
+- `03_build_a_statement.txt`: read rows: filter, count, add up, group, sort, in steps.
 - `04_joins.txt`: combine tables with JOIN, LEFT_JOIN and the others.
-- `05_windows_and_subtotals.txt`: a rank in each group, the latest row or top N of each
-  group, the row before, running totals; subtotals; stacking Statements.
+- `05_windows_and_subtotals.txt`: a rank in each group, the latest or top N of each, the
+  row before, running totals, subtotals, stacking.
 - `06_save_a_table.txt`: write a Saved table: its Table notebook's logic cell, with
   create(), rows(), preview() and write().
 - `07_convert_hive.txt`: turn one query of Hive someone else wrote into Toolbox code.
-- `08_check_and_compare.txt`: compare a Statement with the Hive it replaces, check a Key, see
-  what is left to do in the Project, follow lineage.
+- `08_check_and_compare.txt`: compare with the Hive it replaces, check a Key, what is left
+  to do, lineage.
 - `09_fix_a_refusal.txt`: fix code the Toolbox refused.
-- `10_hand_written_hive_and_functions.txt`: labels from a lookup or a chain of if/else,
-  Hive functions the Toolbox doesn't wrap, and Hive written by hand.
+- `10_hand_written_hive_and_functions.txt`: labels, if/else, Hive functions the Toolbox
+  lacks, Hive by hand.
 - `11_excel_formula_workbooks.txt`: each formula of a Formula workbook, laid out as
   `formula_workbook.xlsx` shows, as Hive.
 - `12_excel_power_query.txt`: the same workbook's Power Query as Hive.
@@ -2917,9 +2918,7 @@ then tick the Self-check. Answer only what the user gives; add no cell they didn
 
 Objective: write the user's function that works out a Run value each time a table is
 written, and the decisions cell answers using it: a Script tag's, a Hivevar, one for every
-table, a seed's limits. Load this file when the user wants a tag's day worked out at each
-run, one answer for every table, or a seed of some Partitions. It also gives the convert
-Workflow's other cells when asked.
+table, a seed's limits; and convert's other cells.
 
 ## Patterns: when the user says X, do Y
 
@@ -2936,6 +2935,8 @@ Workflow's other cells when asked.
 | P9 | "every table's folder goes under /data/team" | `<folder>/<database>.db/<table>` | R8 |
 | P10 | "copy only its Partitions from D on" | `"seed": {"dt": {"from": D}}` | R9 |
 | P15 | "only its last N months" | `"seed": {"months": N}` | R9 |
+| P16 | "dt is a string" | `"types": {"dt": "string"}`, under the table | R6 |
+| P17 | "I accept its proposed kind" | `"kind": "proposed"` | R6 |
 | P11 | "convert names the table mart_dev.x_mart" | the default name: `RENAME = {}` | R11 |
 | P12 | "convert it ... through the compare", every step | names cell, steps 1 to 6 | R11 |
 | P13 | "I converted it ...", decisions and later cells | DECISIONS, step 3, those asked | W2 |
@@ -2972,8 +2973,8 @@ Workflow's other cells when asked.
 - **R5** No Partition names it: the function runs a Statement of its own with run_query,
   each partitioned read bounded, and takes no argument (W1).
 - **R6** "all_tables" holds only "tags", "seed", "kind" and `"key": "proposed"`; a table's
-  own answer overwrites it, answer by answer. Any other Key, a type and a location go under
-  each table.
+  own answer overwrites it, answer by answer. Any other Key, "types" (never "type")
+  and "location" go under each table.
 - **R7** Answer what the user gives, no more: `"key": None` if no columns name one row;
   `"key": "proposed"` only if they accept the proposed Keys.
 - **R8** A folder for every table: each table's own location under it,
@@ -2989,7 +2990,7 @@ Workflow's other cells when asked.
   ["daily.hql"]` by name, `HIVE = None`, `DATABASE = "default"`, `RENAME = {}`, `STAGING =
   {}`, `PARTITIONS = []`; step 1, `project.convert(NAME, HIVE, files=FILES, query=query,
   database=DATABASE, rename=RENAME, staging=STAGING)`; the decisions cell and step 3; then
-  steps 4 to 6 (W3). The name the user says convert gives is its own: `RENAME = {}`.
+  steps 4 to 6 (W3). No import cell: the notebook has one.
 
 ## Names for this objective, with their arguments
 
@@ -3072,7 +3073,8 @@ project.compare_batch(NAME, query=query, partitions=PARTITIONS)
 
 - [ ] **C1** Each Run value is answered by the function's name, imported at the cell's top.
 - [ ] **C2** "all_tables" holds only tags, seed, kind and `"key": "proposed"`.
-- [ ] **C3** Each answer is one the user gave; each location is under their folder.
+- [ ] **C3** Each answer is one the user gave, by its key's name; each location is under
+  their folder.
 - [ ] **C4** `RENAME = {}` unless the user asked for another name.
 - [ ] **C5** Only the cells asked are there, in order, none the user has run.
 
