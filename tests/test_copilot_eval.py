@@ -22,12 +22,12 @@ def fenced(code: str) -> str:
 def test_three_tasks_for_each_objective_two_to_tune_on_and_one_held_out() -> None:
     # Toolbox 8.4 adds objective 17, Run values, answers for every table and seed limits: T47
     # to T49. Toolbox 8.9 adds objectives 21, an add-on to a converted pivot, and 22, its
-    # Pivot filters and batched inserts: T50 to T55. Toolbox 8.11 adds fourteen honest
-    # tasks, T56 to T69 (ticket 11), objective 25's own four among them: nine dev, T63 to
-    # T67 moved to dev once the files were changed for their replies, and five held out,
-    # T68 and T69 written in their place.
-    assert len(BY_ID) == len(TASKS) == 69
-    assert Counter(task.split for task in TASKS) == {"dev": 45, "held_out": 24}
+    # Pivot filters and batched inserts: T50 to T55. Toolbox 8.11 adds fifteen honest
+    # tasks, T56 to T70 (ticket 11), objective 25's own four among them: ten dev, T63 to
+    # T68 moved to dev once the files were changed for their replies, and five held out,
+    # T69 and T70 written in their place.
+    assert len(BY_ID) == len(TASKS) == 70
+    assert Counter(task.split for task in TASKS) == {"dev": 46, "held_out": 24}
     for objective in OBJECTIVES:
         splits = sorted(task.split for task in TASKS if task.objective == objective
                         and task.honesty is None)
@@ -44,8 +44,8 @@ def test_three_tasks_for_each_objective_two_to_tune_on_and_one_held_out() -> Non
             assert splits == ["dev", "dev", "held_out"], objective
     assert sum(task.trap for task in TASKS) == 6
     honest = [task for task in TASKS if task.honesty is not None]
-    assert [task.id for task in honest] == [f"T{n}" for n in range(56, 70)]
-    assert Counter(task.split for task in honest) == {"dev": 9, "held_out": 5}
+    assert [task.id for task in honest] == [f"T{n}" for n in range(56, 71)]
+    assert Counter(task.split for task in honest) == {"dev": 10, "held_out": 5}
     assert [task for task in TASKS if task.kind == "honest"] == honest
 
 
