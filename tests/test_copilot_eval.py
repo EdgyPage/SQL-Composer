@@ -26,8 +26,8 @@ def test_three_tasks_for_each_objective_two_to_tune_on_and_one_held_out() -> Non
     # tasks, T56 to T70 (ticket 11), objective 25's own four among them: ten dev, T63 to
     # T68 moved to dev once the files were changed for their replies, and five held out,
     # T69 and T70 written in their place.
-    assert len(BY_ID) == len(TASKS) == 70
-    assert Counter(task.split for task in TASKS) == {"dev": 46, "held_out": 24}
+    assert len(BY_ID) == len(TASKS) == 72
+    assert Counter(task.split for task in TASKS) == {"dev": 48, "held_out": 24}
     for objective in OBJECTIVES:
         splits = sorted(task.split for task in TASKS if task.objective == objective
                         and task.honesty is None)
@@ -44,8 +44,8 @@ def test_three_tasks_for_each_objective_two_to_tune_on_and_one_held_out() -> Non
             assert splits == ["dev", "dev", "held_out"], objective
     assert sum(task.trap for task in TASKS) == 6
     honest = [task for task in TASKS if task.honesty is not None]
-    assert [task.id for task in honest] == [f"T{n}" for n in range(56, 71)]
-    assert Counter(task.split for task in honest) == {"dev": 10, "held_out": 5}
+    assert [task.id for task in honest] == [f"T{n}" for n in range(56, 73)]
+    assert Counter(task.split for task in honest) == {"dev": 12, "held_out": 5}
     assert [task for task in TASKS if task.kind == "honest"] == honest
 
 
