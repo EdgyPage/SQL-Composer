@@ -288,8 +288,9 @@ they merge one after the other.
 - [11 Copilot stays on the Workflow, and says when it leaves it](issues/11-copilot-stays-on-the-workflow.md):
   rule A12 in its own source, `_off_the_workflow.txt`, after A11 in 01 to 10 and 25 and in
   the Rules of 13, 14 and 16, every file trimmed to fit with no Term or Pattern dropped;
-  eight `honest` evaluation tasks, T56 to T63, scored by text: the baseline 0 of 8, now 4 of 4
-  dev and 3 of 4 held out, T63 (old days dropped every day) still failing.
+  seventeen `honest` evaluation tasks, T56 to T72, scored by text: the baseline 0 of 8; after
+  seven wordings of A12 (cf34af0c) every held-out task passes and 11 of 12 dev, T63 (old days
+  dropped every day) still failing: its daily step marked [by hand], not Copilot's own.
 
 ## Out of scope
 

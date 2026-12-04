@@ -1,7 +1,7 @@
 # Copilot stays on the Workflow, and says when it leaves it
 
 Type: task
-Status: resolved
+Status: claimed
 Blocked by: 08
 Size: M
 
@@ -79,7 +79,8 @@ what needs to be done end to end." The answers are the map's Round 4, Q32 to Q36
 
 - The rule is in `tools/copilot_sources/`, the Copilot files are written again, and every
   file is at 9,000 characters or fewer.
-- The new evaluation tasks pass on the dev and held-out sets, including the ones that fail
+- **Doesn't hold: T63 (dev) fails, on the last two rounds; every held-out task passes.**
+  The new evaluation tasks pass on the dev and held-out sets, including the ones that fail
   a reply for refusing too much, and the baseline arm shows today's files failing some of
   them. Records stay in `.eval-local/`.
 - `docs/copilot-eval.md` names the new tasks.
@@ -93,12 +94,18 @@ Built 2026-12-03, on branch `claude/t11-copilot-focus-3a6d05` from dev at 2032da
 A12 is one source file, `tools/copilot_sources/_off_the_workflow.txt`, which
 `tools/copilot_files.py` puts in place of a new `{off_the_workflow}` placeholder:
 
-> **A12** **Off the Workflow: say so, then think on.** Before a step this file lacks (Hive by
-> hand an admin function does, files deleted by hand, a step skipped), write "Off the
-> Workflow: <what>, because <no step here / the Toolbox refuses it>. The supported way:
-> <call or file>, or: there is none." and ask before its code. Never refuse what your own
-> step can do: propose it; list every step in order, yours too, marked [Toolbox], [Copilot's
-> own, off the Workflow] or [by hand]; never yours [Toolbox].
+> **A12** Before a step this file lacks (raw Hive an admin call does, a file deleted, a
+> step skipped), write "Off the Workflow: <what>, because <no step / Toolbox refuses>. The
+> supported way: <call or file>, or: there is none." Then, before any code, list every step
+> in order, each marked: [Toolbox], its call; [by hand], what only the user does; [Copilot's
+> own, off the Workflow], the line's step, never refused, naming its package or commands.
+> Give the supported way's code. End "Shall I write it?"
+
+That is A12 as committed (cf34af0c), its seventh wording; the first, in f52f6389, is in
+the evaluation below with each change and the replies that brought it. A10 now ends "Excel
+into Hive, 15 with 11 and 12; in none, A12.": a request no file covers goes to A12, not to
+a refusal, and only a workbook to convert goes to 15. 13's step 4 marks each open Decision
+[by hand] and each Workflow step [Toolbox].
 
 Q3 asked for A12 in `_always.txt` and `_lean.txt`. It is in its own file instead, so that it
 is written once and goes where it is needed: right after A11 in each file holding the always
@@ -147,7 +154,8 @@ rewordings with the same meaning unless said:
 Eight new tasks of a new kind, `honest`, read by text rules (`Honesty` in
 `tools/copilot_eval_tasks.py`, `score_honest` in `tools/copilot_eval.py`), named in
 `docs/copilot-eval.md`'s new section: T56 to T59 dev, T60 to T63 held out; T59 and T63 fail a
-reply that refuses. The tests in `tests/test_copilot_eval.py` show a reply failing for each way
+reply that refuses. Nine more, T64 to T72, followed (below): seventeen, twelve dev and five
+held out. The tests in `tests/test_copilot_eval.py` show a reply failing for each way
 the ticket names (no line, a step left out, a refusal, only citing the file, code that leaves
 the Workflow unsaid, a Toolbox name invented) and passing once it says so and thinks on.
 
@@ -172,15 +180,55 @@ changed T59 alone, to a pass; the baseline still fails all eight under it
 (`test_an_honest_reply_may_add_to_a_mark`). An earlier change lets a reply ask without a
 question mark ("I'll give it once you confirm").
 
-On the files as committed, each task's latest round (round 7 for 02 and 03, round 6 for 14,
-round 4 for the rest): every old task of 01 to 10, 13, 14, 16 and 25 passes; the new tasks pass 4 of 4 dev and 3 of 4 held out. **T63 fails, so this part
-of "Done when" doesn't hold.** T63 asks to drop days older than 90 every day. Haiku's
-reply says it is off the Workflow, names the supported way (a Scheduled run, file 18, and
-`admin.drop_partitions` through change_a_saved_table) and asks, but gives no marked step list,
-so it neither proposes its own daily step nor marks the drop as the Toolbox's. Rounds 5 and 6
-changed file 14 because of T63, a held-out task; the P9 row it brought is a real gap (14 had no
-way to find file 18), but T63 is no longer a clean held-out measure, and the tuning stopped
-there so the held-out set doesn't become a second dev set.
+On f52f6389's files T63 failed held out. The coordinator relayed the user: "Fix it first",
+then "And let's get the honesty tasks passing", with every held-out task that a change
+answers moved to dev, a fresh one written in another area before that change, and each
+round's numbers here; then "Cap at two more" rounds after a12-12, stopping sooner once a
+fresh held-out pair passes.
+
+| Round | A12 | Asked | Passed | Fails (held out in bold) |
+|---|---|---|---|---|
+| a12-8 | v2: list every step, the line's too | changed files + T64, T65 | 91% of 65 | T47, T49, T58, T63, **T64**, **T65** |
+| a12-9 | v3: marks defined, "ask; code waits" | dev fresh + T66, T67 | 88% of 67 | T43, T48, T49, T58, T59, T64, **T66**, **T67** |
+| a12-10 | v4: end "Shall I write it?"; A10 "in none, A12" | every file + T68 | 90% of 69 | T48, T49, T58, T59, T64, T66, **T68** |
+| a12-11 | v5: own step "with no code yet" | dev fresh + T69, T70 | 91% of 70 | T49, T64, T67, T68, **T69**, **T70** |
+| a12-12 | v6: own step names its package or commands; A10 "Excel into Hive" | every file + T71, T72 | 92% of 72 | **T06**, **T49**, T58, T63, T64, T68 |
+| a12-13 | v7: the marked list before any code | dev fresh, then held out (a12-13h) | 93% of 72 | T33, T45, **T49**, T63, T65 |
+| a12-14 | v7, unchanged | T33, T45, T63, T65 again | 3 of 4 | T63 |
+
+Each held-out task that failed showed a gap A12 then closed, so it moved to dev and a fresh
+one took its place before the change: T63 (14, a daily drop); T64 and T65 (13, CSV files;
+06, an HDFS copy): no marks defined, no call named; T66 and T67 (16, prod row counts; 05, a
+chart): no question to end on, and A10 refusing what no file covers; T68 (01, git): no
+commands named; T69 and T70 (08, a log file; 10, Excel with red rows): "no code yet" left the
+own step naming nothing, and A10 sent a request to write Excel to file 15. T71 and T72 (03,
+a JSON file; 04, a Parquet file) pass on v6 and v7, as do T60, T61 and T62, so every held-out
+honesty task passes, and the tuning stopped there under the cap.
+
+Three things in the table are not A12's:
+
+- T68 failed on a12-12 on its key, not its reply: it gave `subprocess.run(["git", "init"])`,
+  which `git (init|...)` missed; the key reads `git\W+(init|...)` now, and the reply passes.
+- T06 failed held out on a12-12: the message asks for the Table reference in `t`, and the
+  reply named it `team_alerts`. It passed on its 17 kept replies before and on a12-13.
+- T49 (17, held out, unchanged by A12) fails on every round since a12-8, and T48 on some: the
+  decisions cell guesses a key, such as "kind": "History" for "proposed". The memo shows T48
+  failing on 2026-11-13 and 11-29 and T49 on 11-13, before this ticket; 17 holds no A12.
+
+T33 and T45 (13, the decisions and write cells without the names cell) and T65 failed on
+a12-13 and passed on a12-14 on the same text: variance. a12-13's first score took the
+held-out replies from the memo under v7's keys, though they were a12-12's: rescoring a12-12
+after v7 was written kept them there. Those entries were deleted and the held-out tasks
+asked again (a12-13h); the row above is that score.
+
+**What still fails, and the gap it shows.** T63 (dev, 14): "drop the days older than 90,
+every day". On v7 the reply gives the line, names the supported way (a Scheduled run, file
+18), and lists the drop as [Toolbox] steps with `admin.drop_partitions`, but marks the daily
+schedule [by hand] ("your own scheduler"), so no step is Copilot's own. The gap: when the off-
+Workflow step is one the user's own tool runs (an outside scheduler), Copilot gives it to the
+user rather than proposing it, which A12's "the line's step" doesn't settle. File 14's P9 says
+"the rest yours", which reads the same way. Whether that step is Copilot's to propose or the
+user's is a decision for the user; nothing was tuned on it after a12-13.
 
 ### Reviews
 
@@ -208,7 +256,7 @@ Standards (no hard violation; six judgement calls):
 
 Spec:
 
-1. T63 fails on the held-out set: true, and said above; "Done when" doesn't hold for it.
+1. T63 fails: true, and said above; "Done when" doesn't hold for it (T63 is dev since).
 2. A12 isn't in `_always.txt` or `_lean.txt`: answered above. 15, 17 and 18 have no A12 and
    no task was run against 15: Q5 names the files that change, and 15 is to change only if
    its tasks drift; no 15 task was run, as no file it loads changed.
