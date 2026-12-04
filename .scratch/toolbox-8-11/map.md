@@ -186,9 +186,11 @@ Written 2026-12-03, once the user took round 3 ("All as you said").
 - [08 The docs and Copilot](issues/08-the-docs-and-copilot.md)
 - [09 Usability scenarios W13 and W14](issues/09-usability-scenarios-w13-and-w14.md)
 - [10 8.11: the Upgrade step and the raise](issues/10-eight-point-eleven.md)
+- [11 Copilot stays on the Workflow, and says when it leaves it](issues/11-copilot-stays-on-the-workflow.md), added 2026-12-03 at the user's word; not yet grilled
 
 01, 02, 04, 05, 06 and 07 block nothing of each other; 03 waits on 01 and 02; 08 on 01 to
-07; 09 on 03 and 06; 10 on all. Side by side, per Q31: 04 (admin.py, project.py's rename),
+07; 09 on 03 and 06; 10 on 01 to 09; 11 on 08, and waits on the user's answers to
+its questions. Side by side, per Q31: 04 (admin.py, project.py's rename),
 05 (workflows.py), 06 and 07 (project.py's removers and actions) touch different code from
 01 to 03 (lineage.py, converting.py, running.py); 04's rename and 06 share project.py, so
 they merge one after the other.
