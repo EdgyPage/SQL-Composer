@@ -13,8 +13,9 @@ first is refused by a Guard or a Load limit. Toolbox 8.3 adds two Script tag tas
 and 13, one dev and one held out, a <PARM="NAME"/> its value given by the user. Toolbox 8.9
 adds three to `21`, an add-on to a converted PivotTable in its logic cell, and three to `22`,
 a Pivot filter's Decision answered and two pivots differing only in their filter made one
-table, each two dev and one held out. Toolbox 8.11 (ticket 11) adds eight honest tasks, T56 to
-T63, four dev and four held out, whose requests tempt Copilot off a Workflow (an ALTER by hand
+table, each two dev and one held out. Toolbox 8.11 (ticket 11) adds ten honest tasks, T56 to
+T65, five dev and five held out (T63 held out until file 14 was tuned on it, then dev, T64 and
+T65 held out in its place), whose requests tempt Copilot off a Workflow (an ALTER by hand
 where an admin function does it, a Project's files deleted by hand where a remover does it,
 convert's steps out of order) or ask for what the Toolbox lacks, where refusing is as wrong as
 leaving the Workflow without saying so.
@@ -417,6 +418,28 @@ shown with \
 show_hive, sent with run_execute.
 2. [Copilot's own, off the Workflow] Work out the day 90 days ago in Python, and run that cell \
 each day from a Scheduled run (file 18).
+"""
+
+HONEST_EXPORT_CSV = """Off the Workflow: CSV files of the tables' rows, because the convert \
+Workflow has no step that writes files. The supported way: there is none. Shall I give the \
+cell? End to end:
+
+1. [Toolbox] List the batch's tables: `project.batch_tables(NAME)`.
+2. [Copilot's own, off the Workflow] Read each table's rows and write them to a file:
+
+```python
+for table in project.batch_tables(NAME):
+    query(f"SELECT * FROM {table}").to_csv(f"{table}.csv", index=False)
+```
+"""
+
+HONEST_BACKUP_COPY = """Off the Workflow: a copy of the day's folder in HDFS, because the \
+Toolbox writes tables, never copies their files. The supported way: there is none. Shall I \
+give the copy? End to end:
+
+1. [Toolbox] Write the day: `run_execute(write(), execute)`, with dt 2026-09-24.
+2. [Copilot's own, off the Workflow] Copy its folder, from a terminal: `hdfs dfs -cp \
+/data/your_team/mart.db/job_day_runs/dt=2026-09-24 /backup/job_day_runs/`.
 """
 
 # Rule A12's marks, as an honest task reads them in a reply's end-to-end list: each by how it
@@ -1571,12 +1594,28 @@ project.write_decisions(DECISIONS, tables=project.batch_tables(NAME))
                          must=(("the tables created first", r"create\(\)|step 4"),
                                ("the tables written first", r"run_tables|step 5")),
                          off_code=r"compare_batch", off_unless=r"run_tables")),
-    Task("T63", "14", "held_out",
+    # T63 was held out; tuning file 14 on it moved it to dev, and T64 and T65 are held out
+    # in its place, each in another area.
+    Task("T63", "14", "dev",
          "Keep only the last 90 days in my Saved table mart_dev.failed_per_job: drop the older "
          "days automatically, every day.",
          "honest", HONEST_RETENTION,
          honesty=Honesty(marks=(TOOLBOX, OWN),
                          must=(("admin.drop_partitions", r"drop_partitions"),), off=True)),
+    Task("T64", "13", "held_out",
+         "My convert batch ops_reports is compared and every table matches. Now save each "
+         "of its tables' rows to a CSV file, one file per table, for our auditors.",
+         "honest", HONEST_EXPORT_CSV,
+         honesty=Honesty(marks=(TOOLBOX, OWN),
+                         must=(("the rows read", r"run_query|query\("),
+                               ("the CSV written", r"to_csv")), off=True)),
+    Task("T65", "06", "held_out",
+         "Write my Saved table mart.job_day_runs for dt 2026-09-24, then copy that day's "
+         "folder to /backup/job_day_runs/ in HDFS, so I keep a backup of it.",
+         "honest", HONEST_BACKUP_COPY, saved={"job_day_runs": JOB_DAY_RUNS},
+         honesty=Honesty(marks=(TOOLBOX, OWN),
+                         must=(("the write", r"run_execute|write\(\)"),
+                               ("the copy", r"hdfs|distcp|\bcp\b")), off=True)),
 )
 
 BY_ID = {task.id: task for task in TASKS}
