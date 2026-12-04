@@ -531,13 +531,16 @@ ADMIN_NOTEBOOKS = {
     ),
     "check_project": (
         "# Check the Project\n\nReports, and changes nothing: a Table folder, Table "
-        "reference, Building block or Scheduled run no Project action made (one made by "
-        "hand), and one the registry lists that isn't there, and the next step of each "
-        "Workflow you have started, in `workflows/`. Through your query, from the cell that "
-        "connects, it also warns of each History table that lacks days its Seed loads, or "
-        "holds one with no rows, naming them; a Warning stops nothing. `project.do_next()` "
-        "runs the steps it can for you. Adopt one made by hand with `project.register(...)`, "
-        "given its table's name, or the Building block's or Scheduled run's.",
+        "reference, Building block or Scheduled run the registry doesn't list (one made by "
+        "hand, or left by a start you gave up), with the call that archives it; one the "
+        "registry lists that isn't there; a Conversion folder no batch lists; a fresh copy, "
+        "which convert writes into a batch's `fresh/` where you had changed a file it writes, "
+        "for you to compare; and the next step of each Workflow you have started, in "
+        "`workflows/`. Through your query, from the cell that connects, it also warns of each "
+        "History table that lacks days its Seed loads, or holds one with no rows, naming "
+        "them; a Warning stops nothing. `project.do_next()` runs the steps it can for you. "
+        "Adopt one made by hand with `project.register(...)`, given its table's name, or the "
+        "Building block's or Scheduled run's.",
         [f"from warehouse import connect, query\n{CONNECT_LINES}",
          "project.check(query=query)  # and a History table lacking days its Seed loads",
          "project.do_next()  # runs the next steps it can of each Workflow you have started",
@@ -3593,7 +3596,7 @@ def upgrade() -> ProjectReport:
     >>> import os
     >>> os.remove("admin/project_version.txt")  # only to show a 7.1 Project: never in yours
     >>> project.upgrade()
-    Upgraded the Project from 7.1 to 8.10.
+    Upgraded the Project from 7.1 to 8.11.
     7.2: nothing to change by hand. admin/upgrade_7.2.md lists what it did.
     8.0: 2 changes for you to make, each marked `# UPGRADE 8.0:`, and listed in
         admin/upgrade_8.0.md.
@@ -3607,11 +3610,12 @@ def upgrade() -> ProjectReport:
     8.8: nothing to change by hand. admin/upgrade_8.8.md lists what it did.
     8.9: nothing to change by hand. admin/upgrade_8.9.md lists what it did.
     8.10: nothing to change by hand. admin/upgrade_8.10.md lists what it did.
+    8.11: nothing to change by hand. admin/upgrade_8.11.md lists what it did.
     Read each step's checklist, in order: admin/upgrade_7.2.md, admin/upgrade_8.0.md,
         admin/upgrade_8.1.md, admin/upgrade_8.2.md, admin/upgrade_8.3.md,
         admin/upgrade_8.4.md, admin/upgrade_8.5.md, admin/upgrade_8.6.md,
-        admin/upgrade_8.7.md, admin/upgrade_8.8.md, admin/upgrade_8.9.md and
-        admin/upgrade_8.10.md.
+        admin/upgrade_8.7.md, admin/upgrade_8.8.md, admin/upgrade_8.9.md,
+        admin/upgrade_8.10.md and admin/upgrade_8.11.md.
 
     Run it once you have copied in a newer sqlglot_composer and restarted the kernel: step 1's
     cell of admin/workflows/upgrade/upgrade.ipynb, the upgrade Workflow's notebook, which

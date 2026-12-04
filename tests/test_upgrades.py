@@ -115,15 +115,16 @@ LEFT_AS_IT_WAS: dict[str, tuple[str, ...]] = {
     # the batch wrote it, before 8.10 gave it its kind. And a Scheduled run, whose setup
     # cell 8.10 leaves as it was, where a new one ends in a newline (usability run W11).
     "8.10": ("admin/workflows/convert/finished/", "scheduled_runs/"),
+    # And one finished before 8.11: its record keeps the hash each Table reference had when
+    # the batch wrote it, before 8.11 wrote the comment above its WRITE line again; and the
+    # fresh copies it kept, which 8.11's step archives.
+    "8.11": ("admin/workflows/convert/finished/",),
 }
 # What the coming version's tickets changed in the Example projects before its Upgrade step is
 # written, left out of every comparison until it is, and emptied once its step makes them, as
-# 8.6's ticket 12, 8.7's ticket 14, 8.8's ticket 10, 8.9's ticket 16 and 8.10's ticket 08
-# emptied it.
-AWAITING_ITS_STEP: tuple[str, ...] = (
-    # 8.11's ticket 06: remove.ipynb's text, a fresh start, which ticket 10's step writes.
-    "admin/remove.ipynb",
-)
+# 8.6's ticket 12, 8.7's ticket 14, 8.8's ticket 10, 8.9's ticket 16, 8.10's ticket 08 and
+# 8.11's ticket 10 emptied it.
+AWAITING_ITS_STEP: tuple[str, ...] = ()
 # The first version whose frozen Example projects are upgraded straight to this one.
 CHAINS_START_AT = "8.3"
 upgrades = toolbox_module("upgrades")
@@ -303,12 +304,14 @@ def test_a_7_1_project_is_upgraded_and_told_what_it_lacked(started: Path) -> Non
     assert said[9].startswith("8.7: ")
     assert said[10].startswith("8.8: ")
     assert said[11].startswith("8.9: ")
-    assert said[12].startswith(f"{VERSION}: ")
-    assert said[13] == ("Read each step's checklist, in order: admin/upgrade_7.2.md, "
+    assert said[12].startswith("8.10: ")
+    assert said[13].startswith(f"{VERSION}: ")
+    assert said[14] == ("Read each step's checklist, in order: admin/upgrade_7.2.md, "
                         "admin/upgrade_8.0.md, admin/upgrade_8.1.md, admin/upgrade_8.2.md, "
                         "admin/upgrade_8.3.md, admin/upgrade_8.4.md, admin/upgrade_8.5.md, "
                         "admin/upgrade_8.6.md, admin/upgrade_8.7.md, admin/upgrade_8.8.md, "
-                        f"admin/upgrade_8.9.md and admin/upgrade_{VERSION}.md.")
+                        "admin/upgrade_8.9.md, admin/upgrade_8.10.md and "
+                        f"admin/upgrade_{VERSION}.md.")
     assert upgrades.project_version(started) == VERSION
     assert (started / "admin" / "workflows" / "upgrade" / "upgrade.ipynb").is_file()
     checklist = (started / "admin" / "upgrade_7.2.md").read_text(encoding="utf-8")
@@ -1335,7 +1338,8 @@ def test_8_6_keeps_what_you_named_in_remove_and_adds_scheduled_runs(
     monkeypatch.chdir(copy)
     project.upgrade()
     code = _code(remove)
-    assert 'TABLES = ["mart.team_day"]  # Table folders to archive' in code
+    # Under 8.11's comment, which its step writes in place of 8.6's.
+    assert 'TABLES = ["mart.team_day"]  # tables to archive, each with its Table' in code
     assert "\nSCHEDULED_RUNS = []  # Scheduled runs to archive" in code
     assert code.endswith("if SCHEDULED_RUNS:\n    print(project.remove_scheduled_run("
                          "SCHEDULED_RUNS))")
@@ -2128,3 +2132,182 @@ def test_8_10_keeps_a_prod_copys_record_as_promote_wrote_it(
     monkeypatch.chdir(copy)
     edited = "Edited by hand, which project.promote writes over: references/mart__team_day.py"
     assert edited not in repr(project.check())
+
+
+# --- 8.11: a fresh start, and change_a_saved_table taking any change -------------------------
+
+
+STEP_8_11 = "8.11"
+
+
+def _copy_of_8_10(tmp_path: Path, name: str = "starter") -> Path:
+    """An Example project as 8.10 left it, to upgrade."""
+    copy = tmp_path / name
+    shutil.copytree(UPGRADE_FROM / STEP_8_10 / name, copy)
+    return copy
+
+
+def _checklist_8_11(copy: Path) -> str:
+    return (copy / "admin" / f"upgrade_{STEP_8_11}.md").read_text(encoding="utf-8")
+
+
+def test_8_11_writes_remove_again_keeping_each_name_you_gave(
+        tmp_path: Path, monkeypatch: pytest.MonkeyPatch, pinned: None) -> None:
+    # remove.ipynb's removers take what goes with what they remove since 8.11 (ticket 06): its
+    # text and its lists' comments say so. A name you gave stays, and so does a comment you
+    # wrote yourself.
+    copy = _copy_of_8_10(tmp_path)
+    notebook = copy / "admin" / "remove.ipynb"
+    cells = notebooks.read_cells(notebook)
+    notebooks.write_notebook(notebook, [
+        (kind, text.replace('TABLES = []', 'TABLES = ["mart.team_day"]')
+         .replace('BLOCKS = []  # Building blocks to archive, such as ["runs_per_job"]',
+                  'BLOCKS = ["runs_per_job"]  # mine'))
+        for kind, text in cells])
+    _upgraded(copy, monkeypatch)
+    text, names = (text for kind, text in notebooks.read_cells(notebook)[:3]
+                   if text.startswith(("# Remove", "TABLES")))
+    assert text.startswith("# Remove\n\nA fresh start: ")
+    assert names.split("\n") == [
+        'TABLES = ["mart.team_day"]  # tables to archive, each with its Table reference, such '
+        'as ["mart.daily_job_runs"]',
+        "REFERENCES = []  # Table references alone, by their tables' names, such as "
+        '["ops.jobs"]',
+        'BLOCKS = ["runs_per_job"]  # mine',
+        "CONVERSIONS = []  # batches to archive, by the name you gave convert, each with what "
+        'it made, such as ["weekly"]',
+        'SCHEDULED_RUNS = []  # Scheduled runs to archive, such as ["weekly"]']
+    assert ("- wrote admin/remove.ipynb's text again: each remover now takes what goes with "
+            "what it removes" in _checklist_8_11(copy))
+
+
+def test_8_11_writes_change_a_saved_table_again_keeping_the_change_you_wrote(
+        tmp_path: Path, monkeypatch: pytest.MonkeyPatch, pinned: None) -> None:
+    # The change_a_saved_table Workflow takes an Unchecked statement or a list since 8.11
+    # (ticket 05): its notebook is written again, the name and the change you wrote kept; and
+    # each other Workflow notebook's decisions cell names the Newest-version write (ticket 03).
+    copy = _copy_of_8_10(tmp_path)
+    notebook = copy / "admin" / "workflows" / "change_a_saved_table" / (
+        "change_a_saved_table.ipynb")
+    yours = 'change = admin.drop_partitions(table, where=equals(table.dt, "2026-09-24"))'
+    notebooks.write_notebook(notebook, [
+        (kind, text.replace("TABLE = ''", "TABLE = 'mart.team_day'")
+         .replace("change = admin.drop_partitions(table, where=...)  # or another: help(admin)",
+                  yours))
+        for kind, text in notebooks.read_cells(notebook)])
+    _upgraded(copy, monkeypatch)
+    code = _code(notebook)
+    assert "TABLE = 'mart.team_day'" in code
+    assert yours in code
+    assert "for each in change if isinstance(change, list) else [change]:" in code
+    assert any(text.startswith("## 1. Write the change")
+               for kind, text in notebooks.read_cells(notebook) if kind == "markdown")
+    convert = _code(copy / upgrades.CONVERT_NOTEBOOK)
+    assert '# "newest_version", for each Key, only the row with the highest Version' in convert
+    checklist = _checklist_8_11(copy)
+    assert ("- rewrote admin/workflows/change_a_saved_table/change_a_saved_table.ipynb: each "
+            "name, step cell and answered decisions cell you wrote kept; " in checklist)
+    assert f"- rewrote {upgrades.CONVERT_NOTEBOOK}: each name, " in checklist
+
+
+def test_8_11_writes_check_projects_text_again_keeping_its_code_cells(
+        tmp_path: Path, monkeypatch: pytest.MonkeyPatch, pinned: None) -> None:
+    # project.check() names each stray file since 8.11 (ticket 07): a file no registry row
+    # lists, with its register and remove calls, a Conversion folder no batch lists, and a
+    # fresh copy convert left. check_project's text says so; its code cells, yours, stay.
+    copy = _copy_of_8_10(tmp_path)
+    notebook = copy / "admin" / "check_project.ipynb"
+    cells = notebooks.read_cells(notebook)
+    mine = [(kind, text.replace('# project.register("mart.your_table")',
+                                'project.register("mart.team_day")'))
+            for kind, text in cells]
+    notebooks.write_notebook(notebook, mine)
+    _upgraded(copy, monkeypatch)
+    after = notebooks.read_cells(notebook)
+    assert after[1:] == mine[1:]
+    assert after[0][1].startswith("# Check the Project\n\n")
+    assert "a Conversion folder no batch lists" in after[0][1]
+    assert "a fresh copy, which convert writes into a batch's `fresh/`" in after[0][1]
+    assert ("- wrote the text of admin/check_project.ipynb again: project.check() names each "
+            "file left behind" in _checklist_8_11(copy))
+
+
+def test_8_11_writes_each_write_comment_as_8_10_wrote_it_again_and_leaves_one_you_changed(
+        tmp_path: Path, monkeypatch: pytest.MonkeyPatch, pinned: None) -> None:
+    # A History table's WRITE line has a fourth answer since 8.11, "newest_version" (ticket
+    # 03): the comment above it, as 8.10 wrote it, is written again naming it; the WRITE line
+    # and every other line stay, and a comment you changed is left.
+    decisions = toolbox_module("decisions")
+    copy = _copy_of_8_10(tmp_path, "intermediate")
+    as_8_10 = copy / "references" / "mart__budget_overruns.py"
+    yours = copy / "references" / "mart__job_day_facts.py"
+    before = as_8_10.read_text(encoding="utf-8")
+    yours.write_text(yours.read_text(encoding="utf-8").replace(
+        '# How each write adds its rows: "append"', '# How each write adds rows: "append"'),
+        encoding="utf-8")
+    yours_before = yours.read_bytes()
+    _upgraded(copy, monkeypatch)
+    after = as_8_10.read_text(encoding="utf-8")
+    assert "\n".join(decisions.WRITE_COMMENT) in after
+    assert '"newest_version"' not in before
+    assert ([line for line in after.split("\n") if not line.startswith("#")]
+            == [line for line in before.split("\n") if not line.startswith("#")])
+    assert yours.read_bytes() == yours_before
+    assert ("- wrote the comment above mart.budget_overruns's WRITE line in "
+            "references/mart__budget_overruns.py again: it names \"newest_version\""
+            in _checklist_8_11(copy))
+
+
+def test_8_11_archives_a_finished_batchs_fresh_copies_and_leaves_an_open_ones(
+        tmp_path: Path, monkeypatch: pytest.MonkeyPatch, pinned: None) -> None:
+    # Since 8.11 finishing a batch moves its fresh/ to admin/removed/ (ticket 07), and check()
+    # names only an open batch's: one finished before 8.11 is archived by the Upgrade, kept in
+    # admin/removed/. An open batch's stays, which check() names with the convert call that
+    # clears it.
+    copy = _copy_of_8_10(tmp_path, "intermediate")
+    convert = copy / "admin" / "workflows" / "convert"
+    finished = convert / "finished" / "team_failures" / "fresh" / "references"
+    finished.mkdir(parents=True)
+    (finished / "mart__team_failures.py").write_text("# a fresh copy\n", encoding="utf-8")
+    still_open = convert / "weekly" / "fresh" / "references"
+    still_open.mkdir(parents=True)
+    (still_open / "mart__weekly.py").write_text("# a fresh copy\n", encoding="utf-8")
+    _upgraded(copy, monkeypatch)
+    assert not (convert / "finished" / "team_failures" / "fresh").exists()
+    archived = (copy / "admin" / "removed" / f"{NOW:%Y%m%d-%H%M%S}-upgrade_{STEP_8_11}"
+                / "admin" / "workflows" / "convert" / "finished" / "team_failures" / "fresh"
+                / "references" / "mart__team_failures.py")
+    assert archived.read_text(encoding="utf-8") == "# a fresh copy\n"
+    assert (still_open / "mart__weekly.py").is_file()
+    assert ("- archived admin/workflows/convert/finished/team_failures/fresh/references/"
+            "mart__team_failures.py, a fresh copy that a batch finished before 8.11 kept, "
+            "which nothing reads" in _checklist_8_11(copy))
+
+
+def test_8_11_records_the_lineage_state_and_keeps_a_prod_copys_record_as_promote_wrote_it(
+        tmp_path: Path, monkeypatch: pytest.MonkeyPatch, pinned: None) -> None:
+    # A prod copy, mart.budget_overruns, promoted from mart.job_day_facts, as far as its
+    # record reads: 8.11 writes the WRITE comment of both Table references again, and the
+    # record follows each hash still as promote wrote it, so check() calls neither changed.
+    project_module = toolbox_module("project")
+    copy = _copy_of_8_10(tmp_path, "intermediate")
+    monkeypatch.chdir(copy)
+    reference = copy / "references" / "mart__budget_overruns.py"
+    record = copy / "admin" / "workflows" / "promote" / "promoted.json"
+    record.write_text(json.dumps({"mart.budget_overruns": {
+        "dev": "mart.job_day_facts", "seeded": False, "files": {},
+        "reference": project_module._reference_hash(reference.read_text(encoding="utf-8")),
+        "dev_code": project_module._dev_code_hash(copy, "mart.job_day_facts")}}),
+        encoding="utf-8")
+    _upgraded(copy, monkeypatch)
+    entry = json.loads(record.read_text(encoding="utf-8"))["mart.budget_overruns"]
+    assert entry["reference"] == project_module._reference_hash(
+        reference.read_text(encoding="utf-8"))
+    assert entry["dev_code"] == project_module._dev_code_hash(copy, "mart.job_day_facts")
+    assert "- recorded the Lineage state: " in _checklist_8_11(copy)
+    monkeypatch.chdir(copy)
+    try:
+        said = repr(project.check())
+    finally:
+        forget_the_projects_modules()
+    assert "Edited by hand, which project.promote writes over" not in said

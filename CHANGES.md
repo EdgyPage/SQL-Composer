@@ -18,13 +18,20 @@ never a loop, and a History table may keep only the newest version of each row.
   1's cell of `admin/workflows/upgrade/upgrade.ipynb`, and read `admin/upgrade_8.11.md`. A
   Project any older version last wrote, from 7.1 on, upgrades straight to 8.11 the same way,
   each step in turn.
-- **Three notebooks are written again**, each cell you wrote kept, the notebook as it was kept
-  in `admin/removed/`: `admin/remove.ipynb`, whose removers now take what goes with what they
-  remove; the change_a_saved_table Workflow's, whose `change` takes any Admin statement, an
-  Unchecked statement or a list; and `admin/check_project.ipynb`, whose text says what
-  `project.check()` now names.
-- **Your tables and Table references don't change.** The Upgrade sends nothing, records the
-  Lineage state as `project.upgrade()`, and moves, renames, deletes and rewrites nothing under
+- **Notebooks are written again**, each name and cell you wrote kept, and each notebook as it
+  was is kept in `admin/removed/`: `admin/remove.ipynb`, whose removers now take what goes
+  with what they remove; every Workflow notebook, the change_a_saved_table Workflow's
+  `change` taking any Admin statement, an Unchecked statement or a list, and each decisions
+  cell's comment naming the Newest-version write; and `admin/check_project.ipynb`'s text,
+  which says what `project.check()` now names.
+- **Your tables don't change, and nor does any answer in your Table references.** Only a
+  comment does: the one above each History table's `WRITE` line, where it is as 8.10 wrote
+  it, is written again to name `"newest_version"`, an answer it can now take; your `WRITE`
+  line is kept. A batch finished before 8.11 may have kept fresh copies: in its `fresh/`,
+  convert wrote one beside each file of its that you had changed, for you to compare, and
+  nothing reads them. The Upgrade moves them to `admin/removed/`, as finishing a batch now
+  does. It needs nothing changed by hand, sends nothing, records the Lineage state (recorded
+  by `project.upgrade()`), and moves, renames, deletes and rewrites nothing under
   `scheduled_runs/`.
 - **A batch converted before 8.11** doesn't record the Table references convert added for the
   tables it reads, so `project.remove_conversion` leaves those in place: archive one you no
