@@ -1,4 +1,4 @@
-# Copilot file 25: change and clean up a Saved table, maintenance and ALTER (sqlglot Composer 8.10)
+# Copilot file 25: change and clean up a Saved table, maintenance and ALTER (sqlglot Composer 8.11)
 
 **Find the request in Patterns, copy the call it names, with the user's table, columns and
 values, then tick the Self-check. Add nothing the user didn't ask for.**

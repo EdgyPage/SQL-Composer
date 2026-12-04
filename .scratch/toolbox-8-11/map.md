@@ -253,6 +253,11 @@ they merge one after the other.
   08's removers; README, CONTEXT.md and CHANGES.md `## 8.11`; Copilot file 25 split out of
   file 10 (`unchecked_hive` where no admin function does it), file 13's Newest-version
   write; file 25 has no evaluation tasks yet.
+- [10 8.11: the Upgrade step and the raise](issues/10-eight-point-eleven.md): 8.11, the
+  user's "Now."; `to_8_11` writes remove.ipynb, every Workflow notebook (a step 1 you wrote
+  under change_a_saved_table's old name kept), check_project's text (brought up to ticket 07's
+  check()) and each WRITE comment again, archives a finished batch's fresh/, records the
+  Lineage state; the Example projects frozen at 8.10 from 56e83658.
 
 ## Out of scope
 

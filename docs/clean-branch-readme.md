@@ -2081,6 +2081,18 @@ Goal: the new Toolbox copied in, and your Project carried to its version.
      written again, keeping each name you gave, each step cell you wrote in and your answered
      decisions cell, and `admin/check_project.ipynb` connects and runs
      `project.check(query=query)`, which warns of a History table short of its Seed's days.
+   - If your Project was at 8.10, the 8.11 Upgrade carries it to 8.11, with nothing for you
+     to change by hand. It writes `admin/remove.ipynb` again, whose removers now take what
+     goes with what they remove, each name you gave kept. It writes each Workflow notebook
+     again, keeping each name you gave, each step cell you wrote in and your answered
+     decisions cell: the change_a_saved_table Workflow's `change` now takes an Unchecked
+     statement or a list, and each decisions cell's comment names the Newest-version write.
+     It writes the text of `admin/check_project.ipynb` again, saying what `project.check()`
+     now names. The comment above each History table's `WRITE` line now names
+     `"newest_version"`, an answer it can take; your `WRITE` line is kept. A batch finished
+     before 8.11 may hold fresh copies in a folder named fresh, which convert wrote beside
+     each file of its you had changed, for you to compare; nothing reads them, and the
+     Upgrade moves them to `admin/removed/`. It sends nothing, and records the Lineage state.
    - If a mark in `admin/databases.py` asks for your Dev and Prod Databases' settings, fill in
      each `"database"` and `"location_root"` in place of its `<...>`, such as
      `<DEV_DATABASE>`. Filling them in renames and moves nothing: each Saved table you made

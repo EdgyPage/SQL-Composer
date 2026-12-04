@@ -1,9 +1,9 @@
-# Copilot files for sqlglot Composer 8.10: start here
+# Copilot files for sqlglot Composer 8.11: start here
 
 **Find the words you would type in the Index, load the file it names into a new chat, then
 follow the steps below in order.**
 
-sqlglot Composer 8.10 writes Hive, the SQL of your warehouse, from Python Clause functions, such as
+sqlglot Composer 8.11 writes Hive, the SQL of your warehouse, from Python Clause functions, such as
 SELECT and FROM, refusing a Statement that would give a wrong number or read too much. These
 files teach Copilot to write that Python.
 

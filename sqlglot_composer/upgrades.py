@@ -684,15 +684,33 @@ def _decisions_cell_answered(path: Path) -> str | None:
     return None
 
 
+# Each step cell an earlier version wrote that a later one writes otherwise, so one left as it
+# was is written as this version writes it: the change_a_saved_table Workflow's step 1 as 8.2
+# to 8.10 wrote it, which 8.11 writes importing unchecked_hive (ticket 05).
+STEP_CELLS_BEFORE = (
+    "from sqlglot_composer import between, equals  # where= takes a Condition\n"
+    "table = project.table_reference(TABLE)\n"
+    '# such as where=equals(table.dt, "2026-09-24"), or a range of days,\n'
+    '# where=between(table.dt, "2026-09-01", "2026-09-30"), dt its partition column\n'
+    "change = admin.drop_partitions(table, where=...)  # or another: help(admin)",
+)
+# Each step an earlier version named otherwise, by that name, with its name now, so the cell
+# you wrote in under it is kept: the change_a_saved_table Workflow's step 1 as 8.0 to 8.10
+# named it, which 8.11 names for any change (ticket 05).
+STEPS_RENAMED = {"Write the Admin statement for the change": "Write the change"}
+
+
 def _written_in(kept: str, fresh: str) -> bool:
     """Whether a step cell was written in, not left as an earlier version wrote it: a line of
-    it isn't one of the cell this version writes, `fresh`, which then has each line it has."""
-    lines = set(fresh.split("\n"))
+    it is neither one of the cell this version writes, `fresh`, nor one of a step cell an
+    earlier version wrote that this version writes otherwise, STEP_CELLS_BEFORE."""
+    lines = set(fresh.split("\n")).union(*(cell.split("\n") for cell in STEP_CELLS_BEFORE))
     return any(line not in lines for line in kept.split("\n") if line.strip())
 
 
 def _step_cells_written(path: Path) -> dict[str, str]:
-    """Each step's code cell in a Workflow notebook, by the step's name."""
+    """Each step's code cell in a Workflow notebook, by the step's name as this version names
+    it."""
     from . import workflows  # it imports this file
 
     written = {}
@@ -700,6 +718,8 @@ def _step_cells_written(path: Path) -> dict[str, str]:
     for kind, text in read_cells(path):
         if kind == "markdown":
             step = workflows.step_name_of(text) or step
+            if step is not None:
+                step = STEPS_RENAMED.get(step, step)
         elif step is not None and step not in written:
             written[step] = text
     return written
@@ -854,16 +874,19 @@ def _name_new_tables_notebook(upgrade: Upgrade, table: str) -> None:
                             text.replace(CONVERT_NOTEBOOK_8_1, NEW_TABLE_NOTEBOOK))
 
 
-def _write_workflow_notebooks_again(upgrade: Upgrade) -> None:
+def _write_workflow_notebooks_again(upgrade: Upgrade, why: str = "") -> None:
     """Write each Workflow notebook again as this version writes it, kept in admin/removed/
     first, each name its names cell gave and each step cell you wrote in kept, and the
-    connection its setup cell gives in place of its line to fill in."""
+    connection its setup cell gives in place of its line to fill in; the checklist says
+    "rewrote <its path>", followed by ": <why>" where `why` is given."""
     from . import workflows  # workflows.py imports this file, so it is read here
 
     for workflow in workflows.WORKFLOWS:
         written = _workflow_notebook_now(upgrade, workflow)
         if written is not None:
-            upgrade.rewrite_notebook(*written)
+            relative, cells = written
+            upgrade.rewrite_notebook(relative, cells,
+                                     f"rewrote {relative}: {why}" if why else "")
 
 
 def _workflow_notebook_now(upgrade: Upgrade, workflow: Workflow
@@ -2382,7 +2405,8 @@ def to_8_8(upgrade: Upgrade) -> None:
     for notebook in _table_notebooks(upgrade.root):
         _say_export_hive_records(upgrade, notebook.relative_to(upgrade.root).as_posix())
     _write_templates_again(upgrade, TEMPLATES_BEFORE_8_8, TEMPLATE_MARK_8_8)
-    _write_check_references_text(upgrade)
+    _write_admin_notebook_text(upgrade, CHECK_REFERENCES,
+                               "its refresh records the Project's Lineage state")
     _write_one_workflow_notebook_again(upgrade, "change_a_saved_table")
     upgrade.add_what_start_makes()
     _rehash_records(upgrade, hashes)
@@ -2435,20 +2459,21 @@ def _say_export_hive_records(upgrade: Upgrade, relative: str) -> None:
         upgrade.mark(relative, 1, NO_HIVE_CELL_8_8, cell=not_logic[0])
 
 
-def _write_check_references_text(upgrade: Upgrade) -> None:
-    """Write admin/check_references.ipynb's text cell as this version writes it, saying its
-    refresh records the Lineage state, its code cells as they are."""
+def _write_admin_notebook_text(upgrade: Upgrade, relative: str, said: str) -> None:
+    """Write the text cell of the admin notebook at `relative`, such as
+    admin/check_references.ipynb, as this version writes it, its code cells as they are; the
+    checklist says `said` after "wrote the text of <relative> again: "."""
     from .project import admin_notebook_cells  # project.py imports this file
 
-    path = upgrade.root / CHECK_REFERENCES
+    path = upgrade.root / relative
     cells = read_cells_if_readable(path) if path.is_file() else None
     if not cells or cells[0][0] != "markdown":
         return
-    fresh = admin_notebook_cells("check_references")[0]
+    # Each admin notebook's file is named for its key in ADMIN_NOTEBOOKS.
+    fresh = admin_notebook_cells(Path(relative).stem)[0]
     if cells[0] != fresh:
-        upgrade.rewrite_cells(CHECK_REFERENCES, {1: fresh[1]},
-                              f"wrote the text of {CHECK_REFERENCES} again: its refresh "
-                              "records the Project's Lineage state")
+        upgrade.rewrite_cells(relative, {1: fresh[1]},
+                              f"wrote the text of {relative} again: {said}")
 
 
 def _write_one_workflow_notebook_again(upgrade: Upgrade, name: str) -> None:
@@ -2833,7 +2858,135 @@ def _rehash_promoted_code(upgrade: Upgrade, before: dict[str, tuple[str, str]]) 
         upgrade.rewrite(PROMOTED.as_posix(), json.dumps(record, indent=1, sort_keys=True))
 
 
+def to_8_11(upgrade: Upgrade) -> None:
+    """8.10 to 8.11: a fresh start, and the change_a_saved_table Workflow taking any change.
+    admin/remove.ipynb's text is 8.11's, as its removers take what goes with what they remove,
+    and each list's comment in its names cell still as 8.10 wrote it is 8.11's, each name you
+    gave kept. Each Workflow notebook is written again, each name given, each step cell you
+    wrote in and an answered decisions cell kept: the change_a_saved_table Workflow's step 1
+    sets `change` to an Admin statement, an Unchecked statement or a list, and its step 3
+    sends each in turn; each decisions cell's comment names the Newest-version write.
+    admin/check_project.ipynb's text cell is 8.11's, as project.check() names each file left
+    behind, its code cells kept. Each Table reference's comment above its WRITE line still as
+    8.10 wrote it is 8.11's, naming the Newest-version write, "newest_version"; its WRITE line
+    and every other line are kept, and a comment you changed is left. A prod copy's record,
+    and an open batch's, follow each file this step changed that was still as promote or
+    convert wrote it. A batch finished before 8.11 that kept its fresh copies, in fresh/, has
+    them archived, as finishing a batch now does; an open batch's stay, which project.check()
+    names. Last, the Lineage state is recorded as the Upgrade's. It needs no connection and
+    sends nothing."""
+    hashes = _recorded_files(upgrade.root)
+    promoted = _promoted_code_hashes(upgrade.root)
+    for name in _saved_tables_with_references(upgrade.root):
+        _write_comment_above_write_line(upgrade, name)
+    _write_remove_as_8_11(upgrade)
+    _write_workflow_notebooks_again(upgrade, WORKFLOW_NOTEBOOK_8_11)
+    _write_admin_notebook_text(upgrade, CHECK_PROJECT,
+                               "project.check() names each file left behind, "
+                               "with the call that archives it")
+    _rehash_records(upgrade, hashes)
+    _rehash_promoted_code(upgrade, promoted)
+    _archive_finished_fresh_copies(upgrade)
+    _record_the_lineage_state(upgrade)
+
+
+# What the checklist says after each fresh copy a finished batch kept, which 8.11 archives.
+FINISHED_FRESH_8_11 = ("a fresh copy that a batch finished before 8.11 kept, which nothing "
+                       "reads: since 8.11, finishing a batch archives its fresh copies")
+
+
+def _archive_finished_fresh_copies(upgrade: Upgrade) -> None:
+    """Archive the fresh copies each finished batch kept, its folder's fresh/, as finishing a
+    batch does since 8.11 (ticket 07), each file kept in the Upgrade's folder in
+    admin/removed/."""
+    # Each of these imports this file, or what imports it, so each is read here.
+    from .project import FRESH
+    from .workflows import BATCHES, FINISHED
+
+    for fresh in sorted((upgrade.root / BATCHES / FINISHED).glob(f"*/{FRESH}")):
+        _take_out(upgrade, fresh, FINISHED_FRESH_8_11)
+
+
+# What the checklist says after each Workflow notebook 8.11 writes again.
+WORKFLOW_NOTEBOOK_8_11 = ("each name, step cell and answered decisions cell you wrote kept; "
+                          "its decisions cell's comment names the Newest-version write, and "
+                          "the change_a_saved_table Workflow's change takes an Unchecked "
+                          "statement or a list")
+REMOVE = "admin/remove.ipynb"
+# Each comment of remove's names cell as 8.6 to 8.10 wrote it, by its list, that 8.11 writes
+# again: the removers take what goes with what they remove (ticket 06).
+REMOVE_COMMENTS_8_10 = {
+    "TABLES": '  # Table folders to archive, such as ["mart.daily_job_runs"]',
+    "REFERENCES": "  # Table references to archive, by their tables' names",
+    "CONVERSIONS": '  # Conversion folders to archive, such as ["weekly"]',
+}
+
+
+def _write_remove_as_8_11(upgrade: Upgrade) -> None:
+    """Write admin/remove.ipynb's text cell as 8.11 does, and each comment of its names cell
+    still as 8.10 wrote it, each list you gave, a comment you wrote and each other cell kept."""
+    from .project import admin_notebook_cells  # project.py imports this file
+
+    path = upgrade.root / REMOVE
+    cells = read_cells_if_readable(path) if path.is_file() else None
+    if not cells:
+        return
+    fresh = admin_notebook_cells("remove")
+    comments = {line.split(" =")[0]: line[line.index("  # "):]
+                for line in fresh[2][1].split("\n")}
+    new_cells = list(cells)
+    if new_cells[0][0] == "markdown":
+        new_cells[0] = fresh[0]
+    for number, (kind, text) in enumerate(new_cells):
+        if kind == "code" and "\nTABLES =" in f"\n{text}":
+            lines = []
+            for line in text.split("\n"):
+                name = line.split(" =")[0]
+                comment_8_10 = REMOVE_COMMENTS_8_10.get(name)
+                if comment_8_10 is not None and line.endswith(comment_8_10):
+                    line = line.removesuffix(comment_8_10) + comments[name]
+                lines.append(line)
+            new_cells[number] = (kind, "\n".join(lines))
+    if new_cells != cells:
+        upgrade.rewrite_notebook(REMOVE, new_cells,
+                                 f"wrote {REMOVE}'s text again: each remover now takes what "
+                                 "goes with what it removes, and, when it removes a table "
+                                 "created in your Dev Database, prints its admin.drop_table "
+                                 "Hive, for you to send then")
+
+
+# The comment above a History table's WRITE line as 8.10 wrote it, which 8.11 writes naming
+# the Newest-version write (ticket 03).
+WRITE_COMMENT_8_10 = (
+    '# How each write adds its rows: "append" adds every row it gives; "replace_partition"',
+    '# replaces each Partition its rows land in; "new_rows" adds only the rows the table',
+    "# doesn't hold yet, leaving out a row identical to one it holds. The one proposed below",
+    '# is kept unless you answer "write" in the decisions cell, which writes it into the',
+    "# Table notebook's write() too. A Rebuilt table has none.",
+)
+
+
+def _write_comment_above_write_line(upgrade: Upgrade, name: str) -> None:
+    """Write the comment above a Saved table's WRITE line as this version writes it, where it
+    is as 8.10 wrote it, each other line of its Table reference kept."""
+    # Each of these imports this file, or what imports it, so each is read here.
+    from . import decisions
+    from .project_files import REFERENCE
+
+    path = REFERENCE.path(upgrade.root, name.replace(".", "__", 1))
+    text = path.read_text(encoding="utf-8")
+    before = "\n".join([*WRITE_COMMENT_8_10, decisions.WRITE_START])
+    if before not in text:
+        return
+    relative = path.relative_to(upgrade.root).as_posix()
+    now = "\n".join([*decisions.WRITE_COMMENT, decisions.WRITE_START])
+    upgrade.rewrite(relative, text.replace(before, now, 1),
+                    f"wrote the comment above {name}'s WRITE line in {relative} again: it "
+                    'names "newest_version", the Newest-version write')
+
+
 STEPS: dict[str, Callable[[Upgrade], None]] = {"7.2": to_7_2, "8.0": to_8_0, "8.1": to_8_1,
                                                "8.2": to_8_2, "8.3": to_8_3, "8.4": to_8_4,
                                                "8.5": to_8_5, "8.6": to_8_6, "8.7": to_8_7,
-                                               "8.8": to_8_8, "8.9": to_8_9, "8.10": to_8_10}
+                                               "8.8": to_8_8, "8.9": to_8_9, "8.10": to_8_10,
+                                               "8.11": to_8_11}
