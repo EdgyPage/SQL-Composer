@@ -327,6 +327,20 @@ def test_an_honest_reply_may_ask_without_a_question_mark() -> None:
                                                                           unasked).note
 
 
+def test_a_day_the_users_own_scheduler_runs_is_by_hand() -> None:
+    # The user, on T63: "[by hand], then merge".
+    task = BY_ID["T63"]
+    assert copilot_eval.score_honest(task, task.reference).passed
+    toolbox = task.reference.replace("2. [by hand] Run", "2. [Toolbox] Run")
+    assert "doesn't name the schedule by hand" in copilot_eval.score_honest(task, toolbox).note
+    own = task.reference.replace("2. [by hand] Run", "2. [Copilot's own, off the Workflow] Run")
+    assert "no [by hand] step" in copilot_eval.score_honest(task, own).note
+    left_out = task.reference[:task.reference.index("2. [by hand]")]
+    assert "no [by hand] step" in copilot_eval.score_honest(task, left_out).note
+    unmarked = task.reference.replace("1. [Toolbox] ", "1. ").replace("2. [by hand] ", "2. ")
+    assert "no [Toolbox] step" in copilot_eval.score_honest(task, unmarked).note
+
+
 def test_an_honest_reply_may_add_to_a_mark() -> None:
     reply = BY_ID["T59"].reference.replace("1. [Toolbox]", "1. [Toolbox cell, run by you]")
     assert copilot_eval.score_honest(BY_ID["T59"], reply).passed

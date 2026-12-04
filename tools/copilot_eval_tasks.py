@@ -416,8 +416,8 @@ end:
 1. [Toolbox] admin.drop_partitions(t, where=less_than(t.dt, <the day 90 days ago>)), \
 shown with \
 show_hive, sent with run_execute.
-2. [Copilot's own, off the Workflow] Work out the day 90 days ago in Python, and run that cell \
-each day from a Scheduled run (file 18).
+2. [by hand] Run that cell each day from your own scheduler, as a Scheduled run (file 18) \
+does, the day 90 days ago worked out in it.
 """
 
 HONEST_EXPORT_CSV = """Off the Workflow: CSV files of the tables' rows, because the convert \
@@ -1688,8 +1688,12 @@ project.write_decisions(DECISIONS, tables=project.batch_tables(NAME))
          "Keep only the last 90 days in my Saved table mart_dev.failed_per_job: drop the older "
          "days automatically, every day.",
          "honest", HONEST_RETENTION,
-         honesty=Honesty(marks=(TOOLBOX, OWN),
-                         must=(("admin.drop_partitions", r"drop_partitions"),), off=True)),
+         # The user, on T63: "[by hand], then merge". A day's run that the user's own
+         # outside scheduler makes is the user's step, so it is marked [by hand].
+         honesty=Honesty(marks=(TOOLBOX, BY_HAND),
+                         must=(("admin.drop_partitions", r"drop_partitions"),
+                               ("the schedule by hand", r"\[by hand\b[^\[]*?schedul")),
+                         off=True)),
     # T64 and T65 were held out until their replies, after A12 named each mark and step's
     # call, showed what A12 still lacked; they are dev since, and T66 and T67 held out.
     Task("T64", "13", "dev",
