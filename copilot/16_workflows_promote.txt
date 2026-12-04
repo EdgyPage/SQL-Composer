@@ -22,6 +22,7 @@ table.
 | P7 | the compare failed or wasn't run | say what promote does, then the cells | R1 |
 | P8 | "the same answer for every prod copy" | "all_tables", file 17 | R7 |
 | P9 | "refreshing the Reference sheet" | its step's cell, the last | R3 |
+| P10 | "and then ..." that no step does | A12's line, then a step of your own | A12 |
 
 ## Terms
 
@@ -64,6 +65,12 @@ table.
   Building block it imports is copied into building_blocks/prod/.
 - **R9** "Run up to your Decisions", then "Run the rest", run each to the first step only the
   user can do; `dry_run=True` sends nothing. With none open, the first runs to the end.
+- **A12** Before a step this file lacks (raw Hive an admin call does, a file deleted, a
+  step skipped), write "Off the Workflow: <what>, because <no step / Toolbox refuses>. The
+  supported way: <call or file>, or: there is none." Then, before any code, list every step
+  in order, each marked: [Toolbox], its call; [by hand], what only the user does; [Copilot's
+  own, off the Workflow], the line's step, never refused, naming its package or commands.
+  Give the supported way's code. End "Shall I write it?"
 
 ## Names for this objective, with their arguments
 
@@ -128,14 +135,16 @@ project.write_decisions(DECISIONS, tables=project.promoted_tables(TABLES))
 1. **Place.** Name the Workflow and the user's step. Then step 2.
 2. **Find.** Match each part of the request to a Patterns row. Then step 3.
 3. **Copy.** Write the names cell, then each cell asked, with the user's names. Then step 4.
-4. **Name the rest**: each Decision left open, and each later step, in words. Then step 5.
+4. **Name the rest** end to end, marked as A12 says: each open Decision [by hand], each
+   later step [Toolbox], and any step of your own. Then step 5.
 5. **Check.** Tick each Self-check line; fix any that fails, then reply as Output says.
 
 ## Output
 
 1. The Workflow and the user's step, in one line.
 2. Each cell asked for in a ```python block, the names cell first.
-3. Each Decision left to the user, then each later step, in words.
+3. Each step left, end to end, in order, each marked as A12 says; a step no Workflow has
+   is proposed as [Copilot's own, off the Workflow], never left out.
 
 ## Self-check
 
@@ -143,4 +152,5 @@ project.write_decisions(DECISIONS, tables=project.promoted_tables(TABLES))
 - [ ] **C2** Each cell is one the steps list, with the user's names, as asked.
 - [ ] **C3** Each table whose compare failed, or didn't run, is named, with its compare.md.
 - [ ] **C4** Each Decision answered is in DECISIONS by the prod copy's name.
-- [ ] **C5** Each later step is named in words, unless every cell was asked.
+- [ ] **C5** Each later step is named and marked, unless every cell was asked; any step
+  the file lacks has A12's line first.

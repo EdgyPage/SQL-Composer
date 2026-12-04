@@ -3,17 +3,17 @@
 **Find the request in Patterns, copy the worked pattern it names, change only the tables,
 columns and values, then tick the Self-check. Add nothing the user didn't ask for.**
 
-Objective: describe a table to the Toolbox with a Table reference, and check what it says.
-Load this file when the user adds a table to read, writes the Table reference of a new Saved
-table, or asks about a table's columns, partitions or Key.
+Objective: describe a table with a Table reference, and check it.
+Load this file when asked to add a table to read, write a new Saved table's Table
+reference, or answer about a table's columns, partitions or Key.
 
 ## Patterns: when the user says X, do Y
 
 | ID | The user says | Do | Copy |
 |---|---|---|---|
-| P1 | "Table reference for a new Saved table" | `Table(...)` with every argument given | W1 |
-| P2 | "columns a bigint, b string" | `columns={...}`, every column, in order | R2 |
-| P3 | "partitioned by dt" | `partitioned_by=["dt"]`, dt in columns too, last | R3 |
+| P1 | "Table reference for a new Saved table" | `Table(...)`, every argument given | W1 |
+| P2 | "columns a bigint, b string" | `columns={...}`, every column | R2 |
+| P3 | "partitioned by dt" | `partitioned_by=["dt"]`, dt in columns, last | R3 |
 | P4 | "its Key is a and b" | `key=["a", "b"]` | R4 |
 | P5 | "never added up", a share, an average | `does_not_add_up=["share"]` | R5 |
 | P6 | "stored at /data/..." | `location="/data/..."` | R6 |
@@ -23,48 +23,45 @@ table, or asks about a table's columns, partitions or Key.
 | P10 | "does my reference still match?" | `check_table_reference(t, query=query)` | R9 |
 | P11 | "a first look at a table" | `run_query(first_look(t), query)` | R9 |
 | P12 | "add a table I read" | the references Workflow | R10 |
-| P13 | a `# TODO` or `# proposed` line | fill in or accept | R11 |
+| P13 | `# TODO` or `# proposed` line | fill in or accept | R11 |
 
 ## Terms
 
 - **Toolbox**: sqlglot Composer 8.11, which writes Hive from Python.
 - **Table reference**: the file references/<database>__<table>.py, such as
-  references/ops__job_runs.py, defining one table's Table.
+  references/ops__job_runs.py, defining one Table.
 - **Key**: the columns that tell one row from another.
-- **Saved table**: a table the user's own notebook writes.
+- **Saved table**: a table the user's notebook writes.
 - **Decision**: what only the user answers, in a Workflow's decisions cell.
-- **Verdict**: what a check gives back: `print(v)` says what it found; `if v:` is true when
+- **Verdict**: what a check gives back: `print(v)` says what it found; `if v:` is true if
   it holds.
 
 ## Rules
 
-- **R1** The variable and the file are named after the table: `job_day_runs` in
+- **R1** Name the variable and file after the table: `job_day_runs` in
   references/mart__job_day_runs.py; the Table's name is "database.table".
 - **R2** `columns=`: each column with its Hive type: string, int, bigint, double, boolean,
-  date, timestamp, decimal(10,2), array<string>, map<string,int>, struct<name:string>.
-  Never a Python type such as `int` or `str`.
-- **R3** `partitioned_by=["dt"]` names the partition columns, each listed in `columns` too,
-  last. A table with no partitions leaves it out.
-- **R4** If the user names a Key, write it as `key=`. If not, leave `key=` out, or ask.
-- **R5** `does_not_add_up=["share"]`: columns the Toolbox refuses to add up, such as a share
-  or an average. Emptied, `does_not_add_up=[]` refuses none.
-- **R6** A Saved table gets a `location=`; a table only read gets none.
+  date, timestamp, decimal(10,2), array<string>, map<string,int>; never a Python type.
+- **R3** `partitioned_by=["dt"]` names the partition columns, each in `columns` too, last.
+  No partitions: leave it out.
+- **R4** If the user names a Key, write `key=`; if not, leave it out or ask.
+- **R5** `does_not_add_up=["share"]`: columns the Toolbox won't add up, such as a share or
+  an average. `does_not_add_up=[]` refuses none.
+- **R6** A Saved table gets `location=`; a table only read, none.
 - **R7** `descriptions={"status": "FAILED, SUCCESS or NULL while running"}` says what a
   column means, for Lineage and the Reference sheet.
 - **R8** A Condition used often may sit beside its Table: `finished = is_in(...)`.
-- **R9** `check_key(t, query=query, where=...)` counts whether the Key tells each row apart
-  on the Partitions `where=` names; `check_table_reference(t, query=query)` lists what
-  differs from the table now; `first_look(t)` is a Statement of 20 rows.
+- **R9** `check_key(t, query=query, where=...)` counts whether the Key tells rows apart on
+  the Partitions `where=` names; `check_table_reference(t, query=query)` lists what differs
+  from the table now; `first_look(t)` is a Statement of 20 rows.
 - **R10** A table that exists: the references Workflow runs
-  `project.add_references(["ops.job_runs"], query=query)`, writing its Table reference from
-  the warehouse. Its proposed Key is a Decision: `{"ops.job_runs": {"key": "proposed"}}`
-  accepts it, `["run_id"]` gives one. A new Saved table's comes from its logic,
-  `project.reference_from_logic(TABLES)` (file 14).
-- **R11** A line ending `# TODO` waits on nothing: fill it in when the user can. A line
-  marked `# proposed` is a guess the user accepts or changes; if they doubt a Key,
-  `check_key` on one Partition first (W2).
+  `project.add_references(["ops.job_runs"], query=query)`, writing its Table reference. Its
+  proposed Key is a Decision: `{"ops.job_runs": {"key": "proposed"}}` accepts it,
+  `["run_id"]` gives one. A new Saved table's Key: `project.reference_from_logic(TABLES)` (14).
+- **R11** A `# TODO` line waits on nothing: fill it in when the user can. A `# proposed`
+  line is a guess the user accepts or changes; if they doubt a Key, run `check_key` (W2).
 
-## Always: rules A1 to A11
+## Always: rules A1 to A12
 
 - **A1** Import each name you use, by name: `from sqlglot_composer import FROM, SELECT,
   statement`, never `import *`. Write only Toolbox names this file or the user's code shows:
@@ -89,14 +86,20 @@ table, or asks about a table's columns, partitions or Key.
   what it allows, and say why in a comment.
 - **A9** Reach a column as `table.column`, from the user's Table reference:
   `from references.ops__job_runs import job_runs`, then `job_runs.dt`.
-- **A10** If this file doesn't cover the request, say so and name the file to load in a new
-  chat: 01 the Project, 02 Table references, 03 a Statement, 04 joins, 05 windows and
-  subtotals, 06 saving a table, 07 converting Hive, 08 checks, 09 a refusal, 10 labels and
-  Hive by hand, 13 convert, 14 new tables and upkeep, 16 promote, 17 Run values and seeds, 18
-  a Scheduled run, 19 a Metric request; an Excel workbook, 15 with 11 and 12.
+- **A10** Not this file's: name the file to load in a new chat: 01 the Project, 02 Table
+  references, 03 a Statement, 04 joins, 05 windows and subtotals, 06 saving a table, 07
+  converting Hive, 08 checks, 09 a refusal, 10 labels and Hive by hand, 13 convert, 14 new
+  tables, 16 promote, 17 Run values and seeds, 18 a Scheduled run, 19 a Metric request, 25
+  ALTER and removing; Excel into Hive, 15 with 11 and 12; in none, A12.
 - **A11** Read each Derived table once; SELECT in it only what is read after; filter and
   group before joining; fix rows a join repeats by its whole Key or a total first, not
   SELECT_DISTINCT.
+- **A12** Before a step this file lacks (raw Hive an admin call does, a file deleted, a
+  step skipped), write "Off the Workflow: <what>, because <no step / Toolbox refuses>. The
+  supported way: <call or file>, or: there is none." Then, before any code, list every step
+  in order, each marked: [Toolbox], its call; [by hand], what only the user does; [Copilot's
+  own, off the Workflow], the line's step, never refused, naming its package or commands.
+  Give the supported way's code. End "Shall I write it?"
 
 ## Names for this objective, with their arguments
 
@@ -141,21 +144,21 @@ print(v)
 
 ## Steps
 
-1. **Find.** Match each part of the request to a Patterns row. Then step 2.
+1. **Find.** Match each part of the request to a Patterns row.
 2. **Copy.** Copy the worked pattern or rule it names, with the user's tables, columns and
-   values. Done when every name is imported; then step 3.
-3. **Check.** Tick each Self-check line; fix any that fails, then reply as Output says.
+   values; import every name.
+3. **Check.** Tick each Self-check line, fix failures, then reply as Output says.
 
 ## Output
 
-1. **Code**: one ```python block to paste into a notebook cell or a file.
+1. **Code**: one ```python block for a notebook cell or a file.
 2. **Notes**: a few plain sentences.
 
 ## Self-check
 
-- [ ] **C1** The Table's name is "database.table"; the file and variable are named for it.
-- [ ] **C2** Each column has a Hive type; partition columns are in `columns` and
+- [ ] **C1** The Table's name is "database.table"; file and variable are named for it.
+- [ ] **C2** Each column has a Hive type; partition columns are in both `columns` and
   `partitioned_by`.
 - [ ] **C3** Every argument the user gave is there: `key=`, `does_not_add_up=`, `location=`.
-- [ ] **C4** A check passes `query=query`, bounds a partitioned table with `where=`, and its
-  Verdict is assigned to `v` and printed.
+- [ ] **C4** A check passes `query=query`, bounds a partitioned table with `where=`, and
+  prints its Verdict `v`.

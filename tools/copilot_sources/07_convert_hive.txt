@@ -4,7 +4,7 @@
 nothing the Hive doesn't hold.**
 
 Objective: turn Hive someone else wrote into Toolbox code that gives the same rows.
-Load this file when the user pastes Hive and asks for it as Toolbox code.
+Load this file when the user pastes Hive to turn into Toolbox code.
 
 ## Patterns: when the Hive says X, write Y
 
@@ -23,46 +23,43 @@ Load this file when the user pastes Hive and asks for it as Toolbox code.
 | P11 | `CASE WHEN c1 THEN v1 ... ELSE v END` | `first_match([(c1, v1)], otherwise=v)` |
 | P12 | `LEFT JOIN t ON ... AND t.dt = 'd'` | `equals(t.dt, "d")` kept in ON=, `all_of` |
 | P13 | `UPPER(x)`, a function not wrapped | `hive_function("upper", t.x)` |
-| P14 | anything else, as `x DIV 60` | `unchecked_column("{m} DIV 60", m=t.minutes)` |
+| P14 | anything else | `unchecked_column("{m} DIV 60", m=t.minutes)` |
 | P15 | `ROW_NUMBER() OVER (PARTITION BY a ORDER BY b DESC)` | `row_number(...)`, file 05 |
 | P16 | `SET k=v;` | `hive_settings("converted", sets={"converted": {"k": "v"}})` |
 | P17 | `INSERT OVERWRITE TABLE ... SELECT` | the SELECT; the write is file 06's |
-| P18 | `<PARM="NAME"/>`, a Script tag | R6 to R8 |
+| P18 | `<PARM="NAME"/>` | R6 to R8 |
 
 ## Terms
 
-- **Saved table**: a table of the user's own; `project.convert` makes one of each table the
-  Hive writes, in the Dev Database, with its Decisions, what only the user decides.
+- **Saved table**: a table of the user's own, which their code writes.
 - **Script tag**: `<PARM="NAME"/>` in the Hive, which the old scheduler filled in.
 
 ## Rules
 
-- **R1** Asked for Toolbox code, piece by piece or not: write it by hand, as W1, one
-  Statement `s`. Asked to make the Hive into tables in their Project: file 13's convert
-  Workflow, `project.convert("weekly_events", HIVE, query=query)`.
-- **R2** Keep the Hive's columns: same names, same order; each short table name kept with
-  AS; each condition there, none added. Keep a CTE's or subquery's name after the bracket.
+- **R1** Asked for Toolbox code: write one Statement `s` by hand, as W1. Asked for tables in
+  their Project: file 13's convert Workflow, which makes a Saved table per written table, in
+  the Dev Database: `project.convert("weekly_events", HIVE, query=query)`.
+- **R2** Keep the Hive's columns, names and order; each short table name (with AS); a CTE's
+  or subquery's name.
 - **R3** Hive reading a partitioned table whole: say so; `reads_all_partitions=True` only if
-  the user wants every day.
-- **R4** Compare on one day, once written: `compare_with_original(s, HIVE, query=query,
-  partition={"dt": "2026-09-24"})`.
-- **R5** In a Project, `project.load("mart_dev.weekly_events").preview()` gives a
+  every day is wanted.
+- **R4** Once written, compare on one day with `compare_with_original` (file 08).
+- **R5** `project.load("mart_dev.weekly_events").preview()` gives a
   converted table's Statement; `project.check()` notes each `# CONVERSION:` mark.
-- **R6** A Script tag whose value the user gives: `TAGS = {"NAME": "'2026-09-24'"}` written
-  above the Statement, not imported, its value text; a bare tag's value keeps its own quotes,
-  a tag inside quotes has none: `"FAILED"`. A bare tag is `script_tag(TAGS["NAME"])`, a
-  quoted one `tag_text(TAGS["NAME"])`. Their old scheduler filling it in changes nothing.
-  If they give no value, ask; never guess it.
-- **R7** A value worked out each time the Hive is built, such as the latest Partition a
-  table holds: a Run value, the value a function of theirs gives (file 17).
-- **R8** Only if the user asks for a Hivevar, `${hivevar:NAME}` left for their scheduler:
+- **R6** A Script tag whose value the user gives: `TAGS = {"NAME": "'2026-09-24'"}` above
+  the Statement, not imported. A bare tag keeps the value's quotes: `script_tag(TAGS["NAME"])`;
+  a tag inside quotes has none, `"FAILED"`: `tag_text(TAGS["NAME"])`. No value: ask.
+- **R7** A value worked out each time the Hive is built, such as a table's latest Partition:
+  a Run value, from a function of theirs (file 17).
+- **R8** Only if asked for a Hivevar, `${hivevar:NAME}` left for their scheduler:
   `hivevar("NAME", default="'2026-09-24'")`, imported.
-- **R9** Each table's kind is a Decision (file 13): `"kind": "history"` if each write keeps
-  the rows there, as PARTITION (dt = ...) or INSERT INTO; `"rebuilt"` if it replaces the
-  table; `"proposed"` accepts it.
+- **R9** A table's kind is a Decision, what only the user decides (file 13):
+  `"kind": "history"` if each write keeps the rows there (PARTITION (dt = ...) or INSERT
+  INTO), `"rebuilt"` if it replaces them, `"proposed"` accepts it.
 
 {always}
 {lean}
+{off_the_workflow}
 
 ## Names for this objective, with their arguments
 
@@ -70,10 +67,10 @@ Load this file when the user pastes Hive and asks for it as Toolbox code.
 
 ## Worked patterns
 
-### W1: a query with a short name, an IN list and a count
+### W1: a short name, an IN list and a count
 
-`SELECT e.job_id, COUNT(*) AS events FROM ops.job_events e WHERE e.dt = '2026-09-24'
-AND e.event_type IN ('start', 'finish', 'retry', 'fail') GROUP BY e.job_id`
+`SELECT e.job_id, COUNT(*) AS events FROM ops.job_events e WHERE e.dt = '2026-09-24' AND
+e.event_type IN ('start', 'finish', 'retry', 'fail') GROUP BY e.job_id`
 
 ```python
 from sqlglot_composer import (AS, FROM, GROUP_BY, SELECT, WHERE, count_rows, equals, is_in,
@@ -94,8 +91,8 @@ s = statement(
 ## Steps
 
 1. **Find.** Match each Hive part to a Patterns row. Then step 2.
-2. **Write.** Write each part's code, in the Hive's order, with the user's tables and
-   values. Done when every name is imported; then step 3.
+2. **Write.** Write each part's code in the Hive's order, with every name imported. Then
+   step 3.
 3. **Check.** Tick each Self-check line; fix any that fails, then reply as Output says.
 
 ## Output
@@ -104,9 +101,8 @@ One ```python block building the Statement `s`, then a line naming each part kep
 
 ## Self-check
 
-- [ ] **C1** The columns are the Hive's: same names, same order; each short name kept.
+- [ ] **C1** Columns are the Hive's, same names and order; short names kept.
 - [ ] **C2** Each Hive condition is there, none added; reads bounded as before.
-- [ ] **C3** No COUNT, CASE, WHEN or COALESCE is called as a Toolbox name.
-- [ ] **C4** Each Script tag the user gave is in TAGS, written above, a bare one's quotes
-  kept.
+- [ ] **C3** No COUNT, CASE or COALESCE is a Toolbox name.
+- [ ] **C4** Each Script tag given is in TAGS above the Statement, quotes kept.
 - [ ] **C5** Each part kept as Hive is named after the code.

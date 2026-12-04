@@ -69,6 +69,8 @@ files teach Copilot to write that Python.
   Workflow's notebook in admin/workflows/.
 - **Run value**: the value a function of yours works out each time a table is written.
 - **Your chatbot**: the chatbot at your work that knows your databases; not Copilot.
+- **Marks**: [Toolbox], a Toolbox call you run; [by hand], what you decide or do;
+  [Copilot's own, off the Workflow], a step no Workflow has.
 
 ## Steps
 
@@ -81,9 +83,10 @@ files teach Copilot to write that Python.
    run_id bigint, job_id bigint, status string, dt string; partitioned by dt; Key run_id.
    For file 19, paste your column definitions and say the metric; for a workbook, attach
    it. Then step 4.
-4. **Run.** Run what Copilot gives in your notebook. If the Toolbox refuses it, start a new
-   chat with file 09, paste the code and the whole message, and ask for the fix. A
-   workbook's Hive: save each query as a .hql file and run the convert Workflow (file 13).
+4. **Run.** Run what Copilot gives, in its Marks' order. After "Off the Workflow:" it
+   asks: say yes, or take the supported way. Refused: file 09, new chat, the code and its
+   message. A workbook's Hive: save each query as a .hql file and run the convert Workflow
+   (file 13).
    File 19: answer each question, then paste the Metric request into your chatbot.
 
 ## Which file
@@ -91,7 +94,7 @@ files teach Copilot to write that Python.
 - `01_imports_and_project.txt`: start a Project, import the Toolbox, your Table
   references and warehouse.py's query and execute, and run a Statement.
 - `02_table_references.txt`: describe a table: add its Table reference, or write one by
-  hand for a Saved table, with its columns, partitions and Key (checking it holds: 08).
+  hand for a Saved table, with its columns, partitions and Key.
 - `03_build_a_statement.txt`: read rows: pick columns, filter, count, add up, group, sort,
   and build in steps with Derived tables.
 - `04_joins.txt`: combine tables with JOIN, LEFT_JOIN and the others.
@@ -99,15 +102,14 @@ files teach Copilot to write that Python.
   group, the row before, running totals; subtotals; stacking Statements.
 - `06_save_a_table.txt`: write a Saved table: its Table notebook's logic cell, with
   create(), rows(), preview() and write().
-- `07_convert_hive.txt`: turn one query of Hive someone else wrote into Toolbox code; their
-  Hive made into tables: file 13.
+- `07_convert_hive.txt`: turn one query of Hive someone else wrote into Toolbox code.
 - `08_check_and_compare.txt`: compare a Statement with the Hive it replaces, check a Key, see
   what is left to do in the Project, follow lineage.
 - `09_fix_a_refusal.txt`: fix code the Toolbox refused.
 - `10_hand_written_hive_and_functions.txt`: labels from a lookup or a chain of if/else,
   Hive functions the Toolbox doesn't wrap, and Hive written by hand.
-- `11_excel_formula_workbooks.txt`: each formula of a Formula workbook, an Excel workbook
-  laid out as `formula_workbook.xlsx` shows, as Hive.
+- `11_excel_formula_workbooks.txt`: each formula of a Formula workbook, laid out as
+  `formula_workbook.xlsx` shows, as Hive.
 - `12_excel_power_query.txt`: the same workbook's Power Query as Hive.
 - `13_workflows.txt`: converting Hive into Saved tables in dev, step by step.
 - `14_workflows_new_tables_and_upkeep.txt`: a new Saved table, Table references, an
@@ -118,7 +120,7 @@ files teach Copilot to write that Python.
 - `17_run_values_and_seed_limits.txt`: a Run value, such as a Script tag's day, or a
   Hivevar; answers for every table; seed limits.
 - `18_scheduled_runs.txt`: a Scheduled run, a notebook your scheduler (papermill) runs:
-  its parameters, Statements and Build cell.
+  its cells.
 - `19_metric_request.txt`: a new metric, a question at a time, ending in a Metric request
   for your chatbot, not code.
 - `20_excel_pivot_tables.txt`: the same workbook's PivotTables as Hive.
@@ -129,12 +131,12 @@ files teach Copilot to write that Python.
 - `23_excel_totals.txt`: its Total Rows and whole-column totals as Hive.
 - `24_excel_pivot_filters.txt`: its PivotTables' Pivot filters as Hive.
 - `25_change_and_clean_up_a_saved_table.txt`: change, drop or rename a Saved table, its
-  columns or Partitions; remove one, or a Conversion, for a fresh start.
+  columns or Partitions; remove one, or a Conversion.
 
 ## Fitting Copilot
 
-- Each file is at most 9,000 characters, one message to Copilot. Count an edited copy in
-  the download's folder: `python copilot/count_characters.py my_copy.txt`.
+- Each file is at most 9,000 characters, one message to Copilot. Count an edited copy:
+  `python copilot/count_characters.py my_copy.txt`.
 
 ## Self-check
 

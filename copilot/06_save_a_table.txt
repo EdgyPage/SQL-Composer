@@ -1,10 +1,10 @@
 # Copilot file 06: saving a table (sqlglot Composer 8.11)
 
-**Find the request in Patterns, copy the worked pattern it names, change only the tables,
-columns and values, then tick the Self-check. Add nothing the user didn't ask for.**
+**Find the request in Patterns, copy the worked pattern it names with the user's names
+and values, then tick the Self-check. Add nothing the user didn't ask for.**
 
-Objective: write a Saved table from a Statement, in its Table notebook. Load this file when
-the user saves rows into their own table or writes a logic cell.
+Objective: write a Saved table from a Statement. Load this file when asked to save rows
+into the user's table or write a logic cell.
 
 ## Patterns: when the user says X, do Y
 
@@ -12,55 +12,53 @@ the user saves rows into their own table or writes a logic cell.
 |---|---|---|---|
 | P1 | "write ... into my Saved table, replacing that day" | `INSERT_OVERWRITE(t)` first | W1 |
 | P2 | "add ... to it, keeping what it holds" | `INSERT_INTO(t)` first | R2 |
-| P3 | "write the Partition dt = D" | `INSERT_OVERWRITE(t, partition={"dt": D})` | R3 |
+| P3 | "write the Partition dt = D" | `INSERT_OVERWRITE(t, partition=...)` | R3 |
 | P4 | a table with a Key | one row per Key | R4 |
 | P5 | "the logic cell", create(), write() | the logic cell's shape | W2 |
 | P6 | "rows(day)", "for DAY" | rows takes the day; DAY a constant | R6 |
-| P7 | "several days a run", "the run's period" | `write_days(first_day, last_day)` | R7 |
+| P7 | "several days a run", "the run's period" | `write_days(first, last)` | R7 |
 | P8 | "send it myself, now" | create, Session setting, write | R8 |
-| P9 | "show me first", "preview" | `show_hive(...)`, `run_query(preview(), query)` | R9 |
-| P10 | "make its notebook", "the Hive in a file" | file 14; the `export_hive()` cell | R10 |
+| P9 | "show me first", "preview" | show it, then preview it | R9 |
+| P10 | "make its notebook", "the Hive in a file" | file 14; `export_hive()` | R10 |
 
 ## Terms
 
 - **Saved table**: a table of the user's that a Statement writes; its Table reference (file
-  02) lists its columns, Partitions, Key and location.
+  02) lists its columns, Partitions and Key.
 - **Partition**: the rows sharing one value of each partition column. **Key**: the columns
   whose values name one row.
-- **Table notebook**: tables/<db>__<table>/<db>__<table>.ipynb; its **logic cell**, first
-  line `# logic`, holds only imports, constants and functions.
-- **Session setting**: a Hive SET a write may need first, from `hive_settings(...)`.
+- **Table notebook**: tables/<db>__<table>/<db>__<table>.ipynb; its **logic cell** (first
+  line `# logic`) holds only imports, constants and functions.
+- **Session setting**: a Hive SET a write may need first: `hive_settings(...)`.
 
 ## Rules
 
-- **R1** A write's SELECT gives exactly the table's columns, by name, in order, the
-  partition column last; each calculation is named after its column:
-  `AS(count_rows(), "runs")`.
-- **R2** Each Partition the rows hold replaced: INSERT_OVERWRITE. Rows added to what is
-  there: INSERT_INTO; a rerun adds them twice.
-- **R3** One named Partition: `INSERT_OVERWRITE(t, partition={"dt": day})`, its column left
-  out of SELECT.
-- **R4** A table with a Key gets one row per Key, by GROUP_BY over the Key or
-  SELECT_DISTINCT, or is refused. `unproven_key=True` only if the user says why.
-- **R5** The logic cell has W2's shape, `PARTITIONED_BY = []` for none, and calls no
-  run_query or run_execute.
-- **R6** Asked for `rows(day)`: rows takes `day` and bounds its read with
-  `equals(t.dt, day)`; a constant `DAY = "2026-09-24"` sits above; `preview()` returns
-  `statement(*rows(DAY))` and `write()` `statement(INSERT_OVERWRITE(t), *rows(DAY))`.
-- **R7** Several days a run, or a Scheduled run's period (file 18):
-  `rows(first_day, last_day)` bounds its read with `between(...)`;
-  `write_days(first_day, last_day)` is `statement(INSERT_OVERWRITE(t), *rows(first_day,
-  last_day))`; `write()` returns `write_days(...)` with its own days.
-- **R8** Sent by hand: `run_execute(create(), execute)` once, then
-  `run_execute(hive_settings("dynamic_partitions"), execute)`, then
-  `run_execute(write(), execute)`.
+- **R1** A write's SELECT gives exactly the table's columns, in order, the partition column
+  last; name each calculation for its column (A3).
+- **R2** Replace each Partition the rows hold: INSERT_OVERWRITE. Add to what is there:
+  INSERT_INTO (rerun adds twice).
+- **R3** One named Partition: `INSERT_OVERWRITE(t, partition={"dt": day})`, its column out
+  of SELECT.
+- **R4** A table with a Key gets one row per Key, by GROUP_BY over it or SELECT_DISTINCT, or
+  is refused. `unproven_key=True` only if the user says why.
+- **R5** The logic cell has W2's shape, `PARTITIONED_BY = []` for none, and no run_query
+  or run_execute.
+- **R6** `rows(day)`: rows takes `day`, bounds its read with `equals(t.dt, day)`; a constant
+  `DAY = "2026-09-24"` sits above; `preview()` and `write()` call `rows(DAY)`.
+- **R7** Several days a run, or a Scheduled run's period (file 18): `rows(first_day,
+  last_day)` bounds its read with `between(...)`; `write_days(first_day, last_day)` is
+  `statement(INSERT_OVERWRITE(t), *rows(first_day, last_day))`; `write()` calls it with its
+  days.
+- **R8** By hand: `run_execute(create(), execute)` once, then
+  `run_execute(hive_settings("dynamic_partitions"), execute)`, then `run_execute(write(),
+  execute)`.
 - **R9** Else the next cell runs `show_hive([create(), write()])` and
   `run_query(preview(), query)`; `project.run_tables(execute=execute)` sends the writes.
-- **R10** `project.new_table(...)` (file 14) makes the notebook; its `export_hive()` cell
-  writes its .hql.
+- **R10** `project.new_table(...)` (file 14) makes the notebook; `export_hive()` writes the
+  .hql.
 - **R11** Kind (file 14): `"history"` if a write keeps the rows there, else `"rebuilt"`.
 
-## Always: rules A1 to A11
+## Always: rules A1 to A12
 
 - **A1** Import each name you use, by name: `from sqlglot_composer import FROM, SELECT,
   statement`, never `import *`. Write only Toolbox names this file or the user's code shows:
@@ -85,14 +83,20 @@ the user saves rows into their own table or writes a logic cell.
   what it allows, and say why in a comment.
 - **A9** Reach a column as `table.column`, from the user's Table reference:
   `from references.ops__job_runs import job_runs`, then `job_runs.dt`.
-- **A10** If this file doesn't cover the request, say so and name the file to load in a new
-  chat: 01 the Project, 02 Table references, 03 a Statement, 04 joins, 05 windows and
-  subtotals, 06 saving a table, 07 converting Hive, 08 checks, 09 a refusal, 10 labels and
-  Hive by hand, 13 convert, 14 new tables and upkeep, 16 promote, 17 Run values and seeds, 18
-  a Scheduled run, 19 a Metric request; an Excel workbook, 15 with 11 and 12.
+- **A10** Not this file's: name the file to load in a new chat: 01 the Project, 02 Table
+  references, 03 a Statement, 04 joins, 05 windows and subtotals, 06 saving a table, 07
+  converting Hive, 08 checks, 09 a refusal, 10 labels and Hive by hand, 13 convert, 14 new
+  tables, 16 promote, 17 Run values and seeds, 18 a Scheduled run, 19 a Metric request, 25
+  ALTER and removing; Excel into Hive, 15 with 11 and 12; in none, A12.
 - **A11** Read each Derived table once; SELECT in it only what is read after; filter and
   group before joining; fix rows a join repeats by its whole Key or a total first, not
   SELECT_DISTINCT.
+- **A12** Before a step this file lacks (raw Hive an admin call does, a file deleted, a
+  step skipped), write "Off the Workflow: <what>, because <no step / Toolbox refuses>. The
+  supported way: <call or file>, or: there is none." Then, before any code, list every step
+  in order, each marked: [Toolbox], its call; [by hand], what only the user does; [Copilot's
+  own, off the Workflow], the line's step, never refused, naming its package or commands.
+  Give the supported way's code. End "Shall I write it?"
 
 ## Names for this objective, with their arguments
 
@@ -103,13 +107,11 @@ the user saves rows into their own table or writes a logic cell.
 - INSERT_OVERWRITE(table, unproven_key=False, partition=None, newest_version=None)
 - INSERT_INTO(table, unproven_key=False, partition=None, only_new_rows=False, reads_whole_table=False)
 - hive_settings(*names, sets=None)
-- run_query(s, query=None)
-- run_execute(s, execute=None)
 - show_hive(*statements)
 
 ## Worked patterns
 
-### W1: one day's rows written into a Saved table, replacing the day
+### W1: one day's rows into a Saved table
 
 ```python
 from sqlglot_composer import (AS, FROM, GROUP_BY, INSERT_OVERWRITE, SELECT, WHERE,
@@ -126,7 +128,7 @@ s = statement(
 )
 ```
 
-### W2: mart.job_day_events's logic cell (Key job_id and dt)
+### W2: job_day_events's logic cell (Key job_id, dt)
 
 ```python
 # logic
@@ -162,14 +164,13 @@ def write() -> Statement:
 
 ## Steps
 
-1. **Find.** Match each part of the request to a Patterns row. Then step 2.
-2. **Copy.** Copy the worked pattern or rule it names, with the user's tables, columns and
-   values. Done when every name is imported; then step 3.
-3. **Check.** Tick each Self-check line; fix any that fails, then reply as Output says.
+1. **Find.** Match the request to Patterns rows.
+2. **Copy.** Copy its pattern or rule with the user's names; import every name.
+3. **Check.** Tick the Self-check, fix failures, reply as Output says.
 
 ## Output
 
-One ```python block the user can paste into a notebook cell, then a few plain sentences.
+One ```python block for a notebook cell, then a few sentences.
 
 ## Self-check
 
