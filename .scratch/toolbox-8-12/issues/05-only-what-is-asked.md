@@ -230,3 +230,11 @@ the three rules.
     rules' words, by design.
   - For the user: the Copilot rounds end at 95% against 97%, T81 (four sentences) a Brief
     miss; CHANGES.md gets the INITCAP line at the merge.
+- Excel again after the review's file 15 fix, 2026-12-19: x812d asked all 62 dev tasks (file
+  15 changed): 58 of 62. X14 and X102 read a summary's own Table from the database in place of
+  writing its groups in: the restored "Done when" of step 4 said "each final reads all it
+  needs", and P3 and P4 both fit a summary Table. Step 4 now says "Done when no final reads
+  its own Table", and P3 says "not P4". x812e (X11, X14, X92, X102): X11 and X102 pass; x812f
+  (X14 with the summaries X71, X72, X81): all pass. Left: X92, a right answer whose map says
+  Excel's total "adds ... in again", not one of the scorer's phrases; it passed in x812c.
+  Excel ends at 61 of 62 dev, against 96%.

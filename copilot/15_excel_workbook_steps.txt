@@ -13,7 +13,7 @@ and, for a PivotTable, 20 and 24.
 |---|---|---|
 | P1 | a Table of typed columns only, no query loading it | source, never a final |
 | P2 | a Table with a formula column that another Table, a query or a PivotTable reads | step, a CTE |
-| P3 | a Table with a formula column nothing else reads | final |
+| P3 | a Table with a formula column nothing else reads, not P4 | final |
 | P4 | a Table whose only typed columns are its -IFS match columns | summary final (R1) |
 | P5 | a query named in another query's M | step, a CTE in each final reading it |
 | P6 | a query loading a Table a PivotTable or another Table's formula reads | that Table a step |
@@ -76,8 +76,8 @@ and, for a PivotTable, 20 and 24.
 4. **Write each final's reads.** Action: start each final's query: each source as
    `<database>.<table>`, each step it reads as a CTE (`WITH name AS (...)`), each CTE after
    every CTE it reads. **Typed columns are read from `<database>.<table>`,
-   never typed in**; only a summary's groups are written in. Done when each final
-   reads all it needs.
+   never typed in**; only a summary's groups are written in. Done when no final
+   reads its own Table.
 5. **Write each final's columns.** Action: the columns in the Table's order, each formula by
    file 11, each query step by file 12, total by 23, pivot by 20, each named with AS; a
    Parameters value read in as its value; a value typed over a formula matched on its Keys
