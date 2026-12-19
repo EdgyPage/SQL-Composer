@@ -3996,6 +3996,16 @@ def convert(name: str, hive: str | None = None, *, file: str | None = None,
     each mark, and the Key it proposed, from its query, when it could work one out. A table it
     can't make is named, with why, and the rest are still made.
 
+    A column with no name of its own is a Decision of the table it is in: one Hive names _c0,
+    _c1 and so on by its place in its SELECT, such as SUM(r.duration_mins) with no AS, in the
+    table's query or in a staging table folded into it. The table's Table reference lists each
+    such column in COLUMN_NAMES, with a name proposed for it: from the function and the column
+    the function reads, such as sum_duration_mins; or, where the script writes a table whose
+    columns are known, as its CREATE or a DESCRIBE gives them, that table's column at the same
+    place, as Hive fills a table by place.
+    Answered in the decisions cell, as help(project.write_decisions) says, each name is written
+    everywhere convert wrote the column.
+
     The batch keeps batch.md, where each script is and what each statement became, Hive given
     as text in scripts/, and written.json, each
     file it wrote, in admin/workflows/convert/<name>/: a SET line becomes the Session settings
@@ -4163,6 +4173,10 @@ IN_DEV = "in_dev.hql"
 # DESCRIBE or from a workbook's rows, which remove_conversion takes with the batch (Toolbox
 # 8.11, ticket 06).
 REFERENCES_ADDED = "references_added"
+# In a batch's record: the names answered for the columns each of its tables' Hive gave no
+# name, by the table, each by its key (Toolbox 8.12, ticket 02), which the compare pairs each
+# with the original's _c1 by.
+COLUMNS_NAMED = "columns_named"
 
 
 class _BeforeFirstReference(NamedTuple):
@@ -5152,12 +5166,13 @@ def _convert_one_table(files: _BatchFiles, table: str, batch: str,
     storage = _storage_from_create(table, logic_order)
     workbook_notes = _record_workbook_parts(files, dev, pieces)
     seed = _seed_proposal(query, files.original_of(logic_order, table, dev), partitions, built)
+    named = converting.columns_named(write_hive, target=_target_columns(columns, partitions))
     _write_table_reference(files, dev, _untyped_as_string(columns), partitions, storage,
                            _guessed(columns), proposed=proposed,
                            tag_is_quoted=hive_read.tag_is_quoted,
                            tag_places=_first_place_of_each_tag(pieces),
                            decided=_decision_blocks(files, logic_order, pieces, dev,
-                                                    database, seed, write))
+                                                    database, seed, write, named.columns))
     whole_hive = write_hive if hive_read.kept_whole else None
     _write_table_files(files, dev, batch, hive_read, logic, whole_hive,
                        only_new_rows=write[0] == decisions.TableWrite.NEW_ROWS,
@@ -5170,6 +5185,16 @@ def _convert_one_table(files: _BatchFiles, table: str, batch: str,
     _write_conversion_folder(files, dev, pieces, text, scan, items, database)
     _register_table(files.root, dev, folder=True)
     return ""
+
+
+def _target_columns(columns: dict[str, str], partitions: list[str]) -> list[str] | None:
+    """The columns a batch table's write fills, in order, each partition column last, as Hive
+    fills them by place: what names its query's columns with no name (ticket 02). None where
+    they are its query's own, as one of them is named as Hive names a column with no name."""
+    names = [*columns, *[column for column in partitions if column not in columns]]
+    if any(converting.UNNAMED_NAME.fullmatch(name) for name in names):
+        return None
+    return names
 
 
 def _proposed_write_of(ordered: list[converting.BatchStatement],
@@ -5212,8 +5237,10 @@ def _record_workbook_parts(files: _BatchFiles, dev: str,
 def _decision_blocks(files: _BatchFiles, ordered: list[converting.BatchStatement],
                      pieces: list[converting.BatchStatement], dev: str, database: str,
                      seed: tuple[dict[str, object] | None, str],
-                     write: tuple[decisions.TableWrite | None, str]) -> list[list[str]]:
-    """The Decisions a batch table's Table reference, `dev`'s, holds besides its columns: its
+                     write: tuple[decisions.TableWrite | None, str],
+                     to_name: list[converting.NamedColumn]) -> list[list[str]]:
+    """The Decisions a batch table's Table reference, `dev`'s, holds besides its columns: each
+    column its Hive gives no name, `to_name`, with the name proposed for it (ticket 02); its
     kind, Rebuilt or History, proposed from what its writes, `pieces`, do to the rows already
     there, how each write adds its rows, `write` (ticket 12), and its seed limits, `seed`, each
     proposed or not, and why (Toolbox 8.10), after a workbook's Decisions
@@ -5221,7 +5248,12 @@ def _decision_blocks(files: _BatchFiles, ordered: list[converting.BatchStatement
     has no write to decide and no Seed unless you answer it History."""
     first = pieces[0]
     kind = converting.proposed_table_kind(ordered, first.table, database)
-    blocks = [*_workbook_decision_blocks(files, first.script, dev), decisions.kind_block(*kind)]
+    blocks = []
+    if to_name:
+        blocks.append(decisions.column_names_block(
+            {column.key: (column.name, column.expression) for column in to_name}))
+    blocks += _workbook_decision_blocks(files, first.script, dev)
+    blocks.append(decisions.kind_block(*kind))
     if kind[0] != decisions.TableKind.REBUILT:
         blocks.append(decisions.write_block(*write))
         if first.newest is not None:
@@ -5335,14 +5367,25 @@ def _write_table_files(files: _BatchFiles, dev: str, batch: str,
     column, `newest_version`, when its WRITE proposes that (Toolbox 8.11, ticket 03); and its
     lineage/ folder."""
     stem = TABLE_FOLDER.stem(dev)
-    short = split_table_name(dev)[1]
-    table_logic = converting.saved_table_logic(logic, dev, short, hive_read.write,
-                                               hive_read.static_partition, whole_hive,
-                                               only_new_rows, newest_version)
     files.write_notebook(table_notebook(stem),
-                         _converted_table_cells(dev, batch, table_logic, hive_read,
-                                                files.made_for))
+                         _saved_table_cells(dev, batch, files.made_for, hive_read, logic,
+                                            whole_hive, only_new_rows, newest_version))
     (TABLE_FOLDER.path(files.root, stem) / "lineage").mkdir(parents=True, exist_ok=True)
+
+
+def _saved_table_cells(table: str, batch: str, made_for: str,
+                       hive_read: converting.ConvertedQuery, logic: str,
+                       whole_hive: str | None, only_new_rows: bool = False,
+                       newest_version: str | None = None) -> list[tuple[str, str]]:
+    """The cells of a converted table's notebook, made from its logic, `logic`, as a Saved
+    table's, as convert writes it and each answer that writes it again from its Hive: write()
+    kept as Hive, `whole_hive`, when its query is, a New-rows write for `only_new_rows`, and a
+    Newest-version write by its Version column, `newest_version`. `made_for` names the
+    Workflow that made it, when convert's didn't."""
+    table_logic = converting.saved_table_logic(logic, table, split_table_name(table)[1],
+                                               hive_read.write, hive_read.static_partition,
+                                               whole_hive, only_new_rows, newest_version)
+    return _converted_table_cells(table, batch, table_logic, hive_read, made_for)
 
 
 def _write_conversion_folder(files: _BatchFiles, dev: str,
@@ -6937,13 +6980,19 @@ def _scripts_counted(scripts: list[tuple[str, str]], workbooks: BatchWorkbooks) 
 def _scan_report_text(name: str, lines: list[str]) -> str:
     """A Conversion's scan.md: a heading, then each line as an item of a list, and an indented
     line as an item under the one before."""
+    return f"# Conversion {name}\n\n" + "\n".join(_scan_items(lines)) + "\n"
+
+
+def _scan_items(lines: list[str]) -> list[str]:
+    """Each line of a scan as an item of scan.md's list, an indented line as an item under the
+    one before."""
     items = []
     for line in lines:
         if line.startswith("  "):
             items.append(f"  - {line.strip()}")
         else:
             items.append(f"- {line}")
-    return f"# Conversion {name}\n\n" + "\n".join(items) + "\n"
+    return items
 
 
 def batch_tables(name: str, seeded: bool = False) -> list[str]:
@@ -7307,6 +7356,18 @@ def write_decisions(answers: dict[str, dict[str, object]],
     Answering again changes it; "original": None takes it away, so the table is compared with
     its query again. With no answer, none is named: it blocks nothing.
 
+    "columns" names each column a converted table's Hive gives no name of its own, by its key
+    in COLUMN_NAMES, in its Table reference, the name Hive gives it: _c0, _c1 and so on by its
+    place in its SELECT, or the _c name of the column it reads: {"_c1":
+    "total_mins"}, or "proposed" to keep the name proposed, which convert proposed from the
+    function and the column it reads, such as sum_duration_mins, or, for a table it writes, from
+    that table's column at its place. Once every one of a table's is answered, the names are
+    written everywhere convert wrote: its conversion/in_dev.hql, its notebook's logic, written
+    again from it, its Table reference, its scan.md, and each other table of its batch reading
+    it; COLUMN_NAMES is taken out, and the names kept in its batch's record, written.json, where
+    the compare step pairs each with its own _c0, _c1 and so on in the query it is compared
+    with.
+
     A Final query's table has no Partition, as a query names none, so its New-rows write reads
     the whole table each time, and the write warns. "partition": "dt", or a list of columns in
     order, such as ["region", "dt"], partitions it. Any column the Final query gives may be one,
@@ -7333,10 +7394,12 @@ def write_decisions(answers: dict[str, dict[str, object]],
     partitioned_by= in its Table reference, as you write it.
 
     Nothing is written if any answer matches no Decision: a table with no Table reference, a
-    kind other than location, key, types, tags, name, sources, pivot_filters, kind, write,
-    version, seed, keep, original and partition, a "keep" for a table no Final query made or one
-    that is neither True nor False, an "original" for a table no Final query made, one that is
-    no table's name, one whose DESCRIBE fails, or one whose columns differ from the Final
+    kind other than location, key, types, columns, tags, name, sources, pivot_filters, kind,
+    write, version, seed, keep, original and partition, a "columns" key naming no column of its
+    COLUMN_NAMES, a name that isn't a plain lowercase one, one another column beside it has, or
+    any "columns" once the table is created in dev, a "keep" for a table no Final query made or
+    one that is neither True nor False, an "original" for a table no Final query made, one that
+    is no table's name, one whose DESCRIBE fails, or one whose columns differ from the Final
     query's, each difference named, a "partition" for a table no Final query made, one that is
     no column's name, list of them, None or "proposed", "proposed" where nothing is, a column
     the Final query doesn't give, naming those it does, a column twice, every column, or, while
@@ -7416,6 +7479,8 @@ def _write_decisions(call: str, root: Path, answers: dict[str, dict[str, object]
             lines.append(f"Wrote {counted(len(answered.written), 'answer')} into "
                          f"{REFERENCE.shown(stem)}.")
             lines += _point_sources_answered(root, table, before[table], answered.text)
+            if _has_named_every_column(table, answered):
+                lines += _write_columns_named(root, table, answered.text)
             renamed.update(_name_answered_change(table, before[table], answered.text))
             if _ANSWERS_OF_THE_WRITE & set(answered.written):
                 lines += _write_answered_into_logic(root, table, answered.text)
@@ -7462,6 +7527,107 @@ def _answers_checked(call: str, root: Path, answers: dict[str, dict[str, object]
                                               tables_accepting, query)
     _refuse_replace_partition_with_none(call, root, answers, partitions_written)
     return keeps, originals, partitions_written, others, tables
+
+
+def _has_named_every_column(table: str, answered: decisions.Answered) -> bool:
+    """Whether write_decisions has just answered the last column a table's Hive gives no name,
+    so each name is to be written into what convert wrote (ticket 02)."""
+    answers = [each for each in answered.written if each.startswith("columns: ")]
+    return bool(answers) and not decisions.open_decisions(answered.text, table,
+                                                          (decisions.COLUMN_NAME,))
+
+
+def _write_columns_named(root: Path, table: str, text: str) -> list[str]:
+    """Name each column a table's Hive gave no name, as its Table reference's text, `text`,
+    answers each, with every column answered (ticket 02): its COLUMN_NAMES taken out of its
+    Table reference; the names recorded in its batch's record, which the compare pairs them by;
+    and the table, and each other table of its batch reading it, written again with them. A
+    line saying each."""
+    names = decisions.column_names_answered(text)
+    REFERENCE.path(root, table_stem(table)).write_text(decisions.without_column_names(text),
+                                                       encoding="utf-8")
+    renamed, tables = {table: names}, [table]
+    for batch, record in _batches_listing(root, [table]):
+        recorded = {**record.get(COLUMNS_NAMED, {}), table: names}
+        workflows.write_batch_record(root, batch, {**record, COLUMNS_NAMED: recorded})
+        renamed.update(recorded)
+        tables += [each for each in record.get("tables", []) if each not in tables]
+    pairs = in_words([f"{key} as {name}" for key, name in names.items()])
+    lines = [f"{table}: named each column its Hive gave no name: {pairs}."]
+    for each in tables:
+        lines += _write_table_with_columns_named(root, each, renamed)
+    return lines
+
+
+def _columns_named_recorded(root: Path, table: str) -> dict[str, dict[str, str]]:
+    """The names answered for the columns each table of a table's batch gave no name, by the
+    table, as its batch's record keeps them (ticket 02); none where none is answered yet."""
+    recorded: dict[str, dict[str, str]] = {}
+    for _, record in _batches_listing(root, [table]):
+        recorded.update(record.get(COLUMNS_NAMED, {}))
+    return recorded
+
+
+def _write_table_with_columns_named(root: Path, table: str,
+                                    renamed: dict[str, dict[str, str]]) -> list[str]:
+    """Write a converted table again from the Hive it was converted from, each column it gave
+    no name named as `renamed` answers it, and each column it reads of a table `renamed`
+    names named so too: its conversion/ Hive, its notebook, its Table reference and its scan.
+    A table whose own columns with no name aren't all answered yet waits for them; one whose
+    Hive changes in nothing is left. A line saying it, or none."""
+    stem = table_stem(table)
+    folder = TABLE_FOLDER.path(root, stem) / CONVERSION
+    reference = REFERENCE.path(root, stem)
+    if not (folder / IN_DEV).is_file() or not reference.is_file():
+        return []
+    text = reference.read_text(encoding="utf-8")
+    if decisions.open_decisions(text, table, (decisions.COLUMN_NAME,)):
+        return []
+    hive = (folder / IN_DEV).read_text(encoding="utf-8")
+    own = renamed.get(table, {})
+    named = converting.columns_named(hive, own, renamed)
+    if named.hive == hive:
+        return []
+    (folder / IN_DEV).write_text(named.hive, encoding="utf-8")
+    hive_read = _converted_query(f"project.write_decisions(...) on {table}", named.hive, root,
+                                 split_table_name(table)[0])
+    logic, built, _, stopped = _logic_with_opt_outs(root, hive_read)
+    whole_hive = named.hive if hive_read.kept_whole else None
+    batch, made_for = _batch_of(root, table)
+    (root / table_notebook(stem)).write_bytes(notebook_bytes(
+        _saved_table_cells(table, batch, made_for, hive_read, logic, whole_hive,
+                           *_write_of_reference(text))))
+    reference.write_text(decisions.with_columns_renamed(text, named.renamed), encoding="utf-8")
+    scan = folder / SCAN_REPORT
+    if scan.is_file():
+        scan.write_text(_scan_with_hive_compared(scan.read_text(encoding="utf-8"),
+                                                 _hive_compared(built, named.hive, stopped)),
+                        encoding="utf-8")
+    # Its old result compared the rows it wrote under the old names: the next compare writes it.
+    (folder / COMPARED).unlink(missing_ok=True)
+    return [f"{table}: wrote its logic, its Table reference and its {CONVERSION}/ Hive again "
+            "with each column named."]
+
+
+def _write_of_reference(text: str) -> tuple[bool, str | None]:
+    """How a History table's write adds its rows, as its Table reference's text, `text`,
+    answers it, else proposes it, as its notebook's write() is made: whether it is a New-rows
+    write, and the Version column of a Newest-version write, or None."""
+    write = decisions.table_write(text) or decisions.proposed_write(text)
+    if write != decisions.TableWrite.NEWEST_VERSION:
+        return write == decisions.TableWrite.NEW_ROWS, None
+    return False, decisions.table_version(text) or decisions.proposed_version(text)
+
+
+def _scan_with_hive_compared(text: str, compared: list[str]) -> str:
+    """A table's scan.md with what compare_hive says of its Statement and its Hive in dev,
+    `compared`, in place of what it said before, the scan's last items."""
+    lines = text.rstrip("\n").split("\n")
+    for number, line in enumerate(lines):
+        if line.startswith(("- Its Hive and the original's:", "- Not compared:", "- Stopped:")):
+            lines = lines[:number]
+            break
+    return "\n".join([*lines, *_scan_items(compared)]) + "\n"
 
 
 def _write_answered_into_logic(root: Path, table: str, text: str) -> list[str]:
@@ -7784,6 +7950,7 @@ def _refuse_answers_matching_nothing(call: str, root: Path,
         problems += _unmatched_answers(table, answer, texts[table],
                                        types_by_stem.get(path.stem, {}))
         problems += _unmatched_workbook_answers(root, table, answer, texts[table])
+        problems += _unmatched_column_names(root, table, answer, texts[table])
         problems += _unmatched_original(table, answer, finals)
         problems += _unmatched_partition(root, table, answer, finals,
                                          list(types_by_stem.get(path.stem, {})), texts[table],
@@ -7914,6 +8081,60 @@ def _unmatched_workbook_answers(root: Path, table: str, answer: dict[str, object
                 problems.append(f"{table}: sources: {given} isn't a table's name, written as "
                                 "database.table, such as ops.job_runs")
     return problems + _unmatched_pivot_filter_answers(root, table, answer, reference_text)
+
+
+def _unmatched_column_names(root: Path, table: str, answer: dict[str, object],
+                            reference_text: str) -> list[str]:
+    """A line naming each part of one table's "columns" that can't be written (ticket 02): a
+    key naming no column of its COLUMN_NAMES, a name that isn't a plain one or one Hive gives
+    a column with no name, a name another column beside it has, and any answer once the table
+    is created in dev, whose columns are named so already."""
+    names = answer.get(decisions.ANSWERS[decisions.COLUMN_NAME])
+    if not isinstance(names, dict):
+        return []
+    proposed = decisions.column_names_answered(reference_text)
+    keys = list(proposed)
+    problems = [f"{table}: columns: {key} is no column of its COLUMN_NAMES, which its Hive "
+                f"gives no name{_nearest_or_all(str(key), keys, 'columns with no name')}"
+                for key in names if key not in proposed]
+    given = {key: name for key, name in names.items()
+             if key in proposed and not _is_no_name_given(name)}
+    for key, name in given.items():
+        if not _is_a_column_name_to_give(name):
+            problems.append(f"{table}: columns: {key}: give a plain lowercase name, letters, "
+                            'digits and _, such as "total_mins", or '
+                            f'"{decisions.ACCEPT_PROPOSED}", not {name!r}')
+    if problems or not given:
+        return problems
+    if workflows.was_sent(root, "create", table):
+        return [f"{table}: columns: {table} is created in dev already, as admin/sent.csv "
+                "records, with its columns as they are: to name them, drop it first, with "
+                "run_execute(admin.drop_table(<its Table>), execute)"]
+    in_dev = TABLE_FOLDER.path(root, table_stem(table)) / CONVERSION / IN_DEV
+    if not in_dev.is_file():
+        return []
+    named = converting.columns_named(in_dev.read_text(encoding="utf-8"), {**proposed, **given},
+                                     _columns_named_recorded(root, table))
+    return [f"{table}: columns: {taken.replace(': ', ': the name ', 1)} is another column's "
+            "in the same SELECT already: give another name" for taken in named.taken]
+
+
+def _is_no_name_given(name: object) -> bool:
+    """Whether one answer of "columns" gives no name of its own: "proposed", which keeps the
+    name proposed, or one left to fill in."""
+    return isinstance(name, str) and (name == decisions.ACCEPT_PROPOSED
+                                      or decisions.is_left_to_fill_in(name))
+
+
+# A name a column may be given: lowercase letters, digits and _, not starting with a digit.
+_PLAIN_COLUMN_NAME = re.compile(r"[a-z_][a-z0-9_]*")
+
+
+def _is_a_column_name_to_give(name: object) -> bool:
+    """Whether `name` may name a column its Hive gave no name: a plain lowercase name, and not
+    one Hive gives a column with no name, _c and its place."""
+    return (isinstance(name, str) and bool(_PLAIN_COLUMN_NAME.fullmatch(name))
+            and not converting.UNNAMED_NAME.fullmatch(name))
 
 
 def _is_a_table_name(given: object) -> bool:
@@ -8194,6 +8415,7 @@ def _unmatched_kinds(table: str, answer: dict[str, object]) -> list[str]:
     for kind, example in ((types, '{"fails": "bigint"}'),
                           (tags, '{"PERIOD_END": "\'2026-10-31\'"}'),
                           (decisions.ANSWERS[decisions.SOURCE], '{"ops.runs": "ops.job_runs"}'),
+                          (decisions.ANSWERS[decisions.COLUMN_NAME], '{"_c1": "total_mins"}'),
                           (decisions.ANSWERS[decisions.PIVOT_FILTER], '{"status": "fold"}'),
                           (decisions.SEED, '{"dt": {"from": "2026-01-01"}}')):
         # A seed left <FILL IN>, as check() prints an open one, is no answer yet, named later.
@@ -9029,14 +9251,11 @@ def _write_pivot_filter_logic(root: Path, name: str, tables: _PivotFilterTables,
     Table reference's columns, partition columns, Key and Script tags from the logic built,
     each batch's Script tag with the answer proposed for it."""
     logic, built, _, _ = _logic_with_opt_outs(root, hive_read)
-    short = split_table_name(name)[1]
     whole_hive = in_dev if hive_read.kept_whole else None
-    table_logic = converting.saved_table_logic(logic, name, short, hive_read.write,
-                                               hive_read.static_partition, whole_hive)
     batch, made_for = _batch_of(root, name)
     stem = table_stem(name)
     (root / table_notebook(stem)).write_bytes(notebook_bytes(
-        _converted_table_cells(name, batch, table_logic, hive_read, made_for)))
+        _saved_table_cells(name, batch, made_for, hive_read, logic, whole_hive)))
     had = _reference_types(root).get(name, {})
     # A query kept whole as Hive gives no outputs: its columns are kept as they were.
     columns = dict(had)
@@ -9056,7 +9275,7 @@ def _write_pivot_filter_logic(root: Path, name: str, tables: _PivotFilterTables,
         _tags_proposed(root, tables, hive_read))
     reference = REFERENCE.path(root, stem)
     text = decisions.with_logic_columns(reference.read_text(encoding="utf-8"), given)
-    reference.write_text(_with_name_of(text, short), encoding="utf-8")
+    reference.write_text(_with_name_of(text, split_table_name(name)[1]), encoding="utf-8")
 
 
 def _tags_proposed(root: Path, tables: _PivotFilterTables,
@@ -9451,6 +9670,12 @@ def _what_is_compared(root: Path, table: Table, original: str | None
     if original is None:
         heading = (f"# {dev} against its query, in {CONVERSION}/{STATEMENT}\n\nBelow, the "
                    f"Statement is {dev}'s rows, and the original its query's.")
+        named = _columns_named_recorded(root, dev).get(dev, {})
+        pairs = [f"its {key} is {name}" for key, name in named.items() if "." not in key]
+        if pairs:
+            # The batch's record pairs each column the query gave no name with its name now.
+            heading += (" Each column the query gives no name is compared with the one named "
+                        f"for it, as your answers named them: {in_words(pairs)}.")
         hive, unfilled = _query_alone_filled(root, dev)
         return heading, hive, unfilled, []
     heading = (f"# {dev} against {original}\n\nBelow, the Statement is {dev}'s rows, "
@@ -9465,8 +9690,13 @@ def _query_alone_filled(root: Path, dev: str) -> tuple[str, str]:
     "", or "" and why it can't be."""
     folder = TABLE_FOLDER.path(root, table_stem(dev)) / CONVERSION
     text = (folder / STATEMENT).read_text(encoding="utf-8")
-    return filled_query(text, _tags_of(root, dev), run_values_written(folder),
-                        _hivevars_set(dev), dev)
+    hive, unfilled = filled_query(text, _tags_of(root, dev), run_values_written(folder),
+                                  _hivevars_set(dev), dev)
+    renamed = _columns_named_recorded(root, dev)
+    if unfilled or not renamed:
+        return hive, unfilled
+    # Each column it gives no name named as its table's is, so the two pair (ticket 02).
+    return converting.columns_named(hive, renamed.get(dev, {}), renamed).hive, unfilled
 
 
 def _tags_of(root: Path, dev: str) -> dict[str, object]:

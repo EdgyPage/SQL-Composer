@@ -7,6 +7,11 @@ open while it holds a `TODO:` or a `<...>`, or, for `location=`, while it is Non
 - Key: its `key=` line, the columns whose values name one row, or None when none do;
 - guessed type: a column's line in `columns={...}` written "string" because nothing told the
   Toolbox its type;
+- column name: a line of its `COLUMN_NAMES = {...}`, a column its Hive gives no name, which
+  Hive names _c0, _c1 and so on by its place, by its key, "_c1", or "run_counts._c1" for one a
+  CTE or a sub-query gives, and the name proposed for it (Toolbox 8.12, ticket 02); once each
+  is answered, project.write_decisions writes the names into everything convert wrote and
+  takes COLUMN_NAMES out;
 - tag: a Script tag's line in `TAGS = {...}`, open while it holds the tag itself, which a
   Conversion writes for each <PARM="NAME"/> in the table's Hive;
 - name: its `NAME = ...` line, the name proposed for a table a workbook's final became, as a
@@ -74,6 +79,7 @@ from .writing import tag_value_problem
 LOCATION = "location"
 KEY = "key"
 GUESSED_TYPE = "guessed type"
+COLUMN_NAME = "column name"
 TAG = "tag"
 NAME = "name"
 SOURCE = "source"
@@ -84,8 +90,8 @@ TABLE_VERSION = "version column"
 SEED_LIMIT = "seed limit"
 PLACEHOLDER = "placeholder"
 # Every kind that waits for you, in the order check() names them.
-KINDS = (LOCATION, KEY, GUESSED_TYPE, TAG, NAME, SOURCE, PIVOT_FILTER, TABLE_KIND, TABLE_WRITE,
-         TABLE_VERSION, SEED_LIMIT,
+KINDS = (LOCATION, KEY, GUESSED_TYPE, COLUMN_NAME, TAG, NAME, SOURCE, PIVOT_FILTER, TABLE_KIND,
+         TABLE_WRITE, TABLE_VERSION, SEED_LIMIT,
          PLACEHOLDER)
 # What check() and step 1's report write for each answer still to give, in the DECISIONS
 # they print to paste: an answer left so is no answer.
@@ -94,10 +100,29 @@ FILL_IN = "<FILL IN>"
 DECISIONS_NAME = "DECISIONS"
 # The kinds the decisions cell answers, each by its name there; a placeholder is filled in by
 # hand.
-ANSWERS = {LOCATION: "location", KEY: "key", GUESSED_TYPE: "types", TAG: "tags", NAME: "name",
+ANSWERS = {LOCATION: "location", KEY: "key", GUESSED_TYPE: "types", COLUMN_NAME: "columns",
+           TAG: "tags", NAME: "name",
            SOURCE: "sources", PIVOT_FILTER: "pivot_filters", TABLE_KIND: "kind",
            TABLE_WRITE: "write", TABLE_VERSION: "version", SEED_LIMIT: "seed"}
 ANSWERED_KINDS = tuple(ANSWERS)
+# Each column a table's Hive gives no name, a line each in COLUMN_NAMES, by its key, with the
+# name proposed for it, open while it holds TODO: (Toolbox 8.12, ticket 02), such as
+#     "_c1": "sum_duration_mins",  # TODO: proposed for SUM(r.duration_mins)
+# and once answered
+#     "_c1": "total_mins",  # for SUM(r.duration_mins)
+COLUMN_NAMES_START = "COLUMN_NAMES = {"
+COLUMN_NAME_LINE = re.compile(r'^    "(?P<key>(?:\w+\.)?_c\d+)": "(?P<name>\w+)",  '
+                              r"# (?P<todo>TODO: proposed )?for (?P<what>.+)$")
+COLUMN_NAMES_COMMENT = (
+    "# Each column this table's Hive gives no name of its own, a Decision, keyed by the name",
+    "# Hive gives it: _c0, _c1 and so on by its place in its SELECT, counted from 0, for a",
+    "# calculation with no AS, such as SUM(r.duration_mins), or the _c name of the column it",
+    '# reads, such as _c1 for c._c1. "_c1" is one its query gives, and "run_counts._c1" one',
+    "# its CTE or sub-query run_counts gives, a name read only inside this table's Hive, which",
+    '# may be the same as another CTE\'s. Answer "columns" in the decisions cell, such as',
+    '# {"_c1": "total_mins"}, or {"_c1": "proposed"} to keep the name proposed. Once each is',
+    "# answered, its name is written everywhere the table's logic gives or reads the column.",
+)
 # A table's name proposed for a workbook's final, as a Conversion writes it in the table's
 # Table reference above its Aliases, open while it holds TODO: (Toolbox 8.9), such as
 #     NAME = "pivot"  # TODO: proposed for PivotTable1 of runs.xlsx
@@ -410,6 +435,10 @@ class Decision:
         proposed, the database table a range samples, or a Pivot filter's answer."""
         if self.kind == TAG:
             return tag_question(self.subject, self.quoted, self.where, self.proposal)
+        if self.kind == COLUMN_NAME:
+            return (f"columns: {self.subject}, the column {self.where}, which has no name but "
+                    f"the one Hive gives it: keep the name proposed, {self.proposal}, with "
+                    '"proposed", or answer a name of your own')
         if self.kind == NAME:
             return (f'name: {self.subject}, proposed {self.where}: keep it with "proposed", '
                     "or answer a name of your own, which renames the table")
@@ -1123,6 +1152,8 @@ def open_decisions(text: str, table: str, kinds: tuple[str, ...] = KINDS) -> lis
                 where = KEY_FROM_QUERY
             if kind == SEED_LIMIT:
                 proposal = seed_proposal(line)
+            if kind == COLUMN_NAME:
+                proposal = COLUMN_NAME_LINE.match(line)["name"]
             still_open.append(Decision(table, kind, _subject_of(kind, line), where, quoted,
                                        proposal, set_up))
     return still_open
@@ -1527,6 +1558,21 @@ def _answered_line(line: str, answer: dict[str, object]) -> tuple[str | None, st
     return written, f"types: {column}"
 
 
+def _answered_column_name(line: str, names: object) -> tuple[str | None, str]:
+    """A COLUMN_NAMES line written with its answer, its TODO taken off, and the answer's name:
+    the name proposed kept for "proposed", or the name given; None for no answer."""
+    found = COLUMN_NAME_LINE.match(line)
+    key = found["key"]
+    if not isinstance(names, dict) or key not in names:
+        return None, ""
+    name = names[key]
+    if not isinstance(name, str) or is_left_to_fill_in(name):
+        return None, ""
+    if name == ACCEPT_PROPOSED:
+        name = found["name"]
+    return f'    "{key}": "{name}",  # for {found["what"]}', f"columns: {key}"
+
+
 def _answered_tag(line: str, tags: object) -> tuple[str | None, str]:
     """A tag's line written with its answer, its comment kept, and the answer's name, or None
     when `tags` gives it none, or one in a form that can't stand where the tag stood."""
@@ -1761,6 +1807,54 @@ def sources_answered(text: str) -> dict[str, str]:
     return found
 
 
+def column_names_block(columns: dict[str, tuple[str, str]]) -> list[str]:
+    """The lines of COLUMN_NAMES, as a Conversion writes it into a Table reference: each
+    column its Hive gives no name, by its key, with the name proposed for it and its
+    expression, `columns` giving both by the key, each an open Decision."""
+    lines = [*COLUMN_NAMES_COMMENT, COLUMN_NAMES_START]
+    for key, (name, expression) in columns.items():
+        lines.append(f'    "{key}": "{name}",  # TODO: proposed for {expression}')
+    return [*lines, "}"]
+
+
+def column_names_answered(text: str) -> dict[str, str]:
+    """Each name a Table reference's COLUMN_NAMES gives, answered or proposed, by its
+    column's key; none where it has none."""
+    found = {}
+    for line in code_of(text).split("\n"):
+        named = COLUMN_NAME_LINE.match(line)
+        if named:
+            found[named["key"]] = named["name"]
+    return found
+
+
+def with_columns_renamed(text: str, renamed: dict[str, str]) -> str:
+    """A Table reference's text with each column `renamed` names again, old name by new, such
+    as {"_c1": "runs"}, named so where a Table reference names a column (Toolbox 8.12, ticket
+    02): written in quotes, as columns={...}, partitioned_by, key and descriptions write it,
+    and read off the table, as busy_jobs._c1 in its Aliases' examples. Each old name is one
+    Hive gives a column with no name, _c and its place, which no other word of it is."""
+    for old, new in renamed.items():
+        text = re.sub(rf'"{re.escape(old)}"', f'"{new}"', text)
+        text = re.sub(rf"(?<=\w\.){re.escape(old)}\b", new, text)
+    return text
+
+
+def without_column_names(text: str) -> str:
+    """A Table reference's text with no COLUMN_NAMES: the comment over it, it and the blank
+    line after it taken out, as project.write_decisions does once each is answered."""
+    lines = text.split("\n")
+    if COLUMN_NAMES_START not in lines:
+        return text
+    start = lines.index(COLUMN_NAMES_START)
+    end = lines.index("}", start)
+    above = start
+    while above > 0 and lines[above - 1].startswith("#"):
+        above -= 1
+    del lines[above:end + 2]
+    return "\n".join(lines)
+
+
 def name_block(table: str, final: str, workbook: str) -> list[str]:
     """The lines of a NAME Decision, as a Conversion writes it into a Table reference: the
     name `table`, proposed for the final `final` of `workbook`."""
@@ -1804,6 +1898,7 @@ def paste_lines(still_open: list[Decision], proposed: list[str] | None = None) -
                          f'"/data/your_team/{database}.db/{short}"')
         lines += _key_lines([each for each in decided if each.kind == KEY])
         lines += _types_lines([each for each in decided if each.kind == GUESSED_TYPE])
+        lines += _column_names_lines([each for each in decided if each.kind == COLUMN_NAME])
         lines += _tags_lines([each for each in decided if each.kind == TAG])
         lines += _name_lines([each for each in decided if each.kind == NAME])
         lines += _sources_lines([each for each in decided if each.kind == SOURCE])
@@ -1888,6 +1983,20 @@ def _key_lines(keys: list[Decision]) -> list[str]:
                 "found it holds: keep it to accept it, or write another, or None"]
     return [f'        "{ANSWERS[KEY]}": "{FILL_IN}",  # a list, such as ["job_id", "dt"], or '
             "None when no columns name one row"]
+
+
+def _column_names_lines(columns: list[Decision]) -> list[str]:
+    """The lines of one table's "columns" in DECISIONS to paste: each column its Hive gives
+    no name, by its key, with the name proposed for it."""
+    if not columns:
+        return []
+    lines = [f'        "{ANSWERS[COLUMN_NAME]}": {{']
+    for decision in columns:
+        lines.append(f"            {escaped_literal(decision.subject)}: "
+                     f"{escaped_literal(decision.proposal)},  # proposed for {decision.where}, "
+                     "which has no name but the one Hive gives it: keep it, or write a name "
+                     "of your own")
+    return [*lines, "        },"]
 
 
 def _name_lines(names: list[Decision]) -> list[str]:
@@ -2039,6 +2148,7 @@ class LineKind:
 # a workbook's final, the database table a range samples, a Pivot filter, and a table's kind.
 # Each place that reads one reads it here.
 LINE_KINDS = {
+    COLUMN_NAME: LineKind(COLUMN_NAME_LINE, "key", False, "what", _answered_column_name),
     TAG: LineKind(TAG_LINE, "name", True, "where", _answered_tag),
     NAME: LineKind(NAME_LINE, "name", False, "what", _answered_name),
     SOURCE: LineKind(SOURCE_LINE, "proposed", False, "what", _answered_source),
@@ -2049,4 +2159,4 @@ LINE_KINDS = {
     SEED_LIMIT: LineKind(SEED_LINE, "value", False, "why", _answered_seed),
 }
 # The kinds whose answer in the decisions cell is a dict, one answer by what each is about.
-ANSWERED_BY_SUBJECT = (GUESSED_TYPE, TAG, SOURCE, PIVOT_FILTER)
+ANSWERED_BY_SUBJECT = (GUESSED_TYPE, COLUMN_NAME, TAG, SOURCE, PIVOT_FILTER)
