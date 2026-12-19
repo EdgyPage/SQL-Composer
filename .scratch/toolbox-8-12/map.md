@@ -142,6 +142,13 @@ change file 00); 06 on 01, 02, 04 and 05; 07 on all.
 
 (each ticket's pointer, as it resolves)
 
+- 01: convert stops before it overwrites, answered in `OVERWRITE` (f8aad68f).
+- 03: the behavior tasks T73 to T88 and the haiku baseline (55bd687f).
+- 04: Convertible Hive in Copilot files 10, 11, 12, 15, 20, 23, 24, and in short as file 13's
+  R15; Hive for the convert Workflow routes to 13 (cf4b48ac, 0a501af3). Its Excel and Metric
+  rounds run after 05.
+- 02: a `_cN` column is a "columns" Decision, proposed in COLUMN_NAMES (1fa6e6c9).
+
 ## Out of scope
 
 - Behaviors 2, 3, 5 and 8 of Q5's list: the user named only 1, 4, 6 and 7.
