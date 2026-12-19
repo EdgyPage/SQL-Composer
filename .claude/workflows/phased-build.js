@@ -49,6 +49,7 @@ const SUITE = {
   properties: {
     passed: { type: 'boolean' },
     summary: { type: 'string', description: "pytest's summary line" },
+    snapshotOnly: { type: 'boolean', description: "true when every failure is the snapshot's: a text tests/snapshot/known*.txt doesn't know" },
     failures: {
       type: 'array',
       items: {
@@ -234,7 +235,10 @@ ${result.failures.map((f) => `- ${f.test}: ${f.error}`).join('\n')}`,
       return result
     }
     const failedAgain = await runSuite(t, 'failed', sqlglotAt, phase)
-    result = failedAgain?.passed ? await runSuite(t, scope, sqlglotAt, phase) : failedAgain
+    // Only a whole run may write the snapshot, so failures left that are all the snapshot's
+    // send a whole scope round again, where the snapshot is written.
+    const wholeAgain = failedAgain?.passed || (failedAgain?.snapshotOnly && scope !== 'nearby')
+    result = wholeAgain ? await runSuite(t, scope, sqlglotAt, phase) : failedAgain
   }
 }
 
