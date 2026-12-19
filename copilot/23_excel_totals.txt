@@ -62,6 +62,15 @@ SELECT run_id, duration_mins, duration_mins / SUM(duration_mins) OVER () AS shar
 FROM <database>.job_runs
 ```
 
+## Convertible Hive
+
+Unless the user says "plain Hive", write Hive that convert takes without a guess:
+- Alias each column in each Staging table and the final SELECT, or it is named `_c0`.
+- The final SELECT is the target's columns in order, or the write is refused.
+- No `SELECT *` from a Staging table, or convert guesses its columns.
+- Each Staging table written once, before it's read, or the read is refused.
+Self-check: Every column has a name; the final SELECT is the target's columns in order.
+
 ## Self-check
 
 - [ ] **C1** Each whole-column total is a window over every row, or a CROSS JOIN of another

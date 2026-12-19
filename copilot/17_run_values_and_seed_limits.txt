@@ -1,7 +1,7 @@
 # Copilot file 17: Run values, answers for every table, and seed limits (sqlglot Composer 8.11)
 
-**Find the request in Patterns, copy the cells it names, filled in with the user's names,
-then tick the Self-check. Answer only what the user gives; add no cell they didn't ask for.**
+**Find the request in Patterns, copy the cells it names with the user's names, then tick
+the Self-check. Answer only what the user gives (R7, R11).**
 
 Objective: the user's function giving a Run value at each write, and the decisions
 cell answers using it: a Script tag's, a Hivevar, all tables', a seed's limits.
@@ -38,7 +38,7 @@ Load this file when the user asks for one, or convert's cells.
   into the table's **Table reference**, the file of its columns, partitions, Key and TAGS.
 - **Run value**: what a function gives each time a Statement is built, written into the Hive
   as plain text: a `datetime.date` as '2026-09-24', a number as it is.
-- **Partition**: the rows of a table that share one value of each partition column.
+- **Partition**: a table's rows sharing one value of each partition column.
 - **Seed**: a History table's past rows, which each write keeps, copied from its original
   once by step 5, before its write.
 
@@ -55,8 +55,8 @@ Load this file when the user asks for one, or convert's cells.
 - **R4** The newest Partition of a table: `project.new_run_value("period_end",
   latest_partition="ops.job_runs.dt", query=query)` writes `latest_partition(job_runs.dt,
   query)` in building_blocks/run_values.py and registers it, adding the table's Table
-  reference if it has none. Today: `today()` in UTC,
-  `today(utc_offset_hours=-6)` six hours behind.
+  reference if it has none. Today: `today()` in UTC, `today(utc_offset_hours=-6)` six hours
+  behind.
 - **R5** No Partition names it: the function runs a Statement of its own with run_query,
   each partitioned read bounded, and takes no argument (W1).
 - **R6** "all_tables" holds only "tags", "seed", "kind" and `"key": "proposed"`; a table's
@@ -75,9 +75,10 @@ Load this file when the user asks for one, or convert's cells.
 - **R11** Give only the cells asked, never a step the user has run, such as convert. Asked
   for convert's other cells, give each in order: the names cell, `NAME`, `FILES =
   ["daily.hql"]` by name, `HIVE = None`, `DATABASE = "default"`, `RENAME = {}`, `STAGING =
-  {}`, `PARTITIONS = []`; step 1, `project.convert(NAME, HIVE, files=FILES, query=query,
-  database=DATABASE, rename=RENAME, staging=STAGING)`; the decisions cell and step 3; then
-  steps 4 to 6 (W3). No import cell: the notebook has one.
+  {}`, `OVERWRITE = {}`, `PARTITIONS = []`; step 1, `project.convert(NAME, HIVE,
+  files=FILES, query=query, database=DATABASE, rename=RENAME, staging=STAGING,
+  overwrite=OVERWRITE)`; the decisions cell and step 3; then steps 4 to 6 (W3). No import
+  cell: the notebook has one.
 
 ## Names for this objective, with their arguments
 
@@ -106,7 +107,7 @@ from warehouse import query
 
 
 def last_good_day() -> datetime.date:
-    """The latest day a run succeeded, of the last 30 days ops.job_runs holds."""
+    """The latest day a run succeeded, in the last 30 days ops.job_runs holds."""
     first = str(latest_partition(job_runs.dt, query) - datetime.timedelta(days=30))
     rows = run_query(statement(SELECT(AS(max_of(job_runs.dt), "day")), FROM(job_runs),
                                WHERE(at_least(job_runs.dt, first),

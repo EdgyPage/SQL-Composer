@@ -16,7 +16,7 @@ its Pivot filters. Each file keeps to 9,000 characters, so it goes to Copilot in
 as `copilot/count_characters.py` counts them, spaces and line breaks included; this refuses
 to write one that doesn't.
 
-A source is the file's text, with six kinds of placeholder, each on a line of its own:
+A source is the file's text, with seven kinds of placeholder, each on a line of its own:
 
 - `{version}`: the Toolbox's name and version, from its version.txt;
 - `{always}`: the block each objective file holds, `tools/copilot_sources/_always.txt`, all
@@ -29,6 +29,9 @@ A source is the file's text, with six kinds of placeholder, each on a line of it
   each step is (Toolbox 8.11, ticket 11), `tools/copilot_sources/_off_the_workflow.txt`,
   after A11 in each file holding `{always}`, and in the Rules of the Workflow files 13, 14
   and 16, which hold no `{always}`;
+- `{convertible}`: the Convertible Hive section, its four rules and its Self-check line
+  (Toolbox 8.12, ticket 04), `tools/copilot_sources/_convertible.txt`, before the Self-check
+  in each file that writes Hive: 10, 11, 12, 15, 20, 23 and 24;
 - `{names: SELECT, FROM, project.convert, ...}`: a list of those names, each with its
   signature as the Toolbox defines it, so a file never names a function that isn't there or
   calls one with arguments it doesn't take;
@@ -62,6 +65,7 @@ COPILOT = ROOT / "copilot"
 ALWAYS = SOURCES / "_always.txt"
 LEAN = SOURCES / "_lean.txt"
 OFF_THE_WORKFLOW = SOURCES / "_off_the_workflow.txt"
+CONVERTIBLE = SOURCES / "_convertible.txt"
 NAMES = re.compile(r"^\{names: ([^}]*)\}$", re.MULTILINE)
 WORKFLOW = re.compile(r"^\{workflow: (\w+)\}$", re.MULTILINE)
 # What rule_ids reads: a rule's line, a Patterns table's row and the header of a table whose
@@ -129,14 +133,19 @@ def names_block(names: str) -> str:
                      if name.strip())
 
 
+def block(path: Path) -> str:
+    """A shared block's text, as a placeholder becomes it: ALWAYS, LEAN and the others."""
+    return path.read_text(encoding="utf-8").strip()
+
+
 def rendered(source: str) -> str:
     """A Copilot file's text, its placeholders filled in."""
     version = f"{toolbox_registry.PRODUCT} {sqlglot_composer.TOOLBOX_VERSION}"
     text = source.replace("{version}", version)
-    text = text.replace("{always}", ALWAYS.read_text(encoding="utf-8").strip())
-    text = text.replace("{lean}", LEAN.read_text(encoding="utf-8").strip())
-    text = text.replace("{off_the_workflow}",
-                        OFF_THE_WORKFLOW.read_text(encoding="utf-8").strip())
+    text = text.replace("{always}", block(ALWAYS))
+    text = text.replace("{lean}", block(LEAN))
+    text = text.replace("{off_the_workflow}", block(OFF_THE_WORKFLOW))
+    text = text.replace("{convertible}", block(CONVERTIBLE))
     text = WORKFLOW.sub(_steps_of, text)
     return NAMES.sub(_names_block_of, text)
 

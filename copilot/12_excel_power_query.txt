@@ -123,6 +123,15 @@ WHERE status IS NOT NULL AND status LIKE 'SUCC%'
 GROUP BY job_id HAVING COUNT(*) > 1
 ```
 
+## Convertible Hive
+
+Unless the user says "plain Hive", write Hive that convert takes without a guess:
+- Alias each column in each Staging table and the final SELECT, or it is named `_c0`.
+- The final SELECT is the target's columns in order, or the write is refused.
+- No `SELECT *` from a Staging table, or convert guesses its columns.
+- Each Staging table written once, before it's read, or the read is refused.
+Self-check: Every column has a name; the final SELECT is the target's columns in order.
+
 ## Self-check
 
 - [ ] **C1** Each query's steps are read in order, in a final or refused.

@@ -135,6 +135,15 @@ status = 'SUCCESS' GROUP BY job_id, dt
 Rows dt, Average of duration_mins, Grand Total row. Left alone: its grand total isn't a sum of
 the rows: `SELECT AVG(duration_mins) AS average_of_duration_mins FROM <database>.job_runs`.
 
+## Convertible Hive
+
+Unless the user says "plain Hive", write Hive that convert takes without a guess:
+- Alias each column in each Staging table and the final SELECT, or it is named `_c0`.
+- The final SELECT is the target's columns in order, or the write is refused.
+- No `SELECT *` from a Staging table, or convert guesses its columns.
+- Each Staging table written once, before it's read, or the read is refused.
+Self-check: Every column has a name; the final SELECT is the target's columns in order.
+
 ## Self-check
 
 - [ ] **C1** Each pivot is a step GETPIVOTDATA reads (PG1), or one final, no block for a

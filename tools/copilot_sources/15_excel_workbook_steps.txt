@@ -1,12 +1,11 @@
 # Copilot file 15: an Excel workbook into Hive, step by step ({version})
 
-**Follow the steps below in order, as written: give each piece its role from Patterns, write
-each final's Hive by files 11, 12, 20, 23 and 24, then tick the Self-check. Reply as Output says.**
+**Follow the steps below in order, then tick the Self-check. Reply as Output says.**
 
 Objective: turn the calculations of an Excel workbook the user attaches, or the text
 `workbook_text.py` writes of it, into one Hive query per final, for the convert Workflow.
 Load this file when the user attaches a workbook and asks for its calculations as Hive, with
-file 11 (each formula's Hive), 12 (Power Query), 23 (totals) and, for a PivotTable, 20 and 24.
+files 11, 12, 23 and, for a PivotTable, 20 and 24.
 
 ## Patterns: when the workbook has X, its role is Y
 
@@ -28,14 +27,12 @@ file 11 (each formula's Hive), 12 (Power Query), 23 (totals) and, for a PivotTab
 
 ## Terms
 
-- **Table**: an Excel Table, shown as `Excel Table "name"`, its headers, rows and any Total
-  Row.
+- **Table**: an Excel Table, shown as `Excel Table "name"`: headers, rows, any Total Row.
 - **Typed column**: a column whose cells hold values; a **formula column** holds formulas.
 - **Query**: a Power Query, listed after the sheets as `Power Query "name"`, its M below. A
   query and the Table it loads are two pieces, even with one name. A query's name in
   another query's M, as `Table.Sort(owner_load, ...)`, is that query.
-- **Sample**: a Table's typed rows are a sample of a database table of the Table's name,
-  which holds more rows: read the table, never the sample.
+- **Sample**: a Table's typed rows, a few of the database table of its name.
 - **Source**: a database table a final reads, `<database>.<table>`. **Step**: a Table or
   query a final reads, as a CTE. **Final**: a Table or PivotTable given a query of its own.
 - **Mark**: a formula converted where Excel and Hive can differ, named in the map (file 11).
@@ -43,23 +40,20 @@ file 11 (each formula's Hive), 12 (Power Query), 23 (totals) and, for a PivotTab
 
 ## Rules
 
-- **R1** A summary is a Table whose only typed columns are the ones its SUMIFS, COUNTIFS,
-  AVERAGEIFS, MAXIFS, MINIFS or GETPIVOTDATA match on. Its final is a GROUP BY of the Table it reads, its typed rows kept,
-  written into the Hive and named in the map, since a later day or team won't be in the
-  table; it keeps the summary Table's own name.
+- **R1** A summary is a Table whose only typed columns are the ones its -IFS or
+  GETPIVOTDATA match on. Its final is a GROUP BY of the Table it reads, its typed rows
+  written into the Hive and named in the map (a later day or team won't be in the table); it
+  keeps the summary Table's name.
 - **R2** A Total Row's final has a column for each Total Row cell holding a total, no other.
-- **R3** A Table with a formula column and no query loading it is a step if any other piece
-  reads it (a Table, query or PivotTable), else a final; its formula columns reading its own
-  row don't count. A query loading a Table: the Table is a step if any other piece reads
-  it, else a final, its rows the query's.
+- **R3** A Table with a formula column, or loaded by a query, is a step if any other piece
+  (a Table, query or PivotTable) reads it, else a final, a loaded one's rows the query's;
+  its formula columns reading its own row don't count.
 
 ## Rules: Hive that stays small
 
-- **H1** Read each step once in a final: Hive works a CTE out at each read (4.1 keeps one
-  with totals read over 3 times). Forms grouped alike share one join (file 11's F9); a lookup
-  needs its own.
-- **H2** A CTE selects only the columns read after it, never `*`: a short CTE is quicker to
-  check.
+- **H1** Read each step once in a final: Hive works a CTE out at each read. Forms grouped
+  alike share one join (file 11's F9); a lookup needs its own.
+- **H2** A CTE selects only the columns read after it, never `*`.
 - **H3** Each WHERE goes in the SELECT that reads its source, before any join.
 - **H4** For reading: rename or add columns in the SELECT that reads a step, never in a CTE
   that only copies it.
@@ -94,9 +88,8 @@ file 11 (each formula's Hive), 12 (Power Query), 23 (totals) and, for a PivotTab
 
 Reply with these parts, in this order, and nothing else:
 
-1. **Map**: Sources, Steps and Finals, each with its columns; then each value written in,
-   each value typed over a formula, each mark, each refusal, what was left alone, and
-   each `<...>` to fill in.
+1. **Map**: Sources, Steps and Finals, each with its columns; then each value written in or
+   typed over a formula, mark, refusal, thing left alone and `<...>` to fill in.
 2. **Hive**: a heading and one ```sql block per final, Total Rows included, nothing between.
 3. **Next**: "Take out what you don't want, fill in each `<...>`, save each query as a .hql
    file named for its final, and run the convert Workflow on them as one batch (file 13)."
@@ -145,12 +138,13 @@ LEFT JOIN (SELECT job_id, COUNT(*) AS runs FROM <database>.job_runs GROUP BY job
   ON j.job_id = c.job_id
 ```
 
+{convertible}
+
 ## Self-check
 
 - [ ] **C1** Each `Excel Table`, `Power Query` and `PivotTable` listed has a role in the map.
 - [ ] **C2** Each final, Total Rows included, has its own ```sql block; no step alone.
-- [ ] **C3** Each final's columns are its Table's, in order; a refused one is `NULL AS` its
-  header.
+- [ ] **C3** A refused column is `NULL AS` its header.
 - [ ] **C4** Each source and each Table's typed columns are read from `<database>.<table>`;
   the only rows written in are a summary's groups, each named in the map.
 - [ ] **C5** A text date is converted only where a formula reads it as a date (file 11).

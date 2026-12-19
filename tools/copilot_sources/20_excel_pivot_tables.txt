@@ -135,6 +135,8 @@ status = 'SUCCESS' GROUP BY job_id, dt
 Rows dt, Average of duration_mins, Grand Total row. Left alone: its grand total isn't a sum of
 the rows: `SELECT AVG(duration_mins) AS average_of_duration_mins FROM <database>.job_runs`.
 
+{convertible}
+
 ## Self-check
 
 - [ ] **C1** Each pivot is a step GETPIVOTDATA reads (PG1), or one final, no block for a

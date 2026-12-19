@@ -1,13 +1,11 @@
 # Copilot file 10: labels, Hive functions and hand-written Hive (sqlglot Composer 8.11)
 
-**Find the request in Patterns, copy the worked pattern it names, change only the tables,
-columns and values, then tick the Self-check. Add nothing the user didn't ask for.**
+**Follow the Steps below, then tick the Self-check. Add nothing the user didn't ask for.**
 
-Objective: label rows from a lookup or a chain of conditions, call a Hive function the
-Toolbox doesn't wrap, or write a piece of Hive by hand.
-Load this file when the user asks for a label column, a Hive function such as upper or
-datediff, or Hive no Toolbox function writes. Changing, dropping or removing a Saved
-table: file 25.
+Objective: label rows from a lookup or conditions, call a Hive function the Toolbox
+doesn't wrap, or write a piece of Hive by hand.
+Load this file when the user asks for one, such as upper or datediff. Changing, dropping or
+removing a Saved table: file 25.
 
 ## Patterns: when the user says X, do Y
 
@@ -17,7 +15,7 @@ table: file 25.
 | P2 | "A when ..., else B" | `if_else(condition, "A", "B")` | R1 |
 | P3 | "A when ..., else B when ..., else C" | `first_match([...], otherwise="C")` | W2 |
 | P4 | "in capitals", "using Hive's f" | `hive_function("upper", t.c)` | W1 |
-| P5 | Hive no function writes | `unchecked_column("{m} DIV 60", m=t.minutes)` | R6 |
+| P5 | Hive no function writes | `unchecked_column(...)` | R6 |
 | P6 | a test no Condition writes | `unchecked_condition(...)` | R6 |
 | P7 | a whole statement by hand | `unchecked_hive("...")` | R6 |
 | P8 | an ALTER no admin function writes | `unchecked_hive("ALTER TABLE ...")` | R8 |
@@ -46,13 +44,11 @@ table: file 25.
   `unchecked_column("{m} DIV 60", m=t.minutes)`; `unchecked_condition("{s} RLIKE '^FAIL'",
   s=t.status)`; `unchecked_derived("parts", "SELECT ...", columns={"job_id": "bigint"})`,
   read as a table; `unchecked_hive("...")`, sent with run_query or run_execute.
-- **R7** `${hivevar:x}` is Hive as written, never a placeholder. A Script tag left as a
-  Hivevar is answered `hivevar(...)` (files 07 and 17); a day worked out when the Hive is
-  built is a Run value, written in by `hive_date(day)` (file 17).
+- **R7** `${hivevar:x}` is Hive as written, never a placeholder; a Script tag's answers,
+  `hivevar(...)` and Run values, are files 07 and 17's.
 - **R8** **No admin function does it: `unchecked_hive`**, sent with `run_execute(...,
-  execute)`, such as a Partition's CONCATENATE, a view, or another team's table. The admin
-  functions, `set_properties`, the move, `project.rename_table` and the removers are file
-  25's: where one does the job, say so and name file 25.
+  execute)`, such as a Partition's CONCATENATE, a view, or another team's table. Where a
+  file 25 admin function does it, such as `set_properties`, say so and name file 25.
 
 ## Always: rules A1 to A12
 
@@ -110,13 +106,13 @@ table: file 25.
 
 ## Worked patterns
 
-### W1: each job with the city of its region, and its name in capitals
+### W1: each job's region's city, and its name in capitals
 
 ```python
 from sqlglot_composer import AS, FROM, SELECT, hive_function, mapped, statement
 from references.ops__jobs import jobs
 
-CITY_BY_REGION = {"LON": "London", "PAR": "Paris", "NYC": "New York"}
+CITY_BY_REGION = {"LON": "London", "PAR": "Paris"}
 
 s = statement(
     SELECT(jobs.job_id,
@@ -126,7 +122,7 @@ s = statement(
 )
 ```
 
-### W2: a chain of conditions, the first that holds giving the label
+### W2: a chain of conditions, the first that holds winning
 
 ```python
 from sqlglot_composer import AS, FROM, SELECT, WHERE, equals, first_match, is_in, statement
@@ -151,12 +147,21 @@ s = statement(
 
 ## Output
 
-One ```python block the user can paste into a notebook cell, then a few plain sentences,
-naming each hand-written piece.
+One ```python block for a notebook cell, then a few plain sentences naming each
+hand-written piece.
+
+## Convertible Hive
+
+Unless the user says "plain Hive", write Hive that convert takes without a guess:
+- Alias each column in each Staging table and the final SELECT, or it is named `_c0`.
+- The final SELECT is the target's columns in order, or the write is refused.
+- No `SELECT *` from a Staging table, or convert guesses its columns.
+- Each Staging table written once, before it's read, or the read is refused.
+Self-check: Every column has a name; the final SELECT is the target's columns in order.
 
 ## Self-check
 
-- [ ] **C1** Each label has AS; a long lookup is a constant; no if_else is nested.
-- [ ] **C2** A `mapped` dict's keys are values the column holds.
-- [ ] **C3** Hand-written Hive is the smallest piece, each column a `{name}` placeholder.
-- [ ] **C4** An ALTER is unchecked_hive only where file 25 has no admin function for it.
+- [ ] **C1** Each label has AS; a long lookup is a constant, its keys values the column
+  holds; no if_else is nested.
+- [ ] **C2** Hand-written Hive is the smallest piece, each column a `{name}` placeholder.
+- [ ] **C3** An ALTER is unchecked_hive only where file 25 has no admin function for it.

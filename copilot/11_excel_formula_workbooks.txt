@@ -1,12 +1,10 @@
 # Copilot file 11: each Excel formula's Hive (sqlglot Composer 8.11)
 
-**Use this file as reference while you follow file 15's steps: find each formula in
-Patterns, then write the Hive its rule gives.**
+**Beside file 15's steps: find each formula in Patterns and write the Hive its rule gives.**
 
-Objective: write each formula of an Excel workbook as the Hive that gives the same values.
+Objective: write each formula of an Excel workbook as the Hive giving the same values.
 Load this file when the user attaches a workbook and asks for its calculations as Hive, with
-file 15 (the steps, the map and the reply), 12 (Power Query), 23 (totals) and, for a
-PivotTable, 20.
+files 15 (the steps), 12, 23 and, for a PivotTable, 20.
 
 ## Patterns: when the formula has X, look up Y
 
@@ -23,7 +21,6 @@ PivotTable, 20.
 
 ## Terms
 
-- **Formula column**: a column of formulas, `=[@duration_mins]/60`.
 - `[@units]`, `[@[Unit Price]]` and `sales[[#This Row],[units]]` name a column of the same
   row; `sales[units]` the whole column. `_xlfn.` is only Excel's prefix: read past it.
 - **Mark**: a formula converted where Excel and Hive can differ, named in the map.
@@ -40,7 +37,7 @@ PivotTable, 20.
 
 - **F1** `+ - * /` as they are; `^` POWER; `&` CONCAT(a, b); TRUE, FALSE kept.
 - **F2** AND(a, b, c): `a AND b AND c`; OR(a, b): `(a OR b)`, bracketed, as AND joins before
-  OR; NOT(x): `NOT x`. Hive has no AND() or OR(): IF(AND(a, b), 1, 0) is IF(a AND b, 1, 0).
+  OR; NOT(x): `NOT x`. Hive has no AND() or OR(), even inside IF.
 - **F3** IF as it is. IFS(c1, v1, c2, v2): `CASE WHEN c1 THEN v1 WHEN c2 THEN v2 END`.
   SWITCH(x, "a", 1, 0): `CASE x WHEN 'a' THEN 1 ELSE 0 END`.
 - **F4** IFERROR(a / b, 0): COALESCE(a / b, 0), as a divide by 0 is NULL; IFNA(x, v) and
@@ -63,15 +60,15 @@ PivotTable, 20.
   `CAST(NEXT_DAY(DATE_ADD(d, 7 * -1), 'MO') AS STRING)`.
 - **F8** XLOOKUP(k, t[a], t[b]), VLOOKUP(k, t, n, FALSE), INDEX(t[b], MATCH(k, t[a], 0)):
   `LEFT JOIN t ON k = t.a`, then t.b. XLOOKUP("rate", Parameters[name], Parameters[value]):
-  its value, written into the Hive, and said in the map: change it in Parameters and the
-  table won't follow. A summary's groups, written in (file 15): said in the map too.
+  its value, written into the Hive and said in the map: changed in Parameters, the table
+  won't follow.
 - **F9** SUMIFS(t[v], t[a], [@a], t[s], "x") over its own Table: `SUM(CASE WHEN s = 'x' THEN
   v END) OVER (PARTITION BY a)`. Over another Table: LEFT JOIN `(SELECT a, SUM(v) AS total
   FROM t WHERE s = 'x' GROUP BY a)`; several grouped on t's a: one join, each `SUM(CASE WHEN
-  s = 'x' THEN v END)`, as Hive reads t again for each join. Either way COALESCE(.., 0), as
-  Excel gives 0 where nothing matches. COUNTIFS: COUNT(*), MAXIFS: MAX, MINIFS: MIN, each
-  with COALESCE too; AVERAGEIFS: AVG, left NULL. SUMIF and AVERAGEIF(t[a], [@a], t[v]),
-  COUNTIF(t[a], [@a]): the -IFS form, one match.
+  s = 'x' THEN v END)`. Either way COALESCE(.., 0), as Excel gives 0 where nothing matches.
+  COUNTIFS: COUNT(*), MAXIFS: MAX, MINIFS: MIN, each with COALESCE too; AVERAGEIFS: AVG,
+  left NULL. SUMIF and AVERAGEIF(t[a], [@a], t[v]), COUNTIF(t[a], [@a]): the -IFS form, one
+  match.
 - **F10** RANK.EQ(x, t[x]) or RANK: `RANK() OVER (ORDER BY x DESC)`; with 1 as a third
   argument, ASC.
 
@@ -106,7 +103,7 @@ PivotTable, 20.
 
 - **M1** A blank cell: Excel reads it as 0 or "", Hive as NULL. Where the sample has a blank
   in a column a formula reads, COALESCE(x, 0) or COALESCE(x, ''), mark "blank". Inside an
-  -IF(S) form or ISBLANK, the column as it is: they skip a blank, as SUM and AVG skip NULL.
+  -IF(S) form or ISBLANK, the column as it is: they skip a blank.
 - **M2** VLOOKUP or MATCH with TRUE or 1: the exact match; mark "approximate".
 - **M3** A date held as text, such as 20260911, that a formula makes or reads as a date
   (DATE(LEFT(..), MID(..), RIGHT(..)), YEAR, DATEDIF, a date plus days, TEXT):
@@ -127,11 +124,10 @@ PivotTable, 20.
 
 ## Worked patterns
 
-### W1: a formula column typed over in one row
+### W1: a formula typed over in one row
 
 Table job_runs (run_id, job_id, duration_mins) adds hours `=[@duration_mins]/60`, typed over
-as 9 where run_id is 103; Keys: job_runs, run_id. Map: Sources job_runs. Finals job_runs
-(run_id, job_id, duration_mins, hours). Typed over: hours where run_id is 103.
+as 9 where run_id is 103; Keys: job_runs, run_id.
 
 ```sql
 SELECT run_id, job_id, duration_mins,
@@ -139,10 +135,19 @@ SELECT run_id, job_id, duration_mins,
 FROM <database>.job_runs
 ```
 
+## Convertible Hive
+
+Unless the user says "plain Hive", write Hive that convert takes without a guess:
+- Alias each column in each Staging table and the final SELECT, or it is named `_c0`.
+- The final SELECT is the target's columns in order, or the write is refused.
+- No `SELECT *` from a Staging table, or convert guesses its columns.
+- Each Staging table written once, before it's read, or the read is refused.
+Self-check: Every column has a name; the final SELECT is the target's columns in order.
+
 ## Self-check
 
 - [ ] **C1** Each formula column is in its final's SELECT, or `NULL AS` its header.
-- [ ] **C2** Each value typed over a formula is a CASE matched on its Keys row's columns.
+- [ ] **C2** Each value typed over a formula is a CASE on its Keys row; a text date is
+  converted only inside a formula that reads it as a date.
 - [ ] **C3** Each COALESCE this file asks for is there, and each mark is named.
-- [ ] **C4** A text date is converted only inside a formula that reads it as a date.
-- [ ] **C5** No AND(, OR( or NOT( is left: `a AND b`, `(a OR b)`, `NOT x`.
+- [ ] **C4** No AND(, OR( or NOT( is left.

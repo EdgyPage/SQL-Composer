@@ -219,7 +219,7 @@ def test_a_round_may_name_its_tasks_across_objectives() -> None:
     given = argparse.Namespace(split="all", objective=None, tasks="T73,T77,T83")
     assert copilot_eval.PIPELINE.chosen(given) == ["T73", "T77", "T83"]
     assert copilot_eval.PIPELINE.proxy_groups("C", ["T73", "T77", "T83"]) == {
-        "c10": ["T73"], "c03": ["T77"], "c09": ["T83"]}
+        "c13": ["T73"], "c03": ["T77"], "c09": ["T83"]}
 
 
 # --- The report ----------------------------------------------------------------------------

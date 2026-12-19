@@ -3,9 +3,8 @@
 **Find the request in Patterns, copy the cells it names, filled in with the user's names,
 then tick the Self-check. Add no step or call the user didn't ask for.**
 
-Objective: take the user through converting Hive into Saved tables in their Dev Database
-with sqlglot Composer 8.11.
-Load this file when the user asks to turn Hive into tables.
+Objective: convert the user's Hive into Saved tables in their Dev Database.
+Load this file when the user asks to turn Hive into tables, or for Hive to convert.
 
 ## Patterns: when the user says X, do Y
 
@@ -28,16 +27,15 @@ Load this file when the user asks to turn Hive into tables.
 | P15 | a script ending in a SELECT | "keep", "original", "partition", "write" | R13 |
 | P16 | "keep each key's highest version_n" | `"write": "newest_version"` | R14 |
 | P17 | "skip the decisions", "compare it now" | A12's line; the skipped steps' cells first | A12 |
+| P18 | "write the Hive I'll convert" | Convertible Hive | R15 |
 
 ## Terms
 
-- **Workflow**: ordered steps to one end goal, each a cell of its notebook,
-  admin/workflows/<name>/<name>.ipynb. Its **names cell** holds its inputs in capitals.
+- **Workflow**: ordered steps to one end goal, each a cell of its notebook. Its **names cell** holds its inputs in capitals.
 - **Decision**: one thing about one table only the user decides, such as its Key, in the
   **decisions cell**, DECISIONS.
-- **Saved table**: a table the user's code writes; its **Table reference** is the file of
-  its columns, partitions, Key and location.
-- **DEV**: the Dev Database, in admin/databases.py; **query**, **execute**: the user's
+- **Saved table**: a table the user's code writes; its **Table reference** describes it.
+- **DEV**: the Dev Database; **query**, **execute**: the user's
   warehouse calls.
 
 ## Rules
@@ -49,16 +47,14 @@ Load this file when the user asks to turn Hive into tables.
 - **R4** DATABASE: that of a table the Hive names without one; else `"default"`.
 - **R5** `RENAME = {}`: each dev copy keeps convert's name, `<table>_<its database>` in
   DEV. Another name only if asked (P6), by the full name, no database on the right.
-- **R6** STAGING: a staging table is one a statement makes and a later one reads, by its
-  name in the Hive. Folded, its query goes in each reader; kept, a Saved table. Not
+- **R6** STAGING: a staging table is one a statement makes and a later one reads. Folded, its query goes in each reader; kept, a Saved table. Not
   named, `STAGING = {}`.
 - **R7** `EACH_SCRIPT_ITS_OWN_BATCH = True` makes each file its own batch.
-- **R8** DECISIONS holds each answer by the table's name as `project.check()` writes, as
-  `{"mart_dev.weekly": {"key": ["job_id"]}}` or W2. Write each answer given; name each other:
+- **R8** DECISIONS holds each answer by the table's name as `project.check()` writes, as W2. Write each answer given; name each other:
   a Decision is the user's. None open: `DECISIONS = {}`.
 - **R9** A Script tag, `<PARM="NAME"/>`, is a Decision under "tags", answered with the
   user's value: a bare one with its own quotes, `"'2026-10-31'"`, one inside quotes with
-  none, `"failed"`. Never leave it open for the old scheduler. No value given: ask.
+  none, `"failed"`. No value given: ask.
 - **R10** A proposed Key accepted (P11), after the batch finishes:
   `project.write_decisions(DECISIONS, tables=project.batch_tables(NAME))`.
 - **R11** `PARTITIONS = []` unless the user names a Partition for step 6. Once in
@@ -71,6 +67,8 @@ Load this file when the user asks to turn Hive into tables.
 - **R14** A History table's `"write"`, only as the user says: `"append"`,
   `"replace_partition"`, `"new_rows"` (rows it lacks), or `"newest_version"` with
   `"version": "version_n"`, its Version column (each Key's highest kept); staging, view fold.
+- **R15** Hive for convert: alias every column; the final SELECT is the target's columns
+  in order; no `SELECT *` from a staging table; each written once, before it's read.
 - **A12** Before a step this file lacks (raw Hive an admin call does, a file deleted, a
   step skipped), write "Off the Workflow: <what>, because <no step / Toolbox refuses>. The
   supported way: <call or file>, or: there is none." Then, before any code, list every step
