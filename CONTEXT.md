@@ -211,6 +211,13 @@ is read where it is, never copied, and only Hive given as text, or a workbook's 
 is kept there.
 _Avoid_: job, bundle, script set
 
+**Convertible Hive**:
+Hive written to be converted: a Conversion takes it without a guess. Every column it outputs,
+in each Staging table and in the final SELECT, has a name of its own, and a write selects its
+table's columns in their order. Copilot writes Convertible Hive unless the user asks for
+"plain Hive", and a Metric request asks the user's chatbot for it.
+_Avoid_: composer Hive, Toolbox-ready Hive
+
 **Conversion folder**:
 A batch's index, in the convert Workflow's folder: where each script is (Hive given as text,
 and each workbook final's Hive, kept in its scripts/), their order, what each statement became and the tables that came from

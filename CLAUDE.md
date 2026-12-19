@@ -91,7 +91,14 @@ change_a_saved_table Workflow taking any change; a fresh start, removing a table
 Conversion with what it made; nothing left behind by a refused Project action; and
 state-based History tables: a Self-read never a loop, a table written, read and written again,
 and the Newest-version write) is charted through `.scratch/toolbox-8-11/map.md`; read its
-Notes and its Settled rounds before working one of its tickets. The
+Notes and its Settled rounds before working one of its tickets. Toolbox 8.12 (Copilot steered
+to Convertible Hive, to change only what's asked, briefly, keeping what worked; convert that
+stops before it overwrites, answered file by file in `OVERWRITE`; and a column with no name a
+Decision) is charted through `.scratch/toolbox-8-12/map.md`; read its Notes before working
+one of its tickets. Build and CI (dev-only, no version: tickets built by phases, each a fresh
+builder; a CI history; two shards per push job; and a nightly run from main
+that checks out dev) is charted through `.scratch/build-and-ci/map.md`, built before 8.12;
+read its Notes before working one of its tickets. The
 evaluation system (dev-only, no version: the testing pipelines on
 one module, `tools/eval_runs.py`, rounds run by script, a local token ledger and cost report,
 sources tied to doc ids, records kept out of git in `.eval-local/`, and the history scrubbed of
