@@ -49,7 +49,9 @@ outside them, each noted in one line under the ticket's `## Comments`:
 Anything else outside Files you leave undone, and list it in your reply's `outsideFiles`: the
 Workflow brings it to the maintainer. A fixer left with a failure that only such an edit would
 fix says it is blocked; the Workflow then stops fixing that ticket instead of starting
-another fixer.
+another fixer. A snapshot error ("The Toolbox showed what tests/snapshot/known.txt doesn't
+know") from the ticket's own new Hive or message text is not such a failure: the whole-suite
+phase writes it. Name it in your summary and don't say you are blocked.
 
 **The hooks.** The repo's hooks (`.claude/settings.json`) refuse some edits and commands: a
 file holding a local path, network code, an edit while `main` is checked out, a push past the
