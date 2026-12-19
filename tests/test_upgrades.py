@@ -311,8 +311,8 @@ def test_a_7_1_project_is_upgraded_and_told_what_it_lacked(started: Path) -> Non
                         "admin/upgrade_8.0.md, admin/upgrade_8.1.md, admin/upgrade_8.2.md, "
                         "admin/upgrade_8.3.md, admin/upgrade_8.4.md, admin/upgrade_8.5.md, "
                         "admin/upgrade_8.6.md, admin/upgrade_8.7.md, admin/upgrade_8.8.md, "
-                        "admin/upgrade_8.9.md, admin/upgrade_8.10.md, admin/upgrade_8.11.md and "
-                        f"admin/upgrade_{VERSION}.md.")
+                        "admin/upgrade_8.9.md, admin/upgrade_8.10.md, "
+                        f"admin/upgrade_8.11.md and admin/upgrade_{VERSION}.md.")
     assert upgrades.project_version(started) == VERSION
     assert (started / "admin" / "workflows" / "upgrade" / "upgrade.ipynb").is_file()
     checklist = (started / "admin" / "upgrade_7.2.md").read_text(encoding="utf-8")
