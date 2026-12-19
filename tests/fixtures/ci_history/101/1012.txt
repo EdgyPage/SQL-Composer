@@ -1,0 +1,2 @@
+sqlglot Composer (sqlglot 30.34.0)	Run python -m pytest	2026-12-01T09:08:50.0000000Z FAILED tests/test_joins.py::test_one - AssertionError
+sqlglot Composer (sqlglot 30.34.0)	Run python -m pytest	2026-12-01T09:08:50.0000000Z 2 failed, 10874 passed, 4 skipped in 430.00s (0:07:10)

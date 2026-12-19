@@ -1,0 +1,1 @@
+sqlglot Composer (sqlglot 30.23.0)	Run python -m pytest	2026-12-01T09:08:20.0000000Z 10876 passed, 4 skipped in 418.96s (0:06:58)

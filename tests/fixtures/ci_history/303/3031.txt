@@ -1,0 +1,2 @@
+nightly (sqlglot 30.19.0)	Run python -m pytest --cov	2026-12-03T03:11:00.0000000Z TOTAL                     15120    310   4830    220  95.12%
+nightly (sqlglot 30.19.0)	Run python -m pytest --cov	2026-12-03T03:11:00.0000000Z 10880 passed in 690.00s (0:11:30)

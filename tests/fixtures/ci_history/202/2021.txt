@@ -1,0 +1,4 @@
+sqlglot Composer (sqlglot 30.23.0, shard 1)	Run python -m pytest	2026-12-02T09:04:50.0000000Z 300.00s call     tests/test_joins.py::test_one
+sqlglot Composer (sqlglot 30.23.0, shard 1)	Run python -m pytest	2026-12-02T09:04:50.0000000Z 100.00s setup    tests/test_keys.py::test_two
+sqlglot Composer (sqlglot 30.23.0, shard 1)	Run python -m pytest	2026-12-02T09:04:50.0000000Z 250.00s call     tests/test_keys.py::test_two
+sqlglot Composer (sqlglot 30.23.0, shard 1)	Run python -m pytest	2026-12-02T09:04:50.0000000Z 5000 passed in 290.00s (0:04:50)
