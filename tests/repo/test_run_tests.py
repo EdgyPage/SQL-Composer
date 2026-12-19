@@ -3,7 +3,12 @@ test files into shards, each file whole to one shard and balanced by `tests/file
 which `measure` rewrites from a `--durations=0` log; each of `dev.yml`'s jobs runs one shard.
 
 The whole suite is every `test_*.py` file under `tests/`, as pytest's default `python_files`
-finds them (no conftest ignores any); ticket 06 widens this to the nightly run's tests.
+finds them (no conftest ignores any).
+
+Every test runs somewhere (ticket 06): the push jobs, `dev.yml`, and the nightly jobs,
+`nightly.yml`, together run every shard of the plan, and every sqlglot version the Toolbox
+supports at its ends: engine.py's `_LOWEST` (the floor), the pin requirements.txt installs,
+`_NEWEST_TESTED`, and the newest release below 31 (`_BELOW`).
 """
 
 from __future__ import annotations
@@ -16,9 +21,11 @@ import pytest
 
 import ci_history
 import run_tests
+from sqlglot_composer import engine
 
 ROOT = Path(__file__).resolve().parents[2]
 DEV_YML = ROOT / ".github" / "workflows" / "dev.yml"
+NIGHTLY_YML = ROOT / ".github" / "workflows" / "nightly.yml"
 # A shard's line of `run_tests.py plan`: "Shard 1: ... 4.8 minutes".
 SHARD_LINE = re.compile(r"^shard (\d+)\b.*?(\d+(?:\.\d+)?) minutes",
                         re.IGNORECASE | re.MULTILINE)
@@ -147,3 +154,193 @@ def test_dev_yml_header_says_the_jobs_run_in_shards() -> None:
     header = DEV_YML.read_text(encoding="utf-8").split("\nname:")[0]
     assert "shard" in header
     assert "run_tests.py" in header
+
+
+# --- Every test runs somewhere (ticket 06) -------------------------------------------------
+
+def dotted(version: tuple[int, ...]) -> str:
+    """A version tuple as pip writes it, such as "30.19.0"."""
+    return ".".join(str(part) for part in version)
+
+
+# A workflow's job: its line at two spaces' indent, and every line under it.
+JOB = re.compile(r"^  (?P<name>\S[^:\n]*):\n(?P<body>(?:(?:   .*)?\n)*)", re.MULTILINE)
+# A matrix's list, such as `shard: [1, 2]`.
+MATRIX_LIST = r"^\s+{key}: \[(?P<values>[^\]]*)\]"
+# The sqlglot a job installs over requirements-dev.txt's, as pip names it: "30.19.0", "<31", or
+# its matrix's.
+INSTALLS = re.compile(r'pip install "sqlglot(?:==)?(?P<version>[^"]+)"')
+# The shards a job runs: `--shard ${{ matrix.shard }}/2`.
+SHARDS = re.compile(r"--shard \$\{\{ matrix\.shard \}\}/(?P<count>\d+)")
+
+
+def parsed(version: str) -> tuple[int, ...]:
+    """A version pip names, such as "30.19.0", as a tuple to compare."""
+    return tuple(int(part) for part in version.split("."))
+
+
+def without_job(workflow: str, job: str) -> str:
+    """`workflow` with its job `job` taken out: the job's line and every line under it."""
+    return JOB.sub(lambda found: "" if found["name"] == job else found[0], workflow)
+
+
+def pinned_sqlglot() -> str:
+    """The sqlglot requirements.txt pins, such as "30.34.0"."""
+    requirements = (ROOT / "requirements.txt").read_text(encoding="utf-8")
+    pin = re.search(r"^sqlglot==(?P<version>\S+)$", requirements, re.MULTILINE)
+    assert pin, "requirements.txt pins no sqlglot"
+    return pin["version"]
+
+
+def supported_ends() -> list[str]:
+    """The sqlglot versions the jobs must install, as pip names them: the floor, the pin,
+    the newest tested and the newest release below 31."""
+    return [dotted(engine._LOWEST), pinned_sqlglot(), dotted(engine._NEWEST_TESTED),
+            f"<{engine._BELOW[0]}"]
+
+
+def matrix_values(job: str, key: str) -> list[str]:
+    """The values of `key` in `job`'s matrix, unquoted; none if its matrix has no `key`."""
+    found = re.search(MATRIX_LIST.format(key=key), job, re.MULTILINE)
+    if not found:
+        return []
+    return [value.strip().strip("\"'") for value in found["values"].split(",") if value.strip()]
+
+
+def job_runs(workflow: str) -> set[tuple[str, int, int]]:
+    """Each (sqlglot, shard, shards) `workflow`'s jobs run. A job that installs no sqlglot of
+    its own runs the pin; a job that runs no shard runs nothing."""
+    runs: set[tuple[str, int, int]] = set()
+    for found in JOB.finditer(workflow):
+        job = found["body"]
+        shards = SHARDS.search(job)
+        if not shards:
+            continue
+        assert "exclude:" not in job, f"job {found['name']}: a matrix exclude isn't read here"
+        shard_count = int(shards["count"])
+        installs = INSTALLS.search(job)
+        if not installs:
+            versions = [pinned_sqlglot()]
+        elif "matrix.sqlglot" in installs["version"]:
+            versions = matrix_values(job, "sqlglot")
+        else:
+            versions = [installs["version"]]
+        for version in versions:
+            for shard in matrix_values(job, "shard"):
+                runs.add((version, int(shard), shard_count))
+    return runs
+
+
+def all_runs(workflows: list[str]) -> set[tuple[str, int, int]]:
+    """Each (sqlglot, shard, shards) any of `workflows`' jobs run."""
+    return set().union(*(job_runs(workflow) for workflow in workflows))
+
+
+def unrun_ends(workflows: list[str]) -> list[str]:
+    """The supported ends no job of `workflows` installs, in `supported_ends` order."""
+    installed = {version for version, _, _ in all_runs(workflows)}
+    return [end for end in supported_ends() if end not in installed]
+
+
+def unrun_files(workflows: list[str]) -> list[str]:
+    """The test files no job of `workflows` runs in its shard, sorted."""
+    planned = {(shard, shards) for _, shard, shards in all_runs(workflows)}
+    ran = set().union(*(run_tests.shard_files(shard, shards) for shard, shards in planned))
+    return sorted(set(run_tests.suite_files()) - ran)
+
+
+HAND_MADE = """name: hand-made
+
+jobs:
+  versions:
+    runs-on: ubuntu-latest
+    strategy:
+      matrix:
+        sqlglot: ["30.19.0", "30.34.0"]
+        shard: [1, 2]
+    steps:
+      - run: pip install -r requirements-dev.txt
+      - run: pip install "sqlglot==${{ matrix.sqlglot }}"
+      - run: python tools/run_tests.py push --shard ${{ matrix.shard }}/2 --durations=0
+
+  newest:
+    runs-on: ubuntu-latest
+    strategy:
+      matrix:
+        shard: [2]
+    steps:
+      - run: pip install -r requirements-dev.txt
+      - run: pip install "sqlglot<31"
+      - run: python tools/run_tests.py push --shard ${{ matrix.shard }}/2 --durations=0
+"""
+
+AT_THE_PIN = """name: at-the-pin
+
+jobs:
+  pin:
+    runs-on: ubuntu-latest
+    strategy:
+      matrix:
+        shard: [1]
+    steps:
+      - run: pip install -r requirements-dev.txt
+      - run: python tools/run_tests.py push --shard ${{ matrix.shard }}/2 --durations=0
+"""
+
+
+def test_the_supported_ends_run_from_the_floor_through_the_pin_to_below_31() -> None:
+    floor, pin, newest_tested, below = supported_ends()
+    assert floor == "30.19.0"
+    assert below == "<31"
+    assert parsed(floor) <= parsed(pin) <= parsed(newest_tested) < (31,)
+
+
+def test_a_job_runs_each_sqlglot_and_shard_its_matrix_and_installs_name() -> None:
+    assert job_runs(HAND_MADE) == {("30.19.0", 1, 2), ("30.19.0", 2, 2), ("30.34.0", 1, 2),
+                                   ("30.34.0", 2, 2), ("<31", 2, 2)}
+
+
+def test_a_job_that_installs_no_sqlglot_of_its_own_runs_the_pin() -> None:
+    assert job_runs(AT_THE_PIN) == {(pinned_sqlglot(), 1, 2)}
+
+
+def test_push_and_nightly_together_leave_no_test_and_no_supported_end_unrun() -> None:
+    workflows = [DEV_YML.read_text(encoding="utf-8"), NIGHTLY_YML.read_text(encoding="utf-8")]
+    assert unrun_ends(workflows) == []
+    assert unrun_files(workflows) == []
+
+
+def test_a_nightly_without_its_bottom_job_leaves_the_floor_unrun() -> None:
+    nightly = without_job(NIGHTLY_YML.read_text(encoding="utf-8"), "bottom")
+    dev = DEV_YML.read_text(encoding="utf-8")
+    assert unrun_ends([dev, nightly]) == [dotted(engine._LOWEST)]
+
+
+def test_a_nightly_without_its_newest_job_leaves_below_31_unrun() -> None:
+    nightly = without_job(NIGHTLY_YML.read_text(encoding="utf-8"), "newest")
+    dev = DEV_YML.read_text(encoding="utf-8")
+    assert unrun_ends([dev, nightly]) == [f"<{engine._BELOW[0]}"]
+
+
+def test_a_dev_yml_without_the_newest_tested_leaves_it_unrun() -> None:
+    newest = dotted(engine._NEWEST_TESTED)
+    dev = DEV_YML.read_text(encoding="utf-8").replace(f', "{newest}"]', "]")
+    assert unrun_ends([dev, NIGHTLY_YML.read_text(encoding="utf-8")]) == [newest]
+
+
+def test_a_dev_yml_alone_leaves_the_nightlys_ends_unrun() -> None:
+    assert unrun_ends([DEV_YML.read_text(encoding="utf-8")]) == [dotted(engine._LOWEST),
+                                                            f"<{engine._BELOW[0]}"]
+
+
+def test_workflows_that_run_only_shard_1_leave_shard_2s_files_unrun() -> None:
+    workflows = [path.read_text(encoding="utf-8").replace("shard: [1, 2]", "shard: [1]")
+                 for path in (DEV_YML, NIGHTLY_YML)]
+    assert unrun_files(workflows) == sorted(run_tests.shard_files(2, 2))
+
+
+def test_a_job_planning_three_shards_of_two_leaves_the_third_shards_files_unrun() -> None:
+    workflows = [path.read_text(encoding="utf-8").replace("${{ matrix.shard }}/2",
+                                                          "${{ matrix.shard }}/3")
+                 for path in (DEV_YML, NIGHTLY_YML)]
+    assert unrun_files(workflows) == sorted(run_tests.shard_files(3, 3))
