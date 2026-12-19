@@ -12,6 +12,30 @@ Create and read files under `.scratch/` instead.
 - Triage state is a `Status:` line near the top of each issue file (see `triage-labels.md`)
 - Comments append to the bottom of the file under a `## Comments` heading
 
+## A ticket's sections
+
+From Build and CI on (`.scratch/build-and-ci/map.md`, Q7), a ticket's sections come in this
+order, each a `## ` heading:
+
+1. **Question**: what the ticket is for.
+2. **Settled**: what the user settled, often pointing at the map's Qs.
+3. **Done when**: what must hold for it to resolve.
+4. **Files**: each file the ticket may edit, one per line, with what changes in it, as
+   `` - `path`: what changes ``. A builder edits nothing else but the routine outside edits
+   `.claude/agents/builder.md` lists, each noted in one line under Comments; anything else it
+   leaves undone and reports in its `outsideFiles`.
+5. **Comments**: notes a phase leaves for a later phase, or for a later ticket, appended at
+   the bottom, never rewritten.
+6. **Answer**: added when the ticket resolves.
+
+A builder reads a ticket by section, not whole: it finds the headings with `grep -n "^## "`
+and reads only the sections its phase needs, so the phased build
+(`.claude/workflows/phased-build.js`) keeps each phase's context small.
+
+Each map has a **Who owns which file** table: each file its tickets edit, and the one ticket
+that owns it. Tickets that run side by side share no file; a file two tickets need goes to
+one of them, or the second waits on the first with `Blocked by:`.
+
 ## When a skill says "publish to the issue tracker"
 
 Create a new file under `.scratch/<effort-slug>/` (creating the directory if needed).
