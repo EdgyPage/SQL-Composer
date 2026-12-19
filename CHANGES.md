@@ -42,6 +42,13 @@ for plain Hive.
   columns in the table's own order, so convert takes it without a guess. Ask Copilot for
   "plain Hive" for Hive with no such rules. A
   Metric request, Copilot file 19, asks your chatbot for Convertible Hive too.
+- **Copilot changes only what you ask, briefly, and keeps what worked.** Every Copilot file
+  but 00 says so: it gives back each cell or script it touched whole, renames or reorders
+  nothing else, follows the file's Output with at most three sentences besides the steps, and
+  on a refusal or a correction changes only what you named.
+- **Fixed: Hive's INITCAP converts.** A script with `INITCAP(x)`, such as the Hive Copilot
+  writes for Excel's PROPER or Power Query's Text.Proper, was refused by convert; it now
+  converts to `hive_function("initcap", x)`.
 
 ## 8.11
 

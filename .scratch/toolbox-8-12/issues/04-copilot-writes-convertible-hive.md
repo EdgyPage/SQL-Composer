@@ -1,7 +1,7 @@
 # Copilot writes Convertible Hive
 
 Type: task
-Status: open
+Status: resolved
 Blocked by: 03
 Size: M
 User-facing: yes
@@ -174,3 +174,7 @@ The coordinator's rounds (2026-12-19, haiku, records in `.eval-local/`):
   run at 30.34.0 with `SNAPSHOT_WRITE=1`, every test passing. Status stays open until the
   coordinator's evaluation rounds pass (Done when 1). No `CHANGES.md` line: it has no 8.12
   section yet.
+- The coordinator, 2026-12-19: 04's rounds ran with 05's, as the files they load are the same
+  (05's Comments, "The rounds"): Copilot 95% of 88 against 97% (T20, T27, T64, T81, none failing
+  twice), Excel 61 of 62 dev, Metric 15 of 15. Every convertible check passed: no task's Hive
+  was refused by convert. Resolved with 05's merge.
