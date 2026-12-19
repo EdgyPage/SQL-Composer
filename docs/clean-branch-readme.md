@@ -228,9 +228,11 @@ missing or made by hand. Each line below names a path, what makes it, and what y
     you want your team's own shape.
   - admin/removed/, what you archive: made by `project.remove_table(...)`,
     `project.remove_reference(...)`, `project.remove_block(...)`,
-    `project.remove_scheduled_run(...)` and `project.remove_conversion(...)`, and by `project.upgrade()` and
-    `project.convert(..., overwrite=True)`, which keep each file as it was before they change
-    it; you fill in nothing.
+    `project.remove_scheduled_run(...)` and `project.remove_conversion(...)`, by
+    `project.upgrade()`, which keeps each file as it was before it changes it, and by
+    `project.convert(...)` run again, for each file you answered `"overwrite"` in its
+    `OVERWRITE`, and for the batch.md and copy of your scripts (scripts/) it keeps in the
+    batch's folder, while still as it wrote them; you fill in nothing.
 - **In references/:**
   - `references/<db>__<table>.py`, a Table reference per table: made by
     `project.add_references([...], query=query)` for a table in the warehouse, or by
@@ -924,6 +926,12 @@ project.convert("ops_reports", files=["daily.hql", "weekly.hql"], query=query)
      "partition" is a Decision left open: leave them out to keep the table, with no Original
      and no Partition. How-to "Convert someone else's Hive" shows a Final query, and why to
      partition its table.
+   - If a column has no name of its own, such as `SUM(r.duration_mins)` with no `AS`, Hive
+     names it `_c0`, `_c1` and so on by its place in its SELECT, and convert proposes a name,
+     such as `sum_duration_mins`, under `"columns"`: answer a name of your own,
+     `{"columns": {"_c1": "total_mins"}}`, or `"proposed"` to keep the one proposed. The name
+     is written everywhere convert wrote the column, and the compare still pairs it with the
+     original's `_c1`.
    - If an answer was wrong, answer it again and run "Run the rest" again: it writes the
      answers in, writes each table, and compares each. Each table is made and seeded already,
      so those steps stay done.
@@ -975,6 +983,19 @@ What convert does with a script that writes a table again, by the rules below:
   its staging table again for the next run, its logic is the write the tables reading it
   saw. Each write after that one is there only for the next run, which reads what it leaves:
   `batch.md` and the table's checklist note it, with its Hive.
+- If you run convert again on a batch, such as after mending a script, it stops before it
+  writes over any file that holds other contents than it would write, a Table notebook you
+  edited among them: it
+  writes nothing, lists every such file at once, and ends with an `OVERWRITE = {...}` to
+  paste over `OVERWRITE = {}` in the names cell, each file `"overwrite"`. `"overwrite"` moves
+  the old file to `admin/removed/`, then writes the new one; `"keep"` leaves the file as it
+  is. Change `"overwrite"` to `"keep"` for each file you edited and want to keep, save the
+  notebook, and run "Run up to your Decisions" again. `"all_files": "overwrite"`, or
+  `"keep"`, answers every file no other line names. It never asks about the batch.md and
+  copy of your scripts (scripts/) it keeps in the batch's folder, while still as it last
+  wrote them, which it moves to `admin/removed/` and
+  writes again, nor about the Table reference of a table the scripts only read, which it
+  keeps.
 - If you give a batch up, `project.remove_conversion(NAME)`, in `admin/remove.ipynb`, archives
   it with every Table folder and Table reference it made, for a fresh start, and prints the
   `admin.drop_table` Hive of each table it created in your Dev Database.
@@ -2090,8 +2111,8 @@ Goal: the new Toolbox copied in, and your Project carried to its version.
      It writes the text of `admin/check_project.ipynb` again, saying what `project.check()`
      now names. The comment above each History table's `WRITE` line now names
      `"newest_version"`, an answer it can take; your `WRITE` line is kept. A batch finished
-     before 8.11 may hold fresh copies in a folder named fresh, which convert wrote beside
-     each file of its you had changed, for you to compare; nothing reads them, and the
+     before 8.11 may hold a folder named fresh, the copies convert wrote beside each file of
+     its you had changed, for you to compare; nothing reads them, and the
      Upgrade moves them to `admin/removed/`. It sends nothing, and records the Lineage state.
    - If a mark in `admin/databases.py` asks for your Dev and Prod Databases' settings, fill in
      each `"database"` and `"location_root"` in place of its `<...>`, such as

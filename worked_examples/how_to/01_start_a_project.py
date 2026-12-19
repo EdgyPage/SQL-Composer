@@ -178,13 +178,15 @@ it, and what you fill in:
   `project.remove_scheduled_run(...)` move a file or folder here rather than delete it, as
   does `project.remove_conversion(...)` with a Conversion folder;
   `project.upgrade()` keeps here each file as it was before it changed it, and
-  `project.convert(..., overwrite=True)` each file it writes over.
+  `project.convert(...)`, run again, each file you answer `"overwrite"` in OVERWRITE, a
+  setting in the convert notebook's names cell, as
+  [Convert someone else's Hive](#convert_someone_elses_hive) shows.
 
 `references/`, `building_blocks/`, `tables/` and `scheduled_runs/` are empty for now. Each Project action
 writes over nothing of yours: most refuse a file or folder that is already there, and convert,
-run again, writes a fresh copy of a file you changed into its batch's folder. Each logs what it
-did in the Admin log. `Path`, from Python's own `pathlib`, reads a file; the log's first entry
-is the one after its heading:
+run again, stops before it writes over any file and asks you, file by file, in that OVERWRITE.
+Each logs what it did in the Admin log. `Path`, from Python's own `pathlib`, reads a file; the
+log's first entry is the one after its heading:
 
 >>> from pathlib import Path
 >>> print(Path("admin/admin_log.md").read_text(encoding="utf-8").split("## ")[1])

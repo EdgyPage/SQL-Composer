@@ -151,11 +151,13 @@ not: its location, its Key, a column type the Toolbox could only guess, the valu
 tag stands for, the Partitions its Seed copies, the name proposed for a table made from a
 Formula workbook, the database table proposed for cells a PivotTable reads, each Pivot
 filter kept or its every slice kept instead, whether it is a Rebuilt table or a History table,
-how a History table's write adds its rows, or a `<...>` left to fill in. The user answers
-each in a Workflow's decisions cell, and a step writes each answer into the table's Table
-reference. An answer may be given once for every table of a batch, and a table's own answer
-overrides it; an answer may also be a Run value's function, called each time the table is
-written. A `<...>` is filled in by hand. A new Saved table's
+how a History table's write adds its rows, the name of a column the table's Hive gives
+no name (which Hive calls `_c0`, `_c1` and so on, by the column's place in the SELECT), or a
+`<...>` left to fill in.
+The user answers each in a Workflow's decisions cell, and a step writes each answer into the
+table's Table reference. An answer may be given once for every table of a batch, and a
+table's own answer overrides it; an answer may also be a Run value's function, called each
+time the table is written. A `<...>` is filled in by hand. A new Saved table's
 `<COLUMNS>` is the one a step writes, from its logic. A Workflow's step that waits on Decisions
 is done once each is made. A Decision is never ticked by hand: the files say whether it is made.
 _Avoid_: box, checklist item, TODO
