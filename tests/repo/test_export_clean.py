@@ -170,6 +170,11 @@ def copied_files(folder: str) -> list[str]:
                   if path.is_file() and "__pycache__" not in path.parts)
 
 
+# The nightly run, which checks out dev from main, as GitHub runs a schedule only from the
+# default branch (Build and CI, ticket 05).
+NIGHTLY = export_clean.NIGHTLY
+
+
 def exported_files() -> list[str]:
     """Every file `main` holds, sorted: the README, the change notes, the license,
     requirements.txt, the Toolbox's files, the pages and the lineage pages they link, and the
@@ -178,8 +183,8 @@ def exported_files() -> list[str]:
                for path in (ROOT / folder).iterdir() if path.name != "__pycache__"]
     copies = [f"{folder}/{relative}" for folder in COPIED for relative in copied_files(folder)]
     pages = [f"docs/{page}" for page in PAGES]
-    return sorted([".github/README.md", "CHANGES.md", "LICENSE", "requirements.txt", *toolbox,
-                   *copies, *pages, *lineage_pages()])
+    return sorted([".github/README.md", NIGHTLY, "CHANGES.md", "LICENSE", "requirements.txt",
+                   *toolbox, *copies, *pages, *lineage_pages()])
 
 
 def test_the_clean_tree_holds_only_the_allowlist(clean: Path) -> None:
@@ -191,7 +196,7 @@ def test_the_clean_tree_holds_only_the_allowlist(clean: Path) -> None:
 def test_anything_outside_the_allowlist_is_named() -> None:
     paths = ["sqlglot_composer/tables.py", ".github/README.md", "LICENSE", "requirements.txt",
              "README.md", "sqlglot_composer/notes/x.py", "tools/export_clean.py",
-             ".github/workflows/dev.yml"]
+             ".github/workflows/dev.yml", NIGHTLY]
     assert export_clean.outside_allowlist(paths) == [
         "README.md", "sqlglot_composer/notes/x.py", "tools/export_clean.py",
         ".github/workflows/dev.yml",
@@ -380,7 +385,8 @@ def dev_copy(folder: Path) -> Path:
         shutil.copytree(ROOT / name, folder / name,
                         ignore=shutil.ignore_patterns("__pycache__"))
     shutil.copy(ROOT / export_clean.README_TEMPLATE, folder / export_clean.README_TEMPLATE)
-    for name in export_clean.ROOT_FILES:
+    for name in export_clean.AS_DEV_HOLDS:
+        (folder / name).parent.mkdir(parents=True, exist_ok=True)
         shutil.copy(ROOT / name, folder / name)
     shutil.copytree(ROOT / export_clean.HOW_TOS, folder / export_clean.HOW_TOS,
                     ignore=shutil.ignore_patterns("__pycache__"))
@@ -392,6 +398,12 @@ def test_main_holds_devs_root_files_word_for_word(clean: Path, name: str) -> Non
     # Unstamped: GitHub reads the license as is, and pip reads requirements.txt as is.
     assert ((clean / name).read_text(encoding="utf-8")
             == (ROOT / name).read_text(encoding="utf-8"))
+
+
+def test_main_holds_devs_nightly_workflow_word_for_word(clean: Path) -> None:
+    # GitHub reads it as is: unstamped, as dev holds it.
+    assert ((clean / NIGHTLY).read_text(encoding="utf-8")
+            == (ROOT / NIGHTLY).read_text(encoding="utf-8"))
 
 
 def test_main_holds_the_mit_no_attribution_license(clean: Path) -> None:

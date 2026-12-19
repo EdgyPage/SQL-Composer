@@ -7,7 +7,9 @@
 # `tools/run_tests.py push --shard I/2` runs shard I's test files, each file whole to one shard,
 # balanced by tests/file_seconds.json, and the two shards together run the whole suite. Its
 # --durations=0 lines are what `run_tests.py measure` and tools/ci_history.py read.
-# `main` has no CI: a workflow file there would sit outside its allowlist.
+# `main` runs no tests of its own: it holds one workflow, nightly.yml, which the export copies
+# from dev, as GitHub runs a schedule only from the default branch; it checks out dev each night
+# and runs the range's bottom, the newest sqlglot below 31, and coverage (Build and CI, ticket 05).
 # Each action is pinned to the commit its tag named on 2026-10-06, so a moved tag runs nothing
 # new, and the jobs may only read the repo.
 name: dev

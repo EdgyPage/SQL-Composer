@@ -26,8 +26,9 @@ It builds the Clean tree in a temporary folder, from what `dev` has committed:
   list of how-tos, from `worked_examples/how_to/`, and a cheat sheet: one line per public name,
   grouped by file, from each docstring's first line;
 - it copies `CHANGES.md`, what changed in each version, `LICENSE`, the MIT No Attribution
-  license, and `requirements.txt`, what the Toolbox needs beyond the standard library, as dev
-  holds them, with no stamp.
+  license, `requirements.txt`, what the Toolbox needs beyond the standard library, and
+  `.github/workflows/nightly.yml`, the nightly run, which GitHub runs only from main and which
+  checks out dev, as dev holds them, with no stamp.
 
 It then checks what it built:
 
@@ -42,8 +43,8 @@ It then checks what it built:
 - no file imports the Example database, which main doesn't hold;
 - the folder's `version.txt` names the Toolbox and its version;
 - the tree holds nothing outside its allowlist: the Toolbox's folder, flat, the pages and the
-  lineage pages they link, the Copilot files, `.github/README.md`, `CHANGES.md`, `LICENSE` and
-  `requirements.txt`.
+  lineage pages they link, the Copilot files, `.github/README.md`, `CHANGES.md`, `LICENSE`,
+  `requirements.txt` and `.github/workflows/nightly.yml`.
 
 Only then does it commit the tree to `main`, as one new commit on top of the old `main`. It
 never checks `main` out and never pushes: pushing `main` is your step.
@@ -81,13 +82,15 @@ ROOT = Path(__file__).resolve().parent.parent
 DRIFT_LIST = ".scratch/drift.md"
 README = ".github/README.md"
 README_TEMPLATE = "docs/clean-branch-readme.md"
-# The files main holds at its root, each dev's copy unchanged and unstamped: the change notes,
+# The files main holds as dev holds them, unchanged and unstamped: at its root the change notes,
 # the license, MIT No Attribution, which GitHub reads as is, and requirements.txt, which pip
-# does.
+# does; and the nightly run, which GitHub runs on a schedule only from main, the default branch,
+# and which checks out dev to test it (Build and CI, ticket 05).
 CHANGES = "CHANGES.md"
 LICENSE = "LICENSE"
 REQUIREMENTS = "requirements.txt"
-ROOT_FILES = (CHANGES, LICENSE, REQUIREMENTS)
+NIGHTLY = ".github/workflows/nightly.yml"
+AS_DEV_HOLDS = (CHANGES, LICENSE, REQUIREMENTS, NIGHTLY)
 VERSION_MARKER = "<!-- VERSION -->"
 CHEAT_SHEET_MARKER = "<!-- CHEAT SHEET -->"
 # The folder main holds a copy of, for the user to copy and edit, at the paths dev has it.
@@ -409,10 +412,11 @@ def files_in(folder: Path) -> list[str]:
 def outside_allowlist(paths: list[str]) -> list[str]:
     """The paths `main` may not hold: it holds the Toolbox's flat folder, the Templates inside
     it, the pages in docs/ and the Example projects' lineage pages beside them, the Copilot
-    files, the README, the change notes, the license and requirements.txt."""
+    files, the README, the change notes, the license, requirements.txt and the nightly
+    run."""
     def allowed(path: str) -> bool:
         parts = path.split("/")
-        return (path == README or path in ROOT_FILES
+        return (path == README or path in AS_DEV_HOLDS
                 or (len(parts) == 2 and parts[0] == toolbox_registry.FOLDER)
                 or (len(parts) == 2 and parts[0] == DOCS and parts[1] in toolbox_registry.PAGES)
                 or (len(parts) > 4 and parts[:2] == [DOCS, EXAMPLE_PROJECTS]
@@ -564,20 +568,21 @@ def build_folder(source: Path, into: Path, folder: str) -> dict[str, str]:
     return hashes
 
 
-def check_root_files(source: Path) -> None:
-    """Refuse a dev commit without each file main holds at its root."""
-    missing = [name for name in ROOT_FILES if not (source / name).is_file()]
+def check_as_dev_holds(source: Path) -> None:
+    """Refuse a dev commit without each file main holds as dev holds it."""
+    missing = [name for name in AS_DEV_HOLDS if not (source / name).is_file()]
     if missing:
         raise ExportRefused(f"main ships dev's {' and '.join(missing)}, but this commit "
                             "doesn't have it. Commit it on dev.")
 
 
-def copy_root_files(source: Path, into: Path) -> None:
-    """Copy each file main holds at its root as dev holds it, and read it as main would."""
-    for name in ROOT_FILES:
+def copy_as_dev_holds(source: Path, into: Path) -> None:
+    """Copy each file main holds as dev holds it, and read it as main would."""
+    for name in AS_DEV_HOLDS:
+        (into / name).parent.mkdir(parents=True, exist_ok=True)
         (into / name).write_text((source / name).read_text(encoding="utf-8"),
                                  encoding="utf-8", newline="\n")
-    check_offline(into, list(ROOT_FILES))
+    check_offline(into, list(AS_DEV_HOLDS))
 
 
 def build(source: Path, into: Path, when: datetime.datetime, commit: str) -> str:
@@ -597,7 +602,7 @@ def build(source: Path, into: Path, when: datetime.datetime, commit: str) -> str
             f"The export ships {' and '.join(COPIED)}, the pages in {DOCS_ON_DEV} and the "
             f"lineage pages of {EXAMPLE_PROJECTS}, and the README lists the how-tos, but this "
             f"commit doesn't have {', '.join(missing)}. Commit it on dev.")
-    check_root_files(source)
+    check_as_dev_holds(source)
     template = (source / README_TEMPLATE).read_text(encoding="utf-8")
     folder, product = toolbox_registry.FOLDER, toolbox_registry.PRODUCT
     version = toolbox_version_of(source, folder)
@@ -616,7 +621,7 @@ def build(source: Path, into: Path, when: datetime.datetime, commit: str) -> str
                     stamp_text(product, version, when), source),
         encoding="utf-8", newline="\n")
     check_offline(into, [README])
-    copy_root_files(source, into)
+    copy_as_dev_holds(source, into)
     check_local_paths(into)
     check_no_example_database(into)
     outside = outside_allowlist(files_in(into))
@@ -671,7 +676,7 @@ def store_tree(repo: Path, into: Path, index: Path) -> str:
 def committed_files(repo: Path, commit: str, into: Path) -> Path:
     """Write what `commit` holds of the Toolbox's folder, the Copilot files, the pages, the
     Example projects, whose lineage pages ship, the how-tos, the README template, the change
-    notes, the license and requirements.txt into `into`.
+    notes, the license, requirements.txt and the nightly run into `into`.
 
     The build reads these rather than the checkout, so a file git ignores (a stray log, say)
     can never reach `main`. A folder the commit lacks is left out, for the build to refuse.
@@ -682,7 +687,8 @@ def committed_files(repo: Path, commit: str, into: Path) -> Path:
     if git(repo, "ls-tree", "--name-only", commit, f"{DOCS_ON_DEV}/"):
         paths.append(DOCS_ON_DEV)
     paths.append(README_TEMPLATE)
-    paths += [name for name in ROOT_FILES if name in held]
+    held_copies = git(repo, "ls-tree", "--name-only", commit, "--", *AS_DEV_HOLDS).splitlines()
+    paths += [name for name in AS_DEV_HOLDS if name in held_copies]
     if HOW_TOS.split("/")[0] in held:
         paths.append(HOW_TOS)
     archive = subprocess.run(

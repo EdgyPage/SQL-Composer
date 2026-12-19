@@ -7,6 +7,11 @@ Run from the repo's top, on dev, at each wave's end and before each push:
     .venv/Scripts/python tools/ci_history.py add         # add the new runs, redraw the page
     .venv/Scripts/python tools/ci_history.py report      # redraw the page from runs.csv alone
 
+The nightly run (`.github/workflows/nightly.yml`, ticket 05) runs `floor --shard I` for the
+least coverage its shard I may measure: the last figure runs.csv records less `COVERAGE_SLACK`
+points, or 0 where it records none, so the first run's figure holds the runs after it. The
+floor is never raised by hand.
+
 The repo reaches only this computer (ADR 0004), so this tool never runs `gh` or git: `commands`
 prints the commands that do, for the maintainer to run in Git Bash, and they save each finished
 run under `.eval-local/ci/` (git-ignored), a folder a run:
@@ -44,10 +49,6 @@ from collections import Counter, defaultdict
 from datetime import datetime
 from pathlib import Path
 
-sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
-
-from sqlglot_composer import html_page  # noqa: E402
-
 ROOT = Path(__file__).resolve().parent.parent
 HISTORY = ROOT / "ci-history"
 RUNS_FILE = HISTORY / "runs.csv"
@@ -57,6 +58,8 @@ DOWNLOADS = ROOT / ".eval-local" / "ci"
 # runs.csv's columns, one row per job of each run.
 COLUMNS = ("run", "commit", "date", "workflow", "configuration", "shard", "wall_minutes",
            "conclusion", "planned_minutes", "slowest_file", "tests", "coverage")
+# How many points a nightly's coverage may fall below the last figure recorded for its shard.
+COVERAGE_SLACK = 0.5
 # The seconds file the plan is made from, as each commit held it.
 SECONDS_FILE = "tests/file_seconds.json"
 # The cores of GitHub's ubuntu-latest runner, pytest-xdist's `-n auto` a worker on each.
@@ -257,6 +260,19 @@ def row_order(row: dict[str, str]) -> tuple[str, int, str, str, int]:
             int(row["shard"] or "0"))
 
 
+def coverage_floor(rows: list[dict[str, str]], shard: str) -> float | None:
+    """The least coverage the nightly's shard `shard` may measure: the newest figure `rows`
+    record for it, of a nightly job that passed, less COVERAGE_SLACK; None where none is
+    recorded."""
+    measured = [row for row in rows
+                if row["workflow"] == "nightly" and row["shard"] == shard and row["coverage"]
+                and not is_failure(row)]
+    if not measured:
+        return None
+    newest = max(measured, key=lambda row: (row["date"], int(row["run"])))
+    return float(newest["coverage"]) - COVERAGE_SLACK
+
+
 def write_runs(rows: list[dict[str, str]], path: Path = RUNS_FILE) -> None:
     """Write `rows` to runs.csv at `path`, whole, in `row_order`."""
     path.parent.mkdir(parents=True, exist_ok=True)
@@ -427,6 +443,10 @@ def failed_table(rows: list[dict[str, str]]) -> str:
 
 def report_page(rows: list[dict[str, str]]) -> str:
     """report.html, drawn from runs.csv's `rows` alone."""
+    # Imported here, not at the top: the push gate, .claude/hooks/drift_gate.py, reads runs.csv
+    # with this file under a Python that may lack the Toolbox's libraries.
+    sys.path.insert(0, str(ROOT))
+    from sqlglot_composer import html_page
     walls = [float(row["wall_minutes"]) for row in rows if row["wall_minutes"]]
     # The minutes chart's top: the next 5 minutes past the longest job.
     chart_top = 5 * (int(max(walls, default=0) / 5) + 1)
@@ -466,9 +486,16 @@ def main(argv: list[str] | None = None) -> int:
     add = actions.add_parser("add", help="add the saved runs runs.csv doesn't hold yet")
     add.add_argument("folder", nargs="?", type=Path, default=DOWNLOADS)
     actions.add_parser("report", help="draw report.html from runs.csv")
+    floor = actions.add_parser("floor", help="print the least coverage a nightly shard may "
+                               "measure, 0 where none is recorded")
+    floor.add_argument("--shard", required=True)
     arguments = parser.parse_args(argv)
     if arguments.action == "commands":
         print(download_commands())
+        return 0
+    if arguments.action == "floor":
+        least = coverage_floor(read_runs(), arguments.shard)
+        print(number_text(least) if least is not None else "0")
         return 0
     if arguments.action == "add":
         added = add_runs(arguments.folder)
