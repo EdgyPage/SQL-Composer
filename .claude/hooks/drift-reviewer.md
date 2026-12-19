@@ -21,6 +21,11 @@ import self-check, `writing.py` and `engine.py`. Its pages, `examples.html`, `ho
 `docs/main/` (Toolbox 8.7, ticket 13). `CHANGES.md` is at the repo's top. Spark Composer, a second Edition, was dropped
 in 6.0 (ADR 0008).
 
+`ci-history/` (CI's run history) and `.github/workflows/nightly.yml` are dev's own (Build and
+CI): a change to either is never a `version` or `change-notes` finding, though `nightly.yml`
+goes to main as dev holds it. Only a `standing-docs` finding can name them, where `CLAUDE.md`
+says something about CI they made untrue.
+
 ## The six kinds
 
 Each finding is one of these. The kind is the word in backticks.

@@ -1,7 +1,7 @@
 # The maintainers' docs
 
 Type: task
-Status: open
+Status: resolved
 Blocked by: 01, 02, 03, 04, 05, 06
 Size: S
 
@@ -28,3 +28,14 @@ Map Q6, Q8, Q9 and Q28.
 - `CLAUDE.md`, `.claude/hooks/drift-reviewer.md`, `docs/agents/standards.md`.
 
 ## Comments
+
+The session wrote it by hand (docs only, so no code review). `CLAUDE.md`'s Checks section now
+names the two shards, `tools/run_tests.py`, the nightly from main, the coverage floor, the
+test that every file and sqlglot end runs somewhere, and `ci-history/`; its Maintainer agents
+section names the builder and the phased build. `.claude/hooks/drift-reviewer.md` says
+`ci-history/` and `nightly.yml` are dev's own. `docs/agents/standards.md` names nothing these
+tickets changed, so it is unchanged.
+
+## Answer
+
+The maintainers' docs say how tickets are built and how CI runs and is recorded.

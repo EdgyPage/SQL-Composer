@@ -138,6 +138,13 @@ by 02's script, its first test.
   87cbe309); first run on 04, 424k subagent tokens.
 - 04: `tools/run_tests.py` plans two shards by file seconds, seeded until 05's first runs are
   measured ([04](issues/04-two-shards-per-push-job.md), 13434f41).
+- 05: `nightly.yml` runs from main at 03:00 and checks out dev: the floor, `sqlglot<31` and
+  coverage, two shards each; the coverage floor is per shard, from passing jobs; `drift_gate`
+  refuses a push while the newest nightly failed ([05](issues/05-the-nightly-run.md), 6e75a7d3).
+- 06: `tests/repo/test_run_tests.py` fails on a test file or a supported sqlglot end no job
+  runs; no workflow needed changing ([06](issues/06-every-test-runs-somewhere.md), e208c668).
+- 07: `CLAUDE.md` and the drift reviewer name the builder, the shards, the nightly and
+  `ci-history/` ([07](issues/07-the-maintainers-docs.md)).
 
 ## Out of scope
 

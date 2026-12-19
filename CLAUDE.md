@@ -125,10 +125,22 @@ this computer the code audit and each "committed is generated" test keep a memo 
 everything. With `CI` set, as `.github/workflows/dev.yml` sets it, every generated output
 regenerates whole.
 
-CI runs two jobs on Python 3.13, which `.github/workflows/dev.yml` names: one at sqlglot's pin,
-and since 8.10 one at 30.34.0, `sqlglot_composer/engine.py`'s `_NEWEST_TESTED`, as sqlglot
-30.24.0 changed how it reads SORT_ARRAY. The Toolbox's range starts at 30.19.0, and since 7.2 CI
-doesn't run its bottom.
+Each push to dev runs `.github/workflows/dev.yml` on Python 3.13: one job at sqlglot's pin and,
+since 8.10, one at 30.34.0, `sqlglot_composer/engine.py`'s `_NEWEST_TESTED`, as sqlglot 30.24.0
+changed how it reads SORT_ARRAY. Each job runs in two shards (Build and CI, ticket 04): `.venv/Scripts/python
+tools/run_tests.py plan` prints each shard's files, split by `tests/file_seconds.json`, and
+`measure` rewrites those seconds from CI's logs. The nightly run, `.github/workflows/nightly.yml`,
+runs from main at 03:00, as GitHub runs a schedule only from the default branch, and checks
+out dev (ticket 05): the range's bottom, 30.19.0, its top, the newest sqlglot below 31, and the
+Toolbox's line and branch coverage, each in two shards, unless dev's last commit is over a day
+old. A coverage shard fails more than half a point below its last figure, the coverage floor
+`tools/ci_history.py floor` prints. `tests/repo/test_run_tests.py` fails when no job runs a test
+file or a supported sqlglot end (ticket 06).
+
+`ci-history/` records every CI run on dev, push and nightly, job by job: save each run's files
+with the commands `.venv/Scripts/python tools/ci_history.py commands` prints, then `add` writes
+them into `ci-history/runs.csv` and `report` draws `ci-history/report.html`. The tool never runs
+`gh` itself. `.claude/hooks/drift_gate.py` refuses a push from dev while the newest nightly it records failed.
 Export only a commit whose CI jobs passed: the export doesn't check the gallery.
 
 What no test can hold is in `docs/agents/standards.md`, which the code reviewer reads.
@@ -243,6 +255,13 @@ A `task` ticket that changes code is done when:
 
 ## Maintainer agents
 
+- **Builder:** `.claude/agents/builder.md` builds one phase of one ticket, fresh each time,
+  handing off through the worktree's diff and the ticket's `## Comments`. The phased build,
+  `.claude/workflows/phased-build.js` (Build and CI, ticket 02), runs a wave's tickets through
+  their phases (tests, implementation, nearby tests, the code review, the beginner reader, the
+  whole suite, the finish), each ticket in its own worktree. It runs only on the user's
+  go-ahead, never merges or pushes, and each wave merges into dev on the user's word. A builder
+  can't spawn agents, so the session runs any evaluation round a ticket needs.
 - **Code reviewer:** the `code-review` skill, pointed at the ticket and
   `docs/agents/standards.md`. Spawn its two sub-agents as this repo's agents, on Sonnet for
   speed: the Standards axis as `review-standards` and the Spec axis as `review-spec`
