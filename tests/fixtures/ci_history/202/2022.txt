@@ -1,0 +1,2 @@
+sqlglot Composer (sqlglot 30.23.0, shard 2)	Run python -m pytest	2026-12-02T09:03:50.0000000Z 40.00s call     tests/test_tables.py::test_three
+sqlglot Composer (sqlglot 30.23.0, shard 2)	Run python -m pytest	2026-12-02T09:03:50.0000000Z 5876 passed, 4 skipped in 230.00s (0:03:50)

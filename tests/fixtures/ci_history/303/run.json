@@ -1,0 +1,1 @@
+{"createdAt":"2026-12-03T03:00:00Z","databaseId":303,"headSha":"3333333333333333333333333333333333333333","workflowName":"nightly","jobs":[{"completedAt":"2026-12-03T03:12:00Z","conclusion":"success","databaseId":3031,"name":"nightly (sqlglot 30.19.0)","startedAt":"2026-12-03T03:00:00Z","status":"completed"}]}
