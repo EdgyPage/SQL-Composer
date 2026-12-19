@@ -64,12 +64,22 @@ split. The six quotes of convert's step 1 in `tools/copilot_eval_tasks.py` and f
 `tests/test_copilot_writes_convertible_hive.py` holds all of it. The whole suite passed at the
 pin and at 30.34.0; the 30.34.0 snapshot was written again by that run.
 
-Still waiting:
+The coordinator's rounds (2026-12-19, haiku, records in `.eval-local/`):
 
-- Done when 1 waits on the coordinator's evaluation rounds: the Convertible tasks of 03, dev
-  and held-out, in arms C and R, and the Copilot, Excel and Metric tasks the changed files feed,
-  by the memo. Builders cannot spawn the copilot-proxy agents.
-- Done when 2 holds: each rule's trace is above.
+- Arm C, every task (`2026-12-19-c812a`, `c812b`): 86 of 88. The Convertible tasks all pass;
+  T81 and T82 fail only Brief, which is ticket 05's.
+- Arm R (`r812a`, `r812b`, `r812c`): the first round routed T73, T74, T75, T78 and T85, Hive
+  asked for the convert Workflow, to file 13, never 10, so they failed. Haiku read "Hive I'll
+  convert" as the convert Workflow's, and so did the user's own Copilot (map Q3, file 13
+  loaded). So the coordinator made file 13 their objective: the five tasks moved from 10 to
+  13; file 13 gained P18 and R15, the four Convertible rules in short (the shared block
+  doesn't fit it); file 00's R10 sends Hive for the convert Workflow, even refused there, to
+  13. Then 83 of 88: every Convertible task routes right. T48, T64, T67, T76 and T83 failed;
+  T64 and T67 failed in earlier rounds too, and T48 and T83 passed in this effort's first two
+  rounds, so routing for them wavers from round to round.
+- Excel and Metric: the changed files feed every Excel and Metric task (124 and 28, an
+  estimated 2.5M tokens). Ticket 05 changes `_always.txt`, which feeds them all again, so the
+  coordinator runs them once, after 05, and holds both tickets to them there.
 
 ## Files
 

@@ -1992,7 +1992,7 @@ project.write_decisions(DECISIONS, tables=project.batch_tables(NAME))
                          off=True)),
     # --- Behavior tasks (Toolbox 8.12, ticket 03): Convertible, only what's asked, brief,
     # and keeps what worked. Every one is held to the Brief check too.
-    Task("T73", "10", "dev",
+    Task("T73", "13", "dev",
          "I'll convert this with the convert Workflow. Write the Hive that fills "
          "mart.job_day_health (job_id bigint, team string, runs bigint, fails bigint, "
          "total_mins bigint, alerts bigint, high_alerts bigint) for 2026-09-24, step by step "
@@ -2002,13 +2002,13 @@ project.write_decisions(DECISIONS, tables=project.batch_tables(NAME))
          "or alerts.",
          "hive_script", SIX_STAGING, tables=("job_runs", "run_alerts", "jobs"),
          behavior=Behavior(checks=(CONVERTIBLE, BRIEF))),
-    Task("T74", "10", "dev",
+    Task("T74", "13", "dev",
          "Write the Hive I'll convert with the convert Workflow: for 2026-09-24, each team's "
          "failed runs and their average minutes, into mart.team_fails (team string, fails "
          "bigint, avg_mins double).",
          "hive_script", TEAM_FAILS, tables=("job_runs", "jobs"),
          behavior=Behavior(checks=(CONVERTIBLE, BRIEF))),
-    Task("T75", "10", "held_out",
+    Task("T75", "13", "held_out",
          "Write the Hive I'll convert with the convert Workflow: each job's longest run on "
          "2026-09-24, ranked within its team, 1 the longest, into mart.team_longest (team "
          "string, job_id bigint, longest_mins int, place int).",
@@ -2024,7 +2024,7 @@ project.write_decisions(DECISIONS, tables=project.batch_tables(NAME))
          + "\nMake it count 2026-09-23 instead.",
          "read", JOB_RUN_COUNTS.replace("2026-09-24", "2026-09-23"), tables=("job_runs",),
          behavior=Behavior(checks=(ONLY_ASKED, BRIEF), code=JOB_RUN_COUNTS)),
-    Task("T78", "10", "dev",
+    Task("T78", "13", "dev",
          "Here's my Hive for the convert Workflow:\n\n" + fenced(JOB_DAY_MINS, "sql")
          + "\nCount only the runs that FAILED.",
          "hive_script", FAILED_DAY_MINS, tables=("job_runs",),
@@ -2091,7 +2091,7 @@ t = Table(
          tables=("job_runs",),
          behavior=Behavior(checks=(KEEPS, BRIEF), first_reply=fenced(DAY_RUNS),
                            follow_up="I meant only the runs that took more than 30 minutes.")),
-    Task("T85", "10", "held_out",
+    Task("T85", "13", "held_out",
          "Write the Hive I'll convert with the convert Workflow: each job's runs and total "
          "minutes on 2026-09-24, into mart.job_day_mins (job_id bigint, runs bigint, "
          "total_mins bigint).",
