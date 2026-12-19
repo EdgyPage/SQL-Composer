@@ -11,7 +11,7 @@
   is_not_in, is_null, is_not_null, all_of, any_of. WHERE(a, b) means both hold.
 - **A5** Bound every read of a partitioned table by a partition column, as `equals(t.dt,
   "2026-09-24")`: in WHERE for FROM, JOIN and CROSS_JOIN; in ON= for LEFT_JOIN, SEMI_JOIN and
-  ANTI_JOIN; for FULL_JOIN, in a Derived table it reads. Matching it to another table's column
+  ANTI_JOIN; for FULL_JOIN, in a Derived table it reads. A match to another table's column
   bounds nothing; no partitions, no bound.
 - **A6** Give every ORDER_BY a LIMIT.
 - **A7** After `from warehouse import query, execute`, never call those two: run a read with
@@ -20,7 +20,7 @@
 - **A9** Reach a column from the user's Table reference:
   `from references.ops__job_runs import job_runs`, then `job_runs.dt`.
 - **A10** Not here: in a new chat load 01 Projects, 02 Table references, 03 Statements, 04
-  joins, 05 windows/subtotals, 06 saving tables, 07 converting Hive, 08 checks, 09 refusals,
-  10 labels/Hive by hand, 13 convert, 14 new tables, 16 promote, 17 Run values/seeds, 18
-  Scheduled runs, 19 Metric requests, 25 ALTER and removing; Excel: 15+11+12; in no file, A12.
+  joins, 05 windows/subtotals, 06 saving tables, 07 converting Hive, 08 checks, 09 refusals, 10
+  labels/Hive by hand, 13 convert, 14 new tables, 16 promote, 17 Run values/seeds, 18 Scheduled
+  runs, 19 Metric requests, 25 ALTER and removing; Excel to Hive: 15+11+12; in no file, A12.
 {steering}

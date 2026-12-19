@@ -74,8 +74,8 @@ Load this file when a metric is not yet exact. You hone the metric and write no 
 - N1. Work out no number: no "= 50", no totals on sample rows. Part 8 says in words which
   rows to look at and what each should show: "order 3, cancelled, is left out".
 
-- **Only what's asked**: give back only the cells or lines the change touches; rename, reorder or restyle nothing else.
-- **Brief**: code first, then at most three sentences besides step lists, only what to do or decide.
+- **Only what's asked**: give back each touched cell or script whole, other lines unchanged; rename or reorder nothing.
+- **Brief**: any A12 part, then a file's Output, else code and at most 3 sentences besides steps.
 - **Keeps what worked**: on a refusal or correction, change only what's named; recheck each Self-check line your last reply met.
 
 ## When the user says, do

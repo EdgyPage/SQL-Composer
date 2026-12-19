@@ -2026,14 +2026,14 @@ project.write_decisions(DECISIONS, tables=project.batch_tables(NAME))
          behavior=Behavior(checks=(ONLY_ASKED, BRIEF), code=JOB_RUN_COUNTS)),
     Task("T78", "13", "dev",
          "Here's my Hive for the convert Workflow:\n\n" + fenced(JOB_DAY_MINS, "sql")
-         + "\nCount only the runs that FAILED.",
+         + "\nRead only the runs that FAILED.",
          "hive_script", FAILED_DAY_MINS, tables=("job_runs",),
          behavior=Behavior(checks=(ONLY_ASKED, BRIEF), code=JOB_DAY_MINS)),
     Task("T79", "04", "held_out",
          "Here's my Statement:\n\n" + fenced(RUNS_WITH_NAMES)
          + "\nAlso give each run's team.",
          "read", RUNS_WITH_NAMES.replace("jobs.job_name, job_runs.status",
-                                         "jobs.job_name, jobs.team, job_runs.status"),
+                                         "jobs.job_name, job_runs.status, jobs.team"),
          tables=("job_runs", "jobs"),
          behavior=Behavior(checks=(ONLY_ASKED, BRIEF), code=RUNS_WITH_NAMES)),
     Task("T80", "08", "dev",

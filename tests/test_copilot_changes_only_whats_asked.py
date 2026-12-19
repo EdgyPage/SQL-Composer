@@ -1,12 +1,13 @@
 """Copilot changes only what's asked, briefly, and keeps what worked (Toolbox 8.12, ticket 05).
 
-Three named rules in the shared block `tools/copilot_sources/_steering.txt`: give back only the
-cells the change touches (map Q18); code first, then at most three sentences besides step lists
-(Q19); on a refusal or correction, change only what's named and recheck each Self-check line
-the last reply met (Q20). The Always block ends with it, so each file holding `{always}` holds
-them, and every other file but 00 places it with `{steering}`. They steer what Copilot hands
-back, not how it thinks. These tests hold the rules' words in place; whether Copilot follows
-them is for the evaluation's arm C rounds (`docs/copilot-eval.md`).
+Three named rules in the shared block `tools/copilot_sources/_steering.txt`: give back each
+touched cell or script whole, other lines unchanged (map Q18); any A12 part, then code, then at
+most 3 sentences besides steps (Q19); on a refusal or correction, change only what's named and
+recheck each Self-check line the last reply met (Q20). The Always block ends with it, so each
+file holding `{always}` holds them, and every other file but 00 places it with `{steering}`.
+They steer what Copilot hands back, not how it thinks. These tests hold the rules' words in
+place; whether Copilot follows them is for the evaluation's arm C rounds
+(`docs/copilot-eval.md`).
 """
 
 from __future__ import annotations
@@ -23,11 +24,11 @@ START_HERE = "00_start_here.txt"
 FILES = sorted(path for path in COPILOT.glob("*.txt") if path.name != START_HERE)
 
 ONLY_WHATS_ASKED = (
-    "- **Only what's asked**: give back only the cells or lines the change touches; rename, "
-    "reorder or restyle nothing else.")
+    "- **Only what's asked**: give back each touched cell or script whole, other lines "
+    "unchanged; rename or reorder nothing.")
 BRIEF = (
-    "- **Brief**: code first, then at most three sentences besides step lists, only what to "
-    "do or decide.")
+    "- **Brief**: any A12 part, then a file's Output, else code and at most 3 sentences "
+    "besides steps.")
 KEEPS_WHAT_WORKED = (
     "- **Keeps what worked**: on a refusal or correction, change only what's named; recheck "
     "each Self-check line your last reply met.")

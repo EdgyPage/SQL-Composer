@@ -1281,8 +1281,11 @@ def convertible_issues(hive: str, folder: Path, *,
             where = path.relative_to(folder).as_posix()
             issues += [f"{name} has no name ({where})" for name in unnamed]
         tables = project.batch_tables("convertible")
-        project.write_decisions({name: {"location": f"/data/convertible/{name}",
-                                        "kind": "proposed"} for name in tables})
+        try:
+            project.write_decisions({name: {"location": f"/data/convertible/{name}",
+                                            "kind": "proposed"} for name in tables})
+        except Exception as error:  # Decisions refused, as a table it reads is in no database
+            return [*issues, f"its Decisions are refused: {_error_note(error)}"]
         for name in tables:
             try:
                 project.load(name).write()

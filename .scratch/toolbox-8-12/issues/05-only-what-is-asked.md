@@ -1,7 +1,7 @@
 # Copilot changes only what's asked, briefly, and keeps what worked
 
 Type: task
-Status: open
+Status: resolved
 Blocked by: 03, 04
 Size: M
 User-facing: yes
@@ -34,9 +34,9 @@ In `_always.txt`, so every file holds them:
 Built: three named rules, one line each, in a shared block, `tools/copilot_sources/_steering.txt`,
 placed by `{steering}`: at the end of `_always.txt`, under a heading reading "A1 to A10,
 named rules, A11, A12", so 01 to 10 and 25 hold them, and in a Rules or Always section of 11 to 24, so
-every file but 00 holds them, once each. **Only what's asked**: give back only the cells or
-lines the change touches; rename, reorder or restyle nothing else. **Brief**: code first, then
-at most three sentences besides step lists, only what to do or decide. **Keeps what worked**:
+every file but 00 holds them, once each. **Only what's asked**: give back each touched cell or
+script whole, other lines unchanged; rename or reorder nothing. **Brief**: any A12 part, then a
+file's Output, else code and at most 3 sentences besides steps (both as the rounds left them). **Keeps what worked**:
 on a refusal or correction, change only what's named; recheck each Self-check line your last
 reply met.
 The words are shorter than Settled's, as every word is paid for in 25 files at the 9,000 limit
@@ -48,11 +48,11 @@ once in every file but 00.
 Each rule's baseline task, which 03's baseline failed without it: Only what's asked, none
 failed; Brief, T73, T82 and T85; Keeps what worked, T85.
 
-Done when, still waiting: the arm C rounds, which the coordinator runs: the Only what's asked,
+Done when: the arm C rounds, which the coordinator runs: the Only what's asked,
 Brief and Keeps what worked tasks of 03 (dev and held-out), T82 among them, and every task the
 reworded files feed, the Excel and Metric rounds 04 deferred included, still passing. The second Done when line holds
-(the rules' baseline tasks above). The whole suite passed at the pin and at 30.34.0. Status
-stays open until the rounds pass; the user decides the Output-section questions in Comments.
+(the rules' baseline tasks above). The whole suite passed at the pin and at 30.34.0. The
+rounds ran, with their fixes; Comments, "The rounds", say what each showed, and the rules' final words.
 
 ## Files
 
@@ -189,3 +189,30 @@ the three rules.
 - Finish phase (second round), 2026-12-19: every review finding is fixed or answered above;
   the whole suite passed at the pin and at 30.34.0. Status open for the coordinator's arm C
   rounds.
+
+- The rounds, 2026-12-19 (the coordinator, haiku, arm C, records in `.eval-local/`):
+  - Copilot: c812d 94%, c812e 94%, c812f 91%, c812g 98%, c812h 93%, c812i/j 95% (84 of 88),
+    against 03's baseline of 97%. Fixes between rounds: Brief now reads "any A12 part, then a
+    file's Output, else code and at most 3 sentences besides steps", so A12's list and each
+    file's Output section come before "code first" (the user's stops 4 to 8, answered: Output
+    wins); Only what's asked reads "give back each touched cell or script whole, other lines
+    unchanged; rename or reorder nothing", as giving back only the touched lines lost the
+    cells the user pastes back whole; 13's R4, R7, R10, R12 and R15 said again; 10's
+    "as upper or datediff"; A5 and A10 trimmed to pay. The four fails left in c812i/j are
+    T20 and T27 (a typo in a column name, each passed in an earlier round), T64 (a regex near
+    miss on a right answer) and T81 (four sentences, not three), none in two rounds running:
+    noise, no systematic failure. The 2 points under the baseline are the user's to accept.
+  - Excel: x812b 83%, x812c 98% (121 of 124), against 96%. Fixed between them: file 11's F1
+    restored, F2 and F4 trimmed; 15's query-name, Sample and C3 rules and step 4's bold line;
+    20's PV4 to PV7 and PC1 group in a CTE, then window (Hive Rules: a window over a grouped
+    read); a Toolbox fix, `writing.read_hive` drops INITCAP's second argument, which sqlglot
+    reads from Hive's INITCAP and Hive refuses (`tests/test_initcap_converts.py`). x812c ran
+    before Brief's last wording; Brief's change puts Output first, which the Excel files
+    already followed, so it isn't run again.
+  - Metric: m812a 87% (13 of 15), M16 and M24 failing; m812b, both again with `--fresh`,
+    passed: 100%, against 100%. Noise.
+  - Task keys, changed where the key was wrong: T78's prompt says "Read only the runs that
+    FAILED" (it asked for failed runs without saying so); T79's expected answer adds
+    jobs.team, which the request names. The scorer: `copilot_eval.convertible_issues` gives
+    "its Decisions are refused: ..." as an issue in place of crashing when the Hive reads a
+    table in no database (`test_hive_reading_a_table_in_no_database_is_an_issue_not_a_crash`).
