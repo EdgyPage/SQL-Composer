@@ -1,7 +1,7 @@
 # Tickets read by section
 
 Type: task
-Status: open
+Status: resolved
 Blocked by: -
 Size: S
 
@@ -42,3 +42,25 @@ Each map has a "Who owns which file" table; tickets that run side by side share 
 - `.claude/agents/builder.md`: new.
 
 ## Comments
+
+- Code review (Sonnet, both axes): no hard violation, no missing requirement. Answered:
+  - builder.md has no `model:` line, unlike the other agents: deliberate, as Done when says
+    ("`model` unset so the script picks"); ticket 02's script names the model for each phase.
+  - `.claude/workflows/phased-build.js` doesn't exist yet: a forward reference to ticket 02,
+    which is blocked by this one.
+  - "Never commit unless the prompt says this phase commits", "never touch another worktree",
+    and a missing `.venv` being a block: kept from EDA_Helper's builder (the map's Notes),
+    since only the finish phase commits and each ticket has its own worktree.
+  - The order of sections, Answer last, is the order every ticket already has.
+  - The Files rule is said in both files: issue-tracker.md points at builder.md for the list
+    of routine edits rather than repeating it.
+
+## Answer
+
+`docs/agents/issue-tracker.md` gains "A ticket's sections": Question, Settled, Done when,
+Files, Comments, then Answer; that a builder reads a ticket by section; and each map's "Who
+owns which file" table. `.claude/agents/builder.md` is this repo's builder, its `model` unset
+for ticket 02's script to pick: EDA_Helper's narrow reading, fitted here (`.venv/Scripts/python`
+only, the worktree's own `.venv` never a link, tests by node id with output to a file, the
+hooks obeyed, no push, merge or branch switch), with this repo's four routine outside edits.
+Both efforts' tickets already had `## Files` and `## Comments`.
