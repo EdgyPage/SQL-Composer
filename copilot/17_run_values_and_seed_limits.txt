@@ -3,9 +3,9 @@
 **Find the request in Patterns, copy the cells it names, filled in with the user's names,
 then tick the Self-check. Answer only what the user gives; add no cell they didn't ask for.**
 
-Objective: write the user's function that works out a Run value each time a table is
-written, and the decisions cell answers using it: a Script tag's, a Hivevar, one for every
-table, a seed's limits; and convert's other cells.
+Objective: the user's function giving a Run value at each write, and the decisions
+cell answers using it: a Script tag's, a Hivevar, all tables', a seed's limits.
+Load this file when the user asks for one, or convert's cells.
 
 ## Patterns: when the user says X, do Y
 
