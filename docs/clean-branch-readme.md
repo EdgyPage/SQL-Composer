@@ -2120,9 +2120,10 @@ Goal: the new Toolbox copied in, and your Project carried to its version.
      names cell gains `OVERWRITE = {}`, which its step 1 hands to convert,
      `project.convert(..., overwrite=OVERWRITE)`, so convert stops before it writes over a
      file and asks you, file by file. It writes the text of `admin/check_project.ipynb` again,
-     saying `project.check()` names a batch that stopped. Every batch's fresh copies, in a
-     folder named fresh, move to `admin/removed/`, as convert writes none any more: an open
-     batch's too, so finish comparing those first, or find them in the Upgrade's folder there.
+     saying `project.check()` names a batch that stopped. Every batch's folder named fresh,
+     the copies convert wrote before 8.12 for you to compare, moves to `admin/removed/`, as
+     convert writes none any more: an open batch's too, so finish comparing those first, or
+     find them in the Upgrade's folder there.
      It sends nothing, and records the Lineage state.
    - If a mark in `admin/databases.py` asks for your Dev and Prod Databases' settings, fill in
      each `"database"` and `"location_root"` in place of its `<...>`, such as

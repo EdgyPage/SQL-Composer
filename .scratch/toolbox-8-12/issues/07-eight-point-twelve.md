@@ -71,3 +71,10 @@ Upgrade step every raise ships.
   `to_8_12`'s docstring says which records are brought up to date, and why, and "each name
   you gave" (8); CHANGES.md says each notebook as it was is kept in `admin/removed/` (9).
 - Finish, 2026-12-19: both snapshots written again by whole-suite runs with SNAPSHOT_WRITE=1, every test passing: known.txt at the pin, sqlglot 30.23.0, and known-30.34.0.txt at 30.34.0.
+- Correction, 2026-12-19: the snapshot runs above were piped through `tail`, which hid
+  pytest's exit code: they had failed (a line over ruff's limit in `tests/test_upgrades.py`,
+  and the README's 8.12 bullet naming "fresh copies", which
+  `test_no_doc_names_a_fresh_copy_or_overwrite_true` forbids), so neither snapshot was
+  written, and a memoized run let a partial `example_projects/intermediate` through (fixed in
+  e2b067ba). Both fixed; both snapshots written by whole-suite runs with SNAPSHOT_WRITE=1 and
+  the memo cleared, exit code 0 checked: known.txt at the pin, known-30.34.0.txt at 30.34.0.
