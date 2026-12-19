@@ -178,7 +178,10 @@ async function runSuite(t, scope, sqlglotAt, phase) {
   const whole = scope === 'pin' || scope === 'newest'
   return agent(`${RULES(t)}
 
-This phase only runs tests and reports; change nothing${whole ? ' but a snapshot, as below' : ''}. Run this
+This phase only runs tests and reports; change nothing${whole ? ' but a snapshot, as below' : ''}.${whole ? `
+First, if \`git -C "${t.worktree}" status --porcelain\` shows anything, commit it all as
+\`wip(${tag}): ${t.n}\` (\`git add -A && git commit -q -m ...\`): some tests build main from HEAD,
+and fail on work not yet committed. The finish phase folds the wip commits into one.` : ''} Run this
 line in the foreground with the longest timeout Bash allows; if the tool moves it to the
 background, wait for its completion notice without checking on it, then read the file:
 \`${runCommand(t, scope, sqlglotAt)}\`
@@ -354,7 +357,8 @@ PHASE: FINISH. The whole suite ${suitePassed
 Check the ticket's Comments answer every review finding. Write the ticket's \`## Answer\`: what it
 built, and each Done when line that still waits on something, with what. Set \`Status: resolved\`
 only when every Done when line holds; otherwise leave it and name what remains in forUser. Leave
-the map's Decisions so far to the coordinator. Then commit everything (\`git add -A && git commit\`,
+the map's Decisions so far to the coordinator. Then fold any \`wip(\` commits back with \`git reset --soft\` to the
+last commit that isn't one, and commit everything (\`git add -A && git commit\`,
 never --no-verify), the message \`feat(${tag}): ${t.n} <the ticket's title> (${effort} ticket ${t.n})\`
 with a body in the repo's style, ending with the line
 \`Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>\`. Report the commit hash.`
