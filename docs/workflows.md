@@ -43,7 +43,7 @@ Ends with: a dev Table folder per table the scripts write, each written in dev, 
 ```mermaid
 flowchart TD
     s0[["1. Convert the scripts into a Table folder per table they write: project.convert(NAME, HIVE, files=FILES, query=query, database=DATABASE,
-                rename=RENAME, staging=STAGING)"]]:::warehouse_call
+                rename=RENAME, staging=STAGING, overwrite=OVERWRITE)"]]:::warehouse_call
     s1{"2. Answer each table's open Decisions in the decisions cell"}:::your_decision
     s2["3. Write each answer into its table's Table reference: project.write_decisions(DECISIONS, tables=project.batch_tables(NAME),
                         query=query)"]:::files_only

@@ -198,6 +198,11 @@ Its names cell, which you fill in and save first:
     # each staging table convert names, kept or folded, such as {"ops_reports.failed":
     # "keep"}: left out, a temporary or DROPped one is folded, any other kept
     STAGING = {}
+    # while it is {}, step 1 stops before writing over any file that holds something
+    # else, writing nothing, and prints an OVERWRITE = {...} to paste here: each file
+    # "overwrite", which replaces it, the old one moved to admin/removed/, or "keep",
+    # which leaves it as it is
+    OVERWRITE = {}
     # the Partitions for step 6 to compare besides the latest, each a dict, such as
     # [{"dt": "2026-09-23"}], each value with no quotes of its own: [] compares only the
     # latest Partition your dev table and its original both hold
@@ -279,7 +284,7 @@ Its steps' own cells, in order:
    yours to run).
 
     project.convert(NAME, HIVE, files=FILES, query=query, database=DATABASE,
-                    rename=RENAME, staging=STAGING)
+                    rename=RENAME, staging=STAGING, overwrite=OVERWRITE)
 
 2. Answer each table's open Decisions in the decisions cell (it is a decision, yours to make).
 3. Write each answer into its table's Table reference (it changes only files, so

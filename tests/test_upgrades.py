@@ -123,8 +123,11 @@ LEFT_AS_IT_WAS: dict[str, tuple[str, ...]] = {
 # What the coming version's tickets changed in the Example projects before its Upgrade step is
 # written, left out of every comparison until it is, and emptied once its step makes them, as
 # 8.6's ticket 12, 8.7's ticket 14, 8.8's ticket 10, 8.9's ticket 16, 8.10's ticket 08 and
-# 8.11's ticket 10 emptied it.
-AWAITING_ITS_STEP: tuple[str, ...] = ()
+# 8.11's ticket 10 emptied it. 8.12's ticket 01: the convert notebook's names cell gains
+# OVERWRITE = {} and step 1 passes it, and check_project's text names a stopped batch; ticket
+# 07's step writes both.
+AWAITING_ITS_STEP: tuple[str, ...] = ("admin/workflows/convert/convert.ipynb",
+                                      "admin/check_project.ipynb")
 # The first version whose frozen Example projects are upgraded straight to this one.
 CHAINS_START_AT = "8.3"
 upgrades = toolbox_module("upgrades")
@@ -2227,7 +2230,8 @@ def test_8_11_writes_check_projects_text_again_keeping_its_code_cells(
     assert after[1:] == mine[1:]
     assert after[0][1].startswith("# Check the Project\n\n")
     assert "a Conversion folder no batch lists" in after[0][1]
-    assert "a fresh copy, which convert writes into a batch's `fresh/`" in after[0][1]
+    # Since 8.12 (ticket 01) the text names a batch stopped before writing over files.
+    assert "a batch whose convert stopped before writing over files" in after[0][1]
     assert ("- wrote the text of admin/check_project.ipynb again: project.check() names each "
             "file left behind" in _checklist_8_11(copy))
 

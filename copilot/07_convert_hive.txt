@@ -99,7 +99,7 @@ Load this file when the user pastes Hive to turn into Toolbox code.
 
 ## Names for this objective, with their arguments
 
-- project.convert(name, hive=None, *, file=None, files=None, query=None, database='default', rename=None, overwrite=False, staging=None)
+- project.convert(name, hive=None, *, file=None, files=None, query=None, database='default', rename=None, overwrite=None, staging=None)
 - project.load(name)
 - project.check(*, query=None)
 - compare_with_original(statement, original, *, query=None, partition=None, reads_all_partitions=False)

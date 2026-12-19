@@ -374,9 +374,10 @@ def test_a_batch_that_wrote_no_table_is_never_finished(started: Path) -> None:
     assert record.is_file()
 
 
-def test_a_finished_batchs_name_is_refused(started: Path) -> None:
+def test_a_finished_batchs_name_stops_on_its_finished_folder(started: Path) -> None:
+    # Toolbox 8.12, ticket 01: the name can be used again, answered "overwrite".
     project.compare_batch("failed", query=SAME)
-    with pytest.raises(FileExistsError, match="a batch named failed is finished"):
+    with pytest.raises(FileExistsError, match="admin/workflows/convert/finished/failed/"):
         project.convert("failed", files=["failed.hql"], query=example_database.query,
                         database="ops")
 
