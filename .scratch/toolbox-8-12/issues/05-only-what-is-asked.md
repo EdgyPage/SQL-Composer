@@ -211,8 +211,22 @@ the three rules.
     already followed, so it isn't run again.
   - Metric: m812a 87% (13 of 15), M16 and M24 failing; m812b, both again with `--fresh`,
     passed: 100%, against 100%. Noise.
-  - Task keys, changed where the key was wrong: T78's prompt says "Read only the runs that
-    FAILED" (it asked for failed runs without saying so); T79's expected answer adds
-    jobs.team, which the request names. The scorer: `copilot_eval.convertible_issues` gives
+  - Task keys, changed where the key was wrong: T78's prompt said "Count only the runs that
+    FAILED" while its key sums their minutes, so Copilot counted; it now says "Read only".
+    T79's key put jobs.team between job_name and status, a reorder Only what's asked forbids;
+    it now ends the SELECT, as "Also give each run's team" adds it. The scorer: `copilot_eval.convertible_issues` gives
     "its Decisions are refused: ..." as an issue in place of crashing when the Hive reads a
     table in no database (`test_hive_reading_a_table_in_no_database_is_an_issue_not_a_crash`).
+- Review of the rounds' commit (fc27ca5f), 2026-12-19, review-standards and review-spec on
+  Sonnet:
+  - Fixed: 15's steps 4 and 6 have their "Done when" back (docs/agents/instruction-rules.md:
+    a step's check), paid by wording in 15's Objective, Terms (Table), R1, H5 and step 1.
+    The Comments above now describe T78 and T79's changes as they are.
+  - Declined: 15's "Then step N." (the steps are numbered, and the 9,000 limit has no room
+    for six); PROPER and Text.Proper already map to INITCAP in 11 and 12, so the Toolbox fix
+    ships with its rule; `convertible_issues` catches any Exception on purpose, as a scorer
+    must report, not crash, and `_error_note` carries the cause; read_hive's INITCAP loop
+    stays in the reader, which already drops what Hive won't take back; the tests pin the
+    rules' words, by design.
+  - For the user: the Copilot rounds end at 95% against 97%, T81 (four sentences) a Brief
+    miss; CHANGES.md gets the INITCAP line at the merge.

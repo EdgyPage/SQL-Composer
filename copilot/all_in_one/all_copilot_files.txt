@@ -2597,8 +2597,8 @@ project.run_workflow("new_table", query=query, execute=execute)
 
 Objective: turn the calculations of an attached Excel workbook, or the text
 `workbook_text.py` writes of it, into one Hive query per final, for convert.
-Load this file when the user attaches a workbook and asks for its calculations as Hive, with
-files 11, 12, 23 and, for a PivotTable, 20 and 24.
+Load this file when the user attaches a workbook and wants its Hive, with files 11, 12, 23
+and, for a PivotTable, 20 and 24.
 
 ## Patterns: when the workbook has X, its role is Y
 
@@ -2620,7 +2620,7 @@ files 11, 12, 23 and, for a PivotTable, 20 and 24.
 
 ## Terms
 
-- **Table**: an Excel Table, shown as `Excel Table "name"`: headers, rows, any Total Row.
+- **Table**: an Excel Table, shown as `Excel Table "name"`.
 - **Typed column**: a column whose cells hold values; a **formula column** holds formulas.
 - **Query**: a Power Query, listed after the sheets as `Power Query "name"`, its M below. A
   query and the Table it loads are two pieces, even with one name. A query's name in
@@ -2635,8 +2635,8 @@ files 11, 12, 23 and, for a PivotTable, 20 and 24.
 ## Rules
 
 - **R1** A summary (P4, or GETPIVOTDATA's match columns): its final is a GROUP BY of the
-  Table it reads, its typed rows written into the Hive and named in the map; it keeps the
-  summary Table's name.
+  Table it reads, its typed rows written into the Hive and named in the map, and named for
+  the summary Table.
 - **R2** A Total Row's final has a column for each Total Row cell holding a total, no other.
 - **R3** A Table's formula columns reading its own row don't make it a step (P2).
 
@@ -2652,14 +2652,14 @@ files 11, 12, 23 and, for a PivotTable, 20 and 24.
 - **H3** Each WHERE goes in the SELECT that reads its source, before any join.
 - **H4** Rename or add columns in the SELECT that reads a step, never in a CTE
   that only copies it.
-- **H5** No ORDER BY without LIMIT in a CTE or subquery: Hive drops it. Fix a join that
-  repeats rows in its ON, never with a DISTINCT after it.
+- **H5** No ORDER BY without LIMIT in a CTE or subquery: Hive drops it. Fix a join
+  repeating rows in its ON, never with DISTINCT after it.
 
 ## Steps
 
 1. **Read.** Goal: see all of the workbook. Action: list each `Excel Table` with its typed
-   and formula columns and Total Row, each defined name, and each `Power Query` after the
-   sheets, with what each reads: its line under `Order, each piece after every piece it
+   and formula columns and Total Row, each defined name, and each `Power Query`, with
+   what each reads: its line under `Order, each piece after every piece it
    reads:`, or else each Table and query its M or formulas name. Done when every piece is
    listed with what it reads.
 2. **Decide each role.** Action: give each piece its role from Patterns, one row per piece,
@@ -2669,13 +2669,14 @@ files 11, 12, 23 and, for a PivotTable, 20 and 24.
 4. **Write each final's reads.** Action: start each final's query: each source as
    `<database>.<table>`, each step it reads as a CTE (`WITH name AS (...)`), each CTE after
    every CTE it reads. **Typed columns are read from `<database>.<table>`,
-   never typed in**; only a summary's groups are written in.
+   never typed in**; only a summary's groups are written in. Done when each final
+   reads all it needs.
 5. **Write each final's columns.** Action: the columns in the Table's order, each formula by
    file 11, each query step by file 12, total by 23, pivot by 20, each named with AS; a
    Parameters value read in as its value; a value typed over a formula matched on its Keys
    row's columns. Done when each final's block is whole.
 6. **Name what changed.** Action: list each mark, each refusal (NULL in its place, with
-   why), each thing left alone, and each `<...>` to fill in.
+   why), each thing left alone, and each `<...>` to fill in. Done when each is listed.
 7. **Check.** Action: tick each Self-check line; fix any that fails, then reply.
 
 ## Output
