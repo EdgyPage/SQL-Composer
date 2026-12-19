@@ -407,7 +407,8 @@ def test_ci_runs_at_sqlglots_pin_and_at_the_newest_it_is_tested_on() -> None:
 
 
 def test_ci_runs_the_tests() -> None:
-    assert _steps(_job())[-1] == "python -m pytest"
+    assert _steps(_job())[-1] == (
+        "python tools/run_tests.py push --shard ${{ matrix.shard }}/2 --durations=0")
 
 
 def test_each_sqlglot_ci_tests_keeps_a_snapshot_and_a_golden_and_no_other_does() -> None:
