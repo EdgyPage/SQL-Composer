@@ -9,5 +9,5 @@ Any other setting is yours, such as "run_as", the account your connection runs a
 in both, each its own value, and database_settings("mart_dev") gives DEV's to your code.
 """
 
-DEV = {"database": "mart", "location_root": "<DEV_LOCATION_ROOT>"}
+DEV = {"database": "<DEV_DATABASE>", "location_root": "<DEV_LOCATION_ROOT>"}
 PROD = {"database": "<PROD_DATABASE>", "location_root": "<PROD_LOCATION_ROOT>"}

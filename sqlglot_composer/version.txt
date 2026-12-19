@@ -1,1 +1,1 @@
-sqlglot Composer 8.11
+sqlglot Composer 8.12

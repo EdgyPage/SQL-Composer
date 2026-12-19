@@ -123,11 +123,8 @@ LEFT_AS_IT_WAS: dict[str, tuple[str, ...]] = {
 # What the coming version's tickets changed in the Example projects before its Upgrade step is
 # written, left out of every comparison until it is, and emptied once its step makes them, as
 # 8.6's ticket 12, 8.7's ticket 14, 8.8's ticket 10, 8.9's ticket 16, 8.10's ticket 08 and
-# 8.11's ticket 10 emptied it. 8.12's ticket 01: the convert notebook's names cell gains
-# OVERWRITE = {} and step 1 passes it, and check_project's text names a stopped batch; ticket
-# 07's step writes both.
-AWAITING_ITS_STEP: tuple[str, ...] = ("admin/workflows/convert/convert.ipynb",
-                                      "admin/check_project.ipynb")
+# 8.11's ticket 10 and 8.12's ticket 07 emptied it.
+AWAITING_ITS_STEP: tuple[str, ...] = ()
 # The first version whose frozen Example projects are upgraded straight to this one.
 CHAINS_START_AT = "8.3"
 upgrades = toolbox_module("upgrades")
@@ -308,12 +305,13 @@ def test_a_7_1_project_is_upgraded_and_told_what_it_lacked(started: Path) -> Non
     assert said[10].startswith("8.8: ")
     assert said[11].startswith("8.9: ")
     assert said[12].startswith("8.10: ")
-    assert said[13].startswith(f"{VERSION}: ")
-    assert said[14] == ("Read each step's checklist, in order: admin/upgrade_7.2.md, "
+    assert said[13].startswith("8.11: ")
+    assert said[14].startswith(f"{VERSION}: ")
+    assert said[15] == ("Read each step's checklist, in order: admin/upgrade_7.2.md, "
                         "admin/upgrade_8.0.md, admin/upgrade_8.1.md, admin/upgrade_8.2.md, "
                         "admin/upgrade_8.3.md, admin/upgrade_8.4.md, admin/upgrade_8.5.md, "
                         "admin/upgrade_8.6.md, admin/upgrade_8.7.md, admin/upgrade_8.8.md, "
-                        "admin/upgrade_8.9.md, admin/upgrade_8.10.md and "
+                        "admin/upgrade_8.9.md, admin/upgrade_8.10.md, admin/upgrade_8.11.md and "
                         f"admin/upgrade_{VERSION}.md.")
     assert upgrades.project_version(started) == VERSION
     assert (started / "admin" / "workflows" / "upgrade" / "upgrade.ipynb").is_file()
@@ -2262,30 +2260,26 @@ def test_8_11_writes_each_write_comment_as_8_10_wrote_it_again_and_leaves_one_yo
             in _checklist_8_11(copy))
 
 
-def test_8_11_archives_a_finished_batchs_fresh_copies_and_leaves_an_open_ones(
+def test_8_11_archives_a_finished_batchs_fresh_copies(
         tmp_path: Path, monkeypatch: pytest.MonkeyPatch, pinned: None) -> None:
-    # Since 8.11 finishing a batch moves its fresh/ to admin/removed/ (ticket 07), and check()
-    # names only an open batch's: one finished before 8.11 is archived by the Upgrade, kept in
-    # admin/removed/. An open batch's stays, which check() names with the convert call that
-    # clears it.
+    # Since 8.11 finishing a batch moves its fresh/ to admin/removed/ (ticket 07): one finished
+    # before 8.11 is archived by 8.11's step, kept in admin/removed/. (An open batch's goes in
+    # 8.12's step, below.)
     copy = _copy_of_8_10(tmp_path, "intermediate")
     convert = copy / "admin" / "workflows" / "convert"
     finished = convert / "finished" / "team_failures" / "fresh" / "references"
     finished.mkdir(parents=True)
     (finished / "mart__team_failures.py").write_text("# a fresh copy\n", encoding="utf-8")
-    still_open = convert / "weekly" / "fresh" / "references"
-    still_open.mkdir(parents=True)
-    (still_open / "mart__weekly.py").write_text("# a fresh copy\n", encoding="utf-8")
     _upgraded(copy, monkeypatch)
     assert not (convert / "finished" / "team_failures" / "fresh").exists()
     archived = (copy / "admin" / "removed" / f"{NOW:%Y%m%d-%H%M%S}-upgrade_{STEP_8_11}"
                 / "admin" / "workflows" / "convert" / "finished" / "team_failures" / "fresh"
                 / "references" / "mart__team_failures.py")
     assert archived.read_text(encoding="utf-8") == "# a fresh copy\n"
-    assert (still_open / "mart__weekly.py").is_file()
     assert ("- archived admin/workflows/convert/finished/team_failures/fresh/references/"
             "mart__team_failures.py, a fresh copy that a batch finished before 8.11 kept, "
             "which nothing reads" in _checklist_8_11(copy))
+
 
 
 def test_8_11_records_the_lineage_state_and_keeps_a_prod_copys_record_as_promote_wrote_it(
@@ -2315,3 +2309,84 @@ def test_8_11_records_the_lineage_state_and_keeps_a_prod_copys_record_as_promote
     finally:
         forget_the_projects_modules()
     assert "Edited by hand, which project.promote writes over" not in said
+
+
+# --- 8.12: convert stops before it writes over a file ----------------------------------------
+
+
+STEP_8_12 = "8.12"
+CONVERT_NOTEBOOK = Path("admin") / "workflows" / "convert" / "convert.ipynb"
+
+
+def _copy_of_8_11(tmp_path: Path, name: str = "starter") -> Path:
+    """An Example project as 8.11 left it, to upgrade."""
+    copy = tmp_path / name
+    shutil.copytree(UPGRADE_FROM / STEP_8_11 / name, copy)
+    return copy
+
+
+def _checklist_8_12(copy: Path) -> str:
+    return (copy / "admin" / f"upgrade_{STEP_8_12}.md").read_text(encoding="utf-8")
+
+
+def _code_cells(path: Path) -> list[str]:
+    return [text for kind, text in notebooks.read_cells(path) if kind == "code"]
+
+
+def test_8_12_gives_the_convert_notebook_overwrite_keeping_each_name_you_gave(
+        tmp_path: Path, monkeypatch: pytest.MonkeyPatch, pinned: None) -> None:
+    # The names cell gains OVERWRITE = {}, each name given kept, and step 1 passes it.
+    copy = _copy_of_8_11(tmp_path)
+    path = copy / CONVERT_NOTEBOOK
+    cells = notebooks.read_cells(path)
+    cells = [(kind, text.replace("NAME = ''", "NAME = 'weekly'", 1)) for kind, text in cells]
+    notebooks.write_notebook(path, cells)
+    _upgraded(copy, monkeypatch)
+    code = "\n".join(_code_cells(path))
+    assert "NAME = 'weekly'" in code
+    assert "\nOVERWRITE = {}  # while it is {}, step 1 stops" in code
+    assert "rename=RENAME, staging=STAGING, overwrite=OVERWRITE)" in code
+    assert f"- rewrote {CONVERT_NOTEBOOK.as_posix()}: " in _checklist_8_12(copy)
+
+
+def test_8_12_archives_an_open_batchs_fresh_copies(
+        tmp_path: Path, monkeypatch: pytest.MonkeyPatch, pinned: None) -> None:
+    # convert writes no fresh copy since 8.12 (ticket 01), so 8.12's step archives an open
+    # batch's too, kept in admin/removed/ (map Q23).
+    copy = _copy_of_8_11(tmp_path, "intermediate")
+    still_open = copy / "admin" / "workflows" / "convert" / "weekly" / "fresh" / "references"
+    still_open.mkdir(parents=True)
+    (still_open / "mart__weekly.py").write_text("# a fresh copy\n", encoding="utf-8")
+    _upgraded(copy, monkeypatch)
+    assert not still_open.parent.exists()
+    archived = (copy / "admin" / "removed" / f"{NOW:%Y%m%d-%H%M%S}-upgrade_{STEP_8_12}"
+                / "admin" / "workflows" / "convert" / "weekly" / "fresh" / "references"
+                / "mart__weekly.py")
+    assert archived.read_text(encoding="utf-8") == "# a fresh copy\n"
+    assert ("- archived admin/workflows/convert/weekly/fresh/references/mart__weekly.py, a "
+            "fresh copy a batch kept before 8.12, which nothing reads" in _checklist_8_12(copy))
+
+
+def test_8_12_writes_check_projects_text_again_keeping_its_code_cells(
+        tmp_path: Path, monkeypatch: pytest.MonkeyPatch, pinned: None) -> None:
+    copy = _copy_of_8_11(tmp_path)
+    path = copy / "admin" / "check_project.ipynb"
+    before = _code_cells(path)
+    _upgraded(copy, monkeypatch)
+    [(kind, text), *_] = notebooks.read_cells(path)
+    assert kind == "markdown"
+    assert "a batch whose convert stopped before writing over files" in text
+    assert "a fresh copy" not in text
+    assert _code_cells(path) == before
+
+
+def test_8_12_leaves_every_scheduled_run_file_where_it_is(
+        tmp_path: Path, monkeypatch: pytest.MonkeyPatch, pinned: None) -> None:
+    copy = _copy_of_8_11(tmp_path, "intermediate")
+    runs = copy / "scheduled_runs"
+    before = {path.relative_to(runs): path.read_bytes()
+              for path in sorted(runs.rglob("*")) if path.is_file()}
+    _upgraded(copy, monkeypatch)
+    after = {path.relative_to(runs): path.read_bytes()
+             for path in sorted(runs.rglob("*")) if path.is_file()}
+    assert after == before

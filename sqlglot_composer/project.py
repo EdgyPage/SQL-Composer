@@ -3595,7 +3595,7 @@ def upgrade() -> ProjectReport:
     >>> import os
     >>> os.remove("admin/project_version.txt")  # only to show a 7.1 Project: never in yours
     >>> project.upgrade()
-    Upgraded the Project from 7.1 to 8.11.
+    Upgraded the Project from 7.1 to 8.12.
     7.2: nothing to change by hand. admin/upgrade_7.2.md lists what it did.
     8.0: 2 changes for you to make, each marked `# UPGRADE 8.0:`, and listed in
         admin/upgrade_8.0.md.
@@ -3610,11 +3610,12 @@ def upgrade() -> ProjectReport:
     8.9: nothing to change by hand. admin/upgrade_8.9.md lists what it did.
     8.10: nothing to change by hand. admin/upgrade_8.10.md lists what it did.
     8.11: nothing to change by hand. admin/upgrade_8.11.md lists what it did.
+    8.12: nothing to change by hand. admin/upgrade_8.12.md lists what it did.
     Read each step's checklist, in order: admin/upgrade_7.2.md, admin/upgrade_8.0.md,
         admin/upgrade_8.1.md, admin/upgrade_8.2.md, admin/upgrade_8.3.md,
         admin/upgrade_8.4.md, admin/upgrade_8.5.md, admin/upgrade_8.6.md,
         admin/upgrade_8.7.md, admin/upgrade_8.8.md, admin/upgrade_8.9.md,
-        admin/upgrade_8.10.md and admin/upgrade_8.11.md.
+        admin/upgrade_8.10.md, admin/upgrade_8.11.md and admin/upgrade_8.12.md.
 
     Run it once you have copied in a newer sqlglot_composer and restarted the kernel: step 1's
     cell of admin/workflows/upgrade/upgrade.ipynb, the upgrade Workflow's notebook, which

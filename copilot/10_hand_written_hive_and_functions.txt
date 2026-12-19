@@ -1,4 +1,4 @@
-# Copilot file 10: labels, Hive functions and hand-written Hive (sqlglot Composer 8.11)
+# Copilot file 10: labels, Hive functions and hand-written Hive (sqlglot Composer 8.12)
 
 **Follow the Steps below, then tick the Self-check. Add nothing the user didn't ask for.**
 

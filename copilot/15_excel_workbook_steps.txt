@@ -1,4 +1,4 @@
-# Copilot file 15: an Excel workbook into Hive, step by step (sqlglot Composer 8.11)
+# Copilot file 15: an Excel workbook into Hive, step by step (sqlglot Composer 8.12)
 
 **Follow the steps below in order, then tick the Self-check. Reply as Output says.**
 

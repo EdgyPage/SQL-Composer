@@ -1,4 +1,4 @@
-# Copilot file 01: imports and the Project (sqlglot Composer 8.11)
+# Copilot file 01: imports and the Project (sqlglot Composer 8.12)
 
 **Find the request in Patterns, copy the worked pattern it names, change only the tables,
 columns and values, then tick the Self-check. Add nothing the user didn't ask for.**
@@ -25,7 +25,7 @@ Load this file when asked to start a Project, import names, or run something.
 
 ## Terms
 
-- **Toolbox**: sqlglot Composer 8.11, which writes Hive from Python.
+- **Toolbox**: sqlglot Composer 8.12, which writes Hive from Python.
 - **Project**: a folder holding `sqlglot_composer/` and the user's notebooks.
 - **Statement**: one Hive query, from `statement(...)`.
 - **Table reference**: a file in references/ describing one table: columns, types,

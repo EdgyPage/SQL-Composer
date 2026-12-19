@@ -13,7 +13,19 @@ for plain Hive.
 
 - **Copy in 8.12's `sqlglot_composer` folder**, as the README's Update says, **restart your
   notebook's kernel**, then **run `project.upgrade()`**, step 1's cell of
-  `admin/workflows/upgrade/upgrade.ipynb`, and read `admin/upgrade_8.12.md`.
+  `admin/workflows/upgrade/upgrade.ipynb`, and read `admin/upgrade_8.12.md`. A Project any
+  older version last wrote, from 7.1 on, upgrades straight to 8.12 the same way, each
+  version's step in turn: read the notes of each version after yours, below, and each step's
+  checklist.
+- **What the Upgrade does, from 8.11**, with nothing for you to change by hand: it writes each
+  Workflow notebook again, each notebook as it was kept in `admin/removed/`, keeping each name
+  you gave, each step cell you wrote in and your answered decisions cell; the convert
+  notebook's names cell gains `OVERWRITE = {}`, which its step 1 hands to convert,
+  `project.convert(..., overwrite=OVERWRITE)`. It writes the text of
+  `admin/check_project.ipynb` again. It moves every batch's fresh copies, in a folder named
+  fresh, to `admin/removed/`, as convert writes none any more: an open batch's too, so finish
+  comparing those first, or find them in the Upgrade's folder there. It sends nothing, and
+  records the Lineage state.
 - **`project.convert(..., overwrite=True)` still works, with a warning**: it is read as
   `overwrite={"all_files": "overwrite"}`; Toolbox 8.13 takes it away. Leave `overwrite=` out
   and answer each file in `OVERWRITE` instead.

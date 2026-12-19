@@ -1,4 +1,4 @@
-# Copilot file 20: PivotTables into Hive (sqlglot Composer 8.11)
+# Copilot file 20: PivotTables into Hive (sqlglot Composer 8.12)
 
 **Beside file 15's steps: find each PivotTable part in Patterns, write the Hive its rule
 gives.**

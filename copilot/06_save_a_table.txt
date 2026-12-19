@@ -1,4 +1,4 @@
-# Copilot file 06: saving a table (sqlglot Composer 8.11)
+# Copilot file 06: saving a table (sqlglot Composer 8.12)
 
 **Find the request in Patterns, copy the worked pattern it names with the user's names
 and values, then tick the Self-check. Add nothing the user didn't ask for.**

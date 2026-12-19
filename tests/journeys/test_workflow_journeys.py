@@ -2276,9 +2276,10 @@ def _check_no_todo_left(started: Started, table: str, key: str) -> None:
 
 # Each version whose Upgrade step marks nothing in any Project, as 8.9's writes the convert
 # notebook again and records, 8.10's gives each table its kind, leaving one with none
-# proposed open, a Decision, and 8.11's writes notebooks and comments again: the upgrade
-# journey starts before them, so its step 2 has marks.
-MARKS_NOTHING = ("8.9", "8.10", "8.11")
+# proposed open, a Decision, 8.11's writes notebooks and comments again, and 8.12's writes
+# notebooks again and archives fresh copies: the upgrade journey starts before them, so its
+# step 2 has marks.
+MARKS_NOTHING = ("8.9", "8.10", "8.11", "8.12")
 
 @pytest.fixture
 def left_by_the_version_before(tmp_path: Path, monkeypatch: pytest.MonkeyPatch

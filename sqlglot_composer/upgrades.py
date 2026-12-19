@@ -2899,12 +2899,7 @@ def _archive_finished_fresh_copies(upgrade: Upgrade) -> None:
     """Archive the fresh copies each finished batch kept, its folder's fresh/, as finishing a
     batch does since 8.11 (ticket 07), each file kept in the Upgrade's folder in
     admin/removed/."""
-    # Each of these imports this file, or what imports it, so each is read here.
-    from .project import FRESH
-    from .workflows import BATCHES, FINISHED
-
-    for fresh in sorted((upgrade.root / BATCHES / FINISHED).glob(f"*/{FRESH}")):
-        _take_out(upgrade, fresh, FINISHED_FRESH_8_11)
+    _archive_fresh_copies(upgrade, FINISHED_FRESH_8_11, finished_only=True)
 
 
 # What the checklist says after each Workflow notebook 8.11 writes again.
@@ -2985,8 +2980,58 @@ def _write_comment_above_write_line(upgrade: Upgrade, name: str) -> None:
                     'names "newest_version", the Newest-version write')
 
 
+# What the checklist says after each Workflow notebook 8.12 writes again.
+WORKFLOW_NOTEBOOK_8_12 = ("each name, step cell and answered decisions cell you wrote kept; "
+                          "in convert.ipynb alone, the names cell gains OVERWRITE = {}, which "
+                          "its step 1 hands to project.convert")
+# What the checklist says after each fresh copy a batch kept, which 8.12 archives.
+FRESH_COPY_ARCHIVED_8_12 = ("a fresh copy a batch kept before 8.12, which nothing reads: "
+                            "since 8.12, convert stops before it writes over a file and asks "
+                            "you in OVERWRITE")
+
+
+def to_8_12(upgrade: Upgrade) -> None:
+    """8.11 to 8.12: convert stops before it writes over a file, asking file by file in
+    OVERWRITE. Each Workflow notebook is written again, each name you gave, each step cell you
+    wrote in and an answered decisions cell kept: the convert notebook's names cell gains
+    OVERWRITE = {}, and its step 1 hands it to project.convert.
+    admin/check_project.ipynb's text cell is 8.12's, as project.check() names a batch that
+    stopped, its code cells kept. Each batch's fresh copies, in fresh/, open or finished, are
+    archived, as convert writes none any more. Where this step changed a file still as convert
+    or promote wrote it, the record that batch or promote keeps of it is brought up to date, so
+    project.check() doesn't call it changed by hand. Last, the
+    Lineage state is recorded as the Upgrade's. It needs no connection, sends nothing, and
+    touches nothing under scheduled_runs/."""
+    hashes = _recorded_files(upgrade.root)
+    promoted = _promoted_code_hashes(upgrade.root)
+    _write_workflow_notebooks_again(upgrade, WORKFLOW_NOTEBOOK_8_12)
+    _write_admin_notebook_text(upgrade, CHECK_PROJECT,
+                               "project.check() names a batch whose convert stopped before "
+                               "writing over files, with the OVERWRITE to answer them")
+    _rehash_records(upgrade, hashes)
+    _rehash_promoted_code(upgrade, promoted)
+    _archive_fresh_copies(upgrade, FRESH_COPY_ARCHIVED_8_12)
+    _record_the_lineage_state(upgrade)
+
+
+def _archive_fresh_copies(upgrade: Upgrade, why: str, *, finished_only: bool = False) -> None:
+    """Archive the fresh copies each batch kept, its folder's fresh/, each file kept in the
+    Upgrade's folder in admin/removed/ with `why` on the checklist: every batch's, open or
+    finished, or only each finished batch's."""
+    # Each of these imports this file, or what imports it, so each is read here.
+    from .project import FRESH
+    from .workflows import BATCHES, FINISHED
+
+    folder = upgrade.root / BATCHES
+    found = [*folder.glob(f"{FINISHED}/*/{FRESH}")]
+    if not finished_only:
+        found += folder.glob(f"*/{FRESH}")
+    for fresh in sorted(found):
+        _take_out(upgrade, fresh, why)
+
+
 STEPS: dict[str, Callable[[Upgrade], None]] = {"7.2": to_7_2, "8.0": to_8_0, "8.1": to_8_1,
                                                "8.2": to_8_2, "8.3": to_8_3, "8.4": to_8_4,
                                                "8.5": to_8_5, "8.6": to_8_6, "8.7": to_8_7,
                                                "8.8": to_8_8, "8.9": to_8_9, "8.10": to_8_10,
-                                               "8.11": to_8_11}
+                                               "8.11": to_8_11, "8.12": to_8_12}

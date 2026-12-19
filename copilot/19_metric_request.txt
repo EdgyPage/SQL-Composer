@@ -1,4 +1,4 @@
-# Copilot file 19: Metric request (sqlglot Composer 8.11)
+# Copilot file 19: Metric request (sqlglot Composer 8.12)
 
 **Look each case up by its rule id and do what it says; reply as Output says.**
 
