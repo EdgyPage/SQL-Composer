@@ -39,6 +39,10 @@ so you get the rest converted rather than none of it.
 - If a script keeps the newest version of each row, with a staging table and a view filled
   again for the next run, convert it as it is, as A script that keeps the newest version of
   each row, below, does: nothing in it is a loop.
+- If a column of the Hive has no name of its own, such as SUM(...) with no AS, answer its name
+  under "columns", as A column with no name, below, shows.
+- If you run convert again on a batch and it stops, answer each file it lists in OVERWRITE,
+  as Converting a batch again, below, does.
 - If you give up a batch, archive it with what it made, as Giving up a batch, below, does,
   so `project.check()` names none of it.
 - If your Database settings aren't filled in yet, do
@@ -952,6 +956,97 @@ other, `{"write": "newest_version", "version": "run_id"}`, or accepted with `"wr
 orders but an array, a map or a struct; a string one is warned of, as '10' sorts before '9'.
 Each write reads and replaces only the Partitions its new rows land in: where a newer row of a
 job lands in another day's Partition, the older one stays in its own.
+
+### A column with no name
+
+A column the script's Hive gives no name of its own, such as SUM(r.duration_mins) with no AS,
+is a Decision of the table it is in. Hive names such a column by its place in the SELECT,
+counted from 0: _c0 for the first column, _c1 for the second, and so on. The batch above has
+no such column, so this section takes another script, one that writes a table
+mart.fails_by_job_ops_reports with SELECT r.job, SUM(r.duration_mins) FROM .... Its SUM is
+the second column, so Hive names it _c1. convert proposes a name for each such
+column:
+
+- If the script writes the column into a table whose columns are known, as its CREATE TABLE
+  or a DESCRIBE gives them, the name proposed is that table's column at the same place: Hive
+  fills a table's columns in the order the SELECT gives them.
+- Otherwise it is made from the function and the column it reads, such as sum_duration_mins
+  for SUM(r.duration_mins).
+
+project.check() names it, and the DECISIONS it prints has a line for it under "columns".
+Answer each column one of two ways:
+
+- If the name proposed suits you, answer "proposed":
+
+      DECISIONS = {
+          "mart.fails_by_job_ops_reports": {
+              "columns": {"_c1": "proposed"},
+          },
+      }
+
+- If you want a name of your own, answer it, here total_mins for _c1:
+
+      DECISIONS = {
+          "mart.fails_by_job_ops_reports": {
+              "columns": {"_c1": "total_mins"},
+          },
+      }
+
+A table with two such columns has a line for each, such as
+{"_c1": "total_mins", "_c2": "proposed"}. A column with no name inside a WITH ... AS (...)
+block (a CTE) or a sub-query is keyed by that block's name, such as "run_counts._c1". Run "Run the rest", and the name is written
+everywhere convert wrote the column: the table's conversion/in_dev.hql, its notebook's logic,
+its Table reference, its scan.md, and each other table of its batch that reads it. Check
+that it worked: `project.check()` names no "columns" Decision of the table. The compare step still pairs total_mins with _c1 in the
+original's query.
+
+### Converting a batch again
+
+Goal: run convert again on a batch, such as after you mended a script, without losing a file
+you changed. convert never writes over a file without your answer.
+
+1. **Run convert again.** In the convert notebook, run "Run up to your Decisions". If every file
+   it would write is missing or already holds what it would write, it writes the batch, and
+   you are done. If a file holds other contents, such as a Table notebook you edited, or one
+   the mended scripts now give other contents, it stops: it writes nothing at all, lists every
+   such file of the batch at once, and ends with an OVERWRITE to paste, one line for each
+   file, each "overwrite". (This OVERWRITE is a setting of the convert notebook, not Hive's
+   INSERT OVERWRITE.)
+
+       OVERWRITE = {
+           "tables/mart__alerted_runs_ops_reports/mart__alerted_runs_ops_reports.ipynb": "overwrite",
+           "references/mart__alerted_runs_ops_reports.py": "overwrite",
+       }
+
+   Then go to step 2.
+2. **Paste it** over OVERWRITE = {} in the convert notebook's names cell.
+3. **Answer each file.**
+   - If you didn't change the file, leave it "overwrite": the old file is moved to
+     admin/removed/, in a folder named by the time and the batch, then the new one is
+     written.
+   - If you edited the file and want to keep your edit, change its line to "keep": the file is
+     left as it is, and nothing is written in its place.
+   - If most files take the same answer, an "all_files" line answers every file no other
+     line names, and a file's own line wins over it. Here every file is kept but the
+     notebook, written again:
+
+         OVERWRITE = {
+             "all_files": "keep",
+             "tables/mart__alerted_runs_ops_reports/mart__alerted_runs_ops_reports.ipynb": "overwrite",
+         }
+
+     OVERWRITE = {"all_files": "overwrite"} alone writes over every file the list names.
+4. **Save the notebook and run "Run up to your Decisions" again.** Then go on from its
+   Decisions as before.
+
+Check that it worked: `project.check()` no longer names the batch as stopped (while it is
+stopped, check() names it, with the OVERWRITE to paste), each file you answered "overwrite" has its
+old copy in admin/removed/, and each file you answered "keep" is as you left it.
+
+What is never asked: convert keeps, in the batch's own folder, a batch.md and a copy of your
+scripts in scripts/. While each is still as convert last wrote it, it is moved to admin/removed/ and written again without asking (if you edited one,
+it is listed like any other file), and a Table reference of a table the scripts only read is
+kept as it is.
 
 ### Giving up a batch
 

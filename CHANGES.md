@@ -2,6 +2,47 @@
 
 What changed in each Toolbox version, in plain words. The newest version comes first.
 
+## 8.12
+
+8.12 makes converting again safe and Copilot's Hive ready to convert. convert run again stops
+before it writes over any file and asks you, file by file, in `OVERWRITE`; a column the Hive
+gives no name is a Decision you answer; and Copilot writes Convertible Hive unless you ask
+for plain Hive.
+
+### To update from 8.11
+
+- **Copy in 8.12's `sqlglot_composer` folder**, as the README's Update says, **restart your
+  notebook's kernel**, then **run `project.upgrade()`**, step 1's cell of
+  `admin/workflows/upgrade/upgrade.ipynb`, and read `admin/upgrade_8.12.md`.
+- **`project.convert(..., overwrite=True)` still works, with a warning**: it is read as
+  `overwrite={"all_files": "overwrite"}`; Toolbox 8.13 takes it away. Leave `overwrite=` out
+  and answer each file in `OVERWRITE` instead.
+- **Copy in the new Copilot files**, the `copilot/` folder, so Copilot writes Convertible
+  Hive.
+
+### What's new
+
+- **convert run again stops before it writes over a file.** Any file it would write that is
+  there already holding something else, a Table notebook you edited, a file another batch
+  wrote, or the batch of the same name already compared (in `finished/`), stops it: it writes nothing, lists every such
+  file of the batch at once, and ends with an `OVERWRITE = {...}` to paste into the convert
+  notebook's names cell. Answer each file `"overwrite"`, which moves the old one to
+  `admin/removed/` and writes the new one, or `"keep"`, which leaves it as it is;
+  `"all_files"` answers the rest. `project.check()` names a batch that stopped, with its
+  `OVERWRITE`. convert writes no copy in `fresh/` any more.
+- **A column with no name is a Decision.** A calculation the Hive gives no `AS`, such as
+  `SUM(r.duration_mins)`, which Hive names by its place in the SELECT (`_c0` for the first
+  column, `_c1` for the second, and so on), is listed under
+  `"columns"` in the decisions cell with a name proposed, such as `sum_duration_mins`:
+  answer `{"columns": {"_c1": "total_mins"}}`, or `"proposed"`. The name is written
+  everywhere convert wrote the column, and the compare still pairs it with the original's
+  `_c1`. Before, `_c1` spread into every file and the table's write was refused.
+- **Copilot writes Convertible Hive**: every column it outputs, in each staging table and in
+  the final SELECT, has a name of its own, and a write into a table lists that table's
+  columns in the table's own order, so convert takes it without a guess. Ask Copilot for
+  "plain Hive" for Hive with no such rules. A
+  Metric request, Copilot file 19, asks your chatbot for Convertible Hive too.
+
 ## 8.11
 
 8.11 changes and cleans up your own Saved tables: new Admin statements rename a column or

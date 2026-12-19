@@ -151,6 +151,13 @@ TRIPPING_POINTS: dict[str, tuple[str, ...]] = {
         "runs a convert batch for you.",
         "The compare checks only the latest Partition both tables hold: name others in "
         "`PARTITIONS`.",
+        "Run again, it stops before writing over any file that holds something else, writing "
+        "nothing, and prints an `OVERWRITE` to paste into the names cell: `\"overwrite\"` "
+        "moves the old file to admin/removed/, `\"keep\"` leaves it. Change a file you "
+        "edited to `\"keep\"`.",
+        "A column the Hive gives no name, `_c0`, `_c1`, is a Decision: answer a name of your "
+        "own under `\"columns\"`, such as `{\"_c1\": \"total_mins\"}`, or "
+        "`\"proposed\"`.",
         "A Script tag, `<PARM=\"NAME\"/>`, is a Decision: answer it under `\"tags\"`, as Hive "
         "text or a Run value's function.",
         "A History table is seeded once from its original, before its first write: a "
