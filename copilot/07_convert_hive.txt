@@ -57,36 +57,34 @@ Load this file when the user pastes Hive to turn into Toolbox code.
   `"kind": "history"` if each write keeps the rows there (PARTITION (dt = ...) or INSERT
   INTO), `"rebuilt"` if it replaces them, `"proposed"` accepts it.
 
-## Always: rules A1 to A12
+## Always: A1 to A10, named rules, A11, A12
 
-- **A1** Import each name you use, by name: `from sqlglot_composer import FROM, SELECT,
-  statement`, never `import *`. Write only Toolbox names this file or the user's code shows:
-  there is no COUNT, SUM, AND, CASE or ALIAS function.
-- **A2** One `statement(...)`, its Clause functions in SQL order: a write's INSERT_OVERWRITE
-  or INSERT_INTO first, then SELECT or SELECT_DISTINCT, FROM, the joins, WHERE, GROUP_BY,
-  HAVING, ORDER_BY, LIMIT.
-- **A3** Name every calculation with AS: `AS(count_rows(), "runs")`; a plain column needs
-  none. `+ - * /` work on Columns; comparisons are A4's.
+- **A1** Import each name used, `from sqlglot_composer import FROM, SELECT, statement`,
+  never `import *`; only Toolbox names this file or the user's code shows: no COUNT, SUM, AND,
+  CASE or ALIAS function.
+- **A2** One `statement(...)`, Clauses in SQL order: a write's INSERT_OVERWRITE or
+  INSERT_INTO, SELECT or SELECT_DISTINCT, FROM, joins, WHERE, GROUP_BY, HAVING, ORDER_BY, LIMIT.
+- **A3** Name every calculation with AS: `AS(count_rows(), "runs")`; a plain column needs none.
 - **A4** Write each Condition with a function, never Python's ==, <, >, and, or, not on a
   Column: equals, not_equals, more_than, less_than, at_least, at_most, between, is_in,
-  is_not_in, is_null, is_not_null, all_of, any_of. WHERE(a, b) keeps rows where both hold.
-- **A5** **Bound every read of a partitioned table** with a value for one of its partition
-  columns, such as `equals(t.dt, "2026-09-24")`, `between(...)`, `is_in(...)` or
-  `last_n_days(t.dt, 7)`: in WHERE for FROM, JOIN and CROSS_JOIN; inside ON= for LEFT_JOIN,
-  SEMI_JOIN and ANTI_JOIN; for FULL_JOIN, in a Derived table it reads. Matching it to another
-  table's column bounds nothing. A table with no partitions needs no bound.
+  is_not_in, is_null, is_not_null, all_of, any_of. WHERE(a, b) means both hold.
+- **A5** Bound every read of a partitioned table by a partition column, as `equals(t.dt,
+  "2026-09-24")`: in WHERE for FROM, JOIN and CROSS_JOIN; in ON= for LEFT_JOIN, SEMI_JOIN and
+  ANTI_JOIN; for FULL_JOIN, in a Derived table it reads. A match to another table's column
+  bounds nothing; no partitions, no bound.
 - **A6** Give every ORDER_BY a LIMIT.
-- **A7** Run a read with `run_query(s, query)` and a write with `run_execute(s, execute)`,
-  after `from warehouse import query, execute`. Never call query or execute yourself.
-- **A8** Add an opt-out, such as `reads_all_partitions=True`, only when the user asks for
-  what it allows, and say why in a comment.
-- **A9** Reach a column as `table.column`, from the user's Table reference:
+- **A7** After `from warehouse import query, execute`, never call those two: run a read with
+  `run_query(s, query)`, a write with `run_execute(s, execute)`.
+- **A8** Opt out (`reads_all_partitions=True`) only if the user asks for what it allows; comment why.
+- **A9** Reach a column from the user's Table reference:
   `from references.ops__job_runs import job_runs`, then `job_runs.dt`.
-- **A10** Not this file's: name the file to load in a new chat: 01 the Project, 02 Table
-  references, 03 a Statement, 04 joins, 05 windows and subtotals, 06 saving a table, 07
-  converting Hive, 08 checks, 09 a refusal, 10 labels and Hive by hand, 13 convert, 14 new
-  tables, 16 promote, 17 Run values and seeds, 18 a Scheduled run, 19 a Metric request, 25
-  ALTER and removing; Excel into Hive, 15 with 11 and 12; in none, A12.
+- **A10** Not here: in a new chat load 01 Projects, 02 Table references, 03 Statements, 04
+  joins, 05 windows/subtotals, 06 saving tables, 07 converting Hive, 08 checks, 09 refusals, 10
+  labels/Hive by hand, 13 convert, 14 new tables, 16 promote, 17 Run values/seeds, 18 Scheduled
+  runs, 19 Metric requests, 25 ALTER and removing; Excel to Hive: 15+11+12; in no file, A12.
+- **Only what's asked**: give back each touched cell or script whole, other lines unchanged; rename or reorder nothing.
+- **Brief**: any A12 part, then a file's Output, else code and at most 3 sentences besides steps.
+- **Keeps what worked**: on a refusal or correction, change only what's named; recheck each Self-check line your last reply met.
 - **A11** Read each Derived table once; SELECT in it only what is read after; filter and
   group before joining; fix rows a join repeats by its whole Key or a total first, not
   SELECT_DISTINCT.

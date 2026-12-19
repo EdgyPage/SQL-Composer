@@ -81,6 +81,11 @@ def test_the_users_six_staging_tables_with_no_names_are_not_convertible() -> Non
     assert issues(SIX_STAGING) == []
 
 
+def test_hive_reading_a_table_in_no_database_is_an_issue_not_a_crash() -> None:
+    found = issues("SELECT o.job_id AS job_id FROM ops.ok_runs o;\n")
+    assert any("Decisions are refused" in issue for issue in found), found
+
+
 def test_a_convertible_task_fails_hive_with_no_names_and_says_why() -> None:
     result = one("T74", fenced(unnamed(BY_ID["T74"].reference), "sql"))
     assert set(result.behaviors) == {CONVERTIBLE}

@@ -4,7 +4,7 @@
 
 Objective: label rows from a lookup or conditions, call a Hive function the Toolbox
 doesn't wrap, or write a piece of Hive by hand.
-Load this file when the user asks for one, such as upper or datediff. Changing, dropping or
+Load this file when the user asks for one, as upper or datediff. Changing, dropping or
 removing a Saved table: file 25.
 
 ## Patterns: when the user says X, do Y

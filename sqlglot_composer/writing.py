@@ -124,8 +124,13 @@ def sql_text(tree: exp.Expression, pretty: bool = False) -> str:
 def read_hive(text: str) -> list[exp.Expression]:
     """Hive someone wrote, read by sqlglot: each statement in it, in order, empty ones left out.
     A Conversion reads the Hive it converts with it; sqlglot's ParseError says what it can't
-    read."""
-    return [tree for tree in sqlglot.parse(text, read=_DIALECT) if tree is not None]
+    read. sqlglot reads INITCAP(x) with default delimiters of its own, which it then refuses
+    to write; Hive's INITCAP takes x alone, so they are dropped."""
+    trees = [tree for tree in sqlglot.parse(text, read=_DIALECT) if tree is not None]
+    for tree in trees:
+        for initcap in tree.find_all(exp.Initcap):
+            initcap.set("expression", None)
+    return trees
 
 
 def typed_hive(query: exp.Expression,

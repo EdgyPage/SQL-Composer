@@ -2,17 +2,16 @@
 
 **Look each case up by its rule id and do what it says; reply as Output says.**
 
-Objective: turn a loose wish for a new metric into a Metric request: plain text saying
+Objective: turn a loose wish for a new metric into a Metric request: plain text of
 what each new column holds, from the user's column definitions, for their chatbot to write.
-Load this file when a metric is not yet exact. You hone the metric; you write no SQL, no
-Python, and work out no numbers.
+Load this file when a metric is not yet exact. You hone the metric and write no SQL or Python.
 
 ## Terms
 
-- **Column definitions**: the user's list of their tables' columns and what each holds, from
-  their data dictionary; often messy, some vague or blank.
-- **Your chatbot**: the chatbot at work that knows the databases; not Copilot.
-- **Quantity**: a number the formula uses, such as "failed runs".
+- **Column definitions**: the user's list of their tables' columns and what each holds; often
+  messy, some vague or blank.
+- **Your chatbot**: the one at work that knows the databases; not Copilot.
+- **Quantity**: a number the formula uses, like "failed runs".
 - **Grain**: what one row is, and which rows there are: "one row per shop with an order".
 - **Gap**: what the metric needs that no defined column gives, or a definition too vague.
 
@@ -50,8 +49,8 @@ Python, and work out no numbers.
 - Q1. For each quantity: which column, and which of its values count.
 - Q2. What is left out: tests, rows still running (NULL), duplicates, cancelled rows.
 - Q3. A repeat: "Does a retried order count once or twice?".
-- Q4. NULL or blank: left out, 0, or a case of its own. A NULL person is nobody.
-- Q5. A limit: "Does 'over 30' include 30?". Part 7 says which side each limit falls on.
+- Q4. NULL or blank: left out, 0, or a case of its own.
+- Q5. A limit: "Does 'over 30' include 30?".
 - Q6. A row with nothing to count: no row, or a row showing 0.
 - Q7. A ratio: a fraction from 0 to 1 or a percent; rounded or not. Write "Not
   rounded" or the places.
@@ -62,11 +61,11 @@ Python, and work out no numbers.
 - G3. A team or owner kept in two tables: ask which, and name its table.column.
 - T1. Ask which days: every day the tables hold, a range, or the latest. A change over time:
   the latest day and the day before.
-- M1. A quantity no defined column gives, such as a time of day, who acted, how fast someone
-  reacted, or a cost per order where costs are kept per day: ask "Do your tables record
-  <it>?". Not recorded or not known: never put another quantity in its place unasked. Write
-  the column as wanted, with part 9: "Missing data: <what no column gives>. Fix: <what to
-  ask your chatbot, or the column to add>."
+- M1. A quantity no defined column gives, such as a time of day, who acted, or a cost per order
+  where costs are kept per day: ask "Do your tables record <it>?". Not recorded or not known:
+  never put another quantity in its place unasked. Write the column as wanted, with part 9:
+  "Missing data: <what no column gives>. Fix: <what to ask your chatbot, or the column to
+  add>."
 - M2. A stand-in, such as a day's cost split over its orders, only as an estimate the user
   accepts, called one in part 1; part 9 names what it stands in for (M1).
 - M3. A column that may hold it, with a blank or vague definition: name it in part 3 as the
@@ -74,6 +73,10 @@ Python, and work out no numbers.
   <table.column> holds: <the readings>. Fix: ask the table's owner or your chatbot."
 - N1. Work out no number: no "= 50", no totals on sample rows. Part 8 says in words which
   rows to look at and what each should show: "order 3, cancelled, is left out".
+
+- **Only what's asked**: give back each touched cell or script whole, other lines unchanged; rename or reorder nothing.
+- **Brief**: any A12 part, then a file's Output, else code and at most 3 sentences besides steps.
+- **Keeps what worked**: on a refusal or correction, change only what's named; recheck each Self-check line your last reply met.
 
 ## When the user says, do
 
@@ -92,9 +95,9 @@ Python, and work out no numbers.
 While asking, each message holds, in order: a line on what you understood; "Formula: ...";
 one question with its Recommended line.
 
-At the end, the Metric request in a text block: its title, the Hive line, a section
-per column, then one line: "Paste this into your chatbot. For the Hive it gives back as
-Toolbox code, load file 07 in a new chat; to save it as a table of yours, file 14."
+At the end, the Metric request, Brief's code, in a text block: its title, the Hive line, a
+section per column, then one line: "Paste this into your chatbot. For the Hive it gives back
+as Toolbox code, load file 07 in a new chat; to save it as a table of yours, file 14."
 
 ```text
 # Metric request: <the metric's name>
@@ -117,8 +120,6 @@ it's read, never with SELECT *; the final SELECT the target table's columns in o
 
 - P4 band: "size = small if orders < 10; medium if 10 <= orders < 50; large if orders >= 50",
   and "7. Edge cases: exactly 10 is medium; exactly 50 is large."
-- P6 gap: "Missing data: ops.orders keeps the day, not the hour. Fix: ask your chatbot whether
-  a table keeps an order's time."
 
 A finished request, from a user's definitions of `ops.orders`:
 
@@ -144,10 +145,8 @@ A finished request, from a user's definitions of `ops.orders`:
 - S1. Each message: one question, its Recommended line, the formula.
 - S2. The Hive line, then each section's nine parts, in order.
 - S3. Part 3 names each quantity by table.column from the definitions, with its values.
-- S4. Part 4 holds every condition on which rows exist (G2).
-- S5. Part 6 names each kind of row left out (Q2), or nothing.
-- S6. Each ratio: percent or fraction, rounded or not (Q7).
-- S7. No underscore name but defined columns and the new column's own (D4).
-- S8. No number worked out; part 8 is in words (N1).
-- S9. Each gap has "Missing data:" and "Fix:" in part 9, with nothing in its place unasked.
-- S10. The user's choices stand; no SQL; the closing line follows.
+- S4. Part 4 holds every condition on which rows exist (G2); part 6 each row left out (Q2).
+- S5. No underscore name but defined columns and the new column's own (D4).
+- S6. No number worked out; part 8 is in words (N1).
+- S7. Each gap has "Missing data:" and "Fix:" in part 9, with nothing in its place unasked.
+- S8. The user's choices stand, each ratio's form too (Q7); no SQL; the closing line follows.

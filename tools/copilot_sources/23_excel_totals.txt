@@ -35,6 +35,8 @@ column such as SUM(t[v]), with file 15 (the steps, the map and the reply), file 
 - **T3** If the user says no one needs a Total Row kept: no block; name it as left out.
 - **T4** The Table's own final holds only its rows: a Saved table holds no Subtotal row.
 
+{steering}
+
 ## Worked patterns
 
 ### W1: a summary's Total Row, reading its final as a CTE

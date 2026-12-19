@@ -1,12 +1,11 @@
 # Copilot file 20: PivotTables into Hive ({version})
 
-**Use this file as reference while you follow file 15's steps: find each PivotTable part
-in Patterns, then write the Hive its rule gives.**
+**Beside file 15's steps: find each PivotTable part in Patterns, write the Hive its rule
+gives.**
 
-Objective: write each PivotTable of an Excel workbook as the Hive giving the values it shows.
-Load this file when the workbook attached has a `PivotTable "name"`, with file 15 (the steps,
-the map and the reply), file 11 (formulas), file 12 (Power Query), for a total file 23, and
-for a Pivot filter file 24.
+Objective: write each PivotTable of a workbook as the Hive giving the values it shows.
+Load this file when the workbook attached has a `PivotTable "name"`, with files 15, 11, 12,
+for a total 23, and for a Pivot filter 24.
 
 ## Patterns: when the PivotTable has X, look up Y
 
@@ -63,18 +62,19 @@ for a Pivot filter file 24.
 - **PV2** Distinct Count: COUNT(DISTINCT x).
 - **PV3** A Calculated Field: its formula over the SUM of each field it names, a quoted 'Unit
   Price' too: duration_mins/60 is SUM(duration_mins) / 60; ^ is POWER.
-- **PV4** % of Grand, Row or Column Total: SUM(x) / SUM(SUM(x)) OVER (), or PARTITION BY its
-  Row fields, or Column fields.
-- **PV5** Running Total In b: SUM(SUM(x)) OVER (PARTITION BY the other fields ORDER BY b ROWS
+- **PV4** PV4 to PV7 and PC1 group in a CTE, `SUM(x) AS sum_of_x`, the window over it in
+  the final; never SUM(SUM(x)) OVER: convert refuses it. % of Grand, Row or Column Total:
+  v / SUM(v) OVER (), or PARTITION BY its Row fields, or Column fields.
+- **PV5** Running Total In b: SUM(v) OVER (PARTITION BY the other fields ORDER BY b ROWS
   BETWEEN UNBOUNDED PRECEDING AND CURRENT ROW); a grouped b by MIN of its column. Text items
-  A to Z whatever their case, a blank last: ORDER BY LOWER(b) NULLS LAST.
+  A to Z, any case, a blank last: ORDER BY LOWER(b) NULLS LAST.
 - **PV6** Difference From, % Of, % Difference From item i of b: i's value is MAX(CASE WHEN b
-  = i THEN SUM(x) END) OVER (PARTITION BY the other fields); a difference NULL on i's row.
-- **PV7** Rank Largest to Smallest: RANK() OVER (PARTITION BY the other fields ORDER BY
-  SUM(x) DESC); Smallest to Largest ASC.
-- **PC1** An item adding items, as done = SUCCESS+FAILED on status: a column beside the real
-  rows, SUM(SUM(CASE WHEN status IN ('SUCCESS', 'FAILED') THEN x END)) OVER (PARTITION BY
-  the row's other fields) AS done.
+  = i THEN v END) OVER (PARTITION BY the other fields); NULL on i's row.
+- **PV7** Rank Largest to Smallest: RANK() OVER (PARTITION BY the other fields ORDER BY v
+  DESC); Smallest to Largest ASC.
+- **PC1** An item adding items, as done = SUCCESS+FAILED on status, its CTE grouped by status
+  too: a column beside the rows, SUM(CASE WHEN status IN ('SUCCESS', 'FAILED') THEN v
+  END) OVER (PARTITION BY the row's other fields) AS done.
   - If there are several Values: a column each, `<item>_<value>`.
 - **PC2** Any other, as a ratio: its formula over each item's own such sum, each
   COALESCE(.., 0), as Excel reads an item with no rows as 0.
@@ -103,7 +103,7 @@ for a Pivot filter file 24.
 - **PG2** Naming fewer: that total, a step too, the source's GROUP BY as Excel totals it,
   joined, CROSS JOIN for the grand total. A total not shown: refused, NULL.
 - **PX1** A DAX measure: NULL.
-- **PX2** OLAP, a data connection, another workbook, consolidation ranges: no final.
+- **PX2** OLAP, a data connection, another workbook, consolidation: no final.
 - **PX3** Show items with no data: no final.
 - **PX4** Product, Index, % of Parent Total, % Running Total In; a base field off Rows and
   Columns; a (previous) or (next) item: NULL.
@@ -112,6 +112,8 @@ for a Pivot filter file 24.
 - **PX6** Grouped by seconds, minutes, hours, days of several; other bins: no final.
 - **PX7** A calculated formula beyond names, numbers, + - * / ^: NULL; a Calculated Item
   beside a Value not a Sum: no final.
+
+{steering}
 
 ## Worked patterns
 

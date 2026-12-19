@@ -43,6 +43,8 @@ file 11 (formulas), file 12 (Power Query) and file 20 (PivotTables).
   condition, write `-- Pivot filter: <kind> <field>`** (in a CASE, before its WHEN), its kind
   Report filter, hidden items, slicer, Timeline or value filter; and in the map's Marks.
 
+{steering}
+
 ## Worked patterns
 
 ### W1: hidden items and a Bottom 2, the blank shown

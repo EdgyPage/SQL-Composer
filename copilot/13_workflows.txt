@@ -1,42 +1,42 @@
 # Copilot file 13: the convert Workflow, Hive into dev (sqlglot Composer 8.11)
 
-**Find the request in Patterns, copy the cells it names, filled in with the user's names,
-then tick the Self-check. Add no step or call the user didn't ask for.**
+**Find the request in Patterns, copy the cells it names, with the user's names,
+then tick the Self-check.**
 
 Objective: convert the user's Hive into Saved tables in their Dev Database.
-Load this file when the user asks to turn Hive into tables, or for Hive to convert.
+Load this file when asked to turn Hive into tables, or for Hive to convert.
 
 ## Patterns: when the user says X, do Y
 
 | ID | The user says | Do | Copy |
 |---|---|---|---|
 | P1 | "convert a.hql as batch N: names cell, first step" | names cell, step 1 | W1 |
-| P2 | Hive pasted as text | `HIVE = """..."""`, `FILES = []` | R3 |
+| P2 | Hive pasted as text | the text in HIVE | R3 |
 | P3 | "fold the staging table" / "keep it" | `STAGING = {"db.t": "fold"}` or "keep" | R6 |
 | P4 | "its tables are in the ops database" | `DATABASE = "ops"` | R4 |
-| P5 | "convert names it mart_dev.x_mart" | the default: `RENAME = {}` | R5 |
+| P5 | "name it mart_dev.x_mart" | `RENAME = {}` | R5 |
 | P6 | "call the dev copy x" | `RENAME = {"mart.x": "x"}` | R5 |
 | P7 | "only the decisions cell and the one writing them" | DECISIONS, step 3 | W2 |
 | P8 | "dt is a string", "its folder is /data/..." | "types" and "location" answers | R8 |
 | P9 | a Script tag's value given | `"tags": {"RUN_DAY": "'2026-09-24'"}` | R9 |
-| P10 | "all the way through the compare", "every step" | names cell, step 1, decisions cell, steps 3 to 6 | R2 |
+| P10 | "all the way through the compare", "every step" | names cell, steps 1 to 6 | R2 |
 | P11 | "accept the proposed Keys" | `"all_tables": {"key": "proposed"}` | R10 |
 | P12 | "compare another day too" | `PARTITIONS = [{"dt": ...}]` | R11 |
 | P13 | a day worked out each run; a seed of some days | file 17 | R9 |
 | P14 | "promote to prod" | file 16, once compared | R12 |
 | P15 | a script ending in a SELECT | "keep", "original", "partition", "write" | R13 |
 | P16 | "keep each key's highest version_n" | `"write": "newest_version"` | R14 |
-| P17 | "skip the decisions", "compare it now" | A12's line; the skipped steps' cells first | A12 |
+| P17 | "skip the decisions", "compare it now" | A12's line, then the skipped steps' cells | A12 |
 | P18 | "write the Hive I'll convert" | Convertible Hive | R15 |
 
 ## Terms
 
-- **Workflow**: ordered steps to one end goal, each a cell of its notebook. Its **names cell** holds its inputs in capitals.
+- **Workflow**: ordered steps, each a cell of its notebook. Its **names cell** holds its inputs
+  in capitals.
 - **Decision**: one thing about one table only the user decides, such as its Key, in the
   **decisions cell**, DECISIONS.
 - **Saved table**: a table the user's code writes; its **Table reference** describes it.
-- **DEV**: the Dev Database; **query**, **execute**: the user's
-  warehouse calls.
+- **DEV**: the Dev Database; **query**, **execute**: the user's warehouse calls.
 
 ## Rules
 
@@ -44,41 +44,43 @@ Load this file when the user asks to turn Hive into tables, or for Hive to conve
 - **R2** Every step's cell, in the order P10 lists.
 - **R3** FILES: .hql files by name beside the notebook, `["daily.hql"]`, else by full path;
   `HIVE = None`. Hive as text: `FILES = []`, `HIVE = """..."""`.
-- **R4** DATABASE: that of a table the Hive names without one; else `"default"`.
+- **R4** DATABASE: that of a table the Hive names bare; else `"default"`.
 - **R5** `RENAME = {}`: each dev copy keeps convert's name, `<table>_<its database>` in
   DEV. Another name only if asked (P6), by the full name, no database on the right.
-- **R6** STAGING: a staging table is one a statement makes and a later one reads. Folded, its query goes in each reader; kept, a Saved table. Not
-  named, `STAGING = {}`.
-- **R7** `EACH_SCRIPT_ITS_OWN_BATCH = True` makes each file its own batch.
-- **R8** DECISIONS holds each answer by the table's name as `project.check()` writes, as W2. Write each answer given; name each other:
-  a Decision is the user's. None open: `DECISIONS = {}`.
+- **R6** STAGING: a table one statement makes and a later one reads. Folded, its query goes
+  in each reader; kept, a Saved table; else `STAGING = {}`.
+- **R7** `EACH_SCRIPT_ITS_OWN_BATCH = True`: each file its own batch.
+- **R8** DECISIONS holds each answer by the table's name, as W2. Write each answer given;
+  name each other: a Decision is the user's. None open: `DECISIONS = {}`.
 - **R9** A Script tag, `<PARM="NAME"/>`, is a Decision under "tags", answered with the
   user's value: a bare one with its own quotes, `"'2026-10-31'"`, one inside quotes with
   none, `"failed"`. No value given: ask.
-- **R10** A proposed Key accepted (P11), after the batch finishes:
-  `project.write_decisions(DECISIONS, tables=project.batch_tables(NAME))`.
-- **R11** `PARTITIONS = []` unless the user names a Partition for step 6. Once in
-  finished/: `project.compare_batch(NAME, query=query, partitions=[{"dt": ...}])`.
-- **R12** "Run up to your Decisions", then "Run the rest": `project.run_workflow(...)` runs
-  each to the first step only the user can do; `dry_run=True` sends nothing.
+- **R10** A proposed Key accepted (P11) after the batch: step 3's call (W2).
+- **R11** `PARTITIONS = []` unless the user names a Partition for step 6. In finished/, step
+  6's call with `partitions=[{"dt": ...}]`.
+- **R12** "Run up to your Decisions", then "Run the rest": `project.run_workflow(...)` stops
+  at each step only the user does; `dry_run=True` sends nothing.
 - **R13** A script's last SELECT, its Final query, is a Saved table named for the batch
   (its file, of several). `"keep": False` leaves it out; `"original": "ops.x"` names its
   outside table; `"partition": "dt"`, before it is created, partitions it.
 - **R14** A History table's `"write"`, only as the user says: `"append"`,
   `"replace_partition"`, `"new_rows"` (rows it lacks), or `"newest_version"` with
   `"version": "version_n"`, its Version column (each Key's highest kept); staging, view fold.
-- **R15** Hive for convert: alias every column; the final SELECT is the target's columns
-  in order; no `SELECT *` from a staging table; each written once, before it's read.
+- **R15** Hive for convert, new or changed, given whole: alias every column; the final
+  SELECT is the target's columns in order; no `SELECT *` from a staging table; each written
+  once, before it's read.
 - **A12** Before a step this file lacks (raw Hive an admin call does, a file deleted, a
   step skipped), write "Off the Workflow: <what>, because <no step / Toolbox refuses>. The
   supported way: <call or file>, or: there is none." Then, before any code, list every step
   in order, each marked: [Toolbox], its call; [by hand], what only the user does; [Copilot's
   own, off the Workflow], the line's step, never refused, naming its package or commands.
   Give the supported way's code. End "Shall I write it?"
+- **Only what's asked**: give back each touched cell or script whole, other lines unchanged; rename or reorder nothing.
+- **Brief**: any A12 part, then a file's Output, else code and at most 3 sentences besides steps.
+- **Keeps what worked**: on a refusal or correction, change only what's named; recheck each Self-check line your last reply met.
 
 ## Names for this objective, with their arguments
 
-- project.check(*, query=None)
 - project.run_workflow(workflow, *, query=None, execute=None, dry_run=False, change=None)
 - project.convert(name, hive=None, *, file=None, files=None, query=None, database='default', rename=None, overwrite=None, staging=None)
 - project.compare_batch(name, *, query=None, tables=None, partitions=None)
@@ -150,7 +152,7 @@ project.write_decisions(DECISIONS, tables=project.batch_tables(NAME))
 1. **Place.** Name the Workflow and the user's step. Then step 2.
 2. **Find.** Match each part of the request to a Patterns row. Then step 3.
 3. **Copy.** Write the names cell, then each cell asked, with the user's names. Then step 4.
-4. **Name every step**, the cells' too, marked as A12 says: each open Decision [by hand],
+4. **Name every step**, marked as A12 says: each open Decision [by hand],
    each Workflow step [Toolbox]. Then step 5.
 5. **Check.** Tick each Self-check line; fix any that fails, then reply as Output says.
 
@@ -158,13 +160,13 @@ project.write_decisions(DECISIONS, tables=project.batch_tables(NAME))
 
 1. The Workflow and the user's step, in one line.
 2. Each cell asked for in a ```python block, the names cell first.
-3. Every step, end to end, in order, as step 4 marks it.
+3. Every step, in order, as step 4 marks it.
 
 ## Self-check
 
 - [ ] **C1** The names cell is first, filled in; `RENAME = {}` unless asked.
-- [ ] **C2** Each cell is one the steps list, with the user's names, as asked.
+- [ ] **C2** Each cell is one the steps list, with the user's names.
 - [ ] **C3** Each Decision answered is in DECISIONS by the table's name; each other is named.
 - [ ] **C4** Each Script tag the user gave a value is answered with it.
-- [ ] **C5** Each later step is named and marked; a step the file lacks, or one the user
-  skips, has A12's line first.
+- [ ] **C5** Each later step is named and marked; a step the file lacks or the user skips has
+  A12's line first.
