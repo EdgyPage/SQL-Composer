@@ -29,6 +29,7 @@ from types import ModuleType
 
 import pytest
 
+import ci_history
 import hive_corpus
 import snapshot_recorder
 import toolbox_registry
@@ -423,3 +424,116 @@ def test_each_sqlglot_ci_tests_keeps_a_snapshot_and_a_golden_and_no_other_does()
         folder = {path.parent for path in files.values()}.pop()
         assert sorted(path.name for path in folder.iterdir() if path.is_file()) == sorted(
             path.name for path in files.values())
+
+
+# --- The nightly run, from main (Build and CI, ticket 05) ------------------------------------
+# GitHub runs a schedule only from main, which holds no tests, so nightly.yml, written to main
+# by the export, checks out dev: sqlglot 30.19.0, the range's bottom; the newest release below
+# 31; and coverage at the pin, each in two shards. It may only read the repo.
+
+NIGHTLY = ROOT / ".github" / "workflows" / "nightly.yml"
+
+
+def _nightly() -> str:
+    assert NIGHTLY.is_file(), "no .github/workflows/nightly.yml"
+    return NIGHTLY.read_text(encoding="utf-8")
+
+
+def test_the_nightly_is_named_nightly_and_runs_on_a_schedule_alone() -> None:
+    # ci_history.py's workflow column reads GitHub's workflow name: dev or nightly.
+    nightly = _nightly()
+    assert re.search(r"^name: nightly$", nightly, re.MULTILINE)
+    assert re.search(r"^  schedule:\n    - cron: \"[^\"]+\"$", nightly, re.MULTILINE)
+    assert not re.search(r"^  (push|pull_request):", nightly, re.MULTILINE)
+
+
+def _nightly_jobs() -> dict[str, str]:
+    """Each job of nightly.yml by its name, with its text: a job starts on a line indented two
+    spaces under `jobs:`."""
+    jobs: dict[str, list[str]] = {}
+    for line in _nightly().split("\njobs:\n", 1)[1].splitlines():
+        if line.startswith("  ") and not line.startswith("   "):
+            jobs[line.strip().rstrip(":")] = []
+        else:
+            jobs[list(jobs)[-1]].append(line)
+    return {name: "\n".join(lines) for name, lines in jobs.items()}
+
+
+def test_the_nightly_checks_out_dev() -> None:
+    jobs = _nightly_jobs().values()
+    assert jobs and all("actions/checkout@" in job for job in jobs)
+    assert all(job.count("actions/checkout@") == job.count("ref: dev") for job in jobs)
+
+
+def test_the_nightly_may_only_read_the_repo_and_pins_each_action_by_commit() -> None:
+    nightly = _nightly()
+    assert re.search(r"^permissions:\n  contents: read$", nightly, re.MULTILINE)
+    assert "write" not in nightly
+    uses = re.findall(r"uses: (\S+)", nightly)
+    assert uses and all(re.fullmatch(r"[\w./-]+@[0-9a-f]{40}", used) for used in uses)
+
+
+def test_the_nightly_is_skipped_when_dev_is_a_day_unchanged() -> None:
+    # One job reads dev's last commit; every test job needs it and runs only if it says so.
+    jobs = _nightly_jobs().values()
+    testing = [job for job in jobs if "run_tests.py" in job]
+    assert len(jobs) > len(testing) >= 1
+    for job in testing:
+        lines = job.splitlines()
+        assert any(line.startswith("    needs: ") for line in lines)
+        assert any(line.startswith("    if: ") and "needs." in line for line in lines)
+
+
+def test_the_nightly_runs_the_ranges_bottom_and_the_newest_release_in_two_shards() -> None:
+    nightly, engine = _nightly(), _engine()
+    lowest = ".".join(str(n) for n in engine._LOWEST)
+    assert f"sqlglot=={lowest}" in nightly
+    assert f'pip install "sqlglot<{engine._BELOW[0]}"' in nightly
+    assert "python-version: \"3.13\"" in nightly
+    assert "--shard ${{ matrix.shard }}/2" in nightly
+    assert re.search(r"^\s+shard: \[1, 2\]$", nightly, re.MULTILINE)
+
+
+def test_the_nightly_measures_line_and_branch_coverage_into_the_jobs_summary() -> None:
+    nightly = _nightly()
+    assert "--cov=" in nightly and "--cov-branch" in nightly
+    assert "$GITHUB_STEP_SUMMARY" in nightly
+
+
+def test_the_nightly_fails_coverage_below_the_floor_ci_history_gives() -> None:
+    assert "tools/ci_history.py floor" in _nightly() and "--cov-fail-under" in _nightly()
+
+
+def _coverage_row(run: str, date: str, shard: str, coverage: str,
+                  workflow: str = "nightly") -> dict[str, str]:
+    row = dict.fromkeys(ci_history.COLUMNS, "")
+    row.update(run=run, date=date, workflow=workflow, configuration="coverage", shard=shard,
+               conclusion="success", coverage=coverage)
+    return row
+
+
+def test_no_recorded_coverage_gives_no_floor() -> None:
+    # The first run's figure is recorded, and holds the runs after it.
+    assert ci_history.coverage_floor([], "1") is None
+    assert ci_history.coverage_floor([_coverage_row("1", "2026-12-20T03:00:00Z", "1", "")],
+                                     "1") is None
+
+
+def test_the_floor_is_the_last_recorded_figure_less_half_a_point() -> None:
+    rows = [_coverage_row("2", "2026-12-21T03:00:00Z", "1", "91.2"),
+            _coverage_row("1", "2026-12-20T03:00:00Z", "1", "88.0"),
+            _coverage_row("2", "2026-12-21T03:00:00Z", "2", "70.0")]
+    assert ci_history.coverage_floor(rows, "1") == pytest.approx(90.7)
+    assert ci_history.coverage_floor(rows, "2") == pytest.approx(69.5)
+
+
+def test_requirements_dev_alone_pins_pytest_cov() -> None:
+    # Coverage is measured on dev's CI alone; a user never installs it.
+    assert "pytest-cov" in _dev_pins()
+    assert "pytest-cov" not in {_normal(name) for name in _requirements()}
+
+
+def test_dev_yml_says_main_runs_the_nightly() -> None:
+    header = WORKFLOW.read_text(encoding="utf-8").split("\nname:", 1)[0]
+    assert "`main` has no CI" not in header
+    assert "nightly.yml" in header

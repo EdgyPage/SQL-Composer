@@ -252,6 +252,54 @@ def test_nothing_new_on_top_of_the_upstream_lets_a_push_through(tmp_path: Path) 
     assert gate_hook(clone, "git push") == ""
 
 
+# --- A failed nightly holds the next push back (Build and CI, ticket 05) ---------------------
+
+RUNS_HEADER = ("run,commit,date,workflow,configuration,shard,wall_minutes,conclusion,"
+               "planned_minutes,slowest_file,tests,coverage\n")
+
+
+def nightly_row(run: str, date: str, conclusion: str, workflow: str = "nightly",
+                shard: str = "1") -> str:
+    return f"{run},abc,{date},{workflow},sqlglot 30.19.0,{shard},6.0,{conclusion},,,900,\n"
+
+
+def write_runs(clone: Path, *rows: str) -> None:
+    (clone / "ci-history").mkdir(exist_ok=True)
+    (clone / "ci-history" / "runs.csv").write_text(RUNS_HEADER + "".join(rows),
+                                                   encoding="utf-8")
+
+
+def test_a_failed_nightly_is_named_as_an_open_item_is() -> None:
+    why = push_refusal([], [], nightly="50451579780")
+    assert why is not None and "50451579780" in why and "nightly" in why
+    assert "model" not in why
+    assert push_refusal([], [], nightly=None) is None
+
+
+def test_a_push_after_a_failed_nightly_is_refused_naming_the_run(tmp_path: Path) -> None:
+    clone = a_clone_on_dev(tmp_path)
+    write_runs(clone, nightly_row("701", "2026-12-20T03:00:00Z", "success"),
+               nightly_row("702", "2026-12-21T03:00:00Z", "success"),
+               nightly_row("702", "2026-12-21T03:00:00Z", "failure", shard="2"))
+    said = gate_hook(clone, "git push")
+    assert "702" in said and "nightly" in said
+
+
+def test_a_later_passing_nightly_lets_the_push_through(tmp_path: Path) -> None:
+    clone = a_clone_on_dev(tmp_path)
+    write_runs(clone, nightly_row("701", "2026-12-20T03:00:00Z", "failure"),
+               nightly_row("702", "2026-12-21T03:00:00Z", "success"),
+               nightly_row("702", "2026-12-21T03:00:00Z", "success", shard="2"))
+    assert gate_hook(clone, "git push") == ""
+
+
+def test_a_failed_push_run_is_not_a_failed_nightly(tmp_path: Path) -> None:
+    clone = a_clone_on_dev(tmp_path)
+    write_runs(clone, nightly_row("701", "2026-12-20T03:00:00Z", "success"),
+               nightly_row("703", "2026-12-21T05:00:00Z", "failure", workflow="dev"))
+    assert gate_hook(clone, "git push") == ""
+
+
 def test_protect_main_refuses_a_commit_on_main_when_run_as_a_hook(tmp_path: Path) -> None:
     clone = a_clone_on_dev(tmp_path)
     run(clone, "checkout", "-q", "-b", "main")
