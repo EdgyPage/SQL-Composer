@@ -538,6 +538,8 @@ any item is open.
 - [x] D527 | 560c0aa | standing-docs | docs/clean-branch-readme.md's "In admin/" list (about line 177) says admin/lineage/ holds only the Project lineage, "Made by `project.export_project_lineage()`", and "you fill in nothing"; since 8.8 it also holds lineage_state.csv (written by Project actions, cell 5 and `record_lineage_state()`) and each Lineage difference page and its Markdown twin (`export_lineage_difference`), and `admin/lineage.ipynb` is a top-level admin notebook not named there. Say so in that bullet. - closed by c9c4ce1
 - [x] D528 | 68a0c58 | standing-docs | CLAUDE.md's Maintainer paragraph (Toolbox 7.2) says ticket 20 split Copilot file 11 into "its Power Query and totals into file 12", but 8.9 moved whole-column totals and Total Rows into the new file 23_excel_totals.txt (and Pivot filters into 24); change it to "its Power Query into file 12, and since 8.9 its totals into file 23" - fixed in fa6ab7c
 - [x] D529 | cf34af0 | change-notes | CHANGES.md's 8.11 section names Copilot file 25 but not what a user of Copilot now sees from the ticket 11 commits: Copilot's rule A12 (before a step the file lacks it writes "Off the Workflow: ...", lists every step in order marked [Toolbox], [by hand] or [Copilot's own, off the Workflow], and ends "Shall I write it?"), the new Marks term and step 4 of file 00, and files 00 to 17 rewritten shorter; add a plain-words bullet under "What's new" saying so. - fixed in 6477831e
+- [ ] D530 | 6e75a7d | standing-docs | CLAUDE.md's opening paragraph (lines 3-9) lists what `main` holds, ending "its README, `CHANGES.md`, its license (`LICENSE`, MIT No Attribution) and `requirements.txt`, each as dev holds it", and CONTEXT.md's **Clean branch** entry (lines 24-28) lists "the Toolbox ... the pages in its docs folder ..., the Copilot files, and their README, change notes, license and requirements.txt"; but since this commit (Build and CI ticket 05, `tools/export_clean.py`'s `NIGHTLY`/`AS_DEV_HOLDS`) the export also puts `.github/workflows/nightly.yml` on main, as dev holds it, and its allowlist allows it. Add it to both lists, e.g. "..., `requirements.txt` and `.github/workflows/nightly.yml` (the nightly run, which GitHub runs only from main), each as dev holds it" in CLAUDE.md, and "..., license, requirements.txt and the nightly run" in CONTEXT.md.
+
 
 ## Reviewed commits
 
@@ -1317,3 +1319,43 @@ any item is open.
 - 7f014c1: clean
 - 6477831: clean
 - 1454c2a: clean
+- af760ba: clean
+- 0be9cb0: clean
+- 486e541: clean
+- bd5180f: clean
+- c46313b: clean
+- 893d188: clean
+- 87cbe30: clean
+- 55bd687: clean
+- 491f706: clean
+- f8aad68: clean
+- 13434f4: clean
+- a10487b: clean
+- 38cd409: clean
+- 4bab991: clean
+- b1217f8: clean
+- 1340eba: clean
+- 6e75a7d: D530
+- 9e626eb: clean
+- e208c66: clean
+- 61378c3: clean
+- cf4b48a: clean
+- b1a2b3b: clean
+- 0a501af: clean
+- 7c1fa79: clean
+- 1890c8e: clean
+- 59e11a2: clean
+- 1fa6e6c: clean
+- f8ac73a: clean
+- f7812b0: clean
+- 3f30547: clean
+- ef13354: clean
+- 4d5ff03: clean
+- e695481: clean
+- fc27ca5: clean
+- 5157acc: clean
+- f2ca18e: clean
+- 9bf5d3e: clean
+- 25b1883: clean
+- 7907a76: clean
+- e2b067b: clean
