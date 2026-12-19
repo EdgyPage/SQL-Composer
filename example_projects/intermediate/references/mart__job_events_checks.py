@@ -1,29 +1,39 @@
-"""mart.job_events_checks - TODO: say in one line what one row is.
+"""mart.job_events_checks - one row per day: ops.job_events' row count that day.
 
-project.reference_from_logic("mart.job_events_checks") writes this file again from the table's logic,
-filling in what is left. They are:
-    <COLUMNS>: the columns write() saves and their types, from its logic's preview().
+Why: its notebook saves each day's count, so a day of ops.job_events that came in short shows
+beside the days around it.
 
-Why: TODO: who reads this table, and why it is saved rather than worked out each time.
-
-project.new_table wrote this file from admin/templates/saved_table_reference.py, to stand in
-until the table's logic is written: then project.reference_from_logic writes it again, its
-columns and types from preview(), its partition columns from PARTITIONED_BY, and the Key its
-query makes. A Saved table doesn't exist until its notebook's create() makes it from this
-file, so nothing can be asked of it: its logic says what it holds.
+project.new_table wrote this file from admin/templates/saved_table_reference.py; it was
+filled in by hand, since the table doesn't exist until its notebook's create() makes it.
 """
 
 from sqlglot_composer import Table
 
 job_events_checks = Table(
     "mart.job_events_checks",
-    columns={"<COLUMNS>": "string"},  # project.reference_from_logic writes them, from the logic
-    location=None,  # TODO: its own folder, such as "/data/your_team/mart.db/job_events_checks"
+    columns={
+        "row_count": "bigint",
+        "dt": "string",
+    },
+    partitioned_by=["dt"],
+    key=["dt"],
+    location="/data/your_team/mart.db/job_events_checks",  # its own folder
+    descriptions={
+        "row_count": "ops.job_events' rows that day",
+        "dt": "the day counted, as yyyy-MM-dd",
+    },
 )
+
+# Rebuilt or History: "rebuilt" if each write replaces the whole table; "history" if
+# each write keeps the rows already there, adding rows or replacing some, such as one
+# day's Partition, so the table needs its past rows loaded first, its Seed. Answer
+# "kind" in the decisions cell: "proposed" accepts the kind proposed below.
+KIND = None  # TODO: nothing proposed: its INSERT OVERWRITE fills dt from its rows' own values, PARTITION (dt), so it may replace every Partition or only some
 
 # --- Aliases ------------------------------------------------------------------------------
 # Your own names for this table's columns and conditions, written by hand below.
-# Import one beside the table: from references.mart__job_events_checks import job_events_checks, <alias>
+# Import one beside the table, such as:
+#     from references.mart__job_events_checks import job_events_checks, <alias>
 #
 # A column Alias is a shorter name for one column, for you: the Hive, and the DataFrame you
 # get back, still call the column by its own name. To rename an output, use AS(...).
