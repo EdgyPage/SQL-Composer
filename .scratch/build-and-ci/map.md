@@ -128,6 +128,13 @@ by 02's script, its first test.
 
 (each ticket's pointer, as it resolves)
 
+- 01: tickets have `## Files` and `## Comments`, and `.claude/agents/builder.md` is this
+  repo's builder ([01](issues/01-tickets-read-by-section.md), 0be9cb00).
+- 03: `tools/ci_history.py` reads saved `gh` output and never runs `gh`, so no offline entry;
+  `ci-history/runs.csv` holds dev's runs since the first ([03](issues/03-ci-history.md),
+  486e541c). Hand-overs: 04 matches its plan to the replayed planned minutes and adds
+  `--durations`; 05 names its workflow `nightly`.
+
 ## Out of scope
 
 - Python versions other than 3.13.
