@@ -134,6 +134,10 @@ by 02's script, its first test.
   `ci-history/runs.csv` holds dev's runs since the first ([03](issues/03-ci-history.md),
   486e541c). Hand-overs: 04 matches its plan to the replayed planned minutes and adds
   `--durations`; 05 names its workflow `nightly`.
+- 02: `.claude/workflows/phased-build.js` builds a wave by phases ([02](issues/02-the-phased-build.md),
+  87cbe309); first run on 04, 424k subagent tokens.
+- 04: `tools/run_tests.py` plans two shards by file seconds, seeded until 05's first runs are
+  measured ([04](issues/04-two-shards-per-push-job.md), 13434f41).
 
 ## Out of scope
 

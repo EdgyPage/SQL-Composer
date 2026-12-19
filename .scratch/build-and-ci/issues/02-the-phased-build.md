@@ -1,7 +1,7 @@
 # The phased build
 
 Type: task
-Status: claimed
+Status: resolved
 Blocked by: 01
 Size: L
 
@@ -115,3 +115,13 @@ What remains, so the ticket stays claimed: the first Done when line, running the
 ticket 04 on the user's go-ahead, which the coordinating session does after this merges; and
 the third, the build's tokens and seconds against one of 8.11's worktree sessions of like size,
 which that run gives.
+
+### The first run (2026-12-19)
+
+Run on ticket 04 (run wf_20f8b567-9e0, then wf_e5ad4743-d39 resumed at `whole`): 14 agents,
+424,000 subagent tokens, about 58 minutes, committed as 13434f41. The first run blocked, as
+designed, on a test outside the ticket's Files (`test_ci_runs_the_tests`, which named the old
+CI step); the coordinator changed it, added it to Files and resumed. The coordinator read only
+the two handbacks. Against 8.11: its worktree sessions weren't recorded in the ledger, so there
+is no like-for-like figure; from here each build's reviewer runs are, from the agents' own
+transcripts. Lesson for tickets: name in Files the tests that hold the files a ticket changes.
