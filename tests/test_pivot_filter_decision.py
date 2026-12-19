@@ -370,7 +370,8 @@ def test_converting_again_keeps_each_answer_and_the_tables_it_made(
     if answer == "batch":
         decide({PIVOT: {"tags": {"STATUS": "FAILED"}}})
     answered = project.batch_tables("book")
-    converted(started, books, "slicer")
+    # Since 8.12 convert asks before writing over a file: kept, each answer stays as written.
+    converted(started, books, "slicer", overwrite={"all_files": "keep"})
     assert project.batch_tables("book") == answered
     for table, hive in ROWS_ANSWERED[answer].items():
         text = reference(started, table)
@@ -385,7 +386,7 @@ def test_a_table_per_value_keeps_its_decision_through_converting_again(
         started: Path, books: dict[str, bytes]) -> None:
     converted(started, books, "slicer")
     decide({PIVOT: {"pivot_filters": {"status": "tables"}}})
-    converted(started, books, "slicer")
+    converted(started, books, "slicer", overwrite={"all_files": "keep"})
     assert f"{PIVOT}_success: pivot_filters" not in repr(project.check())
     decide({f"{PIVOT}_success": {"pivot_filters": {"status": "fold"}}})
     assert project.batch_tables("book")[0] == PIVOT
@@ -398,7 +399,7 @@ def test_converting_again_keeps_each_location_answered(started: Path,
     decide({PIVOT: {"pivot_filters": {"status": "tables"}}})
     made = list(ROWS_ANSWERED["tables"])
     decide({table: {"location": f"/data/team/{table}"} for table in made})
-    converted(started, books, "slicer")
+    converted(started, books, "slicer", overwrite={"all_files": "keep"})
     for table in made:
         assert f'    location="/data/team/{table}",' in reference(started, table)
     checked = repr(project.check())
@@ -419,7 +420,7 @@ def test_the_tables_per_value_outlive_an_edit_to_the_hive_the_answers_wrote(
     decide({PIVOT: {"pivot_filters": {"status": "tables"}}})
     answered = project.batch_tables("book")
     edited_in_dev(started, f"{PIVOT}_failed")
-    converted(started, books, "slicer")
+    converted(started, books, "slicer", overwrite={"all_files": "keep"})
     assert project.batch_tables("book") == answered
     assert f"{PIVOT}_success: pivot_filters" not in repr(project.check())
 
@@ -435,11 +436,12 @@ def test_an_answer_given_again_on_hive_changed_since_says_to_convert_again_first
     assert (f"{PIVOT}_success: pivot_filters: tables/{DEV}__pivot_failed/conversion/in_dev.hql "
             "is no longer the Hive its Pivot filters' answers wrote, and answering them again "
             "writes each table they made again from the Hive it was converted from, over that "
-            "change: convert the batch again first, with overwrite=True") in said
+            'change: convert the batch again first, answering "overwrite" for it when '
+            "convert stops") in said
     assert project.batch_tables("book")[0] == f"{PIVOT}_failed"
     # Converted again afresh, the Hive is the conversion's again, and the answer is written.
     project.convert("book", files=["runs.xlsx"], query=example_database.query,
-                    database="ops", overwrite=True)
+                    database="ops", overwrite={"all_files": "overwrite"})
     decide({f"{PIVOT}_success": {"pivot_filters": {"status": "fold"}}})
     same_rows(PIVOT, BY_STATUS)
 

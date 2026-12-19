@@ -174,9 +174,11 @@ from .project_files import (
 from .project_templates import CONNECT_LINES, TEMPLATES
 from .python_steps import PythonStep
 from .hive_types import hive_type_name, is_ordered
-from .refusals import (GuardRefused, LoadRefused, RepeatedRowsWarning, callers_frame,
-                       need_warehouse_call, refuse, refuse_removed_arguments,
-                       text_version_said, warn_upgrade_needed)
+from .refusals import (AS_IT_WROTE, CHANGED_SINCE, FINISHED_FOLDER, NOT_THE_BATCHS,
+                       ConvertStopped, GuardRefused, LoadRefused, RepeatedRowsWarning,
+                       callers_frame, need_warehouse_call, overwrite_block, refuse,
+                       refuse_removed_arguments, stop_before_overwriting, text_version_said,
+                       warn_overwrite_true, warn_upgrade_needed)
 from .run_values import Hivevar, filled_query
 from .running import statement_text, tables_read_by, to_hive
 from .script_tags import FoundTag, tag_name, tags_in
@@ -533,9 +535,9 @@ ADMIN_NOTEBOOKS = {
         "# Check the Project\n\nReports, and changes nothing: a Table folder, Table "
         "reference, Building block or Scheduled run the registry doesn't list (one made by "
         "hand, or left by a start you gave up), with the call that archives it; one the "
-        "registry lists that isn't there; a Conversion folder no batch lists; a fresh copy, "
-        "which convert writes into a batch's `fresh/` where you had changed a file it writes, "
-        "for you to compare; and the next step of each Workflow you have started, in "
+        "registry lists that isn't there; a Conversion folder no batch lists; a batch whose "
+        "convert stopped before writing over files, with the `OVERWRITE` to answer them; "
+        "and the next step of each Workflow you have started, in "
         "`workflows/`. Through your query, from the cell that connects, it also warns of each "
         "History table that lacks days its Seed loads, or holds one with no rows, naming "
         "them; a Warning stops nothing. `project.do_next()` runs the steps it can for you. "
@@ -937,7 +939,7 @@ def _new_table_from_query(name: str, query_or_file: str,
         added = _add_references_for("project.new_table(..., queries=...)", root,
                                     unreferenced, query, frame)
         report = _convert_batch(table, _query_scripts(call, query_or_file), None, "default",
-                                {}, False, frame, {}, made_for=NEW_TABLE_WORKFLOW,
+                                {}, None, frame, {}, made_for=NEW_TABLE_WORKFLOW,
                                 read_from=read_from)
     return ProjectReport([*added, *report.lines])
 
@@ -2628,8 +2630,9 @@ def check(*, query: Callable[[str], pd.DataFrame] | None = None) -> ProjectRepor
     registry doesn't list, with the call that adopts it and the call that archives it. It
     reports each it lists that isn't there, with the call that mends it. It reports each
     Conversion folder it doesn't list, in admin/workflows/convert/ or its finished/, with the
-    call that archives it. It reports each fresh copy a convert run wrote beside a file of
-    yours, with the convert call that clears it. It changes nothing. It also reports a send.py
+    call that archives it. It reports each batch whose last convert stopped before writing
+    over files, with the OVERWRITE to paste and the convert call that answers it. It changes
+    nothing. It also reports a send.py
     from before 7.0 with no warehouse.py beside it; a Project an older Toolbox last wrote, which
     project.upgrade() carries on to this one; a Project a newer Toolbox last wrote, which
     needs that newer Toolbox copied in; an admin/project_version.txt that holds no version;
@@ -3522,7 +3525,7 @@ def _registry_mismatch_lines(root: Path, registry: Registry) -> list[str]:
                      "call beside it:")
         lines += [f"  {kind.shown(stem)}: project.{kind.remover}"
                   f"({python_literal(named[kind, stem])})" for kind, stem in missing]
-    return lines + _unregistered_batch_lines(root, registry) + _fresh_copy_lines(root)
+    return lines + _unregistered_batch_lines(root, registry) + _stopped_batch_lines(root)
 
 
 def _unregistered_batch_lines(root: Path, registry: Registry) -> list[str]:
@@ -3541,25 +3544,21 @@ def _unregistered_batch_lines(root: Path, registry: Registry) -> list[str]:
     return lines
 
 
-def _fresh_copy_lines(root: Path) -> list[str]:
-    """What check() says of each fresh copy convert wrote, in a batch's folder's fresh/,
-    where you had changed a file the batch wrote: the call that clears it, converting the batch
-    again, which archives the copies first (Toolbox 8.11, ticket 07)."""
-    copies: list[tuple[Path, str]] = []
-    for fresh in sorted((root / BATCHES).glob(f"*/{FRESH}")):
-        copies += [(path, fresh.parent.name) for path in sorted(fresh.rglob("*"))
-                   if path.is_file()]
-    if not copies:
-        return []
-    lines = ["Fresh copies, each written by convert where you had changed a file its batch "
-             "writes. Compare each with your own file, at the same path without "
-             "admin/workflows/convert/<batch>/fresh/.",
-             "Then run the convert notebook's convert call again, as the call beside each: "
-             "with overwrite=True added, each copy replaces your file, yours kept in "
-             "admin/removed/; without it, the copies move to admin/removed/, and one is "
-             "written again only where your file still differs:"]
-    lines += [f"  {path.relative_to(root).as_posix()}: "
-              f"project.convert({python_literal(batch)}, ...)" for path, batch in copies]
+def _stopped_batch_lines(root: Path) -> list[str]:
+    """What check() says of each batch whose last convert stopped before writing over files,
+    as its folder's stopped.json records them: the OVERWRITE to paste, and the call that
+    answers it (Toolbox 8.12, ticket 01)."""
+    lines = []
+    for record in sorted((root / BATCHES).glob(f"*/{STOPPED_RECORD}")):
+        batch = record.parent.name
+        conflicts = json.loads(record.read_text(encoding="utf-8"))
+        lines += [f"Batch {batch}: its last convert stopped before writing over "
+                  f"{counted(len(conflicts), 'file')}, and wrote nothing. Paste this over "
+                  "OVERWRITE = {} in its convert notebook's names cell, change "
+                  '"overwrite" to "keep" for each file you want left as it is, then run step '
+                  "1 again: "
+                  f"project.convert({python_literal(batch)}, ..., overwrite=OVERWRITE).",
+                  *overwrite_block(conflicts).splitlines()]
     return lines
 
 
@@ -3841,7 +3840,8 @@ def convert(name: str, hive: str | None = None, *, file: str | None = None,
             files: str | list[str] | None = None,
             query: Callable[[str], pd.DataFrame] | None = None,
             database: str = "default", rename: dict[str, str] | None = None,
-            overwrite: bool = False, staging: dict[str, str] | None = None) -> ProjectReport:
+            overwrite: dict[str, str] | bool | None = None,
+            staging: dict[str, str] | None = None) -> ProjectReport:
     """Turn Hive someone else wrote into your own Saved tables, in your Dev Database.
 
     >>> from sqlglot_composer import project
@@ -3968,9 +3968,10 @@ def convert(name: str, hive: str | None = None, *, file: str | None = None,
     otherwise.
     `staging` chooses for each, by its name as db.table, such as {"ops_reports.failed":
     "keep"} or "fold"; a name without its database is in `database`. The report names each
-    staging table, folded or kept, so convert, choose, then convert again with
-    overwrite=True: a table kept before and folded now leaves its Table folder, which
-    project.remove_table removes. One a statement reading it can't take as a Derived table,
+    staging table, folded or kept, so convert, choose, then convert again, answering
+    "overwrite" for each file it stops on: a table kept before and folded now leaves its
+    Table folder, which project.remove_table removes. One a statement reading it can't take as
+    a Derived table,
     such as one sqlglot couldn't read, is kept, and the report says so.
 
     Each table in dev gets its Table folder, its notebook's logic cell building the same query
@@ -3999,22 +4000,36 @@ def convert(name: str, hive: str | None = None, *, file: str | None = None,
     as text in scripts/, and written.json, each
     file it wrote, in admin/workflows/convert/<name>/: a SET line becomes the Session settings
     of the writes after it, a DROP, TRUNCATE, ADD PARTITION or MSCK REPAIR nothing, and any
-    other statement an Unchecked statement, with its names in dev. Run again, it first moves
-    the fresh copies its last run wrote into admin/removed/; then it writes afresh each file
-    still as it wrote it, keeps each one you changed, and writes a fresh copy of it into the
-    batch's folder, under fresh/, for you to compare; with overwrite=True it writes over
-    each, kept as it was in admin/removed/. A batch that
+    other statement an Unchecked statement, with its names in dev.
+
+    Run again, it never writes over a file without your answer. A file it would write that is
+    there already, holding something else, whoever wrote it, is a conflict: on any conflict
+    `overwrite` doesn't answer, it writes nothing at all, and stops, listing every conflict
+    of the batch at once, ending with an OVERWRITE = {...} to paste into the convert
+    notebook's names cell. `overwrite` answers by each file's path in the Project, such as
+    {"tables/mart_dev__fails/mart_dev__fails.ipynb": "keep"}: "overwrite" moves the file to
+    admin/removed/, then writes the new one; "keep" leaves it, and writes nothing in its
+    place. {"all_files": "overwrite"}, or "keep", answers every file the others don't name.
+    An answer naming a file convert doesn't write is refused. A batch's own batch.md and
+    scripts/, still as it last wrote them, are moved to admin/removed/ and written again
+    without asking. A source table's Table reference is never a conflict: convert keeps it as
+    it is. overwrite=True, as before 8.12, means {"all_files": "overwrite"}, with a warning.
+    project.check() names a batch whose last convert stopped, with its OVERWRITE.
+
+    A batch that
     wrote none of its tables, as when the DESCRIBE of a table it reads failed, isn't converted
     yet: mend what the report said, then convert the batch again by running the convert
     notebook's "Run up to your Decisions" cell again. A batch whose
     tables project.compare_batch has all compared, passed or not, is finished, in
-    admin/workflows/convert/finished/<name>/, and its name is refused.
+    admin/workflows/convert/finished/<name>/. Its name can be used again: converting under it
+    is a conflict on that finished folder, which "overwrite" moves whole to admin/removed/.
     project.batch_tables(name) gives the Saved tables a batch made, for run_tables.
     """
     frame = callers_frame()
     call = _action_call("convert", name, ", ...")
     root = _project_root(call)
     _check_conversion_name(name, call)
+    answers = _overwrite_answers(call, overwrite)
     beside: list[str] = []
     if files == [] and hive is None and file is None:
         beside = _scripts_beside_the_notebook(call)
@@ -4032,15 +4047,63 @@ def convert(name: str, hive: str | None = None, *, file: str | None = None,
             script = Path(file).name
             read_from = _where_each_is(root, [file])
         scripts = [(script, _hive_given(call, hive, file))]
-    with put_back_if_refused(root):
-        report = _convert_batch(name, scripts, query, database, rename or {}, overwrite,
-                                frame, staging or {}, read_from=read_from, workbooks=workbooks)
+    report = _run_recording_its_stop(root, name, functools.partial(
+        _convert_batch, name, scripts, query, database, rename or {}, answers, frame,
+        staging or {}, read_from=read_from, workbooks=workbooks))
     if not beside:
         return report
     # After its first line, which says what it converted: the files it found to read.
     return ProjectReport([report.lines[0], "FILES is left [], so it read every .hql file "
                           f"beside the notebook, in name order: {in_words(beside)}.",
                           *report.lines[1:]])
+
+
+def _run_recording_its_stop(root: Path, name: str,
+                            run: Callable[[], ProjectReport]) -> ProjectReport:
+    """Run a batch's convert, `run`, putting every file back if it refuses. Where it stopped
+    before writing over files, the batch's folder keeps stopped.json, naming them, the one file
+    a stop leaves, which check() reads; a convert that runs through takes it away (Toolbox
+    8.12, ticket 01)."""
+    record = CONVERSION_FOLDER.path(root, name) / STOPPED_RECORD
+    try:
+        with put_back_if_refused(root):
+            report = run()
+    except ConvertStopped as stopped:
+        record.parent.mkdir(parents=True, exist_ok=True)
+        record.write_text(json.dumps(stopped.conflicts, indent=1), encoding="utf-8")
+        raise
+    record.unlink(missing_ok=True)
+    return report
+
+
+def _overwrite_answers(call: str, overwrite: dict[str, str] | bool | None) -> dict[str, str]:
+    """convert's overwrite=, each answer by its file's path with / between folders: {} for
+    none; True, as before 8.12, {"all_files": "overwrite"}, with a warning naming the new way;
+    refused unless a dict of "overwrite" or "keep"."""
+    if overwrite is None or overwrite is False:
+        return {}
+    if overwrite is True:
+        warn_overwrite_true(call)
+        return {ALL_FILES: OVERWRITE}
+    if not isinstance(overwrite, dict):
+        refuse(what=f"{call} was given overwrite={python_literal(overwrite)}.",
+               why='overwrite= answers each file convert would write over, by its path in the '
+               'Project, "overwrite" or "keep", so it is a dict.',
+               fix=f'Give a dict, such as {{"{ALL_FILES}": "overwrite"}}, or paste the '
+               "OVERWRITE = {...} convert stopped with.",
+               error=TypeError)
+    answers = {}
+    for path, answer in overwrite.items():
+        if answer not in (OVERWRITE, KEEP) or not isinstance(path, str):
+            refuse(what=f"{call} was given overwrite={{{python_literal(path)}: "
+                   f"{python_literal(answer)}}}.",
+                   why='Each file convert would write over is answered "overwrite", which '
+                   'replaces it, the old one moved to admin/removed/, or "keep", which leaves '
+                   "it as it is.",
+                   fix=f'Give {python_literal(path)}: "overwrite" or "keep", in small letters.',
+                   error=ValueError)
+        answers[path.replace("\\", "/")] = answer
+    return answers
 
 
 def _scripts_beside_the_notebook(call: str) -> list[str]:
@@ -4083,8 +4146,15 @@ def _where_each_is(root: Path, files: str | list[str]) -> dict[str, str]:
 # and written.json, each file the batch wrote with the hash it had then, so running it again
 # writes a file afresh only while it is still as the batch wrote it.
 BATCH_SCRIPTS = "scripts"
-# In a batch's folder: the fresh copy of each file it would have written over one you changed.
+# In a batch's folder, before 8.12: the fresh copy of each file it would have written over one
+# you changed, which only the Upgrade still reads (Toolbox 8.12, ticket 01, map Q11 and Q23).
 FRESH = "fresh"
+# In a batch's folder: the files its last convert stopped on, which check() names (ticket 01).
+STOPPED_RECORD = "stopped.json"
+# convert's answers for a file it would write over (overwrite=), and the name of every file.
+OVERWRITE = "overwrite"
+KEEP = "keep"
+ALL_FILES = "all_files"
 # In a converted table's own folder, conversion/, beside its checklist: the statement as its
 # script wrote it, and the Hive in dev its logic was built from.
 STATEMENT = "statement.hql"
@@ -4102,40 +4172,25 @@ class _BeforeFirstReference(NamedTuple):
 
     files: FilesBefore
     after: dict[str, str]
-    fresh: list[str]
+    kept: list[str]
     archived: list[str]
-
-
-def _archive_fresh_copies(root: Path, index: Path, now: datetime.datetime) -> str:
-    """Move a batch's fresh copies, its folder `index`'s fresh/, whole, into admin/removed/,
-    named by `now` and the batch, with -2, -3 and on after it where a run in the same second
-    moved some there already: the folder it went to, as messages show it, or "" where there
-    were none (Toolbox 8.11, ticket 07)."""
-    fresh = index / FRESH
-    if not fresh.is_dir():
-        return ""
-    named = f"{now.strftime(unchecked.TIME_IN_A_NAME)}-{index.name}"
-    removed_folder = Path(REMOVED) / named / FRESH
-    number = 1
-    while (root / removed_folder).exists():
-        number += 1
-        removed_folder = Path(REMOVED) / f"{named}-{number}" / FRESH
-    (root / removed_folder).parent.mkdir(parents=True, exist_ok=True)
-    shutil.move(str(fresh), str(root / removed_folder))
-    return f"{removed_folder.as_posix()}/"
+    conflicts: dict[str, str]
 
 
 class _BatchFiles:
-    """Writes a batch's files so that running it again is safe: a file still as the batch
-    last wrote it is written afresh; one changed since, or not the batch's, is kept, and the
-    fresh one written into the batch's folder, under fresh/, at the same path, for you to
-    compare; with overwrite, each is written afresh, kept in admin/removed/ first."""
+    """Writes a batch's files so that running it again never writes over a file without your
+    answer (Toolbox 8.12, ticket 01). A file there already that holds something else, whoever
+    wrote it, is a conflict: answered "overwrite", the old one goes to admin/removed/ first;
+    "keep", it is left, and nothing written in its place; not answered, it is written all the
+    same and noted, and convert stops at the end, every file put back. The batch's own files
+    in its folder, still as it last wrote them, are moved to admin/removed/ and written again
+    without asking."""
 
-    def __init__(self, root: Path, index: Path, overwrite: bool, made_for: str = "",
-                 workbooks: BatchWorkbooks | None = None) -> None:
+    def __init__(self, root: Path, index: Path, answers: dict[str, str] | None,
+                 made_for: str = "", workbooks: BatchWorkbooks | None = None) -> None:
         self.root = root
         self.index = index
-        self.overwrite = overwrite
+        self.answers = answers or {}  # by each file's path; new_table gives None, no answer
         self.before = _written_before(index)
         self.after: dict[str, str] = {}
         # The tables the batch makes in dev, in order, which its record lists for its
@@ -4148,8 +4203,11 @@ class _BatchFiles:
         # Each table the batch writes in dev and its original, the table its rows are compared
         # with; None for a query alone, compared with its query.
         self.originals: dict[str, str | None] = {}
-        self.fresh: list[str] = []
+        # Toolbox 8.12: each file kept, or archived, as answered; each conflict, and why.
+        self.kept: list[str] = []
         self.archived: list[str] = []
+        self.conflicts: dict[str, str] = {}
+        self.paths_it_would_write: set[str] = set()
         self.now = unchecked.now()
         # The Workflow that made the batch when not convert's: new_table's, for a table made
         # from its query, which convert's Workflow then passes over.
@@ -4166,8 +4224,7 @@ class _BatchFiles:
         # What it proposed for each Table reference it added from DESCRIBE (Toolbox 8.10):
         # its Key, to accept, as the references Workflow proposes one.
         self.proposals: list[str] = []
-        # The Workbook check of each workbook it read (ticket 09), which batch.md and the
-        # report end with.
+        # The Workbook check of each workbook it read (ticket 09), for batch.md and the report.
         self.workbook_checks: list[WorkbookCheck] = []
         # Each Final query's table (Toolbox 8.10, ticket 11), by its name in dev: batch.md's
         # lines for it, made and left out, which its "keep" answer swaps; and each one that
@@ -4177,11 +4234,9 @@ class _BatchFiles:
         # Each Original an "original" answer named for a Final query's table (ticket 13), as
         # the batch last recorded it, which converting again keeps.
         self.originals_answered: dict[str, str] = _originals_answered_before(index)
-        # Toolbox 8.11: what take_back puts back, by each table reading itself, and where
-        # archive_fresh_copies moved the run before's fresh/, or "" (ticket 07); and each table
-        # convert added a Table reference for, which remove_conversion takes (ticket 06).
+        # Toolbox 8.11: what take_back puts back, by each table reading itself (ticket 07); each
+        # table convert added a Table reference for, which remove_conversion takes (ticket 06).
         self.before_first_reference: dict[str, _BeforeFirstReference] = {}
-        self.fresh_archived = ""
         self.references_added: list[str] = list(_record_before(index).get(REFERENCES_ADDED, []))
 
     def note_references(self, added: list[str], source_references: list[str]) -> None:
@@ -4201,12 +4256,53 @@ class _BatchFiles:
         before, which converting again keeps (ticket 13); or None, compared with its query."""
         return _original_of(ordered, table) or self.originals_answered.get(dev)
 
-    def archive_fresh_copies(self) -> None:
-        """Move the fresh copies the batch's run before wrote into admin/removed/, before this
-        run writes again those still needed, where your file still differs from what it writes
-        (Toolbox 8.11, ticket 07, the user's decision: "Convert archives it"): a copy you have
-        dealt with is never left behind."""
-        self.fresh_archived = _archive_fresh_copies(self.root, self.index, self.now)
+    def answer_for(self, relative: str) -> str | None:
+        """The answer for a file convert would write over: its own, or all_files's, or None."""
+        return self.answers.get(relative, self.answers.get(ALL_FILES))
+
+    def answer_the_finished_folder(self, call: str, name: str) -> None:
+        """A finished batch named `name` is a conflict on its folder (ticket 01, map Q12):
+        "overwrite" moves it whole to admin/removed/; "keep" is refused, as two batches of one
+        name would mix."""
+        relative = f"{BATCHES.as_posix()}/{FINISHED}/{name}/"
+        if not (self.root / relative).is_dir():
+            return
+        self.paths_it_would_write.add(relative)
+        answer = self.answer_for(relative)
+        if answer is None:
+            self.conflicts[relative] = FINISHED_FOLDER
+        elif answer == KEEP:
+            refuse(
+                what=f'{call} was given "keep" for {relative}, the finished batch named '
+                f"{name}.",
+                why="A batch keeps its name, which its finished folder holds: converting "
+                "another under it, the finished one kept, would mix the two.",
+                fix=f'Answer "overwrite" for {relative}, which moves it whole to '
+                "admin/removed/, or give this batch another name.",
+                error=ValueError,
+            )
+        else:
+            kept = self._archive_path(relative)
+            (self.root / kept).parent.mkdir(parents=True, exist_ok=True)
+            shutil.move(str(self.root / relative), str(self.root / kept))
+            self.archived.append(f"{kept.as_posix()}/")
+
+    def stop_on_conflicts(self, call: str) -> None:
+        """Refuse an answer naming a file convert doesn't write; then stop, naming each
+        conflict no answer names, so that nothing is written (ticket 01)."""
+        unknown = [path for path in self.answers
+                   if path != ALL_FILES and path not in self.paths_it_would_write]
+        if unknown:
+            refuse(
+                what=f"{call} was given an answer for {in_words(unknown)}, but it writes no "
+                "such file.",
+                why="Each answer in OVERWRITE names a file convert would write over, by its "
+                "path in the Project, as the OVERWRITE it stopped with lists it.",
+                fix="Check its spelling against that OVERWRITE, or take its line out.",
+                error=ValueError,
+            )
+        if self.conflicts:
+            stop_before_overwriting(call, self.conflicts)
 
     def keep_what_is_there(self, dev: str) -> None:
         """Keep the Table references, the batch's folder and admin/removed/ as they are, and
@@ -4214,8 +4310,8 @@ class _BatchFiles:
         take_back."""
         parts = (REFERENCE.folder, self.index.relative_to(self.root).as_posix(), REMOVED)
         self.before_first_reference[dev] = _BeforeFirstReference(
-            FilesBefore(self.root, parts), dict(self.after), list(self.fresh),
-            list(self.archived))
+            FilesBefore(self.root, parts), dict(self.after), list(self.kept),
+            list(self.archived), dict(self.conflicts))
 
     def take_back(self, dev: str) -> None:
         """Put back what keep_what_is_there kept for `dev`, if it kept any: a table that
@@ -4224,7 +4320,8 @@ class _BatchFiles:
             return
         before = self.before_first_reference.pop(dev)
         before.files.put_back()
-        self.after, self.fresh, self.archived = before.after, before.fresh, before.archived
+        self.after, self.kept, self.archived = before.after, before.kept, before.archived
+        self.conflicts = before.conflicts
 
     def write_text(self, relative: str, text: str) -> str:
         """Write a text file, as the batch writes it: the path it went to."""
@@ -4235,26 +4332,47 @@ class _BatchFiles:
         return self._write(relative, notebook_bytes(cells))
 
     def _write(self, relative: str, content: bytes) -> str:
-        """Write `content` at `relative`, or under fresh/, as the class docstring says."""
+        """Write `content` at `relative`, as the class docstring says: the path it went to."""
         path = self.root / relative
+        self.paths_it_would_write.add(relative)
         if (path.exists() and relative not in self.after
                 and _hash(path.read_bytes()) != _hash(content)):
-            if self.overwrite:
+            why = self._why_a_conflict(relative, path)
+            answer = self.answer_for(relative)
+            if why is None or answer == OVERWRITE:
                 self._archive(relative)
-            elif _hash(path.read_bytes()) != self.before.get(relative):
-                index = self.index.relative_to(self.root).as_posix()
-                relative = f"{index}/{FRESH}/{relative}"
-                path = self.root / relative
-                self.fresh.append(relative)
+            elif answer == KEEP:
+                self.kept.append(relative)
+                return relative
+            else:
+                self.conflicts[relative] = why
         path.parent.mkdir(parents=True, exist_ok=True)
         path.write_bytes(content)
         self.after[relative] = _hash(content)
         return relative
 
+    def _why_a_conflict(self, relative: str, path: Path) -> str | None:
+        """Why a file there already, holding something else, is a conflict: changed since the
+        batch wrote it, as the batch last wrote it, or not the batch's; None for the batch's
+        own file in its folder, still as it last wrote it, written again without asking."""
+        written = self.before.get(relative)
+        if written is None:
+            return NOT_THE_BATCHS
+        if _hash(path.read_bytes()) != written:
+            return CHANGED_SINCE
+        if path.is_relative_to(self.index):
+            return None
+        return AS_IT_WROTE
+
+    def _archive_path(self, relative: str) -> Path:
+        """Where a file or folder convert writes over is kept in admin/removed/, named by
+        the run's time and the batch."""
+        stamp = self.now.strftime(unchecked.TIME_IN_A_NAME)
+        return Path(REMOVED) / f"{stamp}-{self.index.name}" / relative.rstrip("/")
+
     def _archive(self, relative: str) -> None:
         """Keep a file as it was in admin/removed/, before writing over it."""
-        stamp = self.now.strftime(unchecked.TIME_IN_A_NAME)
-        kept = Path("admin") / "removed" / f"{stamp}-{self.index.name}" / relative
+        kept = self._archive_path(relative)
         (self.root / kept).parent.mkdir(parents=True, exist_ok=True)
         (self.root / kept).write_bytes((self.root / relative).read_bytes())
         self.archived.append(kept.as_posix())
@@ -4375,11 +4493,13 @@ def _check_hive_sqlglot_can_read(call: str, statements: list[converting.BatchSta
 
 def _convert_batch(name: str, scripts: list[tuple[str, str]], query: Callable[[str],
                    pd.DataFrame] | None, database: str, rename: dict[str, str],
-                   overwrite: bool, frame: FrameType, staging: dict[str, str],
+                   answers: dict[str, str] | None, frame: FrameType, staging: dict[str, str],
                    made_for: str = "", read_from: dict[str, str] | None = None,
                    workbooks: BatchWorkbooks | None = None) -> ProjectReport:
     """convert(...) for a batch: each script split into its statements, ordered by what reads
     what, and each table it writes a Saved table in the Dev Database, as convert says.
+    `answers` are overwrite='s, each file's answer by its path; None, for new_table, which
+    takes none, refuses a finished batch's name.
     `read_from` gives where each script read from a file is, by its file's name, which
     batch.md names; one given as text, which no file holds, is kept in the batch's scripts/,
     as each final of `workbooks` is, a script of the batch already."""
@@ -4387,7 +4507,8 @@ def _convert_batch(name: str, scripts: list[tuple[str, str]], query: Callable[[s
     root = _project_root(call)
     dev = _dev_database(root, call)
     index = CONVERSION_FOLDER.path(root, name)
-    _refuse_a_finished_name(root, name, call)
+    if answers is None:
+        _refuse_a_finished_name(root, name, call)
     statements = _batch_statements(call, scripts, database, f"{database}.{name}", workbooks)
     staging_found, folded, unfoldable = _fold_staging_tables(call, statements, staging,
                                                              database)
@@ -4403,8 +4524,8 @@ def _convert_batch(name: str, scripts: list[tuple[str, str]], query: Callable[[s
             error=ValueError,
         )
     added, skipped = _write_missing_references(call, root, ordered, names, query)
-    files = _BatchFiles(root, index, overwrite, made_for, workbooks)
-    files.archive_fresh_copies()
+    files = _BatchFiles(root, index, answers, made_for, workbooks)
+    files.answer_the_finished_folder(call, name)
     files.proposals = _write_proposals_of_added(root, ordered, names, added, query)
     files.note_references(added, _write_source_references(root, files.workbooks, skipped))
     skipped += _finals_not_converted(files.workbooks.every_final())
@@ -4420,6 +4541,7 @@ def _convert_batch(name: str, scripts: list[tuple[str, str]], query: Callable[[s
             created_only.append(names[table])
     files.workbook_checks = _workbook_checks(files, scripts, dev, database)
     _write_batch_index(files, name, scripts, ordered, names, database, dev, made, read_from)
+    files.stop_on_conflicts(call)
     files.tables = [names[table] for table in _tables_to_make(ordered, names, files.left_out)]
     files.save()
     _register_batch(root, name)
@@ -4506,7 +4628,7 @@ def _tables_made_beside(table: str, tables: _PivotFilterTables) -> list[str]:
     """Each table per value a Pivot filter's answers made beside `table`, `tables` what they
     made of the table it was converted as, as each one's pivot_filters.json says, in the order
     of their values: none where no answer made one. One the answers `table` holds now no
-    longer give, as after converting again with overwrite=True, comes last: it is taken away
+    longer give, as after converting again over them, comes last: it is taken away
     only when they are answered again."""
     slices = pivot_filters.table_slices(tables.converted_as, tables.keyed, tables.answers)
     ordered = [made for made in slices if made in tables.made]
@@ -4533,35 +4655,26 @@ def _with_tables_per_value(root: Path, record: dict[str, object]) -> dict[str, o
 
 
 def _your_files_kept_lines(files: _BatchFiles) -> list[str]:
-    """What convert's report says of each file of yours it kept: each changed since the batch
-    wrote it, with the fresh copy written beside, each kept in admin/removed/ before writing
-    over it, and where the fresh copies of the run before went (Toolbox 8.11, ticket 07)."""
+    """What convert's report says of each file it was answered "keep" for, and each it moved
+    to admin/removed/ before writing over it (Toolbox 8.12, ticket 01)."""
     lines = []
-    if files.fresh:
-        lines.append("Kept as you changed them, a fresh copy of each written for you to "
-                     f"compare: {in_words(files.fresh)}.")
+    if files.kept:
+        lines.append(f'Left as they are, as answered "keep": {in_words(files.kept)}.')
     if files.archived:
-        lines.append("Kept as they were, before writing over them: "
+        lines.append("Moved to admin/removed/ before writing over them: "
                      f"{in_words(files.archived)}.")
-    if files.fresh_archived:
-        lines.append("Moved the fresh copies the run before wrote to "
-                     f"{files.fresh_archived}: each is written again where your file still "
-                     "differs.")
     return lines
 
 
 def _batch_log_lines(name: str, scripts: list[tuple[str, str]], made: list[str],
                      files: _BatchFiles) -> list[str]:
     """What admin's log says a batch's convert did: what it converted, the batch's folder it
-    wrote, each fresh copy of a file you changed, and each file kept before writing over it."""
+    wrote, each file left as answered "keep", and each kept before writing over it."""
     converted = (f"converted {counted(len(scripts), 'script')} into "
                  f"{counted(len(made), 'Saved table')}")
     done = [converted, f"wrote {CONVERSION_FOLDER.shown(name)}"]
-    done += [f"wrote {each}, as you changed the file it is a fresh copy of"
-             for each in files.fresh]
+    done += [f'left {each} as it is, as answered "keep"' for each in files.kept]
     done += [f"kept {each}, before writing over it" for each in files.archived]
-    if files.fresh_archived:
-        done.append(f"moved the run before's fresh copies to {files.fresh_archived}")
     return done
 
 
@@ -7016,16 +7129,11 @@ def compare_batch(name: str, *, query: Callable[[str], pd.DataFrame] | None = No
 
 
 def _finish_batch(root: Path, index: Path, finished: Path) -> str:
-    """Move a batch's folder, `index`, to `finished`, its fresh copies first into
-    admin/removed/, as no convert of a finished batch runs to move them (Toolbox 8.11, ticket
-    07): what moved where, as compare_batch's report and the Admin log say it."""
-    archived = _archive_fresh_copies(root, index, unchecked.now())
+    """Move a batch's folder, `index`, to `finished`: what moved where, as compare_batch's
+    report and the Admin log say it."""
     index.rename(finished)
-    moved = (f"moved {CONVERSION_FOLDER.shown(index.name)} to admin/workflows/convert/"
-             f"{FINISHED}/{index.name}/")
-    if archived:
-        moved += f", its fresh copies to {archived}"
-    return moved
+    return (f"moved {CONVERSION_FOLDER.shown(index.name)} to admin/workflows/convert/"
+            f"{FINISHED}/{index.name}/")
 
 
 # What compare_batch says of a table that didn't pass.
@@ -8772,8 +8880,8 @@ def _changed_since_answered(table: str, changed: list[str]) -> str:
             f"{singular_or_plural(len(paths), 'is', 'are')} no longer the Hive its Pivot "
             "filters' answers wrote, and answering them again writes each table they made "
             "again from the Hive it was converted from, over that change: convert the batch "
-            "again first, with overwrite=True, which writes each file afresh from its "
-            "scripts and keeps yours in admin/removed/, then answer again")
+            "again first, answering \"overwrite\" for it when convert stops, which writes it "
+            "afresh from its scripts and moves yours to admin/removed/, then answer again")
 
 
 def _pivot_filter_tables_problems(root: Path, table: str,

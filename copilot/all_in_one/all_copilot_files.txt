@@ -1350,7 +1350,7 @@ Load this file when the user pastes Hive to turn into Toolbox code.
 
 ## Names for this objective, with their arguments
 
-- project.convert(name, hive=None, *, file=None, files=None, query=None, database='default', rename=None, overwrite=False, staging=None)
+- project.convert(name, hive=None, *, file=None, files=None, query=None, database='default', rename=None, overwrite=None, staging=None)
 - project.load(name)
 - project.check(*, query=None)
 - compare_with_original(statement, original, *, query=None, partition=None, reads_all_partitions=False)
@@ -2256,9 +2256,8 @@ Load this file when the user asks to turn Hive into tables.
 - **R3** FILES: .hql files by name beside the notebook, `["daily.hql"]`, else by full path;
   `HIVE = None`. Hive as text: `FILES = []`, `HIVE = """..."""`.
 - **R4** DATABASE: that of a table the Hive names without one; else `"default"`.
-- **R5** Each dev copy is named `<table>_<its database>` in DEV; the name
-  convert gives is kept: `RENAME = {}`. Another name only if asked (P6), by the full
-  name, no database on the right.
+- **R5** `RENAME = {}`: each dev copy keeps convert's name, `<table>_<its database>` in
+  DEV. Another name only if asked (P6), by the full name, no database on the right.
 - **R6** STAGING: a staging table is one a statement makes and a later one reads, by its
   name in the Hive. Folded, its query goes in each reader; kept, a Saved table. Not
   named, `STAGING = {}`.
@@ -2292,7 +2291,7 @@ Load this file when the user asks to turn Hive into tables.
 
 - project.check(*, query=None)
 - project.run_workflow(workflow, *, query=None, execute=None, dry_run=False, change=None)
-- project.convert(name, hive=None, *, file=None, files=None, query=None, database='default', rename=None, overwrite=False, staging=None)
+- project.convert(name, hive=None, *, file=None, files=None, query=None, database='default', rename=None, overwrite=None, staging=None)
 - project.compare_batch(name, *, query=None, tables=None, partitions=None)
 - project.write_decisions(answers, tables=None, *, query=None)
 - project.batch_tables(name, seeded=False)
@@ -2303,7 +2302,7 @@ Load this file when the user asks to turn Hive into tables.
    yours to run).
 
        project.convert(NAME, HIVE, files=FILES, query=query, database=DATABASE,
-                       rename=RENAME, staging=STAGING)
+                       rename=RENAME, staging=STAGING, overwrite=OVERWRITE)
 
 2. Answer each table's open Decisions in the decisions cell (it is a decision, yours to make).
 3. Write each answer into its table's Table reference (it changes only files, so
@@ -2340,10 +2339,11 @@ EACH_SCRIPT_ITS_OWN_BATCH = False
 DATABASE = "default"
 RENAME = {}
 STAGING = {}
+OVERWRITE = {}
 PARTITIONS = []
 
 project.convert(NAME, HIVE, files=FILES, query=query, database=DATABASE,
-                rename=RENAME, staging=STAGING)
+                rename=RENAME, staging=STAGING, overwrite=OVERWRITE)
 ```
 
 ### W2: the decisions cell, then step 3
@@ -2373,7 +2373,7 @@ project.write_decisions(DECISIONS, tables=project.batch_tables(NAME))
 
 ## Self-check
 
-- [ ] **C1** The names cell is first, filled in; `RENAME = {}` unless another name was asked.
+- [ ] **C1** The names cell is first, filled in; `RENAME = {}` unless asked.
 - [ ] **C2** Each cell is one the steps list, with the user's names, as asked.
 - [ ] **C3** Each Decision answered is in DECISIONS by the table's name; each other is named.
 - [ ] **C4** Each Script tag the user gave a value is answered with it.

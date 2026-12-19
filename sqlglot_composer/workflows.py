@@ -981,8 +981,9 @@ def prod_tables_of(inputs: dict[str, object], seeded: bool = False) -> list[str]
 
 def convert_the_batch(inputs: dict[str, object], calls: Calls) -> list[str]:
     """project.convert for the batch NAME names, from FILES or HIVE, each copy RENAME names
-    named so: FILES left [] with HIVE None reads every .hql file beside the notebook. It reads
-    only, DESCRIBE through your query, and writes files, so a dry run runs it too."""
+    named so, each file it would write over answered as OVERWRITE says: FILES left [] with HIVE
+    None reads every .hql file beside the notebook. It reads only, DESCRIBE through your query,
+    and writes files, so a dry run runs it too."""
     from . import project  # project.py imports this file
 
     files = inputs.get("FILES")
@@ -994,6 +995,7 @@ def convert_the_batch(inputs: dict[str, object], calls: Calls) -> list[str]:
                              files=files, query=calls.query,
                              database=str(inputs.get("DATABASE", "default")),
                              rename=inputs.get("RENAME") or None,
+                             overwrite=inputs.get("OVERWRITE"),
                              staging=inputs.get("STAGING"))
     return report.lines
 
@@ -1311,7 +1313,7 @@ CONVERT = Workflow(
              ("a dev Table folder per table the scripts write",
               "a Table reference per table, each Script tag in its TAGS"),
              "project.convert(NAME, HIVE, files=FILES, query=query, database=DATABASE,\n"
-             "                rename=RENAME, staging=STAGING)",
+             "                rename=RENAME, staging=STAGING, overwrite=OVERWRITE)",
              every_batch_converted, send=convert_the_batch,
              goal="a Table folder in tables/ and a Table reference in references/ for each "
              "table the scripts write. A workbook's calculation that no other calculation in "
@@ -1429,6 +1431,10 @@ CONVERT = Workflow(
             Input("STAGING", {}, 'each staging table convert names, kept or folded, such as '
                   '{"ops_reports.failed": "keep"}: left out, a temporary or DROPped one is '
                   "folded, any other kept"),
+            Input("OVERWRITE", {}, "while it is {}, step 1 stops before writing over any "
+                  "file that holds something else, writing nothing, and prints an OVERWRITE = "
+                  '{...} to paste here: each file "overwrite", which replaces it, the old one '
+                  'moved to admin/removed/, or "keep", which leaves it as it is'),
             Input("PARTITIONS", [], "the Partitions for step 6 to compare besides the "
                   'latest, each a dict, such as [{"dt": "2026-09-23"}], each value with no '
                   "quotes of its own: [] compares only the latest Partition your dev table and "

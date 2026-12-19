@@ -397,7 +397,7 @@ def test_converting_again_keeps_the_name_answered(
         started: Path, books: dict[str, bytes]) -> None:
     converted(started, books, "slicer")
     decide({f"{DEV}.pivot": {"name": "runs_by_job"}})
-    converted(started, books, "slicer")
+    converted(started, books, "slicer", overwrite={"all_files": "keep"})
     assert project.batch_tables("book")[0] == f"{DEV}.runs_by_job"
     assert not (started / "tables" / f"{DEV}__pivot").exists()
 
@@ -560,7 +560,7 @@ def test_the_workbook_check_runs_over_the_workbooks_own_tables_whatever_the_answ
     project.add_references("ops.job_runs", query=example_database.query)
     decide({f"{DEV}.table1_report": {"sources": {"ops.table1": "ops.job_runs",
                                                  "ops.table2": "proposed"}}})
-    again = converted(started, books, "excel_names", overwrite=True)
+    again = converted(started, books, "excel_names", overwrite={"all_files": "overwrite"})
     check = again.split("Workbook check")[1].split("\n\n")[0]
     assert "couldn't run" not in check and "no Table of the workbook" not in check
 
@@ -665,7 +665,7 @@ def test_a_copilot_scripts_pivot_filter_gives_the_record_the_workbook_does(
     # The query alone in a batch of one script is named for the batch.
     (started / "copilot.hql").write_text(COPILOT_PIVOT, encoding="utf-8")
     project.convert("pivot", files=["copilot.hql"], query=example_database.query,
-                    database="ops", overwrite=True)
+                    database="ops", overwrite={"all_files": "overwrite"})
     (copilot,) = pivot_filters_of_batch(started, "pivot")[f"{DEV}.pivot"]
     # Hive alone holds no pivot cache: every value the field takes is the workbook's alone.
     assert copilot == dataclasses.replace(book, field_values=())

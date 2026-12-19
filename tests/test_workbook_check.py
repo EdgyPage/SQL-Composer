@@ -435,23 +435,21 @@ def converted_again_after(root: Path, answer: str) -> str:
     (root / "runs.xlsx").write_bytes(
         (FIXTURES / "05_pivot_slicer_two_pivots.xlsx").read_bytes())
 
-    def convert() -> str:
+    def convert(**answers: object) -> str:
         return repr(project.convert("book", files=["runs.xlsx"], query=example_database.query,
-                                    database="ops"))
+                                    database="ops", **answers))
 
     convert()
     project.write_decisions({f"{DEV}.pivot": {"pivot_filters": {"status": answer}}},
                             tables=project.batch_tables("book"))
-    return convert()
+    # Since 8.12 convert asks before writing over a file the answers changed: each kept but
+    # batch.md, which says what the Workbook check found this time.
+    return convert(overwrite={"all_files": "keep",
+                              "admin/workflows/convert/book/batch.md": "overwrite"})
 
 
 def batch_md_written(root: Path) -> str:
-    """The batch.md the last convert wrote: its fresh copy, where write_decisions changed the
-    batch's own since, as "tables" does in renaming the table."""
-    fresh = (root / "admin" / "workflows" / "convert" / "book" / "fresh" / "admin"
-             / "workflows" / "convert" / "book" / "batch.md")
-    if fresh.is_file():
-        return fresh.read_text(encoding="utf-8")
+    """The batch.md the last convert wrote, answered "overwrite"."""
     return batch_md(root)
 
 

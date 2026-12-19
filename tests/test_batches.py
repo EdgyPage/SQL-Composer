@@ -380,21 +380,21 @@ def test_a_rename_of_a_table_the_scripts_dont_write_is_refused(started: Path) ->
     assert not batch_folder(started).exists()
 
 
-def test_a_batch_run_again_writes_afresh_only_what_you_left_as_it_wrote_it(
+def test_a_batch_run_again_stops_on_a_file_you_changed_and_writes_nothing(
         started: Path, batch: str) -> None:
+    # Toolbox 8.12, ticket 01: no fresh copy beside it any more; convert asks first.
     stem = "mart_dev__failed_runs_ops_reports"
     notebook = started / "tables" / stem / f"{stem}.ipynb"
     kept = notebook.read_text(encoding="utf-8").replace("# Try it", "# Mine, tried")
     notebook.write_text(kept, encoding="utf-8")
-    report = repr(project.convert("ops_reports", files=["daily.hql", "weekly.hql"],
-                                  query=example_database.query, database="ops"))
+    with pytest.raises(FileExistsError) as stopped:
+        project.convert("ops_reports", files=["daily.hql", "weekly.hql"],
+                        query=example_database.query, database="ops")
     assert notebook.read_text(encoding="utf-8") == kept
-    fresh = f"admin/workflows/convert/ops_reports/fresh/tables/{stem}/{stem}.ipynb"
-    assert (started / fresh).is_file() and fresh in report
-    # A file left as the batch wrote it is written afresh, no fresh copy beside.
-    assert not (batch_folder(started) / "fresh" / "references").exists()
-    # check() names the fresh copy, with the call that clears it (Toolbox 8.11, ticket 07).
-    assert f'  {fresh}: project.convert("ops_reports", ...)' in repr(project.check())
+    yours = f"tables/{stem}/{stem}.ipynb"
+    assert f'"{yours}": "overwrite",  # changed since this batch wrote it' in str(stopped.value)
+    assert not (batch_folder(started) / "fresh").exists()
+    assert 'project.convert("ops_reports", ..., overwrite=OVERWRITE)' in repr(project.check())
 
 
 def test_a_batch_run_again_with_overwrite_keeps_each_file_it_writes_over(
@@ -404,7 +404,8 @@ def test_a_batch_run_again_with_overwrite_keeps_each_file_it_writes_over(
     notebook.write_text(notebook.read_text(encoding="utf-8").replace("# Try it", "# Mine"),
                         encoding="utf-8")
     project.convert("ops_reports", files=["daily.hql", "weekly.hql"],
-                    query=example_database.query, database="ops", overwrite=True)
+                    query=example_database.query, database="ops",
+                    overwrite={"all_files": "overwrite"})
     assert "# Mine" not in notebook.read_text(encoding="utf-8")
     removed = started / "admin" / "removed"
     archived = list(removed.glob(f"*-ops_reports/tables/{stem}/*.ipynb"))
@@ -518,15 +519,15 @@ def test_a_write_that_cant_convert_is_still_made_and_the_batch_goes_on(started: 
         assert "- types: y's type" in checklist(started, "mart_dev.bad_ops_reports")
 
 
-def test_a_fresh_reference_for_one_you_changed_leaves_your_references_alone(
+def test_a_reference_you_changed_kept_leaves_your_references_alone(
         started: Path, batch: str) -> None:
     path = started / "references" / "mart_dev__failed_runs_ops_reports.py"
     path.write_text(path.read_text(encoding="utf-8").replace("TODO: say", "Mine: say"),
                     encoding="utf-8")
     project.convert("ops_reports", files=["daily.hql", "weekly.hql"],
-                    query=example_database.query, database="ops")
-    assert (batch_folder(started) / "fresh" / "references"
-            / "mart_dev__failed_runs_ops_reports.py").is_file()
+                    query=example_database.query, database="ops",
+                    overwrite={"all_files": "keep"})
+    assert "Mine: say" in path.read_text(encoding="utf-8")
     assert sorted(path.name for path in (started / "references").glob("mart_dev__*")) == [
         "mart_dev__failed_runs_ops_reports.py", "mart_dev__fails_per_job_ops_reports.py"]
     assert "Not registered" not in repr(project.check())
@@ -538,9 +539,9 @@ def test_a_batch_run_again_keeps_each_box_you_ticked(started: Path, batch: str) 
     ticked = path.read_text(encoding="utf-8").replace("- [ ] ", "- [x] ")
     path.write_text(ticked, encoding="utf-8")
     project.convert("ops_reports", files=["daily.hql", "weekly.hql"],
-                    query=example_database.query, database="ops")
+                    query=example_database.query, database="ops",
+                    overwrite={"all_files": "keep"})
     assert path.read_text(encoding="utf-8") == ticked
-    assert not (batch_folder(started) / "fresh").exists()
 
 
 def test_a_table_the_batch_only_creates_asks_its_decisions_too(started: Path) -> None:

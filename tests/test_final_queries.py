@@ -62,12 +62,12 @@ def started(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Iterator[Path]:
     forget_the_projects_modules()
 
 
-def convert(root: Path, name: str, scripts: dict[str, str]) -> str:
+def convert(root: Path, name: str, scripts: dict[str, str], **answers: object) -> str:
     """Convert the scripts, each by its file's name, as one batch named `name`: the report."""
     for file, text in scripts.items():
         (root / file).write_text(text, encoding="utf-8")
     return repr(project.convert(name, files=list(scripts), query=example_database.query,
-                                database="ops"))
+                                database="ops", **answers))
 
 
 def batch_md(root: Path, name: str) -> str:
@@ -122,7 +122,9 @@ def test_a_query_a_create_or_an_insert_follows_is_listed_as_hive(started: Path) 
                   "INSERT OVERWRITE TABLE ops_reports.job_fails\n"
                   "SELECT j.job_id, 0 AS fails FROM ops.jobs j;\n"):
         name = "later" if after.startswith("CREATE") else "again"
-        convert(started, name, {f"{name}.hql": FAILS + after})
+        # The second batch writes the tables the first wrote: since 8.12, answered.
+        convert(started, name, {f"{name}.hql": FAILS + after},
+                overwrite={"all_files": "overwrite"} if name == "again" else None)
         assert f"{DEV}.{name}" not in project.batch_tables(name)
         assert "fails > 0" in batch_md(started, name).split("kept as Hive")[-1]
 

@@ -20510,6 +20510,11 @@ RENAME = {}
 # each staging table convert names, kept or folded, such as {&quot;ops_reports.failed&quot;:
 # &quot;keep&quot;}: left out, a temporary or DROPped one is folded, any other kept
 STAGING = {}
+# while it is {}, step 1 stops before writing over any file that holds something
+# else, writing nothing, and prints an OVERWRITE = {...} to paste here: each file
+# &quot;overwrite&quot;, which replaces it, the old one moved to admin/removed/, or &quot;keep&quot;,
+# which leaves it as it is
+OVERWRITE = {}
 # the Partitions for step 6 to compare besides the latest, each a dict, such as
 # [{&quot;dt&quot;: &quot;2026-09-23&quot;}], each value with no quotes of its own: [] compares only the
 # latest Partition your dev table and its original both hold
@@ -20577,7 +20582,7 @@ project.run_workflow(&quot;convert&quot;, query=query, execute=execute)</pre>
 <p>Its steps&#x27; own cells, in order:</p>
 <ol start="1"><li>Convert the scripts into a Table folder per table they write (it is a call to the warehouse, yours to run).</li></ol>
 <pre class="python">project.convert(NAME, HIVE, files=FILES, query=query, database=DATABASE,
-                rename=RENAME, staging=STAGING)</pre>
+                rename=RENAME, staging=STAGING, overwrite=OVERWRITE)</pre>
 <ol start="2"><li>Answer each table&#x27;s open Decisions in the decisions cell (it is a decision, yours to make).</li><li>Write each answer into its table&#x27;s Table reference (it changes only files, so project.do_next() runs it for you).</li></ol>
 <pre class="python">project.write_decisions(DECISIONS, tables=project.batch_tables(NAME),
                         query=query)</pre>

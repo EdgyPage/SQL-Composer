@@ -42,7 +42,7 @@ import pandas as pd
 # import self-check needs it before this file can be trusted.
 from . import _FOLDER
 from . import _four_part_message as four_part_message
-from .shared import in_words, possessive, with_article
+from .shared import counted, in_words, possessive, singular_or_plural, with_article
 
 
 class GuardRefused(Exception):
@@ -700,6 +700,82 @@ def refuse(what: str, why: str, fix: str, *, error: type[Exception] = TypeError,
     if given is not None:
         refuse_what_another_folder_made(given, call)
     raise error(four_part_message(what=what, why=why, fix=fix, opt_out=opt_out))
+
+
+# --- Convert stops before it overwrites (Toolbox 8.12, ticket 01) -----------------------------
+
+# Why a file convert would write is a conflict, each with what its OVERWRITE line's comment
+# says of it: whose it is, then what "overwrite" does with it.
+CHANGED_SINCE = "changed"
+AS_IT_WROTE = "as_written"
+NOT_THE_BATCHS = "not_the_batchs"
+FINISHED_FOLDER = "finished"
+_WHOSE = {
+    CHANGED_SINCE: 'changed since this batch wrote it: "overwrite" replaces it, and moves '
+    "yours to admin/removed/",
+    AS_IT_WROTE: "as this batch last wrote it, and the scripts now give it other contents: "
+    '"overwrite" replaces it, and moves the old one to admin/removed/',
+    NOT_THE_BATCHS: "not written by this batch, so another batch's or yours: \"overwrite\" "
+    "replaces it, and moves the old one to admin/removed/",
+    FINISHED_FOLDER: 'the finished batch of this name: "overwrite" moves its whole folder to '
+    "admin/removed/",
+}
+
+
+class ConvertStopped(FileExistsError):
+    """Convert stopped before writing over a file no answer of `overwrite=` names: its
+    four-part message, then the OVERWRITE = {...} to paste; and each such file, relative to the
+    Project, with why it is one, for the record check() reads."""
+
+    def __init__(self, message: str, conflicts: dict[str, str]) -> None:
+        super().__init__(f"{message}\n\n{overwrite_block(conflicts)}")
+        self.conflicts = conflicts
+
+
+def overwrite_block(conflicts: dict[str, str]) -> str:
+    """The OVERWRITE = {...} to paste into the convert notebook's names cell: a line a file,
+    each "overwrite", with a comment saying whose it is, that it is replaced, and where the
+    old one goes."""
+    lines = [f'    "{path}": "overwrite",  # {_WHOSE[why]}' for path, why in conflicts.items()]
+    return "\n".join(["OVERWRITE = {", *lines, "}"])
+
+
+def warn_overwrite_true(call: str) -> None:
+    """Warn that convert's overwrite=True, which 8.12 keeps for one version as
+    {"all_files": "overwrite"}, goes in 8.13, naming the new way (map Q23)."""
+    message = four_part_message(
+        what=f"{call} was given overwrite=True, which Toolbox 8.13 takes away.",
+        why='Since 8.12 you answer each file convert would write over, "overwrite" or "keep": '
+        'overwrite=True writes over every one, as overwrite={"all_files": "overwrite"} does.',
+        fix='Give overwrite={"all_files": "overwrite"}, or leave overwrite= out: convert then '
+        "stops before writing over anything, and lists each file with its answer to paste.",
+        opt_out="none - it shows each time overwrite=True is given.",
+    )
+    warn_at_callers_line(message, UserWarning)
+
+
+def stop_before_overwriting(call: str, conflicts: dict[str, str]) -> NoReturn:
+    """Stop a convert that would write over files that hold something else, naming every one
+    of them across the batch at once, ending with the OVERWRITE = {...} to paste: it wrote
+    nothing. The user: "stop immediately on any overwrite to allow the user to make a
+    decision"."""
+    count = len(conflicts)
+    hold = singular_or_plural(count, "holds", "hold")
+    raise ConvertStopped(four_part_message(
+        what=f"{call} would write over {counted(count, 'file')} that {hold} something else, "
+        "so it wrote nothing.",
+        why='It never writes over a file without your answer. "overwrite" replaces the file, '
+        'and moves the old one to admin/removed/ first. "keep" leaves the file as it is, and '
+        "writes nothing in its place. Every such file of the batch's scripts is listed here at "
+        "once, so you answer them together. Only the batch's own batch.md and scripts/, still "
+        "as it last wrote them, are moved to admin/removed/ and written again without asking.",
+        fix="Paste the OVERWRITE below over OVERWRITE = {} in the convert notebook's names "
+        'cell. Change "overwrite" to "keep" for each file you want left as it is. Save the '
+        'notebook, then run "Run up to your Decisions" again, which runs step 1 with it: '
+        'project.convert(..., overwrite=OVERWRITE). A line "all_files": "overwrite", or '
+        '"keep", answers every file no other line names.',
+        opt_out=None,
+    ), conflicts)
 
 
 def arguments_of(function: Callable[..., object]) -> str:
