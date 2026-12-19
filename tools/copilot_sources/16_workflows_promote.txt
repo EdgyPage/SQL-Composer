@@ -66,6 +66,7 @@ table.
 - **R9** "Run up to your Decisions", then "Run the rest", run each to the first step only the
   user can do; `dry_run=True` sends nothing. With none open, the first runs to the end.
 {off_the_workflow}
+{steering}
 
 ## Names for this objective, with their arguments
 

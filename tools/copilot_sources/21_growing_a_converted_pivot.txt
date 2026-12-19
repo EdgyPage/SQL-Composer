@@ -71,6 +71,7 @@ and rules A1 to A10 it uses. Its Pivot filters and one table of two pivots: file
 
 - A1 to A10: as the files named in the Load line give them.
 {lean}
+{steering}
 
 ## Names for this objective, with their arguments
 

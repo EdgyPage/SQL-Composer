@@ -43,6 +43,10 @@ file 11 (formulas), file 12 (Power Query) and file 20 (PivotTables).
   condition, write `-- Pivot filter: <kind> <field>`** (in a CASE, before its WHEN), its kind
   Report filter, hidden items, slicer, Timeline or value filter; and in the map's Marks.
 
+- **Only what's asked**: give back only the cells or lines the change touches; rename, reorder or restyle nothing else.
+- **Brief**: code first, then at most three sentences besides step lists, only what to do or decide.
+- **Keeps what worked**: on a refusal or correction, change only what's named; recheck each Self-check line your last reply met.
+
 ## Worked patterns
 
 ### W1: hidden items and a Bottom 2, the blank shown

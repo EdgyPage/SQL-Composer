@@ -24,7 +24,7 @@ files 15 (the steps), 12, 23 and, for a PivotTable, 20.
 - `[@units]`, `[@[Unit Price]]` and `sales[[#This Row],[units]]` name a column of the same
   row; `sales[units]` the whole column. `_xlfn.` is only Excel's prefix: read past it.
 - **Mark**: a formula converted where Excel and Hive can differ, named in the map.
-- **Refused**: a formula with no Hive here: `NULL AS` its header, named in the map with why.
+- **Refused**: a formula with no Hive here (X1).
 
 ## Rules: names in the Hive
 
@@ -32,24 +32,25 @@ files 15 (the steps), 12, 23 and, for a PivotTable, 20.
   name (letters, digits, `_`) as it is.
 - **N2** Write any other in snake case in brackets: header `Unit Price` is `<unit_price>`,
   Table `Sales Data` is `<database>.<sales_data>`, each a `<...>` for the user to fill in.
+- **Only what's asked**: give back only the cells or lines the change touches; rename, reorder or restyle nothing else.
+- **Brief**: code first, then at most three sentences besides step lists, only what to do or decide.
+- **Keeps what worked**: on a refusal or correction, change only what's named; recheck each Self-check line your last reply met.
 
 ## Rules: formulas
 
-- **F1** `+ - * /` as they are; `^` POWER; `&` CONCAT(a, b); TRUE, FALSE kept.
-- **F2** AND(a, b, c): `a AND b AND c`; OR(a, b): `(a OR b)`, bracketed, as AND joins before
-  OR; NOT(x): `NOT x`. Hive has no AND() or OR(), even inside IF.
-- **F3** IF as it is. IFS(c1, v1, c2, v2): `CASE WHEN c1 THEN v1 WHEN c2 THEN v2 END`.
+- **F1** `+ - * /` as they are; `^` POWER; `&` CONCAT(a, b).
+- **F2** AND(a, b, c): `a AND b AND c`; OR(a, b): `(a OR b)`, as AND joins first;
+  NOT(x): `NOT x`. Hive has no AND() or OR(), even in IF.
+- **F3** IFS(c1, v1, c2, v2): `CASE WHEN c1 THEN v1 WHEN c2 THEN v2 END`.
   SWITCH(x, "a", 1, 0): `CASE x WHEN 'a' THEN 1 ELSE 0 END`.
 - **F4** IFERROR(a / b, 0): COALESCE(a / b, 0), as a divide by 0 is NULL; IFNA(x, v) and
-  XLOOKUP's fourth argument, v: COALESCE(x, v). ISBLANK(x): x IS NULL. ROUND, ABS, POWER,
-  SQRT as they are; MOD(a, b): PMOD(a, b); INT: FLOOR; MIN(a, b) and MAX(a, b) of one row's
-  cells: LEAST and GREATEST.
+  XLOOKUP's 4th argument, v: COALESCE(x, v). ISBLANK(x): x IS NULL. MOD(a, b): PMOD(a, b);
+  INT: FLOOR; MIN(a, b), MAX(a, b) of one row's cells: LEAST and GREATEST.
 - **F5** LEFT(x, n): SUBSTR(x, 1, n); RIGHT(x, n): SUBSTR(x, -n); MID(x, s, n): SUBSTR(x, s,
   n); LEN: LENGTH; FIND(a, x): INSTR(x, a); SEARCH(a, x): INSTR(LOWER(x), LOWER(a));
   ISNUMBER(FIND(..)): INSTR(..) > 0; SUBSTITUTE: REPLACE; PROPER: INITCAP; CONCATENATE:
-  CONCAT; TEXTJOIN(",", TRUE, a, b): CONCAT_WS(',', a, b); VALUE(x): CAST(x AS DOUBLE);
-  UPPER, LOWER, TRIM as they are.
-- **F6** YEAR, MONTH, DAY as they are; DATE(2026,9,1): '2026-09-01'; TODAY(): CURRENT_DATE;
+  CONCAT; TEXTJOIN(",", TRUE, a, b): CONCAT_WS(',', a, b); VALUE(x): CAST(x AS DOUBLE).
+- **F6** DATE(2026,9,1): '2026-09-01'; TODAY(): CURRENT_DATE;
   d + n, d - n: DATE_ADD(d, n), DATE_SUB(d, n); a date minus a date, b - a: DATEDIFF(b, a);
   DATEDIF(a, b, "d"): DATEDIFF(b, a), "m": FLOOR(MONTHS_BETWEEN(b, a)), "y":
   FLOOR(MONTHS_BETWEEN(b, a) / 12); EOMONTH(d, 0): LAST_DAY(d); EDATE(d, n): ADD_MONTHS(d,
@@ -60,15 +61,13 @@ files 15 (the steps), 12, 23 and, for a PivotTable, 20.
   `CAST(NEXT_DAY(DATE_ADD(d, 7 * -1), 'MO') AS STRING)`.
 - **F8** XLOOKUP(k, t[a], t[b]), VLOOKUP(k, t, n, FALSE), INDEX(t[b], MATCH(k, t[a], 0)):
   `LEFT JOIN t ON k = t.a`, then t.b. XLOOKUP("rate", Parameters[name], Parameters[value]):
-  its value, written into the Hive and said in the map: changed in Parameters, the table
-  won't follow.
+  its value, typed in; the map says it won't follow a change.
 - **F9** SUMIFS(t[v], t[a], [@a], t[s], "x") over its own Table: `SUM(CASE WHEN s = 'x' THEN
   v END) OVER (PARTITION BY a)`. Over another Table: LEFT JOIN `(SELECT a, SUM(v) AS total
   FROM t WHERE s = 'x' GROUP BY a)`; several grouped on t's a: one join, each `SUM(CASE WHEN
-  s = 'x' THEN v END)`. Either way COALESCE(.., 0), as Excel gives 0 where nothing matches.
+  s = 'x' THEN v END)`. Either way COALESCE(.., 0): Excel gives 0 for no match.
   COUNTIFS: COUNT(*), MAXIFS: MAX, MINIFS: MIN, each with COALESCE too; AVERAGEIFS: AVG,
-  left NULL. SUMIF and AVERAGEIF(t[a], [@a], t[v]), COUNTIF(t[a], [@a]): the -IFS form, one
-  match.
+  left NULL. SUMIF(t[a], [@a], t[v]), AVERAGEIF and COUNTIF: the -IFS form, one match.
 - **F10** RANK.EQ(x, t[x]) or RANK: `RANK() OVER (ORDER BY x DESC)`; with 1 as a third
   argument, ASC.
 
@@ -95,8 +94,7 @@ files 15 (the steps), 12, 23 and, for a PivotTable, 20.
 
 ## Rules: a value typed over a formula
 
-- **V1** A CASE on its row: `CASE WHEN run_id = 103 THEN 9 ELSE duration_mins / 60 END`,
-  matching the row on the columns its Keys row names.
+- **V1** A CASE on its row, matched on the columns its Keys row names, as W1.
 - **V2** No Keys row for it: match every typed column of the row, and say so.
 
 ## Rules: marks, converted and named
@@ -111,7 +109,7 @@ files 15 (the steps), 12, 23 and, for a PivotTable, 20.
   SUBSTR(dt, 7, 2))` inside that formula's Hive; mark "text date". **A column no formula
   reads as a date stays as it is**: shown, compared in -IFS or ordered on, `dt` is `dt`.
 - **M4** A lookup whose key repeats in the looked-up Table's sample: Excel takes the first
-  match, a LEFT JOIN every one. Write the LEFT JOIN, mark "repeated key".
+  match, a LEFT JOIN every one: write it, mark "repeated key".
 - **M5** A defined name for a cell outside a Table: its value; say to move it to Parameters.
 
 ## Rules: refused, NULL in its place, and named

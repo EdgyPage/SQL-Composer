@@ -100,6 +100,10 @@ a PivotTable file 20.
   `[Query=..]`; Table.AddIndexColumn with no Sort before it; Table.FillDown and FillUp;
   Table.Distinct with a column list; List.Median.
 
+- **Only what's asked**: give back only the cells or lines the change touches; rename, reorder or restyle nothing else.
+- **Brief**: code first, then at most three sentences besides step lists, only what to do or decide.
+- **Keeps what worked**: on a refusal or correction, change only what's named; recheck each Self-check line your last reply met.
+
 ## Worked patterns
 
 ### W1: a query to filter, group, keep groups over one

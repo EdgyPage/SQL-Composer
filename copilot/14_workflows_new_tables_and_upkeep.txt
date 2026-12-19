@@ -1,10 +1,10 @@
 # Copilot file 14: the Workflows, new tables and upkeep (sqlglot Composer 8.11)
 
-**Find the request in Patterns, copy the cells it names, filled in with the user's names,
-then tick the Self-check. Add no step or call the user didn't ask for.**
+**Find the request in Patterns, copy the cells it names, with the user's names,
+then tick the Self-check.**
 
-Objective: take the user through a job on their Project with sqlglot Composer 8.11.
-Load this file when asked for a new Saved table, Table references, an upgrade, or a table
+Objective: take the user through a job on their Project.
+Load this file when asked for a new Saved table, Table references, an upgrade or a table
 change.
 
 ## Patterns: when the user says X, do Y
@@ -23,15 +23,14 @@ change.
 
 ## Terms
 
-- **Workflow**: ordered steps to one end goal, each a cell of admin/workflows/<name>/<name>.ipynb;
+- **Workflow**: ordered steps, each a cell of admin/workflows/<name>/<name>.ipynb;
   its **names cell** holds its inputs in capitals.
-- **Decision**: one thing about one table only the user decides, such as its Key, in
+- **Decision**: one thing about one table only the user decides, like its Key, in
   the **decisions cell**, DECISIONS.
 - **Saved table**: a table the user's code writes, from its **Table notebook**'s logic; its
-  **Table reference** holds its columns, partitions, Key and location.
-- **DEV**: the Dev Database, in admin/databases.py; its "location_root" places each table.
-- **Admin statement**: a Statement that changes a Saved table's definition or deletes its
-  data; **UPGRADE mark**: a comment an upgrade leaves for the user.
+  **Table reference** describes it.
+- **DEV**: the Dev Database, in admin/databases.py.
+- **UPGRADE mark**: a comment an upgrade leaves the user.
 
 ## Rules
 
@@ -44,7 +43,7 @@ change.
   name each other: a Decision is the user's.
 - **R6** references' step 1 proposes each Key; `"all_tables": {"key": "proposed"}` accepts
   all. A doubted Key: `check_key(t, query=query, where=equals(t.dt, day))` first.
-- **R7** A `# TODO` line, such as the first line or `does_not_add_up=`, is no Decision.
+- **R7** A `# TODO` line, like the first line or `does_not_add_up=`, is no Decision.
 - **R8** At an upgrade, naming DEV and PROD renames nothing: each Saved table keeps its name
   and folder.
 - **R9** A change to a Saved table: file 25 writes its call; show its Hive, then send it.
@@ -56,10 +55,12 @@ change.
   in order, each marked: [Toolbox], its call; [by hand], what only the user does; [Copilot's
   own, off the Workflow], the line's step, never refused, naming its package or commands.
   Give the supported way's code. End "Shall I write it?"
+- **Only what's asked**: give back only the cells or lines the change touches; rename, reorder or restyle nothing else.
+- **Brief**: code first, then at most three sentences besides step lists, only what to do or decide.
+- **Keeps what worked**: on a refusal or correction, change only what's named; recheck each Self-check line your last reply met.
 
 ## Names for this objective, with their arguments
 
-- project.check(*, query=None)
 - project.run_workflow(workflow, *, query=None, execute=None, dry_run=False, change=None)
 - project.new_table(name, template='saved_table', queries=None, *, query=None)
 - project.reference_from_logic(name, *, query=None)
@@ -197,7 +198,7 @@ project.run_workflow("new_table", query=query, execute=execute)
 ## Self-check
 
 - [ ] **C1** The names cell is first, filled in.
-- [ ] **C2** Each cell is one the steps list, with the user's names, as asked.
+- [ ] **C2** Each cell is one the steps list, with the user's names.
 - [ ] **C3** A new table with a query is in QUERIES; no Table reference is by hand.
 - [ ] **C4** Each Decision answered is in DECISIONS by the table's name; each other is named.
 - [ ] **C5** Each step is named and marked; any step the file lacks has A12's line first.

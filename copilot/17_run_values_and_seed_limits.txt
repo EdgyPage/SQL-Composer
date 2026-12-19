@@ -1,7 +1,7 @@
 # Copilot file 17: Run values, answers for every table, and seed limits (sqlglot Composer 8.11)
 
 **Find the request in Patterns, copy the cells it names with the user's names, then tick
-the Self-check. Answer only what the user gives (R7, R11).**
+the Self-check.**
 
 Objective: the user's function giving a Run value at each write, and the decisions
 cell answers using it: a Script tag's, a Hivevar, all tables', a seed's limits.
@@ -24,7 +24,7 @@ Load this file when the user asks for one, or convert's cells.
 | P15 | "only its last N months" | `"seed": {"months": N}` | R9 |
 | P16 | "dt is a string" | `"types": {"dt": "string"}`, under the table | R6 |
 | P17 | "I accept its proposed kind" | `"kind": "proposed"` | R6 |
-| P11 | "convert names the table mart_dev.x_mart" | the default name: `RENAME = {}` | R11 |
+| P11 | "name it mart_dev.x_mart" | `RENAME = {}` | R11 |
 | P12 | "convert it ... through the compare", every step | names cell, steps 1 to 6 | R11 |
 | P13 | "I converted it ...", decisions and later cells | DECISIONS, step 3, those asked | W2 |
 | P14 | a Run value in a Statement | `run_value(...)`; `hive_date(day)` | R10 |
@@ -34,8 +34,7 @@ Load this file when the user asks for one, or convert's cells.
 - **Script tag**: a `<PARM="NAME"/>` in Hive someone else wrote, which the program that ran
   it filled in; a Conversion leaves each as a Decision of its table, under "tags".
 - **Decision**: one thing about one table only the user decides, answered in a Workflow
-  notebook's **decisions cell**, DECISIONS; the answers' step (convert's step 3) writes each
-  into the table's **Table reference**, the file of its columns, partitions, Key and TAGS.
+  notebook's **decisions cell**, DECISIONS; step 3 writes each into its **Table reference**.
 - **Run value**: what a function gives each time a Statement is built, written into the Hive
   as plain text: a `datetime.date` as '2026-09-24', a number as it is.
 - **Partition**: a table's rows sharing one value of each partition column.
@@ -45,18 +44,16 @@ Load this file when the user asks for one, or convert's cells.
 ## Rules
 
 - **R1** A tag for a day that changes each run is answered with a Run value; one fixed day
-  the user gives, with text. A tag is where the old scheduler put its value: that alone asks
-  for no Hivevar.
+  the user gives, with text.
 - **R2** Only if the user asks for a Hivevar: `hivevar("PERIOD_END", default=period_end)`
   under "tags", `hivevar` imported.
 - **R3** Answer with the function's name, no brackets: `{"tags": {"PERIOD_END":
   period_end}}`. It lives in a Project file, imported at the top of the cell; one made in a
   cell, a lambda or a nested one is left unwritten.
 - **R4** The newest Partition of a table: `project.new_run_value("period_end",
-  latest_partition="ops.job_runs.dt", query=query)` writes `latest_partition(job_runs.dt,
-  query)` in building_blocks/run_values.py and registers it, adding the table's Table
-  reference if it has none. Today: `today()` in UTC, `today(utc_offset_hours=-6)` six hours
-  behind.
+  latest_partition="ops.job_runs.dt", query=query)` writes the function in
+  building_blocks/run_values.py and registers it, adding the table's Table reference if it has
+  none. Today: `today()` in UTC, `today(utc_offset_hours=-6)` six hours behind.
 - **R5** No Partition names it: the function runs a Statement of its own with run_query,
   each partitioned read bounded, and takes no argument (W1).
 - **R6** "all_tables" holds only "tags", "seed", "kind" and `"key": "proposed"`; a table's
@@ -65,20 +62,23 @@ Load this file when the user asks for one, or convert's cells.
 - **R7** Answer what the user gives, no more: `"key": None` if no columns name one row;
   `"key": "proposed"` only if they accept the proposed Keys.
 - **R8** A folder for every table: each table's own location under it,
-  `<folder>/<database>.db/<table>`: "/data/team/mart_dev.db/daily_fails_mart".
+  `<folder>/<database>.db/<table>`.
 - **R9** "seed": `{"months": N}`, N months back from the newest Partition, `{"months": 1}`
   proposed; or, by partition column, a date, that day or later, any other value alone;
   `{"from": ..., "to": ...}`, either end left out; a list, those values alone;
   numbers as numbers; a Run value's function. A column left out is copied whole. A Rebuilt table has none.
 - **R10** A Run value in a Statement the user writes: `run_value(function, *arguments)`. In
   Hive written by hand (file 10): `hive_date(day)`, '2026-09-24' in quotes.
-- **R11** Give only the cells asked, never a step the user has run, such as convert. Asked
-  for convert's other cells, give each in order: the names cell, `NAME`, `FILES =
-  ["daily.hql"]` by name, `HIVE = None`, `DATABASE = "default"`, `RENAME = {}`, `STAGING =
-  {}`, `OVERWRITE = {}`, `PARTITIONS = []`; step 1, `project.convert(NAME, HIVE,
-  files=FILES, query=query, database=DATABASE, rename=RENAME, staging=STAGING,
-  overwrite=OVERWRITE)`; the decisions cell and step 3; then steps 4 to 6 (W3). No import
-  cell: the notebook has one.
+- **R11** Give only the cells asked, never a step the user has run, such as convert. Asked for
+  convert's other cells, give each in order: the names cell (`NAME`, `FILES = ["daily.hql"]` by
+  name, `HIVE = None`, `DATABASE = "default"`, `RENAME = {}`, `STAGING = {}`, `OVERWRITE = {}`,
+  `PARTITIONS = []`); step 1, `project.convert(NAME, HIVE, files=FILES, query=query,
+  database=DATABASE, rename=RENAME, staging=STAGING, overwrite=OVERWRITE)`; the decisions cell
+  and step 3; steps 4 to 6 (W3). No import cell: the notebook has one.
+
+- **Only what's asked**: give back only the cells or lines the change touches; rename, reorder or restyle nothing else.
+- **Brief**: code first, then at most three sentences besides step lists, only what to do or decide.
+- **Keeps what worked**: on a refusal or correction, change only what's named; recheck each Self-check line your last reply met.
 
 ## Names for this objective, with their arguments
 
@@ -146,7 +146,7 @@ project.compare_batch(NAME, query=query, partitions=PARTITIONS)
 
 1. **Find.** Match each part of the request to a Patterns row. Then step 2.
 2. **Function.** Write the function only if one is asked for and the user hasn't one (W1, or
-   `project.new_run_value` at the top of the decisions cell). Then step 3.
+   W2's first line). Then step 3.
 3. **Copy.** Write the cells asked, in order, with the user's names. Then step 4.
 4. **Name the rest** in words: each later step through step 6's compare. Then step 5.
 5. **Check.** Tick each Self-check line; fix any that fails, then reply as Output says.

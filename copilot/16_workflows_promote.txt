@@ -71,6 +71,9 @@ table.
   in order, each marked: [Toolbox], its call; [by hand], what only the user does; [Copilot's
   own, off the Workflow], the line's step, never refused, naming its package or commands.
   Give the supported way's code. End "Shall I write it?"
+- **Only what's asked**: give back only the cells or lines the change touches; rename, reorder or restyle nothing else.
+- **Brief**: code first, then at most three sentences besides step lists, only what to do or decide.
+- **Keeps what worked**: on a refusal or correction, change only what's named; recheck each Self-check line your last reply met.
 
 ## Names for this objective, with their arguments
 

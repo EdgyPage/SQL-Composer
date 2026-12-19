@@ -16,7 +16,7 @@ its Pivot filters. Each file keeps to 9,000 characters, so it goes to Copilot in
 as `copilot/count_characters.py` counts them, spaces and line breaks included; this refuses
 to write one that doesn't.
 
-A source is the file's text, with seven kinds of placeholder, each on a line of its own:
+A source is the file's text, with eight kinds of placeholder, each on a line of its own:
 
 - `{version}`: the Toolbox's name and version, from its version.txt;
 - `{always}`: the block each objective file holds, `tools/copilot_sources/_always.txt`, all
@@ -32,6 +32,10 @@ A source is the file's text, with seven kinds of placeholder, each on a line of 
 - `{convertible}`: the Convertible Hive section, its four rules and its Self-check line
   (Toolbox 8.12, ticket 04), `tools/copilot_sources/_convertible.txt`, before the Self-check
   in each file that writes Hive: 10, 11, 12, 15, 20, 23 and 24;
+- `{steering}`: three named rules, Only what's asked, Brief and Keeps what worked, that steer
+  what Copilot hands back (Toolbox 8.12, ticket 05), `tools/copilot_sources/_steering.txt`,
+  at the end of `_always.txt`, so each file holding `{always}` holds them, and in a Rules or
+  Always section of every other file but 00;
 - `{names: SELECT, FROM, project.convert, ...}`: a list of those names, each with its
   signature as the Toolbox defines it, so a file never names a function that isn't there or
   calls one with arguments it doesn't take;
@@ -66,6 +70,7 @@ ALWAYS = SOURCES / "_always.txt"
 LEAN = SOURCES / "_lean.txt"
 OFF_THE_WORKFLOW = SOURCES / "_off_the_workflow.txt"
 CONVERTIBLE = SOURCES / "_convertible.txt"
+STEERING = SOURCES / "_steering.txt"
 NAMES = re.compile(r"^\{names: ([^}]*)\}$", re.MULTILINE)
 WORKFLOW = re.compile(r"^\{workflow: (\w+)\}$", re.MULTILINE)
 # What rule_ids reads: a rule's line, a Patterns table's row and the header of a table whose
@@ -134,8 +139,14 @@ def names_block(names: str) -> str:
 
 
 def block(path: Path) -> str:
-    """A shared block's text, as a placeholder becomes it: ALWAYS, LEAN and the others."""
-    return path.read_text(encoding="utf-8").strip()
+    """A shared block's text, as a placeholder becomes it: ALWAYS, LEAN and the others. A
+    `{steering}` in it, as ALWAYS ends with, is filled in, so ALWAYS's text holds the rules."""
+    return _with_steering(path.read_text(encoding="utf-8").strip())
+
+
+def _with_steering(text: str) -> str:
+    """The text with each `{steering}` in it filled in with the STEERING block's rules."""
+    return text.replace("{steering}", STEERING.read_text(encoding="utf-8").strip())
 
 
 def rendered(source: str) -> str:
@@ -146,6 +157,7 @@ def rendered(source: str) -> str:
     text = text.replace("{lean}", block(LEAN))
     text = text.replace("{off_the_workflow}", block(OFF_THE_WORKFLOW))
     text = text.replace("{convertible}", block(CONVERTIBLE))
+    text = _with_steering(text)
     text = WORKFLOW.sub(_steps_of, text)
     return NAMES.sub(_names_block_of, text)
 

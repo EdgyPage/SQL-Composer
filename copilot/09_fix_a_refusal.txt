@@ -66,7 +66,7 @@ TypeError, RepeatedRowsWarning).
   row per Key by GROUP_BY over the Key, SELECT_DISTINCT, or a row_number kept at 1.
 - **R17** `send=` went in 7.0: `run_query(s, query)` reads, `run_execute(s, execute)` writes.
 
-## Always: A1 to A12 and named rules
+## Always: A1 to A10, named rules, A11, A12
 
 - **A1** Import each name used, `from sqlglot_composer import FROM, SELECT, statement`,
   never `import *`; only Toolbox names this file or the user's code shows: no COUNT, SUM, AND,
@@ -84,18 +84,16 @@ TypeError, RepeatedRowsWarning).
 - **A6** Give every ORDER_BY a LIMIT.
 - **A7** After `from warehouse import query, execute`, never call those two: run a read with
   `run_query(s, query)`, a write with `run_execute(s, execute)`.
-- **A8** Opt out (`reads_all_partitions=True`) only if asked for what it allows; comment why.
+- **A8** Opt out (`reads_all_partitions=True`) only if the user asks for what it allows; comment why.
 - **A9** Reach a column from the user's Table reference:
   `from references.ops__job_runs import job_runs`, then `job_runs.dt`.
 - **A10** Not here: in a new chat load 01 Projects, 02 Table references, 03 Statements, 04
   joins, 05 windows/subtotals, 06 saving tables, 07 converting Hive, 08 checks, 09 refusals,
   10 labels/Hive by hand, 13 convert, 14 new tables, 16 promote, 17 Run values/seeds, 18
-  Scheduled runs, 19 Metric requests, 25 ALTER and removing; Excel: 15+11+12; in none, A12.
-- **Only what's asked**: give back only the cells the change touches; never rename, reorder or
-  restyle what the request didn't name.
-- **Brief**: code first, then at most three sentences, only what to do or decide; A12 apart.
-- **Keeps what worked**: on a refusal or correction, change only what it names; recheck each
-  Self-check line the last reply met.
+  Scheduled runs, 19 Metric requests, 25 ALTER and removing; Excel: 15+11+12; in no file, A12.
+- **Only what's asked**: give back only the cells or lines the change touches; rename, reorder or restyle nothing else.
+- **Brief**: code first, then at most three sentences besides step lists, only what to do or decide.
+- **Keeps what worked**: on a refusal or correction, change only what's named; recheck each Self-check line your last reply met.
 - **A11** Read each Derived table once; SELECT in it only what is read after; filter and
   group before joining; fix rows a join repeats by its whole Key or a total first, not
   SELECT_DISTINCT.

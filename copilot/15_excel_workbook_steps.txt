@@ -30,8 +30,7 @@ files 11, 12, 23 and, for a PivotTable, 20 and 24.
 - **Table**: an Excel Table, shown as `Excel Table "name"`: headers, rows, any Total Row.
 - **Typed column**: a column whose cells hold values; a **formula column** holds formulas.
 - **Query**: a Power Query, listed after the sheets as `Power Query "name"`, its M below. A
-  query and the Table it loads are two pieces, even with one name. A query's name in
-  another query's M, as `Table.Sort(owner_load, ...)`, is that query.
+  query and the Table it loads are two pieces, even with one name.
 - **Sample**: a Table's typed rows, a few of the database table of its name.
 - **Source**: a database table a final reads, `<database>.<table>`. **Step**: a Table or
   query a final reads, as a CTE. **Final**: a Table or PivotTable given a query of its own.
@@ -40,14 +39,15 @@ files 11, 12, 23 and, for a PivotTable, 20 and 24.
 
 ## Rules
 
-- **R1** A summary is a Table whose only typed columns are the ones its -IFS or
-  GETPIVOTDATA match on. Its final is a GROUP BY of the Table it reads, its typed rows
-  written into the Hive and named in the map (a later day or team won't be in the table); it
-  keeps the summary Table's name.
+- **R1** A summary (P4, or GETPIVOTDATA's match columns): its final is a GROUP BY of the
+  Table it reads, its typed rows written into the Hive and named in the map; it keeps the
+  summary Table's name.
 - **R2** A Total Row's final has a column for each Total Row cell holding a total, no other.
-- **R3** A Table with a formula column, or loaded by a query, is a step if any other piece
-  (a Table, query or PivotTable) reads it, else a final, a loaded one's rows the query's;
-  its formula columns reading its own row don't count.
+- **R3** A Table's formula columns reading its own row don't make it a step (P2).
+
+- **Only what's asked**: give back only the cells or lines the change touches; rename, reorder or restyle nothing else.
+- **Brief**: code first, then at most three sentences besides step lists, only what to do or decide.
+- **Keeps what worked**: on a refusal or correction, change only what's named; recheck each Self-check line your last reply met.
 
 ## Rules: Hive that stays small
 

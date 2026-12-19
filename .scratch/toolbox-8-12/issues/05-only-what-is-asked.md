@@ -31,32 +31,35 @@ In `_always.txt`, so every file holds them:
 
 ## Answer
 
-Built: three named rules at the end of `tools/copilot_sources/_always.txt`, after A10, under a
-heading now reading "A1 to A12 and named rules", so every file holding `{always}` (01 to 10 and
-25) holds them: **Only what's asked** (only the cells the change touches; never rename, reorder
-or restyle what the request didn't name), **Brief** (code first, then at most three sentences,
-only what to do or decide; A12's step list apart) and **Keeps what worked** (on a refusal or
-correction, change only what it names; recheck each Self-check line the last reply met). A1 to
-A10 were reworded shorter to pay for them within 9,000 characters (Comments list each cut), and
-A4, A7 and A10 reworded after the beginner reader. `00_start_here.txt` unchanged. `copilot/`
-written again. `tests/test_copilot_changes_only_whats_asked.py` holds each rule's whole bullet
-in the block and in each file that holds it. The whole suite passed at the pin and at 30.34.0.
+Built: three named rules, one line each, in a shared block, `tools/copilot_sources/_steering.txt`,
+placed by `{steering}`: at the end of `_always.txt`, under a heading reading "A1 to A10,
+named rules, A11, A12", so 01 to 10 and 25 hold them, and in a Rules or Always section of 11 to 24, so
+every file but 00 holds them, once each. **Only what's asked**: give back only the cells or
+lines the change touches; rename, reorder or restyle nothing else. **Brief**: code first, then
+at most three sentences besides step lists, only what to do or decide. **Keeps what worked**:
+on a refusal or correction, change only what's named; recheck each Self-check line your last
+reply met.
+The words are shorter than Settled's, as every word is paid for in 25 files at the 9,000 limit
+(Comments say what was left out, and why). A1 to A10 and files 11 to 24 were reworded shorter
+to make room, no file split. `00_start_here.txt` unchanged. `copilot/` written again.
+`tests/test_copilot_changes_only_whats_asked.py` holds each rule's whole line in the block and
+once in every file but 00.
 
 Each rule's baseline task, which 03's baseline failed without it: Only what's asked, none
 failed; Brief, T73, T82 and T85; Keeps what worked, T85.
 
-Done when, still waiting:
-
-- The arm C rounds: waits on the coordinator, who runs the Only what's asked, Brief and Keeps
-  what worked tasks of 03 (dev and held-out), the tasks `_always.txt` feeds, and the Excel and
-  Metric rounds 04 deferred. T82 must pass.
-- T73 to T75, T78 and T85 to T88: wait on the maintainer adding `{always}` (or the three rules)
-  to files 13, 14, 16 to 19 and the Excel files, outside this ticket's Files and each within 8
-  of the limit; until then those tasks see none of the three rules.
+Done when, still waiting: the arm C rounds, which the coordinator runs: the Only what's asked,
+Brief and Keeps what worked tasks of 03 (dev and held-out), T82 among them, and every task the
+reworded files feed, the Excel and Metric rounds 04 deferred included, still passing. The second Done when line holds
+(the rules' baseline tasks above). The whole suite passed at the pin and at 30.34.0. Status
+stays open until the rounds pass; the user decides the Output-section questions in Comments.
 
 ## Files
 
 - `tools/copilot_sources/_always.txt`, `00_start_here.txt`.
+- A new shared block, `tools/copilot_sources/_steering.txt`, placed by `tools/copilot_files.py`,
+  and the sources it goes in: 11 to 24 (all but 00), trimmed to fit 9,000 characters.
+- `tests/test_copilot_changes_only_whats_asked.py` and the tests of `copilot_files.py`.
 - `copilot/`: written again.
 
 ## Comments
@@ -120,3 +123,69 @@ Status open for them; write what the rounds must show in Comments.
   what's asked against each file's Output section: which wins), 4, 5 and 6 (the rules' and the
   heading's wording, which the tests pin, and A11 and A12 after the rules), 7, 9 and 10 (need
   room the files don't have).
+
+The coordinator (2026-12-19), after the first finish: Settled says every file holds the three
+rules, and `{always}` is only in 01 to 10 and 25. Files 11 to 24 never see them, and the
+convert-Hive tasks (T73 to T75, T78, T85 to T88) now take file 13 as their objective (ticket
+04's rounds), so Brief can't pass there. Put the three rules, in short, in a shared block
+`_steering.txt`, one line each with its name, placed by `{steering}` in every source from 11
+to 24 that lacks `{always}`, files 19 and the Excel files included; `_always.txt` keeps its
+own copy, or reads the block, so 01 to 10 and 25 hold the same words. Trim each file to fit
+9,000 characters, wording only, as 04 did; split none. The tests hold every file but 00 to
+the three rules.
+
+- Implement phase (second round), 2026-12-19: the three rules are now one line each in a
+  shared block, `tools/copilot_sources/_steering.txt`, placed by `{steering}`: at the end of
+  `_always.txt` (`copilot_files.block` fills it in, so 01 to 10 and 25 hold the same words) and
+  in a Rules or Always section of 11 to 24 (13, 14, 16 after A12; 21, 22 after A11; the rest at
+  the end of their last Rules section). Shorter wording, which the tests pin: "the cells or
+  lines" (Hive files give lines), "rename, reorder or restyle nothing else", "step lists
+  apart" (no A12 in the Excel files or 17 to 19), "keep each Self-check line met before".
+  Trimmed, wording only, no split: 11 (F1, F4, F5, F6's "as they are" lists; V1 points to W1;
+  Refused's term to X1), 13 and 14 (the header's "Add no step or call ..." Only what's asked
+  now says; `project.check` out of names, as neither file names it; R10 and R11 point to steps
+  3 and 6; 14's location_root and Admin statement terms), 15 (R3 left to Patterns P2, P3, P6,
+  P7; R1's why), 17 (R1's Hivevar line, R2 says it; R8's example), 18, 19 (P6 gap, M1 gives the
+  format; S5 and S6, the template and Q7 say them; renumbered), 20. Tests: every file but 00
+  holds each rule once; `test_copilot_files.py` reads the block through `block(ALWAYS)`. Open
+  for the maintainer: Brief's "code first" against 15's Output (Map first) and 19 (no code).
+- Review fixes (second round), 2026-12-19:
+  - Fixed: Keeps what worked says "recheck each Self-check line met before", Settled's verb
+    (11 paid 2 characters: "XLOOKUP's 4th argument"). File 19 gets its Self-check back for
+    Q2 (S4: part 6 each row left out) and Q7 (S8: each ratio's form), and its Output names the
+    Metric request "Brief's code", so Brief's "code first" holds there (paid by Q4's "A NULL
+    person is nobody", which its When-the-user-says row keeps, and "Your chatbot"'s wording).
+    `copilot_files.block` fills `{steering}` through one helper, `_with_steering`, which
+    `rendered` uses too, with no special case. The three rule tests are named for what they
+    hold (the whole rule in the Always block); the module docstring says the arm C rounds, not
+    the tests, show the rules' effect. The Answer says what was built in the second round.
+  - Declined, for room (14 has 0 to spare, 11 and 19 have 2): Settled's "every other line as
+    the user had it", "the user must", "no tour of the code" and "the last reply" (each word
+    costs 25 files); A12 left out of Brief, as the Excel files and 17 to 19 have none ("step
+    lists apart" covers A12's list); 19's P6 gap example (M1 gives the gap's format word for
+    word); A3's "`+ - * /` work on Columns" (03's `fail_pct` shows it); 13's "Add no step or
+    call the user didn't ask for" (Only what's asked now says it in every file).
+  - Declined, no change in meaning: 13's R10 and R11 point to steps 3 and 6, whose calls the
+    steps list just below shows, copyable and with `query=query`, which the old R10 call
+    lacked; P10's "steps 1 to 6" is the old list, since step 2 is the decisions cell.
+  - Still for the maintainer: Brief's "code first" against 15's Output (Map first).
+
+- Wording phase (second round), 2026-12-19: the beginner reader's second report is
+  [reports/05-beginner-reader.md](../reports/05-beginner-reader.md), saved as given but for the
+  worktree's path, written relative to the repo; it replaces the first round's report, which
+  commit f7812b0e holds. Fixed, `copilot/` written again: the heading says "A1 to A10, named
+  rules, A11, A12" (stop 1); Brief says "at most three sentences besides step lists" (2); Keeps
+  what worked says "change only what's named" and "each Self-check line your last reply met",
+  Settled's words (3); A8 "only if the user asks for what it allows" (10); A10 "in no file,
+  A12" (12); in 11 the rules move to the end of "Rules: names in the Hive", away from X1's
+  refused formulas (9). Paid for with wording trims, no meaning changed: 11 (F2 "even in IF",
+  F4 "MIN(a, b), MAX(a, b)"), 13 ("when asked"), 14 ("like" twice, a comma, "leaves the
+  user"), 19 ("plain text of", "like"), 20 ("files 11 (formulas), 12"). 11 and 19 now have 0
+  to spare, 10 and 14 have 2. Tests follow the new words. Left for the user: stops 4 to 8 (Brief's
+  "code first" and "three sentences" against the Output sections of 03, 15, 19, 21 and 13, and
+  13's "names cell first, every time" against Only what's asked: which wins), A12's "before any
+  code, list every step" against "code first", and 9's "cells" and "refusal" in file 11; 11, 13
+  and 14 (moments, no room).
+- Finish phase (second round), 2026-12-19: every review finding is fixed or answered above;
+  the whole suite passed at the pin and at 30.34.0. Status open for the coordinator's arm C
+  rounds.

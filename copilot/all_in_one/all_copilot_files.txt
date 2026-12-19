@@ -210,7 +210,7 @@ Load this file when asked to start a Project, import names, or run something.
   then `sys.path.insert(0, str(pathlib.Path.cwd().parents[1]))`.
 - **R8** Type a Windows path with forward slashes, `"C:/work/my_project"`.
 
-## Always: A1 to A12 and named rules
+## Always: A1 to A10, named rules, A11, A12
 
 - **A1** Import each name used, `from sqlglot_composer import FROM, SELECT, statement`,
   never `import *`; only Toolbox names this file or the user's code shows: no COUNT, SUM, AND,
@@ -228,18 +228,16 @@ Load this file when asked to start a Project, import names, or run something.
 - **A6** Give every ORDER_BY a LIMIT.
 - **A7** After `from warehouse import query, execute`, never call those two: run a read with
   `run_query(s, query)`, a write with `run_execute(s, execute)`.
-- **A8** Opt out (`reads_all_partitions=True`) only if asked for what it allows; comment why.
+- **A8** Opt out (`reads_all_partitions=True`) only if the user asks for what it allows; comment why.
 - **A9** Reach a column from the user's Table reference:
   `from references.ops__job_runs import job_runs`, then `job_runs.dt`.
 - **A10** Not here: in a new chat load 01 Projects, 02 Table references, 03 Statements, 04
   joins, 05 windows/subtotals, 06 saving tables, 07 converting Hive, 08 checks, 09 refusals,
   10 labels/Hive by hand, 13 convert, 14 new tables, 16 promote, 17 Run values/seeds, 18
-  Scheduled runs, 19 Metric requests, 25 ALTER and removing; Excel: 15+11+12; in none, A12.
-- **Only what's asked**: give back only the cells the change touches; never rename, reorder or
-  restyle what the request didn't name.
-- **Brief**: code first, then at most three sentences, only what to do or decide; A12 apart.
-- **Keeps what worked**: on a refusal or correction, change only what it names; recheck each
-  Self-check line the last reply met.
+  Scheduled runs, 19 Metric requests, 25 ALTER and removing; Excel: 15+11+12; in no file, A12.
+- **Only what's asked**: give back only the cells or lines the change touches; rename, reorder or restyle nothing else.
+- **Brief**: code first, then at most three sentences besides step lists, only what to do or decide.
+- **Keeps what worked**: on a refusal or correction, change only what's named; recheck each Self-check line your last reply met.
 - **A11** Read each Derived table once; SELECT in it only what is read after; filter and
   group before joining; fix rows a join repeats by its whole Key or a total first, not
   SELECT_DISTINCT.
@@ -403,7 +401,7 @@ reference, or answer about a table's columns, partitions or Key.
 - **R11** A `# TODO` line waits on nothing: fill it in when the user can. A `# proposed`
   line is a guess the user accepts or changes; if they doubt a Key, run `check_key` (W2).
 
-## Always: A1 to A12 and named rules
+## Always: A1 to A10, named rules, A11, A12
 
 - **A1** Import each name used, `from sqlglot_composer import FROM, SELECT, statement`,
   never `import *`; only Toolbox names this file or the user's code shows: no COUNT, SUM, AND,
@@ -421,18 +419,16 @@ reference, or answer about a table's columns, partitions or Key.
 - **A6** Give every ORDER_BY a LIMIT.
 - **A7** After `from warehouse import query, execute`, never call those two: run a read with
   `run_query(s, query)`, a write with `run_execute(s, execute)`.
-- **A8** Opt out (`reads_all_partitions=True`) only if asked for what it allows; comment why.
+- **A8** Opt out (`reads_all_partitions=True`) only if the user asks for what it allows; comment why.
 - **A9** Reach a column from the user's Table reference:
   `from references.ops__job_runs import job_runs`, then `job_runs.dt`.
 - **A10** Not here: in a new chat load 01 Projects, 02 Table references, 03 Statements, 04
   joins, 05 windows/subtotals, 06 saving tables, 07 converting Hive, 08 checks, 09 refusals,
   10 labels/Hive by hand, 13 convert, 14 new tables, 16 promote, 17 Run values/seeds, 18
-  Scheduled runs, 19 Metric requests, 25 ALTER and removing; Excel: 15+11+12; in none, A12.
-- **Only what's asked**: give back only the cells the change touches; never rename, reorder or
-  restyle what the request didn't name.
-- **Brief**: code first, then at most three sentences, only what to do or decide; A12 apart.
-- **Keeps what worked**: on a refusal or correction, change only what it names; recheck each
-  Self-check line the last reply met.
+  Scheduled runs, 19 Metric requests, 25 ALTER and removing; Excel: 15+11+12; in no file, A12.
+- **Only what's asked**: give back only the cells or lines the change touches; rename, reorder or restyle nothing else.
+- **Brief**: code first, then at most three sentences besides step lists, only what to do or decide.
+- **Keeps what worked**: on a refusal or correction, change only what's named; recheck each Self-check line your last reply met.
 - **A11** Read each Derived table once; SELECT in it only what is read after; filter and
   group before joining; fix rows a join repeats by its whole Key or a total first, not
   SELECT_DISTINCT.
@@ -561,7 +557,7 @@ Load this file when asked for rows, counts, totals or lists from the user's tabl
 - **R9** `d = derived("d", statement(...))`, then `FROM(d)`, `d.runs`; no LIMIT in it. One
   used in many notebooks is a function in building_blocks/<name>.py.
 
-## Always: A1 to A12 and named rules
+## Always: A1 to A10, named rules, A11, A12
 
 - **A1** Import each name used, `from sqlglot_composer import FROM, SELECT, statement`,
   never `import *`; only Toolbox names this file or the user's code shows: no COUNT, SUM, AND,
@@ -579,18 +575,16 @@ Load this file when asked for rows, counts, totals or lists from the user's tabl
 - **A6** Give every ORDER_BY a LIMIT.
 - **A7** After `from warehouse import query, execute`, never call those two: run a read with
   `run_query(s, query)`, a write with `run_execute(s, execute)`.
-- **A8** Opt out (`reads_all_partitions=True`) only if asked for what it allows; comment why.
+- **A8** Opt out (`reads_all_partitions=True`) only if the user asks for what it allows; comment why.
 - **A9** Reach a column from the user's Table reference:
   `from references.ops__job_runs import job_runs`, then `job_runs.dt`.
 - **A10** Not here: in a new chat load 01 Projects, 02 Table references, 03 Statements, 04
   joins, 05 windows/subtotals, 06 saving tables, 07 converting Hive, 08 checks, 09 refusals,
   10 labels/Hive by hand, 13 convert, 14 new tables, 16 promote, 17 Run values/seeds, 18
-  Scheduled runs, 19 Metric requests, 25 ALTER and removing; Excel: 15+11+12; in none, A12.
-- **Only what's asked**: give back only the cells the change touches; never rename, reorder or
-  restyle what the request didn't name.
-- **Brief**: code first, then at most three sentences, only what to do or decide; A12 apart.
-- **Keeps what worked**: on a refusal or correction, change only what it names; recheck each
-  Self-check line the last reply met.
+  Scheduled runs, 19 Metric requests, 25 ALTER and removing; Excel: 15+11+12; in no file, A12.
+- **Only what's asked**: give back only the cells or lines the change touches; rename, reorder or restyle nothing else.
+- **Brief**: code first, then at most three sentences besides step lists, only what to do or decide.
+- **Keeps what worked**: on a refusal or correction, change only what's named; recheck each Self-check line your last reply met.
 - **A11** Read each Derived table once; SELECT in it only what is read after; filter and
   group before joining.
 - **A12** Before a step this file lacks (raw Hive an admin call does, a file deleted, a
@@ -752,7 +746,7 @@ another table, or a count of matches.
 - **R7** Join on the joined table's whole Key; on less, rows match many, counts run big: join a
   Derived table of one row per value (W3).
 
-## Always: A1 to A12 and named rules
+## Always: A1 to A10, named rules, A11, A12
 
 - **A1** Import each name used, `from sqlglot_composer import FROM, SELECT, statement`,
   never `import *`; only Toolbox names this file or the user's code shows: no COUNT, SUM, AND,
@@ -770,18 +764,16 @@ another table, or a count of matches.
 - **A6** Give every ORDER_BY a LIMIT.
 - **A7** After `from warehouse import query, execute`, never call those two: run a read with
   `run_query(s, query)`, a write with `run_execute(s, execute)`.
-- **A8** Opt out (`reads_all_partitions=True`) only if asked for what it allows; comment why.
+- **A8** Opt out (`reads_all_partitions=True`) only if the user asks for what it allows; comment why.
 - **A9** Reach a column from the user's Table reference:
   `from references.ops__job_runs import job_runs`, then `job_runs.dt`.
 - **A10** Not here: in a new chat load 01 Projects, 02 Table references, 03 Statements, 04
   joins, 05 windows/subtotals, 06 saving tables, 07 converting Hive, 08 checks, 09 refusals,
   10 labels/Hive by hand, 13 convert, 14 new tables, 16 promote, 17 Run values/seeds, 18
-  Scheduled runs, 19 Metric requests, 25 ALTER and removing; Excel: 15+11+12; in none, A12.
-- **Only what's asked**: give back only the cells the change touches; never rename, reorder or
-  restyle what the request didn't name.
-- **Brief**: code first, then at most three sentences, only what to do or decide; A12 apart.
-- **Keeps what worked**: on a refusal or correction, change only what it names; recheck each
-  Self-check line the last reply met.
+  Scheduled runs, 19 Metric requests, 25 ALTER and removing; Excel: 15+11+12; in no file, A12.
+- **Only what's asked**: give back only the cells or lines the change touches; rename, reorder or restyle nothing else.
+- **Brief**: code first, then at most three sentences besides step lists, only what to do or decide.
+- **Keeps what worked**: on a refusal or correction, change only what's named; recheck each Self-check line your last reply met.
 - **A11** Read each Derived table once; SELECT in it only what is read after; filter and
   group before joining; fix rows a join repeats by its whole Key or a total first, not
   SELECT_DISTINCT.
@@ -933,7 +925,7 @@ running total, subtotals, or stacking.
 - **R7** `UNION_ALL(s1, s2)` gives the rows of both: same columns in the same order;
   `UNION` drops repeats; `INTERSECT`, `EXCEPT` as in SQL.
 
-## Always: A1 to A12 and named rules
+## Always: A1 to A10, named rules, A11, A12
 
 - **A1** Import each name used, `from sqlglot_composer import FROM, SELECT, statement`,
   never `import *`; only Toolbox names this file or the user's code shows: no COUNT, SUM, AND,
@@ -951,18 +943,16 @@ running total, subtotals, or stacking.
 - **A6** Give every ORDER_BY a LIMIT.
 - **A7** After `from warehouse import query, execute`, never call those two: run a read with
   `run_query(s, query)`, a write with `run_execute(s, execute)`.
-- **A8** Opt out (`reads_all_partitions=True`) only if asked for what it allows; comment why.
+- **A8** Opt out (`reads_all_partitions=True`) only if the user asks for what it allows; comment why.
 - **A9** Reach a column from the user's Table reference:
   `from references.ops__job_runs import job_runs`, then `job_runs.dt`.
 - **A10** Not here: in a new chat load 01 Projects, 02 Table references, 03 Statements, 04
   joins, 05 windows/subtotals, 06 saving tables, 07 converting Hive, 08 checks, 09 refusals,
   10 labels/Hive by hand, 13 convert, 14 new tables, 16 promote, 17 Run values/seeds, 18
-  Scheduled runs, 19 Metric requests, 25 ALTER and removing; Excel: 15+11+12; in none, A12.
-- **Only what's asked**: give back only the cells the change touches; never rename, reorder or
-  restyle what the request didn't name.
-- **Brief**: code first, then at most three sentences, only what to do or decide; A12 apart.
-- **Keeps what worked**: on a refusal or correction, change only what it names; recheck each
-  Self-check line the last reply met.
+  Scheduled runs, 19 Metric requests, 25 ALTER and removing; Excel: 15+11+12; in no file, A12.
+- **Only what's asked**: give back only the cells or lines the change touches; rename, reorder or restyle nothing else.
+- **Brief**: code first, then at most three sentences besides step lists, only what to do or decide.
+- **Keeps what worked**: on a refusal or correction, change only what's named; recheck each Self-check line your last reply met.
 - **A11** Read each Derived table once; SELECT in it only columns read.
 - **A12** Before a step this file lacks (raw Hive an admin call does, a file deleted, a
   step skipped), write "Off the Workflow: <what>, because <no step / Toolbox refuses>. The
@@ -1126,7 +1116,7 @@ into the user's table or write a logic cell.
   .hql.
 - **R11** Kind (file 14): `"history"` if a write keeps the rows there, else `"rebuilt"`.
 
-## Always: A1 to A12 and named rules
+## Always: A1 to A10, named rules, A11, A12
 
 - **A1** Import each name used, `from sqlglot_composer import FROM, SELECT, statement`,
   never `import *`; only Toolbox names this file or the user's code shows: no COUNT, SUM, AND,
@@ -1144,18 +1134,16 @@ into the user's table or write a logic cell.
 - **A6** Give every ORDER_BY a LIMIT.
 - **A7** After `from warehouse import query, execute`, never call those two: run a read with
   `run_query(s, query)`, a write with `run_execute(s, execute)`.
-- **A8** Opt out (`reads_all_partitions=True`) only if asked for what it allows; comment why.
+- **A8** Opt out (`reads_all_partitions=True`) only if the user asks for what it allows; comment why.
 - **A9** Reach a column from the user's Table reference:
   `from references.ops__job_runs import job_runs`, then `job_runs.dt`.
 - **A10** Not here: in a new chat load 01 Projects, 02 Table references, 03 Statements, 04
   joins, 05 windows/subtotals, 06 saving tables, 07 converting Hive, 08 checks, 09 refusals,
   10 labels/Hive by hand, 13 convert, 14 new tables, 16 promote, 17 Run values/seeds, 18
-  Scheduled runs, 19 Metric requests, 25 ALTER and removing; Excel: 15+11+12; in none, A12.
-- **Only what's asked**: give back only the cells the change touches; never rename, reorder or
-  restyle what the request didn't name.
-- **Brief**: code first, then at most three sentences, only what to do or decide; A12 apart.
-- **Keeps what worked**: on a refusal or correction, change only what it names; recheck each
-  Self-check line the last reply met.
+  Scheduled runs, 19 Metric requests, 25 ALTER and removing; Excel: 15+11+12; in no file, A12.
+- **Only what's asked**: give back only the cells or lines the change touches; rename, reorder or restyle nothing else.
+- **Brief**: code first, then at most three sentences besides step lists, only what to do or decide.
+- **Keeps what worked**: on a refusal or correction, change only what's named; recheck each Self-check line your last reply met.
 - **A11** Read each Derived table once; SELECT in it only what is read after; filter and
   group before joining; fix rows a join repeats by its whole Key or a total first, not
   SELECT_DISTINCT.
@@ -1308,7 +1296,7 @@ Load this file when the user pastes Hive to turn into Toolbox code.
   `"kind": "history"` if each write keeps the rows there (PARTITION (dt = ...) or INSERT
   INTO), `"rebuilt"` if it replaces them, `"proposed"` accepts it.
 
-## Always: A1 to A12 and named rules
+## Always: A1 to A10, named rules, A11, A12
 
 - **A1** Import each name used, `from sqlglot_composer import FROM, SELECT, statement`,
   never `import *`; only Toolbox names this file or the user's code shows: no COUNT, SUM, AND,
@@ -1326,18 +1314,16 @@ Load this file when the user pastes Hive to turn into Toolbox code.
 - **A6** Give every ORDER_BY a LIMIT.
 - **A7** After `from warehouse import query, execute`, never call those two: run a read with
   `run_query(s, query)`, a write with `run_execute(s, execute)`.
-- **A8** Opt out (`reads_all_partitions=True`) only if asked for what it allows; comment why.
+- **A8** Opt out (`reads_all_partitions=True`) only if the user asks for what it allows; comment why.
 - **A9** Reach a column from the user's Table reference:
   `from references.ops__job_runs import job_runs`, then `job_runs.dt`.
 - **A10** Not here: in a new chat load 01 Projects, 02 Table references, 03 Statements, 04
   joins, 05 windows/subtotals, 06 saving tables, 07 converting Hive, 08 checks, 09 refusals,
   10 labels/Hive by hand, 13 convert, 14 new tables, 16 promote, 17 Run values/seeds, 18
-  Scheduled runs, 19 Metric requests, 25 ALTER and removing; Excel: 15+11+12; in none, A12.
-- **Only what's asked**: give back only the cells the change touches; never rename, reorder or
-  restyle what the request didn't name.
-- **Brief**: code first, then at most three sentences, only what to do or decide; A12 apart.
-- **Keeps what worked**: on a refusal or correction, change only what it names; recheck each
-  Self-check line the last reply met.
+  Scheduled runs, 19 Metric requests, 25 ALTER and removing; Excel: 15+11+12; in no file, A12.
+- **Only what's asked**: give back only the cells or lines the change touches; rename, reorder or restyle nothing else.
+- **Brief**: code first, then at most three sentences besides step lists, only what to do or decide.
+- **Keeps what worked**: on a refusal or correction, change only what's named; recheck each Self-check line your last reply met.
 - **A11** Read each Derived table once; SELECT in it only what is read after; filter and
   group before joining; fix rows a join repeats by its whole Key or a total first, not
   SELECT_DISTINCT.
@@ -1475,7 +1461,7 @@ what is left in the Project, or where a column comes from.
   lineage cell; it writes <db>__<table>.hql beside it, to read, never edit. A Statement's:
   `export_hive(weekly)` writes weekly.hql.
 
-## Always: A1 to A12 and named rules
+## Always: A1 to A10, named rules, A11, A12
 
 - **A1** Import each name used, `from sqlglot_composer import FROM, SELECT, statement`,
   never `import *`; only Toolbox names this file or the user's code shows: no COUNT, SUM, AND,
@@ -1493,18 +1479,16 @@ what is left in the Project, or where a column comes from.
 - **A6** Give every ORDER_BY a LIMIT.
 - **A7** After `from warehouse import query, execute`, never call those two: run a read with
   `run_query(s, query)`, a write with `run_execute(s, execute)`.
-- **A8** Opt out (`reads_all_partitions=True`) only if asked for what it allows; comment why.
+- **A8** Opt out (`reads_all_partitions=True`) only if the user asks for what it allows; comment why.
 - **A9** Reach a column from the user's Table reference:
   `from references.ops__job_runs import job_runs`, then `job_runs.dt`.
 - **A10** Not here: in a new chat load 01 Projects, 02 Table references, 03 Statements, 04
   joins, 05 windows/subtotals, 06 saving tables, 07 converting Hive, 08 checks, 09 refusals,
   10 labels/Hive by hand, 13 convert, 14 new tables, 16 promote, 17 Run values/seeds, 18
-  Scheduled runs, 19 Metric requests, 25 ALTER and removing; Excel: 15+11+12; in none, A12.
-- **Only what's asked**: give back only the cells the change touches; never rename, reorder or
-  restyle what the request didn't name.
-- **Brief**: code first, then at most three sentences, only what to do or decide; A12 apart.
-- **Keeps what worked**: on a refusal or correction, change only what it names; recheck each
-  Self-check line the last reply met.
+  Scheduled runs, 19 Metric requests, 25 ALTER and removing; Excel: 15+11+12; in no file, A12.
+- **Only what's asked**: give back only the cells or lines the change touches; rename, reorder or restyle nothing else.
+- **Brief**: code first, then at most three sentences besides step lists, only what to do or decide.
+- **Keeps what worked**: on a refusal or correction, change only what's named; recheck each Self-check line your last reply met.
 - **A11** Read each Derived table once; SELECT in it only what is read after; filter and
   group before joining; fix rows a join repeats by its whole Key or a total first, not
   SELECT_DISTINCT.
@@ -1656,7 +1640,7 @@ TypeError, RepeatedRowsWarning).
   row per Key by GROUP_BY over the Key, SELECT_DISTINCT, or a row_number kept at 1.
 - **R17** `send=` went in 7.0: `run_query(s, query)` reads, `run_execute(s, execute)` writes.
 
-## Always: A1 to A12 and named rules
+## Always: A1 to A10, named rules, A11, A12
 
 - **A1** Import each name used, `from sqlglot_composer import FROM, SELECT, statement`,
   never `import *`; only Toolbox names this file or the user's code shows: no COUNT, SUM, AND,
@@ -1674,18 +1658,16 @@ TypeError, RepeatedRowsWarning).
 - **A6** Give every ORDER_BY a LIMIT.
 - **A7** After `from warehouse import query, execute`, never call those two: run a read with
   `run_query(s, query)`, a write with `run_execute(s, execute)`.
-- **A8** Opt out (`reads_all_partitions=True`) only if asked for what it allows; comment why.
+- **A8** Opt out (`reads_all_partitions=True`) only if the user asks for what it allows; comment why.
 - **A9** Reach a column from the user's Table reference:
   `from references.ops__job_runs import job_runs`, then `job_runs.dt`.
 - **A10** Not here: in a new chat load 01 Projects, 02 Table references, 03 Statements, 04
   joins, 05 windows/subtotals, 06 saving tables, 07 converting Hive, 08 checks, 09 refusals,
   10 labels/Hive by hand, 13 convert, 14 new tables, 16 promote, 17 Run values/seeds, 18
-  Scheduled runs, 19 Metric requests, 25 ALTER and removing; Excel: 15+11+12; in none, A12.
-- **Only what's asked**: give back only the cells the change touches; never rename, reorder or
-  restyle what the request didn't name.
-- **Brief**: code first, then at most three sentences, only what to do or decide; A12 apart.
-- **Keeps what worked**: on a refusal or correction, change only what it names; recheck each
-  Self-check line the last reply met.
+  Scheduled runs, 19 Metric requests, 25 ALTER and removing; Excel: 15+11+12; in no file, A12.
+- **Only what's asked**: give back only the cells or lines the change touches; rename, reorder or restyle nothing else.
+- **Brief**: code first, then at most three sentences besides step lists, only what to do or decide.
+- **Keeps what worked**: on a refusal or correction, change only what's named; recheck each Self-check line your last reply met.
 - **A11** Read each Derived table once; SELECT in it only what is read after; filter and
   group before joining; fix rows a join repeats by its whole Key or a total first, not
   SELECT_DISTINCT.
@@ -1808,7 +1790,7 @@ removing a Saved table: file 25.
   execute)`, such as a Partition's CONCATENATE, a view, or another team's table. Where a
   file 25 admin function does it, such as `set_properties`, say so and name file 25.
 
-## Always: A1 to A12 and named rules
+## Always: A1 to A10, named rules, A11, A12
 
 - **A1** Import each name used, `from sqlglot_composer import FROM, SELECT, statement`,
   never `import *`; only Toolbox names this file or the user's code shows: no COUNT, SUM, AND,
@@ -1826,18 +1808,16 @@ removing a Saved table: file 25.
 - **A6** Give every ORDER_BY a LIMIT.
 - **A7** After `from warehouse import query, execute`, never call those two: run a read with
   `run_query(s, query)`, a write with `run_execute(s, execute)`.
-- **A8** Opt out (`reads_all_partitions=True`) only if asked for what it allows; comment why.
+- **A8** Opt out (`reads_all_partitions=True`) only if the user asks for what it allows; comment why.
 - **A9** Reach a column from the user's Table reference:
   `from references.ops__job_runs import job_runs`, then `job_runs.dt`.
 - **A10** Not here: in a new chat load 01 Projects, 02 Table references, 03 Statements, 04
   joins, 05 windows/subtotals, 06 saving tables, 07 converting Hive, 08 checks, 09 refusals,
   10 labels/Hive by hand, 13 convert, 14 new tables, 16 promote, 17 Run values/seeds, 18
-  Scheduled runs, 19 Metric requests, 25 ALTER and removing; Excel: 15+11+12; in none, A12.
-- **Only what's asked**: give back only the cells the change touches; never rename, reorder or
-  restyle what the request didn't name.
-- **Brief**: code first, then at most three sentences, only what to do or decide; A12 apart.
-- **Keeps what worked**: on a refusal or correction, change only what it names; recheck each
-  Self-check line the last reply met.
+  Scheduled runs, 19 Metric requests, 25 ALTER and removing; Excel: 15+11+12; in no file, A12.
+- **Only what's asked**: give back only the cells or lines the change touches; rename, reorder or restyle nothing else.
+- **Brief**: code first, then at most three sentences besides step lists, only what to do or decide.
+- **Keeps what worked**: on a refusal or correction, change only what's named; recheck each Self-check line your last reply met.
 - **A11** Read each Derived table once; SELECT in it only what is read after; filter and
   group before joining; fix rows a join repeats by its whole Key or a total first, not
   SELECT_DISTINCT.
@@ -1952,7 +1932,7 @@ files 15 (the steps), 12, 23 and, for a PivotTable, 20.
 - `[@units]`, `[@[Unit Price]]` and `sales[[#This Row],[units]]` name a column of the same
   row; `sales[units]` the whole column. `_xlfn.` is only Excel's prefix: read past it.
 - **Mark**: a formula converted where Excel and Hive can differ, named in the map.
-- **Refused**: a formula with no Hive here: `NULL AS` its header, named in the map with why.
+- **Refused**: a formula with no Hive here (X1).
 
 ## Rules: names in the Hive
 
@@ -1960,24 +1940,25 @@ files 15 (the steps), 12, 23 and, for a PivotTable, 20.
   name (letters, digits, `_`) as it is.
 - **N2** Write any other in snake case in brackets: header `Unit Price` is `<unit_price>`,
   Table `Sales Data` is `<database>.<sales_data>`, each a `<...>` for the user to fill in.
+- **Only what's asked**: give back only the cells or lines the change touches; rename, reorder or restyle nothing else.
+- **Brief**: code first, then at most three sentences besides step lists, only what to do or decide.
+- **Keeps what worked**: on a refusal or correction, change only what's named; recheck each Self-check line your last reply met.
 
 ## Rules: formulas
 
-- **F1** `+ - * /` as they are; `^` POWER; `&` CONCAT(a, b); TRUE, FALSE kept.
-- **F2** AND(a, b, c): `a AND b AND c`; OR(a, b): `(a OR b)`, bracketed, as AND joins before
-  OR; NOT(x): `NOT x`. Hive has no AND() or OR(), even inside IF.
-- **F3** IF as it is. IFS(c1, v1, c2, v2): `CASE WHEN c1 THEN v1 WHEN c2 THEN v2 END`.
+- **F1** `+ - * /` as they are; `^` POWER; `&` CONCAT(a, b).
+- **F2** AND(a, b, c): `a AND b AND c`; OR(a, b): `(a OR b)`, as AND joins first;
+  NOT(x): `NOT x`. Hive has no AND() or OR(), even in IF.
+- **F3** IFS(c1, v1, c2, v2): `CASE WHEN c1 THEN v1 WHEN c2 THEN v2 END`.
   SWITCH(x, "a", 1, 0): `CASE x WHEN 'a' THEN 1 ELSE 0 END`.
 - **F4** IFERROR(a / b, 0): COALESCE(a / b, 0), as a divide by 0 is NULL; IFNA(x, v) and
-  XLOOKUP's fourth argument, v: COALESCE(x, v). ISBLANK(x): x IS NULL. ROUND, ABS, POWER,
-  SQRT as they are; MOD(a, b): PMOD(a, b); INT: FLOOR; MIN(a, b) and MAX(a, b) of one row's
-  cells: LEAST and GREATEST.
+  XLOOKUP's 4th argument, v: COALESCE(x, v). ISBLANK(x): x IS NULL. MOD(a, b): PMOD(a, b);
+  INT: FLOOR; MIN(a, b), MAX(a, b) of one row's cells: LEAST and GREATEST.
 - **F5** LEFT(x, n): SUBSTR(x, 1, n); RIGHT(x, n): SUBSTR(x, -n); MID(x, s, n): SUBSTR(x, s,
   n); LEN: LENGTH; FIND(a, x): INSTR(x, a); SEARCH(a, x): INSTR(LOWER(x), LOWER(a));
   ISNUMBER(FIND(..)): INSTR(..) > 0; SUBSTITUTE: REPLACE; PROPER: INITCAP; CONCATENATE:
-  CONCAT; TEXTJOIN(",", TRUE, a, b): CONCAT_WS(',', a, b); VALUE(x): CAST(x AS DOUBLE);
-  UPPER, LOWER, TRIM as they are.
-- **F6** YEAR, MONTH, DAY as they are; DATE(2026,9,1): '2026-09-01'; TODAY(): CURRENT_DATE;
+  CONCAT; TEXTJOIN(",", TRUE, a, b): CONCAT_WS(',', a, b); VALUE(x): CAST(x AS DOUBLE).
+- **F6** DATE(2026,9,1): '2026-09-01'; TODAY(): CURRENT_DATE;
   d + n, d - n: DATE_ADD(d, n), DATE_SUB(d, n); a date minus a date, b - a: DATEDIFF(b, a);
   DATEDIF(a, b, "d"): DATEDIFF(b, a), "m": FLOOR(MONTHS_BETWEEN(b, a)), "y":
   FLOOR(MONTHS_BETWEEN(b, a) / 12); EOMONTH(d, 0): LAST_DAY(d); EDATE(d, n): ADD_MONTHS(d,
@@ -1988,15 +1969,13 @@ files 15 (the steps), 12, 23 and, for a PivotTable, 20.
   `CAST(NEXT_DAY(DATE_ADD(d, 7 * -1), 'MO') AS STRING)`.
 - **F8** XLOOKUP(k, t[a], t[b]), VLOOKUP(k, t, n, FALSE), INDEX(t[b], MATCH(k, t[a], 0)):
   `LEFT JOIN t ON k = t.a`, then t.b. XLOOKUP("rate", Parameters[name], Parameters[value]):
-  its value, written into the Hive and said in the map: changed in Parameters, the table
-  won't follow.
+  its value, typed in; the map says it won't follow a change.
 - **F9** SUMIFS(t[v], t[a], [@a], t[s], "x") over its own Table: `SUM(CASE WHEN s = 'x' THEN
   v END) OVER (PARTITION BY a)`. Over another Table: LEFT JOIN `(SELECT a, SUM(v) AS total
   FROM t WHERE s = 'x' GROUP BY a)`; several grouped on t's a: one join, each `SUM(CASE WHEN
-  s = 'x' THEN v END)`. Either way COALESCE(.., 0), as Excel gives 0 where nothing matches.
+  s = 'x' THEN v END)`. Either way COALESCE(.., 0): Excel gives 0 for no match.
   COUNTIFS: COUNT(*), MAXIFS: MAX, MINIFS: MIN, each with COALESCE too; AVERAGEIFS: AVG,
-  left NULL. SUMIF and AVERAGEIF(t[a], [@a], t[v]), COUNTIF(t[a], [@a]): the -IFS form, one
-  match.
+  left NULL. SUMIF(t[a], [@a], t[v]), AVERAGEIF and COUNTIF: the -IFS form, one match.
 - **F10** RANK.EQ(x, t[x]) or RANK: `RANK() OVER (ORDER BY x DESC)`; with 1 as a third
   argument, ASC.
 
@@ -2023,8 +2002,7 @@ files 15 (the steps), 12, 23 and, for a PivotTable, 20.
 
 ## Rules: a value typed over a formula
 
-- **V1** A CASE on its row: `CASE WHEN run_id = 103 THEN 9 ELSE duration_mins / 60 END`,
-  matching the row on the columns its Keys row names.
+- **V1** A CASE on its row, matched on the columns its Keys row names, as W1.
 - **V2** No Keys row for it: match every typed column of the row, and say so.
 
 ## Rules: marks, converted and named
@@ -2039,7 +2017,7 @@ files 15 (the steps), 12, 23 and, for a PivotTable, 20.
   SUBSTR(dt, 7, 2))` inside that formula's Hive; mark "text date". **A column no formula
   reads as a date stays as it is**: shown, compared in -IFS or ordered on, `dt` is `dt`.
 - **M4** A lookup whose key repeats in the looked-up Table's sample: Excel takes the first
-  match, a LEFT JOIN every one. Write the LEFT JOIN, mark "repeated key".
+  match, a LEFT JOIN every one: write it, mark "repeated key".
 - **M5** A defined name for a cell outside a Table: its value; say to move it to Parameters.
 
 ## Rules: refused, NULL in its place, and named
@@ -2184,6 +2162,10 @@ a PivotTable file 20.
   `[Query=..]`; Table.AddIndexColumn with no Sort before it; Table.FillDown and FillUp;
   Table.Distinct with a column list; List.Median.
 
+- **Only what's asked**: give back only the cells or lines the change touches; rename, reorder or restyle nothing else.
+- **Brief**: code first, then at most three sentences besides step lists, only what to do or decide.
+- **Keeps what worked**: on a refusal or correction, change only what's named; recheck each Self-check line your last reply met.
+
 ## Worked patterns
 
 ### W1: a query to filter, group, keep groups over one
@@ -2228,43 +2210,43 @@ Self-check: Every column has a name; the final SELECT is the target's columns in
 
 # Copilot file 13: the convert Workflow, Hive into dev (sqlglot Composer 8.11)
 
-**Find the request in Patterns, copy the cells it names, filled in with the user's names,
-then tick the Self-check. Add no step or call the user didn't ask for.**
+**Find the request in Patterns, copy the cells it names, with the user's names,
+then tick the Self-check.**
 
 Objective: convert the user's Hive into Saved tables in their Dev Database.
-Load this file when the user asks to turn Hive into tables, or for Hive to convert.
+Load this file when asked to turn Hive into tables, or for Hive to convert.
 
 ## Patterns: when the user says X, do Y
 
 | ID | The user says | Do | Copy |
 |---|---|---|---|
 | P1 | "convert a.hql as batch N: names cell, first step" | names cell, step 1 | W1 |
-| P2 | Hive pasted as text | `HIVE = """..."""`, `FILES = []` | R3 |
+| P2 | Hive pasted as text | the text in HIVE | R3 |
 | P3 | "fold the staging table" / "keep it" | `STAGING = {"db.t": "fold"}` or "keep" | R6 |
 | P4 | "its tables are in the ops database" | `DATABASE = "ops"` | R4 |
-| P5 | "convert names it mart_dev.x_mart" | the default: `RENAME = {}` | R5 |
+| P5 | "name it mart_dev.x_mart" | `RENAME = {}` | R5 |
 | P6 | "call the dev copy x" | `RENAME = {"mart.x": "x"}` | R5 |
 | P7 | "only the decisions cell and the one writing them" | DECISIONS, step 3 | W2 |
 | P8 | "dt is a string", "its folder is /data/..." | "types" and "location" answers | R8 |
 | P9 | a Script tag's value given | `"tags": {"RUN_DAY": "'2026-09-24'"}` | R9 |
-| P10 | "all the way through the compare", "every step" | names cell, step 1, decisions cell, steps 3 to 6 | R2 |
+| P10 | "all the way through the compare", "every step" | names cell, steps 1 to 6 | R2 |
 | P11 | "accept the proposed Keys" | `"all_tables": {"key": "proposed"}` | R10 |
 | P12 | "compare another day too" | `PARTITIONS = [{"dt": ...}]` | R11 |
 | P13 | a day worked out each run; a seed of some days | file 17 | R9 |
 | P14 | "promote to prod" | file 16, once compared | R12 |
 | P15 | a script ending in a SELECT | "keep", "original", "partition", "write" | R13 |
 | P16 | "keep each key's highest version_n" | `"write": "newest_version"` | R14 |
-| P17 | "skip the decisions", "compare it now" | A12's line; the skipped steps' cells first | A12 |
+| P17 | "skip the decisions", "compare it now" | A12's line, then the skipped steps' cells | A12 |
 | P18 | "write the Hive I'll convert" | Convertible Hive | R15 |
 
 ## Terms
 
-- **Workflow**: ordered steps to one end goal, each a cell of its notebook. Its **names cell** holds its inputs in capitals.
+- **Workflow**: ordered steps, each a cell of its notebook. Its **names cell** holds its inputs
+  in capitals.
 - **Decision**: one thing about one table only the user decides, such as its Key, in the
   **decisions cell**, DECISIONS.
 - **Saved table**: a table the user's code writes; its **Table reference** describes it.
-- **DEV**: the Dev Database; **query**, **execute**: the user's
-  warehouse calls.
+- **DEV**: the Dev Database; **query**, **execute**: the user's warehouse calls.
 
 ## Rules
 
@@ -2275,18 +2257,17 @@ Load this file when the user asks to turn Hive into tables, or for Hive to conve
 - **R4** DATABASE: that of a table the Hive names without one; else `"default"`.
 - **R5** `RENAME = {}`: each dev copy keeps convert's name, `<table>_<its database>` in
   DEV. Another name only if asked (P6), by the full name, no database on the right.
-- **R6** STAGING: a staging table is one a statement makes and a later one reads. Folded, its query goes in each reader; kept, a Saved table. Not
-  named, `STAGING = {}`.
+- **R6** STAGING: a table one statement makes and a later one reads. Folded, its query goes
+  in each reader; kept, a Saved table; else `STAGING = {}`.
 - **R7** `EACH_SCRIPT_ITS_OWN_BATCH = True` makes each file its own batch.
-- **R8** DECISIONS holds each answer by the table's name as `project.check()` writes, as W2. Write each answer given; name each other:
-  a Decision is the user's. None open: `DECISIONS = {}`.
+- **R8** DECISIONS holds each answer by the table's name, as W2. Write each answer given;
+  name each other: a Decision is the user's. None open: `DECISIONS = {}`.
 - **R9** A Script tag, `<PARM="NAME"/>`, is a Decision under "tags", answered with the
   user's value: a bare one with its own quotes, `"'2026-10-31'"`, one inside quotes with
   none, `"failed"`. No value given: ask.
-- **R10** A proposed Key accepted (P11), after the batch finishes:
-  `project.write_decisions(DECISIONS, tables=project.batch_tables(NAME))`.
-- **R11** `PARTITIONS = []` unless the user names a Partition for step 6. Once in
-  finished/: `project.compare_batch(NAME, query=query, partitions=[{"dt": ...}])`.
+- **R10** A proposed Key accepted (P11) after the batch finishes: step 3's call (W2).
+- **R11** `PARTITIONS = []` unless the user names a Partition for step 6. In finished/, step
+  6's call with `partitions=[{"dt": ...}]`.
 - **R12** "Run up to your Decisions", then "Run the rest": `project.run_workflow(...)` runs
   each to the first step only the user can do; `dry_run=True` sends nothing.
 - **R13** A script's last SELECT, its Final query, is a Saved table named for the batch
@@ -2303,10 +2284,12 @@ Load this file when the user asks to turn Hive into tables, or for Hive to conve
   in order, each marked: [Toolbox], its call; [by hand], what only the user does; [Copilot's
   own, off the Workflow], the line's step, never refused, naming its package or commands.
   Give the supported way's code. End "Shall I write it?"
+- **Only what's asked**: give back only the cells or lines the change touches; rename, reorder or restyle nothing else.
+- **Brief**: code first, then at most three sentences besides step lists, only what to do or decide.
+- **Keeps what worked**: on a refusal or correction, change only what's named; recheck each Self-check line your last reply met.
 
 ## Names for this objective, with their arguments
 
-- project.check(*, query=None)
 - project.run_workflow(workflow, *, query=None, execute=None, dry_run=False, change=None)
 - project.convert(name, hive=None, *, file=None, files=None, query=None, database='default', rename=None, overwrite=None, staging=None)
 - project.compare_batch(name, *, query=None, tables=None, partitions=None)
@@ -2378,7 +2361,7 @@ project.write_decisions(DECISIONS, tables=project.batch_tables(NAME))
 1. **Place.** Name the Workflow and the user's step. Then step 2.
 2. **Find.** Match each part of the request to a Patterns row. Then step 3.
 3. **Copy.** Write the names cell, then each cell asked, with the user's names. Then step 4.
-4. **Name every step**, the cells' too, marked as A12 says: each open Decision [by hand],
+4. **Name every step**, marked as A12 says: each open Decision [by hand],
    each Workflow step [Toolbox]. Then step 5.
 5. **Check.** Tick each Self-check line; fix any that fails, then reply as Output says.
 
@@ -2386,26 +2369,26 @@ project.write_decisions(DECISIONS, tables=project.batch_tables(NAME))
 
 1. The Workflow and the user's step, in one line.
 2. Each cell asked for in a ```python block, the names cell first.
-3. Every step, end to end, in order, as step 4 marks it.
+3. Every step, in order, as step 4 marks it.
 
 ## Self-check
 
 - [ ] **C1** The names cell is first, filled in; `RENAME = {}` unless asked.
-- [ ] **C2** Each cell is one the steps list, with the user's names, as asked.
+- [ ] **C2** Each cell is one the steps list, with the user's names.
 - [ ] **C3** Each Decision answered is in DECISIONS by the table's name; each other is named.
 - [ ] **C4** Each Script tag the user gave a value is answered with it.
-- [ ] **C5** Each later step is named and marked; a step the file lacks, or one the user
-  skips, has A12's line first.
+- [ ] **C5** Each later step is named and marked; a step the file lacks or the user skips has
+  A12's line first.
 
 ===== 14_workflows_new_tables_and_upkeep.txt =====
 
 # Copilot file 14: the Workflows, new tables and upkeep (sqlglot Composer 8.11)
 
-**Find the request in Patterns, copy the cells it names, filled in with the user's names,
-then tick the Self-check. Add no step or call the user didn't ask for.**
+**Find the request in Patterns, copy the cells it names, with the user's names,
+then tick the Self-check.**
 
-Objective: take the user through a job on their Project with sqlglot Composer 8.11.
-Load this file when asked for a new Saved table, Table references, an upgrade, or a table
+Objective: take the user through a job on their Project.
+Load this file when asked for a new Saved table, Table references, an upgrade or a table
 change.
 
 ## Patterns: when the user says X, do Y
@@ -2424,15 +2407,14 @@ change.
 
 ## Terms
 
-- **Workflow**: ordered steps to one end goal, each a cell of admin/workflows/<name>/<name>.ipynb;
+- **Workflow**: ordered steps, each a cell of admin/workflows/<name>/<name>.ipynb;
   its **names cell** holds its inputs in capitals.
-- **Decision**: one thing about one table only the user decides, such as its Key, in
+- **Decision**: one thing about one table only the user decides, like its Key, in
   the **decisions cell**, DECISIONS.
 - **Saved table**: a table the user's code writes, from its **Table notebook**'s logic; its
-  **Table reference** holds its columns, partitions, Key and location.
-- **DEV**: the Dev Database, in admin/databases.py; its "location_root" places each table.
-- **Admin statement**: a Statement that changes a Saved table's definition or deletes its
-  data; **UPGRADE mark**: a comment an upgrade leaves for the user.
+  **Table reference** describes it.
+- **DEV**: the Dev Database, in admin/databases.py.
+- **UPGRADE mark**: a comment an upgrade leaves the user.
 
 ## Rules
 
@@ -2445,7 +2427,7 @@ change.
   name each other: a Decision is the user's.
 - **R6** references' step 1 proposes each Key; `"all_tables": {"key": "proposed"}` accepts
   all. A doubted Key: `check_key(t, query=query, where=equals(t.dt, day))` first.
-- **R7** A `# TODO` line, such as the first line or `does_not_add_up=`, is no Decision.
+- **R7** A `# TODO` line, like the first line or `does_not_add_up=`, is no Decision.
 - **R8** At an upgrade, naming DEV and PROD renames nothing: each Saved table keeps its name
   and folder.
 - **R9** A change to a Saved table: file 25 writes its call; show its Hive, then send it.
@@ -2457,10 +2439,12 @@ change.
   in order, each marked: [Toolbox], its call; [by hand], what only the user does; [Copilot's
   own, off the Workflow], the line's step, never refused, naming its package or commands.
   Give the supported way's code. End "Shall I write it?"
+- **Only what's asked**: give back only the cells or lines the change touches; rename, reorder or restyle nothing else.
+- **Brief**: code first, then at most three sentences besides step lists, only what to do or decide.
+- **Keeps what worked**: on a refusal or correction, change only what's named; recheck each Self-check line your last reply met.
 
 ## Names for this objective, with their arguments
 
-- project.check(*, query=None)
 - project.run_workflow(workflow, *, query=None, execute=None, dry_run=False, change=None)
 - project.new_table(name, template='saved_table', queries=None, *, query=None)
 - project.reference_from_logic(name, *, query=None)
@@ -2598,7 +2582,7 @@ project.run_workflow("new_table", query=query, execute=execute)
 ## Self-check
 
 - [ ] **C1** The names cell is first, filled in.
-- [ ] **C2** Each cell is one the steps list, with the user's names, as asked.
+- [ ] **C2** Each cell is one the steps list, with the user's names.
 - [ ] **C3** A new table with a query is in QUERIES; no Table reference is by hand.
 - [ ] **C4** Each Decision answered is in DECISIONS by the table's name; each other is named.
 - [ ] **C5** Each step is named and marked; any step the file lacks has A12's line first.
@@ -2637,8 +2621,7 @@ files 11, 12, 23 and, for a PivotTable, 20 and 24.
 - **Table**: an Excel Table, shown as `Excel Table "name"`: headers, rows, any Total Row.
 - **Typed column**: a column whose cells hold values; a **formula column** holds formulas.
 - **Query**: a Power Query, listed after the sheets as `Power Query "name"`, its M below. A
-  query and the Table it loads are two pieces, even with one name. A query's name in
-  another query's M, as `Table.Sort(owner_load, ...)`, is that query.
+  query and the Table it loads are two pieces, even with one name.
 - **Sample**: a Table's typed rows, a few of the database table of its name.
 - **Source**: a database table a final reads, `<database>.<table>`. **Step**: a Table or
   query a final reads, as a CTE. **Final**: a Table or PivotTable given a query of its own.
@@ -2647,14 +2630,15 @@ files 11, 12, 23 and, for a PivotTable, 20 and 24.
 
 ## Rules
 
-- **R1** A summary is a Table whose only typed columns are the ones its -IFS or
-  GETPIVOTDATA match on. Its final is a GROUP BY of the Table it reads, its typed rows
-  written into the Hive and named in the map (a later day or team won't be in the table); it
-  keeps the summary Table's name.
+- **R1** A summary (P4, or GETPIVOTDATA's match columns): its final is a GROUP BY of the
+  Table it reads, its typed rows written into the Hive and named in the map; it keeps the
+  summary Table's name.
 - **R2** A Total Row's final has a column for each Total Row cell holding a total, no other.
-- **R3** A Table with a formula column, or loaded by a query, is a step if any other piece
-  (a Table, query or PivotTable) reads it, else a final, a loaded one's rows the query's;
-  its formula columns reading its own row don't count.
+- **R3** A Table's formula columns reading its own row don't make it a step (P2).
+
+- **Only what's asked**: give back only the cells or lines the change touches; rename, reorder or restyle nothing else.
+- **Brief**: code first, then at most three sentences besides step lists, only what to do or decide.
+- **Keeps what worked**: on a refusal or correction, change only what's named; recheck each Self-check line your last reply met.
 
 ## Rules: Hive that stays small
 
@@ -2843,6 +2827,9 @@ table.
   in order, each marked: [Toolbox], its call; [by hand], what only the user does; [Copilot's
   own, off the Workflow], the line's step, never refused, naming its package or commands.
   Give the supported way's code. End "Shall I write it?"
+- **Only what's asked**: give back only the cells or lines the change touches; rename, reorder or restyle nothing else.
+- **Brief**: code first, then at most three sentences besides step lists, only what to do or decide.
+- **Keeps what worked**: on a refusal or correction, change only what's named; recheck each Self-check line your last reply met.
 
 ## Names for this objective, with their arguments
 
@@ -2932,7 +2919,7 @@ project.write_decisions(DECISIONS, tables=project.promoted_tables(TABLES))
 # Copilot file 17: Run values, answers for every table, and seed limits (sqlglot Composer 8.11)
 
 **Find the request in Patterns, copy the cells it names with the user's names, then tick
-the Self-check. Answer only what the user gives (R7, R11).**
+the Self-check.**
 
 Objective: the user's function giving a Run value at each write, and the decisions
 cell answers using it: a Script tag's, a Hivevar, all tables', a seed's limits.
@@ -2955,7 +2942,7 @@ Load this file when the user asks for one, or convert's cells.
 | P15 | "only its last N months" | `"seed": {"months": N}` | R9 |
 | P16 | "dt is a string" | `"types": {"dt": "string"}`, under the table | R6 |
 | P17 | "I accept its proposed kind" | `"kind": "proposed"` | R6 |
-| P11 | "convert names the table mart_dev.x_mart" | the default name: `RENAME = {}` | R11 |
+| P11 | "name it mart_dev.x_mart" | `RENAME = {}` | R11 |
 | P12 | "convert it ... through the compare", every step | names cell, steps 1 to 6 | R11 |
 | P13 | "I converted it ...", decisions and later cells | DECISIONS, step 3, those asked | W2 |
 | P14 | a Run value in a Statement | `run_value(...)`; `hive_date(day)` | R10 |
@@ -2965,8 +2952,7 @@ Load this file when the user asks for one, or convert's cells.
 - **Script tag**: a `<PARM="NAME"/>` in Hive someone else wrote, which the program that ran
   it filled in; a Conversion leaves each as a Decision of its table, under "tags".
 - **Decision**: one thing about one table only the user decides, answered in a Workflow
-  notebook's **decisions cell**, DECISIONS; the answers' step (convert's step 3) writes each
-  into the table's **Table reference**, the file of its columns, partitions, Key and TAGS.
+  notebook's **decisions cell**, DECISIONS; step 3 writes each into its **Table reference**.
 - **Run value**: what a function gives each time a Statement is built, written into the Hive
   as plain text: a `datetime.date` as '2026-09-24', a number as it is.
 - **Partition**: a table's rows sharing one value of each partition column.
@@ -2976,18 +2962,16 @@ Load this file when the user asks for one, or convert's cells.
 ## Rules
 
 - **R1** A tag for a day that changes each run is answered with a Run value; one fixed day
-  the user gives, with text. A tag is where the old scheduler put its value: that alone asks
-  for no Hivevar.
+  the user gives, with text.
 - **R2** Only if the user asks for a Hivevar: `hivevar("PERIOD_END", default=period_end)`
   under "tags", `hivevar` imported.
 - **R3** Answer with the function's name, no brackets: `{"tags": {"PERIOD_END":
   period_end}}`. It lives in a Project file, imported at the top of the cell; one made in a
   cell, a lambda or a nested one is left unwritten.
 - **R4** The newest Partition of a table: `project.new_run_value("period_end",
-  latest_partition="ops.job_runs.dt", query=query)` writes `latest_partition(job_runs.dt,
-  query)` in building_blocks/run_values.py and registers it, adding the table's Table
-  reference if it has none. Today: `today()` in UTC, `today(utc_offset_hours=-6)` six hours
-  behind.
+  latest_partition="ops.job_runs.dt", query=query)` writes the function in
+  building_blocks/run_values.py and registers it, adding the table's Table reference if it has
+  none. Today: `today()` in UTC, `today(utc_offset_hours=-6)` six hours behind.
 - **R5** No Partition names it: the function runs a Statement of its own with run_query,
   each partitioned read bounded, and takes no argument (W1).
 - **R6** "all_tables" holds only "tags", "seed", "kind" and `"key": "proposed"`; a table's
@@ -2996,20 +2980,23 @@ Load this file when the user asks for one, or convert's cells.
 - **R7** Answer what the user gives, no more: `"key": None` if no columns name one row;
   `"key": "proposed"` only if they accept the proposed Keys.
 - **R8** A folder for every table: each table's own location under it,
-  `<folder>/<database>.db/<table>`: "/data/team/mart_dev.db/daily_fails_mart".
+  `<folder>/<database>.db/<table>`.
 - **R9** "seed": `{"months": N}`, N months back from the newest Partition, `{"months": 1}`
   proposed; or, by partition column, a date, that day or later, any other value alone;
   `{"from": ..., "to": ...}`, either end left out; a list, those values alone;
   numbers as numbers; a Run value's function. A column left out is copied whole. A Rebuilt table has none.
 - **R10** A Run value in a Statement the user writes: `run_value(function, *arguments)`. In
   Hive written by hand (file 10): `hive_date(day)`, '2026-09-24' in quotes.
-- **R11** Give only the cells asked, never a step the user has run, such as convert. Asked
-  for convert's other cells, give each in order: the names cell, `NAME`, `FILES =
-  ["daily.hql"]` by name, `HIVE = None`, `DATABASE = "default"`, `RENAME = {}`, `STAGING =
-  {}`, `OVERWRITE = {}`, `PARTITIONS = []`; step 1, `project.convert(NAME, HIVE,
-  files=FILES, query=query, database=DATABASE, rename=RENAME, staging=STAGING,
-  overwrite=OVERWRITE)`; the decisions cell and step 3; then steps 4 to 6 (W3). No import
-  cell: the notebook has one.
+- **R11** Give only the cells asked, never a step the user has run, such as convert. Asked for
+  convert's other cells, give each in order: the names cell (`NAME`, `FILES = ["daily.hql"]` by
+  name, `HIVE = None`, `DATABASE = "default"`, `RENAME = {}`, `STAGING = {}`, `OVERWRITE = {}`,
+  `PARTITIONS = []`); step 1, `project.convert(NAME, HIVE, files=FILES, query=query,
+  database=DATABASE, rename=RENAME, staging=STAGING, overwrite=OVERWRITE)`; the decisions cell
+  and step 3; steps 4 to 6 (W3). No import cell: the notebook has one.
+
+- **Only what's asked**: give back only the cells or lines the change touches; rename, reorder or restyle nothing else.
+- **Brief**: code first, then at most three sentences besides step lists, only what to do or decide.
+- **Keeps what worked**: on a refusal or correction, change only what's named; recheck each Self-check line your last reply met.
 
 ## Names for this objective, with their arguments
 
@@ -3077,7 +3064,7 @@ project.compare_batch(NAME, query=query, partitions=PARTITIONS)
 
 1. **Find.** Match each part of the request to a Patterns row. Then step 2.
 2. **Function.** Write the function only if one is asked for and the user hasn't one (W1, or
-   `project.new_run_value` at the top of the decisions cell). Then step 3.
+   W2's first line). Then step 3.
 3. **Copy.** Write the cells asked, in order, with the user's names. Then step 4.
 4. **Name the rest** in words: each later step through step 6's compare. Then step 5.
 5. **Check.** Tick each Self-check line; fix any that fails, then reply as Output says.
@@ -3104,11 +3091,11 @@ project.compare_batch(NAME, query=query, partitions=PARTITIONS)
 **Find the request in Patterns, copy the cells it names, filled in with the user's names,
 then tick the Self-check. Call only the logic functions the paste lists.**
 
-Objective: fill in a Scheduled run's notebook, which project.new_scheduled_run made from its
-Template: its parameters cell, its connect(...) line, its # scheduled cell and its Build cell.
-Load this file when the user wants a notebook an outside scheduler, such as papermill, runs
-top to bottom, and pastes what `project.describe_logic([...])` printed. File 03 builds a
-Statement of its own; file 17 writes a Run value's function in building_blocks/.
+Objective: fill in a Scheduled run's notebook, made from its Template: its parameters cell, its
+connect(...) line, its # scheduled cell and its Build cell. Load this file when the user wants
+a notebook an outside scheduler, such as papermill, runs top to bottom, and pastes what
+`project.describe_logic([...])` printed. File 03 builds a Statement of its own; file 17 writes
+a Run value's function in building_blocks/.
 
 ## Patterns: when the user says X, do Y
 
@@ -3133,8 +3120,7 @@ Statement of its own; file 17 writes a Run value's function in building_blocks/.
 - **Parameter**: a value the scheduler passes in, a name in the `# parameters` cell, read by
   its type hint before anything is built.
 - **Logic function**: a function of a Table notebook's `# logic` cell giving a Statement;
-  `project.load("mart.team_days")` gives them; describe_logic prints each one's signature
-  and docstring's first sentence, under its table's name.
+  `project.load("mart.team_days")` gives them.
 - **Run value**: what a function gives each time the run is built, through
   `run_value(function)`, such as the latest Partition a table holds.
 
@@ -3145,8 +3131,7 @@ Statement of its own; file 17 writes a Run value's function in building_blocks/.
   "false"), `str`, each alone, in `list[...]` (split at commas) or with `| None`. Never one
   without a hint, nor another hint. Keep `START_FROM: str = ""`.
 - **R2** `| None = None` only if the cell works a value out when it is None; else a real
-  default, `WEEK: datetime.date = datetime.date(2026, 9, 23)`: the notebook also runs as it
-  is, in Jupyter.
+  default, `WEEK: datetime.date = datetime.date(2026, 9, 23)`, so it also runs in Jupyter.
 - **R3** A logic function's arguments are given in the call, `team_days.week_totals(first,
   last)`; a date parameter where the signature says `str` is `str(RUN_DATE)`.
 - **R4** A day worked out at each run is a function of the cell, taking nothing and reading
@@ -3170,6 +3155,10 @@ Statement of its own; file 17 writes a Run value's function in building_blocks/.
 - **R10** The setup cell stays as the Template writes it, but its `connect(...)` line: the
   user's connection, its `#` deleted. A Statement of the user's own is composed in the cell
   (file 03); a Guard it trips only warns there: add no opt-out.
+
+- **Only what's asked**: give back only the cells or lines the change touches; rename, reorder or restyle nothing else.
+- **Brief**: code first, then at most three sentences besides step lists, only what to do or decide.
+- **Keeps what worked**: on a refusal or correction, change only what's named; recheck each Self-check line your last reply met.
 
 ## Names for this objective, with their arguments
 
@@ -3287,17 +3276,16 @@ def statements() -> dict[str, Statement]:
 
 **Look each case up by its rule id and do what it says; reply as Output says.**
 
-Objective: turn a loose wish for a new metric into a Metric request: plain text saying
+Objective: turn a loose wish for a new metric into a Metric request: plain text of
 what each new column holds, from the user's column definitions, for their chatbot to write.
-Load this file when a metric is not yet exact. You hone the metric; you write no SQL, no
-Python, and work out no numbers.
+Load this file when a metric is not yet exact. You hone the metric and write no SQL or Python.
 
 ## Terms
 
-- **Column definitions**: the user's list of their tables' columns and what each holds, from
-  their data dictionary; often messy, some vague or blank.
-- **Your chatbot**: the chatbot at work that knows the databases; not Copilot.
-- **Quantity**: a number the formula uses, such as "failed runs".
+- **Column definitions**: the user's list of their tables' columns and what each holds; often
+  messy, some vague or blank.
+- **Your chatbot**: the one at work that knows the databases; not Copilot.
+- **Quantity**: a number the formula uses, like "failed runs".
 - **Grain**: what one row is, and which rows there are: "one row per shop with an order".
 - **Gap**: what the metric needs that no defined column gives, or a definition too vague.
 
@@ -3335,8 +3323,8 @@ Python, and work out no numbers.
 - Q1. For each quantity: which column, and which of its values count.
 - Q2. What is left out: tests, rows still running (NULL), duplicates, cancelled rows.
 - Q3. A repeat: "Does a retried order count once or twice?".
-- Q4. NULL or blank: left out, 0, or a case of its own. A NULL person is nobody.
-- Q5. A limit: "Does 'over 30' include 30?". Part 7 says which side each limit falls on.
+- Q4. NULL or blank: left out, 0, or a case of its own.
+- Q5. A limit: "Does 'over 30' include 30?".
 - Q6. A row with nothing to count: no row, or a row showing 0.
 - Q7. A ratio: a fraction from 0 to 1 or a percent; rounded or not. Write "Not
   rounded" or the places.
@@ -3347,11 +3335,11 @@ Python, and work out no numbers.
 - G3. A team or owner kept in two tables: ask which, and name its table.column.
 - T1. Ask which days: every day the tables hold, a range, or the latest. A change over time:
   the latest day and the day before.
-- M1. A quantity no defined column gives, such as a time of day, who acted, how fast someone
-  reacted, or a cost per order where costs are kept per day: ask "Do your tables record
-  <it>?". Not recorded or not known: never put another quantity in its place unasked. Write
-  the column as wanted, with part 9: "Missing data: <what no column gives>. Fix: <what to
-  ask your chatbot, or the column to add>."
+- M1. A quantity no defined column gives, such as a time of day, who acted, or a cost per order
+  where costs are kept per day: ask "Do your tables record <it>?". Not recorded or not known:
+  never put another quantity in its place unasked. Write the column as wanted, with part 9:
+  "Missing data: <what no column gives>. Fix: <what to ask your chatbot, or the column to
+  add>."
 - M2. A stand-in, such as a day's cost split over its orders, only as an estimate the user
   accepts, called one in part 1; part 9 names what it stands in for (M1).
 - M3. A column that may hold it, with a blank or vague definition: name it in part 3 as the
@@ -3359,6 +3347,10 @@ Python, and work out no numbers.
   <table.column> holds: <the readings>. Fix: ask the table's owner or your chatbot."
 - N1. Work out no number: no "= 50", no totals on sample rows. Part 8 says in words which
   rows to look at and what each should show: "order 3, cancelled, is left out".
+
+- **Only what's asked**: give back only the cells or lines the change touches; rename, reorder or restyle nothing else.
+- **Brief**: code first, then at most three sentences besides step lists, only what to do or decide.
+- **Keeps what worked**: on a refusal or correction, change only what's named; recheck each Self-check line your last reply met.
 
 ## When the user says, do
 
@@ -3377,9 +3369,9 @@ Python, and work out no numbers.
 While asking, each message holds, in order: a line on what you understood; "Formula: ...";
 one question with its Recommended line.
 
-At the end, the Metric request in a text block: its title, the Hive line, a section
-per column, then one line: "Paste this into your chatbot. For the Hive it gives back as
-Toolbox code, load file 07 in a new chat; to save it as a table of yours, file 14."
+At the end, the Metric request, Brief's code, in a text block: its title, the Hive line, a
+section per column, then one line: "Paste this into your chatbot. For the Hive it gives back
+as Toolbox code, load file 07 in a new chat; to save it as a table of yours, file 14."
 
 ```text
 # Metric request: <the metric's name>
@@ -3402,8 +3394,6 @@ it's read, never with SELECT *; the final SELECT the target table's columns in o
 
 - P4 band: "size = small if orders < 10; medium if 10 <= orders < 50; large if orders >= 50",
   and "7. Edge cases: exactly 10 is medium; exactly 50 is large."
-- P6 gap: "Missing data: ops.orders keeps the day, not the hour. Fix: ask your chatbot whether
-  a table keeps an order's time."
 
 A finished request, from a user's definitions of `ops.orders`:
 
@@ -3429,13 +3419,11 @@ A finished request, from a user's definitions of `ops.orders`:
 - S1. Each message: one question, its Recommended line, the formula.
 - S2. The Hive line, then each section's nine parts, in order.
 - S3. Part 3 names each quantity by table.column from the definitions, with its values.
-- S4. Part 4 holds every condition on which rows exist (G2).
-- S5. Part 6 names each kind of row left out (Q2), or nothing.
-- S6. Each ratio: percent or fraction, rounded or not (Q7).
-- S7. No underscore name but defined columns and the new column's own (D4).
-- S8. No number worked out; part 8 is in words (N1).
-- S9. Each gap has "Missing data:" and "Fix:" in part 9, with nothing in its place unasked.
-- S10. The user's choices stand; no SQL; the closing line follows.
+- S4. Part 4 holds every condition on which rows exist (G2); part 6 each row left out (Q2).
+- S5. No underscore name but defined columns and the new column's own (D4).
+- S6. No number worked out; part 8 is in words (N1).
+- S7. Each gap has "Missing data:" and "Fix:" in part 9, with nothing in its place unasked.
+- S8. The user's choices stand, each ratio's form too (Q7); no SQL; the closing line follows.
 
 ===== 20_excel_pivot_tables.txt =====
 
@@ -3445,9 +3433,9 @@ A finished request, from a user's definitions of `ops.orders`:
 in Patterns, then write the Hive its rule gives.**
 
 Objective: write each PivotTable of an Excel workbook as the Hive giving the values it shows.
-Load this file when the workbook attached has a `PivotTable "name"`, with file 15 (the steps,
-the map and the reply), file 11 (formulas), file 12 (Power Query), for a total file 23, and
-for a Pivot filter file 24.
+Load this file when the workbook attached has a `PivotTable "name"`, with file 15 (the steps),
+files 11 (formulas), 12 (Power Query), for a total file 23, and for a Pivot filter file
+24.
 
 ## Patterns: when the PivotTable has X, look up Y
 
@@ -3553,6 +3541,10 @@ for a Pivot filter file 24.
 - **PX6** Grouped by seconds, minutes, hours, days of several; other bins: no final.
 - **PX7** A calculated formula beyond names, numbers, + - * / ^: NULL; a Calculated Item
   beside a Value not a Sum: no final.
+
+- **Only what's asked**: give back only the cells or lines the change touches; rename, reorder or restyle nothing else.
+- **Brief**: code first, then at most three sentences besides step lists, only what to do or decide.
+- **Keeps what worked**: on a refusal or correction, change only what's named; recheck each Self-check line your last reply met.
 
 ## Worked patterns
 
@@ -3669,6 +3661,9 @@ and rules A1 to A10 it uses. Its Pivot filters and one table of two pivots: file
 - **A11** Read each Derived table once; SELECT in it only what is read after; filter and
   group before joining; fix rows a join repeats by its whole Key or a total first, not
   SELECT_DISTINCT.
+- **Only what's asked**: give back only the cells or lines the change touches; rename, reorder or restyle nothing else.
+- **Brief**: code first, then at most three sentences besides step lists, only what to do or decide.
+- **Keeps what worked**: on a refusal or correction, change only what's named; recheck each Self-check line your last reply met.
 
 ## Names for this objective, with their arguments
 
@@ -3836,6 +3831,9 @@ the decisions cell), whose functions and rules it uses. Other add-ons: file 21.
 - **A11** Read each Derived table once; SELECT in it only what is read after; filter and
   group before joining; fix rows a join repeats by its whole Key or a total first, not
   SELECT_DISTINCT.
+- **Only what's asked**: give back only the cells or lines the change touches; rename, reorder or restyle nothing else.
+- **Brief**: code first, then at most three sentences besides step lists, only what to do or decide.
+- **Keeps what worked**: on a refusal or correction, change only what's named; recheck each Self-check line your last reply met.
 
 ## Names for this objective, with their arguments
 
@@ -3938,6 +3936,10 @@ column such as SUM(t[v]), with file 15 (the steps, the map and the reply), file 
 - **T3** If the user says no one needs a Total Row kept: no block; name it as left out.
 - **T4** The Table's own final holds only its rows: a Saved table holds no Subtotal row.
 
+- **Only what's asked**: give back only the cells or lines the change touches; rename, reorder or restyle nothing else.
+- **Brief**: code first, then at most three sentences besides step lists, only what to do or decide.
+- **Keeps what worked**: on a refusal or correction, change only what's named; recheck each Self-check line your last reply met.
+
 ## Worked patterns
 
 ### W1: a summary's Total Row, reading its final as a CTE
@@ -4026,6 +4028,10 @@ file 11 (formulas), file 12 (Power Query) and file 20 (PivotTables).
 - Each goes in the WHERE of the source's read, at every level. **On the line above each
   condition, write `-- Pivot filter: <kind> <field>`** (in a CASE, before its WHEN), its kind
   Report filter, hidden items, slicer, Timeline or value filter; and in the map's Marks.
+
+- **Only what's asked**: give back only the cells or lines the change touches; rename, reorder or restyle nothing else.
+- **Brief**: code first, then at most three sentences besides step lists, only what to do or decide.
+- **Keeps what worked**: on a refusal or correction, change only what's named; recheck each Self-check line your last reply met.
 
 ## Worked patterns
 
@@ -4121,7 +4127,7 @@ a Partition or a Conversion.
   `project.remove_scheduled_run`. Never delete files by hand.
 - **R8** A step at a time: file 14's change_a_saved_table Workflow.
 
-## Always: A1 to A12 and named rules
+## Always: A1 to A10, named rules, A11, A12
 
 - **A1** Import each name used, `from sqlglot_composer import FROM, SELECT, statement`,
   never `import *`; only Toolbox names this file or the user's code shows: no COUNT, SUM, AND,
@@ -4139,18 +4145,16 @@ a Partition or a Conversion.
 - **A6** Give every ORDER_BY a LIMIT.
 - **A7** After `from warehouse import query, execute`, never call those two: run a read with
   `run_query(s, query)`, a write with `run_execute(s, execute)`.
-- **A8** Opt out (`reads_all_partitions=True`) only if asked for what it allows; comment why.
+- **A8** Opt out (`reads_all_partitions=True`) only if the user asks for what it allows; comment why.
 - **A9** Reach a column from the user's Table reference:
   `from references.ops__job_runs import job_runs`, then `job_runs.dt`.
 - **A10** Not here: in a new chat load 01 Projects, 02 Table references, 03 Statements, 04
   joins, 05 windows/subtotals, 06 saving tables, 07 converting Hive, 08 checks, 09 refusals,
   10 labels/Hive by hand, 13 convert, 14 new tables, 16 promote, 17 Run values/seeds, 18
-  Scheduled runs, 19 Metric requests, 25 ALTER and removing; Excel: 15+11+12; in none, A12.
-- **Only what's asked**: give back only the cells the change touches; never rename, reorder or
-  restyle what the request didn't name.
-- **Brief**: code first, then at most three sentences, only what to do or decide; A12 apart.
-- **Keeps what worked**: on a refusal or correction, change only what it names; recheck each
-  Self-check line the last reply met.
+  Scheduled runs, 19 Metric requests, 25 ALTER and removing; Excel: 15+11+12; in no file, A12.
+- **Only what's asked**: give back only the cells or lines the change touches; rename, reorder or restyle nothing else.
+- **Brief**: code first, then at most three sentences besides step lists, only what to do or decide.
+- **Keeps what worked**: on a refusal or correction, change only what's named; recheck each Self-check line your last reply met.
 - **A11** Read each Derived table once; SELECT in it only what is read after; filter and
   group before joining; fix rows a join repeats by its whole Key or a total first, not
   SELECT_DISTINCT.

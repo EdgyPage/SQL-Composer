@@ -148,10 +148,10 @@ def test_each_objective_file_has_the_same_parts(path: Path) -> None:
                          "14_workflows_new_tables_and_upkeep.txt", "16_workflows_promote.txt",
                          "17_run_values_and_seed_limits.txt", "18_scheduled_runs.txt",
                          METRIC_REQUEST, GROWING_A_PIVOT, PIVOT_FILTERS):
-        assert copilot_files.ALWAYS.read_text(encoding="utf-8").strip() in text
+        assert copilot_files.block(copilot_files.ALWAYS) in text
         # Ticket 17: rule A11, Hive that stays small, right after the block; the shared one,
         # or a file's own shorter one where the shared one doesn't fit.
-        after = text.split(copilot_files.ALWAYS.read_text(encoding="utf-8").strip())[1]
+        after = text.split(copilot_files.block(copilot_files.ALWAYS))[1]
         assert after.startswith("\n- **A11** Read each Derived table once; SELECT in it only")
 
 
@@ -167,10 +167,10 @@ def test_rule_a12_is_in_each_file_that_writes_toolbox_code_or_gives_a_workflow(
         path: Path) -> None:
     text = path.read_text(encoding="utf-8")
     a12 = copilot_files.OFF_THE_WORKFLOW.read_text(encoding="utf-8").strip()
-    always = copilot_files.ALWAYS.read_text(encoding="utf-8").strip()
+    always = copilot_files.block(copilot_files.ALWAYS)
     if always in text:
         assert "25 ALTER and removing" in " ".join(always.split())
-        assert "in none, A12." in always
+        assert "in no file, A12." in always
         after = text.split(always)[1]
         assert after.index("- **A11** ") < after.index(a12)
     elif path.name in WORKFLOW_FILES:

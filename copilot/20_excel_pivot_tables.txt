@@ -4,9 +4,9 @@
 in Patterns, then write the Hive its rule gives.**
 
 Objective: write each PivotTable of an Excel workbook as the Hive giving the values it shows.
-Load this file when the workbook attached has a `PivotTable "name"`, with file 15 (the steps,
-the map and the reply), file 11 (formulas), file 12 (Power Query), for a total file 23, and
-for a Pivot filter file 24.
+Load this file when the workbook attached has a `PivotTable "name"`, with file 15 (the steps),
+files 11 (formulas), 12 (Power Query), for a total file 23, and for a Pivot filter file
+24.
 
 ## Patterns: when the PivotTable has X, look up Y
 
@@ -112,6 +112,10 @@ for a Pivot filter file 24.
 - **PX6** Grouped by seconds, minutes, hours, days of several; other bins: no final.
 - **PX7** A calculated formula beyond names, numbers, + - * / ^: NULL; a Calculated Item
   beside a Value not a Sum: no final.
+
+- **Only what's asked**: give back only the cells or lines the change touches; rename, reorder or restyle nothing else.
+- **Brief**: code first, then at most three sentences besides step lists, only what to do or decide.
+- **Keeps what worked**: on a refusal or correction, change only what's named; recheck each Self-check line your last reply met.
 
 ## Worked patterns
 
