@@ -35,7 +35,8 @@ def record_a_proxy(local: Path) -> None:
     eval_runs.record_run(run, local)
 
 
-ROUND_OF = ["--split", "dev", "--objective", "03", "--model", "haiku"]
+# T07 and T08: since Toolbox 8.12 objective 03 has behavior tasks among its dev ones too.
+ROUND_OF = ["--split", "dev", "--objective", "03", "--tasks", "T07,T08", "--model", "haiku"]
 
 
 # --- Shared: the folder, the batch and the collect --------------------------------------------
@@ -84,7 +85,8 @@ def test_collect_merges_the_proxies_answers_and_says_what_is_missing(
         tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
     local = ["--local", str(tmp_path)]
     assert copilot_eval.main(["batch", "C", "--split", "dev", "--model", "haiku",
-                              "--round", "r1", "--objective", "03", *local]) == 0
+                              "--round", "r1", "--objective", "03", "--tasks", "T07,T08",
+                              *local]) == 0
     folder = tmp_path / "copilot" / "runs" / "r1" / "c03"
     (folder / "answers.md").write_text(
         f"## T07\n\n{fenced('a = 1')}\n## T99\n\nNot one of its tasks.\n", encoding="utf-8")

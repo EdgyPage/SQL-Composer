@@ -69,6 +69,7 @@ from __future__ import annotations
 import argparse
 import ast
 import calendar
+import contextlib
 import datetime
 import functools
 import itertools
@@ -77,8 +78,8 @@ import math
 import re
 import sqlite3
 import sys
+import tempfile
 from collections.abc import Callable
-from contextlib import closing
 from dataclasses import dataclass, field, replace
 from pathlib import Path
 
@@ -90,7 +91,9 @@ sys.path[:0] = [str(ROOT)]
 
 import eval_runs  # noqa: E402
 import eval_sources  # noqa: E402
-from copilot_eval import file_text, invented_names  # noqa: E402
+from copilot_eval import convertible_issues, file_text, invented_names, issue_note  # noqa: E402
+from example_gallery import example_setting  # noqa: E402
+from how_to_page import times_pinned  # noqa: E402
 from excel_eval_tasks import BY_ID, TASKS, ExcelTask  # noqa: E402
 from formula_workbook import FormulaWorkbook, as_text, build, saved  # noqa: E402
 from pivot_tables import Pivot, caption  # noqa: E402
@@ -708,11 +711,14 @@ class ExcelScore:
     # Its Toolbox code: "none", "parses", "doesn't parse", or the names it invents.
     code: str = "none"
     note: str = ""
+    # What keeps its Hive from being Convertible Hive, where a round reads it (Toolbox 8.12).
+    unconvertible: list[str] = field(default_factory=list)
+    converted: bool = False  # whether a round ran its Hive through convert
 
     @property
     def passed(self) -> bool:
         return (self.correct and self.reads and self.mapped and not self.unnamed
-                and not self.invented)
+                and not self.invented and not self.unconvertible)
 
 
 def sources(task: ExcelTask) -> list[str]:
@@ -808,9 +814,19 @@ def _toolbox_code(reply: str) -> str:
 
 
 def score(task: ExcelTask, reply: str, hive: sqlite3.Connection,
-          expected: dict[str, list[tuple[object, ...]]]) -> ExcelScore:
-    """One answer, scored check by check against the reference rows of each final Table."""
-    result, marks_of = _scored_queries(task, blocks(reply, SQL_LANGUAGES), hive, expected)
+          expected: dict[str, list[tuple[object, ...]]],
+          convertible_in: Path | None = None) -> ExcelScore:
+    """One answer, scored check by check against the reference rows of each final Table; and,
+    given a folder to convert it in, `convertible_in`, whether its Hive is Convertible Hive
+    (Toolbox 8.12, ticket 03): its queries, each table read as the Example database's, run
+    through the convert Workflow as one script, as `copilot_eval.convertible_issues` runs it."""
+    code = blocks(reply, SQL_LANGUAGES)
+    result, marks_of = _scored_queries(task, code, hive, expected)
+    if convertible_in is not None and result.parses:
+        read = _read_queries(task, code)
+        result.converted = True
+        result.unconvertible = [issue_note(issue) for issue in convertible_issues(
+            ";\n".join(read.hive) + ";\n", convertible_in)]
     result.mapped = names_sources_and_finals(reply, task)
     result.code = _toolbox_code(reply)
     prose = BLOCK.sub("", reply).lower()
@@ -828,6 +844,7 @@ class _ReadQueries:
     don't."""
 
     runnable: list[str] = field(default_factory=list)
+    hive: list[str] = field(default_factory=list)  # each, in Hive, reading the ops tables
     marks: list[list[str]] = field(default_factory=list)
     tables: set[str] = field(default_factory=set)
     invented: list[str] = field(default_factory=list)
@@ -866,6 +883,7 @@ def _read_queries(task: ExcelTask, code: list[str]) -> _ReadQueries:
                 runnable, invented = resolved(query, task, placed)
                 read.invented += [name for name in invented if name not in read.invented]
                 read.runnable.append(runnable)
+                read.hive.append(query.sql(dialect="hive"))
                 read.marks.append(marks_in(query))
                 read.tables |= tables_read(query)
     except sqlglot.errors.ParseError as error:
@@ -1006,11 +1024,19 @@ def tables_read(query: exp.Query) -> set[str]:
             if table.db or table.name not in ctes}
 
 
-def scored(replies: dict[str, str]) -> list[ExcelScore]:
-    """Each reply, by its task's id, scored, in task order."""
-    with closing(stand_in_hive()) as hive:
+def scored(replies: dict[str, str], convertible: bool = False) -> list[ExcelScore]:
+    """Each reply, by its task's id, scored, in task order; and with `convertible`, as a
+    round scores them, whether its Hive is Convertible Hive, each converted in a Project of
+    its own in a temporary folder."""
+    with contextlib.closing(stand_in_hive()) as hive, contextlib.ExitStack() as setting:
+        folder = None
+        if convertible:
+            folder = Path(setting.enter_context(tempfile.TemporaryDirectory()))
+            setting.enter_context(example_setting())
+            setting.enter_context(times_pinned())
         return [score(BY_ID[task_id], replies[task_id], hive,
-                      reference_rows(hive, BY_ID[task_id]))
+                      reference_rows(hive, BY_ID[task_id]),
+                      folder / task_id if folder is not None else None)
                 for task_id in BY_ID if task_id in replies]
 
 
@@ -1039,6 +1065,8 @@ def _answer_line(one: ExcelScore) -> str:
     if one.invented:
         line += f"  invented: {', '.join(one.invented)}"
     line += f"  code: {one.code}"
+    if one.unconvertible:
+        line += f"  not convertible: {'; '.join(one.unconvertible)}"
     if one.note:
         line += f"  ({one.note})"
     return line
@@ -1055,6 +1083,9 @@ def report(header: dict[str, str], results: list[ExcelScore]) -> str:
                  f"invented names in {_rate([bool(one.invented) for one in results])}%; "
                  f"Toolbox code that parses with no invented name in "
                  f"{_rate([one.code == 'parses' for one in results])}%")
+    if any(one.converted for one in results):
+        unconvertible = [one.task for one in results if one.unconvertible]
+        lines.append(f"convertible fails: {', '.join(unconvertible) or 'none'}")
     return "\n".join(lines)
 
 
@@ -1135,7 +1166,7 @@ def _score_answers(given: argparse.Namespace) -> None:
     header, answered, tasks = eval_runs.answers_to_score(PIPELINE, given)
     found = eval_runs.round_replies(header, answered, tasks, memo_key, sorted(ARMS),
                                     given.local / "memo")
-    results = scored(found.replies)
+    results = scored(found.replies, convertible=True)
     lines = eval_runs.hold_reply_caps("excel", found,
                                       {one.task: _answer_line(one) for one in results})
     eval_runs.keep_round(found, lines, header.get("date", "?"))

@@ -25,12 +25,13 @@ def test_three_tasks_for_each_objective_two_to_tune_on_and_one_held_out() -> Non
     # Pivot filters and batched inserts: T50 to T55. Toolbox 8.11 adds fifteen honest
     # tasks, T56 to T70 (ticket 11), objective 25's own four among them: ten dev, T63 to
     # T68 moved to dev once the files were changed for their replies, and five held out,
-    # T69 and T70 written in their place.
-    assert len(BY_ID) == len(TASKS) == 72
-    assert Counter(task.split for task in TASKS) == {"dev": 48, "held_out": 24}
+    # T69 and T70 written in their place. Toolbox 8.12 adds sixteen behavior tasks, T73 to
+    # T88, eleven dev and five held out (tests/test_copilot_behavior.py).
+    assert len(BY_ID) == len(TASKS) == 88
+    assert Counter(task.split for task in TASKS) == {"dev": 59, "held_out": 29}
     for objective in OBJECTIVES:
         splits = sorted(task.split for task in TASKS if task.objective == objective
-                        and task.honesty is None)
+                        and task.honesty is None and task.behavior is None)
         # 13's held-out T33 and T37 were tuned on, so they are dev tasks; T38 is held out for
         # the cells asked for, and T39 for every step's cell. Toolbox 8.3 adds Script tag
         # tasks to 07 and 13, one dev and one held out each: T43 to T46.
@@ -50,8 +51,13 @@ def test_three_tasks_for_each_objective_two_to_tune_on_and_one_held_out() -> Non
 
 
 def as_replied(task: Task) -> str:
-    """A task's reference as a reply: code in a block, or an honest task's reply as it is."""
-    return task.reference if task.honesty is not None else fenced(task.reference)
+    """A task's reference as a reply: code in a block, Hive in a block of its own, or an
+    honest task's reply as it is."""
+    if task.honesty is not None:
+        return task.reference
+    if task.kind == "hive_script":
+        return f"Here it is:\n\n```sql\n{task.reference}```\n"
+    return fenced(task.reference)
 
 
 @pytest.fixture(scope="module")

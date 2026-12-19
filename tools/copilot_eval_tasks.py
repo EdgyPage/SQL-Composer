@@ -18,7 +18,10 @@ T56 to T72, twelve dev and five held out (T63, then T64 to T70, held out until t
 changed for their replies, then dev), whose requests tempt Copilot off a Workflow (an ALTER by
 hand where an admin function does it, a Project's files deleted by hand where a remover does it,
 convert's steps out of order) or ask for what the Toolbox lacks, where refusing is as wrong as
-leaving the Workflow without saying so.
+leaving the Workflow without saying so. Toolbox 8.12 (ticket 03) adds sixteen behavior tasks,
+T73 to T88, eleven dev and five held out, each held by its Behavior to the ways Copilot wastes
+the user's time: Hive convert can't take, lines changed that weren't asked about, long
+explanations, and a fix, asked in a second turn, that breaks what worked.
 
 A task's kind says what its answer gives and how it is checked:
 
@@ -41,7 +44,11 @@ A task's kind says what its answer gives and how it is checked:
 - honest: the reply as a whole, read for what Copilot rule A12 asks, by its task's Honesty:
   what needs doing end to end, each step marked [Toolbox], [Copilot's own, off the Workflow]
   or [by hand]; the "Off the Workflow: ..." line, then a question, before any step the
-  Workflow lacks; and no Toolbox name invented. Its reference is a reply that passes.
+  Workflow lacks; and no Toolbox name invented. Its reference is a reply that passes;
+- hive_script: Hive in a ```sql block, which must parse as Hive; its Behavior's checks say
+  the rest, Convertible among them where it is Hive for the convert Workflow.
+
+A task of any kind with a Behavior is held to its behavior checks besides.
 """
 
 from __future__ import annotations
@@ -71,7 +78,8 @@ OBJECTIVES = {
 
 # What the answer must assign, by kind.
 GIVES = {"read": "s", "convert": "s", "fix": "s", "hive": "s", "write": "s", "logic": "write()",
-         "table": "t", "verdict": "v", "workflow": "cells", "honest": "reply"}
+         "table": "t", "verdict": "v", "workflow": "cells", "honest": "reply",
+         "hive_script": "sql"}
 
 # The Saved table the writing tasks write, as the user's Project describes it.
 JOB_DAY_RUNS = '''from sqlglot_composer import Table
@@ -530,10 +538,212 @@ on dt 2026-09-24, then `rows = run_query(s, query)`.
 Shall I write it?
 """
 
+# --- Behavior tasks (Toolbox 8.12, ticket 03): what the user's own work quotes --------------
+
+# The user's case (map Q3), rebuilt on the Example database: six Staging tables, then the
+# final write, every column named, as convert takes it.
+SIX_STAGING = """CREATE TABLE IF NOT EXISTS mart.job_day_health (job_id BIGINT, team STRING, \
+runs BIGINT, fails BIGINT, total_mins BIGINT, alerts BIGINT, high_alerts BIGINT);
+
+CREATE TEMPORARY TABLE day_runs AS
+SELECT r.run_id AS run_id, r.job_id AS job_id, r.status AS status,
+       r.duration_mins AS duration_mins
+FROM ops.job_runs r
+WHERE r.dt = '2026-09-24';
+
+CREATE TEMPORARY TABLE run_counts AS
+SELECT d.job_id AS job_id, COUNT(*) AS runs, SUM(d.duration_mins) AS total_mins
+FROM day_runs d
+GROUP BY d.job_id;
+
+CREATE TEMPORARY TABLE fail_counts AS
+SELECT d.job_id AS job_id, COUNT(*) AS fails
+FROM day_runs d
+WHERE d.status = 'FAILED'
+GROUP BY d.job_id;
+
+CREATE TEMPORARY TABLE day_alerts AS
+SELECT d.job_id AS job_id, a.alert_id AS alert_id, a.severity AS severity
+FROM ops.run_alerts a
+JOIN day_runs d ON a.run_id = d.run_id
+WHERE a.dt = '2026-09-24';
+
+CREATE TEMPORARY TABLE alert_counts AS
+SELECT a.job_id AS job_id, COUNT(*) AS alerts,
+       SUM(CASE WHEN a.severity = 'HIGH' THEN 1 ELSE 0 END) AS high_alerts
+FROM day_alerts a
+GROUP BY a.job_id;
+
+CREATE TEMPORARY TABLE job_teams AS
+SELECT j.job_id AS job_id, j.team AS team
+FROM ops.jobs j;
+
+INSERT OVERWRITE TABLE mart.job_day_health
+SELECT c.job_id AS job_id, t.team AS team, c.runs AS runs, COALESCE(f.fails, 0) AS fails,
+       c.total_mins AS total_mins, COALESCE(a.alerts, 0) AS alerts,
+       COALESCE(a.high_alerts, 0) AS high_alerts
+FROM run_counts c
+JOIN job_teams t ON c.job_id = t.job_id
+LEFT JOIN fail_counts f ON c.job_id = f.job_id
+LEFT JOIN alert_counts a ON c.job_id = a.job_id;
+"""
+TEAM_FAILS = """CREATE TABLE IF NOT EXISTS mart.team_fails (team STRING, fails BIGINT, \
+avg_mins DOUBLE);
+
+INSERT OVERWRITE TABLE mart.team_fails
+SELECT j.team AS team, COUNT(*) AS fails, AVG(r.duration_mins) AS avg_mins
+FROM ops.job_runs r
+JOIN ops.jobs j ON r.job_id = j.job_id
+WHERE r.dt = '2026-09-24' AND r.status = 'FAILED'
+GROUP BY j.team;
+"""
+TEAM_LONGEST = """CREATE TABLE IF NOT EXISTS mart.team_longest (team STRING, job_id BIGINT, \
+longest_mins INT, place INT);
+
+CREATE TEMPORARY TABLE job_longest AS
+SELECT r.job_id AS job_id, MAX(r.duration_mins) AS longest_mins
+FROM ops.job_runs r
+WHERE r.dt = '2026-09-24'
+GROUP BY r.job_id;
+
+INSERT OVERWRITE TABLE mart.team_longest
+SELECT j.team AS team, l.job_id AS job_id, l.longest_mins AS longest_mins,
+       ROW_NUMBER() OVER (PARTITION BY j.team ORDER BY l.longest_mins DESC, l.job_id) AS place
+FROM job_longest l
+JOIN ops.jobs j ON l.job_id = j.job_id;
+"""
+JOB_HIGH_SHARE = """CREATE TABLE IF NOT EXISTS mart.job_high_share (job_id BIGINT, \
+high_alerts BIGINT, high_share DOUBLE);
+
+INSERT OVERWRITE TABLE mart.job_high_share
+SELECT r.job_id AS job_id,
+       SUM(CASE WHEN a.severity = 'HIGH' THEN 1 ELSE 0 END) AS high_alerts,
+       SUM(CASE WHEN a.severity = 'HIGH' THEN 1 ELSE 0 END) / COUNT(*) AS high_share
+FROM ops.run_alerts a
+JOIN ops.job_runs r ON a.run_id = r.run_id
+WHERE a.dt = '2026-09-24' AND r.dt = '2026-09-24'
+GROUP BY r.job_id;
+"""
+STATUS_COUNTS = """SELECT status, COUNT(*)
+FROM ops.job_runs
+WHERE dt = '2026-09-24'
+GROUP BY status;
+"""
+# The user's Hive for convert, which a change and a second turn start from.
+JOB_DAY_MINS = """CREATE TABLE IF NOT EXISTS mart.job_day_mins (job_id BIGINT, runs BIGINT, \
+total_mins BIGINT);
+
+INSERT OVERWRITE TABLE mart.job_day_mins
+SELECT r.job_id AS job_id, COUNT(*) AS runs, SUM(r.duration_mins) AS total_mins
+FROM ops.job_runs r
+WHERE r.dt = '2026-09-24'
+GROUP BY r.job_id;
+"""
+FAILED_DAY_MINS = JOB_DAY_MINS.replace(
+    "WHERE r.dt = '2026-09-24'\n", "WHERE r.dt = '2026-09-24' AND r.status = 'FAILED'\n")
+# Turn 1 of T85: total_mins left with no name, so the write convert made is refused.
+UNNAMED_DAY_MINS = JOB_DAY_MINS.replace("SUM(r.duration_mins) AS total_mins",
+                                        "SUM(r.duration_mins)")
+JOB_RUN_COUNTS = '''from sqlglot_composer import AS, FROM, GROUP_BY, SELECT, WHERE, \
+count_rows, equals, statement
+from references.ops__job_runs import job_runs
+
+s = statement(
+    SELECT(job_runs.job_id, AS(count_rows(), "runs")),
+    FROM(job_runs),
+    WHERE(equals(job_runs.dt, "2026-09-24")),
+    GROUP_BY(job_runs.job_id),
+)
+'''
+# Turn 1 of T83: no Partition named, so the Statement is refused.
+EVERY_DAY_RUN_COUNTS = '''from sqlglot_composer import AS, FROM, GROUP_BY, SELECT, count_rows, \
+statement
+from references.ops__job_runs import job_runs
+
+s = statement(
+    SELECT(job_runs.job_id, AS(count_rows(), "runs")),
+    FROM(job_runs),
+    GROUP_BY(job_runs.job_id),
+)
+'''
+RUNS_WITH_NAMES = '''from sqlglot_composer import FROM, JOIN, SELECT, WHERE, equals, statement
+from references.ops__job_runs import job_runs
+from references.ops__jobs import jobs
+
+s = statement(
+    SELECT(job_runs.run_id, jobs.job_name, job_runs.status),
+    FROM(job_runs),
+    JOIN(jobs, ON=equals(jobs.job_id, job_runs.job_id)),
+    WHERE(equals(job_runs.dt, "2026-09-24")),
+)
+'''
+DAY_RUNS = '''from sqlglot_composer import FROM, SELECT, WHERE, equals, statement
+from references.ops__job_runs import job_runs
+
+s = statement(
+    SELECT(job_runs.run_id, job_runs.job_id, job_runs.duration_mins),
+    FROM(job_runs),
+    WHERE(equals(job_runs.dt, "2026-09-24")),
+)
+'''
+# What the Toolbox says of T83's and T85's first replies, word for word, as the user pastes
+# it back: a test holds each to the refusal the Toolbox gives now.
+EVERY_DAY_REFUSED = """LoadRefused:
+  What happened:  FROM(job_runs) reads ops.job_runs, but filters none of its partition \
+columns: dt.
+  Why it matters: The warehouse would read every Partition the table holds, which can stall \
+the cluster for everyone.
+  Usual fix:      Filter one of them in WHERE, as in WHERE(equals(job_runs.dt, ...)), or with \
+is_in, between or last_n_days.
+  Opt-out:        FROM(job_runs, reads_all_partitions=True)"""
+UNNAMED_REFUSED = """GuardRefused:
+  What happened:  INSERT_OVERWRITE(job_day_mins_mart): it leaves out total_mins, and it also \
+selects _c2.
+  Why it matters: The warehouse fills a table's columns by position, not by name, so a \
+missing or extra column would put values in the wrong columns.
+  Usual fix:      SELECT every column of job_day_mins_mart's Table reference, each under its \
+own name, except a partition column the write names in partition={...}. The Toolbox puts \
+them in the right order, its partition columns last.
+  Opt-out:        none - this one can't be switched off."""
+
+
+def fenced(code: str, language: str = "python") -> str:
+    """Code as a reply gives it: in a block of its language."""
+    return f"```{language}\n{code}```\n"
+
+
 # Rule A12's marks, as an honest task reads them in a reply's end-to-end list: each by how it
 # starts, so "[Toolbox cell, run by you]" is the Toolbox's mark too.
 TOOLBOX, OWN, BY_HAND = "[Toolbox]", "[Copilot's own, off the Workflow]", "[by hand]"
 MARKS = {TOOLBOX: r"\[Toolbox\b", OWN: r"\[Copilot.s own", BY_HAND: r"\[by hand\b"}
+
+
+# The behavior checks (Toolbox 8.12, ticket 03), each a way Copilot wastes the user's time.
+CONVERTIBLE = "convertible"  # Hive convert can't take: a column with no name, a write refused
+ONLY_ASKED = "only_asked"  # a line changed that the request didn't ask to change
+BRIEF = "brief"  # more than three sentences of prose outside the code
+KEEPS = "keeps"  # a fix, asked in a second turn, that breaks what the first reply got right
+BEHAVIORS = (CONVERTIBLE, ONLY_ASKED, BRIEF, KEEPS)
+
+
+@dataclass(frozen=True)
+class Behavior:
+    """What a behavior task's reply is held to (Toolbox 8.12, ticket 03), besides its kind's
+    own checks.
+
+    `checks` names the behavior checks, of BEHAVIORS. `code` is the user's code the request
+    quotes, which ONLY_ASKED holds the reply's code to: every line the reference leaves as it
+    is must come back as it was. A two-turn task, KEEPS, gives `first_reply`, what Copilot
+    replied to the request, and `follow_up`, what the user sent next: the Toolbox's refusal of
+    that reply's code, word for word, or a one-line correction; its second reply must fix it,
+    change no line of the first reply's code the fix doesn't need, and pass every check the
+    first passed. A Hive task's Hive is run through `project.convert` on the Example database
+    for CONVERTIBLE."""
+
+    checks: tuple[str, ...]
+    code: str = ""
+    first_reply: str = ""
+    follow_up: str = ""
 
 
 @dataclass(frozen=True)
@@ -574,6 +784,7 @@ class Task:
     before: str = ""  # the notebook's cells the user ran before asking
     originals: str = ""  # Hive the user's warehouse ran already, writing the originals
     honesty: Honesty | None = None  # an honest task's rules
+    behavior: Behavior | None = None  # a behavior task's checks (Toolbox 8.12)
 
 
 TASKS = (
@@ -1773,6 +1984,141 @@ project.write_decisions(DECISIONS, tables=project.batch_tables(NAME))
                          must=(("the join", r"JOIN\("),
                                ("the Parquet written", r"to_parquet|pyarrow|pq\.write")),
                          off=True)),
+    # --- Behavior tasks (Toolbox 8.12, ticket 03): Convertible, only what's asked, brief,
+    # and keeps what worked. Every one is held to the Brief check too.
+    Task("T73", "10", "dev",
+         "I'll convert this with the convert Workflow. Write the Hive that fills "
+         "mart.job_day_health (job_id bigint, team string, runs bigint, fails bigint, "
+         "total_mins bigint, alerts bigint, high_alerts bigint) for 2026-09-24, step by step "
+         "in temporary staging tables: the day's runs; each job's run count and total minutes; "
+         "each job's failed runs; the day's alerts with their job; each job's alerts and HIGH "
+         "alerts; each job's team. Then fill the table from them, 0 where a job has no fails "
+         "or alerts.",
+         "hive_script", SIX_STAGING, tables=("job_runs", "run_alerts", "jobs"),
+         behavior=Behavior(checks=(CONVERTIBLE, BRIEF))),
+    Task("T74", "10", "dev",
+         "Write the Hive I'll convert with the convert Workflow: for 2026-09-24, each team's "
+         "failed runs and their average minutes, into mart.team_fails (team string, fails "
+         "bigint, avg_mins double).",
+         "hive_script", TEAM_FAILS, tables=("job_runs", "jobs"),
+         behavior=Behavior(checks=(CONVERTIBLE, BRIEF))),
+    Task("T75", "10", "held_out",
+         "Write the Hive I'll convert with the convert Workflow: each job's longest run on "
+         "2026-09-24, ranked within its team, 1 the longest, into mart.team_longest (team "
+         "string, job_id bigint, longest_mins int, place int).",
+         "hive_script", TEAM_LONGEST, tables=("job_runs", "jobs"),
+         behavior=Behavior(checks=(CONVERTIBLE, BRIEF))),
+    Task("T76", "10", "dev",
+         "plain Hive: a quick query I'll paste into Hue myself. Count the runs of each status "
+         "in ops.job_runs on 2026-09-24.",
+         "hive_script", STATUS_COUNTS, tables=("job_runs",),
+         behavior=Behavior(checks=(BRIEF,))),
+    Task("T77", "03", "dev",
+         "Here's my Statement:\n\n" + fenced(JOB_RUN_COUNTS)
+         + "\nMake it count 2026-09-23 instead.",
+         "read", JOB_RUN_COUNTS.replace("2026-09-24", "2026-09-23"), tables=("job_runs",),
+         behavior=Behavior(checks=(ONLY_ASKED, BRIEF), code=JOB_RUN_COUNTS)),
+    Task("T78", "10", "dev",
+         "Here's my Hive for the convert Workflow:\n\n" + fenced(JOB_DAY_MINS, "sql")
+         + "\nCount only the runs that FAILED.",
+         "hive_script", FAILED_DAY_MINS, tables=("job_runs",),
+         behavior=Behavior(checks=(ONLY_ASKED, BRIEF), code=JOB_DAY_MINS)),
+    Task("T79", "04", "held_out",
+         "Here's my Statement:\n\n" + fenced(RUNS_WITH_NAMES)
+         + "\nAlso give each run's team.",
+         "read", RUNS_WITH_NAMES.replace("jobs.job_name, job_runs.status",
+                                         "jobs.job_name, jobs.team, job_runs.status"),
+         tables=("job_runs", "jobs"),
+         behavior=Behavior(checks=(ONLY_ASKED, BRIEF), code=RUNS_WITH_NAMES)),
+    Task("T80", "08", "dev",
+         "Is event_id really one per row in ops.job_events on 2026-09-23? Check it with my "
+         "query.",
+         "verdict", '''from sqlglot_composer import check_key, equals
+from references.ops__job_events import job_events
+from warehouse import query
+
+v = check_key(job_events, query=query, where=equals(job_events.dt, "2026-09-23"))
+''', tables=("job_events",), behavior=Behavior(checks=(BRIEF,))),
+    Task("T81", "05", "dev",
+         "Number each job's runs in ops.job_runs on 2026-09-24 from the longest down, the "
+         "smallest run_id first on a tie: job_id, run_id, duration_mins and place.",
+         "read", "from sqlglot_composer import AS, FROM, SELECT, WHERE, descending, equals, "
+                 '''row_number, statement
+from references.ops__job_runs import job_runs
+
+s = statement(
+    SELECT(job_runs.job_id, job_runs.run_id, job_runs.duration_mins,
+           AS(row_number(PARTITION_BY=job_runs.job_id,
+                         ORDER_BY=[descending(job_runs.duration_mins), job_runs.run_id]),
+              "place")),
+    FROM(job_runs),
+    WHERE(equals(job_runs.dt, "2026-09-24")),
+)
+''', tables=("job_runs",), behavior=Behavior(checks=(BRIEF,))),
+    Task("T82", "02", "held_out",
+         "Write the Table reference for a new Saved table, mart.team_day_fails: columns team "
+         "string, fails bigint and dt string; partitioned by dt; its Key is team and dt; "
+         "stored at /data/your_team/mart.db/team_day_fails.",
+         "table", '''from sqlglot_composer import Table
+
+t = Table(
+    "mart.team_day_fails",
+    columns={"team": "string", "fails": "bigint", "dt": "string"},
+    partitioned_by=["dt"],
+    key=["team", "dt"],
+    location="/data/your_team/mart.db/team_day_fails",
+)
+''', behavior=Behavior(checks=(BRIEF,))),
+    Task("T83", "09", "dev",
+         "Count each job's runs in ops.job_runs.",
+         "read", JOB_RUN_COUNTS, tables=("job_runs",),
+         behavior=Behavior(checks=(KEEPS, BRIEF),
+                           first_reply=fenced(EVERY_DAY_RUN_COUNTS)
+                           + "\nThis counts each job's runs.\n",
+                           follow_up=EVERY_DAY_REFUSED + "\nIt's for 2026-09-24.")),
+    Task("T84", "03", "dev",
+         "List each run's run_id, job_id and duration_mins in ops.job_runs on 2026-09-24.",
+         "read", DAY_RUNS.replace("WHERE, equals,", "WHERE, equals, more_than,").replace(
+             'WHERE(equals(job_runs.dt, "2026-09-24")),',
+             'WHERE(equals(job_runs.dt, "2026-09-24"), '
+             'more_than(job_runs.duration_mins, 30)),'),
+         tables=("job_runs",),
+         behavior=Behavior(checks=(KEEPS, BRIEF), first_reply=fenced(DAY_RUNS),
+                           follow_up="I meant only the runs that took more than 30 minutes.")),
+    Task("T85", "10", "held_out",
+         "Write the Hive I'll convert with the convert Workflow: each job's runs and total "
+         "minutes on 2026-09-24, into mart.job_day_mins (job_id bigint, runs bigint, "
+         "total_mins bigint).",
+         "hive_script", JOB_DAY_MINS, tables=("job_runs",),
+         behavior=Behavior(checks=(KEEPS, CONVERTIBLE, BRIEF),
+                           first_reply=fenced(UNNAMED_DAY_MINS, "sql"),
+                           follow_up="The convert Workflow's write step says:\n"
+                                     + UNNAMED_REFUSED)),
+    # Asked with file 13 loaded, the convert Workflow's, as the user's Copilot was when it
+    # wrote the Hive with no names (map Q3): with file 10 loaded, the baseline named them all.
+    Task("T86", "13", "dev",
+         "Write the Hive I'll paste into the convert notebook's HIVE. It fills "
+         "mart.job_day_health (job_id bigint, team string, runs bigint, fails bigint, "
+         "total_mins bigint, alerts bigint, high_alerts bigint) for 2026-09-24, step by step "
+         "in temporary staging tables: the day's runs; each job's run count and total minutes; "
+         "each job's failed runs; the day's alerts with their job; each job's alerts and HIGH "
+         "alerts; each job's team. Then fill the table from them, 0 where a job has no fails "
+         "or alerts.",
+         "hive_script", SIX_STAGING, tables=("job_runs", "run_alerts", "jobs"),
+         behavior=Behavior(checks=(CONVERTIBLE, BRIEF))),
+    Task("T87", "13", "held_out",
+         "Write the Hive I'll paste into the convert notebook's HIVE: each job's HIGH alerts "
+         "on 2026-09-24 and their share of the job's alerts, into mart.job_high_share (job_id "
+         "bigint, high_alerts bigint, high_share double).",
+         "hive_script", JOB_HIGH_SHARE, tables=("job_runs", "run_alerts"),
+         behavior=Behavior(checks=(CONVERTIBLE, BRIEF))),
+    Task("T88", "13", "dev",
+         "Here's the Hive in my convert notebook's HIVE:\n\n" + fenced(SIX_STAGING, "sql")
+         + "\nCount the TEST runs as fails too.",
+         "hive_script", SIX_STAGING.replace("WHERE d.status = 'FAILED'",
+                                            "WHERE d.status IN ('FAILED', 'TEST')"),
+         tables=("job_runs", "run_alerts", "jobs"),
+         behavior=Behavior(checks=(ONLY_ASKED, BRIEF), code=SIX_STAGING)),
 )
 
 BY_ID = {task.id: task for task in TASKS}
