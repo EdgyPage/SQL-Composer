@@ -62,6 +62,8 @@ status <> 'TEST' GROUP BY status) r WHERE item_rank <= 2))
 GROUP BY status
 ```
 
+{convertible}
+
 ## Self-check
 
 - [ ] **C1** Each Pivot filter's condition has its `-- Pivot filter:` line, in each block.

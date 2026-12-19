@@ -1,10 +1,10 @@
 # Copilot files for sqlglot Composer 8.11: start here
 
 **Find the words you would type in the Index, load the file it names into a new chat, then
-follow the steps below in order.**
+follow the steps below.**
 
-sqlglot Composer 8.11 writes Hive, the SQL of your warehouse, from Python Clause functions, such as
-SELECT and FROM, refusing a Statement that would give a wrong number or read too much. These
+sqlglot Composer 8.11 writes Hive, the SQL of your warehouse, from Python Clause functions, like
+SELECT, refusing a Statement that would give a wrong number or read too much. These
 files teach Copilot to write that Python.
 
 ## Index: when you would type X, load Y
@@ -58,17 +58,20 @@ files teach Copilot to write that Python.
   even when it asks to check the Key first.
 - **R9** A Pivot filter's Decision (a slicer or Report filter), even in a convert: 22.
   Days dropped on a schedule ("every day", "keep only the last N days"): 14; once: 25.
+- **R10** Hive is Convertible Hive unless the user says "plain Hive".
 
 ## Terms
 
-- **Copilot file**: one of the files in this folder; each teaches Copilot one objective.
+- **Copilot file**: a file in this folder, each teaching Copilot one objective.
 - **Statement**: one query, built in Python with `statement(...)`, that becomes Hive.
 - **Project**: your folder at work holding the Toolbox and your own code.
 - **Table reference**: the file in your Project's references/ folder that describes one
   table: its columns and their types, its partitions and its Key.
 - **Saved table**: a table in the warehouse that your own Statements write.
-- **Workflow**: the steps to one end goal, such as converting Hive, each a cell of the
-  Workflow's notebook in admin/workflows/.
+- **Workflow**: the steps to one end goal, such as converting Hive, each a cell of its
+  notebook in admin/workflows/.
+- **Convertible Hive**: Hive that convert takes without a guess, each column named, the
+  final SELECT its table's columns in order.
 - **Run value**: the value a function of yours works out each time a table is written.
 - **Your chatbot**: the chatbot at your work that knows your databases; not Copilot.
 - **Marks**: [Toolbox], a Toolbox call you run; [by hand], what you decide or do;
@@ -82,7 +85,7 @@ files teach Copilot to write that Python.
    or attach it if a paste is cut short. Then step 3.
 3. **Ask.** Name each table to read: paste its Table reference, or say its import line and
    columns, such as: `from references.ops__job_runs import job_runs` gives ops.job_runs:
-   run_id bigint, job_id bigint, status string, dt string; partitioned by dt; Key run_id.
+   run_id bigint, job_id bigint, dt string; partitioned by dt; Key run_id.
    For file 19, paste your column definitions and say the metric; for a workbook, attach
    it. Then step 4.
 4. **Run.** Run what Copilot gives, in its Marks' order. After "Off the Workflow:" it
@@ -95,8 +98,7 @@ files teach Copilot to write that Python.
 
 - `01_imports_and_project.txt`: start a Project, import the Toolbox, your Table
   references and warehouse.py's query and execute, and run a Statement.
-- `02_table_references.txt`: a table's Table reference, added, or by hand for a Saved
-  table.
+- `02_table_references.txt`: a table's Table reference, added, or a Saved table's by hand.
 - `03_build_a_statement.txt`: read rows: filter, count, add up, group, sort, in steps.
 - `04_joins.txt`: combine tables with JOIN, LEFT_JOIN and the others.
 - `05_windows_and_subtotals.txt`: a rank in each group, the latest or top N of each, the
@@ -109,24 +111,21 @@ files teach Copilot to write that Python.
 - `09_fix_a_refusal.txt`: fix code the Toolbox refused.
 - `10_hand_written_hive_and_functions.txt`: labels, if/else, Hive functions the Toolbox
   lacks, Hive by hand.
-- `11_excel_formula_workbooks.txt`: each formula of a Formula workbook, laid out as
-  `formula_workbook.xlsx` shows, as Hive.
+- `11_excel_formula_workbooks.txt`: a Formula workbook's formulas as Hive.
 - `12_excel_power_query.txt`: the same workbook's Power Query as Hive.
 - `13_workflows.txt`: converting Hive into Saved tables in dev, step by step.
 - `14_workflows_new_tables_and_upkeep.txt`: a new Saved table, Table references, an
   upgrade, a change to a Saved table, step by step.
-- `15_excel_workbook_steps.txt`: turn a Formula workbook into Hive, step by step: each
-  piece's role, and the reply.
+- `15_excel_workbook_steps.txt`: a Formula workbook into Hive, step by step.
 - `16_workflows_promote.txt`: promoting dev tables to prod, step by step.
 - `17_run_values_and_seed_limits.txt`: a Run value, such as a Script tag's day, or a
   Hivevar; answers for every table; seed limits.
-- `18_scheduled_runs.txt`: a Scheduled run, a notebook your scheduler (papermill) runs:
-  its cells.
+- `18_scheduled_runs.txt`: a Scheduled run, the notebook your scheduler runs.
 - `19_metric_request.txt`: a new metric, a question at a time, ending in a Metric request
   for your chatbot, not code.
 - `20_excel_pivot_tables.txt`: the same workbook's PivotTables as Hive.
 - `21_growing_a_converted_pivot.txt`: add to a table made from a PivotTable: a share, a
-  rank, a month, the wide shape, totals.
+  rank, totals.
 - `22_pivot_filters_at_scale.txt`: its Pivot filters, each answer's table count; one table
   of two pivots.
 - `23_excel_totals.txt`: its Total Rows and whole-column totals as Hive.

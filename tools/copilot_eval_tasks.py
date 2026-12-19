@@ -153,10 +153,11 @@ FILES = ["daily_fails.hql"]
 HIVE = None
 DATABASE = "default"
 STAGING = {}
+OVERWRITE = {}
 DECISIONS = {"mart_dev.daily_fails_mart": {"location": "/data/team/mart_dev.db/daily_fails"}}
 
 project.convert(NAME, HIVE, files=FILES, query=query, database=DATABASE,
-                staging=STAGING)
+                staging=STAGING, overwrite=OVERWRITE)
 project.write_decisions(DECISIONS)
 for table in project.batch_tables(NAME):
     run_execute(project.load(table).create(), execute)
@@ -1349,9 +1350,10 @@ FILES = ["daily_fails.hql", "daily_alerts.hql"]
 HIVE = None
 DATABASE = "default"
 STAGING = {}
+OVERWRITE = {}
 
 project.convert(NAME, HIVE, files=FILES, query=query, database=DATABASE,
-                staging=STAGING)
+                staging=STAGING, overwrite=OVERWRITE)
 ''', tables=("job_runs", "run_alerts"), workflow="convert",
          files={"admin/workflows/convert/daily_fails.hql": DAILY_FAILS,
                 "admin/workflows/convert/daily_alerts.hql": DAILY_ALERTS}),
@@ -1365,9 +1367,10 @@ FILES = []
 HIVE = """''' + STAGED_FAILS + '''"""
 DATABASE = "default"
 STAGING = {"ops_reports.failed_runs": "fold"}
+OVERWRITE = {}
 
 project.convert(NAME, HIVE, files=FILES, query=query, database=DATABASE,
-                staging=STAGING)
+                staging=STAGING, overwrite=OVERWRITE)
 ''', tables=("job_runs",), workflow="convert"),
     # Held out at first, then tuned on (.scratch/copilot-eval/results.md), so now a dev task.
     Task("T33", "13", "dev",
@@ -1399,9 +1402,10 @@ FILES = []
 HIVE = """''' + RUNS_PER_JOB + '''"""
 DATABASE = "ops"
 STAGING = {}
+OVERWRITE = {}
 
 project.convert(NAME, HIVE, files=FILES, query=query, database=DATABASE,
-                staging=STAGING)
+                staging=STAGING, overwrite=OVERWRITE)
 ''', tables=("job_runs",), workflow="convert"),
     # Written in T37's place as held out, after files 13 and 14 were changed for it.
     Task("T38", "13", "held_out",
@@ -1414,9 +1418,10 @@ FILES = ["alerts.hql"]
 HIVE = None
 DATABASE = "default"
 STAGING = {"high_alerts": "keep"}
+OVERWRITE = {}
 
 project.convert(NAME, HIVE, files=FILES, query=query, database=DATABASE,
-                staging=STAGING)
+                staging=STAGING, overwrite=OVERWRITE)
 ''', tables=("run_alerts",), workflow="convert",
          files={"admin/workflows/convert/alerts.hql": HIGH_ALERTS}),
     # Held out for the rule's other half: every step's cell, when the user asks for them.
@@ -1604,6 +1609,7 @@ HIVE = None
 DATABASE = "default"
 RENAME = {}
 STAGING = {}
+OVERWRITE = {}
 PARTITIONS = []
 DECISIONS = {
     "all_tables": {"tags": {"RUN_DAY": period_end}},
@@ -1612,7 +1618,7 @@ DECISIONS = {
 }
 
 project.convert(NAME, HIVE, files=FILES, query=query, database=DATABASE,
-                rename=RENAME, staging=STAGING)
+                rename=RENAME, staging=STAGING, overwrite=OVERWRITE)
 project.write_decisions(DECISIONS, tables=project.batch_tables(NAME))
 for table in project.batch_tables(NAME):
     run_execute(project.load(table).create(), execute)
