@@ -24,8 +24,9 @@ _Avoid_: release, build, hash
 **Clean branch**:
 The branch holding only the Toolbox (its Templates inside it), the pages in its docs folder
 (the How-tos, the Example gallery, the Workflows overview and the Example projects page), the
-Copilot files, and their README, change notes, license and requirements.txt, generated from the
-Dev branch and never edited by hand.
+Copilot files, and their README, change notes, license and requirements.txt, with the nightly
+run, which GitHub runs only from the Clean branch, generated from the Dev branch and never
+edited by hand.
 _Avoid_: release branch, prod branch, copy branch
 
 **Dev branch**:
