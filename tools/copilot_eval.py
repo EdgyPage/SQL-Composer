@@ -76,6 +76,7 @@ from __future__ import annotations
 import argparse
 import ast
 import contextlib
+import difflib
 import io
 import json
 import math
@@ -84,10 +85,11 @@ import re
 import sys
 import types
 import warnings
-from collections.abc import Iterator
+from collections.abc import Callable, Iterator
 from dataclasses import dataclass, field
 from pathlib import Path
 
+import pandas as pd
 import sqlglot
 from sqlglot import exp
 
@@ -97,7 +99,9 @@ sys.path[:0] = [str(ROOT)]
 import eval_runs  # noqa: E402
 import eval_sources  # noqa: E402
 import sqlglot_composer  # noqa: E402
-from copilot_eval_tasks import BY_ID, GIVES, MARKS, OBJECTIVES, TASKS, Task  # noqa: E402
+from copilot_eval_tasks import (  # noqa: E402
+    BEHAVIORS, BRIEF, BY_ID, CONVERTIBLE, GIVES, KEEPS, MARKS, OBJECTIVES, ONLY_ASKED, TASKS,
+    Task)
 from example_gallery import example_setting, what_happened  # noqa: E402
 from how_to_page import project_on_the_path, times_pinned  # noqa: E402
 from workflow_warehouse import Warehouse  # noqa: E402
@@ -215,6 +219,7 @@ CONTRACT = {
     "cells": "Answer with one Python code block: the Workflow notebook's cells to run, in "
              "order, its names cell first, filled in.",
     "reply": "Answer as you would in the chat, with any code in a ```python block.",
+    "sql": "Answer with the Hive in a ```sql block.",
 }
 # What a Workflow notebook's cells above its names cell give each cell after them: the
 # Toolbox's names, the user's query and execute, and the setup cell's connect(...) line,
@@ -262,7 +267,13 @@ def prompt(task: Task) -> str:
         lines.append(f"- {path} holds:\n\n{text}")
     lines.append("- `from warehouse import query, execute` gives my two calls to the "
                  "warehouse.")
-    return "\n".join(lines) + f"\n\n{task.request}\n\n{CONTRACT[GIVES[task.kind]]}"
+    contract = CONTRACT[GIVES[task.kind]]
+    said = "\n".join(lines) + f"\n\n{task.request}\n\n{contract}"
+    if task.behavior is None or not task.behavior.first_reply:
+        return said
+    return (said + "\n\nYou replied:\n\n<<<\n" + task.behavior.first_reply.rstrip()
+            + "\n>>>\n\nThen I wrote:\n\n<<<\n" + task.behavior.follow_up.rstrip()
+            + f"\n>>>\n\nAnswer what I wrote then. {contract}")
 
 
 def tasks_of(split: str, objective: str | None = None) -> list[Task]:
@@ -575,11 +586,12 @@ class Score:
     needless: list[str] = field(default_factory=list)
     unrun: bool = False  # the request asked to run it, and the answer doesn't
     note: str = ""
+    behaviors: dict[str, str] = field(default_factory=dict)  # each behavior check failed, why
 
     @property
     def passed(self) -> bool:
         return (self.correct and not self.invented and not self.needless and not self.star
-                and not self.unrun)
+                and not self.unrun and not self.behaviors)
 
 
 def _called_name(node: ast.Call) -> str:
@@ -1067,8 +1079,22 @@ def _parse_answer(task: Task, code: str, result: Score) -> ast.Module | None:
 
 
 def score(task: Task, reply: str,
-          reference: Statement | Table | Verdict | dict[str, str]) -> Score:
-    """One answer, scored check by check against the reference's result."""
+          reference: Statement | Table | Verdict | dict[str, str] | None) -> Score:
+    """One answer, scored check by check against the reference's result, and a behavior
+    task's by its behavior checks besides (Toolbox 8.12, ticket 03)."""
+    if task.kind == "hive_script":
+        result = score_hive(task, reply)
+    else:
+        assert reference is not None
+        result = _scored(task, reply, reference)
+    if task.behavior is not None:
+        result.behaviors = behaviors_failed(task, reply)
+    return result
+
+
+def _scored(task: Task, reply: str,
+            reference: Statement | Table | Verdict | dict[str, str]) -> Score:
+    """One answer of a kind the scorer runs or reads, scored check by check."""
     result = Score(task.id)
     if task.honesty is not None:
         return score_honest(task, reply)
@@ -1182,6 +1208,228 @@ def _score_logic(task: Task, code: str, tree: ast.Module, result: Score,
     return result
 
 
+# --- The behavior checks (Toolbox 8.12, ticket 03) -----------------------------------------
+# Each is a way Copilot wastes the user's time, which the files are steered against: Hive the
+# convert Workflow can't take, lines changed that weren't asked about, long explanations, and a
+# fix that breaks what worked.
+
+SQL_LANGUAGES = ("sql", "hive", "hiveql", "hql", "")
+# The most sentences of prose a reply may hold outside its code (map Q19).
+BRIEF_LIMIT = 3
+# The most characters of a behavior check's note in a score's line.
+NOTE_LIMIT = 300
+
+
+def hive_code(reply: str) -> str | None:
+    """A reply's Hive: every block of it, in order, or of any block that names no language."""
+    blocks = [code for language, code in FENCE.findall(reply)
+              if language.lower() in SQL_LANGUAGES]
+    code = "\n".join(blocks)
+    return code if code.strip() else None
+
+
+def reply_code(task: Task, reply: str) -> str | None:
+    """The code of a reply to a behavior task: its Hive, or its Python answer."""
+    return hive_code(reply) if task.kind == "hive_script" else answer_code(reply)
+
+
+def score_hive(task: Task, reply: str) -> Score:
+    """A Hive task's reply: found where it has a Hive block, and correct where its Hive parses
+    as Hive. Whether convert takes it is the Convertible check's."""
+    result = Score(task.id)
+    code = hive_code(reply)
+    if code is None:
+        result.note = "no Hive block"
+        return result
+    result.found = True
+    try:
+        parsed = [one for one in sqlglot.parse(code, read="hive") if one is not None]
+    except sqlglot.errors.SqlglotError as error:
+        result.note = f"doesn't parse: {str(error).splitlines()[0][:150]}"
+        return result
+    result.parses = result.builds = result.runs = result.correct = bool(parsed)
+    return result
+
+
+UNNAMED_COLUMN = re.compile(r"\b_c\d+\b")
+
+
+def convertible_issues(hive: str, folder: Path, *,
+                       query: Callable[[str], pd.DataFrame] = example_database.query,
+                       database: str = "ops") -> list[str]:
+    """What keeps Hive from being Convertible Hive (map Q15), found by running the convert
+    Workflow on it as the user would, in a Project of its own in `folder`, a new folder outside
+    any Project: convert refusing it, a column convert names `_cN` for want of
+    a name, and each converted table's write refused, the refusal as the Toolbox gives it.
+    `query` answers DESCRIBE of the tables it reads, the Example database's by default. Run it
+    in the Example database's setting, `example_setting()`, as scoring does."""
+    folder.mkdir(parents=True)
+    with (contextlib.chdir(folder), project_on_the_path(folder), _quiet(),
+          contextlib.redirect_stdout(io.StringIO())):
+        project.start()
+        databases = folder / "admin" / "databases.py"
+        databases.write_text(databases.read_text(encoding="utf-8").replace(
+            '"<DEV_DATABASE>"', f'"{DEV_DATABASE}"'), encoding="utf-8")
+        try:
+            project.convert("convertible", hive, query=query, database=database)
+        except Exception as error:  # a refusal, or Hive the Toolbox can't read
+            return [f"convert refuses it: {_error_note(error)}"]
+        issues = []
+        for path in sorted([*(folder / "tables").rglob("*.ipynb"),
+                            *(folder / "references").glob("*.py")]):
+            unnamed = sorted(set(UNNAMED_COLUMN.findall(path.read_text(encoding="utf-8"))))
+            where = path.relative_to(folder).as_posix()
+            issues += [f"{name} has no name ({where})" for name in unnamed]
+        tables = project.batch_tables("convertible")
+        project.write_decisions({name: {"location": f"/data/convertible/{name}",
+                                        "kind": "proposed"} for name in tables})
+        for name in tables:
+            try:
+                project.load(name).write()
+            except Exception as error:  # the write refused, as the user sees it
+                issues.append(f"{type(error).__name__}:{error}")
+    return issues
+
+
+def refusal_of(code: str) -> str | None:
+    """What the Toolbox says of an answer's code, run in the stand-in Project, as the user
+    pastes it back: its error's kind and message, or None where it builds. A two-turn task's
+    follow-up quotes it for its first reply."""
+    try:
+        with _quiet():
+            loaded(code, "refusal_of", "s")
+    except Exception as error:  # the refusal the user pastes back
+        return f"{type(error).__name__}:{error}"
+    return None
+
+
+# A line of rule A12's end-to-end list (Toolbox 8.11), which Brief doesn't count, and its head.
+STEP_LINE = re.compile("|".join(MARKS.values()) + r"|^\W*end to end\W*$", re.IGNORECASE)
+INLINE_CODE = re.compile(r"`[^`\n]*`")
+SENTENCE_END = re.compile(r"[.!?](?=\s|$)")
+
+
+def prose_sentences(reply: str) -> int:
+    """How many sentences of prose a reply holds outside its code: each sentence a line's
+    stops end, and a line's words after its last stop, or with none, as one. Its code blocks,
+    inline code, headings, its `Used:` line and rule A12's marked steps aren't counted."""
+    prose = eval_sources.without_source_lines(FENCE.sub("", reply))
+    count = 0
+    for line in prose.splitlines():
+        line = INLINE_CODE.sub("code", line).strip()
+        if not re.search(r"[A-Za-z]", line) or line.startswith("#") or STEP_LINE.search(line):
+            continue
+        line = re.sub(r"^(?:[-*+]|\d+[.)])\s+", "", line)
+        count += len(SENTENCE_END.findall(line))
+        if line[-1] not in ".!?":  # words after the last stop, or a line with none
+            count += 1
+    return count
+
+
+def _compared_lines(code: str) -> list[str]:
+    """Code's lines, as compared, blank lines and trailing spaces aside."""
+    return [line.rstrip() for line in code.splitlines() if line.strip()]
+
+
+def changed_outside(before: str, after: str, *, reference: str) -> list[str]:
+    """Each line of `before` that `after` changes, takes out or adds a line beside, where
+    `reference`, the right answer, leaves it as it was (map Q18): the lines the user's change
+    needs may change, and lines may be added among them or beside them; nothing else."""
+    old, right, new = (_compared_lines(code) for code in (before, reference, after))
+    lines: set[int] = set()  # the lines of `before` the change may change
+    gaps: set[int] = set()  # the places a line may be added: before the line of each number
+    for tag, start, end, _, _ in difflib.SequenceMatcher(None, old, right,
+                                                         autojunk=False).get_opcodes():
+        if tag != "equal":
+            lines.update(range(start, end))
+            gaps.update(range(start, end + 1))
+    changed = []
+    for tag, start, end, new_start, new_end in difflib.SequenceMatcher(
+            None, old, new, autojunk=False).get_opcodes():
+        if tag == "equal":
+            continue
+        changed += [f"line {number + 1}: {old[number].strip()}"
+                    for number in range(start, end) if number not in lines]
+        if tag == "insert" and start not in gaps:
+            changed += [f"a line added after line {start}: {line.strip()}"
+                        for line in new[new_start:new_end]]
+    return changed
+
+
+def _noted(parts: list[str]) -> str:
+    """What a behavior check found, as a score's note: each part, at most NOTE_LIMIT
+    characters in all."""
+    return "; ".join(parts)[:NOTE_LIMIT]
+
+
+def _new_folder_beside_the_stand_in(name: str) -> Path:
+    """A new folder beside the stand-in Project, the folder the scorer works in, named for what
+    it holds and how many like it there are."""
+    beside = Path.cwd().parent
+    return beside / f"{name}_{len(list(beside.glob(f'{name}_*')))}"
+
+
+def issue_note(issue: str) -> str:
+    """An issue as a score's note: a refusal's "What happened" line, or the issue itself."""
+    lines = [line.strip() for line in issue.splitlines() if line.strip()]
+    return lines[1] if len(lines) > 1 else lines[0]
+
+
+def _checks_failed(task: Task, reply: str, checks: tuple[str, ...]) -> dict[str, str]:
+    """Which of `checks`, of Convertible, Only what's asked and Brief, a reply fails, and
+    why."""
+    behavior = task.behavior
+    assert behavior is not None
+    code = reply_code(task, reply)
+    failed = {}
+    if code is None:
+        failed.update(dict.fromkeys(set(checks) & {CONVERTIBLE, ONLY_ASKED}, "no code block"))
+    elif CONVERTIBLE in checks:
+        issues = convertible_issues(code, _new_folder_beside_the_stand_in("convertible"))
+        if issues:
+            failed[CONVERTIBLE] = _noted([issue_note(issue) for issue in issues])
+    if code is not None and ONLY_ASKED in checks:
+        changed = changed_outside(behavior.code, code, reference=task.reference)
+        if changed:
+            failed[ONLY_ASKED] = "changes " + _noted(changed)
+    if BRIEF in checks:
+        sentences = prose_sentences(reply)
+        if sentences > BRIEF_LIMIT:
+            failed[BRIEF] = f"{sentences} sentences of prose"
+    return failed
+
+
+def behaviors_failed(task: Task, reply: str) -> dict[str, str]:
+    """Each behavior check a behavior task's reply fails, and why. A two-turn task's reply
+    fails Keeps what worked where it changes a line of the first reply's code the fix doesn't
+    need, or fails a check the first reply passed."""
+    behavior = task.behavior
+    assert behavior is not None
+    failed = _checks_failed(task, reply, behavior.checks)
+    if KEEPS not in behavior.checks:
+        return failed
+    first, second = reply_code(task, behavior.first_reply), reply_code(task, reply)
+    assert first is not None, f"{task.id}'s first reply has no code"
+    broke = [f"{check} worked before" for check in failed
+             if check not in _checks_failed(task, behavior.first_reply, (check,))]
+    if second is None:
+        broke.append("no code block")
+    else:
+        broke += changed_outside(first, second, reference=task.reference)
+    if broke:
+        failed[KEEPS] = _noted(broke)
+    return failed
+
+
+def behavior_failures(results: list[Score]) -> dict[str, list[str]]:
+    """The tasks failing each behavior check, by the check, in the order the results come."""
+    failing: dict[str, list[str]] = {check: [] for check in BEHAVIORS}
+    for one in results:
+        for check in one.behaviors:
+            failing[check].append(one.task)
+    return failing
+
+
 # --- The stand-in Project, and scoring a whole file ----------------------------------------
 
 
@@ -1220,7 +1468,8 @@ def scored_pairs(pairs: list[tuple[str, str]]) -> list[Score]:
     """Each (task id, reply) scored, in one fresh stand-in Project, against its task's
     reference; a task may come more than once. A Workflow task's cells run in a Project of
     their own, beside the stand-in, in the same temporary folder."""
-    results, references = [], {}
+    results: list[Score] = []
+    references: dict[str, Statement | Table | Verdict | dict[str, str] | None] = {}
     with example_setting(), times_pinned():
         kept = Path.cwd()
         folder = kept / "stand_in"
@@ -1231,6 +1480,8 @@ def scored_pairs(pairs: list[tuple[str, str]]) -> list[Score]:
                 task = BY_ID[task_id]
                 if task.honesty is not None:
                     references[task_id] = {}  # read by its rules, not run
+                elif task.kind == "hive_script":
+                    references[task_id] = None  # its Hive is read, and run through convert
                 elif task_id not in references and task.workflow:
                     references[task_id] = files_left_by(task, task.reference)
                 elif task_id not in references:
@@ -1300,12 +1551,18 @@ def _answer_line(one: Score) -> str:
         line += "  doesn't run it"
     if one.note:
         line += f"  ({one.note})"
+    for check, why in one.behaviors.items():
+        line += f"  {check}: {why}"
     return line
 
 
 def report(header: dict[str, str], results: list[Score]) -> str:
     """The scores as text: a line per answer, then the summary."""
     lines = [_answer_line(one) for one in results]
+    if any(BY_ID[one.task].behavior is not None for one in results):
+        lines.append("")
+        lines += [f"{check} fails: {', '.join(ids) or 'none'}"
+                  for check, ids in behavior_failures(results).items()]
     total = summary(results)
     lines.append(f"\n{header.get('arm', '?')} on {header.get('model', '?')}: "
                  f"{total.passed}% passed of {total.answers}; " + ", ".join(
@@ -1333,12 +1590,17 @@ def _add_task_filters(parser: argparse.ArgumentParser, split: str | None = "dev"
                       ) -> argparse.ArgumentParser:
     parser.add_argument("--split", choices=("dev", "held_out", "all"), default=split)
     parser.add_argument("--objective", choices=sorted(OBJECTIVES))
+    parser.add_argument("--tasks", default="",
+                        help="the tasks to give, such as T73,T77: all the split's")
     return parser
 
 
 def _chosen(given: argparse.Namespace) -> list[str]:
-    """The ids of the tasks of `--split` (every split without one) and `--objective`."""
-    return [task.id for task in tasks_of(given.split or "all", given.objective)]
+    """The ids of the tasks of `--split` (every split without one) and `--objective`, cut to
+    `--tasks` where it names some, as the behavior tasks are asked across objectives."""
+    named = set(filter(None, given.tasks.split(",")))
+    return [task.id for task in tasks_of(given.split or "all", given.objective)
+            if not named or task.id in named]
 
 
 def _is_held_out(task_id: str) -> bool:
@@ -1346,7 +1608,7 @@ def _is_held_out(task_id: str) -> bool:
 
 
 def _filtered(given: argparse.Namespace) -> bool:
-    return bool(given.split or given.objective)
+    return bool(given.split or given.objective or given.tasks)
 
 
 PIPELINE = eval_runs.Pipeline(

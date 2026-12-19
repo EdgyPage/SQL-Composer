@@ -640,3 +640,26 @@ def test_a_pivots_text_shows_it_its_filters_and_its_cells() -> None:
     query_text = as_text(BY_ID["X102"].workbook)
     assert 'Power Query "runs_named" (loads into Excel Table "runs_named")' in query_text
     assert 'Excel Table "team_report", its formulas read PivotTable "team_mins"' in query_text
+
+
+# --- Convertible Hive (Toolbox 8.12, ticket 03) --------------------------------------------
+
+
+def test_a_round_fails_hive_with_a_column_convert_cant_name() -> None:
+    task = BY_ID["X01"]
+    named = reference_reply(task)
+    unnamed = named.replace(" AS duration_hours", "")
+    passing, failing = (excel_eval.scored({task.id: reply}, convertible=True)[0]
+                        for reply in (named, unnamed))
+    assert passing.passed and not passing.unconvertible
+    assert not failing.passed
+    assert any("_c4" in issue for issue in failing.unconvertible), failing.unconvertible
+    assert "convertible fails: X01" in excel_eval.report({}, [failing])
+
+
+def test_scoring_reads_no_hive_through_convert_unless_a_round_asks() -> None:
+    task = BY_ID["X01"]
+    reply = reference_reply(task).replace(" AS duration_hours", "")
+    result = excel_eval.scored({task.id: reply})[0]
+    assert result.unconvertible == [] and not result.converted
+    assert "convertible fails" not in excel_eval.report({}, [result])

@@ -108,7 +108,7 @@ def test_the_cheapest_model_that_passed_a_task_is_read_from_the_memo_on_any_text
 
 # --- A plan on the ladder ---------------------------------------------------------------------
 
-ON_THE_LADDER = ["--split", "dev", "--objective", "03"]
+ON_THE_LADDER = ["--split", "dev", "--objective", "03", "--tasks", "T07,T08"]
 
 
 def test_plan_on_the_ladder_proposes_a_model_per_task_and_each_rungs_tasks(
@@ -234,7 +234,8 @@ def test_the_copilot_plan_asks_no_task_whose_key_is_unchanged_and_says_so_per_ta
         tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
     keep("T07", "haiku", "T07  pass  found", tmp_path)
     keep("T08", "haiku", "T08  FAIL  found", tmp_path)  # a failure isn't asked again either
-    args = ["plan", "C", "--split", "dev", "--objective", "03", "--model", "haiku",
+    args = ["plan", "C", "--split", "dev", "--objective", "03", "--tasks", "T07,T08",
+            "--model", "haiku",
             "--local", str(tmp_path)]
     assert copilot_eval.main(args) == 0
     plan = capsys.readouterr().out

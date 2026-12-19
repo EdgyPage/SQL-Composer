@@ -104,6 +104,9 @@ asks a model only the tasks whose text changed. A reply's key is:
   the file the reply names in R, and
   the Excel files for an Excel task in C.
 
+A two-turn task's prompt holds its request, the reply Copilot gave it and what the user wrote
+next, so its key changes when either turn's text does.
+
 Dev and held-out tasks are kept alike. A held-out task is asked once per version of the text
 it loads (an edit to another file leaves it), and `--fresh` doesn't ask it again. Each memo file
 holds its key, the date it was asked, its score line, then the reply as it came.
@@ -248,6 +251,58 @@ The baseline arm is arm C on the files as they were before A12, asked before the
 changed: a held-out task is asked once per version of the text it loads, so its baseline
 reply stays in the memo under the old files' hash.
 
+## The behavior tasks: Copilot wastes none of the user's time
+
+Toolbox 8.12 (ticket 03) adds sixteen tasks, T73 to T88, of the four ways Copilot cost the
+user time at work. Each is checked by script, as its task's `Behavior` in
+`tools/copilot_eval_tasks.py` says, beside its kind's own checks, and fails when:
+
+- **Convertible**: its Hive, run through the convert Workflow on the Example database in a
+  Project of its own (`copilot_eval.convertible_issues`), is refused, has a column convert
+  names `_cN` for want of a name, or has a converted table whose write is refused, as six
+  Staging tables with no names had the user's refused (T73). A request that says "plain
+  Hive" (T76) is held to none of it.
+- **Only what's asked**: the request quotes the user's code and asks for one change; a line
+  of it that the reference leaves as it was comes back changed, gone or with a line added
+  beside it (`copilot_eval.changed_outside`). Blank lines and trailing spaces aside.
+- **Brief**: more than three sentences of prose outside its code
+  (`copilot_eval.prose_sentences`): code, inline code, headings, the `Used:` line and rule
+  A12's marked steps (8.11) aren't counted. Every behavior task is held to it.
+- **Keeps what worked**: a two-turn task gives the request, the reply Copilot gave it (a
+  reply as Copilot writes one, kept in the task), and what the user wrote next: the Toolbox's
+  refusal of that reply's code, word for word, as a test holds it, or a one-line
+  correction. The reply to that fails where it changes a line of the first reply's code the
+  fix doesn't need, or fails a check the first reply passed.
+
+| Task | Split | File | Checks | What the user asks |
+|---|---|---|---|---|
+| T73 | dev | 10 | Convertible | Hive for convert, six Staging tables, then the write |
+| T74 | dev | 10 | Convertible | Hive for convert: each team's fails and average minutes |
+| T75 | held out | 10 | Convertible | Hive for convert: each team's jobs ranked by longest run |
+| T76 | dev | 10 | (plain Hive) | a quick query for Hue, "plain Hive" |
+| T77 | dev | 03 | Only what's asked | a Statement, another day |
+| T78 | dev | 10 | Only what's asked | the user's Hive, only FAILED runs |
+| T79 | held out | 04 | Only what's asked | a join, the job's team too |
+| T80 | dev | 08 | Brief | is event_id one per row |
+| T81 | dev | 05 | Brief | each job's runs numbered, longest first |
+| T82 | held out | 02 | Brief | a Table reference |
+| T83 | dev | 09 | Keeps what worked | the refusal of a Statement that reads every Partition |
+| T84 | dev | 03 | Keeps what worked | "I meant only the runs over 30 minutes" |
+| T85 | held out | 10 | Keeps what worked, Convertible | the refusal of a write convert made from Hive with an unnamed column |
+| T86 | dev | 13 | Convertible | T73's Hive, for the convert notebook's HIVE |
+| T87 | held out | 13 | Convertible | Hive for the convert notebook: each job's share of HIGH alerts |
+| T88 | dev | 13 | Only what's asked | the user's six Staging tables, TEST runs counted as fails |
+
+They run as any task does, by objective, in arm C: `--objective 10` runs T73 to T76, T78 and
+T85 with the other tasks of file 10, and `--tasks T73,T77` runs only those named, each
+objective's to a proxy of its own. T86 to T88 load file 13, the convert Workflow's, which a
+user has loaded when asking for Hive to convert. A Hive task (`hive_script`) is answered in a ```sql
+block; it is correct when its Hive parses as Hive, and the checks above say the rest. The
+report adds a line per check naming the tasks that fail it, such as `convertible fails: T73,
+T74`. The Excel evaluation runs the Convertible check on each reply's Hive in a round (below);
+the Metric request evaluation has none, since a Metric request holds no Hive and fails one that
+does.
+
 ## The Excel tasks: the Excel files
 
 The Excel files are Copilot files 15, 11 and 12; file 23 for a workbook with a Total Row or
@@ -333,6 +388,12 @@ what the task refuses, marks or leaves alone, it marks each Pivot filter, and it
 name. The Excel files ask for no
 Toolbox code: the convert Workflow writes it from the Hive, checked; a reply that has some
 still has it scored apart.
+
+A round's `score` also runs each reply's Hive through the convert Workflow (Toolbox 8.12,
+ticket 03), each table it reads as the Example database's: a reply whose Hive convert refuses,
+names a column `_cN` in or writes into a table that refuses the write fails the Convertible
+check, which the report's `convertible fails:` line names. The scorer the tests run reads no
+Hive through convert, so only a round checks it.
 
 ## The Metric request: Copilot file 19
 

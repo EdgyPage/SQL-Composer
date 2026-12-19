@@ -193,7 +193,8 @@ def test_a_copilot_round_keeps_the_new_replies_sources_and_not_the_memos(
     old = fenced(BY_ID["T08"].reference)
     eval_runs.write_kept(eval_runs.Kept(copilot_eval.memo_key("T08", old, "C", "haiku"),
                                         "2026-11-12", "", old), tmp_path / "memo")
-    round_of = ["--split", "dev", "--objective", "03", "--model", "haiku"]
+    round_of = ["--split", "dev", "--objective", "03", "--tasks", "T07,T08", "--model",
+                "haiku"]
     assert copilot_eval.main(["batch", "C", *round_of, "--round", "r1", *local]) == 0
     answers = tmp_path / "copilot" / "runs" / "r1" / "c03" / "answers.md"
     answers.write_text(f"## T07\n\n{fenced(BY_ID['T07'].reference, 'Used: P1, R3, W1, Z9')}",
@@ -210,7 +211,8 @@ def test_a_copilot_round_keeps_the_new_replies_sources_and_not_the_memos(
 
 def test_a_copilot_reply_with_no_used_line_is_kept_as_no_source(tmp_path: Path) -> None:
     local = ["--local", str(tmp_path)]
-    round_of = ["--split", "dev", "--objective", "03", "--model", "haiku"]
+    round_of = ["--split", "dev", "--objective", "03", "--tasks", "T07,T08", "--model",
+                "haiku"]
     copilot_eval.main(["batch", "C", *round_of, "--round", "r1", *local])
     answers = tmp_path / "copilot" / "runs" / "r1" / "c03" / "answers.md"
     answers.write_text(f"## T07\n\n{fenced('x = (')}## T08\n\n{fenced('y = (')}",
@@ -224,7 +226,8 @@ def test_a_copilot_reply_with_no_used_line_is_kept_as_no_source(tmp_path: Path) 
 
 def test_arms_that_load_no_copilot_file_keep_no_sources(tmp_path: Path) -> None:
     local = ["--local", str(tmp_path)]
-    round_of = ["--split", "dev", "--objective", "03", "--model", "haiku"]
+    round_of = ["--split", "dev", "--objective", "03", "--tasks", "T07,T08", "--model",
+                "haiku"]
     copilot_eval.main(["batch", "A0", *round_of, "--round", "r1", *local])
     (tmp_path / "copilot" / "runs" / "r1" / "a0-1").joinpath("answers.md").write_text(
         f"## T07\n\n{fenced('x = (', 'Used: P1')}", encoding="utf-8")
