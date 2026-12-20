@@ -1,7 +1,7 @@
 # A reliable latest Partition and today
 
 Type: research
-Status: open
+Status: claimed
 Blocked by: -
 
 ## Question

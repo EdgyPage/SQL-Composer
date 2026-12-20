@@ -1,7 +1,7 @@
 # What each part of the Toolbox is for, and what it costs
 
 Type: research
-Status: open
+Status: claimed
 Blocked by: -
 
 ## Question

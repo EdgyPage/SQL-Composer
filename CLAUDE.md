@@ -96,7 +96,9 @@ Notes and its Settled rounds before working one of its tickets. Toolbox 8.12 (Co
 to Convertible Hive, to change only what's asked, briefly, keeping what worked; convert that
 stops before it overwrites, answered file by file in `OVERWRITE`; and a column with no name a
 Decision) is charted through `.scratch/toolbox-8-12/map.md`; read its Notes before working
-one of its tickets. Build and CI (dev-only, no version: tickets built by phases, each a fresh
+one of its tickets. Toolbox 9 (fewer moving parts, an HTML builder preferred over an LLM, catch-up loops as a
+Scheduled run's default, and Upgrades only from 8.10 on) is charted through
+`.scratch/toolbox-9/map.md`; read its Notes before working one of its tickets. Build and CI (dev-only, no version: tickets built by phases, each a fresh
 builder; a CI history; two shards per push job; and a nightly run from main
 that checks out dev) is charted through `.scratch/build-and-ci/map.md`, built before 8.12;
 read its Notes before working one of its tickets. The

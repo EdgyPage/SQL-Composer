@@ -1,7 +1,7 @@
 # The HTML builder's design fork
 
 Type: research
-Status: open
+Status: claimed
 Blocked by: -
 
 ## Question
