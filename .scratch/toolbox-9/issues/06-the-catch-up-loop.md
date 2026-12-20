@@ -1,7 +1,7 @@
 # The catch-up loop as the default Scheduled run
 
 Type: grilling
-Status: open
+Status: claimed
 Blocked by: 03
 
 ## Question
