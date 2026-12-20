@@ -64,6 +64,22 @@ the branch `toolbox-9` (ticket 01), never on dev until ticket 13.
   `SavedTable.change(...)`.
 - **B7 The builder in each Project**: `admin/builder.html`, written by `project.start()` and
   `to_9` from that Project's Toolbox; main's `docs/` links an example.
+- **B8 Database folders** by the real Database: `tables/ops/`, `tables/mart_dev/`,
+  `tables/mart_prod/`, `databases.py` saying which is Dev and Prod; the Example projects gain
+  a `mart_dev` and a `mart_prod`.
+- **B9 The workbench**: connect; `t = project.table("mart_dev.team_days")`; `t.hive()` and
+  `t.preview()` rows; `t.lineage()`; `t.export()`, writing the `.hql` and recording the
+  Lineage state, explicit as `export_hive()` is today.
+- **B10 The onboarding notebook**: a cell each for `add_table(...)`, convert with its
+  `OVERWRITE = {}`, a workbook from the builder or Copilot, `compare(table)`, and a link
+  opening `admin/builder.html`; each run alone.
+- **B11 One log**, `admin/log.csv`: `when`, `kind` (`action` or `sent`), `table`, `what`;
+  `to_9` carries `sent.csv`'s and `admin_log.md`'s lines in and keeps both in `admin/removed/`.
+- **B12 Promote edits no Scheduled run**: it prints the import line to change in each run that
+  imports the Dev file.
+- **B13 `project.check()`**: Decision lines waiting on the user, a `.hql` older than its `.py`,
+  a file that doesn't import, a stale pasted Toolbox folder; `project.check(query)` also
+  compares each source table's columns with the warehouse (today's check_references).
 
 ## Tickets
 
