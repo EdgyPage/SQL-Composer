@@ -98,6 +98,7 @@ touch its imports.
 (each ticket's pointer, as it resolves)
 
 - 01: the day helpers, `as_of` the one context manager (0439bc73).
+- 02: the Days and Loop cells, `run_log()` with `log.day` and `log.done`, `project.collate_run_logs()` and `admin/run_logs.ipynb` (26d619e3).
 - 03: convert refuses `overwrite=True`, its fix the OVERWRITE to paste (aca6fb1b).
 - 05: the in-use 8.10 Project, frozen in `tests/in_use/8.10/` with 8.10's Hive and rows beside it (2d5628c8).
 
