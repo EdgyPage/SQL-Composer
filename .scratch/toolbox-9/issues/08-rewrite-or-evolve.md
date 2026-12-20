@@ -1,7 +1,7 @@
 # Rewrite or evolve, and the move from 8.10
 
 Type: grilling
-Status: open
+Status: claimed
 Blocked by: 01, 04, 07
 
 ## Question
