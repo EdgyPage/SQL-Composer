@@ -25,9 +25,10 @@ from sqlglot_composer import admin, project
 ROOT = Path(__file__).resolve().parents[2]
 TOOLBOX = ROOT / "sqlglot_composer"
 # Folders no use is read from: a virtual environment, the tracker, generated Example projects
-# (tools/example_project_sources/ is read instead) and old worktrees.
+# (tools/example_project_sources/ is read instead), old worktrees, and the frozen Projects of
+# tests/upgrade_from/ and tests/in_use/.
 LEFT_OUT = {".venv", ".scratch", ".eval-local", ".claude", "__pycache__", "example_projects",
-            ".git", "upgrade_from"}
+            ".git", "upgrade_from", "in_use"}
 IDENTIFIER = re.compile(r"[A-Za-z_]\w*")
 PRIVATE_CONSTANT = re.compile(r"_[A-Z][A-Z0-9_]*")
 EXAMPLES = doctest.DocTestParser()

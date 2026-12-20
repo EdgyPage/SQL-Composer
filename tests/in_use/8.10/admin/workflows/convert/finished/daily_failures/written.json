@@ -1,0 +1,19 @@
+{
+ "files": {
+  "admin/workflows/convert/daily_failures/batch.md": "d5d15e0d1ea8a523458420ceefcc1042ca11c566640abf35e99b10fb5be2061a",
+  "admin/workflows/convert/daily_failures/scripts/hive.hql": "68f4da3affab7c3cf0264a6d6f9b1bea06ce526bb5e7491f6a37bbd1d30cfa55",
+  "references/mart_dev__daily_failures.py": "046f8d23efaa42d606ded48955dc47706a3660e6abb170c8b63d53a6f62731e0",
+  "tables/mart_dev__daily_failures/conversion/checklist.md": "02790dfdd5cccf5dbda11b7706368030db4570c02c7e37f06434cf7803431080",
+  "tables/mart_dev__daily_failures/conversion/in_dev.hql": "d775a225b609cb77d3f136514f3c0a3502d737281efaffd86ae0180a63546818",
+  "tables/mart_dev__daily_failures/conversion/scan.md": "2a621c79f139c3bfc8240e6b867d3a4f1aabe0c77b6d7aa1c32f451212ba36aa",
+  "tables/mart_dev__daily_failures/conversion/statement.hql": "727f65bc333200a286f108d254fb31c80d5de805d4e3ea5ac00b81c3def654a0",
+  "tables/mart_dev__daily_failures/mart_dev__daily_failures.ipynb": "96835aaece38cd1a58cdc6d951d668525f1af934a43df953a91c6e3cf37e154c"
+ },
+ "originals": {
+  "mart_dev.daily_failures": "ops_reports.daily_failures"
+ },
+ "seeded": [],
+ "tables": [
+  "mart_dev.daily_failures"
+ ]
+}

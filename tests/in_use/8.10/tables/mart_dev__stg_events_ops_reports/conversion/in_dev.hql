@@ -1,0 +1,1 @@
+INSERT OVERWRITE TABLE mart_dev.stg_events_ops_reports SELECT job_events.job_id, COUNT(*) AS events FROM ops.job_events WHERE job_events.dt = '2026-09-24' GROUP BY job_events.job_id

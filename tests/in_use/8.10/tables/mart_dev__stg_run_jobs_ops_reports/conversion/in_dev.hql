@@ -1,0 +1,1 @@
+INSERT OVERWRITE TABLE mart_dev.stg_run_jobs_ops_reports SELECT stg_runs.run_id, stg_runs.job_id, stg_jobs.team, stg_runs.duration_mins FROM mart_dev.stg_runs_ops_reports JOIN mart_dev.stg_jobs_ops_reports ON stg_runs.job_id = stg_jobs.job_id

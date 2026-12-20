@@ -7,45 +7,47 @@ database's tables so it runs offline, shaped like the user's at work: five Sched
 one working, two to three dozen Table references and Tables, a convert batch left open and one
 finished, a promoted table, and the rest of what a Project gathers in use.
 
-`tools/in_use_project.py` drives 8.10's Toolbox in a scratch folder and writes it; the
-committed fixture is its output. Its public names, which these tests read:
+`tools/in_use_project.py <toolbox_folder> <out_folder>` wrote it, once, on dev, with 8.10's
+`sqlglot_composer/` and `example_database/` in `<toolbox_folder>`; the fixture is frozen, as
+tests/upgrade_from/ is, and no test writes it again. These tests read its `main(arguments)`,
+which gives back 1 and writes nothing for an `<out_folder>` that holds anything, and run on CI
+with no 8.10 at hand.
 
-- `SCHEDULED_RUNS`: each Scheduled run's name, and the parameters a scheduler passes it, as
-  text, by name;
-- `toolbox_8_10(into)`: writes into `into` what a Python needs to run the fixture at 8.10, the
-  8.10 Toolbox as main held it (`sqlglot_composer/`) and an Example database it runs on
-  (`example_database/`), and gives back the folder to put first on sys.path;
-- `main(["--into", folder])`, as the script runs: writes the fixture into a folder that is new
-  or empty, giving back 0, and refuses one that holds anything, giving back 1.
+What 8.10 gave is recorded beside the fixture, outside it, in `tests/in_use/8.10.expected.json`:
 
-The three acceptance tests (the Toolbox 9 build map's Notes) upgrade a copy to this Toolbox's
-version: every table's Hive the same byte for byte, every Scheduled run the same rows, and
-every file either where it was or in admin/removed/.
+    {"tables": {<table folder>: <its Hive, as export_hive wrote it>},
+     "scheduled_runs": {<name>: {"parameters": {<name>: <text a scheduler passes>},
+                                 "rows": {<result>: {"columns": [...], "rows": [[...]]}}}}}
+
+each value of a row as text. The three acceptance tests (the Toolbox 9 build map's Notes)
+upgrade a copy to this Toolbox's version and compare it with that record: every table's Hive
+the same byte for byte, every Scheduled run the same rows, and every file either where it was
+or in admin/removed/.
 """
 
 from __future__ import annotations
 
-import contextlib
+import ast
 import datetime
 import importlib
-import io
 import json
 import re
 import shutil
-import sys
 from collections.abc import Iterator
 from pathlib import Path
 from types import ModuleType
 
 import notebook_runner
 import pytest
-from conftest import forget_the_projects_modules, rewrite_what_awaits_its_step
+from conftest import rewrite_what_awaits_its_step
 
 import sqlglot_composer
 from sqlglot_composer import project, set_admin_log
 
 ROOT = Path(__file__).resolve().parents[1]
 FIXTURE = ROOT / "tests" / "in_use" / "8.10"
+EXPECTED = ROOT / "tests" / "in_use" / "8.10.expected.json"
+GENERATOR = "tools/in_use_project.py"
 VERSION = sqlglot_composer.TOOLBOX_VERSION
 # The clock an Upgrade reads, pinned, as tests/test_upgrades.py pins it.
 NOW = datetime.datetime(2026, 12, 19, 9, 30, 0)
@@ -57,13 +59,11 @@ TEMPLATE_CELL = re.compile(r"# (\d+\.|logic)")
 ISO_DAY = re.compile(r"\d{4}-\d{2}-\d{2}")
 # A script's CREATE TABLE ... AS: a Staging table, as a long script writes one.
 STAGING_WRITE = re.compile(r"CREATE\s+(TEMPORARY\s+)?TABLE\s+[\w.]+\s+AS\b", re.IGNORECASE)
-# The top-level modules a Project's notebook imports, beside the Project's own: the Toolbox and
-# the Example database, which a run at 8.10 takes from the 8.10 Toolbox's folder.
-TOOLBOX_MODULES = ("sqlglot_composer", "example_database")
-
-# What a Scheduled run gave: what it printed, the error it stopped at, or None, and the rows of
-# each SELECT in its results, by name, as (columns, rows), each value as text.
-Ran = tuple[str, BaseException | None, dict[str, tuple[list[str], list[list[str]]]]]
+# A table a script reads given an alias: FROM or JOIN, its name, then a word that starts no
+# clause, with AS or without.
+ALIASED = re.compile(r"\b(?:FROM|JOIN)\s+[\w.]+(?:\s+AS)?\s+"
+                     r"(?!(?:ON|WHERE|GROUP|ORDER|LEFT|RIGHT|INNER|FULL|CROSS|JOIN|LIMIT|UNION)\b)"
+                     r"\w+", re.IGNORECASE)
 
 
 def generator() -> ModuleType:
@@ -114,73 +114,32 @@ def project_code(root: Path) -> str:
                      and not path.relative_to(root).as_posix().startswith("admin/removed/"))
 
 
-@contextlib.contextmanager
-def use_toolbox_first(folder: Path | None) -> Iterator[None]:
-    """Python's path and modules as a Python of its own starts them, with `folder`, when
-    given, first on its path, so the Toolbox and the Example database are imported from it;
-    each put back as it was after."""
-    names = [name for name in sys.modules if name.split(".")[0] in TOOLBOX_MODULES]
-    kept = {name: sys.modules[name] for name in names} if folder is not None else {}
-    path = list(sys.path)
-    forget_the_projects_modules()
-    if folder is not None:
-        for name in names:
-            del sys.modules[name]
-        sys.path.insert(0, str(folder))
-    try:
-        yield
-    finally:
-        forget_the_projects_modules()
-        if folder is not None:
-            for name in [name for name in sys.modules if name.split(".")[0] in TOOLBOX_MODULES]:
-                del sys.modules[name]
-            sys.modules.update(kept)
-        sys.path[:] = path
+def expected() -> dict:
+    """What 8.10 gave, as tests/in_use/8.10.expected.json records it."""
+    return json.loads(EXPECTED.read_text(encoding="utf-8"))
 
 
-def run_as_a_scheduler(notebook: Path, given: dict[str, str], toolbox: Path | None) -> Ran:
-    """Run one Scheduled run as a scheduler runs it: each code cell top to bottom from its
-    folder, the parameters given as text in a cell after the one tagged parameters, as
-    papermill's -p puts one there, the Toolbox taken from `toolbox` when given."""
-    cells = notebook_runner.code_cells(notebook)
-    if given:
-        cells.insert(notebook_runner.parameters_cell(notebook),
-                     notebook_runner.parameters_text(given))
-    namespace: dict[str, object] = {"__name__": "__main__"}
-    printed = io.StringIO()
-    error: BaseException | None = None
-    with (use_toolbox_first(toolbox), contextlib.chdir(notebook.parent),
-          contextlib.redirect_stdout(printed)):
-        sys.path.insert(0, str(notebook.parent))
-        try:
-            for source in cells:
-                notebook_runner.run_cell(source, namespace)
-        except Exception as raised:  # the scheduler sees the notebook fail
-            error = raised
-    results = namespace.get("results") or {}
-    assert isinstance(results, dict), results
-    rows = {name: ([str(column) for column in frame.columns],
-                   frame.astype(str).values.tolist())
-            for name, frame in results.items()}
-    return printed.getvalue(), error, rows
-
-
-def run_every_scheduled_run(root: Path, toolbox: Path | None) -> dict[str, Ran]:
-    """Each Scheduled run of the Project at `root`, run as a scheduler runs it, with the
-    parameters SCHEDULED_RUNS gives it, by its name."""
-    given = generator().SCHEDULED_RUNS
-    return {name: run_as_a_scheduler(notebook, given.get(name, {}), toolbox)
+def run_every_scheduled_run(root: Path) -> dict[str, tuple[
+        str, BaseException | None, dict[str, dict[str, list[str] | list[list[str]]]]]]:
+    """Each Scheduled run of the Project at `root`, run as a scheduler runs it, by the
+    generator's run_as_a_scheduler, the one that recorded 8.10's rows, with the parameters 8.10
+    was given, as recorded, by its name."""
+    recorded = expected()["scheduled_runs"]
+    return {name: generator().run_as_a_scheduler(
+                notebook, recorded.get(name, {}).get("parameters", {}))
             for name, notebook in scheduled_runs(root).items()}
 
 
-def failures(ran: dict[str, Ran]) -> dict[str, str]:
+def failures(ran: dict[str, tuple[
+        str, BaseException | None, dict[str, dict[str, list[str] | list[list[str]]]]]]
+             ) -> dict[str, str]:
     """Each Scheduled run that stopped at an error, by name: its error and the end of what it
     printed."""
     return {name: f"{error!r}\n{printed[-2000:]}"
             for name, (printed, error, _) in ran.items() if error is not None}
 
 
-# --- The fixture is the generator's output ----------------------------------------------------
+# --- The fixture, frozen, and its generator ---------------------------------------------------
 
 
 def test_the_fixture_is_a_project_8_10_wrote() -> None:
@@ -188,40 +147,42 @@ def test_the_fixture_is_a_project_8_10_wrote() -> None:
     assert version.splitlines()[0] == "8.10"
 
 
-def test_the_committed_fixture_is_what_the_generator_writes(tmp_path: Path) -> None:
-    into = tmp_path / "in_use"
-    assert generator().main(["--into", str(into)]) == 0
-    assert files_of(into) == files_of(FIXTURE)
-    differing = [relative for relative in files_of(FIXTURE)
-                 if lf_bytes_of(into / relative) != lf_bytes_of(FIXTURE / relative)]
-    assert differing == []
+def test_what_8_10_gave_is_recorded_outside_the_project_folder() -> None:
+    assert EXPECTED.is_file()
+    assert FIXTURE not in EXPECTED.parents
 
 
 def test_the_generator_refuses_a_folder_that_holds_anything(tmp_path: Path) -> None:
-    (tmp_path / "kept.txt").write_text("the user's", encoding="utf-8")
-    assert generator().main(["--into", str(tmp_path)]) == 1
-    assert files_of(tmp_path) == ["kept.txt"]
+    out = tmp_path / "out"
+    out.mkdir()
+    (out / "kept.txt").write_text("the user's", encoding="utf-8")
+    assert generator().main([str(tmp_path / "toolbox_8_10"), str(out)]) == 1
+    assert files_of(out) == ["kept.txt"]
 
 
-def test_the_8_10_toolbox_is_the_one_main_held(tmp_path: Path) -> None:
-    first = generator().toolbox_8_10(tmp_path / "at_8_10")
-    version = (first / "sqlglot_composer" / "version.txt").read_text(encoding="utf-8")
-    assert version.split() == ["sqlglot", "Composer", "8.10"]
-    assert (first / "example_database" / "__init__.py").is_file()
+def test_the_generator_runs_no_git_and_reaches_nothing_new() -> None:
+    # No subprocess (so no git), and no reviewed site in either reader's list.
+    tools = importlib.import_module("offline_policy"), importlib.import_module("code_audit")
+    assert (ROOT / GENERATOR).is_file()
+    assert "subprocess" not in (ROOT / GENERATOR).read_text(encoding="utf-8")
+    assert [entry for entry in tools[0].ALLOWED if entry.file == GENERATOR] == []
+    assert [entry for entry in tools[1].AUDITED if entry.file == GENERATOR] == []
 
 
 # --- What it holds ----------------------------------------------------------------------------
 
 
-def test_it_holds_five_scheduled_runs_each_given_its_parameters() -> None:
+def test_it_holds_five_scheduled_runs_each_recorded_with_its_rows() -> None:
     runs = scheduled_runs(FIXTURE)
     assert len(runs) == 5
-    assert sorted(generator().SCHEDULED_RUNS) == sorted(runs)
+    recorded = expected()["scheduled_runs"]
+    assert sorted(recorded) == sorted(runs)
+    assert [name for name, run in recorded.items() if not run["rows"]] == []
 
 
 def test_it_holds_two_to_three_dozen_table_references_and_tables() -> None:
-    references = [path for path in (FIXTURE / "references").glob("*.py")
-                  if path.name != "__init__.py"]
+    # A Table reference's file is db__table.py; ops.py and its like index a Database's.
+    references = list((FIXTURE / "references").glob("*__*.py"))
     assert len(references) in DOZENS
     assert len(table_folders(FIXTURE)) in DOZENS
 
@@ -244,19 +205,22 @@ def test_one_scheduled_run_carries_the_json_dumps_workaround() -> None:
 
 
 def test_one_scheduled_run_gives_a_run_value_a_date() -> None:
-    given = generator().SCHEDULED_RUNS
+    recorded = expected()["scheduled_runs"]
     dated = [name for name, notebook in scheduled_runs(FIXTURE).items()
              if re.search(r"run_values=\{\s*[^}\s]", code_of(notebook))
-             and any(ISO_DAY.fullmatch(value) for value in given.get(name, {}).values())]
+             and any(ISO_DAY.fullmatch(value)
+                     for value in recorded.get(name, {}).get("parameters", {}).values())]
     assert dated
 
 
 def test_a_convert_batch_of_six_staging_tables() -> None:
     # The 8.12 map's Q3: a script of six Staging tables with no aliases, as the user met it.
     convert = FIXTURE / "admin" / "workflows" / "convert"
-    scripts = [path for path in sorted(convert.rglob("scripts/*.hql"))
-               if len(STAGING_WRITE.findall(path.read_text(encoding="utf-8"))) >= 6]
-    assert scripts
+    scripts = [path.read_text(encoding="utf-8")
+               for path in sorted(convert.rglob("scripts/*.hql"))]
+    six = [script for script in scripts if len(STAGING_WRITE.findall(script)) >= 6]
+    assert six
+    assert [script for script in six if not ALIASED.search(script)]
 
 
 def test_a_batch_left_open_and_one_finished() -> None:
@@ -269,17 +233,40 @@ def test_decisions_are_answered_in_the_convert_notebook() -> None:
     cells = notebook_runner.code_cells(
         FIXTURE / "admin" / "workflows" / "convert" / "convert.ipynb")
     decisions = [cell for cell in cells if cell.startswith("DECISIONS =")]
-    assert decisions and not decisions[0].startswith("DECISIONS = {}")
+    assert len(decisions) == 1
+    assignment = ast.parse(decisions[0]).body[0]
+    assert isinstance(assignment, ast.Assign)
+    answered = ast.literal_eval(assignment.value)
+    # Every table, then each of the six Staging tables and the one they feed, by its own name.
+    assert "all_tables" in answered
+    dev = generator().DEV["database"]
+    assert len([name for name in answered if name.startswith(f"{dev}.")]) >= 6
 
 
 def test_a_table_is_promoted_into_the_prod_database() -> None:
     promoted = json.loads((FIXTURE / "admin" / "workflows" / "promote" / "promoted.json")
                           .read_text(encoding="utf-8"))
+    prod, dev = generator().PROD["database"], generator().DEV["database"]
     assert promoted
+    assert [name for name in promoted if not name.startswith(f"{prod}.")] == []
+    assert [run["dev"] for run in promoted.values()
+            if not run["dev"].startswith(f"{dev}.")] == []
+    folders = [folder.name for folder in table_folders(FIXTURE)]
+    assert [name for name in promoted if generator().stem(name) not in folders] == []
 
 
-def test_something_is_in_admin_removed() -> None:
-    assert files_of(FIXTURE / "admin" / "removed")
+def test_a_removed_tables_notebook_and_reference_are_in_admin_removed() -> None:
+    removed = files_of(FIXTURE / "admin" / "removed")
+    assert [path for path in removed if path.endswith(".ipynb")]
+    assert [path for path in removed if path.count("/") == 0 and path.endswith(".py")]
+
+
+def test_each_saved_tables_hive_is_recorded_as_8_10_wrote_it() -> None:
+    hive = {folder.name: (folder / f"{folder.name}.hql").read_text(encoding="utf-8")
+            for folder in table_folders(FIXTURE)}
+    recorded = {name: text.replace("\r\n", "\n")
+                for name, text in expected()["tables"].items()}
+    assert recorded == {name: text.replace("\r\n", "\n") for name, text in hive.items()}
 
 
 def test_the_user_added_cells_to_table_notebooks() -> None:
@@ -301,29 +288,7 @@ def test_a_history_table_is_seeded() -> None:
                             re.MULTILINE)]
     assert history
     sent_csv = (FIXTURE / "admin" / "sent.csv").read_text(encoding="utf-8")
-    assert [stem for stem in history if stem.replace("__", ".", 1) in sent_csv]
-
-
-# --- Every Scheduled run runs at 8.10 ---------------------------------------------------------
-
-
-@pytest.fixture(scope="module")
-def scheduled_runs_at_8_10(
-        tmp_path_factory: pytest.TempPathFactory) -> Iterator[dict[str, Ran]]:
-    """Each Scheduled run of a copy of the fixture, run at 8.10 as a scheduler runs it. The
-    tests using it run on one worker (tests/workers.py)."""
-    folder = tmp_path_factory.mktemp("in_use_at_8_10")
-    copy = folder / "project"
-    shutil.copytree(FIXTURE, copy)
-    toolbox = generator().toolbox_8_10(folder / "toolbox")
-    yield run_every_scheduled_run(copy, toolbox)
-    shutil.rmtree(folder, ignore_errors=True)
-
-
-def test_every_scheduled_run_runs_at_8_10(scheduled_runs_at_8_10: dict[str, Ran]) -> None:
-    assert len(scheduled_runs_at_8_10) == 5
-    assert failures(scheduled_runs_at_8_10) == {}
-    assert [name for name, (_, _, rows) in scheduled_runs_at_8_10.items() if not rows] == []
+    assert [stem for stem in history if generator().table_name(stem) in sent_csv]
 
 
 # --- Upgraded to this version -----------------------------------------------------------------
@@ -363,6 +328,7 @@ def test_upgraded_every_file_is_where_it_was_or_in_admin_removed(upgraded_copy: 
 
 
 def test_upgraded_every_tables_hive_is_the_same_byte_for_byte(upgraded_copy: Path) -> None:
+    tables = expected()["tables"]
     differing = []
     for folder in table_folders(upgraded_copy):
         notebook = folder / f"{folder.name}.ipynb"
@@ -372,19 +338,19 @@ def test_upgraded_every_tables_hive_is_the_same_byte_for_byte(upgraded_copy: Pat
         numbered = list(enumerate(code, 1))
         logic = next(number for number, text in numbered if text.startswith("# logic"))
         hive = next(number for number, text in numbered if "export_hive(" in text)
-        with use_toolbox_first(None):
+        with generator().the_projects_modules_forgotten():
             assert notebook_runner.run_notebook(notebook, {1, logic, hive}) == 0, folder.name
-        hql = f"{folder.name}.hql"
-        committed_hive = lf_bytes_of(FIXTURE / "tables" / folder.name / hql)
-        if lf_bytes_of(folder / hql) != committed_hive:
+        recorded = tables[folder.name].replace("\r\n", "\n").encode("utf-8")
+        if lf_bytes_of(folder / f"{folder.name}.hql") != recorded:
             differing.append(folder.name)
+    assert sorted(tables) == [folder.name for folder in table_folders(upgraded_copy)]
     assert differing == []
 
 
-def test_upgraded_every_scheduled_run_gives_the_same_rows(
-        upgraded_copy: Path, scheduled_runs_at_8_10: dict[str, Ran]) -> None:
-    after = run_every_scheduled_run(upgraded_copy, None)
-    assert sorted(after) == sorted(scheduled_runs_at_8_10)
+def test_upgraded_every_scheduled_run_gives_the_same_rows(upgraded_copy: Path) -> None:
+    recorded = expected()["scheduled_runs"]
+    after = run_every_scheduled_run(upgraded_copy)
+    assert sorted(after) == sorted(recorded)
     assert failures(after) == {}
     assert ({name: rows for name, (_, _, rows) in after.items()}
-            == {name: rows for name, (_, _, rows) in scheduled_runs_at_8_10.items()})
+            == {name: run["rows"] for name, run in recorded.items()})
