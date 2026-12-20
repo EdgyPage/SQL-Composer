@@ -2,7 +2,7 @@
 
 Type: task
 Status: open
-Blocked by: 27
+Blocked by: 27, 34
 Size: M
 
 ## Question

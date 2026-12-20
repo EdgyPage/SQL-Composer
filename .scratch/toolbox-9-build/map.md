@@ -83,7 +83,7 @@ the branch `toolbox-9` (ticket 01), never on dev until ticket 33.
 
 ## Tickets
 
-Recut 2026-12-19, as they fit (Notes), 33 in all.
+Recut 2026-12-19, as they fit (Notes), 33 in all; 34 added 2026-12-20 at the user's word.
 
 - [01 The toolbox-9 branch and its CI](issues/01-the-branch-and-its-ci.md)
 - [02 The engine into core/](issues/02-the-engine-into-core.md) (after 01)
@@ -112,15 +112,16 @@ Recut 2026-12-19, as they fit (Notes), 33 in all.
 - [25 to_9: Scheduled runs](issues/25-to-9-scheduled-runs.md) (after 24)
 - [26 The Example projects on 9's layout](issues/26-the-example-projects-on-9.md) (after 25)
 - [27 to_9 accepted on frozen and in-use Projects](issues/27-to-9-accepted.md) (after 26)
-- [28 The old shell deleted, and the raise to 9](issues/28-the-old-shell-gone.md) (after 27)
+- [28 The old shell deleted, and the raise to 9](issues/28-the-old-shell-gone.md) (after 27, 34)
 - [29 The README tutorial and the how-tos](issues/29-the-readme-and-how-tos.md) (after 28)
 - [30 The pages, the change notes and the glossary](issues/30-the-pages-and-notes.md) (after 28)
 - [31 The Copilot files for 9](issues/31-the-copilot-files.md) (after 28)
 - [32 The {functions} placeholder and the evaluations](issues/32-copilot-functions-and-evaluations.md) (after 31)
+- [34 A column carried down the chain, and backfilled](issues/34-a-column-carried-down-and-backfilled.md) (after 09, 12, 18, 22)
 - [33 The usability round, and toolbox-9 into dev](issues/33-the-usability-round-and-the-merge.md) (after 29, 30, 32)
 
 The waves, each ticket's `Blocked by:` deciding: 01; 02; 03, 04 and 20; 05 and 06; 07, 11
-and 18; 08, 12 and 19; 09 and 10; 13, 21 and 22; 14 and 15; 16; 17; 23; 24; 25; 26; 27; 28; 29,
+and 18; 08, 12 and 19; 09 and 10; 13, 21 and 22; 14, 15 and 34; 16; 17; 23; 24; 25; 26; 27; 28; 29,
 30 and 31; 32; 33.
 
 ### Who owns which file
@@ -131,10 +132,10 @@ and 18; 08, 12 and 19; 09 and 10; 13, 21 and 22; 14 and 15; 16; 17; 23; 24; 25; 
 | `sqlglot_composer/core/`, `__init__.py` | 02 |
 | `checks.py`; `tools/export_clean.py` | 01 (the branch), then 03 (the hash list) |
 | `tools/toolbox_registry.py` | 02, then 17, then 28 |
-| The table objects' module | 04, 05, 11, 12 |
-| The Project's module | 06, 07, 08, 09 (`new_scheduled_run`), 22 (the Reference sheet) |
+| The table objects' module | 04, 05, 11, 12, 34 |
+| The Project's module | 06, 07, 08, 09 (`new_scheduled_run`), 22 (the Reference sheet), 34 |
 | `project_templates.py` | 08, 09 (the Scheduled run template), 17 (the onboarding notebook) |
-| `sqlglot_composer/schedule/` | 09 |
+| `sqlglot_composer/schedule/` | 09, 34 |
 | `sqlglot_composer/onboarding/` | 10 (its `__init__.py`, adding), 13, then 14 and 15 (each its own file), 16 |
 | `sqlglot_composer/lineage/`, `html_page.py` | 18, 19 |
 | The builder's generator | 20, 21 |
