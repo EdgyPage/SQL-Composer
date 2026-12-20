@@ -4,6 +4,7 @@ Type: task
 Status: open
 Blocked by: 01, 02, 03, 04, 05
 Size: S
+User-facing: yes
 
 ## Question
 
