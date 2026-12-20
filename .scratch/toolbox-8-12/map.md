@@ -121,10 +121,12 @@ Written 2026-12-19.
 - [05 Copilot changes only what's asked, briefly, and keeps what worked](issues/05-only-what-is-asked.md)
 - [06 The docs](issues/06-the-docs.md)
 - [07 8.12: the Upgrade step and the raise](issues/07-eight-point-twelve.md)
+- [08 A Run value's date, recorded by an earlier write, stops a later one](issues/08-a-date-run-value-stops-a-later-write.md)
+  (added 2026-12-19 from a user's report on 8.10; the 8.12 export waits on it)
 
 01 and 03 block nothing of each other; 02 waits on 01 (both write the convert notebook and
 `project.py`'s convert); 04 and 05 wait on 03 (they need its baseline); 05 waits on 04 (both
-change file 00); 06 on 01, 02, 04 and 05; 07 on all.
+change file 00); 06 on 01, 02, 04 and 05; 07 on all; 08 on 07 (both write `to_8_12`).
 
 ### Who owns which file
 
@@ -137,6 +139,7 @@ change file 00); 06 on 01, 02, 04 and 05; 07 on all.
 | `tools/copilot_sources/00_start_here.txt`, `_always.txt` | 04, then 05 |
 | `docs/` how-tos, `README`, `CHANGES.md`, `CONTEXT.md`, `worked_examples/` | 06 |
 | `sqlglot_composer/version.txt`, `upgrades.py`, `tests/upgrade_from/8.11/` | 07 |
+| `sqlglot_composer/unchecked.py` (`record_run_values`), `running.py`; `upgrades.py`'s `to_8_12` again | 08 |
 
 ## Decisions so far
 
