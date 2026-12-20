@@ -73,9 +73,12 @@ def needs_review(changed_paths: list[str], message: str) -> list[str]:
 
 def new_commits(repo: str | Path) -> list[str]:
     """The commits on this branch that its upstream hasn't got, oldest first, following each
-    merge's first parent; HEAD alone when the branch has no upstream."""
+    merge's first parent; with no upstream, those origin/dev hasn't got (a branch cut from dev,
+    such as toolbox-9, on its first push); HEAD alone when there is neither."""
     if git(repo, "rev-parse", "--abbrev-ref", "@{upstream}"):
         return git(repo, "rev-list", "--reverse", "--first-parent", "@{upstream}..HEAD").split()
+    if git(repo, "rev-parse", "--verify", "--quiet", "refs/remotes/origin/dev"):
+        return git(repo, "rev-list", "--reverse", "--first-parent", "origin/dev..HEAD").split()
     head = git(repo, "rev-parse", "HEAD")
     return [head] if head else []
 

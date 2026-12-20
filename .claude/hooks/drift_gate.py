@@ -1,4 +1,4 @@
-"""PreToolUse hook: no push of dev while a commit it pushes has had no drift review.
+"""PreToolUse hook: no push of dev or toolbox-9 while a commit it pushes has no drift review.
 
 A drift review runs once, when a session's planned work is done, over every commit the push
 would send that touches a watched path: one subagent on Sonnet for all of them, not one a
@@ -41,6 +41,11 @@ SKIP = "DRIFT_REVIEW=skip"
 MOST_NAMED = 40
 # CI's run history, a row for each job of each run, as tools/ci_history.py writes it.
 RUNS_FILE = Path("ci-history") / "runs.csv"
+
+
+# The branches whose pushes the gate reviews: dev, and toolbox-9, where Toolbox 9 is built
+# until it merges into dev (Toolbox 9 build, ticket 01).
+GATED_BRANCHES = ("dev", "toolbox-9")
 
 
 def unreviewed(repo: str | Path, drift_text: str) -> list[str]:
@@ -115,7 +120,7 @@ def main() -> None:
     if not PUSHES.search(command) or SKIP in command:
         return
     repo = git(hook.get("cwd", "."), "rev-parse", "--show-toplevel")
-    if not repo or git(repo, "rev-parse", "--abbrev-ref", "HEAD") != "dev":
+    if not repo or git(repo, "rev-parse", "--abbrev-ref", "HEAD") not in GATED_BRANCHES:
         return
     drift_file = Path(repo) / DRIFT_LIST
     drift_text = drift_file.read_text(encoding="utf-8") if drift_file.exists() else ""

@@ -14,11 +14,13 @@
 # new, and the jobs may only read the repo.
 name: dev
 
+# toolbox-9, where Toolbox 9 is built until it merges into dev, runs the same jobs (Toolbox 9
+# build, ticket 01).
 on:
   push:
-    branches: [dev]
+    branches: [dev, toolbox-9]
   pull_request:
-    branches: [dev]
+    branches: [dev, toolbox-9]
 
 permissions:
   contents: read

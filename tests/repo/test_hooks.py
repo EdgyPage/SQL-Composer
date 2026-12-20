@@ -225,6 +225,24 @@ def test_a_push_whose_commits_are_reviewed_goes_through(tmp_path: Path) -> None:
     assert gate_hook(clone, "git push", folder=clone / "docs") == ""
 
 
+def test_a_first_push_of_toolbox_9_is_reviewed_for_what_dev_hasnt_got(tmp_path: Path) -> None:
+    # Toolbox 9 build, ticket 01: toolbox-9, cut from dev, is gated as dev is; on its first
+    # push, with no upstream, it sends what origin/dev hasn't got.
+    clone = a_clone_on_dev(tmp_path)
+    run(clone, "checkout", "-q", "-b", "toolbox-9")
+    first = commit(clone, "sqlglot_composer/a.py", "a")
+    second = commit(clone, "docs/b.md", "b")
+    said = gate_hook(clone, "git push -u origin toolbox-9")
+    assert f"for commits {first[:7]} {second[:7]}." in said
+
+
+def test_a_push_of_another_branch_is_not_gated(tmp_path: Path) -> None:
+    clone = a_clone_on_dev(tmp_path)
+    run(clone, "checkout", "-q", "-b", "work")
+    commit(clone, "sqlglot_composer/a.py", "a")
+    assert gate_hook(clone, "git push -u origin work") == ""
+
+
 def test_a_merge_is_reviewed_for_what_it_brings_in(tmp_path: Path) -> None:
     clone = a_clone_on_dev(tmp_path)
     run(clone, "checkout", "-q", "-b", "work")

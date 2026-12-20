@@ -12,6 +12,17 @@ Create and read files under `.scratch/` instead.
 - Triage state is a `Status:` line near the top of each issue file (see `triage-labels.md`)
 - Comments append to the bottom of the file under a `## Comments` heading
 
+## A long-running branch: toolbox-9
+
+Toolbox 9 is built on `toolbox-9`, cut from dev once 8.13 merged (`.scratch/toolbox-9-build/`,
+ticket 01), so dev can still ship 8.x; it merges into dev only at that map's last ticket. CI
+runs on its pushes as on dev's, and the drift gate reviews them as dev's. The export refuses
+from it, as from any branch but dev. Its tickets are still kept on dev, in `.scratch/`.
+
+An 8.x fix made on dev is merged forward: on `toolbox-9`, `git merge dev`, resolving any
+conflict toward 9's layout, then the whole suite. Never merge `toolbox-9` into dev before its
+last ticket.
+
 ## A ticket's sections
 
 From Build and CI on (`.scratch/build-and-ci/map.md`, Q7), a ticket's sections come in this

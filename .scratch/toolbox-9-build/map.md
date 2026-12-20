@@ -5,7 +5,7 @@ Label: wayfinder:map
 The build of the Toolbox 9 spec, [spec.md](spec.md), charted by the planning map
 (`.scratch/toolbox-9/map.md`), whose eleven resolved tickets hold every decision. Built by the
 phased build (`.claude/workflows/phased-build.js`), each ticket fresh in its own worktree, on
-the branch `toolbox-9` (ticket 01), never on dev until ticket 13.
+the branch `toolbox-9` (ticket 01), never on dev until ticket 33.
 
 ## For you, in short
 
@@ -22,14 +22,14 @@ the branch `toolbox-9` (ticket 01), never on dev until ticket 13.
 - Read the spec, then the planning map's ticket each of yours names, before any ticket.
 - 8.13 (`.scratch/toolbox-8-13/map.md`) is built and merged into dev first; ticket 01 cuts
   `toolbox-9` from dev after it. Any 8.x fix on dev is merged forward into `toolbox-9`.
-- **The old shell stays beside the new one** until ticket 10, so each ticket leaves the whole
-  suite green; new modules may carry a working name (`project_9.py`) that 10 renames.
+- **The old shell stays beside the new one** until ticket 28, so each ticket leaves the whole
+  suite green; new modules may carry a working name (`project_9.py`) that 28 renames.
 - **The engine is moved, never changed** (ticket 02): a test of it that must change says the
   move changed behaviour; stop and ask.
 - The user's logic code (`statement`, `FROM`, `SELECT`, `AS`, conditions, joins, windows) is
   unchanged in 9: a rule of the build (planning 08 Q2).
 - No Upgrade step moves, renames or takes out a file in `scheduled_runs/<name>/`.
-- The raise to 9 is the user's word, asked in ticket 10 before `version.txt` changes.
+- The raise to 9 is the user's word, asked in ticket 28 before `version.txt` changes.
 - **"Converts nicely"** (the user, 2026-12-19, "all else as you said"): `to_9`'s acceptance
   tests, on the frozen Example projects and on the in-use 8.10 Project
   (`tests/in_use/8.10/`, built by 8.13's ticket 05, shaped like the user's: a handful of
@@ -151,6 +151,8 @@ Tickets that share a file wait on each other through `Blocked by:`; a wave's tic
 ## Decisions so far
 
 (each ticket's pointer, as it resolves)
+
+- 01: `toolbox-9` cut from dev; CI and the drift gate cover it; the merge-forward rule in `docs/agents/issue-tracker.md`.
 
 ## Out of scope
 
