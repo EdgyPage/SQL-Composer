@@ -40,7 +40,7 @@ from typing import TYPE_CHECKING
 
 from . import decisions, kinds
 from .clauses import Statement
-from .conditions import run_as_of, today
+from .conditions import as_of, today
 from .converting import day_on_column, day_written
 from .describe import printed_answer
 from .project_files import REFERENCE, table_stem
@@ -568,7 +568,7 @@ def _writes_as_of(run: SeedRun, day: datetime.date
     out as of that day too; a Python step, which sends nothing, passed over."""
     from . import project  # project.py imports this file
 
-    with run_as_of(day):
+    with as_of(day):
         logic = project.load(run.name)
         return [write for write in project.writes_of(run.name, logic, run.action)
                 if kinds.kind(write) != kinds.PYTHON]

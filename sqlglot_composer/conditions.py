@@ -8,6 +8,7 @@ is no `not_(...)`. Values are escaped by the Toolbox, so any string is safe to p
 from __future__ import annotations
 
 import datetime
+import zoneinfo
 from collections.abc import Iterator
 from contextlib import contextmanager
 from typing import NoReturn
@@ -17,6 +18,7 @@ from .refusals import (
     is_count,
     refuse,
 )
+from .run_values import as_day
 from .tables import (
     Column,
     check_compare_is_safe,
@@ -41,7 +43,8 @@ def today(utc_offset_hours: float = 0) -> datetime.date:
     for India's: the offset stays as given all year, as no zone's name is read. It is the
     usual start of a Run value's function, which works out a day each time a table is
     written, such as today(utc_offset_hours=-6) - datetime.timedelta(days=1) for yesterday
-    where the warehouse is.
+    where the warehouse is. today_in gives the day on a named zone's clock instead, right
+    across each change of clocks. Inside as_of, it gives as_of's day.
     """
     if isinstance(utc_offset_hours, bool) or not isinstance(utc_offset_hours, (int, float)) \
             or not -24 < utc_offset_hours < 24:
@@ -56,20 +59,84 @@ def today(utc_offset_hours: float = 0) -> datetime.date:
     return (utc_now() + datetime.timedelta(hours=utc_offset_hours)).date()
 
 
-# While a Seed runs a History table's write as of a past day (Toolbox 8.10), that day, which
-# today() gives whatever its offset: only the run's today changes, never the logic.
+def today_in(zone: str) -> datetime.date:
+    """Today's date on a named zone's clock, such as "America/Chicago".
+
+    >>> today_in("Pacific/Kiritimati") >= today_in("America/Chicago")
+    True
+
+    The zone is read from Python's zoneinfo, with the tzdata package the Toolbox's
+    requirements install, so the day is right across each change of clocks, where
+    today(utc_offset_hours=-6) keeps one offset all year.
+    It is the usual end of a catch-up loop's days, and the start of a Run value's function,
+    such as today_in("America/Chicago") - datetime.timedelta(days=1) for yesterday there.
+    Inside as_of, it gives as_of's day.
+
+    It refuses a zone it doesn't know, naming it.
+    """
+    try:
+        clock = zoneinfo.ZoneInfo(zone)
+    except (zoneinfo.ZoneInfoNotFoundError, ValueError, TypeError):
+        refuse(
+            what=f"today_in was given {zone!r}, which isn't a zone's name.",
+            why="It reads today on that zone's clock, by its name in the tz database.",
+            fix="Give a zone's name, such as \"America/Chicago\" or \"Europe/London\".",
+            error=ValueError,
+        )
+    if _DAYS_RUN_AS_OF:
+        return _DAYS_RUN_AS_OF[-1]
+    return utc_now().astimezone(clock).date()
+
+
+def days_between(first_day: datetime.date | int | str,
+                 last_day: datetime.date | int | str) -> list[datetime.date]:
+    """Each day from first_day to last_day, both included, as datetime.dates.
+
+    >>> days_between("2026-09-23", 20260925)
+    [datetime.date(2026, 9, 23), datetime.date(2026, 9, 24), datetime.date(2026, 9, 25)]
+
+    Each day is read by as_day, so it may be a date, digits or text. The list is empty when
+    first_day is after last_day. A catch-up loop, a for loop over days such as those a
+    Scheduled run missed, runs its writes once for each of them:
+
+        from sqlglot_composer import as_of, days_between, earliest_partition, today_in
+        from references.ops__job_runs import job_runs
+        from warehouse import query
+
+        first = earliest_partition(job_runs.dt, query)
+        for day in days_between(first, today_in("America/Chicago")):
+            with as_of(day):
+                ...  # each write here runs as of day
+    """
+    first, last = as_day(first_day), as_day(last_day)
+    return [first + datetime.timedelta(days=step) for step in range((last - first).days + 1)]
+
+
+# While as_of runs, its day, which today() and today_in() give whatever their offset or zone:
+# only the run's today changes, never the logic. A Seed runs a History table's write as of
+# each past day this way (Toolbox 8.10).
 _DAYS_RUN_AS_OF: list[datetime.date] = []
 
 
 @contextmanager
-def run_as_of(day: datetime.date) -> Iterator[None]:
-    """While the block runs, today() gives `day`, as when a Seed runs a write as of that day:
-    a Run value's function that starts from today(), and last_n_days, count from it."""
-    _DAYS_RUN_AS_OF.append(day)
+def as_of(day: datetime.date | int | str) -> Iterator[None]:
+    """Used as `with as_of(day):`, today() and today_in() give day inside the block.
+
+    >>> with as_of("2026-09-01"):
+    ...     today()
+    datetime.date(2026, 9, 1)
+
+    The day is read by as_day. Each Run value's function that starts from today() or
+    today_in() counts from that day, and so does last_n_days. A Seed runs a write as of a past
+    day this way, and a catch-up loop runs each of its days so. An as_of inside another gives
+    its own day until it ends.
+    """
+    _DAYS_RUN_AS_OF.append(as_day(day))
     try:
         yield
     finally:
         _DAYS_RUN_AS_OF.pop()
+
 
 
 def utc_now() -> datetime.datetime:
