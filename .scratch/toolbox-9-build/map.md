@@ -164,6 +164,9 @@ Tickets that share a file wait on each other through `Blocked by:`; a wave's tic
 - 02: the engine's 19 modules in `sqlglot_composer/core/`, unchanged (e397f7a2).
 - 03: the folder check and the export's hash list walk every subfolder (6d9b291a).
 - 04: `tables_9.py`'s `SavedTable`, a table one imported file; ADR 0018 (cd200cd3).
+- 05: a table's methods, `hive()`, `preview()`, `rows()`, `write()`, `lineage()`, `export()` (f88fae77).
+- 06: `project_9.Project`, its tables by Database folder and its Decision lines; `Project.table` imports a table's file, the offline policy entry the user OK'd (85db10c0).
+- 20: the builder page, `builder_page.py`, offline, saving a Formula workbook; ADR 0019 (b99b06dc).
 
 ## Out of scope
 
