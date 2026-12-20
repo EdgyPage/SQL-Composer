@@ -11,7 +11,8 @@ rest, and the Statement is never sent. While project.build_run builds a Schedule
 Run value its run_values= names, by its function's name, gives that value instead, its
 function not called.
 
-today, latest_partition and hive_date help write such a function.
+today, today_in, latest_partition, earliest_partition, as_day and hive_date help write such a
+function.
 """
 
 from __future__ import annotations
@@ -26,7 +27,7 @@ from typing import NamedTuple, NoReturn
 from .describe import printed_answer
 from .refusals import callers_frame, refuse, warn_run_value_failed
 from .script_tags import SCRIPT_TAG, check_tag_value, tag_name, tags_in
-from .shared import escaped_literal, in_words, singular_or_plural, with_article
+from .shared import day_written, escaped_literal, in_words, singular_or_plural, with_article
 from .tables import Column, Table, literal, python_text
 from .trees import Node
 from .writing import hive_text, tag_value_problem
@@ -762,7 +763,36 @@ def latest_partition(column: Column,
     It refuses a column that isn't one of its table's partition columns, before anything is
     sent, and a table that holds no Partition yet.
     """
-    call = f"latest_partition({python_text(column)}, ...)"
+    return _partition_value(f"latest_partition({python_text(column)}, ...)", column, query, max)
+
+
+def earliest_partition(column: Column, query: Callable[[str], object] | None = None
+                       ) -> datetime.date | int | str:
+    """The oldest value of a partition column, from the warehouse's SHOW PARTITIONS.
+
+    >>> earliest_partition(job_runs.dt, query)
+    datetime.date(2026, 9, 23)
+
+    It reads SHOW PARTITIONS as latest_partition does, and gives the oldest value in place of
+    the newest: the earliest date as a datetime.date, the smallest number when every value is
+    digits alone, otherwise the value whose text sorts first. __HIVE_DEFAULT_PARTITION__
+    is passed over. It is where a catch-up loop's days usually start:
+
+        days = days_between(earliest_partition(job_runs.dt, query), today_in("America/Chicago"))
+
+    It refuses what latest_partition refuses: a column that isn't one of its table's partition
+    columns, and a table that holds no Partition yet.
+    """
+    call = f"earliest_partition({python_text(column)}, ...)"
+    return _partition_value(call, column, query, min)
+
+
+def _partition_value(call: str, column: Column, query: Callable[[str], object] | None,
+                     pick: Callable[..., object]) -> datetime.date | int | str:
+    """The value `pick`, max or min, chooses from those SHOW PARTITIONS lists for a partition
+    column, passing over __HIVE_DEFAULT_PARTITION__, for latest_partition or
+    earliest_partition, which `call` names; values of mixed kinds are compared as text. Refused
+    for a column that isn't a partition column and for a table that holds no Partition yet."""
     table = column._table if isinstance(column, Column) else None
     if table is None or column._name not in table._partitioned_by:
         _refuse_not_a_partition_column(call, column, table)
@@ -777,13 +807,69 @@ def latest_partition(column: Column,
     if not values:
         refuse(
             what=f"{call}: {table._name} holds no Partition yet.",
-            why="SHOW PARTITIONS listed none, so there is no newest one to give.",
+            why="SHOW PARTITIONS listed none, so there is no "
+            f"{'newest' if pick is max else 'oldest'} one to give.",
             fix=f"Write {table._name} first, or give the Run value a day of its own.",
             error=ValueError,
         )
     if len({type(value) for value in values}) > 1:
-        return max(str(value) for value in values)
-    return max(values)
+        return pick(str(value) for value in values)
+    return pick(values)
+
+
+def as_day(value: datetime.date | int | str) -> datetime.date:
+    """The day a value gives, as a datetime.date.
+
+    >>> as_day("20260924")
+    datetime.date(2026, 9, 24)
+    >>> as_day("2026-09-24 06:30:00")
+    datetime.date(2026, 9, 24)
+
+    It reads a datetime.date, a datetime.datetime (its date, its time dropped), digits such as
+    20260924 or "20260924", and text such as "2026-09-24", which may end, after a space or a
+    T, in a time such as 00:00:00. That covers what latest_partition and earliest_partition
+    give for a day, and a day a scheduler passes to a notebook, such as
+    "2026-09-24T06:30:00". days_between and as_of read their days with it.
+
+    It refuses anything else, naming the value and the forms it reads.
+    """
+    if isinstance(value, datetime.datetime):
+        return value.date()
+    if isinstance(value, datetime.date):
+        return value
+    day = _day_in(value)
+    if day is None:
+        refuse(
+            what=f"as_day({value!r}) can't read {value!r} as a day.",
+            why="It reads a datetime.date, a datetime.datetime, digits such as 20260924 or "
+            "\"20260924\", and text such as \"2026-09-24\" or \"2026-09-24 00:00:00\", each "
+            "a real day.",
+            fix="Give the day in one of those forms, such as \"2026-09-24\".",
+            error=ValueError,
+        )
+    return day
+
+
+def _day_in(value: object) -> datetime.date | None:
+    """The day digits or text give, for as_day: text split at its first space or T, the day
+    before it and any time after it; None for anything that isn't a day."""
+    if isinstance(value, int) and not isinstance(value, bool):
+        return day_written(str(value))
+    if not isinstance(value, str):
+        return None
+    day_part, _, time_part = value.strip().replace("T", " ", 1).partition(" ")
+    if time_part and not _is_time(time_part):
+        return None
+    return day_written(day_part)
+
+
+def _is_time(text: str) -> bool:
+    """Whether text is a time of day, such as 06:30:00."""
+    try:
+        datetime.time.fromisoformat(text)
+    except ValueError:
+        return False
+    return True
 
 
 def _refuse_not_a_partition_column(call: str, column: object, table: Table | None) -> None:

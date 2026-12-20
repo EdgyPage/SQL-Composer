@@ -147,7 +147,9 @@ PROJECT_NAMES = ["start", "new_table", "remove_table", "new_block", "remove_bloc
                  # once before its first write (listed here by ticket 06).
                  "seed_tables",
                  # Toolbox 8.11, ticket 04: a Saved table renamed, its files then its ALTER.
-                 "rename_table"]
+                 "rename_table",
+                 # Toolbox 8.13, ticket 01: the day helpers
+                 "earliest_partition", "as_day", "today_in", "days_between", "as_of"]
 
 
 FOLDER = ROOT / toolbox_registry.FOLDER
@@ -164,8 +166,8 @@ def test_the_folder_holds_exactly_its_files() -> None:
 
 
 def test_the_public_names_are_the_decided_ones() -> None:
-    assert len(PUBLIC_NAMES) == 118
-    assert len(set(PUBLIC_NAMES)) == 118
+    assert len(PUBLIC_NAMES) == 123
+    assert len(set(PUBLIC_NAMES)) == 123
     assert sorted(sqlglot_composer.__all__) == sorted(PUBLIC_NAMES)
     for name in sqlglot_composer.__all__:
         assert hasattr(sqlglot_composer, name), name

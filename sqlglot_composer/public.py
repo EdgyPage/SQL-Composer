@@ -66,7 +66,10 @@ from .conditions import (
     more_than,
     not_equals,
     starts_with,
+    as_of,
+    days_between,
     today,
+    today_in,
 )
 from .lineage import export_lineage
 from .project import database_settings
@@ -106,7 +109,15 @@ from .unchecked import (
     unchecked_derived,
     unchecked_hive,
 )
-from .run_values import hive_date, hivevar, latest_partition, run_value, tag_text
+from .run_values import (
+    as_day,
+    earliest_partition,
+    hive_date,
+    hivevar,
+    latest_partition,
+    run_value,
+    tag_text,
+)
 from .script_tags import script_tag
 from .upkeep import compute_statistics, explain, repair_partitions
 from .windows import (
@@ -180,6 +191,7 @@ __all__ = [
     "between",
     "last_n_days",
     "today",
+    "today_in",
     "is_in",
     "is_not_in",
     "contains",
@@ -245,6 +257,10 @@ __all__ = [
     "hive_date",
     "hivevar",
     "latest_partition",
+    "earliest_partition",
+    "as_day",
+    "days_between",
+    "as_of",
     "run_value",
     "tag_text",
     # project.py
