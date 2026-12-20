@@ -2,7 +2,7 @@
 
 Type: task
 Status: open
-Blocked by: 02
+Blocked by: 02, 04
 Size: L
 
 ## Question
@@ -24,6 +24,7 @@ Planning 02, 05, 09; spec stories 28 to 39, 41, 42; the spec, `.scratch/toolbox-
 
 - `tools/ or sqlglot_composer/` (the generator, as settled)
 - `docs/adr/0019-*`
+- `tools/toolbox_registry.py`: the generator's line, if it is in `sqlglot_composer/`.
 - tests
 
 ## Comments

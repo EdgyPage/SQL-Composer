@@ -111,7 +111,7 @@ Recut 2026-12-19, as they fit (Notes), 33 in all; 34 added 2026-12-20 at the use
 - [17 The onboarding notebook](issues/17-the-onboarding-notebook.md) (after 10, 15, 16)
 - [18 Lineage on 9's layout](issues/18-lineage-on-9.md) (after 05, 06)
 - [19 A table drawn as shapes](issues/19-a-table-drawn.md) (after 18)
-- [20 The builder page](issues/20-the-builder-page.md) (after 02)
+- [20 The builder page](issues/20-the-builder-page.md) (after 02, 04)
 - [21 The builder opens workbooks and drawings](issues/21-the-builder-opens.md) (after 19, 20, 08)
 - [22 The Reference sheet, Hivevars and Python steps on 9](issues/22-the-rest-kept.md) (after 09)
 - [23 to_9: each table into its file](issues/23-to-9-tables.md) (after 07, 08, 09, 12, 17, 21, 22)
@@ -127,7 +127,7 @@ Recut 2026-12-19, as they fit (Notes), 33 in all; 34 added 2026-12-20 at the use
 - [34 A column carried down the chain, and backfilled](issues/34-a-column-carried-down-and-backfilled.md) (after 09, 12, 18, 22)
 - [33 The usability round, and toolbox-9 into dev](issues/33-the-usability-round-and-the-merge.md) (after 29, 30, 32)
 
-The waves, each ticket's `Blocked by:` deciding: 01; 02; 03, 04 and 20; 05 and 06; 07, 11
+The waves, each ticket's `Blocked by:` deciding: 01; 02; 03 and 04; 05, 06 and 20; 07, 11
 and 18; 08, 12 and 19; 09 and 10; 13, 21 and 22; 14, 15 and 34; 16; 17; 23; 24; 25; 26; 27; 28; 29,
 30 and 31; 32; 33.
 
@@ -138,7 +138,7 @@ and 18; 08, 12 and 19; 09 and 10; 13, 21 and 22; 14, 15 and 34; 16; 17; 23; 24; 
 | `.github/workflows/dev.yml`, `.claude/hooks/drift_gate.py` | 01 |
 | `sqlglot_composer/core/`, `__init__.py` | 02 |
 | `checks.py`; `tools/export_clean.py` | 01 (the branch), then 03 (the hash list) |
-| `tools/toolbox_registry.py` | 02, then 17, then 28 |
+| `tools/toolbox_registry.py` | 02, 04, 20, then 17, then 28 |
 | The table objects' module | 04, 05, 11, 12, 34 |
 | The Project's module | 06, 07, 08, 09 (`new_scheduled_run`), 22 (the Reference sheet), 34 |
 | `project_templates.py` | 08, 09 (the Scheduled run template), 17 (the onboarding notebook) |

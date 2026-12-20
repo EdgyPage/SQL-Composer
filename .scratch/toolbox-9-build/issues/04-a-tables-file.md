@@ -24,6 +24,7 @@ B1, B8; planning 04; the spec, `.scratch/toolbox-9-build/spec.md`.
 
 - the table objects' new module
 - `docs/adr/0018-*`
+- `tools/toolbox_registry.py`: the new module's line (what it may import).
 - tests (new)
 
 ## Comments
