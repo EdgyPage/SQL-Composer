@@ -97,6 +97,8 @@ PUBLIC_NAMES = [
     "database_settings",
     # Toolbox 8.7, ticket 09: a Script tag answered with a Hivevar, filled in at run time.
     "hivevar",
+    # Toolbox 8.13, ticket 01: the day helpers a catch-up loop's days are written with.
+    "earliest_partition", "as_day", "today_in", "days_between", "as_of",
 ]
 # The admin module's names, `from sqlglot_composer import admin`, as decided in Toolbox 5.0's
 # ticket 04: drop_table moved here from the names above. Toolbox 7.0, ticket 03: tables have no
@@ -147,9 +149,7 @@ PROJECT_NAMES = ["start", "new_table", "remove_table", "new_block", "remove_bloc
                  # once before its first write (listed here by ticket 06).
                  "seed_tables",
                  # Toolbox 8.11, ticket 04: a Saved table renamed, its files then its ALTER.
-                 "rename_table",
-                 # Toolbox 8.13, ticket 01: the day helpers
-                 "earliest_partition", "as_day", "today_in", "days_between", "as_of"]
+                 "rename_table"]
 
 
 FOLDER = ROOT / toolbox_registry.FOLDER

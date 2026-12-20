@@ -763,7 +763,8 @@ def latest_partition(column: Column,
     It refuses a column that isn't one of its table's partition columns, before anything is
     sent, and a table that holds no Partition yet.
     """
-    return _partition_value(f"latest_partition({python_text(column)}, ...)", column, query, max)
+    call = f"latest_partition({python_text(column)}, ...)"
+    return _newest_or_oldest_partition(call, column, query, max)
 
 
 def earliest_partition(column: Column, query: Callable[[str], object] | None = None
@@ -784,11 +785,12 @@ def earliest_partition(column: Column, query: Callable[[str], object] | None = N
     columns, and a table that holds no Partition yet.
     """
     call = f"earliest_partition({python_text(column)}, ...)"
-    return _partition_value(call, column, query, min)
+    return _newest_or_oldest_partition(call, column, query, min)
 
 
-def _partition_value(call: str, column: Column, query: Callable[[str], object] | None,
-                     pick: Callable[..., object]) -> datetime.date | int | str:
+def _newest_or_oldest_partition(call: str, column: Column,
+                                query: Callable[[str], object] | None,
+                                pick: Callable[..., object]) -> datetime.date | int | str:
     """The value `pick`, max or min, chooses from those SHOW PARTITIONS lists for a partition
     column, passing over __HIVE_DEFAULT_PARTITION__, for latest_partition or
     earliest_partition, which `call` names; values of mixed kinds are compared as text. Refused

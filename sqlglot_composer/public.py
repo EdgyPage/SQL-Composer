@@ -192,6 +192,8 @@ __all__ = [
     "last_n_days",
     "today",
     "today_in",
+    "days_between",
+    "as_of",
     "is_in",
     "is_not_in",
     "contains",
@@ -259,8 +261,6 @@ __all__ = [
     "latest_partition",
     "earliest_partition",
     "as_day",
-    "days_between",
-    "as_of",
     "run_value",
     "tag_text",
     # project.py
