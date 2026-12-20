@@ -236,7 +236,7 @@ def test_every_refusal_is_built_in_refusals_py() -> None:
     This reads the source, as no call can show that a file never builds a message; the table
     above shows the four parts of each misuse, and test_refusals.py those of each Guard."""
     folder = Path(__file__).parent.parent / "sqlglot_composer"
-    for path in folder.glob("*.py"):
+    for path in folder.rglob("*.py"):
         if path.name in ("refusals.py", "__init__.py", "engine.py", "writing.py"):
             continue
         calls = [node.func.id for node in ast.walk(ast.parse(path.read_text(encoding="utf-8")))
@@ -246,8 +246,8 @@ def test_every_refusal_is_built_in_refusals_py() -> None:
 
 def test_every_raise_in_refusals_py_has_four_parts() -> None:
     """Each refusal refusals.py raises is built by four_part_message, as the Warning is."""
-    tree = ast.parse((Path(__file__).parent.parent / "sqlglot_composer" / "refusals.py")
-                     .read_text(encoding="utf-8"))
+    refusals = Path(__file__).parent.parent / "sqlglot_composer" / "core" / "refusals.py"
+    tree = ast.parse(refusals.read_text(encoding="utf-8"))
     for node in ast.walk(tree):
         if isinstance(node, ast.Raise) and isinstance(node.exc, ast.Call):
             built = node.exc.args[0] if node.exc.args else None

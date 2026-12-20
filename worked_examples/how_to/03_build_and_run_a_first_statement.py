@@ -395,7 +395,7 @@ Partition the table holds. The Toolbox refuses it as you build it, before anythi
 ... )
 Traceback (most recent call last):
 ...
-sqlglot_composer.refusals.LoadRefused:
+sqlglot_composer.core.refusals.LoadRefused:
   What happened:  FROM(job_runs) reads ops.job_runs, but filters none of its partition columns:
                   dt.
 ...
@@ -430,7 +430,7 @@ check that refuses a Statement that would give a wrong result:
 >>> equals(job_runs.status, None)
 Traceback (most recent call last):
 ...
-sqlglot_composer.refusals.GuardRefused:
+sqlglot_composer.core.refusals.GuardRefused:
   What happened:  equals(job_runs.status, None) compares with None.
 ...
 

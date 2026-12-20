@@ -80,13 +80,13 @@ TOOLBOX_VERSION = _VERSION_FILE.version
 
 # engine.py checks that sqlglot is installed. It is imported only once the folder is known to
 # be whole, and before writing.py, which needs sqlglot.
-from . import engine  # noqa: E402
+from .core import engine  # noqa: E402
 
 engine.check_installed()
 
 VERSION = checks.version_text(_PRODUCT, _VERSION_FILE)
 
-from . import writing  # noqa: E402, F401
+from .core import writing  # noqa: E402, F401
 from .public import *  # noqa: E402, F403
 from .public import __all__ as _PUBLIC_NAMES  # noqa: E402
 

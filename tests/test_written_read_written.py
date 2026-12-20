@@ -25,7 +25,7 @@ from conftest import forget_the_projects_modules, toolbox_module, tree_state
 
 import example_database
 from sqlglot_composer import Table, project, set_admin_log, to_hive
-from sqlglot_composer.describe import StandIn
+from sqlglot_composer.core.describe import StandIn
 
 DEV = "mart_dev"
 STAGING = "mart_dev.owner_staging_ops_reports"

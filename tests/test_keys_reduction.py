@@ -30,9 +30,9 @@ from sqlglot_composer import (
     equals,
     statement,
 )
-from sqlglot_composer.clauses import Clause
+from sqlglot_composer.core.clauses import Clause
 from example_database import job_owners, job_runs, jobs, run_alerts
-from sqlglot_composer.keys import statement_keys
+from sqlglot_composer.core.keys import statement_keys
 
 DAY = "2026-09-24"
 

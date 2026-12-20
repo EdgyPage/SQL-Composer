@@ -45,7 +45,8 @@ def import_copy(tmp_path: Path, change: Callable[..., None] | None = None,
 
 def exported(copy: Path) -> None:
     """Write the copy's version.txt as the export does, listing each of its files' hashes."""
-    hashes = {path.name: checks.git_hash(path.read_bytes()) for path in copy.iterdir()
+    hashes = {path.relative_to(copy).as_posix(): checks.git_hash(path.read_bytes())
+              for path in copy.rglob("*")
               if path.is_file() and path.name != VERSION_FILE}
     (copy / VERSION_FILE).write_text(
         export_clean.version_file_text(PRODUCT, VERSION, WHEN, "0" * 40, hashes),
@@ -63,7 +64,7 @@ def test_an_exported_copy_imports(tmp_path: Path) -> None:
 def test_the_version_is_written_in_one_place() -> None:
     """No file of the folder but version.txt names the version (ADR 0013)."""
     assert (TOOLBOX / VERSION_FILE).read_text(encoding="utf-8") == f"{PRODUCT} {VERSION}\n"
-    for path in sorted(TOOLBOX.glob("*.py")):
+    for path in sorted(TOOLBOX.rglob("*.py")):
         assert not re.search(r'^TOOLBOX_VERSION = "', path.read_text(encoding="utf-8"),
                              re.MULTILINE), path.name
 
@@ -89,10 +90,10 @@ def test_a_missing_refusals_file_still_says_what_is_missing(tmp_path: Path) -> N
     refusals.py."""
     def missing(copy: Path) -> None:
         exported(copy)
-        (copy / "refusals.py").unlink()
+        (copy / "core" / "refusals.py").unlink()
 
     assert import_copy(tmp_path, missing).endswith(import_stop(
-        what=f"refusals.py is missing from the {FOLDER} folder.",
+        what=f"core/refusals.py is missing from the {FOLDER} folder.",
         why=f"Every file of {PRODUCT} {VERSION} is needed: a missing .py file would make a "
         "part of it fail later, far from the cause.",
         fix=f"Delete the {FOLDER} folder, then copy the whole folder in again from the "
@@ -163,7 +164,7 @@ def edited(*names: str) -> Callable[[Path], None]:
     return change
 
 
-@pytest.mark.parametrize("odd", ["writing.py", "tables.py", "clauses.py"])
+@pytest.mark.parametrize("odd", ["core/writing.py", "core/tables.py", "core/clauses.py"])
 def test_a_file_that_differs_from_the_download_only_warns(tmp_path: Path, odd: str) -> None:
     printed = import_copy(tmp_path, edited(odd))
     assert "Traceback" not in printed
@@ -177,15 +178,15 @@ def test_a_file_that_differs_from_the_download_only_warns(tmp_path: Path, odd: s
 
 
 def test_every_file_that_differs_is_named_in_one_warning(tmp_path: Path) -> None:
-    printed = import_copy(tmp_path, edited("writing.py", "engine.py"))
+    printed = import_copy(tmp_path, edited("core/writing.py", "core/engine.py"))
     assert printed.count("What happened:") == 1
-    assert "What happened:  engine.py, writing.py differ from the" in printed
+    assert "What happened:  core/engine.py, core/writing.py differ from the" in printed
 
 
 def test_a_copy_saved_with_windows_line_endings_matches(tmp_path: Path) -> None:
     def windows(copy: Path) -> None:
         exported(copy)
-        path = copy / "writing.py"
+        path = copy / "core" / "writing.py"
         path.write_bytes(path.read_bytes().replace(b"\r\n", b"\n").replace(b"\n", b"\r\n"))
 
     assert import_copy(tmp_path, windows) == ""

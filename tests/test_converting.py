@@ -259,7 +259,8 @@ def test_array_sort_becomes_sort_array_as_sqlglot_writes_it(name: str) -> None:
 def test_only_the_engine_asks_which_array_sort_sqlglot_has() -> None:
     # Toolbox 8.10, ticket 01: sqlglot 30.24.0 removed SortArray; engine.py answers which
     # shape this sqlglot has, by what it holds, and every other file asks it.
-    naming = sorted(path.name for path in toolbox_folder().glob("*.py")
+    naming = sorted(path.name for pattern in ("*.py", "core/*.py")
+                    for path in toolbox_folder().glob(pattern)
                     if "SortArray" in path.read_text(encoding="utf-8"))
     assert naming == ["engine.py"]
 

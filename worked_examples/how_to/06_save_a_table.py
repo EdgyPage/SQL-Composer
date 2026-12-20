@@ -886,7 +886,7 @@ With `partition={"dt": ...}`, the day comes from `partition=`, so a write that a
 ... )
 Traceback (most recent call last):
 ...
-sqlglot_composer.refusals.GuardRefused:
+sqlglot_composer.core.refusals.GuardRefused:
   What happened:  INSERT_OVERWRITE(alerts_per_severity): it also selects dt.
 ...
 
@@ -908,7 +908,7 @@ check that refuses a Statement that would give a wrong result:
 ... )
 Traceback (most recent call last):
 ...
-sqlglot_composer.refusals.GuardRefused:
+sqlglot_composer.core.refusals.GuardRefused:
   What happened:  SELECT has run_alerts.dt, which GROUP_BY leaves out.
 ...
 

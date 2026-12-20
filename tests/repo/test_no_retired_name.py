@@ -24,7 +24,7 @@ READ = [ROOT / "docs" / "clean-branch-readme.md", ROOT / "CONTEXT.md",
         *sorted((ROOT / "copilot").glob("*.txt")),
         *sorted((ROOT / "example_projects").rglob("*.md")),
         *sorted((ROOT / "example_projects").rglob("*.ipynb")),
-        *[path for path in sorted((ROOT / "sqlglot_composer").glob("*.py"))
+        *[path for path in sorted((ROOT / "sqlglot_composer").rglob("*.py"))
           if path.name != "upgrades.py"],
         *sorted((ROOT / "docs" / "main").glob("*.html"))]
 RETIRED = [

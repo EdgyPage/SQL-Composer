@@ -101,8 +101,8 @@ from dataclasses import dataclass
 
 from sqlglot import exp
 
-from .lean_hive import lean_ctes
-from .shared import in_words, singular_or_plural
+from .core.lean_hive import lean_ctes
+from .core.shared import in_words, singular_or_plural
 from .workbook_formula_reader import (
     Call,
     Constant,
@@ -160,7 +160,7 @@ from .workbook_reader import (
     is_formula,
     piece_name,
 )
-from .writing import sql_text
+from .core.writing import sql_text
 
 # Excel's default name for a pivot (PN2).
 DEFAULT_NAME = re.compile(r"PivotTable\d*")

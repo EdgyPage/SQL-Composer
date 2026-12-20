@@ -20,7 +20,7 @@ import warnings
 from typing import NamedTuple, NoReturn
 
 from . import _four_part_message, _stop
-from .shared import singular_or_plural
+from .core.shared import singular_or_plural
 
 _PYTHON_NEEDED = (3, 11)
 
@@ -122,10 +122,7 @@ def check_folder(here: str, product: str, version_file: VersionFile, importing: 
     if version_file.hashes is None:
         return
     on_disk = os.path.basename(here)
-    present = sorted(
-        name for name in os.listdir(here)
-        if name != "__pycache__" and not name.startswith(".")
-    )
+    present = _file_paths_in(here)
     files = sorted([*version_file.hashes, VERSION_FILE])
     extra = [name for name in present if name not in files]
     if extra:
@@ -135,11 +132,30 @@ def check_folder(here: str, product: str, version_file: VersionFile, importing: 
         _stop_for_missing_files(missing, on_disk, product, version_file.version, importing)
     changed = []
     for name, listed in version_file.hashes.items():
-        with open(os.path.join(here, name), "rb") as file:
+        with open(os.path.join(here, *name.split("/")), "rb") as file:
             if git_hash(file.read()) != listed:
                 changed.append(name)
     if changed:
         _warn_of_changed_files(changed, on_disk, product, version_file.version, importing)
+
+
+def _file_paths_in(here: str) -> list[str]:
+    """Each file in the folder, by its path in it, such as "public.py" or "core/writing.py":
+    its own files, and those of each subfolder, the engine's core/ among them."""
+    paths = []
+    for name in _entries_in(here):
+        inner = os.path.join(here, name)
+        if os.path.isdir(inner):
+            paths += [f"{name}/{file}" for file in _entries_in(inner)]
+        else:
+            paths.append(name)
+    return sorted(paths)
+
+
+def _entries_in(folder: str) -> list[str]:
+    """The names in `folder`, but for Python's __pycache__ and hidden names such as ".git"."""
+    return [name for name in os.listdir(folder)
+            if name != "__pycache__" and not name.startswith(".")]
 
 
 def _stop_for_extra_files(extra: list[str], on_disk: str, product: str, number: str,

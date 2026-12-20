@@ -40,8 +40,8 @@ import pandas as pd
 
 # The one function that builds every four-part message. It lives in __init__.py, since the
 # import self-check needs it before this file can be trusted.
-from . import _FOLDER
-from . import _four_part_message as four_part_message
+from .. import _FOLDER
+from .. import _four_part_message as four_part_message
 from .shared import counted, in_words, possessive, singular_or_plural, with_article
 
 
@@ -51,7 +51,7 @@ class GuardRefused(Exception):
     >>> SELECT(count_rows())
     Traceback (most recent call last):
     ...
-    sqlglot_composer.refusals.GuardRefused:
+    sqlglot_composer.core.refusals.GuardRefused:
       What happened:  SELECT has a calculation with no name: COUNT(*).
       Why it matters: Without a name, the warehouse makes one up, such as _c0 or count(1), and that is the name pandas would show you.
       Usual fix:      Name it with AS, as in SELECT(AS(count_rows(), "runs")).
@@ -70,7 +70,7 @@ class LoadRefused(Exception):
     >>> statement(SELECT(job_runs.run_id), FROM(job_runs))
     Traceback (most recent call last):
     ...
-    sqlglot_composer.refusals.LoadRefused:
+    sqlglot_composer.core.refusals.LoadRefused:
       What happened:  FROM(job_runs) reads ops.job_runs, but filters none of its partition columns: dt.
       Why it matters: The warehouse would read every Partition the table holds, which can stall the cluster for everyone.
       Usual fix:      Filter one of them in WHERE, as in WHERE(equals(job_runs.dt, ...)), or with is_in, between or last_n_days.
@@ -660,7 +660,8 @@ def callers_frame() -> FrameType:
     """The frame of the first call outside the Toolbox: the user's own line. Python's own
     import machinery, which a warning at import passes through, isn't anyone's line, and is
     passed over too."""
-    toolbox = {os.path.dirname(os.path.abspath(__file__))}
+    core_folder = os.path.dirname(os.path.abspath(__file__))
+    toolbox = {core_folder, os.path.dirname(core_folder)}  # core/, and the folder it is in
     frame = sys._getframe(1)
     while frame.f_back is not None and (
             os.path.dirname(os.path.abspath(frame.f_code.co_filename)) in toolbox

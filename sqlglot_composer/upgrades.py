@@ -29,7 +29,7 @@ from typing import TYPE_CHECKING, NamedTuple
 from .notebooks import (LOGIC, cell_as_written, first_line, read_cells, read_cells_if_readable,
                         write_cell_text, write_notebook)
 from .project_templates import CONNECT_LINES, CONNECT_PLACEHOLDER
-from .shared import counted
+from .core.shared import counted
 
 if TYPE_CHECKING:  # workflows.py imports this file, so its name is for the hints alone
     from .workflows import Workflow
@@ -2743,7 +2743,7 @@ def _text_with_block(text: str, block: list[str]) -> str:
     """A Table reference's text with `block` put in, as 8.10's convert puts its KIND: above
     its SEED, with the comment above it, where it has one, as a table that reads itself has;
     else above its Aliases heading; else at its end, after a blank line."""
-    from .tables import ALIASES_HEADING  # tables.py imports what imports this file
+    from .core.tables import ALIASES_HEADING  # tables.py imports what imports this file
 
     lines = text.split("\n")
     seed = [number for number, line in enumerate(lines) if line.startswith("SEED = ")]

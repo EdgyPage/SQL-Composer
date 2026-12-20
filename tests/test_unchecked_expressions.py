@@ -53,7 +53,7 @@ from sqlglot_composer import (
     unchecked_condition,
     unchecked_derived,
 )
-from sqlglot_composer.refusals import RepeatedRowsWarning, UncheckedWarning
+from sqlglot_composer.core.refusals import RepeatedRowsWarning, UncheckedWarning
 
 job_runs = example_database.job_runs
 jobs = example_database.jobs

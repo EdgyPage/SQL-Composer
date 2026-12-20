@@ -15,9 +15,9 @@ from typing import NoReturn
 
 import pandas as pd
 
-from . import kinds
-from .clauses import Statement, read_bounds
-from .refusals import (
+from .core import kinds
+from .core.clauses import Statement, read_bounds
+from .core.refusals import (
     kind_name,
     need_warehouse_call,
     refuse,
@@ -26,11 +26,11 @@ from .refusals import (
 )
 from .running import (hive_without_automatic_limit, need_statement, send_logged,
                       statement_tree, statements_within, with_hivevar_values)
-from .script_tags import readable_tags
-from .shared import counted, in_words, singular_or_plural
-from .tables import Column, Table, Verdict, literal, python_text
-from .trees import unchecked_calls
-from .writing import hive_text, normalised_query, query_columns, rows_compared
+from .core.script_tags import readable_tags
+from .core.shared import counted, in_words, singular_or_plural
+from .core.tables import Column, Table, Verdict, literal, python_text
+from .core.trees import unchecked_calls
+from .core.writing import hive_text, normalised_query, query_columns, rows_compared
 
 _THE_SAME = "once both are written out the same way"
 

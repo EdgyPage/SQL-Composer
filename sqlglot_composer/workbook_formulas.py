@@ -26,7 +26,7 @@ from dataclasses import dataclass, field, replace
 
 from sqlglot import exp
 
-from .shared import in_words
+from .core.shared import in_words
 from .workbook_formula_reader import (
     AnyOf,
     Call,
@@ -47,7 +47,7 @@ from .workbook_formula_reader import (
     read_formula,
 )
 from .workbook_reader import TYPED, Column, Piece, Table, Workbook, is_formula
-from .writing import read_hive
+from .core.writing import read_hive
 
 # What a Note is, in Copilot file 15's map's words.
 WRITTEN_IN = "written in"

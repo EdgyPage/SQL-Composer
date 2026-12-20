@@ -21,8 +21,8 @@ from sqlglot import exp
 
 from .converting import python_of_literal
 from .decisions import PivotFilterAnswer
-from .script_tags import readable_tags, tags_as_written
-from .shared import counted, in_words
+from .core.script_tags import readable_tags, tags_as_written
+from .core.shared import counted, in_words
 from .workbook_formulas import snake_case
 from .workbook_pivot_hive import (
     FILTER_RULES,
@@ -32,7 +32,7 @@ from .workbook_pivot_hive import (
     ConvertedPivotFilter,
 )
 from .workflows import batch_record
-from .writing import read_hive, sql_text
+from .core.writing import read_hive, sql_text
 
 # Where a batch's written.json keeps each table's Pivot filters.
 PIVOT_FILTERS = "pivot_filters"

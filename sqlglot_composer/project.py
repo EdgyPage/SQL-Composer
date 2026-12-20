@@ -133,8 +133,9 @@ from typing import TYPE_CHECKING, NamedTuple, NoReturn
 import pandas as pd
 
 # unchecked.now is read through its module, never imported, so patching it pins every clock.
-from . import (converting, decisions, describe, keys, kinds, pivot_filters, seeding,
-               unchecked, upgrades, workbook_conversion, workflows)
+from . import (converting, decisions, pivot_filters, seeding, unchecked, upgrades,
+               workbook_conversion, workflows)
+from .core import describe, keys, kinds
 from .pivot_filters import (PIVOT_FILTERS, pivot_filter_record, pivot_filters_in,
                             with_field_values_of)
 from .workbook_conversion import (WORKBOOK_FINALS, BatchWorkbooks, ConvertedWorkbook,
@@ -144,7 +145,7 @@ from .workflows import (BATCH_LIST, BATCH_RECORD, BATCHES, CHECKED_AT, CHECKLIST
                         COMPARED_AT, CONVERSION, FAILED, FINISHED, NOT_COMPARED, PASSED,
                         REFERENCE_SHEET)
 from .admin import drop_table, rename_statement
-from .clauses import FROM, SELECT, Statement, statement
+from .core.clauses import FROM, SELECT, Statement, statement
 from .comparisons import compare_hive, compare_with_original
 from .notebooks import (LOGIC, cell_as_written, logic_cell, notebook_bytes, read_cells,
                         read_cells_if_readable, template_cells, write_cell_text,
@@ -173,21 +174,21 @@ from .project_files import (
 )
 from .project_templates import CONNECT_LINES, TEMPLATES
 from .python_steps import PythonStep
-from .hive_types import hive_type_name, is_ordered
-from .refusals import (AS_IT_WROTE, CHANGED_SINCE, FINISHED_FOLDER, NOT_THE_BATCHS,
-                       ConvertStopped, GuardRefused, LoadRefused, RepeatedRowsWarning,
-                       callers_frame, need_warehouse_call, overwrite_block, refuse,
-                       refuse_overwrite_true, refuse_removed_arguments, stop_before_overwriting,
-                       text_version_said, warn_upgrade_needed)
-from .run_values import Hivevar, filled_query
+from .core.hive_types import hive_type_name, is_ordered
+from .core.refusals import (AS_IT_WROTE, CHANGED_SINCE, FINISHED_FOLDER, NOT_THE_BATCHS,
+                            ConvertStopped, GuardRefused, LoadRefused, RepeatedRowsWarning,
+                            callers_frame, need_warehouse_call, overwrite_block, refuse,
+                            refuse_overwrite_true, refuse_removed_arguments,
+                            stop_before_overwriting, text_version_said, warn_upgrade_needed)
+from .core.run_values import Hivevar, filled_query
 from .running import statement_text, tables_read_by, to_hive
-from .script_tags import FoundTag, tag_name, tags_in
-from .shared import (counted, escaped_literal, in_words, items_of, possessive,
-                     python_literal, singular_or_plural, split_table_name)
-from .conditions import all_of, equals
-from .tables import (ALIASES_HEADING, TABLE_NAME, Table, Verdict, all_columns, check_key,
-                     give_back_folder, need_saved_table, proposed_key_from_rows,
-                     table_reference_text, type_family, write_table_reference)
+from .core.script_tags import FoundTag, tag_name, tags_in
+from .core.shared import (counted, escaped_literal, in_words, items_of, possessive,
+                          python_literal, singular_or_plural, split_table_name)
+from .core.conditions import all_of, equals
+from .core.tables import (ALIASES_HEADING, TABLE_NAME, Table, Verdict, all_columns, check_key,
+                          give_back_folder, need_saved_table, proposed_key_from_rows,
+                          table_reference_text, type_family, write_table_reference)
 from .unchecked import (
     SessionSettings,
     UncheckedStatement,

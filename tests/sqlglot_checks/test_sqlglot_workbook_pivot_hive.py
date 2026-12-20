@@ -63,7 +63,7 @@ from sqlglot_composer.workbook_reader import (
     Workbook,
     read_workbook,
 )
-from sqlglot_composer.writing import read_hive, sql_text
+from sqlglot_composer.core.writing import read_hive, sql_text
 
 ROOT = Path(__file__).resolve().parents[2]
 sys.path[:0] = [str(ROOT / "tools")]

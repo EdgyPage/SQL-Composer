@@ -123,7 +123,7 @@ def test_each_maintainer_run_is_recorded_under_a_name_the_ledger_takes() -> None
 def test_the_whole_suite_runs_at_the_pin_and_at_the_newest_sqlglot_tested() -> None:
     assert "suiteUntilGreen(t, 'pin', 'pin')" in TEXT
     assert "suiteUntilGreen(t, 'newest', 'newest')" in TEXT
-    assert "from sqlglot_composer.engine import _NEWEST_TESTED" in TEXT
+    assert "from sqlglot_composer.core.engine import _NEWEST_TESTED" in TEXT
 
 
 def test_the_script_never_merges_or_pushes() -> None:

@@ -10,7 +10,7 @@ from __future__ import annotations
 import re
 from typing import TYPE_CHECKING, NoReturn
 
-from . import _stop as _core_stop
+from .. import _stop as _core_stop
 
 if TYPE_CHECKING:
     # Only for hints: sqlglot is imported inside the functions, once it is checked.

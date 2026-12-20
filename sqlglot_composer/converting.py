@@ -30,8 +30,8 @@ from sqlglot import exp
 from sqlglot.optimizer.scope import Scope, traverse_scope
 
 from .decisions import TableKind, TableWrite
-from .engine import sort_array_class
-from .script_tags import (
+from .core.engine import sort_array_class
+from .core.script_tags import (
     TAG,
     misshapen_tag_line,
     readable_tags,
@@ -39,7 +39,7 @@ from .script_tags import (
     tag_pieces,
     tags_as_written,
 )
-from .shared import (
+from .core.shared import (
     escaped_literal,
     in_words,
     python_literal,
@@ -48,7 +48,7 @@ from .shared import (
     split_table_name,
     unchecked_expression_text,
 )
-from .writing import NEW_ROWS, read_hive, replace_text_in_arithmetic, sql_text, typed_hive
+from .core.writing import NEW_ROWS, read_hive, replace_text_in_arithmetic, sql_text, typed_hive
 
 # An IN list with at least this many values becomes a named constant.
 LONG_LIST = 4

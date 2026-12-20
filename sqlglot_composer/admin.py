@@ -39,21 +39,21 @@ from typing import NoReturn
 
 import pandas as pd
 
-from . import describe, kinds
-from .hive_types import hive_type_name, is_type_change_allowed
-from .clauses import Statement
+from .core import describe, kinds
+from .core.hive_types import hive_type_name, is_type_change_allowed
+from .core.clauses import Statement
 from .unchecked import logged_run
 from .upkeep import ddl_statement
-from .conditions import Condition
-from .writing import hive_statement, hive_text
-from .refusals import (
+from .core.conditions import Condition
+from .core.writing import hive_statement, hive_text
+from .core.refusals import (
     need_warehouse_call,
     refuse,
     refuse_removed_arguments,
     refuse_what_isnt_a_dataframe,
 )
-from .shared import counted, escaped_literal, in_words, python_literal, singular_or_plural
-from .tables import (
+from .core.shared import counted, escaped_literal, in_words, python_literal, singular_or_plural
+from .core.tables import (
     FILE_FORMATS,
     PURGE,
     ROWS_WITH_NO_VALUE,
@@ -68,7 +68,7 @@ from .tables import (
     same_folder,
     table_node,
 )
-from .trees import Node, combined
+from .core.trees import Node, combined
 
 
 # --- Pieces every Admin statement shares ------------------------------------------------------

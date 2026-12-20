@@ -52,7 +52,7 @@ from .hive_executor import (
     reason_without_place,
     run_on_executor,
 )
-from .shared import counted, in_words, singular_or_plural
+from .core.shared import counted, in_words, singular_or_plural
 from .workbook_formulas import MARK, PLAIN_NAME, hive_name, snake_case, tables_of
 from .workbook_hive import workbook_hive
 from .workbook_pivot_hive import (
@@ -76,7 +76,7 @@ from .workbook_reader import (
     is_formula,
 )
 from .workbook_totals import TOTAL_ROW
-from .writing import read_hive
+from .core.writing import read_hive
 
 # How close two numbers must be to match: a relative 1e-9, and 1e-12 of zero, where a relative
 # test can't hold.

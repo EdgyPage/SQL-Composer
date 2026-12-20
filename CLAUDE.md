@@ -134,7 +134,7 @@ everything. With `CI` set, as `.github/workflows/dev.yml` sets it, every generat
 regenerates whole.
 
 Each push to dev runs `.github/workflows/dev.yml` on Python 3.13: one job at sqlglot's pin and,
-since 8.10, one at 30.34.0, `sqlglot_composer/engine.py`'s `_NEWEST_TESTED`, as sqlglot 30.24.0
+since 8.10, one at 30.34.0, `sqlglot_composer/core/engine.py`'s `_NEWEST_TESTED`, as sqlglot 30.24.0
 changed how it reads SORT_ARRAY. Each job runs in two shards (Build and CI, ticket 04): `.venv/Scripts/python
 tools/run_tests.py plan` prints each shard's files, split by `tests/file_seconds.json`, and
 `measure` rewrites those seconds from CI's logs. The nightly run, `.github/workflows/nightly.yml`,

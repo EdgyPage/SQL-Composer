@@ -34,8 +34,8 @@ from dataclasses import dataclass, field, replace
 from pathlib import Path
 from typing import NoReturn
 
-from .refusals import refuse
-from .shared import in_words, split_table_name
+from .core.refusals import refuse
+from .core.shared import in_words, split_table_name
 from .workbook_check import FinalHive
 from .workbook_formulas import (
     KEYS,

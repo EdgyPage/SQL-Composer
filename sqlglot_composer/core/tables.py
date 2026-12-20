@@ -25,8 +25,9 @@ from typing import TYPE_CHECKING, Literal, NoReturn
 import numpy as np
 import pandas as pd
 
-from . import _FOLDER, describe, kinds
-from .decisions import GUESSED, PROPOSED, ROW_TODO
+from .. import _FOLDER
+from . import describe, kinds
+from ..decisions import GUESSED, PROPOSED, ROW_TODO
 from .hive_types import STRING_TYPES, hive_type_name, is_ordered
 from .shared import (
     escaped_literal,
@@ -1644,7 +1645,7 @@ def check_key(t: Table, *, query: Callable[[str], pd.DataFrame] | None = None,
     refuse_removed_arguments("check_key", removed, check_key)
     need_warehouse_call("check_key", "query", query, "It counts repeated keys with a query, "
                         "which gives back rows.")
-    from .running import run_query  # here, not at the top: running.py imports this file
+    from ..running import run_query  # here, not at the top: running.py imports this file
 
     t = _real_table(t, "check_key(...)")
     _check_key_arguments(t, where, reads_all_partitions)
@@ -1778,7 +1779,7 @@ def _id_counts(t: Table, columns: list[str], partition: list[str],
     # Here, not at the top: these files import this one.
     from .calculations import count_distinct, count_rows
     from .clauses import AS, FROM, SELECT, WHERE, statement
-    from .running import run_query
+    from ..running import run_query
 
     clauses = [SELECT(AS(count_rows(), "rows_read"),
                       *[AS(count_distinct(t._column(column)), column) for column in columns]),
@@ -2123,7 +2124,7 @@ def create_table(t: Table, may_exist: bool = False) -> Statement:
       'parquet.compression'='SNAPPY'
     )
     """
-    from .upkeep import ddl_statement  # here, not at the top: upkeep.py imports this file
+    from ..upkeep import ddl_statement  # here, not at the top: upkeep.py imports this file
 
     t = _real_table(t, "create_table(...)")
     _check_every_column_typed(t)

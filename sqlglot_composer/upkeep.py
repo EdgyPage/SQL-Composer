@@ -12,18 +12,18 @@ import datetime
 import inspect
 from types import FrameType
 
-from . import kinds
-from .clauses import Statement
-from .refusals import arguments_of, refuse, refuse_removed_arguments
+from .core import kinds
+from .core.clauses import Statement
+from .core.refusals import arguments_of, refuse, refuse_removed_arguments
 from .running import need_statement, statement_tree
-from .tables import (
+from .core.tables import (
     Column,
     Table,
     need_saved_table,
     partitions_named,
     table_node,
 )
-from .trees import Node
+from .core.trees import Node
 
 
 # What compute_statistics does with a partition column its partition= doesn't name, for the

@@ -818,7 +818,7 @@ def convert_open_batch() -> None:
     answer its Decisions in its decisions cell, and compare only COMPARED."""
     import example_database
     from sqlglot_composer import notebooks, project
-    from sqlglot_composer.shared import split_table_name
+    from sqlglot_composer.core.shared import split_table_name
 
     batch, hive = OPEN_BATCH
     notebook = Path("admin/workflows/convert/convert.ipynb")

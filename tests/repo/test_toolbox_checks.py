@@ -34,7 +34,7 @@ import hive_corpus
 import snapshot_recorder
 import toolbox_registry
 import sqlglot_composer
-from conftest import toolbox_folder
+from conftest import toolbox_folder, toolbox_module
 from known_breaks import is_ruff_code, rose_and_fell
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -160,8 +160,8 @@ FOLDER = ROOT / toolbox_registry.FOLDER
 
 
 def toolbox_files() -> list[Path]:
-    """Every .py file of the Toolbox's folder."""
-    return sorted(FOLDER.glob("*.py"))
+    """Every .py file of the Toolbox's folder, its core/ among them."""
+    return sorted(FOLDER.rglob("*.py"))
 
 
 def test_the_folder_holds_exactly_its_files() -> None:
@@ -227,6 +227,65 @@ def test_the_workbook_reader_may_import_the_standard_library_alone(tmp_path: Pat
                                        encoding="utf-8")
     assert toolbox_registry.imports_outside(tmp_path) == [
         f"{reader} imports pandas", f"{reader} imports .", f"{reader} imports .tables"]
+
+
+# The engine, settled in toolbox-9-build ticket 02's first phase from the registry: the modules
+# that turn the user's logic into Hive (planning 08 Q1), and every one of the folder's files
+# they import at their top, so the engine stands whole in core/; the Decisions module, which
+# tables.py reads three constants from, is the shell's (the spec), and stays at the top.
+ENGINE = ("__init__.py", "calculations.py", "clauses.py", "conditions.py", "describe.py",
+          "engine.py", "hive_types.py", "joins.py", "keys.py", "kinds.py", "lean_hive.py",
+          "refusals.py", "run_values.py", "script_tags.py", "shared.py", "stacking.py",
+          "tables.py", "trees.py", "windows.py", "writing.py")
+
+
+def test_the_engine_is_the_settled_list_of_core_files() -> None:
+    assert toolbox_registry.CORE == "core"
+    assert sorted(toolbox_registry.CORE_FILES) == sorted(ENGINE)
+
+
+def test_core_holds_exactly_the_engine() -> None:
+    core = FOLDER / toolbox_registry.CORE
+    present = {path.name for path in core.iterdir() if path.name != "__pycache__"}
+    assert present == set(ENGINE)
+
+
+def test_no_engine_module_is_left_at_the_folders_top() -> None:
+    assert [name for name in ENGINE if name != "__init__.py" and (FOLDER / name).exists()] == []
+
+
+def test_each_public_name_of_the_engine_comes_from_core() -> None:
+    """Every public name is still imported from the folder, from core/ when the engine holds
+    it."""
+    engine = {name.removesuffix(".py") for name in ENGINE}
+    wrong = []
+    for name in sqlglot_composer.__all__:
+        module = getattr(getattr(sqlglot_composer, name), "__module__", None) or ""
+        stem = module.rsplit(".", 1)[-1]
+        in_core = module.startswith(f"{toolbox_registry.FOLDER}.{toolbox_registry.CORE}.")
+        if module.startswith(toolbox_registry.FOLDER) and (stem in engine) != in_core:
+            wrong.append(f"{name} from {module}")
+    assert wrong == []
+
+
+def test_a_core_file_is_held_to_what_it_may_import(tmp_path: Path) -> None:
+    """A file in core/ is read as one at the top is: sqlglot in writing.py, not in
+    clauses.py."""
+    core = tmp_path / toolbox_registry.CORE
+    core.mkdir()
+    (core / "writing.py").write_text("import sqlglot\nfrom ..decisions import GUESSED\n",
+                                     encoding="utf-8")
+    (core / "clauses.py").write_text("import sqlglot\nfrom .tables import Column\n",
+                                     encoding="utf-8")
+    assert toolbox_registry.imports_outside(tmp_path) == [
+        f"{toolbox_registry.CORE}/clauses.py imports sqlglot"]
+
+
+def test_a_toolbox_module_is_found_by_name_wherever_it_is() -> None:
+    """Tests find a file by its name alone, as "writing", in core/ or at the top."""
+    assert toolbox_module("writing").__name__ == (
+        f"{toolbox_registry.FOLDER}.{toolbox_registry.CORE}.writing")
+    assert toolbox_module("project").__name__ == f"{toolbox_registry.FOLDER}.project"
 
 
 def test_only_the_file_the_registry_names_loads_the_workbook_reader() -> None:

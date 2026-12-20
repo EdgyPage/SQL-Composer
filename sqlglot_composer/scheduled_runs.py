@@ -33,20 +33,20 @@ from typing import NamedTuple, NoReturn
 
 import pandas as pd
 
-from . import conditions, kinds
-from .clauses import Statement
-from .conditions import as_of
+from .core import conditions, kinds
+from .core.clauses import Statement
+from .core.conditions import as_of
 from .lineage import caller_folder, calling_file, in_order, tables_read, tables_written
 from .notebooks import PARAMETERS, PARAMETERS_TAG, parameters_cell
 from .project import (LOGIC_FUNCTION, RUN_LOG, RUN_LOG_COLUMNS, TableLogic, failed_run_day,
                       load, logic_functions_marked, project_folder, writes_of)
 from .project_files import SCHEDULED_RUN, TABLE_FOLDER, Registry
 from .python_steps import PythonStep, changed_rows, is_partitioned, saving_hive, step_rows
-from .refusals import GuardLetThrough, guards_warn_in, need_warehouse_call, refuse
-from .run_values import as_day, hivevars_given, values_given
+from .core.refusals import GuardLetThrough, guards_warn_in, need_warehouse_call, refuse
+from .core.run_values import as_day, hivevars_given, values_given
 from .running import hive_to_show, run_execute, run_query, settings_needed, statement_text
-from .shared import (counted, in_words, items_of, python_literal, singular_or_plural,
-                     with_article)
+from .core.shared import (counted, in_words, items_of, python_literal, singular_or_plural,
+                          with_article)
 from .unchecked import TIME_SHOWN, SessionSettings, UncheckedStatement, hive_settings
 
 # How a list is passed: its items split at commas, or as a JSON list.

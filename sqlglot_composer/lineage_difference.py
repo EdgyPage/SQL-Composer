@@ -26,8 +26,8 @@ from .effective_logic import (REFERENCE, SAVED_TABLE, SCHEDULED_RUN, WHOLE_TABLE
 from .lineage import shortened
 from .lineage_state import (ADDED, BLOCK, INHERITED, OPAQUE, OWN, REMOVED, RETYPED,
                             ROOT_CHANGES, STATE_FILE, TOOLBOX, columns_at, read_rows)
-from .refusals import refuse
-from .shared import counted, in_words, items_of
+from .core.refusals import refuse
+from .core.shared import counted, in_words, items_of
 from .unchecked import SENT
 
 # How `since=` may give a time: a day, a minute or a second, as the state's recorded_at says.

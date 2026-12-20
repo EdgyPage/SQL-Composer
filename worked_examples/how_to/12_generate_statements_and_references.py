@@ -491,7 +491,7 @@ it the loop, naming the partition columns to filter:
 >>> row_count(ops.region_costs, None)
 Traceback (most recent call last):
 ...
-sqlglot_composer.refusals.LoadRefused:
+sqlglot_composer.core.refusals.LoadRefused:
   What happened:  FROM(region_costs) reads ops.region_costs, but filters none of its partition
                   columns: region, dt.
 ...
@@ -507,7 +507,7 @@ wrong result, stops it, and with it the loop:
 >>> matching_rows(ops.job_owners, "owner", None, "2026-09-24")
 Traceback (most recent call last):
 ...
-sqlglot_composer.refusals.GuardRefused:
+sqlglot_composer.core.refusals.GuardRefused:
   What happened:  equals(job_owners.owner, None) compares with None.
 ...
 
@@ -524,7 +524,7 @@ A setting can list under `"add_up"` a column that must not be added up, such as
 >>> daily_totals(tables["ops.job_runs"], averages, "2026-09-23", "2026-09-24")
 Traceback (most recent call last):
 ...
-sqlglot_composer.refusals.GuardRefused:
+sqlglot_composer.core.refusals.GuardRefused:
   What happened:  sum_of(job_runs.avg_retry_secs) adds up job_runs.avg_retry_secs, which is
                   listed in does_not_add_up in its Table reference.
 ...

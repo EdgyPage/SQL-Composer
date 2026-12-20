@@ -47,9 +47,9 @@ import hive_corpus_cases  # noqa: E402
 import snapshot_recorder  # noqa: E402
 import sqlglot_composer  # noqa: E402
 import example_database  # noqa: E402
-from sqlglot_composer.clauses import Statement, derived_tables  # noqa: E402
-from sqlglot_composer.describe import StandIn  # noqa: E402
-from sqlglot_composer.tables import Table, is_unchecked  # noqa: E402
+from sqlglot_composer.core.clauses import Statement, derived_tables  # noqa: E402
+from sqlglot_composer.core.describe import StandIn  # noqa: E402
+from sqlglot_composer.core.tables import Table, is_unchecked  # noqa: E402
 from sqlglot_composer.unchecked import SessionSettings, UncheckedStatement  # noqa: E402
 
 # Where each sqlglot's golden corpus is committed.

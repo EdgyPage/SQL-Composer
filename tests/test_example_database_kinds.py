@@ -32,7 +32,7 @@ from sqlglot_composer import (
     statement,
     write_table_reference,
 )
-from sqlglot_composer.refusals import RepeatedRowsWarning
+from sqlglot_composer.core.refusals import RepeatedRowsWarning
 
 budgets = example_database.region_budgets
 notes = example_database.team_notes

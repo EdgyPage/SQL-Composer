@@ -34,8 +34,8 @@ from sqlglot_composer import (
     to_hive,
     week_start,
 )
-from sqlglot_composer.calculations import Ordering
-from sqlglot_composer.clauses import Clause
+from sqlglot_composer.core.calculations import Ordering
+from sqlglot_composer.core.clauses import Clause
 from example_database import job_runs, jobs
 
 DAYS = equals(job_runs.dt, "2026-09-24")

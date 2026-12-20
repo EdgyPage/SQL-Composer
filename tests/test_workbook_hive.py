@@ -54,7 +54,7 @@ from sqlglot_composer.workbook_reader import (
     Workbook,
     read_workbook,
 )
-from sqlglot_composer.writing import read_hive, sql_text
+from sqlglot_composer.core.writing import read_hive, sql_text
 
 # Each Excel task whose workbook holds formulas alone: no Power Query, no Total Row and no
 # whole-column total, which are file 12's, scored by tests/test_workbook_power_query.py.

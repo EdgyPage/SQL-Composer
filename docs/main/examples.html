@@ -3711,7 +3711,7 @@ SET hive.exec.dynamic.partition.mode=nonstrict</pre>
 <p class="label">Refused</p>
 <pre class="output">Traceback (most recent call last):
 ...
-sqlglot_composer.refusals.GuardRefused:
+sqlglot_composer.core.refusals.GuardRefused:
   What happened:  SELECT has a calculation with no name: COUNT(*).
   Why it matters: Without a name, the warehouse makes one up, such as _c0 or count(1), and that is the name pandas would show you.
   Usual fix:      Name it with AS, as in SELECT(AS(count_rows(), &quot;runs&quot;)).
@@ -3726,7 +3726,7 @@ sqlglot_composer.refusals.GuardRefused:
 <p class="label">Refused</p>
 <pre class="output">Traceback (most recent call last):
 ...
-sqlglot_composer.refusals.LoadRefused:
+sqlglot_composer.core.refusals.LoadRefused:
   What happened:  FROM(job_runs) reads ops.job_runs, but filters none of its partition columns: dt.
   Why it matters: The warehouse would read every Partition the table holds, which can stall the cluster for everyone.
   Usual fix:      Filter one of them in WHERE, as in WHERE(equals(job_runs.dt, ...)), or with is_in, between or last_n_days.
