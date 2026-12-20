@@ -62,6 +62,10 @@ on), ready to break into build tickets on a build map of its own.
 
 <!-- one line per resolved ticket: its name as a link, and the gist -->
 
+- [What each part of the Toolbox is for, and what it costs](issues/01-what-each-part-is-for.md):
+  the Conversion (about 12,000 lines), `project.py` (12,887) and the workbook path (11,100)
+  cost most; `run_values.json`, `START_FROM` and `leave_out` aren't needed under the builder
+  and the loop; the Upgrades before 8.10 go (Q5).
 - [The HTML builder's design fork](issues/02-the-html-builders-fork.md): a page from disk can't
   run Python or an SQL engine; cheapest and least drift is a recipe the Toolbox writes as Hive,
   best a Formula workbook through the existing Excel conversion, one reader for the builder
