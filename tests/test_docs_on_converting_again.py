@@ -17,12 +17,12 @@ from pathlib import Path
 import pytest
 
 from conftest import ROOT
+from markdown_sections import context_entry, markdown_section
 from test_workflows_page import part
 
 HOW_TOS = ROOT / "worked_examples" / "how_to"
 CONVERT_HOW_TO = HOW_TOS / "09_convert_someone_elses_hive.py"
 README = ROOT / "docs" / "clean-branch-readme.md"
-CONTEXT = ROOT / "CONTEXT.md"
 CHANGES = ROOT / "CHANGES.md"
 # How-to 28 tells what each Upgrade step did, the 8.11 and 8.12 steps' archiving of the fresh
 # copies convert once wrote among them, so it may name them.
@@ -33,14 +33,6 @@ RETIRED = re.compile(r"fresh/|fresh cop(?:y|ies)|overwrite=True")
 
 def convert_how_to() -> str:
     return CONVERT_HOW_TO.read_text(encoding="utf-8")
-
-
-def entry(name: str) -> str:
-    """`CONTEXT.md`'s entry for a term, from its bold name to the entry after it."""
-    found = re.search(rf"^\*\*{re.escape(name)}\*\*:\n(.*?)(?=^\*\*|\Z)",
-                      CONTEXT.read_text(encoding="utf-8"), re.DOTALL | re.MULTILINE)
-    assert found, f"CONTEXT.md has no entry for {name}"
-    return found.group(1)
 
 
 def check_says_how_a_run_again_stops(text: str) -> None:
@@ -93,18 +85,15 @@ def test_the_readme_says_how_convert_run_again_stops() -> None:
 
 
 def test_context_s_decision_entry_names_a_column_with_no_name() -> None:
-    assert "no name" in entry("Decision")
+    assert "no name" in context_entry("Decision")
 
 
 def test_context_defines_convertible_hive() -> None:
-    assert "final SELECT" in entry("Convertible Hive")
+    assert "final SELECT" in context_entry("Convertible Hive")
 
 
-def test_changes_opens_with_8_12_naming_each_change() -> None:
-    text = CHANGES.read_text(encoding="utf-8")
-    first = re.search(r"^## (\S+)\n(.*?)(?=^## |\Z)", text, re.DOTALL | re.MULTILINE)
-    assert first and first.group(1) == "8.12", "CHANGES.md's newest section isn't 8.12"
-    section = first.group(2)
+def test_changes_8_12_names_each_change() -> None:
+    section = markdown_section(CHANGES, "8.12")
     assert "OVERWRITE" in section
     assert '"columns"' in section
     assert "Convertible Hive" in section

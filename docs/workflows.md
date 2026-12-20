@@ -26,11 +26,13 @@ their `query` and `execute` refuse. A step that only touches files runs without 
 
 A **Scheduled run** is not a Workflow: it is a notebook of its own in `scheduled_runs/`, which
 an outside scheduler runs top to bottom, with no decision to wait on. The schedule Workflow
-makes that notebook, with `project.new_scheduled_run(NAME)`. The run's Build cell,
-`project.build_run(statements)`, adds the write of each table its Statements read, in lineage
-order, and prints their Hive, sending nothing; its Run cell, `built.run(query, execute)`,
-sends them. The README's Scheduled runs section, and the how-to "Schedule a run", walk
-through one.
+makes that notebook, with `project.new_scheduled_run(NAME)`. Its Days cell lists the Run days,
+`days_between(first_day, last_day)`, and its Loop cell takes each as today in turn: in
+`with log.day(day):`, `project.build_run(statements)` adds the write of each table its
+Statements read, in lineage order, and `built.run(query, execute)` sends them. Each Run day is
+a line of the run's Run log, `run_log.csv` beside the notebook, which `log = run_log()` keeps,
+and `log.done()` prints the days that failed, to run again. The README's Scheduled runs
+section, and the how-to "Schedule a run", walk through one.
 
 ## convert
 

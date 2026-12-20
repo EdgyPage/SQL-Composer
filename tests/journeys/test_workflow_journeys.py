@@ -97,8 +97,10 @@ KNOWN_ACTIONS: dict[str, int] = {
     # path, the names cell and the run_workflow cell), where 8.6 counted one call in a cell of
     # the user's own, which no notebook asks for. 8.13's ticket 02 reruns a failed day by
     # the days = [...] line log.done() prints, pasted into the Days cell and put back after:
-    # two typed actions where START_FROM was one parameter passed.
-    "test_a_scheduled_run_made_filled_in_run_by_a_scheduler_and_rerun_from_a_failure": 14,
+    # two typed actions where START_FROM was one parameter passed. 8.13's ticket 04 has the
+    # Example project make daily_team too, so its schedule notebook names both runs and the
+    # journey types NAME for weekly_team: one more.
+    "test_a_scheduled_run_made_filled_in_run_by_a_scheduler_and_rerun_from_a_failure": 15,
     # Toolbox 8.8, ticket 08: a Building block changed, its table's cell 5 and one write run,
     # then admin/lineage.ipynb's three cells.
     "test_a_building_block_changed_then_found_in_the_lineage_difference": 10,
@@ -2841,7 +2843,8 @@ def test_a_building_block_changed_then_found_in_the_lineage_difference(
     # Toolbox 8.8, ticket 08: the intermediate Example project's later change, made as the
     # user makes it: the Building block saved, its table's cell 5 run, the table written once
     # through admin/run_tables.ipynb, then admin/lineage.ipynb run, whose difference names the
-    # change, the tables it reached and when its table was written.
+    # change, the tables it reached and when its table was written. Since 8.13 the Scheduled
+    # run daily_team reads the Building block too: a second Own change.
     root = the_day_before.root
     the_day_before.actions.append(("lineage", "file", f"building_blocks/{LATER_BLOCK}.py"))
     shutil.copyfile(
@@ -2849,7 +2852,7 @@ def test_a_building_block_changed_then_found_in_the_lineage_difference(
         / f"{LATER_BLOCK}.py", root / "building_blocks" / f"{LATER_BLOCK}.py")
     printed = _run_cells(the_day_before, _notebook(root, LATER_TABLE),
                          [TABLE_SETUP_CELL, TABLE_HIVE_CELL])
-    assert "Lineage state: 3 columns changed (1 own, 2 inherited)" in printed, printed
+    assert "Lineage state: 4 columns changed (2 own, 2 inherited)" in printed, printed
 
     run_tables = root / "admin" / "run_tables.ipynb"
     the_day_before.actions.append(("lineage", "typed", "run_tables' last cell"))

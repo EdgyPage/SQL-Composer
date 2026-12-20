@@ -156,6 +156,13 @@ Each Admin statement, Unchecked statement, Statement holding an Unchecked expres
 - Script: a notebook, at commit nogit
 - Result: worked
 
+## 2026-09-25 06:00:00, Project action
+
+- Call: `project.new_scheduled_run("daily_team")`
+- Files: created scheduled_runs/daily_team/ (daily_team.ipynb)
+- Script: a notebook, at commit nogit
+- Result: worked
+
 ## 2026-09-25 08:00:00, Project action
 
 - Call: `project.record_lineage_state()`
