@@ -23,10 +23,10 @@ target-version = "py311"
 # A Template's placeholders, such as <TABLE>, stop it parsing until it is filled in, on
 # purpose: tests/test_project_templates.py fills each one in and checks that it runs. The
 # Example projects' notebook sources are cells, whose imports sit at each cell's top. The
-# Example projects as an earlier version left them, in tests/upgrade_from/, are kept frozen
-# for the Upgrade's test, never edited.
+# Example projects as an earlier version left them, in tests/upgrade_from/, and the in-use
+# Project of tests/in_use/, are kept frozen for the Upgrade's tests, never edited.
 extend-exclude = ["example_projects/*/admin/templates", "tools/example_project_sources",
-                  "tests/upgrade_from"]
+                  "tests/upgrade_from", "tests/in_use"]
 
 [tool.ruff.lint]
 # The standard's rules ruff can hold (docs/agents/standards.md, Toolbox 8.0 ticket 01): line

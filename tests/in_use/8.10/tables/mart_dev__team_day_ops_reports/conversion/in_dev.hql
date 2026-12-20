@@ -1,0 +1,1 @@
+INSERT OVERWRITE TABLE mart_dev.team_day_ops_reports SELECT stg_run_alerts.team, COUNT(*) AS runs, SUM(stg_run_alerts.duration_mins) AS minutes, SUM(stg_run_alerts.alerts) AS alerts, SUM(stg_events.events) AS events FROM mart_dev.stg_run_alerts_ops_reports LEFT JOIN mart_dev.stg_events_ops_reports ON stg_run_alerts.job_id = stg_events.job_id GROUP BY stg_run_alerts.team

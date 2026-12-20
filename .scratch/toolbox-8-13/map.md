@@ -99,6 +99,7 @@ touch its imports.
 
 - 01: the day helpers, `as_of` the one context manager (0439bc73).
 - 03: convert refuses `overwrite=True`, its fix the OVERWRITE to paste (aca6fb1b).
+- 05: the in-use 8.10 Project, frozen in `tests/in_use/8.10/` with 8.10's Hive and rows beside it (2d5628c8).
 
 ## Out of scope
 

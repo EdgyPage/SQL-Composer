@@ -1,0 +1,1 @@
+INSERT OVERWRITE TABLE mart_dev.stg_jobs_ops_reports SELECT jobs.job_id, jobs.team FROM ops.jobs
