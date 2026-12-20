@@ -77,7 +77,7 @@ linked, to open in your browser.</p>
 <div class="scroll"><table><tr><th>Path</th><th>Made by</th><th>What was filled in</th></tr><tr><td><code>starter/</code>, this Project&#x27;s folder</td><td>by hand</td><td>nothing</td></tr><tr><td><code>sqlglot_composer/</code></td><td>you: copy it in from the download, before you run anything</td><td>nothing: never edit a file inside it</td></tr><tr><td>the notebook <code>project.start()</code> was run from</td><td>by hand, in Jupyter; not kept here</td><td>nothing</td></tr><tr><td><code>warehouse.py</code></td><td><code>project.start()</code></td><td>nothing: it is left as <code>start</code> writes it; each notebook gives it the Example database with <code>connect(conn)</code></td></tr><tr><td><code>admin/</code>: check_project, check_references, new_block, refresh_reference_sheet, remove, run_tables and scheduled_runs, each an .ipynb, and <code>admin/workflows/</code>, a folder per Workflow holding its notebook</td><td><code>project.start()</code></td><td>each notebook&#x27;s line <code>connect(...)</code>, at its top, that reaches the warehouse: the Example database</td></tr><tr><td><code>admin/databases.py</code>, the Dev Database and Prod Database</td><td><code>project.start()</code></td><td><code>DEV</code>, <code>mart</code></td></tr><tr><td><code>admin/sent.csv</code>, a row for each change a notebook sends to the warehouse</td><td><code>project.start()</code></td><td>nothing: nothing was sent</td></tr><tr><td><code>admin/admin_log.md</code>, the Admin log</td><td><code>project.start()</code>, then each Project action added an entry</td><td>nothing</td></tr><tr><td><code>admin/registry.csv</code>, the registry</td><td><code>project.start()</code>, then each Project action that made a Table folder, a Table reference or a Building block added a row</td><td>nothing</td></tr><tr><td><code>admin/templates/</code>, the Templates</td><td><code>project.start()</code></td><td>nothing</td></tr><tr><td><code>references/ops__jobs.py</code>, <code>references/ops__job_runs.py</code> and <code>references/ops__run_alerts.py</code></td><td><code>project.add_references([...], query=query)</code></td><td>their TODO lines, and Aliases: <code>minutes</code> and <code>failed</code> for ops.job_runs, read by the Building block, and <code>high</code> for ops.run_alerts, read by mart.alerts_per_job&#x27;s notebook</td></tr><tr><td><code>references/mart__alerts_per_severity.py</code>, <code>references/mart__daily_job_runs.py</code>, <code>references/mart__alerts_per_job.py</code> and <code>references/mart__team_day.py</code></td><td><code>project.new_table(...)</code></td><td>their <code>&lt;...&gt;</code> and TODO lines; each <code>KIND</code> line left open, as nothing was proposed</td></tr><tr><td><code>references/ops.py</code> and <code>references/mart.py</code>, the Database modules</td><td>each Project action that added a Table reference</td><td>nothing</td></tr><tr><td><code>references/reference_sheet.csv</code>, the Reference sheet</td><td><code>project.refresh_reference_sheet()</code></td><td>nothing</td></tr><tr><td><code>building_blocks/runs_per_job.py</code>, a Building block</td><td><code>project.new_block(&quot;runs_per_job&quot;)</code></td><td>its <code>&lt;...&gt;</code> and TODO lines</td></tr><tr><td><code>tables/mart__alerts_per_severity/mart__alerts_per_severity.ipynb</code>, and the same for mart__daily_job_runs, mart__alerts_per_job and mart__team_day</td><td><code>project.new_table(&quot;mart.alerts_per_severity&quot;)</code>, and so on</td><td>its <code>&lt;...&gt;</code> lines, and its first cell&#x27;s <code>connect(...)</code>, with the Example database</td></tr><tr><td><code>lineage/</code> in each Table folder, the table&#x27;s Lineage</td><td>its notebook&#x27;s lineage cell</td><td>nothing</td></tr><tr><td><code>&lt;db&gt;__&lt;table&gt;.hql</code> in each Table folder, such as <code>tables/mart__team_day/mart__team_day.hql</code>, the table&#x27;s Hive: each step its notebook&#x27;s logic sends, in the order they are sent, to read at a glance and to commit</td><td>its notebook&#x27;s <code>export_hive()</code> cell, the one after its lineage cell, which writes the file again each time it runs</td><td>nothing: never edit it. To change it, edit the notebook&#x27;s logic, save the notebook, and run its <code>export_hive()</code> cell again</td></tr><tr><td><code>lineage/</code> at the Project&#x27;s top, the Lineage of a Statement exported outside a Table notebook</td><td><code>export_lineage(...)</code>, from a notebook in the Project&#x27;s folder</td><td>nothing: every export here is a Table notebook&#x27;s, so there is none</td></tr><tr><td>admin/removed/, what is archived</td><td><code>project.remove_table(...)</code>, <code>project.remove_reference(...)</code> and <code>project.remove_block(...)</code></td><td>nothing: nothing is archived here, so there is none yet</td></tr></table></div>
 <p>This README was written by hand, as an Example project&#x27;s own note: a Project of yours needs none.</p></div>
 <h3>Its folders</h3>
-<div class="tree"><ul><li><a href="#starter/README.md">README.md</a></li><li>admin/<ul><li><a href="#starter/admin/admin_log.md">admin_log.md</a></li><li><a href="#starter/admin/check_project.ipynb">check_project.ipynb</a></li><li><a href="#starter/admin/check_references.ipynb">check_references.ipynb</a></li><li><a href="#starter/admin/databases.py">databases.py</a></li><li><a href="#starter/admin/lineage.ipynb">lineage.ipynb</a></li><li>lineage/<ul><li><a href="#starter/admin/lineage/lineage_state.csv">lineage_state.csv</a></li></ul></li><li><a href="#starter/admin/new_block.ipynb">new_block.ipynb</a></li><li><a href="#starter/admin/project_version.txt">project_version.txt</a></li><li><a href="#starter/admin/refresh_reference_sheet.ipynb">refresh_reference_sheet.ipynb</a></li><li><a href="#starter/admin/registry.csv">registry.csv</a></li><li><a href="#starter/admin/remove.ipynb">remove.ipynb</a></li><li><a href="#starter/admin/run_tables.ipynb">run_tables.ipynb</a></li><li><a href="#starter/admin/scheduled_runs.ipynb">scheduled_runs.ipynb</a></li><li><a href="#starter/admin/sent.csv">sent.csv</a></li><li>templates/<ul><li><a href="#starter/admin/templates/building_block.py">building_block.py</a></li><li><a href="#starter/admin/templates/quality_checks.py">quality_checks.py</a></li><li><a href="#starter/admin/templates/saved_table.py">saved_table.py</a></li><li><a href="#starter/admin/templates/saved_table_reference.py">saved_table_reference.py</a></li><li><a href="#starter/admin/templates/scheduled_run.py">scheduled_run.py</a></li></ul></li><li>workflows/<ul><li>change_a_saved_table/<ul><li><a href="#starter/admin/workflows/change_a_saved_table/change_a_saved_table.ipynb">change_a_saved_table.ipynb</a></li></ul></li><li>convert/<ul><li><a href="#starter/admin/workflows/convert/convert.ipynb">convert.ipynb</a></li></ul></li><li>new_table/<ul><li><a href="#starter/admin/workflows/new_table/new_table.ipynb">new_table.ipynb</a></li></ul></li><li>promote/<ul><li><a href="#starter/admin/workflows/promote/promote.ipynb">promote.ipynb</a></li></ul></li><li>references/<ul><li><a href="#starter/admin/workflows/references/references.ipynb">references.ipynb</a></li></ul></li><li>schedule/<ul><li><a href="#starter/admin/workflows/schedule/schedule.ipynb">schedule.ipynb</a></li></ul></li><li>upgrade/<ul><li><a href="#starter/admin/workflows/upgrade/upgrade.ipynb">upgrade.ipynb</a></li></ul></li></ul></li></ul></li><li>building_blocks/<ul><li><a href="#starter/building_blocks/runs_per_job.py">runs_per_job.py</a></li></ul></li><li>references/<ul><li><a href="#starter/references/mart.py">mart.py</a></li><li><a href="#starter/references/mart__alerts_per_job.py">mart__alerts_per_job.py</a></li><li><a href="#starter/references/mart__alerts_per_severity.py">mart__alerts_per_severity.py</a></li><li><a href="#starter/references/mart__daily_job_runs.py">mart__daily_job_runs.py</a></li><li><a href="#starter/references/mart__team_day.py">mart__team_day.py</a></li><li><a href="#starter/references/ops.py">ops.py</a></li><li><a href="#starter/references/ops__job_runs.py">ops__job_runs.py</a></li><li><a href="#starter/references/ops__jobs.py">ops__jobs.py</a></li><li><a href="#starter/references/ops__run_alerts.py">ops__run_alerts.py</a></li><li><a href="#starter/references/reference_sheet.csv">reference_sheet.csv</a></li></ul></li><li>tables/<ul><li>mart__alerts_per_job/<ul><li>lineage/<ul><li><a href="#starter/tables/mart__alerts_per_job/lineage/20260925-060000-mart__alerts_per_job.html">20260925-060000-mart__alerts_per_job.html</a></li><li><a href="#starter/tables/mart__alerts_per_job/lineage/20260925-060000-mart__alerts_per_job.md">20260925-060000-mart__alerts_per_job.md</a></li></ul></li><li><a href="#starter/tables/mart__alerts_per_job/mart__alerts_per_job.hql">mart__alerts_per_job.hql</a></li><li><a href="#starter/tables/mart__alerts_per_job/mart__alerts_per_job.ipynb">mart__alerts_per_job.ipynb</a></li></ul></li><li>mart__alerts_per_severity/<ul><li>lineage/<ul><li><a href="#starter/tables/mart__alerts_per_severity/lineage/20260925-060000-mart__alerts_per_severity.html">20260925-060000-mart__alerts_per_severity.html</a></li><li><a href="#starter/tables/mart__alerts_per_severity/lineage/20260925-060000-mart__alerts_per_severity.md">20260925-060000-mart__alerts_per_severity.md</a></li></ul></li><li><a href="#starter/tables/mart__alerts_per_severity/mart__alerts_per_severity.hql">mart__alerts_per_severity.hql</a></li><li><a href="#starter/tables/mart__alerts_per_severity/mart__alerts_per_severity.ipynb">mart__alerts_per_severity.ipynb</a></li></ul></li><li>mart__daily_job_runs/<ul><li>lineage/<ul><li><a href="#starter/tables/mart__daily_job_runs/lineage/20260925-060000-mart__daily_job_runs.html">20260925-060000-mart__daily_job_runs.html</a></li><li><a href="#starter/tables/mart__daily_job_runs/lineage/20260925-060000-mart__daily_job_runs.md">20260925-060000-mart__daily_job_runs.md</a></li></ul></li><li><a href="#starter/tables/mart__daily_job_runs/mart__daily_job_runs.hql">mart__daily_job_runs.hql</a></li><li><a href="#starter/tables/mart__daily_job_runs/mart__daily_job_runs.ipynb">mart__daily_job_runs.ipynb</a></li></ul></li><li>mart__team_day/<ul><li>lineage/<ul><li><a href="#starter/tables/mart__team_day/lineage/20260925-060000-mart__team_day.html">20260925-060000-mart__team_day.html</a></li><li><a href="#starter/tables/mart__team_day/lineage/20260925-060000-mart__team_day.md">20260925-060000-mart__team_day.md</a></li></ul></li><li><a href="#starter/tables/mart__team_day/mart__team_day.hql">mart__team_day.hql</a></li><li><a href="#starter/tables/mart__team_day/mart__team_day.ipynb">mart__team_day.ipynb</a></li></ul></li></ul></li><li><a href="#starter/warehouse.py">warehouse.py</a></li></ul></div>
+<div class="tree"><ul><li><a href="#starter/README.md">README.md</a></li><li>admin/<ul><li><a href="#starter/admin/admin_log.md">admin_log.md</a></li><li><a href="#starter/admin/check_project.ipynb">check_project.ipynb</a></li><li><a href="#starter/admin/check_references.ipynb">check_references.ipynb</a></li><li><a href="#starter/admin/databases.py">databases.py</a></li><li><a href="#starter/admin/lineage.ipynb">lineage.ipynb</a></li><li>lineage/<ul><li><a href="#starter/admin/lineage/lineage_state.csv">lineage_state.csv</a></li></ul></li><li><a href="#starter/admin/new_block.ipynb">new_block.ipynb</a></li><li><a href="#starter/admin/project_version.txt">project_version.txt</a></li><li><a href="#starter/admin/refresh_reference_sheet.ipynb">refresh_reference_sheet.ipynb</a></li><li><a href="#starter/admin/registry.csv">registry.csv</a></li><li><a href="#starter/admin/remove.ipynb">remove.ipynb</a></li><li><a href="#starter/admin/run_logs.ipynb">run_logs.ipynb</a></li><li><a href="#starter/admin/run_tables.ipynb">run_tables.ipynb</a></li><li><a href="#starter/admin/scheduled_runs.ipynb">scheduled_runs.ipynb</a></li><li><a href="#starter/admin/sent.csv">sent.csv</a></li><li>templates/<ul><li><a href="#starter/admin/templates/building_block.py">building_block.py</a></li><li><a href="#starter/admin/templates/quality_checks.py">quality_checks.py</a></li><li><a href="#starter/admin/templates/saved_table.py">saved_table.py</a></li><li><a href="#starter/admin/templates/saved_table_reference.py">saved_table_reference.py</a></li><li><a href="#starter/admin/templates/scheduled_run.py">scheduled_run.py</a></li></ul></li><li>workflows/<ul><li>change_a_saved_table/<ul><li><a href="#starter/admin/workflows/change_a_saved_table/change_a_saved_table.ipynb">change_a_saved_table.ipynb</a></li></ul></li><li>convert/<ul><li><a href="#starter/admin/workflows/convert/convert.ipynb">convert.ipynb</a></li></ul></li><li>new_table/<ul><li><a href="#starter/admin/workflows/new_table/new_table.ipynb">new_table.ipynb</a></li></ul></li><li>promote/<ul><li><a href="#starter/admin/workflows/promote/promote.ipynb">promote.ipynb</a></li></ul></li><li>references/<ul><li><a href="#starter/admin/workflows/references/references.ipynb">references.ipynb</a></li></ul></li><li>schedule/<ul><li><a href="#starter/admin/workflows/schedule/schedule.ipynb">schedule.ipynb</a></li></ul></li><li>upgrade/<ul><li><a href="#starter/admin/workflows/upgrade/upgrade.ipynb">upgrade.ipynb</a></li></ul></li></ul></li></ul></li><li>building_blocks/<ul><li><a href="#starter/building_blocks/runs_per_job.py">runs_per_job.py</a></li></ul></li><li>references/<ul><li><a href="#starter/references/mart.py">mart.py</a></li><li><a href="#starter/references/mart__alerts_per_job.py">mart__alerts_per_job.py</a></li><li><a href="#starter/references/mart__alerts_per_severity.py">mart__alerts_per_severity.py</a></li><li><a href="#starter/references/mart__daily_job_runs.py">mart__daily_job_runs.py</a></li><li><a href="#starter/references/mart__team_day.py">mart__team_day.py</a></li><li><a href="#starter/references/ops.py">ops.py</a></li><li><a href="#starter/references/ops__job_runs.py">ops__job_runs.py</a></li><li><a href="#starter/references/ops__jobs.py">ops__jobs.py</a></li><li><a href="#starter/references/ops__run_alerts.py">ops__run_alerts.py</a></li><li><a href="#starter/references/reference_sheet.csv">reference_sheet.csv</a></li></ul></li><li>tables/<ul><li>mart__alerts_per_job/<ul><li>lineage/<ul><li><a href="#starter/tables/mart__alerts_per_job/lineage/20260925-060000-mart__alerts_per_job.html">20260925-060000-mart__alerts_per_job.html</a></li><li><a href="#starter/tables/mart__alerts_per_job/lineage/20260925-060000-mart__alerts_per_job.md">20260925-060000-mart__alerts_per_job.md</a></li></ul></li><li><a href="#starter/tables/mart__alerts_per_job/mart__alerts_per_job.hql">mart__alerts_per_job.hql</a></li><li><a href="#starter/tables/mart__alerts_per_job/mart__alerts_per_job.ipynb">mart__alerts_per_job.ipynb</a></li></ul></li><li>mart__alerts_per_severity/<ul><li>lineage/<ul><li><a href="#starter/tables/mart__alerts_per_severity/lineage/20260925-060000-mart__alerts_per_severity.html">20260925-060000-mart__alerts_per_severity.html</a></li><li><a href="#starter/tables/mart__alerts_per_severity/lineage/20260925-060000-mart__alerts_per_severity.md">20260925-060000-mart__alerts_per_severity.md</a></li></ul></li><li><a href="#starter/tables/mart__alerts_per_severity/mart__alerts_per_severity.hql">mart__alerts_per_severity.hql</a></li><li><a href="#starter/tables/mart__alerts_per_severity/mart__alerts_per_severity.ipynb">mart__alerts_per_severity.ipynb</a></li></ul></li><li>mart__daily_job_runs/<ul><li>lineage/<ul><li><a href="#starter/tables/mart__daily_job_runs/lineage/20260925-060000-mart__daily_job_runs.html">20260925-060000-mart__daily_job_runs.html</a></li><li><a href="#starter/tables/mart__daily_job_runs/lineage/20260925-060000-mart__daily_job_runs.md">20260925-060000-mart__daily_job_runs.md</a></li></ul></li><li><a href="#starter/tables/mart__daily_job_runs/mart__daily_job_runs.hql">mart__daily_job_runs.hql</a></li><li><a href="#starter/tables/mart__daily_job_runs/mart__daily_job_runs.ipynb">mart__daily_job_runs.ipynb</a></li></ul></li><li>mart__team_day/<ul><li>lineage/<ul><li><a href="#starter/tables/mart__team_day/lineage/20260925-060000-mart__team_day.html">20260925-060000-mart__team_day.html</a></li><li><a href="#starter/tables/mart__team_day/lineage/20260925-060000-mart__team_day.md">20260925-060000-mart__team_day.md</a></li></ul></li><li><a href="#starter/tables/mart__team_day/mart__team_day.hql">mart__team_day.hql</a></li><li><a href="#starter/tables/mart__team_day/mart__team_day.ipynb">mart__team_day.ipynb</a></li></ul></li></ul></li><li><a href="#starter/warehouse.py">warehouse.py</a></li></ul></div>
 <section class="file"><h3 id="starter/README.md"><code>README.md</code></h3>
 <p>The note at <a href="#starter">the top of this Project's part</a>. Its last part, on running the Project's folder, is left out: the download holds the Project as this page, not as a folder.</p></section>
 <section class="file"><h3 id="starter/admin/admin_log.md"><code>admin/admin_log.md</code></h3>
@@ -449,6 +449,18 @@ SCHEDULED_RUNS = []  # Scheduled runs to archive, such as [&quot;weekly&quot;]</
 <p class="label">Code cell 7</p><pre>if SCHEDULED_RUNS:
     print(project.remove_scheduled_run(SCHEDULED_RUNS))</pre>
 <p class="muted">It shows nothing.</p></section>
+<section class="file"><h3 id="starter/admin/run_logs.ipynb"><code>admin/run_logs.ipynb</code></h3>
+<div class="md"><h3>The Run logs, collated</h3>
+<p>Each Scheduled run writes its Run log, <code>run_log.csv</code> beside its notebook, as its Loop cell runs: a line for each Run day, ok or failed, and the error of a day that failed. The cell below reads every <code>scheduled_runs/*/run_log.csv</code> and writes them into one, <code>admin/run_log.csv</code>, each line naming its Scheduled run, sorted by Run day, then by Scheduled run. It prints the lines that failed: to run a day again, find the <code>days = [...]</code> line in the output of the run that failed, and paste it into that run&#x27;s Days cell. It reads no warehouse, so this notebook needs no <code>connect(...)</code>.</p></div>
+<p class="label">Code cell 1</p><pre>import pathlib
+import sys
+sys.path.insert(0, str(pathlib.Path.cwd().parent))  # the Project: one up from admin/
+
+from sqlglot_composer import project</pre>
+<p class="muted">It shows nothing.</p>
+<p class="label">Code cell 2</p><pre># writes admin/run_log.csv, and prints the failed lines
+project.collate_run_logs()</pre>
+<p class="label">It prints</p><pre class="out">Wrote admin/run_log.csv: 0 lines, from 0 Scheduled runs; 0 failed.</pre></section>
 <section class="file"><h3 id="starter/admin/run_tables.ipynb"><code>admin/run_tables.ipynb</code></h3>
 <div class="md"><h3>Run the tables</h3>
 <p>Writes every table: each Table notebook&#x27;s <code>write()</code>, read from its logic cell with <code>project.load</code>, each before the tables that read it. First, with no <code>execute</code>, it prints each Hive in that order and sends nothing; then, with your query and execute, it sends them. <code>tables=</code> picks some; leave it out for every Table folder the registry lists. The cell under the Project&#x27;s path connects to the warehouse, as every notebook that reaches it does: a Run value that reads the warehouse needs it even to print.</p></div>
@@ -1087,12 +1099,12 @@ from sqlglot_composer import Table
 #     &lt;alias&gt; = equals(&lt;TABLE&gt;.&lt;column&gt;, &lt;value&gt;)
 </pre></details></section>
 <section class="file"><h3 id="starter/admin/templates/scheduled_run.py"><code>admin/templates/scheduled_run.py</code></h3>
-<details><summary>Show its 121 lines</summary><pre># %% [markdown]
+<details><summary>Show its 156 lines</summary><pre># %% [markdown]
 # # Scheduled run: &lt;NAME&gt;
 #
 # Fill in every `&lt;...&gt;` in the code cells below, brackets and all: the notebook won&#x27;t run with
 # one left. They are:
-#   - `&lt;RESULT_NAME&gt;`: the name a SELECT&#x27;s rows come back by, in quotes, such as
+#   - `&lt;RESULT_NAME&gt;`: the name a Statement goes by in the build, in quotes, such as
 #     `&quot;week_totals&quot;`;
 #   - `&lt;SAVED_TABLE&gt;`: a Saved table whose Table notebook&#x27;s logic it uses, such as
 #     `mart.team_days`;
@@ -1103,8 +1115,16 @@ from sqlglot_composer import Table
 #
 # ## Terms
 #
-# - **Scheduled run**: this notebook, which an outside scheduler runs top to bottom: building
-#   the Statements and their Hive in the Build cell, then sending them in the Run cell.
+# - **Scheduled run**: this notebook, which an outside scheduler runs top to bottom: the Days
+#   cell says which days it runs, and the Loop cell builds and sends its Statements once for
+#   each of them.
+# - **Run day**: one day the loop runs, as of that day: `today()`, `today_in(...)` and each
+#   Run value built on them give it, so a Statement built on them writes that day&#x27;s
+#   Partitions. A Run value that reads a table, such as its latest Partition, gives the same
+#   on every Run day.
+# - **Run log**: `run_log.csv`, beside this notebook: a line for each Run day each run ran,
+#   ok or failed, and the error of a day that failed. `admin/run_logs.ipynb` collates every
+#   Scheduled run&#x27;s Run log into one.
 # - **Parameter**: a value the scheduler passes in, one of the names in the `# parameters`
 #   cell, read by its type hint: `&quot;2026-11-01&quot;` given for a `datetime.date` is that date.
 # - **Run value**: what a Python function gives each time a Statement is built, such as the
@@ -1123,19 +1143,31 @@ from sqlglot_composer import Table
 #    logic, load it: `project.load(&quot;mart.team_days&quot;).week_totals(FIRST_DAY, LAST_DAY)`. If
 #    it is your own, compose it there, with `statement(...)`. Done when each is named; then
 #    step 4.
-# 4. **Build.** Goal: the Hive, in order, to read before anything is sent. Action: run the
-#    cells down to the Build cell. If a table it would write is written elsewhere, name it in
-#    `leave_out=`. Done when it prints each Statement&#x27;s Hive in order; then step 5.
-# 5. **Run.** Goal: the Statements sent and the SELECTs&#x27; rows back. Action: run the Run cell,
-#    or have the scheduler run the notebook. Done when it ends with no error; each SELECT&#x27;s
-#    rows are in `results` by the name `statements()` gives it, such as
-#    `results[&quot;week_totals&quot;]`.
+# 4. **Set the days.** Goal: the Run days the loop runs. Action: in the Days cell, write
+#    where they start and end. If this is the first run, catch up: give a wide range, write
+#    `first_day = earliest_partition(job_events.dt, query)`, the oldest Partition of the
+#    table the days start from, with its Table reference imported in the `# scheduled` cell,
+#    such as `from references.ops__job_events import job_events`; `last_day` stays today. Once
+#    caught up, run daily: keep `first_day = last_day`, as written, so each run runs today
+#    alone. Done when `days` lists the days to run; then step 5.
+# 5. **Run.** Goal: each Run day built and sent. Action: run the Loop cell, or have the
+#    scheduler run the notebook. If a table it would write is written elsewhere, name it in
+#    `leave_out=`. Done when `log.done()` prints that no Run day failed. If one failed, it
+#    prints `days = [...]`, such as `days = [&quot;2026-09-24&quot;]`: paste that line into the Days
+#    cell in place of its `days = ` line, and run the Loop cell again. Once it has run, put
+#    back `days = days_between(first_day, last_day)`, so the next run runs its own days. A
+#    failed day doesn&#x27;t fail the notebook, so the scheduler shows the run as a success: read
+#    `log.done()`&#x27;s printout, or `admin/run_logs.ipynb`, for the days that failed.
 #
-# ## What the build prints
+# ## What the loop prints
 #
-# First each parameter as used, then each Statement in the order it is sent, headed like
-# `-- 3 of 7: mart.team_days (read by week_totals)`, and its Hive. The writes of each table of
-# this Project the Statements read are added, all the way up, before what reads them.
+# For each Run day, first its day, then each parameter as used, then each Statement in the
+# order it is sent, headed like `-- 3 of 7: mart.team_days (read by week_totals)`, and its
+# Hive, then a line as each is sent. The writes of each table of this Project the Statements
+# read are added, all the way up, before what reads them. A day that fails prints its error,
+# and the next day runs. Each SELECT&#x27;s rows are kept in `results[day]`, by its name. Last,
+# `log.done()` prints the days that failed. To read the Hive before anything is sent, run
+# `project.export_run_hive(&quot;&lt;NAME&gt;&quot;)` in `admin/scheduled_runs.ipynb`.
 #
 # Made by `project.new_scheduled_run(&quot;&lt;NAME&gt;&quot;)` from `admin/templates/scheduled_run.py`.
 #
@@ -1143,17 +1175,18 @@ from sqlglot_composer import Table
 #
 # - No code cell holds a `&lt;...&gt;`.
 # - Each parameter in the `# parameters` cell has a type hint.
-# - The Build cell prints each Statement&#x27;s Hive, in order, and sends nothing.
+# - The Days cell&#x27;s `days` lists each Run day to run, and `log.done()` prints that none
+#   failed.
 
 # %%
 # parameters
 # The values a scheduler passes in, each a name, its type hint and its default. A scheduler
-# passes text, which the Build cell reads by the hint, and refuses a value it can&#x27;t read. The
-# hints it reads: datetime.date, int, float, bool, str, each alone, in list[...] or with
-# | None, such as list[datetime.date] for &quot;2026-11-01,2026-11-08&quot;.
+# passes text, which each Run day&#x27;s build reads by the hint, and refuses a value it can&#x27;t
+# read. The hints it reads: datetime.date, int, float, bool, str, each alone, in list[...] or
+# with | None, such as list[datetime.date] for &quot;2026-11-01,2026-11-08&quot;.
 import datetime  # for a datetime.date hint
 
-START_FROM: str = &quot;&quot;  # a table or SELECT to start from, as a failed run prints it; &quot;&quot; sends all
+START_FROM: str = &quot;&quot;  # a table or SELECT to start from; &quot;&quot; sends all
 # RUN_DATE: datetime.date | None = None  # such as &quot;2026-11-01&quot;, passed in as text
 
 # %%
@@ -1162,7 +1195,8 @@ import pathlib
 import sys
 sys.path.insert(0, str(pathlib.Path.cwd().parents[1]))  # the Project folder: two up from here
 
-from sqlglot_composer import Statement, project, statement
+from sqlglot_composer import (Statement, days_between, earliest_partition, project, run_log,
+                              statement, today_in)
 from warehouse import connect, execute, query
 
 # Your connection to the warehouse. Each notebook runs on its own, so each connects here, at
@@ -1180,8 +1214,8 @@ from warehouse import connect, execute, query
 
 # %%
 # scheduled
-# The Statements this run sends, each by its name: a SELECT&#x27;s rows come back in results by it.
-# A Table notebook&#x27;s logic gives them through project.load, such as
+# The Statements this run sends, each by its name, which the build prints it by. A Table
+# notebook&#x27;s logic gives them through project.load, such as
 #     &quot;week_totals&quot;: project.load(&quot;mart.team_days&quot;).week_totals(FIRST_DAY, LAST_DAY),
 # and a Statement of your own is composed here with statement(...). A value worked out each
 # time the run is built goes in as run_value(function), a function of this cell, such as
@@ -1195,19 +1229,32 @@ def statements() -&gt; dict[str, Statement]:
     }
 
 # %%
-# Build: the Statements, in order, and their Hive, printed; nothing sent
-# It reads the parameters first, then builds each Statement, adding the writes of each table
-# of this Project they read. run_values={&quot;period_end&quot;: RUN_DATE} gives a parameter of yours,
-# RUN_DATE, to each Run value whose function is named period_end, in the writes added too;
-# leave_out=[&quot;mart.daily_job_runs&quot;] leaves out that table&#x27;s write, and what only it reads.
-built = project.build_run(statements, run_values={}, leave_out=[])
+# Days: where the loop starts and ends
+# Each Run day from first_day to last_day, both included. Each may be a date, digits such as
+# 20260923, or text such as &quot;2026-09-23&quot;. As written, the run runs today alone, daily. To
+# catch up, give a wide range: write first_day = earliest_partition(job_events.dt, query),
+# the oldest Partition of the table the days start from, its Table reference imported in
+# the # scheduled cell, such as from references.ops__job_events import job_events. Once
+# caught up, put back first_day = last_day.
+last_day = today_in(&quot;America/Chicago&quot;)  # your zone&#x27;s today; or a parameter, or a date
+first_day = last_day  # daily; to catch up: earliest_partition(job_events.dt, query)
+days = days_between(first_day, last_day)
 
 # %%
-# Run: each one sent, in the build&#x27;s order
-# Each write is sent through execute and each SELECT through query; each SELECT&#x27;s rows are in
-# results by the name statements() gives it, such as results[&quot;week_totals&quot;]. One that fails
-# stops the rest, and the run prints the START_FROM to send the rest from.
-results = built.run(query, execute)
+# Loop: each Run day built and sent
+# Each Run day runs as of that day. A day that fails prints its error, is written in
+# run_log.csv beside this notebook, and the next day runs. run_values={&quot;period_end&quot;:
+# RUN_DATE} gives a parameter of yours, RUN_DATE, to each Run value whose function is named
+# period_end, in the writes added too; leave_out=[&quot;mart.daily_job_runs&quot;] leaves out that
+# table&#x27;s write, and what only it reads. Each SELECT&#x27;s rows are kept by day and name, such
+# as results[day][&quot;week_totals&quot;], day as days lists it: a date, or text you pasted.
+results = {}
+log = run_log()
+for day in days:
+    with log.day(day):  # as of day; a failure printed and logged, the next day run
+        built = project.build_run(statements, run_values={}, leave_out=[])
+        results[day] = built.run(query, execute)
+log.done()  # the failed days, as days = [...], to paste into the Days cell
 </pre></details></section>
 <section class="file"><h3 id="starter/admin/workflows/change_a_saved_table/change_a_saved_table.ipynb"><code>admin/workflows/change_a_saved_table/change_a_saved_table.ipynb</code></h3>
 <div class="md"><h3>change_a_saved_table</h3>
@@ -3236,7 +3283,7 @@ def _refuse(what: str, why: str, fix: str, error: type[Exception]) -&gt; NoRetur
 <p>This README was written by hand, as an Example project&#x27;s own note: a Project of yours needs none.</p>
 <p><code>ops.region_costs</code> is partitioned by region, then dt, which <code>add_references</code> read from the table into <code>references/ops__region_costs.py</code>, and writes its days like 20260924: <code>building_blocks/costs_per_job.py</code> writes them like 2026-09-24, as the project&#x27;s other tables do.</p></div>
 <h3>Its folders</h3>
-<div class="tree"><ul><li><a href="#intermediate/README.md">README.md</a></li><li>admin/<ul><li><a href="#intermediate/admin/admin_log.md">admin_log.md</a></li><li><a href="#intermediate/admin/check_project.ipynb">check_project.ipynb</a></li><li><a href="#intermediate/admin/check_references.ipynb">check_references.ipynb</a></li><li><a href="#intermediate/admin/databases.py">databases.py</a></li><li><a href="#intermediate/admin/lineage.ipynb">lineage.ipynb</a></li><li>lineage/<ul><li><a href="#intermediate/admin/lineage/20260925-080000-difference.html">20260925-080000-difference.html</a></li><li><a href="#intermediate/admin/lineage/20260925-080000-difference.md">20260925-080000-difference.md</a></li><li><a href="#intermediate/admin/lineage/lineage_state.csv">lineage_state.csv</a></li></ul></li><li><a href="#intermediate/admin/new_block.ipynb">new_block.ipynb</a></li><li><a href="#intermediate/admin/project_version.txt">project_version.txt</a></li><li><a href="#intermediate/admin/refresh_reference_sheet.ipynb">refresh_reference_sheet.ipynb</a></li><li><a href="#intermediate/admin/registry.csv">registry.csv</a></li><li><a href="#intermediate/admin/remove.ipynb">remove.ipynb</a></li><li>removed/<ul><li><a href="#intermediate/admin/removed/20260925-060000-mart__teams_pivot.py">20260925-060000-mart__teams_pivot.py</a></li><li>20260925-060000-mart__teams_pivot/<ul><li>conversion/<ul><li><a href="#intermediate/admin/removed/20260925-060000-mart__teams_pivot/conversion/checklist.md">checklist.md</a></li><li><a href="#intermediate/admin/removed/20260925-060000-mart__teams_pivot/conversion/in_dev.hql">in_dev.hql</a></li><li><a href="#intermediate/admin/removed/20260925-060000-mart__teams_pivot/conversion/scan.md">scan.md</a></li><li><a href="#intermediate/admin/removed/20260925-060000-mart__teams_pivot/conversion/statement.hql">statement.hql</a></li></ul></li><li><a href="#intermediate/admin/removed/20260925-060000-mart__teams_pivot/mart__teams_pivot.ipynb">mart__teams_pivot.ipynb</a></li></ul></li></ul></li><li><a href="#intermediate/admin/run_tables.ipynb">run_tables.ipynb</a></li><li><a href="#intermediate/admin/scheduled_runs.ipynb">scheduled_runs.ipynb</a></li><li><a href="#intermediate/admin/sent.csv">sent.csv</a></li><li>templates/<ul><li><a href="#intermediate/admin/templates/building_block.py">building_block.py</a></li><li><a href="#intermediate/admin/templates/quality_checks.py">quality_checks.py</a></li><li><a href="#intermediate/admin/templates/saved_table.py">saved_table.py</a></li><li><a href="#intermediate/admin/templates/saved_table_reference.py">saved_table_reference.py</a></li><li><a href="#intermediate/admin/templates/scheduled_run.py">scheduled_run.py</a></li></ul></li><li>workflows/<ul><li>change_a_saved_table/<ul><li><a href="#intermediate/admin/workflows/change_a_saved_table/change_a_saved_table.ipynb">change_a_saved_table.ipynb</a></li></ul></li><li>convert/<ul><li><a href="#intermediate/admin/workflows/convert/convert.ipynb">convert.ipynb</a></li><li>finished/<ul><li>job_hours/<ul><li><a href="#intermediate/admin/workflows/convert/finished/job_hours/batch.md">batch.md</a></li><li>scripts/<ul><li><a href="#intermediate/admin/workflows/convert/finished/job_hours/scripts/job_hours.hql">job_hours.hql</a></li></ul></li><li><a href="#intermediate/admin/workflows/convert/finished/job_hours/written.json">written.json</a></li></ul></li><li>team_failures/<ul><li><a href="#intermediate/admin/workflows/convert/finished/team_failures/batch.md">batch.md</a></li><li><a href="#intermediate/admin/workflows/convert/finished/team_failures/written.json">written.json</a></li></ul></li></ul></li><li><a href="#intermediate/admin/workflows/convert/job_hours.xlsx">job_hours.xlsx</a></li><li><a href="#intermediate/admin/workflows/convert/team_failures.hql">team_failures.hql</a></li></ul></li><li>new_table/<ul><li><a href="#intermediate/admin/workflows/new_table/new_table.ipynb">new_table.ipynb</a></li></ul></li><li>promote/<ul><li><a href="#intermediate/admin/workflows/promote/promote.ipynb">promote.ipynb</a></li></ul></li><li>references/<ul><li><a href="#intermediate/admin/workflows/references/references.ipynb">references.ipynb</a></li></ul></li><li>schedule/<ul><li><a href="#intermediate/admin/workflows/schedule/schedule.ipynb">schedule.ipynb</a></li></ul></li><li>upgrade/<ul><li><a href="#intermediate/admin/workflows/upgrade/upgrade.ipynb">upgrade.ipynb</a></li></ul></li></ul></li></ul></li><li>building_blocks/<ul><li><a href="#intermediate/building_blocks/costs_per_job.py">costs_per_job.py</a></li><li><a href="#intermediate/building_blocks/days_rewritten.py">days_rewritten.py</a></li><li><a href="#intermediate/building_blocks/events_per_job.py">events_per_job.py</a></li><li><a href="#intermediate/building_blocks/owner_on_day.py">owner_on_day.py</a></li></ul></li><li>references/<ul><li><a href="#intermediate/references/mart.py">mart.py</a></li><li><a href="#intermediate/references/mart__budget_overruns.py">mart__budget_overruns.py</a></li><li><a href="#intermediate/references/mart__job_day_costs.py">mart__job_day_costs.py</a></li><li><a href="#intermediate/references/mart__job_day_facts.py">mart__job_day_facts.py</a></li><li><a href="#intermediate/references/mart__job_events_checks.py">mart__job_events_checks.py</a></li><li><a href="#intermediate/references/mart__job_hours.py">mart__job_hours.py</a></li><li><a href="#intermediate/references/mart__job_notes.py">mart__job_notes.py</a></li><li><a href="#intermediate/references/mart__team_days.py">mart__team_days.py</a></li><li><a href="#intermediate/references/mart__team_failures.py">mart__team_failures.py</a></li><li><a href="#intermediate/references/ops.py">ops.py</a></li><li><a href="#intermediate/references/ops__job_events.py">ops__job_events.py</a></li><li><a href="#intermediate/references/ops__job_owners.py">ops__job_owners.py</a></li><li><a href="#intermediate/references/ops__region_budgets.py">ops__region_budgets.py</a></li><li><a href="#intermediate/references/ops__region_costs.py">ops__region_costs.py</a></li><li><a href="#intermediate/references/ops__team_notes.py">ops__team_notes.py</a></li><li><a href="#intermediate/references/reference_sheet.csv">reference_sheet.csv</a></li></ul></li><li>scheduled_runs/<ul><li>weekly_team/<ul><li>lineage/<ul><li><a href="#intermediate/scheduled_runs/weekly_team/lineage/20260925-060000-weekly_team.html">20260925-060000-weekly_team.html</a></li><li><a href="#intermediate/scheduled_runs/weekly_team/lineage/20260925-060000-weekly_team.md">20260925-060000-weekly_team.md</a></li></ul></li><li><a href="#intermediate/scheduled_runs/weekly_team/weekly_team.hql">weekly_team.hql</a></li><li><a href="#intermediate/scheduled_runs/weekly_team/weekly_team.ipynb">weekly_team.ipynb</a></li></ul></li></ul></li><li>tables/<ul><li>mart__budget_overruns/<ul><li>lineage/<ul><li><a href="#intermediate/tables/mart__budget_overruns/lineage/20260925-060000-mart__budget_overruns.html">20260925-060000-mart__budget_overruns.html</a></li><li><a href="#intermediate/tables/mart__budget_overruns/lineage/20260925-060000-mart__budget_overruns.md">20260925-060000-mart__budget_overruns.md</a></li></ul></li><li><a href="#intermediate/tables/mart__budget_overruns/mart__budget_overruns.hql">mart__budget_overruns.hql</a></li><li><a href="#intermediate/tables/mart__budget_overruns/mart__budget_overruns.ipynb">mart__budget_overruns.ipynb</a></li></ul></li><li>mart__job_day_costs/<ul><li>lineage/<ul><li><a href="#intermediate/tables/mart__job_day_costs/lineage/20260925-060000-mart__job_day_costs.html">20260925-060000-mart__job_day_costs.html</a></li><li><a href="#intermediate/tables/mart__job_day_costs/lineage/20260925-060000-mart__job_day_costs.md">20260925-060000-mart__job_day_costs.md</a></li></ul></li><li><a href="#intermediate/tables/mart__job_day_costs/mart__job_day_costs.hql">mart__job_day_costs.hql</a></li><li><a href="#intermediate/tables/mart__job_day_costs/mart__job_day_costs.ipynb">mart__job_day_costs.ipynb</a></li></ul></li><li>mart__job_day_facts/<ul><li>lineage/<ul><li><a href="#intermediate/tables/mart__job_day_facts/lineage/20260925-060000-mart__job_day_facts.html">20260925-060000-mart__job_day_facts.html</a></li><li><a href="#intermediate/tables/mart__job_day_facts/lineage/20260925-060000-mart__job_day_facts.md">20260925-060000-mart__job_day_facts.md</a></li></ul></li><li><a href="#intermediate/tables/mart__job_day_facts/mart__job_day_facts.hql">mart__job_day_facts.hql</a></li><li><a href="#intermediate/tables/mart__job_day_facts/mart__job_day_facts.ipynb">mart__job_day_facts.ipynb</a></li></ul></li><li>mart__job_events_checks/<ul><li>lineage/<ul><li><a href="#intermediate/tables/mart__job_events_checks/lineage/20260925-060000-mart__job_events_checks.html">20260925-060000-mart__job_events_checks.html</a></li><li><a href="#intermediate/tables/mart__job_events_checks/lineage/20260925-060000-mart__job_events_checks.md">20260925-060000-mart__job_events_checks.md</a></li></ul></li><li><a href="#intermediate/tables/mart__job_events_checks/mart__job_events_checks.hql">mart__job_events_checks.hql</a></li><li><a href="#intermediate/tables/mart__job_events_checks/mart__job_events_checks.ipynb">mart__job_events_checks.ipynb</a></li></ul></li><li>mart__job_hours/<ul><li>conversion/<ul><li><a href="#intermediate/tables/mart__job_hours/conversion/checklist.md">checklist.md</a></li><li><a href="#intermediate/tables/mart__job_hours/conversion/compare.md">compare.md</a></li><li><a href="#intermediate/tables/mart__job_hours/conversion/in_dev.hql">in_dev.hql</a></li><li><a href="#intermediate/tables/mart__job_hours/conversion/pivot_filters.json">pivot_filters.json</a></li><li><a href="#intermediate/tables/mart__job_hours/conversion/scan.md">scan.md</a></li><li><a href="#intermediate/tables/mart__job_hours/conversion/statement.hql">statement.hql</a></li></ul></li><li>lineage/<ul><li><a href="#intermediate/tables/mart__job_hours/lineage/20260925-060000-mart__job_hours.html">20260925-060000-mart__job_hours.html</a></li><li><a href="#intermediate/tables/mart__job_hours/lineage/20260925-060000-mart__job_hours.md">20260925-060000-mart__job_hours.md</a></li></ul></li><li><a href="#intermediate/tables/mart__job_hours/mart__job_hours.hql">mart__job_hours.hql</a></li><li><a href="#intermediate/tables/mart__job_hours/mart__job_hours.ipynb">mart__job_hours.ipynb</a></li></ul></li><li>mart__job_notes/<ul><li>lineage/<ul><li><a href="#intermediate/tables/mart__job_notes/lineage/20260925-060000-mart__job_notes.html">20260925-060000-mart__job_notes.html</a></li><li><a href="#intermediate/tables/mart__job_notes/lineage/20260925-060000-mart__job_notes.md">20260925-060000-mart__job_notes.md</a></li></ul></li><li><a href="#intermediate/tables/mart__job_notes/mart__job_notes.hql">mart__job_notes.hql</a></li><li><a href="#intermediate/tables/mart__job_notes/mart__job_notes.ipynb">mart__job_notes.ipynb</a></li></ul></li><li>mart__team_days/<ul><li>lineage/<ul><li><a href="#intermediate/tables/mart__team_days/lineage/20260925-060000-mart__team_days.html">20260925-060000-mart__team_days.html</a></li><li><a href="#intermediate/tables/mart__team_days/lineage/20260925-060000-mart__team_days.md">20260925-060000-mart__team_days.md</a></li></ul></li><li><a href="#intermediate/tables/mart__team_days/mart__team_days.hql">mart__team_days.hql</a></li><li><a href="#intermediate/tables/mart__team_days/mart__team_days.ipynb">mart__team_days.ipynb</a></li></ul></li><li>mart__team_failures/<ul><li>conversion/<ul><li><a href="#intermediate/tables/mart__team_failures/conversion/checklist.md">checklist.md</a></li><li><a href="#intermediate/tables/mart__team_failures/conversion/compare.md">compare.md</a></li><li><a href="#intermediate/tables/mart__team_failures/conversion/in_dev.hql">in_dev.hql</a></li><li><a href="#intermediate/tables/mart__team_failures/conversion/scan.md">scan.md</a></li><li><a href="#intermediate/tables/mart__team_failures/conversion/statement.hql">statement.hql</a></li></ul></li><li>lineage/<ul><li><a href="#intermediate/tables/mart__team_failures/lineage/20260925-060000-mart__team_failures.html">20260925-060000-mart__team_failures.html</a></li><li><a href="#intermediate/tables/mart__team_failures/lineage/20260925-060000-mart__team_failures.md">20260925-060000-mart__team_failures.md</a></li></ul></li><li><a href="#intermediate/tables/mart__team_failures/mart__team_failures.hql">mart__team_failures.hql</a></li><li><a href="#intermediate/tables/mart__team_failures/mart__team_failures.ipynb">mart__team_failures.ipynb</a></li></ul></li></ul></li><li><a href="#intermediate/warehouse.py">warehouse.py</a></li></ul></div>
+<div class="tree"><ul><li><a href="#intermediate/README.md">README.md</a></li><li>admin/<ul><li><a href="#intermediate/admin/admin_log.md">admin_log.md</a></li><li><a href="#intermediate/admin/check_project.ipynb">check_project.ipynb</a></li><li><a href="#intermediate/admin/check_references.ipynb">check_references.ipynb</a></li><li><a href="#intermediate/admin/databases.py">databases.py</a></li><li><a href="#intermediate/admin/lineage.ipynb">lineage.ipynb</a></li><li>lineage/<ul><li><a href="#intermediate/admin/lineage/20260925-080000-difference.html">20260925-080000-difference.html</a></li><li><a href="#intermediate/admin/lineage/20260925-080000-difference.md">20260925-080000-difference.md</a></li><li><a href="#intermediate/admin/lineage/lineage_state.csv">lineage_state.csv</a></li></ul></li><li><a href="#intermediate/admin/new_block.ipynb">new_block.ipynb</a></li><li><a href="#intermediate/admin/project_version.txt">project_version.txt</a></li><li><a href="#intermediate/admin/refresh_reference_sheet.ipynb">refresh_reference_sheet.ipynb</a></li><li><a href="#intermediate/admin/registry.csv">registry.csv</a></li><li><a href="#intermediate/admin/remove.ipynb">remove.ipynb</a></li><li>removed/<ul><li><a href="#intermediate/admin/removed/20260925-060000-mart__teams_pivot.py">20260925-060000-mart__teams_pivot.py</a></li><li>20260925-060000-mart__teams_pivot/<ul><li>conversion/<ul><li><a href="#intermediate/admin/removed/20260925-060000-mart__teams_pivot/conversion/checklist.md">checklist.md</a></li><li><a href="#intermediate/admin/removed/20260925-060000-mart__teams_pivot/conversion/in_dev.hql">in_dev.hql</a></li><li><a href="#intermediate/admin/removed/20260925-060000-mart__teams_pivot/conversion/scan.md">scan.md</a></li><li><a href="#intermediate/admin/removed/20260925-060000-mart__teams_pivot/conversion/statement.hql">statement.hql</a></li></ul></li><li><a href="#intermediate/admin/removed/20260925-060000-mart__teams_pivot/mart__teams_pivot.ipynb">mart__teams_pivot.ipynb</a></li></ul></li></ul></li><li><a href="#intermediate/admin/run_logs.ipynb">run_logs.ipynb</a></li><li><a href="#intermediate/admin/run_tables.ipynb">run_tables.ipynb</a></li><li><a href="#intermediate/admin/scheduled_runs.ipynb">scheduled_runs.ipynb</a></li><li><a href="#intermediate/admin/sent.csv">sent.csv</a></li><li>templates/<ul><li><a href="#intermediate/admin/templates/building_block.py">building_block.py</a></li><li><a href="#intermediate/admin/templates/quality_checks.py">quality_checks.py</a></li><li><a href="#intermediate/admin/templates/saved_table.py">saved_table.py</a></li><li><a href="#intermediate/admin/templates/saved_table_reference.py">saved_table_reference.py</a></li><li><a href="#intermediate/admin/templates/scheduled_run.py">scheduled_run.py</a></li></ul></li><li>workflows/<ul><li>change_a_saved_table/<ul><li><a href="#intermediate/admin/workflows/change_a_saved_table/change_a_saved_table.ipynb">change_a_saved_table.ipynb</a></li></ul></li><li>convert/<ul><li><a href="#intermediate/admin/workflows/convert/convert.ipynb">convert.ipynb</a></li><li>finished/<ul><li>job_hours/<ul><li><a href="#intermediate/admin/workflows/convert/finished/job_hours/batch.md">batch.md</a></li><li>scripts/<ul><li><a href="#intermediate/admin/workflows/convert/finished/job_hours/scripts/job_hours.hql">job_hours.hql</a></li></ul></li><li><a href="#intermediate/admin/workflows/convert/finished/job_hours/written.json">written.json</a></li></ul></li><li>team_failures/<ul><li><a href="#intermediate/admin/workflows/convert/finished/team_failures/batch.md">batch.md</a></li><li><a href="#intermediate/admin/workflows/convert/finished/team_failures/written.json">written.json</a></li></ul></li></ul></li><li><a href="#intermediate/admin/workflows/convert/job_hours.xlsx">job_hours.xlsx</a></li><li><a href="#intermediate/admin/workflows/convert/team_failures.hql">team_failures.hql</a></li></ul></li><li>new_table/<ul><li><a href="#intermediate/admin/workflows/new_table/new_table.ipynb">new_table.ipynb</a></li></ul></li><li>promote/<ul><li><a href="#intermediate/admin/workflows/promote/promote.ipynb">promote.ipynb</a></li></ul></li><li>references/<ul><li><a href="#intermediate/admin/workflows/references/references.ipynb">references.ipynb</a></li></ul></li><li>schedule/<ul><li><a href="#intermediate/admin/workflows/schedule/schedule.ipynb">schedule.ipynb</a></li></ul></li><li>upgrade/<ul><li><a href="#intermediate/admin/workflows/upgrade/upgrade.ipynb">upgrade.ipynb</a></li></ul></li></ul></li></ul></li><li>building_blocks/<ul><li><a href="#intermediate/building_blocks/costs_per_job.py">costs_per_job.py</a></li><li><a href="#intermediate/building_blocks/days_rewritten.py">days_rewritten.py</a></li><li><a href="#intermediate/building_blocks/events_per_job.py">events_per_job.py</a></li><li><a href="#intermediate/building_blocks/owner_on_day.py">owner_on_day.py</a></li></ul></li><li>references/<ul><li><a href="#intermediate/references/mart.py">mart.py</a></li><li><a href="#intermediate/references/mart__budget_overruns.py">mart__budget_overruns.py</a></li><li><a href="#intermediate/references/mart__job_day_costs.py">mart__job_day_costs.py</a></li><li><a href="#intermediate/references/mart__job_day_facts.py">mart__job_day_facts.py</a></li><li><a href="#intermediate/references/mart__job_events_checks.py">mart__job_events_checks.py</a></li><li><a href="#intermediate/references/mart__job_hours.py">mart__job_hours.py</a></li><li><a href="#intermediate/references/mart__job_notes.py">mart__job_notes.py</a></li><li><a href="#intermediate/references/mart__team_days.py">mart__team_days.py</a></li><li><a href="#intermediate/references/mart__team_failures.py">mart__team_failures.py</a></li><li><a href="#intermediate/references/ops.py">ops.py</a></li><li><a href="#intermediate/references/ops__job_events.py">ops__job_events.py</a></li><li><a href="#intermediate/references/ops__job_owners.py">ops__job_owners.py</a></li><li><a href="#intermediate/references/ops__region_budgets.py">ops__region_budgets.py</a></li><li><a href="#intermediate/references/ops__region_costs.py">ops__region_costs.py</a></li><li><a href="#intermediate/references/ops__team_notes.py">ops__team_notes.py</a></li><li><a href="#intermediate/references/reference_sheet.csv">reference_sheet.csv</a></li></ul></li><li>scheduled_runs/<ul><li>weekly_team/<ul><li>lineage/<ul><li><a href="#intermediate/scheduled_runs/weekly_team/lineage/20260925-060000-weekly_team.html">20260925-060000-weekly_team.html</a></li><li><a href="#intermediate/scheduled_runs/weekly_team/lineage/20260925-060000-weekly_team.md">20260925-060000-weekly_team.md</a></li></ul></li><li><a href="#intermediate/scheduled_runs/weekly_team/weekly_team.hql">weekly_team.hql</a></li><li><a href="#intermediate/scheduled_runs/weekly_team/weekly_team.ipynb">weekly_team.ipynb</a></li></ul></li></ul></li><li>tables/<ul><li>mart__budget_overruns/<ul><li>lineage/<ul><li><a href="#intermediate/tables/mart__budget_overruns/lineage/20260925-060000-mart__budget_overruns.html">20260925-060000-mart__budget_overruns.html</a></li><li><a href="#intermediate/tables/mart__budget_overruns/lineage/20260925-060000-mart__budget_overruns.md">20260925-060000-mart__budget_overruns.md</a></li></ul></li><li><a href="#intermediate/tables/mart__budget_overruns/mart__budget_overruns.hql">mart__budget_overruns.hql</a></li><li><a href="#intermediate/tables/mart__budget_overruns/mart__budget_overruns.ipynb">mart__budget_overruns.ipynb</a></li></ul></li><li>mart__job_day_costs/<ul><li>lineage/<ul><li><a href="#intermediate/tables/mart__job_day_costs/lineage/20260925-060000-mart__job_day_costs.html">20260925-060000-mart__job_day_costs.html</a></li><li><a href="#intermediate/tables/mart__job_day_costs/lineage/20260925-060000-mart__job_day_costs.md">20260925-060000-mart__job_day_costs.md</a></li></ul></li><li><a href="#intermediate/tables/mart__job_day_costs/mart__job_day_costs.hql">mart__job_day_costs.hql</a></li><li><a href="#intermediate/tables/mart__job_day_costs/mart__job_day_costs.ipynb">mart__job_day_costs.ipynb</a></li></ul></li><li>mart__job_day_facts/<ul><li>lineage/<ul><li><a href="#intermediate/tables/mart__job_day_facts/lineage/20260925-060000-mart__job_day_facts.html">20260925-060000-mart__job_day_facts.html</a></li><li><a href="#intermediate/tables/mart__job_day_facts/lineage/20260925-060000-mart__job_day_facts.md">20260925-060000-mart__job_day_facts.md</a></li></ul></li><li><a href="#intermediate/tables/mart__job_day_facts/mart__job_day_facts.hql">mart__job_day_facts.hql</a></li><li><a href="#intermediate/tables/mart__job_day_facts/mart__job_day_facts.ipynb">mart__job_day_facts.ipynb</a></li></ul></li><li>mart__job_events_checks/<ul><li>lineage/<ul><li><a href="#intermediate/tables/mart__job_events_checks/lineage/20260925-060000-mart__job_events_checks.html">20260925-060000-mart__job_events_checks.html</a></li><li><a href="#intermediate/tables/mart__job_events_checks/lineage/20260925-060000-mart__job_events_checks.md">20260925-060000-mart__job_events_checks.md</a></li></ul></li><li><a href="#intermediate/tables/mart__job_events_checks/mart__job_events_checks.hql">mart__job_events_checks.hql</a></li><li><a href="#intermediate/tables/mart__job_events_checks/mart__job_events_checks.ipynb">mart__job_events_checks.ipynb</a></li></ul></li><li>mart__job_hours/<ul><li>conversion/<ul><li><a href="#intermediate/tables/mart__job_hours/conversion/checklist.md">checklist.md</a></li><li><a href="#intermediate/tables/mart__job_hours/conversion/compare.md">compare.md</a></li><li><a href="#intermediate/tables/mart__job_hours/conversion/in_dev.hql">in_dev.hql</a></li><li><a href="#intermediate/tables/mart__job_hours/conversion/pivot_filters.json">pivot_filters.json</a></li><li><a href="#intermediate/tables/mart__job_hours/conversion/scan.md">scan.md</a></li><li><a href="#intermediate/tables/mart__job_hours/conversion/statement.hql">statement.hql</a></li></ul></li><li>lineage/<ul><li><a href="#intermediate/tables/mart__job_hours/lineage/20260925-060000-mart__job_hours.html">20260925-060000-mart__job_hours.html</a></li><li><a href="#intermediate/tables/mart__job_hours/lineage/20260925-060000-mart__job_hours.md">20260925-060000-mart__job_hours.md</a></li></ul></li><li><a href="#intermediate/tables/mart__job_hours/mart__job_hours.hql">mart__job_hours.hql</a></li><li><a href="#intermediate/tables/mart__job_hours/mart__job_hours.ipynb">mart__job_hours.ipynb</a></li></ul></li><li>mart__job_notes/<ul><li>lineage/<ul><li><a href="#intermediate/tables/mart__job_notes/lineage/20260925-060000-mart__job_notes.html">20260925-060000-mart__job_notes.html</a></li><li><a href="#intermediate/tables/mart__job_notes/lineage/20260925-060000-mart__job_notes.md">20260925-060000-mart__job_notes.md</a></li></ul></li><li><a href="#intermediate/tables/mart__job_notes/mart__job_notes.hql">mart__job_notes.hql</a></li><li><a href="#intermediate/tables/mart__job_notes/mart__job_notes.ipynb">mart__job_notes.ipynb</a></li></ul></li><li>mart__team_days/<ul><li>lineage/<ul><li><a href="#intermediate/tables/mart__team_days/lineage/20260925-060000-mart__team_days.html">20260925-060000-mart__team_days.html</a></li><li><a href="#intermediate/tables/mart__team_days/lineage/20260925-060000-mart__team_days.md">20260925-060000-mart__team_days.md</a></li></ul></li><li><a href="#intermediate/tables/mart__team_days/mart__team_days.hql">mart__team_days.hql</a></li><li><a href="#intermediate/tables/mart__team_days/mart__team_days.ipynb">mart__team_days.ipynb</a></li></ul></li><li>mart__team_failures/<ul><li>conversion/<ul><li><a href="#intermediate/tables/mart__team_failures/conversion/checklist.md">checklist.md</a></li><li><a href="#intermediate/tables/mart__team_failures/conversion/compare.md">compare.md</a></li><li><a href="#intermediate/tables/mart__team_failures/conversion/in_dev.hql">in_dev.hql</a></li><li><a href="#intermediate/tables/mart__team_failures/conversion/scan.md">scan.md</a></li><li><a href="#intermediate/tables/mart__team_failures/conversion/statement.hql">statement.hql</a></li></ul></li><li>lineage/<ul><li><a href="#intermediate/tables/mart__team_failures/lineage/20260925-060000-mart__team_failures.html">20260925-060000-mart__team_failures.html</a></li><li><a href="#intermediate/tables/mart__team_failures/lineage/20260925-060000-mart__team_failures.md">20260925-060000-mart__team_failures.md</a></li></ul></li><li><a href="#intermediate/tables/mart__team_failures/mart__team_failures.hql">mart__team_failures.hql</a></li><li><a href="#intermediate/tables/mart__team_failures/mart__team_failures.ipynb">mart__team_failures.ipynb</a></li></ul></li></ul></li><li><a href="#intermediate/warehouse.py">warehouse.py</a></li></ul></div>
 <section class="file"><h3 id="intermediate/README.md"><code>README.md</code></h3>
 <p>The note at <a href="#intermediate">the top of this Project's part</a>. Its last part, on running the Project's folder, is left out: the download holds the Project as this page, not as a folder.</p></section>
 <section class="file"><h3 id="intermediate/admin/admin_log.md"><code>admin/admin_log.md</code></h3>
@@ -4093,6 +4140,18 @@ print(compare_hive(preview(), ORIGINAL))</pre>
 <p class="label">Code cell 8</p><pre># Its rows in the Reference sheet
 project.refresh_reference_sheet(&quot;mart.teams_pivot&quot;)</pre>
 </section>
+<section class="file"><h3 id="intermediate/admin/run_logs.ipynb"><code>admin/run_logs.ipynb</code></h3>
+<div class="md"><h3>The Run logs, collated</h3>
+<p>Each Scheduled run writes its Run log, <code>run_log.csv</code> beside its notebook, as its Loop cell runs: a line for each Run day, ok or failed, and the error of a day that failed. The cell below reads every <code>scheduled_runs/*/run_log.csv</code> and writes them into one, <code>admin/run_log.csv</code>, each line naming its Scheduled run, sorted by Run day, then by Scheduled run. It prints the lines that failed: to run a day again, find the <code>days = [...]</code> line in the output of the run that failed, and paste it into that run&#x27;s Days cell. It reads no warehouse, so this notebook needs no <code>connect(...)</code>.</p></div>
+<p class="label">Code cell 1</p><pre>import pathlib
+import sys
+sys.path.insert(0, str(pathlib.Path.cwd().parent))  # the Project: one up from admin/
+
+from sqlglot_composer import project</pre>
+<p class="muted">It shows nothing.</p>
+<p class="label">Code cell 2</p><pre># writes admin/run_log.csv, and prints the failed lines
+project.collate_run_logs()</pre>
+<p class="label">It prints</p><pre class="out">Wrote admin/run_log.csv: 0 lines, from 0 Scheduled runs; 0 failed.</pre></section>
 <section class="file"><h3 id="intermediate/admin/run_tables.ipynb"><code>admin/run_tables.ipynb</code></h3>
 <div class="md"><h3>Run the tables</h3>
 <p>Writes every table: each Table notebook&#x27;s <code>write()</code>, read from its logic cell with <code>project.load</code>, each before the tables that read it. First, with no <code>execute</code>, it prints each Hive in that order and sends nothing; then, with your query and execute, it sends them. <code>tables=</code> picks some; leave it out for every Table folder the registry lists. The cell under the Project&#x27;s path connects to the warehouse, as every notebook that reaches it does: a Run value that reads the warehouse needs it even to print.</p></div>
@@ -4866,12 +4925,12 @@ from sqlglot_composer import Table
 #     &lt;alias&gt; = equals(&lt;TABLE&gt;.&lt;column&gt;, &lt;value&gt;)
 </pre></details></section>
 <section class="file"><h3 id="intermediate/admin/templates/scheduled_run.py"><code>admin/templates/scheduled_run.py</code></h3>
-<details><summary>Show its 121 lines</summary><pre># %% [markdown]
+<details><summary>Show its 156 lines</summary><pre># %% [markdown]
 # # Scheduled run: &lt;NAME&gt;
 #
 # Fill in every `&lt;...&gt;` in the code cells below, brackets and all: the notebook won&#x27;t run with
 # one left. They are:
-#   - `&lt;RESULT_NAME&gt;`: the name a SELECT&#x27;s rows come back by, in quotes, such as
+#   - `&lt;RESULT_NAME&gt;`: the name a Statement goes by in the build, in quotes, such as
 #     `&quot;week_totals&quot;`;
 #   - `&lt;SAVED_TABLE&gt;`: a Saved table whose Table notebook&#x27;s logic it uses, such as
 #     `mart.team_days`;
@@ -4882,8 +4941,16 @@ from sqlglot_composer import Table
 #
 # ## Terms
 #
-# - **Scheduled run**: this notebook, which an outside scheduler runs top to bottom: building
-#   the Statements and their Hive in the Build cell, then sending them in the Run cell.
+# - **Scheduled run**: this notebook, which an outside scheduler runs top to bottom: the Days
+#   cell says which days it runs, and the Loop cell builds and sends its Statements once for
+#   each of them.
+# - **Run day**: one day the loop runs, as of that day: `today()`, `today_in(...)` and each
+#   Run value built on them give it, so a Statement built on them writes that day&#x27;s
+#   Partitions. A Run value that reads a table, such as its latest Partition, gives the same
+#   on every Run day.
+# - **Run log**: `run_log.csv`, beside this notebook: a line for each Run day each run ran,
+#   ok or failed, and the error of a day that failed. `admin/run_logs.ipynb` collates every
+#   Scheduled run&#x27;s Run log into one.
 # - **Parameter**: a value the scheduler passes in, one of the names in the `# parameters`
 #   cell, read by its type hint: `&quot;2026-11-01&quot;` given for a `datetime.date` is that date.
 # - **Run value**: what a Python function gives each time a Statement is built, such as the
@@ -4902,19 +4969,31 @@ from sqlglot_composer import Table
 #    logic, load it: `project.load(&quot;mart.team_days&quot;).week_totals(FIRST_DAY, LAST_DAY)`. If
 #    it is your own, compose it there, with `statement(...)`. Done when each is named; then
 #    step 4.
-# 4. **Build.** Goal: the Hive, in order, to read before anything is sent. Action: run the
-#    cells down to the Build cell. If a table it would write is written elsewhere, name it in
-#    `leave_out=`. Done when it prints each Statement&#x27;s Hive in order; then step 5.
-# 5. **Run.** Goal: the Statements sent and the SELECTs&#x27; rows back. Action: run the Run cell,
-#    or have the scheduler run the notebook. Done when it ends with no error; each SELECT&#x27;s
-#    rows are in `results` by the name `statements()` gives it, such as
-#    `results[&quot;week_totals&quot;]`.
+# 4. **Set the days.** Goal: the Run days the loop runs. Action: in the Days cell, write
+#    where they start and end. If this is the first run, catch up: give a wide range, write
+#    `first_day = earliest_partition(job_events.dt, query)`, the oldest Partition of the
+#    table the days start from, with its Table reference imported in the `# scheduled` cell,
+#    such as `from references.ops__job_events import job_events`; `last_day` stays today. Once
+#    caught up, run daily: keep `first_day = last_day`, as written, so each run runs today
+#    alone. Done when `days` lists the days to run; then step 5.
+# 5. **Run.** Goal: each Run day built and sent. Action: run the Loop cell, or have the
+#    scheduler run the notebook. If a table it would write is written elsewhere, name it in
+#    `leave_out=`. Done when `log.done()` prints that no Run day failed. If one failed, it
+#    prints `days = [...]`, such as `days = [&quot;2026-09-24&quot;]`: paste that line into the Days
+#    cell in place of its `days = ` line, and run the Loop cell again. Once it has run, put
+#    back `days = days_between(first_day, last_day)`, so the next run runs its own days. A
+#    failed day doesn&#x27;t fail the notebook, so the scheduler shows the run as a success: read
+#    `log.done()`&#x27;s printout, or `admin/run_logs.ipynb`, for the days that failed.
 #
-# ## What the build prints
+# ## What the loop prints
 #
-# First each parameter as used, then each Statement in the order it is sent, headed like
-# `-- 3 of 7: mart.team_days (read by week_totals)`, and its Hive. The writes of each table of
-# this Project the Statements read are added, all the way up, before what reads them.
+# For each Run day, first its day, then each parameter as used, then each Statement in the
+# order it is sent, headed like `-- 3 of 7: mart.team_days (read by week_totals)`, and its
+# Hive, then a line as each is sent. The writes of each table of this Project the Statements
+# read are added, all the way up, before what reads them. A day that fails prints its error,
+# and the next day runs. Each SELECT&#x27;s rows are kept in `results[day]`, by its name. Last,
+# `log.done()` prints the days that failed. To read the Hive before anything is sent, run
+# `project.export_run_hive(&quot;&lt;NAME&gt;&quot;)` in `admin/scheduled_runs.ipynb`.
 #
 # Made by `project.new_scheduled_run(&quot;&lt;NAME&gt;&quot;)` from `admin/templates/scheduled_run.py`.
 #
@@ -4922,17 +5001,18 @@ from sqlglot_composer import Table
 #
 # - No code cell holds a `&lt;...&gt;`.
 # - Each parameter in the `# parameters` cell has a type hint.
-# - The Build cell prints each Statement&#x27;s Hive, in order, and sends nothing.
+# - The Days cell&#x27;s `days` lists each Run day to run, and `log.done()` prints that none
+#   failed.
 
 # %%
 # parameters
 # The values a scheduler passes in, each a name, its type hint and its default. A scheduler
-# passes text, which the Build cell reads by the hint, and refuses a value it can&#x27;t read. The
-# hints it reads: datetime.date, int, float, bool, str, each alone, in list[...] or with
-# | None, such as list[datetime.date] for &quot;2026-11-01,2026-11-08&quot;.
+# passes text, which each Run day&#x27;s build reads by the hint, and refuses a value it can&#x27;t
+# read. The hints it reads: datetime.date, int, float, bool, str, each alone, in list[...] or
+# with | None, such as list[datetime.date] for &quot;2026-11-01,2026-11-08&quot;.
 import datetime  # for a datetime.date hint
 
-START_FROM: str = &quot;&quot;  # a table or SELECT to start from, as a failed run prints it; &quot;&quot; sends all
+START_FROM: str = &quot;&quot;  # a table or SELECT to start from; &quot;&quot; sends all
 # RUN_DATE: datetime.date | None = None  # such as &quot;2026-11-01&quot;, passed in as text
 
 # %%
@@ -4941,7 +5021,8 @@ import pathlib
 import sys
 sys.path.insert(0, str(pathlib.Path.cwd().parents[1]))  # the Project folder: two up from here
 
-from sqlglot_composer import Statement, project, statement
+from sqlglot_composer import (Statement, days_between, earliest_partition, project, run_log,
+                              statement, today_in)
 from warehouse import connect, execute, query
 
 # Your connection to the warehouse. Each notebook runs on its own, so each connects here, at
@@ -4959,8 +5040,8 @@ from warehouse import connect, execute, query
 
 # %%
 # scheduled
-# The Statements this run sends, each by its name: a SELECT&#x27;s rows come back in results by it.
-# A Table notebook&#x27;s logic gives them through project.load, such as
+# The Statements this run sends, each by its name, which the build prints it by. A Table
+# notebook&#x27;s logic gives them through project.load, such as
 #     &quot;week_totals&quot;: project.load(&quot;mart.team_days&quot;).week_totals(FIRST_DAY, LAST_DAY),
 # and a Statement of your own is composed here with statement(...). A value worked out each
 # time the run is built goes in as run_value(function), a function of this cell, such as
@@ -4974,19 +5055,32 @@ def statements() -&gt; dict[str, Statement]:
     }
 
 # %%
-# Build: the Statements, in order, and their Hive, printed; nothing sent
-# It reads the parameters first, then builds each Statement, adding the writes of each table
-# of this Project they read. run_values={&quot;period_end&quot;: RUN_DATE} gives a parameter of yours,
-# RUN_DATE, to each Run value whose function is named period_end, in the writes added too;
-# leave_out=[&quot;mart.daily_job_runs&quot;] leaves out that table&#x27;s write, and what only it reads.
-built = project.build_run(statements, run_values={}, leave_out=[])
+# Days: where the loop starts and ends
+# Each Run day from first_day to last_day, both included. Each may be a date, digits such as
+# 20260923, or text such as &quot;2026-09-23&quot;. As written, the run runs today alone, daily. To
+# catch up, give a wide range: write first_day = earliest_partition(job_events.dt, query),
+# the oldest Partition of the table the days start from, its Table reference imported in
+# the # scheduled cell, such as from references.ops__job_events import job_events. Once
+# caught up, put back first_day = last_day.
+last_day = today_in(&quot;America/Chicago&quot;)  # your zone&#x27;s today; or a parameter, or a date
+first_day = last_day  # daily; to catch up: earliest_partition(job_events.dt, query)
+days = days_between(first_day, last_day)
 
 # %%
-# Run: each one sent, in the build&#x27;s order
-# Each write is sent through execute and each SELECT through query; each SELECT&#x27;s rows are in
-# results by the name statements() gives it, such as results[&quot;week_totals&quot;]. One that fails
-# stops the rest, and the run prints the START_FROM to send the rest from.
-results = built.run(query, execute)
+# Loop: each Run day built and sent
+# Each Run day runs as of that day. A day that fails prints its error, is written in
+# run_log.csv beside this notebook, and the next day runs. run_values={&quot;period_end&quot;:
+# RUN_DATE} gives a parameter of yours, RUN_DATE, to each Run value whose function is named
+# period_end, in the writes added too; leave_out=[&quot;mart.daily_job_runs&quot;] leaves out that
+# table&#x27;s write, and what only it reads. Each SELECT&#x27;s rows are kept by day and name, such
+# as results[day][&quot;week_totals&quot;], day as days lists it: a date, or text you pasted.
+results = {}
+log = run_log()
+for day in days:
+    with log.day(day):  # as of day; a failure printed and logged, the next day run
+        built = project.build_run(statements, run_values={}, leave_out=[])
+        results[day] = built.run(query, execute)
+log.done()  # the failed days, as days = [...], to paste into the Days cell
 </pre></details></section>
 <section class="file"><h3 id="intermediate/admin/workflows/change_a_saved_table/change_a_saved_table.ipynb"><code>admin/workflows/change_a_saved_table/change_a_saved_table.ipynb</code></h3>
 <div class="md"><h3>change_a_saved_table</h3>
@@ -7153,17 +7247,17 @@ GROUP BY
 </pre></details></section>
 <section class="file"><h3 id="intermediate/scheduled_runs/weekly_team/weekly_team.ipynb"><code>scheduled_runs/weekly_team/weekly_team.ipynb</code></h3>
 <div class="md"><h3>Scheduled run: weekly_team</h3>
-<p>Fill in every <code>&lt;...&gt;</code> in the code cells below, brackets and all: the notebook won&#x27;t run with one left. They are: - <code>&lt;RESULT_NAME&gt;</code>: the name a SELECT&#x27;s rows come back by, in quotes, such as <code>&quot;week_totals&quot;</code>; - <code>&lt;SAVED_TABLE&gt;</code>: a Saved table whose Table notebook&#x27;s logic it uses, such as <code>mart.team_days</code>; - <code>&lt;LOGIC_FUNCTION&gt;</code>: the function of that logic it calls, with what it takes, such as <code>week_totals(FIRST_DAY, LAST_DAY)</code>, two parameters, or <code>write()</code>.</p>
+<p>Fill in every <code>&lt;...&gt;</code> in the code cells below, brackets and all: the notebook won&#x27;t run with one left. They are: - <code>&lt;RESULT_NAME&gt;</code>: the name a Statement goes by in the build, in quotes, such as <code>&quot;week_totals&quot;</code>; - <code>&lt;SAVED_TABLE&gt;</code>: a Saved table whose Table notebook&#x27;s logic it uses, such as <code>mart.team_days</code>; - <code>&lt;LOGIC_FUNCTION&gt;</code>: the function of that logic it calls, with what it takes, such as <code>week_totals(FIRST_DAY, LAST_DAY)</code>, two parameters, or <code>write()</code>.</p>
 <p>Follow the steps in order, as written.</p>
 <h4>Terms</h4>
-<ul><li><strong>Scheduled run</strong>: this notebook, which an outside scheduler runs top to bottom: building the Statements and their Hive in the Build cell, then sending them in the Run cell.</li><li><strong>Parameter</strong>: a value the scheduler passes in, one of the names in the <code># parameters</code> cell, read by its type hint: <code>&quot;2026-11-01&quot;</code> given for a <code>datetime.date</code> is that date.</li><li><strong>Run value</strong>: what a Python function gives each time a Statement is built, such as the latest Partition of a table; <code>run_values=</code> gives one a value of yours for this run.</li></ul>
+<ul><li><strong>Scheduled run</strong>: this notebook, which an outside scheduler runs top to bottom: the Days cell says which days it runs, and the Loop cell builds and sends its Statements once for each of them.</li><li><strong>Run day</strong>: one day the loop runs, as of that day: <code>today()</code>, <code>today_in(...)</code> and each Run value built on them give it, so a Statement built on them writes that day&#x27;s Partitions. A Run value that reads a table, such as its latest Partition, gives the same on every Run day.</li><li><strong>Run log</strong>: <code>run_log.csv</code>, beside this notebook: a line for each Run day each run ran, ok or failed, and the error of a day that failed. <code>admin/run_logs.ipynb</code> collates every Scheduled run&#x27;s Run log into one.</li><li><strong>Parameter</strong>: a value the scheduler passes in, one of the names in the <code># parameters</code> cell, read by its type hint: <code>&quot;2026-11-01&quot;</code> given for a <code>datetime.date</code> is that date.</li><li><strong>Run value</strong>: what a Python function gives each time a Statement is built, such as the latest Partition of a table; <code>run_values=</code> gives one a value of yours for this run.</li></ul>
 <h4>Steps</h4>
-<p>1. <strong>Name the parameters.</strong> Goal: each value the scheduler passes in. Action: write each in the <code># parameters</code> cell as a name, its type hint and its default, such as <code>RUN_DATE: datetime.date | None = None</code>; keep <code>START_FROM</code>. Done when each has a hint; then step 2. 2. <strong>Connect.</strong> Goal: this run&#x27;s account. Action: in the setup cell, write your connection in the <code>connect(...)</code> line and delete its <code>#</code>. Done when the setup cell runs; then step 3. 3. <strong>Name the Statements.</strong> Goal: what this run sends. Action: write each in the dict <code>statements()</code> gives, in the <code># scheduled</code> cell, by name. If it is a Table notebook&#x27;s logic, load it: <code>project.load(&quot;mart.team_days&quot;).week_totals(FIRST_DAY, LAST_DAY)</code>. If it is your own, compose it there, with <code>statement(...)</code>. Done when each is named; then step 4. 4. <strong>Build.</strong> Goal: the Hive, in order, to read before anything is sent. Action: run the cells down to the Build cell. If a table it would write is written elsewhere, name it in <code>leave_out=</code>. Done when it prints each Statement&#x27;s Hive in order; then step 5. 5. <strong>Run.</strong> Goal: the Statements sent and the SELECTs&#x27; rows back. Action: run the Run cell, or have the scheduler run the notebook. Done when it ends with no error; each SELECT&#x27;s rows are in <code>results</code> by the name <code>statements()</code> gives it, such as <code>results[&quot;week_totals&quot;]</code>.</p>
-<h4>What the build prints</h4>
-<p>First each parameter as used, then each Statement in the order it is sent, headed like <code>-- 3 of 7: mart.team_days (read by week_totals)</code>, and its Hive. The writes of each table of this Project the Statements read are added, all the way up, before what reads them.</p>
+<p>1. <strong>Name the parameters.</strong> Goal: each value the scheduler passes in. Action: write each in the <code># parameters</code> cell as a name, its type hint and its default, such as <code>RUN_DATE: datetime.date | None = None</code>; keep <code>START_FROM</code>. Done when each has a hint; then step 2. 2. <strong>Connect.</strong> Goal: this run&#x27;s account. Action: in the setup cell, write your connection in the <code>connect(...)</code> line and delete its <code>#</code>. Done when the setup cell runs; then step 3. 3. <strong>Name the Statements.</strong> Goal: what this run sends. Action: write each in the dict <code>statements()</code> gives, in the <code># scheduled</code> cell, by name. If it is a Table notebook&#x27;s logic, load it: <code>project.load(&quot;mart.team_days&quot;).week_totals(FIRST_DAY, LAST_DAY)</code>. If it is your own, compose it there, with <code>statement(...)</code>. Done when each is named; then step 4. 4. <strong>Set the days.</strong> Goal: the Run days the loop runs. Action: in the Days cell, write where they start and end. If this is the first run, catch up: give a wide range, write <code>first_day = earliest_partition(job_events.dt, query)</code>, the oldest Partition of the table the days start from, with its Table reference imported in the <code># scheduled</code> cell, such as <code>from references.ops__job_events import job_events</code>; <code>last_day</code> stays today. Once caught up, run daily: keep <code>first_day = last_day</code>, as written, so each run runs today alone. Done when <code>days</code> lists the days to run; then step 5. 5. <strong>Run.</strong> Goal: each Run day built and sent. Action: run the Loop cell, or have the scheduler run the notebook. If a table it would write is written elsewhere, name it in <code>leave_out=</code>. Done when <code>log.done()</code> prints that no Run day failed. If one failed, it prints <code>days = [...]</code>, such as <code>days = [&quot;2026-09-24&quot;]</code>: paste that line into the Days cell in place of its <code>days = </code> line, and run the Loop cell again. Once it has run, put back <code>days = days_between(first_day, last_day)</code>, so the next run runs its own days. A failed day doesn&#x27;t fail the notebook, so the scheduler shows the run as a success: read <code>log.done()</code>&#x27;s printout, or <code>admin/run_logs.ipynb</code>, for the days that failed.</p>
+<h4>What the loop prints</h4>
+<p>For each Run day, first its day, then each parameter as used, then each Statement in the order it is sent, headed like <code>-- 3 of 7: mart.team_days (read by week_totals)</code>, and its Hive, then a line as each is sent. The writes of each table of this Project the Statements read are added, all the way up, before what reads them. A day that fails prints its error, and the next day runs. Each SELECT&#x27;s rows are kept in <code>results[day]</code>, by its name. Last, <code>log.done()</code> prints the days that failed. To read the Hive before anything is sent, run <code>project.export_run_hive(&quot;weekly_team&quot;)</code> in <code>admin/scheduled_runs.ipynb</code>.</p>
 <p>Made by <code>project.new_scheduled_run(&quot;weekly_team&quot;)</code> from <code>admin/templates/scheduled_run.py</code>.</p>
 <h4>Self-check</h4>
-<ul><li>No code cell holds a <code>&lt;...&gt;</code>.</li><li>Each parameter in the <code># parameters</code> cell has a type hint.</li><li>The Build cell prints each Statement&#x27;s Hive, in order, and sends nothing.</li></ul></div>
+<ul><li>No code cell holds a <code>&lt;...&gt;</code>.</li><li>Each parameter in the <code># parameters</code> cell has a type hint.</li><li>The Days cell&#x27;s <code>days</code> lists each Run day to run, and <code>log.done()</code> prints that none failed.</li></ul></div>
 <p class="label">Code cell 1</p><pre># parameters
 # The values a scheduler passes in, each a name, its type hint and its default. A scheduler
 # passes text, which the Build cell reads by the hint, and refuses a value it can&#x27;t read. The
@@ -7180,7 +7274,8 @@ import pathlib
 import sys
 sys.path.insert(0, str(pathlib.Path.cwd().parents[1]))  # the Project folder: two up from here
 
-from sqlglot_composer import Statement, project, statement
+from sqlglot_composer import (Statement, days_between, earliest_partition, project, run_log,
+                              statement, today_in)
 from warehouse import connect, execute, query
 
 # Your connection to the warehouse. Each notebook runs on its own, so each connects here, at
@@ -7231,13 +7326,33 @@ def statements() -&gt; dict[str, Statement]:
                                              run_value(week_last_day)),
     }</pre>
 <p class="muted">It shows nothing.</p>
-<p class="label">Code cell 4</p><pre># Build: the Statements, in order, and their Hive, printed; nothing sent
-# It reads the parameters first, then builds each Statement, adding the writes of each table
-# of this Project they read. run_values={&quot;period_end&quot;: RUN_DATE} gives a parameter of yours,
-# RUN_DATE, to each Run value whose function is named period_end, in the writes added too;
-# leave_out=[&quot;mart.daily_job_runs&quot;] leaves out that table&#x27;s write, and what only it reads.
-built = project.build_run(statements, run_values={}, leave_out=[])</pre>
-<p class="label">It prints</p><pre class="out">Parameters, as this run uses them:
+<p class="label">Code cell 4</p><pre># Days: where the loop starts and ends
+# Each Run day from first_day to last_day, both included. Each may be a date, digits such as
+# 20260923, or text such as &quot;2026-09-23&quot;. As written, the run runs today alone, daily. To
+# catch up, give a wide range: write first_day = earliest_partition(job_events.dt, query),
+# the oldest Partition of the table the days start from, its Table reference imported in
+# the # scheduled cell, such as from references.ops__job_events import job_events. Once
+# caught up, put back first_day = last_day.
+last_day = today_in(&quot;America/Chicago&quot;)  # your zone&#x27;s today; or a parameter, or a date
+first_day = last_day  # daily; to catch up: earliest_partition(job_events.dt, query)
+days = days_between(first_day, last_day)</pre>
+<p class="muted">It shows nothing.</p>
+<p class="label">Code cell 5</p><pre># Loop: each Run day built and sent
+# Each Run day runs as of that day. A day that fails prints its error, is written in
+# run_log.csv beside this notebook, and the next day runs. run_values={&quot;period_end&quot;:
+# RUN_DATE} gives a parameter of yours, RUN_DATE, to each Run value whose function is named
+# period_end, in the writes added too; leave_out=[&quot;mart.daily_job_runs&quot;] leaves out that
+# table&#x27;s write, and what only it reads. Each SELECT&#x27;s rows are kept by day and name, such
+# as results[day][&quot;week_totals&quot;], day as days lists it: a date, or text you pasted.
+results = {}
+log = run_log()
+for day in days:
+    with log.day(day):  # as of day; a failure printed and logged, the next day run
+        built = project.build_run(statements, run_values={}, leave_out=[])
+        results[day] = built.run(query, execute)
+log.done()  # the failed days, as days = [...], to paste into the Days cell</pre>
+<p class="label">It prints</p><pre class="out">Run day 2026-09-25:
+Parameters, as this run uses them:
   START_FROM = &quot;&quot;
   WEEK = None
 -- 1 of 4: mart.job_day_costs (read by mart.team_days)
@@ -7340,13 +7455,8 @@ WHERE
 GROUP BY
   CAST(NEXT_DAY(DATE_ADD(team_days.dt, 7 * -1), &#x27;MO&#x27;) AS STRING),
   team_days.team;
-Built 4 Statements in order, and sent nothing: results = built.run(query, execute) sends them.</pre>
-<p class="label">Code cell 5</p><pre># Run: each one sent, in the build&#x27;s order
-# Each write is sent through execute and each SELECT through query; each SELECT&#x27;s rows are in
-# results by the name statements() gives it, such as results[&quot;week_totals&quot;]. One that fails
-# stops the rest, and the run prints the START_FROM to send the rest from.
-results = built.run(query, execute)</pre>
-<p class="label">It prints</p><pre class="out">execute: SET hive.exec.dynamic.partition=true
+Built 4 Statements in order, and sent nothing: results = built.run(query, execute) sends them.
+execute: SET hive.exec.dynamic.partition=true
 execute: SET hive.exec.dynamic.partition.mode=nonstrict
 execute: WITH costs_per_job AS (
 1 of 4: mart.job_day_costs  worked
@@ -7355,14 +7465,9 @@ execute: WITH events_per_job AS (
 execute: INSERT OVERWRITE TABLE mart.team_days PARTITION(dt)
 3 of 4: mart.team_days      worked
 4 of 4: week_totals         failed: see below. The Statements after it weren&#x27;t sent.
-This run wrote each table before it: mart.job_day_costs, mart.job_day_facts and mart.team_days.
-To send it and the rest, run this notebook again with the parameter:
-START_FROM = &quot;week_totals&quot;</pre>
-<p class="label">It stops with this message</p><pre class="stop">RuntimeError:
-  What happened:  The Example database couldn&#x27;t run this Hive: it has no table mart.team_days.
-  Why it matters: Most often a table, column or hive_function(...) name is spelt wrong, which your warehouse would refuse too. Or the Hive uses a part of Hive your warehouse knows but the Example database&#x27;s small executor doesn&#x27;t.
-  Usual fix:      Check the names: the tables are ops.jobs, ops.job_runs, ops.run_alerts, ops.scheduler_runs, ops.job_events, ops.job_owners, ops.region_costs, ops.region_budgets and ops.team_notes, and all_columns(...) of one, such as all_columns(ops.jobs), lists its columns, as the table alone on a cell&#x27;s last line does. If they&#x27;re right, see the Hive with to_hive(...), and run it at work with your own query.
-  Opt-out:        none - this one can&#x27;t be switched off.</pre></section>
+Scheduled run weekly_team, Run day 2026-09-25, failed: RuntimeError: What happened: The Example database couldn&#x27;t run this Hive: it has no table mart.team_days.
+1 Run day of 1 failed, as run_log.csv records. To run it again, paste this line into the Days cell in place of its days = line:
+days = [&quot;2026-09-25&quot;]</pre></section>
 <section class="file"><h3 id="intermediate/tables/mart__budget_overruns/lineage/20260925-060000-mart__budget_overruns.html"><code>tables/mart__budget_overruns/lineage/20260925-060000-mart__budget_overruns.html</code></h3>
 <p>A Lineage page: <a href="example_projects/intermediate/tables/mart__budget_overruns/lineage/20260925-060000-mart__budget_overruns.html">open it</a>, from the download's docs folder. Its Markdown twin, the .md file of the same name, holds the same text.</p></section>
 <section class="file"><h3 id="intermediate/tables/mart__budget_overruns/lineage/20260925-060000-mart__budget_overruns.md"><code>tables/mart__budget_overruns/lineage/20260925-060000-mart__budget_overruns.md</code></h3>

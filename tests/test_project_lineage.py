@@ -92,8 +92,8 @@ class Recording:
 
 connect(Recording())'''
 # A Scheduled run's cells, counting every cell as Jupyter does: its parameters, its
-# # scheduled cell and its Build cell.
-PARAMETERS_CELL, SCHEDULED_CELL, BUILD_CELL = 2, 4, 5
+# # scheduled cell and its Loop cell, which calls build_run.
+PARAMETERS_CELL, SCHEDULED_CELL, BUILD_CELL = 2, 4, 6
 
 
 @pytest.fixture

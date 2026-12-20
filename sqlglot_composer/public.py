@@ -118,6 +118,7 @@ from .run_values import (
     run_value,
     tag_text,
 )
+from .scheduled_runs import run_log
 from .script_tags import script_tag
 from .upkeep import compute_statistics, explain, repair_partitions
 from .windows import (
@@ -268,6 +269,8 @@ __all__ = [
     # comparisons.py
     "compare_hive",
     "compare_with_original",
+    # scheduled_runs.py
+    "run_log",
     # upkeep.py
     "repair_partitions",
     "compute_statistics",

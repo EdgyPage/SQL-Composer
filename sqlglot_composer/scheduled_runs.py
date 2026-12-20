@@ -1,9 +1,12 @@
 """Scheduled runs: a notebook an outside scheduler runs top to bottom (Toolbox 8.6).
 
-It isn't brought by `from sqlglot_composer import *`, and isn't for you to call:
-project.build_run uses it. A Scheduled run's parameters cell, the code cell whose first line is
-# parameters, names each Parameter, a value the scheduler passes in, with its type hint and its
-default, such as RUN_DATE: datetime.date | None = None. A scheduler passes text, so each value
+Most of it isn't for you to call, and isn't brought by `from sqlglot_composer import *`:
+project.build_run uses it. The one exception is run_log (Toolbox 8.13): the star import
+brings it, and a Scheduled run's Loop cell calls it to run each Run day and write its Run log.
+
+A Scheduled run's parameters cell, the code cell whose first line is # parameters, names
+each Parameter, a value the scheduler passes in, with its type hint and its default, such as
+RUN_DATE: datetime.date | None = None. A scheduler passes text, so each value
 is read by its hint before anything is built: "2026-11-01" given for a datetime.date is that
 date, and one that can't be read is refused, naming the parameter.
 
@@ -16,11 +19,13 @@ built.run(query, execute) sends them, in that order.
 from __future__ import annotations
 
 import ast
+import csv
 import datetime
 import inspect
 import json
 import re
-from collections.abc import Callable
+from collections.abc import Callable, Iterator
+from contextlib import contextmanager
 from functools import partial
 from pathlib import Path
 from types import FrameType
@@ -30,18 +35,19 @@ import pandas as pd
 
 from . import kinds
 from .clauses import Statement
+from .conditions import as_of
 from .lineage import caller_folder, calling_file, in_order, tables_read, tables_written
 from .notebooks import PARAMETERS, PARAMETERS_TAG, parameters_cell
-from .project import (LOGIC_FUNCTION, TableLogic, load, logic_functions_marked,
-                      project_folder, writes_of)
+from .project import (LOGIC_FUNCTION, RUN_LOG, RUN_LOG_COLUMNS, TableLogic, failed_run_day,
+                      load, logic_functions_marked, project_folder, writes_of)
 from .project_files import SCHEDULED_RUN, TABLE_FOLDER, Registry
 from .python_steps import PythonStep, changed_rows, is_partitioned, saving_hive, step_rows
 from .refusals import GuardLetThrough, guards_warn_in, need_warehouse_call, refuse
-from .run_values import hivevars_given, values_given
+from .run_values import as_day, hivevars_given, values_given
 from .running import hive_to_show, run_execute, run_query, settings_needed, statement_text
 from .shared import (counted, in_words, items_of, python_literal, singular_or_plural,
                      with_article)
-from .unchecked import SessionSettings, UncheckedStatement, hive_settings
+from .unchecked import TIME_SHOWN, SessionSettings, UncheckedStatement, hive_settings, now
 
 # How a list is passed: its items split at commas, or as a JSON list.
 LIST_PASSED_AS = 'its items split by commas, as "2026-11-01,2026-11-08", or a JSON list'
@@ -551,7 +557,9 @@ def build_scheduled_run(statements: Callable[[], object], run_values: dict[str, 
     then the Statements built within the Run values given, each read for its function, and the
     Hivevars given, the writes of each Project table they read added, all put in lineage
     order, and printed."""
-    notebook, root = _scheduled_run_notebook(frame, call)
+    notebook, root = _scheduled_run_notebook(
+        frame, call, "The build reads the parameters from the Scheduled run's own notebook, "
+        "its # parameters cell, so it runs in that notebook.")
     parameters = use_parameters(notebook, _path_in_project(notebook, root), frame.f_globals,
                                 call)
     print("\n".join(parameter_lines(parameters)))
@@ -584,10 +592,11 @@ def _hivevar_read(given: object) -> object:
     return given
 
 
-def _scheduled_run_notebook(frame: FrameType, call: str) -> tuple[Path, Path]:
-    """The notebook of the Scheduled run the build runs in, and its Project's folder: the
+def _scheduled_run_notebook(frame: FrameType, call: str, why: str) -> tuple[Path, Path]:
+    """The notebook of the Scheduled run `call` runs in, and its Project's folder: the
     calling notebook's folder, or else the folder you're working in, where a scheduler runs a
-    notebook. Refused when neither is a Scheduled run's folder holding its notebook."""
+    notebook. Refused when neither is a Scheduled run's folder holding its notebook, `why`
+    saying why the call needs one."""
     for folder in dict.fromkeys([caller_folder(calling_file(frame)).resolve(),
                                  Path.cwd().resolve()]):
         root = project_folder(folder)
@@ -599,8 +608,7 @@ def _scheduled_run_notebook(frame: FrameType, call: str) -> tuple[Path, Path]:
         what=f"{call} was run outside a Scheduled run: neither your notebook's folder nor the "
         "folder you're working in is a Scheduled run's folder of a Project, such as "
         "scheduled_runs/weekly/.",
-        why="The build reads the parameters from the Scheduled run's own notebook, its "
-        "# parameters cell, so it runs in that notebook.",
+        why=why,
         fix="Make one with project.new_scheduled_run(\"weekly\"), and run its cells from its "
         "folder, as Jupyter does, or as a scheduler does from the notebook's folder, such as "
         "papermill with --cwd scheduled_runs/weekly.",
@@ -1017,7 +1025,8 @@ def run_built(built: BuiltRun, query: Callable[[str], pd.DataFrame],
               execute: Callable[[str], None]) -> dict[str, pd.DataFrame]:
     """built.run's work: each step sent in the build's order, a line printed as each works,
     and each SELECT's rows given back by its name. The first that fails stops the rest, and
-    its error is raised again once the START_FROM that sends the rest is printed."""
+    its error is raised again once the START_FROM that sends the rest is printed; inside
+    log.day, which names the day to run again, no START_FROM is printed."""
     _check_query_and_execute(query, execute)
     _check_python_steps_have_rows(built.steps)
     if not built.steps:
@@ -1039,7 +1048,8 @@ def run_built(built: BuiltRun, query: Callable[[str], pd.DataFrame],
             worked = _send_step(step, query, execute, results)
         except Exception:
             print(f"{shown}  failed: see below. The Statements after it weren't sent.")
-            print("\n".join(_rerun_lines(built, index)))
+            if not _RUN_DAYS_OPEN:
+                print("\n".join(_rerun_lines(built, index)))
             raise
         print(f"{shown}  {worked}")
     print(_run_end_line(built, results))
@@ -1158,3 +1168,137 @@ def _run_end_line(built: BuiltRun, results: dict[str, pd.DataFrame]) -> str:
         line += (f" results holds the rows of {in_words(names)}, by name, as "
                  f"results[{python_literal(names[0])}].")
     return line
+
+
+# --- The Run log: each Run day of a Scheduled run's loop, a line (Toolbox 8.13) ---------------
+
+# The Run days whose `with log.day(day):` block is running: inside one, a failed run prints
+# no START_FROM, as log.done()'s days = [...] is the one way to run the day again.
+_RUN_DAYS_OPEN: list[datetime.date] = []
+
+
+class RunLog:
+    """A Scheduled run's Run log, as run_log() gives it: log.day(day) runs one Run day, and
+    log.done() prints the days that failed."""
+
+    def __init__(self, path: Path, run_started: str) -> None:
+        self.path = path
+        self.run_started = run_started
+        self.failed_days: list[datetime.date] = []
+        self.days_started = 0
+
+    def __repr__(self) -> str:
+        return f"<Run log {self.path.name}: {counted(self.days_started, 'Run day')} so far>"
+
+    @contextmanager
+    def day(self, day: datetime.date | int | str) -> Iterator[None]:
+        """Used as `with log.day(day):`, its block runs as if today were that day: today(),
+        today_in() and each Run value built on them give that day, as inside as_of(day).
+
+        An error in the block is printed, the rest of the block skipped, and the loop goes on
+        to the next day: the notebook itself doesn't fail, so read log.done()'s printout or
+        the Run log for the days that did. Either way the day is a line of the Run log: ok, or
+        failed with the error's type and its first line with text. The day may be a date,
+        digits or text, as as_day reads it.
+        """
+        run_day = as_day(day)
+        print(f"Run day {run_day.isoformat()}:")
+        self.days_started += 1
+        _RUN_DAYS_OPEN.append(run_day)
+        try:
+            with as_of(run_day):
+                yield
+        except Exception as error:  # a failed day is logged, and the loop goes on
+            self.failed_days.append(run_day)
+            row = self._write_line(run_day, "failed", type(error).__name__,
+                                   _first_line_of(error))
+            print(failed_run_day(row))
+            return
+        finally:
+            _RUN_DAYS_OPEN.pop()
+        print(f"Run day {run_day.isoformat()} ran.")
+        self._write_line(run_day, "ok", "", "")
+
+    def done(self) -> None:
+        """Print the days that failed as a days = [...] line, to paste into the Days cell in
+        place of its days line and run again, or say that none failed."""
+        if not self.failed_days:
+            print(f"No Run day failed: {counted(self.days_started, 'Run day')} ran.")
+            return
+        failed = len(self.failed_days)
+        print(f"{counted(failed, 'Run day')} of {self.days_started} failed, as {RUN_LOG} "
+              f"records. To run {singular_or_plural(failed, 'it', 'them')} again, paste "
+              "this line into the Days cell in place of its days = line:")
+        days = ", ".join(python_literal(day.isoformat()) for day in self.failed_days)
+        print(f"days = [{days}]")
+
+    def _write_line(self, run_day: datetime.date, result: str, error_type: str,
+                    error: str) -> dict[str, str]:
+        """Append one Run day's line to the Run log, its header first in a new file, and give
+        the line back with its Scheduled run's name, as collate_run_logs reads it."""
+        row = {"run_started": self.run_started, "run_day": run_day.isoformat(),
+               "result": result, "error_type": error_type, "error": error}
+        is_new = not self.path.is_file() or self.path.stat().st_size == 0
+        with open(self.path, "a", encoding="utf-8", newline="") as log:
+            writer = csv.DictWriter(log, fieldnames=RUN_LOG_COLUMNS)
+            if is_new:
+                writer.writeheader()
+            writer.writerow(row)
+        return {**row, "scheduled_run": self.path.parent.name}
+
+
+def _first_line_of(error: Exception) -> str:
+    """An error's first line with text, as the Run log keeps it, its spaces run together: a
+    Toolbox refusal starts on a new line, so this is its "What happened:" line. "" when the
+    error has no text."""
+    for line in str(error).splitlines():
+        if line.strip():
+            return " ".join(line.split())
+    return ""
+
+
+def run_log() -> RunLog:
+    """Give this notebook's Run log, which runs each Run day and records how it went.
+
+    >>> import os
+    >>> from sqlglot_composer import project
+    >>> project.start()
+    Started a Project in the folder you're working in: admin/, references/, building_blocks/,
+    tables/, scheduled_runs/ and warehouse.py.
+    Next: at the top of each notebook, fill in connect(...) with your connection.
+    >>> project.new_scheduled_run("daily")
+    Made scheduled_runs/daily/: daily.ipynb, from admin/templates/scheduled_run.py.
+    Fill in its <...>: its parameters, its connection and the Statements it runs.
+    >>> os.chdir("scheduled_runs/daily")  # where the notebook runs
+    >>> from sqlglot_composer import days_between, run_log, today
+    >>> log = run_log()
+    >>> for day in days_between("2026-09-23", "2026-09-24"):
+    ...     with log.day(day):  # the Loop cell builds and sends here; this stands in for it
+    ...         print("today() is", today())
+    ...         if day.isoformat() == "2026-09-24":
+    ...             raise RuntimeError("The warehouse lost a node.")
+    Run day 2026-09-23:
+    today() is 2026-09-23
+    Run day 2026-09-23 ran.
+    Run day 2026-09-24:
+    today() is 2026-09-24
+    Scheduled run daily, Run day 2026-09-24, failed: RuntimeError: The warehouse lost a node.
+    >>> log.done()
+    1 Run day of 2 failed, as run_log.csv records. To run it again, paste this line into the
+    Days cell in place of its days = line:
+    days = ["2026-09-24"]
+
+    Each `with log.day(day):` runs its block as of that day, and a day that fails is printed
+    and the next day run. Each day is a line of run_log.csv beside the notebook, added to what
+    earlier runs wrote: when this run started, the Run day, ok or failed, and the error's type
+    and first line with text. log.done() prints the days that failed as days = [...], to paste
+    into the Days cell and run again. A failed day doesn't fail the notebook, so a scheduler
+    shows the run as a success: admin/run_logs.ipynb collates every Scheduled run's Run log.
+
+    Refused outside a Scheduled run's notebook, or its folder, as project.build_run is.
+    """
+    notebook, _ = _scheduled_run_notebook(
+        inspect.currentframe().f_back, "run_log()",
+        "The Run log is written beside the Scheduled run's own notebook, as run_log.csv, so "
+        "it runs in that notebook.")
+    return RunLog(notebook.parent / RUN_LOG, now().strftime(TIME_SHOWN))

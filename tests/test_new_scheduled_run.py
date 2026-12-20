@@ -81,16 +81,18 @@ def test_the_notebooks_cells_come_in_order(started: Path) -> None:
     assert [text.splitlines()[0] for text in code] == [
         "# parameters",
         "# Setup: the Project on Python's path, the Toolbox and your connection",
-        "# scheduled", "# Build: the Statements, in order, and their Hive, printed; nothing "
-        "sent", "# Run: each one sent, in the build's order"]
+        # Toolbox 8.13, ticket 02: the Days and Loop cells in place of Build and Run.
+        "# scheduled", "# Days: where the loop starts and ends",
+        "# Loop: each Run day built and sent"]
     assert 'START_FROM: str = ""' in code[0]
     assert "# RUN_DATE: datetime.date | None = None" in code[0]
     assert "from warehouse import connect, execute, query" in code[1]
     # The line to fill in, as in every notebook that reaches the warehouse (ticket 01).
     assert "\n# connect(your_connection)" in code[1]
     assert "\ndef statements() -> dict[str, Statement]:\n" in code[2]
-    assert "built = project.build_run(statements, run_values={}, leave_out=[])" in code[3]
-    assert "results = built.run(query, execute)" in code[4]
+    assert "days = days_between(first_day, last_day)" in code[3]
+    assert "built = project.build_run(statements, run_values={}, leave_out=[])" in code[4]
+    assert "built.run(query, execute)" in code[4]
 
 
 def test_only_the_parameters_cell_is_tagged_parameters(started: Path) -> None:

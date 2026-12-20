@@ -220,7 +220,7 @@ __all__ = ["start", "new_table", "remove_table", "new_block", "remove_block", "a
            "remove_scheduled_run", "build_run", "export_project_lineage",
            "export_run_lineage", "export_run_hive", "describe_logic",
            "record_lineage_state", "export_lineage_difference", "seed_tables",
-           "rename_table"]
+           "rename_table", "collate_run_logs"]
 
 # The folders and the file start() makes, which a Project has and a folder about to be one
 # can't.
@@ -241,6 +241,13 @@ BLOCK_TEMPLATE = "building_block"
 REFERENCE_TEMPLATE = "saved_table_reference"
 # The Template a Scheduled run's notebook is made from (Toolbox 8.6).
 SCHEDULED_RUN_TEMPLATE = "scheduled_run"
+# A Scheduled run's Run log, beside its notebook, as run_log() writes it (Toolbox 8.13): a line
+# per Run day, its columns when the run started, the Run day, ok or failed, and the error's
+# type and first line, blank on a day that ran. collate_run_logs writes every one into
+# COLLATED_RUN_LOG, each line naming its Scheduled run first.
+RUN_LOG = "run_log.csv"
+RUN_LOG_COLUMNS = ["run_started", "run_day", "result", "error_type", "error"]
+COLLATED_RUN_LOG = "admin/run_log.csv"
 # The Reference sheet's columns, the sheet being workflows.REFERENCE_SHEET: one row per column
 # of every Table reference, "yes" in partition and in_key for its partition columns and the
 # Key's columns, and the column's Aliases and description.
@@ -573,6 +580,17 @@ ADMIN_NOTEBOOKS = {
          "SINCE = None  # a time or a commit, such as \"2026-11-20\"; None: the one before\n"
          "TABLES = None  # a table's name or a list, such as \"mart.team_days\"; None: all\n"
          "project.export_lineage_difference(since=SINCE, tables=TABLES)"],
+    ),
+    "run_logs": (
+        "# The Run logs, collated\n\nEach Scheduled run writes its Run log, `run_log.csv` "
+        "beside its notebook, as its Loop cell runs: a line for each Run day, ok or failed, "
+        "and the error of a day that failed. The cell below reads every "
+        "`scheduled_runs/*/run_log.csv` and writes them into one, `admin/run_log.csv`, each "
+        "line naming its Scheduled run, sorted by Run day, then by Scheduled run. It prints "
+        "the lines that failed: to run a day again, find the `days = [...]` line in the output "
+        "of the run that failed, and paste it into that run's Days cell. It reads no "
+        "warehouse, so this notebook needs no `connect(...)`.",
+        ["# writes admin/run_log.csv, and prints the failed lines\nproject.collate_run_logs()"],
     ),
     "check_references": (
         "# Check the Table references\n\nCompares every Table reference in `references/` "
@@ -1833,10 +1851,11 @@ def new_scheduled_run(name: str | list[str]) -> ProjectReport:
     parameters cell, whose first line is # parameters, tagged parameters, as papermill finds
     it, holding the values the scheduler passes in, START_FROM among them; setup, which
     connects; the run's own cell, # scheduled, whose statements() gives what it sends; then
-    Build, project.build_run(statements), which prints the Hive and sends nothing, and Run,
-    which sends it. It registers the folder and logs it. It refuses a name already taken, by
-    a folder in scheduled_runs/ or by the registry, a name Python can't import, and a folder
-    outside a Project, and never touches the warehouse.
+    Days, which sets the Run days the loop runs, and Loop, which builds and sends its
+    Statements once for each Run day, as of that day, writing the run's Run log,
+    run_log.csv, beside the notebook. It registers the folder and logs it. It refuses a name
+    already taken, by a folder in scheduled_runs/ or by the registry, a name Python can't
+    import, and a folder outside a Project, and never touches the warehouse.
 
     `name` may also be a list of names, each done in turn, in one report. A name refused
     stops the rest, and its refusal says which were done before it, which stay done, and
@@ -12641,6 +12660,82 @@ def check_there_is_one(root: Path, kind: FileKind, name: object, call: str) -> N
         fix=fix,
         error=FileNotFoundError,
     )
+
+
+# --- collate_run_logs -------------------------------------------------------------------------
+
+
+def collate_run_logs() -> None:
+    """Collate every Run log into admin/run_log.csv, and print the days that failed.
+
+    >>> import os
+    >>> from sqlglot_composer import project
+    >>> project.start()
+    Started a Project in the folder you're working in: admin/, references/, building_blocks/,
+    tables/, scheduled_runs/ and warehouse.py.
+    Next: at the top of each notebook, fill in connect(...) with your connection.
+    >>> project.new_scheduled_run("daily")
+    Made scheduled_runs/daily/: daily.ipynb, from admin/templates/scheduled_run.py.
+    Fill in its <...>: its parameters, its connection and the Statements it runs.
+    >>> os.chdir("scheduled_runs/daily")  # the run's notebook runs its loop here
+    >>> from sqlglot_composer import days_between, run_log
+    >>> log = run_log()
+    >>> for day in days_between("2026-09-23", "2026-09-24"):
+    ...     with log.day(day):
+    ...         if day.isoformat() == "2026-09-24":
+    ...             raise RuntimeError("The warehouse lost a node.")
+    Run day 2026-09-23:
+    Run day 2026-09-23 ran.
+    Run day 2026-09-24:
+    Scheduled run daily, Run day 2026-09-24, failed: RuntimeError: The warehouse lost a node.
+    >>> os.chdir("../..")  # back to the Project's folder, where admin/run_logs.ipynb runs it
+    >>> project.collate_run_logs()
+    Wrote admin/run_log.csv: 2 lines, from 1 Scheduled run; 1 failed:
+      Scheduled run daily, Run day 2026-09-24, failed: RuntimeError: The warehouse lost a
+      node. (the run started ...)
+
+    It reads each scheduled_runs/<name>/run_log.csv, which each run's loop adds a line to for
+    each Run day, and writes them all into admin/run_log.csv, each line with the name of its
+    Scheduled run in a scheduled_run column, sorted by Run day, then by Scheduled run, then
+    by when the run started. A Scheduled run with no Run log yet is passed over. It writes
+    the file anew each time, from the Run logs, and changes no other file: it adds nothing
+    to the Admin log, and never reaches the warehouse. admin/run_logs.ipynb runs it.
+    """
+    root = _project_root("project.collate_run_logs()")
+    rows = []
+    runs = set()
+    for log in sorted((root / SCHEDULED_RUN.folder).glob(f"*/{RUN_LOG}")):
+        run = log.parent.name
+        runs.add(run)
+        with open(log, encoding="utf-8", newline="") as text:
+            for row in csv.DictReader(text):
+                row["scheduled_run"] = run
+                rows.append(row)
+    rows.sort(key=lambda row: (row["run_day"], row["scheduled_run"], row["run_started"]))
+    with open(root / COLLATED_RUN_LOG, "w", encoding="utf-8", newline="") as collated:
+        writer = csv.DictWriter(collated, fieldnames=["scheduled_run", *RUN_LOG_COLUMNS])
+        writer.writeheader()
+        writer.writerows(rows)
+    failed = [row for row in rows if row["result"] == "failed"]
+    wrote = (f"Wrote {COLLATED_RUN_LOG}: {counted(len(rows), 'line')}, from "
+             f"{counted(len(runs), 'Scheduled run')}; {len(failed)} failed")
+    if not failed:
+        print(f"{wrote}.")
+        return
+    print(f"{wrote}:")
+    for row in failed:
+        print(f"  {failed_run_day(row)} (the run started {row['run_started']})")
+
+
+def failed_run_day(row: dict[str, str]) -> str:
+    """The line a failed Run day prints, from its line of a Run log, as log.day prints it
+    and collate_run_logs lists it: "Scheduled run daily, Run day 2026-09-24, failed:
+    RuntimeError: The warehouse lost a node." An error with no text gives its type alone."""
+    line = (f"Scheduled run {row['scheduled_run']}, Run day {row['run_day']}, failed: "
+            f"{row['error_type']}")
+    if row["error"]:
+        line += f": {row['error']}"
+    return line
 
 
 # --- describe_logic ---------------------------------------------------------------------------

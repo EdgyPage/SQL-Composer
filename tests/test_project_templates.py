@@ -145,7 +145,10 @@ def test_the_fills_fill_every_placeholder(template: str) -> None:
 @pytest.mark.parametrize("template", TEMPLATES)
 def test_no_template_speaks_of_a_day(template: str) -> None:
     text = TEMPLATES[template]
-    assert "<DAY>" not in text and "DAY =" not in text and "first_day" not in text
+    assert "<DAY>" not in text and "DAY =" not in text
+    # Toolbox 8.13, ticket 02: a Scheduled run's Days cell names where its loop starts, as a
+    # Run day; no other Template speaks of one.
+    assert template == "scheduled_run" or "first_day" not in text
     assert '"dt"' not in text and "Date partition" not in text and "DATE_PARTITION" not in text
 
 

@@ -204,13 +204,12 @@ def _parsed(number: int, text: str, shown: str, call: str) -> ast.Module:
 
 def _build_call(cells: list[tuple[int, str]], shown: str, call: str) -> str:
     """The text of the first call of build_run in the cells after the # scheduled cell, such
-    as project.build_run(statements, run_values={}, leave_out=[]); refused when none holds
-    one."""
+    as project.build_run(statements, run_values={}, leave_out=[]), at a cell's top or within
+    its lines, as in the Loop cell's for and with; refused when none holds one."""
     for number, text in cells:
-        for node in _parsed(number, text, shown, call).body:
-            value = getattr(node, "value", None)
-            if isinstance(value, ast.Call) and _is_build_run(value.func):
-                return ast.get_source_segment(text, value)
+        for node in ast.walk(_parsed(number, text, shown, call)):
+            if isinstance(node, ast.Call) and _is_build_run(node.func):
+                return ast.get_source_segment(text, node) or ""
     refuse(
         what=f"{call}: no cell of {shown} after its {SCHEDULED} cell calls "
         "project.build_run(...).",

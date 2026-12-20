@@ -45,7 +45,7 @@ NOW = datetime.datetime(2026, 10, 21, 9, 30, 0)
 # Workflow in particular, each Workflow's own being in admin/workflows/<name>/.
 ADMIN_NOTEBOOKS = ["check_project", "check_references", "lineage", "new_block",
                    "refresh_reference_sheet",
-                   "remove", "run_tables", "scheduled_runs"]
+                   "remove", "run_logs", "run_tables", "scheduled_runs"]
 WORKFLOWS = toolbox_module("workflows").WORKFLOWS
 
 

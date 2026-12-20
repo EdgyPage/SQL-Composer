@@ -123,8 +123,14 @@ LEFT_AS_IT_WAS: dict[str, tuple[str, ...]] = {
 # What the coming version's tickets changed in the Example projects before its Upgrade step is
 # written, left out of every comparison until it is, and emptied once its step makes them, as
 # 8.6's ticket 12, 8.7's ticket 14, 8.8's ticket 10, 8.9's ticket 16, 8.10's ticket 08 and
-# 8.11's ticket 10 and 8.12's ticket 07 emptied it.
-AWAITING_ITS_STEP: tuple[str, ...] = ()
+# 8.11's ticket 10 and 8.12's ticket 07 emptied it. 8.13's ticket 02 gave a Scheduled run its
+# Days and Loop cells and the Project admin/run_logs.ipynb, which ticket 06's step makes;
+# that step leaves each Scheduled run's own notebook as it was, so weekly_team's goes then
+# into LEFT_AS_IT_WAS["8.13"].
+AWAITING_ITS_STEP: tuple[str, ...] = (
+    "admin/run_logs.ipynb", "admin/templates/scheduled_run.py",
+    "scheduled_runs/weekly_team/weekly_team.ipynb",
+)
 # The first version whose frozen Example projects are upgraded straight to this one.
 CHAINS_START_AT = "8.3"
 upgrades = toolbox_module("upgrades")
