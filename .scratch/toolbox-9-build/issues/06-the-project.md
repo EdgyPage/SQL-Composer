@@ -1,0 +1,27 @@
+# The Project: its tables and its Decision lines
+
+Type: task
+Status: open
+Blocked by: 04
+Size: M
+
+## Question
+
+The `Project` object, finding tables by their folders, and the one edit an action makes.
+
+## Settled
+
+B1, B8; planning 07 Q7; the spec, `.scratch/toolbox-9-build/spec.md`.
+
+## Done when
+
+- `Project.tables` walks `tables/<db>/`; `project.table("mart_dev.team_days")` gives one; no `registry.csv`.
+- A Project action rewrites only an `UPPER_CASE = ...` Decision line, located by `ast`, every other byte of the file kept; a test on a file with comments, odd spacing and a user's own lines.
+- `databases.py` read for Dev and Prod as today.
+
+## Files
+
+- the Project's new module
+- tests
+
+## Comments

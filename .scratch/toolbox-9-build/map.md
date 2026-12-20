@@ -83,42 +83,70 @@ the branch `toolbox-9` (ticket 01), never on dev until ticket 13.
 
 ## Tickets
 
-- [01 The toolbox-9 branch and its CI](issues/01-the-branch-and-its-ci.md)
-- [02 The engine into core/, and a check that walks subfolders](issues/02-the-engine-into-core.md)
-- [03 One file per table, and Table and SavedTable](issues/03-one-file-per-table.md)
-- [04 The Project, its check, and the workbench](issues/04-the-project-and-the-workbench.md)
-- [05 Scheduled runs on the new layout](issues/05-scheduled-runs-on-the-new-layout.md)
-- [06 Adding, promoting and changing a table](issues/06-adding-promoting-and-changing.md)
-- [07 Convert, the workbook path and compare, in onboarding/](issues/07-convert-in-onboarding.md)
-- [08 Lineage on the new layout, and each table drawn](issues/08-lineage-and-the-drawing.md)
-- [09 The builder page](issues/09-the-builder.md)
-- [10 to_9, and the old shell deleted](issues/10-to-9-and-the-old-shell-gone.md)
-- [11 The README tutorial, how-tos and gallery](issues/11-the-docs.md)
-- [12 The Copilot files for 9](issues/12-the-copilot-files.md)
-- [13 The usability round, and toolbox-9 into dev](issues/13-the-usability-round-and-the-merge.md)
+Recut 2026-12-19, as they fit (Notes), 33 in all.
 
-The waves: 01; 02; 03 and 09 (09 starts after 02); 04; 05, 06, 07 and 08; 10 (after 09
-resolves, which waits on 08 for its drawings); 11 and 12; 13.
+- [01 The toolbox-9 branch and its CI](issues/01-the-branch-and-its-ci.md)
+- [02 The engine into core/](issues/02-the-engine-into-core.md) (after 01)
+- [03 A pasted folder checked with its subfolders](issues/03-a-check-that-walks-subfolders.md) (after 02)
+- [04 A table's file: Table and SavedTable](issues/04-a-tables-file.md) (after 02)
+- [05 What a table does: hive, preview, rows, export](issues/05-a-tables-methods.md) (after 04)
+- [06 The Project: its tables and its Decision lines](issues/06-the-project.md) (after 04)
+- [07 project.check()](issues/07-the-check.md) (after 06, 05)
+- [08 admin/, the workbench and the log](issues/08-admin-and-the-workbench.md) (after 07)
+- [09 Scheduled runs on 9's layout](issues/09-scheduled-runs-on-9.md) (after 05, 08)
+- [10 add_table](issues/10-add-table.md) (after 08)
+- [11 promote](issues/11-promote.md) (after 05, 06)
+- [12 change and remove](issues/12-change-and-remove.md) (after 11)
+- [13 Convert writes tables' files](issues/13-convert-writes-tables.md) (after 06, 10)
+- [14 Convert's Decisions in the table's file](issues/14-convert-decisions.md) (after 13)
+- [15 A Formula workbook converted in onboarding/](issues/15-the-workbook-path.md) (after 13)
+- [16 compare](issues/16-compare.md) (after 14)
+- [17 The onboarding notebook](issues/17-the-onboarding-notebook.md) (after 10, 15, 16)
+- [18 Lineage on 9's layout](issues/18-lineage-on-9.md) (after 05, 06)
+- [19 A table drawn as shapes](issues/19-a-table-drawn.md) (after 18)
+- [20 The builder page](issues/20-the-builder-page.md) (after 02)
+- [21 The builder opens workbooks and drawings](issues/21-the-builder-opens.md) (after 19, 20, 08)
+- [22 The Reference sheet, Hivevars and Python steps on 9](issues/22-the-rest-kept.md) (after 09)
+- [23 to_9: each table into its file](issues/23-to-9-tables.md) (after 07, 08, 09, 12, 17, 21, 22)
+- [24 to_9: admin/](issues/24-to-9-admin.md) (after 23)
+- [25 to_9: Scheduled runs](issues/25-to-9-scheduled-runs.md) (after 24)
+- [26 The Example projects on 9's layout](issues/26-the-example-projects-on-9.md) (after 25)
+- [27 to_9 accepted on frozen and in-use Projects](issues/27-to-9-accepted.md) (after 26)
+- [28 The old shell deleted, and the raise to 9](issues/28-the-old-shell-gone.md) (after 27)
+- [29 The README tutorial and the how-tos](issues/29-the-readme-and-how-tos.md) (after 28)
+- [30 The pages, the change notes and the glossary](issues/30-the-pages-and-notes.md) (after 28)
+- [31 The Copilot files for 9](issues/31-the-copilot-files.md) (after 28)
+- [32 The {functions} placeholder and the evaluations](issues/32-copilot-functions-and-evaluations.md) (after 31)
+- [33 The usability round, and toolbox-9 into dev](issues/33-the-usability-round-and-the-merge.md) (after 29, 30, 32)
+
+The waves, each ticket's `Blocked by:` deciding: 01; 02; 03, 04 and 20; 05 and 06; 07, 11
+and 18; 08, 12 and 19; 09 and 10; 13, 21 and 22; 14 and 15; 16; 17; 23; 24; 25; 26; 27; 28; 29,
+30 and 31; 32; 33.
 
 ### Who owns which file
 
-| File | Ticket |
+| File | Tickets, in order |
 |---|---|
-| `.github/workflows/dev.yml`, `.claude/hooks/drift_gate.py`, `tools/export_clean.py` (the branch) | 01 |
-| `sqlglot_composer/core/`, `checks.py`, `tools/toolbox_registry.py`; `tools/export_clean.py` (the hash list) | 02 |
-| The table objects' module, `docs/adr/0018-*` | 03, then 06 (`promote`, `change`) |
-| The Project's new module, `project_templates.py` | 04, then 05 (the Scheduled run template) |
-| `sqlglot_composer/schedule/` | 05 |
-| `sqlglot_composer/onboarding/` adding | 06 |
-| `sqlglot_composer/onboarding/` convert, workbook, compare; `converting.py` and the workbook modules | 07 |
-| `sqlglot_composer/lineage/`, `html_page.py` | 08 |
-| The builder's generator and page, `docs/adr/0019-*` | 09 |
-| `upgrades.py`, `version.txt`, `tests/upgrade_from/8.13/`, `example_projects/`, the old shell | 10 |
-| `worked_examples/`, `docs/`, `CHANGES.md`, `CONTEXT.md` | 11 |
-| `tools/copilot_sources/`, `tools/copilot_files.py`, `copilot/` | 12 |
+| `.github/workflows/dev.yml`, `.claude/hooks/drift_gate.py` | 01 |
+| `sqlglot_composer/core/`, `__init__.py` | 02 |
+| `checks.py`; `tools/export_clean.py` | 01 (the branch), then 03 (the hash list) |
+| `tools/toolbox_registry.py` | 02, then 17, then 28 |
+| The table objects' module | 04, 05, 11, 12 |
+| The Project's module | 06, 07, 08, 09 (`new_scheduled_run`), 22 (the Reference sheet) |
+| `project_templates.py` | 08, 09 (the Scheduled run template), 17 (the onboarding notebook) |
+| `sqlglot_composer/schedule/` | 09 |
+| `sqlglot_composer/onboarding/` | 10 (its `__init__.py`, adding), 13, then 14 and 15 (each its own file), 16 |
+| `sqlglot_composer/lineage/`, `html_page.py` | 18, 19 |
+| The builder's generator | 20, 21 |
+| `upgrades.py` | 23, 24, 25 |
+| `example_projects/` | 26 |
+| `tests/upgrade_from/8.13/` | 27 |
+| `version.txt`, the old shell | 28 |
+| `worked_examples/`, `docs/clean-branch-readme.md` | 29 |
+| `docs/main/`, `CHANGES.md`, `CONTEXT.md` | 30 |
+| `tools/copilot_sources/`, `copilot/`, `tools/copilot_files.py` | 31, 32 |
 
-05, 06, 07 and 08 run side by side: 06 and 07 each own their part of `onboarding/`, and
-`onboarding/__init__.py` goes to 06, which 07 waits on if both need it.
+Tickets that share a file wait on each other through `Blocked by:`; a wave's tickets share none.
 
 ## Decisions so far
 
