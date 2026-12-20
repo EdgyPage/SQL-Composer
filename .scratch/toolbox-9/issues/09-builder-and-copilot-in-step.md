@@ -1,7 +1,7 @@
 # The builder and the Copilot files in step
 
 Type: grilling
-Status: open
+Status: claimed
 Blocked by: 02, 05
 
 ## Question
