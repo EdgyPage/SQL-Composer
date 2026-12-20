@@ -81,6 +81,13 @@ the branch `toolbox-9` (ticket 01), never on dev until ticket 33.
   a file that doesn't import, a stale pasted Toolbox folder; `project.check(query)` also
   compares each source table's columns with the warehouse (today's check_references).
 
+- **B14 Tables managed for the user** (2026-12-20, the user: "I do not want to have to manage
+  tables directly unless absolutely necessary. I want tracking and logging built in to table
+  management."): every change to a Saved table goes through a Project action that writes
+  `admin/log.csv` and the Lineage state itself; a change left half done is the first thing
+  `project.check()` names; no action drops a table or a Partition to change its columns, as
+  every drop of the user's purges. Ticket 34 is the first to lean on it.
+
 ## Tickets
 
 Recut 2026-12-19, as they fit (Notes), 33 in all; 34 added 2026-12-20 at the user's word.
