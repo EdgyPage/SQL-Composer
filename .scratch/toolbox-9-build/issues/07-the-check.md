@@ -24,3 +24,5 @@ B13; the spec, `.scratch/toolbox-9-build/spec.md`.
 - tests
 
 ## Comments
+- Coordinator, 2026-12-20: the map's B14 (the user: "I do not want to have to manage tables
+  directly unless absolutely necessary. I want tracking and logging built in"): the check names first anything left half done, so it is built to take more kinds of finding (34 adds a column change half done). Its findings are each a line naming the file and the cell or call that settles it.
