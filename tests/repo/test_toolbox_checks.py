@@ -261,9 +261,11 @@ def test_changes_has_a_section_for_the_version() -> None:
 
 def test_ruff_passes_with_its_complexity_limit() -> None:
     """ruff passes, with no break but those known_breaks.py lists (none, since Toolbox 8.0's
-    refactor), and with the complexity limit the standard keeps."""
+    refactor), and with the complexity limit the standard keeps. The frozen Project of
+    tests/in_use/ is left out, as pyproject.toml leaves out tests/upgrade_from/."""
     result = subprocess.run(
         [sys.executable, "-m", "ruff", "check", "--no-cache", "--output-format", "json",
+         "--extend-exclude", "tests/in_use",
          toolbox_registry.FOLDER, toolbox_registry.EXAMPLE_DATABASE, "tests", "tools",
          "worked_examples"],
         cwd=ROOT, capture_output=True, text=True,

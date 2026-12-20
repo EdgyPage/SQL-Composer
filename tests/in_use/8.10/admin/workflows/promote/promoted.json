@@ -1,0 +1,13 @@
+{
+ "mart.jobs_per_team": {
+  "blocks": {},
+  "dev": "mart_dev.jobs_per_team",
+  "dev_code": "d93d61eeddb09ea00b9bd9dddd2d80857d77b5033eadef4b94741ef862f67415",
+  "files": {
+   "tables/mart__jobs_per_team/mart__jobs_per_team.ipynb": "a0176c692fd0df2d0ea63a3e5269bd4eb91f7555a1667f57cd4c8457b023e623"
+  },
+  "reference": "4bd45ea3199f64c684b1c70a320f62f3766ff347fe9c3e9659df67c6cc44b053",
+  "seeded": false,
+  "writes_when_promoted": 0
+ }
+}
