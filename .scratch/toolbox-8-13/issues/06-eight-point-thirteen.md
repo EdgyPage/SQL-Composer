@@ -26,5 +26,17 @@ every raise ships.
 - `sqlglot_composer/version.txt`, `sqlglot_composer/upgrades.py`.
 - `tests/upgrade_from/8.12/`: new.
 - The generated files the version line is in.
+- `tests/test_upgrades.py` (`AWAITING_ITS_STEP` emptied of what the step now writes),
+  `tests/test_in_use_project.py`, and `tests/snapshot/known*.txt` written by the whole suite
+  with SNAPSHOT_WRITE=1.
 
 ## Comments
+
+- Coordinator, 2026-12-20: what 02 and 04 left for this step, each in `AWAITING_ITS_STEP`
+  until it is written: `admin/run_logs.ipynb`, `admin/scheduled_runs.ipynb`,
+  `admin/templates/scheduled_run.py`, and the lines inside `scheduled_runs/weekly_team/`
+  (`weekly_team.hql`'s header from `export_run_hive`, which no longer names the Build cell;
+  the notebook's lines), rewritten in place, never moved or renamed; and the Project's own
+  `warehouse.py` words "a Scheduled run's Run cell" (`_WAREHOUSE_WORDS_8_6` in `upgrades.py`
+  shows how an earlier step rewrote them). A Scheduled run made before 8.13 keeps its Build
+  and Run cells: the step adds no loop to it (how-to 31 shows the user how).
