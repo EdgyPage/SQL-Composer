@@ -53,14 +53,16 @@ CORE_FILES = ("__init__.py", "calculations.py", "clauses.py", "conditions.py", "
               "engine.py", "hive_types.py", "joins.py", "keys.py", "kinds.py", "lean_hive.py",
               "refusals.py", "run_values.py", "script_tags.py", "shared.py", "stacking.py",
               "tables.py", "trees.py", "windows.py", "writing.py")
-# The .py files at the folder's top.
+# The .py files at the folder's top. tables_9.py, a table's file in 9 (toolbox-9-build ticket
+# 04; ADR 0018), imports what every shell file may, and its working name goes in ticket 28.
 PYTHON_FILES = ("__init__.py", "admin.py", "checks.py", "comparisons.py", "converting.py",
                 "decisions.py", "effective_logic.py", "hive_executor.py", "html_page.py",
                 "lineage.py", "lineage_difference.py", "lineage_state.py", "notebooks.py",
                 "pivot_filters.py", "project.py", "project_files.py", "project_lineage.py",
                 "project_templates.py", "public.py", "python_steps.py", "running.py",
-                "scheduled_runs.py", "seeding.py", "unchecked.py", "upgrades.py", "upkeep.py",
-                "workbook_check.py", "workbook_conversion.py", "workbook_formula_reader.py",
+                "scheduled_runs.py", "seeding.py", "tables_9.py", "unchecked.py", "upgrades.py",
+                "upkeep.py", "workbook_check.py", "workbook_conversion.py",
+                "workbook_formula_reader.py",
                 "workbook_formulas.py", "workbook_hive.py", "workbook_m_reader.py",
                 "workbook_pivot_hive.py", "workbook_power_query.py", "workbook_totals.py",
                 "workbook_reader.py", "workflows.py")
