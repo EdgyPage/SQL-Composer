@@ -90,6 +90,9 @@ on), ready to break into build tickets on a build map of its own.
 - [The builder and someone else's Hive](issues/10-the-builder-and-other-peoples-hive.md): the
   builder page is the one door for drawing, a workbook or a Hive conversion; Hive converts in
   Python and opens there drawn read-only; Hive edited as shapes ruled out for now.
+- [The build order, and what ships as 8.13](issues/11-the-build-order.md): 8.13 (approved)
+  ships the loop helpers and Run log on today's layout; 9 is built on a `toolbox-9` branch in
+  eight phases; the spec and a fresh build map come next.
 - [The catch-up loop as the default Scheduled run](issues/06-the-catch-up-loop.md): a visible
   loop section of each Scheduled run, from a start the user picks (such as the earliest
   Partition) to an end, each pass as of its Run day; helpers in the Toolbox; a failed day
