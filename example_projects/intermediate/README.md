@@ -58,7 +58,16 @@ adds up a week of `mart.team_days` with `week_totals`, and its build writes the 
 that week reads first, `mart.job_day_costs` and `mart.job_day_facts`, then `mart.team_days`.
 Its parameter `WEEK`, a day of the week to add up, is passed in as text, such as
 `"2026-09-23"`; left as None, a Run value of the run's own, `week_first_day`, takes the week of
-the latest day `ops.job_events` holds.
+the latest day `ops.job_events` holds. Its Run value reads a table, not the Run day, so it
+gives the same week on each Run day its Loop cell runs.
+
+And a second, `daily_team`, made with the catch-up loop of Toolbox 8.13: each Run day, it
+counts each team's day from `ops.job_events` with `team_day_from_job_events`, its day a Run
+value, `run_day`, that gives `today()`, so each Run day reads its own Partition. Its Days cell
+catches up: `first_day = earliest_partition(job_events.dt, query)`, the oldest Partition of
+`ops.job_events`, to `last_day`, today in Chicago, so its first run runs every day the table
+holds, each a line in its Run log, `run_log.csv` beside it. Once caught up, `first_day =
+last_day` would run it daily.
 
 Rows can come in late here, a bill a day or two after its day, so the three tables that count
 or add up rows per day write their last 3 days again on each run, and a day written again
@@ -106,9 +115,10 @@ file, the Project action that made it, and what was filled in by hand.
 | `tables/mart__team_failures/mart__team_failures.ipynb`, and `conversion/` beside it: the statement, the scan and the checklist | `project.convert("team_failures", ...)` | its `# CONVERSION:` mark, deleted once decided, and its Decisions, answered in the convert Workflow's decisions cell; and its first cell's `connect(...)`, with the Example database |
 | `lineage/` in each Table folder, the table's Lineage | its notebook's lineage cell | nothing |
 | `<db>__<table>.hql` in each Table folder, such as `tables/mart__job_day_costs/mart__job_day_costs.hql`, the table's Hive: each step its notebook's logic sends, in the order they are sent, to read at a glance and to commit | its notebook's `export_hive()` cell, the one after its lineage cell, which writes the file again each time it runs | nothing: never edit it. To change it, edit the notebook's logic, save the notebook, and run its `export_hive()` cell again |
-| `scheduled_runs/weekly_team/weekly_team.ipynb`, the Scheduled run | the schedule Workflow, `admin/workflows/schedule/schedule.ipynb`, its names cell `NAME = 'weekly_team'`: `project.new_scheduled_run(NAME)` | its `# parameters` cell's `WEEK`, its `# scheduled` cell's Run values and `statements()`, and its setup cell's `connect(...)`, with the Example database |
-| `scheduled_runs/weekly_team/weekly_team.hql`, the run's Hive: each Statement its Build cell builds, in the order its Run cell sends them, with its parameters' defaults, to read | `project.export_run_hive("weekly_team")`, run by hand from `admin/scheduled_runs.ipynb` | nothing: never edit it, nor send it, since the run builds its Hive again each time. To change it, edit the notebook and export it again |
+| `scheduled_runs/weekly_team/weekly_team.ipynb`, the Scheduled run | the schedule Workflow, `admin/workflows/schedule/schedule.ipynb`, its names cell `NAME = ['weekly_team', 'daily_team']`, both runs in one list: `project.new_scheduled_run(NAME)` makes each | its `# parameters` cell's `WEEK`, its `# scheduled` cell's Run values and `statements()`, and its setup cell's `connect(...)`, with the Example database |
+| `scheduled_runs/weekly_team/weekly_team.hql`, the run's Hive: each Statement its Loop cell builds, in the order it sends them, with its parameters' defaults, to read | `project.export_run_hive("weekly_team")`, run by hand from `admin/scheduled_runs.ipynb` | nothing: never edit it, nor send it, since the run builds its Hive again each time. To change it, edit the notebook and export it again |
 | `scheduled_runs/weekly_team/lineage/`, the run's Lineage | `project.export_run_lineage("weekly_team")`, run by hand from `admin/scheduled_runs.ipynb` | nothing |
+| `scheduled_runs/daily_team/`, the second Scheduled run, its `daily_team.hql` and `lineage/` | the same Workflow, then `project.export_run_hive` and `project.export_run_lineage`, as for `weekly_team` | its `# scheduled` cell's Run value `run_day` and `statements()`, and its Days cell's `first_day`, the oldest Partition of `ops.job_events` |
 | `lineage/` at the Project's top, the Lineage of a Statement exported outside a Table notebook | `export_lineage(...)`, from a notebook in the Project's folder | nothing: every export here is a Table notebook's, so there is none |
 | `admin/workflows/convert/team_failures.hql`, the Hive the ops team wrote | you, saved beside the convert notebook | nothing: convert reads it where it is |
 | `admin/workflows/convert/finished/team_failures/`, a finished batch | `project.convert("team_failures", ...)`, then `project.compare_batch(...)` | nothing: `batch.md`, naming the script and what each statement became, and `written.json`, moved here once its table passed its compare |

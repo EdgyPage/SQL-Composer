@@ -520,7 +520,8 @@ ADMIN_NOTEBOOKS = {
         "`project.export_project_lineage()` writes `lineage/<time>-project.html` and its "
         "Markdown twin: every Saved table, what reads it, and which Scheduled runs write it, "
         "a table more than one writes marked and a loop drawn red. It builds each Scheduled "
-        "run as its Build cell does, with its parameters' defaults, and sends nothing. Name "
+        "run as its project.build_run(...) call does, as of today, with its parameters' "
+        "defaults, and sends nothing. Name "
         "Scheduled runs in `RUNS` for each one's own: `project.export_run_lineage(RUNS)` "
         "writes its lineage into its folder's `lineage/`, and `project.export_run_hive(RUNS)` "
         "its built Hive, in order, into `<name>.hql` beside its notebook, to read, never to "
@@ -12171,10 +12172,13 @@ def build_run(statements: Callable[[], dict[str, object] | list[object]], *,
     Built 1 Statement in order, and sent nothing: results = built.run(query, execute) sends
     them.
 
-    It is the Build cell of a Scheduled run's notebook, which project.new_scheduled_run makes,
-    and runs in that notebook, as a scheduler runs it, from its folder. Give it the function
-    of the # scheduled cell, statements, not what it gives, with no brackets: it reads the
-    parameters first, then calls it.
+    That line, outside a `with log.day(day):` block as here, names results; inside one, it
+    names results[day].
+
+    It is called in the Loop cell of a Scheduled run's notebook, which project.new_scheduled_run
+    makes, once for each Run day, and runs in that notebook, as a scheduler runs it, from its
+    folder. Give it the function of the # scheduled cell, statements, not what it gives, with no
+    brackets: it reads the parameters first, then calls it.
 
     1. The parameters: each name in the notebook's # parameters cell is read by its type
        hint, as the notebook holds it, and given back to it: "2026-11-01", as a scheduler
@@ -12250,7 +12254,7 @@ def build_run(statements: Callable[[], dict[str, object] | list[object]], *,
 
 def _build_run_call(statements: object, run_values: dict[str, object] | None,
                     leave_out: list[str] | None, hivevars: dict[str, object] | None) -> str:
-    """build_run's call as the Build cell writes it, its keywords shown when given."""
+    """build_run's call as the Loop cell writes it, its keywords shown when given."""
     shown = getattr(statements, "__name__", "statements")
     if run_values:
         shown += ", run_values={...}"
@@ -12291,18 +12295,18 @@ def export_project_lineage() -> ProjectReport:
     page and its Markdown twin into admin/lineage/, named by the time, such as
     admin/lineage/20261109-093000-project.html, and changes no other file.
 
-    Each table is a box: each Table folder the registry lists, each table a write of the
-    Project writes, and each table they read that the Project doesn't write, marked so. An
-    arrow runs from a table to each table whose write reads it. Each Table folder's write()
-    comes through project.load, as run_tables reads it. Each Scheduled run is built as its
-    Build cell builds it, with its parameters' defaults, sending nothing: its parameters cell,
-    the imports above its # scheduled cell, that cell and the Build cell's call run, from the
-    run's folder. Each table a run writes, those the build adds included, names the run on
-    its box, and a table more than one run writes is marked: two runs may write one table,
-    so it is shown, never refused. A loop, tables each waiting on another, so that none can
-    be written first, is drawn red, its tables listed at the top; project.check() names the
-    logic cell to mend. A table whose write reads its own rows, a Self-read, is never a loop:
-    its Reads line says so.
+    Each table is a box: each Table folder the registry lists, each table a write of the Project
+    writes, and each table they read that the Project doesn't write, marked so. An arrow runs
+    from a table to each table whose write reads it. Each Table folder's write() comes through
+    project.load, as run_tables reads it. Each Scheduled run is built as its
+    project.build_run(...) call builds it, as of today, with its parameters' defaults, sending
+    nothing: its parameters cell, the imports above its # scheduled cell, that cell and that
+    call run, from the run's folder. Each table a run writes, those the build adds included,
+    names the run on its box, and a table more than one run writes is marked: two runs may write
+    one table, so it is shown, never refused. A loop, tables each waiting on another, so that
+    none can be written first, is drawn red, its tables listed at the top; project.check() names
+    the logic cell to mend. A table whose write reads its own rows, a Self-read, is never a
+    loop: its Reads line says so.
 
     Of the cells above a run's # scheduled cell, the # parameters cell runs, but of the others
     only the imports, never their connect(...) nor your own lines, so a constant or a function
@@ -12513,14 +12517,15 @@ def export_run_lineage(name: str | list[str]) -> ProjectReport:
     >>> _ = notebook.write_text(text, encoding="utf-8")
     >>> project.export_run_lineage("weekly")
     Wrote scheduled_runs/weekly/lineage/...-weekly.html and its Markdown twin,
-    ...-weekly.md: the lineage of 1 Statement, mart.job_teams, built as its Build cell builds
-    it, with the defaults of its # parameters cell, sending nothing.
+    ...-weekly.md: the lineage of 1 Statement, mart.job_teams, built as its
+    project.build_run(...) call builds it, as of today, with the defaults of its # parameters
+    cell, sending nothing.
 
     Run it by hand, from admin/scheduled_runs.ipynb, never from a Scheduled run's notebook:
     a run writes no lineage as it runs, since that would be work for nothing each time. It
     builds the run as project.export_project_lineage does, sending nothing: its parameters
     cell, so each parameter has its default, the imports above its # scheduled cell, that
-    cell, and its Build cell's project.build_run(...), with its run_values= and leave_out=,
+    cell, and its project.build_run(...) call, with its run_values= and leave_out=,
     from the run's folder. A Run value is worked out now, so one that reads the warehouse
     needs connect(...) first, as admin/scheduled_runs.ipynb's first cell has it.
 
@@ -12585,17 +12590,18 @@ def export_run_hive(name: str | list[str]) -> ProjectReport:
     ...     text = text.replace(placeholder, value)
     >>> _ = notebook.write_text(text, encoding="utf-8")
     >>> project.export_run_hive("weekly")
-    Wrote scheduled_runs/weekly/weekly.hql: the Hive of 1 Statement, in the order the run
-    sends it, built as its Build cell builds it, with the defaults of its # parameters cell,
-    sending nothing. It is to read, never to edit: the notebook builds its Hive again
-    each time it runs.
+    Wrote scheduled_runs/weekly/weekly.hql: the Hive of 1 Statement, in the order the run sends
+    it, built as its project.build_run(...) call builds it, as of today, with the defaults of
+    its # parameters cell, sending nothing. It is to read, never to edit: the notebook builds
+    its Hive again each time it runs.
     >>> print(Path("scheduled_runs/weekly/weekly.hql").read_text(encoding="utf-8"))
     -- The Hive of the Scheduled run weekly, generated by project.export_run_hive("weekly")
-    -- from weekly.ipynb, beside this file, built as its Build cell builds it, with the
-    -- defaults of its # parameters cell, sending nothing. It is to read, never to edit or to
-    -- send: the notebook builds its Hive again each time it runs, its Run values worked out
-    -- then, so this file is never what is sent. To change it, edit the notebook, save it and
-    -- call project.export_run_hive("weekly") again. It holds 1 Statement.
+    -- from weekly.ipynb, beside this file, built as its project.build_run(...) call builds
+    -- it, as of today, with the defaults of its # parameters cell, sending nothing. It is to
+    -- read, never to edit or to send: the notebook builds its Hive again each time it runs,
+    -- its Run values worked out then, so this file is never what is sent. To change it, edit
+    -- the notebook, save it and call project.export_run_hive("weekly") again. It holds 1
+    -- Statement.
     --
     -- Parameters, as this run uses them:
     --   START_FROM = ""

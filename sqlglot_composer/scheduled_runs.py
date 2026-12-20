@@ -33,7 +33,7 @@ from typing import NamedTuple, NoReturn
 
 import pandas as pd
 
-from . import kinds
+from . import conditions, kinds
 from .clauses import Statement
 from .conditions import as_of
 from .lineage import caller_folder, calling_file, in_order, tables_read, tables_written
@@ -47,7 +47,7 @@ from .run_values import as_day, hivevars_given, values_given
 from .running import hive_to_show, run_execute, run_query, settings_needed, statement_text
 from .shared import (counted, in_words, items_of, python_literal, singular_or_plural,
                      with_article)
-from .unchecked import TIME_SHOWN, SessionSettings, UncheckedStatement, hive_settings, now
+from .unchecked import TIME_SHOWN, SessionSettings, UncheckedStatement, hive_settings
 
 # How a list is passed: its items split at commas, or as a JSON list.
 LIST_PASSED_AS = 'its items split by commas, as "2026-11-01,2026-11-08", or a JSON list'
@@ -107,7 +107,7 @@ def use_parameters(notebook: Path, shown: str, names: dict[str, object],
                 why="The build reads each parameter of the parameters cell as the notebook "
                 "holds it, so that cell runs first.",
                 fix="Run the notebook's cells from the top, the parameters cell first, then "
-                "the Build cell.",
+                "the cell that calls project.build_run, the Loop cell.",
                 error=NameError,
             )
         value = _read_value(name, hint, names[name], call)
@@ -524,8 +524,10 @@ class BuiltRun:
            run_id
         0     102
 
-        It is the Run cell of a Scheduled run's notebook: results = built.run(query, execute),
-        your own two functions, from warehouse.py. Each Statement goes in the order the build
+        It is called in the Loop cell of a Scheduled run's notebook, once for each Run day:
+        results[day] = built.run(query, execute), your own two functions, from warehouse.py.
+        Inside a `with log.day(day):` block its lines name the rows results[day] keeps, such as
+        results[day]["failed_runs"]. Each Statement goes in the order the build
         printed: a SELECT through run_query and your query, its rows kept in results by its
         name; a write, an Admin statement or an Unchecked statement through run_execute and
         your execute. It prints a line as each one works, numbered as the build numbered it.
@@ -538,14 +540,15 @@ class BuiltRun:
         is saved to its table through your execute, each value cast to its column's type. A
         Python step with no rows= is refused before anything is sent.
 
-        The first that fails stops the rest: it prints the tables this run wrote before it,
-        and the parameter that sends the rest, such as START_FROM = "mart.team_days", or a
-        SELECT's name, as START_FROM = "week_totals", for a SELECT that failed, so a rerun
-        sends no write before it again; then it raises the error your query or execute
-        raised, so the scheduler sees the notebook fail. Rerun with that START_FROM, or run it
-        all again: each write writes its table again. It writes no lineage and no file of its
-        own; an Admin or Unchecked statement is logged in the Admin log by run_execute, as
-        anywhere.
+        The first that fails stops the rest. Inside a `with log.day(day):` block, the day is
+        printed and logged as failed, and log.done() prints how to run it again. Otherwise it
+        prints the tables this run wrote before it, and the parameter that sends the rest, such
+        as START_FROM = "mart.team_days", or a SELECT's name, as START_FROM = "week_totals", for
+        a SELECT that failed, so a rerun sends no write before it again; then it raises the
+        error your query or execute raised, so the scheduler sees the notebook fail. Rerun with
+        that START_FROM, or run it all again: each write writes its table again. It writes no
+        lineage and no file of its own; an Admin or Unchecked statement is logged in the Admin
+        log by run_execute, as anywhere.
         """
         return run_built(self, query, execute)
 
@@ -583,8 +586,8 @@ def _hivevar_read(given: object) -> object:
     """A value hivevars= gives a Hivevar, read as a parameter's text is: a date written as
     text, such as "2026-11-01", as a scheduler passes it, is that date, so it stands in quotes
     where a bare tag stood; "", a parameter left empty, is None, which sends the default; any
-    other value is kept as it is. The Build cell's hivevars= is written before the build reads
-    the parameters, so it holds their text."""
+    other value is kept as it is. The hivevars= of the build_run call is written before the
+    build reads the parameters, so it holds their text."""
     if given == "":
         return None
     if isinstance(given, str) and _as_date(given) is not _UNREAD:
@@ -983,7 +986,7 @@ def _print_build(built: BuiltRun) -> None:
         print(text)
     _print_guards_let_through(built.guards_let_through)
     print(f"Built {counted(len(built.steps), 'Statement')} in order, and sent nothing: "
-          "results = built.run(query, execute) sends them.")
+          f"{results_name()} = {RUN_CALL} sends them.")
 
 
 def settings_before_each(built: BuiltRun) -> list[SessionSettings | None]:
@@ -1017,8 +1020,14 @@ def _print_guards_let_through(let_through: list[GuardLetThrough]) -> None:
 
 # --- The run ----------------------------------------------------------------------------------
 
-# The call, as the Run cell writes it and its messages name it.
+# The call, as the Loop cell writes it and its messages name it.
 RUN_CALL = "built.run(query, execute)"
+
+
+def results_name() -> str:
+    """What the run's rows are kept in, as its messages name it: results[day] inside a
+    `with log.day(day):` block, as the Loop cell keeps each Run day's rows, else results."""
+    return "results[day]" if _RUN_DAYS_OPEN else "results"
 
 
 def run_built(built: BuiltRun, query: Callable[[str], pd.DataFrame],
@@ -1071,8 +1080,7 @@ def _check_query_and_execute(query: object, execute: object) -> None:
             why="It sends each SELECT through your query, which gives back rows, and each "
             "write through your execute: the other way round, each would get Hive it isn't "
             "for.",
-            fix="Pass your query first, then your execute: results = built.run(query, "
-            "execute).",
+            fix=f"Pass your query first, then your execute: {results_name()} = {RUN_CALL}.",
         )
 
 
@@ -1113,7 +1121,8 @@ def _send_step(step: RunStep, query: Callable[[str], pd.DataFrame],
     if kinds.kind(step.statement) == kinds.READ:
         rows = run_query(step.statement, query)
         results[step.result] = rows
-        return f"worked: {counted(len(rows), 'row')}, in results[{python_literal(step.result)}]"
+        return (f"worked: {counted(len(rows), 'row')}, in "
+                f"{results_name()}[{python_literal(step.result)}]")
     if step.is_python_step:
         rows = run_query(step_rows(step.statement), query)
         changed = changed_rows(step.statement, rows, RUN_CALL)
@@ -1165,8 +1174,9 @@ def _run_end_line(built: BuiltRun, results: dict[str, pd.DataFrame]) -> str:
     line = f"Sent {counted(len(built.steps), 'Statement')} in order."
     if results:
         names = list(results)
-        line += (f" results holds the rows of {in_words(names)}, by name, as "
-                 f"results[{python_literal(names[0])}].")
+        kept_in = results_name()
+        line += (f" {kept_in} holds the rows of {in_words(names)}, by name, as "
+                 f"{kept_in}[{python_literal(names[0])}].")
     return line
 
 
@@ -1198,7 +1208,7 @@ class RunLog:
         An error in the block is printed, the rest of the block skipped, and the loop goes on
         to the next day: the notebook itself doesn't fail, so read log.done()'s printout or
         the Run log for the days that did. Either way the day is a line of the Run log: ok, or
-        failed with the error's type and its first line with text. The day may be a date,
+        failed with the error's type and its first line that isn't blank. The day may be a date,
         digits or text, as as_day reads it.
         """
         run_day = as_day(day)
@@ -1288,12 +1298,13 @@ def run_log() -> RunLog:
     Days cell in place of its days = line:
     days = ["2026-09-24"]
 
-    Each `with log.day(day):` runs its block as of that day, and a day that fails is printed
-    and the next day run. Each day is a line of run_log.csv beside the notebook, added to what
-    earlier runs wrote: when this run started, the Run day, ok or failed, and the error's type
-    and first line with text. log.done() prints the days that failed as days = [...], to paste
-    into the Days cell and run again. A failed day doesn't fail the notebook, so a scheduler
-    shows the run as a success: admin/run_logs.ipynb collates every Scheduled run's Run log.
+    Each `with log.day(day):` runs its block as of that day, and a day that fails is printed and
+    the next day run. Each day is a line of run_log.csv beside the notebook, added to what
+    earlier runs wrote: when this run started, in UTC, the Run day, ok or failed, and the
+    error's type and first line that isn't blank. log.done() prints the days that failed as
+    days = [...], to paste into the Days cell and run again. A failed day doesn't fail the
+    notebook, so a scheduler shows the run as a success: admin/run_logs.ipynb collates every
+    Scheduled run's Run log.
 
     Refused outside a Scheduled run's notebook, or its folder, as project.build_run is.
     """
@@ -1301,4 +1312,4 @@ def run_log() -> RunLog:
         inspect.currentframe().f_back, "run_log()",
         "The Run log is written beside the Scheduled run's own notebook, as run_log.csv, so "
         "it runs in that notebook.")
-    return RunLog(notebook.parent / RUN_LOG, now().strftime(TIME_SHOWN))
+    return RunLog(notebook.parent / RUN_LOG, conditions.utc_now().strftime(TIME_SHOWN))

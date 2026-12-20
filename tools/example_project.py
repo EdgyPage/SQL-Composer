@@ -188,7 +188,7 @@ WORKBOOK_CONVERSIONS = {
 # fills in the cells the Template left for them.
 SCHEDULED_RUNS = {
     "starter": [],
-    "intermediate": ["weekly_team"],
+    "intermediate": ["weekly_team", "daily_team"],
 }
 # The tables whose lineage cell draws other tables too, through their notebooks' logic: each
 # table's lineage reads these tables' writes, then its own.
@@ -306,12 +306,16 @@ BINARY_SUFFIXES = (".xlsx",)
 
 
 def pin(sqlglot_composer: ModuleType) -> None:
-    """Pin what would differ between computers: the time, the commit, the calling script (a
-    notebook, as a user runs it) and the version the lineage names."""
-    from sqlglot_composer import lineage, unchecked
+    """Pin what would differ between computers: the time, today, the commit, the calling
+    script (a notebook, as a user runs it) and the version the lineage names."""
+    from sqlglot_composer import conditions, lineage, unchecked
 
     def pinned_now() -> datetime.datetime:
         return PINNED_TIME
+
+    def pinned_utc_now() -> datetime.datetime:
+        # today() and today_in() read it, as a Scheduled run's Days cell and Run values do.
+        return PINNED_TIME.replace(tzinfo=datetime.timezone.utc)
 
     def pinned_commit(_folder: Path) -> str:
         return PINNED_COMMIT
@@ -323,6 +327,7 @@ def pin(sqlglot_composer: ModuleType) -> None:
         return f"sqlglot Composer {sqlglot_composer.TOOLBOX_VERSION}"
 
     unchecked.now = pinned_now
+    conditions.utc_now = pinned_utc_now
     lineage.scripts_commit = pinned_commit
     lineage.calling_file = no_calling_file
     lineage._version = pinned_version

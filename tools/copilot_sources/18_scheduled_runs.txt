@@ -4,75 +4,76 @@
 then tick the Self-check. Call only the logic functions the paste lists.**
 
 Objective: fill in a Scheduled run's notebook, made from its Template: its parameters cell, its
-connect(...) line, its # scheduled cell and its Build cell. Load this file when the user wants
+connect(...) line, its # scheduled cell and its Days cell. Load this file when the user wants
 a notebook an outside scheduler, such as papermill, runs top to bottom, and pastes what
-`project.describe_logic([...])` printed. File 03 builds a Statement of its own; file 17 writes
-a Run value's function in building_blocks/.
+`project.describe_logic([...])` printed. File 17 writes a Run value's function in
+building_blocks/.
 
 ## Patterns: when the user says X, do Y
 
 | ID | The user says | Do | Copy |
 |---|---|---|---|
-| P1 | "the week of WEEK, or the latest day" | a parameter, `None` worked out | W1 |
+| P1 | "the week of WEEK, or the Run day's" | a parameter, `None` worked out | W1 |
 | P2 | "the day the scheduler passes" | `RUN_DATE: datetime.date = ...`, a default | R2 |
 | P3 | a value as given | `str(WEEK)` in the call | R3 |
-| P4 | a day worked out at each run | a function of the cell, `run_value(f)` | R4 |
-| P5 | "the latest day ops.t holds" | `latest_partition(t.dt, query)` | W1 |
+| P4 | a day that moves with each Run day | a function of the cell reading `today()`, `run_value(f)` | R4 |
+| P5 | "catch up from the first day ops.t holds" | `earliest_partition` in the Days cell | W2 |
 | P6 | "write the table for the run's period" | its `write_days(first, last)` in statements() | R6 |
 | P7 | "another job writes that table" | `leave_out=["mart.t"]` | R5 |
 | P8 | a Hivevar's value for this run | `hivevars={"NAME": RUN_DATE}` | R7 |
 | P9 | a Run value inside a write the build adds | `run_values={"period_end": RUN_DATE}` | R8 |
-| P10 | a Statement of my own | `statement(...)` in the cell | W2 |
-| P11 | "it failed at mart.x" | START_FROM, passed in | R9 |
+| P10 | "a day failed" | the `days = [...]` line `log.done()` printed | R10 |
 
 ## Terms
 
-- **Scheduled run**: a notebook in scheduled_runs/<name>/, run top to bottom: the Build cell
-  prints the Hive and sends nothing; the Run cell sends it.
-- **Parameter**: a value the scheduler passes in, a name in the `# parameters` cell, read by
-  its type hint before anything is built.
-- **Logic function**: a function of a Table notebook's `# logic` cell giving a Statement;
-  `project.load("mart.team_days")` gives them.
+- **Scheduled run**: a notebook in scheduled_runs/<name>/, run top to bottom: its Days cell
+  lists its Run days, and its Loop cell builds and sends its Statements once for each.
+- **Run day**: one day the loop runs as of: `today()`, `today_in(...)` and each Run value
+  built on them give it.
+- **Run log**: run_log.csv beside the notebook, a line per Run day, ok or failed and why.
+- **Parameter**: a value the scheduler passes in, in the `# parameters` cell.
+- **Logic function**: a Table notebook's `# logic` cell's, through `project.load(...)`.
 - **Run value**: what a function gives each time the run is built, through
-  `run_value(function)`, such as the latest Partition a table holds.
+  `run_value(function)`.
 
 ## Rules
 
 - **R1** Each parameter is a name, a hint and a default: `RUN_DATE: datetime.date | None =
-  None`. The hints: `datetime.date` (from "2026-11-01"), `int`, `float`, `bool` ("true" or
-  "false"), `str`, each alone, in `list[...]` (split at commas) or with `| None`. Never one
-  without a hint, nor another hint. Keep `START_FROM: str = ""`.
-- **R2** `| None = None` only if the cell works a value out when it is None; else a real
-  default, `WEEK: datetime.date = datetime.date(2026, 9, 23)`, so it also runs in Jupyter.
+  None`. Hints: `datetime.date`, `int`, `float`, `bool`, `str`, alone, in `list[...]` or with
+  `| None`; no other. Keep `START_FROM: str = ""`, which a rerun passes
+  to start at a table; never write a value into it.
+- **R2** `| None = None` only if the cell works out a value for None; else a real default.
 - **R3** A logic function's arguments are given in the call, `team_days.week_totals(first,
   last)`; a date parameter where the signature says `str` is `str(RUN_DATE)`.
-- **R4** A day worked out at each run is a function of the cell, taking nothing and reading
-  the parameters, passed as `run_value(week_first_day)`. A logic function working on a day's
-  text, as a `write_days` may, refuses a Run value: give it `str(...)`, worked out in
-  `statements()`.
+- **R4** A day worked out at each Run day is a function of the cell, taking nothing, reading
+  `today()` or the parameters, passed as `run_value(week_first_day)`; one reading a table,
+  such as `latest_partition(t.dt, query)`, gives the same every Run day.
 - **R5** `statements()` returns a dict of each Statement by name: a SELECT by what its rows
-  are, read back as `results["week_totals"]`; a write by its table's short name. The build
-  adds the write of each Project table they read, all the way up, on its own days: never
+  are, read back as `results[day]["week_totals"]`; a write by its table's short name. The
+  build adds the write of each Project table they read, all the way up, on its own days: never
   list those. Another run or job writes a table: `leave_out=["mart.job_day_facts"]`.
-- **R6** A table written for the run's period, not its own days: the logic function the paste
-  lists for it that takes days, such as `team_days.write_days(first, last)`, in
-  `statements()` by its short name, in place of the write the build adds.
-- **R7** A Script tag answered `hivevar("PERIOD_END", ...)`, its value given for this run:
-  `hivevars={"PERIOD_END": RUN_DATE}` in the Build cell; left out, its default is sent.
-- **R8** A parameter reaches only what `statements()` passes it to; a write the build adds is
-  its table's `write()`, which takes nothing. Its Run value given the user's value:
-  `run_values={"period_end": RUN_DATE}`, by the function's name; else `{}`.
-- **R9** A failed run printed `START_FROM = "mart.team_days"`: the scheduler passes it, and
-  the build starts there; never write it into the cell.
-- **R10** The setup cell stays as the Template writes it, but its `connect(...)` line: the
-  user's connection, its `#` deleted. A Statement of the user's own is composed in the cell
-  (file 03); a Guard it trips only warns there: add no opt-out.
+- **R6** A table written for the run's period: its logic function taking days, such as
+  `team_days.write_days(first, last)`, in `statements()`.
+- **R7** A Hivevar's value for this run: `hivevars={"PERIOD_END": RUN_DATE}` in the Loop
+  cell's `project.build_run`; left out, its default is sent.
+- **R8** A write the build adds is its table's `write()`, which takes nothing; its Run value
+  given the user's value: `run_values={"period_end": RUN_DATE}`, by the function's name.
+- **R9** The Days cell: `last_day = today_in("America/Chicago")`, the user's zone; a first run
+  catches up, `first_day = earliest_partition(job_events.dt, query)`, its Table reference
+  imported in the # scheduled cell; daily, `first_day = last_day`. The Loop cell stays as
+  written, but its `run_values=`, `leave_out=` and `hivevars=`.
+- **R10** A failed day is printed and logged, and the next day runs: the notebook ends a
+  success for the scheduler. `log.done()` prints `days = ["2026-09-24"]`: paste it in place
+  of the Days cell's `days =` line, run the Loop cell, then put back
+  `days = days_between(first_day, last_day)`. `project.collate_run_logs()` lists them all.
+- **R11** The setup cell stays as written, but its `connect(...)` line. A Statement of the
+  user's own: file 03; a Guard it trips only warns.
 
 {steering}
 
 ## Names for this objective, with their arguments
 
-{names: project.load, project.build_run, project.describe_logic, run_value, latest_partition, statement}
+{names: project.load, project.build_run, project.describe_logic, run_value, earliest_partition, today_in, days_between, run_log, project.collate_run_logs}
 
 ## Background, not a step of yours: how the notebook was made
 
@@ -91,26 +92,24 @@ def week_totals(first_day: str, last_day: str) -> Statement:
     """Each team's events, runs, minutes and cost per week, from the days this table saved."""
 ```
 
-### W1: each team's week, of WEEK or of the latest day ops.job_events holds
+### W1: each team's week, of WEEK or of the Run day
 
 ```python
 # parameters
 import datetime
 
-START_FROM: str = ""  # a table or SELECT to start from, as a failed run prints it
-WEEK: datetime.date | None = None  # a day of the week, such as "2026-09-23"; None: the latest
+START_FROM: str = ""
+WEEK: datetime.date | None = None  # a day of the week, such as "2026-09-23"; None: the Run day
 ```
 
 ```python
 # scheduled
-from sqlglot_composer import Statement, latest_partition, project, run_value
-from references.ops__job_events import job_events
-from warehouse import query
+from sqlglot_composer import Statement, project, run_log, run_value, today
 
 
 def week_first_day() -> datetime.date:
-    """The Monday of WEEK's week, or of the latest day ops.job_events holds."""
-    day = WEEK if WEEK is not None else latest_partition(job_events.dt, query)
+    """The Monday of WEEK's week, or of the Run day's."""
+    day = WEEK if WEEK is not None else today()
     return day - datetime.timedelta(days=day.weekday())
 
 
@@ -120,47 +119,47 @@ def week_last_day() -> datetime.date:
 
 
 def statements() -> dict[str, Statement]:
-    """What this run sends, by name: the build adds the writes of each table they read."""
+    """By name: the build adds the writes of each table they read."""
     team_days = project.load("mart.team_days")
     return {"week_totals": team_days.week_totals(run_value(week_first_day),
                                                  run_value(week_last_day))}
 
-# Build
-built = project.build_run(statements, run_values={}, leave_out=[])
+# Loop: as the Template writes it
+results = {}
+log = run_log()
+for day in days:
+    with log.day(day):
+        built = project.build_run(statements, run_values={}, leave_out=[])
+        results[day] = built.run(query, execute)
+log.done()
 ```
 
 The setup cell's line: `connect(my_api.connect())`.
 
-### W2: a Statement of its own, the failed runs of RUN_DATE
+### W2: catch up from the first day ops.job_events holds, then daily
 
 ```python
-import datetime
+# Days: where the loop starts and ends
+from sqlglot_composer import days_between, earliest_partition, today_in
+from references.ops__job_events import job_events
+from warehouse import query
 
-from sqlglot_composer import FROM, SELECT, WHERE, Statement, equals, statement
-from references.ops__job_runs import job_runs
-
-RUN_DATE: datetime.date = datetime.date(2026, 9, 24)
-
-
-def statements() -> dict[str, Statement]:
-    """The day's failed runs."""
-    return {"failed_runs": statement(
-        SELECT(job_runs.run_id, job_runs.job_id), FROM(job_runs),
-        WHERE(equals(job_runs.dt, str(RUN_DATE)), equals(job_runs.status, "FAILED")))}
+last_day = today_in("America/Chicago")
+first_day = earliest_partition(job_events.dt, query)  # once caught up: last_day
+days = days_between(first_day, last_day)
 ```
 
 ## Steps
 
-1. **Read the paste**: each logic function asked for, by its table and signature. Then
-   step 2.
+1. **Read the paste**: each logic function asked for. Then step 2.
 2. **Find.** Match each part of the request to a Patterns row. Then step 3.
-3. **Copy.** Write the parameters cell, the # scheduled cell and the Build cell. Then step 4.
+3. **Copy.** Write the parameters cell, the # scheduled cell and the Days cell. Then step 4.
 4. **Check.** Tick each Self-check line; fix any that fails, then reply as Output says.
 
 ## Output
 
-1. The `# parameters` cell in a ```python block; then the `# scheduled` cell and, under its
-   `# Build` line, the Build cell, in one block; then the `connect(...)` line.
+1. The `# parameters` cell in a ```python block; then the `# scheduled` cell; then the Days
+   cell; then the `connect(...)` line.
 2. In words: which writes the build will add, and the papermill line, such as
    `papermill weekly.ipynb out.ipynb -p RUN_DATE 2026-11-01`.
 
@@ -169,4 +168,5 @@ def statements() -> dict[str, Statement]:
 - [ ] **C1** Each parameter has a hint the build reads and a default; `START_FROM` is kept.
 - [ ] **C2** Each logic function called is in the paste, with its arguments.
 - [ ] **C3** No write the build adds is listed in `statements()`.
-- [ ] **C4** `project.build_run` is given `statements`, no brackets.
+- [ ] **C4** The Days cell catches up from `earliest_partition` on a first run, else
+  `first_day = last_day`; the Loop cell is the Template's.

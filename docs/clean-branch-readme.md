@@ -870,8 +870,8 @@ project.convert("ops_reports", files=["daily.hql", "weekly.hql"], query=query)
      file beside the `.hql`, as `--hivevar PERIOD_END=2026-10-31`, for your scheduler to pass
      when it runs the `.hql`'s write() steps. It never runs the file whole, nor its create()
      or seed(), which a Workflow sends, a seed() once. If your scheduler runs a Scheduled
-     run's notebook instead, give the value with `hivevars=` in its Build cell (Scheduled
-     runs, step 6).
+     run's notebook instead, give the value with `hivevars=` in its Loop cell's
+     `project.build_run(...)` (Scheduled runs, step 7).
    - If several tables share an answer, give it once under `"all_tables"`, and a table's own
      answer overwrites it: `{"all_tables": {"key": "proposed", "tags": {"PERIOD_END":
      period_end}}}` accepts each table's proposed Key, as if typed, and gives each table
@@ -1527,22 +1527,29 @@ flowchart TD
 
 A **Scheduled run** is a notebook in `scheduled_runs/<name>/` that an outside scheduler, such
 as papermill or your team's, runs top to bottom: one notebook that writes the tables it needs,
-in order, and reads back what you asked for, without running the whole Project. Building and
-running are separate cells: the Build cell prints the Hive and sends nothing, and the Run cell
-sends it. It has no dev or prod of its own: it writes the tables it names, in whichever
-Database they are.
+in order, and reads back what you asked for, without running the whole Project. Its Days cell
+lists its **Run days**, and its Loop cell builds and sends its Statements once for each, as of
+that day: `today()`, `today_in(...)` and each Run value built on them give the Run day. Each
+Run day is a line of its **Run log**, `run_log.csv` beside the notebook. It has no dev or prod
+of its own: it writes the tables it names, in whichever Database they are.
 
 Its cells, top to bottom:
 
 1. `# parameters`, tagged `parameters`, papermill's tag: each **Parameter**, a value the
    scheduler passes in, as a name, its type hint and its default, such as
-   `RUN_DATE: datetime.date | None = None`, and `START_FROM: str = ""`, which every run keeps.
+   `RUN_DATE: datetime.date | None = None`, and `START_FROM: str = ""`, which every run keeps
+   as `""`: a run with no loop names a table in it to start a rerun there, but in the loop
+   each Run day's build would pass over the same steps, so a failed day is run again by
+   `days = [...]` instead.
 2. Setup: the Project on Python's path, the Toolbox, and your connection in its
    `connect(...)` line.
 3. `# scheduled`: `def statements():`, which gives the Statements the run is for, each by its
    name. A SELECT's rows come back by that name.
-4. Build: `built = project.build_run(statements, run_values={}, leave_out=[])`.
-5. Run: `results = built.run(query, execute)`.
+4. Days: `first_day` and `last_day`, and `days = days_between(first_day, last_day)`, each Run
+   day from one to the other, both included.
+5. Loop: `log = run_log()`, then for each day of `days`, `with log.day(day):`, in which
+   `built = project.build_run(statements, run_values={}, leave_out=[])` builds and
+   `results[day] = built.run(query, execute)` sends, and last `log.done()`.
 
 To make one:
 
@@ -1559,7 +1566,7 @@ To make one:
 3. **Name the parameters.** Goal: each value the scheduler passes in. Action: write each in the
    `# parameters` cell, with its type hint, by the rules below. Done when each has a hint;
    then step 4.
-   - A scheduler passes text, so the Build cell reads each value by its hint first, before
+   - A scheduler passes text, so each Run day's build reads each value by its hint first, before
      anything is built: `datetime.date` from `2026-11-01`, `int`, `float`, `bool` from `true`
      or `false`, and `str`, each alone, in `list[...]`, its items split at commas, or with
      `| None`, such as `list[datetime.date]` for `2026-11-01,2026-11-08`.
@@ -1588,17 +1595,30 @@ To make one:
    - If a table should be written for days of your own, such as a week, name its write in
      `statements()`, from the function its Table notebook's logic gives for it, such as
      `project.load("mart.team_days").write_days(first_day, last_day)`. A write named there
-     takes the place of the one the build would add for that table (step 6).
+     takes the place of the one the build would add for that table (step 7).
    - A parameter reaches only what `statements()` passes it to. Each value goes in one of
      three ways: as an argument to a logic function you call, as above; through a Run value
      of the run's own, `run_value(function)`, whose function reads the parameters; or, for a
      Run value inside a logic function you don't call yourself, such as one a `write()` uses,
-     by `run_values=` in the Build cell, as step 6 says.
-6. **Build.** Goal: the Hive, in order, to read before anything is sent. Action: run the cells
-   down to the Build cell, by the rules below. Done when it prints each Statement's Hive in
-   order; then step 7.
-   - It prints each parameter as used first, so the scheduler's saved output shows what the
-     run was given, then each Statement under a heading, such as
+     by `run_values=` in the Loop cell's `project.build_run(...)`, as step 7 says.
+   - If a value should move with each Run day, build it on `today()` or `today_in(...)`, in a
+     Run value of the run's own, such as `def run_day(): return today()` passed as
+     `run_value(run_day)`. A Run value that reads a table, such as its latest Partition, gives
+     the same on every Run day.
+6. **Set the days.** Goal: the Run days the loop runs. Action: in the Days cell, write where
+   they start and end, by the rules below. Done when `days` lists the days to run; then step 7.
+   - Catch up on a wide range first, then run daily. The first run catches up: write
+     `first_day = earliest_partition(job_events.dt, query)`, the oldest Partition of the table
+     the days start from, its Table reference imported in the `# scheduled` cell. Once it has
+     run, write `first_day = last_day`, so each run runs today alone.
+   - `last_day = today_in("America/Chicago")` is today on your zone's clock, right across
+     each change of clocks; a parameter or a date will do too. Each day may be a date, digits
+     such as `20260924`, or text such as `"2026-09-24"`.
+7. **Build and send each Run day.** Goal: each Run day's Statements built and sent, and its
+   rows back. Action: run the Loop cell, or have the scheduler run the notebook, by the rules
+   below. Done when `log.done()` prints that no Run day failed; then step 8.
+   - For each Run day, the build prints the day, each parameter as used, so the scheduler's
+     saved output shows what the run was given, then each Statement under a heading, such as
      `-- 3 of 7: mart.team_days (read by week_totals)`, and its Hive. It sends nothing.
    - It adds the write of each table of the Project that the Statements read, all the way up,
      each as its Table notebook's `write()` writes it, on the days its own logic gives it,
@@ -1625,28 +1645,31 @@ To make one:
      that reads the warehouse needs `connect(...)` first.
    - A loop among the tables, each waiting on another, is refused, naming its tables. A
      table that reads its own rows, a Self-read, waits on no write of itself: no loop.
-7. **Run.** Goal: the Statements sent and the SELECTs' rows back. Action: run the Run cell, or
-   have the scheduler run the notebook. Done when it ends with no error: `results["week_totals"]`
-   is that SELECT's rows, for the cells of your own after it.
-   - Each write, Admin statement and Unchecked statement goes through `run_execute` and your
-     execute, and each SELECT through `run_query` and your query, in the build's order.
-   - The first that fails stops the rest and raises its error, so the scheduler sees the
-     notebook fail, once it has printed the tables written before it and the line to run again
-     from, such as `START_FROM = "mart.team_days"`, or, for a SELECT that failed, its name.
-     Pass that `START_FROM` to the next run, and the build passes over each Statement before
-     it. A plain run again, `START_FROM` left `""`, is safe too when each write is an
-     `INSERT_OVERWRITE`, printed by the build as `INSERT OVERWRITE TABLE`, which replaces the
-     Partitions it fills, or the whole table when it has none. A write made with
-     `INSERT_INTO`, printed as `INSERT INTO TABLE`, adds its rows each time it is sent, so a
-     run holding one runs again only with the `START_FROM` it printed.
-   - Nothing is written as a run runs: no lineage and no record. The scheduler's saved output
-     is the run's record.
+   - Then each write, Admin statement and Unchecked statement goes through `run_execute` and
+     your execute, and each SELECT through `run_query` and your query, in the build's order.
+     Each SELECT's rows are kept by day and name, such as `results[day]["week_totals"]`, its
+     day as `days` lists it: a date from days_between, or the text you pasted, such as
+     `"2026-09-24"`, so after a pasted line, `results["2026-09-24"]`.
+   - A Statement that fails ends its Run day: its error is printed and written in the Run log,
+     the rest of that day is skipped, and the next day runs. A failed day doesn't fail the
+     notebook, so your scheduler sees the run end as a success: read `log.done()`'s printout,
+     or the Run log, for the days that failed. `log.done()` prints them as a line to paste,
+     such as `days = ["2026-09-24"]`: paste it into the Days cell in place of its `days = `
+     line, run the Loop cell again, then put back `days = days_between(first_day, last_day)`.
+   - Running a day again is safe when each write is an `INSERT_OVERWRITE`, printed by the
+     build as `INSERT OVERWRITE TABLE`, which replaces the Partitions it fills, or the whole
+     table when it has none. A write made with `INSERT_INTO`, printed as `INSERT INTO TABLE`,
+     adds its rows each time it is sent.
+   - The Run log, `scheduled_runs/<name>/run_log.csv`, gets a line for each Run day each run
+     ran: when the run started, the Run day, ok or failed, and a failed day's error, its type
+     and its first line. Nothing else is written as a run runs: no lineage. The scheduler's
+     saved output is the rest of the run's record.
 8. **Schedule it.** Goal: the scheduler runs the notebook. Action: have your scheduler run the
    notebook top to bottom, from its own folder, each parameter passed as text: with papermill,
    from scheduled_runs/weekly/, a command such as
    `papermill weekly.ipynb runs/weekly_2026-11-01.ipynb -p RUN_DATE 2026-11-01`, which saves
-   a copy of the notebook with each cell's output. Done when the scheduler runs it with the
-   parameters it needs.
+   a copy of the notebook with each cell's output. Done when the scheduler runs it daily with
+   the parameters it needs.
 
 Guards only warn in the run's own cell. While the build calls `statements()`, a Guard tripped
 by a Statement the `# scheduled` cell composes itself warns, with its what, why, fix and
@@ -1673,27 +1696,39 @@ the cells of `admin/scheduled_runs.ipynb`, each run when you want it. Each list 
   reads, what reads it, the Scheduled runs that write it, and the Hive that writes it, with
   its Run values and Session settings.
 - `RUNS = ["weekly"]`: `project.export_run_hive(RUNS)` writes
-  `scheduled_runs/weekly/weekly.hql`, the run's Hive as its Build cell builds it, with its
-  parameters' defaults, to read and commit, and `project.export_run_lineage(RUNS)` its
-  Lineage into the run's `lineage/`. Of the cells above its `# scheduled` cell, the
+  `scheduled_runs/weekly/weekly.hql`, the run's Hive as its Loop cell builds it for one day,
+  today, with its parameters' defaults, to read and commit, and
+  `project.export_run_lineage(RUNS)` its Lineage into the run's `lineage/`. Of the cells above its `# scheduled` cell, the
   `# parameters` cell runs whole, but of the others only their imports: never their
   `connect(...)`, since `admin/scheduled_runs.ipynb` connects for them, in its cell under
   the Project's path, nor a line of your own. So a constant or a function the `# scheduled` cell uses is defined in
   that cell or the parameters cell, or imported above it.
 - `TABLES = ["mart.team_days"]`: `project.describe_logic(TABLES)`, as in step 2.
 
+`admin/run_logs.ipynb` runs `project.collate_run_logs()`, by hand: it reads every Scheduled
+run's Run log and writes them into one, `admin/run_log.csv`, each line naming its Scheduled
+run, sorted by Run day, then by Scheduled run, and prints the days that failed, each with the
+`days = [...]` line to paste into that run's Days cell.
+
+A Scheduled run made before 8.13 has no Days or Loop cell: it builds once and sends, as of
+today, and an Upgrade leaves it as it is. How-to 31 shows how to add the loop to it by hand.
+
 `project.remove_scheduled_run("weekly")` archives a run in admin/removed/, deleting nothing,
 as `admin/remove.ipynb`'s `SCHEDULED_RUNS = []` does.
 
-The intermediate Example project's `scheduled_runs/weekly_team/`, on the Example projects page,
-is one filled in, with its built Hive and Lineage.
+The intermediate Example project's `scheduled_runs/weekly_team/` and
+`scheduled_runs/daily_team/`, on the Example projects page, are two filled in, with their
+built Hive and Lineage: `daily_team` catches up from the oldest Partition of
+`ops.job_events`, each Run day reading its own day.
 
 How-to: [Schedule a run](../docs/how_to.html#schedule_a_run).
 
 Before you go on, check:
 
 - No code cell of the run holds a `<...>`, and each parameter has a type hint.
-- Its Build cell prints each Statement's Hive in order, and sends nothing.
+- Its Days cell lists the Run days to run, and its Loop cell prints each one's Statements,
+  in order, then `log.done()` that no Run day failed.
+- `run_log.csv` beside it holds a line for each Run day.
 
 ## The how-tos
 
@@ -2127,6 +2162,14 @@ Goal: the new Toolbox copied in, and your Project carried to its version.
      of type date is not JSON serializable" in 8.10 or 8.11, it marks the line in each file
      that sets it, for you to take the patch out. It sends nothing, and records the Lineage
      state.
+   - If your Project was at 8.12, the 8.13 Upgrade carries it to 8.13. It adds
+     `admin/run_logs.ipynb`, which collates each Scheduled run's Run log into
+     `admin/run_log.csv`, and writes the scheduled_run Template again, so a Scheduled run you
+     make from now on has a Days cell and a Loop cell. Each Scheduled run you made before
+     stays as it is and runs as before: how-to 31 shows how to add the loop to one by hand.
+     Apart from Scheduled runs, it marks a convert notebook that still gives convert's
+     `overwrite=` the value True, which convert refuses as 8.12 said, with the `OVERWRITE`
+     line to use in its place. It sends nothing.
    - If a mark in `admin/databases.py` asks for your Dev and Prod Databases' settings, fill in
      each `"database"` and `"location_root"` in place of its `<...>`, such as
      `<DEV_DATABASE>`. Filling them in renames and moves nothing: each Saved table you made

@@ -2,6 +2,53 @@
 
 What changed in each Toolbox version, in plain words. The newest version comes first.
 
+## 8.13
+
+8.13 gives each new Scheduled run a catch-up loop: its Days cell says which days it runs, such
+as every day a table holds up to today, and its Loop cell runs its Statements once for each,
+as of that day. Catch up on a wide range first, then run daily. A day that fails doesn't stop the
+rest, and each run's Run log says which did.
+
+### To update from 8.12
+
+- **Copy in 8.13's `sqlglot_composer` folder**, as the README's Update says, **restart your
+  notebook's kernel**, then **run `project.upgrade()`**, step 1's cell of
+  `admin/workflows/upgrade/upgrade.ipynb`, and read `admin/upgrade_8.13.md`.
+- **What the Upgrade does, from 8.12**, with nothing for you to change by hand: it adds
+  `admin/run_logs.ipynb` and writes the scheduled_run Template again, so a Scheduled run you
+  make from now on has the Days and Loop cells. Each Scheduled run you made before stays as it
+  is, and runs as before: how-to 31, "Schedule a run", shows how to add the loop to one by
+  hand. A convert notebook still passing `overwrite=True` is marked with the `OVERWRITE` line
+  to use in its place. It sends nothing.
+- **`project.convert(..., overwrite=True)` is refused**, as 8.12 said: leave `overwrite=` out
+  and answer each file in `OVERWRITE`. The refusal gives the `OVERWRITE = {...}` to paste.
+- **Copy in the new Copilot files**, the `copilot/` folder, so Copilot writes the Days and Loop
+  cells.
+
+### What's new
+
+- **A loop in each new Scheduled run.** Its Days cell lists its Run days,
+  `days = days_between(first_day, last_day)`, and its Loop cell runs
+  `with log.day(day):` for each, building and sending the run's Statements as of that day:
+  `today()`, `today_in(...)` and each Run value built on them give the Run day. Its first run
+  catches up, with `first_day = earliest_partition(job_events.dt, query)`; then
+  `first_day = last_day` runs it daily.
+- **Helpers that get the days right.** `earliest_partition`, beside `latest_partition`, gives
+  a table's oldest Partition; `as_day` reads a day written as 20260924 or "2026-09-24";
+  `today_in("America/Chicago")` gives today on that zone's own clock, right across each change
+  of clocks; `days_between` lists the days from one to another; and `as_of(day)` runs a block
+  as of a day.
+- **A failed day doesn't stop the run.** Its error is printed and logged, the rest of that day
+  skipped, and the next day run; `log.done()` prints the days that failed as a
+  `days = [...]` line to paste into the Days cell. The notebook ends as a success for the
+  scheduler, so read the Run log for the days that failed.
+- **A Run log.** `run_log()` gives the run's Run log, `run_log.csv` beside its notebook, a
+  line for each Run day: ok, or failed and why. `project.collate_run_logs()`, which the new
+  `admin/run_logs.ipynb` runs, collates every run's Run log into `admin/run_log.csv`, sorted.
+- **`overwrite=True` is gone** from `project.convert`, as 8.12 said.
+- The Intermediate Example project has a second Scheduled run, `daily_team`, made with the
+  loop.
+
 ## 8.12
 
 8.12 makes converting again safe and Copilot's Hive ready to convert. convert run again stops

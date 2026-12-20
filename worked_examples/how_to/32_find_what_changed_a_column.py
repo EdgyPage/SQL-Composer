@@ -120,8 +120,9 @@ Open in a Table reference, which only promote waits on: each table's kind, Rebui
   references/mart__job_events_checks.py: mart.job_events_checks' kind, nothing proposed
   references/mart__team_days.py: mart.team_days' kind, nothing proposed
   references/mart__team_failures.py: mart.team_failures' kind, nothing proposed
-The Lineage state is behind: 3 columns' logic differs from its last recording, in
-    mart.job_day_facts, mart.team_days and weekly_team.week_totals. Record it with
+The Lineage state is behind: 4 columns' logic differs from its last recording, in
+    daily_team.team_day, mart.job_day_facts, mart.team_days and weekly_team.week_totals.
+    Record it with
     project.record_lineage_state(), in admin/lineage.ipynb; a Table notebook's cell 5,
     export_hive(), records the whole Project too.
 Done: each convert batch below.
@@ -131,8 +132,10 @@ Done: each convert batch below.
     compare, and its folder is admin/workflows/convert/finished/team_failures/.
 
 weekly_team.week_totals is the Scheduled run weekly_team's Statement week_totals: the Lineage
-state names a run's Statement <run>.<result>, as the run's results name it. The last lines are
-about a batch the Example project converted earlier, which needs nothing from you.
+state names a run's Statement <run>.<result>, as the run's results name it. daily_team.team_day
+is the Scheduled run daily_team's, which reads ops.job_events through the same Building block.
+The last lines are about a batch the Example project converted earlier, which needs nothing
+from you.
 
 Done when `project.check()` names the tables whose logic differs. Then step 3.
 
@@ -143,13 +146,14 @@ record cell, which is this call; cell 5 of any Table notebook records the whole 
 same way:
 
 >>> print(project.record_lineage_state())
-Lineage state: 3 columns changed (1 own, 2 inherited): project.export_lineage_difference()
+Lineage state: 4 columns changed (2 own, 2 inherited): project.export_lineage_difference()
     shows them.
 
-One Own change, mart.job_day_facts.minutes, whose own logic now holds 'retry', and two
-Inherited changes, mart.team_days.minutes and weekly_team.week_totals.minutes, whose own logic
-is the same. Recording needs no `connect(...)` and never reaches the warehouse: each Run value
-stands in for its value, never called.
+Two Own changes, mart.job_day_facts.minutes and daily_team.team_day.minutes, whose own logic,
+through the Building block, now holds 'retry', and two Inherited changes,
+mart.team_days.minutes and weekly_team.week_totals.minutes, whose own logic is the same.
+Recording needs no `connect(...)` and never reaches the warehouse: each Run value stands in for
+its value, never called.
 
 Done when the line counts the changes, and `project.check()` no longer says the Lineage state
 is behind. Then step 4.

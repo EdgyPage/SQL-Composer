@@ -154,6 +154,14 @@ def test_each_run_day_is_a_line_of_the_run_log_beside_the_notebook(started: Path
     assert rows[0]["run_started"]
 
 
+def test_the_run_started_is_read_from_the_clock_today_counts_from(started: Path) -> None:
+    # conftest pins conditions.utc_now at noon, UTC, on its today, so the start is pinned too.
+    log = run_log()
+    with log.day(DAYS[0]):
+        pass
+    assert log_rows(started)[0]["run_started"] == f"{today().isoformat()} 12:00:00"
+
+
 def test_a_refusal_is_logged_by_its_what_happened_line(started: Path) -> None:
     log = run_log()
     with log.day(DAYS[0]):
@@ -310,3 +318,13 @@ def test_three_days_run_by_a_scheduler_the_second_failing(
          "The warehouse lost a node reading 2026-09-24."),
         ("2026-09-25", "ok", "", ""),
     ]
+
+
+def test_inside_a_run_day_the_lines_name_the_rows_results_day_keeps(
+        started: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    fill_in(the_notebook(started), FailingOneDay("2026-09-24"), monkeypatch)
+    printed, _ = run_as_a_scheduler(the_notebook(started))
+    assert "results[day] = built.run(query, execute) sends them." in printed
+    assert "results = built.run" not in printed
+    assert 'in results[day]["' in printed
+    assert "results[day] holds the rows of" in printed

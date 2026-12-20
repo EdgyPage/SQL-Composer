@@ -6,15 +6,13 @@ It isn't brought by `from sqlglot_composer import *`, and isn't for you to call:
 project.export_project_lineage writes the page, and project.check reports a loop;
 project.export_run_lineage and project.export_run_hive write one run's lineage and Hive into
 its folder. Each is run by hand, from admin/scheduled_runs.ipynb, never from a Scheduled run's
-notebook. Each Table
-folder's writes come through project.load, as run_tables gathers them. Each Scheduled run is
-built from outside its notebook by built_run_of, as its Build cell builds it with the
-notebook's defaults, sending nothing: a Run value is worked out, so the warehouse is read for
-Run values only. Of the cells above a run's # scheduled cell, the # parameters cell runs, but
-of the others only the imports, so a name one of those others defines, used in the
-# scheduled cell, is refused, saying to move it there. A
-run that can't be built, as one with a <...> left, is shown on the page with why, never
-raised.
+notebook. Each Table folder's writes come through project.load, as run_tables gathers them. Each
+Scheduled run is built from outside its notebook by built_run_of, as its project.build_run(...)
+call builds it, as of today, with the notebook's defaults, sending nothing: a Run value is
+worked out, so the warehouse is read for Run values only. Of the cells above a run's # scheduled
+cell, the # parameters cell runs, but of the others only the imports, so a name one of those
+others defines, used in the # scheduled cell, is refused, saying to move it there. A run that
+can't be built, as one with a <...> left, is shown on the page with why, never raised.
 """
 
 from __future__ import annotations
@@ -43,7 +41,7 @@ from .scheduled_runs import BuiltRun, RunStep, lines_before_steps, step_texts
 from .shared import counted, in_words, singular_or_plural
 from .unchecked import SessionSettings, UncheckedStatement, inline_code
 
-# The name the code built_run_of runs gives the built run, as the Build cell names it built.
+# The name the code built_run_of runs gives the built run, as the Loop cell names it built.
 _BUILT = "built_from_its_notebook"
 
 
@@ -68,13 +66,14 @@ def _warnings_silenced() -> Iterator[None]:
 
 
 def built_run_of(root: Path, name: str, call: str) -> tuple[BuiltRun, str]:
-    """The Scheduled run `name` of the Project at `root`, built as its notebook's Build cell
-    builds it, and what the build printed, sending nothing.
+    """The Scheduled run `name` of the Project at `root`, built as its notebook's
+    project.build_run(...) call builds it, as of today, and what the build printed, sending
+    nothing.
 
     It runs, in one go, as project.load runs a logic cell: the parameters cell, so each
     parameter has its default; the imports of each other code cell above the # scheduled cell,
     such as the setup cell's, but none of their other lines, so nothing connects and nothing
-    is sent; the # scheduled cell; and the Build cell's call of project.build_run, with its
+    is sent; the # scheduled cell; and the first call of project.build_run after it, with its
     run_values= and leave_out= as written. It runs from the run's folder, as a scheduler runs
     the notebook, so build_run finds the notebook there. A Run value is worked out now, through
     the connection of the notebook you call this from.
@@ -95,7 +94,8 @@ def built_run_of(root: Path, name: str, call: str) -> tuple[BuiltRun, str]:
     if not notebook.is_file():
         refuse(
             what=f"{call}: there is no {shown}.",
-            why="A Scheduled run is built from its notebook, as its Build cell builds it.",
+            why="A Scheduled run is built from its notebook, as its project.build_run(...) "
+            "call builds it.",
             fix="Make one with project.new_scheduled_run(...), or take its row out of the "
             f"registry with project.remove_scheduled_run({name!r}).",
             error=FileNotFoundError,
@@ -118,7 +118,7 @@ def _refuse_a_name_not_run(name: str, shown: str, call: str) -> NoReturn:
         what=f"{call}: the {SCHEDULED} cell of {shown} needs {name}, which a cell above it "
         f"defines, but built from outside its notebook, of the cells above {SCHEDULED} only "
         f"the # parameters cell and the others' imports are run, so {name} isn't defined.",
-        why="The run is built here as its Build cell builds it, sending nothing, so of the "
+        why="The run is built here as its build_run call builds it, sending nothing, so of the "
         "cells above its # scheduled cell but the # parameters cell, only the imports run: "
         "their connect(...) and your own lines are left out.",
         fix=f"Move {name} into the {SCHEDULED} cell of {shown}, so the run builds the same in "
@@ -213,9 +213,9 @@ def _build_call(cells: list[tuple[int, str]], shown: str, call: str) -> str:
     refuse(
         what=f"{call}: no cell of {shown} after its {SCHEDULED} cell calls "
         "project.build_run(...).",
-        why="The run is built as its Build cell builds it, with the run_values= and "
+        why="The run is built as its build_run call builds it, with the run_values= and "
         "leave_out= written there.",
-        fix="Put back its Build cell, as the scheduled_run Template has it: built = "
+        fix="Put back its Loop cell's call, as the scheduled_run Template has it: built = "
         "project.build_run(statements, run_values={}, leave_out=[]).",
         error=ValueError,
     )
@@ -812,12 +812,12 @@ _DRAWN = (kinds.READ, kinds.WRITE, kinds.UNCHECKED, kinds.PYTHON)
 def _built_as(it: str) -> str:
     """How a run is built for its lineage and its Hive, as both reports say: `it` is what is
     built, "it" or "them"."""
-    return (f"built as its Build cell builds {it}, with the defaults of its # parameters "
-            "cell, sending nothing")
+    return (f"built as its project.build_run(...) call builds {it}, as of today, with the "
+            "defaults of its # parameters cell, sending nothing")
 
 
 def write_run_lineage(root: Path, name: str, call: str) -> list[str]:
-    """Write the lineage of the Scheduled run `name`, built as its notebook's Build cell
+    """Write the lineage of the Scheduled run `name`, built as its notebook's build_run call
     builds it, into its folder's lineage/, as an HTML page and a Markdown twin named by the
     time and the run, such as scheduled_runs/weekly/lineage/20261109-093000-weekly.html: what
     project.export_run_lineage says it did, a line each."""
@@ -856,8 +856,8 @@ def write_run_lineage(root: Path, name: str, call: str) -> list[str]:
 
 
 def write_run_hive(root: Path, name: str, call: str) -> list[str]:
-    """Write the Hive of the Scheduled run `name`, built as its notebook's Build cell builds
-    it, into scheduled_runs/<name>/<name>.hql: a header saying what it is, what the build
+    """Write the Hive of the Scheduled run `name`, built as its notebook's build_run call
+    builds it, into scheduled_runs/<name>/<name>.hql: a header saying what it is, what the build
     prints before its first Statement, as comment lines, then each Statement as the build
     prints it, less each SET hivevar line; and <name>.hivevars beside it, the value the run
     sends for each Hivevar, to read, or none. What project.export_run_hive says it did, a line

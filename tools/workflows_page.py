@@ -171,14 +171,15 @@ TRIPPING_POINTS: dict[str, tuple[str, ...]] = {
         "Its decisions step may have nothing to answer, each location placed for you: run on.",
     ),
     "schedule": (
-        "The run's notebook has a Build cell, which prints the Hive and sends nothing, and a "
-        "Run cell, which sends it: read the Build's Hive first.",
+        "The run's notebook has a Days cell, which lists the days to run, and a Loop cell, "
+        "which runs each day in turn: a failed day is logged and the next one run, and "
+        "log.done() prints the days to run again.",
         "Give each value the scheduler passes in a type hint and a default: one left empty "
         "whose hint has no `| None` is refused.",
         "A value the scheduler passes in reaches only the Statements the run hands it to: "
         "work out its days in `statements()` and pass them plain, such as "
         "`write_days(str(monday), str(sunday))`, or give a write the build adds its value "
-        "with `run_values=` in the Build cell.",
+        "with `run_values=` in the Loop cell.",
     ),
     "change_a_saved_table": (
         "An Admin statement is a change to a Saved table itself, such as dropping some of "

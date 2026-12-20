@@ -87,8 +87,26 @@ scheduler passes in, builds the Statements it names from the Table notebooks' lo
 with the writes of each Project table they read, in Lineage order, and only then sends them,
 giving back what each read returns. It runs what it names, in whichever Database that is; two
 Scheduled runs may write the same table, and keeping them from stepping over each other is the
-user's design. Within its own cell a Guard Hive runs past as written only warns.
+user's design. Within its own cell a Guard Hive runs past as written only warns. Since 8.13 its
+Days cell lists its Run days, and its Loop cell builds and sends its Statements once for each.
 _Avoid_: job, DAG, pipeline, schedule
+
+**Run day**:
+One day a Scheduled run's loop takes as today, one of the days its Days cell lists: while it runs,
+`today()`, `today_in(...)` and each Run value built on them give that day, so a Statement built
+on them writes that day's Partitions. A Run value that reads a table, such as its latest
+Partition, gives the same on every Run day. A Run day that fails is printed and logged, and the
+next one runs, so the notebook still ends as a success for the scheduler. It isn't a Partition,
+nor a Seed's day: a Seed loads a History table's past days once, and a Run day is the run's.
+_Avoid_: batch date, as-of date, business date
+
+**Run log**:
+A Scheduled run's record of its Run days: `run_log.csv` beside its notebook, a line for each
+Run day each run ran, with when the run started, the day, ok or failed, and a failed day's
+error. `project.collate_run_logs()`, which `admin/run_logs.ipynb` runs, collates every run's
+Run log into `admin/run_log.csv`, sorted. It is neither the Admin log, which records Project
+actions, nor a table in the warehouse.
+_Avoid_: job history, run table, audit log
 
 **Parameter**:
 A value an outside scheduler passes into a Scheduled run, one of the names in its parameters

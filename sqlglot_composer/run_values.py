@@ -633,7 +633,7 @@ def _check_hivevar_given(name: str, given: object, call: str, *, bare: bool) -> 
         f"its tag stood: {problem}.",
         why="A Hivevar stands for one value where a Script tag stood: a date, a number, TRUE "
         "or FALSE, or the Hive text, such as \"'2026-10-31'\" with its quotes.",
-        fix=f"In the Build cell's hivevars=, give {name} a datetime.date, such as "
+        fix=f"In project.build_run(...)'s hivevars=, give {name} a datetime.date, such as "
         "datetime.date(2026, 10, 31), a number or the Hive text, or None to send its default.",
         error=TypeError,
     )

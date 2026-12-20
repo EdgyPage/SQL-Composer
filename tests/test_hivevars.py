@@ -462,7 +462,7 @@ def test_a_hivevars_value_that_cant_stand_there_is_refused_naming_hivevars(
         with pytest.raises(TypeError, match="hivevars= gives PERIOD_END .*, which can't stand "
                                             "where its tag stood") as refused:
             project.build_run(recent_runs, hivevars={"PERIOD_END": given})
-        assert "In the Build cell's hivevars=, give PERIOD_END a datetime.date" in str(
+        assert "In project.build_run(...)'s hivevars=, give PERIOD_END a datetime.date" in str(
             refused.value)
 
 

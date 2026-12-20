@@ -57,6 +57,13 @@ def without_marks(cells: list[tuple[str, str]]) -> list[tuple[str, str]]:
             for kind, text in cells]
 
 
+# The files the intermediate Example project's daily_team adds by hand in 8.13 (ticket 04):
+# the Scheduled run's folder, and the README, registry and schedule notebook that name it.
+FILES_DAILY_TEAM_ADDS = (
+    "README.md", "admin/registry.csv", "admin/workflows/schedule/schedule.ipynb",
+    "scheduled_runs/daily_team/",
+)
+
 # What each Example project gained or changed by hand in a version, which no Upgrade makes, by
 # the version and the Example project, such as {"8.4": {"starter": ("admin/notes.md",)}}: left
 # out of the comparison of a Project upgraded from any version before it. Add a version's entry
@@ -100,6 +107,9 @@ GAINED_BY_HAND: dict[str, dict[str, tuple[str, ...]]] = {
                               "tables/mart__job_hours/conversion/checklist.md", "README.md",
                               # Ticket 16: its docstring's sentence on why it is History.
                               "references/mart__budget_overruns.py")},
+    # 8.13's ticket 04: the intermediate's second Scheduled run, daily_team, made with the
+    # loop by the schedule Workflow, which names it, and registered; and its README.
+    "8.13": {"intermediate": FILES_DAILY_TEAM_ADDS},
 }
 # What a version's Upgrade leaves as the version before wrote it, on purpose, by the version,
 # such as {"8.4": ("admin/check_project.ipynb",)}: left out the same way, and kept the same
@@ -126,10 +136,15 @@ LEFT_AS_IT_WAS: dict[str, tuple[str, ...]] = {
 # 8.11's ticket 10 and 8.12's ticket 07 emptied it. 8.13's ticket 02 gave a Scheduled run its
 # Days and Loop cells and the Project admin/run_logs.ipynb, which ticket 06's step makes;
 # that step leaves each Scheduled run's own notebook as it was, so weekly_team's goes then
-# into LEFT_AS_IT_WAS["8.13"].
+# into LEFT_AS_IT_WAS["8.13"]. Ticket 04's daily_team waits here too until the raise to 8.13,
+# when GAINED_BY_HAND["8.13"] leaves it out; and admin/scheduled_runs.ipynb, whose first cell
+# ticket 04 wrote again, naming the run's build_run call in place of its Build cell.
 AWAITING_ITS_STEP: tuple[str, ...] = (
-    "admin/run_logs.ipynb", "admin/templates/scheduled_run.py",
+    "admin/run_logs.ipynb", "admin/scheduled_runs.ipynb", "admin/templates/scheduled_run.py",
     "scheduled_runs/weekly_team/weekly_team.ipynb",
+    # Toolbox 8.13, ticket 04: export_run_hive's header no longer names the Build cell; the
+    # Upgrade step writes it again (ticket 06).
+    "scheduled_runs/weekly_team/weekly_team.hql", *FILES_DAILY_TEAM_ADDS,
 )
 # The first version whose frozen Example projects are upgraded straight to this one.
 CHAINS_START_AT = "8.3"

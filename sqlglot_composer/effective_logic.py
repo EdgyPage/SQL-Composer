@@ -125,12 +125,12 @@ def project_logic(root: Path) -> ProjectLogic:
     """Every recorded column of the Project at `root`, worked out without the warehouse.
 
     Each Table folder's write() comes through project.load, as run_tables reads it, and each
-    Scheduled run is built as its Build cell builds it, with its parameters' defaults, sending
-    nothing; every Run value gives a stand-in, its function never called, so nothing needs
-    connect(...). A Table folder whose logic doesn't load, or a run that doesn't build, is in
-    `not_built` with why, never raised, and the rest is worked out. A Building block is named
-    by its file's path below building_blocks/, without .py, such as owner_on_day or
-    prod/owner_on_day."""
+    Scheduled run is built as its project.build_run(...) call builds it, as of today, with its
+    parameters' defaults, sending nothing; every Run value gives a stand-in, its function never
+    called, so nothing needs connect(...). A Table folder whose logic doesn't load, or a run
+    that doesn't build, is in `not_built` with why, never raised, and the rest is worked out. A
+    Building block is named by its file's path below building_blocks/, without .py, such as
+    owner_on_day or prod/owner_on_day."""
     columns: dict[tuple[str, str], ColumnLogic] = {}
     with contextlib.chdir(root), stand_ins():
         registry = Registry(root)
@@ -159,7 +159,7 @@ def project_logic(root: Path) -> ProjectLogic:
 
 
 def _built_run(root: Path, name: str, not_built: dict[str, str]) -> BuiltRun | None:
-    """The Scheduled run `name`, built as its Build cell builds it, sending nothing; None,
+    """The Scheduled run `name`, built as its build_run call builds it, sending nothing; None,
     with why noted in `not_built`, when it doesn't build."""
     try:
         built, _ = built_run_of(root, name, _CALL)
