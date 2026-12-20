@@ -65,6 +65,21 @@ PRIVATE_SEAMS = {
     "promote records it",
     ("project", "_dev_code_hash"): "8.10's Upgrade step hashes a dev table's code as promote "
     "records it",
+    # toolbox-9-build ticket 05: SavedTable.export() writes the .hql as export_hive() does.
+    ("running", "_steps_sent"): "SavedTable.export() writes export_hive()'s steps",
+    ("running", "_steps_held"): "SavedTable.export() heads its .hql as export_hive() does",
+    ("running", "_HIVE_FILE_END"): "SavedTable.export() names its .hql as export_hive() does",
+    ("running", "_values_worked_out"): "SavedTable.export() says where its Hivevars are, as "
+    "export_hive() does",
+    # toolbox-9-build ticket 05: the Lineage state from tables/ until ticket 18 moves it there.
+    ("effective_logic", "_tables_written"): "tables_9 works out the Lineage state from tables/",
+    ("effective_logic", "_written_columns"): "tables_9 works out the Lineage state from "
+    "tables/",
+    ("effective_logic", "_reference_columns"): "tables_9 works out the Lineage state from "
+    "tables/",
+    ("effective_logic", "_add_columns"): "tables_9 works out the Lineage state from tables/",
+    ("effective_logic", "_with_effective_hashes"): "tables_9 works out the Lineage state from "
+    "tables/",
 }
 
 # Keywords of a public function nothing passes: empty since ticket 16 added
