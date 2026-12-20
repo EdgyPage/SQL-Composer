@@ -436,7 +436,7 @@ must list it. Left out, it is refused as you build it:
 ... )
 Traceback (most recent call last):
 ...
-sqlglot_composer.refusals.GuardRefused:
+sqlglot_composer.core.refusals.GuardRefused:
   What happened:  INSERT_OVERWRITE(job_region_costs): it leaves out region.
 ...
 

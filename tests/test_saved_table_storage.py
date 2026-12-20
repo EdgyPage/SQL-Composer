@@ -35,8 +35,8 @@ from sqlglot_composer import (
     statement,
     to_hive,
 )
-from sqlglot_composer.clauses import Clause
-from sqlglot_composer.describe import WAYS, Description, StandIn
+from sqlglot_composer.core.clauses import Clause
+from sqlglot_composer.core.describe import WAYS, Description, StandIn
 from example_database import job_runs, jobs
 
 DAILY_RUNS = "/data/your_team/mart.db/daily_runs"

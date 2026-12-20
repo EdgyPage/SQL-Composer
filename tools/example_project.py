@@ -308,7 +308,8 @@ BINARY_SUFFIXES = (".xlsx",)
 def pin(sqlglot_composer: ModuleType) -> None:
     """Pin what would differ between computers: the time, today, the commit, the calling
     script (a notebook, as a user runs it) and the version the lineage names."""
-    from sqlglot_composer import conditions, lineage, unchecked
+    from sqlglot_composer import lineage, unchecked
+    from sqlglot_composer.core import conditions
 
     def pinned_now() -> datetime.datetime:
         return PINNED_TIME

@@ -24,15 +24,16 @@ from collections.abc import Callable
 from pathlib import Path
 from types import FrameType
 
-from . import kinds
-from .conditions import Condition
-from .keys import Found, Keys
-from .refusals import callers_frame, refuse, warn_at_callers_line, warn_run_values_not_recorded
-from .run_values import last_hivevar_values
-from .shared import HIVE_VARIABLE, day_written, in_words, python_literal, split_table_name
-from .tables import Column, Table, UncheckedSelect, literal, python_text, type_family
-from .trees import SIMPLE_NAME, Node
-from .writing import (
+from .core import kinds
+from .core.conditions import Condition
+from .core.keys import Found, Keys
+from .core.refusals import (callers_frame, refuse, warn_at_callers_line,
+                            warn_run_values_not_recorded)
+from .core.run_values import last_hivevar_values
+from .core.shared import HIVE_VARIABLE, day_written, in_words, python_literal, split_table_name
+from .core.tables import Column, Table, UncheckedSelect, literal, python_text, type_family
+from .core.trees import SIMPLE_NAME, Node
+from .core.writing import (
     ExpressionFacts,
     SelectFacts,
     hive_text,

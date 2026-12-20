@@ -453,7 +453,7 @@ check that refuses a Statement that would give a wrong result:
 ... )
 Traceback (most recent call last):
 ...
-sqlglot_composer.refusals.GuardRefused:
+sqlglot_composer.core.refusals.GuardRefused:
   What happened:  sum_of(jobs_per_day.jobs_that_ran) adds up jobs_per_day.jobs_that_ran, which
                   is a distinct count.
 ...
@@ -475,7 +475,7 @@ Without `GROUP_BY`, the Statement has no groups for the count to count in:
 ... )
 Traceback (most recent call last):
 ...
-sqlglot_composer.refusals.GuardRefused:
+sqlglot_composer.core.refusals.GuardRefused:
   What happened:  SELECT has the calculation "week" (from job_events.dt), but the Statement
                   counts or adds up rows and has no GROUP_BY.
 ...

@@ -24,7 +24,7 @@ from . import lineage, unchecked
 from .effective_logic import (REFERENCE, SAVED_TABLE, SCHEDULED_RUN, ColumnLogic, ProjectLogic,
                               column_key, each_column)
 from .project_files import BUILDING_BLOCK, REGISTRY, Registry
-from .shared import counted, in_words
+from .core.shared import counted, in_words
 
 # The Lineage state, in a Project, and its columns, in the order the file holds them.
 STATE_FILE = Path("admin") / "lineage" / "lineage_state.csv"

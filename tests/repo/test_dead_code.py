@@ -162,7 +162,7 @@ def _definitions(path: Path) -> Iterator[str]:
 def _dead() -> set[tuple[str, str]]:
     """Each name the Toolbox or tools/ defines that no file uses, as (file, name)."""
     dead = set()
-    for path in [*sorted(TOOLBOX.glob("*.py")), *sorted((ROOT / "tools").glob("*.py"))]:
+    for path in [*sorted(TOOLBOX.rglob("*.py")), *sorted((ROOT / "tools").glob("*.py"))]:
         for name in _definitions(path):
             if name in READ_BY_NAME or (name.startswith("__") and name.endswith("__")):
                 continue
@@ -176,7 +176,7 @@ def test_nothing_is_defined_that_nothing_uses() -> None:
     assert _dead() == KNOWN_DEAD
 
 
-STEMS = {path.stem for path in TOOLBOX.glob("*.py")}
+STEMS = {path.stem for path in TOOLBOX.rglob("*.py")}
 
 
 def _toolbox_module_call(value: ast.AST) -> str | None:
@@ -226,7 +226,7 @@ def _module_aliases(tree: ast.Module) -> dict[str, set[str]]:
     return aliases
 
 
-PRIVATE = {(path.stem, name) for path in TOOLBOX.glob("*.py") for name in _definitions(path)
+PRIVATE = {(path.stem, name) for path in TOOLBOX.rglob("*.py") for name in _definitions(path)
            if name.startswith("_") and not name.endswith("__")}
 # Each private constant only one Toolbox file defines, with that file.
 UNIQUE_CONSTANTS = {name: owner for owner, name in PRIVATE if PRIVATE_CONSTANT.fullmatch(name)
@@ -259,7 +259,7 @@ def _private_reaches() -> set[tuple[str, str, str]]:
         found = {pair for node in ast.walk(tree) for pair in _reached(node, aliases)}
         reaches |= {(owner, name, path.relative_to(ROOT).as_posix())
                     for owner, name in found & PRIVATE
-                    if not (path.parent == TOOLBOX and path.stem == owner)}
+                    if not (path.is_relative_to(TOOLBOX) and path.stem == owner)}
     return reaches
 
 

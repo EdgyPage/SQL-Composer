@@ -58,8 +58,8 @@ import pandas as pd  # noqa: E402
 
 import sqlglot_composer  # noqa: E402
 import example_database  # noqa: E402
-from sqlglot_composer import conditions, kinds, tables  # noqa: E402
-from sqlglot_composer.clauses import Statement  # noqa: E402
+from sqlglot_composer.core import conditions, kinds, tables  # noqa: E402
+from sqlglot_composer.core.clauses import Statement  # noqa: E402
 from sqlglot_composer.python_steps import PythonStep  # noqa: E402
 from sqlglot_composer.unchecked import SessionSettings, UncheckedStatement  # noqa: E402
 

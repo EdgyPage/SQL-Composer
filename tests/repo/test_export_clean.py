@@ -43,10 +43,10 @@ SHIPPED = f"sqlglot Composer {VERSION}, exported 2026-10-02 14:05"
 
 
 def dev_toolbox_files() -> list[str]:
-    return sorted(
-        path.name for path in (ROOT / "sqlglot_composer").iterdir()
-        if path.name != "__pycache__"
-    )
+    """Each file of dev's Toolbox folder by its path in it, such as "core/writing.py"."""
+    folder = ROOT / "sqlglot_composer"
+    return sorted(path.relative_to(folder).as_posix() for path in folder.rglob("*")
+                  if path.is_file() and "__pycache__" not in path.parts)
 
 
 # The Toolbox's folder, which the export ships.
@@ -179,8 +179,9 @@ def exported_files() -> list[str]:
     """Every file `main` holds, sorted: the README, the change notes, the license,
     requirements.txt, the Toolbox's files, the pages and the lineage pages they link, and the
     Copilot files."""
-    toolbox = [f"{folder}/{path.name}" for folder in FOLDERS
-               for path in (ROOT / folder).iterdir() if path.name != "__pycache__"]
+    toolbox = [f"{folder}/{path.relative_to(ROOT / folder).as_posix()}" for folder in FOLDERS
+               for path in (ROOT / folder).rglob("*")
+               if path.is_file() and "__pycache__" not in path.parts]
     copies = [f"{folder}/{relative}" for folder in COPIED for relative in copied_files(folder)]
     pages = [f"docs/{page}" for page in PAGES]
     return sorted([".github/README.md", NIGHTLY, "CHANGES.md", "LICENSE", "requirements.txt",
@@ -273,11 +274,11 @@ def test_every_page_in_docs_is_reachable_from_the_readme(clean: Path) -> None:
 
 def test_a_toolbox_file_importing_what_work_lacks_is_refused(tmp_path: Path) -> None:
     source = dev_copy(tmp_path / "dev")
-    writing = source / "sqlglot_composer" / "writing.py"
+    writing = source / "sqlglot_composer" / "core" / "writing.py"
     writing.write_text(writing.read_text(encoding="utf-8") + "\nimport requests  # noqa\n",
                        encoding="utf-8")
     with pytest.raises(export_clean.ExportRefused,
-                       match="sqlglot_composer/writing.py imports requests"):
+                       match="sqlglot_composer/core/writing.py imports requests"):
         export_clean.build(source, tmp_path / "clean", WHEN, COMMIT)
 
 
@@ -597,7 +598,7 @@ def test_main_writes_a_workbooks_text_with_nothing_but_python(clean: Path,
 
 def _range_of(folder: str) -> dict[str, str]:
     """A folder's engine.py's version constants, such as {"_LOWEST": "30.19.0"}."""
-    text = (ROOT / folder / "engine.py").read_text(encoding="utf-8")
+    text = (ROOT / folder / "core" / "engine.py").read_text(encoding="utf-8")
     return {name: ".".join(numbers.replace(" ", "").split(","))
             for name, numbers in re.findall(r"^(_\w+) = \(([\d, ]+)\)$", text, re.MULTILINE)}
 

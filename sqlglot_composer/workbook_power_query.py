@@ -25,7 +25,7 @@ from dataclasses import dataclass, field
 
 from sqlglot import exp
 
-from .shared import in_words
+from .core.shared import in_words
 from .workbook_formula_reader import Refused
 from .workbook_formulas import (
     ARITHMETIC,

@@ -15,7 +15,7 @@ import pytest
 
 import example_database
 from sqlglot_composer import Table, check_table_reference
-from sqlglot_composer.describe import (
+from sqlglot_composer.core.describe import (
     WAYS,
     INPUT_FORMATS,
     Description,
@@ -24,7 +24,7 @@ from sqlglot_composer.describe import (
     of_table,
     printed,
 )
-from sqlglot_composer.tables import FILE_FORMATS
+from sqlglot_composer.core.tables import FILE_FORMATS
 
 DESCRIBE_COLUMNS = ["col_name", "data_type", "comment"]
 

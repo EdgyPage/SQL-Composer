@@ -88,10 +88,10 @@ import re
 
 import pandas as pd
 
-from sqlglot_composer.describe import StandIn
-from sqlglot_composer.refusals import refuse
-from sqlglot_composer.shared import in_words
-from sqlglot_composer.tables import Table
+from sqlglot_composer.core.describe import StandIn
+from sqlglot_composer.core.refusals import refuse
+from sqlglot_composer.core.shared import in_words
+from sqlglot_composer.core.tables import Table
 from sqlglot_composer.unchecked import SAID
 
 from .executor import run_query

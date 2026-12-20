@@ -17,8 +17,10 @@ TOOLBOX = toolbox_folder()
 
 
 def _toolbox_trees() -> dict[str, ast.Module]:
-    return {path.name: ast.parse(path.read_text(encoding="utf-8"))
-            for path in sorted(TOOLBOX.glob("*.py"))}
+    """Each .py file of the Toolbox's folder, parsed, by its path in it, such as
+    "core/writing.py"."""
+    return {path.relative_to(TOOLBOX).as_posix(): ast.parse(path.read_text(encoding="utf-8"))
+            for path in sorted(TOOLBOX.rglob("*.py"))}
 
 
 def test_sql_text_is_written_in_exactly_one_function() -> None:
@@ -31,7 +33,7 @@ def test_sql_text_is_written_in_exactly_one_function() -> None:
                 if (isinstance(call, ast.Call) and isinstance(call.func, ast.Attribute)
                         and call.func.attr == "sql"):
                     callers.append((name, function.name, call))
-    assert [(name, fn) for name, fn, _ in callers] == [("writing.py", "sql_text")]
+    assert [(name, fn) for name, fn, _ in callers] == [("core/writing.py", "sql_text")]
     raising = callers[0][2]
     keywords = {k.arg: ast.unparse(k.value) for k in raising.keywords}
     assert keywords["unsupported_level"] == "ErrorLevel.RAISE"
@@ -41,7 +43,7 @@ def test_only_the_edition_files_read_hive_or_name_its_dialect() -> None:
     """parse_one, ErrorLevel and dialect= are sqlglot's alone: writing.py and engine.py hold
     them."""
     for name, tree in _toolbox_trees().items():
-        if name in ("writing.py", "engine.py"):
+        if name in ("core/writing.py", "core/engine.py"):
             continue
         for node in ast.walk(tree):
             if isinstance(node, ast.keyword):

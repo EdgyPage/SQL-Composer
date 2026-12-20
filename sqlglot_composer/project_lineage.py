@@ -26,8 +26,9 @@ from collections.abc import Iterator, Mapping, Sequence
 from pathlib import Path
 from typing import NamedTuple, NoReturn
 
-from . import html_page, kinds, unchecked
-from .clauses import Statement
+from . import html_page, unchecked
+from .core import kinds
+from .core.clauses import Statement
 from .lineage import (changed_in_python, hive_of, lineage_footer, names_in_a_loop,
                       run_values_of, scripts_commit, settings_lines, shortened, tables_read,
                       tables_written, two_files, write_lineage)
@@ -35,10 +36,10 @@ from .notebooks import PARAMETERS, SCHEDULED, first_line, read_cells
 from .project import PLACEHOLDER, load, one_line_message, run_logic, writes_of
 from .project_files import SCHEDULED_RUN, TABLE_FOLDER, Registry, table_notebook, table_stem
 from .python_steps import PythonStep
-from .refusals import refuse
+from .core.refusals import refuse
 from .running import hive_file_header, hivevar_values_of_each, write_hivevars_file
 from .scheduled_runs import BuiltRun, RunStep, lines_before_steps, step_texts
-from .shared import counted, in_words, singular_or_plural
+from .core.shared import counted, in_words, singular_or_plural
 from .unchecked import SessionSettings, UncheckedStatement, inline_code
 
 # The name the code built_run_of runs gives the built run, as the Loop cell names it built.

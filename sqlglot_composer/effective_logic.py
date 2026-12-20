@@ -23,8 +23,8 @@ from collections.abc import Iterable
 from dataclasses import dataclass, field, replace
 from pathlib import Path
 
-from . import kinds
-from .clauses import Statement
+from .core import kinds
+from .core.clauses import Statement
 from .lineage import (ConditionLogic, build_graph, deciding_boxes, tables_read,
                       tables_written)
 from .notebooks import LOGIC, first_line, read_cells
@@ -34,13 +34,13 @@ from .project_files import (TABLE_FOLDER, Registry, table_notebook, table_refere
                             table_stem)
 from .project_lineage import built_run_of, project_tables
 from .python_steps import PythonStep, step_columns_read, step_place
-from .run_values import stand_ins
+from .core.run_values import stand_ins
 from .scheduled_runs import BuiltRun
-from .script_tags import SCRIPT_TAG
-from .tables import Table, is_unchecked
-from .trees import Node
+from .core.script_tags import SCRIPT_TAG
+from .core.tables import Table, is_unchecked
+from .core.trees import Node
 from .unchecked import UncheckedStatement
-from .writing import hive_text
+from .core.writing import hive_text
 
 # What a recorded column is a column of: a Saved table's write(), a Scheduled run's Statement,
 # or a Table reference's table the Project doesn't write, where every chain ends.

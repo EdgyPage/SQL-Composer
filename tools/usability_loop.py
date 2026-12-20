@@ -115,7 +115,7 @@ from formula_workbook import row_label  # noqa: E402
 from workflow_warehouse import SavedWarehouse  # noqa: E402
 
 from sqlglot_composer import notebooks, workflows  # noqa: E402
-from sqlglot_composer.shared import counted, in_words  # noqa: E402
+from sqlglot_composer.core.shared import counted, in_words  # noqa: E402
 
 SCENARIOS = TOOLS / "usability_scenarios"
 # Where the records are kept: the evaluation system's local folder. A test gives another.

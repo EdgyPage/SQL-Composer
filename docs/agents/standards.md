@@ -30,9 +30,9 @@ reader can judge.
 
 ## One way per job
 
-Each recurring job of the Toolbox has one function, in `sqlglot_composer/shared.py` but for the
-refusal, in `sqlglot_composer/refusals.py`, and Hive's common type and whether Hive orders a
-type, in `sqlglot_composer/hive_types.py`, which knows Hive's types, and every place that does
+Each recurring job of the Toolbox has one function, in `sqlglot_composer/core/shared.py` but for the
+refusal, in `sqlglot_composer/core/refusals.py`, and Hive's common type and whether Hive orders a
+type, in `sqlglot_composer/core/hive_types.py`, which knows Hive's types, and every place that does
 the job calls it:
 
 | Job | The one function |
@@ -124,11 +124,11 @@ or type checker holds them: the reviewer does.
 - An import used only by a hint goes under `if TYPE_CHECKING:` only to break an import cycle or
   to keep the Toolbox's import order, with a comment saying which. In the Toolbox, sqlglot's
   types are named only in the files that may import it, `tools/toolbox_registry.py`'s
-  `LIBRARY_FILES`: `sqlglot_composer/writing.py`, `sqlglot_composer/engine.py` and
+  `LIBRARY_FILES`: `sqlglot_composer/core/writing.py`, `sqlglot_composer/core/engine.py` and
   `sqlglot_composer/converting.py`, and since 8.9 `sqlglot_composer/workbook_hive.py`,
   `sqlglot_composer/workbook_formulas.py`, `sqlglot_composer/workbook_power_query.py`,
   `sqlglot_composer/workbook_totals.py` and `sqlglot_composer/workbook_pivot_hive.py`, which
-  write a Formula workbook's Hive, `sqlglot_composer/lean_hive.py`, which keeps any query's
+  write a Formula workbook's Hive, `sqlglot_composer/core/lean_hive.py`, which keeps any query's
   CTEs lean, `sqlglot_composer/pivot_filters.py`, which reads the Pivot filters Hive
   marks, and `sqlglot_composer/hive_executor.py` and `sqlglot_composer/workbook_check.py`,
   which run Hive on sqlglot's executor on this computer, for the Workbook check.

@@ -51,7 +51,7 @@ import workers
 # Only the hints name these: the Toolbox is imported through toolbox_module(), after the
 # offline trap is in place, so its import self-check runs in its turn.
 if TYPE_CHECKING:
-    from sqlglot_composer.clauses import Statement
+    from sqlglot_composer.core.clauses import Statement
     from sqlglot_composer.project import TableLogic
 
 # Every test, and every library a test calls, reaches nothing off this computer.
@@ -88,10 +88,13 @@ def docs_folder() -> Path:
 
 
 def toolbox_module(name: str = "") -> ModuleType:
-    """The Toolbox's folder, imported, or one of its files by name, such as "conditions"."""
+    """The Toolbox's folder, imported, or one of its files by name, such as "conditions",
+    found in core/ or at the folder's top."""
     if not name:
         return importlib.import_module(FOLDER)
     toolbox_module()  # the folder is imported first, so its import self-check runs first
+    if f"{name.split('.')[0]}.py" in registry.CORE_FILES:
+        return importlib.import_module(f"{FOLDER}.{registry.CORE}.{name}")
     return importlib.import_module(f"{FOLDER}.{name}")
 
 

@@ -16,7 +16,7 @@ from sqlglot_composer import (
     first_look,
     write_table_reference,
 )
-from sqlglot_composer.describe import DESCRIBE_COLUMNS, StandIn
+from sqlglot_composer.core.describe import DESCRIBE_COLUMNS, StandIn
 
 
 def runs(**more: object) -> Table:

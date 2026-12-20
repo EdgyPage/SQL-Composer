@@ -73,8 +73,8 @@ from collections.abc import Callable
 from dataclasses import dataclass, field, replace
 from enum import StrEnum
 
-from .shared import escaped_literal, in_words, split_table_name
-from .writing import tag_value_problem
+from .core.shared import escaped_literal, in_words, split_table_name
+from .core.writing import tag_value_problem
 
 LOCATION = "location"
 KEY = "key"
@@ -687,7 +687,7 @@ def _functions_in(value: object) -> list[Callable[..., object]]:
 def _is_hivevar(value: object) -> bool:
     """Whether a tag's answer is a Hivevar, as hivevar(...) makes one (Toolbox 8.7)."""
     # tables.py imports this file, and run_values.py imports tables.py: it is read here.
-    from .run_values import Hivevar
+    from .core.run_values import Hivevar
 
     return isinstance(value, Hivevar)
 
@@ -831,7 +831,7 @@ def _with_blocks_for_its_kind(text: str) -> str:
     if kind != TableKind.HISTORY:
         return text
     # tables.py imports this file: its heading is read here.
-    from .tables import ALIASES_HEADING
+    from .core.tables import ALIASES_HEADING
 
     was_rebuilt = "it was a Rebuilt table, proposed or answered, which has no"
     blocks = []

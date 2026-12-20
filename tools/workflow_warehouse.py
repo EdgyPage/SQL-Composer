@@ -31,7 +31,8 @@ from sqlglot import exp
 
 import example_database
 from example_database import executor
-from sqlglot_composer import Table, describe
+from sqlglot_composer import Table
+from sqlglot_composer.core import describe
 
 # Hive's default, which refuses a write whose every Partition column comes from its rows.
 DYNAMIC_MODE = "hive.exec.dynamic.partition.mode"

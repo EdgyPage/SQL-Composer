@@ -367,7 +367,7 @@ where numbering last first says DESC. To number from the last, wrap the column i
 ... ))
 Traceback (most recent call last):
 ...
-sqlglot_composer.refusals.GuardRefused:
+sqlglot_composer.core.refusals.GuardRefused:
   What happened:  SELECT has a calculation with no name: ROW_NUMBER() OVER (PARTITION BY
                   job_events.job_id ORDER BY job_events.event_id DESC).
 ...

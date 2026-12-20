@@ -26,22 +26,23 @@ from types import FrameType
 from typing import NamedTuple, NoReturn
 
 # unchecked.now is read through its module, never imported, so patching it pins every clock.
-from . import html_page, kinds, unchecked
-from .clauses import Statement, derived_tables
-from .conditions import Condition
-from .keys import Keys, statement_keys, wanted_key, why_key_unproven
+from . import html_page, unchecked
+from .core import kinds
+from .core.clauses import Statement, derived_tables
+from .core.conditions import Condition
+from .core.keys import Keys, statement_keys, wanted_key, why_key_unproven
 from .python_steps import PythonStep, step_about, step_line, step_place, step_tables_read
-from .refusals import refuse
+from .core.refusals import refuse
 from .running import (hivevar_values, name_in, settings_needed, statement_tree,
                       statements_within, to_hive)
-from .shared import in_words, possessive, singular_or_plural
-from .stacking import STACK_HOW, nth
-from .tables import Table, is_unchecked, readable
-from .trees import Node, rows_text, unchecked_calls
+from .core.shared import in_words, possessive, singular_or_plural
+from .core.stacking import STACK_HOW, nth
+from .core.tables import Table, is_unchecked, readable
+from .core.trees import Node, rows_text, unchecked_calls
 from .unchecked import (SessionSettings, UncheckedStatement, hive_settings, inline_code,
                         tables_read_and_written)
-from .windows import call_of
-from .writing import hive_text
+from .core.windows import call_of
+from .core.writing import hive_text
 
 
 # --- What a box shows ------------------------------------------------------------------------

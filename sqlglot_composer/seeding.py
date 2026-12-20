@@ -38,16 +38,17 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import TYPE_CHECKING
 
-from . import decisions, kinds
-from .clauses import Statement
-from .conditions import as_of, today
+from . import decisions
+from .core import kinds
+from .core.clauses import Statement
+from .core.conditions import as_of, today
 from .converting import day_on_column, day_written
-from .describe import printed_answer
+from .core.describe import printed_answer
 from .project_files import REFERENCE, table_stem
-from .refusals import callers_frame
-from .run_values import HIVE_DEFAULT_PARTITION, listed_text
-from .shared import counted, in_words, number_read_from, singular_or_plural
-from .tables import Table, type_family
+from .core.refusals import callers_frame
+from .core.run_values import HIVE_DEFAULT_PARTITION, listed_text
+from .core.shared import counted, in_words, number_read_from, singular_or_plural
+from .core.tables import Table, type_family
 from .unchecked import (
     SessionSettings,
     UncheckedStatement,

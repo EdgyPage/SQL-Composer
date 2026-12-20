@@ -19,13 +19,14 @@ from typing import TYPE_CHECKING, NoReturn
 
 import pandas as pd
 
-from . import _FOLDER, kinds, writing
-from .writing import NEW_ROWS
-from .clauses import Clause, Statement, derived_tables, stack_steps
-from .conditions import Condition
-from .joins import HOW, anti_join_tests, broadcast
+from . import _FOLDER
+from .core import kinds, writing
+from .core.writing import NEW_ROWS
+from .core.clauses import Clause, Statement, derived_tables, stack_steps
+from .core.conditions import Condition
+from .core.joins import HOW, anti_join_tests, broadcast
 from .python_steps import PythonStep, python_step_text
-from .refusals import (
+from .core.refusals import (
     arguments_of,
     callers_frame,
     is_count,
@@ -36,10 +37,10 @@ from .refusals import (
     refuse_what_isnt_a_dataframe,
 )
 from .project_files import TABLE_FOLDER
-from .run_values import HIVEVAR_IN_HIVE, note_read, refuse_failed_run_values
-from .shared import counted, in_words
-from .stacking import STACK_HOW
-from .tables import (
+from .core.run_values import HIVEVAR_IN_HIVE, note_read, refuse_failed_run_values
+from .core.shared import counted, in_words
+from .core.stacking import STACK_HOW
+from .core.tables import (
     Column,
     Table,
     is_unchecked,
@@ -48,7 +49,7 @@ from .tables import (
     source,
     table_node,
 )
-from .trees import Node, combined, number, unchecked_calls
+from .core.trees import Node, combined, number, unchecked_calls
 from .unchecked import (
     SHIPPED,
     SessionSettings,

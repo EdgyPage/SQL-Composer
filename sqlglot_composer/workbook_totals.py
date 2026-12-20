@@ -14,7 +14,7 @@ from collections.abc import Callable
 
 from sqlglot import exp
 
-from .lean_hive import lean_ctes, with_ctes
+from .core.lean_hive import lean_ctes, with_ctes
 from .workbook_formula_reader import Call, Constant, Refused, WholeColumn, read_formula
 from .workbook_formulas import (
     EXCEL_AGGREGATES,

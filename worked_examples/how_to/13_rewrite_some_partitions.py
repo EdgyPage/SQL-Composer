@@ -419,7 +419,7 @@ SELECT must give it. Leave it out, and the write is refused as you build it:
 ... )
 Traceback (most recent call last):
 ...
-sqlglot_composer.refusals.GuardRefused:
+sqlglot_composer.core.refusals.GuardRefused:
   What happened:  INSERT_OVERWRITE(job_day_facts): it leaves out dt.
 ...
 
@@ -443,7 +443,7 @@ give a wrong result:
 ... )
 Traceback (most recent call last):
 ...
-sqlglot_composer.refusals.GuardRefused:
+sqlglot_composer.core.refusals.GuardRefused:
   What happened:  INSERT_OVERWRITE(job_day_facts) can't show that each row it writes has a Key
                   (job_id, dt) of its own: events_per_job's rows are told apart by job_id, dt,
                   and SELECT leaves out events_per_job.dt, so nothing makes its rows one for
