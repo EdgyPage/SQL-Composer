@@ -87,6 +87,9 @@ on), ready to break into build tickets on a build map of its own.
 - [The builder and the Copilot files in step](issues/09-builder-and-copilot-in-step.md): both
   written from what the Excel conversion reads, two tests holding them; the builder opens a
   workbook Copilot drafted; the Workflow Copilot files cut.
+- [The builder and someone else's Hive](issues/10-the-builder-and-other-peoples-hive.md): the
+  builder page is the one door for drawing, a workbook or a Hive conversion; Hive converts in
+  Python and opens there drawn read-only; Hive edited as shapes ruled out for now.
 - [The catch-up loop as the default Scheduled run](issues/06-the-catch-up-loop.md): a visible
   loop section of each Scheduled run, from a start the user picks (such as the earliest
   Partition) to an end, each pass as of its Run day; helpers in the Toolbox; a failed day
