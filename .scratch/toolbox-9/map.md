@@ -62,6 +62,14 @@ on), ready to break into build tickets on a build map of its own.
 
 <!-- one line per resolved ticket: its name as a link, and the gist -->
 
+- [The HTML builder's design fork](issues/02-the-html-builders-fork.md): a page from disk can't
+  run Python or an SQL engine; cheapest and least drift is a recipe the Toolbox writes as Hive,
+  best a Formula workbook through the existing Excel conversion, one reader for the builder
+  and Copilot.
+- [A reliable latest Partition and today](issues/03-latest-partition-and-today.md): `tzdata`
+  is pinned already; `today_in(zone)`, `as_day`, `days_to_run` snippets tested; `SHOW
+  PARTITIONS` for the latest.
+
 ## Not yet specified
 
 - How the Copilot files and the builder stay in step (Q4's no drift): one source both are
