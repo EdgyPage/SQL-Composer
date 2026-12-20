@@ -78,6 +78,10 @@ on), ready to break into build tickets on a build map of its own.
   each Workflow one action answered in the table's file; `Table`, `SavedTable(Table)` and
   `Project` objects; the one-time machinery in `onboarding/` with its own notebook beside the
   daily workbench; one Toolbox folder with subfolders, its import check walking them.
+- [Rewrite or evolve, and the move from 8.10](issues/08-rewrite-or-evolve.md): keep the SQL
+  engine in `core/` unchanged, rewrite the shell; the user's logic code unchanged; one `to_9`
+  Upgrade after the steps to 8.12, Scheduled runs rewritten only line by line; 8.12 to main
+  first.
 - [The catch-up loop as the default Scheduled run](issues/06-the-catch-up-loop.md): a visible
   loop section of each Scheduled run, from a start the user picks (such as the earliest
   Partition) to an end, each pass as of its Run day; helpers in the Toolbox; a failed day
