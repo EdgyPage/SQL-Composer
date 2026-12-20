@@ -204,12 +204,11 @@ def test_an_answer_but_overwrite_or_keep_is_refused(started: Path, given: object
         convert(started, FAILS_AGAIN, given)
 
 
-def test_overwrite_true_warns_and_overwrites_every_file(started: Path) -> None:
+def test_overwrite_true_is_refused_and_writes_nothing(started: Path) -> None:
     converted_then_changed(started)
-    with pytest.warns(UserWarning, match=r'overwrite=\{"all_files": "overwrite"\}'):
+    with pytest.raises(TypeError, match=r'OVERWRITE = \{"all_files": "overwrite"\}'):
         convert(started, FAILS_AGAIN, True)
-    assert "# Mine" not in (started / YOURS).read_text(encoding="utf-8")
-    assert "# Mine" in (started / REMOVED / YOURS).read_text(encoding="utf-8")
+    assert "# Mine" in (started / YOURS).read_text(encoding="utf-8")
 
 
 # --- A finished batch's name -----------------------------------------------------------------

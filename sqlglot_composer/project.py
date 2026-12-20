@@ -177,8 +177,8 @@ from .hive_types import hive_type_name, is_ordered
 from .refusals import (AS_IT_WROTE, CHANGED_SINCE, FINISHED_FOLDER, NOT_THE_BATCHS,
                        ConvertStopped, GuardRefused, LoadRefused, RepeatedRowsWarning,
                        callers_frame, need_warehouse_call, overwrite_block, refuse,
-                       refuse_removed_arguments, stop_before_overwriting, text_version_said,
-                       warn_overwrite_true, warn_upgrade_needed)
+                       refuse_overwrite_true, refuse_removed_arguments, stop_before_overwriting,
+                       text_version_said, warn_upgrade_needed)
 from .run_values import Hivevar, filled_query
 from .running import statement_text, tables_read_by, to_hive
 from .script_tags import FoundTag, tag_name, tags_in
@@ -3841,7 +3841,7 @@ def convert(name: str, hive: str | None = None, *, file: str | None = None,
             files: str | list[str] | None = None,
             query: Callable[[str], pd.DataFrame] | None = None,
             database: str = "default", rename: dict[str, str] | None = None,
-            overwrite: dict[str, str] | bool | None = None,
+            overwrite: dict[str, str] | None = None,
             staging: dict[str, str] | None = None) -> ProjectReport:
     """Turn Hive someone else wrote into your own Saved tables, in your Dev Database.
 
@@ -4015,17 +4015,17 @@ def convert(name: str, hive: str | None = None, *, file: str | None = None,
 
     Run again, it never writes over a file without your answer. A file it would write that is
     there already, holding something else, whoever wrote it, is a conflict: on any conflict
-    `overwrite` doesn't answer, it writes nothing at all, and stops, listing every conflict
-    of the batch at once, ending with an OVERWRITE = {...} to paste into the convert
+    that `overwrite` doesn't answer, it writes nothing at all, and stops, listing every
+    conflict of the batch at once, ending with an OVERWRITE = {...} to paste into the convert
     notebook's names cell. `overwrite` answers by each file's path in the Project, such as
     {"tables/mart_dev__fails/mart_dev__fails.ipynb": "keep"}: "overwrite" moves the file to
     admin/removed/, then writes the new one; "keep" leaves it, and writes nothing in its
-    place. {"all_files": "overwrite"}, or "keep", answers every file the others don't name.
+    place. The key "all_files" answers every file no path in the dict names: to write over
+    them all, give {"all_files": "overwrite"}; to keep them all, {"all_files": "keep"}.
     An answer naming a file convert doesn't write is refused. A batch's own batch.md and
     scripts/, still as it last wrote them, are moved to admin/removed/ and written again
     without asking. A source table's Table reference is never a conflict: convert keeps it as
-    it is. overwrite=True, as before 8.12, means {"all_files": "overwrite"}, with a warning.
-    project.check() names a batch whose last convert stopped, with its OVERWRITE.
+    it is. project.check() names a batch whose last convert stopped, with its OVERWRITE.
 
     A batch that
     wrote none of its tables, as when the DESCRIBE of a table it reads failed, isn't converted
@@ -4089,13 +4089,13 @@ def _run_recording_its_stop(root: Path, name: str,
 
 def _overwrite_answers(call: str, overwrite: dict[str, str] | bool | None) -> dict[str, str]:
     """convert's overwrite=, each answer by its file's path with / between folders: {} for
-    none; True, as before 8.12, {"all_files": "overwrite"}, with a warning naming the new way;
-    refused unless a dict of "overwrite" or "keep"."""
+    none, or False, which convert's hint doesn't offer but a caller may still pass; refused
+    unless a dict of "overwrite" or "keep", and True, which 8.13 takes away, with the
+    OVERWRITE = {...} to paste."""
     if overwrite is None or overwrite is False:
         return {}
     if overwrite is True:
-        warn_overwrite_true(call)
-        return {ALL_FILES: OVERWRITE}
+        refuse_overwrite_true(call)
     if not isinstance(overwrite, dict):
         refuse(what=f"{call} was given overwrite={python_literal(overwrite)}.",
                why='overwrite= answers each file convert would write over, by its path in the '
