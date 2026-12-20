@@ -10,6 +10,10 @@ earliest available partition) to some period end. This design helps me when maki
 seed the tables directly and then I change the loop to be run daily." The raise to 8.13 was
 approved by the user: "all as you said, 8.13 approved".
 
+**Never exported** (the user, 2026-12-19: "can we keep 8.12 off main and 8.13 off main too?
+this will mean less irrelevant code for me to review when 9 lands on main", then "Force main
+back to 8.10"): main goes from 8.10 straight to 9; 8.12 and 8.13 are dev's alone.
+
 Built by the phased build (`.claude/workflows/phased-build.js`), on dev. 9's branch,
 `toolbox-9`, takes 8.13 by merging dev forward.
 
