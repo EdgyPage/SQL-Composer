@@ -70,6 +70,10 @@ on), ready to break into build tickets on a build map of its own.
   run Python or an SQL engine; cheapest and least drift is a recipe the Toolbox writes as Hive,
   best a Formula workbook through the existing Excel conversion, one reader for the builder
   and Copilot.
+- [The catch-up loop as the default Scheduled run](issues/06-the-catch-up-loop.md): a visible
+  loop section of each Scheduled run, from a start the user picks (such as the earliest
+  Partition) to an end, each pass as of its Run day; helpers in the Toolbox; a failed day
+  skipped; each run's CSV Run log in its own folder, collated by an admin notebook.
 - [A reliable latest Partition and today](issues/03-latest-partition-and-today.md): `tzdata`
   is pinned already; `today_in(zone)`, `as_day`, `days_to_run` snippets tested; `SHOW
   PARTITIONS` for the latest.
@@ -80,8 +84,6 @@ on), ready to break into build tickets on a build map of its own.
   written from, or a test that holds them together; it waits on the builder's design (02, 05).
 - What convert becomes once the builder exists: whether someone else's Hive still goes
   through a Conversion, or the builder reads it too.
-- The run log of Q9: where it lives, what it holds, and how the next run reads it to retry a
-  skipped day; graduates from 06.
 - The order 9 is built in, and which parts, if any, ship as 8.13 first.
 
 ## Out of scope
