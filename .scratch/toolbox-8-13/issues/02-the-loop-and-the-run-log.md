@@ -1,7 +1,7 @@
 # The loop section and the Run log
 
 Type: task
-Status: open
+Status: resolved
 Blocked by: 01
 Size: L
 User-facing: yes
@@ -55,6 +55,14 @@ Map Q1, Q4, Q5.
 - `sqlglot_composer/public.py` and `tests/repo/test_toolbox_checks.py` (`PUBLIC_NAMES`,
   `PROJECT_NAMES`), and the README's name count in `docs/clean-branch-readme.md`, for any new
   public name.
+- `tests/journeys/test_workflow_journeys.py`: `KNOWN_ACTIONS` and the scheduled-run journey,
+  which reads the Days and Loop cells in place of the Build cell, and reruns a failed day by
+  its `days = [...]` line in place of START_FROM.
+- `tools/example_projects_page.py`: pins `conditions.utc_now` as `tests/conftest.py` does.
+- `tools/example_gallery.py`'s entries and `docs/main/examples.html` (written by it) for
+  `run_log` and `project.collate_run_logs`; and any test counting the gallery's entries.
+- `tests/snapshot/known.txt`, `tests/snapshot/known-30.34.0.txt`: written by the whole suite
+  with SNAPSHOT_WRITE=1.
 - `sqlglot_composer/project_lineage.py`: `_build_call` finds `build_run` nested in the Loop
   cell (its `for` and `with`), so `export_run_hive`, `export_run_lineage` and
   `export_project_lineage` read the new template.
@@ -99,3 +107,29 @@ Map Q1, Q4, Q5.
   - Spec, Days cell order (`last_day` first, `first_day = last_day`): accepted by the Coordinator as the daily default; `earliest_partition(...)` stays in its comment.
   - Spec, tests-phase.diff missing, the extra prints and `__repr__`, `export_run_hive` in the text: notes only, already recorded above; nothing to change.
 - Wording phase 2: the second beginner reader's report is `.scratch/toolbox-8-13/reports/02-beginner-reader.md`. Fixed: stop 1 (a failed day logs its error's first line with text, its spaces run together, so a Toolbox refusal gives its "What happened:" line; `test_a_refusal_is_logged_by_its_what_happened_line`), 3 (log.day, run_log and Step 5 say a failed day doesn't fail the notebook, so the scheduler shows success), 5 ("seed" now "catch up" in Step 4 and the Days cell, apart from the glossary's Seed), 6 (START_FROM's comment no longer says a failed run prints it), 8 (the Days cell's "or a parameter"), 9 (`results[day]`'s day is as `days` lists it), 10 (run_log's first line: "which runs each Run day and records how it went"), 12 (both doctests import what they use), 13 (collate_run_logs "adds nothing to the Admin log"), and stop 2 narrowed (the Run day term: a Statement built on them writes that day's Partitions; a Run value reading a table gives the same each day). Regenerated `example_projects/` (tools/example_project.py), `docs/main/how_to.html` and `docs/main/example_projects.html` (utc_now pinned as before). Left for the user: stops 2 (weekly_team's Run values ignore the Run day), 4 (rerun by a parameter), 7 (ticket 06's Upgrade), 11 (ticket 04's glossary), 14 (which day export_run_hive builds as of).
+- Coordinator, 2026-12-20, on the second build's questions: Files widened (above) to the
+  journey test, the Example projects page's clock, the gallery and the snapshots. weekly_team's
+  Run values stay as they are (a Run value's `today()` already reads the Run day through
+  `as_of`); a rerun's days come from the pasted `days = [...]`, not a scheduler parameter;
+  `export_run_hive` builds as of today, as before. Resume at the whole suite.
+- Fix phase 3: the scheduled-run journey runs to the Days cell (its `days`, nothing sent) in place of the Build cell, reads `results[day]` (a date, then the pasted text), and reruns the failed day by pasting `log.done()`'s `days = ["2026-09-25"]` into the Days cell and putting `days_between(...)` back, its Run log ok, failed, ok; `KNOWN_ACTIONS` rises 12 to 14, the two typed lines where START_FROM was one parameter (the Template's Step 5). `docs/main/examples.html` written again (tools/example_gallery.py) for `run_log` and `project.collate_run_logs`. Left: test_scheduled_runs.py's two teardown errors are the snapshot entries (the run_log() refusal, the end-to-end Hive), the whole-suite phase's.
+
+## Answer
+
+Built by the phased build (2026-12-20). A new Scheduled run's Template has a Days cell
+(`last_day = today_in(...)`, `first_day = last_day` by default, `earliest_partition(...)` in its
+comment and in the Steps for catching up) and a Loop cell (`results = {}`, `log = run_log()`,
+`with log.day(day):` building and running each Run day as of that day, `log.done()`) in place of
+its Build and Run cells. `run_log()` (`scheduled_runs.py`, public) appends a line per Run day
+to `scheduled_runs/<name>/run_log.csv`, prints a failed day and goes on, with no START_FROM line
+inside a day, and `log.done()` prints `days = [...]` to paste back; outside a Scheduled run's
+notebook it is refused. `project.collate_run_logs()` writes `admin/run_log.csv` sorted by Run
+day then run and prints the failed lines; `admin/run_logs.ipynb` is made by `project.start()`.
+`project_lineage._build_call` walks each cell, so the lineage and Hive exports read the Loop
+cell. The tests run three days through the notebook on the Example database, the second
+failing; the journey reruns a failed day from its pasted `days = [...]`. The whole suite passes
+at the pin and at 30.34.0, both snapshots written with SNAPSHOT_WRITE=1.
+
+Waiting on others: `admin/run_logs.ipynb` written by an Upgrade is ticket 06's `to_8_13` (the
+Coordinator, 2026-12-20; `AWAITING_ITS_STEP` holds it until then). The README, how-to 31,
+`docs/workflows.md`, `CONTEXT.md` and `CHANGES.md` are ticket 04's.

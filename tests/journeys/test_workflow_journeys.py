@@ -25,7 +25,8 @@ A Scheduled run has its journey here too (Toolbox 8.6, ticket 09), in a copy of 
 intermediate Example project: the run made and its cells filled in as the user does, then run
 top to bottom as a scheduler runs it, each parameter given as text in a cell after the
 parameters cell, as papermill gives it; once more with a warehouse that fails a write, and again
-from the START_FROM that run printed. Its actions are counted in KNOWN_ACTIONS too.
+for the day that failed, by the `days = [...]` line that run printed (Toolbox 8.13, ticket 02).
+Its actions are counted in KNOWN_ACTIONS too.
 """
 
 from __future__ import annotations
@@ -94,8 +95,10 @@ KNOWN_ACTIONS: dict[str, int] = {
     # Toolbox 8.6, ticket 09: a Scheduled run, made, filled in, read and scheduled. 8.7's
     # ticket 08 makes it in the schedule Workflow's notebook, three cells run (the Project's
     # path, the names cell and the run_workflow cell), where 8.6 counted one call in a cell of
-    # the user's own, which no notebook asks for.
-    "test_a_scheduled_run_made_filled_in_run_by_a_scheduler_and_rerun_from_a_failure": 12,
+    # the user's own, which no notebook asks for. 8.13's ticket 02 reruns a failed day by
+    # the days = [...] line log.done() prints, pasted into the Days cell and put back after:
+    # two typed actions where START_FROM was one parameter passed.
+    "test_a_scheduled_run_made_filled_in_run_by_a_scheduler_and_rerun_from_a_failure": 14,
     # Toolbox 8.8, ticket 08: a Building block changed, its table's cell 5 and one write run,
     # then admin/lineage.ipynb's three cells.
     "test_a_building_block_changed_then_found_in_the_lineage_difference": 10,
@@ -2516,10 +2519,14 @@ WEEK_TOTALS = "week_totals"
 # A day of the week the scheduler passes, as text, and the Monday that starts that week.
 WEEK = "2026-09-23"
 MONDAY = "2026-09-21"
-# The first line of the cell papermill puts after a tagged parameters cell, and of the Build
-# cell, the last the user runs before scheduling the run.
+# The first line of the cell papermill puts after a tagged parameters cell, and of the Days
+# cell, the last the user runs before scheduling the run, which sends nothing.
 INJECTED = "# Parameters"
-BUILD = "# Build:"
+DAYS_CELL = "# Days:"
+# The Days cell's days line as the Template writes it, which a rerun's pasted line replaces.
+DAYS_LINE = "days = days_between(first_day, last_day)"
+# The Run day the Days cell gives, today in America/Chicago on the tests' clock.
+RUN_DAY = "2026-09-25"
 
 
 @dataclass
@@ -2561,9 +2568,9 @@ class ScheduledRunJourney:
         self.took("typed", what)
         notebooks.write_cell_text(self.notebook, number, text)
 
-    def run_to_the_build(self) -> str:
-        """Run each code cell down to the Build cell, as the Template's step 4 says, to read
-        the Hive before anything is sent: what the cells printed."""
+    def run_to_the_days(self) -> dict[str, object]:
+        """Run each code cell down to the Days cell, as the Template's step 4 says, to read
+        the Run days before anything is sent: the cells' names."""
         self.started.monkeypatch.chdir(self.folder)
         namespace: dict[str, object] = {"__name__": "__main__"}
         printed = io.StringIO()
@@ -2571,9 +2578,28 @@ class ScheduledRunJourney:
             for number, source in enumerate(notebook_runner.code_cells(self.notebook), 1):
                 self.took("ran", f"cell {number}")
                 notebook_runner.run_cell(source, namespace)
-                if source.startswith(BUILD):
-                    return printed.getvalue()
-        raise AssertionError(f"{self.notebook} has no Build cell")
+                if source.startswith(DAYS_CELL):
+                    return namespace
+        raise AssertionError(f"{self.notebook} has no Days cell")
+
+    def type_days_line(self, line: str, what: str) -> None:
+        """Type `line` in place of the Days cell's days line, and save the notebook."""
+        cells = notebooks.read_cells(self.notebook)
+        found = [index for index, (kind, text) in enumerate(cells, 1)
+                 if kind == "code" and text.startswith(DAYS_CELL)]
+        assert len(found) == 1, f"{self.notebook} has {len(found)} Days cells"
+        number = found[0]
+        text = cells[number - 1][1]
+        days_line = [old for old in text.splitlines() if old.startswith("days = ")]
+        assert len(days_line) == 1, text
+        self.took("typed", what)
+        notebooks.write_cell_text(self.notebook, number, text.replace(days_line[0], line))
+
+    def run_log(self) -> list[tuple[str, str, str]]:
+        """Each line of the run's Run log: its Run day, result and error type."""
+        with open(self.folder / "run_log.csv", encoding="utf-8", newline="") as log:
+            return [(row["run_day"], row["result"], row["error_type"])
+                    for row in csv.DictReader(log)]
 
     def run_as_a_scheduler(self, **parameters: str) -> tuple[str, dict[str, object],
                                                              Exception | None]:
@@ -2656,18 +2682,22 @@ def _week_totals_of(warehouse: Warehouse) -> list[list[object]]:
     return week.sort_values("team").values.tolist()
 
 
-def _week_totals_given_back(names: dict[str, object]) -> list[list[object]]:
-    """The rows of week_totals the run gave back in results, by team."""
+def _week_totals_given_back(names: dict[str, object],
+                            day: datetime.date | str) -> list[list[object]]:
+    """The rows of week_totals the run gave back in results for the Run day `day`, as the
+    Days cell's days lists it: a date, or the text a pasted days line gives, by team."""
     results = names["results"]
     assert isinstance(results, dict), results
-    return results[WEEK_TOTALS].sort_values("team").values.tolist()
+    return results[day][WEEK_TOTALS].sort_values("team").values.tolist()
 
 
 def test_a_scheduled_run_made_filled_in_run_by_a_scheduler_and_rerun_from_a_failure(
         intermediate: Started) -> None:
     # Toolbox 8.6, ticket 09: the intermediate Example project's weekly_team, made and filled
-    # in as the user does, each cell its Template left them typed, and its Hive read in the
-    # Build cell; then run top to bottom by a scheduler, WEEK given as text.
+    # in as the user does, each cell its Template left them typed, and its Run days read in the
+    # Days cell; then run top to bottom by a scheduler, WEEK given as text. 8.13's ticket 02:
+    # the Loop cell runs each Run day, and a failed day is run again by the days = [...] line
+    # log.done() printed, pasted into the Days cell.
     run = ScheduledRunJourney(intermediate, WEEKLY)
     run.make()
     run.took("typed", "the setup cell's connect(...)")
@@ -2679,45 +2709,53 @@ def test_a_scheduled_run_made_filled_in_run_by_a_scheduler_and_rerun_from_a_fail
     connected = [(kind, text.replace(CONNECTED, example_project.EXAMPLE_CONNECTION))
                  for kind, text in notebooks.read_cells(run.notebook)]
     assert connected == notebooks.read_cells(example / f"{WEEKLY}.ipynb")
-    printed = run.run_to_the_build()
-    assert "  WEEK = None" in printed
-    for number, table in enumerate(WEEKLY_WRITES, 1):
-        assert f"-- {number} of 4: {table} (read by " in printed
-    assert "-- 4 of 4: week_totals" in printed
-    assert f"team_days.dt BETWEEN '{MONDAY}' AND '2026-09-27'" in printed
-    assert not intermediate.warehouse.executed[len(WEEKLY_WRITES):], "the build sent some"
+    names = run.run_to_the_days()
+    assert names["days"] == [datetime.date.fromisoformat(RUN_DAY)], names["days"]
+    assert not intermediate.warehouse.executed[len(WEEKLY_WRITES):], "the Days cell sent some"
 
     run.took("scheduled", f'the notebook, WEEK passed as "{WEEK}"')
     printed, names, error = run.run_as_a_scheduler(WEEK=WEEK)
     assert error is None, printed
     assert f'WEEK = datetime.date(2026, 9, 23), read as datetime.date | None from "{WEEK}"' \
         in printed
-    for table in WEEKLY_WRITES:
+    for number, table in enumerate(WEEKLY_WRITES, 1):
+        assert f"-- {number} of 4: {table} (read by " in printed
         assert not intermediate.warehouse.rows_of(table).empty, table
-    assert _week_totals_given_back(names), "week_totals gave back no row"
-    assert _week_totals_given_back(names) == _week_totals_of(intermediate.warehouse)
+    assert "-- 4 of 4: week_totals" in printed
+    assert f"team_days.dt BETWEEN '{MONDAY}' AND '2026-09-27'" in printed
+    run_day = datetime.date.fromisoformat(RUN_DAY)
+    assert _week_totals_given_back(names, run_day), "week_totals gave back no row"
+    assert _week_totals_given_back(names, run_day) == _week_totals_of(intermediate.warehouse)
 
-    # The same week's run once more, by the scheduler alone: the warehouse fails
-    # mart.team_days' write, so the scheduler sees the notebook fail, and the run printed its
-    # START_FROM.
+    # The same run once more, by the scheduler alone: the warehouse fails mart.team_days'
+    # write, so the Run day fails, the notebook doesn't, and log.done() prints the day to run
+    # again; no START_FROM is printed inside log.day.
     conn = sys.modules["journey_conn"]
     conn.conn = FailingOneWrite(intermediate.warehouse, "mart.team_days")
     printed, names, error = run.run_as_a_scheduler(WEEK=WEEK)
-    assert isinstance(error, RuntimeError) and "lost a node" in str(error), error
-    assert "3 of 4: mart.team_days" in printed and "failed: see below." in printed
-    assert 'START_FROM = "mart.team_days"' in printed
-    assert "results" not in names
-    # The user runs it again from there, once the warehouse is mended: only mart.team_days'
-    # write and the SELECT after it are sent.
+    assert error is None, printed
+    assert "3 of 4: mart.team_days" in printed and "lost a node" in printed
+    assert 'START_FROM = "mart.team_days"' not in printed
+    rerun = f'days = ["{RUN_DAY}"]'
+    assert printed.splitlines()[-1] == rerun, printed
+    assert names["results"] == {}, names["results"]
+    # The user pastes that line into the Days cell, once the warehouse is mended, and the
+    # scheduler runs the notebook again: the day's writes and its SELECT are sent once more.
     conn.conn = intermediate.warehouse
     sent_before = len(intermediate.warehouse.executed)
-    run.took("scheduled", 'the notebook once more, START_FROM passed as "mart.team_days"')
-    printed, names, error = run.run_as_a_scheduler(WEEK=WEEK, START_FROM="mart.team_days")
+    run.type_days_line(rerun, "the Days cell's days line, as log.done() printed it")
+    run.took("scheduled", f'the notebook once more, WEEK passed as "{WEEK}"')
+    printed, names, error = run.run_as_a_scheduler(WEEK=WEEK)
     assert error is None, printed
     sent = intermediate.warehouse.executed[sent_before:]
     assert [hive for hive in sent if "INSERT OVERWRITE TABLE mart.team_days" in hive], sent
-    assert not [hive for hive in sent if "TABLE mart.job_day_" in hive], sent
-    assert _week_totals_given_back(names) == _week_totals_of(intermediate.warehouse)
+    assert _week_totals_given_back(names, RUN_DAY) == _week_totals_of(intermediate.warehouse)
+    assert run.run_log() == [(RUN_DAY, "ok", ""), (RUN_DAY, "failed", "RuntimeError"),
+                             (RUN_DAY, "ok", "")]
+    # Then puts back the days line, so the next run runs its own days.
+    run.type_days_line(DAYS_LINE, "the Days cell's days line put back")
+    assert connected == [(kind, text.replace(CONNECTED, example_project.EXAMPLE_CONNECTION))
+                         for kind, text in notebooks.read_cells(run.notebook)]
 
 
 # --- the Lineage difference -------------------------------------------------------------------
