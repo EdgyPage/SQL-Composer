@@ -102,6 +102,7 @@ touch its imports.
 - 03: convert refuses `overwrite=True`, its fix the OVERWRITE to paste (aca6fb1b).
 - 04: how-to 31, ADR 0017, Run day and Run log, Copilot file 18 (not evaluated), the Example run daily_team (d069f2a9).
 - 05: the in-use 8.10 Project, frozen in `tests/in_use/8.10/` with 8.10's Hive and rows beside it (2d5628c8).
+- 06: the raise to 8.13 and `upgrades.to_8_13`; the Example projects frozen at 8.12 (aed808c4). Every ticket resolved: 8.13 is built, on dev, never exported.
 
 ## Out of scope
 
