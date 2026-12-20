@@ -175,3 +175,8 @@ it.
     `record_run_values`, so the test's path is the user's.
 - Beginner reader (Opus): eight stops, each fixed:
   [reports/08-beginner-reader.md](../reports/08-beginner-reader.md).
+- CI on the push (3923f435) failed both shard 1 jobs: the "a folder" case's Warning quoted the
+  system's error, `IsADirectoryError` on Linux and `PermissionError` on Windows, so its text
+  wasn't the snapshot's. The Warning now says "it can't be opened or written" for any
+  `OSError`, quoting nothing the system words, and "it can't be read: ..." for a record that
+  isn't one; both snapshots written again (whole suite, memo cleared, exit 0, both sqlglots).

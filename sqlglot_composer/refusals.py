@@ -612,7 +612,7 @@ def warn_run_values_not_recorded(table: str, record: str, failed: str) -> None:
         "so the run goes on: the table is written, and the statements after it run. Its "
         "compare may not fill this write's values.",
         fix=f"If the file can't be opened or written, make {record} a file you can write; if "
-        "it isn't readable JSON, delete it. Then write the table again before you compare it.",
+        "it can't be read, delete it. Then write the table again before you compare it.",
         opt_out="none - this one can't be switched off.",
     )
     warn_at_callers_line(message, RunValueWarning)

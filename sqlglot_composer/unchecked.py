@@ -1321,11 +1321,13 @@ def record_run_values(hive: str, given: dict[str, object], frame: FrameType) -> 
     for name, does in tables_read_and_written(hive):
         folder = project / "tables" / table_stem(name) / "conversion"
         if does == "writes" and split_table_name(name)[0] == dev and folder.is_dir():
+            record = (folder / RUN_VALUES_WRITTEN).relative_to(project).as_posix()
             try:
                 _write_over_the_record(folder / RUN_VALUES_WRITTEN, values)
-            except (OSError, ValueError) as failed:
-                record = (folder / RUN_VALUES_WRITTEN).relative_to(project).as_posix()
-                warn_run_values_not_recorded(name, record, f"{type(failed).__name__}: {failed}")
+            except OSError:  # its words differ by system, so they aren't quoted
+                warn_run_values_not_recorded(name, record, "it can't be opened or written")
+            except ValueError as failed:
+                warn_run_values_not_recorded(name, record, f"it can't be read: {failed}")
 
 
 def _write_over_the_record(path: Path, values: dict[str, object]) -> None:

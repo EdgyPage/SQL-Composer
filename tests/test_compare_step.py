@@ -644,6 +644,9 @@ def test_a_record_that_cant_be_written_warns_and_the_run_goes_on(alone: Path,
     assert f"{ALONE} was written" in warning
     assert "tables/mart_dev__alone/conversion/run_values.json:" in warning
     assert "Its compare may not fill this write's values." in warning
+    said = ("it can't be opened or written" if broken == "a folder"
+            else "it can't be read: ")
+    assert said in warning
 
 
 def test_a_failed_compare_of_a_table_whose_tags_were_answered_says_why_it_may_differ(
