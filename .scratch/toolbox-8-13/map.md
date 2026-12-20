@@ -97,6 +97,9 @@ touch its imports.
 
 (each ticket's pointer, as it resolves)
 
+- 01: the day helpers, `as_of` the one context manager (0439bc73).
+- 03: convert refuses `overwrite=True`, its fix the OVERWRITE to paste (aca6fb1b).
+
 ## Out of scope
 
 - Changing what `latest_partition` returns (it stays; `as_day` reads it).
