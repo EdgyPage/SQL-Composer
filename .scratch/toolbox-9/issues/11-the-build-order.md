@@ -1,7 +1,7 @@
 # The build order, and what ships as 8.13
 
 Type: grilling
-Status: open
+Status: claimed
 Blocked by: 09, 10
 
 ## Question
