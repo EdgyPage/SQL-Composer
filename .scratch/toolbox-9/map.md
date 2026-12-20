@@ -101,6 +101,11 @@ on), ready to break into build tickets on a build map of its own.
   is pinned already; `today_in(zone)`, `as_day`, `days_to_run` snippets tested; `SHOW
   PARTITIONS` for the latest.
 
+- **Destination reached, 2026-12-19**: the spec is
+  [`.scratch/toolbox-9-build/spec.md`](../toolbox-9-build/spec.md), built through
+  `.scratch/toolbox-9-build/map.md`; 8.13 through `.scratch/toolbox-8-13/map.md`. This map is
+  closed.
+
 ## Not yet specified
 
 - Nothing yet: the last fog became The builder and the Copilot files in step, The builder

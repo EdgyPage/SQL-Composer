@@ -1,0 +1,82 @@
+# Toolbox 9, the build
+
+Label: wayfinder:map
+
+The build of the Toolbox 9 spec, [spec.md](spec.md), charted by the planning map
+(`.scratch/toolbox-9/map.md`), whose eleven resolved tickets hold every decision. Built by the
+phased build (`.claude/workflows/phased-build.js`), each ticket fresh in its own worktree, on
+the branch `toolbox-9` (ticket 01), never on dev until ticket 13.
+
+## For you, in short
+
+1. **A table is one file**, `tables/<database>/<table>.py`, its `.hql` beside it.
+2. **No Workflow notebooks**: each is one action, answered by editing a Decision line.
+3. **`Table`, `SavedTable` and `Project`**, and the one-time machinery in `onboarding/`.
+4. **The builder**: paste rows, draw the logic as shapes, save a Formula workbook the Toolbox
+   converts; it opens Copilot's workbooks and Hive conversions too.
+5. **Every Scheduled run a catch-up loop** (8.13's, on 9's layout).
+6. **One Upgrade, `to_9`**, from 8.10 on, your logic code and Scheduled runs kept.
+
+## Notes
+
+- Read the spec, then the planning map's ticket each of yours names, before any ticket.
+- 8.13 (`.scratch/toolbox-8-13/map.md`) is built and merged into dev first; ticket 01 cuts
+  `toolbox-9` from dev after it. Any 8.x fix on dev is merged forward into `toolbox-9`.
+- **The old shell stays beside the new one** until ticket 10, so each ticket leaves the whole
+  suite green; new modules may carry a working name (`project_9.py`) that 10 renames.
+- **The engine is moved, never changed** (ticket 02): a test of it that must change says the
+  move changed behaviour; stop and ask.
+- The user's logic code (`statement`, `FROM`, `SELECT`, `AS`, conditions, joins, windows) is
+  unchanged in 9: a rule of the build (planning 08 Q2).
+- No Upgrade step moves, renames or takes out a file in `scheduled_runs/<name>/`.
+- The raise to 9 is the user's word, asked in ticket 10 before `version.txt` changes.
+- The seams the spec's Testing Decisions name: a Project on disk; a Scheduled run run as a
+  scheduler runs it; the builder through the conversion; the Upgrade on frozen Projects.
+
+## Tickets
+
+- [01 The toolbox-9 branch and its CI](issues/01-the-branch-and-its-ci.md)
+- [02 The engine into core/, and a check that walks subfolders](issues/02-the-engine-into-core.md)
+- [03 One file per table, and Table and SavedTable](issues/03-one-file-per-table.md)
+- [04 The Project, its check, and the workbench](issues/04-the-project-and-the-workbench.md)
+- [05 Scheduled runs on the new layout](issues/05-scheduled-runs-on-the-new-layout.md)
+- [06 Adding, promoting and changing a table](issues/06-adding-promoting-and-changing.md)
+- [07 Convert, the workbook path and compare, in onboarding/](issues/07-convert-in-onboarding.md)
+- [08 Lineage on the new layout, and each table drawn](issues/08-lineage-and-the-drawing.md)
+- [09 The builder page](issues/09-the-builder.md)
+- [10 to_9, and the old shell deleted](issues/10-to-9-and-the-old-shell-gone.md)
+- [11 The README tutorial, how-tos and gallery](issues/11-the-docs.md)
+- [12 The Copilot files for 9](issues/12-the-copilot-files.md)
+- [13 The usability round, and toolbox-9 into dev](issues/13-the-usability-round-and-the-merge.md)
+
+The waves: 01; 02; 03 and 09 (09 starts after 02); 04; 05, 06, 07 and 08; 10 (after 09
+resolves, which waits on 08 for its drawings); 11 and 12; 13.
+
+### Who owns which file
+
+| File | Ticket |
+|---|---|
+| `.github/workflows/dev.yml`, `.claude/hooks/drift_gate.py`, `tools/export_clean.py` (the branch) | 01 |
+| `sqlglot_composer/core/`, `checks.py`, `tools/toolbox_registry.py`; `tools/export_clean.py` (the hash list) | 02 |
+| The table objects' module, `docs/adr/0018-*` | 03, then 06 (`promote`, `change`) |
+| The Project's new module, `project_templates.py` | 04, then 05 (the Scheduled run template) |
+| `sqlglot_composer/schedule/` | 05 |
+| `sqlglot_composer/onboarding/` adding | 06 |
+| `sqlglot_composer/onboarding/` convert, workbook, compare; `converting.py` and the workbook modules | 07 |
+| `sqlglot_composer/lineage/`, `html_page.py` | 08 |
+| The builder's generator and page, `docs/adr/0019-*` | 09 |
+| `upgrades.py`, `version.txt`, `tests/upgrade_from/8.13/`, `example_projects/`, the old shell | 10 |
+| `worked_examples/`, `docs/`, `CHANGES.md`, `CONTEXT.md` | 11 |
+| `tools/copilot_sources/`, `tools/copilot_files.py`, `copilot/` | 12 |
+
+05, 06, 07 and 08 run side by side: 06 and 07 each own their part of `onboarding/`, and
+`onboarding/__init__.py` goes to 06, which 07 waits on if both need it.
+
+## Decisions so far
+
+(each ticket's pointer, as it resolves)
+
+## Out of scope
+
+- Hive edited as shapes in the builder (planning ticket 10).
+- Upgrades from before 8.10.
