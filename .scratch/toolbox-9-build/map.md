@@ -161,6 +161,9 @@ Tickets that share a file wait on each other through `Blocked by:`; a wave's tic
 (each ticket's pointer, as it resolves)
 
 - 01: `toolbox-9` cut from dev; CI and the drift gate cover it; the merge-forward rule in `docs/agents/issue-tracker.md`.
+- 02: the engine's 19 modules in `sqlglot_composer/core/`, unchanged (e397f7a2).
+- 03: the folder check and the export's hash list walk every subfolder (6d9b291a).
+- 04: `tables_9.py`'s `SavedTable`, a table one imported file; ADR 0018 (cd200cd3).
 
 ## Out of scope
 
