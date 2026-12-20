@@ -259,6 +259,11 @@ ALLOWED: tuple[Allowed, ...] = (
             "functions, for load, which refuses a cell that calls run_query or run_execute "
             "(the user's OK, 2026-10-21), and for convert, on the logic it has just written "
             "(moved from load, the user's OK, 2026-10-31)"),
+    Allowed("sqlglot_composer/project_9.py", "Project.table", "dynamic code",
+            "importlib.import_module",
+            "imports a Project's own table file, tables/<database>/<table>.py, by the table's "
+            "name, as `from tables.<database>.<table> import <table>` would (the user's OK, "
+            "2026-12-20, toolbox-9-build ticket 06)"),
     # The dev hooks.
     Allowed(".claude/hooks/drift_list.py", "<module>", "process", "subprocess", IMPORTS_GIT),
     Allowed(".claude/hooks/drift_list.py", "git", "process", "subprocess.run", GIT),
