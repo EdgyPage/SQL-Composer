@@ -82,6 +82,8 @@ on), ready to break into build tickets on a build map of its own.
   engine in `core/` unchanged, rewrite the shell; the user's logic code unchanged; one `to_9`
   Upgrade after the steps to 8.12, Scheduled runs rewritten only line by line; 8.12 to main
   first.
+- [The HTML builder, rough](issues/05-the-html-builder-rough.md): shapes joined by lines,
+  each a step showing its rows, drawn by the lineage pages' module so they look alike.
 - [The catch-up loop as the default Scheduled run](issues/06-the-catch-up-loop.md): a visible
   loop section of each Scheduled run, from a start the user picks (such as the earliest
   Partition) to an end, each pass as of its Run day; helpers in the Toolbox; a failed day
