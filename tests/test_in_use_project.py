@@ -317,6 +317,12 @@ def test_the_upgrade_brings_it_to_this_version(upgraded_copy: Path) -> None:
     assert version.splitlines()[0] == VERSION
 
 
+def test_the_upgrade_runs_8_13s_step_giving_it_admin_run_logs(upgraded_copy: Path) -> None:
+    # Toolbox 8.13's ticket 06: its step adds the notebook that collates the Run logs.
+    assert (upgraded_copy / "admin" / "upgrade_8.13.md").is_file()
+    assert (upgraded_copy / "admin" / "run_logs.ipynb").is_file()
+
+
 def test_upgraded_every_file_is_where_it_was_or_in_admin_removed(upgraded_copy: Path) -> None:
     # admin/removed/<when>-upgrade_<version>/<its path>, as each Upgrade step keeps a file.
     removed = upgraded_copy / "admin" / "removed"

@@ -129,23 +129,16 @@ LEFT_AS_IT_WAS: dict[str, tuple[str, ...]] = {
     # the batch wrote it, before 8.11 wrote the comment above its WRITE line again; and the
     # fresh copies it kept, which 8.11's step archives.
     "8.11": ("admin/workflows/convert/finished/",),
+    # And a Scheduled run made before 8.13: its notebook keeps its Build and Run cells, and
+    # the Hive export_run_hive wrote from it its header, as the user's scheduler runs them
+    # (map Notes); how-to 31 shows how to add the loop by hand.
+    "8.13": ("scheduled_runs/weekly_team/",),
 }
 # What the coming version's tickets changed in the Example projects before its Upgrade step is
 # written, left out of every comparison until it is, and emptied once its step makes them, as
-# 8.6's ticket 12, 8.7's ticket 14, 8.8's ticket 10, 8.9's ticket 16, 8.10's ticket 08 and
-# 8.11's ticket 10 and 8.12's ticket 07 emptied it. 8.13's ticket 02 gave a Scheduled run its
-# Days and Loop cells and the Project admin/run_logs.ipynb, which ticket 06's step makes;
-# that step leaves each Scheduled run's own notebook as it was, so weekly_team's goes then
-# into LEFT_AS_IT_WAS["8.13"]. Ticket 04's daily_team waits here too until the raise to 8.13,
-# when GAINED_BY_HAND["8.13"] leaves it out; and admin/scheduled_runs.ipynb, whose first cell
-# ticket 04 wrote again, naming the run's build_run call in place of its Build cell.
-AWAITING_ITS_STEP: tuple[str, ...] = (
-    "admin/run_logs.ipynb", "admin/scheduled_runs.ipynb", "admin/templates/scheduled_run.py",
-    "scheduled_runs/weekly_team/weekly_team.ipynb",
-    # Toolbox 8.13, ticket 04: export_run_hive's header no longer names the Build cell; the
-    # Upgrade step writes it again (ticket 06).
-    "scheduled_runs/weekly_team/weekly_team.hql", *FILES_DAILY_TEAM_ADDS,
-)
+# 8.6's ticket 12, 8.7's ticket 14, 8.8's ticket 10, 8.9's ticket 16, 8.10's ticket 08,
+# 8.11's ticket 10, 8.12's ticket 07 and 8.13's ticket 06 emptied it.
+AWAITING_ITS_STEP: tuple[str, ...] = ()
 # The first version whose frozen Example projects are upgraded straight to this one.
 CHAINS_START_AT = "8.3"
 upgrades = toolbox_module("upgrades")
@@ -327,13 +320,15 @@ def test_a_7_1_project_is_upgraded_and_told_what_it_lacked(started: Path) -> Non
     assert said[11].startswith("8.9: ")
     assert said[12].startswith("8.10: ")
     assert said[13].startswith("8.11: ")
-    assert said[14].startswith(f"{VERSION}: ")
-    assert said[15] == ("Read each step's checklist, in order: admin/upgrade_7.2.md, "
+    assert said[14].startswith("8.12: ")
+    assert said[15].startswith(f"{VERSION}: ")
+    assert said[16] == ("Read each step's checklist, in order: admin/upgrade_7.2.md, "
                         "admin/upgrade_8.0.md, admin/upgrade_8.1.md, admin/upgrade_8.2.md, "
                         "admin/upgrade_8.3.md, admin/upgrade_8.4.md, admin/upgrade_8.5.md, "
                         "admin/upgrade_8.6.md, admin/upgrade_8.7.md, admin/upgrade_8.8.md, "
                         "admin/upgrade_8.9.md, admin/upgrade_8.10.md, "
-                        f"admin/upgrade_8.11.md and admin/upgrade_{VERSION}.md.")
+                        "admin/upgrade_8.11.md, admin/upgrade_8.12.md and "
+                        f"admin/upgrade_{VERSION}.md.")
     assert upgrades.project_version(started) == VERSION
     assert (started / "admin" / "workflows" / "upgrade" / "upgrade.ipynb").is_file()
     checklist = (started / "admin" / "upgrade_7.2.md").read_text(encoding="utf-8")
@@ -1907,8 +1902,9 @@ def _kind_line(copy: Path, table: str) -> str:
     return line
 
 
-def _checklist_8_10(copy: Path) -> str:
-    return (copy / "admin" / f"upgrade_{STEP_8_10}.md").read_text(encoding="utf-8")
+def _checklist(copy: Path, step: str) -> str:
+    """The checklist an Upgrade step wrote in a copy's admin folder."""
+    return (copy / "admin" / f"upgrade_{step}.md").read_text(encoding="utf-8")
 
 
 def test_8_10_writes_each_kind_proposed_as_answered_and_names_each_left_open(
@@ -1925,7 +1921,7 @@ def test_8_10_writes_each_kind_proposed_as_answered_and_names_each_left_open(
     assert _kind_line(copy, "mart.team_days").startswith(
         "KIND = None  # TODO: nothing proposed: its INSERT OVERWRITE fills dt from its rows' "
         "own values")
-    checklist = _checklist_8_10(copy)
+    checklist = _checklist(copy, STEP_8_10)
     assert ("- wrote mart.budget_overruns's kind, history, proposed from its write, in "
             "references/mart__budget_overruns.py: " in checklist)
     assert ("- left mart.team_days's kind open in references/mart__team_days.py, as nothing "
@@ -1967,7 +1963,7 @@ def test_8_10_asks_each_history_table_with_no_seed_for_its_seed_limit(
         (seed,) = decisions.open_decisions(text, table, (decisions.SEED_LIMIT,))
         assert seed.proposal == ""
         assert (f"- asked {table}'s Seed in references/{table.replace('.', '__')}.py: "
-                in _checklist_8_10(copy))
+                in _checklist(copy, STEP_8_10))
     checklist = (copy / "tables" / "mart__team_failures" / "conversion" / "checklist.md"
                  ).read_text(encoding="utf-8")
     assert ("seed: which past rows its Seed loads, if it is a History table, nothing proposed, "
@@ -2048,7 +2044,7 @@ def test_8_10_writes_each_history_tables_write_proposed_from_its_hive_as_answere
     # A Rebuilt table, and one whose kind is open, has no WRITE line.
     for table in ("mart.job_notes", "mart.team_days"):
         assert _write_line(copy, table) is None
-    checklist = _checklist_8_10(copy)
+    checklist = _checklist(copy, STEP_8_10)
     assert ("- wrote mart.budget_overruns's write, replace_partition, proposed from its "
             "write, in references/mart__budget_overruns.py: its INSERT OVERWRITE replaces each "
             "Partition it writes, keeping the others" in checklist)
@@ -2089,7 +2085,7 @@ def test_8_10_writes_an_insert_intos_write_as_append_and_leaves_one_it_cant_prop
     assert [each.kind for each in decisions.open_decisions(text, "mart.alerts_per_job")
             if each.kind == decisions.TABLE_WRITE] == [decisions.TABLE_WRITE]
     assert ("- left mart.alerts_per_job's write open in references/mart__alerts_per_job.py, as "
-            "nothing was proposed: " in _checklist_8_10(copy))
+            "nothing was proposed: " in _checklist(copy, STEP_8_10))
 
 
 def test_8_10_connects_check_project_and_gives_check_your_query(
@@ -2104,7 +2100,7 @@ def test_8_10_connects_check_project_and_gives_check_your_query(
     assert ("project.check(query=query)  # and a History table lacking days its Seed loads"
             in code)
     assert "\nproject.check()" not in f"\n{code}"
-    assert "- wrote admin/check_project.ipynb again: it connects" in _checklist_8_10(copy)
+    assert "- wrote admin/check_project.ipynb again: it connects" in _checklist(copy, STEP_8_10)
 
 
 def test_8_10_writes_each_setup_cells_comment_as_8_10_and_keeps_your_connection(
@@ -2169,10 +2165,6 @@ def _copy_of_8_10(tmp_path: Path, name: str = "starter") -> Path:
     return copy
 
 
-def _checklist_8_11(copy: Path) -> str:
-    return (copy / "admin" / f"upgrade_{STEP_8_11}.md").read_text(encoding="utf-8")
-
-
 def test_8_11_writes_remove_again_keeping_each_name_you_gave(
         tmp_path: Path, monkeypatch: pytest.MonkeyPatch, pinned: None) -> None:
     # remove.ipynb's removers take what goes with what they remove since 8.11 (ticket 06): its
@@ -2200,7 +2192,7 @@ def test_8_11_writes_remove_again_keeping_each_name_you_gave(
         'it made, such as ["weekly"]',
         'SCHEDULED_RUNS = []  # Scheduled runs to archive, such as ["weekly"]']
     assert ("- wrote admin/remove.ipynb's text again: each remover now takes what goes with "
-            "what it removes" in _checklist_8_11(copy))
+            "what it removes" in _checklist(copy, STEP_8_11))
 
 
 def test_8_11_writes_change_a_saved_table_again_keeping_the_change_you_wrote(
@@ -2226,7 +2218,7 @@ def test_8_11_writes_change_a_saved_table_again_keeping_the_change_you_wrote(
                for kind, text in notebooks.read_cells(notebook) if kind == "markdown")
     convert = _code(copy / upgrades.CONVERT_NOTEBOOK)
     assert '# "newest_version", for each Key, only the row with the highest Version' in convert
-    checklist = _checklist_8_11(copy)
+    checklist = _checklist(copy, STEP_8_11)
     assert ("- rewrote admin/workflows/change_a_saved_table/change_a_saved_table.ipynb: each "
             "name, step cell and answered decisions cell you wrote kept; " in checklist)
     assert f"- rewrote {upgrades.CONVERT_NOTEBOOK}: each name, " in checklist
@@ -2252,7 +2244,7 @@ def test_8_11_writes_check_projects_text_again_keeping_its_code_cells(
     # Since 8.12 (ticket 01) the text names a batch stopped before writing over files.
     assert "a batch whose convert stopped before writing over files" in after[0][1]
     assert ("- wrote the text of admin/check_project.ipynb again: project.check() names each "
-            "file left behind" in _checklist_8_11(copy))
+            "file left behind" in _checklist(copy, STEP_8_11))
 
 
 def test_8_11_writes_each_write_comment_as_8_10_wrote_it_again_and_leaves_one_you_changed(
@@ -2278,7 +2270,7 @@ def test_8_11_writes_each_write_comment_as_8_10_wrote_it_again_and_leaves_one_yo
     assert yours.read_bytes() == yours_before
     assert ("- wrote the comment above mart.budget_overruns's WRITE line in "
             "references/mart__budget_overruns.py again: it names \"newest_version\""
-            in _checklist_8_11(copy))
+            in _checklist(copy, STEP_8_11))
 
 
 def test_8_11_archives_a_finished_batchs_fresh_copies(
@@ -2299,7 +2291,7 @@ def test_8_11_archives_a_finished_batchs_fresh_copies(
     assert archived.read_text(encoding="utf-8") == "# a fresh copy\n"
     assert ("- archived admin/workflows/convert/finished/team_failures/fresh/references/"
             "mart__team_failures.py, a fresh copy that a batch finished before 8.11 kept, "
-            "which nothing reads" in _checklist_8_11(copy))
+            "which nothing reads" in _checklist(copy, STEP_8_11))
 
 
 
@@ -2323,7 +2315,7 @@ def test_8_11_records_the_lineage_state_and_keeps_a_prod_copys_record_as_promote
     assert entry["reference"] == project_module._reference_hash(
         reference.read_text(encoding="utf-8"))
     assert entry["dev_code"] == project_module._dev_code_hash(copy, "mart.job_day_facts")
-    assert "- recorded the Lineage state: " in _checklist_8_11(copy)
+    assert "- recorded the Lineage state: " in _checklist(copy, STEP_8_11)
     monkeypatch.chdir(copy)
     try:
         said = repr(project.check())
@@ -2346,10 +2338,6 @@ def _copy_of_8_11(tmp_path: Path, name: str = "starter") -> Path:
     return copy
 
 
-def _checklist_8_12(copy: Path) -> str:
-    return (copy / "admin" / f"upgrade_{STEP_8_12}.md").read_text(encoding="utf-8")
-
-
 def _code_cells(path: Path) -> list[str]:
     return [text for kind, text in notebooks.read_cells(path) if kind == "code"]
 
@@ -2367,7 +2355,7 @@ def test_8_12_gives_the_convert_notebook_overwrite_keeping_each_name_you_gave(
     assert "NAME = 'weekly'" in code
     assert "\nOVERWRITE = {}  # while it is {}, step 1 stops" in code
     assert "rename=RENAME, staging=STAGING, overwrite=OVERWRITE)" in code
-    assert f"- rewrote {CONVERT_NOTEBOOK.as_posix()}: " in _checklist_8_12(copy)
+    assert f"- rewrote {CONVERT_NOTEBOOK.as_posix()}: " in _checklist(copy, STEP_8_12)
 
 
 def test_8_12_archives_an_open_batchs_fresh_copies(
@@ -2385,7 +2373,8 @@ def test_8_12_archives_an_open_batchs_fresh_copies(
                 / "mart__weekly.py")
     assert archived.read_text(encoding="utf-8") == "# a fresh copy\n"
     assert ("- archived admin/workflows/convert/weekly/fresh/references/mart__weekly.py, a "
-            "fresh copy a batch kept before 8.12, which nothing reads" in _checklist_8_12(copy))
+            "fresh copy a batch kept before 8.12, which nothing reads"
+            in _checklist(copy, STEP_8_12))
 
 
 def test_8_12_writes_check_projects_text_again_keeping_its_code_cells(
@@ -2458,5 +2447,123 @@ def test_8_12_marks_a_scheduled_runs_json_dumps_workaround_keeping_it_where_it_i
     unmarked = [line for line in lines if "UPGRADE" not in line]
     assert unmarked == JSON_DUMPS_WORKAROUND.split("\n")
     assert (f"scheduled_runs/weekly_team/weekly_team.ipynb, cell {run_cell}, line {at}: take "
-            "out this json.dumps patch") in _checklist_8_12(copy)
+            "out this json.dumps patch") in _checklist(copy, STEP_8_12)
     assert sorted(path.relative_to(runs) for path in runs.rglob("*") if path.is_file()) == paths
+
+
+# --- 8.13: the catch-up loop and the Run log -------------------------------------------------
+
+
+STEP_8_13 = "8.13"
+RUN_LOGS_NOTEBOOK = Path("admin") / "run_logs.ipynb"
+SCHEDULED_RUNS_NOTEBOOK = Path("admin") / "scheduled_runs.ipynb"
+SCHEDULED_RUN_TEMPLATE = Path("admin") / "templates" / "scheduled_run.py"
+# The OVERWRITE 8.13 takes in place of overwrite=True (ticket 03): every file overwritten.
+OVERWRITE_TO_USE = 'OVERWRITE = {"all_files": "overwrite"}'
+
+
+def _copy_of_8_12(tmp_path: Path, name: str = "starter") -> Path:
+    """An Example project as 8.12 left it, to upgrade."""
+    copy = tmp_path / name
+    shutil.copytree(UPGRADE_FROM / STEP_8_12 / name, copy)
+    return copy
+
+
+def test_8_13_adds_admin_run_logs_notebook(
+        tmp_path: Path, monkeypatch: pytest.MonkeyPatch, pinned: None) -> None:
+    copy = _copy_of_8_12(tmp_path)
+    assert not (copy / RUN_LOGS_NOTEBOOK).exists()
+    _upgraded(copy, monkeypatch)
+    assert (notebooks.read_cells(copy / RUN_LOGS_NOTEBOOK)
+            == project.admin_notebook_cells("run_logs"))
+
+
+def test_8_13_leaves_a_run_logs_notebook_you_made(
+        tmp_path: Path, monkeypatch: pytest.MonkeyPatch, pinned: None) -> None:
+    copy = _copy_of_8_12(tmp_path)
+    notebooks.write_notebook(copy / RUN_LOGS_NOTEBOOK, [("code", "# my own")])
+    _upgraded(copy, monkeypatch)
+    assert notebooks.read_cells(copy / RUN_LOGS_NOTEBOOK) == [("code", "# my own")]
+
+
+def test_8_13_writes_the_scheduled_run_template_as_8_12_wrote_it_again(
+        tmp_path: Path, monkeypatch: pytest.MonkeyPatch, pinned: None) -> None:
+    templates = toolbox_module("project_templates").TEMPLATES
+    copy = _copy_of_8_12(tmp_path)
+    _upgraded(copy, monkeypatch)
+    assert ((copy / SCHEDULED_RUN_TEMPLATE).read_text(encoding="utf-8")
+            == templates["scheduled_run"])
+
+
+def test_8_13_marks_a_scheduled_run_template_you_changed(
+        tmp_path: Path, monkeypatch: pytest.MonkeyPatch, pinned: None) -> None:
+    copy = _copy_of_8_12(tmp_path)
+    path = copy / SCHEDULED_RUN_TEMPLATE
+    path.write_text(path.read_text(encoding="utf-8") + "# mine\n", encoding="utf-8")
+    _upgraded(copy, monkeypatch)
+    text = path.read_text(encoding="utf-8")
+    assert text.startswith(f"# UPGRADE {STEP_8_13}: ")
+    assert text.endswith("# mine\n")
+    assert SCHEDULED_RUN_TEMPLATE.as_posix() in _checklist(copy, STEP_8_13)
+
+
+def test_8_13_writes_scheduled_runs_text_again_keeping_its_code_cells(
+        tmp_path: Path, monkeypatch: pytest.MonkeyPatch, pinned: None) -> None:
+    # Its first cell names a run's project.build_run(...) call in place of its Build cell.
+    copy = _copy_of_8_12(tmp_path)
+    path = copy / SCHEDULED_RUNS_NOTEBOOK
+    before = _code_cells(path)
+    _upgraded(copy, monkeypatch)
+    [(kind, text), *_] = notebooks.read_cells(path)
+    assert kind == "markdown"
+    assert "as its project.build_run(...) call does, as of today" in text
+    assert "Build cell" not in text
+    assert _code_cells(path) == before
+
+
+def test_8_13_leaves_every_scheduled_run_file_as_it_was(
+        tmp_path: Path, monkeypatch: pytest.MonkeyPatch, pinned: None) -> None:
+    # A Scheduled run made before 8.13 keeps its Build and Run cells, and its Hive's header:
+    # the loop is in new ones (map Notes).
+    copy = _copy_of_8_12(tmp_path, "intermediate")
+    runs = copy / "scheduled_runs"
+    before = {path.relative_to(runs): path.read_bytes()
+              for path in sorted(runs.rglob("*")) if path.is_file()}
+    _upgraded(copy, monkeypatch)
+    after = {path.relative_to(runs): path.read_bytes()
+             for path in sorted(runs.rglob("*")) if path.is_file()}
+    assert after == before
+    assert (copy / "admin" / f"upgrade_{STEP_8_13}.md").is_file()
+
+
+def test_8_13_marks_overwrite_true_in_the_convert_notebook_with_the_overwrite_to_use(
+        tmp_path: Path, monkeypatch: pytest.MonkeyPatch, pinned: None) -> None:
+    # 8.13 refuses overwrite=True (ticket 03): its line kept, marked with what to write.
+    copy = _copy_of_8_12(tmp_path)
+    path = copy / CONVERT_NOTEBOOK
+    cells = notebooks.read_cells(path)
+    [names_cell] = [number for number, (kind, text) in enumerate(cells, 1)
+                    if kind == "code" and "\nOVERWRITE = {}" in text]
+    _, text = cells[names_cell - 1]
+    given = re.sub(r"(?m)^OVERWRITE = \{\}.*$", "OVERWRITE = True", text)
+    notebooks.write_cell_text(path, names_cell, given)
+    _upgraded(copy, monkeypatch)
+    _, marked = notebooks.read_cells(path)[names_cell - 1]
+    lines = marked.split("\n")
+    overwrite_line = lines.index("OVERWRITE = True")
+    assert lines[overwrite_line - 1].startswith(f"# UPGRADE {STEP_8_13}: ")
+    assert OVERWRITE_TO_USE in lines[overwrite_line - 1]
+    assert [line for line in lines if "UPGRADE" not in line] == given.split("\n")
+    assert (f"{CONVERT_NOTEBOOK.as_posix()}, cell {names_cell}, line {overwrite_line}: "
+            in _checklist(copy, STEP_8_13))
+    assert OVERWRITE_TO_USE in _checklist(copy, STEP_8_13)
+
+
+def test_8_13_leaves_a_convert_notebook_with_no_overwrite_true_unmarked(
+        tmp_path: Path, monkeypatch: pytest.MonkeyPatch, pinned: None) -> None:
+    copy = _copy_of_8_12(tmp_path)
+    path = copy / CONVERT_NOTEBOOK
+    before = path.read_bytes()
+    _upgraded(copy, monkeypatch)
+    assert path.read_bytes() == before
+    assert CONVERT_NOTEBOOK.as_posix() not in _checklist(copy, STEP_8_13)

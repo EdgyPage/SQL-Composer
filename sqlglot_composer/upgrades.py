@@ -3072,8 +3072,89 @@ def _archive_fresh_copies(upgrade: Upgrade, why: str, *, finished_only: bool = F
         _take_out(upgrade, fresh, why)
 
 
+# The Scheduled run Template as 8.10 to 8.12 wrote it, by its hash, which 8.13 writes again
+# with the Days and Loop cells in place of the Build cell.
+TEMPLATES_BEFORE_8_13 = {
+    "scheduled_run": "a19d68d6c9469d2ef0cb9fada13964b1b4a55f0c4271e237b09fb4a3ea7eb4ca",
+}
+TEMPLATE_MARK_8_13 = ("8.13's Scheduled runs loop over their Run days: in place of this "
+                      "Template's Build and Run cells, copy in the Days and Loop cells, and "
+                      "the text above them, from 8.13's scheduled_run Template, which "
+                      "project.start() writes in an empty folder's admin/templates/")
+# The OVERWRITE that writes over every file, as overwrite=True did before 8.13.
+OVERWRITE_FOR_TRUE = '{"all_files": "overwrite"}'
+OVERWRITE_TRUE_8_13 = ("8.13 refuses overwrite=True, which OVERWRITE = True gives: write "
+                       f"OVERWRITE = {OVERWRITE_FOR_TRUE} in its place, or "
+                       f"overwrite={OVERWRITE_FOR_TRUE} "
+                       "in a call, which writes over every file as True did")
+
+
+def to_8_13(upgrade: Upgrade) -> None:
+    """8.12 to 8.13: a Scheduled run loops over its Run days, keeping a Run log, and
+    admin/run_logs.ipynb collates every Run log into one. The notebook is added, unless you made
+    one; the Scheduled run Template is written again where it is still as 8.12 wrote it, and
+    marked where you changed it; and admin/scheduled_runs.ipynb's text cell is 8.13's, its code
+    cells kept. A Scheduled run made before 8.13 keeps every file as it is, its Build and Run
+    cells too: your scheduler runs them as they are, and how-to 31 shows how to add the loop.
+    Each line of yours giving overwrite=True, which 8.13 refuses, is marked with the OVERWRITE
+    to give in its place. Last, the Lineage state is recorded as the Upgrade's. It needs no
+    connection and sends nothing."""
+    upgrade.add_what_start_makes()
+    _write_templates_again(upgrade, TEMPLATES_BEFORE_8_13, TEMPLATE_MARK_8_13)
+    _write_admin_notebook_text(upgrade, "admin/scheduled_runs.ipynb",
+                               "its text names a run's project.build_run(...) call where it "
+                               "named the Build cell")
+    _mark_overwrite_true(upgrade)
+    _record_the_lineage_state(upgrade)
+
+
+def _mark_overwrite_true(upgrade: Upgrade) -> None:
+    """Mark each line of each .py file or notebook code cell of yours outside scheduled_runs/
+    that gives overwrite=True."""
+    for path in _searched_files(upgrade.root):
+        relative = path.relative_to(upgrade.root).as_posix()
+        if relative.startswith("scheduled_runs/"):
+            continue
+        for cell, kind, text in _texts_of(path):
+            if kind != "code":
+                continue
+            # Bottom up, so each mark leaves the lines above it where they were.
+            for line in reversed(_lines_giving_overwrite_true(text)):
+                upgrade.mark(relative, line, OVERWRITE_TRUE_8_13, cell=cell)
+
+
+def _lines_giving_overwrite_true(text: str) -> list[int]:
+    """Each line of code, counted from 1, that assigns True to a name OVERWRITE, such as
+    OVERWRITE = True, or passes overwrite=True; none in code Python can't read."""
+    try:
+        tree = ast.parse(_without_magics(text))
+    except SyntaxError:
+        return []
+    lines = {node.lineno for node in ast.walk(tree)
+             if _sets_overwrite_true(node) or _passes_overwrite_true(node)}
+    return sorted(lines)
+
+
+def _sets_overwrite_true(node: ast.AST) -> bool:
+    """Whether a node is an assignment of True with a name OVERWRITE among its targets."""
+    return (isinstance(node, ast.Assign) and _is_true(node.value)
+            and any(isinstance(target, ast.Name) and target.id == "OVERWRITE"
+                    for target in node.targets))
+
+
+def _passes_overwrite_true(node: ast.AST) -> bool:
+    """Whether a node is the keyword argument overwrite=True."""
+    return isinstance(node, ast.keyword) and node.arg == "overwrite" and _is_true(node.value)
+
+
+def _is_true(value: ast.expr) -> bool:
+    """Whether an expression is the constant True."""
+    return isinstance(value, ast.Constant) and value.value is True
+
+
 STEPS: dict[str, Callable[[Upgrade], None]] = {"7.2": to_7_2, "8.0": to_8_0, "8.1": to_8_1,
                                                "8.2": to_8_2, "8.3": to_8_3, "8.4": to_8_4,
                                                "8.5": to_8_5, "8.6": to_8_6, "8.7": to_8_7,
                                                "8.8": to_8_8, "8.9": to_8_9, "8.10": to_8_10,
-                                               "8.11": to_8_11, "8.12": to_8_12}
+                                               "8.11": to_8_11, "8.12": to_8_12,
+                                               "8.13": to_8_13}

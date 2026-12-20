@@ -2165,11 +2165,14 @@ Goal: the new Toolbox copied in, and your Project carried to its version.
    - If your Project was at 8.12, the 8.13 Upgrade carries it to 8.13. It adds
      `admin/run_logs.ipynb`, which collates each Scheduled run's Run log into
      `admin/run_log.csv`, and writes the scheduled_run Template again, so a Scheduled run you
-     make from now on has a Days cell and a Loop cell. Each Scheduled run you made before
-     stays as it is and runs as before: how-to 31 shows how to add the loop to one by hand.
-     Apart from Scheduled runs, it marks a convert notebook that still gives convert's
-     `overwrite=` the value True, which convert refuses as 8.12 said, with the `OVERWRITE`
-     line to use in its place. It sends nothing.
+     make from now on has a Days cell and a Loop cell; if you changed that Template, it marks
+     it instead, for you to copy in the new cells. It writes the text of
+     `admin/scheduled_runs.ipynb` again, keeping its code cells. Each Scheduled run you made
+     before stays as it is and runs as before: how-to 31 shows how to add the loop to one by
+     hand. Apart from Scheduled runs, it marks each line of yours, such as in the convert
+     notebook, that still gives convert's `overwrite=` the value True, which convert refuses
+     as 8.12 said, with the `OVERWRITE` line to use in its place. It sends nothing, and
+     records the Lineage state.
    - If a mark in `admin/databases.py` asks for your Dev and Prod Databases' settings, fill in
      each `"database"` and `"location_root"` in place of its `<...>`, such as
      `<DEV_DATABASE>`. Filling them in renames and moves nothing: each Saved table you made

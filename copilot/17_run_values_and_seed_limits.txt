@@ -1,4 +1,4 @@
-# Copilot file 17: Run values, answers for every table, and seed limits (sqlglot Composer 8.12)
+# Copilot file 17: Run values, answers for every table, and seed limits (sqlglot Composer 8.13)
 
 **Find the request in Patterns, copy the cells it names with the user's names, then tick
 the Self-check.**

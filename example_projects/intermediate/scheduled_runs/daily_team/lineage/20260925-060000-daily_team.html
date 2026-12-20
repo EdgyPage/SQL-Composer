@@ -118,7 +118,7 @@ GROUP BY
    └─ ops.job_events.event_type  (string)</pre><p>Rows that count:</p><ul><li>WHERE in events_per_job: <code>between(job_events.dt, run_value(run_day, ...), run_value(run_day, ...))</code>, which is <code>job_events.dt BETWEEN &#x27;2026-09-25&#x27; AND &#x27;2026-09-25&#x27;</code> (reads ops.job_events.dt, scheduled run daily_team.run_day())</li></ul><p>One value for each different <code>job_owners.team</code>.</p></div><h3>Copied columns</h3><ul><li><code>team</code> comes from ops.job_owners.team</li></ul><h3>Keys</h3><p>The columns that tell each step&#x27;s rows apart, as the Toolbox works them out. A column in one is marked &quot;in the Key&quot; on its box in the drawing.</p><ul><li>derived(&#x27;events_per_job&#x27;, ...): Key (job_id, dt), since GROUP_BY makes one row for each job_id, dt.</li><li>team_day: Key (team), since GROUP_BY makes one row for each team.</li></ul></div>
 </aside>
 </main>
-<footer>Made by project.export_run_lineage(&quot;daily_team&quot;) on 2026-09-25 06:00, from your scripts at commit nogit, with sqlglot Composer 8.12.</footer>
+<footer>Made by project.export_run_lineage(&quot;daily_team&quot;) on 2026-09-25 06:00, from your scripts at commit nogit, with sqlglot Composer 8.13.</footer>
 <script>
 // The drawing's script, shared by every page that draws boxes and arrows: it makes the
 // picture zoom, pan and light up a path. It is plain JavaScript that any browser runs, with

@@ -14,12 +14,15 @@ rest, and each run's Run log says which did.
 - **Copy in 8.13's `sqlglot_composer` folder**, as the README's Update says, **restart your
   notebook's kernel**, then **run `project.upgrade()`**, step 1's cell of
   `admin/workflows/upgrade/upgrade.ipynb`, and read `admin/upgrade_8.13.md`.
-- **What the Upgrade does, from 8.12**, with nothing for you to change by hand: it adds
-  `admin/run_logs.ipynb` and writes the scheduled_run Template again, so a Scheduled run you
-  make from now on has the Days and Loop cells. Each Scheduled run you made before stays as it
-  is, and runs as before: how-to 31, "Schedule a run", shows how to add the loop to one by
-  hand. A convert notebook still passing `overwrite=True` is marked with the `OVERWRITE` line
-  to use in its place. It sends nothing.
+- **What the Upgrade does, from 8.12**: it adds `admin/run_logs.ipynb` and writes the
+  scheduled_run Template again, so a Scheduled run you make from now on has the Days and Loop
+  cells; if you changed that Template, it marks it, `# UPGRADE 8.13:`, for you to copy in the
+  new cells by hand. It writes the text of `admin/scheduled_runs.ipynb` again, keeping its
+  code cells. Each Scheduled run you made before stays as it is, and runs as before: how-to
+  31, "Schedule a run", shows how to add the loop to one by hand. Each line of yours still
+  passing `overwrite=True`, or setting `OVERWRITE = True`, such as in the convert notebook, is
+  marked with the `OVERWRITE` line to use in its place, a change for you to make. It sends
+  nothing, and records the Lineage state.
 - **`project.convert(..., overwrite=True)` is refused**, as 8.12 said: leave `overwrite=` out
   and answer each file in `OVERWRITE`. The refusal gives the `OVERWRITE = {...}` to paste.
 - **Copy in the new Copilot files**, the `copilot/` folder, so Copilot writes the Days and Loop
