@@ -94,11 +94,8 @@ on), ready to break into build tickets on a build map of its own.
 
 ## Not yet specified
 
-- How the Copilot files and the builder stay in step (Q4's no drift): one source both are
-  written from, or a test that holds them together; it waits on the builder's design (02, 05).
-- Whether the builder also reads someone else's Hive, or convert stays its own door into
-  `onboarding/` (07 kept convert as one action).
-- The order 9 is built in, and which parts, if any, ship as 8.13 first.
+- Nothing yet: the last fog became The builder and the Copilot files in step, The builder
+  and someone else's Hive, and The build order (2026-12-19).
 
 ## Out of scope
 
