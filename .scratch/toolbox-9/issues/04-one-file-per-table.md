@@ -1,7 +1,7 @@
 # One file per table?
 
 Type: grilling
-Status: open
+Status: claimed
 Blocked by: 01
 
 ## Question
