@@ -70,9 +70,10 @@ Built by the phased build (`.claude/workflows/phased-build.js`), on dev. 9's bra
 - [02 The loop section and the Run log](issues/02-the-loop-and-the-run-log.md)
 - [03 overwrite=True dropped](issues/03-overwrite-true-dropped.md)
 - [04 The docs](issues/04-the-docs.md)
-- [05 8.13: the Upgrade step and the raise](issues/05-eight-point-thirteen.md)
+- [05 An in-use 8.10 Project, as a fixture](issues/05-an-in-use-project.md)
+- [06 8.13: the Upgrade step and the raise](issues/06-eight-point-thirteen.md)
 
-01 and 03 run side by side; 02 waits on 01; 04 on 02 and 03; 05 on all.
+01, 03 and 05 run side by side; 02 waits on 01; 04 on 02 and 03; 06 on all.
 
 ### Who owns which file
 
@@ -82,7 +83,8 @@ Built by the phased build (`.claude/workflows/phased-build.js`), on dev. 9's bra
 | `sqlglot_composer/scheduled_runs.py`, `project.py`'s `new_scheduled_run`, `project_templates.py`, a new `admin/run_logs.ipynb` | 02 |
 | `project.py`'s convert, `converting.py` (overwrite) | 03 |
 | `worked_examples/how_to/`, README, `CHANGES.md`, `CONTEXT.md`, `docs/adr/0017-*`, `tools/copilot_sources/18_*`, `worked_examples/`, `example_projects/` | 04 |
-| `sqlglot_composer/version.txt`, `upgrades.py`, `tests/upgrade_from/8.12/` | 05 |
+| `tools/in_use_project.py`, `tests/in_use/` | 05 |
+| `sqlglot_composer/version.txt`, `upgrades.py`, `tests/upgrade_from/8.12/` | 06 |
 
 `project.py` is shared by 02 and 03, each a different function; 03 merges after 02 if both
 touch its imports.

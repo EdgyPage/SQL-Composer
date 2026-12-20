@@ -2,7 +2,7 @@
 
 Type: task
 Status: open
-Blocked by: 01, 02, 03, 04
+Blocked by: 01, 02, 03, 04, 05
 Size: S
 
 ## Question
@@ -16,7 +16,7 @@ every raise ships.
   `scheduled_runs/<name>/` as it is (map Notes); a convert notebook passing `overwrite=True`
   marked with the `OVERWRITE` line to use.
 - The Example projects frozen at 8.12 in `tests/upgrade_from/8.12/`, without their Lineage
-  pages; `tests/test_upgrades.py` passes, and Upgrades from 8.10, 8.11 and 8.12 to 8.13 do.
+  pages; `tests/test_upgrades.py` passes, and Upgrades from 8.10, 8.11 and 8.12 to 8.13 do, and from the in-use Project (05) with its three acceptance tests.
 - `sqlglot_composer/version.txt` reads 8.13; how-to 28 and the README upgrade to 8.13; the
   generated files written again.
 

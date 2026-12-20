@@ -276,7 +276,10 @@ rewrites the shell around it with fewer parts.
      itself is checked by generating it and reading its embedded step list, and by the offline
      policy.
   4. **The Upgrade on frozen Projects**: `to_9` from the Example projects frozen at 8.10 and
-     8.13, every Scheduled run file kept at its path (prior art: `tests/test_upgrades.py`).
+     8.13, and from the in-use 8.10 Project (`tests/in_use/8.10/`), every Scheduled run file
+     kept at its path (prior art: `tests/test_upgrades.py`). Its acceptance tests: every
+     table's Hive the same byte for byte; every Scheduled run the same rows; every file in 9's
+     layout or in `admin/removed/`.
 - **The engine's tests move with it**, unchanged; a change to one is a sign the move changed
   behaviour.
 - The offline trap, the code audit and the local paths check run over the new layout and the

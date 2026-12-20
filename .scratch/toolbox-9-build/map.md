@@ -30,6 +30,15 @@ the branch `toolbox-9` (ticket 01), never on dev until ticket 13.
   unchanged in 9: a rule of the build (planning 08 Q2).
 - No Upgrade step moves, renames or takes out a file in `scheduled_runs/<name>/`.
 - The raise to 9 is the user's word, asked in ticket 10 before `version.txt` changes.
+- **"Converts nicely"** (the user, 2026-12-19, "all else as you said"): `to_9`'s acceptance
+  tests, on the frozen Example projects and on the in-use 8.10 Project
+  (`tests/in_use/8.10/`, built by 8.13's ticket 05, shaped like the user's: a handful of
+  Scheduled runs, dozens of Tables and references): every table's Hive the same byte for byte
+  before and after; every Scheduled run, run as a scheduler runs it on the Example database,
+  the same rows; every file the Project held in 9's layout or in `admin/removed/`.
+- **Tickets as they fit**, not to a count (the user: "I don't necessarily want to hit a ticket
+  [quota], but I want to hammer out any grilling before the build waves start"): the map is
+  recut after the last grilling, each ticket one builder's work.
 - The seams the spec's Testing Decisions name: a Project on disk; a Scheduled run run as a
   scheduler runs it; the builder through the conversion; the Upgrade on frozen Projects.
 
