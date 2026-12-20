@@ -70,6 +70,10 @@ on), ready to break into build tickets on a build map of its own.
   run Python or an SQL engine; cheapest and least drift is a recipe the Toolbox writes as Hive,
   best a Formula workbook through the existing Excel conversion, one reader for the builder
   and Copilot.
+- [One file per table?](issues/04-one-file-per-table.md): yes, one `.py` per table (its
+  `Table(...)`, Decisions and logic) in a folder per Database, `tables/<db>/<table>.py`, the
+  `.hql` beside it; one shared workbench notebook; no `exec` (ADR 0010 superseded), no
+  generated per-Database files.
 - [The catch-up loop as the default Scheduled run](issues/06-the-catch-up-loop.md): a visible
   loop section of each Scheduled run, from a start the user picks (such as the earliest
   Partition) to an end, each pass as of its Run day; helpers in the Toolbox; a failed day
