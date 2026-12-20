@@ -28,3 +28,5 @@ Planning 02, 05, 09; spec stories 28 to 39, 41, 42; the spec, `.scratch/toolbox-
 - tests
 
 ## Comments
+- Coordinator, 2026-12-20: `tools/toolbox_registry.py` takes the generator's line here and
+  06's beside it; the coordinator merges the two.

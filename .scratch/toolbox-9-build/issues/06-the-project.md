@@ -25,3 +25,8 @@ B1, B8; planning 07 Q7; the spec, `.scratch/toolbox-9-build/spec.md`.
 - tests
 
 ## Comments
+- Coordinator, 2026-12-20: 04's reader stop 2 (what `WRITE` means, and whether a constant
+  such as `DAY` is a Decision line) is this ticket's: a Decision line is one of B1's named
+  `UPPER_CASE` lines the Project rewrites; say so where the Project reads them.
+- `tools/toolbox_registry.py` takes the new module's line here too; 20 adds its own: the
+  coordinator merges the two.
