@@ -74,6 +74,10 @@ on), ready to break into build tickets on a build map of its own.
   `Table(...)`, Decisions and logic) in a folder per Database, `tables/<db>/<table>.py`, the
   `.hql` beside it; one shared workbench notebook; no `exec` (ADR 0010 superseded), no
   generated per-Database files.
+- [The Workflows compressed](issues/07-the-workflows-compressed.md): no Workflow notebooks,
+  each Workflow one action answered in the table's file; `Table`, `SavedTable(Table)` and
+  `Project` objects; the one-time machinery in `onboarding/` with its own notebook beside the
+  daily workbench; one Toolbox folder with subfolders, its import check walking them.
 - [The catch-up loop as the default Scheduled run](issues/06-the-catch-up-loop.md): a visible
   loop section of each Scheduled run, from a start the user picks (such as the earliest
   Partition) to an end, each pass as of its Run day; helpers in the Toolbox; a failed day
@@ -86,8 +90,8 @@ on), ready to break into build tickets on a build map of its own.
 
 - How the Copilot files and the builder stay in step (Q4's no drift): one source both are
   written from, or a test that holds them together; it waits on the builder's design (02, 05).
-- What convert becomes once the builder exists: whether someone else's Hive still goes
-  through a Conversion, or the builder reads it too.
+- Whether the builder also reads someone else's Hive, or convert stays its own door into
+  `onboarding/` (07 kept convert as one action).
 - The order 9 is built in, and which parts, if any, ship as 8.13 first.
 
 ## Out of scope
