@@ -1,7 +1,7 @@
 # The builder and someone else's Hive
 
 Type: grilling
-Status: open
+Status: claimed
 Blocked by: 05, 07
 
 ## Question
