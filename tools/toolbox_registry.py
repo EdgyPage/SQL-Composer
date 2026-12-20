@@ -115,12 +115,14 @@ def may_import(file_name: str) -> frozenset[str]:
 
 
 def imports_outside(folder: Path) -> list[str]:
-    """Each import in the Toolbox's folder and its core/ that `may_import` refuses, as
-    "<file> imports <name>", such as "core/clauses.py imports sqlglot", and each import of its
-    own folder in the workbook reader, which is loaded alone, as
+    """Each import in the Toolbox's folder and every subfolder of it that `may_import`
+    refuses, as "<file> imports <name>", such as "core/clauses.py imports sqlglot", and each
+    import of its own folder in the workbook reader, which is loaded alone, as
     "workbook_reader.py imports .<name>"."""
     found = []
-    for path in sorted(folder.glob("*.py")) + sorted((folder / CORE).glob("*.py")):
+    for path in sorted(folder.rglob("*.py")):
+        if "__pycache__" in path.parts:
+            continue
         named = path.relative_to(folder).as_posix()
         allowed = sys.stdlib_module_names | may_import(path.name) | {"__future__"}
         found += [f"{named} imports {name}" for name in _imported(path)

@@ -1,6 +1,6 @@
 # A Table notebook's logic is loaded from its logic cell
 
-Status: accepted
+Status: superseded by ADR 0018 (Toolbox 9: one file per table, imported)
 
 In a Project, each Saved table the user builds has a Table notebook, and the Statements that
 create and write it are defined in one of its cells, the logic cell, whose first line is
