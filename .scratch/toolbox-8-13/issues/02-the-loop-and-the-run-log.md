@@ -52,5 +52,11 @@ Map Q1, Q4, Q5.
 - `sqlglot_composer/project.py`: `new_scheduled_run`'s template, `collate_run_logs`, `start()`.
 - `sqlglot_composer/project_templates.py`: the Scheduled run template, and `run_logs.ipynb`'s.
 - `tests/test_scheduled_runs.py`, `tests/test_run_logs.py`: new tests.
+- `sqlglot_composer/public.py` and `tests/repo/test_toolbox_checks.py` (`PUBLIC_NAMES`,
+  `PROJECT_NAMES`), and the README's name count in `docs/clean-branch-readme.md`, for any new
+  public name.
+- Any existing test that pins the Scheduled run template's or `project.start()`'s text or
+  files (such as the Example projects' and the how-to's generated copies), and the generated
+  files their generators write again (`example_projects/`, `docs/main/`).
 
 ## Comments
