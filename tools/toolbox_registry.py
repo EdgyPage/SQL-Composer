@@ -55,7 +55,8 @@ CORE_FILES = ("__init__.py", "calculations.py", "clauses.py", "conditions.py", "
               "tables.py", "trees.py", "windows.py", "writing.py")
 # The .py files at the folder's top. tables_9.py, a table's file in 9 (toolbox-9-build ticket
 # 04; ADR 0018), imports what every shell file may, and its working name goes in ticket 28.
-PYTHON_FILES = ("__init__.py", "admin.py", "checks.py", "comparisons.py", "converting.py",
+PYTHON_FILES = ("__init__.py", "admin.py", "builder_page.py", "checks.py", "comparisons.py",
+                "converting.py",
                 "decisions.py", "effective_logic.py", "hive_executor.py", "html_page.py",
                 "lineage.py", "lineage_difference.py", "lineage_state.py", "notebooks.py",
                 "pivot_filters.py", "project.py", "project_files.py", "project_lineage.py",
