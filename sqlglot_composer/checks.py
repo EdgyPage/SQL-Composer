@@ -130,6 +130,11 @@ def check_folder(here: str, product: str, version_file: VersionFile, importing: 
     missing = [name for name in files if name not in present]
     if missing:
         _stop_for_missing_files(missing, on_disk, product, version_file.version, importing)
+    without_init = [folder for folder in _subfolders_in(present)
+                    if f"{folder}/__init__.py" not in present]
+    if without_init:
+        _stop_for_subfolders_without_init(without_init, on_disk, product, version_file.version,
+                                          importing)
     changed = []
     for name, listed in version_file.hashes.items():
         with open(os.path.join(here, *name.split("/")), "rb") as file:
@@ -140,16 +145,26 @@ def check_folder(here: str, product: str, version_file: VersionFile, importing: 
 
 
 def _file_paths_in(here: str) -> list[str]:
-    """Each file in the folder, by its path in it, such as "public.py" or "core/writing.py":
-    its own files, and those of each subfolder, the engine's core/ among them."""
+    """Each file in the folder, by its posix path in it, such as "public.py" or
+    "schedule/days.py": its own files, and those of every subfolder, however deep."""
     paths = []
     for name in _entries_in(here):
         inner = os.path.join(here, name)
         if os.path.isdir(inner):
-            paths += [f"{name}/{file}" for file in _entries_in(inner)]
+            paths += [f"{name}/{path}" for path in _file_paths_in(inner)]
         else:
             paths.append(name)
     return sorted(paths)
+
+
+def _subfolders_in(paths: list[str]) -> list[str]:
+    """Each subfolder that holds one of `paths`, by its posix path, such as "schedule" and
+    "schedule/inner"."""
+    folders = set()
+    for path in paths:
+        parts = path.split("/")[:-1]
+        folders.update("/".join(parts[:end]) for end in range(1, len(parts) + 1))
+    return sorted(folders)
 
 
 def _entries_in(folder: str) -> list[str]:
@@ -183,6 +198,20 @@ def _stop_for_missing_files(missing: list[str], on_disk: str, product: str, numb
         f"from the {on_disk} folder.",
         why=f"Every file of {product} {number} is needed: a missing .py file would make a "
         "part of it fail later, far from the cause.",
+        fix=f"Delete the {on_disk} folder, then copy the whole folder in again from "
+        f"the {number} download.",
+        folder=importing,
+    )
+
+
+def _stop_for_subfolders_without_init(folders: list[str], on_disk: str, product: str,
+                                      number: str, importing: str) -> NoReturn:
+    """Stop for subfolders of the folder, named `on_disk`, that have no __init__.py."""
+    _stop(
+        what=f"{', '.join(f'{folder}/' for folder in folders)} in the {on_disk} folder "
+        f"{singular_or_plural(len(folders), 'has', 'have')} no __init__.py.",
+        why=f"Every subfolder of {product} {number} holds an __init__.py, which lets Python "
+        "import the files in it as part of the Toolbox.",
         fix=f"Delete the {on_disk} folder, then copy the whole folder in again from "
         f"the {number} download.",
         folder=importing,
