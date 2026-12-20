@@ -757,18 +757,18 @@ def overwrite_block(conflicts: dict[str, str]) -> str:
     return "\n".join(["OVERWRITE = {", *lines, "}"])
 
 
-def warn_overwrite_true(call: str) -> None:
-    """Warn that convert's overwrite=True, which 8.12 keeps for one version as
-    {"all_files": "overwrite"}, goes in 8.13, naming the new way (map Q23)."""
-    message = four_part_message(
-        what=f"{call} was given overwrite=True, which Toolbox 8.13 takes away.",
-        why='Since 8.12 you answer each file convert would write over, "overwrite" or "keep": '
-        'overwrite=True writes over every one, as overwrite={"all_files": "overwrite"} does.',
-        fix='Give overwrite={"all_files": "overwrite"}, or leave overwrite= out: convert then '
-        "stops before writing over anything, and lists each file with its answer to paste.",
-        opt_out="none - it shows each time overwrite=True is given.",
-    )
-    warn_at_callers_line(message, UserWarning)
+def refuse_overwrite_true(call: str) -> NoReturn:
+    """Refuse convert's overwrite=True, which 8.12 kept for one version as
+    {"all_files": "overwrite"} and 8.13 takes away (map Q7), its fix the OVERWRITE = {...} to
+    paste."""
+    refuse(what=f"{call} was given overwrite=True, which convert no longer takes.",
+           why='You answer each file convert would write over, "overwrite" or "keep", by its '
+           'path in the Project, so overwrite= is a dict; its key "all_files" answers every '
+           "file no path names.",
+           fix='Paste OVERWRITE = {"all_files": "overwrite"} into the convert notebook\'s '
+           "names cell to write over every file. In your own code, give "
+           'overwrite={"all_files": "overwrite"} instead.',
+           error=TypeError)
 
 
 def stop_before_overwriting(call: str, conflicts: dict[str, str]) -> NoReturn:

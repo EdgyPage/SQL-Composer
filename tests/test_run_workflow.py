@@ -9,6 +9,7 @@ each write gives it. These hold what it says where it stops, and the many it run
 from __future__ import annotations
 
 import sys
+import warnings
 from collections.abc import Iterator
 from pathlib import Path
 
@@ -539,3 +540,36 @@ def test_new_table_from_a_query_refuses_a_table_it_made_already(started: Path) -
     project.new_table(f"{DEV}.failed_jobs", queries={"failed_jobs": QUERY})
     with pytest.raises(FileExistsError, match="has a Table folder already"):
         project.new_table(f"{DEV}.failed_jobs", queries={"failed_jobs": QUERY})
+
+
+# --- overwrite=True dropped (Toolbox 8.13, ticket 03) ----------------------------------------
+# 8.12 kept convert's overwrite=True for one version, as {"all_files": "overwrite"} with a
+# warning; 8.13 refuses it, its fix the OVERWRITE = {...} to paste, and warns no more.
+PASTE_THIS = 'OVERWRITE = {"all_files": "overwrite"}'
+
+
+def test_convert_given_overwrite_true_is_refused_with_the_overwrite_to_paste(
+        started: Path) -> None:
+    (started / "spare.hql").write_text(QUERY + ";\n", encoding="utf-8")
+    before = tree_state(started)
+    with warnings.catch_warnings():
+        warnings.simplefilter("error")
+        with pytest.raises(TypeError) as refused:
+            project.convert("spare", files=["spare.hql"], query=example_database.query,
+                            database="ops", overwrite=True)
+    said = " ".join(str(refused.value).split())
+    assert "overwrite=True" in said
+    assert PASTE_THIS in said
+    assert tree_state(started) == before
+
+
+def test_overwrite_true_in_the_convert_notebooks_names_cell_stops_step_1(started: Path) -> None:
+    typed(started, "convert", "NAME = ''", "spare")
+    typed(started, "convert", "HIVE = None", QUERY)
+    typed(started, "convert", "OVERWRITE = {}", True)
+    with warnings.catch_warnings():
+        warnings.simplefilter("error")
+        stopped = run("convert")
+    assert "convert, spare: 1. Convert the scripts" in stopped
+    assert PASTE_THIS in " ".join(stopped.split())
+    assert not (started / "tables" / f"{DEV}__spare").exists()

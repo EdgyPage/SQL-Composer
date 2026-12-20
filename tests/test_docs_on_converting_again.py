@@ -108,3 +108,29 @@ def test_changes_opens_with_8_12_naming_each_change() -> None:
     assert "OVERWRITE" in section
     assert '"columns"' in section
     assert "Convertible Hive" in section
+
+
+# --- overwrite=True dropped (Toolbox 8.13, ticket 03) ----------------------------------------
+# No Copilot file, Example project, page in main's docs or convert's own docstring names
+# overwrite=True, which 8.13 refuses.
+SAYS_OVERWRITE_TRUE = re.compile(r"overwrite=True")
+READ_FOR_OVERWRITE_TRUE = [
+    *sorted(path for folder in (ROOT / "copilot", ROOT / "tools" / "copilot_sources")
+            for path in folder.rglob("*") if path.suffix in {".txt", ".md", ".py"}),
+    *sorted(path for path in (ROOT / "example_projects").rglob("*")
+            if path.suffix in {".py", ".ipynb", ".md", ".hql", ".sql"}),
+    *sorted((ROOT / "docs" / "main").glob("*.html")),
+]
+
+
+@pytest.mark.parametrize("path", READ_FOR_OVERWRITE_TRUE,
+                         ids=lambda path: path.relative_to(ROOT).as_posix())
+def test_no_copilot_file_example_project_or_page_names_overwrite_true(path: Path) -> None:
+    found = SAYS_OVERWRITE_TRUE.findall(path.read_text(encoding="utf-8"))
+    assert not found, f"{path.relative_to(ROOT).as_posix()} still names overwrite=True"
+
+
+def test_converts_docstring_names_no_overwrite_true() -> None:
+    from sqlglot_composer import project
+
+    assert "overwrite=True" not in (project.convert.__doc__ or "")
