@@ -45,6 +45,13 @@ outside them, each noted in one line under the ticket's `## Comments`:
   `.venv/Scripts/python tools/copilot_files.py` and then `tools/merge_copilot_files.py`, never
   by hand;
 - the ticket's own line in `CHANGES.md`, under the version its map builds.
+- `example_projects/`, written again by `tools/example_project.py`, never by hand;
+- a new public name's lines: `sqlglot_composer/public.py`'s `__all__` (by its file),
+  `PUBLIC_NAMES` or `PROJECT_NAMES` in `tests/repo/test_toolbox_checks.py`, and the name count
+  in `docs/clean-branch-readme.md`;
+- a test outside the ticket whose only failure is that it pins a file's path, an import line,
+  a count or a module name the ticket changed: the pin is changed to match, and nothing else
+  in that test.
 
 Anything else outside Files you leave undone, and list it in your reply's `outsideFiles`: the
 Workflow brings it to the maintainer. A fixer left with a failure that only such an edit would
