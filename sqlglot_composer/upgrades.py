@@ -2989,6 +2989,13 @@ FRESH_COPY_ARCHIVED_8_12 = ("a fresh copy a batch kept before 8.12, which nothin
                             "since 8.12, convert stops before it writes over a file and asks "
                             "you in OVERWRITE")
 
+# The mark 8.12 leaves on a line of yours that sets json.dumps, as the workaround for a write
+# that stopped with "Object of type date is not JSON serializable" did (ticket 08).
+JSON_DUMPS_PATCH_8_12 = ("take out this json.dumps patch and the lines that set it up; where "
+                         "it wrapped built.run, keep just results = built.run(query, execute). "
+                         "8.12 no longer stops with \"Object of type date is not JSON "
+                         "serializable\", and the patch does no harm until you take it out")
+
 
 def to_8_12(upgrade: Upgrade) -> None:
     """8.11 to 8.12: convert stops before it writes over a file, asking file by file in
@@ -2999,9 +3006,11 @@ def to_8_12(upgrade: Upgrade) -> None:
     stopped, its code cells kept. Each batch's fresh copies, in fresh/, open or finished, are
     archived, as convert writes none any more. Where this step changed a file still as convert
     or promote wrote it, the record that batch or promote keeps of it is brought up to date, so
-    project.check() doesn't call it changed by hand. Last, the
-    Lineage state is recorded as the Upgrade's. It needs no connection, sends nothing, and
-    touches nothing under scheduled_runs/."""
+    project.check() doesn't call it changed by hand. A line of yours that sets json.dumps, as
+    the workaround for 8.10's "Object of type date is not JSON serializable" did, is marked:
+    8.12 no longer stops there. Last, the Lineage state is recorded as the Upgrade's. It needs
+    no connection, sends nothing, and under scheduled_runs/ only marks lines: a mark is a
+    comment, so a notebook runs as before."""
     hashes = _recorded_files(upgrade.root)
     promoted = _promoted_code_hashes(upgrade.root)
     _write_workflow_notebooks_again(upgrade, WORKFLOW_NOTEBOOK_8_12)
@@ -3011,7 +3020,40 @@ def to_8_12(upgrade: Upgrade) -> None:
     _rehash_records(upgrade, hashes)
     _rehash_promoted_code(upgrade, promoted)
     _archive_fresh_copies(upgrade, FRESH_COPY_ARCHIVED_8_12)
+    _mark_json_dumps_patches(upgrade)
     _record_the_lineage_state(upgrade)
+
+
+def _mark_json_dumps_patches(upgrade: Upgrade) -> None:
+    """Mark the first line of each .py file or notebook code cell of yours that sets
+    json.dumps: none in code Python can't read."""
+    for path in _searched_files(upgrade.root):
+        relative = path.relative_to(upgrade.root).as_posix()
+        for cell, kind, text in _texts_of(path):
+            lines = _lines_setting_json_dumps(text) if kind == "code" else []
+            if lines:
+                upgrade.mark(relative, lines[0], JSON_DUMPS_PATCH_8_12, cell=cell)
+
+
+def _lines_setting_json_dumps(text: str) -> list[int]:
+    """Each line of code, counted from 1, that assigns to json.dumps; none in code Python
+    can't read."""
+    try:
+        tree = ast.parse(_without_magics(text))
+    except SyntaxError:
+        return []
+    lines = set()
+    for node in ast.walk(tree):
+        if isinstance(node, ast.Assign) and any(map(_is_json_dumps, node.targets)):
+            lines.add(node.lineno)
+    return sorted(lines)
+
+
+def _is_json_dumps(target: ast.expr) -> bool:
+    """Whether an assignment's target is json.dumps."""
+    if not isinstance(target, ast.Attribute) or target.attr != "dumps":
+        return False
+    return isinstance(target.value, ast.Name) and target.value.id == "json"
 
 
 def _archive_fresh_copies(upgrade: Upgrade, why: str, *, finished_only: bool = False) -> None:

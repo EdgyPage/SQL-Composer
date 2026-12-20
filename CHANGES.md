@@ -17,15 +17,17 @@ for plain Hive.
   older version last wrote, from 7.1 on, upgrades straight to 8.12 the same way, each
   version's step in turn: read the notes of each version after yours, below, and each step's
   checklist.
-- **What the Upgrade does, from 8.11**, with nothing for you to change by hand: it writes each
-  Workflow notebook again, each notebook as it was kept in `admin/removed/`, keeping each name
-  you gave, each step cell you wrote in and your answered decisions cell; the convert
-  notebook's names cell gains `OVERWRITE = {}`, which its step 1 hands to convert,
-  `project.convert(..., overwrite=OVERWRITE)`. It writes the text of
+- **What the Upgrade does, from 8.11**, with nothing for you to change by hand unless you
+  patched `json.dumps`: it writes each Workflow notebook again, each notebook as it was kept in
+  `admin/removed/`, keeping each name you gave, each step cell you wrote in and your answered
+  decisions cell; the convert notebook's names cell gains `OVERWRITE = {}`, which its step 1
+  hands to convert, `project.convert(..., overwrite=OVERWRITE)`. It writes the text of
   `admin/check_project.ipynb` again. It moves every batch's fresh copies, in a folder named
   fresh, to `admin/removed/`, as convert writes none any more: an open batch's too, so finish
-  comparing those first, or find them in the Upgrade's folder there. It sends nothing, and
-  records the Lineage state.
+  comparing those first, or find them in the Upgrade's folder there. If you patched
+  `json.dumps` to get past "Object of type date is not JSON serializable" in 8.10 or 8.11, it
+  marks the line in each file that sets it, for you to take the patch out. It sends nothing,
+  and records the Lineage state.
 - **`project.convert(..., overwrite=True)` still works, with a warning**: it is read as
   `overwrite={"all_files": "overwrite"}`; Toolbox 8.13 takes it away. Leave `overwrite=` out
   and answer each file in `OVERWRITE` instead.
@@ -61,6 +63,16 @@ for plain Hive.
 - **Fixed: Hive's INITCAP converts.** A script with `INITCAP(x)`, such as the Hive Copilot
   writes for Excel's PROPER or Power Query's Text.Proper, was refused by convert; it now
   converts to `hive_function("initcap", x)`.
+- **Fixed: a write no longer stops with "Object of type date is not JSON serializable".**
+  In 8.10 and 8.11, writing a converted table could stop with that error after the table was
+  written, so the statements after it never ran. It happened when a Run value, such as
+  `today()`, had given a date in an earlier write but wasn't called in this Python session, as
+  in a scheduled run, which starts afresh each time. Now the Toolbox keeps that date, and if it
+  ever can't record a write's Run values, a Warning says so and the run goes on. If a Scheduled
+  run of yours stopped so, the statements after the table it named never ran: run them by
+  setting `START_FROM` to what the stopped run printed, as a run that stops always says. If you
+  patched `json.dumps` in a Run cell to get past it, the Upgrade marks the patch for you to
+  take out.
 
 ## 8.11
 

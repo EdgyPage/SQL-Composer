@@ -2390,3 +2390,52 @@ def test_8_12_leaves_every_scheduled_run_file_where_it_is(
     after = {path.relative_to(runs): path.read_bytes()
              for path in sorted(runs.rglob("*")) if path.is_file()}
     assert after == before
+
+
+# The Run cell an 8.10 or 8.11 user wrote to get past "Object of type date is not JSON
+# serializable" (ticket 08), as their report gave it.
+JSON_DUMPS_WORKAROUND = '''\
+# Run: temporarily serialize Python date/datetime values in run metadata.
+import datetime
+import json
+
+original_dumps = json.dumps
+
+def dumps_with_dates(obj, *args, **kwargs):
+    def serialize(value):
+        if isinstance(value, (datetime.date, datetime.datetime)):
+            return value.isoformat()
+        raise TypeError(f"Object of type {type(value).__name__} is not JSON serializable")
+
+    kwargs.setdefault("default", serialize)
+    return original_dumps(obj, *args, **kwargs)
+
+try:
+    json.dumps = dumps_with_dates
+    results = built.run(query, execute)
+finally:
+    json.dumps = original_dumps'''
+
+
+def test_8_12_marks_a_scheduled_runs_json_dumps_workaround_keeping_it_where_it_is(
+        tmp_path: Path, monkeypatch: pytest.MonkeyPatch, pinned: None) -> None:
+    copy = _copy_of_8_11(tmp_path, "intermediate")
+    runs = copy / "scheduled_runs"
+    notebook = runs / "weekly_team" / "weekly_team.ipynb"
+    cells = notebooks.read_cells(notebook)
+    [run_cell] = [number for number, (kind, text) in enumerate(cells, 1)
+                  if kind == "code" and "built.run(query, execute)" in text]
+    notebooks.write_cell_text(notebook, run_cell, JSON_DUMPS_WORKAROUND)
+    paths = sorted(path.relative_to(runs) for path in runs.rglob("*") if path.is_file())
+    _upgraded(copy, monkeypatch)
+    _, marked = notebooks.read_cells(notebook)[run_cell - 1]
+    lines = marked.split("\n")
+    # The first line setting json.dumps is marked, at its indent; the rest is as written.
+    at = lines.index("    json.dumps = dumps_with_dates")
+    assert lines[at - 1].startswith("    # UPGRADE 8.12: take out this json.dumps patch")
+    assert "keep just results = built.run(query, execute)" in lines[at - 1]
+    unmarked = [line for line in lines if "UPGRADE" not in line]
+    assert unmarked == JSON_DUMPS_WORKAROUND.split("\n")
+    assert (f"scheduled_runs/weekly_team/weekly_team.ipynb, cell {run_cell}, line {at}: take "
+            "out this json.dumps patch") in _checklist_8_12(copy)
+    assert sorted(path.relative_to(runs) for path in runs.rglob("*") if path.is_file()) == paths

@@ -122,7 +122,9 @@ batch kept, the files convert wrote for you to compare where you had changed one
 8.12's step writes each Workflow notebook again, the convert notebook's names cell gaining
 OVERWRITE = {}, which its step 1 hands to project.convert(..., overwrite=OVERWRITE), and
 admin/check_project.ipynb's text; it moves to admin/removed/ the fresh copies any batch kept,
-open or finished, as convert now stops and asks in OVERWRITE.
+open or finished, as convert now stops and asks in OVERWRITE; and if you patched json.dumps
+to get past "Object of type date is not JSON serializable" in 8.10 or 8.11, it marks the
+line in each file that sets it, for you to take the patch out.
 
 Done when it prints "Upgraded the Project from 7.2 to 8.12.". Then step 4.
 

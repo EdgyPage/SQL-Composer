@@ -1,7 +1,7 @@
 # A Run value's date, recorded by an earlier write, stops a later one
 
 Type: task
-Status: ready-for-agent
+Status: resolved
 Blocked by: 07
 Size: S
 
@@ -147,3 +147,31 @@ it.
 - Tests beside 8.10 ticket 03's (`run_values.json`).
 
 ## Comments
+- Built by the coordinator on dev, 2026-12-19, on the user's "Build it now":
+  - **Reproduced first**: `test_a_date_an_earlier_write_recorded_is_kept_by_a_write_that_doesnt_give_it`
+    failed with the user's `TypeError` once the second write ran as a new kernel does (the
+    Run values a Statement keeps come from the whole Python session, so in one session every
+    function is given again and it passes; the test empties that record between writes).
+  - **The merge**: `record_run_values` writes over the record through
+    `_write_over_the_record`, which merges with the file as it is kept, a date as
+    `{"date": ...}`. A compare after it fills from both values.
+  - **A failure while recording**: an `OSError` or `ValueError` (a file that isn't JSON, or
+    isn't each function and its value) becomes a `RunValueWarning` naming the table and its
+    `tables/<stem>/conversion/run_values.json`; the run goes on. Tested both ways: a file
+    that isn't JSON, and a folder where the file should be.
+  - **The mark**: `to_8_12` marks the first line setting `json.dumps` in each .py file or
+    notebook code cell of the Project's searched files, not only under `scheduled_runs/`
+    (the spec review accepted it: a patch may sit in a Table notebook too); it only adds a
+    comment. A line that patches with `setattr` or `from json import dumps` isn't found.
+  - **CHANGES.md**, the README's 8.11-to-8.12 bullet and how-to 28 say so.
+- Review (code-review, Sonnet):
+  - Standards: the one-pass `sorted({...})` in `_lines_setting_json_dumps` split, with
+    `_is_json_dumps`; `_record_over` renamed `_write_over_the_record`; the record's reason
+    made plain; a blank line before `to_8_12`; README and CHANGES rewrapped.
+    `RunValueWarning` is read from `toolbox_module("refusals")`, as it isn't public: kept.
+  - Spec: the Warning now says "Its compare may not fill this write's values"; the OSError
+    case tested. Answered: no test runs through `BuiltRun.run`: `run_built`'s `_send_step`
+    and `project.run_tables` both write through `run_execute`, which calls
+    `record_run_values`, so the test's path is the user's.
+- Beginner reader (Opus): eight stops, each fixed:
+  [reports/08-beginner-reader.md](../reports/08-beginner-reader.md).

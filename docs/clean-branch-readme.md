@@ -2114,17 +2114,19 @@ Goal: the new Toolbox copied in, and your Project carried to its version.
      before 8.11 may hold a folder named fresh, the copies convert wrote beside each file of
      its you had changed, for you to compare; nothing reads them, and the
      Upgrade moves them to `admin/removed/`. It sends nothing, and records the Lineage state.
-   - If your Project was at 8.11, the 8.12 Upgrade carries it to 8.12, with nothing for you
-     to change by hand. It writes each Workflow notebook again, keeping each name you gave,
-     each step cell you wrote in and your answered decisions cell: the convert notebook's
-     names cell gains `OVERWRITE = {}`, which its step 1 hands to convert,
-     `project.convert(..., overwrite=OVERWRITE)`, so convert stops before it writes over a
-     file and asks you, file by file. It writes the text of `admin/check_project.ipynb` again,
-     saying `project.check()` names a batch that stopped. Every batch's folder named fresh,
-     the copies convert wrote before 8.12 for you to compare, moves to `admin/removed/`, as
-     convert writes none any more: an open batch's too, so finish comparing those first, or
-     find them in the Upgrade's folder there.
-     It sends nothing, and records the Lineage state.
+   - If your Project was at 8.11, the 8.12 Upgrade carries it to 8.12, with nothing for you to
+     change by hand unless you patched `json.dumps`. It writes each Workflow notebook again,
+     keeping each name you gave, each step cell you wrote in and your answered decisions cell:
+     the convert notebook's names cell gains `OVERWRITE = {}`, which its step 1 hands to
+     convert, `project.convert(..., overwrite=OVERWRITE)`, so convert stops before it writes
+     over a file and asks you, file by file. It writes the text of `admin/check_project.ipynb`
+     again, saying `project.check()` names a batch that stopped. Every batch's folder named
+     fresh, the copies convert wrote before 8.12 for you to compare, moves to `admin/removed/`,
+     as convert writes none any more: an open batch's too, so finish comparing those first, or
+     find them in the Upgrade's folder there. If you patched `json.dumps` to get past "Object
+     of type date is not JSON serializable" in 8.10 or 8.11, it marks the line in each file
+     that sets it, for you to take the patch out. It sends nothing, and records the Lineage
+     state.
    - If a mark in `admin/databases.py` asks for your Dev and Prod Databases' settings, fill in
      each `"database"` and `"location_root"` in place of its `<...>`, such as
      `<DEV_DATABASE>`. Filling them in renames and moves nothing: each Saved table you made

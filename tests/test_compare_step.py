@@ -35,6 +35,7 @@ from sqlglot_composer import (
     unchecked_hive,
 )
 
+RunValueWarning = toolbox_module("refusals").RunValueWarning
 NOW = datetime.datetime(2026, 10, 31, 9, 30, 0)
 DEV = "mart_dev.failed_ops_reports"
 ORIGINAL = "ops_reports.failed"
@@ -594,6 +595,55 @@ def test_a_run_value_with_no_value_recorded_skips_the_compare(alone: Path) -> No
             f"value when {ALONE} was written isn't recorded: write {ALONE} again, then compare "
             "it") in report
     assert sent == []
+
+
+def recorded(root: Path) -> dict[str, object]:
+    """ALONE's conversion/run_values.json, as the file keeps it."""
+    return json.loads((root / "tables" / "mart_dev__alone" / "conversion"
+                       / "run_values.json").read_text(encoding="utf-8"))
+
+
+# --- A date an earlier write recorded, kept by a later write (Toolbox 8.12, ticket 08) -------
+
+
+def test_a_date_an_earlier_write_recorded_is_kept_by_a_write_that_doesnt_give_it(
+        alone: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    from building_blocks.run_values import run_day, skipped_status
+
+    answered_and_written({"RUN_DAY": run_day, "SKIP": "FAILED"})
+    # The next write, in a new kernel as a scheduled run is, gives another Run value and
+    # run_day() no longer: its date stays as the first write recorded it.
+    monkeypatch.setattr(toolbox_module("run_values"), "_LAST_GIVEN_BY_FUNCTION", {})
+    answered_and_written({"RUN_DAY": "'2026-09-24'", "SKIP": skipped_status})
+    # Other tests of this Python session may have recorded Run values of their own too.
+    kept = recorded(alone)
+    assert kept["building_blocks.run_values.run_day"] == {"date": "2026-09-24"}
+    assert kept["building_blocks.run_values.skipped_status"] == "FAILED"
+    # A compare after it fills from both.
+    project.write_decisions({ALONE: {"tags": {"RUN_DAY": run_day, "SKIP": skipped_status}}})
+    query, sent = sending({ALONE: ALONE_ROWS})
+    assert f"{ALONE}: passed, every row" in repr(project.compare_batch("alone", query=query))
+    assert "r.dt = '2026-09-24'" in sent[0] and "r.status <> 'FAILED'" in sent[0]
+
+
+@pytest.mark.parametrize("broken", ["not json", "a folder"])
+def test_a_record_that_cant_be_written_warns_and_the_run_goes_on(alone: Path,
+                                                                  broken: str) -> None:
+    from building_blocks.run_values import run_day
+
+    answered_and_written({"RUN_DAY": run_day, "SKIP": "FAILED"})
+    record = alone / "tables" / "mart_dev__alone" / "conversion" / "run_values.json"
+    if broken == "a folder":  # one the file can't be opened in place of
+        record.unlink()
+        record.mkdir()
+    else:
+        record.write_text("{not json", encoding="utf-8")
+    with pytest.warns(RunValueWarning) as shown:
+        answered_and_written({"RUN_DAY": run_day, "SKIP": "FAILED"})
+    [warning] = [str(w.message) for w in shown if issubclass(w.category, RunValueWarning)]
+    assert f"{ALONE} was written" in warning
+    assert "tables/mart_dev__alone/conversion/run_values.json:" in warning
+    assert "Its compare may not fill this write's values." in warning
 
 
 def test_a_failed_compare_of_a_table_whose_tags_were_answered_says_why_it_may_differ(

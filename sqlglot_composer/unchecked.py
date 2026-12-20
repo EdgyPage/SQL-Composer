@@ -27,7 +27,7 @@ from types import FrameType
 from . import kinds
 from .conditions import Condition
 from .keys import Found, Keys
-from .refusals import callers_frame, refuse, warn_at_callers_line
+from .refusals import callers_frame, refuse, warn_at_callers_line, warn_run_values_not_recorded
 from .run_values import last_hivevar_values
 from .shared import HIVE_VARIABLE, day_written, in_words, python_literal, split_table_name
 from .tables import Column, Table, UncheckedSelect, literal, python_text, type_family
@@ -1321,9 +1321,22 @@ def record_run_values(hive: str, given: dict[str, object], frame: FrameType) -> 
     for name, does in tables_read_and_written(hive):
         folder = project / "tables" / table_stem(name) / "conversion"
         if does == "writes" and split_table_name(name)[0] == dev and folder.is_dir():
-            kept = {**run_values_written(folder), **values}
-            (folder / RUN_VALUES_WRITTEN).write_text(json.dumps(kept, indent=1, sort_keys=True),
-                                                     encoding="utf-8")
+            try:
+                _write_over_the_record(folder / RUN_VALUES_WRITTEN, values)
+            except (OSError, ValueError) as failed:
+                record = (folder / RUN_VALUES_WRITTEN).relative_to(project).as_posix()
+                warn_run_values_not_recorded(name, record, f"{type(failed).__name__}: {failed}")
+
+
+def _write_over_the_record(path: Path, values: dict[str, object]) -> None:
+    """Write `values`, each as run_values.json keeps it, over the record at `path`, keeping
+    each value an earlier write recorded that these don't give, as the file keeps it: never
+    as run_values_written reads it back for a compare, a date then, which json can't write."""
+    kept = json.loads(path.read_text(encoding="utf-8")) if path.is_file() else {}
+    if not isinstance(kept, dict):
+        raise ValueError("it isn't a list of each Run value's function and its value")
+    path.write_text(json.dumps({**kept, **values}, indent=1, sort_keys=True),
+                    encoding="utf-8")
 
 
 def run_values_written(folder: Path) -> dict[str, object]:
