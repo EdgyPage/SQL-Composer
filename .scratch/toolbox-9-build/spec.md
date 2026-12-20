@@ -255,6 +255,13 @@ rewrites the shell around it with fewer parts.
   `.hql`, archives what 9 drops, writes the workbench and onboarding notebooks, merges the two
   logs, rewrites each Scheduled run's `project.load(...)` lines into imports and marks its
   Build and Run cells. The steps before 8.10 are deleted.
+- **Settled before the build** (the build map's B1 to B7): a table's file is today's Table
+  reference, its Decision lines, then today's logic cell, `SavedTable` taking `write`,
+  `preview` and `create` by name; `START_FROM` goes, the loop warning on an `append` write;
+  `leave_out` and `run_value(function)` stay, `run_values.json` goes; the Seed action and
+  `SEED` line go; the Reference sheet, Hivevars, Python steps, Database settings, Building
+  blocks, Effective logic, the Lineage state and Admin statements stay; the builder is
+  `admin/builder.html` in each Project.
 - **Built on a branch** (11 Q2): `toolbox-9`, its CI added to `dev.yml`; dev keeps 8.x, merged
   forward; `toolbox-9` merges into dev once `to_9` and the docs pass. The raise to 9 is the
   user's word, asked when the build reaches it.

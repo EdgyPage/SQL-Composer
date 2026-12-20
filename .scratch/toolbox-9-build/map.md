@@ -42,6 +42,29 @@ the branch `toolbox-9` (ticket 01), never on dev until ticket 13.
 - The seams the spec's Testing Decisions name: a Project on disk; a Scheduled run run as a
   scheduler runs it; the builder through the conversion; the Upgrade on frozen Projects.
 
+## Settled before the build (grilling, 2026-12-19, the user: "all as you said")
+
+- **B1 A table's file**: the description docstring; imports; `SavedTable(...)` (or
+  `Table(...)` for a source) as today's Table reference; the Decision lines (`KIND`, `WRITE`,
+  ...), the only lines a Project action rewrites; then the logic exactly as today's logic cell.
+  No decorator: `SavedTable` takes `write`, `preview` and `create` from the module by name, as
+  `project.load` does today.
+- **B2 `START_FROM` goes**: a failed day is rerun whole from `days = [...]`; the loop warns
+  when it builds an `append` write that a rerun day adds its rows again, and names
+  `replace_partition`.
+- **B3 `leave_out` stays**, for an upstream table another Scheduled run writes.
+- **B4 `run_value(function)` stays**, only `run_values.json` goes; inside the loop it gives the
+  Run day; a Script tag answered in a table's file is `PERIOD_END = run_value(period_end)`.
+- **B5 The Seed action and the `SEED` line go**, the loop seeding in their place; `to_9` keeps
+  each `SEED` line in `admin/removed/`. Rebuilt and History, `WRITE`, the Newest-version write
+  and Self-read stay.
+- **B6 Kept, behaviour unchanged**: the Reference sheet (one action, from `tables/`), Hivevars
+  with defaults, Python steps, the Dev and Prod Database settings, Building blocks in
+  `building_blocks/`, Effective logic and the Lineage state, Admin statements behind
+  `SavedTable.change(...)`.
+- **B7 The builder in each Project**: `admin/builder.html`, written by `project.start()` and
+  `to_9` from that Project's Toolbox; main's `docs/` links an example.
+
 ## Tickets
 
 - [01 The toolbox-9 branch and its CI](issues/01-the-branch-and-its-ci.md)
