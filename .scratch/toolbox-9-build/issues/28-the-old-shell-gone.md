@@ -32,3 +32,8 @@ Planning 08 Q1; the spec, `.scratch/toolbox-9-build/spec.md`.
 - Coordinator, from 15. Move the shared workbook modules into onboarding/ when the
   8.13 callers go. Keep ADR 0016's reader usable alone, including copilot/workbook_text.py.
   The builder needs the same vocabulary. Keep the registry's one-way boundary.
+- Coordinator, from wave 9. A standalone run_query on an Unchecked statement in
+  a Project still reached unchecked._append and wrote admin_log.md. Use B11's
+  admin/log.csv for in-Project calls, including bare calls in a workbench or a
+  Scheduled run. Log each send once, including those through LoggedSend. Keep
+  standalone logging outside Projects.

@@ -189,10 +189,17 @@ Tickets that share a file wait on each other through `Blocked by:`; a wave's tic
   keeps Hivevar defaults and overrides and runs Python steps. Removing a Building block
   checks its imports and keeps each copy in the archive.
 
+- 14 puts each conversion Decision in the table file (888c4b59). Script tags read
+  the Run day's answers. The same column name follows through later queries.
+- 15 converts Formula workbooks through the same file and overwrite checks as Hive
+  (834d51c1). The builder's saved workbooks and the three Copilot examples work.
+- 34 added `Project.change_column` (252a76b8). Inspect the plan, answer Decisions and
+  run it for the days to backfill. A stopped change resumes from its saved steps.
+
 ## Hand-off (2026-12-21)
 
-Wave 8 has passed at both sqlglots. Wave 9 covers 14, 15 and 34. Read AGENTS.md for the
-steps. Ticket 14 owns the Script tag Decision evaluated per build, described in 09's Answer.
+Wave 9 has passed at both sqlglots. Wave 10 covers 16, the optional warehouse
+comparison. Read AGENTS.md for the steps.
 The beginner reports and the tickets' Comments keep the choices left for the user.
 
 - 08: what start() and the workbench say about getting a first table into tables/; the name
