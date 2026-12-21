@@ -303,6 +303,20 @@ def test_a_batch_with_tags_makes_each_table_reading_tags_from_its_reference(
     assert '<= <PARM="PERIOD_END"/>' in statement.read_text(encoding="utf-8")
 
 
+def test_a_multi_insert_keeps_the_script_and_its_tags_line(started: Path) -> None:
+    hive = """FROM ops.job_runs r
+INSERT OVERWRITE TABLE reports.failed SELECT r.run_id WHERE r.status = 'FAILED'
+INSERT OVERWRITE TABLE reports.passed SELECT r.run_id WHERE r.status = 'SUCCESS'
+  AND r.dt = <PARM="RUN_DAY"/>;
+"""
+    (started / "jobs.hql").write_text(hive, encoding="utf-8")
+    project.convert("jobs", files=["jobs.hql"], query=example_database.query)
+    folder = started / "tables" / "mart_dev__passed_reports" / "conversion"
+    assert (folder / "statement.hql").read_text(encoding="utf-8") == hive
+    scan = (folder / "scan.md").read_text(encoding="utf-8")
+    assert 'jobs.hql, line 4: <PARM="RUN_DAY"/>' in scan
+
+
 def test_a_staging_tables_tag_is_a_tag_of_each_table_it_is_folded_into(started: Path) -> None:
     second = TWICE.replace("mart.daily_close", "mart.weekly_close")
     (started / "close.hql").write_text(
