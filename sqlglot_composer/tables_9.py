@@ -283,7 +283,8 @@ class SavedTable(Table):
 
     def preview(self, query: Callable[[str], pd.DataFrame]) -> pd.DataFrame:
         """The rows the file's preview() reads, through your query, as run_query gives them."""
-        return run_query(self._logic.preview(), query)
+        sent = project_9.logged_sends(self._logic.file_path(), self._name, query)
+        return run_query(self._logic.preview(), sent)
 
     def write(self, execute: Callable[[str], None]) -> None:
         """Send each write the file's write() gives through your execute, in order: first the
@@ -291,6 +292,7 @@ class SavedTable(Table):
         rows. A Python step is not sent: it saves its rows with your own Python, which you
         run yourself."""
         writes = self._writes("write(execute)")
+        execute = project_9.logged_sends(self._logic.file_path(), self._name, execute)
         if any(kinds.kind(each) == kinds.WRITE and settings_needed(each) for each in writes):
             run_execute(hive_settings("dynamic_partitions"), execute)
         for each in writes:
@@ -454,11 +456,13 @@ class SavedTable(Table):
         print("\n".join([f"{call} will:", *edits,
                          f"- send {counted(len(steps), 'statement')} through your execute:"]))
         show_hive(*steps)
+        sent = project_9.logged_sends(file, self._name, execute)
         for each in steps:
-            run_execute(each, execute)
+            run_execute(each, sent)
         if written != text:
             # Bytes, so the file keeps its own line endings.
             file.write_bytes(written.encode("utf-8"))
+        _log_action(root, "change", self._name, "; ".join(edits) or call)
         print("\n".join([*_change_report(self, shown, len(steps), edits, drop_table),
                          *_record_the_tables_lineage_state(root, f"{shown} {call}")]))
 
@@ -482,6 +486,8 @@ class SavedTable(Table):
                 lines_printed.append(f"Moved {path.relative_to(root).as_posix()} to "
                                      f"{moved_into.relative_to(root).as_posix()}/.")
         lines_printed.append(f"{self._name} in the warehouse stays as it is.")
+        _log_action(root, "remove", self._name,
+                    f"moved its files to {moved_into.relative_to(root).as_posix()}/")
         print("\n".join([*lines_printed,
                          *_record_the_tables_lineage_state(root, f"{shown} remove()")]))
 
@@ -489,6 +495,13 @@ class SavedTable(Table):
         """What the file's write() gives, as a list, each one checked as run_tables checks
         it."""
         return writes_of(self._name, self._logic, call)
+
+
+def _log_action(root: Path, action: str, table: str, detail: str) -> None:
+    """Log a Project action in the Project's admin/log.csv, as project_9.log_action does, when
+    the Project has one: a Project not made by start() has none, and logs nothing."""
+    if (root / project_9.LOG).is_file():
+        project_9.log_action(root, action, table, detail)
 
 
 def _write_names(count: int) -> list[str]:
