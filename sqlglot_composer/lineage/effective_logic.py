@@ -14,7 +14,6 @@ called.
 
 from __future__ import annotations
 
-import ast
 import contextlib
 import hashlib
 import inspect
@@ -38,7 +37,7 @@ from ..core.run_values import stand_ins
 from ..scheduled_runs import BuiltRun
 from ..core.script_tags import SCRIPT_TAG
 from ..core.tables import Table, is_unchecked
-from ..tables_9 import SavedTable
+from .. import project_9, tables_9
 from ..core.trees import Node
 from ..unchecked import UncheckedStatement
 from ..core.writing import hive_text
@@ -55,8 +54,6 @@ _CALL = "project.record_lineage_state()"
 _TABLES_CALL = "record_lineage_state()"
 # A column's own logic that is a column copied, as ops.jobs.team, written without brackets.
 _COPIED = re.compile(r"[\w.`]+")
-# The folder of a Project's Building blocks, as their modules are named from.
-BLOCKS = "building_blocks"
 # How a column read names every column of a table, for an Unchecked statement's text, which
 # names tables, never their columns.
 WHOLE_TABLE = "*"
@@ -168,9 +165,9 @@ def tables_logic(root: Path) -> ProjectLogic:
     files = table_files(root)
     not_built = {name: one_line_message(error) for name, error in files.not_imported.items()}
     references = {table._name: dict(table._columns) for table in files.tables
-                  if not isinstance(table, SavedTable)}
+                  if not isinstance(table, tables_9.SavedTable)}
     written: set[str] = set()
-    saved_tables = [table for table in files.tables if isinstance(table, SavedTable)]
+    saved_tables = [table for table in files.tables if isinstance(table, tables_9.SavedTable)]
     with stand_ins():
         for saved_table in saved_tables:
             try:
@@ -513,26 +510,14 @@ def _building_blocks_imported(root: Path, table: str) -> tuple[str, ...]:
     found = []
     for kind, text in read_cells(notebook):
         if kind == "code" and first_line(text) == LOGIC:
-            found += _modules_imported(text)
+            found += project_9.modules_imported(text)
     blocks = []
     for module in found:
         parts = module.split(".")
-        if parts[0] == BLOCKS and (root / BLOCKS / f"{'/'.join(parts[1:])}.py").is_file():
+        block_file = root / project_9.BLOCKS / f"{'/'.join(parts[1:])}.py"
+        if parts[0] == project_9.BLOCKS and block_file.is_file():
             blocks.append("/".join(parts[1:]))
     return tuple(sorted(set(blocks)))
-
-
-def _modules_imported(text: str) -> list[str]:
-    """Each module a cell imports from, or imports, by its dotted name: from a.b import c gives
-    a.b, and a.b.c too, since c may be a module; whether it is, its caller looks."""
-    found = []
-    for node in ast.walk(ast.parse(text)):
-        if isinstance(node, ast.ImportFrom) and node.module:
-            found.append(node.module)
-            found += [f"{node.module}.{alias.name}" for alias in node.names]
-        elif isinstance(node, ast.Import):
-            found += [alias.name for alias in node.names]
-    return found
 
 
 # --- Effective hashes -------------------------------------------------------------------------

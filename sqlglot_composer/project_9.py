@@ -28,11 +28,13 @@ from .core.refusals import refuse
 from .core.shared import counted, python_literal, split_table_name
 from .core.tables import Table, Verdict, check_table_reference
 from .project import one_line_message
-from .tables_9 import SavedTable
+from . import tables_9
 from .workflows import read_database_settings
 
 # The folder each Database's tables are in, one folder per Database below it.
 TABLES = "tables"
+# The folder of a Project's Building blocks, as their modules are named from.
+BLOCKS = "building_blocks"
 # What makes a name a Decision line's: UPPER_CASE, as KIND and WRITE are.
 _DECISION_NAME = re.compile(r"[A-Z][A-Z0-9_]*")
 # What keeps a Decision line open: a TODO: in it, or a value that is all a placeholder, such
@@ -124,7 +126,7 @@ class Project:
         ok = not lines
         if query is not None:
             for table in tables:
-                if isinstance(table, SavedTable):
+                if isinstance(table, tables_9.SavedTable):
                     continue
                 verdict = check_table_reference(table, query=query)
                 ok = ok and verdict.ok
@@ -265,4 +267,17 @@ def _pasted_toolbox_lines(folder: Path) -> list[str]:
             found.append(f"{_TOOLBOX_FOLDER}/{name} is missing. {fix}")
         elif checks.git_hash((folder / name).read_bytes()) != listed:
             found.append(f"{_TOOLBOX_FOLDER}/{name} isn't as the download has it. {fix}")
+    return found
+
+
+def modules_imported(text: str) -> list[str]:
+    """Each module a cell imports from, or imports, by its dotted name: from a.b import c gives
+    a.b, and a.b.c too, since c may be a module; whether it is, its caller looks."""
+    found = []
+    for node in ast.walk(ast.parse(text)):
+        if isinstance(node, ast.ImportFrom) and node.module:
+            found.append(node.module)
+            found += [f"{node.module}.{alias.name}" for alias in node.names]
+        elif isinstance(node, ast.Import):
+            found += [alias.name for alias in node.names]
     return found

@@ -1,0 +1,489 @@
+"""promote in 9 (toolbox-9-build ticket 11, B12 and B14; spec story 16).
+
+`job_days.promote()` copies a Saved table's file from its Dev Database's folder to its Prod
+Database's, `tables/mart_dev/job_days.py` to `tables/mart_prod/job_days.py`, the Database names
+swapped and its location placed under PROD's "location_root" in `admin/databases.py`. Each
+Building block it reads, and each one that block reads, gets a prod copy in
+`building_blocks/prod/`, which the prod copies import in its place (8.5). It records the Lineage
+state for the prod file, and prints each file it wrote and, for each Scheduled run that imports
+the dev file, the import line to change, editing no Scheduled run.
+
+The tests write a Project on disk, import each table's file as Python does, call promote and
+read back the files written, what is printed, and the prod table's Hive.
+"""
+
+from __future__ import annotations
+
+import csv
+import importlib
+import json
+import sys
+from collections.abc import Iterator
+from pathlib import Path
+
+import pytest
+
+from sqlglot_composer import to_hive
+from sqlglot_composer.project_9 import Project
+from sqlglot_composer.tables_9 import SavedTable
+
+DATABASES_FILE = '''"""databases - the settings of the two Databases you own."""
+
+DEV = {"database": "mart_dev", "location_root": "/data/team/dev"}
+PROD = {"database": "mart_prod", "location_root": "/data/team/prod"}
+'''
+
+JOB_EVENTS_FILE = '''"""ops.job_events - one row per event of a run."""
+from sqlglot_composer.tables_9 import Table
+
+job_events = Table(
+    "ops.job_events",
+    columns={"event_id": "bigint", "job_id": "bigint", "event_type": "string",
+             "minutes": "int", "dt": "string"},
+    partitioned_by=["dt"],
+    key=["event_id"],
+)
+'''
+
+JOB_DAYS_FILE = '''"""mart_dev.job_days - one row per job and day: its events and minutes."""
+from sqlglot_composer import (
+    AS, FROM, GROUP_BY, INSERT_OVERWRITE, SELECT, WHERE, Statement, count_rows,
+    create_table, equals, statement, sum_of,
+)
+from sqlglot_composer.tables_9 import SavedTable
+from tables.ops.job_events import job_events
+
+job_days = SavedTable(
+    "mart_dev.job_days",
+    columns={"job_id": "bigint", "events": "bigint", "minutes": "bigint", "dt": "string"},
+    partitioned_by=["dt"],
+    key=["job_id", "dt"],
+    location="/data/team/dev/mart_dev.db/job_days",
+)
+
+KIND = "rebuilt"
+WRITE = None
+
+DAY = "2026-09-24"
+
+
+def create() -> Statement:
+    return create_table(job_days, may_exist=True)
+
+
+def preview() -> Statement:
+    return statement(
+        SELECT(job_events.job_id, AS(count_rows(), "events"),
+               AS(sum_of(job_events.minutes), "minutes"), job_events.dt),
+        FROM(job_events),
+        WHERE(equals(job_events.dt, DAY)),
+        GROUP_BY(job_events.job_id, job_events.dt),
+    )
+
+
+def write() -> Statement:
+    return statement(
+        INSERT_OVERWRITE(job_days),
+        SELECT(job_events.job_id, AS(count_rows(), "events"),
+               AS(sum_of(job_events.minutes), "minutes"), job_events.dt),
+        FROM(job_events),
+        WHERE(equals(job_events.dt, DAY)),
+        GROUP_BY(job_events.job_id, job_events.dt),
+    )
+'''
+
+# A Saved table reading another dev table, mart_dev.job_days.
+JOB_TOTALS_FILE = '''"""mart_dev.job_totals - one row per job: its minutes on every day."""
+from sqlglot_composer import (
+    AS, FROM, GROUP_BY, INSERT_OVERWRITE, SELECT, Statement, create_table, statement, sum_of,
+)
+from sqlglot_composer.tables_9 import SavedTable
+from tables.mart_dev.job_days import job_days
+
+job_totals = SavedTable(
+    "mart_dev.job_totals",
+    columns={"job_id": "bigint", "minutes": "bigint"},
+    key=["job_id"],
+    location="/data/team/dev/mart_dev.db/job_totals",
+)
+
+KIND = "rebuilt"
+WRITE = None
+
+
+def create() -> Statement:
+    return create_table(job_totals, may_exist=True)
+
+
+def preview() -> Statement:
+    return statement(SELECT(job_days.job_id, AS(sum_of(job_days.minutes), "minutes")),
+                     FROM(job_days, reads_all_partitions=True), GROUP_BY(job_days.job_id))
+
+
+def write() -> Statement:
+    return statement(INSERT_OVERWRITE(job_totals),
+                     SELECT(job_days.job_id, AS(sum_of(job_days.minutes), "minutes")),
+                     FROM(job_days, reads_all_partitions=True), GROUP_BY(job_days.job_id))
+'''
+
+# A Saved table whose logic is a Building block, which reads another Building block.
+JOB_MINUTES_FILE = '''"""mart_dev.job_minutes - one row per job and day: its minutes."""
+from sqlglot_composer import INSERT_OVERWRITE, Statement, create_table, statement
+from sqlglot_composer.tables_9 import SavedTable
+from building_blocks.minutes_per_job import minutes_per_job
+
+job_minutes = SavedTable(
+    "mart_dev.job_minutes",
+    columns={"job_id": "bigint", "minutes": "bigint", "dt": "string"},
+    partitioned_by=["dt"],
+    location="/data/team/dev/mart_dev.db/job_minutes",
+)
+
+KIND = "rebuilt"
+WRITE = None
+
+
+def create() -> Statement:
+    return create_table(job_minutes, may_exist=True)
+
+
+def preview() -> Statement:
+    return statement(*minutes_per_job())
+
+
+def write() -> Statement:
+    return statement(INSERT_OVERWRITE(job_minutes), *minutes_per_job())
+'''
+
+MINUTES_PER_JOB_FILE = '''"""minutes_per_job - each job's minutes on the day the_day gives."""
+from sqlglot_composer import AS, FROM, GROUP_BY, SELECT, WHERE, Clause, equals, sum_of
+from building_blocks.the_day import THE_DAY
+from tables.ops.job_events import job_events
+
+
+def minutes_per_job() -> list[Clause]:
+    return [
+        SELECT(job_events.job_id, AS(sum_of(job_events.minutes), "minutes"), job_events.dt),
+        FROM(job_events),
+        WHERE(equals(job_events.dt, THE_DAY)),
+        GROUP_BY(job_events.job_id, job_events.dt),
+    ]
+'''
+
+THE_DAY_FILE = '''"""the_day - the day the minutes are read for."""
+THE_DAY = "2026-09-24"
+'''
+
+# A Saved table whose Database is neither DEV's nor PROD's.
+OTHER_TABLE_FILE = '''"""mart_other.job_copy - each event again."""
+from sqlglot_composer import FROM, INSERT_OVERWRITE, SELECT, Statement, statement
+from sqlglot_composer.tables_9 import SavedTable
+from tables.ops.job_events import job_events
+
+job_copy = SavedTable(
+    "mart_other.job_copy",
+    columns={"event_id": "bigint"},
+    location="/data/team/other/mart_other.db/job_copy",
+)
+
+
+def write() -> Statement:
+    return statement(INSERT_OVERWRITE(job_copy), SELECT(job_events.event_id), FROM(job_events))
+'''
+
+
+@pytest.fixture
+def project(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Iterator[Path]:
+    """A Project folder on Python's path, as a notebook in it has it, with its Dev and Prod
+    Databases filled in and its source table; its `tables` and `building_blocks` packages
+    forgotten afterwards, so each test imports its own."""
+    monkeypatch.syspath_prepend(str(tmp_path))
+    monkeypatch.chdir(tmp_path)
+    _write(tmp_path, "admin/databases.py", DATABASES_FILE)
+    _write(tmp_path, "tables/ops/job_events.py", JOB_EVENTS_FILE)
+    yield tmp_path
+    for name in [each for each in sys.modules
+                 if each.split(".")[0] in ("tables", "building_blocks")]:
+        del sys.modules[name]
+    importlib.invalidate_caches()
+
+
+def _write(root: Path, relative: str, text: str) -> Path:
+    path = root / relative
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(text, encoding="utf-8")
+    importlib.invalidate_caches()
+    return path
+
+
+def _to_prod(text: str) -> str:
+    """The text with DEV's Database and location_root swapped for PROD's."""
+    return text.replace("mart_dev", "mart_prod").replace("/data/team/dev", "/data/team/prod")
+
+
+def _table(name: str) -> SavedTable:
+    """The table named `name`, imported from its file as the Project imports it."""
+    importlib.invalidate_caches()
+    table = Project(Path.cwd()).table(name)
+    assert isinstance(table, SavedTable)
+    return table
+
+
+def _write_hive(name: str) -> str:
+    """The Hive of the write the table's own file gives."""
+    return to_hive(sys.modules[f"tables.{name}"].write())
+
+
+def _job_days(project: Path) -> SavedTable:
+    _write(project, "tables/mart_dev/job_days.py", JOB_DAYS_FILE)
+    return _table("mart_dev.job_days")
+
+
+def _scheduled_run(project: Path, name: str, *code_cells: str) -> Path:
+    """A Scheduled run's notebook, scheduled_runs/<name>/<name>.ipynb, holding these cells."""
+    notebook = {
+        "cells": [{"cell_type": "code", "execution_count": None, "id": f"cell{n}",
+                   "metadata": {}, "outputs": [], "source": cell.splitlines(keepends=True)}
+                  for n, cell in enumerate(code_cells)],
+        "metadata": {}, "nbformat": 4, "nbformat_minor": 5,
+    }
+    return _write(project, f"scheduled_runs/{name}/{name}.ipynb",
+                  json.dumps(notebook, indent=1) + "\n")
+
+
+def _files(project: Path) -> list[str]:
+    return sorted(path.relative_to(project).as_posix() for path in project.rglob("*")
+                  if path.is_file() and "__pycache__" not in path.parts)
+
+
+# --- The prod file ----------------------------------------------------------------------------
+
+
+def test_promote_writes_the_tables_file_in_the_prod_databases_folder(project: Path) -> None:
+    job_days = _job_days(project)
+
+    job_days.promote()
+
+    assert (project / "tables" / "mart_prod" / "job_days.py").is_file()
+
+
+def test_the_prod_file_is_the_dev_file_with_the_database_and_location_swapped(
+        project: Path) -> None:
+    job_days = _job_days(project)
+
+    job_days.promote()
+
+    prod_text = (project / "tables" / "mart_prod" / "job_days.py").read_text(encoding="utf-8")
+    assert prod_text == _to_prod(JOB_DAYS_FILE)
+
+
+def test_promote_leaves_the_dev_file_as_it_was(project: Path) -> None:
+    job_days = _job_days(project)
+    dev_file = project / "tables" / "mart_dev" / "job_days.py"
+    before = dev_file.read_bytes()
+
+    job_days.promote()
+
+    assert dev_file.read_bytes() == before
+
+
+def test_the_prod_table_writes_the_dev_tables_hive_into_the_prod_database(
+        project: Path) -> None:
+    job_days = _job_days(project)
+    dev_hive = _write_hive("mart_dev.job_days")
+
+    job_days.promote()
+
+    _table("mart_prod.job_days")
+    prod_hive = _write_hive("mart_prod.job_days")
+    assert prod_hive == _to_prod(dev_hive)
+    assert "ops.job_events" in prod_hive
+
+
+def test_a_prod_table_reads_the_prod_copy_of_a_dev_table_it_reads(project: Path) -> None:
+    job_days = _job_days(project)
+    _write(project, "tables/mart_dev/job_totals.py", JOB_TOTALS_FILE)
+    job_totals = _table("mart_dev.job_totals")
+    dev_hive = _write_hive("mart_dev.job_totals")
+
+    job_days.promote()
+    job_totals.promote()
+
+    _table("mart_prod.job_totals")
+    prod_hive = _write_hive("mart_prod.job_totals")
+    assert prod_hive == _to_prod(dev_hive)
+    assert "mart_dev" not in prod_hive
+
+
+def test_a_location_outside_devs_location_root_is_placed_under_prods(project: Path) -> None:
+    _write(project, "tables/mart_dev/job_days.py", JOB_DAYS_FILE.replace(
+        '"/data/team/dev/mart_dev.db/job_days"', '"/elsewhere/job_days"'))
+    job_days = _table("mart_dev.job_days")
+
+    job_days.promote()
+
+    prod_text = (project / "tables" / "mart_prod" / "job_days.py").read_text(encoding="utf-8")
+    assert 'location="/data/team/prod/mart_prod.db/job_days"' in prod_text
+    assert "/elsewhere" not in prod_text
+
+
+# --- Building blocks --------------------------------------------------------------------------
+
+
+def _job_minutes(project: Path) -> SavedTable:
+    _write(project, "building_blocks/the_day.py", THE_DAY_FILE)
+    _write(project, "building_blocks/minutes_per_job.py", MINUTES_PER_JOB_FILE)
+    _write(project, "tables/mart_dev/job_minutes.py", JOB_MINUTES_FILE)
+    return _table("mart_dev.job_minutes")
+
+
+def test_each_building_block_the_table_reads_gets_a_prod_copy(project: Path) -> None:
+    job_minutes = _job_minutes(project)
+
+    job_minutes.promote()
+
+    prod_blocks = project / "building_blocks" / "prod"
+    assert (prod_blocks / "minutes_per_job.py").is_file()
+    assert (prod_blocks / "the_day.py").read_text(encoding="utf-8") == THE_DAY_FILE
+
+
+def test_the_prod_copies_import_the_prod_building_blocks(project: Path) -> None:
+    job_minutes = _job_minutes(project)
+
+    job_minutes.promote()
+
+    prod_table = (project / "tables" / "mart_prod" / "job_minutes.py").read_text(
+        encoding="utf-8")
+    prod_block = (project / "building_blocks" / "prod" / "minutes_per_job.py").read_text(
+        encoding="utf-8")
+    assert "from building_blocks.prod.minutes_per_job import minutes_per_job" in prod_table
+    assert "from building_blocks.minutes_per_job import" not in prod_table
+    assert "from building_blocks.prod.the_day import THE_DAY" in prod_block
+    assert "from building_blocks.the_day import" not in prod_block
+
+
+def test_the_dev_building_blocks_are_left_as_they_were(project: Path) -> None:
+    job_minutes = _job_minutes(project)
+
+    job_minutes.promote()
+
+    blocks = project / "building_blocks"
+    assert (blocks / "minutes_per_job.py").read_text(encoding="utf-8") == MINUTES_PER_JOB_FILE
+    assert (blocks / "the_day.py").read_text(encoding="utf-8") == THE_DAY_FILE
+
+
+def test_the_prod_table_built_on_building_blocks_writes_the_dev_tables_hive(
+        project: Path) -> None:
+    job_minutes = _job_minutes(project)
+    dev_hive = _write_hive("mart_dev.job_minutes")
+
+    job_minutes.promote()
+
+    _table("mart_prod.job_minutes")
+    assert _write_hive("mart_prod.job_minutes") == _to_prod(dev_hive)
+
+
+# --- What promote prints, and the Scheduled runs it edits none of ---------------------------
+
+
+def test_promote_prints_each_file_it_wrote(
+        project: Path, capsys: pytest.CaptureFixture[str]) -> None:
+    job_minutes = _job_minutes(project)
+    capsys.readouterr()
+
+    job_minutes.promote()
+
+    out = capsys.readouterr().out
+    assert "tables/mart_prod/job_minutes.py" in out
+    assert "building_blocks/prod/minutes_per_job.py" in out
+    assert "building_blocks/prod/the_day.py" in out
+
+
+def test_promote_prints_the_import_line_to_change_in_each_scheduled_run_reading_the_dev_file(
+        project: Path, capsys: pytest.CaptureFixture[str]) -> None:
+    job_days = _job_days(project)
+    _scheduled_run(project, "daily_team",
+                   "from warehouse import connect\n",
+                   "from tables.mart_dev.job_days import job_days\n"
+                   "job_days.write(execute)\n")
+    capsys.readouterr()
+
+    job_days.promote()
+
+    out = capsys.readouterr().out
+    assert "scheduled_runs/daily_team/daily_team.ipynb" in out
+    assert "from tables.mart_dev.job_days import job_days" in out
+    assert "from tables.mart_prod.job_days import job_days" in out
+
+
+def test_a_scheduled_run_not_reading_the_dev_file_is_not_named(
+        project: Path, capsys: pytest.CaptureFixture[str]) -> None:
+    job_days = _job_days(project)
+    _scheduled_run(project, "weekly_other",
+                   "from tables.ops.job_events import job_events\n")
+    capsys.readouterr()
+
+    job_days.promote()
+
+    assert "weekly_other" not in capsys.readouterr().out
+
+
+def test_promote_edits_no_scheduled_run(project: Path) -> None:
+    job_days = _job_days(project)
+    reading = _scheduled_run(project, "daily_team",
+                             "from tables.mart_dev.job_days import job_days\n"
+                             "job_days.write(execute)\n")
+    other = _scheduled_run(project, "weekly_other",
+                           "from tables.ops.job_events import job_events\n")
+    before = {path: path.read_bytes() for path in (reading, other)}
+
+    job_days.promote()
+
+    assert {path: path.read_bytes() for path in (reading, other)} == before
+    assert [name for name in _files(project) if name.startswith("scheduled_runs/")] == [
+        "scheduled_runs/daily_team/daily_team.ipynb",
+        "scheduled_runs/weekly_other/weekly_other.ipynb"]
+
+
+# --- The Lineage state ------------------------------------------------------------------------
+
+
+def test_promote_records_the_lineage_state_of_the_prod_file(project: Path) -> None:
+    job_days = _job_days(project)
+
+    job_days.promote()
+
+    state = project / "admin" / "lineage" / "lineage_state.csv"
+    assert state.exists()
+    with state.open(encoding="utf-8", newline="") as file:
+        rows = list(csv.DictReader(file))
+    recorded = {row["column"] for row in rows if row["table"] == "mart_prod.job_days"}
+    assert recorded >= {"job_id", "events", "minutes", "dt"}
+
+
+# --- What promote refuses ---------------------------------------------------------------------
+
+
+def test_a_table_not_in_the_dev_database_is_refused_and_nothing_written(project: Path) -> None:
+    _write(project, "tables/mart_other/job_copy.py", OTHER_TABLE_FILE)
+    job_copy = _table("mart_other.job_copy")
+    before = _files(project)
+
+    with pytest.raises(ValueError, match="mart_dev"):
+        job_copy.promote()
+
+    assert _files(project) == before
+
+
+@pytest.mark.parametrize("prod_database", ["<PROD_DATABASE>", "mart_dev"])
+def test_a_prod_database_unfilled_or_devs_is_refused_and_nothing_written(
+        project: Path, prod_database: str) -> None:
+    _write(project, "admin/databases.py",
+           DATABASES_FILE.replace('"mart_prod"', f'"{prod_database}"'))
+    job_days = _job_days(project)
+    before = _files(project)
+
+    with pytest.raises(ValueError, match="PROD"):
+        job_days.promote()
+
+    assert _files(project) == before

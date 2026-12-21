@@ -35,13 +35,12 @@ from .graph import (changed_in_python, hive_of, lineage_footer, names_in_a_loop,
                     two_files, write_lineage)
 from ..notebooks import PARAMETERS, SCHEDULED, first_line, read_cells
 from ..project import PLACEHOLDER, load, one_line_message, run_logic, writes_of
-from ..project_9 import TABLES, Project
+from .. import project_9, tables_9
 from ..project_files import SCHEDULED_RUN, TABLE_FOLDER, Registry, table_notebook, table_stem
 from ..python_steps import PythonStep
 from ..core.refusals import refuse
 from ..running import hive_file_header, hivevar_values_of_each, write_hivevars_file
 from ..scheduled_runs import BuiltRun, RunStep, lines_before_steps, step_texts
-from ..tables_9 import SavedTable, Table
 from ..core.shared import counted, in_words, singular_or_plural
 from ..unchecked import SessionSettings, UncheckedStatement, inline_code
 
@@ -279,7 +278,7 @@ class TableFiles(NamedTuple):
     holds, a Saved table or a source table, by its file's place; and each file that doesn't
     import, by <db>.<table>, with why."""
 
-    tables: list[Table]
+    tables: list[tables_9.Table]
     not_imported: dict[str, Exception]
 
 
@@ -291,10 +290,10 @@ def table_files(root: Path) -> TableFiles:
     before = {name: module for name, module in sys.modules.items() if _is_tables(name)}
     _forget_the_tables()
     try:
-        project = Project(root)
-        tables: list[Table] = []
+        project = project_9.Project(root)
+        tables: list[tables_9.Table] = []
         not_imported: dict[str, Exception] = {}
-        for path in sorted((project.root / TABLES).glob("*/*.py")):
+        for path in sorted((project.root / project_9.TABLES).glob("*/*.py")):
             if path.name == "__init__.py":
                 continue
             name = f"{path.parent.name}.{path.stem}"
@@ -311,7 +310,7 @@ def table_files(root: Path) -> TableFiles:
 
 def _is_tables(module: str) -> bool:
     """Whether a module's name is a Project's tables/ package or a module below it."""
-    return module.split(".")[0] == TABLES
+    return module.split(".")[0] == project_9.TABLES
 
 
 def _forget_the_tables() -> None:
@@ -325,12 +324,12 @@ def files_lineage(files: TableFiles, call: str) -> ProjectLineage:
     """The Project's lineage from its table files (Toolbox 9): each Saved table's writes, as
     `call` asks for them, and the tables they read. A file that doesn't import, or a Saved
     table whose write() doesn't build, is shown with why, never raised."""
-    saved = [table._name for table in files.tables if isinstance(table, SavedTable)]
+    saved = [table._name for table in files.tables if isinstance(table, tables_9.SavedTable)]
     passed_over: dict[str, Exception] = dict(files.not_imported)
     statements: list[NamedStatement] = []
     with _warnings_silenced():
         for table in files.tables:
-            if not isinstance(table, SavedTable):
+            if not isinstance(table, tables_9.SavedTable):
                 continue
             try:
                 statements += [NamedStatement(write, table._name)
