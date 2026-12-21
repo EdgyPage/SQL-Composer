@@ -99,9 +99,10 @@ Decision) is charted through `.scratch/toolbox-8-12/map.md`; read its Notes befo
 one of its tickets. Toolbox 9 (fewer moving parts, an HTML builder preferred over an LLM, catch-up loops as a
 Scheduled run's default, and Upgrades only from 8.10 on) is charted through
 `.scratch/toolbox-9/map.md`; read its Notes before working one of its tickets. Its spec is
-`.scratch/toolbox-9-build/spec.md`, built through `.scratch/toolbox-9-build/map.md` on the
-branch `toolbox-9`, never on dev until its last ticket; read that map's Notes before working
-one of its tickets. Toolbox 8.13 (the catch-up loop, its day helpers and the Run log, on
+`.scratch/toolbox-9-build/spec.md`, built through `.scratch/toolbox-9-build/map.md`.
+The user stopped the build after wave 14 and requested an early merge to dev.
+Read `HANDOFF.md` and that map's Notes before working on any remaining ticket.
+Toolbox 8.13 (the catch-up loop, its day helpers and the Run log, on
 today's layout, before 9) is charted through `.scratch/toolbox-8-13/map.md`; read its Notes
 before working one of its tickets. Build and CI (dev-only, no version: tickets built by phases, each a fresh
 builder; a CI history; two shards per push job; and a nightly run from main
@@ -202,8 +203,9 @@ Project action that changes a table or Table reference, and each Table notebook'
 
 When a session's planned work is done, before it pushes dev, one drift review runs over every
 commit the push sends that touches the Toolbox's folder, `worked_examples/`,
-`example_projects/`, `copilot/`, `docs/`, `CONTEXT.md`, `CLAUDE.md`, `requirements.txt` or
-`requirements-dev.txt`: it looks for anything those commits made untrue and adds one open item
+`example_projects/`, `copilot/`, `docs/`, `AGENTS.md`, `CHANGES.md`, `CONTEXT.md`,
+`CLAUDE.md`, `requirements.txt` or `requirements-dev.txt`. It looks for anything
+those commits made untrue and adds one open item
 per finding to `.scratch/drift.md`. It edits nothing else. No review runs after each commit or
 merge.
 

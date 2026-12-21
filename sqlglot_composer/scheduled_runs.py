@@ -1195,8 +1195,8 @@ def _check_python_steps_have_rows(steps: list[RunStep], *, from_files: bool) -> 
     else:
         fix = ("Give python_step the SELECT whose rows its function takes, such as its Table "
                "notebook's rows(): python_step(add_margin, reads=[...], writes=margins, "
-               "rows=rows()). Or leave the table out of this run with leave_out=[...] in the "
-               "Build cell, and save its rows as its own notebook does.")
+               "rows=rows()). Or pass leave_out=[...] to project.build_run(...) to leave the "
+               "table out of this run, and save its rows as its own notebook does.")
     refuse(
         what=f"{RUN_CALL}: the Python step writing {in_words(lacking)} has no rows=, so the "
         "run can't pull the rows its function takes.",

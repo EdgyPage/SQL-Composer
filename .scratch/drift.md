@@ -539,6 +539,10 @@ any item is open.
 - [x] D528 | 68a0c58 | standing-docs | CLAUDE.md's Maintainer paragraph (Toolbox 7.2) says ticket 20 split Copilot file 11 into "its Power Query and totals into file 12", but 8.9 moved whole-column totals and Total Rows into the new file 23_excel_totals.txt (and Pivot filters into 24); change it to "its Power Query into file 12, and since 8.9 its totals into file 23" - fixed in fa6ab7c
 - [x] D529 | cf34af0 | change-notes | CHANGES.md's 8.11 section names Copilot file 25 but not what a user of Copilot now sees from the ticket 11 commits: Copilot's rule A12 (before a step the file lacks it writes "Off the Workflow: ...", lists every step in order marked [Toolbox], [by hand] or [Copilot's own, off the Workflow], and ends "Shall I write it?"), the new Marks term and step 4 of file 00, and files 00 to 17 rewritten shorter; add a plain-words bullet under "What's new" saying so. - fixed in 6477831e
 - [x] D530 | 6e75a7d | standing-docs | CLAUDE.md's opening paragraph (lines 3-9) lists what `main` holds, ending "its README, `CHANGES.md`, its license (`LICENSE`, MIT No Attribution) and `requirements.txt`, each as dev holds it", and CONTEXT.md's **Clean branch** entry (lines 24-28) lists "the Toolbox ... the pages in its docs folder ..., the Copilot files, and their README, change notes, license and requirements.txt"; but since this commit (Build and CI ticket 05, `tools/export_clean.py`'s `NIGHTLY`/`AS_DEV_HOLDS`) the export also puts `.github/workflows/nightly.yml` on main, as dev holds it, and its allowlist allows it. Add it to both lists, e.g. "..., `requirements.txt` and `.github/workflows/nightly.yml` (the nightly run, which GitHub runs only from main), each as dev holds it" in CLAUDE.md, and "..., license, requirements.txt and the nightly run" in CONTEXT.md. - fixed in a9621b2c
+- [ ] D531 | afb9335 | docstring | New 8.13 Scheduled runs put project.build_run(...) in Loop. The refusal for a Python step missing rows= in sqlglot_composer/scheduled_runs.py, _check_python_steps_have_rows (line 1199), still directs the user to put leave_out in the Build cell. Point to the project.build_run(...) call so the instruction works for both new runs and runs kept by the Upgrade.
+- [ ] D532 | cd1c91d | standing-docs | CLAUDE.md's Drift list (lines 203-206) omits AGENTS.md, which this commit added to WATCHED_FILES in .claude/hooks/drift_list.py. Following the list skips the AGENTS.md-only commit 85e5205. Include AGENTS.md in the list of reviewed files.
+- [ ] D533 | 812bf2e | standing-docs | CLAUDE.md (lines 102-104) and docs/agents/issue-tracker.md under "A long-running branch" still say Toolbox 9 stays off dev until the last ticket. Record the maintainer's early merge after wave 14, the location of the tickets on dev and the handoff in HANDOFF.md.
+- [ ] D534 | 812bf2e | change-notes | The public project.upgrade() now requires a recorded version from 8.10 on (project.py, _version_of_or_refuse). Add the new limit to CHANGES.md under 8.13. Tell readers to restore a missing, blank or invalid admin/project_version.txt from a backup and to use Toolbox 8.10 first for earlier versions, as the README's Update does.
 
 
 ## Reviewed commits
@@ -1379,3 +1383,15 @@ any item is open.
 - b3549eb: clean
 - 1922a66: clean
 - a2091d6: clean
+- bd0ae5f: clean
+- cd0f34e: clean
+- 10e6a8c: clean
+- afb9335: D531
+- 26d619e: clean
+- 7e43bab: clean
+- aed808c: clean
+- 8ba421a: clean
+- 2da75a6: clean
+- cd1c91d: D532
+- 85e5205: clean
+- 812bf2e: D533, D534

@@ -9,6 +9,10 @@ as every day a table holds up to today, and its Loop cell runs its Statements on
 as of that day. Catch up on a wide range first, then run daily. A day that fails doesn't stop the
 rest, and each run's Run log says which did.
 
+`project.upgrade()` needs a supported version in `admin/project_version.txt`.
+If the file is missing or damaged, restore it from a backup. For a Project older
+than 8.10, first use Toolbox 8.10 to bring it up to 8.10.
+
 ### To update from 8.12
 
 - **Copy in 8.13's `sqlglot_composer` folder**, as the README's Update says, **restart your
