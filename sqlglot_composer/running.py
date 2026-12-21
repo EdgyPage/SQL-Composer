@@ -906,7 +906,7 @@ def export_hive(s: Statement | SessionSettings | UncheckedStatement | PythonStep
     """
     frame = inspect.currentframe().f_back
     # lineage imports this file, so it is read here, when the file is written.
-    from .lineage import caller_folder, calling_file
+    from .lineage.graph import caller_folder, calling_file
 
     here = caller_folder(calling_file(frame))
     if s is None:

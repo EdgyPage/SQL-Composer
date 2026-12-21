@@ -21,7 +21,7 @@ from test_lineage import run_script
 
 import example_database
 from sqlglot_composer import export_hive, project, set_admin_log, workflows
-from sqlglot_composer.lineage_state import STATE_FILE, read_rows
+from sqlglot_composer.lineage.lineage_state import STATE_FILE, read_rows
 
 NOW = datetime.datetime(2026, 11, 20, 6, 0, 0)
 # This module's names stand for a Scheduled run notebook's: its parameters cell's START_FROM.

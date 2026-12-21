@@ -19,28 +19,29 @@ import contextlib
 import hashlib
 import inspect
 import re
-from collections.abc import Iterable
+import types
+from collections.abc import Callable, Iterable
 from dataclasses import dataclass, field, replace
 from pathlib import Path
 
-from .core import kinds
-from .core.clauses import Statement
-from .lineage import (ConditionLogic, build_graph, deciding_boxes, tables_read,
-                      tables_written)
-from .notebooks import LOGIC, first_line, read_cells
-from .project import one_line_message, reference_columns
-from .project_files import SCHEDULED_RUN as RUN_FOLDER
-from .project_files import (TABLE_FOLDER, Registry, table_notebook, table_references,
-                            table_stem)
-from .project_lineage import built_run_of, project_tables
-from .python_steps import PythonStep, step_columns_read, step_place
-from .core.run_values import stand_ins
-from .scheduled_runs import BuiltRun
-from .core.script_tags import SCRIPT_TAG
-from .core.tables import Table, is_unchecked
-from .core.trees import Node
-from .unchecked import UncheckedStatement
-from .core.writing import hive_text
+from ..core import kinds
+from ..core.clauses import Statement
+from .graph import (ConditionLogic, build_graph, deciding_boxes, tables_read, tables_written)
+from ..notebooks import LOGIC, first_line, read_cells
+from ..project import one_line_message, reference_columns, writes_of
+from ..project_files import SCHEDULED_RUN as RUN_FOLDER
+from ..project_files import (TABLE_FOLDER, Registry, table_notebook, table_references,
+                             table_stem)
+from .project_lineage import built_run_of, project_tables, table_files
+from ..python_steps import PythonStep, step_columns_read, step_place
+from ..core.run_values import stand_ins
+from ..scheduled_runs import BuiltRun
+from ..core.script_tags import SCRIPT_TAG
+from ..core.tables import Table, is_unchecked
+from ..tables_9 import SavedTable
+from ..core.trees import Node
+from ..unchecked import UncheckedStatement
+from ..core.writing import hive_text
 
 # What a recorded column is a column of: a Saved table's write(), a Scheduled run's Statement,
 # or a Table reference's table the Project doesn't write, where every chain ends.
@@ -50,6 +51,8 @@ REFERENCE = "reference"
 
 # The call each table and run is built for, as a refusal while building names it.
 _CALL = "project.record_lineage_state()"
+# The call each Saved table's write() is built for, from its file, in Toolbox 9.
+_TABLES_CALL = "record_lineage_state()"
 # A column's own logic that is a column copied, as ops.jobs.team, written without brackets.
 _COPIED = re.compile(r"[\w.`]+")
 # The folder of a Project's Building blocks, as their modules are named from.
@@ -130,7 +133,8 @@ def project_logic(root: Path) -> ProjectLogic:
     called, so nothing needs connect(...). A Table folder whose logic doesn't load, or a run
     that doesn't build, is in `not_built` with why, never raised, and the rest is worked out. A
     Building block is named by its file's path below building_blocks/, without .py, such as
-    owner_on_day or prod/owner_on_day."""
+    owner_on_day or prod/owner_on_day. It reads 8.x's Table folders, for 8.x's Project
+    actions, and goes with them (toolbox-9-build ticket 28), leaving tables_logic."""
     columns: dict[tuple[str, str], ColumnLogic] = {}
     with contextlib.chdir(root), stand_ins():
         registry = Registry(root)
@@ -139,9 +143,8 @@ def project_logic(root: Path) -> ProjectLogic:
                      for table, error in tables.passed_over.items()}
         references = _reference_tables(root)
         written: set[str] = set()
-        for statement, _ in tables.writes:
-            written.update(_tables_written(statement))
-            _add_columns(columns, _written_columns(statement, references))
+        _add_writes(columns, written, [statement for statement, _ in tables.writes],
+                    references)
         for name in registry.in_force(RUN_FOLDER):
             built = _built_run(root, name, not_built)
             if built is None:
@@ -151,11 +154,54 @@ def project_logic(root: Path) -> ProjectLogic:
                 written.update(_tables_written(step.statement))
         blocks_of = {table: _building_blocks_imported(root, table)
                      for table in registry.in_force(TABLE_FOLDER) if table not in not_built}
-    for name, table_columns in references.items():
-        # A Table folder that didn't build is neither written nor a root: its rows stand.
-        if name not in written and name not in not_built:
-            _add_columns(columns, _reference_columns(name, table_columns))
+    _add_roots(columns, references, written | set(not_built))
     return ProjectLogic(_with_effective_hashes(columns), not_built, blocks_of)
+
+
+def tables_logic(root: Path) -> ProjectLogic:
+    """Every recorded column of the Project at `root` from its table files,
+    `tables/<db>/<table>.py` (Toolbox 9), each imported afresh: each Saved table's writes, and
+    each source table's columns, where every chain ends. A file that doesn't import, or a
+    write() refused, is in `not_built` with why, and its rows from before stand. Each Run value
+    gives a stand-in, its function never called."""
+    columns: dict[tuple[str, str], ColumnLogic] = {}
+    files = table_files(root)
+    not_built = {name: one_line_message(error) for name, error in files.not_imported.items()}
+    references = {table._name: dict(table._columns) for table in files.tables
+                  if not isinstance(table, SavedTable)}
+    written: set[str] = set()
+    saved_tables = [table for table in files.tables if isinstance(table, SavedTable)]
+    with stand_ins():
+        for saved_table in saved_tables:
+            try:
+                writes = writes_of(saved_table._name, saved_table.logic, _TABLES_CALL)
+            # Whatever stops a table's write(), the rest of the Project is still recorded.
+            except Exception as error:  # noqa: BLE001
+                not_built[saved_table._name] = one_line_message(error)
+                continue
+            _add_writes(columns, written, writes, references)
+    _add_roots(columns, references, written)
+    return ProjectLogic(_with_effective_hashes(columns), not_built)
+
+
+def _add_writes(columns: dict[tuple[str, str], ColumnLogic], written: set[str],
+                writes: Iterable[Statement | UncheckedStatement | PythonStep],
+                references: dict[str, dict[str, str]]) -> None:
+    """Add each column `writes` write to `columns`, and each table they write to `written`:
+    the one way project_logic and tables_logic read a Saved table's writes."""
+    for statement in writes:
+        written.update(_tables_written(statement))
+        _add_columns(columns, _written_columns(statement, references))
+
+
+def _add_roots(columns: dict[tuple[str, str], ColumnLogic],
+               references: dict[str, dict[str, str]], passed_over: set[str]) -> None:
+    """Add each column of each table in `references` not in `passed_over`, where every chain
+    ends: a table the Project writes is no root, nor is one that didn't build, whose rows from
+    before stand."""
+    for name, table_columns in references.items():
+        if name not in passed_over:
+            _add_columns(columns, _reference_columns(name, table_columns))
 
 
 def _built_run(root: Path, name: str, not_built: dict[str, str]) -> BuiltRun | None:
@@ -304,7 +350,7 @@ def _python_step_columns(step: PythonStep) -> list[ColumnLogic]:
             for column, type_ in table._columns.items()]
 
 
-def _function_text(function: object) -> str:
+def _function_text(function: Callable[..., object]) -> str:
     """A Python step's function as its source; for one whose source Python can't find, as a
     function defined by a logic cell run from its notebook, a fingerprint of its compiled
     code, which changes when its code does."""
@@ -317,11 +363,11 @@ def _function_text(function: object) -> str:
         return f"compiled {_fingerprint(repr(_code_parts(code)))}"
 
 
-def _code_parts(code: object) -> tuple[object, ...]:
+def _code_parts(code: types.CodeType) -> tuple[object, ...]:
     """What a function's compiled code is made of, its inner functions' too, as a fingerprint
     reads it: its bytecode, its constants and the names it uses."""
-    constants = tuple(_code_parts(each) if inspect.iscode(each) else repr(each)
-                      for each in code.co_consts)
+    constants = tuple(_code_parts(constant) if inspect.iscode(constant) else repr(constant)
+                      for constant in code.co_consts)
     return (code.co_code, constants, code.co_names)
 
 

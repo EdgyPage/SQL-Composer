@@ -53,14 +53,20 @@ CORE_FILES = ("__init__.py", "calculations.py", "clauses.py", "conditions.py", "
               "engine.py", "hive_types.py", "joins.py", "keys.py", "kinds.py", "lean_hive.py",
               "refusals.py", "run_values.py", "script_tags.py", "shared.py", "stacking.py",
               "tables.py", "trees.py", "windows.py", "writing.py")
+# Lineage (toolbox-9-build ticket 18): the Lineage state, the Lineage difference, the Project
+# lineage page and the lineage of a Statement, graph.py, in the subfolder LINEAGE.
+LINEAGE = "lineage"
+LINEAGE_FILES = ("__init__.py", "effective_logic.py", "graph.py", "lineage_difference.py",
+                 "lineage_state.py", "project_lineage.py")
+# Each subfolder of the folder, with its files.
+SUBFOLDERS = {CORE: CORE_FILES, LINEAGE: LINEAGE_FILES}
 # The .py files at the folder's top. tables_9.py and project_9.py, a table's file and a Project
 # in 9 (toolbox-9-build 04, 06; ADR 0018), and builder_page.py, the builder (20; ADR 0019),
 # import what every shell file may; 28 renames the working names.
 PYTHON_FILES = ("__init__.py", "admin.py", "builder_page.py", "checks.py", "comparisons.py",
                 "converting.py",
-                "decisions.py", "effective_logic.py", "hive_executor.py", "html_page.py",
-                "lineage.py", "lineage_difference.py", "lineage_state.py", "notebooks.py",
-                "pivot_filters.py", "project.py", "project_files.py", "project_lineage.py",
+                "decisions.py", "hive_executor.py", "html_page.py", "notebooks.py",
+                "pivot_filters.py", "project.py", "project_files.py",
                 "project_templates.py", "project_9.py", "public.py", "python_steps.py",
                 "running.py", "scheduled_runs.py", "seeding.py", "tables_9.py", "unchecked.py",
                 "upgrades.py", "upkeep.py", "workbook_check.py", "workbook_conversion.py",
@@ -78,12 +84,14 @@ WORKBOOK_READER_LOADED_BY = "copilot/workbook_text.py"
 # The one file that says which Toolbox version the folder is (ADR 0013). On dev it holds the
 # version alone; the export adds when it was exported, from which commit, and each file's hash.
 VERSION_FILE = "version.txt"
-# Every name one listing of the folder's top shows: its own files and, though not a file, the
-# engine's subfolder CORE. PATHS, below, names the files inside CORE as well.
-FILES = PYTHON_FILES + (VERSION_FILE, CORE)
+# Every name one listing of the folder's top shows: its own files and, though not files, its
+# subfolders, CORE and LINEAGE. PATHS, below, names the files inside them as well.
+FILES = PYTHON_FILES + (VERSION_FILE, *SUBFOLDERS)
 # Every file the folder holds, by its path in the folder, such as "core/writing.py": the list
 # the export checks the folder against: version.txt and each file it hashes.
-PATHS = PYTHON_FILES + (VERSION_FILE,) + tuple(f"{CORE}/{name}" for name in CORE_FILES)
+PATHS = PYTHON_FILES + (VERSION_FILE,)
+for _folder, _names in SUBFOLDERS.items():
+    PATHS += tuple(f"{_folder}/{name}" for name in _names)
 
 # Main's docs/ and where dev writes it: the pages a user reads in place of code (Toolbox 8.7,
 # ticket 13). Dev's own docs/ holds its other files, which never ship.

@@ -546,7 +546,8 @@ def pin(clock: list[datetime.datetime]) -> None:
       the Toolbox's alone, so another sqlglot writes the same pages.
     """
     import sqlglot_composer
-    from sqlglot_composer import lineage, unchecked
+    from sqlglot_composer import unchecked
+    from sqlglot_composer.lineage import graph as lineage
 
     def pinned_now() -> datetime.datetime:
         return clock[0]

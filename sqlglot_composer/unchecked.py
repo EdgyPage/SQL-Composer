@@ -1202,7 +1202,7 @@ def set_admin_log(path: str | Path | None = None) -> Path | None:
         )
     path = Path(path)
     if not path.is_absolute():
-        from .lineage import caller_folder, calling_file  # lineage.py imports this file
+        from .lineage.graph import caller_folder, calling_file  # lineage.py imports this file
 
         path = caller_folder(calling_file(callers_frame())) / path
     _admin_log["path"] = path
@@ -1255,7 +1255,7 @@ def logged_run(kind: str, call: str, hive: str,
 
 def _append(kind: str, call: str, hive: str, frame: FrameType, result: str) -> None:
     """Add one entry to the end of the Admin log, writing its heading first if it is new."""
-    from .lineage import caller_folder, calling_file  # it imports this file
+    from .lineage.graph import caller_folder, calling_file  # it imports this file
     from .project import project_folder, project_log  # it imports this file
 
     caller = calling_file(frame)
@@ -1281,7 +1281,7 @@ def record_sent(kind: str, hive: str, frame: FrameType) -> None:
     such as "write", the tables it writes, and the script that sent it. A Workflow reads it to
     know a step that sends is done. Outside a Project, or in one with no admin/sent.csv, it does
     nothing."""
-    from .lineage import caller_folder, calling_file  # it imports this file
+    from .lineage.graph import caller_folder, calling_file  # it imports this file
     from .project import project_folder  # it imports this file
 
     caller = calling_file(frame)
@@ -1308,7 +1308,7 @@ def record_run_values(hive: str, given: dict[str, object], frame: FrameType) -> 
     over what an earlier write recorded for the same function: so its compare fills a query
     alone with the value the table was written with. Outside a Project, or for a table with
     no conversion/, or a prod copy, which is never compared, it does nothing."""
-    from .lineage import caller_folder, calling_file  # it imports this file
+    from .lineage.graph import caller_folder, calling_file  # it imports this file
     from .project import project_folder  # it imports this file
     from .project_files import table_stem  # it imports this file
     from .workflows import database_name  # it imports this file
@@ -1373,7 +1373,7 @@ def _value_from_json(value: object) -> object:
 
 def script_line(caller: Path | None) -> str:
     """An entry's Script line: the script or notebook that ran, and its git commit."""
-    from .lineage import caller_folder, scripts_commit  # it imports this file
+    from .lineage.graph import caller_folder, scripts_commit  # it imports this file
 
     script = caller.name if caller is not None else "a notebook"
     return f"- Script: {script}, at commit {scripts_commit(caller_folder(caller))}"

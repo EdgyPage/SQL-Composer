@@ -311,7 +311,7 @@ def _check_rows(rows: object) -> None:
 
 def _where_it_lives(function: Callable[..., object]) -> tuple[str | None, bool]:
     """A function's file, as Lineage shows it, and whether it was defined in a notebook cell."""
-    from .lineage import file_of  # lineage.py imports this file
+    from .lineage.graph import file_of  # lineage.py imports this file
     from .project import logic_notebook, project_folder  # project.py imports this file
 
     loaded = logic_notebook(function.__module__ or "")

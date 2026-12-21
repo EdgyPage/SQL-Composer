@@ -124,10 +124,10 @@ import pandas as pd  # noqa: E402
 import sqlglot_composer  # noqa: E402
 import example_database  # noqa: E402
 from sqlglot_composer import (  # noqa: E402
-    lineage,
     notebooks,
     unchecked,
 )
+from sqlglot_composer.lineage import graph as lineage  # noqa: E402
 from sqlglot_composer.core.clauses import Statement  # noqa: E402
 from sqlglot_composer.core.shared import items_of  # noqa: E402
 from example_gallery import (  # noqa: E402

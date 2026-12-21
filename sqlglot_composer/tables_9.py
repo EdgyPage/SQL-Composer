@@ -24,15 +24,16 @@ from typing import Any, NoReturn
 
 import pandas as pd
 
-from . import effective_logic, lineage_state, unchecked
+from . import unchecked
 from .core import kinds
 from .core.clauses import FROM, SELECT, WHERE, Statement, statement
 from .core.conditions import equals
 from .core.refusals import refuse
-from .core.run_values import latest_partition, stand_ins
+from .core.run_values import latest_partition
 from .core.tables import Column
 from .core.tables import Table as TableReference
-from .lineage import in_order, lineage_footer, scripts_commit, write_lineage
+from .lineage import record_lineage_state
+from .lineage.graph import in_order, lineage_footer, scripts_commit, write_lineage
 from .project import NOT_RECORDED, one_line_message, writes_of
 from .python_steps import PythonStep
 from .running import (
@@ -301,9 +302,9 @@ class SavedTable(Table):
         in <table>.hivevars beside it. Exported again with nothing changed, the file is the
         same text and the Lineage state says so.
 
-        The state is recorded from every table file the notebook has imported, so import each
-        of the Project's table files before export(): a file not imported is listed as not
-        recorded, and its rows from the last recording stay as they were."""
+        The state is recorded from every table file of the Project, each read as it is on
+        disk now, whether the notebook has imported it or not: a file that doesn't import is
+        listed as not recorded, and its rows from the last recording stay as they were."""
         file = self._logic.file_path()
         steps = _steps_sent(self._name, self._logic)
         path = file.with_suffix(_HIVE_FILE_END)
@@ -350,64 +351,11 @@ def _record_the_tables_lineage_state(root: Path, recorded_by: str) -> list[str]:
     `recorded_by`: the lines the recording gives. A recording that fails never fails what
     called it: it gives one line saying so."""
     try:
-        return lineage_state.record(root, _tables_logic(root), recorded_by)
+        return record_lineage_state(root, recorded_by)
     # Whatever stops the recording, the export is done, and stays done.
     except Exception as error:  # noqa: BLE001
         return [f"{NOT_RECORDED}: {type(error).__name__}: {one_line_message(error)}. Export "
                 "the table again once it is fixed."]
-
-
-def _tables_logic(root: Path) -> effective_logic.ProjectLogic:
-    """Every recorded column of the Project at `root`, from each table file in its tables/
-    the notebook has imported: each Saved table's writes, and each source table's columns
-    where every chain ends. A file not imported, or a write() refused, is in `not_built` with
-    why, and its rows from before stand. Toolbox-9-build ticket 18 moves the Lineage state
-    onto tables/ whole."""
-    columns: dict[tuple[str, str], effective_logic.ColumnLogic] = {}
-    tables, not_built = _imported_tables(root)
-    references = {table._name: dict(table._columns) for table in tables
-                  if not isinstance(table, SavedTable)}
-    written: set[str] = set()
-    with stand_ins():
-        for table in [each for each in tables if isinstance(each, SavedTable)]:
-            try:
-                writes = table._writes("export()")
-            # Whatever stops a table's write(), the rest of the Project is still recorded.
-            except Exception as error:  # noqa: BLE001
-                not_built[table._name] = one_line_message(error)
-                continue
-            for each in writes:
-                written.update(effective_logic._tables_written(each))
-                effective_logic._add_columns(
-                    columns, effective_logic._written_columns(each, references))
-    for name, table_columns in references.items():
-        if name not in written:
-            effective_logic._add_columns(
-                columns, effective_logic._reference_columns(name, table_columns))
-    return effective_logic.ProjectLogic(effective_logic._with_effective_hashes(columns),
-                                        not_built)
-
-
-def _imported_tables(root: Path) -> tuple[list[Table], dict[str, str]]:
-    """Each Table in the files of the Project's tables/<db>/ that Python has imported, and
-    each file it hasn't, by <db>.<table>, with why. Nothing is imported here: the notebook's
-    own imports, and each file's imports of what it reads, load them."""
-    folder = (root / "tables").resolve()
-    found: dict[int, Table] = {}
-    imported: set[Path] = set()
-    for module in list(sys.modules.values()):
-        file = getattr(module, "__file__", None)
-        if file is None or Path(file).resolve().parent.parent != folder:
-            continue
-        imported.add(Path(file).resolve())
-        for value in vars(module).values():
-            if isinstance(value, Table):
-                found[id(value)] = value
-    not_imported = {f"{path.parent.name}.{path.stem}": "its file isn't imported where "
-                    "export() ran, so it isn't read: import it there and export() again"
-                    for path in sorted(folder.glob("*/*.py"))
-                    if path.resolve() not in imported and path.name != "__init__.py"}
-    return list(found.values()), not_imported
 
 
 class Logic:

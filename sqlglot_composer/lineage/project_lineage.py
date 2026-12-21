@@ -21,26 +21,29 @@ import ast
 import contextlib
 import html
 import io
+import sys
 import warnings
 from collections.abc import Iterator, Mapping, Sequence
 from pathlib import Path
 from typing import NamedTuple, NoReturn
 
-from . import html_page, unchecked
-from .core import kinds
-from .core.clauses import Statement
-from .lineage import (changed_in_python, hive_of, lineage_footer, names_in_a_loop,
-                      run_values_of, scripts_commit, settings_lines, shortened, tables_read,
-                      tables_written, two_files, write_lineage)
-from .notebooks import PARAMETERS, SCHEDULED, first_line, read_cells
-from .project import PLACEHOLDER, load, one_line_message, run_logic, writes_of
-from .project_files import SCHEDULED_RUN, TABLE_FOLDER, Registry, table_notebook, table_stem
-from .python_steps import PythonStep
-from .core.refusals import refuse
-from .running import hive_file_header, hivevar_values_of_each, write_hivevars_file
-from .scheduled_runs import BuiltRun, RunStep, lines_before_steps, step_texts
-from .core.shared import counted, in_words, singular_or_plural
-from .unchecked import SessionSettings, UncheckedStatement, inline_code
+from .. import html_page, unchecked
+from ..core import kinds
+from ..core.clauses import Statement
+from .graph import (changed_in_python, hive_of, lineage_footer, names_in_a_loop, run_values_of,
+                    scripts_commit, settings_lines, shortened, tables_read, tables_written,
+                    two_files, write_lineage)
+from ..notebooks import PARAMETERS, SCHEDULED, first_line, read_cells
+from ..project import PLACEHOLDER, load, one_line_message, run_logic, writes_of
+from ..project_9 import TABLES, Project
+from ..project_files import SCHEDULED_RUN, TABLE_FOLDER, Registry, table_notebook, table_stem
+from ..python_steps import PythonStep
+from ..core.refusals import refuse
+from ..running import hive_file_header, hivevar_values_of_each, write_hivevars_file
+from ..scheduled_runs import BuiltRun, RunStep, lines_before_steps, step_texts
+from ..tables_9 import SavedTable, Table
+from ..core.shared import counted, in_words, singular_or_plural
+from ..unchecked import SessionSettings, UncheckedStatement, inline_code
 
 # The name the code built_run_of runs gives the built run, as the Loop cell names it built.
 _BUILT = "built_from_its_notebook"
@@ -267,6 +270,87 @@ def project_tables(registry: Registry, call: str) -> ProjectTables:
     return ProjectTables(writes, passed_over, names_in_a_loop(writes), settings)
 
 
+# What a box says of a table with its own file, as Toolbox 9 keeps each table.
+FILE_LABEL = "table file"
+
+
+class TableFiles(NamedTuple):
+    """A Project's table files, `tables/<db>/<table>.py` (Toolbox 9): the table each file
+    holds, a Saved table or a source table, by its file's place; and each file that doesn't
+    import, by <db>.<table>, with why."""
+
+    tables: list[Table]
+    not_imported: dict[str, Exception]
+
+
+def table_files(root: Path) -> TableFiles:
+    """Every table file of the Project at `root`, each imported afresh, as the file is on disk
+    now, through Project.table. A file that doesn't import is in `not_imported`, never raised.
+    What Python had imported of tables/ before is put back after, so a notebook's own tables
+    are as they were: an edit it hasn't imported yet is read here all the same."""
+    before = {name: module for name, module in sys.modules.items() if _is_tables(name)}
+    _forget_the_tables()
+    try:
+        project = Project(root)
+        tables: list[Table] = []
+        not_imported: dict[str, Exception] = {}
+        for path in sorted((project.root / TABLES).glob("*/*.py")):
+            if path.name == "__init__.py":
+                continue
+            name = f"{path.parent.name}.{path.stem}"
+            try:
+                tables.append(project.table(name))
+            # Whatever stops a file's import, a typo or a refusal, is noted, never raised.
+            except Exception as error:  # noqa: BLE001
+                not_imported[name] = error
+        return TableFiles(tables, not_imported)
+    finally:
+        _forget_the_tables()
+        sys.modules.update(before)
+
+
+def _is_tables(module: str) -> bool:
+    """Whether a module's name is a Project's tables/ package or a module below it."""
+    return module.split(".")[0] == TABLES
+
+
+def _forget_the_tables() -> None:
+    """Take every module of tables/ out of what Python has imported, so the next import reads
+    each file again."""
+    for name in [each for each in sys.modules if _is_tables(each)]:
+        del sys.modules[name]
+
+
+def files_lineage(files: TableFiles, call: str) -> ProjectLineage:
+    """The Project's lineage from its table files (Toolbox 9): each Saved table's writes, as
+    `call` asks for them, and the tables they read. A file that doesn't import, or a Saved
+    table whose write() doesn't build, is shown with why, never raised."""
+    saved = [table._name for table in files.tables if isinstance(table, SavedTable)]
+    passed_over: dict[str, Exception] = dict(files.not_imported)
+    statements: list[NamedStatement] = []
+    with _warnings_silenced():
+        for table in files.tables:
+            if not isinstance(table, SavedTable):
+                continue
+            try:
+                statements += [NamedStatement(write, table._name)
+                               for write in writes_of(table._name, table.logic, call)]
+            # Whatever stops a write() is shown on the page, never raised.
+            except Exception as error:  # noqa: BLE001
+                passed_over[table._name] = error
+    reads = _reads_of_each_table(statements)
+    arrows: list[tuple[str, str]] = []
+    for written, read_by in reads.items():
+        arrows += [(read, written) for read in read_by]
+    own_files = [*saved, *files.not_imported]
+    tables = {*own_files, *(table._name for table in files.tables), *reads,
+              *(read for read, _ in arrows)}
+    writes = [TableWrite([f"its {FILE_LABEL}"], statement, []) for statement, _ in statements]
+    return ProjectLineage(sorted(tables), own_files, reads, arrows, {},
+                          names_in_a_loop(statements), _tables_reading_themselves(statements),
+                          [], passed_over, _writes_of_each_table(writes), FILE_LABEL)
+
+
 def loop_lines(tables: ProjectTables) -> list[str]:
     """What project.check says of a loop among the Project's tables: each table in it, what of
     the loop it reads, and the notebook whose logic cell to mend; [] when there is none."""
@@ -351,7 +435,8 @@ class ProjectLineage(NamedTuple):
     arrow, from a table to a table whose write reads it; each table a Scheduled run writes,
     with the runs that write it; each table in a loop; each table whose write reads it, a
     Self-read, which is never a loop; each Scheduled run; each Table folder passed over, with
-    why; and the Statements that write each table, by the table."""
+    why; the Statements that write each table, by the table; and what a box with a Table
+    folder, or in Toolbox 9 a table file, says it is."""
 
     tables: list[str]
     table_folders: list[str]
@@ -363,6 +448,7 @@ class ProjectLineage(NamedTuple):
     runs: list[RunSection]
     passed_over: dict[str, Exception]
     writes: dict[str, list[TableWrite]]
+    own_label: str = TABLE_FOLDER.label
 
 
 def project_lineage(root: Path, call: str) -> ProjectLineage:
@@ -480,7 +566,7 @@ def _reached_from(table: str, arrows: list[tuple[str, str]]) -> set[str]:
 def _kind_label(lineage: ProjectLineage, table: str) -> str:
     """What a table is, as its box and the Tables list say it."""
     if table in lineage.table_folders:
-        return TABLE_FOLDER.label
+        return lineage.own_label
     if table in lineage.reads:  # a write of the Project writes it
         return SAVED_ALONE
     return READ_ONLY
@@ -512,7 +598,7 @@ def _box_classes(lineage: ProjectLineage, table: str) -> list[str]:
     Scheduled run writing it and one for a loop."""
     what = _kind_label(lineage, table)
     marks = ["saved"]
-    if what == TABLE_FOLDER.label:
+    if what == lineage.own_label:
         marks = ["folder"]
     elif what == READ_ONLY:
         marks = ["read"]
@@ -769,13 +855,16 @@ def to_html(lineage: ProjectLineage, footer: str) -> str:
 # --- Writing the files ------------------------------------------------------------------------
 
 
-def write_project_lineage(root: Path, call: str) -> list[str]:
+def write_project_lineage(root: Path, call: str, lineage: ProjectLineage | None = None
+                          ) -> list[str]:
     """Write the Project's lineage into admin/lineage/, as an HTML page and a Markdown twin,
     named by the time, such as admin/lineage/20261109-093000-project.html: what
-    project.export_project_lineage says it did, a line each."""
-    from . import VERSION  # the folder's __init__ sets it once every file is imported
+    project.export_project_lineage says it did, a line each. `lineage` is what the page
+    draws; left out, it is worked out from the Project's Table folders and Scheduled runs."""
+    from .. import VERSION  # the folder's __init__ sets it once every file is imported
 
-    lineage = project_lineage(root, call)
+    if lineage is None:
+        lineage = project_lineage(root, call)
     when = unchecked.now()
     footer = (f"Made by {call} on {when:%Y-%m-%d %H:%M}, from your scripts at commit "
               f"{scripts_commit(root)}, with {VERSION}.")

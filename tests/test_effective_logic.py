@@ -20,8 +20,8 @@ import pytest
 from conftest import ROOT, forget_the_projects_modules
 
 from sqlglot_composer import notebooks, project, set_admin_log
-from sqlglot_composer.effective_logic import (REFERENCE, SAVED_TABLE, SCHEDULED_RUN,
-                                              ProjectLogic, project_logic)
+from sqlglot_composer.lineage.effective_logic import (REFERENCE, SAVED_TABLE, SCHEDULED_RUN,
+                                                      ProjectLogic, project_logic)
 
 # A table the Project reads and doesn't write: where every chain ends.
 JOBS = '''from sqlglot_composer import Table

@@ -2727,7 +2727,7 @@ def check(*, query: Callable[[str], pd.DataFrame] | None = None) -> ProjectRepor
     lines += _workflow_lines(root)
     lines += _databases_lines(root)
     # project_lineage imports this file, so it is read here, when check() runs.
-    from .project_lineage import failing_logic_lines, loop_lines, project_tables
+    from .lineage.project_lineage import failing_logic_lines, loop_lines, project_tables
 
     tables = project_tables(registry, "project.check()")
     lines += loop_lines(tables) + failing_logic_lines(tables.passed_over)
@@ -2753,7 +2753,7 @@ def _lineage_state_lines(root: Path, registry: Registry) -> list[str]:
     which the version check names."""
     # effective_logic reads this file's Table references, so both are imported here, when
     # check() runs, as record_lineage_state imports them.
-    from . import effective_logic, lineage_state
+    from .lineage import effective_logic, lineage_state
 
     record_cell = f"project.record_lineage_state(), in {LINEAGE_NOTEBOOK.as_posix()}"
     if not lineage_state.read_rows(root):
@@ -11941,7 +11941,7 @@ def run_tables(*, execute: Callable[[str], None] | None = None,
     anything is sent.
     """
     refuse_removed_arguments("project.run_tables", removed, run_tables)
-    from .lineage import in_order  # lineage imports what imports this
+    from .lineage.graph import in_order  # lineage imports what imports this
     from .running import run_execute, settings_needed
 
     call = ("project.run_tables(execute=...)" if execute is not None
@@ -12324,7 +12324,7 @@ def export_project_lineage() -> ProjectReport:
     call = "project.export_project_lineage()"
     root = _project_root(call)
     # project_lineage imports this file, so it is read here, when the lineage is written.
-    from .project_lineage import write_project_lineage
+    from .lineage.project_lineage import write_project_lineage
 
     return ProjectReport(write_project_lineage(root, call))
 
@@ -12373,7 +12373,7 @@ def record_lineage_state() -> ProjectReport:
     root = _project_root(call)
     # effective_logic reads this file's Table references, so both are imported here, when the
     # state is recorded, as export_project_lineage imports project_lineage.
-    from . import effective_logic, lineage_state
+    from .lineage import effective_logic, lineage_state
 
     lines = lineage_state.record(root, effective_logic.project_logic(root), call)
     files = [f"added to {lineage_state.STATE_FILE.as_posix()}"]
@@ -12433,8 +12433,8 @@ def export_lineage_difference(since: str | None = None,
     root = _project_root(call)
     # Both import what imports this file, so they are imported here, when the page is
     # written, as record_lineage_state imports them.
-    from . import effective_logic
-    from .lineage_difference import write_difference
+    from .lineage import effective_logic
+    from .lineage.lineage_difference import write_difference
 
     not_built = effective_logic.project_logic(root).not_built
     lines, written = write_difference(root, call, since, tables, not_built)
@@ -12459,7 +12459,7 @@ def record_after_a_change(root: Path, recorded_by: str, by_upgrade: bool = False
     gives one line saying so, and which call records."""
     # effective_logic reads this file's Table references, so both are imported here, when the
     # state is recorded, as export_project_lineage imports project_lineage.
-    from . import effective_logic, lineage_state
+    from .lineage import effective_logic, lineage_state
 
     try:
         return lineage_state.record(root, effective_logic.project_logic(root), recorded_by,
@@ -12547,7 +12547,7 @@ def export_run_lineage(name: str | list[str]) -> ProjectReport:
     one Statement is its write().
     """
     # project_lineage imports this file, so it is read here, when the lineage is written.
-    from .project_lineage import write_run_lineage
+    from .lineage.project_lineage import write_run_lineage
 
     return _run_for_each_name(name, "project.export_run_lineage", _export_run_one,
                               "export_run_lineage", write_run_lineage)
@@ -12641,7 +12641,7 @@ def export_run_hive(name: str | list[str]) -> ProjectReport:
     one Statement is its write().
     """
     # project_lineage imports this file, so it is read here, when the file is written.
-    from .project_lineage import write_run_hive
+    from .lineage.project_lineage import write_run_hive
 
     return _run_for_each_name(name, "project.export_run_hive", _export_run_one,
                               "export_run_hive", write_run_hive)
@@ -12864,7 +12864,7 @@ def _log(project: Path, call: str, tables: list[str], files: list[str], frame: F
     names, what it did to which files, what it skipped and why, the script and its commit, and
     whether it worked. An action refused before it changes anything isn't logged;
     add_references logs what it wrote and skipped, then refuses."""
-    from .lineage import calling_file  # lineage imports what imports this
+    from .lineage.graph import calling_file  # lineage imports what imports this
 
     when = unchecked.now().strftime(unchecked.TIME_SHOWN)
     lines = ["", f"## {when}, Project action", "", f"- Call: {inline_code(call)}"]

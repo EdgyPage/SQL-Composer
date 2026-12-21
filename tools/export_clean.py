@@ -410,7 +410,7 @@ def files_in(folder: Path) -> list[str]:
 
 
 def outside_allowlist(paths: list[str]) -> list[str]:
-    """The paths `main` may not hold: it holds the Toolbox's folder and its core/, the
+    """The paths `main` may not hold: it holds the Toolbox's folder and its subfolders, the
     Templates inside it, the pages in docs/ and the Example projects' lineage pages beside
     them, the Copilot files, the README, the change notes, the license, requirements.txt and
     the nightly run."""
@@ -418,8 +418,8 @@ def outside_allowlist(paths: list[str]) -> list[str]:
         parts = path.split("/")
         return (path == README or path in AS_DEV_HOLDS
                 or (len(parts) == 2 and parts[0] == toolbox_registry.FOLDER)
-                or (len(parts) == 3
-                    and parts[:2] == [toolbox_registry.FOLDER, toolbox_registry.CORE])
+                or (len(parts) == 3 and parts[0] == toolbox_registry.FOLDER
+                    and parts[1] in toolbox_registry.SUBFOLDERS)
                 or (len(parts) == 2 and parts[0] == DOCS and parts[1] in toolbox_registry.PAGES)
                 or (len(parts) > 4 and parts[:2] == [DOCS, EXAMPLE_PROJECTS]
                     and parts[-2] == "lineage" and path.endswith(".html"))
@@ -588,8 +588,9 @@ def build_folder(source: Path, into: Path, folder: str) -> dict[str, str]:
     if unlisted:
         raise ExportRefused(
             f"{', '.join(unlisted)} {'is' if len(unlisted) == 1 else 'are'} in the Toolbox's "
-            "folder, but tools/toolbox_registry.py doesn't list it. Add it to PYTHON_FILES or "
-            "CORE_FILES there, or move it out of the folder on dev.")
+            "folder, but tools/toolbox_registry.py doesn't list it. Add it to PYTHON_FILES, or "
+            "to its subfolder's list in SUBFOLDERS, there, or move it out of the folder on "
+            "dev.")
     (into / folder).mkdir(parents=True)
     hashes: dict[str, str] = {}
     for name in file_paths:

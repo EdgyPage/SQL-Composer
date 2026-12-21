@@ -16,7 +16,7 @@ import pytest
 from conftest import ROOT, forget_the_projects_modules, run_admin_notebook, toolbox_module
 
 from sqlglot_composer import notebooks, project
-from sqlglot_composer.lineage_state import read_rows
+from sqlglot_composer.lineage.lineage_state import read_rows
 
 FIRST_TIME = datetime.datetime(2026, 11, 20, 6, 0, 0)
 

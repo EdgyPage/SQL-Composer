@@ -67,7 +67,7 @@ def no_rows(hive: str) -> pd.DataFrame:
 
 
 def commit_here() -> str:
-    return toolbox_module("lineage").scripts_commit(HERE)
+    return toolbox_module("graph").scripts_commit(HERE)
 
 
 HEADER = (

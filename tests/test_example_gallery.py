@@ -46,7 +46,7 @@ def test_the_committed_gallery_is_what_the_generator_writes() -> None:
 def toolbox_docstrings() -> list[doctest.DocTest]:
     """Every docstring in the Toolbox that holds a >>> example."""
     finder = doctest.DocTestFinder()
-    stems = {path.stem for pattern in ("*.py", "core/*.py")
+    stems = {path.stem for pattern in ("*.py", "core/*.py", "lineage/*.py")
              for path in toolbox_folder().glob(pattern)}
     modules = [toolbox_module()] + [toolbox_module(stem) for stem in sorted(stems)
                                     if stem != "__init__"]

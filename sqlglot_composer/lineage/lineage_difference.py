@@ -5,7 +5,8 @@ difference(...) reads the rows of admin/lineage/lineage_state.csv and gives back
 each table whose columns changed since a recording, each column's own change with its logic
 before and after, each inherited change with its chain down to the change it comes from, the
 Building blocks that changed, what an Upgrade's recording found apart from the rest, and when
-each changed Saved table was next written, from admin/sent.csv. write_difference(...) writes it
+each changed Saved table was next written, from admin/sent.csv, or in Toolbox 9 the sent rows
+of admin/log.csv. write_difference(...) writes it
 as an HTML page and its Markdown twin into admin/lineage/, as
 project.export_lineage_difference() asks. Nothing here reaches the warehouse.
 """
@@ -20,18 +21,23 @@ import re
 from dataclasses import dataclass
 from pathlib import Path
 
-from . import html_page, project_lineage, unchecked
+from .. import html_page, unchecked
+from . import project_lineage
 from .effective_logic import (REFERENCE, SAVED_TABLE, SCHEDULED_RUN, WHOLE_TABLE, column_key,
                               each_column)
-from .lineage import shortened
+from .graph import shortened
 from .lineage_state import (ADDED, BLOCK, INHERITED, OPAQUE, OWN, REMOVED, RETYPED,
                             ROOT_CHANGES, STATE_FILE, TOOLBOX, columns_at, read_rows)
-from .core.refusals import refuse
-from .core.shared import counted, in_words, items_of
-from .unchecked import SENT
+from ..core.refusals import refuse
+from ..core.shared import counted, in_words, items_of
+from ..unchecked import SENT
 
 # How `since=` may give a time: a day, a minute or a second, as the state's recorded_at says.
 TIMES_GIVEN = ("%Y-%m-%d %H:%M:%S", "%Y-%m-%d %H:%M", "%Y-%m-%d")
+# Toolbox 9's one log (toolbox-9-build B11): when, what kind of line, `action` or `sent`, the
+# table and what; a `sent` line says a Statement writing its table was sent.
+LOG = Path("admin") / "log.csv"
+SENT_KIND = "sent"
 # A commit, as git shows it, short or whole.
 COMMIT = re.compile(r"[0-9a-f]{4,40}")
 # What changed of a table, in the words the pages use, and the kind its box is drawn as.
@@ -46,6 +52,16 @@ COUNT_WORDS = {OWN: "own", OPAQUE: "opaque", RETYPED: "retyped", ADDED: "added",
                REMOVED: "removed", INHERITED: "inherited"}
 # The building_block: a Building block's cause starts with, in an own change's because.
 BLOCK_CAUSE = f"{BLOCK}:"
+
+
+@dataclass(frozen=True)
+class SentRows:
+    """When each table was written: `rows`, each with its `time` and its `tables`, oldest
+    first, as admin/sent.csv holds them, and `file`, the file they were read from, as the page
+    names it, admin/sent.csv or, in Toolbox 9, admin/log.csv."""
+
+    rows: list[dict[str, str]]
+    file: str = SENT.as_posix()
 
 
 @dataclass(frozen=True)
@@ -103,8 +119,9 @@ class Difference:
     recording compared from, and `end`, the newest compared to, None where there is none;
     each changed table, those with an own change first; each Building block that changed, as
     (its name, its change, when); each Upgrade's rewrite, apart; each table or Scheduled run
-    not recorded, with why; and every table either end holds, or, given tables=, those named
-    and those on their chains, with its kind and the tables it reads, for the drawing."""
+    not recorded, with why; every table either end holds, or, given tables=, those named
+    and those on their chains, with its kind and the tables it reads, for the drawing; and the
+    file that says when each was next written, admin/sent.csv or admin/log.csv."""
 
     since: str
     start: str | None
@@ -115,20 +132,23 @@ class Difference:
     not_recorded: dict[str, str]
     kinds: dict[str, str]
     reads: dict[str, tuple[str, ...]]
+    written_from: str = SENT.as_posix()
 
 
 # --- Working out the difference ---------------------------------------------------------------
 
 
 def difference(rows: list[dict[str, str]], since: str | None = None,
-               tables: str | list[str] | None = None, sent: list[dict[str, str]] | None = None,
+               tables: str | list[str] | None = None, sent: SentRows | None = None,
                not_built: dict[str, str] | None = None, call: str = "difference()"
                ) -> Difference:
     """What changed in the Lineage state `rows` hold, oldest first: since the recording before
     the newest, or since `since`, a time or a commit; for every table, or only `tables` and
-    the chains that reach them. `sent` is admin/sent.csv's rows, `not_built` each table or
+    the chains that reach them. `sent` says when each table was written, and from which file;
+    left out, nothing was. `not_built` each table or
     Scheduled run the state couldn't record now, with why. Refused, by `call`'s name, with no
     recording, or a time, commit or table no recording matches."""
+    sent = sent or SentRows([])
     if not rows:
         refuse(what=f"{call}: the Project has no Lineage state yet, so there is nothing to "
                "compare.",
@@ -154,11 +174,12 @@ def difference(rows: list[dict[str, str]], since: str | None = None,
         kinds = {table: kind for table, kind in kinds.items() if table in shown}
         reads = {table: _reads_shown(reads[table], shown) for table in kinds}
     return Difference(since=words, start=start, end=end,
-                      tables=_changed_tables(changed, kinds, sent or []),
+                      tables=_changed_tables(changed, kinds, sent.rows),
                       blocks=tuple((row["table"], row["change"], row["recorded_at"])
                                    for row in later if row["kind"] == BLOCK),
                       toolbox=_toolbox_rewrites(later),
-                      not_recorded=dict(not_built or {}), kinds=kinds, reads=reads)
+                      not_recorded=dict(not_built or {}), kinds=kinds, reads=reads,
+                      written_from=sent.file)
 
 
 def _reads_shown(reads: tuple[str, ...], shown: set[str]) -> tuple[str, ...]:
@@ -461,12 +482,13 @@ def _tree_lines(state: dict[tuple[str, str], dict[str, str]], name: str, first: 
 
 # --- The pages --------------------------------------------------------------------------------
 
-# What both files say under the title.
+# What both files say under the title, the file that says when each table was next written
+# put in.
 ABOUT = ("What changed in the Lineage state, admin/lineage/lineage_state.csv: each table whose "
          "columns changed, each column with an own change, its logic before and after, and "
          "each with an inherited change, whose own logic stayed the same while a column it "
          "reads, up its chain, had an own change. Each changed Saved table says when it was "
-         "next written, from admin/sent.csv.")
+         "next written, from {written_from}.")
 # The page's own CSS, after the page module's: text wrapped, the Upgrade's rewrites folded, and
 # a table that didn't change drawn faded, unless a click lights its path; a dimmed one stays as
 # dim as the rest.
@@ -536,7 +558,7 @@ def difference_parts(found: Difference) -> list[html_page.Part]:
         why_not = [f"`{name}`: {why}" for name, why in found.not_recorded.items()]
         parts.append(html_page.Part("not-recorded", 2, "Not recorded",
                                     [html_page.Piece(html_page.ITEMS, why_not)]))
-    parts += [_changed_table_part(table) for table in found.tables]
+    parts += [_changed_table_part(table, found.written_from) for table in found.tables]
     if found.blocks:
         parts.append(html_page.Part("blocks", 2, "Building blocks changed", [html_page.Piece(
             html_page.ITEMS, [f"`{name}`: {CHANGE_WORDS.get(change, change)}, recorded {at}"
@@ -550,7 +572,7 @@ def part_key(table: str) -> str:
     return "table-" + re.sub(r"[^0-9A-Za-z_-]", "-", table)
 
 
-def _changed_table_part(table: ChangedTable) -> html_page.Part:
+def _changed_table_part(table: ChangedTable, written_from: str) -> html_page.Part:
     """A changed table's section: what changed of it, when it was next written, and a section
     for each changed column."""
     words = TABLE_WORDS[table.change]
@@ -559,9 +581,9 @@ def _changed_table_part(table: ChangedTable) -> html_page.Part:
         written = ("A Scheduled run's Statement: the run sends it as it is now the next time "
                    "it runs.")
     elif table.first_written is not None:
-        written = f"First written with this logic: {table.first_written} (admin/sent.csv)."
+        written = f"First written with this logic: {table.first_written} ({written_from})."
     elif table.kind == SAVED_TABLE:
-        written = "Not written since the change (admin/sent.csv)."
+        written = f"Not written since the change ({written_from})."
     key = part_key(table.table)
     pieces: list[html_page.Piece | html_page.Part] = [
         html_page.Piece(html_page.TEXT, [written])]
@@ -650,7 +672,8 @@ def _rewrite_part(rewrite: ToolboxRewrite) -> html_page.Part:
 
 def to_markdown(found: Difference, footer: str) -> str:
     """The Markdown twin: its title, what it shows, each section, then the footer."""
-    lines = ["# Lineage difference", "", ABOUT, "", counts_line(found), ""]
+    about = ABOUT.format(written_from=found.written_from)
+    lines = ["# Lineage difference", "", about, "", counts_line(found), ""]
     for part in difference_parts(found):
         lines += html_page.part_markdown(part)
     return "\n".join(lines + ["---", "", footer, ""])
@@ -677,7 +700,8 @@ def to_html(found: Difference, footer: str) -> str:
             panel.append(part)
     panel += [_unchanged_part(found, table) for table in found.kinds if table not in changed]
     drawing = _difference_drawing(found, changed)
-    body = (f"<header><h1>Lineage difference</h1><p>{html_page.inline_html(ABOUT)}</p>"
+    about = ABOUT.format(written_from=found.written_from)
+    body = (f"<header><h1>Lineage difference</h1><p>{html_page.inline_html(about)}</p>"
             f"<p>{html_page.inline_html(counts_line(found))}</p>"
             f"{html_page.legend(LEGEND)}{''.join(header)}</header>\n<main>\n"
             f'<div class="wrap">{drawing.svg}</div>\n{html_page.panel(panel)}\n</main>\n'
@@ -805,33 +829,49 @@ def _unchanged_part(found: Difference, table: str) -> html_page.Part:
 # --- Writing the files ------------------------------------------------------------------------
 
 
-def read_sent(root: Path) -> list[dict[str, str]]:
+def read_sent(root: Path) -> SentRows:
     """The rows of the Project's admin/sent.csv, oldest first, or none without it."""
     path = root / SENT
     if not path.is_file():
-        return []
+        return SentRows([])
     with open(path, encoding="utf-8", newline="") as sent:
-        return list(csv.DictReader(sent))
+        return SentRows(list(csv.DictReader(sent)))
+
+
+def read_log_sent(root: Path) -> SentRows:
+    """Each `sent` line of the Project's admin/log.csv (Toolbox 9), oldest first, in
+    admin/sent.csv's shape, its time and its table; none without the file."""
+    path = root / LOG
+    if not path.is_file():
+        return SentRows([], LOG.as_posix())
+    with open(path, encoding="utf-8", newline="") as log:
+        rows = [{"time": row["when"], "tables": row["table"]} for row in csv.DictReader(log)
+                if row["kind"] == SENT_KIND]
+    return SentRows(rows, LOG.as_posix())
 
 
 def write_difference(root: Path, call: str, since: str | None,
-                     tables: str | list[str] | None, not_built: dict[str, str]
-                     ) -> tuple[list[str], list[str]]:
+                     tables: str | list[str] | None, not_built: dict[str, str],
+                     sent: SentRows | None = None) -> tuple[list[str], list[str]]:
     """Write the difference into admin/lineage/, as an HTML page and its Markdown twin named
     by the time, such as admin/lineage/20261120-093000-difference.html: what
     project.export_lineage_difference says it did, a line each, and the two files, by their
-    paths in the Project."""
-    from . import VERSION  # the folder's __init__ sets it once every file is imported
+    paths in the Project. `sent` says when each table was written, and from which file; left
+    out, admin/sent.csv does."""
+    if sent is None:
+        sent = read_sent(root)
+    from .. import VERSION  # the folder's __init__ sets it once every file is imported
 
     rows = read_rows(root)
     if not rows and (root / STATE_FILE).is_file():
         # A recording of a Project with no column yet writes the file's header alone.
         found = Difference(since="since the first recording, which found no column",
                            start=None, end=None, tables=(), blocks=(), toolbox=(),
-                           not_recorded=dict(not_built), kinds={}, reads={})
+                           not_recorded=dict(not_built), kinds={}, reads={},
+                           written_from=sent.file)
     else:
-        found = difference(rows, since=since, tables=tables, sent=read_sent(root),
-                           not_built=not_built, call=call)
+        found = difference(rows, since=since, tables=tables, sent=sent, not_built=not_built,
+                           call=call)
     when = unchecked.now()
     footer = (f"Made by {call} on {when:%Y-%m-%d %H:%M}, from {STATE_FILE.as_posix()}, "
               f"with {VERSION}.")

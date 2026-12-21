@@ -58,7 +58,7 @@ PRIVATE_SEAMS = {
     ("tables", "_FOLDERS"): "the folders taken in one Python, which every test gives back",
     ("unchecked", "_ALTERED_BY"): "fix texts a test checks against the admin module",
     ("writing", "_REPLAY"): "the replay table a sqlglot check reads",
-    ("lineage", "_version"): "pinned by the page tools so pages don't name a dev version",
+    ("graph", "_version"): "pinned by the page tools so pages don't name a dev version",
     # The Toolbox reaches these across its own files.
     ("project", "_hash"): "8.6's Upgrade step hashes a file as promote and convert record it",
     ("project", "_reference_hash"): "8.10's Upgrade step hashes a prod Table reference as "
@@ -71,15 +71,6 @@ PRIVATE_SEAMS = {
     ("running", "_HIVE_FILE_END"): "SavedTable.export() names its .hql as export_hive() does",
     ("running", "_values_worked_out"): "SavedTable.export() says where its Hivevars are, as "
     "export_hive() does",
-    # toolbox-9-build ticket 05: the Lineage state from tables/ until ticket 18 moves it there.
-    ("effective_logic", "_tables_written"): "tables_9 works out the Lineage state from tables/",
-    ("effective_logic", "_written_columns"): "tables_9 works out the Lineage state from "
-    "tables/",
-    ("effective_logic", "_reference_columns"): "tables_9 works out the Lineage state from "
-    "tables/",
-    ("effective_logic", "_add_columns"): "tables_9 works out the Lineage state from tables/",
-    ("effective_logic", "_with_effective_hashes"): "tables_9 works out the Lineage state from "
-    "tables/",
 }
 
 # Keywords of a public function nothing passes: empty since ticket 16 added

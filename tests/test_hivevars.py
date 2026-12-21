@@ -225,7 +225,7 @@ def test_a_function_default_that_fails_is_never_sent() -> None:
 
 # --- In the lineage --------------------------------------------------------------------------
 
-lineage = toolbox_module("lineage")
+lineage = toolbox_module("graph")
 
 
 def latest_day() -> datetime.date:
@@ -269,7 +269,7 @@ def test_a_statements_section_lists_its_hivevars_set_line_as_sent_before_it() ->
 def beside_the_notebook(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
     """The folder you're working in, standing in for a notebook's: a test's own file isn't a
     notebook, so the calling file is told as none, as in a notebook Python can't name."""
-    monkeypatch.setattr(toolbox_module("lineage"), "calling_file", lambda frame: None)
+    monkeypatch.setattr(toolbox_module("graph"), "calling_file", lambda frame: None)
     monkeypatch.chdir(tmp_path)
     return tmp_path
 

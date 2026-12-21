@@ -16,7 +16,7 @@ import pytest
 from conftest import ROOT, forget_the_projects_modules, toolbox_module
 
 from sqlglot_composer import notebooks, project
-from sqlglot_composer.lineage_state import STATE_FILE
+from sqlglot_composer.lineage.lineage_state import STATE_FILE
 
 FIRST_TIME = datetime.datetime(2026, 11, 20, 6, 0, 0)
 NONE_YET = ("No Lineage state yet: record the first with project.record_lineage_state(), in "

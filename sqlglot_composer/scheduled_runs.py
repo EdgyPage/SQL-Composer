@@ -36,7 +36,7 @@ import pandas as pd
 from .core import conditions, kinds
 from .core.clauses import Statement
 from .core.conditions import as_of
-from .lineage import caller_folder, calling_file, in_order, tables_read, tables_written
+from .lineage.graph import caller_folder, calling_file, in_order, tables_read, tables_written
 from .notebooks import PARAMETERS, PARAMETERS_TAG, parameters_cell
 from .project import (LOGIC_FUNCTION, RUN_LOG, RUN_LOG_COLUMNS, TableLogic, failed_run_day,
                       load, logic_functions_marked, project_folder, writes_of)

@@ -71,7 +71,7 @@ from .core.conditions import (
     today,
     today_in,
 )
-from .lineage import export_lineage
+from .lineage.graph import export_lineage
 from .project import database_settings
 from .python_steps import PythonStep, python_step
 from .core.refusals import GuardRefused, LoadRefused
