@@ -5206,7 +5206,7 @@ def _convert_one_table(files: _BatchFiles, table: str, batch: str,
     storage = converting.storage_from_create(table, order)
     workbook_notes = _record_workbook_parts(files, dev, pieces)
     seed = _seed_proposal(query, files.original_of(order, table, dev), partitions, built)
-    named = converting.columns_named(write_hive, target=_target_columns(columns, partitions))
+    named = converting.columns_named(write_hive, target=target_columns(columns, partitions))
     _write_table_reference(files, dev, _untyped_as_string(columns), partitions, storage,
                            _guessed(columns), proposed=proposed,
                            tag_is_quoted=hive_read.tag_is_quoted,
@@ -5227,7 +5227,7 @@ def _convert_one_table(files: _BatchFiles, table: str, batch: str,
     return ""
 
 
-def _target_columns(columns: dict[str, str], partitions: list[str]) -> list[str] | None:
+def target_columns(columns: dict[str, str], partitions: list[str]) -> list[str] | None:
     """The columns a batch table's write fills, in order, each partition column last, as Hive
     fills them by place: what names its query's columns with no name (ticket 02). None where
     they are its query's own, as one of them is named as Hive names a column with no name."""

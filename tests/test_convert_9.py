@@ -1,4 +1,4 @@
-"""Convert Hive in a started Project, from the onboarding notebook's folder (ticket 13)."""
+"""Convert Hive in a Project from the onboarding notebook's folder (tickets 13 and 14)."""
 
 from __future__ import annotations
 
@@ -7,13 +7,17 @@ import csv
 import json
 from collections.abc import Iterator
 from pathlib import Path
+from typing import NoReturn
 
 import pytest
 from conftest import project_on_the_path, tree_state
 
-from sqlglot_composer import compare_hive, onboarding, project_9
+from sqlglot_composer import (
+    AS, FROM, SELECT, Statement, UncheckedStatement, compare_hive, onboarding, project_9,
+    run_log, statement, to_hive,
+)
 from sqlglot_composer.core.describe import StandIn
-from sqlglot_composer.tables_9 import SavedTable, Table
+from sqlglot_composer.tables_9 import SavedTable, Table, script_tag_answers, script_tag_function
 
 HIVE = "SELECT e.job_id, e.minutes FROM ops.job_events e WHERE e.minutes > 30;"
 FIRST = "CREATE TABLE reports.delays AS " + HIVE
@@ -117,14 +121,14 @@ def test_a_script_writes_both_tables_and_records_both_in_the_log_and_lineage(
     opened = project_9.Project(project)
     reads = [("delays_reports", "ops.job_events", FIRST),
              ("slow", "mart_dev.delays_reports", LAST)]
-    for name, source, statement in reads:
+    for name, source, original_hive in reads:
         table = opened.table(f"mart_dev.{name}")
         assert isinstance(table, SavedTable)
         assert f"FROM {source}" in table.hive()
         exported = project / f"tables/mart_dev/{name}.hql"
         assert f"FROM {source}" in exported.read_text(encoding="utf-8")
         original = exported.with_suffix(".original.hql")
-        assert original.read_text(encoding="utf-8").strip() == statement
+        assert original.read_text(encoding="utf-8").strip() == original_hive
     assert "DESCRIBE reports.delays" not in warehouse.sent
     with (project / "admin/log.csv").open(encoding="utf-8", newline="") as log:
         actions = [row for row in csv.DictReader(log) if row["kind"] == "action"]
@@ -383,26 +387,398 @@ def test_a_guessed_type_waits_for_an_answer_and_the_table_imports(
     opened = project_9.Project(project)
     assert isinstance(opened.table("mart_dev.slow"), SavedTable)
     pending = [line for line in opened.check().lines if "Decision line" in line]
-    assert len(pending) == 1
-    assert "label" in pending[0] and "type" in pending[0] and pending[0] in output
-    assert '"bigint"' in pending[0]
+    assert len(pending) == 2
+    type_line, review = pending
+    assert "label" in type_line and "type" in type_line and type_line in output
+    assert '"bigint"' in type_line
+    assert "Unchecked statement" in review and review in output
     assert "project.check()" in output
     assert 'project.table("mart_dev.slow").export()' in output
     opened.write_decision("mart_dev.slow", "COLUMN_1_TYPE", "bigint")
+    assert [line for line in opened.check().lines if "Decision line" in line] == [review]
+    opened.write_decision("mart_dev.slow", "REVIEWED", True)
     assert not any("Decision line" in line for line in opened.check().lines)
 
 
-def test_a_script_tag_refusal_explains_what_to_replace_before_converting(
-        project: Path, warehouse: StandIn) -> None:
-    hive = 'SELECT job_id FROM ops.job_events WHERE minutes > <PARM="MINUTES"/>'
-    before = tree_state(project)
-    with pytest.raises(ValueError) as stopped:
-        onboarding.convert("slow", hive, query=warehouse)
+def _waiting_decision(opened: project_9.Project, printed: str, detail: str) -> str:
+    """The Decision line convert and check() both point to in the table's file."""
+    waiting = [line for line in opened.check().lines
+               if f"{SLOW}.py" in line and "waits on you" in line and detail in line]
+    assert len(waiting) == 1, printed
+    assert waiting[0] in printed
+    return waiting[0].split("Decision line ")[1].split()[0]
 
-    assert "Script tag" in str(stopped.value) and "MINUTES" in str(stopped.value)
-    assert "replace" in str(stopped.value).lower()
-    assert "CREATE with columns" not in str(stopped.value)
+
+def test_script_tag_answers_at_import_keep_the_original_names_and_wait_for_the_run() -> None:
+    def period_end() -> NoReturn:
+        pytest.fail("The Run day is unknown while the table file is imported.")
+
+    answers = script_tag_answers({
+        "period-end": script_tag_function(period_end),
+        "label": "",
+        "cut-off": None,
+    })
+
+    assert answers == {"period-end": period_end, "label": "", "cut-off": '<PARM="cut-off"/>'}
+
+
+def test_each_script_tag_waits_in_the_file_until_answered(
+        project: Path, warehouse: StandIn, capsys: pytest.CaptureFixture[str]) -> None:
+    hive = ('SELECT e.job_id FROM ops.job_events e WHERE e.minutes > <PARM="MINUTES"/> '
+            'AND e.job_id < <PARM="LIMIT_ID"/>;')
+    onboarding.convert("slow", hive, query=warehouse)
+
+    printed = capsys.readouterr().out
+    opened = project_9.Project(project)
+    assert isinstance(opened.table("mart_dev.slow"), SavedTable)
+    assert _waiting_decision(opened, printed, "MINUTES") == "MINUTES"
+    assert _waiting_decision(opened, printed, "LIMIT_ID") == "LIMIT_ID"
+    opened.write_decision("mart_dev.slow", "MINUTES", "30")
+    assert not any("Decision line MINUTES" in line for line in opened.check().lines)
+    assert _waiting_decision(opened, printed, "LIMIT_ID") == "LIMIT_ID"
+    opened.write_decision("mart_dev.slow", "LIMIT_ID", "100")
+
+    with project_on_the_path(project, ("tables",)):
+        assert not any("Decision line" in line for line in opened.check().lines)
+        slow = opened.table("mart_dev.slow")
+        assert compare_hive(slow.logic.preview(), "SELECT e.job_id FROM ops.job_events e "
+                            "WHERE e.minutes > 30 AND e.job_id < 100").ok
+        slow.export()
+    exported = (project / f"{SLOW}.hql").read_text(encoding="utf-8")
+    assert "minutes > 30" in exported and "job_id < 100" in exported
+    assert (project / f"{SLOW}.original.hql").read_text(encoding="utf-8").strip() == hive
+    assert not list(project.rglob("run_values.json"))
+
+
+PERIOD_END = """import datetime
+from sqlglot_composer import today
+
+
+def period_end() -> datetime.date:
+    return today()
+
+
+"""
+
+
+def test_one_import_fills_bare_and_quoted_tags_on_each_run_day_and_with_an_override(
+        project: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    warehouse = StandIn(Table("ops.events", columns={"job_id": "bigint", "dt": "string",
+                                                     "label": "string"}))
+    hive = """SELECT e.job_id FROM ops.events e WHERE e.dt = <PARM="PERIOD_END"/>
+              AND e.label = 'day-<PARM="LABEL"/>'"""
+    onboarding.convert("slow", hive, query=warehouse)
+    opened = project_9.Project(project)
+    printed = capsys.readouterr().out
+    assert _waiting_decision(opened, printed, "PERIOD_END") == "PERIOD_END"
+    assert _waiting_decision(opened, printed, "LABEL") == "LABEL"
+    assert '<PARM="PERIOD_END"/>' in printed and '<PARM="LABEL"/>' in printed
+    assert "fixed values" in printed and "project.write_decision" in printed
+
+    path = project / f"{SLOW}.py"
+    lines = path.read_text(encoding="utf-8").splitlines()
+    for line in PERIOD_END.splitlines():
+        if line:
+            assert f"# {line}" in lines
+    tag_lines = []
+    for number, line in enumerate(lines):
+        if line.startswith(("PERIOD_END =", "LABEL =")):
+            tag_lines.append(number)
+            lines[number] = line.split()[0] + " = run_value(period_end)"
+    assert len(tag_lines) == 2
+    lines.insert(tag_lines[0], PERIOD_END)
+    path.write_text("\n".join(lines) + "\n", encoding="utf-8")
+
+    opened.new_scheduled_run("daily")
+    monkeypatch.chdir(project / "scheduled_runs/daily")
+    with project_on_the_path(project, ("tables",)):
+        from tables.mart_dev.slow import slow
+
+        def statements() -> dict[str, Statement]:
+            return {"jobs": statement(SELECT(slow.job_id), FROM(slow))}
+
+        assert not any("Decision line" in line for line in opened.check().lines)
+        capsys.readouterr()
+        for day, override, expected in [
+            ("2026-09-23", None, "2026-09-23"),
+            ("2026-09-24", None, "2026-09-24"),
+            ("2026-09-24", {"period_end": "2026-09-30"}, "2026-09-30"),
+        ]:
+            with run_log().day(day):
+                opened.build_run(statements, run_values=override)
+            built = capsys.readouterr().out
+            assert "INSERT OVERWRITE TABLE mart_dev.slow" in built
+            assert f"dt = '{expected}'" in built and f"label = 'day-{expected}'" in built
+
+
+def test_a_tag_and_unnamed_column_in_a_cte_reach_the_outer_query(
+        project: Path, warehouse: StandIn, capsys: pytest.CaptureFixture[str]) -> None:
+    hive = """WITH totals AS (
+                  SELECT e.job_id, SUM(e.minutes) FROM ops.job_events e
+                  WHERE e.minutes > <PARM="cut-off"/> GROUP BY e.job_id
+              )
+              SELECT t.job_id, t._c1 FROM totals t"""
+    onboarding.convert("slow", hive, query=warehouse)
+    printed = capsys.readouterr().out
+    opened = project_9.Project(project)
+    tag = _waiting_decision(opened, printed, "cut-off")
+    column = _waiting_decision(opened, printed, "sum_minutes")
+    opened.write_decision("mart_dev.slow", tag, "10")
+    opened.write_decision("mart_dev.slow", column, "duration")
+    with project_on_the_path(project, ("tables",)):
+        opened.table("mart_dev.slow").export()
+    exported = (project / f"{SLOW}.hql").read_text(encoding="utf-8")
+    assert "minutes > 10" in exported
+    assert "duration BIGINT" in exported
+    assert "AS duration" in exported and "t.duration" in exported
+    assert "sum_minutes" not in exported
+
+
+def test_readers_use_the_source_tables_proposal_then_its_answer(
+        project: Path, warehouse: StandIn, capsys: pytest.CaptureFixture[str]) -> None:
+    hive = """CREATE TABLE mart.run_counts AS
+              SELECT job_id, COUNT(minutes) FROM ops.job_events GROUP BY job_id;
+              SELECT c.job_id, c._c1 FROM mart.run_counts c WHERE c._c1 > 1;"""
+    onboarding.convert("slow", hive, query=warehouse)
+    opened = project_9.Project(project)
+    printed = capsys.readouterr().out
+    decisions = [line for line in opened.check().lines if "count_minutes" in line]
+    assert len(decisions) == 1 and decisions[0] in printed
+    assert "run_counts_mart.py" in decisions[0]
+    proposed = (project / f"{SLOW}.hql").read_text(encoding="utf-8")
+    assert "count_minutes BIGINT" in proposed and "c.count_minutes > 1" in proposed
+    answer = decisions[0].split("Decision line ")[1].split()[0]
+    opened.write_decision("mart_dev.run_counts_mart", answer, "runs")
+    with project_on_the_path(project, ("tables",)):
+        opened.table("mart_dev.slow").export()
+    exported = (project / f"{SLOW}.hql").read_text(encoding="utf-8")
+    assert "runs BIGINT" in exported and exported.count("c.runs") == 2
+    assert "count_minutes" not in exported and "_c1" not in exported
+
+
+def test_unqualified_read_of_a_cte_uses_the_answer(
+        project: Path, warehouse: StandIn, capsys: pytest.CaptureFixture[str]) -> None:
+    hive = """WITH totals AS (
+                  SELECT job_id, SUM(minutes) FROM ops.job_events GROUP BY job_id
+              )
+              SELECT _c1 FROM totals WHERE _c1 > 1"""
+    onboarding.convert("slow", hive, query=warehouse)
+    opened = project_9.Project(project)
+    name = _waiting_decision(opened, capsys.readouterr().out, "sum_minutes")
+    opened.write_decision("mart_dev.slow", name, "duration")
+    with project_on_the_path(project, ("tables",)):
+        opened.table("mart_dev.slow").export()
+    exported = (project / f"{SLOW}.hql").read_text(encoding="utf-8")
+    assert "duration BIGINT" in exported and "AS duration" in exported
+    assert "totals.duration > 1" in exported and "_c1" not in exported
+
+
+@pytest.mark.parametrize("items, proposed, answered", [
+    ("job_id, x + 1", ["job_id", "x"], ["job_id", "next_x"]),
+    ("x + 1, job_id", ["x", "job_id"], ["next_x", "job_id"]),
+])
+def test_unchecked_query_keeps_unnamed_columns_in_place(
+        project: Path, warehouse: StandIn, capsys: pytest.CaptureFixture[str],
+        items: str, proposed: list[str], answered: list[str]) -> None:
+    hive = f"SELECT {items} FROM ops.job_events LATERAL VIEW explode(array(1, 2)) t AS x"
+    onboarding.convert("slow", hive, query=warehouse)
+    opened = project_9.Project(project)
+    printed = capsys.readouterr().out
+    _waiting_decision(opened, printed, "Unchecked statement")
+    name = _waiting_decision(opened, printed, "x + 1")
+    assert list(opened.table("mart_dev.slow")._columns) == proposed
+    opened.write_decision("mart_dev.slow", name, "next_x")
+    with project_on_the_path(project, ("tables",)):
+        slow = opened.table("mart_dev.slow")
+        assert isinstance(slow.logic.preview(), UncheckedStatement)
+        assert list(slow._columns) == answered
+        slow.export()
+    exported = (project / f"{SLOW}.hql").read_text(encoding="utf-8")
+    assert "next_x" in exported and "LATERAL VIEW" in exported
+    assert (project / f"{SLOW}.original.hql").read_text(encoding="utf-8").strip() == hive + ";"
+
+
+def test_one_unreadable_select_after_settings_still_has_a_target(
+        project: Path, capsys: pytest.CaptureFixture[str]) -> None:
+    hive = "SELECT job_id FROM ops.job_events WHERE ("
+    onboarding.convert("slow", "SET hive.exec.parallel=true;\n" + hive)
+    opened = project_9.Project(project)
+    printed = capsys.readouterr().out
+    _waiting_decision(opened, printed, "Unchecked statement")
+    _waiting_decision(opened, printed, "COLUMNS")
+    slow = opened.table("mart_dev.slow")
+    assert to_hive(slow.logic.preview()) == hive
+    opened.write_decision("mart_dev.slow", "COLUMNS", {"job_id": "bigint"})
+    with project_on_the_path(project, ("tables",)):
+        opened.table("mart_dev.slow").export()
+    exported = (project / f"{SLOW}.hql").read_text(encoding="utf-8")
+    assert exported.index("hive.exec.parallel") < exported.index("INSERT OVERWRITE")
+
+
+def test_a_tag_only_in_a_setting_waits_for_an_answer(
+        project: Path, warehouse: StandIn, capsys: pytest.CaptureFixture[str]) -> None:
+    onboarding.convert("slow", 'SET hive.exec.parallel=<PARM="PARALLEL"/>;\n' + HIVE,
+                       query=warehouse)
+    opened = project_9.Project(project)
+    name = _waiting_decision(opened, capsys.readouterr().out, "Script tag")
+    opened.write_decision("mart_dev.slow", name, "true")
+    with project_on_the_path(project, ("tables",)):
+        sent = []
+        opened.table("mart_dev.slow").write(sent.append)
+    assert "hive.exec.parallel=true" in sent[0].replace(" ", "")
+
+
+@pytest.mark.parametrize("tag", ['<PARM="PERIOD_END"/>', """'<PARM="PERIOD_END"/>'"""])
+def test_one_tag_in_a_setting_partition_and_where_changes_with_the_day(
+        project: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str],
+        tag: str) -> None:
+    warehouse = StandIn(Table("ops.events", columns={"job_id": "bigint", "dt": "string"}))
+    hive = f"""SET hivevar:end_day={tag};
+               CREATE TABLE reports.totals (job_id BIGINT) PARTITIONED BY (dt STRING);
+               INSERT INTO reports.totals PARTITION(dt={tag})
+               SELECT job_id FROM ops.events WHERE dt = {tag};"""
+    onboarding.convert("daily", hive, query=warehouse, rename={"reports.totals": "slow"})
+    opened = project_9.Project(project)
+    name = _waiting_decision(opened, capsys.readouterr().out, "Script tag")
+    path = project / f"{SLOW}.py"
+    source = path.read_text(encoding="utf-8")
+    answer = PERIOD_END + f"{name} = run_value(period_end)"
+    path.write_text(source.replace(f"{name} = None", answer), encoding="utf-8")
+    opened.new_scheduled_run("daily")
+    monkeypatch.chdir(project / "scheduled_runs/daily")
+    with project_on_the_path(project, ("tables",)):
+        slow = opened.table("mart_dev.slow")
+        for day in ["2026-09-23", "2026-09-24"]:
+            with run_log().day(day):
+                sent = []
+                slow.write(sent.append)
+            assert day in sent[0] and "end_day" in sent[0]
+            assert sent[-1].count(day) == 2
+
+
+def test_script_tag_decisions_leave_run_value_available_for_logic(
+        project: Path, warehouse: StandIn) -> None:
+    hive = 'SELECT job_id FROM ops.job_events WHERE minutes > <PARM="N"/>'
+    onboarding.convert("slow", hive, query=warehouse)
+    with project_on_the_path(project, ("tables",)):
+        from tables.mart_dev.slow import run_value
+
+        def threshold() -> int:
+            return 1
+
+        def plus(left: int, right: int) -> int:
+            return left + right
+
+        source = project_9.Project(project).table("ops.job_events")
+        built = statement(SELECT(AS(run_value(threshold), "first"),
+                                 AS(run_value(plus, 1, 2), "second")), FROM(source))
+        assert "1 AS first" in to_hive(built) and "3 AS second" in to_hive(built)
+
+
+def test_a_limit_tag_waits_in_an_unchecked_query(
+        project: Path, warehouse: StandIn, capsys: pytest.CaptureFixture[str]) -> None:
+    hive = 'SELECT job_id FROM ops.job_events LIMIT <PARM="N"/>'
+    onboarding.convert("slow", hive, query=warehouse)
+    opened = project_9.Project(project)
+    printed = capsys.readouterr().out
+    _waiting_decision(opened, printed, "Unchecked statement")
+    name = _waiting_decision(opened, printed, "Script tag")
+    opened.write_decision("mart_dev.slow", name, "10")
+    with project_on_the_path(project, ("tables",)):
+        slow = opened.table("mart_dev.slow")
+        assert isinstance(slow.logic.preview(), UncheckedStatement)
+        assert "LIMIT 10" in to_hive(slow.logic.preview())
+        slow.export()
+    assert "LIMIT 10" in (project / f"{SLOW}.hql").read_text(encoding="utf-8")
+
+
+def test_a_tag_used_both_bare_and_quoted_is_still_refused(
+        project: Path, warehouse: StandIn) -> None:
+    hive = """SELECT job_id FROM ops.job_events WHERE minutes > <PARM="N"/>
+              AND job_id = '<PARM="N"/>'"""
+    before = tree_state(project)
+    with pytest.raises(ValueError, match="both bare and inside quotes"):
+        onboarding.convert("slow", hive, query=warehouse)
     assert tree_state(project) == before
+
+
+def test_an_unnamed_column_uses_its_proposal_then_the_answer_in_both_table_and_query(
+        project: Path, warehouse: StandIn, capsys: pytest.CaptureFixture[str]) -> None:
+    hive = "SELECT e.job_id, SUM(e.minutes) FROM ops.job_events e GROUP BY e.job_id;"
+    onboarding.convert("slow", hive, query=warehouse)
+
+    opened = project_9.Project(project)
+    decision = _waiting_decision(opened, capsys.readouterr().out, "sum_minutes")
+    proposed = (project / f"{SLOW}.hql").read_text(encoding="utf-8")
+    assert "sum_minutes BIGINT" in proposed and "AS sum_minutes" in proposed
+    opened.write_decision("mart_dev.slow", decision, "total_minutes")
+
+    with project_on_the_path(project, ("tables",)):
+        assert not any(f"Decision line {decision} " in line for line in opened.check().lines)
+        slow = opened.table("mart_dev.slow")
+        assert compare_hive(slow.logic.preview(), "SELECT e.job_id, SUM(e.minutes) "
+                            "AS total_minutes FROM ops.job_events e GROUP BY e.job_id").ok
+        slow.export()
+    exported = (project / f"{SLOW}.hql").read_text(encoding="utf-8")
+    assert "total_minutes BIGINT" in exported and "AS total_minutes" in exported
+    assert "sum_minutes" not in exported
+    assert (project / f"{SLOW}.original.hql").read_text(encoding="utf-8").strip() == hive
+
+
+@pytest.mark.parametrize("hive", [
+    "SELECT job_id, x FROM ops.job_events LATERAL VIEW explode(array(1, 2)) t AS x",
+    "SELECT job_id FROM ops.job_events WHERE (",
+])
+def test_hive_convert_cannot_read_stays_an_unchecked_statement_waiting_for_review(
+        project: Path, warehouse: StandIn, capsys: pytest.CaptureFixture[str], hive: str
+) -> None:
+    onboarding.convert("slow", hive, query=warehouse)
+
+    opened = project_9.Project(project)
+    slow = opened.table("mart_dev.slow")
+    preview = slow.logic.preview()
+    assert isinstance(preview, UncheckedStatement)
+    assert to_hive(preview).lower() == hive.lower()
+    original = (project / f"{SLOW}.original.hql").read_text(encoding="utf-8")
+    assert original.strip().rstrip(";") == hive
+    _waiting_decision(opened, capsys.readouterr().out, "Unchecked statement")
+
+
+def test_an_unreadable_query_exports_only_its_preview_until_its_columns_are_known(
+        project: Path, capsys: pytest.CaptureFixture[str]) -> None:
+    hive = "SELECT job_id, minutes FROM ops.job_events WHERE ("
+    onboarding.convert("slow", hive)
+    opened = project_9.Project(project)
+    printed = capsys.readouterr().out
+    assert _waiting_decision(opened, printed, "COLUMNS") == "COLUMNS"
+    slow = opened.table("mart_dev.slow")
+    exported = project / f"{SLOW}.hql"
+    preview = exported.read_text(encoding="utf-8")
+    assert hive in preview and "CREATE" not in preview and "INSERT" not in preview
+    assert "<fill in COLUMNS>" not in preview
+    slow.export()
+    assert exported.read_text(encoding="utf-8") == preview
+    sent = []
+    with pytest.raises(ValueError, match="COLUMNS"):
+        slow.write(sent.append)
+    assert not sent
+    with pytest.raises(ValueError, match="COLUMNS"):
+        slow.logic.create()
+    assert "converted()" in printed and "write()" in printed
+    assert "SELECT order" in printed
+    path = project / f"{SLOW}.py"
+    fixed = path.read_text(encoding="utf-8").replace("WHERE (", "WHERE (minutes > 0)")
+    path.write_text(fixed, encoding="utf-8")
+    opened.write_decision("mart_dev.slow", "COLUMNS", {"job_id": "bigint", "minutes": "int"})
+    opened.write_decision("mart_dev.slow", "REVIEWED", True)
+    with project_on_the_path(project, ("tables",)):
+        repaired = opened.table("mart_dev.slow")
+        assert to_hive(repaired.logic.preview()) == hive + "minutes > 0)"
+        repaired.export()
+    full = exported.read_text(encoding="utf-8")
+    assert full.index("job_id BIGINT") < full.index("minutes INT")
+    assert "WHERE (minutes > 0)" in full and "<fill in COLUMNS>" not in full
 
 
 def test_create_without_rows_exports_an_empty_external_table(project: Path) -> None:
