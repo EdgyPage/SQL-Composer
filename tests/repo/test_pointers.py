@@ -1,6 +1,6 @@
 """Every file path the standing docs name exists, so a doc can't point at something gone.
 
-The standing docs are `CLAUDE.md` and everything in `docs/agents/`. The Clean branch's README
+The standing docs are `CLAUDE.md`, `AGENTS.md` and everything in `docs/agents/`. The Clean branch's README
 template, `docs/clean-branch-readme.md`, names paths as main holds them, so
 tests/repo/test_export_clean.py checks its paths against the Clean tree instead.
 
@@ -20,6 +20,7 @@ import pytest
 ROOT = Path(__file__).resolve().parents[2]
 STANDING_DOCS = sorted([
     ROOT / "CLAUDE.md",
+    ROOT / "AGENTS.md",
     *(ROOT / "docs" / "agents").glob("*.md"),
 ])
 
