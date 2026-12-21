@@ -196,10 +196,14 @@ Tickets that share a file wait on each other through `Blocked by:`; a wave's tic
 - 34 added `Project.change_column` (252a76b8). Inspect the plan, answer Decisions and
   run it for the days to backfill. A stopped change resumes from its saved steps.
 
+- 16 added `onboarding.compare(table, query=query)` (36a1b9ce). It compares Dev rows
+  with the original warehouse table or query. The report beside the table keeps
+  the results by Partition until the next write.
+
 ## Hand-off (2026-12-21)
 
-Wave 9 has passed at both sqlglots. Wave 10 covers 16, the optional warehouse
-comparison. Read AGENTS.md for the steps.
+Wave 10 has passed at both sqlglots. Wave 11 covers 17, the onboarding notebook.
+Read AGENTS.md for the steps.
 The beginner reports and the tickets' Comments keep the choices left for the user.
 
 - 08: what start() and the workbench say about getting a first table into tables/; the name

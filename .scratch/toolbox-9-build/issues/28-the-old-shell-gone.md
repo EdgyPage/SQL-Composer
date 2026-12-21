@@ -37,3 +37,7 @@ Planning 08 Q1; the spec, `.scratch/toolbox-9-build/spec.md`.
   admin/log.csv for in-Project calls, including bare calls in a workbench or a
   Scheduled run. Log each send once, including those through LoggedSend. Keep
   standalone logging outside Projects.
+- Coordinator, from 16. Move the shared comparison helpers from project.py into
+  onboarding/ when their 8.13 callers go. Keep the report headings, warnings,
+  Partition results, Key checks and Hivevar handling. Retire the batch-only
+  instructions, extra Partitions list and reads of sent.csv.
