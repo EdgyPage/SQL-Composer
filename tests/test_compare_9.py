@@ -82,6 +82,22 @@ def test_query_uses_original_tag_names_and_both_kinds_of_quotes(project: Path) -
     assert obsolete.isdisjoint(path.name for path in project.rglob("*"))
 
 
+def test_compare_reads_the_admin_log_after_a_long_entry(project: Path) -> None:
+    onboarding.convert("days", DAILY, query=example_database.query)
+    dev = "mart_dev.failed_reports"
+    project_9.log_action(project, "preview", dev, "SELECT '" + "x" * 150_000 + "'")
+    days = ["dt=2026-09-24"]
+    query, sent = partitioned_warehouse({dev: days, "reports.failed": days},
+                                        {dev: FAILED, "reports.failed": FAILED})
+    limit = csv.field_size_limit()
+
+    onboarding.compare(project_9.Project(project).table(dev), query=query)
+
+    assert csv.field_size_limit() == limit
+    assert len([hive for hive in sent if not hive.startswith("SHOW")]) == 1
+    assert "Passed:" in report(project, "failed_reports")
+
+
 def test_unanswered_tag_names_what_to_answer_and_sends_nothing(project: Path) -> None:
     onboarding.convert("slow", TAGGED, query=example_database.query)
     opened = project_9.Project(project)

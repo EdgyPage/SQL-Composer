@@ -21,7 +21,7 @@ import re
 from dataclasses import dataclass
 from pathlib import Path
 
-from .. import html_page, unchecked
+from .. import html_page, project_files, unchecked
 from . import project_lineage
 from .effective_logic import (REFERENCE, SAVED_TABLE, SCHEDULED_RUN, WHOLE_TABLE, column_key,
                               each_column)
@@ -414,13 +414,17 @@ def _changed_tables(changed: list[ChangedColumn], kinds: dict[str, str],
 
 
 def _first_written(table: str, changed_at: str, sent: list[dict[str, str]]) -> str | None:
-    """When admin/sent.csv says `table` was first written after `changed_at`, or None.
+    """When the log says `table` was first written at or after `changed_at`, or None.
 
     A write in the same second as the change counts: both keep their time to the second, and
     a recording comes before the writes it is for, as cell 5 comes before a notebook's write.
     """
+    # The Lineage state and 8.x use a space between day and time. 9's log uses T.
+    change = datetime.datetime.fromisoformat(changed_at)
     for row in sent:
-        if row["time"] >= changed_at and table in row["tables"].split(";"):
+        if table not in row["tables"].split(";"):
+            continue
+        if datetime.datetime.fromisoformat(row["time"]) >= change:
             return row["time"]
     return None
 
@@ -844,7 +848,7 @@ def read_log_sent(root: Path) -> SentRows:
     path = root / LOG
     if not path.is_file():
         return SentRows([], LOG.as_posix())
-    with open(path, encoding="utf-8", newline="") as log:
+    with project_files.open_csv_log(path) as log:
         rows = [{"time": row["when"], "tables": row["table"]} for row in csv.DictReader(log)
                 if row["kind"] == SENT_KIND]
     return SentRows(rows, LOG.as_posix())

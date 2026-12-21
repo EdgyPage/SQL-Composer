@@ -24,7 +24,7 @@ import datetime
 import importlib
 import re
 import sys
-from collections.abc import Callable
+from collections.abc import Callable, Iterable
 from pathlib import Path
 
 import pandas as pd
@@ -64,6 +64,7 @@ FOLDERS = ("admin", TABLES, BLOCKS, "scheduled_runs")
 # The folders start() makes in admin/: what 9 drops goes in removed/, the Project's lineage
 # pages in lineage/, and the Templates you may edit in templates/.
 ADMIN_FOLDERS = ("removed", "lineage", "templates")
+START_FOLDERS = [*FOLDERS, *(f"admin/{name}" for name in ADMIN_FOLDERS)]
 _RESTORE_TEMPLATE = ("From the Project's top folder, run "
                      "`from sqlglot_composer import project_9` and then `project_9.start()`. "
                      "It adds only what the Project is missing and writes over nothing.")
@@ -476,7 +477,7 @@ def start() -> ProjectReport:
     here = Path.cwd()
     enclosing_project = enclosing_project_folder(here)
     if enclosing_project == here:
-        added = _add_what_start_makes(here)
+        added = add_what_start_makes(here)
         if added:
             log_action(here, "start", "", f"added {in_words(added)}")
             return ProjectReport([f"This folder is a Project already. Added what it lacked: "
@@ -504,7 +505,7 @@ def start() -> ProjectReport:
                fix="Run it from a folder holding only sqlglot_composer and this notebook, or "
                "move those out first.",
                error=FileExistsError)
-    added = _add_what_start_makes(here)
+    added = add_what_start_makes(here)
     log_action(here, "start", "", f"made {in_words(added)}")
     return ProjectReport([
         "Started a Project in the folder you're working in: admin/, tables/, building_blocks/,",
@@ -524,39 +525,51 @@ def enclosing_project_folder(folder: Path) -> Path | None:
     return None
 
 
-def _add_what_start_makes(root: Path) -> list[str]:
+def _start_texts() -> dict[str, str]:
+    return {DATABASES.as_posix(): DATABASES_TEXT, WAREHOUSE: WAREHOUSE_TEXT,
+            upgrades.PROJECT_VERSION.as_posix():
+            upgrades.PROJECT_VERSION_TEXT.format(version=TOOLBOX_VERSION),
+            **{f"admin/templates/{name}.py": text for name, text in TEMPLATES_9.items()}}
+
+
+def _start_notebooks() -> dict[Path, list[tuple[str, str]]]:
+    _, code = project.ADMIN_NOTEBOOKS["run_logs"]
+    run_logs = [("markdown", RUN_LOGS_ABOUT), ("code", RUN_LOGS_SETUP)]
+    run_logs += [("code", cell) for cell in code]
+    return {WORKBENCH: WORKBENCH_CELLS, ONBOARDING: ONBOARDING_CELLS,
+            Path("admin/run_logs.ipynb"): run_logs}
+
+
+def start_files() -> list[Path]:
+    """Every file start() offers to add, so an Upgrade can check their paths first."""
+    return [*(Path(name) for name in _start_texts()), BUILDER, *_start_notebooks(), LOG]
+
+
+def add_what_start_makes(root: Path, log_rows: Iterable[list[str]] = ()) -> list[str]:
     """Make each folder and file start() makes that the Project at `root` lacks, writing over
-    nothing: the paths made, such as admin/ and admin/workbench.ipynb. The log comes last, so
-    a folder that has it is a Project."""
+    nothing. Give back the paths made. Write the Admin log last, with any earlier entries
+    an Upgrade brings from an older Project, so a folder that has it is a Project."""
     added = []
-    folders = [*FOLDERS, *(f"admin/{name}" for name in ADMIN_FOLDERS)]
-    for name in folders:
+    for name in START_FOLDERS:
         if not (root / name).exists():
             (root / name).mkdir()
             added.append(f"{name}/")
-    files = {DATABASES.as_posix(): DATABASES_TEXT, WAREHOUSE: WAREHOUSE_TEXT,
-             upgrades.PROJECT_VERSION.as_posix():
-             upgrades.PROJECT_VERSION_TEXT.format(version=TOOLBOX_VERSION),
-             **{f"admin/templates/{name}.py": text for name, text in TEMPLATES_9.items()}}
-    for relative, text in files.items():
+    for relative, text in _start_texts().items():
         if not (root / relative).exists():
             (root / relative).write_text(text, encoding="utf-8")
             added.append(relative)
     if not (root / BUILDER).exists():
         (root / BUILDER).write_text(builder_page.builder_page(), encoding="utf-8")
         added.append(BUILDER.as_posix())
-    _, code = project.ADMIN_NOTEBOOKS["run_logs"]
-    run_logs = [("markdown", RUN_LOGS_ABOUT), ("code", RUN_LOGS_SETUP)]
-    run_logs += [("code", cell) for cell in code]
-    notebooks = {WORKBENCH: WORKBENCH_CELLS, ONBOARDING: ONBOARDING_CELLS,
-                 Path("admin/run_logs.ipynb"): run_logs}
-    for path, cells in notebooks.items():
+    for path, cells in _start_notebooks().items():
         if not (root / path).exists():
             write_notebook(root / path, [cell_as_written(kind, text) for kind, text in cells])
             added.append(path.as_posix())
     if not (root / LOG).exists():
         with open(root / LOG, "w", encoding="utf-8", newline="") as log:
-            csv.writer(log).writerow(LOG_COLUMNS)
+            writer = csv.writer(log)
+            writer.writerow(LOG_COLUMNS)
+            writer.writerows(log_rows)
         added.append(LOG.as_posix())
     return added
 

@@ -12,6 +12,7 @@ tests/upgrade_from/. A Project may skip versions from 8.10 on.
 from __future__ import annotations
 
 import ast
+import csv
 import datetime
 import json
 import re
@@ -22,10 +23,11 @@ from typing import NoReturn
 
 import pytest
 from conftest import (awaiting_its_rewrite, forget_the_projects_modules, project_on_the_path,
-                      toolbox_folder, toolbox_module, tree_state)
+                      run_admin_notebook, toolbox_folder, toolbox_module, tree_state)
 
 import sqlglot_composer
 from sqlglot_composer import project, project_9, run_log, set_admin_log
+from sqlglot_composer.lineage import lineage_difference, lineage_state
 from sqlglot_composer.tables_9 import SavedTable, Table
 
 NOW = datetime.datetime(2026, 10, 26, 9, 30, 0)
@@ -982,7 +984,7 @@ def starter_at_8_13(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, pinned: Non
     return copy
 
 
-def _upgrade_tables(copy: Path) -> upgrades.Upgrade:
+def _run_to_9(copy: Path) -> upgrades.Upgrade:
     """Run the new step by itself. Only project.upgrade() records a completed version."""
     archive = copy / "admin/removed/upgrade_9.0"
 
@@ -1010,7 +1012,7 @@ def test_to_9_carries_the_source_its_aliases_and_the_saved_tables_logic(
     logic = _code_cells(copy / DAILY_RUNS)[1]
     functions = logic[logic.index("def create()"):].rstrip()
 
-    step = _upgrade_tables(copy)
+    step = _run_to_9(copy)
 
     for path in originals:
         assert (step.archive / path).read_bytes() == originals[path]
@@ -1063,7 +1065,7 @@ def test_to_9_carries_only_the_other_cells_needed_by_the_logic(starter_at_8_13: 
         'from pathlib import Path\n\ndef connect(*args):\n'
         '    Path("warehouse_called").touch()\n\nquery = execute = connect\n', encoding="utf-8")
 
-    step = _upgrade_tables(copy)
+    step = _run_to_9(copy)
 
     assert (step.archive / DAILY_RUNS).read_bytes() == original
     code = (copy / RUNS_FILE).read_text(encoding="utf-8")
@@ -1098,7 +1100,7 @@ def test_to_9_refuses_a_partial_helper_value_before_writing(
     notebooks.write_notebook(notebook, cells)
     before = tree_state(copy)
     with pytest.raises(ValueError) as stopped:
-        _upgrade_tables(copy)
+        _run_to_9(copy)
     assert DAILY_RUNS.name in str(stopped.value)
     assert "days" in str(stopped.value)
     assert tree_state(copy) == before
@@ -1115,7 +1117,7 @@ def test_to_9_keeps_a_function_defined_after_the_logic(starter_at_8_13: Path) ->
     cells.append(("code", "def allow_existing() -> bool:\n    return True"))
     notebooks.write_notebook(notebook, cells)
 
-    _upgrade_tables(copy)
+    _run_to_9(copy)
 
     with project_on_the_path(copy, PROJECT_MODULES):
         from tables.mart.daily_job_runs import daily_job_runs
@@ -1140,7 +1142,7 @@ def test_to_9_keeps_a_script_tag_imported_with_the_table_as_an_editable_decision
             cells[number] = (kind, logic)
     notebooks.write_notebook(notebook, cells)
 
-    _upgrade_tables(copy)
+    _run_to_9(copy)
 
     opened = project_9.Project(copy)
     with project_on_the_path(copy, PROJECT_MODULES):
@@ -1169,7 +1171,7 @@ def test_to_9_keeps_the_in_use_projects_databases_history_and_late_run_value(
                                   "from sqlglot_composer import today\n    return today()"),
                      encoding="utf-8")
 
-    step = _upgrade_tables(copy)
+    step = _run_to_9(copy)
 
     assert paths and all(path.is_file() for path in paths)
     assert state.read_bytes().startswith(history)
@@ -1208,7 +1210,7 @@ def test_to_9_refuses_a_collision_before_changing_any_file(
     existing.write_bytes(b"# my own file\r\n")
     before = tree_state(copy)
     with pytest.raises(ValueError, match=re.escape(existing.name)):
-        _upgrade_tables(copy)
+        _run_to_9(copy)
     assert tree_state(copy) == before
 
 
@@ -1230,7 +1232,7 @@ def test_to_9_restores_the_in_use_project_when_an_original_file_cannot_be_remove
 
     monkeypatch.setattr(Path, "unlink", refuse_one_removal)
     with pytest.raises(PermissionError, match="file still open"):
-        _upgrade_tables(copy)
+        _run_to_9(copy)
     assert tree_state(copy) == before
 
 
@@ -1247,7 +1249,7 @@ def test_to_9_keeps_the_logic_cells_table_type_and_future_import_first(
             cells[number] = (kind, text.replace("# logic\n", "# logic\n" + extra))
     notebooks.write_notebook(notebook, cells)
 
-    _upgrade_tables(copy)
+    _run_to_9(copy)
 
     with project_on_the_path(copy, PROJECT_MODULES):
         from tables.mart.daily_job_runs import daily_job_runs, identity
@@ -1270,7 +1272,7 @@ def test_to_9_refuses_an_import_named_for_the_destination_before_writing(
     notebooks.write_notebook(notebook, cells)
     before = tree_state(copy)
     with pytest.raises(ValueError) as stopped:
-        _upgrade_tables(copy)
+        _run_to_9(copy)
     assert "mart.daily_job_runs" in str(stopped.value)
     assert "with as" in str(stopped.value)
     assert tree_state(copy) == before
@@ -1289,7 +1291,7 @@ def test_to_9_refuses_a_building_block_import_cycle_before_writing(
     block.write_text(text + "\n" + statement + "\n", encoding="utf-8")
     before = tree_state(copy)
     with pytest.raises(ValueError) as stopped:
-        _upgrade_tables(copy)
+        _run_to_9(copy)
     assert "mart.daily_job_runs" in str(stopped.value)
     assert "runs_per_job" in str(stopped.value)
     assert tree_state(copy) == before
@@ -1306,7 +1308,7 @@ def test_to_9_keeps_the_tables_exported_by_a_database_star_import(
     block = copy / "building_blocks/reads_jobs.py"
     block.write_text("from references.ops import *\n", encoding="utf-8")
 
-    _upgrade_tables(copy)
+    _run_to_9(copy)
 
     with project_on_the_path(copy, PROJECT_MODULES):
         from building_blocks import reads_jobs
@@ -1326,7 +1328,7 @@ def test_to_9_keeps_a_whole_reference_import_distinct_from_a_parameter(
                      "def read_jobs(ops__jobs: str) -> tuple[Table, str]:\n"
                      "    return references.ops__jobs.jobs, ops__jobs\n", encoding="utf-8")
 
-    _upgrade_tables(copy)
+    _run_to_9(copy)
 
     with project_on_the_path(copy, PROJECT_MODULES):
         from building_blocks.reads_jobs import read_jobs
@@ -1345,7 +1347,7 @@ def test_to_9_refuses_an_ambiguous_database_name_before_rewriting_a_local_name(
                      encoding="utf-8")
     before = tree_state(copy)
     with pytest.raises(ValueError, match="ops names both"):
-        _upgrade_tables(copy)
+        _run_to_9(copy)
     assert tree_state(copy) == before
 
 
@@ -1359,7 +1361,7 @@ def test_to_9_keeps_the_table_distinct_from_a_parameter_and_a_loop_variable(
                      f"    return [({database}.jobs, jobs, {database}.job_runs, job_runs)\n"
                      "            for job_runs in ['first']]\n", encoding="utf-8")
 
-    _upgrade_tables(copy)
+    _run_to_9(copy)
 
     with project_on_the_path(copy, PROJECT_MODULES):
         from building_blocks.reads_jobs import join_jobs
@@ -1381,8 +1383,443 @@ def test_to_9_refuses_a_database_read_without_a_table_name_before_writing(
                      f"    return getattr({database}, 'jobs')\n", encoding="utf-8")
     before = tree_state(copy)
     with pytest.raises(ValueError) as stopped:
-        _upgrade_tables(copy)
+        _run_to_9(copy)
     message = str(stopped.value)
     assert "building_blocks/reads_jobs.py" in message
     assert f"{database}.jobs" in message
+    assert tree_state(copy) == before
+
+
+# --- 9: the admin folder of a Project at 8.13 -------------------------------------------------
+
+
+def test_to_9_can_run_from_the_old_upgrade_notebook(
+        starter_at_8_13: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    copy = starter_at_8_13
+    notebook = Path("admin/workflows/upgrade/upgrade.ipynb")
+    original = (copy / notebook).read_bytes()
+    monkeypatch.chdir((copy / notebook).parent)
+
+    step = _run_to_9(copy)
+
+    assert Path.cwd() == (copy / notebook).parent
+    assert not (copy / notebook).exists()
+    assert (step.archive / notebook).read_bytes() == original
+    assert (copy / "admin/workbench.ipynb").is_file()
+
+
+def test_to_9_archives_the_old_admin_files_even_when_edited(starter_at_8_13: Path) -> None:
+    copy = starter_at_8_13
+    admin = copy / "admin"
+    for notebook in (Path("admin/check_project.ipynb"), CONVERT_NOTEBOOK, RUN_LOGS_NOTEBOOK):
+        notebooks.write_cell_text(copy / notebook, 1, "# My notes on this notebook")
+    with (copy / SCHEDULED_RUN_TEMPLATE).open("ab") as template:
+        template.write(b"\r\n# My connection settings\r\n")
+    originals = [*admin.glob("*.ipynb"), *admin.glob("templates/*.py"),
+                 *admin.glob("workflows/*/*.ipynb"), admin / "registry.csv",
+                 admin / "sent.csv", admin / "admin_log.md",
+                 copy / "references/ops.py", copy / "references/mart.py"]
+    before = {path.relative_to(copy): path.read_bytes() for path in originals}
+    earlier = tree_state(admin / "removed")
+    assert earlier
+
+    step = _run_to_9(copy)
+
+    replaced = {RUN_LOGS_NOTEBOOK, SCHEDULED_RUN_TEMPLATE,
+                Path("admin/templates/saved_table.py"),
+                Path("admin/templates/building_block.py")}
+    checklist = step.checklist("8.13", str(NOW))
+    for path in replaced:
+        assert f"archived {path.as_posix()}, then replaced it" in checklist
+        assert f"added {path.as_posix()}" not in checklist
+    assert "added admin/workbench.ipynb" in checklist
+    for path, content in before.items():
+        assert (step.archive / path).read_bytes() == content
+        if path not in replaced:
+            assert not (copy / path).exists(), path
+    assert earlier.items() <= tree_state(admin / "removed").items()
+
+
+def test_to_9_keeps_user_files_and_existing_new_notebooks_without_using_the_warehouse(
+        starter_at_8_13: Path) -> None:
+    copy = starter_at_8_13
+    admin = copy / "admin"
+    warehouse = copy / "warehouse.py"
+    warehouse.write_bytes(b'raise AssertionError("Upgrade imported warehouse")\r\n')
+    for name in ("my_notes", "workbench", "onboarding"):
+        notebooks.write_notebook(admin / f"{name}.ipynb", [("markdown", "# My notes")])
+    builder = admin / "builder.html"
+    builder.write_bytes(b"<title>My own builder</title>\r\n")
+    custom = [admin / "templates/mine.py", copy / "references/helpers.py",
+              copy / DAILY_RUNS.parent / "notes.py",
+              copy / "tables/my__notes/lineage/page.html"]
+    for path in custom:
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_bytes(b"# Mine\r\n")
+    paths = [warehouse, admin / "databases.py", admin / "my_notes.ipynb", builder,
+             admin / "workbench.ipynb", admin / "onboarding.ipynb", *custom]
+    before = {path: path.read_bytes() for path in paths}
+
+    _run_to_9(copy)
+
+    assert {path: path.read_bytes() for path in paths} == before
+    assert (admin / "log.csv").is_file()
+
+
+@pytest.fixture
+def intermediate_at_8_13(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, pinned: None) -> Path:
+    copy = _copy_of_8_12(tmp_path, "intermediate")
+    _upgraded_to(copy, monkeypatch, "8.13")
+    return copy
+
+
+def test_to_9_archives_only_the_workflow_inputs_named_in_a_batch(
+        intermediate_at_8_13: Path) -> None:
+    copy = intermediate_at_8_13
+    folder = CONVERT_NOTEBOOK.parent
+    inputs = [folder / "job_hours.xlsx", folder / "team_failures.hql"]
+    before = {path: (copy / path).read_bytes() for path in inputs}
+    mine = [folder / "team_failures.xlsx", folder / "job_hours.hql"]
+    for path in mine:
+        (copy / path).write_bytes(b"An unrelated file")
+
+    step = _run_to_9(copy)
+
+    for path, content in before.items():
+        assert (step.archive / path).read_bytes() == content
+        assert not (copy / path).exists()
+    for path in mine:
+        assert (copy / path).read_bytes() == b"An unrelated file"
+
+
+def test_to_9_archives_a_named_sql_input_and_leaves_other_files(starter_at_8_13: Path) -> None:
+    copy = starter_at_8_13
+    folder = CONVERT_NOTEBOOK.parent
+    script = folder / "daily.sql"
+    (copy / script).write_bytes(b"SELECT 1;\r\n")
+    batch = copy / folder / "daily"
+    batch.mkdir()
+    (batch / "batch.md").write_text(
+        f"# Batch daily\n\n1 script, each read where it is: {script.as_posix()}. "
+        "Each table they write is a Saved table.\n\n## Tables\n\n"
+        f"{folder.as_posix()}/notes.sql. My notes.\n", encoding="utf-8")
+    for name in ("daily.sql.bak", "notes.sql"):
+        (copy / folder / name).write_bytes(b"Mine")
+
+    step = _run_to_9(copy)
+
+    assert (step.archive / script).read_bytes() == b"SELECT 1;\r\n"
+    assert not (copy / script).exists()
+    assert (copy / folder / "daily.sql.bak").read_bytes() == b"Mine"
+    assert (copy / folder / "notes.sql").read_bytes() == b"Mine"
+
+
+def test_to_9_installs_the_current_start_files_and_can_collate_run_logs(
+        intermediate_at_8_13: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    copy = intermediate_at_8_13
+    monkeypatch.chdir(copy / "scheduled_runs/weekly_team")
+    with run_log().day("2026-10-24"):
+        pass
+    runs = tree_state(copy / "scheduled_runs")
+    fresh = copy.parent / "fresh"
+    fresh.mkdir()
+    monkeypatch.chdir(fresh)
+    project_9.start()
+    monkeypatch.chdir(copy)
+
+    _run_to_9(copy)
+
+    assert tree_state(copy / "scheduled_runs") == runs
+    for relative in ("workbench.ipynb", "onboarding.ipynb", "run_logs.ipynb", "builder.html",
+                     "templates/saved_table.py", "templates/scheduled_run.py",
+                     "templates/building_block.py"):
+        expected = (fresh / "admin" / relative).read_bytes()
+        assert (copy / "admin" / relative).read_bytes() == expected, relative
+    before = tree_state(copy)
+    project_9.start()
+    assert tree_state(copy) == before
+    run_admin_notebook(copy / RUN_LOGS_NOTEBOOK)
+    with (copy / "admin/run_log.csv").open(encoding="utf-8", newline="") as log:
+        [attempt] = csv.DictReader(log)
+    assert attempt["scheduled_run"] == "weekly_team"
+    assert attempt["run_day"] == "2026-10-24"
+    assert attempt["result"] == "ok"
+
+
+def _log_of_9(copy: Path) -> list[dict[str, str]]:
+    with (copy / "admin/log.csv").open(encoding="utf-8", newline="") as log:
+        rows = csv.DictReader(log, strict=True)
+        assert rows.fieldnames == ["when", "kind", "table", "what"]
+        return list(rows)
+
+
+def test_to_9_archives_workflows_batches_and_table_outputs_and_carries_hivevars(
+        tmp_path: Path, monkeypatch: pytest.MonkeyPatch, pinned: None) -> None:
+    copy = shutil.copytree(ROOT / "tests/in_use/8.10", tmp_path / "in_use")
+    _upgraded_to(copy, monkeypatch, "8.13")
+    workflows = copy / "admin/workflows"
+    assert (workflows / "convert/finished/daily_failures/scripts/hive.hql").is_file()
+    assert (workflows / "convert/team_day/written.json").is_file()
+    assert (workflows / "promote/promoted.json").is_file()
+    old_table = Path("tables/mart_dev__day_report")
+    hivevars = old_table / "mart_dev__day_report.hivevars"
+    values = (copy / hivevars).read_bytes()
+    page = copy / old_table / "lineage/20260925-143000-mart_dev__day_report.html"
+    page.parent.mkdir(exist_ok=True)
+    page.write_bytes(b"<title>day_report</title>\r\n")
+    conversions = list((copy / "tables").glob("*/conversion/**/*"))
+    assert conversions
+    originals = [*workflows.rglob("*"), *conversions, page, copy / hivevars]
+    before = {path.relative_to(copy): path.read_bytes() for path in originals if path.is_file()}
+    runs = tree_state(copy / "scheduled_runs")
+    lineage = tree_state(copy / "admin/lineage")
+
+    step = _run_to_9(copy)
+
+    assert tree_state(copy / "scheduled_runs") == runs
+    assert tree_state(copy / "admin/lineage") == lineage
+    assert (copy / "tables/mart_dev/day_report.hivevars").read_bytes() == values
+    for path, content in before.items():
+        assert (step.archive / path).read_bytes() == content
+        assert not (copy / path).exists(), path
+
+
+def test_to_9_archives_exported_lineage_and_leaves_user_notes(starter_at_8_13: Path) -> None:
+    copy = starter_at_8_13
+    folder = DAILY_RUNS.parent / "lineage"
+    (copy / folder).mkdir(exist_ok=True)
+    files = []
+    for stem in ("20260925-143000_nogit_lineage_notebook_preview",
+                 "20260925-143001_abc0123_lineage_daily_report__preview"):
+        for suffix in (".html", ".md"):
+            path = folder / (stem + suffix)
+            (copy / path).write_bytes(path.name.encode())
+            files.append(path)
+    notes = [folder / f"planning-review-{DAILY_RUNS.stem}.md",
+             folder / "20260925-143000_my_lineage_notebook_preview.md"]
+    for note in notes:
+        (copy / note).write_bytes(b"Mine")
+
+    step = _run_to_9(copy)
+
+    for path in files:
+        assert (step.archive / path).read_bytes() == path.name.encode()
+        assert not (copy / path).exists()
+    for note in notes:
+        assert (copy / note).read_bytes() == b"Mine"
+
+
+def test_to_9_carries_the_reference_sheet_verbatim(starter_at_8_13: Path) -> None:
+    copy = starter_at_8_13
+    old = Path("references/reference_sheet.csv")
+    before = (copy / old).read_bytes()
+
+    step = _run_to_9(copy)
+
+    assert (copy / "tables/reference_sheet.csv").read_bytes() == before
+    assert (step.archive / old).read_bytes() == before
+    assert not (copy / old).exists()
+
+
+def test_to_9_keeps_the_old_send_that_dates_a_lineage_change(
+        intermediate_at_8_13: Path) -> None:
+    copy = intermediate_at_8_13
+    rows = lineage_state.read_rows(copy)
+    sent = lineage_difference.read_sent(copy)
+    before = lineage_difference.difference(rows, since="2026-09-25 06:30", sent=sent)
+    assert any(table.table == "mart.job_day_facts" and table.first_written is not None
+               for table in before.tables)
+
+    _run_to_9(copy)
+
+    after = lineage_difference.difference(
+        lineage_state.read_rows(copy), since="2026-09-25 06:30",
+        sent=lineage_difference.read_log_sent(copy))
+    assert after.written_from == "admin/log.csv"
+    [facts] = [table for table in after.tables if table.table == "mart.job_day_facts"]
+    assert facts.first_written is not None
+    assert datetime.datetime.fromisoformat(facts.first_written) == datetime.datetime(
+        2026, 9, 25, 8, 0)
+
+
+def test_to_9_combines_the_logs_in_time_order_keeping_repeats_and_existing_rows(
+        starter_at_8_13: Path) -> None:
+    copy = starter_at_8_13
+    admin = copy / "admin"
+    admin_log_text = (admin / "admin_log.md").read_text(encoding="utf-8")
+    calls = re.findall(r"^- Call: `(.*)`$", admin_log_text, re.MULTILINE)
+    assert calls[0] == "project.start()"
+    tables = "mart.daily_job_runs;mart.team_day"
+    scripts = ("first, run.py", "retry.py", "retry.py")
+    with (admin / "sent.csv").open("a", encoding="utf-8", newline="") as log:
+        writer = csv.writer(log)
+        for script in scripts:
+            writer.writerow(["2026-09-25 08:00:00", "write", tables, script])
+    existing = ["2026-09-25T07:00:00", "action", "ops.jobs", "my notes, with\na second line"]
+    with (admin / "log.csv").open("w", encoding="utf-8", newline="") as log:
+        csv.writer(log).writerows([["when", "kind", "table", "what"], existing])
+
+    step = _run_to_9(copy)
+
+    checklist = step.checklist("8.13", str(NOW))
+    assert "archived admin/log.csv, then replaced it" in checklist
+    assert "combined the logs in admin/log.csv, oldest first, keeping any entries" in checklist
+    assert "several names separated by semicolons" in checklist
+    assert "each call from admin_log.md as an `action`" in checklist
+    assert "tables the call only read" in checklist
+    assert "each send from sent.csv as a `sent` row" in checklist
+    assert "tables written to the warehouse" in checklist
+    rows = _log_of_9(copy)
+    assert len(rows) == len(calls) + 4
+    times = [datetime.datetime.fromisoformat(row["when"]) for row in rows]
+    assert times == sorted(times)
+    assert [list(row.values()) for row in rows].count(existing) == 1
+    actions = [row for row in rows if row["kind"] == "action" and row["what"] != existing[3]]
+    for call, row in zip(calls, actions, strict=True):
+        assert call in row["what"]
+    [added] = [row for row in actions if "project.add_references(" in row["what"]]
+    for table in ("ops.jobs", "ops.job_runs", "ops.run_alerts"):
+        assert table in added["table"]
+    for detail in ("created references/ops__jobs.py", "a notebook", "nogit", "worked"):
+        assert detail in added["what"]
+    sends = [row for row in rows if row["kind"] == "sent"]
+    for row, script in zip(sends, scripts, strict=True):
+        assert row["table"] == tables
+        assert "write" in row["what"] and script in row["what"]
+        assert datetime.datetime.fromisoformat(row["when"]) == datetime.datetime(2026, 9, 25, 8)
+
+
+@pytest.mark.parametrize("source", ["admin_log.md", "log.csv"])
+def test_to_9_keeps_long_hive_and_lineage_can_still_read_sends(
+        starter_at_8_13: Path, source: str) -> None:
+    copy = starter_at_8_13
+    admin = copy / "admin"
+    hive = "SELECT '" + "x" * 150_000 + "' FROM ops.jobs"
+    if source == "admin_log.md":
+        executed: list[str] = []
+        sqlglot_composer.run_execute(sqlglot_composer.unchecked_hive(hive), executed.append)
+        assert executed == [hive]
+    else:
+        with (admin / source).open("w", encoding="utf-8", newline="") as log:
+            csv.writer(log).writerows([["when", "kind", "table", "what"],
+                                       ["2026-09-25T07:00:00", "action", "ops.jobs", hive]])
+    with (admin / "sent.csv").open("a", encoding="utf-8", newline="") as log:
+        csv.writer(log).writerow(["2026-09-25 08:00:00", "write", "mart.team_day", "daily.py"])
+
+    previous = csv.field_size_limit(32_768)
+    try:
+        _run_to_9(copy)
+        assert csv.field_size_limit() == 32_768
+        assert hive in (admin / "log.csv").read_text(encoding="utf-8")
+        sent = lineage_difference.read_log_sent(copy)
+        assert {"time": "2026-09-25 08:00:00", "tables": "mart.team_day"} in sent.rows
+        assert csv.field_size_limit() == 32_768
+    finally:
+        csv.field_size_limit(previous)
+
+
+def test_to_9_keeps_multiline_hive_and_its_failed_call_in_one_log_entry(
+        starter_at_8_13: Path) -> None:
+    copy = starter_at_8_13
+    hive = ("INSERT OVERWRITE TABLE mart.daily_job_runs\n"
+            "/* A comment with ``` inside it\n## 2026-09-25 07:00:00, Project action\n*/\n"
+            "SELECT job_id, 'a,b' FROM ops.job_runs")
+
+    def execute(text: str) -> NoReturn:
+        raise RuntimeError("The table was busy")
+
+    with pytest.raises(RuntimeError, match="table was busy"):
+        sqlglot_composer.run_execute(sqlglot_composer.unchecked_hive(hive), execute)
+    admin_log_text = (copy / "admin/admin_log.md").read_text(encoding="utf-8")
+    assert hive in admin_log_text
+    assert "- Tables named: mart.daily_job_runs, ops.job_runs" in admin_log_text
+
+    _run_to_9(copy)
+
+    rows = _log_of_9(copy)
+    assert len(rows) == admin_log_text.count("\n- Call: ")
+    [entry] = [row for row in rows if "unchecked_hive(" in row["what"]]
+    assert hive in entry["what"].replace("\r\n", "\n")
+    assert "mart.daily_job_runs" in entry["table"] and "ops.job_runs" in entry["table"]
+    assert "test_upgrades.py" in entry["what"]
+    assert "failed, with RuntimeError: The table was busy" in entry["what"]
+    assert datetime.datetime.fromisoformat(entry["when"]) == NOW
+
+
+@pytest.mark.parametrize(("name", "bad_entry", "reason"), [
+    ("sent.csv", "2026-09-25 08:00:00,write,mart.team_day\n", "is incomplete"),
+    ("sent.csv", "no time,write,mart.team_day,first.py\n", "local day and time"),
+    ("admin_log.md", "\n## 2026-09-25 08:00:00, Project action\n\n- Call: `project.start()`\n",
+     "a Script line followed by a Result line"),
+    ("log.csv", "when,kind,table,what\n2026-09-25T08:00:00,action,ops.jobs\n", "is incomplete"),
+    ("log.csv", "my,own,unrelated,columns\n", "when, kind, table and what in that order"),
+    ("admin_log.md", "\n````sql\nSELECT 1\n",
+     "log needs ```` on a line of its own after the Hive"),
+], ids=["missing-script", "bad-time", "incomplete-call", "missing-what", "wrong-header",
+        "unclosed-code-block"])
+def test_to_9_refuses_a_damaged_log_before_changing_the_project(
+        starter_at_8_13: Path, name: str, bad_entry: str, reason: str) -> None:
+    copy = starter_at_8_13
+    with (copy / "admin" / name).open("a", encoding="utf-8") as log:
+        log.write(bad_entry)
+    before = tree_state(copy)
+    limit = csv.field_size_limit()
+    with pytest.raises(ValueError, match=re.escape(name)) as refused:
+        _run_to_9(copy)
+    assert reason in str(refused.value)
+    assert "unrelated file, move it to an unused path" in str(refused.value)
+    assert "compare it with a backup" in str(refused.value)
+    assert tree_state(copy) == before
+    assert csv.field_size_limit() == limit
+
+
+def test_to_9_explains_how_to_keep_files_behind_a_link(
+        starter_at_8_13: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    copy = starter_at_8_13
+    link = copy / "admin/templates"
+    is_symlink = Path.is_symlink
+
+    def linked_templates(path: Path) -> bool:
+        return path == link or is_symlink(path)
+
+    monkeypatch.setattr(Path, "is_symlink", linked_templates)
+    before = tree_state(copy)
+    with pytest.raises(ValueError, match="admin/templates") as refused:
+        _run_to_9(copy)
+    assert "move the link to an unused path" in str(refused.value)
+    assert "copy them into a folder here" in str(refused.value)
+    assert tree_state(copy) == before
+
+
+@pytest.mark.parametrize("destination", [
+    "admin/removed/upgrade_9.0/admin/templates/scheduled_run.py",
+    "tables/reference_sheet.csv", "tables/mart/daily_job_runs.hivevars",
+])
+def test_to_9_refuses_a_collision_for_an_old_template_sheet_or_hivevars(
+        starter_at_8_13: Path, destination: str) -> None:
+    copy = starter_at_8_13
+    (copy / DAILY_RUNS.with_suffix(".hivevars")).write_bytes(b"--hivevar region=eu\r\n")
+    existing = copy / destination
+    existing.parent.mkdir(parents=True, exist_ok=True)
+    existing.write_bytes(b"# An earlier copy\r\n")
+    before = tree_state(copy)
+    with pytest.raises(ValueError, match=re.escape(existing.name)):
+        _run_to_9(copy)
+    assert tree_state(copy) == before
+
+
+def test_to_9_restores_tables_and_admin_when_an_old_log_cannot_be_removed(
+        starter_at_8_13: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    copy = starter_at_8_13
+    before = tree_state(copy)
+    unlink = Path.unlink
+
+    def refuse_log_removal(path: Path, missing_ok: bool = False) -> None:
+        if path == copy / "admin/sent.csv":
+            raise PermissionError("The log is still open")
+        unlink(path, missing_ok=missing_ok)
+
+    monkeypatch.setattr(Path, "unlink", refuse_log_removal)
+    with pytest.raises(PermissionError, match="The log is still open"):
+        _run_to_9(copy)
     assert tree_state(copy) == before
