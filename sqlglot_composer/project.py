@@ -880,7 +880,7 @@ def _refuse_queries_it_cant_make(names: str | list[str], queries: dict[str, str]
                why="queries= gives a table's query by its name without its database.",
                fix="Make the table from its query in its own call.", error=ValueError)
     root = _project_root(call)
-    dev = _dev_database(root, call)
+    dev = dev_database(root, call)
     unreferenced = []
     for short, tables in by_short_name.items():
         if short in queries:
@@ -930,7 +930,7 @@ HIVE_GIVEN = "hive.hql"
 def _query_scripts(call: str, query_or_file: str) -> list[tuple[str, str]]:
     """A query given as Hive text or a .hql file's name, as convert's scripts."""
     if query_or_file.strip().lower().endswith(".hql"):
-        return _scripts_given(call, [query_or_file.strip()])
+        return scripts_given(call, [query_or_file.strip()])
     return [(HIVE_GIVEN, query_or_file)]
 
 
@@ -945,7 +945,7 @@ def _new_table_from_query(name: str, query_or_file: str,
     call = f"project.new_table({python_literal(name)}, queries=...)"
     root = _project_root(call)
     table = split_table_name(name)[1]
-    unreferenced = _refuse_a_query_it_cant_make(root, _dev_database(root, call), name,
+    unreferenced = _refuse_a_query_it_cant_make(root, dev_database(root, call), name,
                                                 query_or_file, call)
     read_from = {}
     if query_or_file.strip().lower().endswith(".hql"):
@@ -2897,7 +2897,8 @@ def _databases_lines(root: Path) -> list[str]:
             "settings of a Workflow you have started."]
 
 
-def _scripts_given(call: str, files: str | list[str]) -> list[tuple[str, str]]:
+def scripts_given(call: str, files: str | list[str], *,
+                  for_batch: bool = True) -> list[tuple[str, str]]:
     """Each script `files` names, a path or a list of them from the folder you're working
     in, as (its file's name, its Hive); refused when one isn't there."""
     if isinstance(files, str):
@@ -2906,12 +2907,16 @@ def _scripts_given(call: str, files: str | list[str]) -> list[tuple[str, str]]:
     for file in files:
         path = _working_folder() / Path(file)
         if not path.is_file():
-            _refuse_no_file(call, path)
+            _refuse_no_file(call, path, for_batch=for_batch)
         if path.name in dict(scripts):
+            why = ("A batch keeps each script by its file's name, and names a query alone in "
+                   "it for its file.")
+            if not for_batch:
+                why = ("When you give several scripts, convert uses each file's name for "
+                       "its last standalone SELECT.")
             refuse(
                 what=f"{call}: two of its files are named {path.name}.",
-                why="A batch keeps each script by its file's name, and names a query alone in "
-                "it for its file.",
+                why=why,
                 fix="Rename one of the two files, then run it again.",
                 error=ValueError,
             )
@@ -2921,7 +2926,7 @@ def _scripts_given(call: str, files: str | list[str]) -> list[tuple[str, str]]:
 
 def _scripts_and_workbooks(call: str, root: Path, name: str, files: str | list[str],
                            database: str) -> tuple[list[tuple[str, str]], BatchWorkbooks]:
-    """Each script `files` names, as _scripts_given reads it, then each final of each
+    """Each script `files` names, as scripts_given reads it, then each final of each
     workbook it names (Toolbox 8.9, ticket 07) as a script named for its table, its sources in
     `database`, as `_read_workbooks` reads them; and the workbooks. A script named for a final,
     as Copilot names one, is that final's Hive, which the batch converts in place of the
@@ -2932,7 +2937,7 @@ def _scripts_and_workbooks(call: str, root: Path, name: str, files: str | list[s
         if Path(file).suffix.lower() == workbook_conversion.OLD_WORKBOOK:
             workbook_conversion.refuse_an_old_workbook(call, file)
     hql = [file for file in named if not workbook_conversion.is_workbook(file)]
-    scripts = _scripts_given(call, hql) if hql else []
+    scripts = scripts_given(call, hql) if hql else []
     workbooks = _read_workbooks(call, root, name, named, database)
     for script, _ in scripts:
         for final in workbooks.every_final():
@@ -2967,15 +2972,18 @@ def _read_workbooks(call: str, root: Path, name: str, files: list[str],
     return found
 
 
-def _refuse_no_file(call: str, path: Path) -> NoReturn:
+def _refuse_no_file(call: str, path: Path, *, for_batch: bool = True) -> NoReturn:
     """Refuse a file files= names that isn't there, its example a workbook's for a workbook."""
     example = 'such as files=["daily.hql", "weekly.hql"]'
-    if workbook_conversion.is_workbook(path.name):
+    why = ("files= names each script or workbook of the batch, from the folder you're "
+           "working in.")
+    if not for_batch:
+        why = "convert reads each path in files= from the folder you're working in."
+    elif workbook_conversion.is_workbook(path.name):
         example = 'such as files=["runs.xlsx"], a workbook saved beside this notebook'
     refuse(
         what=f"{call}: there is no file {path}.",
-        why="files= names each script or workbook of the batch, from the folder you're "
-        "working in.",
+        why=why,
         fix=f"Check each path, {example}.",
         error=FileNotFoundError,
     )
@@ -3818,7 +3826,7 @@ def _toolbox_version() -> str:
 
 SCAN_REPORT = "scan.md"
 # The most opt-outs a Conversion adds before it stops and says which refusal it couldn't meet.
-_MOST_OPT_OUTS = 30
+MOST_OPT_OUTS = 30
 
 
 def scan_hive(hive: str | None = None, *, file: str | None = None,
@@ -3860,7 +3868,7 @@ def scan_hive(hive: str | None = None, *, file: str | None = None,
     """
     call = "project.scan_hive(...)"
     root = _project_root(call)
-    text = _hive_given(call, hive, file)
+    text = hive_given(call, hive, file)
     hive_read = _converted_query(call, text, root, database)
     return ProjectReport(_scan_lines(text, hive_read))
 
@@ -4071,7 +4079,7 @@ def convert(name: str, hive: str | None = None, *, file: str | None = None,
     answers = _overwrite_answers(call, overwrite)
     beside: list[str] = []
     if files == [] and hive is None and file is None:
-        beside = _scripts_beside_the_notebook(call)
+        beside = scripts_beside_the_notebook(call)
         files = beside
     if file is not None and hive is None and workbook_conversion.is_workbook(file):
         files, file = [file], None
@@ -4085,7 +4093,7 @@ def convert(name: str, hive: str | None = None, *, file: str | None = None,
         if file is not None:
             script = Path(file).name
             read_from = _where_each_is(root, [file])
-        scripts = [(script, _hive_given(call, hive, file))]
+        scripts = [(script, hive_given(call, hive, file))]
     report = _run_recording_its_stop(root, name, functools.partial(
         _convert_batch, name, scripts, query, database, rename or {}, answers, frame,
         staging or {}, read_from=read_from, workbooks=workbooks))
@@ -4145,12 +4153,17 @@ def _overwrite_answers(call: str, overwrite: dict[str, str] | bool | None) -> di
     return answers
 
 
-def _scripts_beside_the_notebook(call: str) -> list[str]:
+def scripts_beside_the_notebook(call: str, *, for_batch: bool = True) -> list[str]:
     """The name of each .hql file in the folder you're working in, the convert notebook's, in
     name order: what FILES left [] reads; refused when there is none."""
     folder = _working_folder()
     found = [path.name for path in workflows.scripts_in(folder)]
     if not found:
+        if not for_batch:
+            refuse(what=f"{call} found no .hql files in {folder}.",
+                   why="files=[] reads all the .hql files in the folder you're working in.",
+                   fix='Save the scripts there or give a path, such as files=["jobs.hql"].',
+                   error=FileNotFoundError)
         refuse(
             what=f"{call}: FILES is left [] and HIVE is None, and there is no .hql file beside "
             f"the notebook, in {folder}.",
@@ -4548,15 +4561,15 @@ def _convert_batch(name: str, scripts: list[tuple[str, str]], query: Callable[[s
     as each final of `workbooks` is, a script of the batch already."""
     call = project_action_call("convert", name, ", ...")
     root = _project_root(call)
-    dev = _dev_database(root, call)
+    dev = dev_database(root, call)
     index = CONVERSION_FOLDER.path(root, name)
     if answers is None:
         _refuse_a_finished_name(root, name, call)
     statements = _batch_statements(call, scripts, database, f"{database}.{name}", workbooks)
-    staging_found, folded, unfoldable = _fold_staging_tables(call, statements, staging,
+    staging_found, folded, unfoldable = fold_staging_tables(call, statements, staging,
                                                              database)
     _refuse_a_query_named_like_another(call, statements, _names_queries_for_files(workbooks))
-    names, ordered = _batch_plan(call, statements, dev, rename)
+    names, ordered = conversion_plan(call, statements, dev, rename)
     if not names:
         _check_hive_sqlglot_can_read(call, statements)
         refuse(
@@ -4577,7 +4590,7 @@ def _convert_batch(name: str, scripts: list[tuple[str, str]], query: Callable[[s
         failure = _convert_or_take_back(files, table, name, ordered, names, query, database)
         if failure:
             skipped.append(f"{names[table]} ({failure})")
-        elif _writes_to(ordered, table):
+        elif converting.writes_to(ordered, table):
             made.append(names[table])
             files.originals[names[table]] = files.original_of(ordered, table, names[table])
         else:
@@ -4606,16 +4619,16 @@ def _register_batch(root: Path, name: str) -> None:
         registry.add([(CONVERSION_FOLDER, name)], unchecked.now())
 
 
-def _fold_staging_tables(call: str, statements: list[converting.BatchStatement],
-                         staging: dict[str, str], database: str
-                         ) -> tuple[dict[str, str], list[str], list[str]]:
+def fold_staging_tables(call: str, statements: list[converting.BatchStatement],
+                        staging: dict[str, str], database: str, *, for_batch: bool = True
+                        ) -> tuple[dict[str, str], list[str], list[str]]:
     """Each staging table of a batch, with convert's choice for it, those folded and those
     that couldn't be; then each write that keeps the newest row of each Key made a
     Newest-version write. A staging table a state-based script fills again for the next run,
     which such a write's new rows read, is proposed folded too, once the views it read through
     are (Toolbox 8.11, ticket 03)."""
     staging_found = converting.staging_tables(statements)
-    choices = _staging_choices(call, staging_found, staging, database)
+    choices = _staging_choices(call, staging_found, staging, database, for_batch=for_batch)
     folded, unfoldable = converting.fold_staging(statements, choices, database)
     for table in converting.refilled_for_newest_version(statements, staging_found, database):
         staging_found[table] = converting.FOLD
@@ -4808,12 +4821,14 @@ def _staging_lines(found: dict[str, str], folded: list[str],
 
 
 def _staging_choices(call: str, found: dict[str, str], staging: dict[str, str],
-                     database: str) -> dict[str, str]:
+                     database: str, *, for_batch: bool) -> dict[str, str]:
     """The choice `staging` makes for each staging table `found`, by its name as db.table,
     refusing a choice but "fold" or "keep", or a name that isn't one."""
     if not isinstance(staging, dict):
         fix = ("This Hive has no staging tables: leave staging= out, or give {}, as "
                "STAGING = {} in the convert notebook's names cell.")
+        if not for_batch:
+            fix = "This Hive has no Staging tables. Leave out staging=."
         if found:
             example = python_literal(list(found)[0])
             fix = (f'Give a dict, such as staging={{{example}: "fold"}}, each table named with '
@@ -4833,6 +4848,13 @@ def _staging_choices(call: str, found: dict[str, str], staging: dict[str, str],
         bare = name.replace("`", "").lower()
         table = bare if "." in bare else f"{database}.{bare}"
         if table not in found:
+            if not for_batch:
+                fix = "Leave out staging= because this Hive has no Staging tables."
+                if found:
+                    fix = f"Give staging= for {in_words(list(found), 'or')}."
+                refuse(what=f"{call} can't use {given}.",
+                       why=f"{table} isn't a Staging table that a later statement reads.",
+                       fix=fix, error=ValueError)
             refuse(what=f"{call} was given {given}, but {table} isn't one of its staging "
                    "tables.",
                    why="A staging table is one CREATE TABLE ... AS SELECT, or a view, of the "
@@ -4861,7 +4883,7 @@ def _refuse_a_finished_name(root: Path, name: str, call: str) -> None:
 def _original_of(ordered: list[converting.BatchStatement], table: str) -> str | None:
     """What a table the batch writes is compared with: the original table, or None for a
     query alone, which is compared with its query."""
-    if _writes_to(ordered, table)[0].kind == converting.QUERY:
+    if converting.writes_to(ordered, table)[0].kind == converting.QUERY:
         return None
     return table
 
@@ -4926,9 +4948,9 @@ def _batch_statements(call: str, scripts: list[tuple[str, str]], database: str,
         )
 
 
-def _batch_plan(call: str, statements: list[converting.BatchStatement], dev: str,
-                rename: dict[str, str]
-                ) -> tuple[dict[str, str], list[converting.BatchStatement]]:
+def conversion_plan(call: str, statements: list[converting.BatchStatement], dev: str,
+                    rename: dict[str, str], *, for_batch: bool = True
+                    ) -> tuple[dict[str, str], list[converting.BatchStatement]]:
     """Each table the batch creates or writes and its name in dev, and its statements in the
     order they run; refused, before anything is written, when a rename= names a table the
     scripts don't create or write, or two tables share a name in dev or read each other."""
@@ -4942,6 +4964,11 @@ def _batch_plan(call: str, statements: list[converting.BatchStatement], dev: str
         return (converting.dev_names(statements, dev, rename),
                 converting.in_batch_order(statements))
     except converting.ConversionRefused as why:
+        if not for_batch:
+            refuse(what=f"{call} couldn't name the Saved tables or order their writes.",
+                   why=f"{why}.",
+                   fix="Check the names in rename= against the Hive. If two tables read each "
+                   "other, change the queries so one can run first.", error=ValueError)
         refuse(
             what=f"{call} can't convert the batch: {why}.",
             why="Each table the batch writes becomes a Saved table of its own in the Dev "
@@ -4957,7 +4984,7 @@ def _write_missing_references(call: str, root: Path,
                               ) -> tuple[list[str], list[str]]:
     """Write a Table reference, from DESCRIBE, for each table the batch reads as it was that
     has none: the files written, and each table skipped, with why."""
-    missing = [table for table in _tables_read_as_they_were(ordered, names)
+    missing = [table for table in converting.tables_read_as_they_were(ordered, names)
                if not REFERENCE.path(root, REFERENCE.stem(table)).exists()]
     if not missing:
         return [], []
@@ -4970,21 +4997,11 @@ def _write_proposals_of_added(root: Path, ordered: list[converting.BatchStatemen
     """Write into each Table reference convert added, `added`, by its file, the Key proposed
     for it, as the references Workflow proposes one (Toolbox 8.10, ticket 02): what it says
     of each, as _write_proposals says it."""
-    tables = [table for table in _tables_read_as_they_were(ordered, names)
+    tables = [table for table in converting.tables_read_as_they_were(ordered, names)
               if REFERENCE.shown(REFERENCE.stem(table)) in added]
     if not tables:
         return []
     return _write_proposals(root, tables, query)
-
-
-def _tables_read_as_they_were(ordered: list[converting.BatchStatement],
-                              names: dict[str, str]) -> list[str]:
-    """Each table the batch reads as it was, not its own copy in dev, by its name, once."""
-    read = []
-    for each in ordered:
-        in_dev = converting.names_by_then(ordered, each, names)
-        read += [table for table in each.reads if table not in in_dev]
-    return list(dict.fromkeys(read))
 
 
 def database_settings(name: str) -> dict[str, str]:
@@ -5037,7 +5054,7 @@ def database_settings(name: str) -> dict[str, str]:
     )
 
 
-def _dev_database(root: Path, call: str) -> str:
+def dev_database(root: Path, call: str) -> str:
     """The Dev Database admin/databases.py names; refused until it is filled in."""
     dev = workflows.database_name(root, "DEV")
     if not dev or workflows.PLACEHOLDER.fullmatch(dev):
@@ -5050,12 +5067,6 @@ def _dev_database(root: Path, call: str) -> str:
             error=ValueError,
         )
     return dev
-
-
-def _tables_in_order(ordered: list[converting.BatchStatement]) -> list[str]:
-    """Each table the batch writes, once, in the order of its first write."""
-    return list(dict.fromkeys(statement.table for statement in ordered
-                              if statement.kind in converting.MAKES))
 
 
 def _described_columns(table: str, query: Callable[[str], pd.DataFrame]) -> dict[str, str]:
@@ -5164,19 +5175,19 @@ def _convert_one_table(files: _BatchFiles, table: str, batch: str,
     nothing did. Its Seed, if it is a History table, is SEED in its Table reference (Toolbox
     8.10), which the write step reads. A write its script makes after the tables reading it
     were written is left out of its logic, a note on its checklist (Toolbox 8.11, ticket 02)."""
-    logic_order = _without_next_run_writes(ordered, table)
-    writes = _writes_to(logic_order, table)
+    order = converting.without_next_run_writes(ordered, table)
+    writes = converting.writes_to(order, table)
     if not writes:
         _write_reference_of_a_create_alone(files, table, ordered, names)
         return ""
-    pieces = _pieces_of(writes)
+    pieces = converting.pieces_of(writes)
     first = pieces[0]
-    write_hive = _write_of_pieces(table, pieces, logic_order, names, database)
-    text = _settings_before(first, logic_order) + write_hive
+    write_hive = converting.write_of_pieces(table, pieces, order, names, database)
+    text = converting.settings_before(first, order) + write_hive
     dev = names[table]
     if any(converting.reads_itself(each, database) for each in pieces):
         # Its query reads its own copy in dev, whose Table reference it needs first.
-        _write_first_reference(files, table, dev, logic_order, first, query)
+        _write_first_reference(files, table, dev, order, first, query)
     try:
         hive_read = _converted_query(f"project.convert(...) on {dev}", text, files.root,
                                      database)
@@ -5185,28 +5196,28 @@ def _convert_one_table(files: _BatchFiles, table: str, batch: str,
     if hive_read.missing:
         return f"it reads {in_words(hive_read.missing)}, which has no Table reference"
     logic, built, opt_outs, stopped = _logic_with_opt_outs(files.root, hive_read)
-    columns, partitions = _batch_columns(files.root, table, logic_order, first, built, query)
+    columns, partitions = conversion_columns(files.root, table, order, first, built, query)
     if not columns:
         return ("neither its query nor DESCRIBE of the original names a column, so it can't "
                 "have a Table reference: it is kept as Hive in batch.md")
     files.marks[dev] = list(opt_outs)
-    write = _proposed_write_of(logic_order, first, database)
-    proposed = _proposed_keys_of_write(built, partitions, list(columns), write[0], first.newest)
-    storage = _storage_from_create(table, logic_order)
+    write = converting.proposed_write_of(order, first, database)
+    proposed = proposed_keys_of_write(built, partitions, list(columns), write[0], first.newest)
+    storage = converting.storage_from_create(table, order)
     workbook_notes = _record_workbook_parts(files, dev, pieces)
-    seed = _seed_proposal(query, files.original_of(logic_order, table, dev), partitions, built)
+    seed = _seed_proposal(query, files.original_of(order, table, dev), partitions, built)
     named = converting.columns_named(write_hive, target=_target_columns(columns, partitions))
     _write_table_reference(files, dev, _untyped_as_string(columns), partitions, storage,
                            _guessed(columns), proposed=proposed,
                            tag_is_quoted=hive_read.tag_is_quoted,
                            tag_places=_first_place_of_each_tag(pieces),
-                           decided=_decision_blocks(files, logic_order, pieces, dev,
+                           decided=_decision_blocks(files, order, pieces, dev,
                                                     database, seed, write, named.columns))
     whole_hive = write_hive if hive_read.kept_whole else None
     _write_table_files(files, dev, batch, hive_read, logic, whole_hive,
                        only_new_rows=write[0] == decisions.TableWrite.NEW_ROWS,
                        newest_version=first.newest.version if first.newest else None)
-    scan = _batch_scan_lines(text, hive_read, pieces, logic_order, list(opt_outs))
+    scan = _batch_scan_lines(text, hive_read, pieces, order, list(opt_outs))
     scan += _hive_compared(built, text, stopped)
     items = [*_checklist_notes(opt_outs, hive_read, stopped, proposed),
              *_next_run_notes(ordered, table, names, database), SEED_NOTE]
@@ -5225,16 +5236,6 @@ def _target_columns(columns: dict[str, str], partitions: list[str]) -> list[str]
         return None
     return names
 
-
-def _proposed_write_of(ordered: list[converting.BatchStatement],
-                       first: converting.BatchStatement, database: str
-                       ) -> tuple[decisions.TableWrite, str]:
-    """The write proposed for a converted table, and why: a Newest-version write where its
-    first piece keeps the newest row of each Key (Toolbox 8.11, ticket 03), else as its
-    writes show."""
-    if first.newest is not None:
-        return decisions.TableWrite.NEWEST_VERSION, first.newest.why
-    return converting.proposed_table_write(ordered, first.table, database)
 
 def _record_workbook_parts(files: _BatchFiles, dev: str,
                           pieces: list[converting.BatchStatement]) -> list[str]:
@@ -5342,7 +5343,8 @@ def _batch_scan_lines(text: str, hive_read: converting.ConvertedQuery,
     """What a batch table's scan says: its Hive's lines as its script wrote them, its
     findings, a query's write said as one, and each opt-out it added."""
     first = pieces[0]
-    written = _settings_before(first, ordered) + "".join(f"{each.text};\n" for each in pieces)
+    written = converting.settings_before(first, ordered)
+    written += "".join(f"{each.text};\n" for each in pieces)
     # A tag is noted at its script's line, which the Hive the scan reads, folded, doesn't keep.
     findings = [each for each in hive_read.findings if each.kind != "tag"]
     without_tags = dataclasses.replace(hive_read, findings=findings)
@@ -5427,11 +5429,7 @@ def _write_conversion_folder(files: _BatchFiles, dev: str,
     notes."""
     first = pieces[0]
     conversion = f"{TABLE_FOLDER.shown(TABLE_FOLDER.stem(dev))}{CONVERSION}"
-    written = list(dict.fromkeys(each.text for each in pieces))
-    if first.kind == converting.QUERY and first.folded:
-        # The compare step sends its query, and its script drops each Staging table folded
-        # into it, so the query holds each one's query, as its tables are named in the scripts.
-        written = [converting.with_dev_names(first, {}, database)]
+    written = list(dict.fromkeys(converting.original_hive(each, database) for each in pieces))
     files.write_text(f"{conversion}/{STATEMENT}", "".join(f"{each};\n" for each in written))
     files.write_text(f"{conversion}/{IN_DEV}", text)
     files.write_text(f"{conversion}/{SCAN_REPORT}", _scan_report_text(dev, scan))
@@ -5461,7 +5459,7 @@ def _with_opt_outs_needed(root: Path, logic: str
     """A logic cell's logic with each opt-out its refusals name added, as
     _logic_with_opt_outs gives it."""
     added: dict[str, str] = {}
-    for _ in range(_MOST_OPT_OUTS):
+    for _ in range(MOST_OPT_OUTS):
         try:
             with warnings.catch_warnings():
                 warnings.simplefilter("error", UserWarning)
@@ -5493,16 +5491,6 @@ def _hive_compared(built: Statement | UncheckedStatement | None, text: str,
     verdict = repr(compare_hive(built, text)).splitlines()
     return [f"Its Hive and the original's: {verdict[0]}",
             *[f"  {line.strip()}" for line in verdict[1:] if line.strip()]]
-
-
-def _storage_from_create(table: str,
-                         ordered: list[converting.BatchStatement]) -> dict[str, str]:
-    """What a table's CREATE says of where and how its files are kept: stored_as and
-    location, each when it says it."""
-    for each in ordered:
-        if each.kind in (converting.CREATE, converting.CREATE_AS) and each.table == table:
-            return converting.created_storage(each)
-    return {}
 
 
 def _write_table_reference(files: _BatchFiles, dev: str, columns: dict[str, str],
@@ -5867,36 +5855,6 @@ def _rows_compared(hive_read: converting.ConvertedQuery, made_for: str) -> str:
             "query=query, reads_all_partitions=True))")
 
 
-def _pieces_of(writes: list[converting.BatchStatement]) -> list[converting.BatchStatement]:
-    """The writes to one table its Saved table's write stacks, in script order: of the
-    writes giving one Partition its values in PARTITION(...), or giving none, those from the
-    last that replaces what it held on, as a later INSERT OVERWRITE replaces only its own
-    Partition's rows."""
-    by_partition: dict[tuple[tuple[str, str], ...], list[converting.BatchStatement]] = {}
-    for each in writes:
-        values = tuple(sorted(converting.static_partition(each).items()))
-        by_partition.setdefault(values, []).append(each)
-    kept = []
-    for same in by_partition.values():
-        last = 0
-        for number, each in enumerate(same):
-            if converting.is_overwrite(each):
-                last = number
-        kept += same[last:]
-    kept_ids = {id(each) for each in kept}
-    return [each for each in writes if id(each) in kept_ids]
-
-
-def _without_next_run_writes(ordered: list[converting.BatchStatement],
-                             table: str) -> list[converting.BatchStatement]:
-    """The batch's statements, in the order they run, but each write of `table` that only
-    leaves the state the next run reads, which its logic leaves out (Toolbox 8.11, ticket
-    02)."""
-    next_run_writes = {id(each)
-                       for each in converting.writes_after_their_readers(ordered, table)}
-    return [each for each in ordered if id(each) not in next_run_writes]
-
-
 def _next_run_hive(statement: converting.BatchStatement,
                    ordered: list[converting.BatchStatement], names: dict[str, str],
                    database: str) -> str:
@@ -5919,31 +5877,6 @@ def _next_run_notes(ordered: list[converting.BatchStatement], table: str,
             for each in converting.writes_after_their_readers(ordered, table)]
 
 
-def _settings_before(first: converting.BatchStatement,
-                     ordered: list[converting.BatchStatement]) -> str:
-    """The SET lines before a table's first write in its script, each ending in ;."""
-    earlier = [each for each in ordered[:ordered.index(first)] if each.script == first.script]
-    return "".join(f"{each.text};\n" for each in earlier if each.kind == converting.SETTING)
-
-
-def _write_of_pieces(table: str, pieces: list[converting.BatchStatement],
-                     ordered: list[converting.BatchStatement], names: dict[str, str],
-                     database: str) -> str:
-    """A table's write as its notebook is built from it: each piece with the names it reads
-    in dev, stacked with UNION ALL when there are several. A TRUNCATE before the first in its
-    script makes it an INSERT OVERWRITE."""
-    first = pieces[0]
-    earlier = [each for each in ordered[:ordered.index(first)] if each.script == first.script]
-    truncated = any(each.table == table and each.note == converting.TRUNCATED
-                    for each in earlier)
-    texts = [converting.insert_hive(each, converting.names_by_then(ordered, each, names),
-                                    database, truncated and each is first)
-             for each in pieces]
-    if len(texts) == 1:
-        return texts[0]
-    return converting.stacked_hive(texts)
-
-
 def _write_first_reference(files: _BatchFiles, table: str, dev: str,
                            ordered: list[converting.BatchStatement],
                            first: converting.BatchStatement,
@@ -5953,11 +5886,12 @@ def _write_first_reference(files: _BatchFiles, table: str, dev: str,
     SELECT gives, each typed from the Table references of the tables it reads, "string" where
     none tells, until convert writes it again with the types its query tells. What was there
     before is kept, for files.take_back if the table then fails (Toolbox 8.11, ticket 07)."""
-    columns, partitions = _batch_columns(files.root, table, ordered, first, None, query)
+    columns, partitions = conversion_columns(files.root, table, ordered, first, None, query)
     if columns:
         files.keep_what_is_there(dev)
         _write_table_reference(files, dev, _untyped_as_string(columns), partitions,
-                               _storage_from_create(table, ordered), _guessed(columns))
+                               converting.storage_from_create(table, ordered),
+                               _guessed(columns))
 
 
 def _proposed_keys(built: Statement | UncheckedStatement | None,
@@ -5976,11 +5910,11 @@ def _proposed_keys(built: Statement | UncheckedStatement | None,
     return tuple(proposed)
 
 
-def _proposed_keys_of_write(built: Statement | UncheckedStatement | None, partitions: list[str],
-                            columns: list[str],
-                            write: decisions.TableWrite | None,
-                            newest: converting.NewestVersion | None = None
-                            ) -> tuple[list[str], ...]:
+def proposed_keys_of_write(built: Statement | UncheckedStatement | None, partitions: list[str],
+                           columns: list[str],
+                           write: decisions.TableWrite | None,
+                           newest: converting.NewestVersion | None = None
+                           ) -> tuple[list[str], ...]:
     """Each Key proposed for a converted table: those _proposed_keys works out of its query,
     or, where its write is proposed a New-rows write, every column, `columns`, the one Key it
     is sure to keep, as it adds a row differing in any column from those the table holds
@@ -6014,38 +5948,24 @@ def _write_reference_of_a_create_alone(files: _BatchFiles, table: str,
                                        names: dict[str, str]) -> None:
     """Write the Table reference of a table the batch creates and never writes, from its
     CREATE, and register it: it has no logic, so no Table folder."""
-    create = _create_of(ordered, table)
+    create = converting.create_of(ordered, table)
     columns, partitions = converting.created_columns(create)
     _write_table_reference(files, names[table], columns, partitions,
                            converting.created_storage(create), guessed=())
     _register_table(files.root, names[table], folder=False)
 
 
-def _writes_to(ordered: list[converting.BatchStatement],
-               table: str) -> list[converting.BatchStatement]:
-    """Each statement of a batch that writes `table`, in the order they run."""
-    return [each for each in ordered if each.kind in converting.WRITES and each.table == table]
-
-
-def _create_of(ordered: list[converting.BatchStatement],
-               table: str) -> converting.BatchStatement | None:
-    """The CREATE of a table's columns a batch holds, if it holds one."""
-    for each in ordered:
-        if each.kind == converting.CREATE and each.table == table:
-            return each
-    return None
-
-
-def _batch_columns(root: Path, table: str, ordered: list[converting.BatchStatement],
-                   first: converting.BatchStatement,
-                   statement: Statement | UncheckedStatement | None,
-                   query: Callable[[str], pd.DataFrame] | None
-                   ) -> tuple[dict[str, str], list[str]]:
+def conversion_columns(root: Path, table: str, ordered: list[converting.BatchStatement],
+                       first: converting.BatchStatement,
+                       statement: Statement | UncheckedStatement | None,
+                       query: Callable[[str], pd.DataFrame] | None,
+                       reference_types: dict[str, dict[str, str]] | None = None
+                       ) -> tuple[dict[str, str], list[str]]:
     """A batch table's columns and types, and its partition columns: its CREATE's when the
     batch has one; else its query's, each type the query doesn't tell taken from DESCRIBE of
     the original, through your query, and "" for each neither tells. A query kept whole as
     Hive tells its types from the Project's Table references."""
-    create = _create_of(ordered, table)
+    create = converting.create_of(ordered, table)
     if create is not None:
         return converting.created_columns(create)
     columns: dict[str, str] = {}
@@ -6055,7 +5975,9 @@ def _batch_columns(root: Path, table: str, ordered: list[converting.BatchStateme
     else:
         # A Statement that didn't build, or one kept whole as Hive: the names its SELECT
         # gives, typed from the tables it reads.
-        columns = converting.typed_selected_columns(first, _reference_types(root))
+        if reference_types is None:
+            reference_types = _reference_types(root)
+        columns = converting.typed_selected_columns(first, reference_types)
     partitions = converting.insert_partitions(first)
     for column in partitions:
         columns.setdefault(column, "")
@@ -6086,7 +6008,7 @@ def _write_batch_index(files: _BatchFiles, name: str, scripts: list[tuple[str, s
              f"write is a Saved table in the Dev Database, {dev}; one they only create has its "
              "Table reference alone.", "", "## Tables", ""]
     _record_final_query_lines(files, ordered, names, database, made)
-    for table in _tables_in_order(ordered):
+    for table in converting.tables_in_order(ordered):
         final = files.final_queries.get(names[table])
         if final is None:
             lines += _table_lines(files, table, ordered, names, made)
@@ -6101,12 +6023,13 @@ def _write_batch_index(files: _BatchFiles, name: str, scripts: list[tuple[str, s
     parts: dict[int, str] = {}
     for table, copy in names.items():
         if copy in made:
-            pieces = _pieces_of(_writes_to(_without_next_run_writes(ordered, table), table))
+            logic_order = converting.without_next_run_writes(ordered, table)
+            pieces = converting.pieces_of(converting.writes_to(logic_order, table))
             parts.update({id(each): _STACKED for each in pieces[1:]})
             parts[id(pieces[0])] = _FIRST
             parts.update({id(each): _NEXT_RUN
                           for each in converting.writes_after_their_readers(ordered, table)})
-            for each in _writes_to(ordered, table):
+            for each in converting.writes_to(ordered, table):
                 parts.setdefault(id(each), _REPLACED)
     lines += _statement_lines(files, ordered, names, database, parts)
     files.write_text(f"{index}{BATCH_LIST}", "\n".join(lines) + "\n")
@@ -6160,7 +6083,7 @@ def _tables_to_make(ordered: list[converting.BatchStatement], names: dict[str, s
     """Each table the batch writes, once, in the order of its first write, but each Final
     query's table a "keep" answer left out, which `left_out` names in dev."""
     finals = _final_query_tables(ordered, names)
-    return [table for table in _tables_in_order(ordered)
+    return [table for table in converting.tables_in_order(ordered)
             if not (names[table] in left_out and names[table] in finals)]
 
 
@@ -6923,12 +6846,12 @@ def _table_lines(files: _BatchFiles, table: str, ordered: list[converting.BatchS
     stem = TABLE_FOLDER.stem(copy)
     made_as = (f"{TABLE_FOLDER.shown(stem)}, its checklist {TABLE_FOLDER.shown(stem)}"
                f"{CONVERSION}/{CHECKLIST}")
-    if not _writes_to(ordered, table):
+    if not converting.writes_to(ordered, table):
         made_as = f"its Table reference alone, {REFERENCE.shown(REFERENCE.stem(copy))}"
     elif copy not in made:
         made_as = "not made: convert's report says why"
     notes = [_batch_md_mark_line(opt_out) for opt_out in files.marks.get(copy, [])]
-    writes = _writes_to(ordered, table)
+    writes = converting.writes_to(ordered, table)
     if writes and all(each.kind == converting.QUERY for each in writes):
         # Its query names no table to write: the name it was given is only the batch's.
         return [f"- {copy}, from its query: {made_as}", *notes]
@@ -10056,7 +9979,7 @@ def promote(tables: str | list[str], *, rename: dict[str, str] | None = None) ->
     frame = callers_frame()
     call = project_action_call("promote", tables)
     root = _project_root(call)
-    dev_db = _dev_database(root, call)
+    dev_db = dev_database(root, call)
     prod_db = _prod_database(root, call)
     if isinstance(tables, str):
         tables = [tables]
@@ -10912,7 +10835,7 @@ def _check_conversion_name(name: object, call: str) -> None:
         )
 
 
-def _hive_given(call: str, hive: object, file: object) -> str:
+def hive_given(call: str, hive: object, file: object) -> str:
     """The Hive to convert: `hive` from its first line of Hive, ending on one line break, or
     the text of `file`, a path from the folder you're working in; refused when neither or both
     are given, or it isn't text."""

@@ -60,7 +60,7 @@ LINEAGE_FILES = ("__init__.py", "effective_logic.py", "graph.py", "lineage_diffe
                  "lineage_state.py", "project_lineage.py")
 # One-time Project actions (toolbox-9-build ticket 10), imported from onboarding alone.
 ONBOARDING = "onboarding"
-ONBOARDING_FILES = ("__init__.py", "adding.py", "files.py")
+ONBOARDING_FILES = ("__init__.py", "adding.py", "conversion.py", "files.py")
 # A Scheduled run's Run days, Run log and notebook Template.
 SCHEDULE = "schedule"
 SCHEDULE_FILES = ("__init__.py", "logs.py", "template.py")

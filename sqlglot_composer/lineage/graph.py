@@ -1380,7 +1380,8 @@ def table_drawing(name: str,
                               sources=sorted(tables_read(write)), **write_field)
         else:
             output = drawing.add_shape("output", name, to_hive(write), **write_field)
-            drawing.add_arrow(_draw_rows(drawing, write), output)
+            if kinds.kind(write) != kinds.CREATE:
+                drawing.add_arrow(_draw_rows(drawing, write), output)
     return drawing.drawn
 
 
