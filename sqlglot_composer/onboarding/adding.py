@@ -108,10 +108,10 @@ def source_from_warehouse(name: str, path: Path, query: Callable[[str], pd.DataF
     if source.partitioned_by:
         listed = describe.printed_answer(logged_query, f"SHOW PARTITIONS {name}", call)
         lines.append(f"SHOW PARTITIONS listed {counted(len(listed), 'Partition')}.")
-    return _source_text(source), lines
+    return source_text(source), lines
 
 
-def _source_text(source: describe.Description) -> str:
+def source_text(source: describe.Description) -> str:
     """A source is just its Table reference. Keep the warehouse's column order and comments."""
     _, table = split_table_name(source.name)
     lines = [f'"""{source.name}"""', "", "from sqlglot_composer.tables_9 import Table", "",

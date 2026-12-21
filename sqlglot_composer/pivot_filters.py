@@ -27,6 +27,7 @@ from .workbook_formulas import snake_case
 from .workbook_pivot_hive import (
     FILTER_RULES,
     HIDDEN_ITEMS,
+    ITEM_RANK,
     TIMELINE,
     TOP_FILTER,
     ConvertedPivotFilter,
@@ -490,6 +491,7 @@ def _every_value_said(table: str, key: str, keyed: dict[str, ConvertedPivotFilte
     grain = in_words([*keys, column])
     if column in keys:
         grain = in_words(keys)
+    examples = written.field_values or written.values or ("value",)
     partitions = "a Partition per value"
     if written.field_values:
         partitions = f"at least {counted(len(written.field_values), 'Partition')}"
@@ -502,7 +504,7 @@ def _every_value_said(table: str, key: str, keyed: dict[str, ConvertedPivotFilte
             f'{tag_name(written.field)}, answered under "tags" with the Run value proposed '
             f'there. "{PivotFilterAnswer.TABLES}": like Excel\'s Show Report Filter Pages: a '
             f"table per {column}, named {table}_<value>, such as "
-            f"{table}_{_value_names(written)[0]}: {_tables_said(written, keyed)}")
+            f"{table}_{_value_name(examples[0])}: {_tables_said(written, keyed)}")
 
 
 def _tables_said(written: ConvertedPivotFilter, keyed: dict[str, ConvertedPivotFilter]) -> str:
@@ -542,18 +544,11 @@ def batch_default(written: ConvertedPivotFilter) -> object:
     return kept[0] if kept else ""
 
 
-def _value_names(written: ConvertedPivotFilter) -> list[str]:
-    """The name each value a Pivot filter's field takes gives its table per value, in snake
-    case, a blank's "blank", and a _2 where two would share one."""
-    names: list[str] = []
-    for value in written.field_values or written.values or ("value",):
-        name = BLANK_NAME
-        if value is not None:
-            name = snake_case(value_shown(value)) or BLANK_NAME
-        while name in names:
-            name = f"{name}_2"
-        names.append(name)
-    return names
+def _value_name(value: object) -> str:
+    """The table suffix for one Pivot filter value in snake case, or "blank" for a blank."""
+    if value is None:
+        return BLANK_NAME
+    return snake_case(value_shown(value)) or BLANK_NAME
 
 
 def answers_in_words(keyed: dict[str, ConvertedPivotFilter], answers: dict[str, str],
@@ -616,10 +611,13 @@ def table_slices(table: str, keyed: dict[str, ConvertedPivotFilter],
         if answers.get(key) != PivotFilterAnswer.TABLES:
             continue
         grown = {}
-        for name, held in slices.items():
-            for value, value_name in zip(written.field_values, _value_names(written),
-                                         strict=True):
-                grown[f"{name}_{value_name}"] = {**held, key: value}
+        for name, values_by_filter in slices.items():
+            for value in written.field_values:
+                # Two layers can give the same full name even with distinct values in each.
+                slice_name = f"{name}_{_value_name(value)}"
+                while slice_name in grown:
+                    slice_name += "_2"
+                grown[slice_name] = {**values_by_filter, key: value}
         slices = grown
     return slices
 
@@ -646,7 +644,7 @@ def shown_by(text: str, written: ConvertedPivotFilter) -> tuple[list[str], list[
 
 
 def answer_problem(text: str, written: ConvertedPivotFilter,
-                   answer: PivotFilterAnswer) -> str | None:
+                   answer: PivotFilterAnswer, *, for_batch: bool = True) -> str | None:
     """Why a Pivot filter can't take `answer` in the Hive its table was converted from,
     `text`, or None when it can: a value filter has no value to batch or to make a table of;
     a table per value needs the values the field takes; and folding a field into what one row
@@ -672,11 +670,17 @@ def answer_problem(text: str, written: ConvertedPivotFilter,
         # A value filter folded keeps every item of the step's own grain: nothing is added.
         if (answer in (PivotFilterAnswer.FOLD, PivotFilterAnswer.BATCH)
                 and written.kind != TOP_FILTER and select is not _outer(tree)):
-            return (f"this filter sits in a step, a CTE that other parts of the query read "
-                    f"too, so making {column.name} part of what one row is there would change "
-                    f'their rows as well: answer "{PivotFilterAnswer.KEEP}" or '
-                    f'"{PivotFilterAnswer.TABLES}", or move the filter out of the step in the '
-                    "Hive and convert it again")
+            if for_batch:
+                problem = ("this filter sits in a step, a CTE that other parts of the query "
+                           f"read too, so making {column.name} part of what one row is there "
+                           "would change their rows as well: answer "
+                           f'"{PivotFilterAnswer.KEEP}" or "{PivotFilterAnswer.TABLES}", '
+                           "or move the filter out of the step in the Hive and convert it "
+                           "again")
+            else:
+                problem = (f"This calculation reads {written.final} in Excel. Grouping its "
+                           f"rows by {written.field} would also change the calculation")
+            return problem
         return None
     return (f"its condition, marked /* Pivot filter: {written.kind} {written.field} */, isn't "
             "in the Hive it was converted from: convert it again")
@@ -786,6 +790,7 @@ def _answer_in(tree: exp.Expression, select: exp.Select, condition: exp.Expressi
     where.comments = [each for each in where.comments or [] if each.strip() != mark.strip()]
     batch = answer == PivotFilterAnswer.BATCH
     if answer == PivotFilterAnswer.FOLD or (batch and every_batch):
+        _update_ranking_filters(where, condition, None)
         _drop_condition(select, condition)
         _add_to_grain(select, column, last=batch)
         return
@@ -795,9 +800,27 @@ def _answer_in(tree: exp.Expression, select: exp.Select, condition: exp.Expressi
         _add_static_partition(tree, column.name, place.copy())
     else:
         rewritten = _equals(column, value)
+    _update_ranking_filters(where, condition, rewritten)
     # On the value, so Hive shows the mark after the condition, as the conversion wrote it.
     rewritten.expression.add_comments([mark])
     condition.replace(rewritten)
+
+
+def _update_ranking_filters(where: exp.Where, condition: exp.Expression,
+                            replacement: exp.Expression | None) -> None:
+    """A Top or Bottom filter ranks a second read of the same rows (PF5). Change its
+    unmarked copy of this condition too, leaving its own grouping and rank alone."""
+    for ranked in where.find_all(exp.Select):
+        filters = ranked.args.get("where")
+        if filters is None or ITEM_RANK not in ranked.named_selects:
+            continue
+        for copy in _conjuncts(filters.this):
+            if copy.unnest() == condition.unnest():
+                if replacement is None:
+                    _drop_condition(ranked, copy)
+                else:
+                    copy.replace(replacement.copy())
+                break
 
 
 def _drop_condition(select: exp.Select, condition: exp.Expression) -> None:
