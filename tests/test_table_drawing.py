@@ -263,9 +263,9 @@ def test_each_step_shape_carries_its_own_hive_for_the_side_panel(project: Path) 
 
     per_job = _shape(drawing, "derived", "per_job")
     saved = _shape(drawing, "output", "mart_dev.team_minutes")
-    assert "FROM ops.job_events" in per_job["hive"]
-    assert "INSERT OVERWRITE" not in per_job["hive"]
-    assert "INSERT OVERWRITE TABLE mart_dev.team_minutes" in saved["hive"]
+    assert "FROM ops.job_events" in per_job["code"]
+    assert "INSERT OVERWRITE" not in per_job["code"]
+    assert "INSERT OVERWRITE TABLE mart_dev.team_minutes" in saved["code"]
 
 
 def test_an_unchecked_statement_is_one_shape_naming_the_tables_it_reads(project: Path) -> None:

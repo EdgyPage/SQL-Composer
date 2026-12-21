@@ -1,6 +1,6 @@
 <!doctype html>
 <html><head><meta charset="utf-8"><title>sqlglot Composer: Example projects</title><style>
-:root{--ink:#222;--page:#fff;--muted:#777;--rule:#ddd;--faint-rule:#eee;--menu-edge:#ccc;--shadow:#0002;--code:#f7f7f7;--box:#fff;--box-edge:#888;--box-text:#000;--arrow:#aaa;--rows-arrow:#c9c9c9;--filters-arrow:#b5b5b5;--filters-label:#999;--lit:#000;--group:#fafafa;--group-edge:#c8c8c8;--group-label:#555;--table-group:#eef7fd;--derived-group:#fefcec;--output-group:#e6f5f1;--condition-group:#fbfbfb;--table:#56b4e9;--derived:#f0e442;--output:#009e73;--condition:#bbb;--unchecked:#e69f00;--unchecked-edge:#000;--python:#cc79a7;--python-edge:#000;--folder:#56b4e9;--saved:#009e73;--read:#bbb;--shared:#f0e442;--shared-edge:#000;--loop:#d33;--loop-text:#a11;--workflow:#56b4e9;--workflow-edge:#000;--excel:#009e73;--excel-edge:#000;--own-change:#e69f00;--inherited-change:#56b4e9;--unchanged:#fff}
+:root{--ink:#222;--page:#fff;--muted:#777;--rule:#ddd;--faint-rule:#eee;--menu-edge:#ccc;--shadow:#0002;--code:#f7f7f7;--box:#fff;--box-edge:#888;--box-text:#000;--arrow:#aaa;--rows-arrow:#c9c9c9;--filters-arrow:#b5b5b5;--filters-label:#999;--lit:#000;--group:#fafafa;--group-edge:#c8c8c8;--group-label:#555;--table-group:#eef7fd;--derived-group:#fefcec;--output-group:#e6f5f1;--condition-group:#fbfbfb;--table:#56b4e9;--derived:#f0e442;--output:#009e73;--condition:#bbb;--unchecked:#e69f00;--unchecked-edge:#000;--python:#cc79a7;--python-edge:#000;--join:#c3b1e1;--stack:#f7b6a8;--folder:#56b4e9;--saved:#009e73;--read:#bbb;--shared:#f0e442;--shared-edge:#000;--loop:#d33;--loop-text:#a11;--workflow:#56b4e9;--workflow-edge:#000;--excel:#009e73;--excel-edge:#000;--own-change:#e69f00;--inherited-change:#56b4e9;--unchanged:#fff}
 body{margin:0;font:14px system-ui,sans-serif;color:var(--ink);background:var(--page)}
 header{padding:12px 16px;border-bottom:1px solid var(--rule)} h1{font-size:18px;margin:0 0 6px}
 .key span{display:inline-block;margin-right:14px}
@@ -19,6 +19,8 @@ footer{padding:8px 16px 24px;color:var(--muted);font-size:12px}
 .condition rect{fill:var(--condition);stroke-dasharray:4 3} .sw.condition{background:var(--condition);border-style:dashed}
 .unchecked rect{fill:var(--unchecked);stroke:var(--unchecked-edge);stroke-width:2} .sw.unchecked{background:var(--unchecked);border-color:var(--unchecked-edge)}
 .python rect{fill:var(--python);stroke:var(--python-edge);stroke-width:2} .sw.python{background:var(--python);border-color:var(--python-edge)}
+.join rect{fill:var(--join)} .sw.join{background:var(--join)}
+.stack rect{fill:var(--stack)} .sw.stack{background:var(--stack)}
 .folder rect{fill:var(--folder)} .sw.folder{background:var(--folder)}
 .saved rect{fill:var(--saved)} .sw.saved{background:var(--saved)}
 .read rect{fill:var(--read);stroke-dasharray:4 3} .sw.read{background:var(--read);border-style:dashed}
@@ -7858,7 +7860,3361 @@ Built 1 Statement in order, and sent nothing: results[day] = built.run(query, ex
 1 of 1: team_day  worked: 0 rows, in results[day][&quot;team_day&quot;]
 Sent 1 Statement in order. results[day] holds the rows of team_day, by name, as results[day][&quot;team_day&quot;].
 Run day 2026-09-25 ran.
-No Run day failed: 15 Run days ran.</pre></section>
+Run day 2026-09-26:
+Parameters, as this run uses them:
+  START_FROM = &quot;&quot;
+-- 1 of 1: team_day
+WITH events_per_job AS (
+  SELECT
+    job_events.job_id,
+    job_events.dt,
+    COUNT(*) AS events,
+    COUNT(CASE WHEN job_events.event_type IN (&#x27;start&#x27;, &#x27;restart&#x27;) THEN 1 END) AS runs,
+    COALESCE(
+      SUM(
+        CASE WHEN job_events.event_type IN (&#x27;finish&#x27;, &#x27;fail&#x27;) THEN job_events.minutes END
+      ),
+      0
+    ) AS minutes
+  FROM ops.job_events AS job_events
+  WHERE
+    job_events.dt BETWEEN &#x27;2026-09-26&#x27; AND &#x27;2026-09-26&#x27;
+  GROUP BY
+    job_events.job_id,
+    job_events.dt
+)
+SELECT
+  job_owners.team,
+  SUM(events_per_job.events) AS events,
+  SUM(events_per_job.runs) AS runs,
+  SUM(events_per_job.minutes) AS minutes
+FROM events_per_job
+LEFT JOIN ops.job_owners AS job_owners
+  ON job_owners.job_id = events_per_job.job_id
+  AND job_owners.dt = events_per_job.dt
+  AND job_owners.dt BETWEEN &#x27;2026-09-26&#x27; AND &#x27;2026-09-26&#x27;
+GROUP BY
+  job_owners.team;
+Built 1 Statement in order, and sent nothing: results[day] = built.run(query, execute) sends them.
+1 of 1: team_day  worked: 0 rows, in results[day][&quot;team_day&quot;]
+Sent 1 Statement in order. results[day] holds the rows of team_day, by name, as results[day][&quot;team_day&quot;].
+Run day 2026-09-26 ran.
+Run day 2026-09-27:
+Parameters, as this run uses them:
+  START_FROM = &quot;&quot;
+-- 1 of 1: team_day
+WITH events_per_job AS (
+  SELECT
+    job_events.job_id,
+    job_events.dt,
+    COUNT(*) AS events,
+    COUNT(CASE WHEN job_events.event_type IN (&#x27;start&#x27;, &#x27;restart&#x27;) THEN 1 END) AS runs,
+    COALESCE(
+      SUM(
+        CASE WHEN job_events.event_type IN (&#x27;finish&#x27;, &#x27;fail&#x27;) THEN job_events.minutes END
+      ),
+      0
+    ) AS minutes
+  FROM ops.job_events AS job_events
+  WHERE
+    job_events.dt BETWEEN &#x27;2026-09-27&#x27; AND &#x27;2026-09-27&#x27;
+  GROUP BY
+    job_events.job_id,
+    job_events.dt
+)
+SELECT
+  job_owners.team,
+  SUM(events_per_job.events) AS events,
+  SUM(events_per_job.runs) AS runs,
+  SUM(events_per_job.minutes) AS minutes
+FROM events_per_job
+LEFT JOIN ops.job_owners AS job_owners
+  ON job_owners.job_id = events_per_job.job_id
+  AND job_owners.dt = events_per_job.dt
+  AND job_owners.dt BETWEEN &#x27;2026-09-27&#x27; AND &#x27;2026-09-27&#x27;
+GROUP BY
+  job_owners.team;
+Built 1 Statement in order, and sent nothing: results[day] = built.run(query, execute) sends them.
+1 of 1: team_day  worked: 0 rows, in results[day][&quot;team_day&quot;]
+Sent 1 Statement in order. results[day] holds the rows of team_day, by name, as results[day][&quot;team_day&quot;].
+Run day 2026-09-27 ran.
+Run day 2026-09-28:
+Parameters, as this run uses them:
+  START_FROM = &quot;&quot;
+-- 1 of 1: team_day
+WITH events_per_job AS (
+  SELECT
+    job_events.job_id,
+    job_events.dt,
+    COUNT(*) AS events,
+    COUNT(CASE WHEN job_events.event_type IN (&#x27;start&#x27;, &#x27;restart&#x27;) THEN 1 END) AS runs,
+    COALESCE(
+      SUM(
+        CASE WHEN job_events.event_type IN (&#x27;finish&#x27;, &#x27;fail&#x27;) THEN job_events.minutes END
+      ),
+      0
+    ) AS minutes
+  FROM ops.job_events AS job_events
+  WHERE
+    job_events.dt BETWEEN &#x27;2026-09-28&#x27; AND &#x27;2026-09-28&#x27;
+  GROUP BY
+    job_events.job_id,
+    job_events.dt
+)
+SELECT
+  job_owners.team,
+  SUM(events_per_job.events) AS events,
+  SUM(events_per_job.runs) AS runs,
+  SUM(events_per_job.minutes) AS minutes
+FROM events_per_job
+LEFT JOIN ops.job_owners AS job_owners
+  ON job_owners.job_id = events_per_job.job_id
+  AND job_owners.dt = events_per_job.dt
+  AND job_owners.dt BETWEEN &#x27;2026-09-28&#x27; AND &#x27;2026-09-28&#x27;
+GROUP BY
+  job_owners.team;
+Built 1 Statement in order, and sent nothing: results[day] = built.run(query, execute) sends them.
+1 of 1: team_day  worked: 0 rows, in results[day][&quot;team_day&quot;]
+Sent 1 Statement in order. results[day] holds the rows of team_day, by name, as results[day][&quot;team_day&quot;].
+Run day 2026-09-28 ran.
+Run day 2026-09-29:
+Parameters, as this run uses them:
+  START_FROM = &quot;&quot;
+-- 1 of 1: team_day
+WITH events_per_job AS (
+  SELECT
+    job_events.job_id,
+    job_events.dt,
+    COUNT(*) AS events,
+    COUNT(CASE WHEN job_events.event_type IN (&#x27;start&#x27;, &#x27;restart&#x27;) THEN 1 END) AS runs,
+    COALESCE(
+      SUM(
+        CASE WHEN job_events.event_type IN (&#x27;finish&#x27;, &#x27;fail&#x27;) THEN job_events.minutes END
+      ),
+      0
+    ) AS minutes
+  FROM ops.job_events AS job_events
+  WHERE
+    job_events.dt BETWEEN &#x27;2026-09-29&#x27; AND &#x27;2026-09-29&#x27;
+  GROUP BY
+    job_events.job_id,
+    job_events.dt
+)
+SELECT
+  job_owners.team,
+  SUM(events_per_job.events) AS events,
+  SUM(events_per_job.runs) AS runs,
+  SUM(events_per_job.minutes) AS minutes
+FROM events_per_job
+LEFT JOIN ops.job_owners AS job_owners
+  ON job_owners.job_id = events_per_job.job_id
+  AND job_owners.dt = events_per_job.dt
+  AND job_owners.dt BETWEEN &#x27;2026-09-29&#x27; AND &#x27;2026-09-29&#x27;
+GROUP BY
+  job_owners.team;
+Built 1 Statement in order, and sent nothing: results[day] = built.run(query, execute) sends them.
+1 of 1: team_day  worked: 0 rows, in results[day][&quot;team_day&quot;]
+Sent 1 Statement in order. results[day] holds the rows of team_day, by name, as results[day][&quot;team_day&quot;].
+Run day 2026-09-29 ran.
+Run day 2026-09-30:
+Parameters, as this run uses them:
+  START_FROM = &quot;&quot;
+-- 1 of 1: team_day
+WITH events_per_job AS (
+  SELECT
+    job_events.job_id,
+    job_events.dt,
+    COUNT(*) AS events,
+    COUNT(CASE WHEN job_events.event_type IN (&#x27;start&#x27;, &#x27;restart&#x27;) THEN 1 END) AS runs,
+    COALESCE(
+      SUM(
+        CASE WHEN job_events.event_type IN (&#x27;finish&#x27;, &#x27;fail&#x27;) THEN job_events.minutes END
+      ),
+      0
+    ) AS minutes
+  FROM ops.job_events AS job_events
+  WHERE
+    job_events.dt BETWEEN &#x27;2026-09-30&#x27; AND &#x27;2026-09-30&#x27;
+  GROUP BY
+    job_events.job_id,
+    job_events.dt
+)
+SELECT
+  job_owners.team,
+  SUM(events_per_job.events) AS events,
+  SUM(events_per_job.runs) AS runs,
+  SUM(events_per_job.minutes) AS minutes
+FROM events_per_job
+LEFT JOIN ops.job_owners AS job_owners
+  ON job_owners.job_id = events_per_job.job_id
+  AND job_owners.dt = events_per_job.dt
+  AND job_owners.dt BETWEEN &#x27;2026-09-30&#x27; AND &#x27;2026-09-30&#x27;
+GROUP BY
+  job_owners.team;
+Built 1 Statement in order, and sent nothing: results[day] = built.run(query, execute) sends them.
+1 of 1: team_day  worked: 0 rows, in results[day][&quot;team_day&quot;]
+Sent 1 Statement in order. results[day] holds the rows of team_day, by name, as results[day][&quot;team_day&quot;].
+Run day 2026-09-30 ran.
+Run day 2026-10-01:
+Parameters, as this run uses them:
+  START_FROM = &quot;&quot;
+-- 1 of 1: team_day
+WITH events_per_job AS (
+  SELECT
+    job_events.job_id,
+    job_events.dt,
+    COUNT(*) AS events,
+    COUNT(CASE WHEN job_events.event_type IN (&#x27;start&#x27;, &#x27;restart&#x27;) THEN 1 END) AS runs,
+    COALESCE(
+      SUM(
+        CASE WHEN job_events.event_type IN (&#x27;finish&#x27;, &#x27;fail&#x27;) THEN job_events.minutes END
+      ),
+      0
+    ) AS minutes
+  FROM ops.job_events AS job_events
+  WHERE
+    job_events.dt BETWEEN &#x27;2026-10-01&#x27; AND &#x27;2026-10-01&#x27;
+  GROUP BY
+    job_events.job_id,
+    job_events.dt
+)
+SELECT
+  job_owners.team,
+  SUM(events_per_job.events) AS events,
+  SUM(events_per_job.runs) AS runs,
+  SUM(events_per_job.minutes) AS minutes
+FROM events_per_job
+LEFT JOIN ops.job_owners AS job_owners
+  ON job_owners.job_id = events_per_job.job_id
+  AND job_owners.dt = events_per_job.dt
+  AND job_owners.dt BETWEEN &#x27;2026-10-01&#x27; AND &#x27;2026-10-01&#x27;
+GROUP BY
+  job_owners.team;
+Built 1 Statement in order, and sent nothing: results[day] = built.run(query, execute) sends them.
+1 of 1: team_day  worked: 0 rows, in results[day][&quot;team_day&quot;]
+Sent 1 Statement in order. results[day] holds the rows of team_day, by name, as results[day][&quot;team_day&quot;].
+Run day 2026-10-01 ran.
+Run day 2026-10-02:
+Parameters, as this run uses them:
+  START_FROM = &quot;&quot;
+-- 1 of 1: team_day
+WITH events_per_job AS (
+  SELECT
+    job_events.job_id,
+    job_events.dt,
+    COUNT(*) AS events,
+    COUNT(CASE WHEN job_events.event_type IN (&#x27;start&#x27;, &#x27;restart&#x27;) THEN 1 END) AS runs,
+    COALESCE(
+      SUM(
+        CASE WHEN job_events.event_type IN (&#x27;finish&#x27;, &#x27;fail&#x27;) THEN job_events.minutes END
+      ),
+      0
+    ) AS minutes
+  FROM ops.job_events AS job_events
+  WHERE
+    job_events.dt BETWEEN &#x27;2026-10-02&#x27; AND &#x27;2026-10-02&#x27;
+  GROUP BY
+    job_events.job_id,
+    job_events.dt
+)
+SELECT
+  job_owners.team,
+  SUM(events_per_job.events) AS events,
+  SUM(events_per_job.runs) AS runs,
+  SUM(events_per_job.minutes) AS minutes
+FROM events_per_job
+LEFT JOIN ops.job_owners AS job_owners
+  ON job_owners.job_id = events_per_job.job_id
+  AND job_owners.dt = events_per_job.dt
+  AND job_owners.dt BETWEEN &#x27;2026-10-02&#x27; AND &#x27;2026-10-02&#x27;
+GROUP BY
+  job_owners.team;
+Built 1 Statement in order, and sent nothing: results[day] = built.run(query, execute) sends them.
+1 of 1: team_day  worked: 0 rows, in results[day][&quot;team_day&quot;]
+Sent 1 Statement in order. results[day] holds the rows of team_day, by name, as results[day][&quot;team_day&quot;].
+Run day 2026-10-02 ran.
+Run day 2026-10-03:
+Parameters, as this run uses them:
+  START_FROM = &quot;&quot;
+-- 1 of 1: team_day
+WITH events_per_job AS (
+  SELECT
+    job_events.job_id,
+    job_events.dt,
+    COUNT(*) AS events,
+    COUNT(CASE WHEN job_events.event_type IN (&#x27;start&#x27;, &#x27;restart&#x27;) THEN 1 END) AS runs,
+    COALESCE(
+      SUM(
+        CASE WHEN job_events.event_type IN (&#x27;finish&#x27;, &#x27;fail&#x27;) THEN job_events.minutes END
+      ),
+      0
+    ) AS minutes
+  FROM ops.job_events AS job_events
+  WHERE
+    job_events.dt BETWEEN &#x27;2026-10-03&#x27; AND &#x27;2026-10-03&#x27;
+  GROUP BY
+    job_events.job_id,
+    job_events.dt
+)
+SELECT
+  job_owners.team,
+  SUM(events_per_job.events) AS events,
+  SUM(events_per_job.runs) AS runs,
+  SUM(events_per_job.minutes) AS minutes
+FROM events_per_job
+LEFT JOIN ops.job_owners AS job_owners
+  ON job_owners.job_id = events_per_job.job_id
+  AND job_owners.dt = events_per_job.dt
+  AND job_owners.dt BETWEEN &#x27;2026-10-03&#x27; AND &#x27;2026-10-03&#x27;
+GROUP BY
+  job_owners.team;
+Built 1 Statement in order, and sent nothing: results[day] = built.run(query, execute) sends them.
+1 of 1: team_day  worked: 0 rows, in results[day][&quot;team_day&quot;]
+Sent 1 Statement in order. results[day] holds the rows of team_day, by name, as results[day][&quot;team_day&quot;].
+Run day 2026-10-03 ran.
+Run day 2026-10-04:
+Parameters, as this run uses them:
+  START_FROM = &quot;&quot;
+-- 1 of 1: team_day
+WITH events_per_job AS (
+  SELECT
+    job_events.job_id,
+    job_events.dt,
+    COUNT(*) AS events,
+    COUNT(CASE WHEN job_events.event_type IN (&#x27;start&#x27;, &#x27;restart&#x27;) THEN 1 END) AS runs,
+    COALESCE(
+      SUM(
+        CASE WHEN job_events.event_type IN (&#x27;finish&#x27;, &#x27;fail&#x27;) THEN job_events.minutes END
+      ),
+      0
+    ) AS minutes
+  FROM ops.job_events AS job_events
+  WHERE
+    job_events.dt BETWEEN &#x27;2026-10-04&#x27; AND &#x27;2026-10-04&#x27;
+  GROUP BY
+    job_events.job_id,
+    job_events.dt
+)
+SELECT
+  job_owners.team,
+  SUM(events_per_job.events) AS events,
+  SUM(events_per_job.runs) AS runs,
+  SUM(events_per_job.minutes) AS minutes
+FROM events_per_job
+LEFT JOIN ops.job_owners AS job_owners
+  ON job_owners.job_id = events_per_job.job_id
+  AND job_owners.dt = events_per_job.dt
+  AND job_owners.dt BETWEEN &#x27;2026-10-04&#x27; AND &#x27;2026-10-04&#x27;
+GROUP BY
+  job_owners.team;
+Built 1 Statement in order, and sent nothing: results[day] = built.run(query, execute) sends them.
+1 of 1: team_day  worked: 0 rows, in results[day][&quot;team_day&quot;]
+Sent 1 Statement in order. results[day] holds the rows of team_day, by name, as results[day][&quot;team_day&quot;].
+Run day 2026-10-04 ran.
+Run day 2026-10-05:
+Parameters, as this run uses them:
+  START_FROM = &quot;&quot;
+-- 1 of 1: team_day
+WITH events_per_job AS (
+  SELECT
+    job_events.job_id,
+    job_events.dt,
+    COUNT(*) AS events,
+    COUNT(CASE WHEN job_events.event_type IN (&#x27;start&#x27;, &#x27;restart&#x27;) THEN 1 END) AS runs,
+    COALESCE(
+      SUM(
+        CASE WHEN job_events.event_type IN (&#x27;finish&#x27;, &#x27;fail&#x27;) THEN job_events.minutes END
+      ),
+      0
+    ) AS minutes
+  FROM ops.job_events AS job_events
+  WHERE
+    job_events.dt BETWEEN &#x27;2026-10-05&#x27; AND &#x27;2026-10-05&#x27;
+  GROUP BY
+    job_events.job_id,
+    job_events.dt
+)
+SELECT
+  job_owners.team,
+  SUM(events_per_job.events) AS events,
+  SUM(events_per_job.runs) AS runs,
+  SUM(events_per_job.minutes) AS minutes
+FROM events_per_job
+LEFT JOIN ops.job_owners AS job_owners
+  ON job_owners.job_id = events_per_job.job_id
+  AND job_owners.dt = events_per_job.dt
+  AND job_owners.dt BETWEEN &#x27;2026-10-05&#x27; AND &#x27;2026-10-05&#x27;
+GROUP BY
+  job_owners.team;
+Built 1 Statement in order, and sent nothing: results[day] = built.run(query, execute) sends them.
+1 of 1: team_day  worked: 0 rows, in results[day][&quot;team_day&quot;]
+Sent 1 Statement in order. results[day] holds the rows of team_day, by name, as results[day][&quot;team_day&quot;].
+Run day 2026-10-05 ran.
+Run day 2026-10-06:
+Parameters, as this run uses them:
+  START_FROM = &quot;&quot;
+-- 1 of 1: team_day
+WITH events_per_job AS (
+  SELECT
+    job_events.job_id,
+    job_events.dt,
+    COUNT(*) AS events,
+    COUNT(CASE WHEN job_events.event_type IN (&#x27;start&#x27;, &#x27;restart&#x27;) THEN 1 END) AS runs,
+    COALESCE(
+      SUM(
+        CASE WHEN job_events.event_type IN (&#x27;finish&#x27;, &#x27;fail&#x27;) THEN job_events.minutes END
+      ),
+      0
+    ) AS minutes
+  FROM ops.job_events AS job_events
+  WHERE
+    job_events.dt BETWEEN &#x27;2026-10-06&#x27; AND &#x27;2026-10-06&#x27;
+  GROUP BY
+    job_events.job_id,
+    job_events.dt
+)
+SELECT
+  job_owners.team,
+  SUM(events_per_job.events) AS events,
+  SUM(events_per_job.runs) AS runs,
+  SUM(events_per_job.minutes) AS minutes
+FROM events_per_job
+LEFT JOIN ops.job_owners AS job_owners
+  ON job_owners.job_id = events_per_job.job_id
+  AND job_owners.dt = events_per_job.dt
+  AND job_owners.dt BETWEEN &#x27;2026-10-06&#x27; AND &#x27;2026-10-06&#x27;
+GROUP BY
+  job_owners.team;
+Built 1 Statement in order, and sent nothing: results[day] = built.run(query, execute) sends them.
+1 of 1: team_day  worked: 0 rows, in results[day][&quot;team_day&quot;]
+Sent 1 Statement in order. results[day] holds the rows of team_day, by name, as results[day][&quot;team_day&quot;].
+Run day 2026-10-06 ran.
+Run day 2026-10-07:
+Parameters, as this run uses them:
+  START_FROM = &quot;&quot;
+-- 1 of 1: team_day
+WITH events_per_job AS (
+  SELECT
+    job_events.job_id,
+    job_events.dt,
+    COUNT(*) AS events,
+    COUNT(CASE WHEN job_events.event_type IN (&#x27;start&#x27;, &#x27;restart&#x27;) THEN 1 END) AS runs,
+    COALESCE(
+      SUM(
+        CASE WHEN job_events.event_type IN (&#x27;finish&#x27;, &#x27;fail&#x27;) THEN job_events.minutes END
+      ),
+      0
+    ) AS minutes
+  FROM ops.job_events AS job_events
+  WHERE
+    job_events.dt BETWEEN &#x27;2026-10-07&#x27; AND &#x27;2026-10-07&#x27;
+  GROUP BY
+    job_events.job_id,
+    job_events.dt
+)
+SELECT
+  job_owners.team,
+  SUM(events_per_job.events) AS events,
+  SUM(events_per_job.runs) AS runs,
+  SUM(events_per_job.minutes) AS minutes
+FROM events_per_job
+LEFT JOIN ops.job_owners AS job_owners
+  ON job_owners.job_id = events_per_job.job_id
+  AND job_owners.dt = events_per_job.dt
+  AND job_owners.dt BETWEEN &#x27;2026-10-07&#x27; AND &#x27;2026-10-07&#x27;
+GROUP BY
+  job_owners.team;
+Built 1 Statement in order, and sent nothing: results[day] = built.run(query, execute) sends them.
+1 of 1: team_day  worked: 0 rows, in results[day][&quot;team_day&quot;]
+Sent 1 Statement in order. results[day] holds the rows of team_day, by name, as results[day][&quot;team_day&quot;].
+Run day 2026-10-07 ran.
+Run day 2026-10-08:
+Parameters, as this run uses them:
+  START_FROM = &quot;&quot;
+-- 1 of 1: team_day
+WITH events_per_job AS (
+  SELECT
+    job_events.job_id,
+    job_events.dt,
+    COUNT(*) AS events,
+    COUNT(CASE WHEN job_events.event_type IN (&#x27;start&#x27;, &#x27;restart&#x27;) THEN 1 END) AS runs,
+    COALESCE(
+      SUM(
+        CASE WHEN job_events.event_type IN (&#x27;finish&#x27;, &#x27;fail&#x27;) THEN job_events.minutes END
+      ),
+      0
+    ) AS minutes
+  FROM ops.job_events AS job_events
+  WHERE
+    job_events.dt BETWEEN &#x27;2026-10-08&#x27; AND &#x27;2026-10-08&#x27;
+  GROUP BY
+    job_events.job_id,
+    job_events.dt
+)
+SELECT
+  job_owners.team,
+  SUM(events_per_job.events) AS events,
+  SUM(events_per_job.runs) AS runs,
+  SUM(events_per_job.minutes) AS minutes
+FROM events_per_job
+LEFT JOIN ops.job_owners AS job_owners
+  ON job_owners.job_id = events_per_job.job_id
+  AND job_owners.dt = events_per_job.dt
+  AND job_owners.dt BETWEEN &#x27;2026-10-08&#x27; AND &#x27;2026-10-08&#x27;
+GROUP BY
+  job_owners.team;
+Built 1 Statement in order, and sent nothing: results[day] = built.run(query, execute) sends them.
+1 of 1: team_day  worked: 0 rows, in results[day][&quot;team_day&quot;]
+Sent 1 Statement in order. results[day] holds the rows of team_day, by name, as results[day][&quot;team_day&quot;].
+Run day 2026-10-08 ran.
+Run day 2026-10-09:
+Parameters, as this run uses them:
+  START_FROM = &quot;&quot;
+-- 1 of 1: team_day
+WITH events_per_job AS (
+  SELECT
+    job_events.job_id,
+    job_events.dt,
+    COUNT(*) AS events,
+    COUNT(CASE WHEN job_events.event_type IN (&#x27;start&#x27;, &#x27;restart&#x27;) THEN 1 END) AS runs,
+    COALESCE(
+      SUM(
+        CASE WHEN job_events.event_type IN (&#x27;finish&#x27;, &#x27;fail&#x27;) THEN job_events.minutes END
+      ),
+      0
+    ) AS minutes
+  FROM ops.job_events AS job_events
+  WHERE
+    job_events.dt BETWEEN &#x27;2026-10-09&#x27; AND &#x27;2026-10-09&#x27;
+  GROUP BY
+    job_events.job_id,
+    job_events.dt
+)
+SELECT
+  job_owners.team,
+  SUM(events_per_job.events) AS events,
+  SUM(events_per_job.runs) AS runs,
+  SUM(events_per_job.minutes) AS minutes
+FROM events_per_job
+LEFT JOIN ops.job_owners AS job_owners
+  ON job_owners.job_id = events_per_job.job_id
+  AND job_owners.dt = events_per_job.dt
+  AND job_owners.dt BETWEEN &#x27;2026-10-09&#x27; AND &#x27;2026-10-09&#x27;
+GROUP BY
+  job_owners.team;
+Built 1 Statement in order, and sent nothing: results[day] = built.run(query, execute) sends them.
+1 of 1: team_day  worked: 0 rows, in results[day][&quot;team_day&quot;]
+Sent 1 Statement in order. results[day] holds the rows of team_day, by name, as results[day][&quot;team_day&quot;].
+Run day 2026-10-09 ran.
+Run day 2026-10-10:
+Parameters, as this run uses them:
+  START_FROM = &quot;&quot;
+-- 1 of 1: team_day
+WITH events_per_job AS (
+  SELECT
+    job_events.job_id,
+    job_events.dt,
+    COUNT(*) AS events,
+    COUNT(CASE WHEN job_events.event_type IN (&#x27;start&#x27;, &#x27;restart&#x27;) THEN 1 END) AS runs,
+    COALESCE(
+      SUM(
+        CASE WHEN job_events.event_type IN (&#x27;finish&#x27;, &#x27;fail&#x27;) THEN job_events.minutes END
+      ),
+      0
+    ) AS minutes
+  FROM ops.job_events AS job_events
+  WHERE
+    job_events.dt BETWEEN &#x27;2026-10-10&#x27; AND &#x27;2026-10-10&#x27;
+  GROUP BY
+    job_events.job_id,
+    job_events.dt
+)
+SELECT
+  job_owners.team,
+  SUM(events_per_job.events) AS events,
+  SUM(events_per_job.runs) AS runs,
+  SUM(events_per_job.minutes) AS minutes
+FROM events_per_job
+LEFT JOIN ops.job_owners AS job_owners
+  ON job_owners.job_id = events_per_job.job_id
+  AND job_owners.dt = events_per_job.dt
+  AND job_owners.dt BETWEEN &#x27;2026-10-10&#x27; AND &#x27;2026-10-10&#x27;
+GROUP BY
+  job_owners.team;
+Built 1 Statement in order, and sent nothing: results[day] = built.run(query, execute) sends them.
+1 of 1: team_day  worked: 0 rows, in results[day][&quot;team_day&quot;]
+Sent 1 Statement in order. results[day] holds the rows of team_day, by name, as results[day][&quot;team_day&quot;].
+Run day 2026-10-10 ran.
+Run day 2026-10-11:
+Parameters, as this run uses them:
+  START_FROM = &quot;&quot;
+-- 1 of 1: team_day
+WITH events_per_job AS (
+  SELECT
+    job_events.job_id,
+    job_events.dt,
+    COUNT(*) AS events,
+    COUNT(CASE WHEN job_events.event_type IN (&#x27;start&#x27;, &#x27;restart&#x27;) THEN 1 END) AS runs,
+    COALESCE(
+      SUM(
+        CASE WHEN job_events.event_type IN (&#x27;finish&#x27;, &#x27;fail&#x27;) THEN job_events.minutes END
+      ),
+      0
+    ) AS minutes
+  FROM ops.job_events AS job_events
+  WHERE
+    job_events.dt BETWEEN &#x27;2026-10-11&#x27; AND &#x27;2026-10-11&#x27;
+  GROUP BY
+    job_events.job_id,
+    job_events.dt
+)
+SELECT
+  job_owners.team,
+  SUM(events_per_job.events) AS events,
+  SUM(events_per_job.runs) AS runs,
+  SUM(events_per_job.minutes) AS minutes
+FROM events_per_job
+LEFT JOIN ops.job_owners AS job_owners
+  ON job_owners.job_id = events_per_job.job_id
+  AND job_owners.dt = events_per_job.dt
+  AND job_owners.dt BETWEEN &#x27;2026-10-11&#x27; AND &#x27;2026-10-11&#x27;
+GROUP BY
+  job_owners.team;
+Built 1 Statement in order, and sent nothing: results[day] = built.run(query, execute) sends them.
+1 of 1: team_day  worked: 0 rows, in results[day][&quot;team_day&quot;]
+Sent 1 Statement in order. results[day] holds the rows of team_day, by name, as results[day][&quot;team_day&quot;].
+Run day 2026-10-11 ran.
+Run day 2026-10-12:
+Parameters, as this run uses them:
+  START_FROM = &quot;&quot;
+-- 1 of 1: team_day
+WITH events_per_job AS (
+  SELECT
+    job_events.job_id,
+    job_events.dt,
+    COUNT(*) AS events,
+    COUNT(CASE WHEN job_events.event_type IN (&#x27;start&#x27;, &#x27;restart&#x27;) THEN 1 END) AS runs,
+    COALESCE(
+      SUM(
+        CASE WHEN job_events.event_type IN (&#x27;finish&#x27;, &#x27;fail&#x27;) THEN job_events.minutes END
+      ),
+      0
+    ) AS minutes
+  FROM ops.job_events AS job_events
+  WHERE
+    job_events.dt BETWEEN &#x27;2026-10-12&#x27; AND &#x27;2026-10-12&#x27;
+  GROUP BY
+    job_events.job_id,
+    job_events.dt
+)
+SELECT
+  job_owners.team,
+  SUM(events_per_job.events) AS events,
+  SUM(events_per_job.runs) AS runs,
+  SUM(events_per_job.minutes) AS minutes
+FROM events_per_job
+LEFT JOIN ops.job_owners AS job_owners
+  ON job_owners.job_id = events_per_job.job_id
+  AND job_owners.dt = events_per_job.dt
+  AND job_owners.dt BETWEEN &#x27;2026-10-12&#x27; AND &#x27;2026-10-12&#x27;
+GROUP BY
+  job_owners.team;
+Built 1 Statement in order, and sent nothing: results[day] = built.run(query, execute) sends them.
+1 of 1: team_day  worked: 0 rows, in results[day][&quot;team_day&quot;]
+Sent 1 Statement in order. results[day] holds the rows of team_day, by name, as results[day][&quot;team_day&quot;].
+Run day 2026-10-12 ran.
+Run day 2026-10-13:
+Parameters, as this run uses them:
+  START_FROM = &quot;&quot;
+-- 1 of 1: team_day
+WITH events_per_job AS (
+  SELECT
+    job_events.job_id,
+    job_events.dt,
+    COUNT(*) AS events,
+    COUNT(CASE WHEN job_events.event_type IN (&#x27;start&#x27;, &#x27;restart&#x27;) THEN 1 END) AS runs,
+    COALESCE(
+      SUM(
+        CASE WHEN job_events.event_type IN (&#x27;finish&#x27;, &#x27;fail&#x27;) THEN job_events.minutes END
+      ),
+      0
+    ) AS minutes
+  FROM ops.job_events AS job_events
+  WHERE
+    job_events.dt BETWEEN &#x27;2026-10-13&#x27; AND &#x27;2026-10-13&#x27;
+  GROUP BY
+    job_events.job_id,
+    job_events.dt
+)
+SELECT
+  job_owners.team,
+  SUM(events_per_job.events) AS events,
+  SUM(events_per_job.runs) AS runs,
+  SUM(events_per_job.minutes) AS minutes
+FROM events_per_job
+LEFT JOIN ops.job_owners AS job_owners
+  ON job_owners.job_id = events_per_job.job_id
+  AND job_owners.dt = events_per_job.dt
+  AND job_owners.dt BETWEEN &#x27;2026-10-13&#x27; AND &#x27;2026-10-13&#x27;
+GROUP BY
+  job_owners.team;
+Built 1 Statement in order, and sent nothing: results[day] = built.run(query, execute) sends them.
+1 of 1: team_day  worked: 0 rows, in results[day][&quot;team_day&quot;]
+Sent 1 Statement in order. results[day] holds the rows of team_day, by name, as results[day][&quot;team_day&quot;].
+Run day 2026-10-13 ran.
+Run day 2026-10-14:
+Parameters, as this run uses them:
+  START_FROM = &quot;&quot;
+-- 1 of 1: team_day
+WITH events_per_job AS (
+  SELECT
+    job_events.job_id,
+    job_events.dt,
+    COUNT(*) AS events,
+    COUNT(CASE WHEN job_events.event_type IN (&#x27;start&#x27;, &#x27;restart&#x27;) THEN 1 END) AS runs,
+    COALESCE(
+      SUM(
+        CASE WHEN job_events.event_type IN (&#x27;finish&#x27;, &#x27;fail&#x27;) THEN job_events.minutes END
+      ),
+      0
+    ) AS minutes
+  FROM ops.job_events AS job_events
+  WHERE
+    job_events.dt BETWEEN &#x27;2026-10-14&#x27; AND &#x27;2026-10-14&#x27;
+  GROUP BY
+    job_events.job_id,
+    job_events.dt
+)
+SELECT
+  job_owners.team,
+  SUM(events_per_job.events) AS events,
+  SUM(events_per_job.runs) AS runs,
+  SUM(events_per_job.minutes) AS minutes
+FROM events_per_job
+LEFT JOIN ops.job_owners AS job_owners
+  ON job_owners.job_id = events_per_job.job_id
+  AND job_owners.dt = events_per_job.dt
+  AND job_owners.dt BETWEEN &#x27;2026-10-14&#x27; AND &#x27;2026-10-14&#x27;
+GROUP BY
+  job_owners.team;
+Built 1 Statement in order, and sent nothing: results[day] = built.run(query, execute) sends them.
+1 of 1: team_day  worked: 0 rows, in results[day][&quot;team_day&quot;]
+Sent 1 Statement in order. results[day] holds the rows of team_day, by name, as results[day][&quot;team_day&quot;].
+Run day 2026-10-14 ran.
+Run day 2026-10-15:
+Parameters, as this run uses them:
+  START_FROM = &quot;&quot;
+-- 1 of 1: team_day
+WITH events_per_job AS (
+  SELECT
+    job_events.job_id,
+    job_events.dt,
+    COUNT(*) AS events,
+    COUNT(CASE WHEN job_events.event_type IN (&#x27;start&#x27;, &#x27;restart&#x27;) THEN 1 END) AS runs,
+    COALESCE(
+      SUM(
+        CASE WHEN job_events.event_type IN (&#x27;finish&#x27;, &#x27;fail&#x27;) THEN job_events.minutes END
+      ),
+      0
+    ) AS minutes
+  FROM ops.job_events AS job_events
+  WHERE
+    job_events.dt BETWEEN &#x27;2026-10-15&#x27; AND &#x27;2026-10-15&#x27;
+  GROUP BY
+    job_events.job_id,
+    job_events.dt
+)
+SELECT
+  job_owners.team,
+  SUM(events_per_job.events) AS events,
+  SUM(events_per_job.runs) AS runs,
+  SUM(events_per_job.minutes) AS minutes
+FROM events_per_job
+LEFT JOIN ops.job_owners AS job_owners
+  ON job_owners.job_id = events_per_job.job_id
+  AND job_owners.dt = events_per_job.dt
+  AND job_owners.dt BETWEEN &#x27;2026-10-15&#x27; AND &#x27;2026-10-15&#x27;
+GROUP BY
+  job_owners.team;
+Built 1 Statement in order, and sent nothing: results[day] = built.run(query, execute) sends them.
+1 of 1: team_day  worked: 0 rows, in results[day][&quot;team_day&quot;]
+Sent 1 Statement in order. results[day] holds the rows of team_day, by name, as results[day][&quot;team_day&quot;].
+Run day 2026-10-15 ran.
+Run day 2026-10-16:
+Parameters, as this run uses them:
+  START_FROM = &quot;&quot;
+-- 1 of 1: team_day
+WITH events_per_job AS (
+  SELECT
+    job_events.job_id,
+    job_events.dt,
+    COUNT(*) AS events,
+    COUNT(CASE WHEN job_events.event_type IN (&#x27;start&#x27;, &#x27;restart&#x27;) THEN 1 END) AS runs,
+    COALESCE(
+      SUM(
+        CASE WHEN job_events.event_type IN (&#x27;finish&#x27;, &#x27;fail&#x27;) THEN job_events.minutes END
+      ),
+      0
+    ) AS minutes
+  FROM ops.job_events AS job_events
+  WHERE
+    job_events.dt BETWEEN &#x27;2026-10-16&#x27; AND &#x27;2026-10-16&#x27;
+  GROUP BY
+    job_events.job_id,
+    job_events.dt
+)
+SELECT
+  job_owners.team,
+  SUM(events_per_job.events) AS events,
+  SUM(events_per_job.runs) AS runs,
+  SUM(events_per_job.minutes) AS minutes
+FROM events_per_job
+LEFT JOIN ops.job_owners AS job_owners
+  ON job_owners.job_id = events_per_job.job_id
+  AND job_owners.dt = events_per_job.dt
+  AND job_owners.dt BETWEEN &#x27;2026-10-16&#x27; AND &#x27;2026-10-16&#x27;
+GROUP BY
+  job_owners.team;
+Built 1 Statement in order, and sent nothing: results[day] = built.run(query, execute) sends them.
+1 of 1: team_day  worked: 0 rows, in results[day][&quot;team_day&quot;]
+Sent 1 Statement in order. results[day] holds the rows of team_day, by name, as results[day][&quot;team_day&quot;].
+Run day 2026-10-16 ran.
+Run day 2026-10-17:
+Parameters, as this run uses them:
+  START_FROM = &quot;&quot;
+-- 1 of 1: team_day
+WITH events_per_job AS (
+  SELECT
+    job_events.job_id,
+    job_events.dt,
+    COUNT(*) AS events,
+    COUNT(CASE WHEN job_events.event_type IN (&#x27;start&#x27;, &#x27;restart&#x27;) THEN 1 END) AS runs,
+    COALESCE(
+      SUM(
+        CASE WHEN job_events.event_type IN (&#x27;finish&#x27;, &#x27;fail&#x27;) THEN job_events.minutes END
+      ),
+      0
+    ) AS minutes
+  FROM ops.job_events AS job_events
+  WHERE
+    job_events.dt BETWEEN &#x27;2026-10-17&#x27; AND &#x27;2026-10-17&#x27;
+  GROUP BY
+    job_events.job_id,
+    job_events.dt
+)
+SELECT
+  job_owners.team,
+  SUM(events_per_job.events) AS events,
+  SUM(events_per_job.runs) AS runs,
+  SUM(events_per_job.minutes) AS minutes
+FROM events_per_job
+LEFT JOIN ops.job_owners AS job_owners
+  ON job_owners.job_id = events_per_job.job_id
+  AND job_owners.dt = events_per_job.dt
+  AND job_owners.dt BETWEEN &#x27;2026-10-17&#x27; AND &#x27;2026-10-17&#x27;
+GROUP BY
+  job_owners.team;
+Built 1 Statement in order, and sent nothing: results[day] = built.run(query, execute) sends them.
+1 of 1: team_day  worked: 0 rows, in results[day][&quot;team_day&quot;]
+Sent 1 Statement in order. results[day] holds the rows of team_day, by name, as results[day][&quot;team_day&quot;].
+Run day 2026-10-17 ran.
+Run day 2026-10-18:
+Parameters, as this run uses them:
+  START_FROM = &quot;&quot;
+-- 1 of 1: team_day
+WITH events_per_job AS (
+  SELECT
+    job_events.job_id,
+    job_events.dt,
+    COUNT(*) AS events,
+    COUNT(CASE WHEN job_events.event_type IN (&#x27;start&#x27;, &#x27;restart&#x27;) THEN 1 END) AS runs,
+    COALESCE(
+      SUM(
+        CASE WHEN job_events.event_type IN (&#x27;finish&#x27;, &#x27;fail&#x27;) THEN job_events.minutes END
+      ),
+      0
+    ) AS minutes
+  FROM ops.job_events AS job_events
+  WHERE
+    job_events.dt BETWEEN &#x27;2026-10-18&#x27; AND &#x27;2026-10-18&#x27;
+  GROUP BY
+    job_events.job_id,
+    job_events.dt
+)
+SELECT
+  job_owners.team,
+  SUM(events_per_job.events) AS events,
+  SUM(events_per_job.runs) AS runs,
+  SUM(events_per_job.minutes) AS minutes
+FROM events_per_job
+LEFT JOIN ops.job_owners AS job_owners
+  ON job_owners.job_id = events_per_job.job_id
+  AND job_owners.dt = events_per_job.dt
+  AND job_owners.dt BETWEEN &#x27;2026-10-18&#x27; AND &#x27;2026-10-18&#x27;
+GROUP BY
+  job_owners.team;
+Built 1 Statement in order, and sent nothing: results[day] = built.run(query, execute) sends them.
+1 of 1: team_day  worked: 0 rows, in results[day][&quot;team_day&quot;]
+Sent 1 Statement in order. results[day] holds the rows of team_day, by name, as results[day][&quot;team_day&quot;].
+Run day 2026-10-18 ran.
+Run day 2026-10-19:
+Parameters, as this run uses them:
+  START_FROM = &quot;&quot;
+-- 1 of 1: team_day
+WITH events_per_job AS (
+  SELECT
+    job_events.job_id,
+    job_events.dt,
+    COUNT(*) AS events,
+    COUNT(CASE WHEN job_events.event_type IN (&#x27;start&#x27;, &#x27;restart&#x27;) THEN 1 END) AS runs,
+    COALESCE(
+      SUM(
+        CASE WHEN job_events.event_type IN (&#x27;finish&#x27;, &#x27;fail&#x27;) THEN job_events.minutes END
+      ),
+      0
+    ) AS minutes
+  FROM ops.job_events AS job_events
+  WHERE
+    job_events.dt BETWEEN &#x27;2026-10-19&#x27; AND &#x27;2026-10-19&#x27;
+  GROUP BY
+    job_events.job_id,
+    job_events.dt
+)
+SELECT
+  job_owners.team,
+  SUM(events_per_job.events) AS events,
+  SUM(events_per_job.runs) AS runs,
+  SUM(events_per_job.minutes) AS minutes
+FROM events_per_job
+LEFT JOIN ops.job_owners AS job_owners
+  ON job_owners.job_id = events_per_job.job_id
+  AND job_owners.dt = events_per_job.dt
+  AND job_owners.dt BETWEEN &#x27;2026-10-19&#x27; AND &#x27;2026-10-19&#x27;
+GROUP BY
+  job_owners.team;
+Built 1 Statement in order, and sent nothing: results[day] = built.run(query, execute) sends them.
+1 of 1: team_day  worked: 0 rows, in results[day][&quot;team_day&quot;]
+Sent 1 Statement in order. results[day] holds the rows of team_day, by name, as results[day][&quot;team_day&quot;].
+Run day 2026-10-19 ran.
+Run day 2026-10-20:
+Parameters, as this run uses them:
+  START_FROM = &quot;&quot;
+-- 1 of 1: team_day
+WITH events_per_job AS (
+  SELECT
+    job_events.job_id,
+    job_events.dt,
+    COUNT(*) AS events,
+    COUNT(CASE WHEN job_events.event_type IN (&#x27;start&#x27;, &#x27;restart&#x27;) THEN 1 END) AS runs,
+    COALESCE(
+      SUM(
+        CASE WHEN job_events.event_type IN (&#x27;finish&#x27;, &#x27;fail&#x27;) THEN job_events.minutes END
+      ),
+      0
+    ) AS minutes
+  FROM ops.job_events AS job_events
+  WHERE
+    job_events.dt BETWEEN &#x27;2026-10-20&#x27; AND &#x27;2026-10-20&#x27;
+  GROUP BY
+    job_events.job_id,
+    job_events.dt
+)
+SELECT
+  job_owners.team,
+  SUM(events_per_job.events) AS events,
+  SUM(events_per_job.runs) AS runs,
+  SUM(events_per_job.minutes) AS minutes
+FROM events_per_job
+LEFT JOIN ops.job_owners AS job_owners
+  ON job_owners.job_id = events_per_job.job_id
+  AND job_owners.dt = events_per_job.dt
+  AND job_owners.dt BETWEEN &#x27;2026-10-20&#x27; AND &#x27;2026-10-20&#x27;
+GROUP BY
+  job_owners.team;
+Built 1 Statement in order, and sent nothing: results[day] = built.run(query, execute) sends them.
+1 of 1: team_day  worked: 0 rows, in results[day][&quot;team_day&quot;]
+Sent 1 Statement in order. results[day] holds the rows of team_day, by name, as results[day][&quot;team_day&quot;].
+Run day 2026-10-20 ran.
+Run day 2026-10-21:
+Parameters, as this run uses them:
+  START_FROM = &quot;&quot;
+-- 1 of 1: team_day
+WITH events_per_job AS (
+  SELECT
+    job_events.job_id,
+    job_events.dt,
+    COUNT(*) AS events,
+    COUNT(CASE WHEN job_events.event_type IN (&#x27;start&#x27;, &#x27;restart&#x27;) THEN 1 END) AS runs,
+    COALESCE(
+      SUM(
+        CASE WHEN job_events.event_type IN (&#x27;finish&#x27;, &#x27;fail&#x27;) THEN job_events.minutes END
+      ),
+      0
+    ) AS minutes
+  FROM ops.job_events AS job_events
+  WHERE
+    job_events.dt BETWEEN &#x27;2026-10-21&#x27; AND &#x27;2026-10-21&#x27;
+  GROUP BY
+    job_events.job_id,
+    job_events.dt
+)
+SELECT
+  job_owners.team,
+  SUM(events_per_job.events) AS events,
+  SUM(events_per_job.runs) AS runs,
+  SUM(events_per_job.minutes) AS minutes
+FROM events_per_job
+LEFT JOIN ops.job_owners AS job_owners
+  ON job_owners.job_id = events_per_job.job_id
+  AND job_owners.dt = events_per_job.dt
+  AND job_owners.dt BETWEEN &#x27;2026-10-21&#x27; AND &#x27;2026-10-21&#x27;
+GROUP BY
+  job_owners.team;
+Built 1 Statement in order, and sent nothing: results[day] = built.run(query, execute) sends them.
+1 of 1: team_day  worked: 0 rows, in results[day][&quot;team_day&quot;]
+Sent 1 Statement in order. results[day] holds the rows of team_day, by name, as results[day][&quot;team_day&quot;].
+Run day 2026-10-21 ran.
+Run day 2026-10-22:
+Parameters, as this run uses them:
+  START_FROM = &quot;&quot;
+-- 1 of 1: team_day
+WITH events_per_job AS (
+  SELECT
+    job_events.job_id,
+    job_events.dt,
+    COUNT(*) AS events,
+    COUNT(CASE WHEN job_events.event_type IN (&#x27;start&#x27;, &#x27;restart&#x27;) THEN 1 END) AS runs,
+    COALESCE(
+      SUM(
+        CASE WHEN job_events.event_type IN (&#x27;finish&#x27;, &#x27;fail&#x27;) THEN job_events.minutes END
+      ),
+      0
+    ) AS minutes
+  FROM ops.job_events AS job_events
+  WHERE
+    job_events.dt BETWEEN &#x27;2026-10-22&#x27; AND &#x27;2026-10-22&#x27;
+  GROUP BY
+    job_events.job_id,
+    job_events.dt
+)
+SELECT
+  job_owners.team,
+  SUM(events_per_job.events) AS events,
+  SUM(events_per_job.runs) AS runs,
+  SUM(events_per_job.minutes) AS minutes
+FROM events_per_job
+LEFT JOIN ops.job_owners AS job_owners
+  ON job_owners.job_id = events_per_job.job_id
+  AND job_owners.dt = events_per_job.dt
+  AND job_owners.dt BETWEEN &#x27;2026-10-22&#x27; AND &#x27;2026-10-22&#x27;
+GROUP BY
+  job_owners.team;
+Built 1 Statement in order, and sent nothing: results[day] = built.run(query, execute) sends them.
+1 of 1: team_day  worked: 0 rows, in results[day][&quot;team_day&quot;]
+Sent 1 Statement in order. results[day] holds the rows of team_day, by name, as results[day][&quot;team_day&quot;].
+Run day 2026-10-22 ran.
+Run day 2026-10-23:
+Parameters, as this run uses them:
+  START_FROM = &quot;&quot;
+-- 1 of 1: team_day
+WITH events_per_job AS (
+  SELECT
+    job_events.job_id,
+    job_events.dt,
+    COUNT(*) AS events,
+    COUNT(CASE WHEN job_events.event_type IN (&#x27;start&#x27;, &#x27;restart&#x27;) THEN 1 END) AS runs,
+    COALESCE(
+      SUM(
+        CASE WHEN job_events.event_type IN (&#x27;finish&#x27;, &#x27;fail&#x27;) THEN job_events.minutes END
+      ),
+      0
+    ) AS minutes
+  FROM ops.job_events AS job_events
+  WHERE
+    job_events.dt BETWEEN &#x27;2026-10-23&#x27; AND &#x27;2026-10-23&#x27;
+  GROUP BY
+    job_events.job_id,
+    job_events.dt
+)
+SELECT
+  job_owners.team,
+  SUM(events_per_job.events) AS events,
+  SUM(events_per_job.runs) AS runs,
+  SUM(events_per_job.minutes) AS minutes
+FROM events_per_job
+LEFT JOIN ops.job_owners AS job_owners
+  ON job_owners.job_id = events_per_job.job_id
+  AND job_owners.dt = events_per_job.dt
+  AND job_owners.dt BETWEEN &#x27;2026-10-23&#x27; AND &#x27;2026-10-23&#x27;
+GROUP BY
+  job_owners.team;
+Built 1 Statement in order, and sent nothing: results[day] = built.run(query, execute) sends them.
+1 of 1: team_day  worked: 0 rows, in results[day][&quot;team_day&quot;]
+Sent 1 Statement in order. results[day] holds the rows of team_day, by name, as results[day][&quot;team_day&quot;].
+Run day 2026-10-23 ran.
+Run day 2026-10-24:
+Parameters, as this run uses them:
+  START_FROM = &quot;&quot;
+-- 1 of 1: team_day
+WITH events_per_job AS (
+  SELECT
+    job_events.job_id,
+    job_events.dt,
+    COUNT(*) AS events,
+    COUNT(CASE WHEN job_events.event_type IN (&#x27;start&#x27;, &#x27;restart&#x27;) THEN 1 END) AS runs,
+    COALESCE(
+      SUM(
+        CASE WHEN job_events.event_type IN (&#x27;finish&#x27;, &#x27;fail&#x27;) THEN job_events.minutes END
+      ),
+      0
+    ) AS minutes
+  FROM ops.job_events AS job_events
+  WHERE
+    job_events.dt BETWEEN &#x27;2026-10-24&#x27; AND &#x27;2026-10-24&#x27;
+  GROUP BY
+    job_events.job_id,
+    job_events.dt
+)
+SELECT
+  job_owners.team,
+  SUM(events_per_job.events) AS events,
+  SUM(events_per_job.runs) AS runs,
+  SUM(events_per_job.minutes) AS minutes
+FROM events_per_job
+LEFT JOIN ops.job_owners AS job_owners
+  ON job_owners.job_id = events_per_job.job_id
+  AND job_owners.dt = events_per_job.dt
+  AND job_owners.dt BETWEEN &#x27;2026-10-24&#x27; AND &#x27;2026-10-24&#x27;
+GROUP BY
+  job_owners.team;
+Built 1 Statement in order, and sent nothing: results[day] = built.run(query, execute) sends them.
+1 of 1: team_day  worked: 0 rows, in results[day][&quot;team_day&quot;]
+Sent 1 Statement in order. results[day] holds the rows of team_day, by name, as results[day][&quot;team_day&quot;].
+Run day 2026-10-24 ran.
+Run day 2026-10-25:
+Parameters, as this run uses them:
+  START_FROM = &quot;&quot;
+-- 1 of 1: team_day
+WITH events_per_job AS (
+  SELECT
+    job_events.job_id,
+    job_events.dt,
+    COUNT(*) AS events,
+    COUNT(CASE WHEN job_events.event_type IN (&#x27;start&#x27;, &#x27;restart&#x27;) THEN 1 END) AS runs,
+    COALESCE(
+      SUM(
+        CASE WHEN job_events.event_type IN (&#x27;finish&#x27;, &#x27;fail&#x27;) THEN job_events.minutes END
+      ),
+      0
+    ) AS minutes
+  FROM ops.job_events AS job_events
+  WHERE
+    job_events.dt BETWEEN &#x27;2026-10-25&#x27; AND &#x27;2026-10-25&#x27;
+  GROUP BY
+    job_events.job_id,
+    job_events.dt
+)
+SELECT
+  job_owners.team,
+  SUM(events_per_job.events) AS events,
+  SUM(events_per_job.runs) AS runs,
+  SUM(events_per_job.minutes) AS minutes
+FROM events_per_job
+LEFT JOIN ops.job_owners AS job_owners
+  ON job_owners.job_id = events_per_job.job_id
+  AND job_owners.dt = events_per_job.dt
+  AND job_owners.dt BETWEEN &#x27;2026-10-25&#x27; AND &#x27;2026-10-25&#x27;
+GROUP BY
+  job_owners.team;
+Built 1 Statement in order, and sent nothing: results[day] = built.run(query, execute) sends them.
+1 of 1: team_day  worked: 0 rows, in results[day][&quot;team_day&quot;]
+Sent 1 Statement in order. results[day] holds the rows of team_day, by name, as results[day][&quot;team_day&quot;].
+Run day 2026-10-25 ran.
+Run day 2026-10-26:
+Parameters, as this run uses them:
+  START_FROM = &quot;&quot;
+-- 1 of 1: team_day
+WITH events_per_job AS (
+  SELECT
+    job_events.job_id,
+    job_events.dt,
+    COUNT(*) AS events,
+    COUNT(CASE WHEN job_events.event_type IN (&#x27;start&#x27;, &#x27;restart&#x27;) THEN 1 END) AS runs,
+    COALESCE(
+      SUM(
+        CASE WHEN job_events.event_type IN (&#x27;finish&#x27;, &#x27;fail&#x27;) THEN job_events.minutes END
+      ),
+      0
+    ) AS minutes
+  FROM ops.job_events AS job_events
+  WHERE
+    job_events.dt BETWEEN &#x27;2026-10-26&#x27; AND &#x27;2026-10-26&#x27;
+  GROUP BY
+    job_events.job_id,
+    job_events.dt
+)
+SELECT
+  job_owners.team,
+  SUM(events_per_job.events) AS events,
+  SUM(events_per_job.runs) AS runs,
+  SUM(events_per_job.minutes) AS minutes
+FROM events_per_job
+LEFT JOIN ops.job_owners AS job_owners
+  ON job_owners.job_id = events_per_job.job_id
+  AND job_owners.dt = events_per_job.dt
+  AND job_owners.dt BETWEEN &#x27;2026-10-26&#x27; AND &#x27;2026-10-26&#x27;
+GROUP BY
+  job_owners.team;
+Built 1 Statement in order, and sent nothing: results[day] = built.run(query, execute) sends them.
+1 of 1: team_day  worked: 0 rows, in results[day][&quot;team_day&quot;]
+Sent 1 Statement in order. results[day] holds the rows of team_day, by name, as results[day][&quot;team_day&quot;].
+Run day 2026-10-26 ran.
+Run day 2026-10-27:
+Parameters, as this run uses them:
+  START_FROM = &quot;&quot;
+-- 1 of 1: team_day
+WITH events_per_job AS (
+  SELECT
+    job_events.job_id,
+    job_events.dt,
+    COUNT(*) AS events,
+    COUNT(CASE WHEN job_events.event_type IN (&#x27;start&#x27;, &#x27;restart&#x27;) THEN 1 END) AS runs,
+    COALESCE(
+      SUM(
+        CASE WHEN job_events.event_type IN (&#x27;finish&#x27;, &#x27;fail&#x27;) THEN job_events.minutes END
+      ),
+      0
+    ) AS minutes
+  FROM ops.job_events AS job_events
+  WHERE
+    job_events.dt BETWEEN &#x27;2026-10-27&#x27; AND &#x27;2026-10-27&#x27;
+  GROUP BY
+    job_events.job_id,
+    job_events.dt
+)
+SELECT
+  job_owners.team,
+  SUM(events_per_job.events) AS events,
+  SUM(events_per_job.runs) AS runs,
+  SUM(events_per_job.minutes) AS minutes
+FROM events_per_job
+LEFT JOIN ops.job_owners AS job_owners
+  ON job_owners.job_id = events_per_job.job_id
+  AND job_owners.dt = events_per_job.dt
+  AND job_owners.dt BETWEEN &#x27;2026-10-27&#x27; AND &#x27;2026-10-27&#x27;
+GROUP BY
+  job_owners.team;
+Built 1 Statement in order, and sent nothing: results[day] = built.run(query, execute) sends them.
+1 of 1: team_day  worked: 0 rows, in results[day][&quot;team_day&quot;]
+Sent 1 Statement in order. results[day] holds the rows of team_day, by name, as results[day][&quot;team_day&quot;].
+Run day 2026-10-27 ran.
+Run day 2026-10-28:
+Parameters, as this run uses them:
+  START_FROM = &quot;&quot;
+-- 1 of 1: team_day
+WITH events_per_job AS (
+  SELECT
+    job_events.job_id,
+    job_events.dt,
+    COUNT(*) AS events,
+    COUNT(CASE WHEN job_events.event_type IN (&#x27;start&#x27;, &#x27;restart&#x27;) THEN 1 END) AS runs,
+    COALESCE(
+      SUM(
+        CASE WHEN job_events.event_type IN (&#x27;finish&#x27;, &#x27;fail&#x27;) THEN job_events.minutes END
+      ),
+      0
+    ) AS minutes
+  FROM ops.job_events AS job_events
+  WHERE
+    job_events.dt BETWEEN &#x27;2026-10-28&#x27; AND &#x27;2026-10-28&#x27;
+  GROUP BY
+    job_events.job_id,
+    job_events.dt
+)
+SELECT
+  job_owners.team,
+  SUM(events_per_job.events) AS events,
+  SUM(events_per_job.runs) AS runs,
+  SUM(events_per_job.minutes) AS minutes
+FROM events_per_job
+LEFT JOIN ops.job_owners AS job_owners
+  ON job_owners.job_id = events_per_job.job_id
+  AND job_owners.dt = events_per_job.dt
+  AND job_owners.dt BETWEEN &#x27;2026-10-28&#x27; AND &#x27;2026-10-28&#x27;
+GROUP BY
+  job_owners.team;
+Built 1 Statement in order, and sent nothing: results[day] = built.run(query, execute) sends them.
+1 of 1: team_day  worked: 0 rows, in results[day][&quot;team_day&quot;]
+Sent 1 Statement in order. results[day] holds the rows of team_day, by name, as results[day][&quot;team_day&quot;].
+Run day 2026-10-28 ran.
+Run day 2026-10-29:
+Parameters, as this run uses them:
+  START_FROM = &quot;&quot;
+-- 1 of 1: team_day
+WITH events_per_job AS (
+  SELECT
+    job_events.job_id,
+    job_events.dt,
+    COUNT(*) AS events,
+    COUNT(CASE WHEN job_events.event_type IN (&#x27;start&#x27;, &#x27;restart&#x27;) THEN 1 END) AS runs,
+    COALESCE(
+      SUM(
+        CASE WHEN job_events.event_type IN (&#x27;finish&#x27;, &#x27;fail&#x27;) THEN job_events.minutes END
+      ),
+      0
+    ) AS minutes
+  FROM ops.job_events AS job_events
+  WHERE
+    job_events.dt BETWEEN &#x27;2026-10-29&#x27; AND &#x27;2026-10-29&#x27;
+  GROUP BY
+    job_events.job_id,
+    job_events.dt
+)
+SELECT
+  job_owners.team,
+  SUM(events_per_job.events) AS events,
+  SUM(events_per_job.runs) AS runs,
+  SUM(events_per_job.minutes) AS minutes
+FROM events_per_job
+LEFT JOIN ops.job_owners AS job_owners
+  ON job_owners.job_id = events_per_job.job_id
+  AND job_owners.dt = events_per_job.dt
+  AND job_owners.dt BETWEEN &#x27;2026-10-29&#x27; AND &#x27;2026-10-29&#x27;
+GROUP BY
+  job_owners.team;
+Built 1 Statement in order, and sent nothing: results[day] = built.run(query, execute) sends them.
+1 of 1: team_day  worked: 0 rows, in results[day][&quot;team_day&quot;]
+Sent 1 Statement in order. results[day] holds the rows of team_day, by name, as results[day][&quot;team_day&quot;].
+Run day 2026-10-29 ran.
+Run day 2026-10-30:
+Parameters, as this run uses them:
+  START_FROM = &quot;&quot;
+-- 1 of 1: team_day
+WITH events_per_job AS (
+  SELECT
+    job_events.job_id,
+    job_events.dt,
+    COUNT(*) AS events,
+    COUNT(CASE WHEN job_events.event_type IN (&#x27;start&#x27;, &#x27;restart&#x27;) THEN 1 END) AS runs,
+    COALESCE(
+      SUM(
+        CASE WHEN job_events.event_type IN (&#x27;finish&#x27;, &#x27;fail&#x27;) THEN job_events.minutes END
+      ),
+      0
+    ) AS minutes
+  FROM ops.job_events AS job_events
+  WHERE
+    job_events.dt BETWEEN &#x27;2026-10-30&#x27; AND &#x27;2026-10-30&#x27;
+  GROUP BY
+    job_events.job_id,
+    job_events.dt
+)
+SELECT
+  job_owners.team,
+  SUM(events_per_job.events) AS events,
+  SUM(events_per_job.runs) AS runs,
+  SUM(events_per_job.minutes) AS minutes
+FROM events_per_job
+LEFT JOIN ops.job_owners AS job_owners
+  ON job_owners.job_id = events_per_job.job_id
+  AND job_owners.dt = events_per_job.dt
+  AND job_owners.dt BETWEEN &#x27;2026-10-30&#x27; AND &#x27;2026-10-30&#x27;
+GROUP BY
+  job_owners.team;
+Built 1 Statement in order, and sent nothing: results[day] = built.run(query, execute) sends them.
+1 of 1: team_day  worked: 0 rows, in results[day][&quot;team_day&quot;]
+Sent 1 Statement in order. results[day] holds the rows of team_day, by name, as results[day][&quot;team_day&quot;].
+Run day 2026-10-30 ran.
+Run day 2026-10-31:
+Parameters, as this run uses them:
+  START_FROM = &quot;&quot;
+-- 1 of 1: team_day
+WITH events_per_job AS (
+  SELECT
+    job_events.job_id,
+    job_events.dt,
+    COUNT(*) AS events,
+    COUNT(CASE WHEN job_events.event_type IN (&#x27;start&#x27;, &#x27;restart&#x27;) THEN 1 END) AS runs,
+    COALESCE(
+      SUM(
+        CASE WHEN job_events.event_type IN (&#x27;finish&#x27;, &#x27;fail&#x27;) THEN job_events.minutes END
+      ),
+      0
+    ) AS minutes
+  FROM ops.job_events AS job_events
+  WHERE
+    job_events.dt BETWEEN &#x27;2026-10-31&#x27; AND &#x27;2026-10-31&#x27;
+  GROUP BY
+    job_events.job_id,
+    job_events.dt
+)
+SELECT
+  job_owners.team,
+  SUM(events_per_job.events) AS events,
+  SUM(events_per_job.runs) AS runs,
+  SUM(events_per_job.minutes) AS minutes
+FROM events_per_job
+LEFT JOIN ops.job_owners AS job_owners
+  ON job_owners.job_id = events_per_job.job_id
+  AND job_owners.dt = events_per_job.dt
+  AND job_owners.dt BETWEEN &#x27;2026-10-31&#x27; AND &#x27;2026-10-31&#x27;
+GROUP BY
+  job_owners.team;
+Built 1 Statement in order, and sent nothing: results[day] = built.run(query, execute) sends them.
+1 of 1: team_day  worked: 0 rows, in results[day][&quot;team_day&quot;]
+Sent 1 Statement in order. results[day] holds the rows of team_day, by name, as results[day][&quot;team_day&quot;].
+Run day 2026-10-31 ran.
+Run day 2026-11-01:
+Parameters, as this run uses them:
+  START_FROM = &quot;&quot;
+-- 1 of 1: team_day
+WITH events_per_job AS (
+  SELECT
+    job_events.job_id,
+    job_events.dt,
+    COUNT(*) AS events,
+    COUNT(CASE WHEN job_events.event_type IN (&#x27;start&#x27;, &#x27;restart&#x27;) THEN 1 END) AS runs,
+    COALESCE(
+      SUM(
+        CASE WHEN job_events.event_type IN (&#x27;finish&#x27;, &#x27;fail&#x27;) THEN job_events.minutes END
+      ),
+      0
+    ) AS minutes
+  FROM ops.job_events AS job_events
+  WHERE
+    job_events.dt BETWEEN &#x27;2026-11-01&#x27; AND &#x27;2026-11-01&#x27;
+  GROUP BY
+    job_events.job_id,
+    job_events.dt
+)
+SELECT
+  job_owners.team,
+  SUM(events_per_job.events) AS events,
+  SUM(events_per_job.runs) AS runs,
+  SUM(events_per_job.minutes) AS minutes
+FROM events_per_job
+LEFT JOIN ops.job_owners AS job_owners
+  ON job_owners.job_id = events_per_job.job_id
+  AND job_owners.dt = events_per_job.dt
+  AND job_owners.dt BETWEEN &#x27;2026-11-01&#x27; AND &#x27;2026-11-01&#x27;
+GROUP BY
+  job_owners.team;
+Built 1 Statement in order, and sent nothing: results[day] = built.run(query, execute) sends them.
+1 of 1: team_day  worked: 0 rows, in results[day][&quot;team_day&quot;]
+Sent 1 Statement in order. results[day] holds the rows of team_day, by name, as results[day][&quot;team_day&quot;].
+Run day 2026-11-01 ran.
+Run day 2026-11-02:
+Parameters, as this run uses them:
+  START_FROM = &quot;&quot;
+-- 1 of 1: team_day
+WITH events_per_job AS (
+  SELECT
+    job_events.job_id,
+    job_events.dt,
+    COUNT(*) AS events,
+    COUNT(CASE WHEN job_events.event_type IN (&#x27;start&#x27;, &#x27;restart&#x27;) THEN 1 END) AS runs,
+    COALESCE(
+      SUM(
+        CASE WHEN job_events.event_type IN (&#x27;finish&#x27;, &#x27;fail&#x27;) THEN job_events.minutes END
+      ),
+      0
+    ) AS minutes
+  FROM ops.job_events AS job_events
+  WHERE
+    job_events.dt BETWEEN &#x27;2026-11-02&#x27; AND &#x27;2026-11-02&#x27;
+  GROUP BY
+    job_events.job_id,
+    job_events.dt
+)
+SELECT
+  job_owners.team,
+  SUM(events_per_job.events) AS events,
+  SUM(events_per_job.runs) AS runs,
+  SUM(events_per_job.minutes) AS minutes
+FROM events_per_job
+LEFT JOIN ops.job_owners AS job_owners
+  ON job_owners.job_id = events_per_job.job_id
+  AND job_owners.dt = events_per_job.dt
+  AND job_owners.dt BETWEEN &#x27;2026-11-02&#x27; AND &#x27;2026-11-02&#x27;
+GROUP BY
+  job_owners.team;
+Built 1 Statement in order, and sent nothing: results[day] = built.run(query, execute) sends them.
+1 of 1: team_day  worked: 0 rows, in results[day][&quot;team_day&quot;]
+Sent 1 Statement in order. results[day] holds the rows of team_day, by name, as results[day][&quot;team_day&quot;].
+Run day 2026-11-02 ran.
+Run day 2026-11-03:
+Parameters, as this run uses them:
+  START_FROM = &quot;&quot;
+-- 1 of 1: team_day
+WITH events_per_job AS (
+  SELECT
+    job_events.job_id,
+    job_events.dt,
+    COUNT(*) AS events,
+    COUNT(CASE WHEN job_events.event_type IN (&#x27;start&#x27;, &#x27;restart&#x27;) THEN 1 END) AS runs,
+    COALESCE(
+      SUM(
+        CASE WHEN job_events.event_type IN (&#x27;finish&#x27;, &#x27;fail&#x27;) THEN job_events.minutes END
+      ),
+      0
+    ) AS minutes
+  FROM ops.job_events AS job_events
+  WHERE
+    job_events.dt BETWEEN &#x27;2026-11-03&#x27; AND &#x27;2026-11-03&#x27;
+  GROUP BY
+    job_events.job_id,
+    job_events.dt
+)
+SELECT
+  job_owners.team,
+  SUM(events_per_job.events) AS events,
+  SUM(events_per_job.runs) AS runs,
+  SUM(events_per_job.minutes) AS minutes
+FROM events_per_job
+LEFT JOIN ops.job_owners AS job_owners
+  ON job_owners.job_id = events_per_job.job_id
+  AND job_owners.dt = events_per_job.dt
+  AND job_owners.dt BETWEEN &#x27;2026-11-03&#x27; AND &#x27;2026-11-03&#x27;
+GROUP BY
+  job_owners.team;
+Built 1 Statement in order, and sent nothing: results[day] = built.run(query, execute) sends them.
+1 of 1: team_day  worked: 0 rows, in results[day][&quot;team_day&quot;]
+Sent 1 Statement in order. results[day] holds the rows of team_day, by name, as results[day][&quot;team_day&quot;].
+Run day 2026-11-03 ran.
+Run day 2026-11-04:
+Parameters, as this run uses them:
+  START_FROM = &quot;&quot;
+-- 1 of 1: team_day
+WITH events_per_job AS (
+  SELECT
+    job_events.job_id,
+    job_events.dt,
+    COUNT(*) AS events,
+    COUNT(CASE WHEN job_events.event_type IN (&#x27;start&#x27;, &#x27;restart&#x27;) THEN 1 END) AS runs,
+    COALESCE(
+      SUM(
+        CASE WHEN job_events.event_type IN (&#x27;finish&#x27;, &#x27;fail&#x27;) THEN job_events.minutes END
+      ),
+      0
+    ) AS minutes
+  FROM ops.job_events AS job_events
+  WHERE
+    job_events.dt BETWEEN &#x27;2026-11-04&#x27; AND &#x27;2026-11-04&#x27;
+  GROUP BY
+    job_events.job_id,
+    job_events.dt
+)
+SELECT
+  job_owners.team,
+  SUM(events_per_job.events) AS events,
+  SUM(events_per_job.runs) AS runs,
+  SUM(events_per_job.minutes) AS minutes
+FROM events_per_job
+LEFT JOIN ops.job_owners AS job_owners
+  ON job_owners.job_id = events_per_job.job_id
+  AND job_owners.dt = events_per_job.dt
+  AND job_owners.dt BETWEEN &#x27;2026-11-04&#x27; AND &#x27;2026-11-04&#x27;
+GROUP BY
+  job_owners.team;
+Built 1 Statement in order, and sent nothing: results[day] = built.run(query, execute) sends them.
+1 of 1: team_day  worked: 0 rows, in results[day][&quot;team_day&quot;]
+Sent 1 Statement in order. results[day] holds the rows of team_day, by name, as results[day][&quot;team_day&quot;].
+Run day 2026-11-04 ran.
+Run day 2026-11-05:
+Parameters, as this run uses them:
+  START_FROM = &quot;&quot;
+-- 1 of 1: team_day
+WITH events_per_job AS (
+  SELECT
+    job_events.job_id,
+    job_events.dt,
+    COUNT(*) AS events,
+    COUNT(CASE WHEN job_events.event_type IN (&#x27;start&#x27;, &#x27;restart&#x27;) THEN 1 END) AS runs,
+    COALESCE(
+      SUM(
+        CASE WHEN job_events.event_type IN (&#x27;finish&#x27;, &#x27;fail&#x27;) THEN job_events.minutes END
+      ),
+      0
+    ) AS minutes
+  FROM ops.job_events AS job_events
+  WHERE
+    job_events.dt BETWEEN &#x27;2026-11-05&#x27; AND &#x27;2026-11-05&#x27;
+  GROUP BY
+    job_events.job_id,
+    job_events.dt
+)
+SELECT
+  job_owners.team,
+  SUM(events_per_job.events) AS events,
+  SUM(events_per_job.runs) AS runs,
+  SUM(events_per_job.minutes) AS minutes
+FROM events_per_job
+LEFT JOIN ops.job_owners AS job_owners
+  ON job_owners.job_id = events_per_job.job_id
+  AND job_owners.dt = events_per_job.dt
+  AND job_owners.dt BETWEEN &#x27;2026-11-05&#x27; AND &#x27;2026-11-05&#x27;
+GROUP BY
+  job_owners.team;
+Built 1 Statement in order, and sent nothing: results[day] = built.run(query, execute) sends them.
+1 of 1: team_day  worked: 0 rows, in results[day][&quot;team_day&quot;]
+Sent 1 Statement in order. results[day] holds the rows of team_day, by name, as results[day][&quot;team_day&quot;].
+Run day 2026-11-05 ran.
+Run day 2026-11-06:
+Parameters, as this run uses them:
+  START_FROM = &quot;&quot;
+-- 1 of 1: team_day
+WITH events_per_job AS (
+  SELECT
+    job_events.job_id,
+    job_events.dt,
+    COUNT(*) AS events,
+    COUNT(CASE WHEN job_events.event_type IN (&#x27;start&#x27;, &#x27;restart&#x27;) THEN 1 END) AS runs,
+    COALESCE(
+      SUM(
+        CASE WHEN job_events.event_type IN (&#x27;finish&#x27;, &#x27;fail&#x27;) THEN job_events.minutes END
+      ),
+      0
+    ) AS minutes
+  FROM ops.job_events AS job_events
+  WHERE
+    job_events.dt BETWEEN &#x27;2026-11-06&#x27; AND &#x27;2026-11-06&#x27;
+  GROUP BY
+    job_events.job_id,
+    job_events.dt
+)
+SELECT
+  job_owners.team,
+  SUM(events_per_job.events) AS events,
+  SUM(events_per_job.runs) AS runs,
+  SUM(events_per_job.minutes) AS minutes
+FROM events_per_job
+LEFT JOIN ops.job_owners AS job_owners
+  ON job_owners.job_id = events_per_job.job_id
+  AND job_owners.dt = events_per_job.dt
+  AND job_owners.dt BETWEEN &#x27;2026-11-06&#x27; AND &#x27;2026-11-06&#x27;
+GROUP BY
+  job_owners.team;
+Built 1 Statement in order, and sent nothing: results[day] = built.run(query, execute) sends them.
+1 of 1: team_day  worked: 0 rows, in results[day][&quot;team_day&quot;]
+Sent 1 Statement in order. results[day] holds the rows of team_day, by name, as results[day][&quot;team_day&quot;].
+Run day 2026-11-06 ran.
+Run day 2026-11-07:
+Parameters, as this run uses them:
+  START_FROM = &quot;&quot;
+-- 1 of 1: team_day
+WITH events_per_job AS (
+  SELECT
+    job_events.job_id,
+    job_events.dt,
+    COUNT(*) AS events,
+    COUNT(CASE WHEN job_events.event_type IN (&#x27;start&#x27;, &#x27;restart&#x27;) THEN 1 END) AS runs,
+    COALESCE(
+      SUM(
+        CASE WHEN job_events.event_type IN (&#x27;finish&#x27;, &#x27;fail&#x27;) THEN job_events.minutes END
+      ),
+      0
+    ) AS minutes
+  FROM ops.job_events AS job_events
+  WHERE
+    job_events.dt BETWEEN &#x27;2026-11-07&#x27; AND &#x27;2026-11-07&#x27;
+  GROUP BY
+    job_events.job_id,
+    job_events.dt
+)
+SELECT
+  job_owners.team,
+  SUM(events_per_job.events) AS events,
+  SUM(events_per_job.runs) AS runs,
+  SUM(events_per_job.minutes) AS minutes
+FROM events_per_job
+LEFT JOIN ops.job_owners AS job_owners
+  ON job_owners.job_id = events_per_job.job_id
+  AND job_owners.dt = events_per_job.dt
+  AND job_owners.dt BETWEEN &#x27;2026-11-07&#x27; AND &#x27;2026-11-07&#x27;
+GROUP BY
+  job_owners.team;
+Built 1 Statement in order, and sent nothing: results[day] = built.run(query, execute) sends them.
+1 of 1: team_day  worked: 0 rows, in results[day][&quot;team_day&quot;]
+Sent 1 Statement in order. results[day] holds the rows of team_day, by name, as results[day][&quot;team_day&quot;].
+Run day 2026-11-07 ran.
+Run day 2026-11-08:
+Parameters, as this run uses them:
+  START_FROM = &quot;&quot;
+-- 1 of 1: team_day
+WITH events_per_job AS (
+  SELECT
+    job_events.job_id,
+    job_events.dt,
+    COUNT(*) AS events,
+    COUNT(CASE WHEN job_events.event_type IN (&#x27;start&#x27;, &#x27;restart&#x27;) THEN 1 END) AS runs,
+    COALESCE(
+      SUM(
+        CASE WHEN job_events.event_type IN (&#x27;finish&#x27;, &#x27;fail&#x27;) THEN job_events.minutes END
+      ),
+      0
+    ) AS minutes
+  FROM ops.job_events AS job_events
+  WHERE
+    job_events.dt BETWEEN &#x27;2026-11-08&#x27; AND &#x27;2026-11-08&#x27;
+  GROUP BY
+    job_events.job_id,
+    job_events.dt
+)
+SELECT
+  job_owners.team,
+  SUM(events_per_job.events) AS events,
+  SUM(events_per_job.runs) AS runs,
+  SUM(events_per_job.minutes) AS minutes
+FROM events_per_job
+LEFT JOIN ops.job_owners AS job_owners
+  ON job_owners.job_id = events_per_job.job_id
+  AND job_owners.dt = events_per_job.dt
+  AND job_owners.dt BETWEEN &#x27;2026-11-08&#x27; AND &#x27;2026-11-08&#x27;
+GROUP BY
+  job_owners.team;
+Built 1 Statement in order, and sent nothing: results[day] = built.run(query, execute) sends them.
+1 of 1: team_day  worked: 0 rows, in results[day][&quot;team_day&quot;]
+Sent 1 Statement in order. results[day] holds the rows of team_day, by name, as results[day][&quot;team_day&quot;].
+Run day 2026-11-08 ran.
+Run day 2026-11-09:
+Parameters, as this run uses them:
+  START_FROM = &quot;&quot;
+-- 1 of 1: team_day
+WITH events_per_job AS (
+  SELECT
+    job_events.job_id,
+    job_events.dt,
+    COUNT(*) AS events,
+    COUNT(CASE WHEN job_events.event_type IN (&#x27;start&#x27;, &#x27;restart&#x27;) THEN 1 END) AS runs,
+    COALESCE(
+      SUM(
+        CASE WHEN job_events.event_type IN (&#x27;finish&#x27;, &#x27;fail&#x27;) THEN job_events.minutes END
+      ),
+      0
+    ) AS minutes
+  FROM ops.job_events AS job_events
+  WHERE
+    job_events.dt BETWEEN &#x27;2026-11-09&#x27; AND &#x27;2026-11-09&#x27;
+  GROUP BY
+    job_events.job_id,
+    job_events.dt
+)
+SELECT
+  job_owners.team,
+  SUM(events_per_job.events) AS events,
+  SUM(events_per_job.runs) AS runs,
+  SUM(events_per_job.minutes) AS minutes
+FROM events_per_job
+LEFT JOIN ops.job_owners AS job_owners
+  ON job_owners.job_id = events_per_job.job_id
+  AND job_owners.dt = events_per_job.dt
+  AND job_owners.dt BETWEEN &#x27;2026-11-09&#x27; AND &#x27;2026-11-09&#x27;
+GROUP BY
+  job_owners.team;
+Built 1 Statement in order, and sent nothing: results[day] = built.run(query, execute) sends them.
+1 of 1: team_day  worked: 0 rows, in results[day][&quot;team_day&quot;]
+Sent 1 Statement in order. results[day] holds the rows of team_day, by name, as results[day][&quot;team_day&quot;].
+Run day 2026-11-09 ran.
+Run day 2026-11-10:
+Parameters, as this run uses them:
+  START_FROM = &quot;&quot;
+-- 1 of 1: team_day
+WITH events_per_job AS (
+  SELECT
+    job_events.job_id,
+    job_events.dt,
+    COUNT(*) AS events,
+    COUNT(CASE WHEN job_events.event_type IN (&#x27;start&#x27;, &#x27;restart&#x27;) THEN 1 END) AS runs,
+    COALESCE(
+      SUM(
+        CASE WHEN job_events.event_type IN (&#x27;finish&#x27;, &#x27;fail&#x27;) THEN job_events.minutes END
+      ),
+      0
+    ) AS minutes
+  FROM ops.job_events AS job_events
+  WHERE
+    job_events.dt BETWEEN &#x27;2026-11-10&#x27; AND &#x27;2026-11-10&#x27;
+  GROUP BY
+    job_events.job_id,
+    job_events.dt
+)
+SELECT
+  job_owners.team,
+  SUM(events_per_job.events) AS events,
+  SUM(events_per_job.runs) AS runs,
+  SUM(events_per_job.minutes) AS minutes
+FROM events_per_job
+LEFT JOIN ops.job_owners AS job_owners
+  ON job_owners.job_id = events_per_job.job_id
+  AND job_owners.dt = events_per_job.dt
+  AND job_owners.dt BETWEEN &#x27;2026-11-10&#x27; AND &#x27;2026-11-10&#x27;
+GROUP BY
+  job_owners.team;
+Built 1 Statement in order, and sent nothing: results[day] = built.run(query, execute) sends them.
+1 of 1: team_day  worked: 0 rows, in results[day][&quot;team_day&quot;]
+Sent 1 Statement in order. results[day] holds the rows of team_day, by name, as results[day][&quot;team_day&quot;].
+Run day 2026-11-10 ran.
+Run day 2026-11-11:
+Parameters, as this run uses them:
+  START_FROM = &quot;&quot;
+-- 1 of 1: team_day
+WITH events_per_job AS (
+  SELECT
+    job_events.job_id,
+    job_events.dt,
+    COUNT(*) AS events,
+    COUNT(CASE WHEN job_events.event_type IN (&#x27;start&#x27;, &#x27;restart&#x27;) THEN 1 END) AS runs,
+    COALESCE(
+      SUM(
+        CASE WHEN job_events.event_type IN (&#x27;finish&#x27;, &#x27;fail&#x27;) THEN job_events.minutes END
+      ),
+      0
+    ) AS minutes
+  FROM ops.job_events AS job_events
+  WHERE
+    job_events.dt BETWEEN &#x27;2026-11-11&#x27; AND &#x27;2026-11-11&#x27;
+  GROUP BY
+    job_events.job_id,
+    job_events.dt
+)
+SELECT
+  job_owners.team,
+  SUM(events_per_job.events) AS events,
+  SUM(events_per_job.runs) AS runs,
+  SUM(events_per_job.minutes) AS minutes
+FROM events_per_job
+LEFT JOIN ops.job_owners AS job_owners
+  ON job_owners.job_id = events_per_job.job_id
+  AND job_owners.dt = events_per_job.dt
+  AND job_owners.dt BETWEEN &#x27;2026-11-11&#x27; AND &#x27;2026-11-11&#x27;
+GROUP BY
+  job_owners.team;
+Built 1 Statement in order, and sent nothing: results[day] = built.run(query, execute) sends them.
+1 of 1: team_day  worked: 0 rows, in results[day][&quot;team_day&quot;]
+Sent 1 Statement in order. results[day] holds the rows of team_day, by name, as results[day][&quot;team_day&quot;].
+Run day 2026-11-11 ran.
+Run day 2026-11-12:
+Parameters, as this run uses them:
+  START_FROM = &quot;&quot;
+-- 1 of 1: team_day
+WITH events_per_job AS (
+  SELECT
+    job_events.job_id,
+    job_events.dt,
+    COUNT(*) AS events,
+    COUNT(CASE WHEN job_events.event_type IN (&#x27;start&#x27;, &#x27;restart&#x27;) THEN 1 END) AS runs,
+    COALESCE(
+      SUM(
+        CASE WHEN job_events.event_type IN (&#x27;finish&#x27;, &#x27;fail&#x27;) THEN job_events.minutes END
+      ),
+      0
+    ) AS minutes
+  FROM ops.job_events AS job_events
+  WHERE
+    job_events.dt BETWEEN &#x27;2026-11-12&#x27; AND &#x27;2026-11-12&#x27;
+  GROUP BY
+    job_events.job_id,
+    job_events.dt
+)
+SELECT
+  job_owners.team,
+  SUM(events_per_job.events) AS events,
+  SUM(events_per_job.runs) AS runs,
+  SUM(events_per_job.minutes) AS minutes
+FROM events_per_job
+LEFT JOIN ops.job_owners AS job_owners
+  ON job_owners.job_id = events_per_job.job_id
+  AND job_owners.dt = events_per_job.dt
+  AND job_owners.dt BETWEEN &#x27;2026-11-12&#x27; AND &#x27;2026-11-12&#x27;
+GROUP BY
+  job_owners.team;
+Built 1 Statement in order, and sent nothing: results[day] = built.run(query, execute) sends them.
+1 of 1: team_day  worked: 0 rows, in results[day][&quot;team_day&quot;]
+Sent 1 Statement in order. results[day] holds the rows of team_day, by name, as results[day][&quot;team_day&quot;].
+Run day 2026-11-12 ran.
+Run day 2026-11-13:
+Parameters, as this run uses them:
+  START_FROM = &quot;&quot;
+-- 1 of 1: team_day
+WITH events_per_job AS (
+  SELECT
+    job_events.job_id,
+    job_events.dt,
+    COUNT(*) AS events,
+    COUNT(CASE WHEN job_events.event_type IN (&#x27;start&#x27;, &#x27;restart&#x27;) THEN 1 END) AS runs,
+    COALESCE(
+      SUM(
+        CASE WHEN job_events.event_type IN (&#x27;finish&#x27;, &#x27;fail&#x27;) THEN job_events.minutes END
+      ),
+      0
+    ) AS minutes
+  FROM ops.job_events AS job_events
+  WHERE
+    job_events.dt BETWEEN &#x27;2026-11-13&#x27; AND &#x27;2026-11-13&#x27;
+  GROUP BY
+    job_events.job_id,
+    job_events.dt
+)
+SELECT
+  job_owners.team,
+  SUM(events_per_job.events) AS events,
+  SUM(events_per_job.runs) AS runs,
+  SUM(events_per_job.minutes) AS minutes
+FROM events_per_job
+LEFT JOIN ops.job_owners AS job_owners
+  ON job_owners.job_id = events_per_job.job_id
+  AND job_owners.dt = events_per_job.dt
+  AND job_owners.dt BETWEEN &#x27;2026-11-13&#x27; AND &#x27;2026-11-13&#x27;
+GROUP BY
+  job_owners.team;
+Built 1 Statement in order, and sent nothing: results[day] = built.run(query, execute) sends them.
+1 of 1: team_day  worked: 0 rows, in results[day][&quot;team_day&quot;]
+Sent 1 Statement in order. results[day] holds the rows of team_day, by name, as results[day][&quot;team_day&quot;].
+Run day 2026-11-13 ran.
+Run day 2026-11-14:
+Parameters, as this run uses them:
+  START_FROM = &quot;&quot;
+-- 1 of 1: team_day
+WITH events_per_job AS (
+  SELECT
+    job_events.job_id,
+    job_events.dt,
+    COUNT(*) AS events,
+    COUNT(CASE WHEN job_events.event_type IN (&#x27;start&#x27;, &#x27;restart&#x27;) THEN 1 END) AS runs,
+    COALESCE(
+      SUM(
+        CASE WHEN job_events.event_type IN (&#x27;finish&#x27;, &#x27;fail&#x27;) THEN job_events.minutes END
+      ),
+      0
+    ) AS minutes
+  FROM ops.job_events AS job_events
+  WHERE
+    job_events.dt BETWEEN &#x27;2026-11-14&#x27; AND &#x27;2026-11-14&#x27;
+  GROUP BY
+    job_events.job_id,
+    job_events.dt
+)
+SELECT
+  job_owners.team,
+  SUM(events_per_job.events) AS events,
+  SUM(events_per_job.runs) AS runs,
+  SUM(events_per_job.minutes) AS minutes
+FROM events_per_job
+LEFT JOIN ops.job_owners AS job_owners
+  ON job_owners.job_id = events_per_job.job_id
+  AND job_owners.dt = events_per_job.dt
+  AND job_owners.dt BETWEEN &#x27;2026-11-14&#x27; AND &#x27;2026-11-14&#x27;
+GROUP BY
+  job_owners.team;
+Built 1 Statement in order, and sent nothing: results[day] = built.run(query, execute) sends them.
+1 of 1: team_day  worked: 0 rows, in results[day][&quot;team_day&quot;]
+Sent 1 Statement in order. results[day] holds the rows of team_day, by name, as results[day][&quot;team_day&quot;].
+Run day 2026-11-14 ran.
+Run day 2026-11-15:
+Parameters, as this run uses them:
+  START_FROM = &quot;&quot;
+-- 1 of 1: team_day
+WITH events_per_job AS (
+  SELECT
+    job_events.job_id,
+    job_events.dt,
+    COUNT(*) AS events,
+    COUNT(CASE WHEN job_events.event_type IN (&#x27;start&#x27;, &#x27;restart&#x27;) THEN 1 END) AS runs,
+    COALESCE(
+      SUM(
+        CASE WHEN job_events.event_type IN (&#x27;finish&#x27;, &#x27;fail&#x27;) THEN job_events.minutes END
+      ),
+      0
+    ) AS minutes
+  FROM ops.job_events AS job_events
+  WHERE
+    job_events.dt BETWEEN &#x27;2026-11-15&#x27; AND &#x27;2026-11-15&#x27;
+  GROUP BY
+    job_events.job_id,
+    job_events.dt
+)
+SELECT
+  job_owners.team,
+  SUM(events_per_job.events) AS events,
+  SUM(events_per_job.runs) AS runs,
+  SUM(events_per_job.minutes) AS minutes
+FROM events_per_job
+LEFT JOIN ops.job_owners AS job_owners
+  ON job_owners.job_id = events_per_job.job_id
+  AND job_owners.dt = events_per_job.dt
+  AND job_owners.dt BETWEEN &#x27;2026-11-15&#x27; AND &#x27;2026-11-15&#x27;
+GROUP BY
+  job_owners.team;
+Built 1 Statement in order, and sent nothing: results[day] = built.run(query, execute) sends them.
+1 of 1: team_day  worked: 0 rows, in results[day][&quot;team_day&quot;]
+Sent 1 Statement in order. results[day] holds the rows of team_day, by name, as results[day][&quot;team_day&quot;].
+Run day 2026-11-15 ran.
+Run day 2026-11-16:
+Parameters, as this run uses them:
+  START_FROM = &quot;&quot;
+-- 1 of 1: team_day
+WITH events_per_job AS (
+  SELECT
+    job_events.job_id,
+    job_events.dt,
+    COUNT(*) AS events,
+    COUNT(CASE WHEN job_events.event_type IN (&#x27;start&#x27;, &#x27;restart&#x27;) THEN 1 END) AS runs,
+    COALESCE(
+      SUM(
+        CASE WHEN job_events.event_type IN (&#x27;finish&#x27;, &#x27;fail&#x27;) THEN job_events.minutes END
+      ),
+      0
+    ) AS minutes
+  FROM ops.job_events AS job_events
+  WHERE
+    job_events.dt BETWEEN &#x27;2026-11-16&#x27; AND &#x27;2026-11-16&#x27;
+  GROUP BY
+    job_events.job_id,
+    job_events.dt
+)
+SELECT
+  job_owners.team,
+  SUM(events_per_job.events) AS events,
+  SUM(events_per_job.runs) AS runs,
+  SUM(events_per_job.minutes) AS minutes
+FROM events_per_job
+LEFT JOIN ops.job_owners AS job_owners
+  ON job_owners.job_id = events_per_job.job_id
+  AND job_owners.dt = events_per_job.dt
+  AND job_owners.dt BETWEEN &#x27;2026-11-16&#x27; AND &#x27;2026-11-16&#x27;
+GROUP BY
+  job_owners.team;
+Built 1 Statement in order, and sent nothing: results[day] = built.run(query, execute) sends them.
+1 of 1: team_day  worked: 0 rows, in results[day][&quot;team_day&quot;]
+Sent 1 Statement in order. results[day] holds the rows of team_day, by name, as results[day][&quot;team_day&quot;].
+Run day 2026-11-16 ran.
+Run day 2026-11-17:
+Parameters, as this run uses them:
+  START_FROM = &quot;&quot;
+-- 1 of 1: team_day
+WITH events_per_job AS (
+  SELECT
+    job_events.job_id,
+    job_events.dt,
+    COUNT(*) AS events,
+    COUNT(CASE WHEN job_events.event_type IN (&#x27;start&#x27;, &#x27;restart&#x27;) THEN 1 END) AS runs,
+    COALESCE(
+      SUM(
+        CASE WHEN job_events.event_type IN (&#x27;finish&#x27;, &#x27;fail&#x27;) THEN job_events.minutes END
+      ),
+      0
+    ) AS minutes
+  FROM ops.job_events AS job_events
+  WHERE
+    job_events.dt BETWEEN &#x27;2026-11-17&#x27; AND &#x27;2026-11-17&#x27;
+  GROUP BY
+    job_events.job_id,
+    job_events.dt
+)
+SELECT
+  job_owners.team,
+  SUM(events_per_job.events) AS events,
+  SUM(events_per_job.runs) AS runs,
+  SUM(events_per_job.minutes) AS minutes
+FROM events_per_job
+LEFT JOIN ops.job_owners AS job_owners
+  ON job_owners.job_id = events_per_job.job_id
+  AND job_owners.dt = events_per_job.dt
+  AND job_owners.dt BETWEEN &#x27;2026-11-17&#x27; AND &#x27;2026-11-17&#x27;
+GROUP BY
+  job_owners.team;
+Built 1 Statement in order, and sent nothing: results[day] = built.run(query, execute) sends them.
+1 of 1: team_day  worked: 0 rows, in results[day][&quot;team_day&quot;]
+Sent 1 Statement in order. results[day] holds the rows of team_day, by name, as results[day][&quot;team_day&quot;].
+Run day 2026-11-17 ran.
+Run day 2026-11-18:
+Parameters, as this run uses them:
+  START_FROM = &quot;&quot;
+-- 1 of 1: team_day
+WITH events_per_job AS (
+  SELECT
+    job_events.job_id,
+    job_events.dt,
+    COUNT(*) AS events,
+    COUNT(CASE WHEN job_events.event_type IN (&#x27;start&#x27;, &#x27;restart&#x27;) THEN 1 END) AS runs,
+    COALESCE(
+      SUM(
+        CASE WHEN job_events.event_type IN (&#x27;finish&#x27;, &#x27;fail&#x27;) THEN job_events.minutes END
+      ),
+      0
+    ) AS minutes
+  FROM ops.job_events AS job_events
+  WHERE
+    job_events.dt BETWEEN &#x27;2026-11-18&#x27; AND &#x27;2026-11-18&#x27;
+  GROUP BY
+    job_events.job_id,
+    job_events.dt
+)
+SELECT
+  job_owners.team,
+  SUM(events_per_job.events) AS events,
+  SUM(events_per_job.runs) AS runs,
+  SUM(events_per_job.minutes) AS minutes
+FROM events_per_job
+LEFT JOIN ops.job_owners AS job_owners
+  ON job_owners.job_id = events_per_job.job_id
+  AND job_owners.dt = events_per_job.dt
+  AND job_owners.dt BETWEEN &#x27;2026-11-18&#x27; AND &#x27;2026-11-18&#x27;
+GROUP BY
+  job_owners.team;
+Built 1 Statement in order, and sent nothing: results[day] = built.run(query, execute) sends them.
+1 of 1: team_day  worked: 0 rows, in results[day][&quot;team_day&quot;]
+Sent 1 Statement in order. results[day] holds the rows of team_day, by name, as results[day][&quot;team_day&quot;].
+Run day 2026-11-18 ran.
+Run day 2026-11-19:
+Parameters, as this run uses them:
+  START_FROM = &quot;&quot;
+-- 1 of 1: team_day
+WITH events_per_job AS (
+  SELECT
+    job_events.job_id,
+    job_events.dt,
+    COUNT(*) AS events,
+    COUNT(CASE WHEN job_events.event_type IN (&#x27;start&#x27;, &#x27;restart&#x27;) THEN 1 END) AS runs,
+    COALESCE(
+      SUM(
+        CASE WHEN job_events.event_type IN (&#x27;finish&#x27;, &#x27;fail&#x27;) THEN job_events.minutes END
+      ),
+      0
+    ) AS minutes
+  FROM ops.job_events AS job_events
+  WHERE
+    job_events.dt BETWEEN &#x27;2026-11-19&#x27; AND &#x27;2026-11-19&#x27;
+  GROUP BY
+    job_events.job_id,
+    job_events.dt
+)
+SELECT
+  job_owners.team,
+  SUM(events_per_job.events) AS events,
+  SUM(events_per_job.runs) AS runs,
+  SUM(events_per_job.minutes) AS minutes
+FROM events_per_job
+LEFT JOIN ops.job_owners AS job_owners
+  ON job_owners.job_id = events_per_job.job_id
+  AND job_owners.dt = events_per_job.dt
+  AND job_owners.dt BETWEEN &#x27;2026-11-19&#x27; AND &#x27;2026-11-19&#x27;
+GROUP BY
+  job_owners.team;
+Built 1 Statement in order, and sent nothing: results[day] = built.run(query, execute) sends them.
+1 of 1: team_day  worked: 0 rows, in results[day][&quot;team_day&quot;]
+Sent 1 Statement in order. results[day] holds the rows of team_day, by name, as results[day][&quot;team_day&quot;].
+Run day 2026-11-19 ran.
+Run day 2026-11-20:
+Parameters, as this run uses them:
+  START_FROM = &quot;&quot;
+-- 1 of 1: team_day
+WITH events_per_job AS (
+  SELECT
+    job_events.job_id,
+    job_events.dt,
+    COUNT(*) AS events,
+    COUNT(CASE WHEN job_events.event_type IN (&#x27;start&#x27;, &#x27;restart&#x27;) THEN 1 END) AS runs,
+    COALESCE(
+      SUM(
+        CASE WHEN job_events.event_type IN (&#x27;finish&#x27;, &#x27;fail&#x27;) THEN job_events.minutes END
+      ),
+      0
+    ) AS minutes
+  FROM ops.job_events AS job_events
+  WHERE
+    job_events.dt BETWEEN &#x27;2026-11-20&#x27; AND &#x27;2026-11-20&#x27;
+  GROUP BY
+    job_events.job_id,
+    job_events.dt
+)
+SELECT
+  job_owners.team,
+  SUM(events_per_job.events) AS events,
+  SUM(events_per_job.runs) AS runs,
+  SUM(events_per_job.minutes) AS minutes
+FROM events_per_job
+LEFT JOIN ops.job_owners AS job_owners
+  ON job_owners.job_id = events_per_job.job_id
+  AND job_owners.dt = events_per_job.dt
+  AND job_owners.dt BETWEEN &#x27;2026-11-20&#x27; AND &#x27;2026-11-20&#x27;
+GROUP BY
+  job_owners.team;
+Built 1 Statement in order, and sent nothing: results[day] = built.run(query, execute) sends them.
+1 of 1: team_day  worked: 0 rows, in results[day][&quot;team_day&quot;]
+Sent 1 Statement in order. results[day] holds the rows of team_day, by name, as results[day][&quot;team_day&quot;].
+Run day 2026-11-20 ran.
+Run day 2026-11-21:
+Parameters, as this run uses them:
+  START_FROM = &quot;&quot;
+-- 1 of 1: team_day
+WITH events_per_job AS (
+  SELECT
+    job_events.job_id,
+    job_events.dt,
+    COUNT(*) AS events,
+    COUNT(CASE WHEN job_events.event_type IN (&#x27;start&#x27;, &#x27;restart&#x27;) THEN 1 END) AS runs,
+    COALESCE(
+      SUM(
+        CASE WHEN job_events.event_type IN (&#x27;finish&#x27;, &#x27;fail&#x27;) THEN job_events.minutes END
+      ),
+      0
+    ) AS minutes
+  FROM ops.job_events AS job_events
+  WHERE
+    job_events.dt BETWEEN &#x27;2026-11-21&#x27; AND &#x27;2026-11-21&#x27;
+  GROUP BY
+    job_events.job_id,
+    job_events.dt
+)
+SELECT
+  job_owners.team,
+  SUM(events_per_job.events) AS events,
+  SUM(events_per_job.runs) AS runs,
+  SUM(events_per_job.minutes) AS minutes
+FROM events_per_job
+LEFT JOIN ops.job_owners AS job_owners
+  ON job_owners.job_id = events_per_job.job_id
+  AND job_owners.dt = events_per_job.dt
+  AND job_owners.dt BETWEEN &#x27;2026-11-21&#x27; AND &#x27;2026-11-21&#x27;
+GROUP BY
+  job_owners.team;
+Built 1 Statement in order, and sent nothing: results[day] = built.run(query, execute) sends them.
+1 of 1: team_day  worked: 0 rows, in results[day][&quot;team_day&quot;]
+Sent 1 Statement in order. results[day] holds the rows of team_day, by name, as results[day][&quot;team_day&quot;].
+Run day 2026-11-21 ran.
+Run day 2026-11-22:
+Parameters, as this run uses them:
+  START_FROM = &quot;&quot;
+-- 1 of 1: team_day
+WITH events_per_job AS (
+  SELECT
+    job_events.job_id,
+    job_events.dt,
+    COUNT(*) AS events,
+    COUNT(CASE WHEN job_events.event_type IN (&#x27;start&#x27;, &#x27;restart&#x27;) THEN 1 END) AS runs,
+    COALESCE(
+      SUM(
+        CASE WHEN job_events.event_type IN (&#x27;finish&#x27;, &#x27;fail&#x27;) THEN job_events.minutes END
+      ),
+      0
+    ) AS minutes
+  FROM ops.job_events AS job_events
+  WHERE
+    job_events.dt BETWEEN &#x27;2026-11-22&#x27; AND &#x27;2026-11-22&#x27;
+  GROUP BY
+    job_events.job_id,
+    job_events.dt
+)
+SELECT
+  job_owners.team,
+  SUM(events_per_job.events) AS events,
+  SUM(events_per_job.runs) AS runs,
+  SUM(events_per_job.minutes) AS minutes
+FROM events_per_job
+LEFT JOIN ops.job_owners AS job_owners
+  ON job_owners.job_id = events_per_job.job_id
+  AND job_owners.dt = events_per_job.dt
+  AND job_owners.dt BETWEEN &#x27;2026-11-22&#x27; AND &#x27;2026-11-22&#x27;
+GROUP BY
+  job_owners.team;
+Built 1 Statement in order, and sent nothing: results[day] = built.run(query, execute) sends them.
+1 of 1: team_day  worked: 0 rows, in results[day][&quot;team_day&quot;]
+Sent 1 Statement in order. results[day] holds the rows of team_day, by name, as results[day][&quot;team_day&quot;].
+Run day 2026-11-22 ran.
+Run day 2026-11-23:
+Parameters, as this run uses them:
+  START_FROM = &quot;&quot;
+-- 1 of 1: team_day
+WITH events_per_job AS (
+  SELECT
+    job_events.job_id,
+    job_events.dt,
+    COUNT(*) AS events,
+    COUNT(CASE WHEN job_events.event_type IN (&#x27;start&#x27;, &#x27;restart&#x27;) THEN 1 END) AS runs,
+    COALESCE(
+      SUM(
+        CASE WHEN job_events.event_type IN (&#x27;finish&#x27;, &#x27;fail&#x27;) THEN job_events.minutes END
+      ),
+      0
+    ) AS minutes
+  FROM ops.job_events AS job_events
+  WHERE
+    job_events.dt BETWEEN &#x27;2026-11-23&#x27; AND &#x27;2026-11-23&#x27;
+  GROUP BY
+    job_events.job_id,
+    job_events.dt
+)
+SELECT
+  job_owners.team,
+  SUM(events_per_job.events) AS events,
+  SUM(events_per_job.runs) AS runs,
+  SUM(events_per_job.minutes) AS minutes
+FROM events_per_job
+LEFT JOIN ops.job_owners AS job_owners
+  ON job_owners.job_id = events_per_job.job_id
+  AND job_owners.dt = events_per_job.dt
+  AND job_owners.dt BETWEEN &#x27;2026-11-23&#x27; AND &#x27;2026-11-23&#x27;
+GROUP BY
+  job_owners.team;
+Built 1 Statement in order, and sent nothing: results[day] = built.run(query, execute) sends them.
+1 of 1: team_day  worked: 0 rows, in results[day][&quot;team_day&quot;]
+Sent 1 Statement in order. results[day] holds the rows of team_day, by name, as results[day][&quot;team_day&quot;].
+Run day 2026-11-23 ran.
+Run day 2026-11-24:
+Parameters, as this run uses them:
+  START_FROM = &quot;&quot;
+-- 1 of 1: team_day
+WITH events_per_job AS (
+  SELECT
+    job_events.job_id,
+    job_events.dt,
+    COUNT(*) AS events,
+    COUNT(CASE WHEN job_events.event_type IN (&#x27;start&#x27;, &#x27;restart&#x27;) THEN 1 END) AS runs,
+    COALESCE(
+      SUM(
+        CASE WHEN job_events.event_type IN (&#x27;finish&#x27;, &#x27;fail&#x27;) THEN job_events.minutes END
+      ),
+      0
+    ) AS minutes
+  FROM ops.job_events AS job_events
+  WHERE
+    job_events.dt BETWEEN &#x27;2026-11-24&#x27; AND &#x27;2026-11-24&#x27;
+  GROUP BY
+    job_events.job_id,
+    job_events.dt
+)
+SELECT
+  job_owners.team,
+  SUM(events_per_job.events) AS events,
+  SUM(events_per_job.runs) AS runs,
+  SUM(events_per_job.minutes) AS minutes
+FROM events_per_job
+LEFT JOIN ops.job_owners AS job_owners
+  ON job_owners.job_id = events_per_job.job_id
+  AND job_owners.dt = events_per_job.dt
+  AND job_owners.dt BETWEEN &#x27;2026-11-24&#x27; AND &#x27;2026-11-24&#x27;
+GROUP BY
+  job_owners.team;
+Built 1 Statement in order, and sent nothing: results[day] = built.run(query, execute) sends them.
+1 of 1: team_day  worked: 0 rows, in results[day][&quot;team_day&quot;]
+Sent 1 Statement in order. results[day] holds the rows of team_day, by name, as results[day][&quot;team_day&quot;].
+Run day 2026-11-24 ran.
+Run day 2026-11-25:
+Parameters, as this run uses them:
+  START_FROM = &quot;&quot;
+-- 1 of 1: team_day
+WITH events_per_job AS (
+  SELECT
+    job_events.job_id,
+    job_events.dt,
+    COUNT(*) AS events,
+    COUNT(CASE WHEN job_events.event_type IN (&#x27;start&#x27;, &#x27;restart&#x27;) THEN 1 END) AS runs,
+    COALESCE(
+      SUM(
+        CASE WHEN job_events.event_type IN (&#x27;finish&#x27;, &#x27;fail&#x27;) THEN job_events.minutes END
+      ),
+      0
+    ) AS minutes
+  FROM ops.job_events AS job_events
+  WHERE
+    job_events.dt BETWEEN &#x27;2026-11-25&#x27; AND &#x27;2026-11-25&#x27;
+  GROUP BY
+    job_events.job_id,
+    job_events.dt
+)
+SELECT
+  job_owners.team,
+  SUM(events_per_job.events) AS events,
+  SUM(events_per_job.runs) AS runs,
+  SUM(events_per_job.minutes) AS minutes
+FROM events_per_job
+LEFT JOIN ops.job_owners AS job_owners
+  ON job_owners.job_id = events_per_job.job_id
+  AND job_owners.dt = events_per_job.dt
+  AND job_owners.dt BETWEEN &#x27;2026-11-25&#x27; AND &#x27;2026-11-25&#x27;
+GROUP BY
+  job_owners.team;
+Built 1 Statement in order, and sent nothing: results[day] = built.run(query, execute) sends them.
+1 of 1: team_day  worked: 0 rows, in results[day][&quot;team_day&quot;]
+Sent 1 Statement in order. results[day] holds the rows of team_day, by name, as results[day][&quot;team_day&quot;].
+Run day 2026-11-25 ran.
+Run day 2026-11-26:
+Parameters, as this run uses them:
+  START_FROM = &quot;&quot;
+-- 1 of 1: team_day
+WITH events_per_job AS (
+  SELECT
+    job_events.job_id,
+    job_events.dt,
+    COUNT(*) AS events,
+    COUNT(CASE WHEN job_events.event_type IN (&#x27;start&#x27;, &#x27;restart&#x27;) THEN 1 END) AS runs,
+    COALESCE(
+      SUM(
+        CASE WHEN job_events.event_type IN (&#x27;finish&#x27;, &#x27;fail&#x27;) THEN job_events.minutes END
+      ),
+      0
+    ) AS minutes
+  FROM ops.job_events AS job_events
+  WHERE
+    job_events.dt BETWEEN &#x27;2026-11-26&#x27; AND &#x27;2026-11-26&#x27;
+  GROUP BY
+    job_events.job_id,
+    job_events.dt
+)
+SELECT
+  job_owners.team,
+  SUM(events_per_job.events) AS events,
+  SUM(events_per_job.runs) AS runs,
+  SUM(events_per_job.minutes) AS minutes
+FROM events_per_job
+LEFT JOIN ops.job_owners AS job_owners
+  ON job_owners.job_id = events_per_job.job_id
+  AND job_owners.dt = events_per_job.dt
+  AND job_owners.dt BETWEEN &#x27;2026-11-26&#x27; AND &#x27;2026-11-26&#x27;
+GROUP BY
+  job_owners.team;
+Built 1 Statement in order, and sent nothing: results[day] = built.run(query, execute) sends them.
+1 of 1: team_day  worked: 0 rows, in results[day][&quot;team_day&quot;]
+Sent 1 Statement in order. results[day] holds the rows of team_day, by name, as results[day][&quot;team_day&quot;].
+Run day 2026-11-26 ran.
+Run day 2026-11-27:
+Parameters, as this run uses them:
+  START_FROM = &quot;&quot;
+-- 1 of 1: team_day
+WITH events_per_job AS (
+  SELECT
+    job_events.job_id,
+    job_events.dt,
+    COUNT(*) AS events,
+    COUNT(CASE WHEN job_events.event_type IN (&#x27;start&#x27;, &#x27;restart&#x27;) THEN 1 END) AS runs,
+    COALESCE(
+      SUM(
+        CASE WHEN job_events.event_type IN (&#x27;finish&#x27;, &#x27;fail&#x27;) THEN job_events.minutes END
+      ),
+      0
+    ) AS minutes
+  FROM ops.job_events AS job_events
+  WHERE
+    job_events.dt BETWEEN &#x27;2026-11-27&#x27; AND &#x27;2026-11-27&#x27;
+  GROUP BY
+    job_events.job_id,
+    job_events.dt
+)
+SELECT
+  job_owners.team,
+  SUM(events_per_job.events) AS events,
+  SUM(events_per_job.runs) AS runs,
+  SUM(events_per_job.minutes) AS minutes
+FROM events_per_job
+LEFT JOIN ops.job_owners AS job_owners
+  ON job_owners.job_id = events_per_job.job_id
+  AND job_owners.dt = events_per_job.dt
+  AND job_owners.dt BETWEEN &#x27;2026-11-27&#x27; AND &#x27;2026-11-27&#x27;
+GROUP BY
+  job_owners.team;
+Built 1 Statement in order, and sent nothing: results[day] = built.run(query, execute) sends them.
+1 of 1: team_day  worked: 0 rows, in results[day][&quot;team_day&quot;]
+Sent 1 Statement in order. results[day] holds the rows of team_day, by name, as results[day][&quot;team_day&quot;].
+Run day 2026-11-27 ran.
+Run day 2026-11-28:
+Parameters, as this run uses them:
+  START_FROM = &quot;&quot;
+-- 1 of 1: team_day
+WITH events_per_job AS (
+  SELECT
+    job_events.job_id,
+    job_events.dt,
+    COUNT(*) AS events,
+    COUNT(CASE WHEN job_events.event_type IN (&#x27;start&#x27;, &#x27;restart&#x27;) THEN 1 END) AS runs,
+    COALESCE(
+      SUM(
+        CASE WHEN job_events.event_type IN (&#x27;finish&#x27;, &#x27;fail&#x27;) THEN job_events.minutes END
+      ),
+      0
+    ) AS minutes
+  FROM ops.job_events AS job_events
+  WHERE
+    job_events.dt BETWEEN &#x27;2026-11-28&#x27; AND &#x27;2026-11-28&#x27;
+  GROUP BY
+    job_events.job_id,
+    job_events.dt
+)
+SELECT
+  job_owners.team,
+  SUM(events_per_job.events) AS events,
+  SUM(events_per_job.runs) AS runs,
+  SUM(events_per_job.minutes) AS minutes
+FROM events_per_job
+LEFT JOIN ops.job_owners AS job_owners
+  ON job_owners.job_id = events_per_job.job_id
+  AND job_owners.dt = events_per_job.dt
+  AND job_owners.dt BETWEEN &#x27;2026-11-28&#x27; AND &#x27;2026-11-28&#x27;
+GROUP BY
+  job_owners.team;
+Built 1 Statement in order, and sent nothing: results[day] = built.run(query, execute) sends them.
+1 of 1: team_day  worked: 0 rows, in results[day][&quot;team_day&quot;]
+Sent 1 Statement in order. results[day] holds the rows of team_day, by name, as results[day][&quot;team_day&quot;].
+Run day 2026-11-28 ran.
+Run day 2026-11-29:
+Parameters, as this run uses them:
+  START_FROM = &quot;&quot;
+-- 1 of 1: team_day
+WITH events_per_job AS (
+  SELECT
+    job_events.job_id,
+    job_events.dt,
+    COUNT(*) AS events,
+    COUNT(CASE WHEN job_events.event_type IN (&#x27;start&#x27;, &#x27;restart&#x27;) THEN 1 END) AS runs,
+    COALESCE(
+      SUM(
+        CASE WHEN job_events.event_type IN (&#x27;finish&#x27;, &#x27;fail&#x27;) THEN job_events.minutes END
+      ),
+      0
+    ) AS minutes
+  FROM ops.job_events AS job_events
+  WHERE
+    job_events.dt BETWEEN &#x27;2026-11-29&#x27; AND &#x27;2026-11-29&#x27;
+  GROUP BY
+    job_events.job_id,
+    job_events.dt
+)
+SELECT
+  job_owners.team,
+  SUM(events_per_job.events) AS events,
+  SUM(events_per_job.runs) AS runs,
+  SUM(events_per_job.minutes) AS minutes
+FROM events_per_job
+LEFT JOIN ops.job_owners AS job_owners
+  ON job_owners.job_id = events_per_job.job_id
+  AND job_owners.dt = events_per_job.dt
+  AND job_owners.dt BETWEEN &#x27;2026-11-29&#x27; AND &#x27;2026-11-29&#x27;
+GROUP BY
+  job_owners.team;
+Built 1 Statement in order, and sent nothing: results[day] = built.run(query, execute) sends them.
+1 of 1: team_day  worked: 0 rows, in results[day][&quot;team_day&quot;]
+Sent 1 Statement in order. results[day] holds the rows of team_day, by name, as results[day][&quot;team_day&quot;].
+Run day 2026-11-29 ran.
+Run day 2026-11-30:
+Parameters, as this run uses them:
+  START_FROM = &quot;&quot;
+-- 1 of 1: team_day
+WITH events_per_job AS (
+  SELECT
+    job_events.job_id,
+    job_events.dt,
+    COUNT(*) AS events,
+    COUNT(CASE WHEN job_events.event_type IN (&#x27;start&#x27;, &#x27;restart&#x27;) THEN 1 END) AS runs,
+    COALESCE(
+      SUM(
+        CASE WHEN job_events.event_type IN (&#x27;finish&#x27;, &#x27;fail&#x27;) THEN job_events.minutes END
+      ),
+      0
+    ) AS minutes
+  FROM ops.job_events AS job_events
+  WHERE
+    job_events.dt BETWEEN &#x27;2026-11-30&#x27; AND &#x27;2026-11-30&#x27;
+  GROUP BY
+    job_events.job_id,
+    job_events.dt
+)
+SELECT
+  job_owners.team,
+  SUM(events_per_job.events) AS events,
+  SUM(events_per_job.runs) AS runs,
+  SUM(events_per_job.minutes) AS minutes
+FROM events_per_job
+LEFT JOIN ops.job_owners AS job_owners
+  ON job_owners.job_id = events_per_job.job_id
+  AND job_owners.dt = events_per_job.dt
+  AND job_owners.dt BETWEEN &#x27;2026-11-30&#x27; AND &#x27;2026-11-30&#x27;
+GROUP BY
+  job_owners.team;
+Built 1 Statement in order, and sent nothing: results[day] = built.run(query, execute) sends them.
+1 of 1: team_day  worked: 0 rows, in results[day][&quot;team_day&quot;]
+Sent 1 Statement in order. results[day] holds the rows of team_day, by name, as results[day][&quot;team_day&quot;].
+Run day 2026-11-30 ran.
+Run day 2026-12-01:
+Parameters, as this run uses them:
+  START_FROM = &quot;&quot;
+-- 1 of 1: team_day
+WITH events_per_job AS (
+  SELECT
+    job_events.job_id,
+    job_events.dt,
+    COUNT(*) AS events,
+    COUNT(CASE WHEN job_events.event_type IN (&#x27;start&#x27;, &#x27;restart&#x27;) THEN 1 END) AS runs,
+    COALESCE(
+      SUM(
+        CASE WHEN job_events.event_type IN (&#x27;finish&#x27;, &#x27;fail&#x27;) THEN job_events.minutes END
+      ),
+      0
+    ) AS minutes
+  FROM ops.job_events AS job_events
+  WHERE
+    job_events.dt BETWEEN &#x27;2026-12-01&#x27; AND &#x27;2026-12-01&#x27;
+  GROUP BY
+    job_events.job_id,
+    job_events.dt
+)
+SELECT
+  job_owners.team,
+  SUM(events_per_job.events) AS events,
+  SUM(events_per_job.runs) AS runs,
+  SUM(events_per_job.minutes) AS minutes
+FROM events_per_job
+LEFT JOIN ops.job_owners AS job_owners
+  ON job_owners.job_id = events_per_job.job_id
+  AND job_owners.dt = events_per_job.dt
+  AND job_owners.dt BETWEEN &#x27;2026-12-01&#x27; AND &#x27;2026-12-01&#x27;
+GROUP BY
+  job_owners.team;
+Built 1 Statement in order, and sent nothing: results[day] = built.run(query, execute) sends them.
+1 of 1: team_day  worked: 0 rows, in results[day][&quot;team_day&quot;]
+Sent 1 Statement in order. results[day] holds the rows of team_day, by name, as results[day][&quot;team_day&quot;].
+Run day 2026-12-01 ran.
+Run day 2026-12-02:
+Parameters, as this run uses them:
+  START_FROM = &quot;&quot;
+-- 1 of 1: team_day
+WITH events_per_job AS (
+  SELECT
+    job_events.job_id,
+    job_events.dt,
+    COUNT(*) AS events,
+    COUNT(CASE WHEN job_events.event_type IN (&#x27;start&#x27;, &#x27;restart&#x27;) THEN 1 END) AS runs,
+    COALESCE(
+      SUM(
+        CASE WHEN job_events.event_type IN (&#x27;finish&#x27;, &#x27;fail&#x27;) THEN job_events.minutes END
+      ),
+      0
+    ) AS minutes
+  FROM ops.job_events AS job_events
+  WHERE
+    job_events.dt BETWEEN &#x27;2026-12-02&#x27; AND &#x27;2026-12-02&#x27;
+  GROUP BY
+    job_events.job_id,
+    job_events.dt
+)
+SELECT
+  job_owners.team,
+  SUM(events_per_job.events) AS events,
+  SUM(events_per_job.runs) AS runs,
+  SUM(events_per_job.minutes) AS minutes
+FROM events_per_job
+LEFT JOIN ops.job_owners AS job_owners
+  ON job_owners.job_id = events_per_job.job_id
+  AND job_owners.dt = events_per_job.dt
+  AND job_owners.dt BETWEEN &#x27;2026-12-02&#x27; AND &#x27;2026-12-02&#x27;
+GROUP BY
+  job_owners.team;
+Built 1 Statement in order, and sent nothing: results[day] = built.run(query, execute) sends them.
+1 of 1: team_day  worked: 0 rows, in results[day][&quot;team_day&quot;]
+Sent 1 Statement in order. results[day] holds the rows of team_day, by name, as results[day][&quot;team_day&quot;].
+Run day 2026-12-02 ran.
+Run day 2026-12-03:
+Parameters, as this run uses them:
+  START_FROM = &quot;&quot;
+-- 1 of 1: team_day
+WITH events_per_job AS (
+  SELECT
+    job_events.job_id,
+    job_events.dt,
+    COUNT(*) AS events,
+    COUNT(CASE WHEN job_events.event_type IN (&#x27;start&#x27;, &#x27;restart&#x27;) THEN 1 END) AS runs,
+    COALESCE(
+      SUM(
+        CASE WHEN job_events.event_type IN (&#x27;finish&#x27;, &#x27;fail&#x27;) THEN job_events.minutes END
+      ),
+      0
+    ) AS minutes
+  FROM ops.job_events AS job_events
+  WHERE
+    job_events.dt BETWEEN &#x27;2026-12-03&#x27; AND &#x27;2026-12-03&#x27;
+  GROUP BY
+    job_events.job_id,
+    job_events.dt
+)
+SELECT
+  job_owners.team,
+  SUM(events_per_job.events) AS events,
+  SUM(events_per_job.runs) AS runs,
+  SUM(events_per_job.minutes) AS minutes
+FROM events_per_job
+LEFT JOIN ops.job_owners AS job_owners
+  ON job_owners.job_id = events_per_job.job_id
+  AND job_owners.dt = events_per_job.dt
+  AND job_owners.dt BETWEEN &#x27;2026-12-03&#x27; AND &#x27;2026-12-03&#x27;
+GROUP BY
+  job_owners.team;
+Built 1 Statement in order, and sent nothing: results[day] = built.run(query, execute) sends them.
+1 of 1: team_day  worked: 0 rows, in results[day][&quot;team_day&quot;]
+Sent 1 Statement in order. results[day] holds the rows of team_day, by name, as results[day][&quot;team_day&quot;].
+Run day 2026-12-03 ran.
+Run day 2026-12-04:
+Parameters, as this run uses them:
+  START_FROM = &quot;&quot;
+-- 1 of 1: team_day
+WITH events_per_job AS (
+  SELECT
+    job_events.job_id,
+    job_events.dt,
+    COUNT(*) AS events,
+    COUNT(CASE WHEN job_events.event_type IN (&#x27;start&#x27;, &#x27;restart&#x27;) THEN 1 END) AS runs,
+    COALESCE(
+      SUM(
+        CASE WHEN job_events.event_type IN (&#x27;finish&#x27;, &#x27;fail&#x27;) THEN job_events.minutes END
+      ),
+      0
+    ) AS minutes
+  FROM ops.job_events AS job_events
+  WHERE
+    job_events.dt BETWEEN &#x27;2026-12-04&#x27; AND &#x27;2026-12-04&#x27;
+  GROUP BY
+    job_events.job_id,
+    job_events.dt
+)
+SELECT
+  job_owners.team,
+  SUM(events_per_job.events) AS events,
+  SUM(events_per_job.runs) AS runs,
+  SUM(events_per_job.minutes) AS minutes
+FROM events_per_job
+LEFT JOIN ops.job_owners AS job_owners
+  ON job_owners.job_id = events_per_job.job_id
+  AND job_owners.dt = events_per_job.dt
+  AND job_owners.dt BETWEEN &#x27;2026-12-04&#x27; AND &#x27;2026-12-04&#x27;
+GROUP BY
+  job_owners.team;
+Built 1 Statement in order, and sent nothing: results[day] = built.run(query, execute) sends them.
+1 of 1: team_day  worked: 0 rows, in results[day][&quot;team_day&quot;]
+Sent 1 Statement in order. results[day] holds the rows of team_day, by name, as results[day][&quot;team_day&quot;].
+Run day 2026-12-04 ran.
+Run day 2026-12-05:
+Parameters, as this run uses them:
+  START_FROM = &quot;&quot;
+-- 1 of 1: team_day
+WITH events_per_job AS (
+  SELECT
+    job_events.job_id,
+    job_events.dt,
+    COUNT(*) AS events,
+    COUNT(CASE WHEN job_events.event_type IN (&#x27;start&#x27;, &#x27;restart&#x27;) THEN 1 END) AS runs,
+    COALESCE(
+      SUM(
+        CASE WHEN job_events.event_type IN (&#x27;finish&#x27;, &#x27;fail&#x27;) THEN job_events.minutes END
+      ),
+      0
+    ) AS minutes
+  FROM ops.job_events AS job_events
+  WHERE
+    job_events.dt BETWEEN &#x27;2026-12-05&#x27; AND &#x27;2026-12-05&#x27;
+  GROUP BY
+    job_events.job_id,
+    job_events.dt
+)
+SELECT
+  job_owners.team,
+  SUM(events_per_job.events) AS events,
+  SUM(events_per_job.runs) AS runs,
+  SUM(events_per_job.minutes) AS minutes
+FROM events_per_job
+LEFT JOIN ops.job_owners AS job_owners
+  ON job_owners.job_id = events_per_job.job_id
+  AND job_owners.dt = events_per_job.dt
+  AND job_owners.dt BETWEEN &#x27;2026-12-05&#x27; AND &#x27;2026-12-05&#x27;
+GROUP BY
+  job_owners.team;
+Built 1 Statement in order, and sent nothing: results[day] = built.run(query, execute) sends them.
+1 of 1: team_day  worked: 0 rows, in results[day][&quot;team_day&quot;]
+Sent 1 Statement in order. results[day] holds the rows of team_day, by name, as results[day][&quot;team_day&quot;].
+Run day 2026-12-05 ran.
+Run day 2026-12-06:
+Parameters, as this run uses them:
+  START_FROM = &quot;&quot;
+-- 1 of 1: team_day
+WITH events_per_job AS (
+  SELECT
+    job_events.job_id,
+    job_events.dt,
+    COUNT(*) AS events,
+    COUNT(CASE WHEN job_events.event_type IN (&#x27;start&#x27;, &#x27;restart&#x27;) THEN 1 END) AS runs,
+    COALESCE(
+      SUM(
+        CASE WHEN job_events.event_type IN (&#x27;finish&#x27;, &#x27;fail&#x27;) THEN job_events.minutes END
+      ),
+      0
+    ) AS minutes
+  FROM ops.job_events AS job_events
+  WHERE
+    job_events.dt BETWEEN &#x27;2026-12-06&#x27; AND &#x27;2026-12-06&#x27;
+  GROUP BY
+    job_events.job_id,
+    job_events.dt
+)
+SELECT
+  job_owners.team,
+  SUM(events_per_job.events) AS events,
+  SUM(events_per_job.runs) AS runs,
+  SUM(events_per_job.minutes) AS minutes
+FROM events_per_job
+LEFT JOIN ops.job_owners AS job_owners
+  ON job_owners.job_id = events_per_job.job_id
+  AND job_owners.dt = events_per_job.dt
+  AND job_owners.dt BETWEEN &#x27;2026-12-06&#x27; AND &#x27;2026-12-06&#x27;
+GROUP BY
+  job_owners.team;
+Built 1 Statement in order, and sent nothing: results[day] = built.run(query, execute) sends them.
+1 of 1: team_day  worked: 0 rows, in results[day][&quot;team_day&quot;]
+Sent 1 Statement in order. results[day] holds the rows of team_day, by name, as results[day][&quot;team_day&quot;].
+Run day 2026-12-06 ran.
+Run day 2026-12-07:
+Parameters, as this run uses them:
+  START_FROM = &quot;&quot;
+-- 1 of 1: team_day
+WITH events_per_job AS (
+  SELECT
+    job_events.job_id,
+    job_events.dt,
+    COUNT(*) AS events,
+    COUNT(CASE WHEN job_events.event_type IN (&#x27;start&#x27;, &#x27;restart&#x27;) THEN 1 END) AS runs,
+    COALESCE(
+      SUM(
+        CASE WHEN job_events.event_type IN (&#x27;finish&#x27;, &#x27;fail&#x27;) THEN job_events.minutes END
+      ),
+      0
+    ) AS minutes
+  FROM ops.job_events AS job_events
+  WHERE
+    job_events.dt BETWEEN &#x27;2026-12-07&#x27; AND &#x27;2026-12-07&#x27;
+  GROUP BY
+    job_events.job_id,
+    job_events.dt
+)
+SELECT
+  job_owners.team,
+  SUM(events_per_job.events) AS events,
+  SUM(events_per_job.runs) AS runs,
+  SUM(events_per_job.minutes) AS minutes
+FROM events_per_job
+LEFT JOIN ops.job_owners AS job_owners
+  ON job_owners.job_id = events_per_job.job_id
+  AND job_owners.dt = events_per_job.dt
+  AND job_owners.dt BETWEEN &#x27;2026-12-07&#x27; AND &#x27;2026-12-07&#x27;
+GROUP BY
+  job_owners.team;
+Built 1 Statement in order, and sent nothing: results[day] = built.run(query, execute) sends them.
+1 of 1: team_day  worked: 0 rows, in results[day][&quot;team_day&quot;]
+Sent 1 Statement in order. results[day] holds the rows of team_day, by name, as results[day][&quot;team_day&quot;].
+Run day 2026-12-07 ran.
+Run day 2026-12-08:
+Parameters, as this run uses them:
+  START_FROM = &quot;&quot;
+-- 1 of 1: team_day
+WITH events_per_job AS (
+  SELECT
+    job_events.job_id,
+    job_events.dt,
+    COUNT(*) AS events,
+    COUNT(CASE WHEN job_events.event_type IN (&#x27;start&#x27;, &#x27;restart&#x27;) THEN 1 END) AS runs,
+    COALESCE(
+      SUM(
+        CASE WHEN job_events.event_type IN (&#x27;finish&#x27;, &#x27;fail&#x27;) THEN job_events.minutes END
+      ),
+      0
+    ) AS minutes
+  FROM ops.job_events AS job_events
+  WHERE
+    job_events.dt BETWEEN &#x27;2026-12-08&#x27; AND &#x27;2026-12-08&#x27;
+  GROUP BY
+    job_events.job_id,
+    job_events.dt
+)
+SELECT
+  job_owners.team,
+  SUM(events_per_job.events) AS events,
+  SUM(events_per_job.runs) AS runs,
+  SUM(events_per_job.minutes) AS minutes
+FROM events_per_job
+LEFT JOIN ops.job_owners AS job_owners
+  ON job_owners.job_id = events_per_job.job_id
+  AND job_owners.dt = events_per_job.dt
+  AND job_owners.dt BETWEEN &#x27;2026-12-08&#x27; AND &#x27;2026-12-08&#x27;
+GROUP BY
+  job_owners.team;
+Built 1 Statement in order, and sent nothing: results[day] = built.run(query, execute) sends them.
+1 of 1: team_day  worked: 0 rows, in results[day][&quot;team_day&quot;]
+Sent 1 Statement in order. results[day] holds the rows of team_day, by name, as results[day][&quot;team_day&quot;].
+Run day 2026-12-08 ran.
+Run day 2026-12-09:
+Parameters, as this run uses them:
+  START_FROM = &quot;&quot;
+-- 1 of 1: team_day
+WITH events_per_job AS (
+  SELECT
+    job_events.job_id,
+    job_events.dt,
+    COUNT(*) AS events,
+    COUNT(CASE WHEN job_events.event_type IN (&#x27;start&#x27;, &#x27;restart&#x27;) THEN 1 END) AS runs,
+    COALESCE(
+      SUM(
+        CASE WHEN job_events.event_type IN (&#x27;finish&#x27;, &#x27;fail&#x27;) THEN job_events.minutes END
+      ),
+      0
+    ) AS minutes
+  FROM ops.job_events AS job_events
+  WHERE
+    job_events.dt BETWEEN &#x27;2026-12-09&#x27; AND &#x27;2026-12-09&#x27;
+  GROUP BY
+    job_events.job_id,
+    job_events.dt
+)
+SELECT
+  job_owners.team,
+  SUM(events_per_job.events) AS events,
+  SUM(events_per_job.runs) AS runs,
+  SUM(events_per_job.minutes) AS minutes
+FROM events_per_job
+LEFT JOIN ops.job_owners AS job_owners
+  ON job_owners.job_id = events_per_job.job_id
+  AND job_owners.dt = events_per_job.dt
+  AND job_owners.dt BETWEEN &#x27;2026-12-09&#x27; AND &#x27;2026-12-09&#x27;
+GROUP BY
+  job_owners.team;
+Built 1 Statement in order, and sent nothing: results[day] = built.run(query, execute) sends them.
+1 of 1: team_day  worked: 0 rows, in results[day][&quot;team_day&quot;]
+Sent 1 Statement in order. results[day] holds the rows of team_day, by name, as results[day][&quot;team_day&quot;].
+Run day 2026-12-09 ran.
+Run day 2026-12-10:
+Parameters, as this run uses them:
+  START_FROM = &quot;&quot;
+-- 1 of 1: team_day
+WITH events_per_job AS (
+  SELECT
+    job_events.job_id,
+    job_events.dt,
+    COUNT(*) AS events,
+    COUNT(CASE WHEN job_events.event_type IN (&#x27;start&#x27;, &#x27;restart&#x27;) THEN 1 END) AS runs,
+    COALESCE(
+      SUM(
+        CASE WHEN job_events.event_type IN (&#x27;finish&#x27;, &#x27;fail&#x27;) THEN job_events.minutes END
+      ),
+      0
+    ) AS minutes
+  FROM ops.job_events AS job_events
+  WHERE
+    job_events.dt BETWEEN &#x27;2026-12-10&#x27; AND &#x27;2026-12-10&#x27;
+  GROUP BY
+    job_events.job_id,
+    job_events.dt
+)
+SELECT
+  job_owners.team,
+  SUM(events_per_job.events) AS events,
+  SUM(events_per_job.runs) AS runs,
+  SUM(events_per_job.minutes) AS minutes
+FROM events_per_job
+LEFT JOIN ops.job_owners AS job_owners
+  ON job_owners.job_id = events_per_job.job_id
+  AND job_owners.dt = events_per_job.dt
+  AND job_owners.dt BETWEEN &#x27;2026-12-10&#x27; AND &#x27;2026-12-10&#x27;
+GROUP BY
+  job_owners.team;
+Built 1 Statement in order, and sent nothing: results[day] = built.run(query, execute) sends them.
+1 of 1: team_day  worked: 0 rows, in results[day][&quot;team_day&quot;]
+Sent 1 Statement in order. results[day] holds the rows of team_day, by name, as results[day][&quot;team_day&quot;].
+Run day 2026-12-10 ran.
+Run day 2026-12-11:
+Parameters, as this run uses them:
+  START_FROM = &quot;&quot;
+-- 1 of 1: team_day
+WITH events_per_job AS (
+  SELECT
+    job_events.job_id,
+    job_events.dt,
+    COUNT(*) AS events,
+    COUNT(CASE WHEN job_events.event_type IN (&#x27;start&#x27;, &#x27;restart&#x27;) THEN 1 END) AS runs,
+    COALESCE(
+      SUM(
+        CASE WHEN job_events.event_type IN (&#x27;finish&#x27;, &#x27;fail&#x27;) THEN job_events.minutes END
+      ),
+      0
+    ) AS minutes
+  FROM ops.job_events AS job_events
+  WHERE
+    job_events.dt BETWEEN &#x27;2026-12-11&#x27; AND &#x27;2026-12-11&#x27;
+  GROUP BY
+    job_events.job_id,
+    job_events.dt
+)
+SELECT
+  job_owners.team,
+  SUM(events_per_job.events) AS events,
+  SUM(events_per_job.runs) AS runs,
+  SUM(events_per_job.minutes) AS minutes
+FROM events_per_job
+LEFT JOIN ops.job_owners AS job_owners
+  ON job_owners.job_id = events_per_job.job_id
+  AND job_owners.dt = events_per_job.dt
+  AND job_owners.dt BETWEEN &#x27;2026-12-11&#x27; AND &#x27;2026-12-11&#x27;
+GROUP BY
+  job_owners.team;
+Built 1 Statement in order, and sent nothing: results[day] = built.run(query, execute) sends them.
+1 of 1: team_day  worked: 0 rows, in results[day][&quot;team_day&quot;]
+Sent 1 Statement in order. results[day] holds the rows of team_day, by name, as results[day][&quot;team_day&quot;].
+Run day 2026-12-11 ran.
+Run day 2026-12-12:
+Parameters, as this run uses them:
+  START_FROM = &quot;&quot;
+-- 1 of 1: team_day
+WITH events_per_job AS (
+  SELECT
+    job_events.job_id,
+    job_events.dt,
+    COUNT(*) AS events,
+    COUNT(CASE WHEN job_events.event_type IN (&#x27;start&#x27;, &#x27;restart&#x27;) THEN 1 END) AS runs,
+    COALESCE(
+      SUM(
+        CASE WHEN job_events.event_type IN (&#x27;finish&#x27;, &#x27;fail&#x27;) THEN job_events.minutes END
+      ),
+      0
+    ) AS minutes
+  FROM ops.job_events AS job_events
+  WHERE
+    job_events.dt BETWEEN &#x27;2026-12-12&#x27; AND &#x27;2026-12-12&#x27;
+  GROUP BY
+    job_events.job_id,
+    job_events.dt
+)
+SELECT
+  job_owners.team,
+  SUM(events_per_job.events) AS events,
+  SUM(events_per_job.runs) AS runs,
+  SUM(events_per_job.minutes) AS minutes
+FROM events_per_job
+LEFT JOIN ops.job_owners AS job_owners
+  ON job_owners.job_id = events_per_job.job_id
+  AND job_owners.dt = events_per_job.dt
+  AND job_owners.dt BETWEEN &#x27;2026-12-12&#x27; AND &#x27;2026-12-12&#x27;
+GROUP BY
+  job_owners.team;
+Built 1 Statement in order, and sent nothing: results[day] = built.run(query, execute) sends them.
+1 of 1: team_day  worked: 0 rows, in results[day][&quot;team_day&quot;]
+Sent 1 Statement in order. results[day] holds the rows of team_day, by name, as results[day][&quot;team_day&quot;].
+Run day 2026-12-12 ran.
+Run day 2026-12-13:
+Parameters, as this run uses them:
+  START_FROM = &quot;&quot;
+-- 1 of 1: team_day
+WITH events_per_job AS (
+  SELECT
+    job_events.job_id,
+    job_events.dt,
+    COUNT(*) AS events,
+    COUNT(CASE WHEN job_events.event_type IN (&#x27;start&#x27;, &#x27;restart&#x27;) THEN 1 END) AS runs,
+    COALESCE(
+      SUM(
+        CASE WHEN job_events.event_type IN (&#x27;finish&#x27;, &#x27;fail&#x27;) THEN job_events.minutes END
+      ),
+      0
+    ) AS minutes
+  FROM ops.job_events AS job_events
+  WHERE
+    job_events.dt BETWEEN &#x27;2026-12-13&#x27; AND &#x27;2026-12-13&#x27;
+  GROUP BY
+    job_events.job_id,
+    job_events.dt
+)
+SELECT
+  job_owners.team,
+  SUM(events_per_job.events) AS events,
+  SUM(events_per_job.runs) AS runs,
+  SUM(events_per_job.minutes) AS minutes
+FROM events_per_job
+LEFT JOIN ops.job_owners AS job_owners
+  ON job_owners.job_id = events_per_job.job_id
+  AND job_owners.dt = events_per_job.dt
+  AND job_owners.dt BETWEEN &#x27;2026-12-13&#x27; AND &#x27;2026-12-13&#x27;
+GROUP BY
+  job_owners.team;
+Built 1 Statement in order, and sent nothing: results[day] = built.run(query, execute) sends them.
+1 of 1: team_day  worked: 0 rows, in results[day][&quot;team_day&quot;]
+Sent 1 Statement in order. results[day] holds the rows of team_day, by name, as results[day][&quot;team_day&quot;].
+Run day 2026-12-13 ran.
+Run day 2026-12-14:
+Parameters, as this run uses them:
+  START_FROM = &quot;&quot;
+-- 1 of 1: team_day
+WITH events_per_job AS (
+  SELECT
+    job_events.job_id,
+    job_events.dt,
+    COUNT(*) AS events,
+    COUNT(CASE WHEN job_events.event_type IN (&#x27;start&#x27;, &#x27;restart&#x27;) THEN 1 END) AS runs,
+    COALESCE(
+      SUM(
+        CASE WHEN job_events.event_type IN (&#x27;finish&#x27;, &#x27;fail&#x27;) THEN job_events.minutes END
+      ),
+      0
+    ) AS minutes
+  FROM ops.job_events AS job_events
+  WHERE
+    job_events.dt BETWEEN &#x27;2026-12-14&#x27; AND &#x27;2026-12-14&#x27;
+  GROUP BY
+    job_events.job_id,
+    job_events.dt
+)
+SELECT
+  job_owners.team,
+  SUM(events_per_job.events) AS events,
+  SUM(events_per_job.runs) AS runs,
+  SUM(events_per_job.minutes) AS minutes
+FROM events_per_job
+LEFT JOIN ops.job_owners AS job_owners
+  ON job_owners.job_id = events_per_job.job_id
+  AND job_owners.dt = events_per_job.dt
+  AND job_owners.dt BETWEEN &#x27;2026-12-14&#x27; AND &#x27;2026-12-14&#x27;
+GROUP BY
+  job_owners.team;
+Built 1 Statement in order, and sent nothing: results[day] = built.run(query, execute) sends them.
+1 of 1: team_day  worked: 0 rows, in results[day][&quot;team_day&quot;]
+Sent 1 Statement in order. results[day] holds the rows of team_day, by name, as results[day][&quot;team_day&quot;].
+Run day 2026-12-14 ran.
+Run day 2026-12-15:
+Parameters, as this run uses them:
+  START_FROM = &quot;&quot;
+-- 1 of 1: team_day
+WITH events_per_job AS (
+  SELECT
+    job_events.job_id,
+    job_events.dt,
+    COUNT(*) AS events,
+    COUNT(CASE WHEN job_events.event_type IN (&#x27;start&#x27;, &#x27;restart&#x27;) THEN 1 END) AS runs,
+    COALESCE(
+      SUM(
+        CASE WHEN job_events.event_type IN (&#x27;finish&#x27;, &#x27;fail&#x27;) THEN job_events.minutes END
+      ),
+      0
+    ) AS minutes
+  FROM ops.job_events AS job_events
+  WHERE
+    job_events.dt BETWEEN &#x27;2026-12-15&#x27; AND &#x27;2026-12-15&#x27;
+  GROUP BY
+    job_events.job_id,
+    job_events.dt
+)
+SELECT
+  job_owners.team,
+  SUM(events_per_job.events) AS events,
+  SUM(events_per_job.runs) AS runs,
+  SUM(events_per_job.minutes) AS minutes
+FROM events_per_job
+LEFT JOIN ops.job_owners AS job_owners
+  ON job_owners.job_id = events_per_job.job_id
+  AND job_owners.dt = events_per_job.dt
+  AND job_owners.dt BETWEEN &#x27;2026-12-15&#x27; AND &#x27;2026-12-15&#x27;
+GROUP BY
+  job_owners.team;
+Built 1 Statement in order, and sent nothing: results[day] = built.run(query, execute) sends them.
+1 of 1: team_day  worked: 0 rows, in results[day][&quot;team_day&quot;]
+Sent 1 Statement in order. results[day] holds the rows of team_day, by name, as results[day][&quot;team_day&quot;].
+Run day 2026-12-15 ran.
+Run day 2026-12-16:
+Parameters, as this run uses them:
+  START_FROM = &quot;&quot;
+-- 1 of 1: team_day
+WITH events_per_job AS (
+  SELECT
+    job_events.job_id,
+    job_events.dt,
+    COUNT(*) AS events,
+    COUNT(CASE WHEN job_events.event_type IN (&#x27;start&#x27;, &#x27;restart&#x27;) THEN 1 END) AS runs,
+    COALESCE(
+      SUM(
+        CASE WHEN job_events.event_type IN (&#x27;finish&#x27;, &#x27;fail&#x27;) THEN job_events.minutes END
+      ),
+      0
+    ) AS minutes
+  FROM ops.job_events AS job_events
+  WHERE
+    job_events.dt BETWEEN &#x27;2026-12-16&#x27; AND &#x27;2026-12-16&#x27;
+  GROUP BY
+    job_events.job_id,
+    job_events.dt
+)
+SELECT
+  job_owners.team,
+  SUM(events_per_job.events) AS events,
+  SUM(events_per_job.runs) AS runs,
+  SUM(events_per_job.minutes) AS minutes
+FROM events_per_job
+LEFT JOIN ops.job_owners AS job_owners
+  ON job_owners.job_id = events_per_job.job_id
+  AND job_owners.dt = events_per_job.dt
+  AND job_owners.dt BETWEEN &#x27;2026-12-16&#x27; AND &#x27;2026-12-16&#x27;
+GROUP BY
+  job_owners.team;
+Built 1 Statement in order, and sent nothing: results[day] = built.run(query, execute) sends them.
+1 of 1: team_day  worked: 0 rows, in results[day][&quot;team_day&quot;]
+Sent 1 Statement in order. results[day] holds the rows of team_day, by name, as results[day][&quot;team_day&quot;].
+Run day 2026-12-16 ran.
+Run day 2026-12-17:
+Parameters, as this run uses them:
+  START_FROM = &quot;&quot;
+-- 1 of 1: team_day
+WITH events_per_job AS (
+  SELECT
+    job_events.job_id,
+    job_events.dt,
+    COUNT(*) AS events,
+    COUNT(CASE WHEN job_events.event_type IN (&#x27;start&#x27;, &#x27;restart&#x27;) THEN 1 END) AS runs,
+    COALESCE(
+      SUM(
+        CASE WHEN job_events.event_type IN (&#x27;finish&#x27;, &#x27;fail&#x27;) THEN job_events.minutes END
+      ),
+      0
+    ) AS minutes
+  FROM ops.job_events AS job_events
+  WHERE
+    job_events.dt BETWEEN &#x27;2026-12-17&#x27; AND &#x27;2026-12-17&#x27;
+  GROUP BY
+    job_events.job_id,
+    job_events.dt
+)
+SELECT
+  job_owners.team,
+  SUM(events_per_job.events) AS events,
+  SUM(events_per_job.runs) AS runs,
+  SUM(events_per_job.minutes) AS minutes
+FROM events_per_job
+LEFT JOIN ops.job_owners AS job_owners
+  ON job_owners.job_id = events_per_job.job_id
+  AND job_owners.dt = events_per_job.dt
+  AND job_owners.dt BETWEEN &#x27;2026-12-17&#x27; AND &#x27;2026-12-17&#x27;
+GROUP BY
+  job_owners.team;
+Built 1 Statement in order, and sent nothing: results[day] = built.run(query, execute) sends them.
+1 of 1: team_day  worked: 0 rows, in results[day][&quot;team_day&quot;]
+Sent 1 Statement in order. results[day] holds the rows of team_day, by name, as results[day][&quot;team_day&quot;].
+Run day 2026-12-17 ran.
+Run day 2026-12-18:
+Parameters, as this run uses them:
+  START_FROM = &quot;&quot;
+-- 1 of 1: team_day
+WITH events_per_job AS (
+  SELECT
+    job_events.job_id,
+    job_events.dt,
+    COUNT(*) AS events,
+    COUNT(CASE WHEN job_events.event_type IN (&#x27;start&#x27;, &#x27;restart&#x27;) THEN 1 END) AS runs,
+    COALESCE(
+      SUM(
+        CASE WHEN job_events.event_type IN (&#x27;finish&#x27;, &#x27;fail&#x27;) THEN job_events.minutes END
+      ),
+      0
+    ) AS minutes
+  FROM ops.job_events AS job_events
+  WHERE
+    job_events.dt BETWEEN &#x27;2026-12-18&#x27; AND &#x27;2026-12-18&#x27;
+  GROUP BY
+    job_events.job_id,
+    job_events.dt
+)
+SELECT
+  job_owners.team,
+  SUM(events_per_job.events) AS events,
+  SUM(events_per_job.runs) AS runs,
+  SUM(events_per_job.minutes) AS minutes
+FROM events_per_job
+LEFT JOIN ops.job_owners AS job_owners
+  ON job_owners.job_id = events_per_job.job_id
+  AND job_owners.dt = events_per_job.dt
+  AND job_owners.dt BETWEEN &#x27;2026-12-18&#x27; AND &#x27;2026-12-18&#x27;
+GROUP BY
+  job_owners.team;
+Built 1 Statement in order, and sent nothing: results[day] = built.run(query, execute) sends them.
+1 of 1: team_day  worked: 0 rows, in results[day][&quot;team_day&quot;]
+Sent 1 Statement in order. results[day] holds the rows of team_day, by name, as results[day][&quot;team_day&quot;].
+Run day 2026-12-18 ran.
+Run day 2026-12-19:
+Parameters, as this run uses them:
+  START_FROM = &quot;&quot;
+-- 1 of 1: team_day
+WITH events_per_job AS (
+  SELECT
+    job_events.job_id,
+    job_events.dt,
+    COUNT(*) AS events,
+    COUNT(CASE WHEN job_events.event_type IN (&#x27;start&#x27;, &#x27;restart&#x27;) THEN 1 END) AS runs,
+    COALESCE(
+      SUM(
+        CASE WHEN job_events.event_type IN (&#x27;finish&#x27;, &#x27;fail&#x27;) THEN job_events.minutes END
+      ),
+      0
+    ) AS minutes
+  FROM ops.job_events AS job_events
+  WHERE
+    job_events.dt BETWEEN &#x27;2026-12-19&#x27; AND &#x27;2026-12-19&#x27;
+  GROUP BY
+    job_events.job_id,
+    job_events.dt
+)
+SELECT
+  job_owners.team,
+  SUM(events_per_job.events) AS events,
+  SUM(events_per_job.runs) AS runs,
+  SUM(events_per_job.minutes) AS minutes
+FROM events_per_job
+LEFT JOIN ops.job_owners AS job_owners
+  ON job_owners.job_id = events_per_job.job_id
+  AND job_owners.dt = events_per_job.dt
+  AND job_owners.dt BETWEEN &#x27;2026-12-19&#x27; AND &#x27;2026-12-19&#x27;
+GROUP BY
+  job_owners.team;
+Built 1 Statement in order, and sent nothing: results[day] = built.run(query, execute) sends them.
+1 of 1: team_day  worked: 0 rows, in results[day][&quot;team_day&quot;]
+Sent 1 Statement in order. results[day] holds the rows of team_day, by name, as results[day][&quot;team_day&quot;].
+Run day 2026-12-19 ran.
+Run day 2026-12-20:
+Parameters, as this run uses them:
+  START_FROM = &quot;&quot;
+-- 1 of 1: team_day
+WITH events_per_job AS (
+  SELECT
+    job_events.job_id,
+    job_events.dt,
+    COUNT(*) AS events,
+    COUNT(CASE WHEN job_events.event_type IN (&#x27;start&#x27;, &#x27;restart&#x27;) THEN 1 END) AS runs,
+    COALESCE(
+      SUM(
+        CASE WHEN job_events.event_type IN (&#x27;finish&#x27;, &#x27;fail&#x27;) THEN job_events.minutes END
+      ),
+      0
+    ) AS minutes
+  FROM ops.job_events AS job_events
+  WHERE
+    job_events.dt BETWEEN &#x27;2026-12-20&#x27; AND &#x27;2026-12-20&#x27;
+  GROUP BY
+    job_events.job_id,
+    job_events.dt
+)
+SELECT
+  job_owners.team,
+  SUM(events_per_job.events) AS events,
+  SUM(events_per_job.runs) AS runs,
+  SUM(events_per_job.minutes) AS minutes
+FROM events_per_job
+LEFT JOIN ops.job_owners AS job_owners
+  ON job_owners.job_id = events_per_job.job_id
+  AND job_owners.dt = events_per_job.dt
+  AND job_owners.dt BETWEEN &#x27;2026-12-20&#x27; AND &#x27;2026-12-20&#x27;
+GROUP BY
+  job_owners.team;
+Built 1 Statement in order, and sent nothing: results[day] = built.run(query, execute) sends them.
+1 of 1: team_day  worked: 0 rows, in results[day][&quot;team_day&quot;]
+Sent 1 Statement in order. results[day] holds the rows of team_day, by name, as results[day][&quot;team_day&quot;].
+Run day 2026-12-20 ran.
+No Run day failed: 101 Run days ran.</pre></section>
 <section class="file"><h3 id="intermediate/scheduled_runs/daily_team/lineage/20260925-060000-daily_team.html"><code>scheduled_runs/daily_team/lineage/20260925-060000-daily_team.html</code></h3>
 <p>A Lineage page: <a href="example_projects/intermediate/scheduled_runs/daily_team/lineage/20260925-060000-daily_team.html">open it</a>, from the download's docs folder. Its Markdown twin, the .md file of the same name, holds the same text.</p></section>
 <section class="file"><h3 id="intermediate/scheduled_runs/daily_team/lineage/20260925-060000-daily_team.md"><code>scheduled_runs/daily_team/lineage/20260925-060000-daily_team.md</code></h3>
@@ -8090,7 +11446,7 @@ for day in days:
         built = project.build_run(statements, run_values={}, leave_out=[])
         results[day] = built.run(query, execute)
 log.done()  # the failed days, as days = [...], to paste into the Days cell</pre>
-<p class="label">It prints</p><pre class="out">Run day 2026-09-25:
+<p class="label">It prints</p><pre class="out">Run day 2026-12-20:
 Parameters, as this run uses them:
   START_FROM = &quot;&quot;
   WEEK = None
@@ -8204,9 +11560,9 @@ execute: WITH events_per_job AS (
 execute: INSERT OVERWRITE TABLE mart.team_days PARTITION(dt)
 3 of 4: mart.team_days      worked
 4 of 4: week_totals         failed: see below. The Statements after it weren&#x27;t sent.
-Scheduled run weekly_team, Run day 2026-09-25, failed: RuntimeError: What happened: The Example database couldn&#x27;t run this Hive: it has no table mart.team_days.
+Scheduled run weekly_team, Run day 2026-12-20, failed: RuntimeError: What happened: The Example database couldn&#x27;t run this Hive: it has no table mart.team_days.
 1 Run day of 1 failed, as run_log.csv records. To run it again, paste this line into the Days cell in place of its days = line:
-days = [&quot;2026-09-25&quot;]</pre></section>
+days = [&quot;2026-12-20&quot;]</pre></section>
 <section class="file"><h3 id="intermediate/tables/mart__budget_overruns/lineage/20260925-060000-mart__budget_overruns.html"><code>tables/mart__budget_overruns/lineage/20260925-060000-mart__budget_overruns.html</code></h3>
 <p>A Lineage page: <a href="example_projects/intermediate/tables/mart__budget_overruns/lineage/20260925-060000-mart__budget_overruns.html">open it</a>, from the download's docs folder. Its Markdown twin, the .md file of the same name, holds the same text.</p></section>
 <section class="file"><h3 id="intermediate/tables/mart__budget_overruns/lineage/20260925-060000-mart__budget_overruns.md"><code>tables/mart__budget_overruns/lineage/20260925-060000-mart__budget_overruns.md</code></h3>

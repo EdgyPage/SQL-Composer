@@ -1303,7 +1303,7 @@ def to_html(graph: Graph, parts: list[html_page.Part], title: str, about: list[s
 
 # --- A table drawn as shapes ------------------------------------------------------------------
 # Toolbox 9 (ticket 19): each Saved table's steps, drawn read-only as the builder's shapes. A
-# shape is a dict, {"id", "kind", "name", "hive"}, its kind a kind of box html_page.KINDS
+# shape is a dict, {"id", "kind", "name", "code"}, its kind a kind of box html_page.KINDS
 # draws; an arrow, {"from", "to"}, two shapes' ids. The drawing is written to
 # tables/<db>/<table>.drawing.json, the file the builder opens, and the table's lineage page,
 # from its lineage(), draws it too, each shape opening its Hive in the page's side panel.
@@ -1319,8 +1319,8 @@ _SHAPE_WORDS = {"table": "Table", "derived": "Derived table", "join": "Join",
 
 class TableDrawing(NamedTuple):
     """A Saved table's steps as the builder's shapes: the table's name; its shapes, each
-    {"id", "kind", "name", "hive"}, with "sources" too for an Unchecked statement or a Python
-    step, whose "hive" says where it is, as it has no Hive, and "write" for each of several
+    {"id", "kind", "name", "code"}, with "sources" too for an Unchecked statement or a Python
+    step, whose "code" says where it is, as it has no Hive, and "write" for each of several
     writes; and its arrows, each {"from", "to"}."""
 
     table: str
@@ -1342,7 +1342,7 @@ class _Drawing:
         """Add a shape of `kind`, named `name`, holding its own Hive and any `more` fields:
         the new shape's id."""
         shape_id = f"s{len(self.drawn.shapes)}"
-        self.drawn.shapes.append({"id": shape_id, "kind": kind, "name": name, "hive": hive,
+        self.drawn.shapes.append({"id": shape_id, "kind": kind, "name": name, "code": hive,
                                   **more})
         return shape_id
 
@@ -1495,9 +1495,9 @@ def table_drawing_part(drawing: TableDrawing) -> html_page.Part:
         if shape["kind"] == "python":
             # A Python step has no Hive: its shape holds where the step is.
             pieces.append(html_page.Piece(html_page.TEXT,
-                                          [f"Changed in Python: {shape['hive']}"]))
-        elif shape["hive"]:
-            pieces.append(html_page.Piece(html_page.HIVE, [str(shape["hive"])]))
+                                          [f"Changed in Python: {shape['code']}"]))
+        elif shape["code"]:
+            pieces.append(html_page.Piece(html_page.HIVE, [str(shape["code"])]))
         else:
             pieces.append(html_page.Piece(html_page.TEXT,
                                           [f"`{shape['name']}`: a table it reads."]))
