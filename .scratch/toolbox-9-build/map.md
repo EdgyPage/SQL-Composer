@@ -181,9 +181,17 @@ Tickets that share a file wait on each other through `Blocked by:`; a wave's tic
 - 10 added `onboarding.add_table` for sources and Saved tables (b9339ac8).
   The conversion can share its overwrite checks, archive and import refresh.
 
+- 13 converts Hive to a Saved table's Python, Hive, original and drawing (5aaa9b05).
+  Each file can be kept or replaced. A replacement export uses the Python you keep.
+- 21 opens a Formula workbook for editing or a table's drawing beside its code (ea70cbd0).
+  `start()` installs the Project's offline builder and restores it if missing.
+- 22 added the Reference sheet and Building block actions (014875d0). A Scheduled run
+  keeps Hivevar defaults and overrides and runs Python steps. Removing a Building block
+  checks its imports and keeps each copy in the archive.
+
 ## Hand-off (2026-12-21)
 
-Wave 7 has passed at both sqlglots. Wave 8 covers 13, 21 and 22. Read AGENTS.md for the
+Wave 8 has passed at both sqlglots. Wave 9 covers 14, 15 and 34. Read AGENTS.md for the
 steps. Ticket 14 owns the Script tag Decision evaluated per build, described in 09's Answer.
 The beginner reports and the tickets' Comments keep the choices left for the user.
 

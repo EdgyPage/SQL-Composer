@@ -29,3 +29,6 @@ Planning 08 Q1; the spec, `.scratch/toolbox-9-build/spec.md`.
 - Coordinator, from 13. The 8.13 shell still reads Hive through the shared conversion
   helpers. Once its callers go, finish moving the shared Hive reader under `onboarding/`
   and check the import boundary. Keep only one reader throughout the transition.
+- Coordinator, from 15. Move the shared workbook modules into onboarding/ when the
+  8.13 callers go. Keep ADR 0016's reader usable alone, including copilot/workbook_text.py.
+  The builder needs the same vocabulary. Keep the registry's one-way boundary.
