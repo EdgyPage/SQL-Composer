@@ -1,11 +1,12 @@
-"""The builder (Toolbox 9, toolbox-9-build ticket 20; planning tickets 02, 05 and 09; ADR 0019):
+"""The builder (Toolbox 9, tickets 20 and 21, planning 02, 05, 09 and 10, ADR 0019):
 one HTML page, opened from disk, where you paste a few rows of each source table as CSV and draw
 your logic as shapes joined by lines. Clicking a shape shows the rows as they stand there. The
 page saves a Formula workbook, which the Toolbox's Excel conversion turns into Hive, as it does
 any Formula workbook (ADR 0016): the Hive is the Toolbox's, never the page's.
 
 It isn't brought by `from sqlglot_composer import *`, and isn't for you to call: each Project
-holds the page as admin/builder.html.
+holds the page as admin/builder.html. The script in builder_open reads a Formula workbook
+back as editable shapes and opens a Saved table's drawing read-only beside its code.
 
 What the page offers is written when it is generated, from the conversion's own tables
 (planning 09 Q1), so it can't offer what the conversion can't convert: the steps, each with the
@@ -25,7 +26,7 @@ from __future__ import annotations
 
 from typing import NamedTuple
 
-from . import html_page, workbook_formulas, workbook_power_query
+from . import builder_open, html_page, workbook_formulas, workbook_power_query, workbook_reader
 
 # What a step writes into the workbook.
 QUERY = "query"  # an M step of a Power Query, which loads its result into a Table
@@ -61,11 +62,14 @@ class Step(NamedTuple):
     slots: dict[str, tuple[str, str]]
 
 
+# A Pick can come from a query with no renaming step around it.
+SELECT_COLUMNS = "Table.SelectColumns({source}, {columns})"
+
 # Each step the page offers, in the order its buttons show them. Each template is the M or
 # the formula the conversion reads, as file 12 (a Power Query) and file 11 (a formula) teach.
 STEPS = (
     Step("pick", "Pick and rename", QUERY,
-         "Table.RenameColumns(Table.SelectColumns({source}, {columns}), {renames})",
+         "Table.RenameColumns(" + SELECT_COLUMNS + ", {renames})",
          {"source": (ROWS_BEFORE, "The rows before"),
           "columns": (COLUMNS, "The columns to keep"),
           "renames": (RENAMES, "A new name for any of them, or leave it blank")}),
@@ -129,9 +133,8 @@ HELP = html_page.Part("builder-help", 2, "How the builder works", [
         "join, or stack. The drawing starts from one of your tables; another comes in only "
         "when a Join or Stack picks it, from below, on a dashed arrow.",
         "Click a shape to change it and to see the rows as they stand there.",
-        "Save the Formula workbook, then convert it with the Toolbox, as any Formula "
-        "workbook is converted: the Hive is the Toolbox's.",
-        "The page reaches nothing off your computer: what you paste stays in it.",
+        "Save the Formula workbook, then use the Toolbox to convert it to Hive.",
+        "You can use this page offline without a warehouse connection.",
     ]),
 ])
 
@@ -149,13 +152,16 @@ def builder_data() -> dict[str, object]:
     functions, comparisons, aggregates, join kinds and date letters, read now."""
     return {
         "steps": [step_data(step) for step in STEPS],
+        "select_columns": SELECT_COLUMNS,
         "functions": sorted(workbook_formulas.FUNCTIONS),
         "comparisons": list(workbook_formulas.COMPARISONS),
         "aggregates": list(workbook_power_query.LIST_AGGREGATES),
         "join_kinds": list(workbook_power_query.JOIN_KINDS),
         "join_kind_words": JOIN_KIND_WORDS,
         "date_letters": [excel for excel, _ in workbook_formulas.DATE_LETTERS],
+        "date_formats": sorted(workbook_reader.DATE_FORMATS),
         "plain_name": workbook_formulas.PLAIN_NAME.pattern,
+        "box_kinds": list(html_page.KINDS),
         "samples": [{"name": name, "csv": rows} for name, rows in SAMPLES],
     }
 
@@ -175,13 +181,38 @@ def builder_page() -> str:
             f"{html_page.script_json(builder_data())}</script>")
     return html_page.page("The builder", body,
                           [CSS, html_page.DRAWING_CSS, html_page.PANEL_CSS],
-                          [html_page.DRAWING_SCRIPT, html_page.PANEL_SCRIPT, SCRIPT])
+                          [html_page.DRAWING_SCRIPT, html_page.PANEL_SCRIPT,
+                           html_page.COLUMN_NUMBERS_SCRIPT, builder_open.SCRIPT, SCRIPT])
 
 
 # The controls above the drawing: the tables pasted, the shapes to add, and the save. The
 # script fills each place.
 CONTROLS = (
     '<section id="controls">'
+    '<h2>Open a file</h2>'
+    '<p><label>Choose a Formula workbook (.xlsx) to edit or a table’s drawing '
+    '(.drawing.json) to see its code. A drawing is read-only. '
+    '<input type="file" id="open-file" accept=".xlsx,.drawing.json,.json"></label></p>'
+    '<p>Save your work first. Opening a workbook replaces the rows and shapes here.</p>'
+    '<details><summary>Which workbooks can I edit?</summary>'
+    '<p>A Formula workbook uses Excel Tables for sample rows and calculations. '
+    'This page draws one set of steps starting from one Table. Put formula columns '
+    'on that Table or a query result. Other Tables can supply rows for a lookup, '
+    'a Join or a Stack.</p>'
+    '<p>Write queries on the Power Query sheet. Each can read the previous query or '
+    'the Table it fills. Reading the query skips formula columns added to that Table. '
+    'For PivotTables or built-in connections, use the Toolbox to convert the original '
+    'workbook directly.</p></details>'
+    '<details><summary>Where do I find a drawing?</summary>'
+    '<p>Look beside the Saved table’s Python file for a file ending in .drawing.json. '
+    'To make one, run this in a notebook in your Project folder. Replace '
+    'mart_dev.team_minutes with your database and table name.</p>'
+    '<pre>from pathlib import Path\nfrom sqlglot_composer import lineage\n'
+    'lineage.export_table_drawing(Path.cwd(), "mart_dev.team_minutes")</pre>'
+    '<p>For this example, choose tables/mart_dev/team_minutes.drawing.json.</p></details>'
+    '<button type="button" id="back" hidden>Back to my work</button>'
+    '<p id="opened" role="status"></p>'
+    '<div id="editor">'
     "<h2>Your tables</h2><div id=\"sources\"></div>"
     '<p><button type="button" id="add-source">Add a table</button> '
     '<label>Start from <select id="start"></select></label></p>'
@@ -190,7 +221,7 @@ CONTROLS = (
     '<input id="final-name" value="result" size="20"></label> '
     '<button type="button" id="save">Save the Formula workbook</button></p>'
     '<p id="message" role="status"></p>'
-    "</section>")
+    "</div></section>")
 
 # The page's own CSS, after the module's: each colour a token's.
 CSS = """\
@@ -201,7 +232,7 @@ CSS = """\
 .source textarea{display:block;width:340px;height:96px;font:12px ui-monospace,monospace}
 .types{font-size:12px;color:var(--muted);max-width:340px}
 #new-shape button{margin-right:6px}
-#message:empty{display:none} .problem{font-weight:600}
+#message:empty,#opened:empty{display:none} .problem{font-weight:600}
 .rows{font-size:12px;margin:6px 0 12px} .rows th small{display:block;font-weight:normal;\
 color:var(--muted)}
 .ask{display:block;margin:8px 0 2px;color:var(--muted);font-size:12px}
@@ -223,7 +254,9 @@ let BUILDER = null;
 let STEPS = {};
 // What you've pasted and drawn: the tables, the table the shapes start from, and the shapes,
 // each its kind and the answers to its step's slots.
-const state = {sources: [], start: '', shapes: [], chosen: null};
+const state = {sources: [], start: '', shapes: [], chosen: null, keys: null, preserved: []};
+// Opening a read-only drawing leaves the editable shapes in place for the return.
+let readOnlyDrawing = null;
 
 const BOX_WIDTH = 190;
 const BOX_HEIGHT = 52;
@@ -287,16 +320,19 @@ function cellValue(text) {
 
 // A table read from pasted CSV: its columns, from the first line, and its rows, each an
 // object holding each column's value.
-function tableOfCsv(text) {
+function tableOfCsv(text, original) {
   const lines = csvCells(text);
   if (!lines.length) {
     return {columns: [], rows: []};
   }
   const columns = lines[0].map(name => name.trim());
-  const rows = lines.slice(1).map(line => {
-    const row = {};
+  const rows = lines.slice(1).map((line, at) => {
+    const row = Object.create(null);
     columns.forEach((column, number) => {
-      row[column] = cellValue(line[number] || '');
+      const text = line[number] || '';
+      const value = original?.rows[at]?.[column] ?? null;
+      // A text ID such as 001 stays text when a different cell changes.
+      row[column] = text === String(value ?? '') ? value : cellValue(text);
     });
     return row;
   });
@@ -321,10 +357,17 @@ function columnType(rows, column) {
   return 'text';
 }
 
+function sourceTable(source) {
+  if (source.table && !source.edited) {
+    return source.table;
+  }
+  return tableOfCsv(source.csv, source.table);
+}
+
 // The pasted table named `name`, or null.
 function pastedTable(name) {
   const source = state.sources.find(each => each.name === name);
-  return source ? tableOfCsv(source.csv) : null;
+  return source ? sourceTable(source) : null;
 }
 
 // --- A formula, worked out on a row for the preview ------------------------------------
@@ -333,6 +376,7 @@ function pastedTable(name) {
 // operators.
 function formulaTokens(formula) {
   const pieces = [/\d+(?:\.\d+)?/, /"(?:[^"]|"")*"/, /\[@\[[^\]]+\]\]/, /\[@[^\]]+\]/,
+    /[A-Za-z_][\w.]*\[[^\[\]]+\]/,
     /[A-Za-z_][\w.]*/, /<>|<=|>=/, /[-+*\/&=<>(),^%]/].map(piece => piece.source);
   const pattern = new RegExp('\\s*(' + pieces.join('|') + ')', 'g');
   const tokens = [];
@@ -356,10 +400,23 @@ function rowColumn(token) {
 }
 
 // Each function a formula calls, by its name in capitals.
-function functionsCalled(formula) {
-  const tokens = formulaTokens(formula);
+function functionsCalled(tokens) {
   return tokens.filter((token, at) => /^[A-Za-z_]/.test(token) && tokens[at + 1] === '(')
     .map(token => token.toUpperCase());
+}
+
+// Tables in a formula include jobs[team] and a whole Table such as jobs in VLOOKUP.
+function formulaTables(tokens) {
+  const names = [];
+  tokens.forEach((token, at) => {
+    if (!/^[A-Za-z_]/.test(token) || tokens[at + 1] === '(' || /^(TRUE|FALSE)$/i.test(token)) {
+      return;
+    }
+    const name = token.split('[')[0];
+    const source = state.sources.find(each => each.name.toLowerCase() === name.toLowerCase());
+    names.push(source ? source.name : name);
+  });
+  return names;
 }
 
 // The functions the preview works out, as Excel does, each given its arguments' values.
@@ -559,9 +616,10 @@ function rowsAfterStep(shape, table) {
   }
   if (shape.kind === 'new_column') {
     const columns = table.columns.filter(column => column !== answers.name);
-    const rows = table.rows.map(row => {
+    const rows = table.rows.map((row, at) => {
       const added = Object.assign({}, row);
-      added[answers.name] = formulaValue(answers.formula, row);
+      added[answers.name] = shape.typedOver?.has(at)
+        ? shape.typedOver.get(at) : formulaValue(answers.formula, row);
       return added;
     });
     return {columns: columns.concat([answers.name]), rows: rows};
@@ -593,7 +651,7 @@ function rowsAfterStep(shape, table) {
 
 // A Pick's new names, of the columns it keeps alone, by each column's name.
 function renamesOfChosenColumns(answers) {
-  const kept = {};
+  const kept = Object.create(null);
   Object.entries(answers.renames || {}).filter(([column]) => answers.columns.includes(column))
     .forEach(([column, name]) => {
       kept[column] = name;
@@ -680,8 +738,8 @@ function joinedRow(table, brought, row, otherRow) {
 // shape, a table each; null after a shape that can't be worked out yet.
 function rowsAlong() {
   const tables = [pastedTable(state.start)];
-  state.shapes.forEach(shape => {
-    const before = tables[tables.length - 1];
+  state.shapes.forEach((shape, number) => {
+    const before = tables[inputNumber(number)];
     let after = null;
     if (before && !shapeProblems(shape, before).length) {
       after = rowsAfterStep(shape, before);
@@ -689,6 +747,17 @@ function rowsAlong() {
     tables.push(after);
   });
   return tables;
+}
+
+// A query reading another query takes that step's rows, skipping the formulas on its Table.
+// The source is at position 0 in rowsAlong. A missing query has no input.
+function inputNumber(number) {
+  const name = state.shapes[number].readsQuery;
+  if (!name) {
+    return number;
+  }
+  const source = state.shapes.findIndex(shape => shape.queryName === name);
+  return source >= 0 && source < number ? source + 1 : -1;
 }
 
 // What a shape still needs, in words, given the rows before it; none when it is complete.
@@ -709,6 +778,9 @@ function shapeProblems(shape, before) {
     problems.push('give it a name of letters, digits and _');
   }
   if (shape.kind === 'new_column') {
+    if (before.columns.includes(answers.name)) {
+      problems.push('choose a name the rows before do not have');
+    }
     problems.push(...formulaProblems(answers.formula || '', before));
   }
   if (['filter', 'group'].includes(shape.kind) && !answers.column) {
@@ -742,16 +814,19 @@ function formulaProblems(formula, before) {
   if (formula.trim() === '') {
     return ['write its formula'];
   }
-  let called = [];
   let tokens = [];
   try {
-    called = functionsCalled(formula);
     tokens = formulaTokens(formula);
   } catch (error) {
     return ['its formula ' + error.message];
   }
-  const problems = called.filter(name => !BUILDER.functions.includes(name))
+  const problems = functionsCalled(tokens).filter(name => !BUILDER.functions.includes(name))
     .map(name => name + ' isn\'t a function the conversion reads');
+  if (tokens.some((token, at) => /^[A-Z]{1,3}\d+$/i.test(token) && tokens[at + 1] !== '(')) {
+    problems.push('write each cell on this row by its column name, such as [@minutes]');
+  }
+  formulaTables(tokens).filter(name => !pastedTable(name))
+    .forEach(name => problems.push('there is no source Table called ' + name));
   tokens.map(rowColumn).filter(column => column !== null && !before.columns.includes(column))
     .forEach(column => problems.push('the rows before have no column ' + column));
   return problems;
@@ -814,6 +889,9 @@ function slotText(asked, answer, stepBefore, before, shape) {
 function shapeWritten(shape, stepBefore, before) {
   const step = STEPS[shape.kind];
   let written = step.template;
+  if (shape.kind === 'pick' && !Object.keys(renamesOfChosenColumns(shape.answers)).length) {
+    written = BUILDER.select_columns;
+  }
   step.slots.forEach(slot => {
     const filled = slotText(step.asks[slot][0], shape.answers[slot], stepBefore, before,
       shape);
@@ -836,62 +914,98 @@ function stepName(shape, used) {
 
 // A formula as the workbook's file holds it: [@x] of Table t written t[[#This Row],[x]].
 function formulaWithThisRowColumns(formula, table) {
-  return formula.replace(/\[@\[([^\]]+)\]\]|\[@([^\]\[]+)\]/g,
-    (whole, bracketed, plain) => table + '[[#This Row],[' + (bracketed || plain) + ']]');
+  return formula.replace(/"(?:[^"]|"")*"|\[@\[([^\]]+)\]\]|\[@([^\]\[]+)\]/g,
+    (whole, bracketed, plain) => whole.startsWith('"') ? whole
+      : table + '[[#This Row],[' + (bracketed || plain) + ']]');
 }
 
-// The Tables and Power Queries of the workbook the drawing saves: the table it starts from
-// and each table a join or stack reads, as pasted; a New column, a formula column of the
-// Table it follows; and each run of other steps, one Power Query, loading its result into a
-// Table of its own. The last is named `finalName`, each one before it after it.
+// Keep the name a query already has where possible. Never give two Tables the same name.
+function unusedName(base, taken) {
+  let name = base;
+  for (let n = 2; taken.has(name); n++) {
+    name = base + '_' + n;
+  }
+  return name;
+}
+
+function workbookTable(name, table) {
+  return {name, columns: table.columns.slice(), rows: table.rows,
+    formulas: Object.create(null)};
+}
+
+// The Tables the drawing needs, including those read only in formulas.
+function sourceTables() {
+  const reads = new Set([state.start]);
+  for (const shape of state.shapes) {
+    if (shape.answers.other) {
+      reads.add(shape.answers.other);
+    }
+    if (shape.kind === 'new_column') {
+      formulaTables(formulaTokens(shape.answers.formula)).forEach(name => reads.add(name));
+    }
+  }
+  return [...reads].map(name => workbookTable(name, pastedTable(name)));
+}
+
+// A New column goes on the current Table. A run of other steps makes one Power Query,
+// ending at the next formula or at the start of another query in the original workbook.
 function workbookPieces(finalName) {
   const along = rowsAlong();
-  const reads = [state.start].concat(state.shapes.map(shape => shape.answers.other)
-    .filter(Boolean));
-  const tables = [...new Set(reads)].map(name => {
-    const pasted = pastedTable(name);
-    return {name: name, columns: pasted.columns.slice(), rows: pasted.rows, formulas: {}};
-  });
+  const tables = sourceTables();
   const queries = [];
+  const taken = new Set(state.sources.map(source => source.name));
+  if (state.keys) {
+    taken.add(state.keys.name);
+  }
+  taken.add(finalName);
+  const last = state.shapes.findLastIndex(shape => shape.kind !== 'new_column');
   let current = tables[0];
   let pending = [];
-  const closeQuery = (name, rows) => {
-    const query = queryOf(current.name, pending, name, along);
-    queries.push(query);
-    current = {name: name, columns: rows.columns.slice(), rows: rows.rows, formulas: {}};
-    tables.push(current);
-    pending = [];
-  };
   state.shapes.forEach((shape, number) => {
-    if (shape.kind !== 'new_column') {
-      pending.push(number);
+    const after = along[number + 1];
+    if (shape.kind === 'new_column') {
+      current.formulas[shape.answers.name] = shape;
+      current.columns = after.columns.slice();
+      current.rows = after.rows;
       return;
     }
-    if (pending.length) {
-      closeQuery(finalName + '_' + (queries.length + 1), along[number]);
+    pending.push(number);
+    const next = state.shapes[number + 1];
+    if (next && next.kind !== 'new_column' && !next.startsQuery) {
+      return;
     }
-    current.formulas[shape.answers.name] = shape.answers.formula;
-    current.columns = along[number + 1].columns.slice();
-    current.rows = along[number + 1].rows;
+    let name = finalName;
+    if (number !== last) {
+      const wanted = shape.queryName || finalName + '_' + (queries.length + 1);
+      name = unusedName(wanted, taken);
+    }
+    taken.add(name);
+    queries.push(queryOf(current.name, pending, name, along));
+    current = workbookTable(name, after);
+    if (!shape.queryOnly || !next?.readsQuery) {
+      tables.push(current);
+    }
+    pending = [];
   });
-  if (pending.length) {
-    closeQuery(finalName, along[along.length - 1]);
-  }
-  return {tables: tables, queries: queries};
+  keepExcelSettings(tables);
+  return {tables, queries};
 }
 
-// One Power Query, named `name`: its M reading Table `from` as Source and each other table
-// its steps read by its own name, then each step on the one before. `numbers` are its
-// shapes' places in the drawing, and `along` the rows at each place.
+// A Table reference reads the loaded rows and their formulas. A query reference reads
+// the query itself, before those formulas. Both can have exactly the same name.
 function queryOf(from, numbers, name, along) {
-  const lines = ['    Source = ' + currentWorkbook(from)];
   const shapes = numbers.map(number => state.shapes[number]);
+  const lines = [];
+  let before = from;
+  if (!shapes[0].readsQuery) {
+    lines.push('    Source = ' + currentWorkbook(from));
+    before = 'Source';
+  }
   const others = [...new Set(shapes.map(shape => shape.answers.other).filter(Boolean))];
   others.forEach(other => lines.push('    ' + other + ' = ' + currentWorkbook(other)));
-  const used = new Set(['Source'].concat(others));
-  let before = 'Source';
+  const used = new Set([before].concat(others));
   shapes.forEach((shape, at) => {
-    const written = shapeWritten(shape, before, along[numbers[at]]);
+    const written = shapeWritten(shape, before, along[inputNumber(numbers[at])]);
     before = stepName(shape, used);
     lines.push('    ' + before + ' = ' + written);
   });
@@ -933,7 +1047,7 @@ function cellXml(where, value, formula) {
   if (formula) {
     return '<c r="' + where + '"><f>' + xmlText(formula) + '</f></c>';
   }
-  if (value === null || value === undefined || value === UNWORKED) {
+  if (value === null || value === undefined) {
     return '';
   }
   if (typeof value === 'number') {
@@ -961,28 +1075,46 @@ function sheetXml(cells, hasTable) {
 function tableCells(table) {
   const rows = table.rows.length ? table.rows : [{}];
   const headers = table.columns.map(column => [column, null]);
-  return [headers].concat(rows.map(row => table.columns.map(column => {
-    const formula = table.formulas[column];
-    return [row[column] === undefined ? null : row[column],
-      formula ? formulaWithThisRowColumns(formula, table.name) : null];
-  })));
+  const cells = rows.map((row, at) => table.columns.map(column => {
+    const shape = table.formulas[column];
+    if (shape?.typedOver?.has(at)) {
+      return [shape.typedOver.get(at), null];
+    }
+    return [row[column], shape ? formulaWithThisRowColumns(shape.answers.formula, table.name)
+      : null];
+  }));
+  if (table.totals) {
+    cells.push(table.columns.map(column => {
+      const total = table.totals.get(column)?.cell;
+      return [total?.value, total?.formula];
+    }));
+  }
+  return [headers, ...cells];
 }
 
 // A Table's own XML part: its name, where it is on its sheet, its `rows` under its headers,
 // and its columns.
 function tableXml(table, number, rows) {
   const where = 'A1:' + columnLetters(table.columns.length) + (rows + 1);
+  const filter = table.totals ? 'A1:' + columnLetters(table.columns.length) + rows : where;
+  const count = table.totals ? ' totalsRowCount="1"' : '';
   const columns = table.columns.map((column, at) => {
-    const formula = table.formulas[column];
+    const formula = table.formulas[column]?.answers.formula;
     const calculated = formula ? '<calculatedColumnFormula>'
       + xmlText(formulaWithThisRowColumns(formula, table.name))
       + '</calculatedColumnFormula>' : '';
+    const total = table.totals?.get(column);
+    const label = total?.label ? ' totalsRowLabel="' + xmlText(total.label) + '"' : '';
+    const operation = total?.operation ? ' totalsRowFunction="' + xmlText(total.operation)
+      + '"' : '';
+    const custom = total?.formula ? '<totalsRowFormula>' + xmlText(total.formula)
+      + '</totalsRowFormula>' : '';
     return '<tableColumn id="' + (at + 1) + '" name="' + xmlText(column) + '"'
-      + (calculated ? '>' + calculated + '</tableColumn>' : '/>');
+      + label + operation + '>' + calculated + custom + '</tableColumn>';
   });
   return XML_START + '<table xmlns="' + SHEET_NAMES + '" id="' + number + '" name="'
-    + xmlText(table.name) + '" displayName="' + xmlText(table.name) + '" ref="' + where + '">'
-    + '<autoFilter ref="' + where + '"/><tableColumns count="' + columns.length + '">'
+    + xmlText(table.name) + '" displayName="' + xmlText(table.name) + '" ref="' + where + '"'
+    + count + '><autoFilter ref="' + filter + '"/><tableColumns count="' + columns.length + '">'
     + columns.join('') + '</tableColumns><tableStyleInfo name="TableStyleMedium2" '
     + 'showFirstColumn="0" showLastColumn="0" showRowStripes="1" showColumnStripes="0"/>'
     + '</table>';
@@ -1145,13 +1277,14 @@ function showSources() {
     csv.value = source.csv;
     const types = element('div', {class: 'types'});
     const showTypes = () => {
-      const table = tableOfCsv(source.csv);
+      const table = sourceTable(source);
       types.textContent = table.columns.map(column => column + ': '
         + columnType(table.rows, column)).join(', ');
     };
     name.addEventListener('change', () => renameSource(source, name.value.trim()));
     csv.addEventListener('input', () => {
       source.csv = csv.value;
+      source.edited = true;
       showTypes();
       redraw();
     });
@@ -1205,27 +1338,47 @@ function drawingSvg(along) {
   const boxes = [{id: 'box-start', kind: 'table',
     lines: [state.start, 'the table you start from', rowCount(along[0])], x: 20, y: 20}];
   const arrows = [];
+  // Formulas added to a loaded Table sit below the query that reads its rows directly.
+  const below = new Set();
+  state.shapes.forEach((shape, number) => {
+    const input = inputNumber(number);
+    for (let at = input; at >= 0 && at < number; at++) {
+      below.add(at);
+    }
+  });
   state.shapes.forEach((shape, number) => {
     const x = 20 + (number + 1) * (BOX_WIDTH + GAP);
-    const last = number === state.shapes.length - 1;
-    const problems = along[number] ? shapeProblems(shape, along[number]) : ['the rows before'];
+    const y = below.has(number) ? 20 + BOX_HEIGHT + GAP : 20;
+    const last = number === state.shapes.length - 1
+      || (below.has(number) && !below.has(number + 1));
+    const input = inputNumber(number);
+    const before = along[input];
+    const problems = before ? shapeProblems(shape, before) : ['the rows before'];
     let counted = rowCount(along[number + 1]);
     if (problems.length) {
       counted = 'still needs: ' + problems[0];
     }
+    const label = STEPS[shape.kind].label + (shape.queryName ? ' ' + shape.queryName : '');
     boxes.push({id: 'box-' + number, kind: last ? 'output' : 'derived',
-      lines: [STEPS[shape.kind].label, shapeSummary(shape), counted], x: x, y: 20});
-    arrows.push([boxes[boxes.length - 2].id, 'box-' + number, '']);
+      lines: [label, shapeSummary(shape), counted], x, y});
+    if (input >= 0) {
+      arrows.push([input ? 'box-' + (input - 1) : 'box-start', 'box-' + number, '']);
+    }
     if (shape.answers.other) {
       boxes.push({id: 'side-' + number, kind: 'table', lines: [shape.answers.other,
         shape.kind === 'join' ? 'joined in' : 'stacked in'], x: x, y: 20 + BOX_HEIGHT + GAP});
       arrows.push(['side-' + number, 'box-' + number, 'from-below']);
     }
   });
+  return drawnBoxes(boxes, arrows);
+}
+
+// The same boxes, arrows and mouse controls for editable steps and read-only drawings.
+function drawnBoxes(boxes, arrows) {
   const byId = indexBy(boxes, box => box.id);
   const paths = arrows.map(([from, to, kind]) => arrowPath(byId[from], byId[to], kind));
-  const width = 40 + (state.shapes.length + 1) * (BOX_WIDTH + GAP) - GAP;
-  const height = 40 + 2 * BOX_HEIGHT + GAP;
+  const width = Math.max(...boxes.map(box => box.x)) + BOX_WIDTH + 20;
+  const height = Math.max(...boxes.map(box => box.y)) + BOX_HEIGHT + 20;
   const svg = '<svg viewBox="0 0 ' + width + ' ' + height + '">' + paths.join('')
     + boxes.map(boxSvg).join('') + '</svg>';
   return {svg: svg, visible: {boxes: boxes.map(box => ({id: box.id, group: box.id})),
@@ -1262,13 +1415,13 @@ function arrowPath(from, to, kind) {
   }
   const y = from.y + BOX_HEIGHT / 2;
   return '<path class="e" data-a="' + from.id + '" data-b="' + to.id + '" d="M'
-    + (from.x + BOX_WIDTH) + ',' + y + ' L' + to.x + ',' + y + '"/>';
+    + (from.x + BOX_WIDTH) + ',' + y + ' L' + to.x + ',' + (to.y + BOX_HEIGHT / 2) + '"/>';
 }
 
 // Draw the shapes again, after any change, and show the open shape's rows again.
 function redraw() {
-  const along = rowsAlong();
-  const drawn = drawingSvg(along);
+  const along = readOnlyDrawing ? [] : rowsAlong();
+  const drawn = readOnlyDrawing ? readOnlyDrawing.drawn : drawingSvg(along);
   const place = document.getElementById('drawing');
   place.innerHTML = drawn.svg;
   addMouseHandlers(place.querySelector('svg'), drawn.visible);
@@ -1282,8 +1435,20 @@ function showChosenRows(along) {
     return;
   }
   place.replaceChildren();
-  const before = along[state.chosen];
+  const before = along[inputNumber(state.chosen)];
   const table = along[state.chosen + 1];
+  const shape = state.shapes[state.chosen];
+  if (shape.readsQuery && inputNumber(state.chosen) < 0) {
+    place.append(element('p', {class: 'problem'}, 'This step needs the missing query '
+      + shape.readsQuery + '. Reopen the workbook to restore it.'));
+  } else if (shape.readsQuery) {
+    place.append(element('p', {}, 'This step reads the query ' + shape.readsQuery
+      + ' before any formulas on its Table.'));
+  }
+  if (shape.typedOver?.size) {
+    place.append(element('p', {}, 'Values typed over this formula stay in data rows '
+      + [...shape.typedOver.keys()].map(at => at + 1).join(', ') + '.'));
+  }
   const problems = before ? shapeProblems(state.shapes[state.chosen], before) : [];
   problems.forEach(problem => place.append(element('p', {class: 'problem'},
     'Still needs: ' + problem)));
@@ -1297,7 +1462,7 @@ function showChosenRows(along) {
 // What shape `number` writes into the workbook, as text: its formula, or its M step.
 function writtenInWorkbook(number) {
   const shape = state.shapes[number];
-  const before = rowsAlong()[number];
+  const before = rowsAlong()[inputNumber(number)];
   if (STEPS[shape.kind].writes === 'formula column') {
     return shapeWritten(shape, '', before);
   }
@@ -1311,8 +1476,13 @@ function showChosen(box) {
   if (!box) {
     return;
   }
+  if (readOnlyDrawing) {
+    showDrawingCode(place, readOnlyDrawing.shapes.get(box.id));
+    return;
+  }
   if (box.id === 'box-start' || box.id.startsWith('side-')) {
-    const name = box.querySelector('text').textContent;
+    const name = box.id === 'box-start' ? state.start
+      : state.shapes[Number(box.id.slice('side-'.length))].answers.other;
     const table = pastedTable(name) || {columns: [], rows: []};
     place.replaceChildren(element('h2', {}, name), ...rowsShown(table));
     return;
@@ -1322,7 +1492,8 @@ function showChosen(box) {
   const remove = element('button', {type: 'button'}, 'Take this shape out');
   remove.addEventListener('click', () => removeShape(state.chosen));
   place.replaceChildren(element('h2', {}, STEPS[shape.kind].label),
-    questions(shape, rowsAlong()[state.chosen]), remove, element('div', {id: 'chosen-rows'}));
+    questions(shape, rowsAlong()[inputNumber(state.chosen)]), remove,
+    element('div', {id: 'chosen-rows'}));
   showChosenRows(rowsAlong());
 }
 
@@ -1392,7 +1563,7 @@ function question(asked, answer, keep, columns, shape) {
   const note = element('p', {class: 'muted'}, 'The functions the conversion reads: '
     + BUILDER.functions.join(', ') + '. The date codes TEXT takes: '
     + BUILDER.date_letters.join(', ') + '. A value the preview can\'t work out shows '
-    + UNWORKED + '; it still converts, and the Hive works it out.');
+    + UNWORKED + '. Check the formula when you convert the workbook with the Toolbox.');
   return element('div', {}, field, functions, note);
 }
 
@@ -1495,7 +1666,13 @@ function saveWorkbook() {
       + 'table\'s name.');
     return;
   }
-  const workbook = zipped(workbookFiles(workbookPieces(finalName)));
+  let workbook;
+  try {
+    workbook = zipped(workbookFiles(workbookPieces(finalName)));
+  } catch (error) {
+    say(error.message);
+    return;
+  }
   const link = element('a', {download: finalName + '.xlsx'});
   link.href = URL.createObjectURL(workbook);
   document.body.append(link);
@@ -1530,6 +1707,8 @@ function startBuilder() {
     return button;
   }));
   document.getElementById('save').addEventListener('click', saveWorkbook);
+  document.getElementById('open-file').addEventListener('change', openFile);
+  document.getElementById('back').addEventListener('click', () => showFile(null, ''));
   const drawing = document.getElementById('drawing');
   redraw();
   addPanelHandlers(drawing);

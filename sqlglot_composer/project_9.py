@@ -29,7 +29,7 @@ from pathlib import Path
 
 import pandas as pd
 
-from . import _PRODUCT, TOOLBOX_VERSION, checks, project, scheduled_runs
+from . import _PRODUCT, TOOLBOX_VERSION, builder_page, checks, project, scheduled_runs
 from .core.refusals import refuse
 from .core.shared import (counted, in_words, python_literal, singular_or_plural,
                           split_table_name)
@@ -66,6 +66,7 @@ LOG = Path("admin") / "log.csv"
 LOG_COLUMNS = ["when", "kind", "table", "what"]
 # admin/workbench.ipynb, the one daily notebook (B9).
 WORKBENCH = Path("admin") / "workbench.ipynb"
+BUILDER = Path("admin") / "builder.html"
 # Collating the Run logs reads files alone and needs no warehouse connection.
 RUN_LOGS_ABOUT = """# Check the Run logs
 
@@ -284,13 +285,17 @@ def start() -> ProjectReport:
     >>> project_9.start()
     Started a Project in the folder you're working in: admin/, tables/, building_blocks/,
     scheduled_runs/ and warehouse.py.
-    Next: in admin/workbench.ipynb, fill in connect(...) with your connection.
+    Open admin/builder.html in your browser without a warehouse connection.
+    To use the warehouse, fill in connect(...) in admin/workbench.ipynb.
 
-    admin/ gets databases.py, the Dev and Prod Database settings to fill in; the version file,
-    project_version.txt; removed/, lineage/ and templates/, the Templates you may edit, for a
-    Saved table's file and a Scheduled run; log.csv, the Project's log, whose first line is
-    this start. Open workbench.ipynb to see a table's Hive, rows and lineage. Open
-    run_logs.ipynb to see how each Scheduled run went.
+    In admin/, fill in the Dev and Prod Database settings in databases.py. Open
+    workbench.ipynb to see a table's Hive, rows and lineage. Open run_logs.ipynb to see
+    how each Scheduled run went. Open builder.html to draw the steps of a Formula workbook
+    or see a table's drawing beside its code.
+
+    admin/ also gets project_version.txt, removed/, lineage/ and templates/ with the
+    Templates you can edit for a Saved table and a Scheduled run. The Project records
+    this start in the first line of its log, log.csv, after the column names.
 
     Run again in a Project's own folder, it adds only what the Project lacks and writes over
     nothing. It refuses a folder that isn't a Project but holds any of these already, and a
@@ -332,7 +337,8 @@ def start() -> ProjectReport:
     return ProjectReport([
         "Started a Project in the folder you're working in: admin/, tables/, building_blocks/,",
         f"scheduled_runs/ and {WAREHOUSE}.",
-        "Next: in admin/workbench.ipynb, fill in connect(...) with your connection.",
+        "Open admin/builder.html in your browser without a warehouse connection.",
+        "To use the warehouse, fill in connect(...) in admin/workbench.ipynb.",
     ])
 
 
@@ -362,6 +368,9 @@ def _add_what_start_makes(root: Path) -> list[str]:
         if not (root / relative).exists():
             (root / relative).write_text(text, encoding="utf-8")
             added.append(relative)
+    if not (root / BUILDER).exists():
+        (root / BUILDER).write_text(builder_page.builder_page(), encoding="utf-8")
+        added.append(BUILDER.as_posix())
     _, code = project.ADMIN_NOTEBOOKS["run_logs"]
     run_logs = [("markdown", RUN_LOGS_ABOUT), ("code", RUN_LOGS_SETUP)]
     run_logs += [("code", cell) for cell in code]

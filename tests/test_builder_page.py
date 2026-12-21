@@ -1,4 +1,4 @@
-"""The builder page (Toolbox 9, the build's ticket 20; planning 02, 05 and 09; ADR 0019).
+"""The builder page (Toolbox 9, tickets 20 and 21, planning 02, 05, 09 and 10, ADR 0019).
 
 One generated HTML page, opened from disk, where the user pastes rows as CSV and draws their
 logic as shapes; it saves a Formula workbook the Toolbox's Excel conversion turns into Hive, so
@@ -7,7 +7,8 @@ the Hive is the Toolbox's, never the page's. `sqlglot_composer/builder_page.py`'
 when the page is generated from the conversion's own tables, so the page can't offer what the
 conversion can't convert (planning 09 Q1).
 
-The page's script doesn't run here: the page is read as generated. Its step list, a JSON
+The page is read as generated here. tests/builder_browser.py runs the page's script on the
+shipped Formula workbooks and checks each final's Hive after an edit. The step list, a JSON
 <script id="builder">, gives each step the template the page fills to write it into the
 workbook: an M step of a Power Query, or a formula column's formula. Each test fills a step's
 template as the page does, saves the workbook and converts it (planning 09 Q2's first test).
@@ -19,8 +20,11 @@ from __future__ import annotations
 import html
 import json
 import re
+from html.parser import HTMLParser
+from io import BytesIO
 from pathlib import Path
 from types import ModuleType
+from zipfile import ZIP_DEFLATED, ZipFile
 
 import pytest
 from conftest import toolbox_module
@@ -188,6 +192,49 @@ def test_the_formula_field_takes_the_conversions_date_letters(page: str) -> None
     assert embedded(page)["date_letters"] == [excel for excel, _ in formulas.DATE_LETTERS]
 
 
+# --- Files the page offers to open from disk (planning 09 Q4 and 10 Q1) ----------------------
+
+
+class FileChoices(HTMLParser):
+    """The file types a user can choose in the page's file pickers."""
+
+    def __init__(self, page: str) -> None:
+        super().__init__()
+        self.accepted: set[str] = set()
+        self.feed(page)
+        self.close()
+
+    def handle_starttag(self, tag: str, attrs: list[tuple[str, str | None]]) -> None:
+        attributes = dict(attrs)
+        if tag == "input" and attributes.get("type") == "file" and "disabled" not in attributes:
+            choices = attributes.get("accept") or ""
+            self.accepted.update(choice.strip().lower() for choice in choices.split(",")
+                                 if choice.strip())
+
+
+def test_the_page_offers_to_open_a_formula_workbook(page: str) -> None:
+    assert ".xlsx" in FileChoices(page).accepted
+
+
+def test_a_pick_without_a_rename_uses_the_copilot_examples_step(page: str) -> None:
+    workbook = read_workbook(ROOT / "copilot/examples/03_power_query.xlsx")
+    queries = {query.name: query.m for query in workbook.queries}
+    select_columns = str(embedded(page)["select_columns"])
+    assert select_columns in steps_of(page)["pick"]["template"]
+    values = {"source": "Ok", "columns": '{"run_id", "job_id", "duration_mins"}'}
+    assert filled(select_columns, list(values), values) in queries["ok_runs"]
+
+
+def test_the_page_includes_a_reader_for_excels_compressed_sheets(page: str) -> None:
+    # The page saves uncompressed parts. A workbook from Excel needs raw Deflate too.
+    example = saved(workbook_of("new_column", steps_of(page)["new_column"]))
+    with ZipFile(BytesIO(example)) as workbook:
+        assert workbook.getinfo("xl/worksheets/sheet1.xml").compress_type == ZIP_DEFLATED
+    script = page.split("<script>", 1)[1].rsplit("</script>", 1)[0]
+    assert "DecompressionStream" in script
+    assert "deflate-raw" in script
+
+
 # --- One page, offline from disk, drawn as the lineage pages are -----------------------------
 
 
@@ -195,7 +242,7 @@ def test_it_is_one_page_drawn_by_the_lineage_pages_module(page: str) -> None:
     module = toolbox_module("html_page")
     assert page.startswith('<!doctype html>\n<html><head><meta charset="utf-8">')
     for piece in (module.BASE_CSS, module.DRAWING_CSS, module.PANEL_CSS,
-                  module.DRAWING_SCRIPT, module.PANEL_SCRIPT):
+                  module.DRAWING_SCRIPT, module.PANEL_SCRIPT, module.COLUMN_NUMBERS_SCRIPT):
         assert piece in page
     assert STYLE_ATTRIBUTE.findall(page) == []
 

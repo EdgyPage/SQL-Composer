@@ -68,9 +68,10 @@ SCHEDULE_FILES = ("__init__.py", "logs.py", "template.py")
 SUBFOLDERS = {CORE: CORE_FILES, LINEAGE: LINEAGE_FILES, ONBOARDING: ONBOARDING_FILES,
               SCHEDULE: SCHEDULE_FILES}
 # The .py files at the folder's top. tables_9.py and project_9.py, a table's file and a Project
-# in 9 (toolbox-9-build 04, 06; ADR 0018), and builder_page.py, the builder (20; ADR 0019),
+# in 9 (toolbox-9-build 04, 06; ADR 0018), and the builder (20 and 21; ADR 0019),
 # import what every shell file may; 28 renames the working names.
-PYTHON_FILES = ("__init__.py", "admin.py", "builder_page.py", "checks.py", "comparisons.py",
+PYTHON_FILES = ("__init__.py", "admin.py", "builder_open.py", "builder_page.py",
+                "checks.py", "comparisons.py",
                 "converting.py",
                 "decisions.py", "hive_executor.py", "html_page.py", "notebooks.py",
                 "pivot_filters.py", "project.py", "project_files.py",
