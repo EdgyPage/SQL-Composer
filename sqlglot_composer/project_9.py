@@ -41,7 +41,7 @@ from .project import (DATABASES, DATABASES_TEXT, WAREHOUSE, WAREHOUSE_TEXT, Proj
 from .project_files import BUILDING_BLOCK, SCHEDULED_RUN
 from .project_templates import TEMPLATES_9, WORKBENCH_CELLS
 from .schedule import logs
-from . import tables_9, upgrades
+from . import column_changes, tables_9, upgrades
 from .workflows import read_database_settings
 
 # The folder each Database's tables are in, one folder per Database below it.
@@ -301,9 +301,45 @@ class Project:
         form as `dev`'s."""
         return read_database_settings(self.root)["PROD"]
 
+    def change_column(self, column: str, column_type: str | None = None, *,
+                      from_table: str, to: str | list[str], remove: bool = False,
+                      leave_out: list[str] | None = None) -> column_changes.ColumnChange:
+        """Preview a column change from the first table through the final tables.
+
+        The change includes from_table, each final table in to= and the tables on
+        the paths between them. Give to= a list for several final tables. You can
+        skip a middle table with leave_out=["mart.other"] only if a path to each
+        final table remains. Give the new column's type or use remove=True to take
+        a column out.
+
+        Suppose the warehouse added status to ops.job_runs. Leave its local file
+        alone. The Project will update that Table reference for you. It changes
+        the Saved tables in the warehouse and leaves the source there as it is.
+
+        The first cell shows the proposed file edits and each ALTER, the command
+        that changes a table's columns in the warehouse. It changes nothing.
+
+            change = project.change_column("status", "string", from_table="ops.job_runs",
+                                           to="mart.all_runs")
+
+        In the second cell, apply the edits and rewrite rows for the dates you choose.
+
+            change.run(query, execute, days=days_between("2026-09-23", "2026-09-24"))
+
+        If the second cell adds a Decision line, it pauses before sending any ALTER.
+        Open the file it names. Edit the SELECT in both preview() and write(). For
+        example, to count runs separately for each status, add the input's status to
+        SELECT and GROUP_BY in both functions. Set the Decision to True to confirm
+        both give the rows you want. Save the file and repeat the two cells shown
+        by project.check(), even in a new session.
+        """
+        return column_changes.preview_change(self.root, column, column_type, from_table, to,
+                                             remove, leave_out)
+
     def check(self, query: Callable[[str], pd.DataFrame] | None = None) -> Verdict:
         """What waits on you in the Project, a line for each, naming its file and what settles
-        it: first a Decision line still open, then a `.hql` older than its table's `.py`, a
+        it. An unfinished column change comes first, then a Decision line still open,
+        a `.hql` older than its table's `.py`, a
         table file that doesn't import, with its error, and a pasted Toolbox folder that isn't
         as its download has it.
 
@@ -314,6 +350,10 @@ class Project:
         a SavedTable, and compares its columns with the warehouse's, as check_table_reference
         does. It changes no file, and refuses nothing: a file that doesn't import is one of the
         lines, and the other tables are still checked.
+
+        For a new source column, the suggested change is optional. To carry it to
+        Saved tables, leave the local file alone and use the two cells. The Project
+        adds the column to the Table reference for you.
         """
         decision_lines: list[str] = []
         hql_lines: list[str] = []
@@ -332,19 +372,34 @@ class Project:
                                     f"{type(error).__name__}: {one_line_message(error)}. Fix "
                                     "the file, then check again.")
         # What is left half done comes first.
-        lines = (decision_lines + hql_lines + import_lines
+        lines = (column_changes.pending_lines(self.root) + decision_lines + hql_lines
+                 + import_lines
                  + _pasted_toolbox_lines(self.root / _TOOLBOX_FOLDER))
         ok = not lines
         if query is not None:
             for table in tables:
                 if isinstance(table, tables_9.SavedTable):
                     continue
-                verdict = check_table_reference(table, query=query)
+                verdict = self._source_check(table, query)
                 ok = ok and verdict.ok
                 lines += verdict.lines
         if ok:
             lines.append(f"Nothing to do: {counted(len(tables), 'table')} checked.")
         return Verdict(ok, lines)
+
+    def _source_check(self, table: Table, query: Callable[[str], pd.DataFrame]) -> Verdict:
+        """Keep the DESCRIBE answer for the suggested change, without sending it twice."""
+        answers = []
+
+        def describe(hive: str) -> pd.DataFrame:
+            answer = query(hive)
+            answers.append(answer)
+            return answer
+
+        verdict = check_table_reference(table, query=describe)
+        if answers and isinstance(answers[0], pd.DataFrame):
+            verdict.lines += column_changes.source_suggestions(self.root, table, answers[0])
+        return verdict
 
     def _table_files(self) -> list[Path]:
         """Each table's file, `tables/<db>/<table>.py`, by its Database's folder and then its
@@ -367,7 +422,7 @@ class Project:
                    error=ValueError)
         path = self.root / relative
         data = path.read_bytes()
-        value_node = _decision_value(ast.parse(data), name)
+        value_node = decision_value(ast.parse(data), name)
         if value_node is None:
             refuse(what=f"{relative} has no Decision line {name}.",
                    why=f"A Project action rewrites a Decision line, such as {name} = ..., "
@@ -572,7 +627,7 @@ def _decision_lines(tree: ast.Module) -> list[tuple[str, ast.stmt, ast.expr]]:
     return found
 
 
-def _decision_value(tree: ast.Module, name: str) -> ast.expr | None:
+def decision_value(tree: ast.Module, name: str) -> ast.expr | None:
     """The value of the module's own `name = ...` line, or `name: type = ...`, or None when it
     has none."""
     for found, _, value in _decision_lines(tree):

@@ -295,10 +295,15 @@ class SavedTable(Table):
         your execute in order. Send "dynamic_partitions" once before a write that fills
         Partitions from its rows. Run any Python step yourself to save its rows."""
         writes = self._writes("write(execute)")
-        execute = project_9.logged_sends(self._logic.file_path(), self._name, execute)
         settings = self._logic.session_settings
+        self._send_writes(writes, settings() if settings is not None else None, execute)
+
+    def _send_writes(self, writes: list[Statement | UncheckedStatement | PythonStep],
+                     settings: SessionSettings | None, execute: Callable[[str], None]) -> None:
+        """Send exactly the writes built and checked for this table and Run day."""
+        execute = project_9.logged_sends(self._logic.file_path(), self._name, execute)
         if settings is not None:
-            run_execute(settings(), execute)
+            run_execute(settings, execute)
         if any(kinds.kind(each) == kinds.WRITE and settings_needed(each) for each in writes):
             run_execute(hive_settings("dynamic_partitions"), execute)
         for each in writes:
@@ -447,7 +452,7 @@ class SavedTable(Table):
             steps = _column_steps(self, adds, changed, call)
             if add_partitions is not None:
                 steps.append(admin.add_partitions(self, where=add_partitions))
-            written = _file_with_columns_changed(text, self, adds, changed, shown)
+            written = file_with_columns_changed(text, self, adds, changed, shown)
         edits = _column_edits(self, shown, adds, changed)
         print("\n".join([f"{call} will:", *edits,
                          f"- send {counted(len(steps), 'statement')} through your execute:"]))
@@ -767,6 +772,29 @@ def _add_columns_step(t: Table, added: dict[str, str], call: str) -> Statement:
     return admin._admin_statement(call, about, table_node(t._name), hive)
 
 
+def column_alter(t: Table, column: str, column_type: str | None) -> Statement:
+    """The ALTER for one change_column, before or after the table file has changed."""
+    call = f"project.change_column({python_literal(column)}, ...)"
+    if column_type is not None:
+        before = copy.copy(t)
+        before._columns = dict(t._columns)
+        before._columns.pop(column, None)
+        return _add_columns_step(before, {column: column_type}, call)
+    remaining = [name for name in t._columns if name not in [column, *t._partitioned_by]]
+    if not remaining or any(not t._columns[name] for name in remaining):
+        refuse(what=f"{call} needs the other columns of {t._name}.",
+               why="REPLACE COLUMNS lists every data column the table keeps, with its type.",
+               fix="Keep at least one data column and give each its Hive type.",
+               error=ValueError)
+    definitions = [hive_text(column_definition(t, name, call)) for name in remaining]
+    hive = (f"ALTER TABLE {admin._hive_table_name(t)} REPLACE COLUMNS "
+            f"{admin._bracketed_lines(definitions)}")
+    if t._partitioned_by:
+        hive += " CASCADE"
+    return admin._admin_statement(call, [f"Remove {column} from {t._name}."],
+                                  table_node(t._name), hive)
+
+
 def _with_columns(t: Table, columns: dict[str, str]) -> Table:
     """A copy of `t` with `columns` among its columns, so column_definition can write a
     column's Hive before the table has it; `t` itself stays as it was."""
@@ -822,12 +850,12 @@ def _change_report(t: Table, shown: str, sent: int, edits: list[str], drop_table
     return lines
 
 
-def _file_with_columns_changed(text: str, t: Table, added: dict[str, str],
-                               changed: dict[str, tuple[str, str]], shown: str) -> str:
+def file_with_columns_changed(text: str, t: Table, added: dict[str, str],
+                              changed: dict[str, tuple[str, str]], shown: str) -> str:
     """The table file's text with `added` written into its columns= before the partition
     columns, and each column of `changed` written with its new name and type there and in the
     SavedTable(...) call's lists, such as key=; nothing else of it edited."""
-    call, columns = _saved_table_columns(text, t, shown)
+    call, columns = table_columns_call(text, t, shown)
     data = text.encode("utf-8")
     starts = [0]
     for line in data.splitlines(keepends=True):
@@ -856,25 +884,25 @@ def _file_with_columns_changed(text: str, t: Table, added: dict[str, str],
     return data.decode("utf-8")
 
 
-def _saved_table_columns(text: str, t: Table, shown: str) -> tuple[ast.Call, ast.Dict]:
-    """The SavedTable(...) call in the table's file that makes `t`, and its columns= written
+def table_columns_call(text: str, t: Table, shown: str) -> tuple[ast.Call, ast.Dict]:
+    """The Table or SavedTable call in the table's file that makes `t`, and its columns= written
     out as a dict; refused when the file has none such."""
+    constructor = "SavedTable" if isinstance(t, SavedTable) else "Table"
     for node in ast.walk(ast.parse(text)):
-        is_saved_table = (isinstance(node, ast.Call) and isinstance(node.func, ast.Name)
-                          and node.func.id == "SavedTable" and node.args
-                          and isinstance(node.args[0], ast.Constant)
-                          and node.args[0].value == t._name)
-        if not is_saved_table:
+        matches = (isinstance(node, ast.Call) and isinstance(node.func, ast.Name)
+                   and node.func.id == constructor and bool(node.args)
+                   and isinstance(node.args[0], ast.Constant)
+                   and node.args[0].value == t._name)
+        if not matches:
             continue
         for keyword in node.keywords:
             if keyword.arg == "columns" and isinstance(keyword.value, ast.Dict):
                 return node, keyword.value
-    refuse(what=f"{shown} has no SavedTable({python_literal(t._name)}, columns={{...}}) with "
-           "its columns written out.",
-           why="change() writes the new columns into the columns= of the table's file, so it "
-           "needs them written there as a dict.",
-           fix=f'Write the columns in {shown} as columns={{"job_id": "bigint", ...}}, then '
-           "change it again.",
+    refuse(what=f"{shown} has no {constructor}({python_literal(t._name)}, columns={{...}}) "
+           "with its columns written out.",
+           why="To edit a column, the Toolbox needs the columns and their types written "
+           "in the table's own file.",
+           fix=f'Write them in {shown} as columns={{"job_id": "bigint", ...}}, then try again.',
            error=ValueError)
 
 
