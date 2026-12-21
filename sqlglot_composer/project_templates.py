@@ -749,3 +749,125 @@ table.export()'''),
     ("code", '''# Rebuild the Reference sheet from the files in tables/.
 # project.refresh_reference_sheet()'''),
 ]
+
+# Each action in admin/onboarding.ipynb runs alone, even in a fresh kernel.
+_ONBOARDING_SETUP = '''import pathlib
+import sys
+
+sys.path.insert(0, str(pathlib.Path.cwd().parent))  # the Project folder above admin/
+from sqlglot_composer import onboarding'''
+_ONBOARDING_CONNECTION = f'''from warehouse import connect, query
+
+{CONNECT_PLACEHOLDER}'''
+
+ONBOARDING_CELLS = [
+    ("markdown", """# Add or compare a table
+
+**Choose one action and run just its cell.** Replace the example names with yours.
+These cells write files in your Project and leave the warehouse unchanged.
+
+- To add a source table, convert Hive or compare a table, set up the connection
+  **in that cell**. Replace `# connect(your_connection)` with your connection code.
+  For example, write `from team_connection import conn` and then `connect(conn)`
+  on the next line.
+- You can make a Saved table's Python file or convert a workbook offline.
+- Before converting Hive or a workbook, fill in `DEV` in `admin/databases.py`.
+  Set `database` to the Dev Database where you build tables (here `mart_dev`).
+  Set `location_root` to the folder where the warehouse stores their data
+  (for example, `/data/your_team/dev`). Leave `PROD` unchanged.
+- When adding a table or converting Hive or a workbook, start with `OVERWRITE = {}`.
+  If an output file exists, the cell stops. Replace that line with the printed choices.
+  **Each `"overwrite"` moves the old file to `admin/removed/` and writes a new one.**
+  Change it to `"keep"` for each file to leave alone, then run the cell again.
+  Reset `OVERWRITE` to `{}` afterwards.
+- When comparing a table, the cell updates its report without asking for `OVERWRITE`."""),
+    ("markdown", """## Add a table
+
+If you read from an existing source table, connect in this cell and give its
+Database and name. Run the cell and check the columns it read from the warehouse
+in `tables/ops/job_events.py`.
+
+If you want to define the rows of a Saved table yourself, leave the `#` before
+`connect`. Replace the last line with
+`onboarding.add_table("mart_dev.totals", overwrite=OVERWRITE)`.
+Run the cell to make the Python file from a Template. Fill in every `<...>` in
+`tables/mart_dev/totals.py`. The warehouse table still needs to be created."""),
+    ("code", f'''{_ONBOARDING_SETUP}
+{_ONBOARDING_CONNECTION}
+
+OVERWRITE = {{}}
+onboarding.add_table("ops.job_events", query, overwrite=OVERWRITE)'''),
+    ("markdown", """## Convert Hive
+
+Replace `slow` with your Saved table's name and the text between the triple
+quotes in `hive` with your SQL. Keep `query=query`. It passes the Python function
+that reads source columns from the warehouse when their files are missing.
+
+Run the cell. Open `tables/mart_dev/slow.py` for the Python code and `slow.hql`
+beside it for the Hive it generates."""),
+    ("code", f'''{_ONBOARDING_SETUP}
+{_ONBOARDING_CONNECTION}
+
+OVERWRITE = {{}}
+hive = """SELECT job_id, minutes FROM ops.job_events WHERE minutes > 30"""
+onboarding.convert("slow", hive, query=query, overwrite=OVERWRITE)'''),
+    ("markdown", """## Convert a Formula workbook
+
+A Formula workbook holds sample rows in Excel Tables. Table formulas, Power Query
+steps or PivotTables describe how to calculate the results.
+
+[Open the builder](builder.html) to draw your calculations, or use a workbook from
+Copilot. Save the Excel file beside this notebook in `admin/`. Give its file name
+and the Database its sample rows came from. This cell works without a connection.
+Check the column types it gets from the samples and each result's `.py` and `.hql`
+in `tables/mart_dev/`."""),
+    ("code", f'''{_ONBOARDING_SETUP}
+
+OVERWRITE = {{}}
+onboarding.convert_workbook("drawing.xlsx", database="ops", overwrite=OVERWRITE)'''),
+    ("markdown", """## Compare a converted table
+
+**Comparison reads the rows stored in your Dev Database.** Conversion only writes files.
+If the Dev table already holds the rows you want to check, skip to **Run the comparison**.
+
+### Review the table before writing rows
+
+1. Open [the workbench](workbench.ipynb). Fill in `connect(...)` in the first code
+   cell and run it.
+2. Run `print(project.check())` in a new cell. Answer the open Decisions it lists
+   for `slow.py` by filling in the settings in capital letters there. After edits,
+   restart the kernel and run the first cell again.
+3. Set `table = project.table("mart_dev.slow")` in the table cell and run it.
+4. Run `table.hive()` to review the Hive that would create the table and write
+   its rows. This only displays the Hive.
+5. Run `table.preview(query)` to check the rows without saving them.
+
+- If your Dev table doesn't exist yet, stop after the preview. These notebooks
+  have no action to create it in the warehouse.
+- If the Dev table exists, write only if you intend to add or replace rows as
+  shown in the Hive you reviewed. **The example write replaces every row in
+  `mart_dev.slow`.** To write, run `from warehouse import execute` and then
+  `table.write(execute)` in a new workbench cell.
+
+### Run the comparison
+
+Once the rows are there, return to this notebook. If you edited the table's Python
+file, restart this notebook's kernel. Keep `slow.original.hql` unchanged so the
+comparison can read the original Hive.
+
+Connect in the cell below, name your table and run it.
+Check the row counts and any differences in `tables/mart_dev/slow.compare.md`."""),
+    ("code", f'''{_ONBOARDING_SETUP}
+from sqlglot_composer import project_9
+{_ONBOARDING_CONNECTION}
+
+project = project_9.Project("..")
+table = project.table("mart_dev.slow")
+onboarding.compare(table, query=query)'''),
+    ("markdown", """## Check your new files
+
+- Check the paths printed by the cell. Open each new `.py` file and answer the
+  Decision lines, the settings in capital letters that the output asks you to fill in.
+- To review a Saved table's Hive and preview its rows, open [the workbench](workbench.ipynb)
+  and name your table there."""),
+]

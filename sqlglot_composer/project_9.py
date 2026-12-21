@@ -39,7 +39,7 @@ from .notebooks import cell_as_written, write_notebook
 from .project import (DATABASES, DATABASES_TEXT, WAREHOUSE, WAREHOUSE_TEXT, ProjectReport,
                       one_line_message, table_name_from_file)
 from .project_files import BUILDING_BLOCK, SCHEDULED_RUN
-from .project_templates import TEMPLATES_9, WORKBENCH_CELLS
+from .project_templates import ONBOARDING_CELLS, TEMPLATES_9, WORKBENCH_CELLS
 from .schedule import logs
 from . import column_changes, tables_9, upgrades
 from .workflows import read_database_settings
@@ -72,6 +72,7 @@ LOG = Path("admin") / "log.csv"
 LOG_COLUMNS = ["when", "kind", "table", "what"]
 # admin/workbench.ipynb, the one daily notebook (B9).
 WORKBENCH = Path("admin") / "workbench.ipynb"
+ONBOARDING = Path("admin") / "onboarding.ipynb"
 BUILDER = Path("admin") / "builder.html"
 # Collating the Run logs reads files alone and needs no warehouse connection.
 RUN_LOGS_ABOUT = """# Check the Run logs
@@ -450,11 +451,17 @@ def start() -> ProjectReport:
     >>> project_9.start()
     Started a Project in the folder you're working in: admin/, tables/, building_blocks/,
     scheduled_runs/ and warehouse.py.
+    Open admin/onboarding.ipynb to add a source table. In the add_table cell,
+    fill in connect(...) and the table name, then run that cell.
     Open admin/builder.html in your browser without a warehouse connection.
-    To use the warehouse, fill in connect(...) in admin/workbench.ipynb.
+    To preview rows, fill in connect(...) in admin/workbench.ipynb.
 
-    In admin/, fill in the Dev and Prod Database settings in databases.py. Open
-    workbench.ipynb to see a table's Hive, rows and lineage. Open run_logs.ipynb to see
+    In admin/onboarding.ipynb, choose one cell to add a table, convert Hive or a
+    Formula workbook, or compare a converted table. Before converting, fill in DEV
+    in admin/databases.py. You can leave PROD unchanged.
+
+    In admin/, open workbench.ipynb to see a table's Hive, rows and lineage. Each
+    notebook needs its own connection to read the warehouse. Open run_logs.ipynb to see
     how each Scheduled run went. Open builder.html to draw the steps of a Formula workbook
     or see a table's drawing beside its code.
 
@@ -502,8 +509,10 @@ def start() -> ProjectReport:
     return ProjectReport([
         "Started a Project in the folder you're working in: admin/, tables/, building_blocks/,",
         f"scheduled_runs/ and {WAREHOUSE}.",
+        "Open admin/onboarding.ipynb to add a source table. In the add_table cell,",
+        "fill in connect(...) and the table name, then run that cell.",
         "Open admin/builder.html in your browser without a warehouse connection.",
-        "To use the warehouse, fill in connect(...) in admin/workbench.ipynb.",
+        "To preview rows, fill in connect(...) in admin/workbench.ipynb.",
     ])
 
 
@@ -539,7 +548,8 @@ def _add_what_start_makes(root: Path) -> list[str]:
     _, code = project.ADMIN_NOTEBOOKS["run_logs"]
     run_logs = [("markdown", RUN_LOGS_ABOUT), ("code", RUN_LOGS_SETUP)]
     run_logs += [("code", cell) for cell in code]
-    notebooks = {WORKBENCH: WORKBENCH_CELLS, Path("admin/run_logs.ipynb"): run_logs}
+    notebooks = {WORKBENCH: WORKBENCH_CELLS, ONBOARDING: ONBOARDING_CELLS,
+                 Path("admin/run_logs.ipynb"): run_logs}
     for path, cells in notebooks.items():
         if not (root / path).exists():
             write_notebook(root / path, [cell_as_written(kind, text) for kind, text in cells])
