@@ -22,9 +22,10 @@ import contextlib
 import csv
 import datetime
 import shutil
+import sys
 from collections.abc import Iterator
 from pathlib import Path
-from typing import NamedTuple
+from typing import NamedTuple, TextIO
 
 from .unchecked import TIME_IN_A_NAME, TIME_SHOWN
 
@@ -188,6 +189,17 @@ def table_references(root: Path) -> list[Path]:
 
 
 # --- The registry -----------------------------------------------------------------------------
+
+
+@contextlib.contextmanager
+def open_csv_log(path: Path) -> Iterator[TextIO]:
+    """Read a Project log whose Hive can exceed the CSV reader's limit for one field."""
+    with path.open(encoding="utf-8-sig", newline="") as log:
+        previous = csv.field_size_limit(sys.maxsize)
+        try:
+            yield log
+        finally:
+            csv.field_size_limit(previous)
 
 
 def start_registry(root: Path) -> None:

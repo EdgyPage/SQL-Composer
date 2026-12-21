@@ -968,21 +968,32 @@ def _is_true(value: ast.expr) -> bool:
     return isinstance(value, ast.Constant) and value.value is True
 
 
-def _check_upgrade_destination(path: Path, root: Path) -> None:
-    """Refuse an existing destination or a path that cannot hold one, before any write."""
+def _check_upgrade_folder(folder: Path, root: Path) -> None:
+    if folder.is_symlink():
+        why = "This path is a link. The Upgrade needs a folder in the Project here."
+        fix = ("Check where the link leads and move the link to an unused path. If it leads "
+               "to Project files, copy them into a folder here. Then run the Upgrade again.")
+    elif folder.exists() and not folder.is_dir():
+        why = "A file occupies the path the Upgrade needs for a folder."
+        fix = "Move the file to an unused path, then run the Upgrade again."
+    else:
+        return
+    relative = folder.relative_to(root).as_posix()
+    refuse(what=f"project.upgrade() cannot use {relative}.",
+           why=why, fix=fix, error=ValueError)
+
+
+def _check_upgrade_destination(path: Path, root: Path, *, allow_file: bool = False) -> None:
+    """Check every parent and refuse occupied destinations, except files we mean to keep."""
     relative = path.relative_to(root)
-    if path.exists() or path.is_symlink():
+    for folder in relative.parents:
+        _check_upgrade_folder(root / folder, root)
+    if path.is_symlink() or (path.exists() and not (allow_file and path.is_file())):
         refuse(what=f"project.upgrade() found {relative.as_posix()} already there.",
                why="An Upgrade keeps every original file and needs an unused destination.",
                fix="Check what is at that path. Move it to an unused path where you can "
                "keep it, then run the Upgrade again.",
                error=ValueError)
-    for folder in relative.parents:
-        parent = root / folder
-        if parent.is_symlink() or (parent.exists() and not parent.is_dir()):
-            refuse(what=f"project.upgrade() cannot write {relative.as_posix()}.",
-                   why=f"{folder.as_posix()} needs to be a folder in the Project.",
-                   fix="Check that folder before running the Upgrade again.", error=ValueError)
 
 
 def _upgraded_building_blocks(root: Path, names: dict[str, str],
@@ -1003,19 +1014,21 @@ def _upgraded_building_blocks(root: Path, names: dict[str, str],
     return blocks
 
 
-def to_9(upgrade: Upgrade) -> None:
-    """Carry 8.13's tables into their own files, without running a Project's code.
+class _TablesFor9(NamedTuple):
+    tables: dict[str, str]
+    blocks: dict[str, str]
+    exports: dict[str, str]
+    originals: list[str]
 
-    Plan every change before writing. The original notebooks keep every cell, including
-    trials and setup, and the original references keep each SEED in admin/removed/.
-    """
-    from . import project_9, project_files, upgrade_tables  # project_9 imports upgrades
 
-    root = upgrade.root
+def _tables_for_9(root: Path) -> _TablesFor9:
+    """Plan each new table and collect only the outputs of its own old folder."""
+    from . import project_9, project_files, upgrade_admin, upgrade_tables, workflows
+
     names = upgrade_tables.reference_names(root)
     tables: dict[str, str] = {}
     exports: dict[str, str] = {}
-    retire = []
+    originals = []
     for stem, name in names.items():
         reference = project_files.REFERENCE.shown(stem)
         notebook = root / project_files.table_notebook(stem)
@@ -1023,30 +1036,100 @@ def to_9(upgrade: Upgrade) -> None:
         logic = ""
         if notebook.is_file():
             logic = upgrade_tables.notebook_logic(notebook)
-            retire.append(notebook.relative_to(root).as_posix())
-        hive = notebook.with_suffix(".hql")
-        if hive.is_file():
-            original = hive.relative_to(root).as_posix()
-            exports[Path(target).with_suffix(".hql").as_posix()] = original
-            retire.append(original)
+            originals.append(notebook.relative_to(root).as_posix())
+        for suffix in (".hql", ".hivevars"):
+            old = notebook.with_suffix(suffix)
+            if old.is_file():
+                destination = Path(target).with_suffix(suffix)
+                exports[destination.as_posix()] = old.relative_to(root).as_posix()
+        originals += upgrade_admin.table_outputs(root, notebook.parent)
         text = (root / reference).read_text(encoding="utf-8-sig")
         tables[target] = upgrade_tables.table_text(text, logic, name, names, root)
-        retire.append(reference)
+        originals.append(reference)
+    if (root / workflows.REFERENCE_SHEET).is_file():
+        exports[project_9.REFERENCE_SHEET.as_posix()] = workflows.REFERENCE_SHEET.as_posix()
+    originals += exports.values()
     blocks = _upgraded_building_blocks(root, names, tables)
-    for target in [*tables, *exports]:
+    return _TablesFor9(tables, blocks, exports, originals)
+
+
+def _check_paths_for_9(upgrade: Upgrade, plan: _TablesFor9, originals: list[str],
+                       start_files: list[Path]) -> None:
+    from . import project_9  # project_9 imports upgrades
+
+    root = upgrade.root
+    for folder in project_9.START_FOLDERS:
+        _check_upgrade_folder(root / folder, root)
+    for path in start_files:
+        _check_upgrade_destination(root / path, root, allow_file=True)
+    for target in [*plan.tables, *plan.exports]:
         _check_upgrade_destination(root / target, root)
-    for original in [*retire, *blocks]:
+    for original in [*originals, *plan.blocks]:
+        _check_upgrade_destination(root / original, root, allow_file=True)
         _check_upgrade_destination(upgrade.archive / original, root)
+
+
+def _retire_for_9(upgrade: Upgrade, originals: list[str], start_files: list[Path]) -> None:
+    """Take out an old folder only when it holds nothing of the user's."""
+    folders = set()
+    for original in originals:
+        path = Path(original)
+        if path in start_files:
+            upgrade.retire(original, "then replaced it with the Toolbox 9 version")
+        else:
+            upgrade.retire(original)
+        if path.parts[0] == "tables" and path.suffix == ".ipynb":
+            folders.add(path.parent / "lineage")
+        folders.update(path.parents)
+    # The Upgrade notebook can be running in admin/workflows/upgrade.
+    here = Path.cwd().resolve()
+    root = upgrade.root.resolve()
+    for folder in sorted(folders, reverse=True):
+        path = root / folder
+        if here.is_relative_to(path):
+            continue
+        if folder.parts and path.is_dir() and not any(path.iterdir()):
+            path.rmdir()
+
+
+def to_9(upgrade: Upgrade) -> None:
+    """Carry the 8.13 tables and admin folder into 9 without running a Project's code.
+
+    Plan the whole step before writing. Archive originals, including edited Templates and
+    notebooks, before adding anything start() makes in their place.
+    """
+    from . import project_9, project_files, upgrade_admin  # project_9 imports upgrades
+
+    root = upgrade.root
+    plan = _tables_for_9(root)
+    log_rows = upgrade_admin.merged_log(root)
+    originals = plan.originals + upgrade_admin.retired_files(root)
+    if log_rows and (root / project_9.LOG).is_file():
+        originals.append(project_9.LOG.as_posix())
+    start_files = project_9.start_files()
+    _check_paths_for_9(upgrade, plan, originals, start_files)
     with project_files.put_back_if_refused(root):
-        for target, text in tables.items():
+        for target, text in plan.tables.items():
             upgrade.add(target, text)
-        for target, original in exports.items():
+        for target, original in plan.exports.items():
+            (root / target).parent.mkdir(parents=True, exist_ok=True)
             (root / target).write_bytes((root / original).read_bytes())
             upgrade.changed.append(f"carried {original} to {target}")
-        for relative, text in blocks.items():
+        for relative, text in plan.blocks.items():
             upgrade.rewrite(relative, text)
-        for original in retire:
-            upgrade.retire(original)
+        _retire_for_9(upgrade, originals, start_files)
+        added = project_9.add_what_start_makes(root, log_rows)
+        upgrade.changed += [f"added {path}" for path in added if path not in originals]
+        if log_rows:
+            upgrade.changed += [
+                "combined the logs in admin/log.csv, oldest first, keeping any entries "
+                "already there. The `table` column can list several names separated by "
+                "semicolons.",
+                "kept each call from admin_log.md as an `action` row. It can name tables "
+                "the call only read. Check `what` to see whether the call worked.",
+                "kept each send from sent.csv as a `sent` row. Its `table` column lists "
+                "the tables written to the warehouse.",
+            ]
 
 
 STEPS: dict[str, Callable[[Upgrade], None]] = {

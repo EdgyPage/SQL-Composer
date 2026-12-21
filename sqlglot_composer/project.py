@@ -3609,8 +3609,8 @@ def _unregistered_batch_lines(root: Path, registry: Registry) -> list[str]:
     Conversion refused partway left one before 8.11: its folder, in admin/workflows/convert/
     or its finished/, and the call that archives it (Toolbox 8.11, ticket 07)."""
     listed = set(registry.in_force(CONVERSION_FOLDER))
-    unlisted = {name: shown for name, shown in _batches_on_disk(root).items()
-                if name not in listed}
+    unlisted = {batch.name: f"{batch.relative_to(root).as_posix()}/"
+                for batch in batch_folders(root) if batch.name not in listed}
     if not unlisted:
         return []
     lines = ["Not registered, a Conversion folder left behind. Archive each with the call "
@@ -3638,23 +3638,22 @@ def _stopped_batch_lines(root: Path) -> list[str]:
     return lines
 
 
-def _batches_on_disk(root: Path) -> dict[str, str]:
-    """Each batch's folder in admin/workflows/convert/ and its finished/, by the batch's
-    name, as messages show it: a folder holding batch.md or written.json, so a folder of your
-    own scripts there is none."""
-    found = {}
+def batch_folders(root: Path, *, include_stopped: bool = False) -> list[Path]:
+    """Each folder in convert/ or its finished/ holding batch.md or written.json.
+
+    The Upgrade also archives a batch that stopped with only stopped.json.
+    """
+    records = [BATCH_LIST, BATCH_RECORD]
+    if include_stopped:
+        records.append(STOPPED_RECORD)
+    found = []
     for folder in (root / BATCHES, root / BATCHES / FINISHED):
         if not folder.is_dir():
             continue
         for batch in sorted(folder.iterdir()):
-            if batch.name != FINISHED and _is_a_batch_folder(batch):
-                found[batch.name] = f"{batch.relative_to(root).as_posix()}/"
+            if batch.name != FINISHED and any((batch / name).is_file() for name in records):
+                found.append(batch)
     return found
-
-
-def _is_a_batch_folder(folder: Path) -> bool:
-    """Whether `folder` is a batch's folder, holding its batch.md or its written.json."""
-    return (folder / BATCH_LIST).is_file() or (folder / BATCH_RECORD).is_file()
 
 
 # --- upgrade ----------------------------------------------------------------------------------

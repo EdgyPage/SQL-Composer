@@ -8,7 +8,7 @@ from pathlib import Path
 
 import pandas as pd
 
-from .. import converting, project, project_9, tables_9, unchecked
+from .. import converting, project, project_9, project_files, tables_9, unchecked
 from ..core.refusals import need_warehouse_call, refuse
 from ..core.run_values import HIVEVAR_IN_HIVE, Hivevar, filled_query, tag_value_as_hive
 from ..core.script_tags import tags_in
@@ -198,7 +198,7 @@ def _last_logged_write(root: Path, dev: str) -> str:
     """The last write of this table, ignoring reads and SET lines sent for it.
     The entry number tells apart two writes made in the same second."""
     last = ""
-    with (root / project_9.LOG).open(encoding="utf-8", newline="") as log:
+    with project_files.open_csv_log(root / project_9.LOG) as log:
         for number, row in enumerate(csv.DictReader(log), start=1):
             if row["kind"] != project_9.SENT or row["table"] != dev:
                 continue

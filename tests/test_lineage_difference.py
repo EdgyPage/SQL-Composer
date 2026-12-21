@@ -266,6 +266,18 @@ def test_each_changed_saved_table_says_when_it_was_next_written(root: Path) -> N
     assert "Not written since the change (admin/sent.csv)." in markdown
 
 
+def test_a_log_send_in_the_second_of_the_change_counts_but_an_earlier_one_does_not(
+        root: Path) -> None:
+    sent = SentRows([{"time": "2026-11-20T06:00:59", "tables": "mart.team_failures"},
+                     {"time": "2026-11-20T06:01:00", "tables": "mart.team_failures"}],
+                    "admin/log.csv")
+
+    found = difference(changed_up_the_chain(root), sent=sent)
+
+    written = {table.table: table.first_written for table in found.tables}
+    assert written["mart.team_failures"] == "2026-11-20T06:01:00"
+
+
 # --- The page and its twin --------------------------------------------------------------------
 
 
