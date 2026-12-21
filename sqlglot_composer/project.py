@@ -21,7 +21,7 @@ A Project is the folder you work in, laid out the same way every time:
     │   ├── registry.csv     every Table folder, Table reference, Building block, Scheduled run
     │   │                    and Conversion folder a Project action made
     │   ├── project_version.txt  the Toolbox version that last wrote the Project
-    │   ├── upgrade_7.2.md   what an Upgrade did, and a box for each change it left you
+    │   ├── upgrade_8.13.md   what an Upgrade did, and a box for each change it left you
     │   ├── lineage.ipynb    record the Lineage state by hand, and write what changed in it
     │   ├── lineage/         the Project's lineage, which export_project_lineage writes;
     │   │                    lineage_state.csv, which record_lineage_state adds to; and what
@@ -3663,56 +3663,27 @@ def _is_a_batch_folder(folder: Path) -> bool:
 def upgrade() -> ProjectReport:
     """Carry the Project's files on to this Toolbox's version, step by step.
 
+    In an empty folder, start a Project to try the call. A new Project already matches
+    the Toolbox, so the Upgrade leaves its files alone.
+
     >>> from sqlglot_composer import project
     >>> project.start()
     Started a Project in the folder you're working in: admin/, references/, building_blocks/,
     tables/, scheduled_runs/ and warehouse.py.
     Next: at the top of each notebook, fill in connect(...) with your connection.
-    >>> import os
-    >>> os.remove("admin/project_version.txt")  # only to show a 7.1 Project: never in yours
     >>> project.upgrade()
-    Upgraded the Project from 7.1 to 8.13.
-    7.2: nothing to change by hand. admin/upgrade_7.2.md lists what it did.
-    8.0: 2 changes for you to make, each marked `# UPGRADE 8.0:`, and listed in
-        admin/upgrade_8.0.md.
-    8.1: nothing to change by hand. admin/upgrade_8.1.md lists what it did.
-    8.2: nothing to change by hand. admin/upgrade_8.2.md lists what it did.
-    8.3: nothing to change by hand. admin/upgrade_8.3.md lists what it did.
-    8.4: nothing to change by hand. admin/upgrade_8.4.md lists what it did.
-    8.5: nothing to change by hand. admin/upgrade_8.5.md lists what it did.
-    8.6: nothing to change by hand. admin/upgrade_8.6.md lists what it did.
-    8.7: nothing to change by hand. admin/upgrade_8.7.md lists what it did.
-    8.8: nothing to change by hand. admin/upgrade_8.8.md lists what it did.
-    8.9: nothing to change by hand. admin/upgrade_8.9.md lists what it did.
-    8.10: nothing to change by hand. admin/upgrade_8.10.md lists what it did.
-    8.11: nothing to change by hand. admin/upgrade_8.11.md lists what it did.
-    8.12: nothing to change by hand. admin/upgrade_8.12.md lists what it did.
-    8.13: nothing to change by hand. admin/upgrade_8.13.md lists what it did.
-    Read each step's checklist, in order: admin/upgrade_7.2.md, admin/upgrade_8.0.md,
-        admin/upgrade_8.1.md, admin/upgrade_8.2.md, admin/upgrade_8.3.md,
-        admin/upgrade_8.4.md, admin/upgrade_8.5.md, admin/upgrade_8.6.md,
-        admin/upgrade_8.7.md, admin/upgrade_8.8.md, admin/upgrade_8.9.md,
-        admin/upgrade_8.10.md, admin/upgrade_8.11.md, admin/upgrade_8.12.md and
-        admin/upgrade_8.13.md.
+    The Project is at 8.13 already, as this Toolbox is: nothing to upgrade.
 
-    Run it once you have copied in a newer sqlglot_composer and restarted the kernel: step 1's
-    cell of admin/workflows/upgrade/upgrade.ipynb, the upgrade Workflow's notebook, which
-    start() writes and an Upgrade adds; a Project made before 8.0, which has no such notebook
-    until its first Upgrade, runs it in admin/check_project.ipynb, which imports project
-    already. It reads the version that last wrote the Project from
-    admin/project_version.txt, and runs each version's step from there to this Toolbox's, in
-    order, so you may skip versions: copy in the newest, and every step between runs. A step
-    makes the changes that need no judgement, keeping each file it changes, as it was, in its
-    own folder of admin/removed/, and marks each change that needs you with a
-    `# UPGRADE <version>: <what to change>` comment at the line. admin/upgrade_<version>.md
-    lists what each step did, and a box for each mark: its checklist, which the last line names,
-    in order, and project.check() lists the marks left. It changes only files, never the
-    warehouse, and logs what it did in the Admin log. Run again, it does nothing.
+    In an existing Project, read `admin/project_version.txt`. If it records 8.10 or later,
+    copy in the newer Toolbox and restart the kernel. Run `project.upgrade()` once in step 1
+    of `admin/workflows/upgrade/upgrade.ipynb`. It runs each step from the recorded version
+    to the new one in order. Each step keeps the files it changes in `admin/removed/` and
+    marks each line that needs you with `# UPGRADE <version>: <what to change>`.
 
-    A Project with no admin/project_version.txt, holding warehouse.py and no send.py, was made
-    by 7.1, the first version it upgrades from. A Project 7.0 made looks the same, so bring it
-    to 7.1 by hand first, as CHANGES.md's "To update from 7.0" says; one from before 7.0,
-    holding send.py, is refused, and is updated by hand the same way.
+    Read the checklists in the order the last line gives them. Each `admin/upgrade_<version>.md`
+    lists what that step did and has a box for each mark. Make each change, delete its mark
+    and tick its box. Run `project.check()` to see any marks left. The Upgrade changes only
+    Project files and records its work in the Admin log. It sends nothing to the warehouse.
     """
     frame = callers_frame()
     call = "project.upgrade()"
@@ -3751,36 +3722,26 @@ def _checklists_line(reports: list[str]) -> str:
 
 
 def _version_of_or_refuse(root: Path, call: str, toolbox: str) -> str:
-    """The version that last wrote the Project: 7.1 if it records none and holds warehouse.py
-    and no send.py, as a 7.1 Project does. Refused if it records none and isn't such a Project,
-    if what it records isn't a version an Upgrade starts from, or if it is newer than this
-    Toolbox."""
-    recorded = upgrades.project_version(root)
-    if recorded is None and ((root / OLD_SEND).exists() or not (root / WAREHOUSE).exists()):
-        if (root / OLD_SEND).exists():
-            holds = f"{OLD_SEND}, so it is from before 7.0."
-        else:
-            holds = f"no {WAREHOUSE}, which every Project from 7.0 on holds."
+    """The recorded version, if this Toolbox can carry the Project on from there."""
+    have = upgrades.project_version(root)
+    if have is None:
         refuse(
-            what=f"{call}: this Project records no Toolbox version, and holds {holds}",
-            why=f"An Upgrade carries a Project from {upgrades.FIRST_UPGRADABLE} on, where "
-            f"every Project holds {WAREHOUSE} and no {OLD_SEND}; the changes before that, "
-            "CHANGES.md's \"To update\" parts, are made by hand.",
-            fix=f"Update it by hand as CHANGES.md says, from 7.0's \"To update from 6.x\" to "
-            f"{upgrades.FIRST_UPGRADABLE}'s, so it holds {WAREHOUSE} and no {OLD_SEND}, then "
-            f"run {call} again.",
+            what=f"{call}: {upgrades.PROJECT_VERSION.as_posix()} gives no Toolbox version.",
+            why=f"An Upgrade needs a recorded version from {upgrades.FIRST_UPGRADABLE} on "
+            "to know which steps to run.",
+            fix="Restore the version file from a backup of this Project. If it records a "
+            "version before 8.10, use Toolbox 8.10 to bring the Project to 8.10 first.",
             error=ValueError,
         )
-    have = recorded or upgrades.FIRST_UPGRADABLE
     if not upgrades.is_upgradable(have):
         refuse(
             what=f"{call}: {upgrades.PROJECT_VERSION.as_posix()} says {have!r}, which isn't a "
             f"version an Upgrade starts from.",
             why=f"An Upgrade carries a Project from {upgrades.FIRST_UPGRADABLE} on, and reads "
             "where to start from that file.",
-            fix=f"Put back on its first line the Toolbox version that last ran project.start() "
-            f"or {call} in this Project, such as {upgrades.FIRST_UPGRADABLE}: the Admin log's "
-            f"last {call} entry names it. Then run {call} again.",
+            fix="If the version is invalid, restore the version file from a backup of "
+            "this Project. If the recorded version is before 8.10, use Toolbox 8.10 "
+            "to bring the Project to 8.10 first.",
             error=ValueError,
         )
     if upgrades.is_older(toolbox, than=have):
@@ -3796,28 +3757,13 @@ def _version_of_or_refuse(root: Path, call: str, toolbox: str) -> str:
     return have
 
 
-# Where to run project.upgrade(): a Project an older Toolbox made has no
-# admin/workflows/upgrade/upgrade.ipynb until an Upgrade adds one, and every admin notebook
-# imports project already.
-RUN_UPGRADE = ("run step 1's cell of admin/workflows/upgrade/upgrade.ipynb, project.upgrade(); "
-               "a Project made before 8.0 has no such notebook until its first Upgrade, so "
-               "there project.upgrade() goes in admin/check_project.ipynb")
-
-
-def _recorded_version(root: Path) -> str | None:
-    """The version that last wrote the Project, as written, or 7.1 for a Project that records
-    none and holds warehouse.py and no send.py, as one 7.1 made does; None for one that
-    records none and isn't such a Project."""
-    recorded = upgrades.project_version(root)
-    if recorded is None and (root / WAREHOUSE).exists() and not (root / OLD_SEND).exists():
-        return upgrades.FIRST_UPGRADABLE
-    return recorded
+RUN_UPGRADE = "run step 1's cell of admin/workflows/upgrade/upgrade.ipynb, project.upgrade()"
 
 
 def _versions_behind(root: Path) -> tuple[str, str] | None:
     """The version that last wrote the Project and this Toolbox's, when the Toolbox copied in
     is the newer, or None when it isn't, or the Project's version can't be told."""
-    have, toolbox = _recorded_version(root), _toolbox_version()
+    have, toolbox = upgrades.project_version(root), _toolbox_version()
     if have is None or not upgrades.is_upgradable(have):
         return None
     if upgrades.is_older(have, than=toolbox):
@@ -3828,12 +3774,13 @@ def _versions_behind(root: Path) -> tuple[str, str] | None:
 def _version_check_line(root: Path) -> str | None:
     """What check() says when the Toolbox copied in and the version that last wrote the Project
     differ, or that version can't be read, or None when they match."""
-    have, toolbox = _recorded_version(root), _toolbox_version()
+    have, toolbox = upgrades.project_version(root), _toolbox_version()
     if have is None:
-        return None  # check() says what a Project from before 7.0 lacks, on a line of its own
+        return (f"{upgrades.PROJECT_VERSION.as_posix()} gives no Toolbox version. An Upgrade "
+                f"needs a recorded version from {upgrades.FIRST_UPGRADABLE} on.")
     if not upgrades.is_upgradable(have):
-        return (f"{upgrades.PROJECT_VERSION.as_posix()} says {have!r}, which isn't a Toolbox "
-                "version: project.upgrade() refuses it, and says what to write there.")
+        return (f"{upgrades.PROJECT_VERSION.as_posix()} says {have!r}, which isn't a version "
+                f"an Upgrade starts from. It needs {upgrades.FIRST_UPGRADABLE} or later.")
     if upgrades.is_older(have, than=toolbox):
         return (f"The Project was last written by Toolbox {have}, and this Toolbox is "
                 f"{toolbox}: {RUN_UPGRADE}.")
@@ -8572,34 +8519,6 @@ def _nearest_or_all(name: str, names: list[str], what: str) -> str:
     return _nearest(name, names) or f"; its {what} are {in_words(names)}"
 
 
-def checklists_written_again(root: Path, note: str | None = None) -> dict[str, str]:
-    """Each converted table's checklist.md, by its path in the Project, as this version writes
-    it, the view of its Decisions, its notes kept, and `note` added last to each that lacks it,
-    as 8.10's Upgrade adds the Seed's: each that differs from the file there, for an Upgrade
-    to write, keeping the file as it was."""
-    texts = {}
-    for checklist in sorted((root / "tables").glob(f"*/{CONVERSION}/{CHECKLIST}")):
-        text = checklist.read_text(encoding="utf-8")
-        table = _checklist_table(text)
-        if table is None:
-            continue
-        notes = _notes_of(text)
-        if note is not None and note not in notes:
-            notes.append(note)
-        rewritten = _checklist_text(root, table, notes, _decisions_notebook_of(text))
-        if rewritten != text:
-            texts[checklist.relative_to(root).as_posix()] = rewritten
-    return texts
-
-
-def _checklist_table(text: str) -> str | None:
-    """The table a checklist.md is of, from its heading, as _checklist_text writes it."""
-    heading = text.split("\n", 1)[0]
-    if not heading.startswith(CHECKLIST_HEADING):
-        return None
-    return heading.removeprefix(CHECKLIST_HEADING).strip()
-
-
 def _write_checklist_again(root: Path, table: str) -> None:
     """Write a converted table's checklist.md again, its notes kept, once its Decisions are
     written."""
@@ -11757,26 +11676,6 @@ def _reference_from_logic_one(name: str, frame: FrameType,
         lines.append("Answer each open Decision in the new_table Workflow's decisions cell: "
                      + "; ".join(f"{name}: {each.question()}" for each in still_open) + ".")
     return ProjectReport(lines)
-
-
-def proposed_kind_of_logic(root: Path, name: str, call: str
-                           ) -> tuple[decisions.TableKind | None, str]:
-    """The kind proposed for a Saved table from what its logic's write() does to the rows
-    already there, and why, as project.convert proposes one from its write (Toolbox 8.10), for
-    new_table's Table reference and for project.upgrade() to 8.10, a write() of several
-    Statements, as one per region, read as one script. Nothing is proposed where write()
-    doesn't build yet, as before its location is answered."""
-    return _proposed_kind_of_write_hive(_write_hive_of_logic(root, name, call), name)
-
-
-def proposed_write_of_logic(root: Path, name: str, call: str
-                            ) -> tuple[decisions.TableWrite | None, str]:
-    """How each write of a History table is proposed to add its rows, from its logic's
-    write(), and why, as project.convert proposes it from its write (Toolbox 8.10, ticket 12),
-    for project.upgrade() to 8.10 (ticket 14), read as proposed_kind_of_logic reads it.
-    Nothing is proposed where write() doesn't build yet, nor, with "" as why, where its write
-    is proposed Rebuilt."""
-    return _proposed_write_of_write_hive(_write_hive_of_logic(root, name, call), name)
 
 
 # Why nothing is proposed for a table whose logic's write() doesn't build yet.

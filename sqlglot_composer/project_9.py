@@ -32,8 +32,8 @@ import pandas as pd
 from . import (_PRODUCT, TOOLBOX_VERSION, builder_page, checks, project, scheduled_runs,
                unchecked)
 from .core.refusals import refuse
-from .core.shared import (counted, in_words, python_literal, singular_or_plural,
-                          split_table_name)
+from .core.shared import (counted, escaped_literal, in_words, python_literal,
+                          singular_or_plural, split_table_name)
 from .core.tables import Table, Verdict, check_table_reference
 from .notebooks import cell_as_written, write_notebook
 from .project import (DATABASES, DATABASES_TEXT, WAREHOUSE, WAREHOUSE_TEXT, ProjectReport,
@@ -625,6 +625,30 @@ def table_file_path(name: str) -> str:
                "mart_dev.job_days does.",
                fix=f"Write the name as <database>.{name}.", error=ValueError)
     return f"{TABLES}/{database}/{table_name}.py"
+
+
+def script_tag_decision(name: str, number: int, taken: set[str]) -> str:
+    """The Script tag's own name in capitals, or a free Decision name for it."""
+    decision = name.upper()
+    if (not DECISION_NAME.fullmatch(decision)
+            or re.fullmatch(r"COLUMN_\d+_(NAME|TYPE)", decision) or decision in taken):
+        decision = f"SCRIPT_TAG_{number}"
+        while decision in taken:
+            decision += "_"
+    return decision
+
+
+def decision_tag(name: str) -> str:
+    """The Script tag as the Decision line spells it, including any escaped letters."""
+    return f"<PARM={escaped_literal(name)}/>"
+
+
+def script_tag_answer_lines(entries: list[tuple[str, str]]) -> list[str]:
+    """Keep each Decision under the original Script tag name the logic looks up."""
+    lines = ["TAGS = script_tag_answers({"]
+    for name, decision in entries:
+        lines.append(f"    {escaped_literal(name)}: {decision},")
+    return [*lines, "})"]
 
 
 def _decision_lines(tree: ast.Module) -> list[tuple[str, ast.stmt, ast.expr]]:

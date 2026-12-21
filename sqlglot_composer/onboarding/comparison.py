@@ -14,7 +14,7 @@ from ..core.run_values import HIVEVAR_IN_HIVE, Hivevar, filled_query, tag_value_
 from ..core.script_tags import tags_in
 from ..core.shared import in_words
 from ..core.tables import TABLE_NAME
-from .conversion import DATABASE_WORD, ORIGINAL_DATABASE, decision_tag
+from .conversion import DATABASE_WORD, ORIGINAL_DATABASE
 from .files import project_file, project_folder, table_path
 
 
@@ -134,7 +134,7 @@ def _query_from_decisions(table: tables_9.SavedTable, hive: str, tags: dict[str,
     on the current Run day, only when all the query's Script tags have answers."""
     needed = list(dict.fromkeys(tag.name for tag in tags_in(hive)))
     answered = project.answered_tags(tags)
-    missing = [decision_tag(name) for name in needed if name not in answered]
+    missing = [project_9.decision_tag(name) for name in needed if name not in answered]
     if missing:
         return "", _unanswered_decisions(table, missing)
     file = table._logic.file_path().name
@@ -156,7 +156,7 @@ def _query_from_decisions(table: tables_9.SavedTable, hive: str, tags: dict[str,
                         "session_settings(), reload the table and run onboarding.compare again")
         return "", f"check the Decisions in {file}. {unfilled}"
     # A Hivevar can have a Script tag of its own on its SET line.
-    remaining = [decision_tag(tag.name) for tag in tags_in(filled)]
+    remaining = [project_9.decision_tag(tag.name) for tag in tags_in(filled)]
     if remaining:
         return "", _unanswered_decisions(table, list(dict.fromkeys(remaining)))
     return filled, ""

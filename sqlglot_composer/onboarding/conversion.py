@@ -286,11 +286,6 @@ def _check_query_inputs(first: BatchStatement, converted: converting.ConvertedQu
                error=ValueError)
 
 
-def decision_tag(name: str) -> str:
-    """The Script tag as the Decision line spells it, including any escaped letters."""
-    return f"<PARM={escaped_literal(name)}/>"
-
-
 def _script_tag_lines(converted: converting.ConvertedQuery, short: str) -> list[str]:
     """Keep each Script tag under its original name in TAGS, even when its Decision
     needs a different Python name. A missing answer leaves the tag visible in the Hive."""
@@ -301,20 +296,15 @@ def _script_tag_lines(converted: converting.ConvertedQuery, short: str) -> list[
     taken.update(name for name, _ in converted.constants)
     lines, entries = [], []
     for number, (name, quoted) in enumerate(converted.tag_is_quoted.items(), start=1):
-        decision = name.upper()
-        if (not project_9.DECISION_NAME.fullmatch(decision)
-                or re.fullmatch(r"COLUMN_\d+_(NAME|TYPE)", decision) or decision in taken):
-            decision = f"SCRIPT_TAG_{number}"
-            while decision in taken:
-                decision += "_"
+        decision = project_9.script_tag_decision(name, number, taken)
         taken.add(decision)
         how = 'Use "5" for a number. For a date, keep the single quotes in "\'2026-09-24\'".'
         if quoted:
             how = 'Hive already has quotes. Use "2026-09-24" without single quotes.'
         lines.append(f"{decision} = None  {project_9.OPEN_DECISION} Script tag "
-                     f"{decision_tag(name)}. {how} For a Run value, write "
+                     f"{project_9.decision_tag(name)}. {how} For a Run value, write "
                      "run_value(your_function) here in the .py.")
-        entries.append(f"    {escaped_literal(name)}: {decision},")
+        entries.append((name, decision))
     return ["", "# Keep Script tag Decisions between the two run_value imports.",
             "# Here run_value saves your function. Each Statement calls it with no arguments.",
             "from sqlglot_composer.tables_9 import script_tag_function as run_value",
@@ -325,7 +315,7 @@ def _script_tag_lines(converted: converting.ConvertedQuery, short: str) -> list[
             "#",
             "# def period_end() -> datetime.date:",
             "#     return today()",
-            "", *lines, "", "TAGS = script_tag_answers({", *entries, "})", "",
+            "", *lines, "", *project_9.script_tag_answer_lines(entries), "",
             "# From here on, run_value calls the function and gives a Column for the logic.",
             "from sqlglot_composer import run_value"]
 
