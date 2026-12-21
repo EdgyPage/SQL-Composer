@@ -2040,6 +2040,16 @@ Before you go on, check:
 
 Goal: the new Toolbox copied in, and your Project carried to its version.
 
+**Before you replace the Toolbox**, read `admin/project_version.txt` in your Project.
+
+- If the file is missing, blank or holds an invalid version, restore it from a backup of
+  this Project and read it again. Guessing a version can leave out a step the Project needs.
+- If it records a version before 8.10, use the Toolbox 8.10 download and its Update
+  instructions first. Once the file records 8.10, follow the steps below with the newest
+  download.
+- If it records 8.10 or later, use the newest download right away. One Upgrade runs every
+  step between your Project's version and the new one.
+
 1. **Note your version.** Action: read `sqlglot_composer.VERSION`, such as
    `'sqlglot Composer 5.1, exported ...'`, or, if the import stops, the first line of
    `sqlglot_composer/version.txt`. Done when you have it written down; then step 2.
@@ -2052,26 +2062,14 @@ Goal: the new Toolbox copied in, and your Project carried to its version.
    has restarted; then step 5.
 5. **Bring your Project to the new version.** Action: by the rules below. Done when
    `project.check()` lists no UPGRADE mark left.
-   - If your Project was made by Toolbox 7.1 or newer, upgrade it: run step 1's cell,
-     `project.upgrade()`, of `admin/workflows/upgrade/upgrade.ipynb` (`project.start()` writes
-     it, and an Upgrade adds it to a Project made before 8.0). If your Project has none, as one
-     made before 8.0 hasn't, run `project.upgrade()` from `admin/check_project.ipynb`, which
-     imports `project` already. Then work through the boxes in each checklist it writes in
-     admin/, one for each version it upgraded through, named for the version, such as
-     upgrade_8.4.md: the upgrade's report ends by naming each, in order.
+   - Open `admin/workflows/upgrade/upgrade.ipynb` and run step 1's cell, `project.upgrade()`.
+     The last line lists the checklists the Upgrade wrote in `admin/`, one for each
+     version it ran. Open them in order and work through the boxes in each one.
    - An Upgrade never moves, renames or deletes a file under `scheduled_runs/`, so a
      scheduler that finds each Scheduled run by its path keeps working; it may change lines
      inside them, each marked `# UPGRADE <version>:`.
-   - If you skipped versions, copy in the newest and upgrade once: it runs each version's step
-     in turn. From 8.3 on, the Toolbox's tests upgrade each version's Example projects straight
-     to the newest.
-   - If your Project was made before 7.1, bring it to 7.1 by hand first, then upgrade it as
-     above: in `CHANGES.md`, at the top of the download, read the "To update" part of every
-     version newer than yours, up to 7.1's. The newest comes first, so start at your version's
-     next and read up the page. From 4.x to 6.0, that is 5.0's "To update from 4.x", then
-     6.0's "To update from 5.x". Each says what to change in your notebooks and files. A
-     Project 7.0 made looks like one 7.1 made to `project.upgrade()`, so do 7.1's "To update
-     from 7.0" first.
+   - Each new Toolbox is tested on the Example projects from 8.10 on. The steps below
+     through 8.10 describe what Toolbox 8.10 does.
    - If your Project was at 8.4, the 8.5 Upgrade carries it to 8.5: it writes each Workflow
      notebook again in 8.5's order, keeping each name and answer you gave, and turns DEV and
      PROD, two names in `admin/databases.py`, into Database settings,

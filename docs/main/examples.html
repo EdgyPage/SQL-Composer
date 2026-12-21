@@ -5640,41 +5640,18 @@ Next: at the top of each notebook, fill in connect(...) with your connection.</p
 <section class="entry" id="project.upgrade">
 <h3><code>project.upgrade</code></h3>
 <p class="why">Carry the Project&#x27;s files on to this Toolbox&#x27;s version, step by step.</p>
+<p>In an empty folder, start a Project to try the call. A new Project already matches the Toolbox, so the Upgrade leaves its files alone.</p>
 <pre class="python">from sqlglot_composer import project</pre>
 <pre class="python">project.start()</pre>
 <p class="label">Python shows</p>
 <pre class="output">Started a Project in the folder you&#x27;re working in: admin/, references/, building_blocks/,
 tables/, scheduled_runs/ and warehouse.py.
 Next: at the top of each notebook, fill in connect(...) with your connection.</pre>
-<pre class="python">import os</pre>
-<pre class="python">os.remove(&quot;admin/project_version.txt&quot;)  # only to show a 7.1 Project: never in yours</pre>
 <pre class="python">project.upgrade()</pre>
 <p class="label">Python shows</p>
-<pre class="output">Upgraded the Project from 7.1 to 8.13.
-7.2: nothing to change by hand. admin/upgrade_7.2.md lists what it did.
-8.0: 2 changes for you to make, each marked `# UPGRADE 8.0:`, and listed in
-    admin/upgrade_8.0.md.
-8.1: nothing to change by hand. admin/upgrade_8.1.md lists what it did.
-8.2: nothing to change by hand. admin/upgrade_8.2.md lists what it did.
-8.3: nothing to change by hand. admin/upgrade_8.3.md lists what it did.
-8.4: nothing to change by hand. admin/upgrade_8.4.md lists what it did.
-8.5: nothing to change by hand. admin/upgrade_8.5.md lists what it did.
-8.6: nothing to change by hand. admin/upgrade_8.6.md lists what it did.
-8.7: nothing to change by hand. admin/upgrade_8.7.md lists what it did.
-8.8: nothing to change by hand. admin/upgrade_8.8.md lists what it did.
-8.9: nothing to change by hand. admin/upgrade_8.9.md lists what it did.
-8.10: nothing to change by hand. admin/upgrade_8.10.md lists what it did.
-8.11: nothing to change by hand. admin/upgrade_8.11.md lists what it did.
-8.12: nothing to change by hand. admin/upgrade_8.12.md lists what it did.
-8.13: nothing to change by hand. admin/upgrade_8.13.md lists what it did.
-Read each step&#x27;s checklist, in order: admin/upgrade_7.2.md, admin/upgrade_8.0.md,
-    admin/upgrade_8.1.md, admin/upgrade_8.2.md, admin/upgrade_8.3.md,
-    admin/upgrade_8.4.md, admin/upgrade_8.5.md, admin/upgrade_8.6.md,
-    admin/upgrade_8.7.md, admin/upgrade_8.8.md, admin/upgrade_8.9.md,
-    admin/upgrade_8.10.md, admin/upgrade_8.11.md, admin/upgrade_8.12.md and
-    admin/upgrade_8.13.md.</pre>
-<p>Run it once you have copied in a newer sqlglot_composer and restarted the kernel: step 1&#x27;s cell of admin/workflows/upgrade/upgrade.ipynb, the upgrade Workflow&#x27;s notebook, which start() writes and an Upgrade adds; a Project made before 8.0, which has no such notebook until its first Upgrade, runs it in admin/check_project.ipynb, which imports project already. It reads the version that last wrote the Project from admin/project_version.txt, and runs each version&#x27;s step from there to this Toolbox&#x27;s, in order, so you may skip versions: copy in the newest, and every step between runs. A step makes the changes that need no judgement, keeping each file it changes, as it was, in its own folder of admin/removed/, and marks each change that needs you with a <code># UPGRADE &lt;version&gt;: &lt;what to change&gt;</code> comment at the line. admin/upgrade_&lt;version&gt;.md lists what each step did, and a box for each mark: its checklist, which the last line names, in order, and project.check() lists the marks left. It changes only files, never the warehouse, and logs what it did in the Admin log. Run again, it does nothing.</p>
-<p>A Project with no admin/project_version.txt, holding warehouse.py and no send.py, was made by 7.1, the first version it upgrades from. A Project 7.0 made looks the same, so bring it to 7.1 by hand first, as CHANGES.md&#x27;s &quot;To update from 7.0&quot; says; one from before 7.0, holding send.py, is refused, and is updated by hand the same way.</p>
+<pre class="output">The Project is at 8.13 already, as this Toolbox is: nothing to upgrade.</pre>
+<p>In an existing Project, read <code>admin/project_version.txt</code>. If it records 8.10 or later, copy in the newer Toolbox and restart the kernel. Run <code>project.upgrade()</code> once in step 1 of <code>admin/workflows/upgrade/upgrade.ipynb</code>. It runs each step from the recorded version to the new one in order. Each step keeps the files it changes in <code>admin/removed/</code> and marks each line that needs you with <code># UPGRADE &lt;version&gt;: &lt;what to change&gt;</code>.</p>
+<p>Read the checklists in the order the last line gives them. Each <code>admin/upgrade_&lt;version&gt;.md</code> lists what that step did and has a box for each mark. Make each change, delete its mark and tick its box. Run <code>project.check()</code> to see any marks left. The Upgrade changes only Project files and records its work in the Admin log. It sends nothing to the warehouse.</p>
 <p class="names">Toolbox names used: <code>project.start</code></p>
 </section>
 <section class="entry" id="project.write_decisions">
