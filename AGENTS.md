@@ -77,12 +77,11 @@ issues/, reports/). Check out `toolbox-9`, or its worktree `.claude/worktrees/to
 read them. The map's "Decisions so far" says what each merged ticket did, and its Notes and
 "Settled" lines (B1 to B14) are the user's design answers.
 
-- Merged into `toolbox-9`: tickets 01 to 07, 11, 18 and 20.
-- Wave 6 (08, 12 and 19) was building when this was written. If its worktrees
-  (`.claude/worktrees/t9-08-admin`, `t9-12-change`, `t9-19-drawn`) still hold uncommitted
-  work, the map's Decisions or the tickets' Comments say how far each got.
-- Next, in waves: 09 and 10; 13, 21 and 22; 14, 15 and 34; 16; 17; 23; 24; 25; 26; 27; 28; 29,
-  30 and 31; 32; 33. Each ticket's "Blocked by" line is the order.
+- Merged into `toolbox-9`: tickets 01 to 08, 11, 12, 18, 19 and 20 (waves 1 to 6). The build
+  stopped there for the user's usage limit; the map's "Hand-off" section lists what each wave
+  left open for the user.
+- Next, in waves: 09 and 10 (wave 7); 13, 21 and 22; 14, 15 and 34; 16; 17; 23; 24; 25; 26;
+  27; 28; 29, 30 and 31; 32; 33. Each ticket's "Blocked by" line is the order.
 
 **How a wave was run (the coordinator's steps):**
 
