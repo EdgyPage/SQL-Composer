@@ -41,3 +41,9 @@ Planning 08 Q1; the spec, `.scratch/toolbox-9-build/spec.md`.
   onboarding/ when their 8.13 callers go. Keep the report headings, warnings,
   Partition results, Key checks and Hivevar handling. Retire the batch-only
   instructions, extra Partitions list and reads of sent.csv.
+- Coordinator, from 17. The comparison needs rows already in Dev. The old
+  run_execute(table.logic.create(), execute) advice after a drop bypasses
+  Project logging. Retire that path with an explicit Saved table action for
+  the first CREATE. Use the table file's create(), check the external table
+  and target, log the send and action and record Lineage under B14. Show when to
+  use it in the notebook. Keep the onboarding cells free of warehouse writes.

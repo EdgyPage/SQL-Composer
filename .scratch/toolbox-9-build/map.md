@@ -200,9 +200,13 @@ Tickets that share a file wait on each other through `Blocked by:`; a wave's tic
   with the original warehouse table or query. The report beside the table keeps
   the results by Partition until the next write.
 
+- 17 added `admin/onboarding.ipynb` (c4e630b6). Each of its four actions runs alone,
+  and its builder opens locally. A new Project creates the notebook and a second
+  start restores a missing copy without changing an existing one.
+
 ## Hand-off (2026-12-21)
 
-Wave 10 has passed at both sqlglots. Wave 11 covers 17, the onboarding notebook.
+Wave 11 has passed at both sqlglots. Wave 12 covers 23, the Upgrade of tables.
 Read AGENTS.md for the steps.
 The beginner reports and the tickets' Comments keep the choices left for the user.
 
