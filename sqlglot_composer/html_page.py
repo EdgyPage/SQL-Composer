@@ -217,6 +217,33 @@ def script_json(data: object) -> str:
     return text.replace("<", "\\u003c").replace(">", "\\u003e").replace("&", "\\u0026")
 
 
+# Shared by the lineage graph and the builder when it opens a drawing.
+COLUMN_NUMBERS_SCRIPT = """\
+// The column each item goes in, counting from 0: one column right of its furthest source.
+// sourcesOf(id) lists an item's sources. When sources go round in a loop, the item met again
+// counts as column 0, so the loop ends.
+function columnNumbers(ids, sourcesOf) {
+  const columnOf = {};
+  const working = new Set();  // the items whose column is still being worked out
+  function columnFor(id) {
+    if (id in columnOf) {
+      return columnOf[id];
+    }
+    if (working.has(id)) {
+      return 0;
+    }
+    working.add(id);
+    const column = 1 + Math.max(-1, ...sourcesOf(id).map(source => columnFor(source)));
+    working.delete(id);
+    columnOf[id] = column;
+    return column;
+  }
+  ids.forEach(id => columnFor(id));
+  return columnOf;
+}
+
+"""
+
 # The drawing's script, which a page puts before its own: what any drawing of boxes and arrows
 # needs. A box is an SVG <g class="n ..."> with its id; an arrow, a <path class="e ..."> with
 # data-a and data-b, the ids of the boxes at its two ends, or data-g, the group at its end.

@@ -2136,29 +2136,7 @@ function boxHeights(boxes) {
   return heights;
 }
 
-// The column each item goes in, counting from 0: one column right of its furthest source.
-// sourcesOf(id) lists an item's sources. When sources go round in a loop, the item met again
-// counts as column 0, so the loop ends.
-function columnNumbers(ids, sourcesOf) {
-  const columnOf = {};
-  const working = new Set();  // the items whose column is still being worked out
-  function columnFor(id) {
-    if (id in columnOf) {
-      return columnOf[id];
-    }
-    if (working.has(id)) {
-      return 0;
-    }
-    working.add(id);
-    const column = 1 + Math.max(-1, ...sourcesOf(id).map(source => columnFor(source)));
-    working.delete(id);
-    columnOf[id] = column;
-    return column;
-  }
-  ids.forEach(id => columnFor(id));
-  return columnOf;
-}
-
+""" + html_page.COLUMN_NUMBERS_SCRIPT + """\
 // Where each box goes in the Graph. Each box sits one column right of its furthest source,
 // and an output that feeds nothing sits in the last column. Then the boxes in each column are
 // reordered, to sit level with the boxes they are linked to, so fewer arrows cross.

@@ -2,9 +2,10 @@
 
 `project_9.start()` makes a Project on 9's layout in the folder you're working in: `tables/`,
 `building_blocks/`, `scheduled_runs/` and `admin/`, which keeps only `databases.py`, the
-version file, `removed/`, `lineage/`, `templates/`, `log.csv` and `workbench.ipynb`. The
-workbench is the one daily notebook (B9): connect, name a table, see its Hive, its rows and its
-lineage, and export it. `admin/log.csv` is the one log (B11), `when`, `kind`, `table`, `what`:
+version file, `removed/`, `lineage/`, `templates/`, `log.csv`, `builder.html` and
+`workbench.ipynb`. The workbench is the one daily notebook (B9) where you connect, name a table,
+see its Hive, its rows and its lineage, and export it.
+`admin/log.csv` is the one log (B11), `when`, `kind`, `table`, `what`:
 a line for each Project action, written by `project_9.log_action(...)` (B14), and a line for
 each Statement a table sends. The tests start a Project on disk, as a user does from a
 notebook in its folder, and read back what the user sees.
@@ -24,7 +25,9 @@ from pathlib import Path
 import pandas as pd
 import pytest
 
-from sqlglot_composer import TOOLBOX_VERSION, project_9, upgrades
+from sqlglot_composer import (
+    TOOLBOX_VERSION, builder_page, project_9, upgrades, workbook_formulas,
+)
 from sqlglot_composer.notebooks import read_cells
 from sqlglot_composer.project_9 import Project
 
@@ -112,6 +115,35 @@ def test_start_makes_what_admin_keeps(root: Path) -> None:
         assert (admin / folder).is_dir(), folder
     for file in ["databases.py", "project_version.txt", "log.csv", "workbench.ipynb"]:
         assert (admin / file).is_file(), file
+
+
+def test_start_installs_the_builder_from_the_projects_toolbox(
+        root: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    functions = workbook_formulas.FUNCTIONS
+    monkeypatch.setitem(functions, "NEWLY_LEARNT", functions["ABS"])
+    project_9.start()
+    installed = root / "admin" / "builder.html"
+    assert installed.is_file()
+    assert installed.read_text(encoding="utf-8") == builder_page.builder_page()
+
+
+def test_start_adds_a_missing_builder(root: Path) -> None:
+    project_9.start()
+    installed = root / "admin" / "builder.html"
+    installed.unlink(missing_ok=True)
+
+    project_9.start()
+    assert installed.is_file()
+    assert installed.read_text(encoding="utf-8") == builder_page.builder_page()
+    assert "admin/builder.html" in _log(root)[-1]["what"]
+
+
+def test_start_keeps_an_existing_builder(root: Path) -> None:
+    project_9.start()
+    installed = root / "admin" / "builder.html"
+    installed.write_text("My own copy", encoding="utf-8")
+    project_9.start()
+    assert installed.read_text(encoding="utf-8") == "My own copy"
 
 
 def test_start_makes_nothing_9_cuts(root: Path) -> None:

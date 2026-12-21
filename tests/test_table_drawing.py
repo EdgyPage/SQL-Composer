@@ -21,6 +21,8 @@ from typing import Any
 
 import pytest
 from conftest import toolbox_module
+from test_builder_page import FileChoices
+from test_html_page import text_shown
 
 JOB_EVENTS_FILE = '''"""ops.job_events - one row per event of a run."""
 from sqlglot_composer.tables_9 import Table
@@ -285,6 +287,24 @@ def test_every_shape_is_a_kind_of_box_the_page_module_draws(project: Path) -> No
 
     assert drawn == {"table", "derived", "join", "stack", "output", "unchecked"}
     assert drawn <= set(kinds)
+
+
+# --- Opening the drawing in the builder (ticket 21, planning 10 Q1) -------------------------
+
+
+def test_the_builder_offers_to_open_the_exported_drawing(project: Path) -> None:
+    drawing = toolbox_module("lineage").export_table_drawing(project, "mart_dev.team_minutes")
+    page = toolbox_module("builder_page").builder_page()
+    assert any(drawing.name.endswith(choice) for choice in FileChoices(page).accepted)
+
+
+def test_the_builder_explains_that_a_drawing_is_read_only_and_shows_its_code() -> None:
+    page = toolbox_module("builder_page").builder_page()
+    words = text_shown(page.split("<script", 1)[0]).lower()
+    assert "drawing" in words
+    assert re.search(r"\bread[ -]only\b", words)
+    assert "code" in words
+    assert "<aside" in page
 
 
 # --- The table's lineage page shows it --------------------------------------------------------
