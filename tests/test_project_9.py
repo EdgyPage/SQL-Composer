@@ -9,6 +9,8 @@ write a Project on disk, as a user's is, and read back what the user sees.
 
 from __future__ import annotations
 
+import csv
+import datetime
 import importlib
 import sys
 from collections.abc import Iterator
@@ -16,16 +18,19 @@ from pathlib import Path
 
 import pytest
 
+from sqlglot_composer import lineage, notebooks, project_9, unchecked
 from sqlglot_composer.project_9 import Project
 
 JOB_EVENTS_FILE = '''"""ops.job_events - one row per event of a run."""
-from sqlglot_composer import Table
+from sqlglot_composer import equals
+from sqlglot_composer.tables_9 import Table
 
 job_events = Table(
     "ops.job_events",
     columns={"event_id": "bigint", "job_id": "bigint", "minutes": "int", "dt": "string"},
     partitioned_by=["dt"],
     key=["event_id"],
+    descriptions={"minutes": "Whole minutes spent on the event"},
 )
 '''
 
@@ -38,6 +43,7 @@ job_days = SavedTable(
     "mart_dev.job_days",
     columns={"job_id": "bigint", "dt": "string"},
     partitioned_by=["dt"],
+    location="/data/your_team/mart_dev.db/job_days",
 )
 
 KIND = "rebuilt"
@@ -49,12 +55,13 @@ def create() -> Statement:
 
 
 def preview() -> Statement:
-    return statement(SELECT(job_events.job_id, job_events.dt), FROM(job_events))
+    return statement(SELECT(job_events.job_id, job_events.dt),
+                     FROM(job_events, reads_all_partitions=True))
 
 
 def write() -> Statement:
     return statement(INSERT_OVERWRITE(job_days), SELECT(job_events.job_id, job_events.dt),
-                     FROM(job_events))
+                     FROM(job_events, reads_all_partitions=True))
 '''
 
 # A user's file as it is after they've worked in it: prose and a comment that read like the
@@ -193,6 +200,273 @@ def test_table_refuses_a_table_with_no_file_naming_where_it_looked(root: Path) -
 
     with pytest.raises(ValueError, match="tables/mart_dev/team_days.py"):
         Project(root).table("mart_dev.team_days")
+
+
+def _read_sheet(root: Path) -> list[dict[str, str]]:
+    with open(root / "tables" / "reference_sheet.csv", encoding="utf-8", newline="") as rows:
+        return list(csv.DictReader(rows))
+
+
+def test_the_reference_sheet_lists_source_and_saved_columns_and_their_aliases(
+        root: Path) -> None:
+    project_9.start()
+    _write(root, "tables/ops/job_events.py", JOB_EVENTS_FILE +
+           "duration = job_events.minutes\nfirst = equals(job_events.event_id, 1)\n")
+    _write(root, "tables/mart_dev/job_days.py", JOB_DAYS_FILE + "day = job_days.dt\n")
+
+    Project(root).refresh_reference_sheet()
+
+    rows = _read_sheet(root)
+    assert [(row["table"], row["column"], row["type"], row["aliases"]) for row in rows] == [
+        ("mart_dev.job_days", "job_id", "bigint", ""),
+        ("mart_dev.job_days", "dt", "string", "day"),
+        ("ops.job_events", "event_id", "bigint", "first (a condition)"),
+        ("ops.job_events", "job_id", "bigint", ""),
+        ("ops.job_events", "minutes", "int", "duration"),
+        ("ops.job_events", "dt", "string", ""),
+    ]
+    assert [row["column"] for row in rows if row["in_key"] == "yes"] == ["event_id"]
+    assert [row["column"] for row in rows if row["partition"] == "yes"] == ["dt", "dt"]
+    assert rows[4]["description"] == "Whole minutes spent on the event"
+    assert all(row["exported_at"] for row in rows)
+
+
+def test_refreshing_one_table_keeps_the_other_rows_and_leaves_out_unfinished_edits(
+        root: Path) -> None:
+    project_9.start()
+    project = Project(root)
+    _write(root, "tables/ops/job_events.py", JOB_EVENTS_FILE)
+    _write(root, "tables/mart_dev/job_days.py", JOB_DAYS_FILE)
+    project.refresh_reference_sheet()
+    before = _read_sheet(root)
+
+    _write(root, "tables/ops/job_events.py",
+           JOB_EVENTS_FILE + "duration = job_events.minutes\n")
+    _write(root, "tables/mart_dev/job_days.py", JOB_DAYS_FILE + "day = job_days.dt\n")
+    project.refresh_reference_sheet("mart_dev.job_days")
+    refreshed = _read_sheet(root)
+    assert [row["aliases"] for row in refreshed if row["aliases"]] == ["day"]
+    assert [row for row in refreshed if row["table"] == "ops.job_events"] == [
+        row for row in before if row["table"] == "ops.job_events"]
+
+    _write(root, "tables/mart_dev/job_days.py", "job_days = SavedTable(\n")
+    report = project.refresh_reference_sheet("mart_dev.job_days")
+    assert "tables/mart_dev/job_days.py" in repr(report)
+    assert _read_sheet(root) == refreshed
+
+
+def test_refreshing_a_list_keeps_each_report_and_all_the_tables(root: Path) -> None:
+    project_9.start()
+    _write(root, "tables/ops/job_events.py", JOB_EVENTS_FILE)
+    _write(root, "tables/mart_dev/job_days.py", JOB_DAYS_FILE)
+    report = Project(root).refresh_reference_sheet(["ops.job_events", "mart_dev.job_days"])
+    assert report.lines[:2] == [
+        "Wrote tables/reference_sheet.csv: 4 rows, 1 table.",
+        "Wrote tables/reference_sheet.csv: 6 rows, 2 tables.",
+    ]
+    tables = {row["table"] for row in _read_sheet(root)}
+    assert tables == {"ops.job_events", "mart_dev.job_days"}
+
+
+def test_a_refresh_keeps_other_tables_by_column_name_after_the_sheet_is_reordered(
+        root: Path) -> None:
+    project_9.start()
+    _write(root, "tables/ops/job_events.py", JOB_EVENTS_FILE)
+    _write(root, "tables/mart_dev/job_days.py", JOB_DAYS_FILE)
+    project = Project(root)
+    project.refresh_reference_sheet()
+    before = _read_sheet(root)
+    sheet = root / "tables" / "reference_sheet.csv"
+    with open(sheet, "w", encoding="utf-8", newline="") as output:
+        writer = csv.DictWriter(output, list(reversed(before[0])))
+        writer.writeheader()
+        writer.writerows(before)
+
+    _write(root, "tables/mart_dev/job_days.py", JOB_DAYS_FILE + "day = job_days.dt\n")
+    project.refresh_reference_sheet("mart_dev.job_days")
+    after = _read_sheet(root)
+    assert [row["aliases"] for row in after if row["aliases"]] == ["day"]
+    assert [row for row in after if row["table"] == "ops.job_events"] == [
+        row for row in before if row["table"] == "ops.job_events"]
+
+
+@pytest.mark.parametrize("header", [
+    "table,column,type,partition,in_key,aliases,description",
+    "table,column,type,partition,in_key,aliases,description,exported_at,column",
+])
+def test_a_partial_refresh_leaves_a_damaged_sheet_alone(root: Path, header: str) -> None:
+    project_9.start()
+    _write(root, "tables/ops/job_events.py", JOB_EVENTS_FILE)
+    sheet = _write(root, "tables/reference_sheet.csv", header + "\n")
+    with pytest.raises(ValueError, match="columns have changed"):
+        Project(root).refresh_reference_sheet("ops.job_events")
+    assert sheet.read_text(encoding="utf-8") == header + "\n"
+
+
+@pytest.mark.parametrize("text", [
+    JOB_EVENTS_FILE.replace("job_events = Table", "other = Table"),
+    JOB_EVENTS_FILE.replace('"ops.job_events"', '"ops.other"'),
+], ids=["assignment", "table-name"])
+def test_the_sheet_explains_which_names_must_match_the_file(root: Path, text: str) -> None:
+    project_9.start()
+    _write(root, "tables/ops/job_events.py", text)
+    report = Project(root).refresh_reference_sheet()
+    assert not _read_sheet(root)
+    assert "tables/ops/job_events.py" in repr(report)
+    assert "tables/ops/jobs.py" in repr(report)
+    assert 'jobs = Table("ops.jobs",' in repr(report)
+
+
+def test_refresh_names_a_table_whose_columns_it_can_read_but_whose_write_failed(
+        root: Path) -> None:
+    project_9.start()
+    _write(root, "tables/ops/job_events.py", JOB_EVENTS_FILE)
+    broken = JOB_DAYS_FILE.split("def write()")[0] + '''def write() -> Statement:
+    raise ValueError("Still working on the totals.")
+'''
+    _write(root, "tables/mart_dev/job_days.py", broken)
+    report = Project(root).refresh_reference_sheet()
+    assert len(_read_sheet(root)) == 6
+    assert "Not recorded" in repr(report)
+    assert "mart_dev.job_days: Still working on the totals." in repr(report)
+
+
+def test_refresh_records_the_lineage_of_a_column_named_logic(root: Path) -> None:
+    project_9.start()
+    _write(root, "tables/ops/job_events.py", JOB_EVENTS_FILE)
+    text = JOB_DAYS_FILE.replace('"job_id":', '"logic":')
+    text = text.replace("import FROM", "import AS, FROM")
+    text = text.replace("SELECT(job_events.job_id,", 'SELECT(AS(job_events.job_id, "logic"),')
+    _write(root, "tables/mart_dev/job_days.py", text)
+    Project(root).refresh_reference_sheet()
+    with open(root / "admin/lineage/lineage_state.csv", encoding="utf-8", newline="") as rows:
+        columns = [(row["table"], row["column"]) for row in csv.DictReader(rows)]
+    assert ("mart_dev.job_days", "logic") in columns
+    drawing = lineage.export_table_drawing(root, "mart_dev.job_days")
+    assert "ops.job_events" in drawing.read_text(encoding="utf-8")
+    lineage.export_project_lineage(root)
+    page, = (root / "admin/lineage").glob("*-project.md")
+    assert "- Reads: ops.job_events" in page.read_text(encoding="utf-8")
+
+
+def test_new_block_uses_the_projects_template_and_keeps_an_existing_block(root: Path) -> None:
+    project_9.start()
+    project = Project(root)
+    project.new_block("events_per_job")
+    example = (root / "building_blocks" / "events_per_job.py").read_text(encoding="utf-8")
+    assert "def events_per_job(" in example
+    assert "from tables." in example
+    assert "from references." not in example
+
+    template = root / "admin" / "templates" / "building_block.py"
+    template.write_text('"""<BLOCK> - mine."""\n', encoding="utf-8")
+    project.new_block("runs_per_job")
+    block = root / "building_blocks" / "runs_per_job.py"
+    assert block.read_text(encoding="utf-8") == '"""runs_per_job - mine."""\n'
+
+    block.write_text("# My changes\n", encoding="utf-8")
+    with pytest.raises(FileExistsError):
+        project.new_block("runs_per_job")
+    assert block.read_text(encoding="utf-8") == "# My changes\n"
+
+
+@pytest.mark.parametrize("name", [
+    "runs-per-job", "ops.runs", "1st_block", 7, "class", "__init__",
+])
+def test_new_block_refuses_a_name_python_cant_import(root: Path, name: object) -> None:
+    project_9.start()
+    with pytest.raises(ValueError, match="Python") as refusal:
+        Project(root).new_block(name)  # type: ignore[arg-type]
+    assert "add_references" not in str(refusal.value)
+    assert not list((root / "building_blocks").glob("*.py"))
+
+
+def test_new_block_says_how_to_restore_the_missing_template(root: Path) -> None:
+    project_9.start()
+    (root / "admin/templates/building_block.py").unlink()
+    with pytest.raises(FileNotFoundError, match="admin/templates/building_block.py") as refusal:
+        Project(root).new_block("events_per_job")
+    assert "project_9.start()" in str(refusal.value)
+    assert not (root / "building_blocks/events_per_job.py").exists()
+
+
+def test_remove_block_archives_each_file_and_frees_the_names(root: Path) -> None:
+    project_9.start()
+    project = Project(root)
+    names = ["events_per_job", "runs_per_job"]
+    project.new_block(names)
+    report = project.remove_block(names)
+    for name in names:
+        assert not (root / f"building_blocks/{name}.py").exists()
+        archived, = (root / "admin/removed").glob(f"*-{name}.py")
+        assert f"def {name}(" in archived.read_text(encoding="utf-8")
+        assert archived.name in repr(report)
+        assert archived.name in (root / "admin/log.csv").read_text(encoding="utf-8")
+    assert not (root / "admin/registry.csv").exists()
+    with pytest.raises(FileNotFoundError, match="events_per_job.py"):
+        project.remove_block("events_per_job")
+    project.new_block(names)
+
+
+def test_archiving_a_reused_block_name_keeps_the_first_archive(
+        root: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    def same_time() -> datetime.datetime:
+        return datetime.datetime(2026, 10, 21, 9, 30)
+
+    monkeypatch.setattr(unchecked, "now", same_time)
+    project_9.start()
+    project = Project(root)
+    path = _write(root, "building_blocks/weekly.py", "# First\n")
+    project.remove_block("weekly")
+    path.write_text("# Second\n", encoding="utf-8")
+    report = project.remove_block("weekly")
+    archive = root / "admin/removed/20261021-093000-weekly.py"
+    second = root / "admin/removed/20261021-093000-2-weekly.py"
+    assert archive.read_text(encoding="utf-8") == "# First\n"
+    assert second.read_text(encoding="utf-8") == "# Second\n"
+    assert second.name in repr(report)
+    assert not path.exists()
+
+
+@pytest.mark.parametrize("relative", [
+    "tables/mart_dev/job_days.py",
+    "building_blocks/weekly.py",
+    "scheduled_runs/daily/daily.ipynb",
+])
+def test_remove_block_refuses_an_import_in_a_project_file(root: Path, relative: str) -> None:
+    project_9.start()
+    project = Project(root)
+    project.new_block("events_per_job")
+    path = root / relative
+    if path.suffix == ".ipynb":
+        project.new_scheduled_run("daily")
+        notebooks.write_notebook(path, [("code", "from building_blocks import (\n"
+                                                  "    events_per_job,\n)")])
+    else:
+        _write(root, relative, "from building_blocks.events_per_job import events_per_job\n")
+    with pytest.raises(ValueError, match=relative) as refusal:
+        project.remove_block("events_per_job")
+    assert "still imports building_blocks/events_per_job.py" in str(refusal.value)
+    assert (root / "building_blocks/events_per_job.py").is_file()
+
+
+def test_remove_block_passes_over_a_similar_name_and_a_comment(root: Path) -> None:
+    project_9.start()
+    project = Project(root)
+    project.new_block("events_per_job")
+    _write(root, "tables/mart_dev/job_days.py",
+           "# from building_blocks import events_per_job\n"
+           "from building_blocks.events_per_job_v2 import events_per_job\n")
+    project.remove_block("events_per_job")
+    assert not (root / "building_blocks/events_per_job.py").exists()
+
+
+def test_the_workbench_offers_optional_block_and_reference_sheet_actions(root: Path) -> None:
+    project_9.start()
+    cells = notebooks.read_cells(root / "admin/workbench.ipynb")
+    code = "\n".join(text for kind, text in cells if kind == "code")
+    assert '# project.new_block("runs_per_job")' in code
+    assert "# project.refresh_reference_sheet()" in code
 
 
 # The one edit an action makes: a Decision line rewritten

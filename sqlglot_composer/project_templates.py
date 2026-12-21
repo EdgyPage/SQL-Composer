@@ -412,7 +412,7 @@ from sqlglot_composer import Table
 #     <alias> = equals(<TABLE>.<column>, <value>)
 '''
 
-BUILDING_BLOCK = '''"""<BLOCK> - TODO: say in one line what one row of it is.
+_BLOCK_ABOUT = '''"""<BLOCK> - TODO: say in one line what one row of it is.
 
 Fill in every <...> in the code below this text, brackets and all: Python stops at one left
 in. They are:
@@ -438,13 +438,16 @@ as READS, the condition at the top of a saved_table notebook's logic cell:
         return statement(SELECT(per_group.<GROUP_COLUMN>, per_group.row_count),
                          FROM(per_group))
 """
+'''
 
+_BLOCK_IMPORTS = '''
 from sqlglot_composer import (
     AS, FROM, GROUP_BY, SELECT, WHERE, Condition, Table, count_rows, derived, statement,
     sum_of,
 )
-from references.<SOURCE_NAME> import <SOURCE_TABLE>  # the Table reference it reads
+'''
 
+_BLOCK_FUNCTION = '''
 
 def <BLOCK>(reads: Condition) -> Table:  # named as its file is
     """One row per group of the rows `reads` picks: its rows, and its total.
@@ -469,6 +472,12 @@ def <BLOCK>(reads: Condition) -> Table:  # named as its file is
         ),
     )
 '''
+
+BUILDING_BLOCK = (
+    _BLOCK_ABOUT + _BLOCK_IMPORTS
+    + "from references.<SOURCE_NAME> import <SOURCE_TABLE>  # the Table reference it reads\n"
+    + _BLOCK_FUNCTION
+)
 
 # A Scheduled run's notebook, which project.new_scheduled_run makes in scheduled_runs/<NAME>/
 # (Toolbox 8.6): its cells top to bottom, the parameters cell first, which write_notebook tags
@@ -653,10 +662,49 @@ def write() -> Statement:
                      FROM(<SOURCE_TABLE>))
 '''
 
-# Each of 9's Templates by its name, as project_9.start() writes it into
-# admin/templates/<name>.py: a Saved table's file, and a Scheduled run.
+_BLOCK_ABOUT_9 = '''"""<BLOCK> - TODO: say in one line what one row is.
+
+project.new_block("<BLOCK>") made this file from admin/templates/building_block.py.
+This Building block counts rows and adds up a number for each group. Replace every <...>
+in the code below, including the brackets.
+
+    <SOURCE_DB> and <SOURCE_TABLE> name a table, such as ops and job_runs.
+    <GROUP_COLUMN> names the column to group by, such as job_id.
+    <NUMBER_COLUMN> names the column to add up, such as duration_mins.
+    <TOTAL_NAME> names the total, in quotes, such as "minutes".
+
+With the example names above, ops.job_runs in tables/ops/job_runs.py holds the runs to
+count. Leave that file as it is. Suppose the Saved table mart.job_totals needs the
+counts. In tables/mart/job_totals.py, use these imports and this preview() function.
+
+    from sqlglot_composer import FROM, SELECT, Statement, equals, statement
+    from tables.ops.job_runs import job_runs
+    from building_blocks.<BLOCK> import <BLOCK>
+
+    def preview() -> Statement:
+        per_job = <BLOCK>(equals(job_runs.dt, "2026-09-24"))
+        return statement(
+            SELECT(per_job.job_id, per_job.row_count, per_job.minutes),
+            FROM(per_job),
+        )
+
+per_job is a Derived table. It exists only inside the Statement that preview() returns.
+This example picks one day, so grouping by job_id gives one row per job for that day.
+If you pick several days and want a row per job per day, add job_runs.dt to both
+SELECT and GROUP_BY in the Building block below.
+"""
+'''
+
+BUILDING_BLOCK_9 = (
+    _BLOCK_ABOUT_9 + _BLOCK_IMPORTS
+    + "from tables.<SOURCE_DB>.<SOURCE_TABLE> import <SOURCE_TABLE>\n"
+    + _BLOCK_FUNCTION
+)
+
+# Each of 9's Templates by its name, as project_9.start() writes it into admin/templates/.
 TEMPLATES_9 = {
     "saved_table": SAVED_TABLE_9,
+    "building_block": BUILDING_BLOCK_9,
     "scheduled_run": SCHEDULED_RUN_9.replace("<CONNECT_LINES>", CONNECT_LINES),
 }
 
@@ -688,4 +736,16 @@ table.preview(query)'''),
 table.lineage()'''),
     ("code", '''# Its Hive into <table>.hql beside its file, and the Lineage state recorded.
 table.export()'''),
+    ("markdown", "## Optional Project actions\n\n"
+     "Run the first cell to open the Project. For the action you want, remove the `#` "
+     "before its call, run that cell, then put the `#` back.\n\n"
+     "- To reuse code in several tables, make a Building block. Choose a name, then "
+     "fill in the new file in `building_blocks/`.\n"
+     "- To list the columns of all your tables, refresh the Reference sheet. Check "
+     "the report in the cell's output for files left out, then open "
+     "`tables/reference_sheet.csv`."),
+    ("code", '''# Choose a name for your Building block.
+# project.new_block("runs_per_job")'''),
+    ("code", '''# Rebuild the Reference sheet from the files in tables/.
+# project.refresh_reference_sheet()'''),
 ]

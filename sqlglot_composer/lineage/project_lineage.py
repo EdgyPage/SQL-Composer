@@ -294,10 +294,7 @@ def table_files(root: Path) -> TableFiles:
         project = project_9.Project(root)
         tables: list[tables_9.Table] = []
         not_imported: dict[str, Exception] = {}
-        for path in sorted((project.root / project_9.TABLES).glob("*/*.py")):
-            if path.name == "__init__.py":
-                continue
-            name = f"{path.parent.name}.{path.stem}"
+        for name in project_9.table_names_in(project):
             try:
                 tables.append(project.table(name))
             # Whatever stops a file's import, a typo or a refusal, is noted, never raised.
@@ -325,9 +322,9 @@ def export_file_drawing(root: Path, name: str) -> Path:
                    why="A table is drawn from its write(), and only a Saved table has one.",
                    fix="Name a Saved table, one whose file calls SavedTable(...).",
                    error=ValueError)
-        writes = writes_of(name, table.logic, call)
+        writes = writes_of(name, table._logic, call)
         ordered = in_order(list(zip(writes, write_names(len(writes)))))
-        return write_table_drawing(table.logic.file_path(), name, ordered)
+        return write_table_drawing(table._logic.file_path(), name, ordered)
     finally:
         _forget_the_tables()
         sys.modules.update(before)
@@ -358,7 +355,7 @@ def files_lineage(files: TableFiles, call: str) -> ProjectLineage:
                 continue
             try:
                 statements += [NamedStatement(write, table._name)
-                               for write in writes_of(table._name, table.logic, call)]
+                               for write in writes_of(table._name, table._logic, call)]
             # Whatever stops a write() is shown on the page, never raised.
             except Exception as error:  # noqa: BLE001
                 passed_over[table._name] = error

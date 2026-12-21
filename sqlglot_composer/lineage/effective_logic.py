@@ -171,7 +171,7 @@ def tables_logic(root: Path) -> ProjectLogic:
     with stand_ins():
         for saved_table in saved_tables:
             try:
-                writes = writes_of(saved_table._name, saved_table.logic, _TABLES_CALL)
+                writes = writes_of(saved_table._name, saved_table._logic, _TABLES_CALL)
             # Whatever stops a table's write(), the rest of the Project is still recorded.
             except Exception as error:  # noqa: BLE001
                 not_built[saved_table._name] = one_line_message(error)
