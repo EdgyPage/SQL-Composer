@@ -38,6 +38,7 @@ from .core.script_tags import (
     tag_name,
     tag_pieces,
     tags_as_written,
+    tags_in,
 )
 from .core.shared import (
     escaped_literal,
@@ -134,10 +135,43 @@ class ConvertedQuery:
     databases: set[str] = field(default_factory=set)  # the Databases it imports
     # With a file per table, import each source from its own module instead.
     table_imports: list[str] = field(default_factory=list)
+    source_aliases: set[str] = field(default_factory=set)
     findings: list[Finding] = field(default_factory=list)
     kept_whole: bool = False  # the whole query stayed an Unchecked statement
     # Each Script tag it holds, by its NAME: True when it sits inside quotes, part of a string.
     tag_is_quoted: dict[str, bool] = field(default_factory=dict)
+    # In a table file, each proposed name has a Decision. The query's own outputs use
+    # the same Python expressions as their names in the SavedTable call.
+    name_decisions: list[NamedColumn] = field(default_factory=list)
+    output_names: dict[str, str] = field(default_factory=dict)
+    renamed: dict[str, str] = field(default_factory=dict)
+    output_order: list[str] = field(default_factory=list)
+
+    def note_tag(self, name: str, quoted: bool) -> None:
+        """One Script tag needs the same kind of answer everywhere in this table."""
+        if self.tag_is_quoted.get(name, quoted) != quoted:
+            raise ConversionRefused(
+                f'<PARM="{name}"/> stands both bare and inside quotes in one table\'s '
+                "Hive, and one value can't be written both with its quotes and without "
+                "them: in your copy of the script, write the value in place of the quoted "
+                "one, then convert again")
+        self.tag_is_quoted[name] = quoted
+
+    def _bindings(self, table_file: bool) -> tuple[list[str], list[str]]:
+        """Assignments before the query. A CTE or constant can itself read a Run value,
+        so in a table file with Script tags build them inside rows() or converted()."""
+        before, inside = [], []
+        for pairs in (self.constants, self.assignments):
+            for name, value in pairs:
+                line = f"{name} = {value}"
+                local = name != "HIVE_SETTINGS" and name not in self.source_aliases
+                if table_file and self.tag_is_quoted and local:
+                    inside.append("    " + _indented(line, 4))
+                else:
+                    before.append(line)
+            if before and before[-1]:
+                before.append("")
+        return before, inside
 
     def logic(self, *, table_file: bool = False) -> str:
         """The Python of the whole Conversion, as its notebook's logic cell holds it: its
@@ -155,20 +189,15 @@ class ConvertedQuery:
         lines += [f"from references import {database}" for database in sorted(self.databases)]
         lines += self.table_imports
         lines.append("")
-        for name, value in self.constants:
-            lines.append(f"{name} = {value}")
-        if self.constants:
-            lines.append("")
-        for name, value in self.assignments:
-            lines.append(f"{name} = {value}")
-        if self.assignments:
-            lines.append("")
+        before, inside = self._bindings(table_file)
+        lines += before
         if self.settings:
-            lines += _session_settings_lines(table_file)
+            lines += _session_settings_lines(table_file, self.settings)
         if self.clauses is not None:
             lines += ["", "def rows() -> list[Clause]:",
                       '    """The clauses of the query, which converted() and a write '
                       'share."""',
+                      *inside,
                       "    return [\n" + "".join(f"        {_indented(clause, 8)},\n"
                                              for clause in self.clauses) + "    ]",
                       "", "", "def converted() -> Statement:",
@@ -179,8 +208,9 @@ class ConvertedQuery:
             lines += ["", f"def converted() -> {query_type}:",
                       '    """The query, as the Hive this Conversion was made from writes '
                       'it."""',
+                      *inside,
                       f"    return {_indented(self.query, 4)}"]
-        if not self.tag_is_quoted:
+        if not self.tag_is_quoted or table_file:
             return "\n".join(lines) + "\n"
         lines = _with_tags_read("\n".join(lines), self.tag_is_quoted).split("\n")
         at = _after_imports(lines)
@@ -188,15 +218,24 @@ class ConvertedQuery:
         return "\n".join(lines) + "\n"
 
 
-def _session_settings_lines(table_file: bool) -> list[str]:
+def _settings_dict(settings: dict[str, str]) -> str:
+    """The converted Session settings, as Python."""
+    return '{"converted": {\n' + "".join(
+        f"    {python_literal(name)}: {python_literal(value)},\n"
+        for name, value in settings.items()) + "}}"
+
+
+def _session_settings_lines(table_file: bool, settings: dict[str, str]) -> list[str]:
     """The SET lines, sent by a Scheduled run or by the notebook's run_tables call."""
+    local = []
     if table_file:
+        local = ["    HIVE_SETTINGS = " + _indented(_settings_dict(settings), 4)]
         doc = ('    """A Scheduled run sends these SET lines before this table\'s first write. '
                'Calling\n    the Saved table\'s write(execute) sends them too."""')
     else:
         doc = ('    """The SET lines the original sent before its query: '
                'project.run_tables\n    sends them before the write."""')
-    return ["", "def session_settings() -> SessionSettings:", doc,
+    return ["", "def session_settings() -> SessionSettings:", doc, *local,
             '    return hive_settings("converted", sets=HIVE_SETTINGS)', ""]
 
 
@@ -307,10 +346,31 @@ def _prepare_own_reference(lines: list[str], saved_table: str, short: str,
     return own, tag_is_quoted
 
 
+def _write_imports(lines: list[str], own: str, returns: list[str], table_file: bool,
+                   has_tags: bool, needs_columns: bool) -> list[str]:
+    """Add the write's imports to a table file's first block or after a notebook's."""
+    if not table_file:
+        return ["from sqlglot_composer import create_table  # for create()",
+                f"from sqlglot_composer import {', '.join(sorted(returns))}  # for write()",
+                own]
+    end = lines.index(")")
+    names = {line.strip().rstrip(",") for line in lines[1:end]}
+    names.update([*returns, "create_table", "Statement"])
+    lines[1:end] = [f"    {name}," for name in sorted(names)]
+    imports = []
+    if needs_columns:
+        imports.append("from sqlglot_composer.tables_9 import check_columns")
+    if has_tags:
+        imports.append("from sqlglot_composer.tables_9 import script_tag_answers")
+    return [*imports, own]
+
+
 def saved_table_logic(logic: str, saved_table: str, short: str, write: str | None,
                       static_partition: dict[str, str], whole_hive: str | None = None,
                       only_new_rows: bool = False, newest_version: str | None = None,
-                      *, definition: str | None = None) -> str:
+                      *, definition: str | None = None,
+                      script_tags: dict[str, bool] | None = None,
+                      needs_columns: bool = False) -> str:
     """A converted query's logic, `logic`, with each opt-out convert added, made a Table
     notebook's: the Saved table's own Table reference, `short`, imported, and create(),
     preview() and write(), as the saved_table Template has them. write() writes `saved_table`
@@ -330,19 +390,9 @@ def saved_table_logic(logic: str, saved_table: str, short: str, write: str | Non
         write = "INSERT_OVERWRITE"
     returns, body = _write_body(logic, short, write, static_partition, whole_hive,
                                 only_new_rows, newest_version)
-    if definition is None:
-        imports = ["from sqlglot_composer import create_table  # for create()",
-                   f"from sqlglot_composer import {', '.join(sorted(returns))}  # for write()",
-                   own]
-    else:
-        # Merge the write's imports into the block ConvertedQuery.logic opens with.
-        end = lines.index(")")
-        names = {line.strip().rstrip(",") for line in lines[1:end]}
-        names.update([*returns, "create_table", "Statement"])
-        lines[1:end] = [f"    {name}," for name in sorted(names)]
-        imports = [own]
-    at = _after_imports(lines)
-    lines[at:at] = imports
+    imports = _write_imports(lines, own, returns, definition is not None, bool(script_tags),
+                             needs_columns)
+    guard = [f"    check_columns({short})"] if needs_columns else []
     docstring = f"Save the rows into {saved_table}, as the original's INSERT did."
     if definition is not None:
         docstring = f"Build the statement that saves the query's rows in {saved_table}."
@@ -353,12 +403,12 @@ def saved_table_logic(logic: str, saved_table: str, short: str, write: str | Non
     if definition is None and re.search(r"^def session_settings\(", logic, re.MULTILINE):
         docstring += ("\n\n    project.run_tables sends session_settings() first, as the "
                       "original sent its\n    SET lines.\n    ")
-    # A write kept as Hive holds its tags as written: it reads them from TAGS too.
-    return _with_tags_read("\n".join(lines + [
+    lines += [
         "",
         "",
         "def create() -> Statement:",
         f'    """Create {saved_table} from its Table reference, if it isn\'t there yet."""',
+        *guard,
         f"    return create_table({short}, may_exist=True)",
         "",
         "",
@@ -369,8 +419,19 @@ def saved_table_logic(logic: str, saved_table: str, short: str, write: str | Non
         "",
         f"def write() -> {returns[0]}:",
         f'    """{docstring}"""',
+        *guard,
         *body,
-    ]), tag_is_quoted) + "\n"
+    ]
+    # Read tags even in a write kept whole. Insert the table's own lines afterwards:
+    # TAGS holds the original text of each unanswered tag.
+    if script_tags:
+        lines = _with_tags_read("\n".join(lines), script_tags).split("\n")
+    at = _after_imports(lines)
+    lines[at:at] = imports
+    source = "\n".join(lines)
+    if definition is None:
+        source = _with_tags_read(source, tag_is_quoted)
+    return source + "\n"
 
 
 def _write_body(logic: str, short: str, write: str | None, static_partition: dict[str, str],
@@ -576,6 +637,7 @@ class _Converter:
         self.saved_table = saved_table
         if saved_table is not None:
             self.taken.update(SAVED_FUNCTIONS)
+            self.taken.update({"run_value", "script_tag", "tag_text", "script_tag_answers"})
             self.taken.add(split_table_name(saved_table)[1])
         self.ctes: dict[str, _Source] = {}
         self.table_variables: dict[tuple[str, str], str] = {}
@@ -652,13 +714,7 @@ class _Converter:
         finding at its line; refused when one NAME is both, as one answer can't be written
         both with its quotes and without them."""
         for node, name, quoted in _tags_found(query):
-            if self.result.tag_is_quoted.get(name, quoted) != quoted:
-                raise ConversionRefused(
-                    f'<PARM="{name}"/> stands both bare and inside quotes in one table\'s '
-                    "Hive, and one value can't be written both with its quotes and without "
-                    "them: in your copy of the script, write the value in place of the quoted "
-                    "one, then convert again")
-            self.result.tag_is_quoted[name] = quoted
+            self.result.note_tag(name, quoted)
             how = "inside quotes" if quoted else "bare"
             self.note_finding(node, "tag", f'<PARM="{name}"/>, a Script tag, {how}. '
                               f"{TAG_FINDING}")
@@ -726,7 +782,10 @@ class _Converter:
         if node.args.get("order"):
             clauses.append(self.order(node.args["order"], scope, outputs))
         if node.args.get("limit"):
-            clauses.append(f"{self.use('LIMIT')}({node.args['limit'].expression.this})")
+            limit = node.args["limit"].expression
+            if not isinstance(limit, exp.Literal) or not limit.is_int:
+                raise Unconvertible("LIMIT needs a whole number of rows")
+            clauses.append(f"{self.use('LIMIT')}({limit.this})")
         return clauses
 
     def from_part(self, node: exp.Select) -> exp.Expression:
@@ -789,7 +848,8 @@ class _Converter:
                 value = self.column_or_unchecked(inner, scope)
             if isinstance(item, exp.Alias) or not isinstance(inner, exp.Column):
                 name = name or f"_c{number}"
-                value = f"{self.use('AS')}({value}, {python_literal(name)})"
+                alias = item.meta.get("name_decision", python_literal(name))
+                value = f"{self.use('AS')}({value}, {alias})"
             found.append((value, name))
         return found
 
@@ -868,6 +928,7 @@ class _Converter:
             source = f"{self.use('AS')}({source}, {python_literal(alias)})"
         if variable != source:
             self.result.assignments.append((variable, source))
+            self.result.source_aliases.add(variable)
 
     def add_source_import(self, full: str, name: str, variable: str) -> str:
         """The Table reference in a notebook or a table file, before any AS alias."""
@@ -964,6 +1025,8 @@ class _Converter:
                 raise Unconvertible(f"the column {name}, which names no table, and "
                                     + ("more than one table the query reads has" if having else
                                        "no table the query reads is known to have"))
+        if "name_decision" in node.meta:
+            return f"getattr({source.variable}, {node.meta['name_decision']})"
         if name.isidentifier() and not keyword.iskeyword(name):
             return f"{source.variable}.{name}"
         return f"getattr({source.variable}, {python_literal(name)})"
@@ -1415,13 +1478,13 @@ class _Converter:
         if isinstance(node, exp.Column):
             return self.column(node, scope)
         if sql_text(node) in named:
-            return python_literal(named[sql_text(node)])
+            return named[sql_text(node)]
         return self.column_or_unchecked(node, scope)
 
     def group(self, node: exp.Group, scope: dict[str, _Source]) -> str:
         """GROUP BY as GROUP_BY(...), with its subtotals in either of Hive's forms."""
         # A calculation the SELECT names is grouped by that name, as GROUP_BY takes it.
-        named = {sql_text(item.this): item.alias
+        named = {sql_text(item.this): item.meta.get("name_decision", python_literal(item.alias))
                  for item in node.parent.expressions if isinstance(item, exp.Alias)}
         plain = [one for one in node.expressions
                  if not isinstance(one, (exp.Rollup, exp.Cube, exp.GroupingSets))]
@@ -1487,13 +1550,15 @@ class _Converter:
               outputs: list[tuple[str, str]]) -> str:
         """ORDER BY as ORDER_BY(...): by a name, a position or a column."""
         names = {name for _, name in outputs}
+        decisions = node.parent.meta.get("output_names", {})
         items = []
         for ordered in node.expressions:
             target = ordered.this
             if isinstance(target, exp.Column) and not target.table and target.name in names:
-                written = python_literal(target.name)
+                written = decisions.get(target.name, python_literal(target.name))
             elif isinstance(target, exp.Literal) and not target.is_string:
-                written = python_literal(outputs[int(target.this) - 1][1])
+                name = outputs[int(target.this) - 1][1]
+                written = decisions.get(name, python_literal(name))
             else:
                 written = self.value(target, scope)
             items.append(f"{self.use('descending')}({written})" if ordered.args.get("desc")
@@ -1834,7 +1899,8 @@ def _why_a_tag_cant_stand_there(identifier: exp.Identifier) -> str | None:
     return None
 
 
-def _the_one_query(text: str, result: ConvertedQuery) -> exp.Expression:
+def _the_one_query(text: str, result: ConvertedQuery, *, table_file: bool = False
+                   ) -> exp.Expression:
     """The one statement in `text` that isn't a SET line, its SET lines kept as `result`'s
     Session settings; refused when sqlglot can't read it, or it holds more than one."""
     try:
@@ -1848,34 +1914,42 @@ def _the_one_query(text: str, result: ConvertedQuery) -> exp.Expression:
             raise ConversionRefused(_SEVERAL_INSERTS.format(
                 count=len(targets), targets=", ".join(targets))) from error
         raise ConversionRefused(f"sqlglot can't read it as Hive: {error}") from error
-    # A SET line sqlglot can't look inside, such as SET hivevar:day=..., it reads as a Command.
-    commands = [one for one in parsed
-                if isinstance(one, exp.Command) and str(one.this).upper() == "SET"]
-    queries = [one for one in parsed if not isinstance(one, exp.Set) and one not in commands]
-    sets = [one for one in parsed if isinstance(one, exp.Set) or one in commands]
-    for one in commands:
-        name, _, value = str(one.expression).strip().partition("=")  # the text after SET
-        result.settings[name.strip()] = value.strip()
-    for one in sets:
-        if one in commands:
+    queries = _keep_settings(parsed, text, result, table_file)
+    if len(queries) != 1:
+        raise ConversionRefused(f"it holds {len(queries)} statements, and scan_hive reads one "
+                                "query: convert them all as a batch with project.convert(name, "
+                                "HIVE, ...), or files=[...] for several scripts")
+    return queries[0]
+
+
+def _keep_settings(parsed: list[exp.Expression], text: str, result: ConvertedQuery,
+                   table_file: bool) -> list[exp.Expression]:
+    """Keep each SET value, including its tags, and return the other statements."""
+    queries, sets = [], []
+    for one in parsed:
+        if isinstance(one, exp.Set):
+            for item in one.expressions:
+                assigned = item.this
+                result.settings[sql_text(assigned.this)] = _setting_value(assigned.expression)
+        elif isinstance(one, exp.Command) and str(one.this).upper() == "SET":
+            # A SET line sqlglot can't look inside, such as SET hivevar:day=...
+            name, _, value = str(one.expression).strip().partition("=")
+            result.settings[name.strip()] = value.strip()
+        else:
+            queries.append(one)
             continue
-        for item in one.expressions:
-            assigned = item.this
-            value = assigned.expression
-            result.settings[sql_text(assigned.this)] = _setting_value(value)
+        sets.append(one)
+        if table_file and TAG.search(text):
+            for tag in tags_in(tags_as_written(sql_text(one))):
+                result.note_tag(tag.name, tag.quoted)
     if sets:
         result.findings.append(Finding(
             # A Command notes no line, so the first SET is found in the text.
             _hive_line(sets[0], text) or text.count("\n", 0, re.search(
                 r"^[ \t]*SET\b", text, re.IGNORECASE | re.MULTILINE).start()) + 1, "settings",
             f"its {singular_or_plural(len(sets), 'SET line is', f'{len(sets)} SET lines are')} "
-            "the "
-            "Session settings HIVE_SETTINGS, which session_settings() gives"))
-    if len(queries) != 1:
-        raise ConversionRefused(f"it holds {len(queries)} statements, and scan_hive reads one "
-                                "query: convert them all as a batch with project.convert(name, "
-                                "HIVE, ...), or files=[...] for several scripts")
-    return queries[0]
+            "the Session settings HIVE_SETTINGS, which session_settings() gives"))
+    return queries
 
 
 def _setting_value(value: exp.Expression) -> str:
@@ -1896,7 +1970,9 @@ def _query_with(query: exp.Expression, with_: exp.Expression | None) -> exp.Expr
 
 def convert_query(text: str, columns_of: Callable[[str], list[str] | None],
                   database: str = "default", *,
-                  saved_table: str | None = None) -> ConvertedQuery:
+                  saved_table: str | None = None,
+                  target: list[str] | None = None,
+                  earlier: dict[str, ConvertedQuery] | None = None) -> ConvertedQuery:
     """Read one Hive query and give back the Python that builds it again.
 
     `columns_of` gives a table's columns, by "db.table", from its Table reference, or None when
@@ -1904,11 +1980,12 @@ def convert_query(text: str, columns_of: Callable[[str], list[str] | None],
     query's Session settings; an INSERT ... SELECT keeps its SELECT, and its PARTITION(...)
     columns are noted. A script of several queries is refused: a batch, which convert takes,
     reads it. With saved_table, the logic imports sources by their own files under tables/
-    and a self-read uses the Saved table in the same file.
+    and a self-read uses the Saved table in the same file. Earlier tables in the same
+    script may have named columns the query still reads as _c1.
     """
     converter = _Converter(columns_of, database, text, saved_table)
     result = converter.result
-    query = _the_one_query(text, result)
+    query = _the_one_query(text, result, table_file=saved_table is not None)
     for name in query.find_all(exp.Identifier):
         if tag_name(name.name) is None:  # a Script tag's NAME keeps its case
             name.set("this", name.name.lower())  # Hive reads a name whatever its case
@@ -1927,7 +2004,22 @@ def convert_query(text: str, columns_of: Callable[[str], list[str] | None],
     with_ = with_ or query.args.get("with_")
     whole = _query_with(query, with_)
     _note_what_it_reads(converter, whole, insert)
+    _convert_clauses(converter, whole, target, earlier or {})
+    if result.settings and saved_table is None:
+        result.constants.insert(0, ("HIVE_SETTINGS", _settings_dict(result.settings)))
+    return result
+
+
+def _convert_clauses(converter: _Converter, whole: exp.Expression, target: list[str] | None,
+                     earlier: dict[str, ConvertedQuery]) -> None:
+    """Convert the query and its CTEs together, keeping the original if any part fails."""
+    result = converter.result
     before = list(result.findings)
+    query = whole
+    if converter.saved_table:
+        query = _add_column_decisions(whole, converter, target, earlier)
+    decision_imports = list(result.table_imports)
+    with_ = query.args.get("with_")
     query = _query_with(query, None)
     try:
         for cte in (with_.expressions if with_ else []):
@@ -1943,17 +2035,27 @@ def convert_query(text: str, columns_of: Callable[[str], list[str] | None],
         # What was converted before it stopped is no use to the Unchecked statement.
         result.clauses, result.assignments, result.constants = None, [], []
         result.names, result.databases = set(), set()
-        result.table_imports.clear()
-        result.findings = before + [Finding(_hive_line(whole, text), "unchecked",
+        # An INSERT still fills its table by place. Keep its output names and the
+        # Decisions they read, even though no Python clauses could be built.
+        result.table_imports = decision_imports
+        result.findings = before + [Finding(_hive_line(whole, converter.text), "unchecked",
                                             f"the whole query stays an Unchecked statement, "
                                             f"unchecked_hive(...): {why}")]
-        result.query = f"{converter.use('unchecked_hive')}({python_literal(sql_text(whole))})"
+        original = sql_text(whole)
+        if converter.saved_table:
+            original = tags_as_written(original)
+        result.query = f"{converter.use('unchecked_hive')}({python_literal(original)})"
         result.kept_whole = True
-    if result.settings:
-        result.constants.insert(0, ("HIVE_SETTINGS", "{\"converted\": {\n" + "".join(
-            f"    {python_literal(name)}: {python_literal(value)},\n"
-            for name, value in result.settings.items())
-            + "}}"))
+
+
+def unread_query(text: str, settings: str) -> ConvertedQuery:
+    """An Unchecked statement for a query with no parse tree or known outputs."""
+    result = ConvertedQuery(names={"unchecked_hive"}, kept_whole=True)
+    if settings:
+        _keep_settings(_trees_of(settings), settings, result, table_file=True)
+    result.query = f"unchecked_hive({python_literal(text)})"
+    for tag in tags_in(text):
+        result.note_tag(tag.name, tag.quoted)
     return result
 
 
@@ -3566,6 +3668,7 @@ class NamedColumn:
     key: str
     expression: str
     name: str
+    decision: str = ""
 
 
 @dataclass
@@ -3620,13 +3723,45 @@ def _settings_and_query(hive: str) -> tuple[str, str]:
     return settings, hive[len(settings):]
 
 
+def _add_column_decisions(whole: exp.Expression, converter: _Converter,
+                          target: list[str] | None, earlier: dict[str, ConvertedQuery]
+                          ) -> exp.Expression:
+    """Name the file's columns on a copy. A reader uses the Decision in the source
+    file, so changing that one line changes both tables on their next import."""
+    result = converter.result
+    tree = whole.copy()
+    renamed = {}
+    for full in result.tables:
+        source = earlier.get(full)
+        if not source or not source.renamed:
+            continue
+        renamed[full] = source.renamed
+        database, short = split_table_name(full)
+        module = converter.fresh(f"{short}_file")
+        result.table_imports.append(f"from tables.{database} import {short} as {module}")
+        for table in tree.find_all(exp.Table):
+            if _full_name(table, converter.database) == full:
+                table.meta["output_names"] = {
+                    name: f"{module}.{value}" for name, value in source.output_names.items()}
+    naming = _ColumnNaming({}, renamed, target, table_file=True)
+    for scope in traverse_scope(tree):
+        naming.name_in(scope)
+    result.name_decisions = naming.columns
+    result.output_names = tree.meta.get("output_names", {})
+    result.renamed = naming.own_renamed
+    if result.renamed and target is None:
+        result.output_order = [item.alias_or_name for item in tree.expressions]
+    return tree
+
+
 class _ColumnNaming:
     """Names the columns with no name of one query, scope by scope, the scopes a scope reads
     first, as columns_named says: `renamed` keeps each scope's columns named again, old name
     by new, by its query's id, for the scopes reading it, and `own_renamed` the query's own."""
 
     def __init__(self, names: dict[str, str], tables: dict[str, dict[str, str]],
-                 target: list[str] | None) -> None:
+                 target: list[str] | None, *, table_file: bool = False) -> None:
+        self.table_file = table_file
         self.names = names
         self.tables = {table.lower(): renamed for table, renamed in tables.items()}
         self.target = target
@@ -3668,6 +3803,10 @@ class _ColumnNaming:
             renamed[was[place]] = self.name_output(items[place], place, key, shown[place],
                                                    target, taken)
         self.renamed[id(select)] = renamed
+        if self.table_file:
+            select.meta["output_names"] = {
+                item.alias_or_name: item.meta["name_decision"] for item in select.expressions
+                if "name_decision" in item.meta}
         if scope.is_root:
             self.own_renamed = renamed
 
@@ -3675,12 +3814,22 @@ class _ColumnNaming:
         """Name again each column the scope reads that the scope or table it reads from named
         again."""
         for column in scope.columns:
-            if not column.table:
+            source = scope.sources.get(column.table)
+            if self.table_file and not column.table:
+                matches = [one for _, one in scope.selected_sources.values()
+                           if column.name in self.renamed_of(one)]
+                if len(matches) == 1:
+                    source = matches[0]
+            new = self.renamed_of(source).get(column.name)
+            if new is None:
                 continue
-            new = self.renamed_of(scope.sources.get(column.table)).get(column.name)
-            if new is not None:
-                column.set("this", exp.to_identifier(new))
-                self.changed = True
+            column.set("this", exp.to_identifier(new))
+            if self.table_file:
+                table = source.expression if isinstance(source, Scope) else source
+                decision = table.meta.get("output_names", {}).get(new)
+                if decision:
+                    column.meta["name_decision"] = decision
+            self.changed = True
 
     def renamed_of(self, source: object) -> dict[str, str]:
         """The columns a scope reads from, a CTE, a sub-query or a table, has named again, old
@@ -3698,8 +3847,13 @@ class _ColumnNaming:
         the name."""
         name = self.name_of(key, item, place, target, taken)
         taken.add(name.lower())
-        item.replace(exp.alias_(item.copy(), name))
-        self.columns.append(NamedColumn(key, sql_text(shown), name))
+        alias = exp.alias_(item.copy(), name)
+        decision = ""
+        if self.table_file:
+            decision = f"COLUMN_{len(self.columns) + 1}_NAME"
+            alias.meta["name_decision"] = f"{decision} or {escaped_literal(name)}"
+        self.columns.append(NamedColumn(key, sql_text(shown), name, decision))
+        item.replace(alias)
         self.changed = True
         return name
 

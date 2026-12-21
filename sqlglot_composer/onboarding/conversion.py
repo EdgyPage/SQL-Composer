@@ -2,9 +2,10 @@
 
 from __future__ import annotations
 
+import re
 import warnings
 from collections.abc import Callable
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from pathlib import Path
 
 import pandas as pd
@@ -15,6 +16,7 @@ from ..core.describe import Description
 from ..core.refusals import GuardRefused, LoadRefused, refuse
 from ..core.shared import escaped_literal, in_words, python_literal, split_table_name
 from ..lineage import export_table_drawing, record_lineage_state
+from ..lineage.graph import write_table_drawing
 from ..project_files import put_back_if_refused
 from ..running import to_hive
 from .adding import source_from_warehouse, source_text
@@ -63,6 +65,34 @@ def convert(name: str, hive: str | None = None, *, file: str | None = None,
     Partitions those rows belong to, "new_rows" adds only missing rows and "newest_version"
     keeps the highest version per Key and Partition. Edit write() to match your choice.
 
+    For a Script tag such as <PARM="PERIOD_END"/>, give the Hive text to put in its place.
+    For a date, write PERIOD_END = "'2026-09-24'" so Hive gets the single quotes.
+    For a tag inside quotes, as in '<PARM="PERIOD_END"/>', write PERIOD_END = "2026-09-24".
+
+    To use the Run day instead, edit the .py between the two run_value imports.
+    Define a function above the Decision line and change the line as shown.
+
+    import datetime
+    from sqlglot_composer import today
+
+    def period_end() -> datetime.date:
+        return today()
+
+    PERIOD_END = run_value(period_end)
+
+    Each Statement calls period_end() with no arguments. In a Scheduled run, today()
+    gives the Run day. Use project.write_decision(...) only for fixed values.
+
+    For a column without a name, replace None with the proposed name or one of your own.
+    COLUMN_1_NAME asks about the first unnamed SELECT item. If it is the second column
+    in the Saved table, its type question is COLUMN_2_TYPE.
+
+    An Unchecked statement keeps the Hive as text. The Toolbox's Guards do not check it.
+    If the query is incomplete, fix the input and convert again, replacing the .py.
+    Or fix both copies of the query in the .py, in converted() for the preview and write()
+    for the INSERT. If COLUMNS is waiting, list the output names and Hive types in SELECT
+    order. Set REVIEWED = True once you have checked both copies.
+
     After saving, start a fresh session in admin/workbench.ipynb and run its first cell.
     Run print(project.check()) to find open Decisions and older exports. For the example above,
     set table = project.table("mart_dev.slow") and run table.export() to refresh slow.hql.
@@ -74,8 +104,14 @@ def convert(name: str, hive: str | None = None, *, file: str | None = None,
     table_path(f"{dev}.{name}")
     scripts = _conversion_scripts(call, hive, file, files)
     try:
-        statements = converting.batch_statements(scripts, database, f"{database}.{name}")
+        target = f"{database}.{name}"
+        statements = converting.batch_statements(scripts, database, target)
         project.fold_staging_tables(call, statements, staging or {}, database, for_batch=False)
+        queries = [each for each in statements if each.kind != converting.SETTING]
+        if len(queries) == 1 and queries[0].note.startswith(converting.UNREAD):
+            first = queries[0]
+            if re.match(r"\s*SELECT\b", first.text, re.IGNORECASE):
+                first.kind, first.table = converting.QUERY, target
         check_conversion_statements(statements)
         names, ordered = project.conversion_plan(call, statements, dev, rename or {},
                                                  for_batch=False)
@@ -103,7 +139,7 @@ def _conversion_scripts(call: str, hive: str | None, file: str | None,
 
 
 def check_conversion_statements(statements: list[BatchStatement]) -> None:
-    """Report an unreadable statement before writing anything."""
+    """Report a statement with no table to save before writing anything."""
     for each in statements:
         if each.kind == converting.OTHER:
             refuse(what=f"convert couldn't save {each.where()}.",
@@ -180,11 +216,13 @@ def save_conversion(root: Path, ordered: list[BatchStatement], names: dict[str, 
                 lines += archive_replaced(root, choices)
                 types = _add_conversion_sources(opened, sources, query, call, lines,
                                                 samples or {})
+                earlier = {}
                 for original in converting.tables_in_order(ordered):
                     workbook_decision_lines = workbook_decisions.get(names[original])
                     table = _ConversionTable(original, ordered, names, database,
-                                             workbook_decision_lines)
+                                             workbook_decision_lines, earlier)
                     lines += table.save(opened, choices, types, query)
+                    earlier[table.name] = table.converted
                 lines += record_lineage_state(root, call)
         except BaseException:
             # A file imported to build an export may since have been put back.
@@ -236,7 +274,7 @@ def _add_conversion_sources(opened: project_9.Project, sources: list[str],
 
 
 def _check_query_inputs(first: BatchStatement, converted: converting.ConvertedQuery) -> None:
-    """Name the source or Script tag still needed to build this query."""
+    """Name the source still needed to build this query."""
     if converted.missing:
         missing = in_words(converted.missing)
         refuse(what=f"{first.where()} needs a Table reference for {missing}.",
@@ -244,12 +282,57 @@ def _check_query_inputs(first: BatchStatement, converted: converting.ConvertedQu
                fix="Check the source names. Add a missing source with "
                f"add_table({python_literal(converted.missing[0])}, query), then convert again.",
                error=ValueError)
-    if converted.tag_is_quoted:
-        tags = [f'<PARM="{name}"/>' for name in converted.tag_is_quoted]
-        refuse(what=f"{first.where()} still has a Script tag.",
-               why=f"convert needs a value for {in_words(tags)} to build the query.",
-               fix="In a copy of the script, replace each Script tag with its value, then "
-               "convert the copy.", error=ValueError)
+
+
+def _script_tag_lines(converted: converting.ConvertedQuery, short: str) -> list[str]:
+    """Keep each Script tag under its original name in TAGS, even when its Decision
+    needs a different Python name. A missing answer leaves the tag visible in the Hive."""
+    if not converted.tag_is_quoted:
+        return []
+    taken = converted.names | {"KIND", "WRITE", "TAGS", "COLUMNS", "REVIEWED", short,
+                               "INSERT_OVERWRITE", "INSERT_INTO", "SELECT", "FROM"}
+    taken.update(name for name, _ in converted.constants)
+    lines, entries = [], []
+    for number, (name, quoted) in enumerate(converted.tag_is_quoted.items(), start=1):
+        decision = name.upper()
+        if (not project_9.DECISION_NAME.fullmatch(decision)
+                or re.fullmatch(r"COLUMN_\d+_(NAME|TYPE)", decision) or decision in taken):
+            decision = f"SCRIPT_TAG_{number}"
+            while decision in taken:
+                decision += "_"
+        taken.add(decision)
+        how = 'Use "5" for a number. For a date, keep the single quotes in "\'2026-09-24\'".'
+        if quoted:
+            how = 'Hive already has quotes. Use "2026-09-24" without single quotes.'
+        lines.append(f"{decision} = None  {project_9.OPEN_DECISION} Script tag "
+                     f"<PARM={escaped_literal(name)}/>. {how} For a Run value, write "
+                     "run_value(your_function) here in the .py.")
+        entries.append(f"    {escaped_literal(name)}: {decision},")
+    return ["", "# Keep Script tag Decisions between the two run_value imports.",
+            "# Here run_value saves your function. Each Statement calls it with no arguments.",
+            "from sqlglot_composer.tables_9 import script_tag_function as run_value",
+            "", "# To use the Run day, uncomment the example and replace None on the",
+            "# tag's line below with run_value(period_end) in this file.",
+            "# import datetime",
+            "# from sqlglot_composer import today",
+            "#",
+            "# def period_end() -> datetime.date:",
+            "#     return today()",
+            "", *lines, "", "TAGS = script_tag_answers({", *entries, "})", "",
+            "# From here on, run_value calls the function and gives a Column for the logic.",
+            "from sqlglot_composer import run_value"]
+
+
+def _review_and_tags(converted: converting.ConvertedQuery, short: str) -> str:
+    """A separate review for a query kept whole, even if all its types are known."""
+    lines = []
+    if converted.kept_whole:
+        lines.append(f"REVIEWED = None  {project_9.OPEN_DECISION} The Toolbox skips its "
+                     "Guards for this Unchecked statement. Check the Hive in converted() "
+                     "and write(). If needed, fix both copies or correct the input and "
+                     "convert again. Then set REVIEWED = True.")
+    lines += _script_tag_lines(converted, short)
+    return "".join("\n" + line for line in lines)
 
 
 def _known_types(table: tables_9.Table) -> dict[str, str]:
@@ -266,6 +349,8 @@ class _ConversionTable:
     names: dict[str, str]
     database: str
     workbook_decision_lines: str | None
+    earlier: dict[str, converting.ConvertedQuery]
+    converted: converting.ConvertedQuery = field(default_factory=converting.ConvertedQuery)
 
     @property
     def name(self) -> str:
@@ -301,7 +386,11 @@ class _ConversionTable:
                 export, _, _ = tables_9.exported_hive(table)
             lines.append(write_file(root, hql, export))
         if drawing in choices:
-            export_table_drawing(root, self.name)
+            if not tables_9.needs_columns(table):
+                export_table_drawing(root, self.name)
+            else:
+                write_table_drawing(root / relative, self.name,
+                                    [(table._logic.preview(), "preview()")])
             lines.append(f"Wrote {drawing}.")
         if lines:
             project_9.log_action(root, "convert", self.name, " ".join(lines))
@@ -318,17 +407,29 @@ class _ConversionTable:
             write_file(root, relative, self.create_alone(root))
             return tables_9.exported_hive(opened.table(self.name))[0]
         first = pieces[0]
+        settings = converting.settings_before(first, order)
+        if first.tree is None:
+            self.converted = converting.unread_query(first.text, settings)
+            decisions_text = 'KIND = "rebuilt"\nWRITE = None'
+            whole = f"INSERT OVERWRITE TABLE {self.name}\n{first.text}"
+            text = self.table_file(self.definition(root, {}, [], ()) + decisions_text,
+                                   whole, False, None, self.original, needs_columns=True)
+            write_file(root, relative, text)
+            return tables_9.exported_hive(opened.table(self.name))[0]
         hive = converting.write_of_pieces(self.original, pieces, order, self.names,
                                           self.database)
-        settings = converting.settings_before(first, order)
         columns, partitions = project.conversion_columns(
             root, self.original, order, first, None, None, types)
         known = {name: list(fields) for name, fields in types.items()}
         known[self.name] = list(columns)
-        converted = converting.convert_query(settings + hive, known.get, self.database,
-                                              saved_table=self.name)
-        _check_generated_name(self.original, self.name, converted.names)
-        _check_query_inputs(first, converted)
+        target = None
+        if converting.create_of(order, self.original) is not None:
+            target = project.target_columns(columns, partitions)
+        self.converted = converting.convert_query(
+            settings + hive, known.get, self.database, saved_table=self.name, target=target,
+            earlier=self.earlier)
+        _check_query_inputs(first, self.converted)
+        columns = self.columns_in_order(columns, partitions)
         kind, reason = converting.proposed_table_kind(order, self.original, self.database)
         write, why = converting.proposed_write_of(order, first, self.database)
         decisions_text = _kind_and_write(kind, reason, write, why)
@@ -337,17 +438,42 @@ class _ConversionTable:
             origin = first.script
             decisions_text += self.workbook_decision_lines
         definition = self.definition(root, columns, partitions, ()) + decisions_text
-        short = split_table_name(self.name)[1]
-        whole = hive if converted.kept_whole else None
+        whole = hive if self.converted.kept_whole else None
         version = first.newest.version if first.newest else None
-        logic = converting.saved_table_logic(
-            converted.logic(table_file=True), self.name, short, converted.write,
-            converted.static_partition, whole, write == decisions.TableWrite.NEW_ROWS,
-            version, definition=definition)
-        description = escaped_literal(f"{self.name}, converted from {origin}.")
-        text = description + "\n\n" + logic
+        text = self.table_file(definition, whole, write == decisions.TableWrite.NEW_ROWS,
+                               version, origin, needs_columns=not columns)
         write_file(root, relative, text)
         return self.finish_export(opened, text, definition, decisions_text, first, types, query)
+
+    def columns_in_order(self, columns: dict[str, str], partitions: list[str]
+                         ) -> dict[str, str]:
+        """A SELECT with unnamed items can give more columns than its list of named
+        items. Keep all their places and ask about each type the Hive reader missed."""
+        if not self.converted.output_order:
+            return columns
+        names = [*self.converted.output_order, *partitions]
+        return {name: columns.get(name, "") for name in names}
+
+    def table_file(self, definition: str, whole: str | None, only_new_rows: bool,
+                   version: str | None, origin: str, *, needs_columns: bool) -> str:
+        """The table's editable logic, with the Decisions its query needs."""
+        short = split_table_name(self.name)[1]
+        converted = self.converted
+        imports = set(converted.names)
+        if converted.tag_is_quoted:
+            imports.update({"run_value", "script_tag_answers", "tag_text", "TAGS"})
+        if converted.kept_whole:
+            imports.add("REVIEWED")
+        if needs_columns:
+            imports.update({"COLUMNS", "check_columns"})
+        _check_generated_name(self.original, self.name, imports)
+        definition += _review_and_tags(converted, short)
+        logic = converting.saved_table_logic(
+            converted.logic(table_file=True), self.name, short, converted.write,
+            converted.static_partition, whole, only_new_rows, version, definition=definition,
+            script_tags=converted.tag_is_quoted, needs_columns=needs_columns)
+        description = escaped_literal(f"{self.name}, converted from {origin}.")
+        return description + "\n\n" + logic
 
     def finish_export(self, opened: project_9.Project, text: str, definition: str,
                       decisions_text: str, first: BatchStatement,
@@ -370,6 +496,7 @@ class _ConversionTable:
                     to_hive(preview)
                     columns, partitions = project.conversion_columns(
                         root, self.original, self.ordered, first, preview, query, types)
+                    columns = self.columns_in_order(columns, partitions)
                     keys = project.proposed_keys_of_write(
                         preview, partitions, list(columns), write, first.newest)
                     final = self.definition(root, columns, partitions, keys) + decisions_text
@@ -399,20 +526,22 @@ class _ConversionTable:
                    why="An external table needs a folder in the Dev Database for its data.",
                    fix="Fill in DEV's location_root in admin/databases.py, then convert again.",
                    error=ValueError)
-        if not columns:
+        if not columns and not self.converted.kept_whole:
             refuse(what=f"convert couldn't find column names for {self.original}.",
                    why="The Saved table needs a name for each column it writes.",
                    fix="List the columns in CREATE TABLE or name each SELECT item with AS.",
                    error=ValueError)
         location = decisions.location_under(folder, self.name)
         storage = converting.storage_from_create(self.original, self.ordered)
-        decisions_text, fields = _conversion_fields(columns)
+        decisions_text, fields = _conversion_fields(columns, self.converted)
         lines = [*decisions_text, f"{short} = SavedTable(",
-                 f"    {escaped_literal(self.name)},", "    columns={", *fields, "    },"]
+                 f"    {escaped_literal(self.name)},", *fields]
         if partitions:
             lines.append(f"    partitioned_by={escaped_literal(partitions)},")
         if keys:
-            lines.append(f"    key={escaped_literal(keys[0])},")
+            names = [self.converted.output_names.get(key, escaped_literal(key))
+                     for key in keys[0]]
+            lines.append(f"    key=[{', '.join(names)}],")
         if "stored_as" in storage:
             lines.append(f'    stored_as={escaped_literal(storage["stored_as"])},')
         lines.append(f"    location={escaped_literal(location)},")
@@ -432,10 +561,25 @@ class _ConversionTable:
                 f"    return create_table({short}, may_exist=True)\n")
 
 
-def _conversion_fields(columns: dict[str, str]) -> tuple[list[str], list[str]]:
-    """Decision lines for unknown types and the columns that read them."""
+def _conversion_fields(columns: dict[str, str], converted: converting.ConvertedQuery
+                       ) -> tuple[list[str], list[str]]:
+    """Decision lines for unknown names and types and the columns that read them."""
+    if not columns:
+        marker = escaped_literal(tables_9.PENDING_COLUMN)
+        return ([f"COLUMNS = None  {project_9.OPEN_DECISION} Give each output a name and Hive "
+                 'type in SELECT order, such as {"job_id": "bigint", "minutes": "int"}. '
+                 'Until then export() shows only preview().', ""],
+                ["    # This marker keeps the file importable. It is never written to Hive.",
+                 f"    columns=COLUMNS or {{{marker}: None}},"])
     pending = []
-    fields = []
+    fields = ["    columns={"]
+    if converted.name_decisions:
+        pending.append("# For NAME, count only unnamed SELECT items, including those in WITH.")
+        pending.append("# For TYPE, count every column in the Saved table, in order.")
+    for proposed in converted.name_decisions:
+        pending.append(f"{proposed.decision} = None  {project_9.OPEN_DECISION} Name the "
+                       f"column for {escaped_literal(proposed.expression)}. Replace None with "
+                       f"{escaped_literal(proposed.name)} or your own name.")
     for number, (column, kind) in enumerate(columns.items(), start=1):
         name = escaped_literal(column)
         if kind:
@@ -446,10 +590,11 @@ def _conversion_fields(columns: dict[str, str]) -> tuple[list[str], list[str]]:
                            'Replace None with its type, such as "bigint". Until then the '
                            'table uses "string".')
             value = f'{answer} or "string"'
-        fields.append(f"        {name}: {value},")
+        field_name = converted.output_names.get(column, name)
+        fields.append(f"        {field_name}: {value},")
     if pending:
         pending.append("")
-    return pending, fields
+    return pending, [*fields, "    },"]
 
 
 def _kind_and_write(kind: decisions.TableKind | None, reason: str,

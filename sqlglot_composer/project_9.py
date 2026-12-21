@@ -50,7 +50,7 @@ REFERENCE_SHEET = Path(TABLES) / "reference_sheet.csv"
 # The folder of a Project's Building blocks, as their modules are named from.
 BLOCKS = "building_blocks"
 # What makes a name a Decision line's: UPPER_CASE, as KIND and WRITE are.
-_DECISION_NAME = re.compile(r"[A-Z][A-Z0-9_]*")
+DECISION_NAME = re.compile(r"[A-Z][A-Z0-9_]*")
 # What keeps a Decision line open: a marked None, an older TODO: or a placeholder, such
 # as KIND = "<rebuilt or history>". decisions.OPEN takes only a <PLACEHOLDER> in capitals,
 # which a table file's proposals, written in words, don't use.
@@ -356,9 +356,14 @@ class Project:
         """Rewrite the Decision line `name` in `table`'s file to give `value`, such as
         write_decision("mart_dev.job_days", "KIND", "history"): `table` is the table's name,
         as text, not the object `table()` gives. Only the value is rewritten:
-        every other byte of the file is kept, your spacing, comments and own lines with it."""
+        every other byte of the file is kept, your spacing, comments and own lines with it.
+
+        Give a fixed value such as "history" or True. For a Run value, edit the table's
+        .py directly. For example, define period_end() above the Script tag's Decision
+        line and write PERIOD_END = run_value(period_end) on that line. Quoting the call
+        here would save it as text."""
         relative = table_file_path(table)
-        if not _DECISION_NAME.fullmatch(name):
+        if not DECISION_NAME.fullmatch(name):
             refuse(what=f"{name} is not a Decision line's name.",
                    why="A Decision line is named in UPPER_CASE, such as KIND or WRITE: the "
                    "Project rewrites only those lines.",
@@ -567,7 +572,7 @@ def _decision_lines(tree: ast.Module) -> list[tuple[str, ast.stmt, ast.expr]]:
             target = node.targets[0]
         if isinstance(node, ast.AnnAssign) and node.value is not None:
             target = node.target
-        if isinstance(target, ast.Name) and _DECISION_NAME.fullmatch(target.id):
+        if isinstance(target, ast.Name) and DECISION_NAME.fullmatch(target.id):
             found.append((target.id, node, node.value))
     return found
 
@@ -639,7 +644,7 @@ def open_decision_lines(path: Path, relative: str) -> list[str]:
     "<rebuilt or history>". A new Saved table still has names like <SOURCE_TABLE> to
     fill in. Read those as names just for this check, keeping quoted values as written."""
     text = path.read_text(encoding="utf-8")
-    answer = "Answer it in that line, or with project.write_decision(...)."
+    answer = "Edit that line. Use project.write_decision(...) only for fixed values."
     try:
         tree = ast.parse(text)
     except SyntaxError:

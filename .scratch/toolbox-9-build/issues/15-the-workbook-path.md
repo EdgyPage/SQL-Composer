@@ -65,6 +65,11 @@ Review fix verification. All 569 focused test bodies passed, including 8.13 work
 - Refreshed `tests/snapshot/known-30.34.0.txt` on sqlglot 30.34.0 with `SNAPSHOT_WRITE=1`.
 - Integration. The coordinator will check two writes with different TEAM answers after ticket 14 supplies the Script tag Decisions. Each write must replace only that team's Partition.
 
+- Integration with 14. Converted job_hours.xlsx with the team filter set to "batch".
+  Before 14, the Script tag stopped conversion. Now convert and check() name TEAM.
+  The two writes captured for "data" and "finance" each used their own team in both
+  PARTITION and WHERE. The exported Hive matched each send.
+
 ## Answer
 
 `onboarding.convert_workbook` reads a Formula workbook once. For each final it writes

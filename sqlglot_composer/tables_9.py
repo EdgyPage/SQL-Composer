@@ -34,7 +34,7 @@ from .core import kinds
 from .core.clauses import FROM, SELECT, WHERE, Statement, statement
 from .core.conditions import Condition, equals
 from .core.refusals import refuse
-from .core.run_values import latest_partition
+from .core.run_values import Hivevar, latest_partition
 from .core.shared import counted, in_words, python_literal, split_table_name
 from .core.tables import (
     PURGE, Column, column_definition, need_saved_table, python_text, table_node,
@@ -58,6 +58,36 @@ from .running import (
     write_hivevars_file,
 )
 from .unchecked import SessionSettings, UncheckedStatement, hive_settings
+
+
+PENDING_COLUMN = "<fill in COLUMNS>"
+
+
+def needs_columns(table: SavedTable) -> bool:
+    """Whether convert had no columns for this file and only its preview can be built."""
+    return table._columns == {PENDING_COLUMN: None}
+
+
+def check_columns(table: SavedTable) -> None:
+    """Stop a converted table with no known columns before its create or write."""
+    if needs_columns(table):
+        refuse(what=f"{table._name} still needs its columns before you create or write it.",
+               why="The Unchecked statement gave no column list for this table.",
+               fix=f"In {table._logic.file_path().name}, fill in COLUMNS and check the Hive. "
+               "Start a fresh session before you run it.", error=ValueError)
+
+
+def script_tag_function(function: Callable[[], object]) -> Callable[[], object]:
+    """In a table file's Decision line, run_value(period_end) keeps the function itself.
+    script_tag and tag_text call it when they build each Statement, on its Run day."""
+    return function
+
+
+def script_tag_answers(answers: dict[str, str | Callable[[], object] | Hivevar | None]
+                       ) -> dict[str, str | Callable[[], object] | Hivevar]:
+    """Keep each unanswered Script tag visible in the Hive until its Decision is made."""
+    return {name: f'<PARM="{name}"/>' if value is None else value
+            for name, value in answers.items()}
 
 
 class Table(TableReference):
@@ -497,7 +527,11 @@ class SavedTable(Table):
 def exported_hive(table: SavedTable) -> tuple[str, dict[str, str], str]:
     """The .hql text, Hivevar values and steps to report, for both export and convert."""
     file = table._logic.file_path()
-    steps = _steps_sent(table._name, table._logic)
+    if not needs_columns(table):
+        steps = _steps_sent(table._name, table._logic)
+    else:
+        steps = [("preview()", "preview() only until you fill in COLUMNS",
+                  table._logic.preview())]
     # Worked out first: a NAME given two values is refused before any file is written.
     hivevar_values = hivevar_values_of_each([sent for _, _, sent in steps], "export()")
     steps_in_words = _steps_held(steps)

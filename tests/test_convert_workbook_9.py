@@ -297,6 +297,31 @@ def test_fold_adds_each_team_to_the_grouping(project: Path) -> None:
     assert not any("PIVOT_FILTER" in line for line in project_9.Project(project).check().lines)
 
 
+def test_a_batch_writes_only_the_team_selected_by_its_script_tag(
+        project: Path, capsys: pytest.CaptureFixture[str]) -> None:
+    workbook = ROOT / "example_projects/intermediate/admin/workflows/convert/job_hours.xlsx"
+    onboarding.convert_workbook(workbook, database="ops",
+                                filters={"PivotTable1": {"team": "batch"}})
+    opened = project_9.Project(project)
+    name = "mart_dev.teams_pivot"
+    assert "Decision line TEAM " in capsys.readouterr().out
+    assert any("Decision line TEAM " in line for line in opened.check().lines)
+
+    for team in ("data", "finance"):
+        opened.write_decision(name, "TEAM", team)
+        with project_on_the_path(project, ("tables",)):
+            pivot = opened.table(name)
+            sent: list[str] = []
+            pivot.write(sent.append)
+            pivot.export()
+        [write] = sent
+        exported = (project / DEV / "teams_pivot.hql").read_text(encoding="utf-8")
+        assert write in exported
+        assert f"INSERT OVERWRITE TABLE {name} PARTITION(team = '{team}')" in write
+        assert f"team = '{team}'" in write.rsplit("WHERE", 1)[1]
+        assert "<PARM=" not in write
+
+
 def test_batch_uses_the_same_team_for_the_partition_and_the_filter(project: Path) -> None:
     workbook = ROOT / "example_projects/intermediate/admin/workflows/convert/job_hours.xlsx"
     onboarding.convert_workbook(workbook, database="ops")
