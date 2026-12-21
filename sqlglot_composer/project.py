@@ -173,6 +173,7 @@ from .project_files import (
     table_stem,
 )
 from .project_templates import CONNECT_LINES, TEMPLATES
+from .schedule import logs
 from .python_steps import PythonStep
 from .core.hive_types import hive_type_name, is_ordered
 from .core.refusals import (AS_IT_WROTE, CHANGED_SINCE, FINISHED_FOLDER, NOT_THE_BATCHS,
@@ -211,6 +212,7 @@ if TYPE_CHECKING:
     # Only a hint names it, and scheduled_runs.py imports this file: imported here, it would
     # make an import cycle.
     from .scheduled_runs import BuiltRun
+    from . import project_9, tables_9
 
 __all__ = ["start", "new_table", "remove_table", "new_block", "remove_block", "add_references",
            "remove_reference", "register", "check", "refresh_reference_sheet", "load",
@@ -242,13 +244,6 @@ BLOCK_TEMPLATE = "building_block"
 REFERENCE_TEMPLATE = "saved_table_reference"
 # The Template a Scheduled run's notebook is made from (Toolbox 8.6).
 SCHEDULED_RUN_TEMPLATE = "scheduled_run"
-# A Scheduled run's Run log, beside its notebook, as run_log() writes it (Toolbox 8.13): a line
-# per Run day, its columns when the run started, the Run day, ok or failed, and the error's
-# type and first line, blank on a day that ran. collate_run_logs writes every one into
-# COLLATED_RUN_LOG, each line naming its Scheduled run first.
-RUN_LOG = "run_log.csv"
-RUN_LOG_COLUMNS = ["run_started", "run_day", "result", "error_type", "error"]
-COLLATED_RUN_LOG = "admin/run_log.csv"
 # The Reference sheet's columns, the sheet being workflows.REFERENCE_SHEET: one row per column
 # of every Table reference, "yes" in partition and in_key for its partition columns and the
 # Key's columns, and the column's Aliases and description.
@@ -837,8 +832,8 @@ def new_table(name: str | list[str], template: str = "saved_table",
     queries = queries or {}
     _refuse_queries_it_cant_make(name, queries)
     more = _template_shown(template) + (", queries=..." if queries else "")
-    report = _run_for_each_name(name, "project.new_table", _new_table_one, template, frame,
-                                queries, query, more=more)
+    report = run_for_each_name(name, "project.new_table", _new_table_one, template, frame,
+                               queries, query, more=more)
     return _report_once_recorded(report, "new_table", name)
 
 
@@ -981,7 +976,7 @@ def _new_table_one(name: str, template: str, frame: FrameType, queries: dict[str
         short = split_table_name(name)[1]
     if short in queries:
         return _new_table_from_query(name, queries[short], query, frame)
-    call = _action_call("new_table", name, _template_shown(template))
+    call = project_action_call("new_table", name, _template_shown(template))
     root = _project_root(call)
     database, table, stem = _table_name_parts(name, call)
     _check_table_isnt_a_keyword(database, table, call)
@@ -1131,7 +1126,7 @@ def remove_table(name: str | list[str]) -> ProjectReport:
     frame = callers_frame()
 
     going = name if isinstance(name, (list, tuple)) else [name]
-    report = _run_for_each_name(name, "project.remove_table", _remove_table_one, frame, going)
+    report = run_for_each_name(name, "project.remove_table", _remove_table_one, frame, going)
     return _report_once_recorded(report, "remove_table", name)
 
 
@@ -1139,7 +1134,7 @@ def _remove_table_one(name: str, frame: FrameType, going: list[str]) -> ProjectR
     """remove_table(...) for one name: `frame` is its caller's, for the Admin log, and `going`
     every name of the call, whose Table folders go too, so none of them keeps a Table
     reference, whatever their order."""
-    call = _action_call("remove_table", name)
+    call = project_action_call("remove_table", name)
     root = _project_root(call)
     _table_name_parts(name, call)
     registry = Registry(root)
@@ -1155,7 +1150,7 @@ def _remove_table_one(name: str, frame: FrameType, going: list[str]) -> ProjectR
     stem = table_stem(name)
     if readers:
         lines.append(f"Kept {REFERENCE.shown(stem)}: {_read_by_line(readers, name)} Remove it "
-                     f"with {_action_call('remove_reference', name)} once nothing does.")
+                     f"with {project_action_call('remove_reference', name)} once nothing does.")
         log.append(_kept_log(REFERENCE.shown(stem), readers))
     elif _is_there_or_listed(root, registry, REFERENCE, name):
         was_there = REFERENCE.path(root, stem).exists()
@@ -1199,12 +1194,12 @@ def remove_reference(name: str | list[str]) -> ProjectReport:
     """
     frame = callers_frame()
 
-    return _run_for_each_name(name, "project.remove_reference", _remove_reference_one, frame)
+    return run_for_each_name(name, "project.remove_reference", _remove_reference_one, frame)
 
 
 def _remove_reference_one(name: str, frame: FrameType) -> ProjectReport:
     """remove_reference(...) for one name: `frame` is its caller's, for the Admin log."""
-    call = _action_call("remove_reference", name)
+    call = project_action_call("remove_reference", name)
     root = _project_root(call)
     _, _, stem = _table_name_parts(name, call)
     if TABLE_FOLDER.path(root, stem).exists():
@@ -1705,12 +1700,12 @@ def new_block(name: str | list[str]) -> ProjectReport:
     """
     frame = callers_frame()
 
-    return _run_for_each_name(name, "project.new_block", _new_block_one, frame)
+    return run_for_each_name(name, "project.new_block", _new_block_one, frame)
 
 
 def _new_block_one(name: str, frame: FrameType) -> ProjectReport:
     """new_block(...) for one name: `frame` is its caller's, for the Admin log."""
-    call = _action_call("new_block", name)
+    call = project_action_call("new_block", name)
     root = _project_root(call)
     _check_block_name(name, call)
     shown, path = BUILDING_BLOCK.shown(name), BUILDING_BLOCK.path(root, name)
@@ -1765,12 +1760,12 @@ def remove_block(name: str | list[str]) -> ProjectReport:
     """
     frame = callers_frame()
 
-    return _run_for_each_name(name, "project.remove_block", _remove_block_one, frame)
+    return run_for_each_name(name, "project.remove_block", _remove_block_one, frame)
 
 
 def _remove_block_one(name: str, frame: FrameType) -> ProjectReport:
     """remove_block(...) for one name: `frame` is its caller's, for the Admin log."""
-    call = _action_call("remove_block", name)
+    call = project_action_call("remove_block", name)
     root = _project_root(call)
     _check_block_name(name, call)
     importers = _importers(root, name)
@@ -1865,16 +1860,16 @@ def new_scheduled_run(name: str | list[str]) -> ProjectReport:
     """
     frame = callers_frame()
 
-    report = _run_for_each_name(name, "project.new_scheduled_run", _new_scheduled_run_one,
-                                frame)
+    report = run_for_each_name(name, "project.new_scheduled_run", _new_scheduled_run_one,
+                               frame)
     return _report_once_recorded(report, "new_scheduled_run", name)
 
 
 def _new_scheduled_run_one(name: str, frame: FrameType) -> ProjectReport:
     """new_scheduled_run(...) for one name: `frame` is its caller's, for the Admin log."""
-    call = _action_call("new_scheduled_run", name)
+    call = project_action_call("new_scheduled_run", name)
     root = _project_root(call)
-    _check_scheduled_run_name(name, call)
+    check_scheduled_run_name(name, call)
     shown = SCHEDULED_RUN.shown(name)
     folder = SCHEDULED_RUN.path(root, name)
     registry = _registry_for_new(
@@ -1882,20 +1877,7 @@ def _new_scheduled_run_one(name: str, frame: FrameType) -> ProjectReport:
         writes_over="your notebook",
         fix=f"Open {shown}{name}.ipynb, or give the new Scheduled run a name of its own. To "
         f'start it again, archive it first with project.remove_scheduled_run("{name}").')
-    template = root / "admin" / "templates" / f"{SCHEDULED_RUN_TEMPLATE}.py"
-    if not template.is_file():
-        refuse(
-            what=f"{call}: there is no admin/templates/{SCHEDULED_RUN_TEMPLATE}.py to make it "
-            "from.",
-            why="A Scheduled run is made from the Project's own Template, which start() "
-            "wrote into admin/templates/.",
-            fix="Put it back with project.start(), run again in this Project: it adds only "
-            "what start() makes and the Project is missing, and writes over nothing.",
-            error=FileNotFoundError,
-        )
-    text = _filled_template(template.read_text(encoding="utf-8"), {"<NAME>": name})
-    folder.mkdir(parents=True)
-    write_notebook(folder / f"{name}.ipynb", template_cells(text))
+    write_scheduled_run_notebook(root, name, call)
     registry.add([(SCHEDULED_RUN, name)], unchecked.now())
     _log(root, call, [], [f"created {shown} ({name}.ipynb)"], frame)
     return ProjectReport([
@@ -1903,7 +1885,30 @@ def _new_scheduled_run_one(name: str, frame: FrameType) -> ProjectReport:
         "Fill in its <...>: its parameters, its connection and the Statements it runs."])
 
 
-def _check_scheduled_run_name(name: object, call: str) -> None:
+def write_scheduled_run_notebook(root: Path, name: str, call: str, *,
+                                 restore_template: str | None = None) -> None:
+    """Make a new folder and notebook from the Project's own Scheduled run Template."""
+    folder = SCHEDULED_RUN.path(root, name)
+    template = root / "admin" / "templates" / f"{SCHEDULED_RUN_TEMPLATE}.py"
+    if not template.is_file():
+        if restore_template is None:
+            restore_template = ("Put it back with project.start(), run again in this Project: "
+                                "it adds only what start() makes and the Project is missing, "
+                                "and writes over nothing.")
+        refuse(
+            what=f"{call}: there is no admin/templates/{SCHEDULED_RUN_TEMPLATE}.py to make it "
+            "from.",
+            why="A Scheduled run is made from the Project's own Template, which start() "
+            "wrote into admin/templates/.",
+            fix=restore_template,
+            error=FileNotFoundError,
+        )
+    text = _filled_template(template.read_text(encoding="utf-8"), {"<NAME>": name})
+    folder.mkdir(parents=True)
+    write_notebook(folder / f"{name}.ipynb", template_cells(text))
+
+
+def check_scheduled_run_name(name: object, call: str) -> None:
     """Refuse a Scheduled run's name that Python couldn't import, as its folder and notebook
     are named by it."""
     if not isinstance(name, str) or not re.fullmatch(r"[A-Za-z_][A-Za-z0-9_]*", name):
@@ -1953,16 +1958,16 @@ def remove_scheduled_run(name: str | list[str]) -> ProjectReport:
     """
     frame = callers_frame()
 
-    report = _run_for_each_name(name, "project.remove_scheduled_run",
-                                _remove_scheduled_run_one, frame)
+    report = run_for_each_name(name, "project.remove_scheduled_run",
+                               _remove_scheduled_run_one, frame)
     return _report_once_recorded(report, "remove_scheduled_run", name)
 
 
 def _remove_scheduled_run_one(name: str, frame: FrameType) -> ProjectReport:
     """remove_scheduled_run(...) for one name: `frame` is its caller's, for the Admin log."""
-    call = _action_call("remove_scheduled_run", name)
+    call = project_action_call("remove_scheduled_run", name)
     root = _project_root(call)
-    _check_scheduled_run_name(name, call)
+    check_scheduled_run_name(name, call)
     return _remove(root, SCHEDULED_RUN, name, call, frame)
 
 
@@ -2589,13 +2594,13 @@ def register(name: str | list[str]) -> ProjectReport:
     how to run the rest.
     """
     frame = callers_frame()
-    report = _run_for_each_name(name, "project.register", _register_one, frame)
+    report = run_for_each_name(name, "project.register", _register_one, frame)
     return _report_once_recorded(report, "register", name)
 
 
 def _register_one(name: str, frame: FrameType) -> ProjectReport:
     """register(...) for one name: `frame` is its caller's, for the Admin log."""
-    call = _action_call("register", name)
+    call = project_action_call("register", name)
     root = _project_root(call)
     if isinstance(name, str) and "." not in name:
         _check_block_name(name, call, scheduled_run_too=True)
@@ -4060,7 +4065,7 @@ def convert(name: str, hive: str | None = None, *, file: str | None = None,
     project.batch_tables(name) gives the Saved tables a batch made, for run_tables.
     """
     frame = callers_frame()
-    call = _action_call("convert", name, ", ...")
+    call = project_action_call("convert", name, ", ...")
     root = _project_root(call)
     _check_conversion_name(name, call)
     answers = _overwrite_answers(call, overwrite)
@@ -4541,7 +4546,7 @@ def _convert_batch(name: str, scripts: list[tuple[str, str]], query: Callable[[s
     `read_from` gives where each script read from a file is, by its file's name, which
     batch.md names; one given as text, which no file holds, is kept in the batch's scripts/,
     as each final of `workbooks` is, a script of the batch already."""
-    call = _action_call("convert", name, ", ...")
+    call = project_action_call("convert", name, ", ...")
     root = _project_root(call)
     dev = _dev_database(root, call)
     index = CONVERSION_FOLDER.path(root, name)
@@ -7044,7 +7049,7 @@ def batch_tables(name: str, seeded: bool = False) -> list[str]:
     it gives only those that read themselves, which the Workflow seeds first. It refuses a
     name no batch has.
     """
-    call = _action_call("batch_tables", name)
+    call = project_action_call("batch_tables", name)
     kept = json.loads((_batch_index(_project_root(call), name, call) / BATCH_RECORD).read_text(
         encoding="utf-8"))
     if seeded:
@@ -7155,7 +7160,7 @@ def compare_batch(name: str, *, query: Callable[[str], pd.DataFrame] | None = No
     archives a finished batch, which frees its name. It never needs your execute: it only reads.
     """
     frame = callers_frame()
-    call = _action_call("compare_batch", name)
+    call = project_action_call("compare_batch", name)
     _refuse_partition_given(call, removed)
     refuse_removed_arguments(call, removed, compare_batch)
     root = _project_root(call)
@@ -9762,7 +9767,7 @@ def _not_compared_text(why: str) -> str:
 def queries_alone_as_sent(name: str) -> list[str]:
     """What the convert Workflow's compare step, in a dry run, says of each query alone of the
     batch `name`: the Hive it would send, filled in, or why it wouldn't compare it."""
-    call = _action_call("compare_batch", name)
+    call = project_action_call("compare_batch", name)
     root = _project_root(call)
     originals = json.loads((_batch_index(root, name, call) / BATCH_RECORD).read_text(
         encoding="utf-8")).get("originals", {})
@@ -10049,7 +10054,7 @@ def promote(tables: str | list[str], *, rename: dict[str, str] | None = None) ->
     table's.
     """
     frame = callers_frame()
-    call = _action_call("promote", tables)
+    call = project_action_call("promote", tables)
     root = _project_root(call)
     dev_db = _dev_database(root, call)
     prod_db = _prod_database(root, call)
@@ -10292,7 +10297,7 @@ def promoted_tables(tables: str | list[str], seeded: bool = False) -> list[str]:
     project.promoted_tables(TABLES), execute=execute). With seeded=True, it gives only those
     that need a seed, as their write reads their own table. It refuses a table not promoted.
     """
-    call = _action_call("promoted_tables", tables)
+    call = project_action_call("promoted_tables", tables)
     root = _project_root(call)
     if isinstance(tables, str):
         tables = [tables]
@@ -10781,14 +10786,14 @@ def remove_conversion(name: str | list[str]) -> ProjectReport:
     """
     frame = callers_frame()
 
-    report = _run_for_each_name(name, "project.remove_conversion", _remove_conversion_one,
-                                frame)
+    report = run_for_each_name(name, "project.remove_conversion", _remove_conversion_one,
+                               frame)
     return _report_once_recorded(report, "remove_conversion", name)
 
 
 def _remove_conversion_one(name: str, frame: FrameType) -> ProjectReport:
     """remove_conversion(...) for one name: `frame` is its caller's, for the Admin log."""
-    call = _action_call("remove_conversion", name)
+    call = project_action_call("remove_conversion", name)
     root = _project_root(call)
     _check_conversion_name(name, call)
     registry = Registry(root)
@@ -10840,7 +10845,7 @@ def _batch_tables_removed(root: Path, registry: Registry, going: list[str],
         stem = table_stem(table)
         lines.append(f"Kept {TABLE_FOLDER.shown(stem)} and {REFERENCE.shown(stem)}: "
                      f"{_read_by_line(readers, table)} Remove it with "
-                     f"{_action_call('remove_table', table)} once nothing does.")
+                     f"{project_action_call('remove_table', table)} once nothing does.")
         log.append(_kept_log(f"{TABLE_FOLDER.shown(stem)} and {REFERENCE.shown(stem)}",
                              readers))
     return lines, log
@@ -11059,8 +11064,8 @@ def refresh_reference_sheet(name: str | list[str] | None = None) -> ProjectRepor
     if name is None or isinstance(name, str):
         report = _refresh_reference_sheet_one(name)
     else:
-        report = _run_for_each_name(name, "project.refresh_reference_sheet",
-                                    _refresh_reference_sheet_one)
+        report = run_for_each_name(name, "project.refresh_reference_sheet",
+                                   _refresh_reference_sheet_one)
     call = "project.refresh_reference_sheet()"
     if name is not None:
         call = f"project.refresh_reference_sheet({_names_as_written(name)})"
@@ -11588,8 +11593,8 @@ def reference_from_logic(name: str | list[str], *,
     in turn.
     """
     frame = callers_frame()
-    return _run_for_each_name(name, "project.reference_from_logic", _reference_from_logic_one,
-                              frame, query)
+    return run_for_each_name(name, "project.reference_from_logic", _reference_from_logic_one,
+                             frame, query)
 
 
 def _reference_from_logic_one(name: str, frame: FrameType,
@@ -12095,24 +12100,22 @@ def _run_tables_report(ordered: list[tuple[Statement | UncheckedStatement | Pyth
     return lines
 
 
-def writes_of(name: str, logic: TableLogic, call: str
+def writes_of(name: str, logic: TableLogic | tables_9.Logic, call: str
                ) -> list[Statement | UncheckedStatement | PythonStep]:
-    """What the write() of `name`'s Table notebook gives, its logic as load gave it, each one
-    checked, for run_tables to send and export_hive to show. load has checked that its logic
-    cell defines a write() taking nothing."""
+    """The checked writes of a Saved table, from its file or its Table notebook."""
     written = logic.write()
     # A write() may give several writes, sent in the order it gives them.
     several = isinstance(written, (list, tuple))
     writes = items_of(written)
     kind = type(written).__name__
     if not writes:
-        _refuse_a_write(call, name, f"an empty {kind}, with no write in it", written)
+        _refuse_a_write(call, name, f"an empty {kind}, with no write in it", written, logic)
     for write in writes:
         if kinds.kind(write) not in _WRITES:
             gave = (f"a {kind}, and {write!r} in it isn't" if several
                     else f"{write!r}, which isn't")
             _refuse_a_write(call, name, f"{gave} a Statement that writes, an Unchecked "
-                            "statement or a Python step", write)
+                            "statement or a Python step", write, logic)
     return writes
 
 
@@ -12120,8 +12123,19 @@ def writes_of(name: str, logic: TableLogic, call: str
 _WRITES = (kinds.WRITE, kinds.CREATE, kinds.UPKEEP, kinds.ADMIN, kinds.UNCHECKED, kinds.PYTHON)
 
 
-def _refuse_a_write(call: str, name: str, gave: str, given: object) -> NoReturn:
+def _refuse_a_write(call: str, name: str, gave: str, given: object,
+                    logic: TableLogic | tables_9.Logic) -> NoReturn:
     """Refuse what `name`'s write() gave, which run_tables can't send."""
+    if not isinstance(logic, TableLogic):
+        refuse(
+            what=f"{call}: write() in {name}'s file gave {gave}.",
+            why="Each Saved table's write() must give a Statement that writes, an Unchecked "
+            "statement, a Python step or a list of these.",
+            fix="Open the table's file and check that write() returns the Statement that "
+            "writes the table. Return a SELECT from preview() and Session settings from "
+            "session_settings() in the same file.",
+            given=given, call=call,
+        )
     refuse(
         what=f"{call}: write(), in the logic cell of {name}'s Table notebook, gave {gave}.",
         why="run_tables sends what each write() gives through your execute, in order of the "
@@ -12238,6 +12252,13 @@ def build_run(statements: Callable[[], dict[str, object] | list[object]], *,
     It prints each heading, such as -- 3 of 7: mart.team_days (read by week_totals), and its
     Hive, and gives back the built run, which built.run(query, execute) sends.
     """
+    return build_run_in(None, statements, run_values, leave_out, hivevars)
+
+
+def build_run_in(project: project_9.Project | None, statements: Callable[[], object],
+                 run_values: dict[str, object] | None, leave_out: list[str] | None,
+                 hivevars: dict[str, object] | None) -> BuiltRun:
+    """Check the call before building in a Project, or from the registry in 8.13."""
     call = _build_run_call(statements, run_values, leave_out, hivevars)
     if not callable(statements) or _arguments_needed(statements):
         refuse(
@@ -12252,7 +12273,7 @@ def build_run(statements: Callable[[], dict[str, object] | list[object]], *,
     from .scheduled_runs import build_scheduled_run
 
     return build_scheduled_run(statements, run_values or {}, hivevars or {}, leave_out or [],
-                               callers_frame(), call)
+                               callers_frame(), call, project)
 
 
 def _build_run_call(statements: object, run_values: dict[str, object] | None,
@@ -12549,8 +12570,8 @@ def export_run_lineage(name: str | list[str]) -> ProjectReport:
     # project_lineage imports this file, so it is read here, when the lineage is written.
     from .lineage.project_lineage import write_run_lineage
 
-    return _run_for_each_name(name, "project.export_run_lineage", _export_run_one,
-                              "export_run_lineage", write_run_lineage)
+    return run_for_each_name(name, "project.export_run_lineage", _export_run_one,
+                             "export_run_lineage", write_run_lineage)
 
 
 def _export_run_one(name: str, function: str,
@@ -12558,7 +12579,7 @@ def _export_run_one(name: str, function: str,
     """export_run_lineage or export_run_hive, `function`, for one Scheduled run: `write`
     writes its file, given the Project's folder, the run's name and the call, and gives what
     the report says."""
-    call = _action_call(function, name)
+    call = project_action_call(function, name)
     root = _project_root(call)
     check_there_is_one(root, SCHEDULED_RUN, name, call)
     return ProjectReport(write(root, name, call))
@@ -12643,8 +12664,8 @@ def export_run_hive(name: str | list[str]) -> ProjectReport:
     # project_lineage imports this file, so it is read here, when the file is written.
     from .lineage.project_lineage import write_run_hive
 
-    return _run_for_each_name(name, "project.export_run_hive", _export_run_one,
-                              "export_run_hive", write_run_hive)
+    return run_for_each_name(name, "project.export_run_hive", _export_run_one,
+                             "export_run_hive", write_run_hive)
 
 
 def check_there_is_one(root: Path, kind: FileKind, name: object, call: str) -> None:
@@ -12711,40 +12732,7 @@ def collate_run_logs() -> None:
     to the Admin log, and never reaches the warehouse. admin/run_logs.ipynb runs it.
     """
     root = _project_root("project.collate_run_logs()")
-    rows = []
-    runs = set()
-    for log in sorted((root / SCHEDULED_RUN.folder).glob(f"*/{RUN_LOG}")):
-        run = log.parent.name
-        runs.add(run)
-        with open(log, encoding="utf-8", newline="") as text:
-            for row in csv.DictReader(text):
-                row["scheduled_run"] = run
-                rows.append(row)
-    rows.sort(key=lambda row: (row["run_day"], row["scheduled_run"], row["run_started"]))
-    with open(root / COLLATED_RUN_LOG, "w", encoding="utf-8", newline="") as collated:
-        writer = csv.DictWriter(collated, fieldnames=["scheduled_run", *RUN_LOG_COLUMNS])
-        writer.writeheader()
-        writer.writerows(rows)
-    failed = [row for row in rows if row["result"] == "failed"]
-    wrote = (f"Wrote {COLLATED_RUN_LOG}: {counted(len(rows), 'line')}, from "
-             f"{counted(len(runs), 'Scheduled run')}; {len(failed)} failed")
-    if not failed:
-        print(f"{wrote}.")
-        return
-    print(f"{wrote}:")
-    for row in failed:
-        print(f"  {failed_run_day(row)} (the run started {row['run_started']})")
-
-
-def failed_run_day(row: dict[str, str]) -> str:
-    """The line a failed Run day prints, from its line of a Run log, as log.day prints it
-    and collate_run_logs lists it: "Scheduled run daily, Run day 2026-09-24, failed:
-    RuntimeError: The warehouse lost a node." An error with no text gives its type alone."""
-    line = (f"Scheduled run {row['scheduled_run']}, Run day {row['run_day']}, failed: "
-            f"{row['error_type']}")
-    if row["error"]:
-        line += f": {row['error']}"
-    return line
+    logs.collate_run_logs(root)
 
 
 # --- describe_logic ---------------------------------------------------------------------------
@@ -12900,8 +12888,8 @@ def _names_in_list(names: object, call: str) -> list[str]:
     return list(names)
 
 
-def _run_for_each_name(names: object, call: str, action: Callable[..., ProjectReport],
-                       *fixed: object, more: str = "") -> ProjectReport:
+def run_for_each_name(names: object, call: str, action: Callable[..., ProjectReport],
+                      *fixed: object, more: str = "") -> ProjectReport:
     """Run `action` for one name, or for each of a list of them in turn, with the `fixed`
     arguments after it, and give one report: each line once, in the order first given. A name
     refused stops the rest: the refusal gains a note naming the names done before it, which
@@ -12934,7 +12922,7 @@ def _stopped_batch_note(call: str, done: list[str], rest: list[str], more: str) 
             f"{call}([{remaining}]{more})")
 
 
-def _action_call(function: str, name: object, more: str = "") -> str:
+def project_action_call(function: str, name: object, more: str = "") -> str:
     """A Project action's call, as its notebook writes it, such as
     project.remove_table("mart.daily_job_runs")."""
     return f"project.{function}({python_literal(name)}{more})"

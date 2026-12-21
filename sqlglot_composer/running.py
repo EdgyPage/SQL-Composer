@@ -65,8 +65,8 @@ from .unchecked import (
 )
 
 if TYPE_CHECKING:
-    # Only a hint names them, and project.py imports this file: imported here, they would
-    # make an import cycle.
+    # Both project.py and tables_9.py import this file.
+    from . import tables_9
     from .project import ProjectReport, TableLogic
 
 # The seam that ships switched off. set_load_limits(...) switches it on.
@@ -1067,7 +1067,7 @@ def _notebooks_table_folder(here: Path) -> Path:
     )
 
 
-def _steps_sent(name: str, logic: TableLogic
+def _steps_sent(name: str, logic: TableLogic | tables_9.Logic
                 ) -> list[tuple[str, str, Statement | SessionSettings | UncheckedStatement
                                 | PythonStep]]:
     """Each step of `name`'s logic in the order it is sent: its name, its heading in the file,
@@ -1084,8 +1084,9 @@ def _steps_sent(name: str, logic: TableLogic
         steps.append((setting, f"{setting}, sent before seed()",
                       hive_settings("dynamic_partitions")))
         steps.append(("seed()", "seed()", logic.seed()))
-    if hasattr(logic, "session_settings"):
-        steps.append(("session_settings()", "session_settings()", logic.session_settings()))
+    session_settings = getattr(logic, "session_settings", None)
+    if session_settings is not None:
+        steps.append(("session_settings()", "session_settings()", session_settings()))
     writes = writes_of(name, logic, "export_hive()")
     if len(writes) == 1:
         steps.append(("write()", "write()", writes[0]))

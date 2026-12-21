@@ -1242,6 +1242,11 @@ def logged_run(kind: str, call: str, hive: str,
     which is raised again once the entry is written. `kind` is "Unchecked statement",
     "Admin statement", or a Statement with an Unchecked expression or derived table, as
     "Statement with an Unchecked expression"."""
+    # project_9 imports this module. Its sends already write to the Project's one log.
+    from . import project_9
+
+    if isinstance(warehouse_call, project_9.LoggedSend):
+        return warehouse_call(hive)
     frame = callers_frame()
     try:
         result = warehouse_call(hive)
@@ -1410,9 +1415,15 @@ def now() -> datetime.datetime:
 # The words after which Hive text names a table: FROM and JOIN read one; INSERT, and ALTER,
 # CREATE, DROP, TRUNCATE, MSCK REPAIR or ANALYZE TABLE, write or change one.
 _READS = re.compile(r"\b(?:FROM|JOIN)\s+([\w.]+)")
-_WRITES = re.compile(r"\b(?:INSERT\s+(?:OVERWRITE|INTO)(?:\s+TABLE)?"
+_WRITES = re.compile(r"\b(?:INSERT\s+(?P<insert>OVERWRITE|INTO)(?:\s+TABLE)?"
                      r"|(?:ALTER|CREATE(?:\s+EXTERNAL)?|DROP|TRUNCATE|MSCK\s+REPAIR|ANALYZE)"
-                     r"\s+TABLE(?:\s+IF\s+(?:NOT\s+)?EXISTS)?)\s+([\w.]+)")
+                     r"\s+TABLE(?:\s+IF\s+(?:NOT\s+)?EXISTS)?)\s+(?P<table>[\w.]+)")
+
+
+def tables_appended_to(hive: str) -> list[str]:
+    """The tables an Unchecked statement's INSERT INTO adds rows to, in order."""
+    return [match["table"].lower() for match in _WRITES.finditer(_what_it_does(hive))
+            if match["insert"] == "INTO"]
 
 
 def tables_named(hive: str) -> list[str]:
@@ -1427,7 +1438,7 @@ def tables_read_and_written(hive: str) -> list[tuple[str, str]]:
     does = _what_it_does(hive)
     derived = set(re.findall(r"(?:\bWITH|,)\s*(\w+)\s+AS\s*\(", does))
     found = [(match.start(), match.group(1), "reads") for match in _READS.finditer(does)]
-    found += [(match.start(), match.group(1), "writes") for match in _WRITES.finditer(does)]
+    found += [(match.start(), match["table"], "writes") for match in _WRITES.finditer(does)]
     return [(name.lower(), how) for _, name, how in sorted(found) if name not in derived]
 
 

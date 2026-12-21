@@ -58,8 +58,11 @@ CORE_FILES = ("__init__.py", "calculations.py", "clauses.py", "conditions.py", "
 LINEAGE = "lineage"
 LINEAGE_FILES = ("__init__.py", "effective_logic.py", "graph.py", "lineage_difference.py",
                  "lineage_state.py", "project_lineage.py")
+# A Scheduled run's Run days, Run log and notebook Template.
+SCHEDULE = "schedule"
+SCHEDULE_FILES = ("__init__.py", "logs.py", "template.py")
 # Each subfolder of the folder, with its files.
-SUBFOLDERS = {CORE: CORE_FILES, LINEAGE: LINEAGE_FILES}
+SUBFOLDERS = {CORE: CORE_FILES, LINEAGE: LINEAGE_FILES, SCHEDULE: SCHEDULE_FILES}
 # The .py files at the folder's top. tables_9.py and project_9.py, a table's file and a Project
 # in 9 (toolbox-9-build 04, 06; ADR 0018), and builder_page.py, the builder (20; ADR 0019),
 # import what every shell file may; 28 renames the working names.
@@ -85,7 +88,7 @@ WORKBOOK_READER_LOADED_BY = "copilot/workbook_text.py"
 # version alone; the export adds when it was exported, from which commit, and each file's hash.
 VERSION_FILE = "version.txt"
 # Every name one listing of the folder's top shows: its own files and, though not files, its
-# subfolders, CORE and LINEAGE. PATHS, below, names the files inside them as well.
+# subfolders, CORE, LINEAGE and SCHEDULE. PATHS, below, names the files inside them as well.
 FILES = PYTHON_FILES + (VERSION_FILE, *SUBFOLDERS)
 # Every file the folder holds, by its path in the folder, such as "core/writing.py": the list
 # the export checks the folder against: version.txt and each file it hashes.

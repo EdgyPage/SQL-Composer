@@ -162,13 +162,15 @@ def test_the_run_started_is_read_from_the_clock_today_counts_from(started: Path)
     assert log_rows(started)[0]["run_started"] == f"{today().isoformat()} 12:00:00"
 
 
-def test_a_refusal_is_logged_by_its_what_happened_line(started: Path) -> None:
+def test_a_refusal_is_logged_by_its_what_happened_line(
+        started: Path, capsys: pytest.CaptureFixture[str]) -> None:
     log = run_log()
     with log.day(DAYS[0]):
         raise RuntimeError("\n  What happened:  It has no table mart.team_days."
                            "\n  Why it matters: The run reads it.")
     assert [row["error"] for row in log_rows(started)] == [
         "What happened: It has no table mart.team_days."]
+    assert "Why it matters:" not in capsys.readouterr().out
 
 
 def test_a_day_written_as_text_is_logged_as_that_day(started: Path) -> None:

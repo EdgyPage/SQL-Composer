@@ -19,6 +19,8 @@ Editing a Template changes only the notebooks made after.
 
 from __future__ import annotations
 
+from .schedule.template import DAYS, LOOP, SCHEDULED_RUN_9
+
 # The line of a notebook's setup cell the user fills in with their connection: each notebook
 # runs on its own, so each gives warehouse.py its connection at its top (Toolbox 8.6). The
 # Example projects, on dev, fill it in with dev's Example database.
@@ -588,34 +590,7 @@ def statements() -> dict[str, Statement]:
         "<RESULT_NAME>": project.load("<SAVED_TABLE>").<LOGIC_FUNCTION>,
     }
 
-# %%
-# Days: where the loop starts and ends
-# Each Run day from first_day to last_day, both included. Each may be a date, digits such as
-# 20260923, or text such as "2026-09-23". As written, the run runs today alone, daily. To
-# catch up, give a wide range: write first_day = earliest_partition(job_events.dt, query),
-# the oldest Partition of the table the days start from, its Table reference imported in
-# the # scheduled cell, such as from references.ops__job_events import job_events. Once
-# caught up, put back first_day = last_day.
-last_day = today_in("America/Chicago")  # your zone's today; or a parameter, or a date
-first_day = last_day  # daily; to catch up: earliest_partition(job_events.dt, query)
-days = days_between(first_day, last_day)
-
-# %%
-# Loop: each Run day built and sent
-# Each Run day runs as of that day. A day that fails prints its error, is written in
-# run_log.csv beside this notebook, and the next day runs. run_values={"period_end":
-# RUN_DATE} gives a parameter of yours, RUN_DATE, to each Run value whose function is named
-# period_end, in the writes added too; leave_out=["mart.daily_job_runs"] leaves out that
-# table's write, and what only it reads. Each SELECT's rows are kept by day and name, such
-# as results[day]["week_totals"], day as days lists it: a date, or text you pasted.
-results = {}
-log = run_log()
-for day in days:
-    with log.day(day):  # as of day; a failure printed and logged, the next day run
-        built = project.build_run(statements, run_values={}, leave_out=[])
-        results[day] = built.run(query, execute)
-log.done()  # the failed days, as days = [...], to paste into the Days cell
-'''
+''' + DAYS + LOOP
 
 # Each Template by its name, as start() writes it into admin/templates/<name>.py. The Table
 # notebook Templates are the ones new_table's template= takes; new_block makes a Building
@@ -682,7 +657,7 @@ def write() -> Statement:
 # admin/templates/<name>.py: a Saved table's file, and a Scheduled run.
 TEMPLATES_9 = {
     "saved_table": SAVED_TABLE_9,
-    "scheduled_run": SCHEDULED_RUN,
+    "scheduled_run": SCHEDULED_RUN_9.replace("<CONNECT_LINES>", CONNECT_LINES),
 }
 
 # admin/workbench.ipynb's cells (B9), each as (kind, text): the one daily notebook, where you
