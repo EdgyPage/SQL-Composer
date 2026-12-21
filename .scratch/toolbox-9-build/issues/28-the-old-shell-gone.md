@@ -25,3 +25,7 @@ Planning 08 Q1; the spec, `.scratch/toolbox-9-build/spec.md`.
 - `tools/toolbox_registry.py`
 
 ## Comments
+
+- Coordinator, from 13. The 8.13 shell still reads Hive through the shared conversion
+  helpers. Once its callers go, finish moving the shared Hive reader under `onboarding/`
+  and check the import boundary. Keep only one reader throughout the transition.

@@ -24,3 +24,8 @@ B4; planning 07 Q3; the spec, `.scratch/toolbox-9-build/spec.md`.
 - tests
 
 ## Comments
+
+- Coordinator, from ticket 09. Test a file imported once, then built on two Run days and
+  with an explicit override. An eager `run_value(period_end)` at import loses the Run day.
+  Keep the B4 spelling and the engine unchanged. The Script tag readers already accept a
+  function and call it each time the Statement is built.

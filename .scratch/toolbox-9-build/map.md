@@ -175,22 +175,28 @@ Tickets that share a file wait on each other through `Blocked by:`; a wave's tic
 - 19: a table drawn as shapes from its Statement, `lineage.export_table_drawing`, shown on its lineage page (4e53a3d4).
 - Wave 6's merge: preview(), write(), change() and remove() log themselves in `admin/log.csv` (B14); a drawn shape's text field is "code", as only the edition files may write the string "hive".
 
-## Hand-off (2026-12-20)
+- 09 added the Scheduled run Template, Run logs and collation in `schedule/` (acd917b7).
+  The loop retries whole days, warns on append, honors `leave_out` and logs each send in
+  `admin/log.csv`. A scheduler needs write access to that file and its own Run log.
+- 10 added `onboarding.add_table` for sources and Saved tables (b9339ac8).
+  The conversion can share its overwrite checks, archive and import refresh.
 
-The build stopped after wave 6 for the user's usage limit; the next agent may not be Claude.
-Read the repo's AGENTS.md (on dev, merged here) first: it says how to run this build by hand.
-Next is wave 7, tickets 09 and 10. Left open from waves 4 to 6, for the user (each in its
-ticket's Comments and its report in reports/):
+## Hand-off (2026-12-21)
+
+Wave 7 has passed at both sqlglots. Wave 8 covers 13, 21 and 22. Read AGENTS.md for the
+steps. Ticket 14 owns the Script tag Decision evaluated per build, described in 09's Answer.
+The beginner reports and the tickets' Comments keep the choices left for the user.
 
 - 08: what start() and the workbench say about getting a first table into tables/; the name
-  of `admin/log.csv` against CONTEXT.md's Admin log and Run log; whether 9 gets its own
-  Scheduled run template (the copied one speaks of Table notebooks); what WRITE holds for a
+  of `admin/log.csv` against CONTEXT.md's Admin log and Run log; what WRITE holds for a
   History table in the Saved table template; project_version.txt keeping 8.x's form.
 - 12: public builders in `admin.py` for ADD COLUMNS, CHANGE COLUMN and the purging DROP
   TABLE, so `tables_9.py` stops reaching admin's private names (PRIVATE_SEAMS lists ten);
   `lineage_state.py` still asks 8.x's registry whether a gone table was removed, so after
   remove() it prints that the registry doesn't mark it removed.
 - 05, 06, 07, 11, 18, 19 and 20: the beginner readers' open stops, in their reports.
+- 09 and 10 also record the History table's WRITE question. Ticket 09 provides 9's own
+  Scheduled run Template and keeps the engine's older examples untouched.
 
 ## Out of scope
 
