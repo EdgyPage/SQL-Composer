@@ -13,7 +13,9 @@ from ..core.refusals import need_warehouse_call, refuse
 from ..core.shared import counted, escaped_literal, python_literal, split_table_name
 from ..lineage import record_lineage_state
 from ..project_files import put_back_if_refused
-from .files import files_to_write, project_file, project_folder, table_path, write_files
+from .files import (
+    archive_replaced, files_to_write, project_file, project_folder, table_path, write_file,
+)
 
 
 def add_table(name: str, query: Callable[[str], pd.DataFrame] | None = None, *,
@@ -60,8 +62,9 @@ def add_table(name: str, query: Callable[[str], pd.DataFrame] | None = None, *,
                 "the .hql file and record the table's columns in the Lineage state.",
             ]
         else:
-            text, lines = _source_from_warehouse(name, path, query, call)
-        written = write_files(root, choices, {relative: text})
+            text, lines = source_from_warehouse(name, path, query, call)
+        written = archive_replaced(root, choices)
+        written.append(write_file(root, relative, text))
         project_9.log_action(root, "add_table", name, " ".join(written))
         decisions = project_9.open_decision_lines(path, relative)
         lineage = record_lineage_state(root, f"{relative} add_table()")
@@ -87,8 +90,8 @@ def _saved_table_text(root: Path, name: str) -> str:
     return text.replace("<DB>", database).replace("<TABLE>", table)
 
 
-def _source_from_warehouse(name: str, path: Path, query: Callable[[str], pd.DataFrame],
-                           call: str) -> tuple[str, list[str]]:
+def source_from_warehouse(name: str, path: Path, query: Callable[[str], pd.DataFrame] | None,
+                          call: str) -> tuple[str, list[str]]:
     """The source's file and what to print about the Partitions the warehouse lists."""
     need_warehouse_call(call, "query", query, "It reads the columns with DESCRIBE.")
     logged_query = project_9.logged_sends(path, name, query)

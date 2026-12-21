@@ -60,7 +60,7 @@ LINEAGE_FILES = ("__init__.py", "effective_logic.py", "graph.py", "lineage_diffe
                  "lineage_state.py", "project_lineage.py")
 # One-time Project actions (toolbox-9-build ticket 10), imported from onboarding alone.
 ONBOARDING = "onboarding"
-ONBOARDING_FILES = ("__init__.py", "adding.py", "files.py")
+ONBOARDING_FILES = ("__init__.py", "adding.py", "conversion.py", "files.py")
 # Each subfolder of the folder, with its files.
 SUBFOLDERS = {CORE: CORE_FILES, LINEAGE: LINEAGE_FILES, ONBOARDING: ONBOARDING_FILES}
 # The .py files at the folder's top. tables_9.py and project_9.py, a table's file and a Project

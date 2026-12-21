@@ -1084,8 +1084,9 @@ def _steps_sent(name: str, logic: TableLogic
         steps.append((setting, f"{setting}, sent before seed()",
                       hive_settings("dynamic_partitions")))
         steps.append(("seed()", "seed()", logic.seed()))
-    if hasattr(logic, "session_settings"):
-        steps.append(("session_settings()", "session_settings()", logic.session_settings()))
+    settings = getattr(logic, "session_settings", None)
+    if settings is not None:
+        steps.append(("session_settings()", "session_settings()", settings()))
     writes = writes_of(name, logic, "export_hive()")
     if len(writes) == 1:
         steps.append(("write()", "write()", writes[0]))

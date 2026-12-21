@@ -47,9 +47,10 @@ TABLES = "tables"
 BLOCKS = "building_blocks"
 # What makes a name a Decision line's: UPPER_CASE, as KIND and WRITE are.
 _DECISION_NAME = re.compile(r"[A-Z][A-Z0-9_]*")
-# What keeps a Decision line open: a TODO: in it, or a value that is all a placeholder, such
+# What keeps a Decision line open: a marked None, an older TODO: or a placeholder, such
 # as KIND = "<rebuilt or history>". decisions.OPEN takes only a <PLACEHOLDER> in capitals,
 # which a table file's proposals, written in words, don't use.
+OPEN_DECISION = "# Decision:"
 _TODO = re.compile(r"TODO:")
 _PLACEHOLDER = re.compile(r"<[^<>\n]+>")
 # The Toolbox's folder, when you pasted a copy of it into the Project.
@@ -411,7 +412,7 @@ def _has_placeholder(value: ast.expr, text: str) -> bool:
 
 def open_decision_lines(path: Path, relative: str) -> list[str]:
     """A line naming each Decision line of the table file at `path` still open: one holding a
-    TODO:, its trailing comment with it, or a value that is all a placeholder, such as
+    None marked with # Decision:, an older TODO: or a placeholder, such as
     "<rebuilt or history>". A new Saved table still has names like <SOURCE_TABLE> to
     fill in. Read those as names just for this check, keeping quoted values as written."""
     text = path.read_text(encoding="utf-8")
@@ -428,7 +429,10 @@ def open_decision_lines(path: Path, relative: str) -> list[str]:
     found = []
     for name, node, value in _decision_lines(tree):
         written = source_lines[node.lineno - 1:node.end_lineno or node.lineno]
-        if _has_placeholder(value, text) or any(_TODO.search(line) for line in written):
+        unanswered = (isinstance(value, ast.Constant) and value.value is None
+                      and any(OPEN_DECISION in line for line in written))
+        if (unanswered or _has_placeholder(value, text)
+                or any(_TODO.search(line) for line in written)):
             found.append(f"{relative}: its Decision line {name} waits on you "
                          f"({written[0].strip()}). {answer}")
     return found

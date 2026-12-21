@@ -82,9 +82,13 @@ def files_to_write(root: Path, paths: list[str], overwrite: dict[str, str] | Non
             answer = overwrite.get(path, "overwrite")
             lines.append(f"    {python_literal(path)}: {python_literal(answer)},")
         block = "\n".join(["OVERWRITE = {", *lines, "}"])
+        why = ('The OVERWRITE dictionary below selects "overwrite" for each unanswered '
+               'file. This moves the old file to admin/removed/ before replacing it.')
+        if any(path.endswith(".hql") for path in paths):
+            why += (" If you keep the .py and replace the .hql, convert exports the Hive "
+                    "from the .py you kept. A new .original.hql comes from the input script.")
         refuse(what=f"{call} would write over {in_words(waiting)}. It wrote nothing.",
-               why='The OVERWRITE dictionary below selects "overwrite" for each unanswered '
-               'file. This moves the old file to admin/removed/ before replacing it.',
+               why=why,
                fix='Copy the dictionary into your code before the call. Change "overwrite" '
                'to "keep" for each file you want to leave alone. Then run the call with '
                'overwrite=OVERWRITE.',
@@ -93,29 +97,33 @@ def files_to_write(root: Path, paths: list[str], overwrite: dict[str, str] | Non
     return {path: overwrite.get(path, "new") for path in paths if overwrite.get(path) != "keep"}
 
 
-def write_files(root: Path, choices: dict[str, str], texts: dict[str, str]) -> list[str]:
-    """Write the files from files_to_write, saving each old file under its Project path in
-    one new folder in admin/removed/. Call inside put_back_if_refused with the action's log."""
+def archive_replaced(root: Path, choices: dict[str, str]) -> list[str]:
+    """Move only files answered 'overwrite' into one new folder under admin/removed/.
+    Call inside put_back_if_refused with the writes, log and Lineage state."""
     lines = []
     archive = None
-    replaced_modules = []
     for relative, choice in choices.items():
+        if choice != "overwrite":
+            continue
         path = project_file(root, relative)
-        if choice == "overwrite":
-            if archive is None:
-                archive = _create_archive_folder(root)
-            old = archive / relative
-            old.parent.mkdir(parents=True, exist_ok=True)
-            path.rename(old)
-            if path.suffix == ".py":
-                replaced_modules.append(path)
-            lines.append(f"Moved {relative} to {old.relative_to(root).as_posix()}.")
-        path.parent.mkdir(parents=True, exist_ok=True)
-        with path.open("x", encoding="utf-8") as file:
-            file.write(texts[relative])
-        lines.append(f"Wrote {relative}.")
-    tables_9.forget_written_modules(replaced_modules)
+        if archive is None:
+            archive = _create_archive_folder(root)
+        old = archive / relative
+        old.parent.mkdir(parents=True, exist_ok=True)
+        path.rename(old)
+        lines.append(f"Moved {relative} to {old.relative_to(root).as_posix()}.")
     return lines
+
+
+def write_file(root: Path, relative: str, text: str) -> str:
+    """Write one file in the Project once its overwrite choice has been applied."""
+    path = project_file(root, relative)
+    path.parent.mkdir(parents=True, exist_ok=True)
+    with path.open("x", encoding="utf-8", newline="\n") as file:
+        file.write(text)
+    if path.suffix == ".py":
+        tables_9.forget_written_modules([path])
+    return f"Wrote {relative}."
 
 
 def _create_archive_folder(root: Path) -> Path:

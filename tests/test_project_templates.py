@@ -13,10 +13,12 @@ from __future__ import annotations
 
 import ast
 import re
+from collections.abc import Iterator
 from pathlib import Path
 
 import pandas as pd
 import pytest
+from conftest import project_on_the_path
 
 import example_database
 from sqlglot_composer import (
@@ -69,14 +71,15 @@ REGION_FILLS = {
 
 
 @pytest.fixture
-def started(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
+def started(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Iterator[Path]:
     """A Project with the Table references of the Example database's tables the fills read."""
     set_admin_log()
     monkeypatch.chdir(tmp_path)
     project.start()
     project.add_references(["ops.job_runs", "ops.job_events", "ops.region_budgets",
                             "ops.team_notes"], query=example_database.query)
-    return tmp_path
+    with project_on_the_path(tmp_path, ("references", "building_blocks", "warehouse")):
+        yield tmp_path
 
 
 def saved_reference(name: str, columns: dict[str, str], partitioned_by: list[str],
