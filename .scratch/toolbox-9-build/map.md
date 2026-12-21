@@ -212,9 +212,15 @@ Tickets that share a file wait on each other through `Blocked by:`; a wave's tic
   logs, installs the workbench, onboarding and builder, and carries the history
   of both logs into `admin/log.csv`. The Lineage difference reads both time formats.
 
+- 25 completed `to_9` (d2246444). Project.upgrade() carries 8.10 through 8.13
+  forward in one action. Scheduled runs keep their paths, imports replace
+  project.load(), and a SELECT in a list keeps its result name. Build and Run
+  still work. Project.check() lists the marks left to review. Upgrade records
+  Lineage with warehouse sends blocked and restores the Project on failure.
+
 ## Hand-off (2026-12-21)
 
-Wave 13 has passed at both sqlglots. Wave 14 covers 25, the Upgrade of Scheduled runs.
+Wave 14 has passed at both sqlglots. Wave 15 covers 26, the Example projects on 9.
 Read AGENTS.md for the steps.
 The beginner reports and the tickets' Comments keep the choices left for the user.
 
