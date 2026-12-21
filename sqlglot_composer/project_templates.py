@@ -630,3 +630,87 @@ TEMPLATES = {
     "building_block": BUILDING_BLOCK,
     "scheduled_run": SCHEDULED_RUN,
 }
+
+# --- Toolbox 9 --------------------------------------------------------------------------------
+
+# A Saved table's file in 9 (B1): a module, not a notebook. Its docstring says what one row
+# is; then its imports, the SavedTable, the Decision lines a Project action rewrites, and the
+# logic, whose create(), preview() and write() the SavedTable finds by their names.
+SAVED_TABLE_9 = '''"""<DB>.<TABLE> - TODO: say in one line what one row is.
+
+Why: TODO: who reads this table, and why it is saved rather than worked out each time.
+
+Fill in every <...> below, brackets and all: Python stops at the first one left in its code. The
+lines in UPPER_CASE at the top level, KIND and WRITE, are its Decision lines, which a Project
+action rewrites; every other line is yours.
+"""
+
+from sqlglot_composer import FROM, INSERT_OVERWRITE, SELECT, Statement, create_table, statement
+from sqlglot_composer.tables_9 import SavedTable
+# each table it reads, such as: from tables.ops.job_events import job_events
+from tables.<SOURCE_DB>.<SOURCE_TABLE> import <SOURCE_TABLE>
+
+<TABLE> = SavedTable(
+    "<DB>.<TABLE>",
+    columns={"<COLUMN>": "<TYPE>"},  # each column write() saves, in its SELECT's order
+    location="<LOCATION>",  # its own folder, such as "/data/your_team/dev/<TABLE>"
+)
+
+# "rebuilt": each write replaces the whole table; "history": each adds to the rows before.
+KIND = "<rebuilt or history>"
+# How a History table's write keeps the rows before: None for a Rebuilt table.
+WRITE = None
+
+
+def create() -> Statement:
+    """Create <DB>.<TABLE>, if it isn't there yet."""
+    return create_table(<TABLE>, may_exist=True)
+
+
+def preview() -> Statement:
+    """The rows write() would save, as a SELECT to run and check first."""
+    return statement(SELECT(<SOURCE_TABLE>.<COLUMN>), FROM(<SOURCE_TABLE>))
+
+
+def write() -> Statement:
+    """Save the rows preview() gives, replacing the table's."""
+    return statement(INSERT_OVERWRITE(<TABLE>), SELECT(<SOURCE_TABLE>.<COLUMN>),
+                     FROM(<SOURCE_TABLE>))
+'''
+
+# Each of 9's Templates by its name, as project_9.start() writes it into
+# admin/templates/<name>.py: a Saved table's file, and a Scheduled run.
+TEMPLATES_9 = {
+    "saved_table": SAVED_TABLE_9,
+    "scheduled_run": SCHEDULED_RUN,
+}
+
+# admin/workbench.ipynb's cells (B9), each as (kind, text): the one daily notebook, where you
+# name any table of the Project and see its Hive, its rows and its lineage, and export it.
+WORKBENCH_CELLS = [
+    ("markdown", "# Workbench\n\n"
+     "Fill in connect(...) in the first cell and run it. Then name any table of the Project "
+     "and run the cells below it: its Hive, the rows its preview() reads, its lineage, and "
+     "its export, which writes its `.hql` beside its file "
+     "and records the Project's Lineage state. Name another table and run them again."),
+    ("code", f'''import pathlib
+import sys
+sys.path.insert(0, str(pathlib.Path.cwd().parent))  # the Project: one up from admin/
+
+from sqlglot_composer.project_9 import Project
+from warehouse import connect, query
+{CONNECT_LINES}
+
+project = Project("..")'''),
+    ("code", '''# The table you work on: any table of the Project, by its Database and its name.
+table = project.table("mart_dev.team_days")'''),
+    ("code", '''# Its Hive: create(), then each write, numbered. hive() prints it and gives it
+# back too; the ; at the end keeps the notebook from showing it a second time.
+table.hive();'''),
+    ("code", '''# The rows its file's preview() Statement reads, run through your query.
+table.preview(query)'''),
+    ("code", '''# Its lineage: where each column write() saves comes from, a page in lineage/.
+table.lineage()'''),
+    ("code", '''# Its Hive into <table>.hql beside its file, and the Lineage state recorded.
+table.export()'''),
+]
