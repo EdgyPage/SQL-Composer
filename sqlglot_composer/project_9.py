@@ -133,7 +133,7 @@ class Project:
         tables: list[Table] = []
         for path in self._table_files():
             relative = path.relative_to(self.root).as_posix()
-            decision_lines += _open_decision_lines(path, relative)
+            decision_lines += open_decision_lines(path, relative)
             hql_lines += _older_hql_lines(path, relative,
                                           path.with_suffix(".hql").relative_to(self.root))
             try:
@@ -214,7 +214,7 @@ def start() -> ProjectReport:
     folder inside a Project.
     """
     here = Path.cwd()
-    enclosing_project = _enclosing_project_folder(here)
+    enclosing_project = enclosing_project_folder(here)
     if enclosing_project == here:
         added = _add_what_start_makes(here)
         if added:
@@ -253,7 +253,7 @@ def start() -> ProjectReport:
     ])
 
 
-def _enclosing_project_folder(folder: Path) -> Path | None:
+def enclosing_project_folder(folder: Path) -> Path | None:
     """The Project `folder` is in, or is: the nearest folder up holding admin/log.csv."""
     for place in [folder, *folder.parents]:
         if (place / LOG).is_file():
@@ -304,7 +304,7 @@ def logged_sends(table_file: Path, table: str, send: Callable[[str], object]
     Statement it sends for `table`, whose file is `table_file`, then giving back what `send`
     gives. A table outside a started Project, with no admin/log.csv in any folder above its
     file, logs nothing."""
-    root = _enclosing_project_folder(table_file.resolve().parent)
+    root = enclosing_project_folder(table_file.resolve().parent)
     if root is None:
         return send
 
@@ -357,26 +357,80 @@ def _decision_value(tree: ast.Module, name: str) -> ast.expr | None:
     return None
 
 
-def _open_decision_lines(path: Path, relative: str) -> list[str]:
+def _template_tree(text: str) -> ast.Module | None:
+    """Read an unfinished Template, standing a name in for each bare <NAME> Python stops at.
+    Keep the same columns so each name still points to what the user wrote. Python skips over
+    quoted text and comparisons on its own."""
+    lines = text.splitlines(keepends=True)
+    while True:
+        try:
+            return ast.parse("".join(lines))
+        except SyntaxError as error:
+            if not error.lineno or not error.offset:
+                return None
+            line = lines[error.lineno - 1]
+            start = error.offset - 1
+            marker = re.match(r"<([A-Z][A-Z_0-9]*)>", line[start:])
+            if marker is None:
+                return None
+            end = start + marker.end()
+            lines[error.lineno - 1] = line[:start] + f"_{marker[1]}_" + line[end:]
+
+
+def template_names(text: str) -> set[str]:
+    """The Decision lines, functions and imports that need their names in this Template."""
+    tree = _template_tree(text)
+    if tree is None:
+        return set()
+    names = {name for name, _, _ in _decision_lines(tree)}
+    for node in tree.body:
+        if isinstance(node, ast.FunctionDef):
+            names.add(node.name)
+        if isinstance(node, (ast.Import, ast.ImportFrom)):
+            for imported in node.names:
+                if imported.asname:
+                    names.add(imported.asname)
+                elif not (ast.get_source_segment(text, imported) or "").startswith("<"):
+                    names.add(imported.name.split(".")[0])
+    return names
+
+
+def _has_placeholder(value: ast.expr, text: str) -> bool:
+    """A quoted placeholder or a bare <NAME> in a Decision line's value."""
+    for part in ast.walk(value):
+        if isinstance(part, ast.Constant) and isinstance(part.value, str):
+            written = part.value
+        elif isinstance(part, ast.Name) and part.id.startswith("_"):
+            written = ast.get_source_segment(text, part) or ""
+        else:
+            continue
+        if _PLACEHOLDER.fullmatch(written):
+            return True
+    return False
+
+
+def open_decision_lines(path: Path, relative: str) -> list[str]:
     """A line naming each Decision line of the table file at `path` still open: one holding a
     TODO:, its trailing comment with it, or a value that is all a placeholder, such as
-    "<rebuilt or history>". A file Python can't read gives none: the
-    import's line names it."""
+    "<rebuilt or history>". A new Saved table still has names like <SOURCE_TABLE> to
+    fill in. Read those as names just for this check, keeping quoted values as written."""
     text = path.read_text(encoding="utf-8")
+    answer = "Answer it in that line, or with project.write_decision(...)."
     try:
         tree = ast.parse(text)
     except SyntaxError:
-        return []
+        # Keep the line numbers and the text the user sees, including the placeholders.
+        answer = "Answer it in that line."
+        tree = _template_tree(text)
+        if tree is None:
+            return []  # The import's line names the error.
     source_lines = text.splitlines()
     found = []
     for name, node, value in _decision_lines(tree):
         written = source_lines[node.lineno - 1:node.end_lineno or node.lineno]
-        placeholder = any(isinstance(part, ast.Constant) and isinstance(part.value, str)
-                          and _PLACEHOLDER.fullmatch(part.value) for part in ast.walk(value))
-        if placeholder or any(_TODO.search(line) for line in written):
+        if _has_placeholder(value, text) or any(_TODO.search(line) for line in written):
             found.append(f"{relative}: its Decision line {name} waits on you "
-                         f"({written[0].strip()}). Answer it in that line, or with "
-                         f"project.write_decision(...).")
+                         f"({written[0].strip()}). {answer}")
     return found
 
 

@@ -1,7 +1,7 @@
 """Every file path the standing docs name exists, so a doc can't point at something gone.
 
-The standing docs are `CLAUDE.md`, `AGENTS.md` and everything in `docs/agents/`. The Clean branch's README
-template, `docs/clean-branch-readme.md`, names paths as main holds them, so
+The standing docs are `CLAUDE.md`, `AGENTS.md` and everything in `docs/agents/`.
+The README template, `docs/clean-branch-readme.md`, names paths as main holds them, so
 tests/repo/test_export_clean.py checks its paths against the Clean tree instead.
 
 A path counts when it's written in backticks or as a Markdown link target and ends in a known

@@ -20,10 +20,10 @@ from __future__ import annotations
 import ast
 import copy
 import datetime
-import importlib
+import importlib.util
 import re
 import sys
-from collections.abc import Callable
+from collections.abc import Callable, Iterable
 from pathlib import Path
 from typing import Any, NoReturn
 
@@ -610,18 +610,36 @@ def _scheduled_runs_to_change(root: Path, dev_name: str, prod_name: str) -> list
     return found
 
 
+def forget_written_modules(paths: Iterable[Path]) -> None:
+    """Make the next import read each rewritten table or Building block from its file."""
+    written = set()
+    for path in paths:
+        written.add(path.resolve())
+        # Python can reuse old bytecode for a same-size edit in the same second.
+        cache = Path(importlib.util.cache_from_source(str(path)))
+        if not cache.is_file():
+            continue
+        if (cache.parent != path.parent / "__pycache__" or cache.resolve() != cache
+                or path.is_symlink()):
+            refuse(what=f"Python's cached copy of {path.name} is outside its own folder.",
+                   why="Python could read the old copy instead of your new file.",
+                   fix="Check __pycache__ for links or a different Python cache location.",
+                   error=ValueError)
+        cache.unlink()
+    if written:
+        for module in [name for name in sys.modules if _module_file(name) in written]:
+            del sys.modules[module]
+    # Python keeps what it found in each folder. Look again for new Databases too.
+    importlib.invalidate_caches()
+
+
 def _record_the_prod_copys_lineage_state(project: project_9.Project, prod_name: str,
                                          copies: dict[Path, str]) -> list[str]:
     """Import the prod copy `prod_name` as written now, then record the Lineage state of the
     Project from its table files: the lines the recording gives. Whatever stops it never stops
     promote(), which is done: it gives one line saying so."""
-    written = {path.resolve() for path in copies}
-    for module in [name for name in sys.modules if _module_file(name) in written]:
-        del sys.modules[module]
-    # Python keeps what it found in each folder: a new folder, such as tables/mart_prod/,
-    # is found only once it looks again.
-    importlib.invalidate_caches()
     try:
+        forget_written_modules(copies)
         project.table(prod_name)
     # Whatever stops the prod copy's import, its files are written, and stay written.
     except Exception as error:  # noqa: BLE001
