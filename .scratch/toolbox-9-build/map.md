@@ -167,6 +167,9 @@ Tickets that share a file wait on each other through `Blocked by:`; a wave's tic
 - 05: a table's methods, `hive()`, `preview()`, `rows()`, `write()`, `lineage()`, `export()` (f88fae77).
 - 06: `project_9.Project`, its tables by Database folder and its Decision lines; `Project.table` imports a table's file, the offline policy entry the user OK'd (85db10c0).
 - 20: the builder page, `builder_page.py`, offline, saving a Formula workbook; ADR 0019 (b99b06dc).
+- 07: `Project.check(query=None)`, what is left half done first: open Decision lines, a stale `.hql`, a table file that doesn't import, a pasted Toolbox that doesn't match (c721622c).
+- 11: `SavedTable.promote()`, the Prod copy with its Building blocks, the Lineage state recorded, each Scheduled run's import line printed and none edited (c7a95fb1).
+- 18: the lineage modules in `sqlglot_composer/lineage/`, read from tables' files (7bf0c0ec). With 07 and 11, project_9, tables_9 and the lineage modules import each other as modules (97530c8f): a later ticket imports them the same way.
 
 ## Out of scope
 
