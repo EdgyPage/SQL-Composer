@@ -68,6 +68,10 @@ COLOURS: dict[str, str] = {
     "unchecked-edge": "#000",  # black, as each edge drawn to be looked at
     "python": "#cc79a7",  # reddish purple
     "python-edge": "#000",
+    # A table drawn as shapes (Toolbox 9, ticket 19): pale tints, kept apart from every other
+    # kind on the page, which a dark text reads on.
+    "join": "#c3b1e1",  # lavender: where a table is joined in
+    "stack": "#f7b6a8",  # pale coral: where Statements' rows are stacked
     "folder": "#56b4e9",  # as a table column's
     "saved": "#009e73",  # as an output column's
     "read": "#bbb",  # as a condition's
@@ -109,6 +113,9 @@ KINDS: dict[str, Kind] = {
     "condition": Kind("condition", dashed=True),
     "unchecked": Kind("unchecked", "unchecked-edge"),
     "python": Kind("python", "python-edge"),
+    # A table drawn as shapes: its joins and its stacks, beside the kinds above
+    "join": Kind("join"),
+    "stack": Kind("stack"),
     # The Project's lineage: a table of each
     "folder": Kind("folder"),
     "saved": Kind("saved"),

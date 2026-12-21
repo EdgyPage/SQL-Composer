@@ -30,9 +30,10 @@ from typing import NamedTuple, NoReturn
 from .. import html_page, unchecked
 from ..core import kinds
 from ..core.clauses import Statement
-from .graph import (changed_in_python, hive_of, lineage_footer, names_in_a_loop, run_values_of,
-                    scripts_commit, settings_lines, shortened, tables_read, tables_written,
-                    two_files, write_lineage)
+from .graph import (changed_in_python, hive_of, in_order, lineage_footer, names_in_a_loop,
+                    run_values_of, scripts_commit, settings_lines, shortened, tables_read,
+                    tables_written, two_files, write_lineage, write_names,
+                    write_table_drawing)
 from ..notebooks import PARAMETERS, SCHEDULED, first_line, read_cells
 from ..project import PLACEHOLDER, load, one_line_message, run_logic, writes_of
 from .. import project_9, tables_9
@@ -303,6 +304,30 @@ def table_files(root: Path) -> TableFiles:
             except Exception as error:  # noqa: BLE001
                 not_imported[name] = error
         return TableFiles(tables, not_imported)
+    finally:
+        _forget_the_tables()
+        sys.modules.update(before)
+
+
+def export_file_drawing(root: Path, name: str) -> Path:
+    """Write the drawing of the Saved table `name` of the Project at `root`, from its table
+    file imported afresh, as the file is on disk now, beside that file: the drawing's path.
+    What Python had imported of tables/ is put back after, as table_files puts it back. A
+    source table, with no write() to draw, is refused."""
+    call = "export_table_drawing()"
+    before = {module: imported for module, imported in sys.modules.items()
+              if _is_tables(module)}
+    _forget_the_tables()
+    try:
+        table = project_9.Project(root).table(name)
+        if not isinstance(table, tables_9.SavedTable):
+            refuse(what=f"{call} has nothing to draw of {name}: it is a source table.",
+                   why="A table is drawn from its write(), and only a Saved table has one.",
+                   fix="Name a Saved table, one whose file calls SavedTable(...).",
+                   error=ValueError)
+        writes = writes_of(name, table.logic, call)
+        ordered = in_order(list(zip(writes, write_names(len(writes)))))
+        return write_table_drawing(table.logic.file_path(), name, ordered)
     finally:
         _forget_the_tables()
         sys.modules.update(before)
