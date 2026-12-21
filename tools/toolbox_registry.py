@@ -61,8 +61,12 @@ LINEAGE_FILES = ("__init__.py", "effective_logic.py", "graph.py", "lineage_diffe
 # One-time Project actions (toolbox-9-build ticket 10), imported from onboarding alone.
 ONBOARDING = "onboarding"
 ONBOARDING_FILES = ("__init__.py", "adding.py", "files.py")
+# A Scheduled run's Run days, Run log and notebook Template.
+SCHEDULE = "schedule"
+SCHEDULE_FILES = ("__init__.py", "logs.py", "template.py")
 # Each subfolder of the folder, with its files.
-SUBFOLDERS = {CORE: CORE_FILES, LINEAGE: LINEAGE_FILES, ONBOARDING: ONBOARDING_FILES}
+SUBFOLDERS = {CORE: CORE_FILES, LINEAGE: LINEAGE_FILES, ONBOARDING: ONBOARDING_FILES,
+              SCHEDULE: SCHEDULE_FILES}
 # The .py files at the folder's top. tables_9.py and project_9.py, a table's file and a Project
 # in 9 (toolbox-9-build 04, 06; ADR 0018), and builder_page.py, the builder (20; ADR 0019),
 # import what every shell file may; 28 renames the working names.

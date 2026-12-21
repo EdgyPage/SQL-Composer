@@ -29,7 +29,7 @@ from pathlib import Path
 
 import pandas as pd
 
-from . import _PRODUCT, TOOLBOX_VERSION, checks
+from . import _PRODUCT, TOOLBOX_VERSION, checks, project, scheduled_runs
 from .core.refusals import refuse
 from .core.shared import (counted, in_words, python_literal, singular_or_plural,
                           split_table_name)
@@ -37,7 +37,9 @@ from .core.tables import Table, Verdict, check_table_reference
 from .notebooks import cell_as_written, write_notebook
 from .project import (DATABASES, DATABASES_TEXT, WAREHOUSE, WAREHOUSE_TEXT, ProjectReport,
                       one_line_message)
+from .project_files import SCHEDULED_RUN
 from .project_templates import TEMPLATES_9, WORKBENCH_CELLS
+from .schedule import logs
 from . import tables_9, upgrades
 from .workflows import read_database_settings
 
@@ -64,6 +66,24 @@ LOG = Path("admin") / "log.csv"
 LOG_COLUMNS = ["when", "kind", "table", "what"]
 # admin/workbench.ipynb, the one daily notebook (B9).
 WORKBENCH = Path("admin") / "workbench.ipynb"
+# Collating the Run logs reads files alone and needs no warehouse connection.
+RUN_LOGS_ABOUT = """# Check the Run logs
+
+Run both cells in order. They read each Scheduled run's `run_log.csv` and write all
+attempts to `admin/run_log.csv`, sorted by Run day, Scheduled run and start time.
+You need no warehouse connection.
+
+**Every failed attempt prints, even after a successful retry.** Check the last line
+for that Run day and Scheduled run in `admin/run_log.csv`. If its `result` is `ok`,
+the retry worked. If it is `failed`, check that run's Loop output for the error.
+Before retrying, check which writes succeeded. An `append` can add the same rows again."""
+RUN_LOGS_SETUP = """import pathlib
+import sys
+
+sys.path.insert(0, str(pathlib.Path.cwd().parent))
+from sqlglot_composer.project_9 import Project
+
+project = Project("..")"""
 # What a log line's kind is: a Project action, or a Statement a table sent.
 ACTION = "action"
 SENT = "sent"
@@ -80,7 +100,7 @@ class Project:
         """Every table in the Project: the one each `tables/<db>/<table>.py` holds, by its
         Database's folder and then its name. Other files beside them, such as a `.hql`, are
         not tables."""
-        return [self.table(f"{path.parent.name}.{path.stem}") for path in self._table_files()]
+        return [self.table(name) for name in table_names_in(self)]
 
     def table(self, name: str) -> Table:
         """The table named `name`, such as "mart_dev.job_days": the same object
@@ -99,6 +119,68 @@ class Project:
         database, table = split_table_name(name)
         module = importlib.import_module(f"tables.{database}.{table}")
         return getattr(module, table)
+
+    def new_scheduled_run(self, name: str | list[str]) -> ProjectReport:
+        """Make a Scheduled run from admin/templates/scheduled_run.py.
+
+        project.new_scheduled_run("daily") makes scheduled_runs/daily/daily.ipynb. Open it,
+        fill in your connection, import the tables you read and choose the days to run.
+        Give a list of names to make several notebooks. Each gets its own new folder.
+        """
+        return project.run_for_each_name(name, "project.new_scheduled_run",
+                                         self._make_run_notebook)
+
+    def _make_run_notebook(self, name: str) -> ProjectReport:
+        """Make one Scheduled run after checking its name and folder."""
+        call = project.project_action_call("new_scheduled_run", name)
+        project.check_scheduled_run_name(name, call)
+        folder = SCHEDULED_RUN.path(self.root, name)
+        shown = SCHEDULED_RUN.shown(name)
+        if folder.exists():
+            refuse(what=f"{call} found {shown} already in this Project.",
+                   why="Each Scheduled run has its own folder and keeps its Run log there.",
+                   fix=f"Open {shown}{name}.ipynb or choose a new name for this run.",
+                   error=FileExistsError)
+        project.write_scheduled_run_notebook(
+            self.root, name, call,
+            restore_template="From the Project's top folder, run "
+            "`from sqlglot_composer import project_9` and then `project_9.start()`. "
+            "It adds only what the Project is missing and writes over nothing.")
+        log_action(self.root, "new_scheduled_run", "", f"made {shown}{name}.ipynb")
+        return ProjectReport([f"Made {shown}{name}.ipynb.",
+                              "Fill in your connection, Statements and Run days."])
+
+    def build_run(self, statements: Callable[[], dict[str, object] | list[object]], *,
+                  run_values: dict[str, object] | None = None,
+                  leave_out: list[str] | None = None,
+                  hivevars: dict[str, object] | None = None) -> scheduled_runs.BuiltRun:
+        """Build and print the Statements for one Run day, sending none.
+
+        In the Loop cell, built = project.build_run(statements) calls statements().
+        It adds a write for each Saved table read, starting with the tables those
+        writes read. If another run supplies mart.daily_job_runs, use
+        leave_out=["mart.daily_job_runs"] to read its existing rows. The build skips
+        that write and any writes needed only for it. If a second table needs the
+        same source, the build keeps the source's write.
+
+        Python fills in a Run value as it builds the Statement. Call run_value(period_end)
+        inside statements() or write() so period_end() sees the Run day. To use RUN_DATE
+        in place of what period_end() returns, pass run_values={"period_end": RUN_DATE}.
+        Hive fills in a Hivevar when the Statement runs. For example, pass
+        hivevars={"region": REGION} for `${hivevar:region}` in the Hive.
+
+        Send the Statements with results[day] = built.run(query, execute). Each SELECT's
+        name in the dict statements() gives is its name in results[day].
+        """
+        return project.build_run_in(self, statements, run_values, leave_out, hivevars)
+
+    def collate_run_logs(self) -> None:
+        """Write every attempt to admin/run_log.csv, sorted by Run day, Scheduled run
+        and start time. Print every failed attempt, even after a successful retry.
+        Check the latest run_started for that Run day and Scheduled run in the CSV.
+        """
+        logs.collate_run_logs(self.root)
+        log_action(self.root, "collate_run_logs", "", f"wrote {logs.COLLATED_RUN_LOG}")
 
     @property
     def dev(self) -> dict[str, str]:
@@ -207,7 +289,8 @@ def start() -> ProjectReport:
     admin/ gets databases.py, the Dev and Prod Database settings to fill in; the version file,
     project_version.txt; removed/, lineage/ and templates/, the Templates you may edit, for a
     Saved table's file and a Scheduled run; log.csv, the Project's log, whose first line is
-    this start; and workbench.ipynb, where you name a table and see its Hive, rows and lineage.
+    this start. Open workbench.ipynb to see a table's Hive, rows and lineage. Open
+    run_logs.ipynb to see how each Scheduled run went.
 
     Run again in a Project's own folder, it adds only what the Project lacks and writes over
     nothing. It refuses a folder that isn't a Project but holds any of these already, and a
@@ -279,10 +362,14 @@ def _add_what_start_makes(root: Path) -> list[str]:
         if not (root / relative).exists():
             (root / relative).write_text(text, encoding="utf-8")
             added.append(relative)
-    if not (root / WORKBENCH).exists():
-        write_notebook(root / WORKBENCH, [cell_as_written(kind, text)
-                                          for kind, text in WORKBENCH_CELLS])
-        added.append(WORKBENCH.as_posix())
+    _, code = project.ADMIN_NOTEBOOKS["run_logs"]
+    run_logs = [("markdown", RUN_LOGS_ABOUT), ("code", RUN_LOGS_SETUP)]
+    run_logs += [("code", cell) for cell in code]
+    notebooks = {WORKBENCH: WORKBENCH_CELLS, Path("admin/run_logs.ipynb"): run_logs}
+    for path, cells in notebooks.items():
+        if not (root / path).exists():
+            write_notebook(root / path, [cell_as_written(kind, text) for kind, text in cells])
+            added.append(path.as_posix())
     if not (root / LOG).exists():
         with open(root / LOG, "w", encoding="utf-8", newline="") as log:
             csv.writer(log).writerow(LOG_COLUMNS)
@@ -308,10 +395,28 @@ def logged_sends(table_file: Path, table: str, send: Callable[[str], object]
     if root is None:
         return send
 
-    def logged(hive: str) -> object:
-        _log_line(root, SENT, table, hive)
-        return send(hive)
-    return logged
+    return LoggedSend(root, table, send)
+
+
+class LoggedSend:
+    """A query or execute in a started Project. Log each send before it reaches Hive."""
+
+    def __init__(self, root: Path, table: str, send: Callable[[str], object]) -> None:
+        self.root = root
+        self.table = table
+        self.send = send
+
+    def __call__(self, hive: str) -> object:
+        if not (self.root / LOG).is_file():
+            refuse(
+                what="The Project's admin/log.csv is missing or unreadable.",
+                why="Each send to the warehouse must have a line in admin/log.csv.",
+                fix="Restore admin/log.csv and give the account running this code permission "
+                "to append to it. Then retry the call.",
+                error=FileNotFoundError,
+            )
+        _log_line(self.root, SENT, self.table, hive)
+        return self.send(hive)
 
 
 def _log_line(root: Path, kind: str, table: str, what: str) -> None:
@@ -319,6 +424,11 @@ def _log_line(root: Path, kind: str, table: str, what: str) -> None:
     when = datetime.datetime.now().isoformat(timespec="seconds")
     with open(root / LOG, "a", encoding="utf-8", newline="") as log:
         csv.writer(log).writerow([when, kind, table, what])
+
+
+def table_names_in(project: Project) -> list[str]:
+    """The tables a run can look up without importing unrelated table files."""
+    return [f"{path.parent.name}.{path.stem}" for path in project._table_files()]
 
 
 def table_file_path(name: str) -> str:

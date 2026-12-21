@@ -89,7 +89,7 @@ def docs_folder() -> Path:
 
 def toolbox_module(name: str = "") -> ModuleType:
     """The Toolbox's folder, imported, or one of its files by name, such as "conditions",
-    found in a subfolder, core/ or lineage/, or at the folder's top."""
+    found in a registered subfolder or at the folder's top."""
     if not name:
         return importlib.import_module(FOLDER)
     toolbox_module()  # the folder is imported first, so its import self-check runs first

@@ -56,7 +56,7 @@ from .running import (
     hive_to_show, hivevar_values_of_each, run_execute, run_query, settings_needed, show_hive,
     write_hivevars_file,
 )
-from .unchecked import UncheckedStatement, hive_settings
+from .unchecked import SessionSettings, UncheckedStatement, hive_settings
 
 
 class Table(TableReference):
@@ -319,8 +319,8 @@ class SavedTable(Table):
         """Write the Hive of each step of the table's logic into <table>.hql beside its file,
         then record the Project's Lineage state, printing what each did.
 
-        The steps are those export_hive() writes from a Table notebook, in the order they are
-        sent: create(), then each write, each headed by its number and its step. The file
+        The steps are create(), session_settings() if the file gives it, and each write,
+        in order. Each step starts with its number and name. The file
         starts with lines saying it is generated: edit the table's .py, not it. When a step
         holds a Hivevar, a `${hivevar:NAME}` the warehouse fills in each run, its value goes
         in <table>.hivevars beside it. Exported again with nothing changed, the file is the
@@ -912,6 +912,13 @@ class Logic:
         """The file's `write`, the Statement that writes the table, or a list of them, each a
         Statement, an Unchecked statement or a Python step."""
         return self._function("write")
+
+    @property
+    def session_settings(self) -> Callable[[], SessionSettings] | None:
+        """The file's optional session_settings, sent before its first write."""
+        if "session_settings" not in self._file_names:
+            return None
+        return self._function("session_settings")
 
     def file_path(self) -> Path:
         """The table's own file, the one that called SavedTable(...)."""

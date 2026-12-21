@@ -4314,9 +4314,10 @@ The rows that differ, at most 5 from each, with how many times each gives them:
 </section>
 <section class="entry" id="run_log">
 <h3><code>run_log</code></h3>
-<p class="why">Give this notebook&#x27;s Run log, which runs each Run day and records how it went.</p>
+<p class="why">Record whether each Run day succeeded or failed in run_log.csv.</p>
+<p>Inside <code>with log.day(day):</code>, today() gives that Run day. If the block fails, the Loop prints the error, records the failure and continues with the next day. The scheduler can report success even then, so check log.done().</p>
 <pre class="python">import os</pre>
-<pre class="python">from sqlglot_composer import project</pre>
+<pre class="python">from sqlglot_composer import project  # This example uses Toolbox 8.13.</pre>
 <pre class="python">project.start()</pre>
 <p class="label">Python shows</p>
 <pre class="output">Started a Project in the folder you&#x27;re working in: admin/, references/, building_blocks/,
@@ -4346,7 +4347,7 @@ Scheduled run daily, Run day 2026-09-24, failed: RuntimeError: The warehouse los
 <pre class="output">1 Run day of 2 failed, as run_log.csv records. To run it again, paste this line into the
 Days cell in place of its days = line:
 days = [&quot;2026-09-24&quot;]</pre>
-<p>Each <code>with log.day(day):</code> runs its block as of that day, and a day that fails is printed and the next day run. Each day is a line of run_log.csv beside the notebook, added to what earlier runs wrote: when this run started, in UTC, the Run day, ok or failed, and the error&#x27;s type and first line that isn&#x27;t blank. log.done() prints the days that failed as days = [...], to paste into the Days cell and run again. A failed day doesn&#x27;t fail the notebook, so a scheduler shows the run as a success: admin/run_logs.ipynb collates every Scheduled run&#x27;s Run log.</p>
+<p>In 9, the Scheduled run&#x27;s Setup cell creates the Project object for you. The Loop shows the whole Toolbox refusal, including the fix. In both versions, run_log.csv beside the notebook keeps one line per attempt with the run&#x27;s start time in UTC, the Run day, ok or failed, and the error&#x27;s type and first nonblank line. Before retrying a whole day, check which writes succeeded. An append can add the same rows again. admin/run_logs.ipynb collects every attempt across Scheduled runs.</p>
 <p>Refused outside a Scheduled run&#x27;s notebook, or its folder, as project.build_run is.</p>
 <p class="names">Toolbox names used: <code>run_log</code>, <code>today</code>, <code>days_between</code>, <code>project.start</code>, <code>project.new_scheduled_run</code></p>
 </section>
@@ -5724,7 +5725,7 @@ Each Decision of ops.team_notes is made.</pre>
 <pre class="output">Started a Project in the folder you&#x27;re working in: admin/, tables/, building_blocks/,
 scheduled_runs/ and warehouse.py.
 Next: in admin/workbench.ipynb, fill in connect(...) with your connection.</pre>
-<p>admin/ gets databases.py, the Dev and Prod Database settings to fill in; the version file, project_version.txt; removed/, lineage/ and templates/, the Templates you may edit, for a Saved table&#x27;s file and a Scheduled run; log.csv, the Project&#x27;s log, whose first line is this start; and workbench.ipynb, where you name a table and see its Hive, rows and lineage.</p>
+<p>admin/ gets databases.py, the Dev and Prod Database settings to fill in; the version file, project_version.txt; removed/, lineage/ and templates/, the Templates you may edit, for a Saved table&#x27;s file and a Scheduled run; log.csv, the Project&#x27;s log, whose first line is this start. Open workbench.ipynb to see a table&#x27;s Hive, rows and lineage. Open run_logs.ipynb to see how each Scheduled run went.</p>
 <p>Run again in a Project&#x27;s own folder, it adds only what the Project lacks and writes over nothing. It refuses a folder that isn&#x27;t a Project but holds any of these already, and a folder inside a Project.</p>
 <p class="names">Toolbox names used: none</p>
 </section>
@@ -5732,7 +5733,7 @@ Next: in admin/workbench.ipynb, fill in connect(...) with your connection.</pre>
 <h3><code>scheduled_runs.BuiltRun.run</code></h3>
 <p class="why">Send each Statement the build made, in its order, and give back each SELECT&#x27;s rows.</p>
 <pre class="python">import os</pre>
-<pre class="python">from sqlglot_composer import project</pre>
+<pre class="python">from sqlglot_composer import project  # This example uses Toolbox 8.13.</pre>
 <pre class="python">project.start()</pre>
 <p class="label">Python shows</p>
 <pre class="output">Started a Project in the folder you&#x27;re working in: admin/, references/,
@@ -5743,7 +5744,7 @@ Next: at the top of each notebook, fill in connect(...) with your connection.</p
 <pre class="output">Made scheduled_runs/weekly/: weekly.ipynb, from admin/templates/scheduled_run.py.
 Fill in its &lt;...&gt;: its parameters, its connection and the Statements it runs.</pre>
 <pre class="python">os.chdir(&quot;scheduled_runs/weekly&quot;)</pre>
-<pre class="python">START_FROM = &quot;&quot;  # as the notebook&#x27;s parameters cell sets it</pre>
+<pre class="python">START_FROM = &quot;&quot;  # Only 8.13 has this parameter.</pre>
 <pre class="python">def statements():
     return {&quot;failed_runs&quot;: statement(
         SELECT(job_runs.run_id),
@@ -5763,9 +5764,10 @@ results[&quot;failed_runs&quot;].</pre>
 <p class="label">Python shows</p>
 <pre class="output">   run_id
 0     102</pre>
-<p>It is called in the Loop cell of a Scheduled run&#x27;s notebook, once for each Run day: results[day] = built.run(query, execute), your own two functions, from warehouse.py. Inside a <code>with log.day(day):</code> block its lines name the rows results[day] keeps, such as results[day][&quot;failed_runs&quot;]. Each Statement goes in the order the build printed: a SELECT through run_query and your query, its rows kept in results by its name; a write, an Admin statement or an Unchecked statement through run_execute and your execute. It prints a line as each one works, numbered as the build numbered it. The Session setting &quot;dynamic_partitions&quot; is sent once, before the first write that fills Partitions from its rows, and a table&#x27;s session_settings() before its first write, as the build printed them.</p>
+<p>It is called in the Loop cell of a Scheduled run&#x27;s notebook, once for each Run day: results[day] = built.run(query, execute), your own two functions, from warehouse.py. Inside a <code>with log.day(day):</code> block its lines name the rows results[day] keeps, such as results[day][&quot;failed_runs&quot;]. Each Statement goes in the order the build printed. A SELECT goes through run_query and your query, its rows kept in results by name. A write or an Unchecked statement goes through run_execute and your execute. In a Project of 9 each send goes in admin/log.csv. Make changes to a Saved table separately with its .change() method. Only 8.13 sends Admin statements in a run. It prints a line as each one works, numbered as the build numbered it. The Session setting &quot;dynamic_partitions&quot; is sent once, before the first write that fills Partitions from its rows, and a table&#x27;s session_settings() before its first write, as the build printed them.</p>
 <p>A Python step given rows= (help(python_step)) writes its table: its rows= SELECT is sent through your query, the function is given the DataFrame, and what it gives back is saved to its table through your execute, each value cast to its column&#x27;s type. A Python step with no rows= is refused before anything is sent.</p>
-<p>The first that fails stops the rest. Inside a <code>with log.day(day):</code> block, the day is printed and logged as failed, and log.done() prints how to run it again. Otherwise it prints the tables this run wrote before it, and the parameter that sends the rest, such as START_FROM = &quot;mart.team_days&quot;, or a SELECT&#x27;s name, as START_FROM = &quot;week_totals&quot;, for a SELECT that failed, so a rerun sends no write before it again; then it raises the error your query or execute raised, so the scheduler sees the notebook fail. Rerun with that START_FROM, or run it all again: each write writes its table again. It writes no lineage and no file of its own; an Admin or Unchecked statement is logged in the Admin log by run_execute, as anywhere.</p>
+<p>The first failure stops the rest of that day. In the Loop, log.done() lists the failed days. A retry runs each whole day again. Check which writes succeeded first. An append can add the same rows twice.</p>
+<p>In 8.13 only, outside the Loop, a failure raises the error and prints a START_FROM value. Set START_FROM to that table or SELECT name, such as &quot;mart.team_days&quot; or &quot;week_totals&quot;, to resume there. In 8.13 run_execute logs an Admin or Unchecked statement in the Admin log.</p>
 <p class="names">Toolbox names used: <code>SELECT</code>, <code>FROM</code>, <code>WHERE</code>, <code>statement</code>, <code>equals</code>, <code>project.start</code>, <code>project.new_scheduled_run</code>, <code>project.build_run</code></p>
 </section>
 </main>
