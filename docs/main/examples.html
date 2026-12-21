@@ -5727,7 +5727,7 @@ scheduled_runs/ and warehouse.py.
 Open admin/builder.html in your browser without a warehouse connection.
 To use the warehouse, fill in connect(...) in admin/workbench.ipynb.</pre>
 <p>In admin/, fill in the Dev and Prod Database settings in databases.py. Open workbench.ipynb to see a table&#x27;s Hive, rows and lineage. Open run_logs.ipynb to see how each Scheduled run went. Open builder.html to draw the steps of a Formula workbook or see a table&#x27;s drawing beside its code.</p>
-<p>admin/ also gets project_version.txt, removed/, lineage/ and templates/ with the Templates you can edit for a Saved table and a Scheduled run. The Project records this start in the first line of its log, log.csv, after the column names.</p>
+<p>admin/ also gets project_version.txt, removed/, lineage/ and templates/ with the Templates you can edit for a Saved table, a Building block and a Scheduled run. The Project records this first action in log.csv.</p>
 <p>Run again in a Project&#x27;s own folder, it adds only what the Project lacks and writes over nothing. It refuses a folder that isn&#x27;t a Project but holds any of these already, and a folder inside a Project.</p>
 <p class="names">Toolbox names used: none</p>
 </section>

@@ -29,15 +29,16 @@ from pathlib import Path
 
 import pandas as pd
 
-from . import _PRODUCT, TOOLBOX_VERSION, builder_page, checks, project, scheduled_runs
+from . import (_PRODUCT, TOOLBOX_VERSION, builder_page, checks, project, scheduled_runs,
+               unchecked)
 from .core.refusals import refuse
 from .core.shared import (counted, in_words, python_literal, singular_or_plural,
                           split_table_name)
 from .core.tables import Table, Verdict, check_table_reference
 from .notebooks import cell_as_written, write_notebook
 from .project import (DATABASES, DATABASES_TEXT, WAREHOUSE, WAREHOUSE_TEXT, ProjectReport,
-                      one_line_message)
-from .project_files import SCHEDULED_RUN
+                      one_line_message, table_name_from_file)
+from .project_files import BUILDING_BLOCK, SCHEDULED_RUN
 from .project_templates import TEMPLATES_9, WORKBENCH_CELLS
 from .schedule import logs
 from . import tables_9, upgrades
@@ -45,6 +46,7 @@ from .workflows import read_database_settings
 
 # The folder each Database's tables are in, one folder per Database below it.
 TABLES = "tables"
+REFERENCE_SHEET = Path(TABLES) / "reference_sheet.csv"
 # The folder of a Project's Building blocks, as their modules are named from.
 BLOCKS = "building_blocks"
 # What makes a name a Decision line's: UPPER_CASE, as KIND and WRITE are.
@@ -62,6 +64,9 @@ FOLDERS = ("admin", TABLES, BLOCKS, "scheduled_runs")
 # The folders start() makes in admin/: what 9 drops goes in removed/, the Project's lineage
 # pages in lineage/, and the Templates you may edit in templates/.
 ADMIN_FOLDERS = ("removed", "lineage", "templates")
+_RESTORE_TEMPLATE = ("From the Project's top folder, run "
+                     "`from sqlglot_composer import project_9` and then `project_9.start()`. "
+                     "It adds only what the Project is missing and writes over nothing.")
 # admin/log.csv, the one log (B11): a line for each Project action and each Statement sent.
 LOG = Path("admin") / "log.csv"
 LOG_COLUMNS = ["when", "kind", "table", "what"]
@@ -122,6 +127,108 @@ class Project:
         module = importlib.import_module(f"tables.{database}.{table}")
         return getattr(module, table)
 
+    def refresh_reference_sheet(self, name: str | list[str] | None = None) -> ProjectReport:
+        """Write tables/reference_sheet.csv from the files in tables/.
+
+        project.refresh_reference_sheet() rebuilds the whole sheet. It leaves out
+        unfinished files, including any rows they had on the previous sheet.
+
+        project.refresh_reference_sheet("ops.jobs") replaces only that table's rows.
+        If its file is unfinished, this call keeps the table's previous rows. Give a
+        list of names to refresh several tables in turn.
+
+        Each row describes one column of a source or Saved table. It gives the type,
+        description and time the row was written. The `in_key` field marks the columns
+        that together identify one row (the Key). The `partition` field marks columns
+        that divide the table into groups of rows (Partitions), such as one per day.
+        Aliases are names you gave the column or a condition on it.
+
+        The Project logs the refresh in admin/log.csv and records changes to the
+        tables' columns and logic in admin/lineage/lineage_state.csv. The report names
+        files left out and tables whose Lineage state could not be recorded.
+        """
+        report = project.run_for_each_name(name, "project.refresh_reference_sheet",
+                                           self._refresh_sheet_rows)
+        call = "project.refresh_reference_sheet()"
+        if name is not None:
+            call = project.project_action_call("refresh_reference_sheet", name)
+        recorded = tables_9.record_the_tables_lineage_state(
+            self.root, call, fix="Refresh the sheet again once it is fixed.")
+        warnings = [line for line in recorded
+                    if line.startswith((project.NOT_RECORDED, "Not recorded,"))]
+        return ProjectReport(report.lines + warnings)
+
+    def _refresh_sheet_rows(self, name: str | None) -> ProjectReport:
+        """Refresh every table or just the one named, keeping the other rows as they are."""
+        if name is None:
+            paths = self._table_files()
+        else:
+            if not project.is_a_table_name(name):
+                refuse(what=f"{name!r} isn't a table's name with its Database.",
+                       why="The Database names the folder and the table names the file.",
+                       fix='Write the name as "ops.job_events".', error=ValueError)
+            relative = table_file_path(name)
+            path = self.root / relative
+            if not path.is_file():
+                refuse(what=f"There is no {relative} to read.",
+                       why="The Reference sheet reads each table from its file in tables/.",
+                       fix="Check the name, or leave it out to rebuild the whole sheet.",
+                       error=FileNotFoundError)
+            paths = [path]
+        report = project.write_reference_sheet(self.root, REFERENCE_SHEET, paths, name,
+                                               table_files=True)
+        log_action(self.root, "refresh_reference_sheet", name or "", " ".join(report))
+        return ProjectReport(report)
+
+    def new_block(self, name: str | list[str]) -> ProjectReport:
+        """Make a Building block, a Python file with code you can reuse across tables.
+
+        project.new_block("runs_per_job") makes building_blocks/runs_per_job.py from
+        admin/templates/building_block.py. Fill in the <...> and TODO lines there, or
+        replace the example with your own code. In a Saved table's file, import the
+        function with `from building_blocks.runs_per_job import runs_per_job`.
+
+        Give a list of names to make several files. A name Python can't import or a file
+        already there stops the list. The files already made stay as they are.
+        """
+        return project.run_for_each_name(name, "project.new_block", self._make_block)
+
+    def _make_block(self, name: str) -> ProjectReport:
+        """Make and log one Building block."""
+        call = project.project_action_call("new_block", name)
+        project.check_block_name(name, call, table_tip="")
+        report = project.write_building_block(self.root, name, call,
+                                              restore_template=_RESTORE_TEMPLATE)
+        log_action(self.root, "new_block", "", f"made {BUILDING_BLOCK.shown(name)}")
+        return report
+
+    def remove_block(self, name: str | list[str]) -> ProjectReport:
+        """Archive a Building block, or a list of them, in admin/removed/.
+
+        project.remove_block("runs_per_job") moves building_blocks/runs_per_job.py to a
+        file whose name starts with the time. The report gives its path. To bring it back,
+        move it back to building_blocks/ and restore its original name.
+
+        If a table, Scheduled run or other Building block still imports it, the action
+        stops and names those files. Any earlier moves in the list stay done.
+        """
+        return project.run_for_each_name(name, "project.remove_block", self._archive_block)
+
+    def _archive_block(self, name: str) -> ProjectReport:
+        """Archive one Building block once nothing imports it, and log the move."""
+        call = project.project_action_call("remove_block", name)
+        project.check_block_name(name, call, table_tip="")
+        shown = BUILDING_BLOCK.shown(name)
+        if not BUILDING_BLOCK.path(self.root, name).is_file():
+            refuse(what=f"{call} found no {shown} to archive.",
+                   why="Removing a Building block moves its file into admin/removed/.",
+                   fix="Check the file name in building_blocks/ and give it without .py.",
+                   error=FileNotFoundError)
+        project.check_no_block_imports(self.root, name, call, table_files=True)
+        moved = BUILDING_BLOCK.archive(self.root, name, unchecked.now())
+        log_action(self.root, "remove_block", "", f"moved {shown} to {moved}")
+        return ProjectReport([f"Moved {shown} to {moved}."])
+
     def new_scheduled_run(self, name: str | list[str]) -> ProjectReport:
         """Make a Scheduled run from admin/templates/scheduled_run.py.
 
@@ -143,11 +250,8 @@ class Project:
                    why="Each Scheduled run has its own folder and keeps its Run log there.",
                    fix=f"Open {shown}{name}.ipynb or choose a new name for this run.",
                    error=FileExistsError)
-        project.write_scheduled_run_notebook(
-            self.root, name, call,
-            restore_template="From the Project's top folder, run "
-            "`from sqlglot_composer import project_9` and then `project_9.start()`. "
-            "It adds only what the Project is missing and writes over nothing.")
+        project.write_scheduled_run_notebook(self.root, name, call,
+                                             restore_template=_RESTORE_TEMPLATE)
         log_action(self.root, "new_scheduled_run", "", f"made {shown}{name}.ipynb")
         return ProjectReport([f"Made {shown}{name}.ipynb.",
                               "Fill in your connection, Statements and Run days."])
@@ -221,7 +325,7 @@ class Project:
             hql_lines += _older_hql_lines(path, relative,
                                           path.with_suffix(".hql").relative_to(self.root))
             try:
-                tables.append(self.table(f"{path.parent.name}.{path.stem}"))
+                tables.append(self.table(table_name_from_file(path)))
             # Whatever stops a table's file, the other tables are still checked.
             except Exception as error:  # noqa: BLE001
                 import_lines.append(f"{relative} doesn't import, so nothing in it was checked: "
@@ -295,8 +399,8 @@ def start() -> ProjectReport:
     or see a table's drawing beside its code.
 
     admin/ also gets project_version.txt, removed/, lineage/ and templates/ with the
-    Templates you can edit for a Saved table and a Scheduled run. The Project records
-    this start in the first line of its log, log.csv, after the column names.
+    Templates you can edit for a Saved table, a Building block and a Scheduled run.
+    The Project records this first action in log.csv.
 
     Run again in a Project's own folder, it adds only what the Project lacks and writes over
     nothing. It refuses a folder that isn't a Project but holds any of these already, and a
@@ -438,7 +542,7 @@ def _log_line(root: Path, kind: str, table: str, what: str) -> None:
 
 def table_names_in(project: Project) -> list[str]:
     """The tables a run can look up without importing unrelated table files."""
-    return [f"{path.parent.name}.{path.stem}" for path in project._table_files()]
+    return [table_name_from_file(path) for path in project._table_files()]
 
 
 def table_file_path(name: str) -> str:

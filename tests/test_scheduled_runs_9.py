@@ -16,8 +16,9 @@ import pytest
 from conftest import project_on_the_path, run_admin_notebook
 
 from sqlglot_composer import (
-    AS, FROM, SELECT, WHERE, Statement, UncheckedStatement, admin, equals, notebooks, project_9,
-    run_log, set_admin_log, statement, unchecked_column, unchecked_hive,
+    AS, FROM, INSERT_INTO, SELECT, WHERE, PythonStep, Statement, UncheckedStatement, admin,
+    equals, hivevar, notebooks, project_9, python_step, run_log, script_tag, set_admin_log,
+    statement, unchecked_column, unchecked_hive,
 )
 from sqlglot_composer.project_9 import Project
 from sqlglot_composer.project_templates import CONNECT_PLACEHOLDER
@@ -61,7 +62,7 @@ def project(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Iterator[Project
     source = tmp_path / "tables" / "ops"
     source.mkdir()
     (source / "job_runs.py").write_text(JOB_RUNS, encoding="utf-8")
-    with project_on_the_path(tmp_path, ("tables", "warehouse")):
+    with project_on_the_path(tmp_path, ("tables", "warehouse", "building_blocks")):
         yield Project(tmp_path)
 
 
@@ -136,7 +137,7 @@ def test_the_loop_shows_the_fix_and_logs_only_what_happened(
     assert "\n" not in error and "Usual fix:" not in error
 
 
-def _fill_in(notebook: Path) -> None:
+def _fill_in(notebook: Path, scheduled: str = SCHEDULED) -> None:
     """Fill in the connection, the Statements and the bounds of the Days cell."""
     for number, (kind, text) in enumerate(notebooks.read_cells(notebook), start=1):
         if kind != "code":
@@ -144,7 +145,7 @@ def _fill_in(notebook: Path) -> None:
         filled = text.replace(CONNECT_PLACEHOLDER,
                               "import example_database\nconnect(example_database)")
         if text.startswith("# scheduled"):
-            filled = SCHEDULED
+            filled = scheduled
         if text.startswith("# Days"):
             filled = re.sub(r'(?m)^first_day = .*', 'first_day = "2026-09-22"', text)
             filled = re.sub(r'(?m)^last_day = .*', 'last_day = "2026-09-24"', filled)
@@ -284,6 +285,117 @@ def _make_run_history_file(project: Project, text: str = RUN_HISTORY) -> Path:
     return file
 
 
+@pytest.mark.parametrize(("hivevars", "expected"), [
+    (None, "2026-09-24"),
+    ({"PERIOD_END": ""}, "2026-09-24"),
+    ({"PERIOD_END": "2026-09-23"}, "2026-09-23"),
+])
+def test_a_scheduled_write_sends_the_hivevar_default_or_the_value_given_by_name(
+        project: Project, monkeypatch: pytest.MonkeyPatch,
+        hivevars: dict[str, object] | None, expected: str) -> None:
+    _make_run_history_file(project)
+    job_runs = project.table("ops.job_runs")
+    history = project.table("mart_dev.run_history")
+    monkeypatch.chdir(_new_run(project).parent)
+
+    def statements() -> dict[str, Statement]:
+        end = hivevar("PERIOD_END", default="'2026-09-24'")
+        return {"save": statement(INSERT_INTO(history), SELECT(job_runs.run_id, job_runs.dt),
+                                  FROM(job_runs), WHERE(equals(job_runs.dt, script_tag(end))))}
+
+    sent: list[str] = []
+    with run_log().day("2026-09-22"):
+        built = project.build_run(statements, hivevars=hivevars)
+        built.run(example_database.query, sent.append)
+    assert _read_log(Path.cwd())[0]["result"] == "ok"
+    assert sent[-2] == f"SET hivevar:PERIOD_END={expected}"
+    assert sent[-1].startswith("INSERT INTO mart_dev.run_history")
+    assert sent[-1].endswith("job_runs.dt = '${hivevar:PERIOD_END}'")
+
+
+def test_export_writes_the_hivevar_default_beside_the_hive_for_the_write_steps(
+        project: Project) -> None:
+    text = RUN_HISTORY.split("def write()")[0] + """
+from sqlglot_composer import hivevar, script_tag
+
+
+def write() -> Statement:
+    end = hivevar("PERIOD_END", default="'2026-09-24'")
+    return statement(INSERT_INTO(run_history), SELECT(job_runs.run_id, job_runs.dt),
+                     FROM(job_runs), WHERE(equals(job_runs.dt, script_tag(end))))
+"""
+    file = _make_run_history_file(project, text)
+    project.table("mart_dev.run_history").export()
+    hive = file.with_suffix(".hql").read_text(encoding="utf-8")
+    assert "job_runs.dt = '${hivevar:PERIOD_END}'" in hive
+    lines = file.with_suffix(".hivevars").read_text(encoding="utf-8").splitlines()
+    assert [line for line in lines if line.startswith("--hivevar")] == [
+        "--hivevar PERIOD_END=2026-09-24"]
+    assert "run_history.hql is never run whole" in " ".join(lines)
+    assert "write() steps" in " ".join(lines)
+
+
+def test_a_python_step_with_no_rows_is_refused_before_anything_is_sent(
+        project: Project, monkeypatch: pytest.MonkeyPatch) -> None:
+    _make_run_history_file(project)
+    history = project.table("mart_dev.run_history")
+    runs = project.table("ops.job_runs")
+    monkeypatch.chdir(_new_run(project).parent)
+
+    def latest_run(rows: pd.DataFrame) -> pd.DataFrame:
+        return rows.sort_values("run_id").tail(1)
+
+    def statements() -> dict[str, Statement | PythonStep]:
+        return {"runs": history.logic.preview(),
+                "latest": python_step(latest_run, reads=[runs.run_id, runs.dt], writes=history)}
+
+    sent: list[str] = []
+
+    def query(hive: str) -> pd.DataFrame:
+        sent.append(hive)
+        return pd.DataFrame()
+
+    with run_log().day("2026-09-24"):
+        built = project.build_run(statements)
+        with pytest.raises(ValueError, match="Python step writing mart_dev.run_history "
+                                             "has no rows="):
+            built.run(query, sent.append)
+    assert not sent
+
+
+def test_a_scheduled_python_step_saves_rows_changed_by_a_building_block(
+        project: Project) -> None:
+    _make_run_history_file(project)
+    block = project.root / "building_blocks" / "latest_run.py"
+    block.write_text("""import pandas as pd
+
+
+def latest_run(rows: pd.DataFrame) -> pd.DataFrame:
+    return rows.sort_values("run_id").tail(1)
+""", encoding="utf-8")
+    notebook = _new_run(project)
+    _fill_in(notebook, """# scheduled
+from building_blocks.latest_run import latest_run
+from sqlglot_composer import PythonStep, python_step
+from tables.mart_dev.run_history import run_history
+from tables.ops.job_runs import job_runs
+
+
+def statements() -> dict[str, PythonStep]:
+    return {"latest": python_step(latest_run, reads=[job_runs.run_id, job_runs.dt],
+                                  writes=run_history, rows=run_history.logic.preview())}
+""")
+    assert notebook_runner.run_notebook(notebook) == 0
+    assert [row["result"] for row in _read_log(notebook.parent)] == ["ok", "ok", "ok"]
+    with open(project.root / "admin" / "log.csv", encoding="utf-8", newline="") as rows:
+        writes = [row["what"] for row in csv.DictReader(rows)
+                  if row["kind"] == "sent" and row["what"].startswith("INSERT OVERWRITE")]
+    assert len(writes) == 2  # No job ran on September 22.
+    assert "mart_dev.run_history PARTITION (dt)\nSELECT stack(1," in writes[0]
+    assert "CAST(99 AS bigint), CAST('2026-09-23' AS string)" in writes[0]
+    assert "CAST(104 AS bigint), CAST('2026-09-24' AS string)" in writes[1]
+
+
 def _make_tables_and_build_read_of_all_runs(project: Project, leave_out: list[str],
                                             history: str = RUN_HISTORY) -> None:
     """Build a read of all_runs, two Saved tables up from ops.job_runs."""
@@ -313,6 +425,27 @@ def test_build_adds_both_writes_in_order_and_warns_that_append_repeats_rows(
     assert "append" in printed and "replace_partition" in printed
     assert "again" in printed or "twice" in printed
     assert "every row in each Partition" in printed
+
+
+def test_a_run_adds_the_write_even_when_a_column_is_named_logic(
+        project: Project, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    text = RUN_HISTORY.replace('"run_id":', '"logic":')
+    text = text.replace("FROM, INSERT", "AS, FROM, INSERT")
+    text = text.replace("SELECT(job_runs.run_id,", 'SELECT(AS(job_runs.run_id, "logic"),')
+    _make_run_history_file(project, text)
+    history = project.table("mart_dev.run_history")
+    monkeypatch.chdir(_new_run(project).parent)
+
+    def statements() -> dict[str, Statement]:
+        return {"runs": statement(SELECT(history.logic),
+                                  FROM(history, reads_all_partitions=True))}
+
+    with run_log().day("2026-09-23"):
+        project.build_run(statements)
+    printed = capsys.readouterr().out
+    assert "INSERT INTO mart_dev.run_history" in printed
+    assert "FROM mart_dev.run_history" in printed
 
 
 def test_leave_out_skips_a_table_and_what_only_it_reads(

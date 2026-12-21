@@ -776,7 +776,8 @@ def _logic_for_run(table: str, project: project_9.Project | None,
         return load(table)
     found = project.table(table)
     if isinstance(found, tables_9.SavedTable):
-        return found.logic
+        # found.logic is the column when the table has one by that name.
+        return found._logic
     return None
 
 

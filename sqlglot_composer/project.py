@@ -185,7 +185,7 @@ from .core.run_values import Hivevar, filled_query
 from .running import statement_text, tables_read_by, to_hive
 from .core.script_tags import FoundTag, tag_name, tags_in
 from .core.shared import (counted, escaped_literal, in_words, items_of, possessive,
-                          python_literal, singular_or_plural, split_table_name)
+                          python_literal, singular_or_plural, split_table_name, with_article)
 from .core.conditions import all_of, equals
 from .core.tables import (ALIASES_HEADING, TABLE_NAME, Table, Verdict, all_columns, check_key,
                           give_back_folder, need_saved_table, proposed_key_from_rows,
@@ -1707,29 +1707,34 @@ def _new_block_one(name: str, frame: FrameType) -> ProjectReport:
     """new_block(...) for one name: `frame` is its caller's, for the Admin log."""
     call = project_action_call("new_block", name)
     root = _project_root(call)
-    _check_block_name(name, call)
+    check_block_name(name, call)
     shown, path = BUILDING_BLOCK.shown(name), BUILDING_BLOCK.path(root, name)
     registry = _registry_for_new(
         call, BUILDING_BLOCK, name, root, path, shown, f"a Building block {name}",
         writes_over="your file",
         fix=f"Open {shown}, or give the new Building block a name of its own. To start it "
         f'again, archive it first with project.remove_block("{name}").')
-    template = root / "admin" / "templates" / f"{BLOCK_TEMPLATE}.py"
-    if not template.is_file():
-        refuse(
-            what=f"{call}: there is no admin/templates/{BLOCK_TEMPLATE}.py to make it from.",
-            why="A Building block is made from the Project's own Template, which start() "
-            "wrote into admin/templates/.",
-            fix="Put it back with project.start(), run again in this Project: it adds only "
-            "what start() makes and the Project is missing, and writes over nothing.",
-            error=FileNotFoundError,
-        )
-    # A Template from before 7.0 also has <BLOCK_NAME>, the name in quotes.
-    fills = {"<BLOCK>": name, "<BLOCK_NAME>": f'"{name}"'}
-    text = _filled_template(template.read_text(encoding="utf-8"), fills)
-    path.write_text(text, encoding="utf-8")
+    report = write_building_block(root, name, call)
     registry.add([(BUILDING_BLOCK, name)], unchecked.now())
     _log(root, call, [], [f"created {shown}"], frame)
+    return report
+
+
+def write_building_block(root: Path, name: str, call: str, *,
+                         restore_template: str | None = None) -> ProjectReport:
+    """Make a Building block from the Project's Template after checking its name."""
+    shown = BUILDING_BLOCK.shown(name)
+    template = _project_template(root, BLOCK_TEMPLATE, call, "Building block", restore_template)
+    # A Template from before 7.0 also has <BLOCK_NAME>, the name in quotes.
+    fills = {"<BLOCK>": name, "<BLOCK_NAME>": python_literal(name)}
+    try:
+        with open(BUILDING_BLOCK.path(root, name), "x", encoding="utf-8") as block:
+            block.write(_filled_template(template, fills))
+    except FileExistsError:
+        refuse(what=f"{call} found {shown} already in this Project.",
+               why="Making this Building block again would write over your file.",
+               fix=f"Open {shown} or give the new Building block a name of its own.",
+               error=FileExistsError)
     return ProjectReport([f"Wrote {shown}, from admin/templates/{BLOCK_TEMPLATE}.py:",
                           "fill in its <...> and TODO lines."])
 
@@ -1767,21 +1772,33 @@ def _remove_block_one(name: str, frame: FrameType) -> ProjectReport:
     """remove_block(...) for one name: `frame` is its caller's, for the Admin log."""
     call = project_action_call("remove_block", name)
     root = _project_root(call)
-    _check_block_name(name, call)
-    importers = _importers(root, name)
+    check_block_name(name, call)
+    check_no_block_imports(root, name, call)
+    return _remove(root, BUILDING_BLOCK, name, call, frame)
+
+
+def check_no_block_imports(root: Path, name: str, call: str, *, table_files: bool = False
+                           ) -> None:
+    """Refuse to archive a Building block while another file imports it."""
+    importers = _importers(root, name, table_files)
     if importers:
+        fix = f"Take the import of {name} out of each, and what reads it, then remove it."
+        if table_files:
+            fix = (f"In each file, replace the code that uses {name} and remove its import. "
+                   f"Then run {call} again.")
         refuse(
             what=f"{call}: {in_words(importers)} still "
             f"{singular_or_plural(len(importers), 'imports', 'import')} "
             f"{BUILDING_BLOCK.shown(name)}.",
             why="Without the Building block, each would stop at its import.",
-            fix=f"Take the import of {name} out of each, and what reads it, then remove it.",
+            fix=fix,
             error=ValueError,
         )
-    return _remove(root, BUILDING_BLOCK, name, call, frame)
 
 
-def _check_block_name(name: object, call: str, *, scheduled_run_too: bool = False) -> None:
+def check_block_name(name: object, call: str, *, scheduled_run_too: bool = False,
+                     table_tip: str = ' A table, such as "ops.jobs", is made with '
+                     "project.new_table(...) or project.add_references(...).") -> None:
     """Refuse a Building block's name that Python couldn't import it by: with
     `scheduled_run_too`, as register reads a name with no dot, a Scheduled run's too."""
     shown = "a Building block or a Scheduled run" if scheduled_run_too else "a Building block"
@@ -1793,8 +1810,7 @@ def _check_block_name(name: object, call: str, *, scheduled_run_too: bool = Fals
             why="A notebook imports a Building block by its file's name, as from "
             "building_blocks.runs_per_job import runs_per_job, so the name is letters, digits "
             f"and _, not starting with a digit.{named_too}",
-            fix='Write it like "runs_per_job". A table, such as "ops.jobs", is made with '
-            "project.new_table(...) or project.add_references(...).",
+            fix=f'Write it like "runs_per_job".{table_tip}',
             error=ValueError,
         )
     if keyword.iskeyword(name) or (name.startswith("__") and name.endswith("__")):
@@ -1807,23 +1823,41 @@ def _check_block_name(name: object, call: str, *, scheduled_run_too: bool = Fals
         )
 
 
-def _importers(root: Path, name: str) -> list[str]:
-    """The Table notebooks and other Building blocks whose code imports the Building block
-    `name`, as paths in the Project."""
+def _importers(root: Path, name: str, table_files: bool) -> list[str]:
+    """Each file that imports the Building block `name`. In 9, check the table files and
+    Scheduled runs in place of the Table notebooks. Check other Building blocks in both."""
     imports = re.compile(rf"\bbuilding_blocks\.{name}\b"
                          rf"|\bfrom\s+building_blocks\s+import\b[^\n]*\b{name}\b")
+    if table_files:
+        files = sorted((root / TABLE_FOLDER.folder).glob("*/*.py"))
+        files += sorted((root / SCHEDULED_RUN.folder).glob("*/*.ipynb"))
+    else:
+        files = sorted((root / TABLE_FOLDER.folder).glob("*/*.ipynb"))
+    files += [block for block in sorted((root / BUILDING_BLOCK.folder).glob("*.py"))
+              if block.stem != name]
     found = []
-    for notebook in sorted((root / TABLE_FOLDER.folder).glob("*/*.ipynb")):
-        try:
-            cells = read_cells(notebook)
-        except ValueError:  # a notebook Jupyter can't read either imports nothing
-            continue
-        if any(kind == "code" and imports.search(text) for kind, text in cells):
-            found.append(notebook.relative_to(root).as_posix())
-    found += [block.relative_to(root).as_posix()
-              for block in sorted((root / BUILDING_BLOCK.folder).glob("*.py"))
-              if block.stem != name and imports.search(block.read_text(encoding="utf-8"))]
+    for path in files:
+        if path.suffix == ".ipynb":
+            cells = read_cells_if_readable(path) or []
+            code = [text for kind, text in cells if kind == "code"]
+        else:
+            code = [path.read_text(encoding="utf-8")]
+        if any(_imports_block(text, name, imports, table_files) for text in code):
+            found.append(path.relative_to(root).as_posix())
     return found
+
+
+def _imports_block(text: str, name: str, imports: re.Pattern[str], table_files: bool) -> bool:
+    """Check Python imports in 9, including imports split over lines. Keep the text search
+    for 8 and for unfinished files that don't parse yet."""
+    if table_files:
+        from . import project_9  # project_9 imports this file
+
+        try:
+            return f"{BUILDING_BLOCK.folder}.{name}" in project_9.modules_imported(text)
+        except SyntaxError:
+            pass
+    return bool(imports.search(text))
 
 
 # --- new_scheduled_run and remove_scheduled_run -----------------------------------------------
@@ -1889,23 +1923,31 @@ def write_scheduled_run_notebook(root: Path, name: str, call: str, *,
                                  restore_template: str | None = None) -> None:
     """Make a new folder and notebook from the Project's own Scheduled run Template."""
     folder = SCHEDULED_RUN.path(root, name)
-    template = root / "admin" / "templates" / f"{SCHEDULED_RUN_TEMPLATE}.py"
+    template = _project_template(root, SCHEDULED_RUN_TEMPLATE, call, "Scheduled run",
+                                 restore_template)
+    text = _filled_template(template, {"<NAME>": name})
+    folder.mkdir(parents=True)
+    write_notebook(folder / f"{name}.ipynb", template_cells(text))
+
+
+def _project_template(root: Path, name: str, call: str, kind: str,
+                      restore_template: str | None) -> str:
+    """Read the Project's own Template, or say how to put it back."""
+    template = root / "admin" / "templates" / f"{name}.py"
     if not template.is_file():
         if restore_template is None:
             restore_template = ("Put it back with project.start(), run again in this Project: "
                                 "it adds only what start() makes and the Project is missing, "
                                 "and writes over nothing.")
+        subject = with_article(kind)
         refuse(
-            what=f"{call}: there is no admin/templates/{SCHEDULED_RUN_TEMPLATE}.py to make it "
-            "from.",
-            why="A Scheduled run is made from the Project's own Template, which start() "
-            "wrote into admin/templates/.",
+            what=f"{call}: there is no admin/templates/{name}.py to make it from.",
+            why=f"{subject[0].upper()}{subject[1:]} is made from the Project's own Template, "
+            "which start() wrote into admin/templates/.",
             fix=restore_template,
             error=FileNotFoundError,
         )
-    text = _filled_template(template.read_text(encoding="utf-8"), {"<NAME>": name})
-    folder.mkdir(parents=True)
-    write_notebook(folder / f"{name}.ipynb", template_cells(text))
+    return template.read_text(encoding="utf-8")
 
 
 def check_scheduled_run_name(name: object, call: str) -> None:
@@ -2603,7 +2645,7 @@ def _register_one(name: str, frame: FrameType) -> ProjectReport:
     call = project_action_call("register", name)
     root = _project_root(call)
     if isinstance(name, str) and "." not in name:
-        _check_block_name(name, call, scheduled_run_too=True)
+        check_block_name(name, call, scheduled_run_too=True)
     else:
         _table_name_parts(name, call)
     named = kinds_named_by(name)
@@ -6312,7 +6354,7 @@ def _unmatched_original(table: str, answer: dict[str, object],
                 "query's table takes an Original you name: any other table is compared with "
                 "the table its statement writes, or, for a query alone, with its query's rows, "
                 'so take "original" out of its answer']
-    if original is not None and not _is_a_table_name(original):
+    if original is not None and not is_a_table_name(original):
         return [f"{table}: original: give the table its Final query's rows are stored in, "
                 f"written as database.table, such as ops.job_history, or None, not "
                 f"{original!r}"]
@@ -8029,7 +8071,7 @@ def _unmatched_workbook_answers(root: Path, table: str, answer: dict[str, object
                 problems.append(f"{table}: sources: {source} is no table of its SOURCES"
                                 f"{_nearest_or_all(source, list(proposed), 'tables')}")
             elif (given != decisions.ACCEPT_PROPOSED and not decisions.is_left_to_fill_in(given)
-                  and not _is_a_table_name(given)):
+                  and not is_a_table_name(given)):
                 problems.append(f"{table}: sources: {given} isn't a table's name, written as "
                                 "database.table, such as ops.job_runs")
     return problems + _unmatched_pivot_filter_answers(root, table, answer, reference_text)
@@ -8089,7 +8131,7 @@ def _is_a_column_name_to_give(name: object) -> bool:
             and not converting.UNNAMED_NAME.fullmatch(name))
 
 
-def _is_a_table_name(given: object) -> bool:
+def is_a_table_name(given: object) -> bool:
     """Whether `given` is a table's name written as database.table, such as ops.job_runs."""
     return isinstance(given, str) and bool(TABLE_NAME.fullmatch(given)) and "." in given
 
@@ -11002,12 +11044,8 @@ def _refresh_reference_sheet_one(name: str | None) -> ProjectReport:
         given = python_literal(name)
     call = f"project.refresh_reference_sheet({given})"
     root = _project_root(call)
-    now = unchecked.now().strftime(unchecked.TIME_SHOWN)
-    # Whether the table named had rows in the sheet before, which it keeps if it can't be read.
-    had_rows = False
     if name is None:
         paths = table_references(root)
-        rows_before = []
     else:
         _, _, stem = _table_name_parts(name, call)
         path = REFERENCE.path(root, stem)
@@ -11019,67 +11057,100 @@ def _refresh_reference_sheet_one(name: str | None) -> ProjectReport:
                 error=FileNotFoundError,
             )
         paths = [path]
-        rows_before = _reference_sheet_rows(root)
-        had_rows = any(row["table"] == name for row in rows_before)
-    rows, left_out = [], []
-    for path in paths:
-        read = _reference_rows(path, now)
-        if read is None:
-            left_out.append(path.relative_to(root).as_posix())
-        else:
-            # The table's rows before, by the name it is called by or the one its file gives.
-            names = (name, read[0]["table"])
-            rows_before = [row for row in rows_before if row["table"] not in names]
-            rows += read
-    rows = sorted(rows_before + rows, key=lambda row: row["table"])
-    _write_reference_sheet(root, rows)
-    tables = len({row["table"] for row in rows})
-    report = [f"Wrote references/reference_sheet.csv: {counted(len(rows), 'row')}, "
-              f"{counted(tables, 'table')}."]
-    if left_out:
-        until_then = "."
-        if had_rows:
-            until_then = ", and its rows from before are kept until then."
-        report.append("Left out, since "
-                      f"{singular_or_plural(len(left_out), 'it', 'each')} can't be read "
-                      f"yet: {', '.join(left_out)}. Fill in every <...> in it, and check it "
-                      f"holds a Table(...) call, then refresh again{until_then}")
+    report = write_reference_sheet(root, REFERENCE_SHEET, paths, name)
     _, databases = _write_databases(root)
     return ProjectReport(report + databases)
 
 
-def _write_reference_sheet(root: Path, rows: list[dict[str, object]]) -> None:
-    """Write the Reference sheet of the Project at `root`: its header, then `rows`."""
-    with open(root / REFERENCE_SHEET, "w", encoding="utf-8", newline="") as sheet:
-        writer = csv.DictWriter(sheet, SHEET_COLUMNS, lineterminator="\n")
+def write_reference_sheet(root: Path, sheet: Path, paths: list[Path], name: str | None, *,
+                          table_files: bool = False) -> list[str]:
+    """Write the Reference sheet from the given paths, replacing just one table's rows
+    when named. In 9, read table files (Table or SavedTable) in place of Table references."""
+    now = unchecked.now().strftime(unchecked.TIME_SHOWN)
+    rows_before = [] if name is None else _reference_sheet_rows(root / sheet)
+    had_rows = any(row["table"] == name for row in rows_before)
+    rows, left_out = [], []
+    for path in paths:
+        table_rows = _reference_rows(path, now, table_file=table_files)
+        if not table_rows:
+            left_out.append(path.relative_to(root).as_posix())
+        else:
+            # The table's rows before, by the name it is called by or the one its file gives.
+            names = (name, table_rows[0]["table"])
+            rows_before = [row for row in rows_before if row["table"] not in names]
+            rows += table_rows
+    rows = sorted(rows_before + rows, key=lambda row: row["table"])
+    with open(root / sheet, "w", encoding="utf-8", newline="") as output:
+        writer = csv.DictWriter(output, SHEET_COLUMNS, lineterminator="\n")
         writer.writeheader()
         writer.writerows(rows)
+    tables = len({row["table"] for row in rows})
+    report = [f"Wrote {sheet.as_posix()}: {counted(len(rows), 'row')}, "
+              f"{counted(tables, 'table')}."]
+    if left_out:
+        report.append(_left_out_of_sheet(left_out, table_files, had_rows))
+    return report
 
 
-def _reference_sheet_rows(root: Path) -> list[dict[str, str]]:
+def _left_out_of_sheet(files: list[str], table_files: bool, had_rows: bool) -> str:
+    """What to check in files whose columns the Reference sheet couldn't read."""
+    if table_files:
+        kept = " The sheet kept this table's previous rows." if had_rows else ""
+        return (f"The Reference sheet left out {in_words(files)}.{kept} "
+                "Fill in every <...> and check that both names match the file. "
+                'For example, in tables/ops/jobs.py write jobs = Table("ops.jobs", ...) '
+                'or jobs = SavedTable("ops.jobs", ...). Then refresh again.')
+    until_then = "."
+    if had_rows:
+        until_then = ", and its rows from before are kept until then."
+    return ("Left out, since "
+            f"{singular_or_plural(len(files), 'it', 'each')} can't be read "
+            f"yet: {', '.join(files)}. Fill in every <...> in it, and check it "
+            f"holds a Table(...) call, then refresh again{until_then}")
+
+
+def _reference_sheet_rows(path: Path) -> list[dict[str, str]]:
     """The Reference sheet's rows, or none when it hasn't been written yet."""
-    if not (root / REFERENCE_SHEET).is_file():
+    if not path.is_file():
         return []
-    with open(root / REFERENCE_SHEET, encoding="utf-8", newline="") as sheet:
-        return list(csv.DictReader(sheet))
+    with open(path, encoding="utf-8", newline="") as sheet:
+        reader = csv.DictReader(sheet)
+        columns = reader.fieldnames
+        rows = list(reader)
+    # A partial refresh must be able to keep every other table's rows before writing.
+    if (not columns or sorted(columns) != sorted(SHEET_COLUMNS)
+            or any(None in row or None in row.values() for row in rows)):
+        refuse(what="The Reference sheet's columns have changed. The refresh stopped "
+               "before writing the CSV.",
+               why="To keep the other tables' rows, the Project needs each original "
+               "column heading exactly once and one field per column in every row.",
+               fix="Save any edits elsewhere, then run project.refresh_reference_sheet() "
+               "to rebuild the whole sheet.", error=ValueError)
+    return rows
 
 
-def _read_reference(path: Path) -> tuple[ast.Module, str, dict[str, ast.expr],
-                                          dict[str, object]] | None:
-    """A Table reference file read without running it: its tree, the variable its Table(...)
-    call is given to, the call's arguments, and the values of those written out, its name,
-    columns, partition columns, Key and descriptions. None for a file that doesn't parse, or
-    has no Table(...) call whose name and columns are written out."""
+def table_name_from_file(path: Path) -> str:
+    """The table named by a file in tables/, as tables/ops/jobs.py names ops.jobs."""
+    return f"{path.parent.name}.{path.stem}"
+
+
+def _read_reference(path: Path, *, table_file: bool = False
+                    ) -> tuple[ast.Module, str, dict[str, ast.expr], dict[str, object]] | None:
+    """Read a Table reference or table file without running it. Give its tree, the name
+    assigned the table, the call's arguments and its values written out. In 9 the assignment
+    and table must match the file, so an unfinished copy can't replace another table's rows.
+    Return None if the file doesn't parse or the name and columns aren't written out."""
     try:
         tree = ast.parse(path.read_text(encoding="utf-8"))
     except (SyntaxError, ValueError):
         return None
-    found = _table_call(tree)
+    found = _table_call(tree, path.stem if table_file else None)
     if found is None:
         return None
     variable, table_call = found
     arguments = dict(zip(("name", "columns"), table_call.args))
-    arguments |= {given.arg: given.value for given in table_call.keywords}
+    arguments |= {given.arg: given.value for given in table_call.keywords
+                  if given.arg is not None}
     try:
         values = {argument: ast.literal_eval(node) for argument, node in arguments.items()
                   if argument in ("name", "columns", "partitioned_by", "key", "descriptions")}
@@ -11087,13 +11158,18 @@ def _read_reference(path: Path) -> tuple[ast.Module, str, dict[str, ast.expr],
         return None
     if not isinstance(values.get("name"), str) or not isinstance(values.get("columns"), dict):
         return None
+    if table_file and values["name"] != table_name_from_file(path):
+        return None
     return tree, variable, arguments, values
 
 
-def _table_call(tree: ast.Module) -> tuple[str, ast.Call] | None:
-    """The first top-level `name = Table(...)` of a file, as (name, the call), or None."""
+def _table_call(tree: ast.Module, table: str | None) -> tuple[str, ast.Call] | None:
+    """The first top-level Table assignment, or the named Table or SavedTable in 9."""
+    calls = ("Table", "SavedTable") if table is not None else ("Table",)
     for target, value in _simple_assignments(tree):
-        if isinstance(value, ast.Call) and _function_called(value) == "Table":
+        if table is not None and target != table:
+            continue
+        if isinstance(value, ast.Call) and _function_called(value) in calls:
             return target, value
     return None
 
@@ -11110,12 +11186,12 @@ def reference_columns(path: Path) -> tuple[str, dict[str, str]] | None:
     return values["name"], {column: kind or "" for column, kind in values["columns"].items()}
 
 
-def _reference_rows(path: Path, now: str) -> list[dict[str, object]] | None:
-    """The Reference sheet's rows for one Table reference file, read without running it: its
-    Table(...) call's name, columns, partition columns, Key and descriptions, and the Aliases
-    below it that read one column. None for a file that doesn't parse or has no Table(...), or
-    whose columns are still new_table's <COLUMNS>, to be written from its logic."""
-    read = _read_reference(path)
+def _reference_rows(path: Path, now: str, *, table_file: bool
+                    ) -> list[dict[str, object]] | None:
+    """The Reference sheet's rows for one file, read without running it. Take the columns
+    from Table(...) or, in 9, SavedTable(...) and the Aliases that read one column.
+    Return None for a file that doesn't parse or doesn't give its columns yet."""
+    read = _read_reference(path, table_file=table_file)
     if read is None:
         return None
     tree, variable, _, values = read
@@ -12874,7 +12950,7 @@ def _project_root(call: str) -> Path:
 
 def _table_name_parts(name: object, call: str) -> tuple[str, str, str]:
     """The database, the table, and the two as one name for files, such as mart__daily_runs."""
-    if not isinstance(name, str) or not TABLE_NAME.fullmatch(name) or "." not in name:
+    if not is_a_table_name(name):
         refuse(
             what=f"{call}: {name!r} isn't a table's name with its database.",
             why="Its files and folders are named for the database and the table, such as "

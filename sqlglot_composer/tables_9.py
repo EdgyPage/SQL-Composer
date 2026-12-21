@@ -47,7 +47,8 @@ from .lineage import record_lineage_state
 from .lineage.graph import in_order, lineage_footer, scripts_commit, write_lineage
 from .notebooks import read_cells_if_readable
 from .project import (
-    NOT_RECORDED, PROD_BLOCKS_PACKAGE, _column_constants, one_line_message, writes_of,
+    NOT_RECORDED, PROD_BLOCKS_PACKAGE, _column_constants, one_line_message,
+    table_name_from_file, writes_of,
 )
 from . import project_9
 from .python_steps import PythonStep
@@ -349,7 +350,7 @@ class SavedTable(Table):
         root = file.parents[2]  # tables/<db>/<table>.py is in the Project's folder
         recorded_by = f"tables/{file.parent.name}/{file.name} export()"
         print("\n".join([*lines_printed,
-                         *_record_the_tables_lineage_state(root, recorded_by)]))
+                         *record_the_tables_lineage_state(root, recorded_by)]))
 
     def promote(self) -> None:
         """Copy tables/mart_dev/job_days.py to tables/mart_prod/job_days.py, as prod's copy.
@@ -459,7 +460,7 @@ class SavedTable(Table):
             file.write_bytes(written.encode("utf-8"))
         _log_action(root, "change", self._name, "; ".join(edits) or call)
         print("\n".join([*_change_report(self, shown, len(steps), edits, drop_table),
-                         *_record_the_tables_lineage_state(root, f"{shown} {call}")]))
+                         *record_the_tables_lineage_state(root, f"{shown} {call}")]))
 
     def remove(self) -> None:
         """Move the table's file, its exports, original Hive and drawing into
@@ -485,7 +486,7 @@ class SavedTable(Table):
         _log_action(root, "remove", self._name,
                     f"moved its files to {moved_into.relative_to(root).as_posix()}/")
         print("\n".join([*lines_printed,
-                         *_record_the_tables_lineage_state(root, f"{shown} remove()")]))
+                         *record_the_tables_lineage_state(root, f"{shown} remove()")]))
 
     def _writes(self, call: str) -> list[Statement | UncheckedStatement | PythonStep]:
         """What the file's write() gives, as a list, each one checked as run_tables checks
@@ -525,16 +526,17 @@ def _write_names(count: int) -> list[str]:
     return [f"write()[{index}]" for index in range(count)]
 
 
-def _record_the_tables_lineage_state(root: Path, recorded_by: str) -> list[str]:
+def record_the_tables_lineage_state(root: Path, recorded_by: str, *,
+                                    fix: str = "Export the table again once it is fixed."
+                                    ) -> list[str]:
     """Record the Lineage state of the Project at `root`, from its table files, as
     `recorded_by`: the lines the recording gives. A recording that fails never fails what
     called it: it gives one line saying so."""
     try:
         return record_lineage_state(root, recorded_by)
-    # Whatever stops the recording, the export is done, and stays done.
+    # Whatever stops the recording, the Project action is done, and stays done.
     except Exception as error:  # noqa: BLE001
-        return [f"{NOT_RECORDED}: {type(error).__name__}: {one_line_message(error)}. Export "
-                "the table again once it is fixed."]
+        return [f"{NOT_RECORDED}: {type(error).__name__}: {one_line_message(error)}. {fix}"]
 
 
 def _check_promoted_from_dev(name: str, dev: dict[str, str], prod: dict[str, str]) -> None:
@@ -660,8 +662,8 @@ def _record_the_prod_copys_lineage_state(project: project_9.Project, prod_name: 
                 "names a prod table not there yet, promote that table's dev file first, then "
                 "this one again."]
     database, short = split_table_name(prod_name)
-    return _record_the_tables_lineage_state(project.root,
-                                            f"tables/{database}/{short}.py promote()")
+    return record_the_tables_lineage_state(project.root,
+                                           f"tables/{database}/{short}.py promote()")
 
 
 def _change_call(t: Table, added: dict[str, str], rename: dict[str, str],
@@ -879,7 +881,7 @@ def _saved_table_columns(text: str, t: Table, shown: str) -> tuple[ast.Call, ast
 def _check_no_table_imports(root: Path, file: Path, name: str) -> None:
     """Refuse removing the table in `file` while another table's file imports it."""
     database, short = split_table_name(name)
-    module = f"{project_9.TABLES}.{file.parent.name}.{file.stem}"
+    module = f"{project_9.TABLES}.{table_name_from_file(file)}"
     for path in sorted((root / project_9.TABLES).rglob("*.py")):
         if path != file and module in project_9.modules_imported(
                 path.read_text(encoding="utf-8")):

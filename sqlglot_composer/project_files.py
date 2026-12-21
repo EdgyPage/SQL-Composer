@@ -99,11 +99,18 @@ class FileKind(NamedTuple):
 
     def archive(self, root: Path, stem: str, when: datetime.datetime) -> str:
         """Move it into admin/removed/, named by `when`, such as
-        admin/removed/20261021-093000-ops__jobs.py, and give that path, as messages show it."""
+        admin/removed/20261021-093000-ops__jobs.py, and give that path, as messages show it.
+        Number a second move of the same name in the same second to keep both copies."""
         removed = root / REMOVED
         removed.mkdir(exist_ok=True)
-        target = removed / f"{when.strftime(TIME_IN_A_NAME)}-{self.path(root, stem).name}"
-        shutil.move(str(self.path(root, stem)), str(target))
+        source = self.path(root, stem)
+        stamp = when.strftime(TIME_IN_A_NAME)
+        target = removed / f"{stamp}-{source.name}"
+        number = 2
+        while target.exists():
+            target = removed / f"{stamp}-{number}-{source.name}"
+            number += 1
+        shutil.move(str(source), str(target))
         return f"{REMOVED}/{target.name}{'/' if self.is_folder else ''}"
 
 

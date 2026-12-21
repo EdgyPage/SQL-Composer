@@ -294,10 +294,7 @@ def table_files(root: Path) -> TableFiles:
         project = project_9.Project(root)
         tables: list[tables_9.Table] = []
         not_imported: dict[str, Exception] = {}
-        for path in sorted((project.root / project_9.TABLES).glob("*/*.py")):
-            if path.name == "__init__.py":
-                continue
-            name = f"{path.parent.name}.{path.stem}"
+        for name in project_9.table_names_in(project):
             try:
                 tables.append(project.table(name))
             # Whatever stops a file's import, a typo or a refusal, is noted, never raised.
