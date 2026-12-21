@@ -30,11 +30,13 @@ from pathlib import Path
 # here would import tables_9.py before it has finished.
 
 
-def record_lineage_state(root: Path, recorded_by: str) -> list[str]:
+def record_lineage_state(root: Path, recorded_by: str, *, by_upgrade: bool = False
+                         ) -> list[str]:
     """Record the Lineage state of the Project at `root`, from every one of its table files.
     `recorded_by` is any text saying who recorded it, such as "tables/mart_dev/job_days.py
     export()"; the Toolbox only writes it beside each row. Gives the lines saying what the
     recording found: the first recording, no change, or each table that changed.
+    With by_upgrade=True the recording marks changes as the Toolbox's.
 
     Each file is imported afresh, as it is on disk now, whether the notebook has imported it
     or not. A file that doesn't import, or whose write() is refused, isn't recorded: its rows
@@ -43,7 +45,7 @@ def record_lineage_state(root: Path, recorded_by: str) -> list[str]:
     from .effective_logic import tables_logic
     from .lineage_state import record
 
-    return record(root, tables_logic(root), recorded_by)
+    return record(root, tables_logic(root), recorded_by, by_upgrade=by_upgrade)
 
 
 def export_lineage_difference(root: Path, since: str | None = None,

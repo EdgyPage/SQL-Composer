@@ -182,7 +182,7 @@ from .core.refusals import (AS_IT_WROTE, CHANGED_SINCE, FINISHED_FOLDER, NOT_THE
                             refuse_overwrite_true, refuse_removed_arguments,
                             stop_before_overwriting, text_version_said, warn_upgrade_needed)
 from .core.run_values import Hivevar, filled_query
-from .running import statement_text, tables_read_by, to_hive
+from .running import statement_text, tables_read_by, to_hive, warehouse_closed_for_upgrade
 from .core.script_tags import FoundTag, tag_name, tags_in
 from .core.shared import (counted, escaped_literal, in_words, items_of, possessive,
                           python_literal, singular_or_plural, split_table_name, with_article)
@@ -3684,10 +3684,13 @@ def upgrade() -> ProjectReport:
     and tick its box. Run `project.check()` to see any marks left. The Upgrade changes only
     Project files and records its work in the Admin log. It sends nothing to the warehouse.
     """
-    frame = callers_frame()
+    return upgrade_in(_project_root("project.upgrade()"), _toolbox_version())
+
+
+def upgrade_in(root: Path, toolbox: str) -> ProjectReport:
+    """Run the Project's steps. Through 8.13 each step stands on its own. In 9 the
+    whole Upgrade is one Project action, including any steps through 8.13."""
     call = "project.upgrade()"
-    root = _project_root(call)
-    toolbox = _toolbox_version()
     start_from = _version_of_or_refuse(root, call, toolbox)
     versions = upgrades.steps_between(start_from, toolbox)
     if not versions:
@@ -3696,21 +3699,40 @@ def upgrade() -> ProjectReport:
     when = unchecked.now()
     lines = [f"Upgraded the Project from {start_from} to {toolbox}."]
     reports: list[str] = []
-    for upgraded_from, version in zip([start_from, *versions], versions):
-        archive = root / "admin" / "removed" / (
-            f"{when.strftime(unchecked.TIME_IN_A_NAME)}-upgrade_{version}")
-        step = upgrades.Upgrade(root, version, archive, _add_what_start_lacks)
-        upgrades.STEPS[version](step)
-        checklist = step.checklist(upgraded_from, when.strftime(unchecked.TIME_SHOWN))
-        (root / step.checklist_path).write_text(checklist, encoding="utf-8")
-        upgrades.write_project_version(root, version)
-        _log(root, call, [], [*step.changed, *[f"marked {mark}" for mark in step.marks],
-                              f"wrote {step.checklist_path}",
-                              f"wrote {upgrades.PROJECT_VERSION.as_posix()}: {version}"], frame)
-        lines.append(step.report_line())
-        reports.append(step.checklist_path)
+    to_9 = "9.0" in versions
+    rollback = contextlib.nullcontext()
+    if to_9:
+        rollback = put_back_if_refused(root, upgrades.upgrade_parts(root))
+    with rollback:
+        for upgraded_from, version in zip([start_from, *versions], versions):
+            archive = root / "admin" / "removed" / (
+                f"{when.strftime(unchecked.TIME_IN_A_NAME)}-upgrade_{version}")
+            step = upgrades.Upgrade(root, version, archive, _add_what_start_lacks,
+                                    target=toolbox)
+            upgrades.STEPS[version](step)
+            if version == "9.0":
+                _record_upgrade_to_9(step, start_from)
+            step.finish(upgraded_from, when.strftime(unchecked.TIME_SHOWN))
+            if not to_9:
+                marked = [f"marked {mark}" for mark in step.marks]
+                wrote_version = f"wrote {upgrades.PROJECT_VERSION.as_posix()}: {version}"
+                _log(root, call, [], [*step.changed, *marked, f"wrote {step.checklist_path}",
+                                      wrote_version], callers_frame())
+            lines.append(step.report_line())
+            reports.append(step.checklist_path)
     lines.append(_checklists_line(reports))
     return ProjectReport(lines)
+
+
+def _record_upgrade_to_9(step: upgrades.Upgrade, start_from: str) -> None:
+    """Record once from the new table files. Never build the old notebooks."""
+    from . import lineage, project_9  # project_9 imports this module
+
+    call = upgrades.RECORDED_BY.format(version=step.version)
+    with warehouse_closed_for_upgrade():
+        recorded = lineage.record_lineage_state(step.root, call, by_upgrade=True)
+    step.changed += recorded
+    project_9.log_action(step.root, "upgrade", "", f"from {start_from} to {step.version}")
 
 
 def _checklists_line(reports: list[str]) -> str:
@@ -3751,6 +3773,14 @@ def _version_of_or_refuse(root: Path, call: str, toolbox: str) -> str:
             "files a newer one wrote.",
             fix=f"Copy in the {have} download of sqlglot_composer, or a newer one, and restart "
             "the kernel.",
+            error=ValueError,
+        )
+    if have != upgrades.FIRST_UPGRADABLE and have not in upgrades.STEPS:
+        refuse(
+            what=f"{call}: the Project records an unsupported Toolbox version, {have!r}.",
+            why="Each Upgrade starts from a version the Toolbox knows how to read.",
+            fix="Check which Toolbox last wrote this Project and restore "
+            f"{upgrades.PROJECT_VERSION.as_posix()} from a backup of the Project.",
             error=ValueError,
         )
     return have
@@ -11489,15 +11519,15 @@ class TableLogic:
         self._functions = functions
         for function_name, function in functions.items():
             if _MARKING and inspect.isfunction(function):
-                function = _marking_what_it_gives(function_name, function)
+                function = marking_what_it_gives(function_name, function)
             setattr(self, function_name, function)
 
     def __repr__(self) -> str:
         return f"The logic of {self._name}: {', '.join(self._functions)}."
 
 
-def _marking_what_it_gives(function_name: str,
-                           function: Callable[..., object]) -> Callable[..., object]:
+def marking_what_it_gives(function_name: str,
+                          function: Callable[..., object]) -> Callable[..., object]:
     """`function`, each Statement it gives marked with `function_name`, it alone or each in
     the list it gives; anything else it gives is left as it is."""
 

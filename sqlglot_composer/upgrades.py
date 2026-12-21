@@ -94,9 +94,12 @@ class Upgrade:
     """
 
     def __init__(self, root: Path, version: str, archive: Path,
-                 add_what_start_lacks: Callable[[Path], list[str]]) -> None:
+                 add_what_start_lacks: Callable[[Path], list[str]], *,
+                 target: str = "") -> None:
         self.root = root
         self.version = version
+        self.target = target or version
+        self._archived: set[str] = set()
         self.archive = archive
         self.changed: list[str] = []
         # Each mark as [file, cell or None, the line the mark is on, what to change]: a later
@@ -117,11 +120,12 @@ class Upgrade:
             path.write_text(text, encoding="utf-8")
             self.changed.append(f"added {relative}")
 
-    def rewrite(self, relative: str, text: str, said: str = "") -> None:
+    def rewrite(self, relative: str, text: str, said: str = "", *,
+                newline: str | None = None) -> None:
         """Write a file's new text, once the file as it was is kept in the archive; the
         checklist says `said` of it, or that it was rewritten."""
         self._archive_original(relative)
-        (self.root / relative).write_text(text, encoding="utf-8")
+        (self.root / relative).write_text(text, encoding="utf-8", newline=newline)
         self.changed.append(said or f"rewrote {relative}")
 
     def rewrite_notebook(self, relative: str, cells: list[tuple[str, str]],
@@ -152,8 +156,11 @@ class Upgrade:
         path = self.root / relative
         mark = MARK.format(version=self.version, what=what)
         if cell is None:
-            marked = _text_with_mark(path.read_text(encoding="utf-8"), line, mark)
-            path.write_text(marked, encoding="utf-8")
+            source = path.read_bytes().decode("utf-8")
+            marked = _text_with_mark(source.removeprefix("\ufeff"), line, mark)
+            if source.startswith("\ufeff"):
+                marked = "\ufeff" + marked
+            path.write_text(marked, encoding="utf-8", newline="")
         else:
             _, text = read_cells(path)[cell - 1]
             write_cell_text(path, cell, _text_with_mark(text, line, mark))
@@ -184,20 +191,44 @@ class Upgrade:
     def _archive_original(self, relative: str) -> None:
         """Copy the file as it is into the archive, unless this step did already."""
         archived = self.archive / relative
-        if not archived.exists():
-            archived.parent.mkdir(parents=True, exist_ok=True)
-            archived.write_bytes((self.root / relative).read_bytes())
+        if relative in self._archived:
+            return
+        _check_upgrade_destination(self.root / relative, self.root, allow_file=True)
+        _check_upgrade_destination(archived, self.root)
+        archived.parent.mkdir(parents=True, exist_ok=True)
+        archived.write_bytes((self.root / relative).read_bytes())
+        self._archived.add(relative)
 
     @property
     def checklist_path(self) -> str:
         """Where this step's checklist goes, such as admin/upgrade_8.13.md."""
         return f"admin/upgrade_{self.version}.md"
 
+    def _records_version(self) -> bool:
+        return self.target != "9.0" or self.version == self.target
+
+    def finish(self, upgraded_from: str, when: str) -> None:
+        """Keep the previous files, write the checklist and record a completed Upgrade.
+
+        Only the last step of the Upgrade to 9 replaces the original version file.
+        """
+        if self.version == "9.0":
+            self._archive_original(PROJECT_VERSION.as_posix())
+        path = self.root / self.checklist_path
+        if path.is_file():
+            self._archive_original(self.checklist_path)
+        path.write_text(self.checklist(upgraded_from, when), encoding="utf-8")
+        if self._records_version():
+            write_project_version(self.root, self.version)
+
     def report_line(self) -> str:
         """What project.upgrade() says of this step, once it has run."""
         if not self.marks:
             return (f"{self.version}: nothing to change by hand. {self.checklist_path} lists "
                     "what it did.")
+        if self.target == "9.0":
+            marks = counted(len(self.marks), "mark")
+            return f"{self.version}: {marks} to review in {self.checklist_path}."
         changes = counted(len(self.marks), "change")
         return (f"{self.version}: {changes} for you to make, each marked "
                 f"`# UPGRADE {self.version}:`, and listed in {self.checklist_path}.")
@@ -208,16 +239,26 @@ class Upgrade:
                  f"project.upgrade() carried this Project from {upgraded_from} to "
                  f"{self.version} on {when}.", "", "## Done for you", ""]
         lines += [f"- {change}" for change in self.changed]
-        lines.append(f"- recorded {self.version} in {PROJECT_VERSION.as_posix()}")
+        if self._records_version():
+            lines.append(f"- recorded {self.version} in {PROJECT_VERSION.as_posix()}")
         if self.archive.exists():
             lines += ["", f"Each file it changed or marked is kept as it was in "
                       f"{self.archive.relative_to(self.root).as_posix()}/."]
         lines += ["", "## For you to do", ""]
         if self.marks:
-            lines += [f"Each is marked `# UPGRADE {self.version}:` at its line; a notebook's "
-                      "cells are counted from its first, text cells too. Make the change, "
-                      "delete the mark, and tick its box here, writing [x] for [ ]. "
-                      "project.check() lists every mark left.", ""]
+            lines += [f"Look for `# UPGRADE {self.version}:`. Count notebook cells from 1, "
+                      "including text cells.", ""]
+            if self.version == "9.0":
+                lines += ["If Build and Run are marked, you can keep both cells as they are. "
+                          "To switch to the loop, use the Template's Setup imports and replace "
+                          "Build and Run with Days and Loop. Either way, delete both marks "
+                          "and tick both boxes.", ""]
+            elif self.target == "9.0":
+                lines += ["If a mark is now only in admin/removed/, tick its box and leave "
+                          "the archived file alone.", ""]
+            lines += ["For each remaining item, make the change, delete the mark and tick "
+                      "its box here by writing [x] for [ ]. Run project.check() to find "
+                      "any marks left in your files.", ""]
             lines += [f"- [ ] {mark}" for mark in self.marks]
         else:
             lines.append(f"Nothing: {self.version} needs nothing changed by hand.")
@@ -228,6 +269,8 @@ def _text_with_mark(text: str, line: int, mark: str) -> str:
     """`text` with `mark` put above its line `line`, counted from 1, at that line's indent."""
     lines = text.split("\n")
     marked = lines[line - 1]
+    if "\r\n" in text:
+        mark += "\r"
     lines.insert(line - 1, marked[:len(marked) - len(marked.lstrip())] + mark)
     return "\n".join(lines)
 
@@ -252,6 +295,18 @@ def _searched_files(root: Path) -> list[Path]:
             if _is_searched(path.relative_to(root).as_posix())]
 
 
+def upgrade_parts(root: Path) -> tuple[str, ...]:
+    """Also restore marks 8.12 or 8.13 left on scripts outside the usual Project folders."""
+    from .project_files import PROJECT_PARTS
+
+    others = []
+    for path in _searched_files(root):
+        relative = path.relative_to(root)
+        if relative.parts[0] not in PROJECT_PARTS:
+            others.append(relative.as_posix())
+    return (*PROJECT_PARTS, *others)
+
+
 def _is_searched(relative: str) -> bool:
     """Whether marks_in searches a path in the Project: one outside the Toolbox's folder and
     admin/removed/."""
@@ -265,10 +320,10 @@ def _searched_texts(path: Path) -> list[tuple[str, str]]:
     """The texts marks_in searches in a file, each after the words that name its place: a .py
     file's whole text, after "", or each notebook cell's, after ", cell <c>"."""
     return [("" if cell is None else f", cell {cell}", text)
-            for cell, _, text in _texts_of(path)]
+            for cell, _, text in texts_of(path)]
 
 
-def _texts_of(path: Path) -> list[tuple[int | None, str, str]]:
+def texts_of(path: Path) -> list[tuple[int | None, str, str]]:
     """A file's texts, each as (its cell, its kind, its text): a .py file's whole text, as
     (None, "code", ...), or each notebook cell's, counted from 1; none of a notebook Jupyter
     couldn't open."""
@@ -279,9 +334,19 @@ def _texts_of(path: Path) -> list[tuple[int | None, str, str]]:
     return [(number, kind, text) for number, (kind, text) in enumerate(cells, 1)]
 
 
-def _without_magics(text: str) -> str:
+def _is_other_language(text: str) -> bool:
+    """A cell magic such as %%sql gives the whole body to another language.
+    Magics like %%time still run the Python in the cell."""
+    if not text.lstrip().startswith("%%"):
+        return False
+    return text.split()[0] not in ("%%time", "%%timeit", "%%capture", "%%prun", "%%debug")
+
+
+def without_magics(text: str) -> str:
     """A cell's code with each line Jupyter runs itself, %magic or !command, left blank, so
     Python reads the rest and each line keeps its number."""
+    if _is_other_language(text):
+        return ""
     return "\n".join("" if line.lstrip().startswith(("%", "!")) else line
                      for line in text.split("\n"))
 
@@ -611,6 +676,10 @@ def _record_the_lineage_state(upgrade: Upgrade) -> None:
     that fails leaves the rest of the step done, and says which call records."""
     from .project import record_after_a_change  # project.py imports this file
 
+    if upgrade.target == "9.0":
+        # One recording after conversion, from the tables alone. The 8.x recording
+        # would run the old Scheduled run cells to find the Statements they build.
+        return
     lines = record_after_a_change(upgrade.root, RECORDED_BY.format(version=upgrade.version),
                                   by_upgrade=True)
     upgrade.changed.append(f"recorded the Lineage state: {' '.join(lines)}")
@@ -845,17 +914,25 @@ def _mark_json_dumps_patches(upgrade: Upgrade) -> None:
     json.dumps: none in code Python can't read."""
     for path in _searched_files(upgrade.root):
         relative = path.relative_to(upgrade.root).as_posix()
-        for cell, kind, text in _texts_of(path):
-            lines = _lines_setting_json_dumps(text) if kind == "code" else []
-            if lines:
-                upgrade.mark(relative, lines[0], JSON_DUMPS_PATCH_8_12, cell=cell)
+        for cell, kind, text in texts_of(path):
+            line = json_patch_line(text) if kind == "code" else None
+            if line is not None:
+                upgrade.mark(relative, line, JSON_DUMPS_PATCH_8_12, cell=cell)
+
+
+def json_patch_line(text: str) -> int | None:
+    """The first patch, unless an earlier Upgrade already marked it."""
+    if any(mark["what"].strip() == JSON_DUMPS_PATCH_8_12 for mark in MARK_LINE.finditer(text)):
+        return None
+    lines = _lines_setting_json_dumps(text)
+    return lines[0] if lines else None
 
 
 def _lines_setting_json_dumps(text: str) -> list[int]:
     """Each line of code, counted from 1, that assigns to json.dumps; none in code Python
     can't read."""
     try:
-        tree = ast.parse(_without_magics(text))
+        tree = ast.parse(without_magics(text))
     except SyntaxError:
         return []
     lines = set()
@@ -931,7 +1008,7 @@ def _mark_overwrite_true(upgrade: Upgrade) -> None:
         relative = path.relative_to(upgrade.root).as_posix()
         if relative.startswith("scheduled_runs/"):
             continue
-        for cell, kind, text in _texts_of(path):
+        for cell, kind, text in texts_of(path):
             if kind != "code":
                 continue
             # Bottom up, so each mark leaves the lines above it where they were.
@@ -943,7 +1020,7 @@ def _lines_giving_overwrite_true(text: str) -> list[int]:
     """Each line of code, counted from 1, that assigns True to a name OVERWRITE, such as
     OVERWRITE = True, or passes overwrite=True; none in code Python can't read."""
     try:
-        tree = ast.parse(_without_magics(text))
+        tree = ast.parse(without_magics(text))
     except SyntaxError:
         return []
     lines = {node.lineno for node in ast.walk(tree)
@@ -1015,6 +1092,7 @@ def _upgraded_building_blocks(root: Path, names: dict[str, str],
 
 
 class _TablesFor9(NamedTuple):
+    names: dict[str, str]
     tables: dict[str, str]
     blocks: dict[str, str]
     exports: dict[str, str]
@@ -1050,7 +1128,7 @@ def _tables_for_9(root: Path) -> _TablesFor9:
         exports[project_9.REFERENCE_SHEET.as_posix()] = workflows.REFERENCE_SHEET.as_posix()
     originals += exports.values()
     blocks = _upgraded_building_blocks(root, names, tables)
-    return _TablesFor9(tables, blocks, exports, originals)
+    return _TablesFor9(names, tables, blocks, exports, originals)
 
 
 def _check_paths_for_9(upgrade: Upgrade, plan: _TablesFor9, originals: list[str],
@@ -1098,7 +1176,7 @@ def to_9(upgrade: Upgrade) -> None:
     Plan the whole step before writing. Archive originals, including edited Templates and
     notebooks, before adding anything start() makes in their place.
     """
-    from . import project_9, project_files, upgrade_admin  # project_9 imports upgrades
+    from . import project_9, project_files, upgrade_admin, upgrade_runs
 
     root = upgrade.root
     plan = _tables_for_9(root)
@@ -1109,6 +1187,7 @@ def to_9(upgrade: Upgrade) -> None:
     start_files = project_9.start_files()
     _check_paths_for_9(upgrade, plan, originals, start_files)
     with project_files.put_back_if_refused(root):
+        upgrade_runs.rewrite_runs(upgrade, plan.names)
         for target, text in plan.tables.items():
             upgrade.add(target, text)
         for target, original in plan.exports.items():
@@ -1133,5 +1212,5 @@ def to_9(upgrade: Upgrade) -> None:
 
 
 STEPS: dict[str, Callable[[Upgrade], None]] = {
-    "8.11": to_8_11, "8.12": to_8_12, "8.13": to_8_13,
+    "8.11": to_8_11, "8.12": to_8_12, "8.13": to_8_13, "9.0": to_9,
 }

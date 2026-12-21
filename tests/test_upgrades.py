@@ -17,16 +17,18 @@ import datetime
 import json
 import re
 import shutil
+import sys
 import warnings
 from pathlib import Path
 from typing import NoReturn
 
+import notebook_runner
 import pytest
 from conftest import (awaiting_its_rewrite, forget_the_projects_modules, project_on_the_path,
                       run_admin_notebook, toolbox_folder, toolbox_module, tree_state)
 
 import sqlglot_composer
-from sqlglot_composer import project, project_9, run_log, set_admin_log
+from sqlglot_composer import column_changes, project, project_9, run_log, set_admin_log
 from sqlglot_composer.lineage import lineage_difference, lineage_state
 from sqlglot_composer.tables_9 import SavedTable, Table
 
@@ -532,10 +534,11 @@ def _upgraded(copy: Path, monkeypatch: pytest.MonkeyPatch) -> None:
 def _upgraded_to(copy: Path, monkeypatch: pytest.MonkeyPatch, version: str) -> None:
     """Upgrade the Project at `copy` only as far as `version`, as if it were this Toolbox's,
     so a test of that version's step reads what it alone changed."""
-    monkeypatch.setattr(upgrades, "STEPS", {
-        each: step for each, step in upgrades.STEPS.items()
-        if not upgrades.is_older(version, than=each)})
-    _upgraded(copy, monkeypatch)
+    with monkeypatch.context() as steps:
+        steps.setattr(upgrades, "STEPS", {
+            each: step for each, step in upgrades.STEPS.items()
+            if not upgrades.is_older(version, than=each)})
+        _upgraded(copy, monkeypatch)
 
 
 STEP_8_10 = "8.10"
@@ -1514,6 +1517,46 @@ def test_to_9_archives_a_named_sql_input_and_leaves_other_files(starter_at_8_13:
     assert (copy / folder / "notes.sql").read_bytes() == b"Mine"
 
 
+def _check_edited_notebook(original: Path, notebook: Path) -> None:
+    """Keep the notebook except for imports, loads and marks in these six-cell runs."""
+    before = json.loads(original.read_text(encoding="utf-8"))
+    after = json.loads(notebook.read_text(encoding="utf-8"))
+    for number in (3, 4, 5, 6):
+        cell = before["cells"][number - 1]
+        old = "".join(cell["source"]).splitlines()
+        cell["source"] = after["cells"][number - 1]["source"]
+        new = "".join(cell["source"]).splitlines()
+        if number in (5, 6):  # Build and Run
+            kept = [line for line in new if not line.lstrip().startswith("# UPGRADE 9.0:")]
+            assert kept == old
+        else:  # Setup and scheduled
+            remaining = iter(new)
+            for line in old:
+                if line.startswith("from references.") or "import Statement, project" in line:
+                    continue
+                if "project.load(" in line and not line.lstrip().startswith("#"):
+                    continue
+                assert line in remaining, line
+    assert after == before
+    code = ast.parse(_code(notebook))
+    assert "tables." in ast.unparse(code)
+    assert "project.load" not in [ast.unparse(node.func) for node in ast.walk(code)
+                                  if isinstance(node, ast.Call)]
+
+
+def _check_scheduled_files(copy: Path, before: dict[str, str], archive: Path) -> None:
+    """Only a notebook's bytes may change here, with the exact original kept in the archive."""
+    after = tree_state(copy / "scheduled_runs")
+    assert after.keys() == before.keys()
+    archived = tree_state(archive / "scheduled_runs")
+    for path, digest in before.items():
+        if after[path] != digest:
+            assert path.endswith(".ipynb")
+            assert archived[path] == digest
+            _check_edited_notebook(archive / "scheduled_runs" / path,
+                                   copy / "scheduled_runs" / path)
+
+
 def test_to_9_installs_the_current_start_files_and_can_collate_run_logs(
         intermediate_at_8_13: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     copy = intermediate_at_8_13
@@ -1527,9 +1570,9 @@ def test_to_9_installs_the_current_start_files_and_can_collate_run_logs(
     project_9.start()
     monkeypatch.chdir(copy)
 
-    _run_to_9(copy)
+    step = _run_to_9(copy)
 
-    assert tree_state(copy / "scheduled_runs") == runs
+    _check_scheduled_files(copy, runs, step.archive)
     for relative in ("workbench.ipynb", "onboarding.ipynb", "run_logs.ipynb", "builder.html",
                      "templates/saved_table.py", "templates/scheduled_run.py",
                      "templates/building_block.py"):
@@ -1576,7 +1619,7 @@ def test_to_9_archives_workflows_batches_and_table_outputs_and_carries_hivevars(
 
     step = _run_to_9(copy)
 
-    assert tree_state(copy / "scheduled_runs") == runs
+    _check_scheduled_files(copy, runs, step.archive)
     assert tree_state(copy / "admin/lineage") == lineage
     assert (copy / "tables/mart_dev/day_report.hivevars").read_bytes() == values
     for path, content in before.items():
@@ -1823,3 +1866,592 @@ def test_to_9_restores_tables_and_admin_when_an_old_log_cannot_be_removed(
     with pytest.raises(PermissionError, match="The log is still open"):
         _run_to_9(copy)
     assert tree_state(copy) == before
+
+
+# --- 9: one Upgrade through the Scheduled runs ----------------------------------------------
+
+
+WEEKLY = Path("scheduled_runs/weekly_team/weekly_team.ipynb")
+PERIOD = Path("scheduled_runs/period_close/period_close.ipynb")
+
+
+def _upgrade_with_9(copy: Path, monkeypatch: pytest.MonkeyPatch) -> str:
+    """Try the Project action as Toolbox 9.0, without raising the shipped version."""
+    with monkeypatch.context() as target:
+        target.setattr(sqlglot_composer, "TOOLBOX_VERSION", "9.0")
+        target.setattr(project_9, "TOOLBOX_VERSION", "9.0")
+        target.setattr(sys, "path", list(sys.path))
+        with project_on_the_path(copy.parent, PROJECT_MODULES):
+            return repr(project_9.Project(copy).upgrade())
+
+
+@pytest.mark.parametrize("version", [None, "", "8.9", "8.14", "8.99", "9.1"])
+def test_upgrade_to_9_needs_a_supported_recorded_version(
+        tmp_path: Path, monkeypatch: pytest.MonkeyPatch, version: str | None) -> None:
+    copy = _copy_of_8_12(tmp_path)
+    if version is None:
+        (copy / "admin/project_version.txt").unlink()
+    else:
+        upgrades.write_project_version(copy, version)
+    before = tree_state(copy)
+    with pytest.raises(ValueError, match=r"version|Toolbox") as error:
+        _upgrade_with_9(copy, monkeypatch)
+    if version in ("8.14", "8.99"):
+        assert "admin/project_version.txt" in str(error.value)
+    assert tree_state(copy) == before
+
+
+def test_check_in_9_lists_upgrade_marks_after_unfinished_column_changes(tmp_path: Path) -> None:
+    current = project_9.Project(tmp_path)
+    notebook = tmp_path / "scheduled_runs/weekly/weekly.ipynb"
+    notebook.parent.mkdir(parents=True)
+    build = "built = project.build_run(statements)"
+    run = "results = built.run(query, execute)"
+    notebooks.write_notebook(notebook, [("code", f"# UPGRADE 9.0: review Build\n{build}"),
+                                        ("code", f"# UPGRADE 9.0: review Run\n{run}")])
+    archive = tmp_path / "admin/removed/old"
+    archive.mkdir(parents=True)
+    shutil.copyfile(notebook, archive / notebook.name)
+    pending = tmp_path / "admin/change_column/pending.json"
+    pending.parent.mkdir()
+    request = column_changes.Request("team", "STRING", "ops.jobs", ["mart.days"], [])
+    column_changes.Progress(request, [], [], {}).save(tmp_path)
+
+    verdict = current.check()
+    assert verdict.lines[0].startswith("Column team still waits.")
+    assert "weekly.ipynb, cell 1, line 1: # UPGRADE 9.0: review Build" in repr(verdict)
+    assert "weekly.ipynb, cell 2, line 1: # UPGRADE 9.0: review Run" in repr(verdict)
+    assert "admin/removed" not in repr(verdict)
+
+    pending.unlink()
+    assert not current.check().ok
+    notebooks.write_notebook(notebook, [("code", build), ("code", run)])
+    assert current.check().ok
+
+
+def _check_build_and_run(copy: Path, notebook: Path, before: list[str]) -> None:
+    """Both cells stay, with a mark for the loop at the place its checklist names."""
+    checklist = _checklist(copy, "9.0")
+    assert "delete both marks and tick both boxes" in checklist
+    cells = notebooks.read_cells(copy / notebook)
+    for number, original in zip((5, 6), before, strict=True):
+        kind, source = cells[number - 1]
+        assert kind == "code"
+        lines = source.splitlines()
+        kept = [line for line in lines if not line.lstrip().startswith("# UPGRADE ")]
+        assert kept == original.splitlines()
+        [mark] = [line for line in lines if "# UPGRADE 9.0:" in line and "loop" in line.lower()]
+        assert "Keep Build and Run without a Days cell" in mark
+        line_number = lines.index(mark) + 1
+        assert f"- [ ] {notebook.as_posix()}, cell {number}, line {line_number}:" in checklist
+
+
+def _run_cells_in_order(notebook: Path, monkeypatch: pytest.MonkeyPatch,
+                        *, build_only: bool = False) -> dict[str, object]:
+    """Run from the notebook's own folder. The Setup cell puts the Project on the path."""
+    monkeypatch.chdir(notebook.parent)
+    monkeypatch.setattr(sys, "path", list(sys.path))
+    namespace: dict[str, object] = {"__name__": "__main__"}
+    cells = notebook_runner.code_cells(notebook)
+    if build_only:
+        cells = cells[:4]  # parameters, Setup, scheduled, Build
+    with project_on_the_path(notebook.parent, PROJECT_MODULES):
+        for source in cells:
+            notebook_runner.run_cell(source, namespace)
+    return namespace
+
+
+def test_upgrade_to_9_runs_the_same_period_on_the_example_database(
+        tmp_path: Path, monkeypatch: pytest.MonkeyPatch, pinned: None) -> None:
+    copy = shutil.copytree(ROOT / "tests/in_use/8.10", tmp_path / "in_use")
+    runs = copy / "scheduled_runs"
+    originals = {path: path.read_bytes() for path in runs.rglob("*.ipynb")}
+    old_cells = {path: _code_cells(path)[-2:] for path in originals}
+    paths = tree_state(runs).keys()
+    check = copy / "admin/check_project.ipynb"
+    notebooks.write_cell_text(check, 1, "# My Project checks")
+    first_check = check.read_bytes()
+
+    _upgrade_with_9(copy, monkeypatch)
+
+    assert upgrades.project_version(copy) == "9.0"
+    for version in ("8.11", "8.12", "8.13", "9.0"):
+        assert _checklist(copy, version)
+    assert tree_state(runs).keys() == paths
+    checks = (copy / "admin/removed").glob("*-upgrade_*/admin/check_project.ipynb")
+    assert first_check in [path.read_bytes() for path in checks]
+    for path, original in originals.items():
+        relative = path.relative_to(copy)
+        code = ast.unparse(ast.parse(_code(path)))
+        assert "project.load(" not in code and "from references" not in code
+        assert "tables.mart_dev" in code
+        _check_build_and_run(copy, relative, old_cells[path])
+        archived = (copy / "admin/removed").glob(f"*-upgrade_*/{relative.as_posix()}")
+        assert original in [file.read_bytes() for file in archived]
+    run = _code_cells(copy / PERIOD)[-1]
+    assert run.count("take out this json.dumps patch") == 1
+    assert "# UPGRADE 8.12: take out this json.dumps patch" in run
+    assert "Build and Run" not in _checklist(copy, "8.12")
+    assert "take out this json.dumps patch" not in _checklist(copy, "9.0")
+    before = tree_state(copy)
+    assert "nothing to upgrade" in _upgrade_with_9(copy, monkeypatch).lower()
+    assert tree_state(copy) == before
+
+    names = _run_cells_in_order(copy / PERIOD, monkeypatch)
+    assert isinstance(names["project"], project_9.Project)
+    assert names["project"].root == copy
+    rows = names["results"]["period"]
+    assert rows["run_id"].tolist() == [95, 96, 97, 98, 99, 101, 102, 103, 104]
+    assert rows["job_id"].tolist() == [1, 2, 3, 2, 1, 1, 2, 3, 1]
+    assert rows["status"].fillna("").tolist() == [
+        "SUCCESS", "SUCCESS", "FAILED", "", "TEST", "SUCCESS", "FAILED", "SUCCESS", "SUCCESS"]
+
+
+def test_upgrade_to_9_keeps_the_notebook_and_support_files_and_builds_the_tables_own_logic(
+        intermediate_at_8_13: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    copy = intermediate_at_8_13
+    notebook = copy / WEEKLY
+    support = notebook.parent / "support"
+    support.mkdir()
+    notebooks.write_notebook(support / "notes.ipynb", [("markdown", "# My notes")])
+    (support / "helper.py").write_bytes(b"# project.load('notes')\r\n")
+    (support / "params.json").write_bytes(b'{"run": 1}\r\n')
+    (notebook.parent / "team.csv").write_bytes(b"team\r\nA\r\n")
+    old = json.loads(notebook.read_text(encoding="utf-8"))
+    old["metadata"]["owner"] = "weekly"
+    scheduled = old["cells"][3]
+    scheduled["metadata"]["tags"] = ["keep"]
+    scheduled["execution_count"] = 14
+    scheduled["outputs"] = [{"output_type": "stream", "name": "stdout", "text": ["ok\n"]}]
+    old["cells"].append({"cell_type": "code", "metadata": {}, "execution_count": None,
+                         "outputs": [], "source": ['note = "project.load() in a string"']})
+    notebook.write_text(json.dumps(old), encoding="utf-8")
+    before = tree_state(copy / "scheduled_runs")
+    old_archives = tree_state(copy / "admin/removed")
+    monkeypatch.chdir(copy.parent)
+
+    _upgrade_with_9(copy, monkeypatch)
+
+    [archive] = (copy / "admin/removed").glob("*-upgrade_9.0")
+    _check_scheduled_files(copy, before, archive)
+    assert old_archives.items() <= tree_state(copy / "admin/removed").items()
+    code = ast.unparse(ast.parse(_code(notebook)))
+    assert "tables.ops" in code and "tables.mart" in code
+    assert "from references" not in code
+    assert "week_totals(" in code
+    _check_build_and_run(copy, WEEKLY, ["".join(c["source"]) for c in old["cells"][4:6]])
+    # Stop at Build. The read in Run needs mart.team_days in a writable warehouse.
+    names = _run_cells_in_order(notebook, monkeypatch, build_only=True)
+    assert names["built"].steps[-1].name == "week_totals"
+    assert names["built"].project_root == copy
+
+
+@pytest.mark.parametrize(("version", "marked_by"), [("8.11", "8.12"), ("8.12", "9.0")])
+def test_upgrade_to_9_marks_the_json_patch_once_and_keeps_the_first_original(
+        tmp_path: Path, monkeypatch: pytest.MonkeyPatch, pinned: None,
+        version: str, marked_by: str) -> None:
+    copy = shutil.copytree(UPGRADE_FROM / version / "intermediate", tmp_path / "intermediate")
+    notebook = copy / WEEKLY
+    notebooks.write_cell_text(notebook, 6, JSON_DUMPS_WORKAROUND)
+    original = notebook.read_bytes()
+    before = _code_cells(notebook)[-2:]
+
+    _upgrade_with_9(copy, monkeypatch)
+
+    assert upgrades.project_version(copy) == "9.0"
+    [archive] = (copy / "admin/removed").glob(f"*-upgrade_{marked_by}")
+    assert (archive / WEEKLY).read_bytes() == original
+    _check_build_and_run(copy, WEEKLY, before)
+    run = _code_cells(notebook)[-1]
+    assert run.count("take out this json.dumps patch") == 1
+    assert f"    # UPGRADE {marked_by}: take out this json.dumps patch" in run
+    assert "keep just results = built.run(query, execute)" in run
+    assert _checklist(copy, marked_by).count("take out this json.dumps patch") == 1
+
+
+def test_upgrade_to_9_records_one_action_and_one_lineage_change_without_running_cells(
+        tmp_path: Path, monkeypatch: pytest.MonkeyPatch, pinned: None) -> None:
+    copy = shutil.copytree(ROOT / "tests/in_use/8.10", tmp_path / "in_use")
+    admin = copy / "admin"
+    actions = (admin / "admin_log.md").read_text(encoding="utf-8").count("\n## ")
+    prior = ["2026-09-23T06:00:00", "action", "ops.jobs", "earlier change"]
+    with (admin / "log.csv").open("w", encoding="utf-8", newline="") as log:
+        csv.writer(log).writerows([["when", "kind", "table", "what"], prior])
+    with (admin / "sent.csv").open(encoding="utf-8", newline="") as log:
+        sends = list(csv.DictReader(log))
+    history = lineage_state.read_rows(copy)
+    state = admin / "lineage/lineage_state.csv"
+    old_state = state.read_bytes()
+    version = admin / "project_version.txt"
+    version.write_bytes(b"8.10\r\n# My version file.\r\n")
+    old_version = version.read_bytes()
+    # Give the recording a real change to find in a table whose Run value calls query.
+    table = copy / "tables/mart_dev__period_runs/mart_dev__period_runs.ipynb"
+    logic = notebooks.read_cells(table)[2][1].replace("FROM, INSERT", "AS, FROM, INSERT")
+    logic = logic.replace("job_runs.job_id,", 'AS(job_runs.run_id, "job_id"),')
+    notebooks.write_cell_text(table, 3, logic)
+    # Leave evidence even when a recording swallows an error from an experiment or Run value.
+    (copy / "warehouse.py").write_text(
+        'from pathlib import Path\n\ndef query(*args):\n'
+        '    Path(__file__).with_name("warehouse_called").touch()\n'
+        '    raise AssertionError("No connection")\n\nconnect = execute = query\n',
+        encoding="utf-8")
+    experiment = 'from warehouse import query\nquery("an experiment")\n'
+    notebooks.write_cell_text(table, 4, experiment)
+    run = copy / PERIOD
+    scheduled = notebooks.read_cells(run)[3][1]
+    notebooks.write_cell_text(run, 4, scheduled.replace("# scheduled\n",
+                                                        "# scheduled\n" + experiment))
+
+    _upgrade_with_9(copy, monkeypatch)
+
+    assert not (copy / "warehouse_called").exists()
+    rows = _log_of_9(copy)
+    assert len([r for r in rows if r["kind"] == "sent"]) == len(sends)
+    calls = [r for r in rows if r["kind"] == "action"]
+    assert list(calls[0].values()) == prior
+    assert len(calls) == actions + 2
+    assert "upgrade" in calls[-1]["what"].lower()
+    [archive] = (admin / "removed").glob("*-upgrade_9.0")
+    assert (archive / "admin/project_version.txt").read_bytes() == old_version
+    assert state.read_bytes().startswith(old_state)
+    recorded = lineage_state.read_rows(copy)
+    assert recorded[:len(history)] == history
+    changes = recorded[len(history):]
+    assert ("mart_dev.period_runs", "job_id") in {(r["table"], r["column"]) for r in changes}
+    assert len({r["recorded_at"] for r in changes}) == 1
+    # The Unchecked write still has each of its Saved table's columns.
+    columns = lineage_state.columns_at(recorded)
+    assert {name for table, name in columns if table == "mart_dev.team_day_ops_reports"} == {
+        "team", "runs", "minutes", "alerts", "events"}
+    assert all("upgrade" in r["recorded_by"].lower() for r in changes)
+    assert all(r["change"] == "toolbox" and r["toolbox_version"] == "9.0" for r in changes)
+
+
+def test_upgrade_to_9_keeps_a_saved_tables_rows_when_its_write_cannot_build(
+        starter_at_8_13: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    copy = starter_at_8_13
+    history = lineage_state.read_rows(copy)
+    prior = [row for row in history if row["table"] == "mart.daily_job_runs"]
+    assert prior
+    logic = notebooks.read_cells(copy / DAILY_RUNS)[2][1]
+    logic = logic.replace("def write() -> Statement:",
+                          'def write() -> Statement:\n    raise ValueError("unfinished")')
+    notebooks.write_cell_text(copy / DAILY_RUNS, 3, logic)
+
+    _upgrade_with_9(copy, monkeypatch)
+
+    rows = lineage_state.read_rows(copy)
+    assert [row for row in rows if row["table"] == "mart.daily_job_runs"] == prior
+    assert "mart.daily_job_runs: unfinished" in _checklist(copy, "9.0")
+
+
+def test_upgrade_to_9_refuses_to_overwrite_an_earlier_version_backup(
+        starter_at_8_13: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    copy = starter_at_8_13
+    archived = copy / "admin/removed/20261026-093000-upgrade_9.0/admin/project_version.txt"
+    archived.parent.mkdir(parents=True)
+    archived.write_bytes(b"Previous backup")
+    before = tree_state(copy)
+    with pytest.raises(ValueError, match="project_version.txt"):
+        _upgrade_with_9(copy, monkeypatch)
+    assert tree_state(copy) == before
+
+
+def test_upgrade_to_9_restores_the_whole_project_if_recording_the_version_fails(
+        tmp_path: Path, monkeypatch: pytest.MonkeyPatch, pinned: None) -> None:
+    copy = _copy_of_8_10(tmp_path, "intermediate")
+    before = tree_state(copy)
+    original = (copy / WEEKLY).read_bytes()
+    write_text = Path.write_text
+
+    def refuse_last_write(path: Path, data: str, *args: object, **kwargs: object) -> int:
+        if path == copy / "admin/project_version.txt" and data.startswith("9.0"):
+            assert (copy / WEEKLY).read_bytes() != original
+            raise PermissionError("Version file locked")
+        return write_text(path, data, *args, **kwargs)
+
+    monkeypatch.setattr(Path, "write_text", refuse_last_write)
+    with pytest.raises(PermissionError, match="Version file locked"):
+        _upgrade_with_9(copy, monkeypatch)
+    assert tree_state(copy) == before
+
+
+def test_upgrade_to_9_keeps_aliases_across_cells_and_in_a_python_helper(
+        intermediate_at_8_13: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    copy = intermediate_at_8_13
+    notebook = copy / WEEKLY
+    helper = notebook.parent / "team_helper.py"
+    source = (
+        "from sqlglot_composer.project import load as fetch\r\n"
+        "from references import ops as source\r\n"
+        "# Keep this comment and its newline.\r\n"
+        "def events():\r\n"
+        "    return source.job_events\r\n"
+        "def totals(first, last):\r\n"
+        "    mart_team_days = fetch(name='mart.team_days')\r\n"
+        "    return mart_team_days.week_totals(first, last)\r\n"
+    ).encode("utf-8-sig")
+    helper.write_bytes(source)
+    setup, scheduled, build = _code_cells(notebook)[1:4]
+    setup = setup.replace("Statement, project,", "Statement, project as work,")
+    helper_import = "from team_helper import events, totals\njob_events = events()"
+    scheduled = scheduled.replace("from references.ops__job_events import job_events",
+                                  helper_import)
+    scheduled = scheduled.replace('    team_days = project.load("mart.team_days")',
+                                  "    # project.load stays in this comment")
+    scheduled = scheduled.replace("team_days.week_totals(", "totals(")
+    notebooks.write_cell_text(notebook, 3, setup)
+    notebooks.write_cell_text(notebook, 4, scheduled)
+    notebooks.write_cell_text(notebook, 5, build.replace("project.build_run", "work.build_run"))
+
+    step = _run_to_9(copy)
+
+    assert (step.archive / helper.relative_to(copy)).read_bytes() == source
+    changed = helper.read_bytes()
+    assert changed.startswith(b"\xef\xbb\xbf")
+    assert b"# Keep this comment and its newline.\r\n" in changed
+    assert b"\n" not in changed.replace(b"\r\n", b"")
+    assert "project.load stays in this comment" in _code(notebook)
+    with project_on_the_path(notebook.parent, ("team_helper",)):
+        names = _run_cells_in_order(notebook, monkeypatch, build_only=True)
+    assert names["work"].root == copy
+    assert names["built"].steps[-1].name == "week_totals"
+
+
+def test_to_9_leaves_non_toolbox_project_names_in_scheduled_run_helpers_alone(
+        starter_at_8_13: Path) -> None:
+    copy = starter_at_8_13
+    folder = copy / "scheduled_runs/my_run"
+    folder.mkdir()
+    (folder / "helper.py").write_bytes(
+        b"def table(project):\r\n    return project.load('mart.daily_job_runs')\r\n")
+    (folder / "other.py").write_bytes(
+        b"from another_package import project\njob = project.load('mart.daily_job_runs')\n")
+    before = tree_state(folder)
+
+    _run_to_9(copy)
+
+    assert tree_state(folder) == before
+
+
+def test_to_9_marks_both_calls_at_their_lines_when_build_and_run_share_a_cell(
+        starter_at_8_13: Path) -> None:
+    copy = starter_at_8_13
+    notebook = copy / "scheduled_runs/my_run/my_run.ipynb"
+    notebook.parent.mkdir()
+    code = ("import sqlglot_composer as toolbox\n"
+            "work = toolbox.project\n"
+            "built = work.build_run(statements)\n"
+            "import json\n"
+            "json.dumps = my_dumps\n"
+            "results = built.run(query, execute)")
+    notebooks.write_notebook(notebook, [("code", code)])
+
+    step = _run_to_9(copy)
+
+    lines = _code(notebook).splitlines()
+    assert "loop" in lines[lines.index("built = work.build_run(statements)") - 1]
+    patch = lines.index("json.dumps = my_dumps")
+    assert "take out this json.dumps patch" in lines[patch - 1]
+    assert any(f"cell 1, line {patch}: take out this json.dumps patch" in mark
+               for mark in step.marks)
+
+
+@pytest.mark.parametrize("code", [
+    "from sqlglot_composer.project import load\ntables = list(map(load, names))",
+    "from sqlglot_composer import project as work\ntables = list(map(work.load, names))",
+    "import sqlglot_composer.project as work\ntable = work.load(table_name)",
+])
+def test_to_9_refuses_an_indirect_load_without_changing_any_file(
+        intermediate_at_8_13: Path, code: str) -> None:
+    copy = intermediate_at_8_13
+    helper = (copy / WEEKLY).parent / "work.py"
+    helper.write_text(code, encoding="utf-8")
+    before = tree_state(copy)
+
+    with pytest.raises(ValueError, match="work.py"):
+        _run_to_9(copy)
+
+    assert tree_state(copy) == before
+
+
+@pytest.mark.parametrize(("place", "code"), [
+    ("logic", "from warehouse import query as get\nget('SELECT 1')"),
+    ("write", "import warehouse as db\nsend = db.execute\nsend('a write')"),
+    ("write", "from sqlglot_composer import run_query as get\nget(preview(), send)"),
+    ("write", "from sqlglot_composer import run_execute as put\nput(create(), send)"),
+    ("block", "from warehouse import query as get\nget('SELECT 1')"),
+    ("cached", "from building_blocks.saved import get\nget('SELECT 1')"),
+])
+def test_upgrade_to_9_stops_sends_even_in_a_tables_logic(
+        starter_at_8_13: Path, monkeypatch: pytest.MonkeyPatch, place: str, code: str) -> None:
+    copy = starter_at_8_13
+    sentinel = ("from pathlib import Path\n\n"
+                "def send(text: str) -> None:\n"
+                "    Path('warehouse_called').touch()\n"
+                "    raise AssertionError('No connection')\n")
+    (copy / "warehouse.py").write_text(sentinel + "query = execute = send\n", encoding="utf-8")
+    block = copy / "building_blocks/saved.py"
+    block.write_text("from warehouse import query as get\n", encoding="utf-8")
+    table = copy / DAILY_RUNS
+    logic = notebooks.read_cells(table)[2][1]
+    if place == "write":
+        code = code.replace("\n", "\n    ")
+        logic = logic.replace("def write() -> Statement:",
+                              f"{sentinel}\ndef write() -> Statement:\n    {code}")
+    elif place == "block":
+        block.write_text(code, encoding="utf-8")
+        logic += "\nimport building_blocks.saved\n"
+    else:
+        logic += f"\n{code}\n"
+    notebooks.write_cell_text(table, 3, logic)
+    monkeypatch.chdir(copy)
+    monkeypatch.setattr(sqlglot_composer, "TOOLBOX_VERSION", "9.0")
+    monkeypatch.setattr(project_9, "TOOLBOX_VERSION", "9.0")
+    with project_on_the_path(copy, PROJECT_MODULES):
+        import warehouse
+
+        if place == "cached":
+            from building_blocks import saved
+        project_9.Project(copy).upgrade()
+        assert not Path("warehouse_called").exists()
+        assert sys.modules["warehouse"] is warehouse
+        if place == "cached":
+            assert sys.modules["building_blocks.saved"] is saved
+            assert saved.get is warehouse.query
+        assert "mart.daily_job_runs" in _checklist(copy, "9.0")
+        assert "warehouse" in _checklist(copy, "9.0")
+
+
+def test_upgrade_to_9_restores_the_warehouse_when_recording_fails(
+        starter_at_8_13: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    copy = starter_at_8_13
+    (copy / "warehouse.py").write_text("def query(text: str) -> str: return text\n",
+                                       encoding="utf-8")
+    before = tree_state(copy)
+
+    def fail_recording(*args: object, **kwargs: object) -> NoReturn:
+        raise PermissionError("Lineage state locked")
+
+    monkeypatch.setattr(lineage_state, "record", fail_recording)
+    monkeypatch.setattr(sqlglot_composer, "TOOLBOX_VERSION", "9.0")
+    monkeypatch.setattr(project_9, "TOOLBOX_VERSION", "9.0")
+    with project_on_the_path(copy, PROJECT_MODULES):
+        import warehouse
+
+        with pytest.raises(PermissionError, match="Lineage state locked"):
+            project_9.Project(copy).upgrade()
+        assert sys.modules["warehouse"] is warehouse
+        assert warehouse.query("still connected") == "still connected"
+    assert tree_state(copy) == before
+
+
+@pytest.mark.parametrize("load", [
+    "project.load('mart.team_days')", "team_days", "fetch('mart.team_days')",
+])
+def test_upgrade_to_9_keeps_a_list_select_named_for_its_function(
+        intermediate_at_8_13: Path, monkeypatch: pytest.MonkeyPatch, load: str) -> None:
+    copy = intermediate_at_8_13
+    notebook = copy / WEEKLY
+    scheduled = notebooks.read_cells(notebook)[3][1].split("def statements()")[0]
+    scheduled += "def statements() -> list[Statement]:\n"
+    if load == "team_days":
+        scheduled += "    team_days = project.load('mart.team_days')\n"
+    if load.startswith("fetch("):
+        scheduled += "    fetch: object = project.load\n"
+    scheduled += (f"    return [{load}.week_totals(run_value(week_first_day), "
+                  "run_value(week_last_day))]\n")
+    notebooks.write_cell_text(notebook, 4, scheduled)
+
+    _upgrade_with_9(copy, monkeypatch)
+
+    names = _run_cells_in_order(notebook, monkeypatch, build_only=True)
+    assert names["built"].steps[-1].name == "week_totals"
+
+
+@pytest.mark.parametrize("imports", [
+    "from sqlglot_composer.project import load as fetch",
+    "from sqlglot_composer import project\nfetch = project.load",
+    "from sqlglot_composer.project import load\nfetch: object = load",
+])
+def test_to_9_refuses_a_load_name_used_for_something_else(
+        starter_at_8_13: Path, imports: str) -> None:
+    copy = starter_at_8_13
+    notebook = copy / "scheduled_runs/my_run/my_run.ipynb"
+    notebook.parent.mkdir()
+    other = "def other(fetch):\n    return fetch('mart.daily_job_runs')"
+    notebooks.write_notebook(notebook, [("code", imports), ("code", other)])
+    before = tree_state(copy)
+
+    with pytest.raises(ValueError, match="fetch") as error:
+        _run_to_9(copy)
+
+    assert "cell 2" in str(error.value)
+    assert "into tables/" not in str(error.value)
+    assert tree_state(copy) == before
+
+
+def test_to_9_keeps_unrelated_cells_and_changes_the_python_around_them(
+        starter_at_8_13: Path) -> None:
+    copy = starter_at_8_13
+    notebook = copy / "scheduled_runs/my_run/my_run.ipynb"
+    notebook.parent.mkdir()
+    sql = ("code", "%%sql\nSELECT * FROM references.jobs")
+    notes = notebook.with_name("notes.ipynb")
+    notebooks.write_notebook(notes, [sql, ("code", "%%bash\necho done")])
+    before = notes.read_bytes()
+    notebooks.write_notebook(notebook, [
+        ("code", "from sqlglot_composer import project"), sql,
+        ("code", "table = project.load('mart.daily_job_runs')")])
+
+    _run_to_9(copy)
+
+    assert notes.read_bytes() == before
+    cells = notebooks.read_cells(notebook)
+    assert cells[1] == sql
+    assert "import tables.mart.daily_job_runs" in cells[2][1]
+
+
+def test_to_9_marks_the_run_of_an_annotated_build_in_another_cell(
+        starter_at_8_13: Path) -> None:
+    copy = starter_at_8_13
+    notebook = copy / "scheduled_runs/my_run/my_run.ipynb"
+    notebook.parent.mkdir()
+    notebooks.write_notebook(notebook, [
+        ("code", "from sqlglot_composer import project"),
+        ("code", "built: object = project.build_run(statements)"),
+        ("code", "results = built.run(query, execute)")])
+
+    step = _run_to_9(copy)
+
+    for number in (2, 3):
+        assert any(f"cell {number}, line 1:" in mark and "loop" in mark for mark in step.marks)
+
+
+@pytest.mark.parametrize(("source", "fix"), [
+    ("from sqlglot_composer.project import start", "Import only load or build_run"),
+    ('from sqlglot_composer import project\njobs = project.load("missing.jobs")',
+     "references/ops__jobs.py"),
+    ("import sqlglot_composer.project as work, references.ops__jobs as jobs", "separate"),
+    ("from sqlglot_composer import project\njobs = project.load(name)", "quotes"),
+    ("from sqlglot_composer import project\ndef other(project): return project", "different"),
+])
+def test_to_9_run_refusal_names_the_cell_and_what_to_fix(
+        starter_at_8_13: Path, source: str, fix: str) -> None:
+    copy = starter_at_8_13
+    notebook = copy / "scheduled_runs/my_run/my_run.ipynb"
+    notebook.parent.mkdir()
+    notebooks.write_notebook(notebook, [("markdown", "# Notes"), ("code", source)])
+
+    with pytest.raises(ValueError, match="my_run.ipynb") as error:
+        _run_to_9(copy)
+
+    message = str(error.value)
+    assert "cell 2, line " in message
+    assert "into tables/" not in message
+    assert fix in message
+    if "import start" in source:
+        assert "from sqlglot_composer import project" in message
+        assert "creates the Project for you" in message
+    assert ("quotes" in message) == (fix == "quotes")

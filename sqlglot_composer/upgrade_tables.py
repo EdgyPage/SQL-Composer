@@ -21,8 +21,8 @@ from .notebooks import LOGIC, first_line, read_cells
 
 
 def _stop_table_upgrade(file: str, problem: str) -> NoReturn:
-    refuse(what=f"project.upgrade() cannot carry {file} into tables/. {problem}",
-           why="The Upgrade needs to know which code belongs to each table without running "
+    refuse(what=f"project.upgrade() cannot update {file}. {problem}",
+           why="The Upgrade needs to find each table and its imports without running "
            "your files.",
            fix="Check the named file and its imports, then run the Upgrade again.",
            error=ValueError)
@@ -35,7 +35,7 @@ def _upgrade_tree(text: str, file: str) -> ast.Module:
         _stop_table_upgrade(file, f"Python stopped at line {error.lineno}. {error.msg}.")
 
 
-def _one_assignment(node: ast.stmt) -> tuple[str, ast.expr] | None:
+def one_assignment(node: ast.AST) -> tuple[str, ast.expr] | None:
     if (isinstance(node, ast.Assign) and len(node.targets) == 1
             and isinstance(node.targets[0], ast.Name)):
         return node.targets[0].id, node.value
@@ -68,7 +68,7 @@ def _reference_name(text: str, path: Path) -> str:
     """Read the name from Table(...). Splitting the file at __ can split a Database's name."""
     names = []
     for node in _upgrade_tree(text, path.name).body:
-        assigned = _one_assignment(node)
+        assigned = one_assignment(node)
         if not assigned:
             continue
         variable, call = assigned
@@ -115,20 +115,29 @@ def _bound_names(node: ast.stmt) -> set[str]:
     return set()
 
 
-def _names_in_use(tree: ast.Module) -> set[str]:
+def binding_name(node: ast.AST) -> str | None:
+    """The name given a meaning here, including parameters, imports and loop variables."""
+    if isinstance(node, ast.Name) and not isinstance(node.ctx, ast.Load):
+        return node.id
+    if isinstance(node, ast.arg):
+        return node.arg
+    if isinstance(node, ast.alias):
+        return node.asname or node.name.split(".")[0]
+    if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef,
+                         ast.ExceptHandler, ast.MatchAs, ast.MatchStar)):
+        return node.name
+    if isinstance(node, ast.MatchMapping):
+        return node.rest
+    return None
+
+
+def names_in_use(tree: ast.Module) -> set[str]:
     """Keep new imports distinct from names in every scope, even inside a comprehension."""
     taken = set()
     for node in ast.walk(tree):
-        if isinstance(node, ast.Name):
-            taken.add(node.id)
-        elif isinstance(node, ast.arg):
-            taken.add(node.arg)
-        elif isinstance(node, (ast.ExceptHandler, ast.MatchAs, ast.MatchStar)) and node.name:
-            taken.add(node.name)
-        elif isinstance(node, ast.MatchMapping) and node.rest:
-            taken.add(node.rest)
-        elif isinstance(node, ast.stmt):
-            taken.update(_bound_names(node))
+        name = node.id if isinstance(node, ast.Name) else binding_name(node)
+        if name:
+            taken.add(name)
     return taken
 
 
@@ -264,24 +273,29 @@ def _script_tag_decisions(tags: ast.expr, text: str, taken: set[str], file: str)
                       "from sqlglot_composer import run_value"])
 
 
-def _edited_python(text: str, edits: dict[ast.stmt | ast.expr, str]) -> str:
+def edited_python(text: str, edits: dict[ast.stmt | ast.expr, str],
+                  before: dict[int, list[str]] | None = None) -> str:
     """Replace only the named pieces. Python gives line offsets in UTF-8 bytes."""
     data = text.encode("utf-8")
     offsets = [0]
     for line in data.splitlines(keepends=True):
         offsets.append(offsets[-1] + len(line))
     changes = []
+    newline = "\r\n" if b"\r\n" in data else "\n"
+    for number, lines in (before or {}).items():
+        position = offsets[number - 1]
+        changes.append((position, position, (newline.join(lines) + newline).encode("utf-8")))
     for node, replacement in edits.items():
         start = offsets[node.lineno - 1] + node.col_offset
         end = offsets[node.end_lineno - 1] + node.end_col_offset
         # Drop a removed line's old directions too, keeping any other statement.
         if not replacement:
-            before = data[offsets[node.lineno - 1]:start].strip()
+            prefix = data[offsets[node.lineno - 1]:start].strip()
             rest = data[end:offsets[node.end_lineno]].strip()
-            if not before and (not rest or rest.startswith(b"#")):
+            if not prefix and (not rest or rest.startswith(b"#")):
                 start = offsets[node.lineno - 1]
                 end = offsets[node.end_lineno]
-        changes.append((start, end, replacement.encode("utf-8")))
+        changes.append((start, end, replacement.replace("\n", newline).encode("utf-8")))
     for start, end, replacement in sorted(changes, reverse=True):
         data = data[:start] + replacement + data[end:]
     return data.decode("utf-8")
@@ -300,9 +314,7 @@ def _check_module_uses(tree: ast.Module, local: str, file: str) -> None:
     """Only rewrite a module's attributes when the name has a single meaning."""
     root = local.split(".")[0]
     for node in ast.walk(tree):
-        if ((isinstance(node, ast.arg) and node.arg == root)
-                or (isinstance(node, ast.Name) and isinstance(node.ctx, ast.Store)
-                    and node.id == root)):
+        if not isinstance(node, ast.alias) and binding_name(node) == root:
             _stop_table_upgrade(file, f"{root} names both an import and a local value. "
                                 "Give the import a different name with as.")
 
@@ -319,7 +331,7 @@ def _check_database_reads(tree: ast.Module, local: str, file: str) -> None:
                                 f"called jobs, write {local}.jobs.")
 
 
-def _reserve_import_name(preferred: str, fallback: str, taken: set[str]) -> str:
+def reserve_import_name(preferred: str, fallback: str, taken: set[str]) -> str:
     """Choose a name that stays free even inside the user's functions."""
     alias = preferred if preferred not in taken else fallback
     while alias in taken:
@@ -347,7 +359,7 @@ def _rewrite_database_import(database: str, local: str, tree: ast.Module, names:
             edits[node] = table
             continue
         if full not in given:
-            alias = _reserve_import_name(table, f"{database}_{table}", taken)
+            alias = reserve_import_name(table, f"{database}_{table}", taken)
             given[full] = alias
             line = f"from tables.{full} import {table}"
             if alias != table:
@@ -357,7 +369,7 @@ def _rewrite_database_import(database: str, local: str, tree: ast.Module, names:
     return imports
 
 
-def _reference_tree(text: str, file: str, root: Path) -> ast.Module:
+def reference_tree(text: str, file: str, root: Path) -> ast.Module:
     """Give a Database's star import the table names its __all__ actually exports."""
     tree = _upgrade_tree(text, file)
     for node in ast.walk(tree):
@@ -371,7 +383,7 @@ def _reference_tree(text: str, file: str, root: Path) -> ast.Module:
             continue
         module = _upgrade_tree(path.read_text(encoding="utf-8-sig"), path.name)
         for statement in module.body:
-            assignment = _one_assignment(statement)
+            assignment = one_assignment(statement)
             if not assignment or assignment[0] != "__all__":
                 continue
             exports = assignment[1]
@@ -379,7 +391,8 @@ def _reference_tree(text: str, file: str, root: Path) -> ast.Module:
                 continue
             if all(isinstance(item, ast.Constant) and isinstance(item.value, str)
                    for item in exports.elts):
-                node.names = [ast.alias(name=item.value) for item in exports.elts]
+                node.names = [ast.copy_location(ast.alias(name=item.value), node)
+                              for item in exports.elts]
                 break
         else:
             _stop_table_upgrade(file, f"Name each table you import from {node.module} "
@@ -413,14 +426,14 @@ def _rewrite_module_import(tree: ast.Module, alias: ast.alias, name: str, own: s
                 edits[use] = use.attr
         return []
     if local != stem:
-        stem = _reserve_import_name(stem, stem, taken)
+        stem = reserve_import_name(stem, stem, taken)
         for use in ast.walk(tree):
             if isinstance(use, ast.Attribute) and ast.unparse(use) == local:
                 edits[use] = stem
     return [f"import tables.{name} as {stem}"]
 
 
-def _rewrite_reference_imports(tree: ast.Module, names: dict[str, str], file: str,
+def rewrite_reference_imports(tree: ast.Module, names: dict[str, str], file: str,
                                taken: set[str], own: str = ""
                                ) -> dict[ast.stmt | ast.expr, str]:
     """Edits for Table reference imports in a Building block or a table's code."""
@@ -498,7 +511,7 @@ def _table_edits(tree: ast.Module, text: str, saved: bool, taken: set[str],
             edits[node] = f"from sqlglot_composer.tables_9 import {constructor}"
             if kept:
                 edits[node] += f"\nfrom sqlglot_composer import {', '.join(kept)}"
-        assignment = _one_assignment(node)
+        assignment = one_assignment(node)
         if not assignment:
             continue
         target, value = assignment
@@ -553,12 +566,12 @@ def table_text(reference: str, logic: str, name: str, names: dict[str, str],
     text = reference.rstrip() + "\n\n" + logic
     _upgrade_tree(text, name)
     text = _current_comments(text, name)
-    tree = _reference_tree(text, name, root)
-    taken = _names_in_use(tree)
-    edits = _rewrite_reference_imports(tree, names, name, taken, own=name)
-    text = _edited_python(text, edits)
+    tree = reference_tree(text, name, root)
+    taken = names_in_use(tree)
+    edits = rewrite_reference_imports(tree, names, name, taken, own=name)
+    text = edited_python(text, edits)
     edits = _table_edits(_upgrade_tree(text, name), text, bool(logic), taken, name)
-    written = _imports_first(_edited_python(text, edits), name)
+    written = _imports_first(edited_python(text, edits), name)
     _upgrade_tree(written, name)
     return written
 
@@ -567,9 +580,9 @@ def block_text(text: str, names: dict[str, str], relative: str, root: Path) -> s
     """A Building block's imports and any Database names it used to read a table."""
     if "references" not in text:
         return text
-    tree = _reference_tree(text, relative, root)
-    taken = _names_in_use(tree)
-    written = _edited_python(text, _rewrite_reference_imports(tree, names, relative, taken))
+    tree = reference_tree(text, relative, root)
+    taken = names_in_use(tree)
+    written = edited_python(text, rewrite_reference_imports(tree, names, relative, taken))
     _upgrade_tree(written, relative)
     return written
 

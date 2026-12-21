@@ -25,7 +25,7 @@ import re
 from collections.abc import Callable
 from functools import partial
 from pathlib import Path
-from types import FrameType
+from types import FrameType, ModuleType
 from typing import NamedTuple, NoReturn
 
 import pandas as pd
@@ -35,7 +35,8 @@ from .core import kinds
 from .core.clauses import Statement
 from .lineage.graph import in_order, tables_read, tables_written
 from .notebooks import PARAMETERS, PARAMETERS_TAG, parameters_cell
-from .project import LOGIC_FUNCTION, TableLogic, load, logic_functions_marked, writes_of
+from .project import (LOGIC_FUNCTION, TableLogic, load, logic_functions_marked,
+                      marking_what_it_gives, writes_of)
 from .project_files import TABLE_FOLDER, Registry
 from .schedule import logs
 from .python_steps import PythonStep, changed_rows, is_partitioned, saving_hive, step_rows
@@ -641,6 +642,23 @@ def _hivevar_read(given: object) -> object:
 def _path_in_project(notebook: Path, root: Path) -> str:
     """A notebook's path in its Project, as messages show it."""
     return notebook.relative_to(root).as_posix()
+
+
+def with_result_names(module: ModuleType) -> ModuleType:
+    """Keep the result names a Scheduled run used before the Upgrade.
+
+    When statements() returns a list, the function that built each SELECT
+    gives its result key. For example, the rows from week_totals() are in
+    results["week_totals"] after results = built.run(query, execute).
+    Wrap only the run's copies of those functions. The table file itself and
+    other code importing it keep the original functions.
+    """
+    named = ModuleType(module.__name__)
+    vars(named).update(vars(module))
+    for name, value in vars(module).items():
+        if inspect.isfunction(value) and value.__module__ == module.__name__:
+            setattr(named, name, marking_what_it_gives(name, value))
+    return named
 
 
 def _given_by(statements: Callable[[], object], names: dict[str, object]

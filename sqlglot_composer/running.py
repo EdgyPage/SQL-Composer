@@ -9,12 +9,14 @@ Hive, and export_hive keeps it in a file: a Table notebook's, beside the noteboo
 
 from __future__ import annotations
 
+import contextlib
 import inspect
 import shlex
+import sys
 import textwrap
-from collections.abc import Callable
+from collections.abc import Callable, Iterator
 from pathlib import Path
-from types import FrameType
+from types import FrameType, ModuleType
 from typing import TYPE_CHECKING, NoReturn
 
 import pandas as pd
@@ -36,7 +38,7 @@ from .core.refusals import (
     refuse_removed_arguments,
     refuse_what_isnt_a_dataframe,
 )
-from .project_files import TABLE_FOLDER
+from .project_files import BUILDING_BLOCK, TABLE_FOLDER
 from .core.run_values import HIVEVAR_IN_HIVE, note_read, refuse_failed_run_values
 from .core.shared import counted, in_words
 from .core.stacking import STACK_HOW
@@ -1106,6 +1108,42 @@ def _steps_held(steps: list[tuple[str, str, Statement | SessionSettings | Unchec
     return f"{held}: {in_words([step for step, _, _ in steps])}"
 
 
+def _refuse_upgrade_send(*args: object, **kwargs: object) -> NoReturn:
+    refuse(what="A table tried to use the warehouse during the Upgrade.",
+           why="The Upgrade builds Statements to record Lineage without sending them.",
+           fix="Keep warehouse calls out of the table file's imports and write(). "
+           "If lookup() reads a value, pass the function to run_value(lookup) where "
+           "the value goes. The Upgrade uses a stand-in without calling lookup().",
+           error=ValueError)
+
+
+# Even an import under another name gets these functions during the Upgrade.
+_UPGRADE_WAREHOUSE = ModuleType("warehouse")
+_UPGRADE_WAREHOUSE.connect = _refuse_upgrade_send
+_UPGRADE_WAREHOUSE.query = _refuse_upgrade_send
+_UPGRADE_WAREHOUSE.execute = _refuse_upgrade_send
+
+
+@contextlib.contextmanager
+def warehouse_closed_for_upgrade() -> Iterator[None]:
+    """Read the new files with no connection. A Building block already in memory
+    may still hold the real query or execute, so import those files afresh too.
+    Put the notebook's modules back even if a file or the recording fails."""
+    folders = ("warehouse", BUILDING_BLOCK.folder, TABLE_FOLDER.folder)
+
+    def project_modules() -> list[str]:
+        return [name for name in sys.modules if name.split(".")[0] in folders]
+
+    before = {name: sys.modules.pop(name) for name in project_modules()}
+    sys.modules["warehouse"] = _UPGRADE_WAREHOUSE
+    try:
+        yield
+    finally:
+        for name in project_modules():
+            del sys.modules[name]
+        sys.modules.update(before)
+
+
 def run_query(s: Statement | UncheckedStatement,
               query: Callable[[str], pd.DataFrame] | None = None,
               **removed: object) -> pd.DataFrame | HivePlan:
@@ -1282,6 +1320,9 @@ def _need_its_call(s: object, call: str, through: str, frame: FrameType | None) 
     """Refuse what `call` can't send: anything no maker made, a Python step, and the plain
     mix-up, a step that goes through your other call. `through` is the call it sends
     through."""
+    # Also stop run_query and run_execute given the user's own callback.
+    if sys.modules.get("warehouse") is _UPGRADE_WAREHOUSE:
+        _refuse_upgrade_send()
     kind = kinds.kind(s)
     if kind == kinds.PYTHON:
         _refuse_a_python_step(call, "It sends Hive through your query or execute, and a "

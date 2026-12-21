@@ -34,10 +34,9 @@ from ..project_files import (TABLE_FOLDER, Registry, table_notebook, table_refer
 from . import project_lineage
 from ..python_steps import PythonStep, step_columns_read, step_place
 from ..core.run_values import stand_ins
-from ..scheduled_runs import BuiltRun
 from ..core.script_tags import SCRIPT_TAG
 from ..core.tables import Table, is_unchecked
-from .. import project_9, tables_9
+from .. import project_9, scheduled_runs, tables_9
 from ..core.trees import Node
 from ..unchecked import UncheckedStatement
 from ..core.writing import hive_text
@@ -162,10 +161,12 @@ def tables_logic(root: Path) -> ProjectLogic:
     write() refused, is in `not_built` with why, and its rows from before stand. Each Run value
     gives a stand-in, its function never called."""
     columns: dict[tuple[str, str], ColumnLogic] = {}
-    files = project_lineage.table_files(root)
+    # A table may call run_value at import time too.
+    with stand_ins():
+        files = project_lineage.table_files(root)
     not_built = {name: one_line_message(error) for name, error in files.not_imported.items()}
-    references = {table._name: dict(table._columns) for table in files.tables
-                  if not isinstance(table, tables_9.SavedTable)}
+    # An Unchecked write names a whole table. Its columns come from the Saved table.
+    references = {table._name: dict(table._columns) for table in files.tables}
     written: set[str] = set()
     saved_tables = [table for table in files.tables if isinstance(table, tables_9.SavedTable)]
     with stand_ins():
@@ -177,7 +178,7 @@ def tables_logic(root: Path) -> ProjectLogic:
                 not_built[saved_table._name] = one_line_message(error)
                 continue
             _add_writes(columns, written, writes, references)
-    _add_roots(columns, references, written)
+    _add_roots(columns, references, written | {table._name for table in saved_tables})
     return ProjectLogic(_with_effective_hashes(columns), not_built)
 
 
@@ -201,7 +202,8 @@ def _add_roots(columns: dict[tuple[str, str], ColumnLogic],
             _add_columns(columns, _reference_columns(name, table_columns))
 
 
-def _built_run(root: Path, name: str, not_built: dict[str, str]) -> BuiltRun | None:
+def _built_run(root: Path, name: str, not_built: dict[str, str]
+               ) -> scheduled_runs.BuiltRun | None:
     """The Scheduled run `name`, built as its build_run call builds it, sending nothing; None,
     with why noted in `not_built`, when it doesn't build."""
     try:
@@ -477,7 +479,7 @@ def _read_text(table: Table, column: str, reads: set[str]) -> str:
 # --- Scheduled runs, Table references and Building blocks -------------------------------------
 
 
-def _run_columns(name: str, built: BuiltRun, written: set[str],
+def _run_columns(name: str, built: scheduled_runs.BuiltRun, written: set[str],
                  references: dict[str, dict[str, str]]) -> list[ColumnLogic]:
     """The columns of a built Scheduled run: each SELECT's, as `<run>.<result>`, and each
     write's of a table no Table folder writes; a write the build added from a Table folder is
