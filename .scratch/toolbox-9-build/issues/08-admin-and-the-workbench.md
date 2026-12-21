@@ -26,3 +26,11 @@ B9, B11; planning 07 Q5; the spec, `.scratch/toolbox-9-build/spec.md`.
 - tests
 
 ## Comments
+- Coordinator, 2026-12-20: `project_9`, `tables_9` and `sqlglot_composer/lineage/` import
+  one another as modules (`from . import project_9`, then `project_9.Project`), never by name,
+  as wave 5's merge (97530c8f) left them: a name imported from one of them at the top makes an
+  import loop. Keep to it in any import you add.
+- Coordinator, 2026-12-20: B14. `admin/log.csv`'s writer is one public function of the
+  Project's module, `project_9.log_action(root, action, table, detail)`, which appends one line
+  (when, the action, the table, what it did); ticket 12, built beside this one, has its
+  change() and remove() call it once both are merged, and the coordinator wires that.
