@@ -208,9 +208,13 @@ Tickets that share a file wait on each other through `Blocked by:`; a wave's tic
   It carries the table's logic, the definitions it uses and the original Hive.
   The notebooks and old references, including SEED, stay in the archive.
 
+- 24 added the admin part of `to_9` (bdecc8c2). It archives the old notebooks and
+  logs, installs the workbench, onboarding and builder, and carries the history
+  of both logs into `admin/log.csv`. The Lineage difference reads both time formats.
+
 ## Hand-off (2026-12-21)
 
-Wave 12 has passed at both sqlglots. Wave 13 covers 24, the Upgrade of admin/.
+Wave 13 has passed at both sqlglots. Wave 14 covers 25, the Upgrade of Scheduled runs.
 Read AGENTS.md for the steps.
 The beginner reports and the tickets' Comments keep the choices left for the user.
 
