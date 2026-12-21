@@ -727,7 +727,7 @@ def _named(checked: CheckedFinal) -> str:
     return f"{checked.final.table}, from {checked.place}"
 
 
-def _final_lines(checked: CheckedFinal) -> list[str]:
+def _final_lines(checked: CheckedFinal, *, for_batch: bool = True) -> list[str]:
     """What the report says of one final: a line, then each difference and each cell where the
     workbook shows an Excel error indented below it, a line said more than once said once; a
     line for a PivotTable's totals, never compared; and the lines of its Pivot filters'
@@ -757,9 +757,10 @@ def _final_lines(checked: CheckedFinal) -> list[str]:
                      "no value saved for them: a file saved by a tool, not by Excel, holds "
                      "none. Open it in Excel, save it, and convert again to compare them.")
     if checked.totals_not_compared:
+        end = ", as its checklist says." if for_batch else "."
         lines.append(f"{named}: its totals, {counted(checked.totals_not_compared, 'cell')}, "
                      "not compared: its table holds the PivotTable's rows alone, each total "
-                     "left out, as its checklist says.")
+                     f"left out{end}")
     return lines + _pivot_filter_lines(checked)
 
 
@@ -780,13 +781,20 @@ def _pivot_filter_lines(checked: CheckedFinal) -> list[str]:
     return lines
 
 
-def report_lines(check: WorkbookCheck) -> list[str]:
+def report_lines(check: WorkbookCheck, *, for_batch: bool = True) -> list[str]:
     """What convert's report says of a workbook's check: what it is, then each final."""
     lines = [f"The Workbook check of {check.file} {ABOUT}"]
     for checked in check.finals:
-        lines += _final_lines(checked)
+        lines += _final_lines(checked, for_batch=for_batch)
     if any(checked.differences for checked in check.finals):
-        lines.append(NEXT)
+        if for_batch:
+            lines.append(NEXT)
+        else:
+            lines = [line.replace(FIX_THE_HIVE, "check the calculation in Excel")
+                     for line in lines]
+            lines.append("The Workbook check uses the Hive generated from the saved workbook "
+                         "before applying sources= or filters=. It skips edits to the .py "
+                         "file. After changing the workbook, save it and convert it again.")
     return lines
 
 

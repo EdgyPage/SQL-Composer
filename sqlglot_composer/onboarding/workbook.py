@@ -1,0 +1,314 @@
+"""Convert a Formula workbook to the same files as Hive in a Project."""
+
+from __future__ import annotations
+
+from collections.abc import Callable, Mapping
+from dataclasses import dataclass, field
+from pathlib import Path
+
+import pandas as pd
+
+from .. import converting, pivot_filters, project, project_9, workbook_check
+from .. import workbook_conversion
+from ..core.refusals import refuse
+from ..core.shared import escaped_literal, in_words, python_literal, split_table_name
+from ..decisions import PivotFilterAnswer
+from ..workbook_conversion import WorkbookFinal
+from ..workbook_pivot_hive import ConvertedPivotFilter
+from .conversion import check_conversion_statements, save_conversion
+from .files import project_folder, table_path
+
+
+def convert_workbook(file: str | Path, *, database: str = "default",
+                     query: Callable[[str], pd.DataFrame] | None = None,
+                     rename: dict[str, str] | None = None,
+                     sources: dict[str, str] | None = None,
+                     filters: dict[str, dict[str, str]] | None = None,
+                     overwrite: dict[str, str] | None = None) -> None:
+    """Write local table files for the results of a Formula workbook.
+
+    Set DEV in admin/databases.py to the Database where you want to write the results.
+    Run this in the Project folder or admin/. The database= argument names the Database
+    the workbook samples. For example, if job_hours.xlsx samples ops.job_events, run
+
+    convert_workbook("job_hours.xlsx", database="ops")
+
+    A calculation that nothing else in the workbook reads is a final. In this example,
+    PivotTable1 is a final. With DEV set to mart_dev, you get tables/mart_dev/teams_pivot.py
+    and teams_pivot.hql, with the original query and drawing beside them. Running the
+    exported Hive writes the rows to the warehouse. The workbook stays as you saved it.
+    The Workbook check compares the workbook's own Hive and saved cells on this computer.
+
+    An existing source in tables/ stays as it is. For a missing source, pass query=query
+    to read its columns with DESCRIBE, or leave out query to use the workbook's cells
+    and check the types yourself.
+
+    To accept a proposed name, source or Pivot filter, replace None with "keep" on its
+    Decision line in the .py file. Editing that line only records your acceptance.
+    To change a proposal, run convert_workbook again. For example, pass
+    rename={"PivotTable1": "hours_by_job"} to name the result hours_by_job, or
+    sources={"ops.job_events": "raw.runs"} to read raw.runs instead of ops.job_events.
+
+    A PivotTable keeps its saved selection. To show every team in a team column, pass
+    filters={"PivotTable1": {"team": "fold"}}. Use "batch" to write one team's Partition
+    per run. Give the team on the Script tag Decision line in the table's .py file,
+    for example TEAM = "finance". Use "tables" to make a table per team from the
+    values saved in the workbook.
+
+    A value filter such as Top 10 takes only "keep" or "fold" (include every item).
+    When a formula reads the pivot, a slicer on it takes "keep" or "tables". See each
+    Decision line for the final's name, the field and the choices for that filter.
+
+    If a file exists, copy the printed OVERWRITE dictionary, change "overwrite" to "keep"
+    for files to leave alone and run again with overwrite=OVERWRITE. To apply a new
+    filter, overwrite both the table's .py and .hql. If you keep the .py, the new .hql
+    uses the logic in that file. Replaced files go to admin/removed/.
+    """
+    path = Path(file)
+    call = f"convert_workbook({python_literal(path.name)}, ...)"
+    root = project_folder(call)
+    dev = project.dev_database(root, call)
+    _check_workbook_file(call, path)
+    if not isinstance(database, str) or not database.isidentifier() or not database.isascii():
+        refuse(what=f"{database!r} isn't a Database name.",
+               why="The workbook needs one Database for its source tables.",
+               fix='Give a name such as database="ops".', error=ValueError)
+    database = database.lower()
+    book = workbook_conversion.read_workbook_or_refuse(call, path)
+    converted = workbook_conversion.workbook_finals(call, path, database, {}, book,
+                                                     for_batch=False)
+    try:
+        plan = _workbook_plan(converted, dev, database, rename or {}, sources or {},
+                              filters or {})
+        # Even a batch INSERT already has its final Dev name.
+        table_names = {table: split_table_name(table)[1] for table in plan.decisions}
+        names, ordered = project.conversion_plan(call, plan.statements, dev, table_names,
+                                                 for_batch=False)
+        checked = workbook_check.check_workbook(book, path.name, plan.checks, database)
+        save_conversion(root, ordered, names, database, query, overwrite, call,
+                        samples=plan.samples, workbook_decisions=plan.decisions)
+    except converting.ConversionRefused as why:
+        refuse(what=f"{call} couldn't convert the workbook's Hive.",
+               why=f"{why}.",
+               fix="Check the calculation in a copy of the workbook and convert the copy.",
+               error=ValueError)
+    notes = list(dict.fromkeys(plan.notes))
+    print("\n".join([*notes, *workbook_check.report_lines(checked, for_batch=False)]))
+
+
+def _check_workbook_file(call: str, path: Path) -> None:
+    """Check the file given before reading the workbook in place."""
+    if path.suffix.lower() == workbook_conversion.OLD_WORKBOOK:
+        workbook_conversion.refuse_an_old_workbook(call, path.name)
+    if not workbook_conversion.is_workbook(path.name):
+        refuse(what=f"{call} needs a Formula workbook.",
+               why="The workbook reader opens .xlsx and .xlsm files.",
+               fix="Save the workbook as an .xlsx file and give its name.", error=ValueError)
+    if not path.is_file():
+        refuse(what=f"{call} couldn't find {path}.",
+               why="A relative path starts in the folder you're working in.",
+               fix='Check the path or save the file beside the notebook and give its name.',
+               error=FileNotFoundError)
+
+
+def _check_workbook_keys(argument: str, answers: Mapping[str, object],
+                         known: list[str]) -> None:
+    """An answer needs to name something this workbook actually holds."""
+    if not isinstance(answers, dict):
+        refuse(what=f"convert_workbook needs a dictionary for {argument}.",
+               why="Each answer goes with the name it applies to.",
+               fix=f"Leave out {argument} to see the proposed choices first.", error=ValueError)
+    unknown = [python_literal(key) for key in answers if key not in known]
+    if unknown:
+        names = in_words([python_literal(name) for name in known]) or "none"
+        refuse(what=f"convert_workbook couldn't find {in_words(unknown)} for {argument}.",
+               why=f"The names available here are {names}.",
+               fix="Check each name against the workbook, including capital letters.",
+               error=ValueError)
+
+
+@dataclass
+class _WorkbookPlan:
+    """What the reader gives the common file writer, plus the original finals to check."""
+
+    statements: list[converting.BatchStatement] = field(default_factory=list)
+    samples: dict[str, dict[str, str]] = field(default_factory=dict)
+    decisions: dict[str, str] = field(default_factory=dict)
+    checks: list[workbook_check.FinalHive] = field(default_factory=list)
+    notes: list[str] = field(default_factory=list)
+
+    def add_final(self, final: WorkbookFinal, name: str, database: str, renamed: bool,
+                  sources: dict[str, str], filters: dict[str, str]) -> None:
+        """Each Pivot filter can change the query or give a query per value."""
+        keyed = pivot_filters.pivot_filter_keys(final.filters)
+        _check_filter_answers(final, keyed, filters)
+        slices = pivot_filters.table_slices(name, keyed, filters)
+        for table, values_by_filter in slices.items():
+            table_path(table)
+            if table in self.decisions:
+                refuse(what=f"Two workbook results would both be saved as {table}.",
+                       why="Each needs its own file.",
+                       fix=f"Give {final.final} a different name with rename=.",
+                       error=ValueError)
+            answers = []
+            for key, written in keyed.items():
+                answer = PivotFilterAnswer(filters.get(key, "keep"))
+                answers.append((written, answer, values_by_filter.get(key)))
+            self.statements += _workbook_query(final, table, answers, database, sources)
+            self.decisions[table] = _workbook_decisions(final, table, renamed, sources,
+                                                        keyed, filters, values_by_filter)
+            self.notes += workbook_conversion.notes_retargeted_to(final, table)
+        first, *beside = slices
+        changed = pivot_filters.answered_since_converted(keyed, filters, slices[first])
+        self.checks.append(workbook_check.FinalHive(final.final, first, final.hive,
+                                                    as_converted=changed, beside=tuple(beside)))
+
+
+def _workbook_plan(workbook: workbook_conversion.ConvertedWorkbook, dev: str, database: str,
+                   rename: dict[str, str], sources: dict[str, str],
+                   filters: dict[str, dict[str, str]]) -> _WorkbookPlan:
+    """Collect every final before checking any existing files, even for a single workbook."""
+    plan = _WorkbookPlan(notes=list(workbook.notes))
+    finals = [final for final in workbook.finals if not final.to_fill_in]
+    names = [final.final for final in finals]
+    _check_workbook_keys("rename=", rename, names)
+    _check_workbook_keys("filters=", filters, names)
+    for final_name, short in rename.items():
+        if not isinstance(short, str) or short.lower() != short:
+            refuse(what=f"convert_workbook can't name {final_name} {short!r}.",
+                   why="A table name is text in lowercase, as Hive reads it.",
+                   fix='Give a name such as "job_costs".', error=ValueError)
+        table_path(f"{dev}.{short}")
+    samples = {}
+    for final in finals:
+        for source in final.sources:
+            samples[source.table] = source.columns
+    _check_workbook_keys("sources=", sources, list(samples))
+    for proposed, columns in samples.items():
+        actual = sources.get(proposed, proposed)
+        table_path(actual)
+        plan.samples[actual.lower()] = columns
+    for final in workbook.finals:
+        if final.to_fill_in:
+            plan.notes.append(f"{final.final} of {workbook.file} needs names for "
+                              f"{in_words(final.to_fill_in)}. Fill them in and convert again.")
+            continue
+        given = workbook_conversion.named_final(final.final, rename)
+        short = final.table if given is None else given
+        name = f"{dev}.{short}"
+        plan.add_final(final, name, database, given is not None, sources,
+                       filters.get(final.final, {}))
+    if not plan.statements:
+        refuse(what=f"{workbook.file} has no final ready to save.",
+               why=" ".join(plan.notes),
+               fix="Name each Table and column as the database names it.", error=ValueError)
+    check_conversion_statements(plan.statements)
+    return plan
+
+
+def _workbook_query(final: WorkbookFinal, table: str,
+                    answers: list[tuple[ConvertedPivotFilter, PivotFilterAnswer, object]],
+                    database: str, sources: dict[str, str]) -> list[converting.BatchStatement]:
+    """A batch needs the INSERT now so its filter and Partition take the same Script tag."""
+    script = f"{final.final} of {final.workbook}"
+    hive = final.hive
+    if sources:
+        # Point only qualified reads at the user's sources, leaving local WITH names alone.
+        [query] = converting.batch_statements([(script, hive)], database, table)
+        hive = converting.with_dev_names(query, sources, "")
+    batches = [written for written, answer, _ in answers if answer == PivotFilterAnswer.BATCH]
+    if batches:
+        [query] = converting.batch_statements([(script, hive)], database, table)
+        hive = converting.insert_hive(query, {table: table}, database, overwrite=True)
+    hive = pivot_filters.hive_answered(hive, answers, pretty=True)
+    statements = converting.batch_statements([(script, hive)], database, table)
+    if batches:
+        [write] = statements
+        partitions = converting.insert_partitions(write)
+        if len(set(partitions)) != len(batches):
+            refuse(what=f"{final.final} can't write a separate Partition for each batch.",
+                   why="One run could replace rows from another run.",
+                   fix='Use "keep" for the saved selection or "tables" for a table per value.',
+                   error=ValueError)
+    return statements
+
+
+def _check_filter_answers(final: WorkbookFinal, keyed: dict[str, ConvertedPivotFilter],
+                          answers: dict[str, str]) -> None:
+    """Refuse a filter answer the workbook's own Hive can't take before writing any files."""
+    _check_workbook_keys(f"the filters of {final.final}", answers, list(keyed))
+    for key, answer in answers.items():
+        if answer not in list(PivotFilterAnswer):
+            choices = _filter_choices(final, keyed[key])
+            refuse(what=f"{answer!r} isn't a Pivot filter choice for {key} in {final.final}.",
+                   why="The choice says which rows to keep and how to group them.",
+                   fix=f"Choose {_choices_in_words(choices)}.", error=ValueError)
+        answer_kind = PivotFilterAnswer(answer)
+        problem = pivot_filters.answer_problem(final.hive, keyed[key], answer_kind,
+                                               for_batch=False)
+        if problem:
+            choices = _filter_choices(final, keyed[key])
+            refuse(what=f"{final.final} can't use {answer!r} for {key}.",
+                   why=f"{problem}.",
+                   fix=f"In filters=, choose {_choices_in_words(choices)}.", error=ValueError)
+
+
+def _filter_choices(final: WorkbookFinal, written: ConvertedPivotFilter) -> list[str]:
+    """The answers this filter can take in its own step of the workbook's query."""
+    return [answer.value for answer in PivotFilterAnswer
+            if pivot_filters.answer_problem(final.hive, written, answer) is None]
+
+
+def _choices_in_words(choices: list[str]) -> str:
+    return in_words([escaped_literal(choice) for choice in choices], last="or")
+
+
+def _workbook_decisions(final: WorkbookFinal, name: str, renamed: bool, sources: dict[str, str],
+                        keyed: dict[str, ConvertedPivotFilter], filters: dict[str, str],
+                        values_by_filter: dict[str, object]) -> str:
+    """Each proposal is in use until the user confirms it or converts with another choice."""
+    lines = []
+    key = escaped_literal(final.final)
+    if final.proposed and not renamed:
+        lines.append(_proposal_line("NAME", f"{name} is proposed because {final.proposed}. "
+                                    f'To change it, convert again with rename={{{key}: '
+                                    '"my_report"}.'))
+    for number, source in enumerate(final.sources, start=1):
+        decision = f"SOURCE_{number}"
+        if source.table in sources:
+            lines.append(f"{decision} = {escaped_literal(sources[source.table])}  "
+                         f"# {escaped_literal(source.where)}")
+        else:
+            table = escaped_literal(source.table)
+            lines.append(_proposal_line(decision, f"{source.where} stands for {source.table}. "
+                                        f'To change it, convert again with sources={{{table}: '
+                                        '"ops.my_table"}.'))
+    for number, (field_name, written) in enumerate(keyed.items(), start=1):
+        decision = f"PIVOT_FILTER_{number}"
+        if field_name in filters:
+            lines.append(f"{decision} = {escaped_literal(filters[field_name])}  "
+                         f"# {escaped_literal(field_name)}. To change the rows, convert again "
+                         "with filters= and overwrite both .py and .hql.")
+        else:
+            field_key = escaped_literal(field_name)
+            note = pivot_filters.pivot_filter_in_words(written)
+            choices = _filter_choices(final, written)
+            change = "Editing this line leaves the rows unchanged."
+            if len(choices) > 1:
+                example = f'filters={{{key}: {{{field_key}: "{choices[1]}"}}}}'
+                change += (f" In filters=, choose {_choices_in_words(choices)}. For example, "
+                           f"convert again with {example} and overwrite both .py and .hql.")
+            lines.append(_proposal_line(decision, f"With this Pivot filter, {note}. {change}"))
+    layers = pivot_filters.layers_in_words(keyed)
+    if layers:
+        lines.append("# With the \"tables\" choice, " + " ".join(layers.splitlines()))
+    for key, value in values_by_filter.items():
+        shown = pivot_filters.value_shown(value)
+        lines.append(f"# This table holds {escaped_literal(key)} = {escaped_literal(shown)}")
+    return "".join(f"\n{line}" for line in lines)
+
+
+def _proposal_line(decision: str, note: str) -> str:
+    """Even a field or value containing a line break stays in its comment."""
+    return (f"{decision} = None  {project_9.OPEN_DECISION} "
+            f'Replace None with "keep" to accept this proposal. {" ".join(note.splitlines())}')

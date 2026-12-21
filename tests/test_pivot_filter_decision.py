@@ -554,6 +554,21 @@ def test_each_layer_counts_its_tables_and_the_layers_together() -> None:
         "mart_dev.t_east", "mart_dev.t_west", "mart_dev.t_north"]
 
 
+def test_two_layers_keep_both_slices_when_their_names_coincide() -> None:
+    keyed = pivot_filter_keys([
+        ConvertedPivotFilter("t", SLICER, "Region", ("North",), ("North", "North East")),
+        ConvertedPivotFilter("t", SLICER, "Team", ("Ops",), ("East Ops", "Ops")),
+    ])
+    slices = table_slices("mart_dev.t", keyed, {"Region": "tables", "Team": "tables"})
+
+    assert slices == {
+        "mart_dev.t_north_east_ops": {"Region": "North", "Team": "East Ops"},
+        "mart_dev.t_north_ops": {"Region": "North", "Team": "Ops"},
+        "mart_dev.t_north_east_east_ops": {"Region": "North East", "Team": "East Ops"},
+        "mart_dev.t_north_east_ops_2": {"Region": "North East", "Team": "Ops"},
+    }
+
+
 def test_a_workbook_with_two_layers_counts_each_and_both(started: Path,
                                                         books: dict[str, bytes]) -> None:
     converted(started, books, "timeline")

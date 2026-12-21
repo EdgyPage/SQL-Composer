@@ -265,6 +265,12 @@ def converted_workbook(call: str, path: Path, database: str,
     isn't a workbook the reader reads, such as one whose pieces read each other in a loop, and
     for a workbook with no final."""
     workbook = read_workbook_or_refuse(call, path)
+    return workbook_finals(call, path, database, names_kept, workbook, for_batch=True)
+
+
+def workbook_finals(call: str, path: Path, database: str, names_kept: dict[str, str],
+                    workbook: Workbook, *, for_batch: bool) -> ConvertedWorkbook:
+    """The Hive, sources, Pivot filters and notes for each final of a workbook already read."""
     hive = workbook_hive(workbook, database=database)
     if not hive.finals:
         _refuse_nothing_to_convert(call, path.name, hive)
@@ -276,9 +282,10 @@ def converted_workbook(call: str, path: Path, database: str,
     for final, text in hive_texts(hive).items():
         name = names[final]
         notes = []
-        if name.proposed:
+        if for_batch and name.proposed:
             notes.append(proposed_name_note(name))
-        notes += [checklist_note_text(note) for note in owned[final] if note.rule != "PN2"]
+        notes += [checklist_note_text(note, for_batch=for_batch)
+                  for note in owned[final] if note.rule != "PN2"]
         read = _pieces_a_final_reads(final, workbook)
         to_fill_in = [note.where for note in owned[final] if note.kind == TO_FILL_IN]
         read_names = {piece.name.lower() for piece in read}
@@ -286,8 +293,8 @@ def converted_workbook(call: str, path: Path, database: str,
             final, name.table, text, name.proposed, notes, to_fill_in,
             [each for each in filters if each.final.lower() in read_names], path.name,
             sources_of(text, read, workbook, database, path.name), pivots.get(final, "")))
-    return ConvertedWorkbook(path.name, finals,
-                             [checklist_note_text(note) for note in of_no_final])
+    other_notes = [checklist_note_text(note, for_batch=for_batch) for note in of_no_final]
+    return ConvertedWorkbook(path.name, finals, other_notes)
 
 
 def read_workbook_or_refuse(call: str, path: Path) -> Workbook:
@@ -353,15 +360,24 @@ def _final_name(final: str, workbook: Workbook, pivots: dict[str, str], read: se
                 names_kept: dict[str, str]) -> FinalName:
     """One final's table's name: the one the batch kept for it; else, for a Total Row, its
     Table's table's name and `total_row`; else its own, or the one proposed for it."""
-    if final in names_kept:
-        return FinalName(names_kept[final])
+    given = named_final(final, names_kept)
+    if given is not None:
+        return FinalName(given)
     base, _, level = final.partition(" (")
     name = _own_name(base, workbook, pivots, read)
-    if base in names_kept:
-        name = FinalName(names_kept[base])
     if level:
         return FinalName(f"{name.table}_{snake_case(level)}")
     return name
+
+
+def named_final(final: str, names: dict[str, str]) -> str | None:
+    """A name the user gave a final, including a Total Row named along with its Table."""
+    if final in names:
+        return names[final]
+    base, _, level = final.partition(" (")
+    if level and base in names:
+        return f"{names[base]}_{snake_case(level)}"
+    return None
 
 
 def _own_name(final: str, workbook: Workbook, pivots: dict[str, str],
@@ -506,10 +522,14 @@ def _guessed_columns(columns: list[Column]) -> dict[str, str]:
 # --- What the map says, table by table -----------------------------------------------------
 
 
-def checklist_note_text(note: Note) -> str:
+def checklist_note_text(note: Note, *, for_batch: bool = True) -> str:
     """One line of the workbook's map in plain words, as a checklist or batch.md lists it: what
     it is, the rule and the Copilot file that explains it, and what to do about it."""
     next_step = NEXT_STEPS[note.kind]
+    if not for_batch and note.kind == REFUSED:
+        next_step = "check the table's .py file and add any missing calculation you need"
+    if not for_batch and note.kind == MARK:
+        next_step = "check the values in the table's .py file"
     if note.rule == TOTAL_LEFT_OUT:
         next_step = TOTAL_NEXT_STEP
     return (f"From the workbook, {NOTE_WORDS[note.kind]} (rule {note.rule}, in Copilot file "

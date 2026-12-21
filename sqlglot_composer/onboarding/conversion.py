@@ -11,12 +11,13 @@ import pandas as pd
 
 from .. import converting, decisions, project, project_9, tables_9, workflows
 from ..converting import BatchStatement
+from ..core.describe import Description
 from ..core.refusals import GuardRefused, LoadRefused, refuse
 from ..core.shared import escaped_literal, in_words, python_literal, split_table_name
 from ..lineage import export_table_drawing, record_lineage_state
 from ..project_files import put_back_if_refused
 from ..running import to_hive
-from .adding import source_from_warehouse
+from .adding import source_from_warehouse, source_text
 from .files import (
     archive_replaced, files_to_write, project_file, project_folder, table_path, write_file,
 )
@@ -75,10 +76,10 @@ def convert(name: str, hive: str | None = None, *, file: str | None = None,
     try:
         statements = converting.batch_statements(scripts, database, f"{database}.{name}")
         project.fold_staging_tables(call, statements, staging or {}, database, for_batch=False)
-        _check_conversion_statements(statements)
+        check_conversion_statements(statements)
         names, ordered = project.conversion_plan(call, statements, dev, rename or {},
                                                  for_batch=False)
-        _save_conversion(root, ordered, names, database, query, overwrite, call)
+        save_conversion(root, ordered, names, database, query, overwrite, call)
     except converting.ConversionRefused as why:
         refuse(what=f"{call} couldn't read the Hive as a table's query or write.",
                why=f"{why}.",
@@ -101,7 +102,7 @@ def _conversion_scripts(call: str, hive: str | None, file: str | None,
     return project.scripts_given(call, files, for_batch=False)
 
 
-def _check_conversion_statements(statements: list[BatchStatement]) -> None:
+def check_conversion_statements(statements: list[BatchStatement]) -> None:
     """Report an unreadable statement before writing anything."""
     for each in statements:
         if each.kind == converting.OTHER:
@@ -147,10 +148,13 @@ def _table_paths(name: str) -> list[str]:
             for end in (".py", ".hql", ".original.hql", ".drawing.json")]
 
 
-def _save_conversion(root: Path, ordered: list[BatchStatement], names: dict[str, str],
-                     database: str, query: Callable[[str], pd.DataFrame] | None,
-                     overwrite: dict[str, str] | None, call: str) -> None:
+def save_conversion(root: Path, ordered: list[BatchStatement], names: dict[str, str],
+                    database: str, query: Callable[[str], pd.DataFrame] | None,
+                    overwrite: dict[str, str] | None, call: str, *,
+                    samples: dict[str, dict[str, str]] | None = None,
+                    workbook_decisions: dict[str, str] | None = None) -> None:
     """Check all paths together. A failure on the last table puts back even the first."""
+    workbook_decisions = workbook_decisions or {}
     sources = converting.tables_read_as_they_were(ordered, names)
     paths = []
     for original, name in names.items():
@@ -174,9 +178,12 @@ def _save_conversion(root: Path, ordered: list[BatchStatement], names: dict[str,
                 imported = [table_path(name) for name in [*sources, *names.values()]]
                 tables_9.forget_written_modules(root / path for path in imported)
                 lines += archive_replaced(root, choices)
-                types = _add_conversion_sources(opened, sources, query, call, lines)
+                types = _add_conversion_sources(opened, sources, query, call, lines,
+                                                samples or {})
                 for original in converting.tables_in_order(ordered):
-                    table = _ConversionTable(original, ordered, names, database)
+                    workbook_decision_lines = workbook_decisions.get(names[original])
+                    table = _ConversionTable(original, ordered, names, database,
+                                             workbook_decision_lines)
                     lines += table.save(opened, choices, types, query)
                 lines += record_lineage_state(root, call)
         except BaseException:
@@ -208,14 +215,19 @@ def _conversion_decisions(root: Path, names: list[str]) -> list[str]:
 
 def _add_conversion_sources(opened: project_9.Project, sources: list[str],
                             query: Callable[[str], pd.DataFrame] | None,
-                            call: str, lines: list[str]) -> dict[str, dict[str, str]]:
+                            call: str, lines: list[str],
+                            samples: dict[str, dict[str, str]]) -> dict[str, dict[str, str]]:
     """Use existing sources as they are, adding only those absent from the Project."""
     types = {}
     for name in sources:
         relative = table_path(name)
         path = opened.root / relative
         if not path.is_file():
-            text, notes = source_from_warehouse(name, path, query, call)
+            if query is None and name in samples:
+                text = source_text(Description(name, samples[name]))
+                notes = [f"Check the types in {relative}. The workbook's cells suggested them."]
+            else:
+                text, notes = source_from_warehouse(name, path, query, call)
             written = write_file(opened.root, relative, text)
             lines += [written, *notes]
             project_9.log_action(opened.root, "convert", name, written)
@@ -253,6 +265,7 @@ class _ConversionTable:
     ordered: list[BatchStatement]
     names: dict[str, str]
     database: str
+    workbook_decision_lines: str | None
 
     @property
     def name(self) -> str:
@@ -319,6 +332,10 @@ class _ConversionTable:
         kind, reason = converting.proposed_table_kind(order, self.original, self.database)
         write, why = converting.proposed_write_of(order, first, self.database)
         decisions_text = _kind_and_write(kind, reason, write, why)
+        origin = self.original
+        if self.workbook_decision_lines is not None:
+            origin = first.script
+            decisions_text += self.workbook_decision_lines
         definition = self.definition(root, columns, partitions, ()) + decisions_text
         short = split_table_name(self.name)[1]
         whole = hive if converted.kept_whole else None
@@ -327,7 +344,7 @@ class _ConversionTable:
             converted.logic(table_file=True), self.name, short, converted.write,
             converted.static_partition, whole, write == decisions.TableWrite.NEW_ROWS,
             version, definition=definition)
-        description = escaped_literal(f"{self.name}, converted from {self.original}.")
+        description = escaped_literal(f"{self.name}, converted from {origin}.")
         text = description + "\n\n" + logic
         write_file(root, relative, text)
         return self.finish_export(opened, text, definition, decisions_text, first, types, query)
