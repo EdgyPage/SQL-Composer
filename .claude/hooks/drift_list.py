@@ -30,8 +30,8 @@ RECORD_RUN = (
 
 WATCHED_FOLDERS = ("sqlglot_composer/", "worked_examples/", "example_projects/", "copilot/",
                    "docs/")
-WATCHED_FILES = frozenset({"CHANGES.md", "CONTEXT.md", "CLAUDE.md", "requirements-dev.txt",
-                           "requirements.txt"})
+WATCHED_FILES = frozenset({"AGENTS.md", "CHANGES.md", "CONTEXT.md", "CLAUDE.md",
+                           "requirements-dev.txt", "requirements.txt"})
 
 # git, its own options (such as -C <folder>, -c <name>=<value> or --git-dir <folder>, quoted
 # or not), then a subcommand that makes a commit. `git log --grep=revert` names no such
