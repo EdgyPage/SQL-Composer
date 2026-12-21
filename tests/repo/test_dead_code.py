@@ -85,6 +85,9 @@ PRIVATE_SEAMS = {
     ("admin", "_purge_check_first"): "remove() checks before its DROP as admin does",
     ("project", "_column_constants"): "change() rewrites a column's constants in the table's "
     "file as project does",
+    # toolbox-9-build ticket 34: the engine stays unchanged.
+    ("tables", "_same_type"): "a column change compares types as check_table_reference "
+    "does, ignoring case and all whitespace, including inside nested types",
 }
 
 # Keywords of a public function nothing passes: empty since ticket 16 added

@@ -1,0 +1,880 @@
+"""One Project action to change a column from a table through its readers.
+
+Plan from the writes, not the imports. Only run() can install a plan. Keep the outstanding
+steps beside the Run log so that another session can finish the same request.
+"""
+from __future__ import annotations
+
+import ast
+import datetime
+import difflib
+import hashlib
+import json
+import keyword
+import tempfile
+from collections.abc import Callable
+from dataclasses import asdict, dataclass, field
+from pathlib import Path
+from typing import NoReturn
+
+import pandas as pd
+
+from . import lineage, project, project_9, scheduled_runs, tables_9
+from .core import conditions, describe, kinds
+from .core.clauses import Statement
+from .core.refusals import refuse
+from .core.run_values import as_day, stand_ins
+from .core.shared import escaped_literal, in_words, items_of, possessive, python_literal
+from .core.tables import TABLE_NAME, Table, _same_type
+from .core.trees import SIMPLE_NAME, is_hive_type
+from .lineage import graph, project_lineage
+from .running import to_hive
+from .schedule import backfill
+
+_ACTION = "change_column"
+_PENDING = Path("admin/change_column/pending.json")
+
+
+def _stop_change(what: str, why: str, fix: str) -> NoReturn:
+    refuse(what=f"project.change_column: {what}", why=why, fix=fix, error=ValueError)
+
+
+@dataclass
+class Request:
+    column: str
+    column_type: str | None
+    first: str
+    finals: list[str]
+    leave_out: list[str]
+
+    def cell(self) -> str:
+        column = python_literal(self.column)
+        how = "remove=True" if self.column_type is None else python_literal(self.column_type)
+        to = escaped_literal(self.finals[0] if len(self.finals) == 1 else self.finals)
+        skip = f", leave_out={escaped_literal(self.leave_out)}" if self.leave_out else ""
+        return (f"change = project.change_column({column}, {how}, "
+                f"from_table={python_literal(self.first)}, to={to}{skip})")
+
+
+@dataclass
+class TableChange:
+    name: str
+    kind: str
+    column_inputs: list[str]
+    read_tables: list[str]
+    before: dict[str, str | None]
+    partitions: list[str]
+    decision: str
+    original_digest: str
+    proposed_text: str
+    edited_digest: str = ""
+    alter: str = "waiting"
+    written: list[str] = field(default_factory=list)
+
+    @property
+    def file(self) -> str:
+        return project_9.table_file_path(self.name)
+
+    @property
+    def proposed_digest(self) -> str:
+        return hashlib.sha256(self.proposed_text.encode()).hexdigest()
+
+    def columns(self, request: Request) -> dict[str, str | None]:
+        columns = {key: value for key, value in self.before.items()
+                   if key not in self.partitions and key != request.column}
+        if request.column_type is not None:
+            columns[request.column] = request.column_type
+        for name in self.partitions:
+            columns[name] = self.before[name]
+        return columns
+
+
+@dataclass
+class Progress:
+    request: Request
+    changes: list[TableChange]
+    days: list[str]
+    input_digests: dict[str, str]
+    ready: bool = False
+
+    def save(self, root: Path) -> None:
+        _replace_text(root / _PENDING, json.dumps(asdict(self), indent=2))
+
+    def refresh_tables(self, root: Path) -> None:
+        """Import the next day's tables afresh, including values built at import time."""
+        expected = _snapshot(root, self)
+        tables_9.forget_written_modules(root / project_9.table_file_path(name)
+                                        for name in expected)
+
+    def load_table(self, root: Path, change: TableChange) -> Table:
+        """Read the proposed columns from disk and check them before any send."""
+        table = project_9.Project(root).table(change.name)
+        expected = change.columns(self.request)
+        if (table._name != change.name or table._partitioned_by != change.partitions
+                or list(table._columns.items()) != list(expected.items())):
+            _stop_change(f"Check the Table reference in {change.file}.",
+                         "The columns differ from the preview.",
+                         "Keep the proposed columns in the same order.")
+        if change.kind != "source" and (
+                not isinstance(table, tables_9.SavedTable)
+                or table._logic._file_names.get("KIND") != change.kind
+                or table._logic.file_path() != root / change.file):
+            _stop_change(f"Check {change.file}.", "The Saved table or its KIND changed.",
+                         "Keep its name and KIND as in the preview.")
+        return table
+
+    def remaining_days(self) -> list[str]:
+        missing: set[str] = set()
+        for change in self.changes:
+            if change.kind == "history":
+                missing.update(set(self.days) - set(change.written))
+        return sorted(missing)
+
+    def waiting(self, root: Path) -> str:
+        for change in self.changes:
+            if not change.edited_digest:
+                return (f"repeat the two cells below so the Project can finish editing "
+                        f"{change.file}")
+            if (change.decision and not self.ready
+                    and not _answered(root / change.file, change.decision)):
+                return (f"open {change.file} and edit the SELECT in preview() and write(). "
+                        f"Set {change.decision} = True to confirm both reflect your choice, "
+                        "then repeat the two cells below")
+        for change in self.changes:
+            if change.alter == "checking":
+                return (f"repeat the two cells below. The Project reads DESCRIBE to check "
+                        f"whether {change.name} still needs the ALTER")
+            if change.kind != "source" and change.alter != "done":
+                return (f"repeat the two cells below. The Project checks the logic "
+                        f"and handles the ALTER for {change.name}")
+        return f"repeat the two cells below so the Project can {self.next_write()}"
+
+    def next_write(self) -> str:
+        for day in self.remaining_days():
+            for change in self.changes:
+                if change.kind == "history" and day not in change.written:
+                    return f"write {change.name} for {day}"
+        for change in self.changes:
+            if change.kind == "rebuilt" and not change.written:
+                return f"write {change.name} once"
+        return "finish recording the change"
+
+    def instructions(self, root: Path) -> list[str]:
+        days = self.remaining_days() or self.days
+        return [f"Column {self.request.column} still waits. Next, {self.waiting(root)}.",
+                self.request.cell(),
+                f"change.run(query, execute, days={escaped_literal(days)})"]
+
+
+def _replace_text(path: Path, text: str) -> None:
+    """Leave the old file intact if writing the replacement fails."""
+    with tempfile.NamedTemporaryFile(dir=path.parent, delete=False) as temporary:
+        temporary.write(text.encode("utf-8"))
+    Path(temporary.name).replace(path)
+
+
+def _file_digest(path: Path) -> str:
+    return hashlib.sha256(path.read_bytes()).hexdigest()
+
+
+def _read_progress(root: Path) -> Progress | None:
+    path = root / _PENDING
+    if not path.exists():
+        return None
+    values = json.loads(path.read_text(encoding="utf-8"))
+    request = Request(**values.pop("request"))
+    changes = [TableChange(**entry) for entry in values.pop("changes")]
+    return Progress(request, changes, **values)
+
+
+def pending_lines(root: Path) -> list[str]:
+    try:
+        pending = _read_progress(root)
+        return pending.instructions(root) if pending else []
+    except (OSError, ValueError, TypeError, KeyError, AttributeError) as error:
+        return [f"Check {_PENDING.as_posix()} before resuming the column change. "
+                f"{project.one_line_message(error)}"]
+
+
+def _answered(path: Path, decision: str) -> bool:
+    try:
+        tree = ast.parse(path.read_bytes())
+    except (SyntaxError, OSError):
+        return False
+    value = project_9.decision_value(tree, decision)
+    return isinstance(value, ast.Constant) and value.value is True
+
+
+def _check_request(request: Request, remove: bool) -> None:
+    column = request.column
+    if not isinstance(column, str) or not SIMPLE_NAME.fullmatch(column):
+        _stop_change(f"{column!r} isn't a column name.",
+                     "Use letters, digits and underscores, starting with a letter.",
+                     'Give a name like "status".')
+    kind = request.column_type
+    if not isinstance(remove, bool) or (remove and kind is not None):
+        _stop_change(f"Check remove= and the type for {column}.",
+                     "Only a new column needs a type.",
+                     "Give remove=True alone to take a column out.")
+    if not remove and (not isinstance(kind, str) or not is_hive_type(kind)):
+        _stop_change(f"{column} needs its Hive type.", "Hive adds a column with its type.",
+                     'Give a type such as "string", or remove=True to take the column out.')
+    names = [request.first, *request.finals, *request.leave_out]
+    if not request.finals or not all(_table_name_ok(name) for name in names):
+        _stop_change("Check from_table=, to= and leave_out=.",
+                     "Each name identifies a table in its Database.",
+                     'Use names like "mart.job_days" and give at least one final table.')
+
+
+def _table_name_ok(name: object) -> bool:
+    return isinstance(name, str) and "." in name and TABLE_NAME.fullmatch(name) is not None
+
+
+class _TableReads:
+    """The Project tables and the inputs of each write that builds now."""
+
+    def __init__(self, root: Path) -> None:
+        with stand_ins():
+            files = project_lineage.table_files(root)
+            self.tables = {table._name: table for table in files.tables}
+            self.errors = files.not_imported
+            self.writes: dict[str, Statement] = {}
+            self.reads: dict[str, set[str]] = {}
+            for table in files.tables:
+                if not isinstance(table, tables_9.SavedTable):
+                    continue
+                try:
+                    writes = table._writes("project.change_column()")
+                    inputs = set()
+                    for write in writes:
+                        inputs.update(graph.tables_read(write))
+                    self.reads[table._name] = inputs - {table._name}
+                    self.writes[table._name] = backfill.checked_write(table, writes)
+                except Exception as error:  # Unrelated tables can still be changed.
+                    self.errors[table._name] = error
+
+    def downstream(self, first: str, leave_out: list[str]) -> set[str]:
+        found = {first}
+        more = True
+        while more:
+            more = False
+            for name, inputs in self.reads.items():
+                if name not in found and name not in leave_out and not inputs.isdisjoint(found):
+                    found.add(name)
+                    more = True
+        return found
+
+    def finals(self, source: str) -> list[str]:
+        readers = self.downstream(source, [])
+        for name in list(readers):
+            readers -= self.reads.get(name, set())
+        return sorted(readers) or [source]
+
+    def path(self, request: Request) -> list[str]:
+        first = request.first
+        for name in [first, *request.finals, *request.leave_out]:
+            if name in self.errors:
+                raise self.errors[name]
+            if name not in self.tables:
+                _stop_change(f"The Project has no table {name}.",
+                             "The change follows the writes in the Project.",
+                             "Check the Database and table name.")
+        all_paths = self._paths_to(request, [])
+        for name in request.leave_out:
+            if name not in all_paths or name == first or name in request.finals:
+                _stop_change(f"Cannot leave out {name}.",
+                             "Only a table between the first and last can be skipped.",
+                             "Check leave_out= and the final tables in to=.")
+        chosen = self._paths_to(request, request.leave_out)
+        for name in chosen:
+            if name in self.errors:
+                raise self.errors[name]
+        writes = [(write, name) for name, write in self.writes.items() if name in chosen]
+        # Prefer History among ready tables. A History table that reads a Rebuilt
+        # table still has to wait for it, which in_order enforces.
+        writes.sort(key=lambda pair: self.tables[pair[1]]._logic._file_names.get("KIND")
+                    == "rebuilt")
+        ordered = [name for _, name in graph.in_order(writes, "project.change_column()")]
+        if first not in ordered:
+            ordered.insert(0, first)
+        return ordered
+
+    def _paths_to(self, request: Request, skip: list[str]) -> set[str]:
+        possible = self.downstream(request.first, skip)
+        found: set[str] = set()
+        todo = list(request.finals)
+        while todo:
+            name = todo.pop()
+            if name not in possible:
+                _stop_change(f"No path from {request.first} to {name}.",
+                             "Each final table must read the column through its inputs.",
+                             "Check the writes, to= and leave_out=.")
+            if name in found:
+                continue
+            found.add(name)
+            if name != request.first:
+                todo.extend(self.reads[name] & possible)
+        return found
+
+
+def source_suggestions(root: Path, table: Table, answer: pd.DataFrame) -> list[str]:
+    """Offer the actual cells for new warehouse columns, reusing check()'s DESCRIBE."""
+    described = describe.description_from_printed(table._name, answer)
+    added = [name for name in described.columns
+             if name not in table._columns and name not in described.partitioned_by]
+    if not added:
+        return []
+    finals = _TableReads(root).finals(table._name)
+    lines = ["Optional. To use the two cells, leave the local file alone. "
+             "Skip the edit suggested above."]
+    if finals != [table._name]:
+        lines.append("Choose the final Saved tables in to=. The Project carries "
+                     "the column through to those tables.")
+    lines.append("Preview one new column below. The second cell adds its entry for you.")
+    for name in added:
+        lines.append(Request(name, described.columns[name], table._name, finals, []).cell())
+    return lines
+
+
+def _offset(data: bytes, node: ast.AST, *, end: bool = False) -> int:
+    """Offsets in the original UTF-8, including its own line endings."""
+    line = node.end_lineno if end else node.lineno
+    column = node.end_col_offset if end else node.col_offset
+    return sum(len(part) for part in data.splitlines(keepends=True)[:line - 1]) + column
+
+
+def _without_item(data: bytes, starts: list[ast.expr], ends: list[ast.expr],
+                  position: int) -> bytes:
+    """Remove just the item and its separating comma. Keep neighbouring comments."""
+    start = _offset(data, starts[position])
+    end = _offset(data, ends[position], end=True)
+    if position + 1 < len(starts):
+        comma = data.index(b",", end, _offset(data, starts[position + 1]))
+    else:
+        comma = data.index(b",", _offset(data, ends[position - 1], end=True), start)
+    if comma >= end:
+        return data[:start] + data[end:comma] + data[comma + 1:]
+    return data[:comma] + data[comma + 1:start] + data[end:]
+
+
+def _checked_reference_columns(t: Table, text: str, path: str) -> ast.Dict:
+    """A single, literal, top-level Table or SavedTable assigned to this file's name."""
+    call, columns = tables_9.table_columns_call(text, t, path)
+    assignments = [node for node in ast.parse(text).body
+                   if isinstance(node, (ast.Assign, ast.AnnAssign))]
+    matching = [node for node in assignments if getattr(node.value, "lineno", 0) == call.lineno]
+    if len(matching) == 1:
+        node = matching[0]
+        targets = node.targets if isinstance(node, ast.Assign) else [node.target]
+        names = [target.id for target in targets if isinstance(target, ast.Name)]
+        if (names == [t._alias] and ast.dump(node.value) == ast.dump(call)
+                and all(isinstance(key, ast.Constant) for key in columns.keys)
+                and [key.value for key in columns.keys] == list(t._columns)
+                and all(isinstance(value, ast.Constant) for value in columns.values)
+                and [value.value for value in columns.values] == list(t._columns.values())):
+            return columns
+    _stop_change(f"Cannot identify the columns of {t._name} in {path}.",
+                 "A change edits only the table's own columns= dictionary.",
+                 "Assign the table directly to its name and write out its columns and types.")
+
+
+def _reference_edit(t: Table, text: str, path: str, request: Request) -> str:
+    columns = _checked_reference_columns(t, text, path)
+    column = request.column
+    if request.column_type is not None:
+        if column.lower() in {name.lower() for name in t._columns}:
+            _stop_change(f"{t._name} already has {column}.", "Hive ignores letter case.",
+                         "Choose a new column name or start at a table without that column.")
+        return tables_9.file_with_columns_changed(text, t, {column: request.column_type},
+                                                  {}, path)
+    if column not in t._columns:
+        _stop_change(f"{t._name} has no {column}.", "The change removes it along the path.",
+                     "Check the column name and which tables to include.")
+    if column in t._partitioned_by:
+        _stop_change(f"{column} partitions {t._name}.",
+                     "REPLACE COLUMNS can only change data columns.",
+                     "Keep the Partition columns and choose a data column.")
+    uses = [t._key or [], t._bucketed_by, t._sorted_by, t._does_not_add_up, t._descriptions]
+    if any(column in use for use in uses) or len(columns.keys) == 1:
+        _stop_change(f"{t._name} needs {column} in {path}.",
+                     "The table must keep its other settings and at least one column.",
+                     "Check the Key, sorting, buckets and column descriptions first.")
+    position = list(t._columns).index(column)
+    return _without_item(text.encode(), columns.keys, columns.values, position).decode()
+
+
+def _simple_select_arguments(function: ast.FunctionDef) -> list[ast.expr] | None:
+    """Only the direct SELECT of the returned statement, never one nested in a query."""
+    body = function.body[1:] if ast.get_docstring(function) else function.body
+    if len(body) != 1 or not isinstance(body[0], ast.Return):
+        return None
+    statement = body[0].value
+    if not isinstance(statement, ast.Call) or not isinstance(statement.func, ast.Name):
+        return None
+    if statement.func.id != "statement":
+        return None
+    selects = [call for call in statement.args if _named_call(call, "SELECT")]
+    if len(selects) != 1 or not selects[0].args or selects[0].keywords:
+        return None
+    arguments = selects[0].args
+    if len(arguments) == 1 and isinstance(arguments[0], ast.List):
+        return arguments[0].elts
+    return arguments
+
+
+def _named_call(node: ast.expr, name: str) -> bool:
+    return (isinstance(node, ast.Call) and isinstance(node.func, ast.Name)
+            and node.func.id == name)
+
+
+def _pass_through(arguments: list[ast.expr], statement: Statement,
+                  inputs: list[str], table: tables_9.SavedTable) -> str | None:
+    """Every SELECT argument must come by name from the same identified input."""
+    if statement._group_by or statement._distinct or len(inputs) != 1:
+        return None
+    if len(arguments) != len(statement._outputs):
+        return None
+    variables = set()
+    for argument, (column, name) in zip(arguments, statement._outputs):
+        if not isinstance(argument, ast.Attribute) or not isinstance(argument.value, ast.Name):
+            return None
+        variable = argument.value.id
+        source = table._logic._file_names.get(variable)
+        if (column._table is None or source is not column._table or source._name != inputs[0]
+                or column._name != name or name != argument.attr):
+            return None
+        variables.add(variable)
+    if len(variables) == 1:
+        return variables.pop()
+    return None
+
+
+def _select_edit(data: bytes, function: ast.FunctionDef, statement: Statement,
+                 t: tables_9.SavedTable, change: TableChange, request: Request) -> bytes | None:
+    arguments = _simple_select_arguments(function)
+    if not arguments:
+        return None
+    variable = _pass_through(arguments, statement, change.column_inputs, t)
+    if not variable:
+        return None
+    column = request.column
+    names = [name for _, name in statement._outputs]
+    if request.column_type is None:
+        uses = [node for node in ast.walk(function)
+                if isinstance(node, ast.Attribute) and node.attr == column]
+        if len(uses) != 1 or column not in names or len(names) < 2:
+            return None
+        return _without_item(data, arguments, arguments, names.index(column))
+    return _with_new_output(data, arguments, names, variable, t, request)
+
+
+def _with_new_output(data: bytes, arguments: list[ast.expr], names: list[str],
+                     variable: str, t: tables_9.SavedTable, request: Request) -> bytes | None:
+    column = request.column
+    if keyword.iskeyword(column) or column.startswith("_"):
+        return None
+    source = t._logic._file_names[variable]
+    if t._name == request.first and column not in source._columns:
+        return None
+    if column in source._columns and not _same_type(source._columns[column] or "",
+                                                   request.column_type):
+        return None
+    value = f"{variable}.{column}".encode()
+    for arg, name in zip(arguments, names):
+        if name in t._partitioned_by:
+            at = _offset(data, arg)
+            return data[:at] + value + b", " + data[at:]
+    at = _offset(data, arguments[-1], end=True)
+    return data[:at] + b", " + value + data[at:]
+
+
+def _edit_logic(t: tables_9.SavedTable, write: Statement, text: str, change: TableChange,
+                request: Request) -> str:
+    functions = [node for node in ast.parse(text).body
+                 if isinstance(node, ast.FunctionDef) and node.name in ("preview", "write")]
+    if sorted(node.name for node in functions) == ["preview", "write"]:
+        preview = t._logic.preview()
+        if (kinds.kind(preview) == kinds.READ
+                and graph.tables_read(preview) - {change.name} == set(change.read_tables)):
+            data = text.encode()
+            for function in reversed(functions):
+                statement = preview if function.name == "preview" else write
+                data = _select_edit(data, function, statement, t, change, request)
+                if data is None:
+                    break
+            else:
+                return data.decode()
+    column = request.column
+    prefix = "REMOVE" if request.column_type is None else "ADD"
+    decision = f"{prefix}_{column.upper()}"
+    while decision in t._logic._file_names:
+        decision += "_HERE"
+    change.decision = decision
+    sources = in_words([f"{name}.{column}" for name in change.column_inputs])
+    if request.column_type is None:
+        action = f"remove {column} from both SELECTs"
+        if sources:
+            action += f" and check uses of {sources}"
+    else:
+        action = f"choose how to give {column}"
+        if sources:
+            action += f" from {sources}"
+    line = (f"{decision} = None  # Decision: In preview() and write(), {action}. "
+            "For totals, decide which rows go together in GROUP_BY. "
+            "Set True to confirm both SELECTs match your choice.")
+    call, _ = tables_9.table_columns_call(text, t, change.file)
+    lines = text.splitlines(keepends=True)
+    lines.insert(call.end_lineno, line + ("\r\n" if "\r\n" in text else "\n"))
+    return "".join(lines)
+
+
+def _safe_path(root: Path, name: str) -> Path:
+    if _table_name_ok(name):
+        path = root / project_9.table_file_path(name)
+        if path.resolve() == path and path.is_file():
+            return path
+    _stop_change(f"Check the file for {name}.",
+                 "Only a table's own file under tables/ can change.",
+                 "Check its name, Database folder and any links.")
+
+
+def _proposed_change(root: Path, tables: _TableReads, name: str, path: list[str],
+                     request: Request) -> TableChange:
+    t = tables.tables[name]
+    file = _safe_path(root, name)
+    text = file.read_bytes().decode()
+    read_tables = tables.reads.get(name, set())
+    inputs = read_tables
+    kind = "source"
+    if isinstance(t, tables_9.SavedTable):
+        kind = t._logic._file_names.get("KIND")
+        if kind not in ("history", "rebuilt") or t._logic.file_path() != file:
+            _stop_change(f"Check {possessive(name)} KIND and file.",
+                         "KIND tells the Project how often to write the table.",
+                         'Set KIND to "history" or "rebuilt" in its own file.')
+        if name != request.first:
+            inputs = inputs.intersection(path)
+    change = TableChange(name, kind, sorted(inputs), sorted(read_tables), t._columns,
+                         t._partitioned_by, "", _file_digest(file), "")
+    open_lines = project_9.open_decision_lines(file, change.file)
+    if open_lines:
+        _stop_change(open_lines[0], "The table has an open Decision.",
+                     "Answer it before changing a column.")
+    proposed = _reference_edit(t, text, change.file, request)
+    if isinstance(t, tables_9.SavedTable):
+        backfill.checked_settings(t)
+        proposed = _edit_logic(t, tables.writes[name], proposed, change, request)
+    _, columns = tables_9.table_columns_call(proposed, t, change.file)
+    if [key.value for key in columns.keys] != list(change.columns(request)):
+        _stop_change(f"Check the order of columns in {change.file}.",
+                     "Hive lists the data columns first and the Partition columns last.",
+                     "Move the Partition columns to the end of columns= in the order in "
+                     "partitioned_by=, then preview the change again.")
+    change.proposed_text = proposed
+    return change
+
+
+def _new_progress(root: Path, request: Request, tables: _TableReads) -> Progress:
+    path = tables.path(request)
+    changes = []
+    input_digests = {}
+    with stand_ins():
+        for name in path:
+            changes.append(_proposed_change(root, tables, name, path, request))
+            for source in tables.reads.get(name, set()) - set(path):
+                if source in tables.tables:
+                    input_digests[source] = _file_digest(_safe_path(root, source))
+    return Progress(request, changes, [], input_digests)
+
+
+def _show_change(root: Path, change: TableChange, request: Request, table: Table) -> None:
+    print(change.file)
+    if not change.edited_digest:
+        before = (root / change.file).read_bytes().decode().splitlines()
+        after = change.proposed_text.splitlines()
+        for line in difflib.unified_diff(before, after, n=0, lineterm=""):
+            if line.startswith(("+", "-")) and not line.startswith(("+++", "---")):
+                print(line)
+        if change.decision:
+            print("Wait for the second cell to pause before editing this file.")
+    if change.kind == "source":
+        print("The Project edits the local Table reference. "
+              "The source stays unchanged in the warehouse.")
+    elif change.alter != "done":
+        if change.alter == "checking":
+            print("In the second cell the Project checks the columns with DESCRIBE.")
+            print("The Project sends this ALTER only if the old columns remain.")
+        print(to_hive(tables_9.column_alter(table, request.column, request.column_type)))
+    if change.kind == "history":
+        print("History table. The Project runs write() with each missing day as today.")
+    elif change.kind == "rebuilt":
+        print("Rebuilt table. The Project replaces the whole table once, "
+              "after its inputs are ready.")
+
+
+def _check_unchanged(root: Path, expected: dict[str, str]) -> None:
+    for name, digest in expected.items():
+        if _file_digest(_safe_path(root, name)) != digest:
+            _stop_change(f"{possessive(name)} file changed.",
+                         "The edits and writes were built from another copy.",
+                         "Check the file and preview the change again.")
+
+
+def _snapshot(root: Path, progress: Progress) -> dict[str, str]:
+    expected = dict(progress.input_digests)
+    for change in progress.changes:
+        current = _file_digest(_safe_path(root, change.name))
+        if not change.edited_digest:
+            # A crash after the file replacement can precede its Lineage recording.
+            expected[change.name] = change.original_digest
+            if current == change.proposed_digest:
+                expected[change.name] = current
+        elif change.decision and not progress.ready:
+            expected[change.name] = current
+        else:
+            expected[change.name] = change.edited_digest
+    _check_unchanged(root, expected)
+    return expected
+
+
+def _install_edits(root: Path, progress: Progress) -> None:
+    for change in progress.changes:
+        if change.edited_digest:
+            continue
+        path = _safe_path(root, change.name)
+        digest = change.proposed_digest
+        if _file_digest(path) != digest:
+            _check_unchanged(root, {change.name: change.original_digest})
+            _replace_text(path, change.proposed_text)
+        tables_9.forget_written_modules([path])
+        project_9.log_action(root, _ACTION, change.name, f"edited {change.file}")
+        lineage.record_lineage_state(root, f"{_ACTION} {change.file}")
+        change.edited_digest = digest
+        change.proposed_text = ""
+        progress.save(root)
+
+
+def _check_history_writes(root: Path, changes: list[TableChange], days: list[str]) -> None:
+    """Catch a write that appends or changes inputs on just one of the chosen days."""
+    histories = [change for change in changes if change.kind == "history"]
+    if not histories:
+        return
+    for day in days:
+        with conditions.as_of(day), stand_ins():
+            files = project_lineage.table_files(root)
+            tables = {table._name: table for table in files.tables}
+            for change in histories:
+                if change.name in files.not_imported:
+                    raise files.not_imported[change.name]
+                table = tables[change.name]
+                write = backfill.checked_write(table, table._writes("change.run()"))
+                backfill.check_inputs(write, change)
+
+
+def _checked_tables(root: Path, progress: Progress) -> dict[str, tables_9.SavedTable]:
+    """Validate every file and both SELECTs before the first ALTER, even on a retry."""
+    saved = {}
+    with stand_ins():
+        progress.refresh_tables(root)
+        for change in progress.changes:
+            table = progress.load_table(root, change)
+            if change.kind != "source":
+                backfill.checked_logic(table, change, progress.request)
+                saved[change.name] = table
+    return saved
+
+
+def _ready_tables(root: Path, progress: Progress) -> dict[str, tables_9.SavedTable] | None:
+    for change in progress.changes:
+        path = root / change.file
+        if change.decision and not _answered(path, change.decision):
+            print("\n".join(progress.instructions(root)))
+            return None
+    tables = _checked_tables(root, progress)
+    if not progress.ready:
+        if any(change.decision for change in progress.changes):
+            _check_history_writes(root, progress.changes, progress.days)
+        for change in progress.changes:
+            if change.decision:
+                change.edited_digest = _file_digest(root / change.file)
+                project_9.log_action(root, _ACTION, change.name,
+                                     f"checked the answer in {change.file}")
+        lineage.record_lineage_state(root, f"{_ACTION} before rewriting rows")
+        progress.ready = True
+        progress.save(root)
+    return tables
+
+
+def _matches_columns(actual: dict[str, str], expected: dict[str, str | None]) -> bool:
+    return (list(actual) == list(expected)
+            and all(_same_type(actual[name], expected[name] or "") for name in actual))
+
+
+def _has_proposed_columns(root: Path, query: Callable[[str], pd.DataFrame],
+                          change: TableChange, request: Request) -> bool:
+    """Whether the warehouse holds the proposed columns. Refuse any unexpected schema."""
+    send = project_9.LoggedSend(root, change.name, query)
+    found = describe.describe_table(change.name, send, "change.run()")
+    if found.partitioned_by == change.partitions:
+        if _matches_columns(found.columns, change.columns(request)):
+            return True
+        if _matches_columns(found.columns, change.before):
+            return False
+    why = "DESCRIBE matches neither the old nor the proposed columns."
+    if request.column_type is None:
+        why += " REPLACE COLUMNS would remove any data column missing from the list."
+    _stop_change(f"Check the columns of {change.name}.", why,
+                 "Check the warehouse connection, column names, order, types and Partitions.")
+
+
+def _confirmed_alters(root: Path, progress: Progress,
+                      query: Callable[[str], pd.DataFrame]) -> set[str]:
+    """Check every removal together. REPLACE COLUMNS omits any unlisted data column."""
+    request = progress.request
+    confirmed = set()
+    for change in progress.changes:
+        if change.kind == "source":
+            continue
+        if change.alter != "checking" and request.column_type is not None:
+            continue
+        changed = _has_proposed_columns(root, query, change, request)
+        if change.alter != "checking" and changed != (change.alter == "done"):
+            _stop_change(f"Check the columns of {change.name}.",
+                         "DESCRIBE differs from the columns the Project recorded.",
+                         "Check the warehouse connection and the table before resuming.")
+        if changed:
+            confirmed.add(change.name)
+    return confirmed
+
+
+def _alter_tables(root: Path, progress: Progress, tables: dict[str, tables_9.SavedTable],
+                  confirmed: set[str], execute: Callable[[str], None]) -> None:
+    request = progress.request
+    for change in progress.changes:
+        if change.kind == "source" or change.alter == "done":
+            continue
+        if change.name not in confirmed:
+            table = tables[change.name]
+            alter = tables_9.column_alter(table, request.column, request.column_type)
+            change.alter = "checking"
+            progress.save(root)
+            try:
+                project_9.LoggedSend(root, change.name, execute)(to_hive(alter))
+            except BaseException:
+                project_9.log_action(root, _ACTION, change.name, "ALTER outcome unknown")
+                raise
+        project_9.log_action(root, _ACTION, change.name, "ALTER completed")
+        change.alter = "done"
+        progress.save(root)
+
+
+class ColumnChange:
+    """A preview. Only run() edits the Project and sends the changes."""
+
+    def __init__(self, root: Path, progress: Progress) -> None:
+        self._root = root
+        self._progress = progress
+        self._files = _snapshot(root, progress)
+        self._pending = self._pending_digest()
+
+    def _record_request(self, selected: list[str]) -> None:
+        root, progress = self._root, self._progress
+        if (root / _PENDING).resolve() != root / _PENDING:
+            _stop_change("Check admin/change_column.", "The folder points elsewhere.",
+                         "Keep the change records inside the Project's admin folder.")
+        (root / _PENDING).parent.mkdir(exist_ok=True)
+        progress.days = selected
+        progress.save(root)
+        project_9.log_action(root, _ACTION, progress.request.first,
+                             f"{progress.request.cell()} for {escaped_literal(selected)}")
+
+    def _pending_digest(self) -> str:
+        path = self._root / _PENDING
+        return _file_digest(path) if path.exists() else ""
+
+    def run(self, query: Callable[[str], pd.DataFrame], execute: Callable[[str], None], *,
+            days: list[datetime.date | int | str]) -> None:
+        """Apply the file edits, change the columns in the warehouse and rewrite rows.
+
+        If this cell pauses for a Decision, open the file it names. Edit the SELECT in
+        preview() and the one in write(). Set the Decision to True to confirm both give
+        the rows you want. Save the file and repeat the two cells from project.check().
+
+        Give days_between(first, last) to include both dates. For each day the Project
+        runs each History table's write() as of that day, for example to replace that
+        day's Partition. It replaces each Rebuilt table in full once, after the tables
+        it reads are ready.
+
+        After an interruption, repeat the two cells from project.check(). If an ALTER
+        lost its reply, the Project checks the warehouse columns with DESCRIBE before
+        deciding whether to send it again. It skips writes already recorded as complete.
+        """
+        root, progress = self._root, self._progress
+        scheduled_runs.check_query_and_execute("change.run(query, execute, days=days)",
+                                               query, execute)
+        selected = [as_day(day).isoformat() for day in days]
+        if (not selected or sorted(set(selected)) != selected
+                or (progress.days and not set(selected).issubset(progress.days))):
+            _stop_change("Check the Run days.",
+                         "The change needs its original days or some of them, in order.",
+                         "Give days_between(first, last) or the days project.check() shows.")
+        if self._pending_digest() != self._pending or not (root / project_9.LOG).is_file():
+            _stop_change("Check the Project's records.",
+                         "The pending steps changed or admin/log.csv is missing.",
+                         "Run project.check() and preview the change again.")
+        _check_unchanged(root, self._files)
+        if not progress.days:
+            _check_history_writes(root, progress.changes, selected)
+        # A Decision must be answered before any warehouse call. Otherwise catch a
+        # stale warehouse schema before installing even the first file edit.
+        has_decision = any(change.decision for change in progress.changes)
+        if not has_decision:
+            confirmed = _confirmed_alters(root, progress, query)
+            _check_unchanged(root, self._files)
+        if not progress.days:
+            self._record_request(selected)
+        _install_edits(root, progress)
+        tables = _ready_tables(root, progress)
+        if tables is None:
+            return
+        if has_decision:
+            confirmed = _confirmed_alters(root, progress, query)
+            _snapshot(root, progress)
+        _alter_tables(root, progress, tables, confirmed, execute)
+        if backfill.run(root, progress, selected, execute):
+            project_9.log_action(root, _ACTION, progress.request.first,
+                                 f"completed {progress.request.column}")
+            (root / _PENDING).unlink()
+            print(f"Finished changing {progress.request.column}.")
+        else:
+            print("\n".join(progress.instructions(root)))
+
+
+def preview_change(root: Path, column: str, column_type: str | None, first: str,
+                   to: str | list[str], remove: bool, leave_out: list[str] | None
+                   ) -> ColumnChange:
+    request = Request(column, column_type, first, items_of(to), items_of(leave_out or []))
+    _check_request(request, remove)
+    pending = _read_progress(root)
+    if pending and pending.request != request:
+        _stop_change(f"A change to {pending.request.column} still waits.",
+                     "Finish one change before starting another.",
+                     "\n".join(pending.instructions(root)))
+    tables = _TableReads(root)
+    progress = pending or _new_progress(root, request, tables)
+    preview = ColumnChange(root, progress)
+    if remove:
+        print("Text files are read by position. Removing a column can put values from "
+              "existing rows under the wrong headings until you rewrite those rows.")
+        print("For ORC or Parquet, check how your warehouse reads the columns. "
+              "This warning applies when it reads by position.")
+    for change in progress.changes:
+        if change.name not in tables.tables:
+            raise tables.errors[change.name]
+        _show_change(root, change, request, tables.tables[change.name])
+    if pending:
+        print("\n".join(pending.instructions(root)))
+    else:
+        print("To apply these edits, replace the example dates with yours and run this cell.")
+        print('change.run(query, execute, days=days_between("2026-09-23", "2026-09-24"))')
+    return preview

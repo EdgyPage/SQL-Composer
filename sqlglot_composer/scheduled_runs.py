@@ -1110,7 +1110,7 @@ def run_built(built: BuiltRun, query: Callable[[str], pd.DataFrame],
     """built.run's work: each step sent in the build's order, a line printed as each works,
     and each SELECT's rows given back by its name. The first that fails stops the rest, and
     its error is raised again. Only 8.13 outside log.day prints START_FROM."""
-    _check_query_and_execute(query, execute)
+    check_query_and_execute(RUN_CALL, query, execute)
     _check_python_steps_have_rows(built.steps, from_files=built.project_root is not None)
     if not built.steps:
         print("Sent nothing: the build has no Statement to send.")
@@ -1143,22 +1143,23 @@ def run_built(built: BuiltRun, query: Callable[[str], pd.DataFrame],
     return results
 
 
-def _check_query_and_execute(query: object, execute: object) -> None:
+def check_query_and_execute(call: str, query: object, execute: object) -> None:
     """Refuse a query or an execute that isn't a function, and the two given the other way
     round, before anything is sent."""
-    need_warehouse_call(RUN_CALL, "query", query,
+    need_warehouse_call(call, "query", query,
                         "A run sends each SELECT through your query, which gives back rows.")
-    need_warehouse_call(RUN_CALL, "execute", execute,
+    need_warehouse_call(call, "execute", execute,
                         "A run sends each write through your execute, which changes something.")
     is_swapped = (getattr(query, "__name__", "") == "execute"
                   or getattr(execute, "__name__", "") == "query")
     if is_swapped:
+        example = f"{results_name()} = {call}" if call == RUN_CALL else call
         refuse(
-            what=f"{RUN_CALL} was given your query and execute the other way round.",
+            what=f"{call} was given your query and execute the other way round.",
             why="It sends each SELECT through your query, which gives back rows, and each "
             "write through your execute: the other way round, each would get Hive it isn't "
             "for.",
-            fix=f"Pass your query first, then your execute: {results_name()} = {RUN_CALL}.",
+            fix=f"Pass your query first, then your execute: {example}.",
         )
 
 

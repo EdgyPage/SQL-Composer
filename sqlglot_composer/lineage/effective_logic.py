@@ -31,7 +31,7 @@ from ..project import one_line_message, reference_columns, writes_of
 from ..project_files import SCHEDULED_RUN as RUN_FOLDER
 from ..project_files import (TABLE_FOLDER, Registry, table_notebook, table_references,
                              table_stem)
-from .project_lineage import built_run_of, project_tables, table_files
+from . import project_lineage
 from ..python_steps import PythonStep, step_columns_read, step_place
 from ..core.run_values import stand_ins
 from ..scheduled_runs import BuiltRun
@@ -135,7 +135,7 @@ def project_logic(root: Path) -> ProjectLogic:
     columns: dict[tuple[str, str], ColumnLogic] = {}
     with contextlib.chdir(root), stand_ins():
         registry = Registry(root)
-        tables = project_tables(registry, _CALL)
+        tables = project_lineage.project_tables(registry, _CALL)
         not_built = {table: one_line_message(error)
                      for table, error in tables.passed_over.items()}
         references = _reference_tables(root)
@@ -162,7 +162,7 @@ def tables_logic(root: Path) -> ProjectLogic:
     write() refused, is in `not_built` with why, and its rows from before stand. Each Run value
     gives a stand-in, its function never called."""
     columns: dict[tuple[str, str], ColumnLogic] = {}
-    files = table_files(root)
+    files = project_lineage.table_files(root)
     not_built = {name: one_line_message(error) for name, error in files.not_imported.items()}
     references = {table._name: dict(table._columns) for table in files.tables
                   if not isinstance(table, tables_9.SavedTable)}
@@ -205,7 +205,7 @@ def _built_run(root: Path, name: str, not_built: dict[str, str]) -> BuiltRun | N
     """The Scheduled run `name`, built as its build_run call builds it, sending nothing; None,
     with why noted in `not_built`, when it doesn't build."""
     try:
-        built, _ = built_run_of(root, name, _CALL)
+        built, _ = project_lineage.built_run_of(root, name, _CALL)
     # Whatever stops a run's build, a <...> left or a refusal, is noted, never raised.
     except Exception as error:  # noqa: BLE001
         not_built[name] = one_line_message(error)
@@ -369,6 +369,13 @@ def _code_parts(code: types.CodeType) -> tuple[object, ...]:
 
 
 # --- A column's own logic, written out --------------------------------------------------------
+
+
+def output_reads(step: Statement, name: str) -> set[str]:
+    """The input columns used to give output `name`, apart from filters on the rows."""
+    reads: set[str] = set()
+    _output_text(step, name, reads)
+    return reads
 
 
 def _output_text(step: Statement, name: str, reads: set[str]) -> str:
