@@ -58,8 +58,11 @@ CORE_FILES = ("__init__.py", "calculations.py", "clauses.py", "conditions.py", "
 LINEAGE = "lineage"
 LINEAGE_FILES = ("__init__.py", "effective_logic.py", "graph.py", "lineage_difference.py",
                  "lineage_state.py", "project_lineage.py")
+# One-time Project actions (toolbox-9-build ticket 10), imported from onboarding alone.
+ONBOARDING = "onboarding"
+ONBOARDING_FILES = ("__init__.py", "adding.py", "files.py")
 # Each subfolder of the folder, with its files.
-SUBFOLDERS = {CORE: CORE_FILES, LINEAGE: LINEAGE_FILES}
+SUBFOLDERS = {CORE: CORE_FILES, LINEAGE: LINEAGE_FILES, ONBOARDING: ONBOARDING_FILES}
 # The .py files at the folder's top. tables_9.py and project_9.py, a table's file and a Project
 # in 9 (toolbox-9-build 04, 06; ADR 0018), and builder_page.py, the builder (20; ADR 0019),
 # import what every shell file may; 28 renames the working names.
@@ -85,7 +88,7 @@ WORKBOOK_READER_LOADED_BY = "copilot/workbook_text.py"
 # version alone; the export adds when it was exported, from which commit, and each file's hash.
 VERSION_FILE = "version.txt"
 # Every name one listing of the folder's top shows: its own files and, though not files, its
-# subfolders, CORE and LINEAGE. PATHS, below, names the files inside them as well.
+# subfolders. PATHS, below, names the files inside them as well.
 FILES = PYTHON_FILES + (VERSION_FILE, *SUBFOLDERS)
 # Every file the folder holds, by its path in the folder, such as "core/writing.py": the list
 # the export checks the folder against: version.txt and each file it hashes.
@@ -128,7 +131,7 @@ def imports_outside(folder: Path) -> list[str]:
     """Each import in the Toolbox's folder and every subfolder of it that `may_import`
     refuses, as "<file> imports <name>", such as "core/clauses.py imports sqlglot", and each
     import of its own folder in the workbook reader, which is loaded alone, as
-    "workbook_reader.py imports .<name>"."""
+    "workbook_reader.py imports .<name>". Nothing outside onboarding/ imports it."""
     found = []
     for path in sorted(folder.rglob("*.py")):
         if "__pycache__" in path.parts:
@@ -137,8 +140,10 @@ def imports_outside(folder: Path) -> list[str]:
         allowed = sys.stdlib_module_names | may_import(path.name) | {"__future__"}
         found += [f"{named} imports {name}" for name in _imported(path)
                   if name.split(".")[0] not in allowed]
-        if named == WORKBOOK_READER:
-            found += [f"{named} imports {name}" for name in _imported_relatively(path)]
+        if path.relative_to(folder).parts[0] != ONBOARDING:
+            for name in _imported_relatively(path):
+                if named == WORKBOOK_READER or name.lstrip(".").split(".")[0] == ONBOARDING:
+                    found.append(f"{named} imports {name}")
     return found
 
 
@@ -159,5 +164,9 @@ def _imported_relatively(path: Path) -> list[str]:
     names = []
     for node in ast.walk(ast.parse(path.read_text(encoding="utf-8"))):
         if isinstance(node, ast.ImportFrom) and node.level > 0:
-            names.append("." * node.level + (node.module or ""))
+            prefix = "." * node.level
+            if node.module:
+                names.append(prefix + node.module)
+            else:
+                names += [prefix + alias.name for alias in node.names]
     return names

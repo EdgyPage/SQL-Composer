@@ -226,7 +226,16 @@ def test_the_workbook_reader_may_import_the_standard_library_alone(tmp_path: Pat
     (tmp_path / "joins.py").write_text("import pandas\nfrom .tables import Column\n",
                                        encoding="utf-8")
     assert toolbox_registry.imports_outside(tmp_path) == [
-        f"{reader} imports pandas", f"{reader} imports .", f"{reader} imports .tables"]
+        f"{reader} imports pandas", f"{reader} imports .shared", f"{reader} imports .tables"]
+
+
+def test_no_other_toolbox_file_imports_onboarding(tmp_path: Path) -> None:
+    (tmp_path / "project_9.py").write_text("from . import onboarding\n", encoding="utf-8")
+    folder = tmp_path / "lineage"
+    folder.mkdir()
+    (folder / "graph.py").write_text("from ..onboarding import add_table\n", encoding="utf-8")
+    assert toolbox_registry.imports_outside(tmp_path) == [
+        "lineage/graph.py imports ..onboarding", "project_9.py imports .onboarding"]
 
 
 # The engine, settled in toolbox-9-build ticket 02's first phase from the registry: the modules
