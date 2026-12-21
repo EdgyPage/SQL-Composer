@@ -7,7 +7,7 @@ its logic, the functions `create`, `preview` and `write`. Each file is imported 
 
 Each table has methods for what it does. Any table reads what is there:
 `latest_partition(query)` and `rows(query)`. A Saved table adds the methods on its logic:
-`hive()`, `preview(query)`, `write(execute)`, `lineage()` and `export()`.
+`hive()`, `preview(query)`, `write(execute)`, `lineage()`, `export()` and `promote()`.
 
 Import them as `from sqlglot_composer.tables_9 import SavedTable, Table`: this Table, not
 sqlglot_composer's, is the one with these methods. Both names are working ones, and a later
@@ -16,7 +16,10 @@ version of the Toolbox renames them.
 
 from __future__ import annotations
 
+import ast
 import datetime
+import importlib
+import re
 import sys
 from collections.abc import Callable
 from pathlib import Path
@@ -30,10 +33,14 @@ from .core.clauses import FROM, SELECT, WHERE, Statement, statement
 from .core.conditions import equals
 from .core.refusals import refuse
 from .core.run_values import latest_partition, stand_ins
+from .core.shared import python_literal, split_table_name
 from .core.tables import Column
 from .core.tables import Table as TableReference
+from .decisions import location_under
 from .lineage import in_order, lineage_footer, scripts_commit, write_lineage
-from .project import NOT_RECORDED, one_line_message, writes_of
+from .notebooks import read_cells_if_readable
+from .project import NOT_RECORDED, PROD_BLOCKS_PACKAGE, one_line_message, writes_of
+from .project_9 import Project, table_file_path
 from .python_steps import PythonStep
 from .running import (
     _HIVE_FILE_END, _steps_held, _steps_sent, _values_worked_out, hive_file_header,
@@ -195,7 +202,10 @@ class SavedTable(Table):
     - `job_days.lineage()` draws where each column comes from, into tables/mart_dev/lineage/,
       and returns the paths of the HTML page and its Markdown twin, HTML first;
     - `job_days.export()` writes the Hive of each step into job_days.hql beside job_days.py,
-      and records the Project's Lineage state in admin/lineage/lineage_state.csv.
+      and records the Project's Lineage state in admin/lineage/lineage_state.csv;
+    - `job_days.promote()` copies tables/mart_dev/job_days.py to tables/mart_prod/job_days.py,
+      with your Prod Database's name written in place of your Dev one's, and says, for each
+      Scheduled run that imports the dev file, the import line to change.
 
     The method `job_days.write(execute)` sends to the warehouse; the file's `write()`, which
     `job_days.logic.write()` calls, only gives its steps, and `job_days.hive()` shows
@@ -321,15 +331,59 @@ class SavedTable(Table):
         path.write_text("\n\n".join(pieces_of_the_file) + "\n", encoding="utf-8", newline="\n")
         hivevars_note = (f"{_values_worked_out(path)} {path.name} is never run whole: pass "
                          "each line below to Hive when your scheduler runs its write() steps.")
-        what_was_written = [
+        lines_printed = [
             f"Wrote {path.name} beside {file.name}, the Hive of {steps_in_words}.",
             *write_hivevars_file(path, hivevar_values, "export()", use=hivevars_note,
                                  said="for your scheduler to pass to Hive."),
         ]
         root = file.parents[2]  # tables/<db>/<table>.py is in the Project's folder
         recorded_by = f"tables/{file.parent.name}/{file.name} export()"
-        print("\n".join([*what_was_written,
+        print("\n".join([*lines_printed,
                          *_record_the_tables_lineage_state(root, recorded_by)]))
+
+    def promote(self) -> None:
+        """Copy tables/mart_dev/job_days.py to tables/mart_prod/job_days.py, as prod's copy.
+
+        admin/databases.py gives the two Databases. promote() then records the Project's
+        Lineage state and prints what it did.
+
+        The prod copy is the dev file with each name of the Dev Database, such as mart_dev,
+        written as the Prod one's, such as mart_prod, and DEV's "location_root" as PROD's. So
+        the prod copy writes mart_prod.job_days, and where the dev file reads another dev
+        table, such as mart_dev.job_events, the prod copy reads mart_prod.job_events: promote
+        each of those tables first. A location= outside DEV's location_root is placed under
+        PROD's, as <PROD's location_root>/mart_prod.db/job_days. Each Building block the file
+        imports, and each one that block imports, gets a prod copy in building_blocks/prod/,
+        and the prod copies import those in place of the dev blocks. The dev files are kept as
+        they were, and a prod copy promoted before is written over.
+
+        A Scheduled run that imports the dev file still writes the dev table: promote() names
+        each one and the import line to change in it, and edits none."""
+        file = self._logic.file_path()
+        root = file.parents[2]  # tables/<db>/<table>.py is in the Project's folder
+        project = Project(root)
+        dev, prod = project.dev, project.prod
+        _check_promoted_from_dev(self._name, dev, prod)
+        short = split_table_name(self._name)[1]
+        prod_name = f"{prod['database']}.{short}"
+        prod_location = None
+        if (self._location is not None and prod.get("location_root")
+                and not _is_under(self._location, dev)):
+            prod_location = location_under(prod["location_root"], prod_name)
+        copies = {root / table_file_path(prod_name):
+                  _prod_copy_text(file, dev, prod, self._location, prod_location)}
+        blocks = root / effective_logic.BLOCKS
+        for block in _blocks_read(root, file):
+            copies[blocks / PROD_BLOCKS_PACKAGE / block.relative_to(blocks)] = (
+                _prod_copy_text(block, dev, prod, None, None))
+        for path, text in copies.items():
+            path.parent.mkdir(parents=True, exist_ok=True)
+            # Bytes, so the copy keeps the dev file's line endings.
+            path.write_bytes(text.encode("utf-8"))
+        lines_printed = [f"Wrote {path.relative_to(root).as_posix()}." for path in copies]
+        lines_printed += _scheduled_runs_to_change(root, self._name, prod_name)
+        print("\n".join([*lines_printed,
+                         *_record_the_prod_copys_lineage_state(project, prod_name, copies)]))
 
     def _writes(self, call: str) -> list[Statement | UncheckedStatement | PythonStep]:
         """What the file's write() gives, as a list, each one checked as run_tables checks
@@ -355,6 +409,136 @@ def _record_the_tables_lineage_state(root: Path, recorded_by: str) -> list[str]:
     except Exception as error:  # noqa: BLE001
         return [f"{NOT_RECORDED}: {type(error).__name__}: {one_line_message(error)}. Export "
                 "the table again once it is fixed."]
+
+
+def _check_promoted_from_dev(name: str, dev: dict[str, str], prod: dict[str, str]) -> None:
+    """Refuse to promote the table `name` unless it is in the Dev Database and the Prod one is
+    filled in, before any file is written."""
+    database = split_table_name(name)[0]
+    dev_database = dev.get("database", "<DEV_DATABASE>")
+    prod_database = prod.get("database", "<PROD_DATABASE>")
+    if database != dev_database:
+        refuse(what=f"{name} is not in your Dev Database, {dev_database}, so promote() can't "
+               "copy it.",
+               why="promote() copies a table from your Dev Database to your Prod one, as "
+               "admin/databases.py's DEV and PROD give them.",
+               fix=f"Promote a table of {dev_database}, or, if {database} is your Dev "
+               "Database, write it as DEV's \"database\" in admin/databases.py.",
+               error=ValueError)
+    if prod_database.startswith("<") or prod_database == dev_database:
+        refuse(what=f"admin/databases.py's PROD gives the Database {prod_database}, which "
+               "is not filled in or is your Dev Database.",
+               why="promote() writes the table's prod copy in your Prod Database's folder, "
+               "which can't be your Dev Database's.",
+               fix="Write your Prod Database's name as PROD's \"database\" in "
+               "admin/databases.py, then promote() again.",
+               error=ValueError)
+
+
+def _is_under(location: str, settings: dict[str, str]) -> bool:
+    """Whether `location` is in the folder a Database's settings give as its "location_root"."""
+    location_root = settings.get("location_root", "").rstrip("/")
+    return bool(location_root) and location.startswith(f"{location_root}/")
+
+
+def _prod_copy_text(file: Path, dev: dict[str, str], prod: dict[str, str],
+                    location: str | None, prod_location: str | None) -> str:
+    """The text of `file`'s prod copy: its `location`, when `prod_location` is given, written as
+    that; each name of the Dev Database as the Prod one's, DEV's location_root as PROD's; and
+    each Building block it imports as its prod copy, building_blocks.prod.<name>."""
+    text = file.read_bytes().decode("utf-8")
+    if location is not None and prod_location is not None:
+        # The file may quote the location in either kind of quote.
+        for quote in ('"', "'"):
+            text = text.replace(f"{quote}{location}{quote}", python_literal(prod_location))
+    dev_root = dev.get("location_root", "").rstrip("/")
+    prod_root = prod.get("location_root", "").rstrip("/")
+    if dev_root and prod_root:
+        text = re.sub(rf"{re.escape(dev_root)}(?=[/\"'])", prod_root, text)
+    text = re.sub(rf"\b{re.escape(dev['database'])}\b", prod["database"], text)
+    return re.sub(rf"\b{effective_logic.BLOCKS}\.(?!{PROD_BLOCKS_PACKAGE}\.)(\w+)",
+                  rf"{effective_logic.BLOCKS}.{PROD_BLOCKS_PACKAGE}.\1", text)
+
+
+def _blocks_read(root: Path, file: Path) -> list[Path]:
+    """Each Building block file `file` imports, and each one that block imports, in the order
+    found: the dev files below building_blocks/, not their prod copies."""
+    found: list[Path] = []
+    to_read = [file]
+    while to_read:
+        source_text = to_read.pop(0).read_text(encoding="utf-8")
+        for module in _modules_imported(source_text):
+            parts = module.split(".")
+            path = root.joinpath(*parts[:-1], f"{parts[-1]}.py")
+            if (parts[0] == effective_logic.BLOCKS and parts[1:2] != [PROD_BLOCKS_PACKAGE]
+                    and path.is_file() and path not in found):
+                found.append(path)
+                to_read.append(path)
+    return found
+
+
+def _modules_imported(text: str) -> list[str]:
+    """Each module a Python file imports from, or imports, by its dotted name: from a.b import c
+    gives a.b, and a.b.c too, since c may be a module; whether it is, its caller looks."""
+    found = []
+    for node in ast.walk(ast.parse(text)):
+        if isinstance(node, ast.ImportFrom) and node.module:
+            found.append(node.module)
+            found += [f"{node.module}.{alias.name}" for alias in node.names]
+        elif isinstance(node, ast.Import):
+            found += [alias.name for alias in node.names]
+    return found
+
+
+def _scheduled_runs_to_change(root: Path, dev_name: str, prod_name: str) -> list[str]:
+    """For each Scheduled run's notebook, scheduled_runs/<name>/<name>.ipynb, that imports the
+    table `dev_name`'s file, its path and each import line to change, with the line that
+    imports `prod_name`'s file in its place."""
+    dev_module = f"tables.{dev_name}"
+    importing = re.compile(rf"^\s*(from|import)\s+{re.escape(dev_module)}\b")
+    found = []
+    for notebook in sorted((root / "scheduled_runs").glob("*/*.ipynb")):
+        code = [text for kind, text in read_cells_if_readable(notebook) or [] if kind == "code"]
+        for line in "\n".join(code).splitlines():
+            if importing.match(line):
+                prod_line = line.strip().replace(dev_module, f"tables.{prod_name}", 1)
+                found.append(f"{notebook.relative_to(root).as_posix()} still writes "
+                             f"{dev_name}: change its line\n    {line.strip()}\nto\n"
+                             f"    {prod_line}")
+    if not found:
+        found.append(f"No Scheduled run imports tables/{dev_name.replace('.', '/')}.py.")
+    return found
+
+
+def _record_the_prod_copys_lineage_state(project: Project, prod_name: str,
+                                         copies: dict[Path, str]) -> list[str]:
+    """Import the prod copy `prod_name` as written now, then record the Lineage state of the
+    Project from its table files: the lines the recording gives. Whatever stops it never stops
+    promote(), which is done: it gives one line saying so."""
+    written = {path.resolve() for path in copies}
+    for module in [name for name in sys.modules if _module_file(name) in written]:
+        del sys.modules[module]
+    # Python keeps what it found in each folder: a new folder, such as tables/mart_prod/,
+    # is found only once it looks again.
+    importlib.invalidate_caches()
+    try:
+        project.table(prod_name)
+    # Whatever stops the prod copy's import, its files are written, and stay written.
+    except Exception as error:  # noqa: BLE001
+        return [f"{NOT_RECORDED}: {type(error).__name__}: {one_line_message(error)}. If it "
+                "names a prod table not there yet, promote that table's dev file first, then "
+                "this one again."]
+    database, short = split_table_name(prod_name)
+    return _record_the_tables_lineage_state(project.root,
+                                            f"tables/{database}/{short}.py promote()")
+
+
+def _module_file(name: str) -> Path | None:
+    """The file the imported module `name` was read from, or None for one with no file."""
+    file = getattr(sys.modules.get(name), "__file__", None)
+    if file is None:
+        return None
+    return Path(file).resolve()
 
 
 def _tables_logic(root: Path) -> effective_logic.ProjectLogic:
