@@ -122,7 +122,7 @@ def check_folder(here: str, product: str, version_file: VersionFile, importing: 
     if version_file.hashes is None:
         return
     on_disk = os.path.basename(here)
-    present = _file_paths_in(here)
+    present = file_paths_in(here)
     files = sorted([*version_file.hashes, VERSION_FILE])
     extra = [name for name in present if name not in files]
     if extra:
@@ -144,14 +144,14 @@ def check_folder(here: str, product: str, version_file: VersionFile, importing: 
         _warn_of_changed_files(changed, on_disk, product, version_file.version, importing)
 
 
-def _file_paths_in(here: str) -> list[str]:
+def file_paths_in(here: str) -> list[str]:
     """Each file in the folder, by its posix path in it, such as "public.py" or
     "schedule/days.py": its own files, and those of every subfolder, however deep."""
     paths = []
     for name in _entries_in(here):
         inner = os.path.join(here, name)
         if os.path.isdir(inner):
-            paths += [f"{name}/{path}" for path in _file_paths_in(inner)]
+            paths += [f"{name}/{path}" for path in file_paths_in(inner)]
         else:
             paths.append(name)
     return sorted(paths)
