@@ -8,6 +8,10 @@ inside one of your functions is yours, not a Decision line. `admin/databases.py`
 and Prod Database settings, read as the Workflows read them. `check()` names what waits on
 you in the Project, a line for each, naming its file.
 
+`start()` makes a Project in the folder you're working in, and `admin/log.csv` is its one log:
+a line for each Project action, written by `log_action(...)`, and a line for each Statement a
+table sends.
+
 Use it as `Project(".").table("mart_dev.job_days")`, from `sqlglot_composer.project_9`. That
 module's name is a working one, which a later step of Toolbox 9 changes.
 """
@@ -15,6 +19,8 @@ module's name is a working one, which a later step of Toolbox 9 changes.
 from __future__ import annotations
 
 import ast
+import csv
+import datetime
 import importlib
 import re
 import sys
@@ -23,12 +29,16 @@ from pathlib import Path
 
 import pandas as pd
 
-from . import _PRODUCT, checks
+from . import _PRODUCT, TOOLBOX_VERSION, checks
 from .core.refusals import refuse
-from .core.shared import counted, python_literal, split_table_name
+from .core.shared import (counted, in_words, python_literal, singular_or_plural,
+                          split_table_name)
 from .core.tables import Table, Verdict, check_table_reference
-from .project import one_line_message
-from . import tables_9
+from .notebooks import cell_as_written, write_notebook
+from .project import (DATABASES, DATABASES_TEXT, WAREHOUSE, WAREHOUSE_TEXT, ProjectReport,
+                      one_line_message)
+from .project_templates import TEMPLATES_9, WORKBENCH_CELLS
+from . import tables_9, upgrades
 from .workflows import read_database_settings
 
 # The folder each Database's tables are in, one folder per Database below it.
@@ -44,6 +54,19 @@ _TODO = re.compile(r"TODO:")
 _PLACEHOLDER = re.compile(r"<[^<>\n]+>")
 # The Toolbox's folder, when you pasted a copy of it into the Project.
 _TOOLBOX_FOLDER = "sqlglot_composer"
+# The four folders start() makes, admin/ first.
+FOLDERS = ("admin", TABLES, BLOCKS, "scheduled_runs")
+# The folders start() makes in admin/: what 9 drops goes in removed/, the Project's lineage
+# pages in lineage/, and the Templates you may edit in templates/.
+ADMIN_FOLDERS = ("removed", "lineage", "templates")
+# admin/log.csv, the one log (B11): a line for each Project action and each Statement sent.
+LOG = Path("admin") / "log.csv"
+LOG_COLUMNS = ["when", "kind", "table", "what"]
+# admin/workbench.ipynb, the one daily notebook (B9).
+WORKBENCH = Path("admin") / "workbench.ipynb"
+# What a log line's kind is: a Project action, or a Statement a table sent.
+ACTION = "action"
+SENT = "sent"
 
 
 class Project:
@@ -170,6 +193,132 @@ class Project:
         end_line = value_node.end_lineno or value_node.lineno
         end = sum(len(line) for line in lines[:end_line - 1]) + (value_node.end_col_offset or 0)
         path.write_bytes(data[:start] + python_literal(value).encode("utf-8") + data[end:])
+
+
+def start() -> ProjectReport:
+    """Make a Project in the folder you're working in, from a notebook there.
+
+    >>> from sqlglot_composer import project_9
+    >>> project_9.start()
+    Started a Project in the folder you're working in: admin/, tables/, building_blocks/,
+    scheduled_runs/ and warehouse.py.
+    Next: in admin/workbench.ipynb, fill in connect(...) with your connection.
+
+    admin/ gets databases.py, the Dev and Prod Database settings to fill in; the version file,
+    project_version.txt; removed/, lineage/ and templates/, the Templates you may edit, for a
+    Saved table's file and a Scheduled run; log.csv, the Project's log, whose first line is
+    this start; and workbench.ipynb, where you name a table and see its Hive, rows and lineage.
+
+    Run again in a Project's own folder, it adds only what the Project lacks and writes over
+    nothing. It refuses a folder that isn't a Project but holds any of these already, and a
+    folder inside a Project.
+    """
+    here = Path.cwd()
+    enclosing_project = _enclosing_project_folder(here)
+    if enclosing_project == here:
+        added = _add_what_start_makes(here)
+        if added:
+            log_action(here, "start", "", f"added {in_words(added)}")
+            return ProjectReport([f"This folder is a Project already. Added what it lacked: "
+                                  f"{in_words(added)}."])
+        return ProjectReport(["This folder is a Project already, and lacks nothing start() "
+                              "makes."])
+    if enclosing_project is not None:
+        refuse(what=f"project_9.start() was run inside a Project: the folder "
+               f"{str(enclosing_project)!r} is one.",
+               why="A Project is made once, and one inside another would split its tables "
+               "and its log in two.",
+               fix="Use the Project there is. To start another, run start() from a notebook "
+               "in a folder of its own.",
+               error=FileExistsError)
+    names_already_in_folder = [f"{name}/" for name in FOLDERS if (here / name).exists()]
+    if (here / WAREHOUSE).exists():
+        names_already_in_folder.append(WAREHOUSE)
+    if names_already_in_folder:
+        found = in_words(names_already_in_folder)
+        verb = singular_or_plural(len(names_already_in_folder), "is", "are")
+        refuse(what=f"project_9.start(): {found} {verb} already in the folder you're "
+               "working in, so nothing was made.",
+               why="start() makes each of them new, and never writes over a file or folder of "
+               "yours.",
+               fix="Run it from a folder holding only sqlglot_composer and this notebook, or "
+               "move those out first.",
+               error=FileExistsError)
+    added = _add_what_start_makes(here)
+    log_action(here, "start", "", f"made {in_words(added)}")
+    return ProjectReport([
+        "Started a Project in the folder you're working in: admin/, tables/, building_blocks/,",
+        f"scheduled_runs/ and {WAREHOUSE}.",
+        "Next: in admin/workbench.ipynb, fill in connect(...) with your connection.",
+    ])
+
+
+def _enclosing_project_folder(folder: Path) -> Path | None:
+    """The Project `folder` is in, or is: the nearest folder up holding admin/log.csv."""
+    for place in [folder, *folder.parents]:
+        if (place / LOG).is_file():
+            return place
+    return None
+
+
+def _add_what_start_makes(root: Path) -> list[str]:
+    """Make each folder and file start() makes that the Project at `root` lacks, writing over
+    nothing: the paths made, such as admin/ and admin/workbench.ipynb. The log comes last, so
+    a folder that has it is a Project."""
+    added = []
+    folders = [*FOLDERS, *(f"admin/{name}" for name in ADMIN_FOLDERS)]
+    for name in folders:
+        if not (root / name).exists():
+            (root / name).mkdir()
+            added.append(f"{name}/")
+    files = {DATABASES.as_posix(): DATABASES_TEXT, WAREHOUSE: WAREHOUSE_TEXT,
+             upgrades.PROJECT_VERSION.as_posix():
+             upgrades.PROJECT_VERSION_TEXT.format(version=TOOLBOX_VERSION),
+             **{f"admin/templates/{name}.py": text for name, text in TEMPLATES_9.items()}}
+    for relative, text in files.items():
+        if not (root / relative).exists():
+            (root / relative).write_text(text, encoding="utf-8")
+            added.append(relative)
+    if not (root / WORKBENCH).exists():
+        write_notebook(root / WORKBENCH, [cell_as_written(kind, text)
+                                          for kind, text in WORKBENCH_CELLS])
+        added.append(WORKBENCH.as_posix())
+    if not (root / LOG).exists():
+        with open(root / LOG, "w", encoding="utf-8", newline="") as log:
+            csv.writer(log).writerow(LOG_COLUMNS)
+        added.append(LOG.as_posix())
+    return added
+
+
+def log_action(root: str | Path, action: str, table: str, detail: str) -> None:
+    """Add a line to the Project's admin/log.csv for a Project action: when, the kind
+    "action", the table it was on ("" for the whole Project), and what it did, as
+    "<action>: <detail>". log_action(".", "change", "mart_dev.job_totals", "added the column
+    minutes") writes "change: added the column minutes" in the line's what."""
+    _log_line(Path(root), ACTION, table, f"{action}: {detail}")
+
+
+def logged_sends(table_file: Path, table: str, send: Callable[[str], object]
+                 ) -> Callable[[str], object]:
+    """Give back your query or execute, `send`, adding a "sent" line to admin/log.csv for each
+    Statement it sends for `table`, whose file is `table_file`, then giving back what `send`
+    gives. A table outside a started Project, with no admin/log.csv in any folder above its
+    file, logs nothing."""
+    root = _enclosing_project_folder(table_file.resolve().parent)
+    if root is None:
+        return send
+
+    def logged(hive: str) -> object:
+        _log_line(root, SENT, table, hive)
+        return send(hive)
+    return logged
+
+
+def _log_line(root: Path, kind: str, table: str, what: str) -> None:
+    """Append one line to the log of the Project at `root`, stamped with the time now."""
+    when = datetime.datetime.now().isoformat(timespec="seconds")
+    with open(root / LOG, "a", encoding="utf-8", newline="") as log:
+        csv.writer(log).writerow([when, kind, table, what])
 
 
 def table_file_path(name: str) -> str:
