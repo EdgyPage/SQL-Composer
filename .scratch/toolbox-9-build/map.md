@@ -204,9 +204,13 @@ Tickets that share a file wait on each other through `Blocked by:`; a wave's tic
   and its builder opens locally. A new Project creates the notebook and a second
   start restores a missing copy without changing an existing one.
 
+- 23 added the table part of `to_9` (aedae978). Upgrade starts at a recorded 8.10.
+  It carries the table's logic, the definitions it uses and the original Hive.
+  The notebooks and old references, including SEED, stay in the archive.
+
 ## Hand-off (2026-12-21)
 
-Wave 11 has passed at both sqlglots. Wave 12 covers 23, the Upgrade of tables.
+Wave 12 has passed at both sqlglots. Wave 13 covers 24, the Upgrade of admin/.
 Read AGENTS.md for the steps.
 The beginner reports and the tickets' Comments keep the choices left for the user.
 
