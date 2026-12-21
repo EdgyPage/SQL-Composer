@@ -5,7 +5,8 @@ list of tables: nothing else, such as a `registry.csv`, keeps one. A Decision li
 named `UPPER_CASE = ...` lines at the top level of a table's file, such as `KIND = "rebuilt"` or
 `WRITE = None`: the lines a Project action rewrites, and the only ones. A name in UPPER_CASE
 inside one of your functions is yours, not a Decision line. `admin/databases.py` gives the Dev
-and Prod Database settings, read as the Workflows read them.
+and Prod Database settings, read as the Workflows read them. `check()` names what waits on
+you in the Project, a line for each, naming its file.
 
 Use it as `Project(".").table("mart_dev.job_days")`, from `sqlglot_composer.project_9`. That
 module's name is a working one, which a later step of Toolbox 9 changes.
@@ -17,17 +18,30 @@ import ast
 import importlib
 import re
 import sys
+from collections.abc import Callable
 from pathlib import Path
 
+import pandas as pd
+
+from . import _PRODUCT, checks
 from .core.refusals import refuse
-from .core.shared import python_literal, split_table_name
-from .core.tables import Table
+from .core.shared import counted, python_literal, split_table_name
+from .core.tables import Table, Verdict, check_table_reference
+from .project import one_line_message
+from .tables_9 import SavedTable
 from .workflows import read_database_settings
 
 # The folder each Database's tables are in, one folder per Database below it.
 TABLES = "tables"
 # What makes a name a Decision line's: UPPER_CASE, as KIND and WRITE are.
 _DECISION_NAME = re.compile(r"[A-Z][A-Z0-9_]*")
+# What keeps a Decision line open: a TODO: in it, or a value that is all a placeholder, such
+# as KIND = "<rebuilt or history>". decisions.OPEN takes only a <PLACEHOLDER> in capitals,
+# which a table file's proposals, written in words, don't use.
+_TODO = re.compile(r"TODO:")
+_PLACEHOLDER = re.compile(r"<[^<>\n]+>")
+# The Toolbox's folder, when you pasted a copy of it into the Project.
+_TOOLBOX_FOLDER = "sqlglot_composer"
 
 
 class Project:
@@ -41,9 +55,7 @@ class Project:
         """Every table in the Project: the one each `tables/<db>/<table>.py` holds, by its
         Database's folder and then its name. Other files beside them, such as a `.hql`, are
         not tables."""
-        return [self.table(f"{path.parent.name}.{path.stem}")
-                for path in sorted((self.root / TABLES).glob("*/*.py"))
-                if path.name != "__init__.py"]
+        return [self.table(f"{path.parent.name}.{path.stem}") for path in self._table_files()]
 
     def table(self, name: str) -> Table:
         """The table named `name`, such as "mart_dev.job_days": the same object
@@ -75,6 +87,57 @@ class Project:
         """The Prod Database's settings, as admin/databases.py's PROD gives them, in the same
         form as `dev`'s."""
         return read_database_settings(self.root)["PROD"]
+
+    def check(self, query: Callable[[str], pd.DataFrame] | None = None) -> Verdict:
+        """What waits on you in the Project, a line for each, naming its file and what settles
+        it: first a Decision line still open, then a `.hql` older than its table's `.py`, a
+        table file that doesn't import, with its error, and a pasted Toolbox folder that isn't
+        as its download has it.
+
+        >>> project.check()
+        Nothing to do: 2 tables checked.
+
+        Given your `query`, it also sends DESCRIBE for each source table, each Table that isn't
+        a SavedTable, and compares its columns with the warehouse's, as check_table_reference
+        does. It changes no file, and refuses nothing: a file that doesn't import is one of the
+        lines, and the other tables are still checked.
+        """
+        decision_lines: list[str] = []
+        hql_lines: list[str] = []
+        import_lines: list[str] = []
+        tables: list[Table] = []
+        for path in self._table_files():
+            relative = path.relative_to(self.root).as_posix()
+            decision_lines += _open_decision_lines(path, relative)
+            hql_lines += _older_hql_lines(path, relative,
+                                          path.with_suffix(".hql").relative_to(self.root))
+            try:
+                tables.append(self.table(f"{path.parent.name}.{path.stem}"))
+            # Whatever stops a table's file, the other tables are still checked.
+            except Exception as error:  # noqa: BLE001
+                import_lines.append(f"{relative} doesn't import, so nothing in it was checked: "
+                                    f"{type(error).__name__}: {one_line_message(error)}. Fix "
+                                    "the file, then check again.")
+        # What is left half done comes first.
+        lines = (decision_lines + hql_lines + import_lines
+                 + _pasted_toolbox_lines(self.root / _TOOLBOX_FOLDER))
+        ok = not lines
+        if query is not None:
+            for table in tables:
+                if isinstance(table, SavedTable):
+                    continue
+                verdict = check_table_reference(table, query=query)
+                ok = ok and verdict.ok
+                lines += verdict.lines
+        if ok:
+            lines.append(f"Nothing to do: {counted(len(tables), 'table')} checked.")
+        return Verdict(ok, lines)
+
+    def _table_files(self) -> list[Path]:
+        """Each table's file, `tables/<db>/<table>.py`, by its Database's folder and then its
+        name."""
+        return [path for path in sorted((self.root / TABLES).glob("*/*.py"))
+                if path.name != "__init__.py"]
 
     def write_decision(self, table: str, name: str, value: object) -> None:
         """Rewrite the Decision line `name` in `table`'s file to give `value`, such as
@@ -119,14 +182,87 @@ def table_file_path(name: str) -> str:
     return f"{TABLES}/{database}/{table_name}.py"
 
 
+def _decision_lines(tree: ast.Module) -> list[tuple[str, ast.stmt, ast.expr]]:
+    """Each Decision line of the module: its name, its statement and its value, for each
+    `NAME = ...` or `NAME: type = ...` at its top level, NAME in UPPER_CASE."""
+    found = []
+    for node in tree.body:
+        target = None
+        if isinstance(node, ast.Assign) and len(node.targets) == 1:
+            target = node.targets[0]
+        if isinstance(node, ast.AnnAssign) and node.value is not None:
+            target = node.target
+        if isinstance(target, ast.Name) and _DECISION_NAME.fullmatch(target.id):
+            found.append((target.id, node, node.value))
+    return found
+
+
 def _decision_value(tree: ast.Module, name: str) -> ast.expr | None:
     """The value of the module's own `name = ...` line, or `name: type = ...`, or None when it
     has none."""
-    for node in tree.body:
-        if (isinstance(node, ast.Assign) and len(node.targets) == 1
-                and isinstance(node.targets[0], ast.Name) and node.targets[0].id == name):
-            return node.value
-        if (isinstance(node, ast.AnnAssign) and isinstance(node.target, ast.Name)
-                and node.target.id == name):
-            return node.value
+    for found, _, value in _decision_lines(tree):
+        if found == name:
+            return value
     return None
+
+
+def _open_decision_lines(path: Path, relative: str) -> list[str]:
+    """A line naming each Decision line of the table file at `path` still open: one holding a
+    TODO:, its trailing comment with it, or a value that is all a placeholder, such as
+    "<rebuilt or history>". A file Python can't read gives none: the
+    import's line names it."""
+    text = path.read_text(encoding="utf-8")
+    try:
+        tree = ast.parse(text)
+    except SyntaxError:
+        return []
+    source_lines = text.splitlines()
+    found = []
+    for name, node, value in _decision_lines(tree):
+        written = source_lines[node.lineno - 1:node.end_lineno or node.lineno]
+        placeholder = any(isinstance(part, ast.Constant) and isinstance(part.value, str)
+                          and _PLACEHOLDER.fullmatch(part.value) for part in ast.walk(value))
+        if placeholder or any(_TODO.search(line) for line in written):
+            found.append(f"{relative}: its Decision line {name} waits on you "
+                         f"({written[0].strip()}). Answer it in that line, or with "
+                         f"project.write_decision(...).")
+    return found
+
+
+def _older_hql_lines(path: Path, relative: str, hql_relative: Path) -> list[str]:
+    """A line naming the `.hql` beside the table file at `path` when it is older than the
+    file, so it isn't the table's Hive as the file has it now; none when it is newer, or
+    there is none yet. `relative` and `hql_relative` are the two files' paths in the
+    Project."""
+    hql = path.with_suffix(".hql")
+    if not hql.is_file() or hql.stat().st_mtime >= path.stat().st_mtime:
+        return []
+    return [f"{hql_relative.as_posix()} is older than {relative}, so it "
+            f"may not be the table's Hive now: run {path.stem}.export() to write it again."]
+
+
+def _pasted_toolbox_lines(folder: Path) -> list[str]:
+    """A line naming each file of the Toolbox folder pasted into the Project at `folder` that
+    isn't as its download has it: one its version.txt doesn't list, one it lists that is
+    missing, and one whose hash differs. None when there is no such folder, or its
+    version.txt lists no files, as dev's doesn't."""
+    if not (folder / checks.VERSION_FILE).is_file():
+        return []
+    fix = ("Delete the sqlglot_composer folder in your Project, then copy the whole folder in "
+           "again from the download.")
+    try:
+        hashes = checks.read_version_file(str(folder), _PRODUCT, _TOOLBOX_FOLDER).hashes
+    except ImportError:
+        return [f"{_TOOLBOX_FOLDER}/{checks.VERSION_FILE} doesn't say which Toolbox it is. "
+                f"{fix}"]
+    if hashes is None:
+        return []
+    present = checks.file_paths_in(str(folder))
+    found = [f"{_TOOLBOX_FOLDER}/{name} isn't one of the download's files. {fix}"
+             for name in present if name not in hashes and name != checks.VERSION_FILE]
+    for name, listed in hashes.items():
+        if name not in present:
+            found.append(f"{_TOOLBOX_FOLDER}/{name} is missing. {fix}")
+        elif checks.git_hash((folder / name).read_bytes()) != listed:
+            found.append(f"{_TOOLBOX_FOLDER}/{name} isn't as the download has it. {fix}")
+    return found
