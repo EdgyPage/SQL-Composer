@@ -81,9 +81,16 @@ the branch `toolbox-9` (ticket 01), never on dev until ticket 33.
   a file that doesn't import, a stale pasted Toolbox folder; `project.check(query)` also
   compares each source table's columns with the warehouse (today's check_references).
 
+- **B14 Tables managed for the user** (2026-12-20, the user: "I do not want to have to manage
+  tables directly unless absolutely necessary. I want tracking and logging built in to table
+  management."): every change to a Saved table goes through a Project action that writes
+  `admin/log.csv` and the Lineage state itself; a change left half done is the first thing
+  `project.check()` names; no action drops a table or a Partition to change its columns, as
+  every drop of the user's purges. Ticket 34 is the first to lean on it.
+
 ## Tickets
 
-Recut 2026-12-19, as they fit (Notes), 33 in all.
+Recut 2026-12-19, as they fit (Notes), 33 in all; 34 added 2026-12-20 at the user's word.
 
 - [01 The toolbox-9 branch and its CI](issues/01-the-branch-and-its-ci.md)
 - [02 The engine into core/](issues/02-the-engine-into-core.md) (after 01)
@@ -104,7 +111,7 @@ Recut 2026-12-19, as they fit (Notes), 33 in all.
 - [17 The onboarding notebook](issues/17-the-onboarding-notebook.md) (after 10, 15, 16)
 - [18 Lineage on 9's layout](issues/18-lineage-on-9.md) (after 05, 06)
 - [19 A table drawn as shapes](issues/19-a-table-drawn.md) (after 18)
-- [20 The builder page](issues/20-the-builder-page.md) (after 02)
+- [20 The builder page](issues/20-the-builder-page.md) (after 02, 04)
 - [21 The builder opens workbooks and drawings](issues/21-the-builder-opens.md) (after 19, 20, 08)
 - [22 The Reference sheet, Hivevars and Python steps on 9](issues/22-the-rest-kept.md) (after 09)
 - [23 to_9: each table into its file](issues/23-to-9-tables.md) (after 07, 08, 09, 12, 17, 21, 22)
@@ -112,15 +119,16 @@ Recut 2026-12-19, as they fit (Notes), 33 in all.
 - [25 to_9: Scheduled runs](issues/25-to-9-scheduled-runs.md) (after 24)
 - [26 The Example projects on 9's layout](issues/26-the-example-projects-on-9.md) (after 25)
 - [27 to_9 accepted on frozen and in-use Projects](issues/27-to-9-accepted.md) (after 26)
-- [28 The old shell deleted, and the raise to 9](issues/28-the-old-shell-gone.md) (after 27)
+- [28 The old shell deleted, and the raise to 9](issues/28-the-old-shell-gone.md) (after 27, 34)
 - [29 The README tutorial and the how-tos](issues/29-the-readme-and-how-tos.md) (after 28)
 - [30 The pages, the change notes and the glossary](issues/30-the-pages-and-notes.md) (after 28)
 - [31 The Copilot files for 9](issues/31-the-copilot-files.md) (after 28)
 - [32 The {functions} placeholder and the evaluations](issues/32-copilot-functions-and-evaluations.md) (after 31)
+- [34 A column carried down the chain, and backfilled](issues/34-a-column-carried-down-and-backfilled.md) (after 09, 12, 18, 22)
 - [33 The usability round, and toolbox-9 into dev](issues/33-the-usability-round-and-the-merge.md) (after 29, 30, 32)
 
-The waves, each ticket's `Blocked by:` deciding: 01; 02; 03, 04 and 20; 05 and 06; 07, 11
-and 18; 08, 12 and 19; 09 and 10; 13, 21 and 22; 14 and 15; 16; 17; 23; 24; 25; 26; 27; 28; 29,
+The waves, each ticket's `Blocked by:` deciding: 01; 02; 03 and 04; 05, 06 and 20; 07, 11
+and 18; 08, 12 and 19; 09 and 10; 13, 21 and 22; 14, 15 and 34; 16; 17; 23; 24; 25; 26; 27; 28; 29,
 30 and 31; 32; 33.
 
 ### Who owns which file
@@ -130,11 +138,11 @@ and 18; 08, 12 and 19; 09 and 10; 13, 21 and 22; 14 and 15; 16; 17; 23; 24; 25; 
 | `.github/workflows/dev.yml`, `.claude/hooks/drift_gate.py` | 01 |
 | `sqlglot_composer/core/`, `__init__.py` | 02 |
 | `checks.py`; `tools/export_clean.py` | 01 (the branch), then 03 (the hash list) |
-| `tools/toolbox_registry.py` | 02, then 17, then 28 |
-| The table objects' module | 04, 05, 11, 12 |
-| The Project's module | 06, 07, 08, 09 (`new_scheduled_run`), 22 (the Reference sheet) |
+| `tools/toolbox_registry.py` | 02, 04, 20, then 17, then 28 |
+| The table objects' module | 04, 05, 11, 12, 34 |
+| The Project's module | 06, 07, 08, 09 (`new_scheduled_run`), 22 (the Reference sheet), 34 |
 | `project_templates.py` | 08, 09 (the Scheduled run template), 17 (the onboarding notebook) |
-| `sqlglot_composer/schedule/` | 09 |
+| `sqlglot_composer/schedule/` | 09, 34 |
 | `sqlglot_composer/onboarding/` | 10 (its `__init__.py`, adding), 13, then 14 and 15 (each its own file), 16 |
 | `sqlglot_composer/lineage/`, `html_page.py` | 18, 19 |
 | The builder's generator | 20, 21 |
@@ -153,6 +161,81 @@ Tickets that share a file wait on each other through `Blocked by:`; a wave's tic
 (each ticket's pointer, as it resolves)
 
 - 01: `toolbox-9` cut from dev; CI and the drift gate cover it; the merge-forward rule in `docs/agents/issue-tracker.md`.
+- 02: the engine's 19 modules in `sqlglot_composer/core/`, unchanged (e397f7a2).
+- 03: the folder check and the export's hash list walk every subfolder (6d9b291a).
+- 04: `tables_9.py`'s `SavedTable`, a table one imported file; ADR 0018 (cd200cd3).
+- 05: a table's methods, `hive()`, `preview()`, `rows()`, `write()`, `lineage()`, `export()` (f88fae77).
+- 06: `project_9.Project`, its tables by Database folder and its Decision lines; `Project.table` imports a table's file, the offline policy entry the user OK'd (85db10c0).
+- 20: the builder page, `builder_page.py`, offline, saving a Formula workbook; ADR 0019 (b99b06dc).
+- 07: `Project.check(query=None)`, what is left half done first: open Decision lines, a stale `.hql`, a table file that doesn't import, a pasted Toolbox that doesn't match (c721622c).
+- 11: `SavedTable.promote()`, the Prod copy with its Building blocks, the Lineage state recorded, each Scheduled run's import line printed and none edited (c7a95fb1).
+- 18: the lineage modules in `sqlglot_composer/lineage/`, read from tables' files (7bf0c0ec). With 07 and 11, project_9, tables_9 and the lineage modules import each other as modules (97530c8f): a later ticket imports them the same way.
+- 08: `project_9.start()` makes a Project's folders and `admin/` (databases.py, the version file, removed/, lineage/, templates/, log.csv, workbench.ipynb, warehouse.py); `log_action` and `logged_sends` write `admin/log.csv` (6cf8521b).
+- 12: `SavedTable.change(execute, ...)`, ADD COLUMNS or CHANGE COLUMN ... CASCADE, ADD PARTITION, or a purging DROP TABLE alone, never a drop to change columns; `SavedTable.remove()` archives to `admin/removed/` (b2c7d1d5).
+- 19: a table drawn as shapes from its Statement, `lineage.export_table_drawing`, shown on its lineage page (4e53a3d4).
+- Wave 6's merge: preview(), write(), change() and remove() log themselves in `admin/log.csv` (B14); a drawn shape's text field is "code", as only the edition files may write the string "hive".
+
+- 09 added the Scheduled run Template, Run logs and collation in `schedule/` (acd917b7).
+  The loop retries whole days, warns on append, honors `leave_out` and logs each send in
+  `admin/log.csv`. A scheduler needs write access to that file and its own Run log.
+- 10 added `onboarding.add_table` for sources and Saved tables (b9339ac8).
+  The conversion can share its overwrite checks, archive and import refresh.
+
+- 13 converts Hive to a Saved table's Python, Hive, original and drawing (5aaa9b05).
+  Each file can be kept or replaced. A replacement export uses the Python you keep.
+- 21 opens a Formula workbook for editing or a table's drawing beside its code (ea70cbd0).
+  `start()` installs the Project's offline builder and restores it if missing.
+- 22 added the Reference sheet and Building block actions (014875d0). A Scheduled run
+  keeps Hivevar defaults and overrides and runs Python steps. Removing a Building block
+  checks its imports and keeps each copy in the archive.
+
+- 14 puts each conversion Decision in the table file (888c4b59). Script tags read
+  the Run day's answers. The same column name follows through later queries.
+- 15 converts Formula workbooks through the same file and overwrite checks as Hive
+  (834d51c1). The builder's saved workbooks and the three Copilot examples work.
+- 34 added `Project.change_column` (252a76b8). Inspect the plan, answer Decisions and
+  run it for the days to backfill. A stopped change resumes from its saved steps.
+
+- 16 added `onboarding.compare(table, query=query)` (36a1b9ce). It compares Dev rows
+  with the original warehouse table or query. The report beside the table keeps
+  the results by Partition until the next write.
+
+- 17 added `admin/onboarding.ipynb` (c4e630b6). Each of its four actions runs alone,
+  and its builder opens locally. A new Project creates the notebook and a second
+  start restores a missing copy without changing an existing one.
+
+- 23 added the table part of `to_9` (aedae978). Upgrade starts at a recorded 8.10.
+  It carries the table's logic, the definitions it uses and the original Hive.
+  The notebooks and old references, including SEED, stay in the archive.
+
+- 24 added the admin part of `to_9` (bdecc8c2). It archives the old notebooks and
+  logs, installs the workbench, onboarding and builder, and carries the history
+  of both logs into `admin/log.csv`. The Lineage difference reads both time formats.
+
+- 25 completed `to_9` (d2246444). Project.upgrade() carries 8.10 through 8.13
+  forward in one action. Scheduled runs keep their paths, imports replace
+  project.load(), and a SELECT in a list keeps its result name. Build and Run
+  still work. Project.check() lists the marks left to review. Upgrade records
+  Lineage with warehouse sends blocked and restores the Project on failure.
+
+## Hand-off (2026-12-21)
+
+Wave 14 passed at both sqlglots. The user stopped the build here, requested an
+early merge to dev and discarded the unfinished wave 15. Tickets 26 to 33 are
+open. See the [handoff](../../HANDOFF.md) before any future work.
+Read AGENTS.md for the steps.
+The beginner reports and the tickets' Comments keep the choices left for the user.
+
+- 08: what start() and the workbench say about getting a first table into tables/; the name
+  of `admin/log.csv` against CONTEXT.md's Admin log and Run log; what WRITE holds for a
+  History table in the Saved table template; project_version.txt keeping 8.x's form.
+- 12: public builders in `admin.py` for ADD COLUMNS, CHANGE COLUMN and the purging DROP
+  TABLE, so `tables_9.py` stops reaching admin's private names (PRIVATE_SEAMS lists ten);
+  `lineage_state.py` still asks 8.x's registry whether a gone table was removed, so after
+  remove() it prints that the registry doesn't mark it removed.
+- 05, 06, 07, 11, 18, 19 and 20: the beginner readers' open stops, in their reports.
+- 09 and 10 also record the History table's WRITE question. Ticket 09 provides 9's own
+  Scheduled run Template and keeps the engine's older examples untouched.
 
 ## Out of scope
 

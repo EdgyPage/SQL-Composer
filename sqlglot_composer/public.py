@@ -5,7 +5,7 @@ The two constants, TOOLBOX_VERSION and VERSION, are __init__.py's own.
 
 from __future__ import annotations
 
-from .calculations import (
+from .core.calculations import (
     Ordering,
     average_of,
     count_distinct,
@@ -22,7 +22,7 @@ from .calculations import (
     sum_of,
     week_start,
 )
-from .clauses import (
+from .core.clauses import (
     ANTI_JOIN,
     AS,
     CROSS_JOIN,
@@ -48,7 +48,7 @@ from .clauses import (
     statement,
 )
 from .comparisons import compare_hive, compare_with_original
-from .conditions import (
+from .core.conditions import (
     Condition,
     all_of,
     any_of,
@@ -66,17 +66,14 @@ from .conditions import (
     more_than,
     not_equals,
     starts_with,
-    as_of,
-    days_between,
     today,
-    today_in,
 )
-from .lineage import export_lineage
+from .lineage.graph import export_lineage
 from .project import database_settings
 from .python_steps import PythonStep, python_step
-from .refusals import GuardRefused, LoadRefused
+from .core.refusals import GuardRefused, LoadRefused
 from .running import export_hive, run_execute, run_query, set_load_limits, show_hive, to_hive
-from .stacking import (
+from .core.stacking import (
     EXCEPT,
     INTERSECT,
     UNION,
@@ -87,7 +84,7 @@ from .stacking import (
     is_total,
     rollup,
 )
-from .tables import (
+from .core.tables import (
     Column,
     Table,
     Verdict,
@@ -109,19 +106,17 @@ from .unchecked import (
     unchecked_derived,
     unchecked_hive,
 )
-from .run_values import (
-    as_day,
-    earliest_partition,
+from .core.run_values import (
     hive_date,
     hivevar,
-    latest_partition,
     run_value,
     tag_text,
 )
-from .scheduled_runs import run_log
-from .script_tags import script_tag
+from .schedule import (as_day, as_of, days_between, earliest_partition, latest_partition,
+                       run_log, today_in)
+from .core.script_tags import script_tag
 from .upkeep import compute_statistics, explain, repair_partitions
-from .windows import (
+from .core.windows import (
     Window,
     dense_rank,
     first_value,
@@ -269,7 +264,7 @@ __all__ = [
     # comparisons.py
     "compare_hive",
     "compare_with_original",
-    # scheduled_runs.py
+    # schedule/
     "run_log",
     # upkeep.py
     "repair_partitions",

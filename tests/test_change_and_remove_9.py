@@ -1,0 +1,386 @@
+"""change and remove in 9 (toolbox-9-build ticket 12, B6 and B14; spec stories 17 and 19).
+
+`job_days.change(execute, ...)` makes each change 8.11's change_a_saved_table Workflow made, as
+one action on the table: a column added (`add_columns=`), renamed (`rename=`) or retyped
+(`retype=`), editing the columns in the table's own file and sending the ALTER through your
+execute, with CASCADE; a Partition added (`add_partitions=`); and the table dropped
+(`drop_table=True`), its data purged with it. It shows each edit and the Hive before it sends,
+records the Lineage state and says what it did.
+
+`job_days.remove()` moves the table's files into `admin/removed/`, as 8.11's remove_table did,
+deleting nothing, and records the Lineage state.
+
+The tests write a Project on disk, import each table's file as Python does, call the method
+with an execute that keeps what it is sent, and read back the files and what is printed.
+"""
+
+from __future__ import annotations
+
+import csv
+import importlib
+import sys
+from collections.abc import Callable, Iterator
+from pathlib import Path
+
+import pytest
+
+from sqlglot_composer import equals, to_hive
+from sqlglot_composer.project_9 import Project
+from sqlglot_composer.tables_9 import SavedTable
+
+DATABASES_FILE = '''"""databases - the settings of the two Databases you own."""
+
+DEV = {"database": "mart_dev", "location_root": "/data/team/dev"}
+PROD = {"database": "mart_prod", "location_root": "/data/team/prod"}
+'''
+
+JOB_EVENTS_FILE = '''"""ops.job_events - one row per event of a run."""
+from sqlglot_composer.tables_9 import Table
+
+job_events = Table(
+    "ops.job_events",
+    columns={"event_id": "bigint", "job_id": "bigint", "event_type": "string",
+             "minutes": "int", "dt": "string"},
+    partitioned_by=["dt"],
+    key=["event_id"],
+)
+'''
+
+JOB_DAYS_FILE = '''"""mart_dev.job_days - one row per job and day: its events and minutes."""
+from sqlglot_composer import (
+    AS, FROM, GROUP_BY, INSERT_OVERWRITE, SELECT, WHERE, Statement, count_rows,
+    create_table, equals, statement, sum_of,
+)
+from sqlglot_composer.tables_9 import SavedTable
+from tables.ops.job_events import job_events
+
+job_days = SavedTable(
+    "mart_dev.job_days",
+    columns={"job_id": "bigint", "events": "bigint", "minutes": "int", "dt": "string"},
+    partitioned_by=["dt"],
+    key=["job_id", "dt"],
+    location="/data/team/dev/mart_dev.db/job_days",
+)
+
+KIND = "rebuilt"
+WRITE = None
+
+DAY = "2026-09-24"
+
+
+def create() -> Statement:
+    return create_table(job_days, may_exist=True)
+
+
+def preview() -> Statement:
+    return statement(
+        SELECT(job_events.job_id, AS(count_rows(), "events"),
+               AS(sum_of(job_events.minutes), "minutes"), job_events.dt),
+        FROM(job_events),
+        WHERE(equals(job_events.dt, DAY)),
+        GROUP_BY(job_events.job_id, job_events.dt),
+    )
+
+
+def write() -> Statement:
+    return statement(
+        INSERT_OVERWRITE(job_days),
+        SELECT(job_events.job_id, AS(count_rows(), "events"),
+               AS(sum_of(job_events.minutes), "minutes"), job_events.dt),
+        FROM(job_events),
+        WHERE(equals(job_events.dt, DAY)),
+        GROUP_BY(job_events.job_id, job_events.dt),
+    )
+'''
+
+FILE = "tables/mart_dev/job_days.py"
+
+
+@pytest.fixture
+def project(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Iterator[Path]:
+    """A Project folder on Python's path, as a notebook in it has it, with its Dev and Prod
+    Databases filled in, its source table and the Saved table mart_dev.job_days; its `tables`
+    package forgotten afterwards, so each test imports its own."""
+    monkeypatch.syspath_prepend(str(tmp_path))
+    monkeypatch.chdir(tmp_path)
+    _write(tmp_path, "admin/databases.py", DATABASES_FILE)
+    _write(tmp_path, "tables/ops/job_events.py", JOB_EVENTS_FILE)
+    _write(tmp_path, FILE, JOB_DAYS_FILE)
+    yield tmp_path
+    _forget_the_tables()
+
+
+def _forget_the_tables() -> None:
+    for name in [each for each in sys.modules
+                 if each.split(".")[0] in ("tables", "building_blocks")]:
+        del sys.modules[name]
+    importlib.invalidate_caches()
+
+
+def _write(root: Path, relative: str, text: str) -> Path:
+    path = root / relative
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(text, encoding="utf-8")
+    importlib.invalidate_caches()
+    return path
+
+
+def _job_days() -> SavedTable:
+    """mart_dev.job_days, imported from its file afresh, as the Project imports it."""
+    _forget_the_tables()
+    table = Project(Path.cwd()).table("mart_dev.job_days")
+    assert isinstance(table, SavedTable)
+    return table
+
+
+def _create_hive() -> str:
+    """The Hive of the create() in job_days.py as it is on disk now."""
+    _job_days()
+    return to_hive(sys.modules["tables.mart_dev.job_days"].create())
+
+
+def _keeping(sent: list[str]) -> Callable[[str], None]:
+    """An execute that keeps each Hive it is sent, in order."""
+    return sent.append
+
+
+def _logic_of(text: str) -> str:
+    """A table file's text from its Decision lines on: what no column change edits."""
+    return text[text.index("KIND = "):]
+
+
+def _lineage_state_rows(project: Path) -> list[dict[str, str]]:
+    state = project / "admin" / "lineage" / "lineage_state.csv"
+    assert state.exists()
+    with state.open(encoding="utf-8", newline="") as file:
+        return list(csv.DictReader(file))
+
+
+# --- A column added ---------------------------------------------------------------------------
+
+
+def test_a_column_added_is_sent_as_add_columns_with_cascade(project: Path) -> None:
+    sent: list[str] = []
+
+    _job_days().change(_keeping(sent), add_columns={"fails": "bigint"})
+
+    hive = "\n".join(sent)
+    assert "ALTER TABLE mart_dev.job_days ADD COLUMNS" in hive
+    assert "fails BIGINT" in hive
+    assert "CASCADE" in hive
+
+
+def test_a_column_added_is_written_into_the_tables_file(project: Path) -> None:
+    _job_days().change(_keeping([]), add_columns={"fails": "bigint"})
+
+    assert "fails BIGINT" in _create_hive()
+
+
+def test_a_column_added_leaves_the_logic_of_the_file_as_it_was(project: Path) -> None:
+    _job_days().change(_keeping([]), add_columns={"fails": "bigint"})
+
+    assert _logic_of((project / FILE).read_text(encoding="utf-8")) == _logic_of(JOB_DAYS_FILE)
+
+
+# --- A column renamed or retyped --------------------------------------------------------------
+
+
+def test_a_column_renamed_is_sent_as_change_column_with_cascade(project: Path) -> None:
+    sent: list[str] = []
+
+    _job_days().change(_keeping(sent), rename={"events": "event_count"})
+
+    assert any("ALTER TABLE mart_dev.job_days CHANGE COLUMN events event_count BIGINT CASCADE"
+               in hive for hive in sent)
+
+
+def test_a_column_renamed_is_written_into_the_tables_file(project: Path) -> None:
+    _job_days().change(_keeping([]), rename={"events": "event_count"})
+
+    hive = _create_hive()
+    assert "event_count BIGINT" in hive
+    assert "events BIGINT" not in hive
+
+
+def test_a_column_retyped_is_sent_as_change_column_with_cascade(project: Path) -> None:
+    sent: list[str] = []
+
+    _job_days().change(_keeping(sent), retype={"minutes": "bigint"})
+
+    assert any("ALTER TABLE mart_dev.job_days CHANGE COLUMN minutes minutes BIGINT CASCADE"
+               in hive for hive in sent)
+
+
+def test_a_column_retyped_is_written_into_the_tables_file(project: Path) -> None:
+    _job_days().change(_keeping([]), retype={"minutes": "bigint"})
+
+    hive = _create_hive()
+    assert "minutes BIGINT" in hive
+    assert "minutes INT" not in hive
+
+
+def test_no_column_change_drops_the_table_or_a_partition(project: Path) -> None:
+    sent: list[str] = []
+    job_days = _job_days()
+
+    job_days.change(_keeping(sent), add_columns={"fails": "bigint"})
+    job_days.change(_keeping(sent), rename={"events": "event_count"})
+
+    assert sent
+    assert not any("DROP" in hive.upper() for hive in sent)
+
+
+def test_a_column_to_rename_the_table_does_not_have_is_refused_and_nothing_sent(
+        project: Path) -> None:
+    sent: list[str] = []
+
+    with pytest.raises(ValueError, match="no_such_column"):
+        _job_days().change(_keeping(sent), rename={"no_such_column": "other"})
+
+    assert sent == []
+    assert (project / FILE).read_text(encoding="utf-8") == JOB_DAYS_FILE
+
+
+# --- A Partition added ------------------------------------------------------------------------
+
+
+def test_a_partition_added_is_sent_as_add_partition(project: Path) -> None:
+    sent: list[str] = []
+    job_days = _job_days()
+
+    job_days.change(_keeping(sent), add_partitions=equals(job_days.dt, "2026-09-25"))
+
+    hive = "\n".join(sent)
+    assert "ALTER TABLE mart_dev.job_days ADD IF NOT EXISTS" in hive
+    assert "PARTITION(dt = '2026-09-25')" in hive
+
+
+def test_a_partition_added_leaves_the_tables_file_as_it_was(project: Path) -> None:
+    job_days = _job_days()
+
+    job_days.change(_keeping([]), add_partitions=equals(job_days.dt, "2026-09-25"))
+
+    assert (project / FILE).read_text(encoding="utf-8") == JOB_DAYS_FILE
+
+
+# --- The table dropped ------------------------------------------------------------------------
+
+
+def test_a_table_dropped_is_sent_as_drop_table_purging_its_data(project: Path) -> None:
+    sent: list[str] = []
+
+    _job_days().change(_keeping(sent), drop_table=True)
+
+    hive = "\n".join(sent)
+    assert "DROP TABLE" in hive
+    assert "mart_dev.job_days" in hive
+    assert "purge" in hive.lower()
+
+
+# --- What change shows, records and says ------------------------------------------------------
+
+
+def test_change_shows_the_edit_and_its_hive_before_it_sends(
+        project: Path, capsys: pytest.CaptureFixture[str]) -> None:
+    shown_before_sending: list[str] = []
+
+    def execute(hive: str) -> None:
+        shown_before_sending.append(capsys.readouterr().out)
+
+    _job_days().change(execute, add_columns={"fails": "bigint"})
+
+    assert shown_before_sending
+    first = shown_before_sending[0]
+    assert "ADD COLUMNS" in first
+    assert FILE in first
+    assert "fails" in first
+
+
+def test_change_records_the_lineage_state(project: Path) -> None:
+    _job_days().change(_keeping([]), add_columns={"fails": "bigint"})
+
+    rows = _lineage_state_rows(project)
+    assert any("change(" in row["recorded_by"] for row in rows)
+
+
+def test_change_says_what_it_did(project: Path, capsys: pytest.CaptureFixture[str]) -> None:
+    job_days = _job_days()
+    capsys.readouterr()
+
+    job_days.change(_keeping([]), add_columns={"fails": "bigint"})
+
+    said = capsys.readouterr().out
+    assert FILE in said
+    assert "fails" in said
+
+
+def test_change_given_no_change_is_refused_and_nothing_sent(project: Path) -> None:
+    sent: list[str] = []
+
+    with pytest.raises(ValueError, match=r"change\("):
+        _job_days().change(_keeping(sent))
+
+    assert sent == []
+    assert (project / FILE).read_text(encoding="utf-8") == JOB_DAYS_FILE
+
+
+# --- remove -----------------------------------------------------------------------------------
+
+
+def _removed_files(project: Path) -> list[Path]:
+    removed = project / "admin" / "removed"
+    return sorted(path for path in removed.rglob("*") if path.is_file()) if removed.exists() \
+        else []
+
+
+def test_remove_takes_the_tables_file_out_of_tables(project: Path) -> None:
+    _job_days().remove()
+
+    assert not (project / FILE).exists()
+
+
+def test_remove_keeps_the_tables_file_in_admin_removed(project: Path) -> None:
+    _job_days().remove()
+
+    kept = [path for path in _removed_files(project) if path.name.endswith("job_days.py")]
+    assert len(kept) == 1
+    assert kept[0].read_text(encoding="utf-8") == JOB_DAYS_FILE
+
+
+def test_remove_keeps_the_tables_exported_hive_in_admin_removed_too(project: Path) -> None:
+    job_days = _job_days()
+    job_days.export()
+    hive_file = project / "tables/mart_dev/job_days.hql"
+    exported = hive_file.read_text(encoding="utf-8")
+
+    job_days.remove()
+
+    assert not hive_file.exists()
+    kept = [path for path in _removed_files(project) if path.name.endswith("job_days.hql")]
+    assert len(kept) == 1
+    assert kept[0].read_text(encoding="utf-8") == exported
+
+
+def test_remove_leaves_the_projects_other_tables_as_they_were(project: Path) -> None:
+    _job_days().remove()
+
+    assert (project / "tables/ops/job_events.py").read_text(encoding="utf-8") == JOB_EVENTS_FILE
+
+
+def test_remove_records_the_lineage_state(project: Path) -> None:
+    _job_days().remove()
+
+    rows = _lineage_state_rows(project)
+    assert any("remove(" in row["recorded_by"] for row in rows)
+
+
+def test_remove_says_what_it_moved_and_where(
+        project: Path, capsys: pytest.CaptureFixture[str]) -> None:
+    job_days = _job_days()
+    capsys.readouterr()
+
+    job_days.remove()
+
+    said = capsys.readouterr().out
+    assert FILE in said
+    assert "admin/removed/" in said

@@ -2,7 +2,7 @@
 
 Type: task
 Status: open
-Blocked by: 27
+Blocked by: 27, 34
 Size: M
 
 ## Question
@@ -25,3 +25,25 @@ Planning 08 Q1; the spec, `.scratch/toolbox-9-build/spec.md`.
 - `tools/toolbox_registry.py`
 
 ## Comments
+
+- Coordinator, from 13. The 8.13 shell still reads Hive through the shared conversion
+  helpers. Once its callers go, finish moving the shared Hive reader under `onboarding/`
+  and check the import boundary. Keep only one reader throughout the transition.
+- Coordinator, from 15. Move the shared workbook modules into onboarding/ when the
+  8.13 callers go. Keep ADR 0016's reader usable alone, including copilot/workbook_text.py.
+  The builder needs the same vocabulary. Keep the registry's one-way boundary.
+- Coordinator, from wave 9. A standalone run_query on an Unchecked statement in
+  a Project still reached unchecked._append and wrote admin_log.md. Use B11's
+  admin/log.csv for in-Project calls, including bare calls in a workbench or a
+  Scheduled run. Log each send once, including those through LoggedSend. Keep
+  standalone logging outside Projects.
+- Coordinator, from 16. Move the shared comparison helpers from project.py into
+  onboarding/ when their 8.13 callers go. Keep the report headings, warnings,
+  Partition results, Key checks and Hivevar handling. Retire the batch-only
+  instructions, extra Partitions list and reads of sent.csv.
+- Coordinator, from 17. The comparison needs rows already in Dev. The old
+  run_execute(table.logic.create(), execute) advice after a drop bypasses
+  Project logging. Retire that path with an explicit Saved table action for
+  the first CREATE. Use the table file's create(), check the external table
+  and target, log the send and action and record Lineage under B14. Show when to
+  use it in the notebook. Keep the onboarding cells free of warehouse writes.

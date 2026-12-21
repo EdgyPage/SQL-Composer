@@ -20,11 +20,12 @@ import datetime
 import hashlib
 from pathlib import Path
 
-from . import lineage, unchecked
+from .. import unchecked
+from . import graph
 from .effective_logic import (REFERENCE, SAVED_TABLE, SCHEDULED_RUN, ColumnLogic, ProjectLogic,
                               column_key, each_column)
-from .project_files import BUILDING_BLOCK, REGISTRY, Registry
-from .shared import counted, in_words
+from ..project_files import BUILDING_BLOCK, REGISTRY, Registry
+from ..core.shared import counted, in_words
 
 # The Lineage state, in a Project, and its columns, in the order the file holds them.
 STATE_FILE = Path("admin") / "lineage" / "lineage_state.csv"
@@ -135,10 +136,10 @@ def _stamp(root: Path, recorded_by: str, rows: list[dict[str, str]]) -> dict[str
     """What every row of one recording says of it: when, at which commit, by which call and
     with which Toolbox version, `rows` the file's rows before it. The commit is empty outside
     git."""
-    from . import TOOLBOX_VERSION  # __init__.py sets it before importing this module
+    from .. import TOOLBOX_VERSION  # __init__.py sets it before importing this module
 
     # Read through its module, as unchecked.now is, so a commit pinned there reaches it.
-    commit = lineage.scripts_commit(root)
+    commit = graph.scripts_commit(root)
     if commit in ("nogit", "nocommits"):
         commit = ""
     return {"recorded_at": _recorded_at(rows), "commit": commit,

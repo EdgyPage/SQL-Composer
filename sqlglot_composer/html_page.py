@@ -68,6 +68,10 @@ COLOURS: dict[str, str] = {
     "unchecked-edge": "#000",  # black, as each edge drawn to be looked at
     "python": "#cc79a7",  # reddish purple
     "python-edge": "#000",
+    # A table drawn as shapes (Toolbox 9, ticket 19): pale tints, kept apart from every other
+    # kind on the page, which a dark text reads on.
+    "join": "#c3b1e1",  # lavender: where a table is joined in
+    "stack": "#f7b6a8",  # pale coral: where Statements' rows are stacked
     "folder": "#56b4e9",  # as a table column's
     "saved": "#009e73",  # as an output column's
     "read": "#bbb",  # as a condition's
@@ -109,6 +113,9 @@ KINDS: dict[str, Kind] = {
     "condition": Kind("condition", dashed=True),
     "unchecked": Kind("unchecked", "unchecked-edge"),
     "python": Kind("python", "python-edge"),
+    # A table drawn as shapes: its joins and its stacks, beside the kinds above
+    "join": Kind("join"),
+    "stack": Kind("stack"),
     # The Project's lineage: a table of each
     "folder": Kind("folder"),
     "saved": Kind("saved"),
@@ -209,6 +216,33 @@ def script_json(data: object) -> str:
     text = json.dumps(data, ensure_ascii=False)
     return text.replace("<", "\\u003c").replace(">", "\\u003e").replace("&", "\\u0026")
 
+
+# Shared by the lineage graph and the builder when it opens a drawing.
+COLUMN_NUMBERS_SCRIPT = """\
+// The column each item goes in, counting from 0: one column right of its furthest source.
+// sourcesOf(id) lists an item's sources. When sources go round in a loop, the item met again
+// counts as column 0, so the loop ends.
+function columnNumbers(ids, sourcesOf) {
+  const columnOf = {};
+  const working = new Set();  // the items whose column is still being worked out
+  function columnFor(id) {
+    if (id in columnOf) {
+      return columnOf[id];
+    }
+    if (working.has(id)) {
+      return 0;
+    }
+    working.add(id);
+    const column = 1 + Math.max(-1, ...sourcesOf(id).map(source => columnFor(source)));
+    working.delete(id);
+    columnOf[id] = column;
+    return column;
+  }
+  ids.forEach(id => columnFor(id));
+  return columnOf;
+}
+
+"""
 
 # The drawing's script, which a page puts before its own: what any drawing of boxes and arrows
 # needs. A box is an SVG <g class="n ..."> with its id; an arrow, a <path class="e ..."> with

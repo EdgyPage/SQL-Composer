@@ -31,7 +31,7 @@ from sqlglot_composer import (
     unchecked_hive,
     write_table_reference,
 )
-from sqlglot_composer.describe import DESCRIBE_COLUMNS, WAYS, StandIn
+from sqlglot_composer.core.describe import DESCRIBE_COLUMNS, WAYS, StandIn
 from example_database import job_runs, jobs
 
 

@@ -1,0 +1,398 @@
+"""What a table does in 9 (toolbox-9-build ticket 05, B9; spec stories 10 and 11).
+
+A source table's `Table` reads what is there: `latest_partition(query)` and `rows(query)`. A
+`SavedTable` adds its logic's calls: `hive()`, `preview(query)`, `write(execute)`, `lineage()`
+and `export()`, the `.hql` beside the table's `.py` and the Lineage state recorded. Each gives
+the same Hive and rows as the 8.12 call it replaces, on the Example database. A column whose
+name is one of these calls is still reached as `t.<name>`, as today; the call is then reached
+through the class, as `SavedTable.hive(t)`.
+
+The tests write a Project's `tables/` on disk, import each file as Python does, and read back
+what the user sees: the text printed, the rows, the files written.
+"""
+
+from __future__ import annotations
+
+import csv
+import datetime
+import importlib
+import sys
+from collections.abc import Iterator
+from pathlib import Path
+
+import pandas as pd
+import pytest
+
+from conftest import example_database as _example_database
+from sqlglot_composer import (
+    FROM, SELECT, WHERE, Column, equals, latest_partition, run_execute, run_query, show_hive,
+    statement, to_hive,
+)
+from sqlglot_composer.tables_9 import SavedTable, Table
+
+# Dev's Example database, imported after the Toolbox, as conftest imports it.
+example_database = _example_database()
+
+JOB_RUNS_FILE = '''"""ops.job_runs - one row per run of a job."""
+from sqlglot_composer.tables_9 import Table
+
+job_runs = Table(
+    "ops.job_runs",
+    columns={"run_id": "bigint", "job_id": "bigint", "status": "string",
+             "duration_mins": "int", "avg_retry_secs": "double", "dt": "string"},
+    partitioned_by=["dt"],
+    key=["run_id"],
+)
+'''
+
+JOBS_FILE = '''"""ops.jobs - one row per job."""
+from sqlglot_composer.tables_9 import Table
+
+jobs = Table(
+    "ops.jobs",
+    columns={"job_id": "bigint", "job_name": "string", "team": "string", "region": "string"},
+    key=["job_id"],
+)
+'''
+
+JOB_EVENTS_FILE = '''"""ops.job_events - one row per event of a run."""
+from sqlglot_composer.tables_9 import Table
+
+job_events = Table(
+    "ops.job_events",
+    columns={"event_id": "bigint", "job_id": "bigint", "event_type": "string",
+             "minutes": "int", "dt": "string"},
+    partitioned_by=["dt"],
+    key=["event_id"],
+)
+'''
+
+JOB_DAYS_FILE = '''"""mart_dev.job_days - one row per job and day: its events and minutes."""
+from sqlglot_composer import (
+    AS, FROM, GROUP_BY, INSERT_OVERWRITE, SELECT, WHERE, Clause, Statement, count_rows,
+    create_table, equals, statement, sum_of,
+)
+from sqlglot_composer.tables_9 import SavedTable
+from tables.ops.job_events import job_events
+
+job_days = SavedTable(
+    "mart_dev.job_days",
+    columns={"job_id": "bigint", "events": "bigint", "minutes": "bigint", "dt": "string"},
+    partitioned_by=["dt"],
+    key=["job_id", "dt"],
+    location="/data/your_team/mart_dev.db/job_days",
+)
+
+KIND = "rebuilt"
+WRITE = None
+
+DAYS = ["2026-09-23", "2026-09-24"]
+
+
+def create() -> Statement:
+    return create_table(job_days, may_exist=True)
+
+
+def rows(day: str) -> list[Clause]:
+    return [
+        SELECT(job_events.job_id, AS(count_rows(), "events"),
+               AS(sum_of(job_events.minutes), "minutes"), job_events.dt),
+        FROM(job_events),
+        WHERE(equals(job_events.dt, day)),
+        GROUP_BY(job_events.job_id, job_events.dt),
+    ]
+
+
+def preview() -> Statement:
+    return statement(*rows(DAYS[-1]))
+
+
+def write() -> list[Statement]:
+    return [statement(INSERT_OVERWRITE(job_days), *rows(day)) for day in DAYS]
+'''
+
+# A Saved table with columns named as two of its calls: `logic` and `rows`.
+CLASHING_FILE = '''"""mart_dev.job_logic - each job's logic and rows."""
+from sqlglot_composer import (
+    AS, FROM, INSERT_OVERWRITE, SELECT, WHERE, Statement, create_table, equals, statement,
+)
+from sqlglot_composer.tables_9 import SavedTable
+from tables.ops.job_events import job_events
+
+job_logic = SavedTable(
+    "mart_dev.job_logic",
+    columns={"job_id": "bigint", "logic": "string", "rows": "bigint", "dt": "string"},
+    partitioned_by=["dt"],
+    location="/data/your_team/mart_dev.db/job_logic",
+)
+
+
+def create() -> Statement:
+    return create_table(job_logic, may_exist=True)
+
+
+def preview() -> Statement:
+    return statement(SELECT(job_events.job_id, AS(job_events.event_type, "logic"),
+                            AS(job_events.minutes, "rows"), job_events.dt),
+                     FROM(job_events), WHERE(equals(job_events.dt, "2026-09-24")))
+
+
+def write() -> Statement:
+    return statement(INSERT_OVERWRITE(job_logic), SELECT(job_events.job_id,
+                     AS(job_events.event_type, "logic"), AS(job_events.minutes, "rows"),
+                     job_events.dt),
+                     FROM(job_events), WHERE(equals(job_events.dt, "2026-09-24")))
+'''
+
+
+@pytest.fixture
+def project(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Iterator[Path]:
+    """A Project folder on Python's path, as a notebook in it has it, with its `admin/`; its
+    `tables` package forgotten afterwards, so each test imports its own."""
+    (tmp_path / "admin").mkdir()
+    monkeypatch.syspath_prepend(str(tmp_path))
+    monkeypatch.chdir(tmp_path)
+    yield tmp_path
+    for name in [each for each in sys.modules if each.split(".")[0] == "tables"]:
+        del sys.modules[name]
+
+
+def _write(root: Path, relative: str, text: str) -> Path:
+    path = root / relative
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(text, encoding="utf-8")
+    importlib.invalidate_caches()
+    return path
+
+
+def _job_days(project: Path) -> SavedTable:
+    _write(project, "tables/ops/job_events.py", JOB_EVENTS_FILE)
+    _write(project, "tables/mart_dev/job_days.py", JOB_DAYS_FILE)
+    from tables.mart_dev.job_days import job_days  # type: ignore[import-not-found]
+    return job_days
+
+
+def _module(name: str) -> object:
+    return sys.modules[f"tables.mart_dev.{name}"]
+
+
+def _in_order(frame: pd.DataFrame) -> pd.DataFrame:
+    """The rows sorted by every column, so two queries' rows compare in any order."""
+    return frame.sort_values(list(frame.columns)).reset_index(drop=True)
+
+
+# --- A source table: Table.latest_partition(query) and Table.rows(query) ---------------------
+
+
+def test_a_source_tables_latest_partition_is_what_latest_partition_gives(project: Path) -> None:
+    _write(project, "tables/ops/job_runs.py", JOB_RUNS_FILE)
+    from tables.ops.job_runs import job_runs  # type: ignore[import-not-found]
+
+    newest = job_runs.latest_partition(example_database.query)
+
+    assert newest == latest_partition(example_database.job_runs.dt, example_database.query)
+    assert newest == datetime.date(2026, 9, 24)
+
+
+def test_a_partitioned_source_tables_rows_are_its_newest_partitions(project: Path) -> None:
+    _write(project, "tables/ops/job_runs.py", JOB_RUNS_FILE)
+    from tables.ops.job_runs import job_runs  # type: ignore[import-not-found]
+    runs = example_database.job_runs
+    newest = latest_partition(runs.dt, example_database.query).isoformat()
+    every_column = [getattr(runs, name) for name in runs._columns]
+    expected = run_query(statement(SELECT(*every_column), FROM(runs),
+                                   WHERE(equals(runs.dt, newest))), example_database.query)
+
+    got = job_runs.rows(example_database.query)
+
+    assert list(got.columns) == list(expected.columns)
+    pd.testing.assert_frame_equal(_in_order(got), _in_order(expected))
+
+
+def test_a_source_table_with_no_partitions_gives_all_its_rows(project: Path) -> None:
+    _write(project, "tables/ops/jobs.py", JOBS_FILE)
+    from tables.ops.jobs import jobs  # type: ignore[import-not-found]
+    known = example_database.jobs
+    expected = run_query(statement(SELECT(*[getattr(known, name) for name in known._columns]),
+                                   FROM(known)), example_database.query)
+
+    got = jobs.rows(example_database.query)
+
+    pd.testing.assert_frame_equal(_in_order(got), _in_order(expected))
+
+
+def test_a_saved_table_is_a_table_that_reads_what_is_there(project: Path) -> None:
+    job_days = _job_days(project)
+
+    assert isinstance(job_days, Table)
+    assert callable(job_days.latest_partition)
+    assert callable(job_days.rows)
+
+
+# --- A Saved table: hive(), preview(query), write(execute) ------------------------------------
+
+
+def test_a_saved_tables_hive_is_what_its_notebooks_show_hive_printed(
+        project: Path, capsys: pytest.CaptureFixture[str]) -> None:
+    job_days = _job_days(project)
+    module = _module("job_days")
+    expected = show_hive([module.create(), *module.write()])
+    capsys.readouterr()
+
+    text = job_days.hive()
+
+    assert text == expected
+    assert capsys.readouterr().out.strip() == expected.strip()
+
+
+def test_a_saved_tables_preview_is_the_rows_run_query_gave(project: Path) -> None:
+    job_days = _job_days(project)
+    module = _module("job_days")
+    expected = run_query(module.preview(), example_database.query)
+
+    got = job_days.preview(example_database.query)
+
+    assert not got.empty
+    pd.testing.assert_frame_equal(got, expected)
+
+
+def test_a_saved_tables_write_sends_each_write_through_execute(project: Path) -> None:
+    job_days = _job_days(project)
+    module = _module("job_days")
+    expected: list[str] = []
+    for each in module.write():
+        run_execute(each, expected.append)
+    sent: list[str] = []
+
+    job_days.write(sent.append)
+
+    writes = [hive for hive in sent if not hive.lstrip().upper().startswith("SET ")]
+    assert writes == expected
+
+
+def test_a_saved_tables_write_turns_on_dynamic_partitions_before_its_first_write(
+        project: Path) -> None:
+    job_days = _job_days(project)
+    sent: list[str] = []
+
+    job_days.write(sent.append)
+
+    first_write = next(n for n, hive in enumerate(sent) if hive.startswith("INSERT"))
+    settings = " ".join(sent[:first_write])
+    assert "hive.exec.dynamic.partition=true" in settings
+    assert "hive.exec.dynamic.partition.mode=nonstrict" in settings
+
+
+# --- A Saved table: lineage() and export() ---------------------------------------------------
+
+
+def test_a_saved_tables_lineage_is_written_beside_its_file_with_each_writes_hive(
+        project: Path) -> None:
+    job_days = _job_days(project)
+    module = _module("job_days")
+
+    html_file, markdown_file = job_days.lineage()
+
+    assert html_file.exists() and markdown_file.exists()
+    assert html_file.resolve().parent == (project / "tables" / "mart_dev" / "lineage").resolve()
+    assert "job_days" in html_file.name
+    markdown = markdown_file.read_text(encoding="utf-8")
+    for each in module.write():
+        assert to_hive(each) in markdown
+
+
+def test_a_saved_tables_export_writes_its_hql_beside_its_py(
+        project: Path, capsys: pytest.CaptureFixture[str]) -> None:
+    job_days = _job_days(project)
+    module = _module("job_days")
+    steps = [("create()", module.create()),
+             *[(f"write()[{n}]", each) for n, each in enumerate(module.write())]]
+    expected_steps = "\n\n".join(
+        f"-- {n} of {len(steps)}: {name}\n{show_hive(step)}"
+        for n, (name, step) in enumerate(steps, start=1))
+    capsys.readouterr()
+
+    job_days.export()
+
+    hql = project / "tables" / "mart_dev" / "job_days.hql"
+    assert hql.exists()
+    text = hql.read_text(encoding="utf-8")
+    assert text.startswith("-- ")
+    assert "job_days.py" in text.split("\n\n")[0]
+    assert text.rstrip("\n").endswith(expected_steps)
+    assert "job_days.hql" in capsys.readouterr().out
+
+
+def test_a_saved_tables_export_records_the_lineage_state(
+        project: Path, capsys: pytest.CaptureFixture[str]) -> None:
+    job_days = _job_days(project)
+
+    job_days.export()
+
+    state = project / "admin" / "lineage" / "lineage_state.csv"
+    assert state.exists()
+    with state.open(encoding="utf-8", newline="") as file:
+        rows = list(csv.DictReader(file))
+    recorded = {row["column"] for row in rows if row["table"] == "mart_dev.job_days"}
+    assert recorded >= {"job_id", "events", "minutes", "dt"}
+    assert "Lineage state" in capsys.readouterr().out
+
+
+def test_a_saved_tables_export_again_with_no_change_records_nothing_new(
+        project: Path, capsys: pytest.CaptureFixture[str]) -> None:
+    job_days = _job_days(project)
+    job_days.export()
+    state = project / "admin" / "lineage" / "lineage_state.csv"
+    before = state.read_text(encoding="utf-8")
+    hql_before = (project / "tables" / "mart_dev" / "job_days.hql").read_text(encoding="utf-8")
+    capsys.readouterr()
+
+    job_days.export()
+
+    assert state.read_text(encoding="utf-8") == before
+    assert (project / "tables" / "mart_dev" / "job_days.hql").read_text(
+        encoding="utf-8") == hql_before
+    assert "no change" in capsys.readouterr().out
+
+
+# --- A column named as one of a table's calls ------------------------------------------------
+
+
+def test_a_column_named_as_a_call_is_still_reached_as_today(project: Path) -> None:
+    _write(project, "tables/ops/job_events.py", JOB_EVENTS_FILE)
+    _write(project, "tables/mart_dev/job_logic.py", CLASHING_FILE)
+    from tables.mart_dev.job_logic import job_logic  # type: ignore[import-not-found]
+
+    assert isinstance(job_logic.logic, Column)
+    assert isinstance(job_logic.rows, Column)
+    assert str(job_logic.logic) == "job_logic.logic"
+    # ROWS is a word of Hive's, so its Hive puts the name in backticks.
+    assert str(job_logic.rows) == "job_logic.`rows`"
+
+
+def test_a_call_a_column_hides_is_reached_through_the_class(
+        project: Path, capsys: pytest.CaptureFixture[str]) -> None:
+    _write(project, "tables/ops/job_events.py", JOB_EVENTS_FILE)
+    _write(project, "tables/mart_dev/job_logic.py", CLASHING_FILE)
+    from tables.mart_dev.job_logic import job_logic  # type: ignore[import-not-found]
+    module = _module("job_logic")
+    expected = show_hive([module.create(), module.write()])
+    capsys.readouterr()
+
+    assert SavedTable.hive(job_logic) == expected
+    pd.testing.assert_frame_equal(SavedTable.preview(job_logic, example_database.query),
+                                  run_query(module.preview(), example_database.query))
+
+
+def test_a_column_called_as_the_call_it_hides_is_refused_saying_how_to_reach_it(
+        project: Path) -> None:
+    _write(project, "tables/ops/job_events.py", JOB_EVENTS_FILE)
+    _write(project, "tables/mart_dev/job_logic.py", CLASHING_FILE)
+    from tables.mart_dev.job_logic import job_logic  # type: ignore[import-not-found]
+
+    with pytest.raises(TypeError) as refused:
+        job_logic.rows(example_database.query)
+
+    assert ("job_logic.rows is job_logic's column `rows`, not its method rows(...)"
+            in str(refused.value))
+    assert "SavedTable.rows(job_logic, ...)" in str(refused.value)

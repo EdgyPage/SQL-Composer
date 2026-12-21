@@ -264,7 +264,7 @@ def test_hive_date_writes_a_date_in_quotes() -> None:
 
 # --- Run values in lineage (ticket 07) --------------------------------------------------------
 
-lineage = toolbox_module("lineage")
+lineage = toolbox_module("graph")
 
 
 def latest_day() -> datetime.date:

@@ -24,15 +24,16 @@ from collections.abc import Callable
 from pathlib import Path
 from types import FrameType
 
-from . import kinds
-from .conditions import Condition
-from .keys import Found, Keys
-from .refusals import callers_frame, refuse, warn_at_callers_line, warn_run_values_not_recorded
-from .run_values import last_hivevar_values
-from .shared import HIVE_VARIABLE, day_written, in_words, python_literal, split_table_name
-from .tables import Column, Table, UncheckedSelect, literal, python_text, type_family
-from .trees import SIMPLE_NAME, Node
-from .writing import (
+from .core import kinds
+from .core.conditions import Condition
+from .core.keys import Found, Keys
+from .core.refusals import (callers_frame, refuse, warn_at_callers_line,
+                            warn_run_values_not_recorded)
+from .core.run_values import last_hivevar_values
+from .core.shared import HIVE_VARIABLE, day_written, in_words, python_literal, split_table_name
+from .core.tables import Column, Table, UncheckedSelect, literal, python_text, type_family
+from .core.trees import SIMPLE_NAME, Node
+from .core.writing import (
     ExpressionFacts,
     SelectFacts,
     hive_text,
@@ -1201,7 +1202,7 @@ def set_admin_log(path: str | Path | None = None) -> Path | None:
         )
     path = Path(path)
     if not path.is_absolute():
-        from .lineage import caller_folder, calling_file  # lineage.py imports this file
+        from .lineage.graph import caller_folder, calling_file  # lineage.py imports this file
 
         path = caller_folder(calling_file(callers_frame())) / path
     _admin_log["path"] = path
@@ -1241,6 +1242,11 @@ def logged_run(kind: str, call: str, hive: str,
     which is raised again once the entry is written. `kind` is "Unchecked statement",
     "Admin statement", or a Statement with an Unchecked expression or derived table, as
     "Statement with an Unchecked expression"."""
+    # project_9 imports this module. Its sends already write to the Project's one log.
+    from . import project_9
+
+    if isinstance(warehouse_call, project_9.LoggedSend):
+        return warehouse_call(hive)
     frame = callers_frame()
     try:
         result = warehouse_call(hive)
@@ -1254,7 +1260,7 @@ def logged_run(kind: str, call: str, hive: str,
 
 def _append(kind: str, call: str, hive: str, frame: FrameType, result: str) -> None:
     """Add one entry to the end of the Admin log, writing its heading first if it is new."""
-    from .lineage import caller_folder, calling_file  # it imports this file
+    from .lineage.graph import caller_folder, calling_file  # it imports this file
     from .project import project_folder, project_log  # it imports this file
 
     caller = calling_file(frame)
@@ -1280,7 +1286,7 @@ def record_sent(kind: str, hive: str, frame: FrameType) -> None:
     such as "write", the tables it writes, and the script that sent it. A Workflow reads it to
     know a step that sends is done. Outside a Project, or in one with no admin/sent.csv, it does
     nothing."""
-    from .lineage import caller_folder, calling_file  # it imports this file
+    from .lineage.graph import caller_folder, calling_file  # it imports this file
     from .project import project_folder  # it imports this file
 
     caller = calling_file(frame)
@@ -1307,7 +1313,7 @@ def record_run_values(hive: str, given: dict[str, object], frame: FrameType) -> 
     over what an earlier write recorded for the same function: so its compare fills a query
     alone with the value the table was written with. Outside a Project, or for a table with
     no conversion/, or a prod copy, which is never compared, it does nothing."""
-    from .lineage import caller_folder, calling_file  # it imports this file
+    from .lineage.graph import caller_folder, calling_file  # it imports this file
     from .project import project_folder  # it imports this file
     from .project_files import table_stem  # it imports this file
     from .workflows import database_name  # it imports this file
@@ -1372,7 +1378,7 @@ def _value_from_json(value: object) -> object:
 
 def script_line(caller: Path | None) -> str:
     """An entry's Script line: the script or notebook that ran, and its git commit."""
-    from .lineage import caller_folder, scripts_commit  # it imports this file
+    from .lineage.graph import caller_folder, scripts_commit  # it imports this file
 
     script = caller.name if caller is not None else "a notebook"
     return f"- Script: {script}, at commit {scripts_commit(caller_folder(caller))}"
@@ -1409,9 +1415,15 @@ def now() -> datetime.datetime:
 # The words after which Hive text names a table: FROM and JOIN read one; INSERT, and ALTER,
 # CREATE, DROP, TRUNCATE, MSCK REPAIR or ANALYZE TABLE, write or change one.
 _READS = re.compile(r"\b(?:FROM|JOIN)\s+([\w.]+)")
-_WRITES = re.compile(r"\b(?:INSERT\s+(?:OVERWRITE|INTO)(?:\s+TABLE)?"
+_WRITES = re.compile(r"\b(?:INSERT\s+(?P<insert>OVERWRITE|INTO)(?:\s+TABLE)?"
                      r"|(?:ALTER|CREATE(?:\s+EXTERNAL)?|DROP|TRUNCATE|MSCK\s+REPAIR|ANALYZE)"
-                     r"\s+TABLE(?:\s+IF\s+(?:NOT\s+)?EXISTS)?)\s+([\w.]+)")
+                     r"\s+TABLE(?:\s+IF\s+(?:NOT\s+)?EXISTS)?)\s+(?P<table>[\w.]+)")
+
+
+def tables_appended_to(hive: str) -> list[str]:
+    """The tables an Unchecked statement's INSERT INTO adds rows to, in order."""
+    return [match["table"].lower() for match in _WRITES.finditer(_what_it_does(hive))
+            if match["insert"] == "INTO"]
 
 
 def tables_named(hive: str) -> list[str]:
@@ -1426,7 +1438,7 @@ def tables_read_and_written(hive: str) -> list[tuple[str, str]]:
     does = _what_it_does(hive)
     derived = set(re.findall(r"(?:\bWITH|,)\s*(\w+)\s+AS\s*\(", does))
     found = [(match.start(), match.group(1), "reads") for match in _READS.finditer(does)]
-    found += [(match.start(), match.group(1), "writes") for match in _WRITES.finditer(does)]
+    found += [(match.start(), match["table"], "writes") for match in _WRITES.finditer(does)]
     return [(name.lower(), how) for _, name, how in sorted(found) if name not in derived]
 
 

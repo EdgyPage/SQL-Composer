@@ -183,7 +183,7 @@ check that refuses a Statement that would give a wrong result, refuses it as it 
 ... )
 Traceback (most recent call last):
 ...
-sqlglot_composer.refusals.GuardRefused:
+sqlglot_composer.core.refusals.GuardRefused:
   What happened:  INSERT_OVERWRITE(job_day_events) can't show that each row it writes has a Key
                   (job_id, dt) of its own: job_events' rows are told apart by event_id, not by
                   job_id, dt.
@@ -385,7 +385,7 @@ A GROUP_BY with one more column makes one row for each event type, not for each 
 ... )
 Traceback (most recent call last):
 ...
-sqlglot_composer.refusals.GuardRefused:
+sqlglot_composer.core.refusals.GuardRefused:
   What happened:  INSERT_OVERWRITE(job_day_events) can't show that each row it writes has a Key
                   (job_id, dt) of its own: GROUP_BY groups by job_events.event_type, which
                   SELECT leaves out, so nothing makes its rows one for each job_id, dt.
@@ -410,7 +410,7 @@ row for each job and day, and these rows can repeat one:
 ... )
 Traceback (most recent call last):
 ...
-sqlglot_composer.refusals.GuardRefused:
+sqlglot_composer.core.refusals.GuardRefused:
   What happened:  INSERT_OVERWRITE(job_day_events) can't show that each row it writes has a Key
                   (job_id, dt) of its own: JOIN(team_notes, ON=...) can match several team_notes
                   rows to one row, and team_notes declares no Key, so nothing makes its rows one

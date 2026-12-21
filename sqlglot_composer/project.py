@@ -21,7 +21,7 @@ A Project is the folder you work in, laid out the same way every time:
     │   ├── registry.csv     every Table folder, Table reference, Building block, Scheduled run
     │   │                    and Conversion folder a Project action made
     │   ├── project_version.txt  the Toolbox version that last wrote the Project
-    │   ├── upgrade_7.2.md   what an Upgrade did, and a box for each change it left you
+    │   ├── upgrade_8.13.md   what an Upgrade did, and a box for each change it left you
     │   ├── lineage.ipynb    record the Lineage state by hand, and write what changed in it
     │   ├── lineage/         the Project's lineage, which export_project_lineage writes;
     │   │                    lineage_state.csv, which record_lineage_state adds to; and what
@@ -133,8 +133,9 @@ from typing import TYPE_CHECKING, NamedTuple, NoReturn
 import pandas as pd
 
 # unchecked.now is read through its module, never imported, so patching it pins every clock.
-from . import (converting, decisions, describe, keys, kinds, pivot_filters, seeding,
-               unchecked, upgrades, workbook_conversion, workflows)
+from . import (converting, decisions, pivot_filters, seeding, unchecked, upgrades,
+               workbook_conversion, workflows)
+from .core import describe, keys, kinds
 from .pivot_filters import (PIVOT_FILTERS, pivot_filter_record, pivot_filters_in,
                             with_field_values_of)
 from .workbook_conversion import (WORKBOOK_FINALS, BatchWorkbooks, ConvertedWorkbook,
@@ -144,7 +145,7 @@ from .workflows import (BATCH_LIST, BATCH_RECORD, BATCHES, CHECKED_AT, CHECKLIST
                         COMPARED_AT, CONVERSION, FAILED, FINISHED, NOT_COMPARED, PASSED,
                         REFERENCE_SHEET)
 from .admin import drop_table, rename_statement
-from .clauses import FROM, SELECT, Statement, statement
+from .core.clauses import FROM, SELECT, Statement, statement
 from .comparisons import compare_hive, compare_with_original
 from .notebooks import (LOGIC, cell_as_written, logic_cell, notebook_bytes, read_cells,
                         read_cells_if_readable, template_cells, write_cell_text,
@@ -172,22 +173,23 @@ from .project_files import (
     table_stem,
 )
 from .project_templates import CONNECT_LINES, TEMPLATES
+from .schedule import logs
 from .python_steps import PythonStep
-from .hive_types import hive_type_name, is_ordered
-from .refusals import (AS_IT_WROTE, CHANGED_SINCE, FINISHED_FOLDER, NOT_THE_BATCHS,
-                       ConvertStopped, GuardRefused, LoadRefused, RepeatedRowsWarning,
-                       callers_frame, need_warehouse_call, overwrite_block, refuse,
-                       refuse_overwrite_true, refuse_removed_arguments, stop_before_overwriting,
-                       text_version_said, warn_upgrade_needed)
-from .run_values import Hivevar, filled_query
-from .running import statement_text, tables_read_by, to_hive
-from .script_tags import FoundTag, tag_name, tags_in
-from .shared import (counted, escaped_literal, in_words, items_of, possessive,
-                     python_literal, singular_or_plural, split_table_name)
-from .conditions import all_of, equals
-from .tables import (ALIASES_HEADING, TABLE_NAME, Table, Verdict, all_columns, check_key,
-                     give_back_folder, need_saved_table, proposed_key_from_rows,
-                     table_reference_text, type_family, write_table_reference)
+from .core.hive_types import hive_type_name, is_ordered
+from .core.refusals import (AS_IT_WROTE, CHANGED_SINCE, FINISHED_FOLDER, NOT_THE_BATCHS,
+                            ConvertStopped, GuardRefused, LoadRefused, RepeatedRowsWarning,
+                            callers_frame, need_warehouse_call, overwrite_block, refuse,
+                            refuse_overwrite_true, refuse_removed_arguments,
+                            stop_before_overwriting, text_version_said, warn_upgrade_needed)
+from .core.run_values import Hivevar, filled_query
+from .running import statement_text, tables_read_by, to_hive, warehouse_closed_for_upgrade
+from .core.script_tags import FoundTag, tag_name, tags_in
+from .core.shared import (counted, escaped_literal, in_words, items_of, possessive,
+                          python_literal, singular_or_plural, split_table_name, with_article)
+from .core.conditions import all_of, equals
+from .core.tables import (ALIASES_HEADING, TABLE_NAME, Table, Verdict, all_columns, check_key,
+                          give_back_folder, need_saved_table, proposed_key_from_rows,
+                          table_reference_text, type_family, write_table_reference)
 from .unchecked import (
     SessionSettings,
     UncheckedStatement,
@@ -210,6 +212,7 @@ if TYPE_CHECKING:
     # Only a hint names it, and scheduled_runs.py imports this file: imported here, it would
     # make an import cycle.
     from .scheduled_runs import BuiltRun
+    from . import project_9, tables_9
 
 __all__ = ["start", "new_table", "remove_table", "new_block", "remove_block", "add_references",
            "remove_reference", "register", "check", "refresh_reference_sheet", "load",
@@ -241,13 +244,6 @@ BLOCK_TEMPLATE = "building_block"
 REFERENCE_TEMPLATE = "saved_table_reference"
 # The Template a Scheduled run's notebook is made from (Toolbox 8.6).
 SCHEDULED_RUN_TEMPLATE = "scheduled_run"
-# A Scheduled run's Run log, beside its notebook, as run_log() writes it (Toolbox 8.13): a line
-# per Run day, its columns when the run started, the Run day, ok or failed, and the error's
-# type and first line, blank on a day that ran. collate_run_logs writes every one into
-# COLLATED_RUN_LOG, each line naming its Scheduled run first.
-RUN_LOG = "run_log.csv"
-RUN_LOG_COLUMNS = ["run_started", "run_day", "result", "error_type", "error"]
-COLLATED_RUN_LOG = "admin/run_log.csv"
 # The Reference sheet's columns, the sheet being workflows.REFERENCE_SHEET: one row per column
 # of every Table reference, "yes" in partition and in_key for its partition columns and the
 # Key's columns, and the column's Aliases and description.
@@ -836,8 +832,8 @@ def new_table(name: str | list[str], template: str = "saved_table",
     queries = queries or {}
     _refuse_queries_it_cant_make(name, queries)
     more = _template_shown(template) + (", queries=..." if queries else "")
-    report = _run_for_each_name(name, "project.new_table", _new_table_one, template, frame,
-                                queries, query, more=more)
+    report = run_for_each_name(name, "project.new_table", _new_table_one, template, frame,
+                               queries, query, more=more)
     return _report_once_recorded(report, "new_table", name)
 
 
@@ -884,7 +880,7 @@ def _refuse_queries_it_cant_make(names: str | list[str], queries: dict[str, str]
                why="queries= gives a table's query by its name without its database.",
                fix="Make the table from its query in its own call.", error=ValueError)
     root = _project_root(call)
-    dev = _dev_database(root, call)
+    dev = dev_database(root, call)
     unreferenced = []
     for short, tables in by_short_name.items():
         if short in queries:
@@ -934,7 +930,7 @@ HIVE_GIVEN = "hive.hql"
 def _query_scripts(call: str, query_or_file: str) -> list[tuple[str, str]]:
     """A query given as Hive text or a .hql file's name, as convert's scripts."""
     if query_or_file.strip().lower().endswith(".hql"):
-        return _scripts_given(call, [query_or_file.strip()])
+        return scripts_given(call, [query_or_file.strip()])
     return [(HIVE_GIVEN, query_or_file)]
 
 
@@ -949,7 +945,7 @@ def _new_table_from_query(name: str, query_or_file: str,
     call = f"project.new_table({python_literal(name)}, queries=...)"
     root = _project_root(call)
     table = split_table_name(name)[1]
-    unreferenced = _refuse_a_query_it_cant_make(root, _dev_database(root, call), name,
+    unreferenced = _refuse_a_query_it_cant_make(root, dev_database(root, call), name,
                                                 query_or_file, call)
     read_from = {}
     if query_or_file.strip().lower().endswith(".hql"):
@@ -980,7 +976,7 @@ def _new_table_one(name: str, template: str, frame: FrameType, queries: dict[str
         short = split_table_name(name)[1]
     if short in queries:
         return _new_table_from_query(name, queries[short], query, frame)
-    call = _action_call("new_table", name, _template_shown(template))
+    call = project_action_call("new_table", name, _template_shown(template))
     root = _project_root(call)
     database, table, stem = _table_name_parts(name, call)
     _check_table_isnt_a_keyword(database, table, call)
@@ -1130,7 +1126,7 @@ def remove_table(name: str | list[str]) -> ProjectReport:
     frame = callers_frame()
 
     going = name if isinstance(name, (list, tuple)) else [name]
-    report = _run_for_each_name(name, "project.remove_table", _remove_table_one, frame, going)
+    report = run_for_each_name(name, "project.remove_table", _remove_table_one, frame, going)
     return _report_once_recorded(report, "remove_table", name)
 
 
@@ -1138,7 +1134,7 @@ def _remove_table_one(name: str, frame: FrameType, going: list[str]) -> ProjectR
     """remove_table(...) for one name: `frame` is its caller's, for the Admin log, and `going`
     every name of the call, whose Table folders go too, so none of them keeps a Table
     reference, whatever their order."""
-    call = _action_call("remove_table", name)
+    call = project_action_call("remove_table", name)
     root = _project_root(call)
     _table_name_parts(name, call)
     registry = Registry(root)
@@ -1154,7 +1150,7 @@ def _remove_table_one(name: str, frame: FrameType, going: list[str]) -> ProjectR
     stem = table_stem(name)
     if readers:
         lines.append(f"Kept {REFERENCE.shown(stem)}: {_read_by_line(readers, name)} Remove it "
-                     f"with {_action_call('remove_reference', name)} once nothing does.")
+                     f"with {project_action_call('remove_reference', name)} once nothing does.")
         log.append(_kept_log(REFERENCE.shown(stem), readers))
     elif _is_there_or_listed(root, registry, REFERENCE, name):
         was_there = REFERENCE.path(root, stem).exists()
@@ -1198,12 +1194,12 @@ def remove_reference(name: str | list[str]) -> ProjectReport:
     """
     frame = callers_frame()
 
-    return _run_for_each_name(name, "project.remove_reference", _remove_reference_one, frame)
+    return run_for_each_name(name, "project.remove_reference", _remove_reference_one, frame)
 
 
 def _remove_reference_one(name: str, frame: FrameType) -> ProjectReport:
     """remove_reference(...) for one name: `frame` is its caller's, for the Admin log."""
-    call = _action_call("remove_reference", name)
+    call = project_action_call("remove_reference", name)
     root = _project_root(call)
     _, _, stem = _table_name_parts(name, call)
     if TABLE_FOLDER.path(root, stem).exists():
@@ -1704,36 +1700,41 @@ def new_block(name: str | list[str]) -> ProjectReport:
     """
     frame = callers_frame()
 
-    return _run_for_each_name(name, "project.new_block", _new_block_one, frame)
+    return run_for_each_name(name, "project.new_block", _new_block_one, frame)
 
 
 def _new_block_one(name: str, frame: FrameType) -> ProjectReport:
     """new_block(...) for one name: `frame` is its caller's, for the Admin log."""
-    call = _action_call("new_block", name)
+    call = project_action_call("new_block", name)
     root = _project_root(call)
-    _check_block_name(name, call)
+    check_block_name(name, call)
     shown, path = BUILDING_BLOCK.shown(name), BUILDING_BLOCK.path(root, name)
     registry = _registry_for_new(
         call, BUILDING_BLOCK, name, root, path, shown, f"a Building block {name}",
         writes_over="your file",
         fix=f"Open {shown}, or give the new Building block a name of its own. To start it "
         f'again, archive it first with project.remove_block("{name}").')
-    template = root / "admin" / "templates" / f"{BLOCK_TEMPLATE}.py"
-    if not template.is_file():
-        refuse(
-            what=f"{call}: there is no admin/templates/{BLOCK_TEMPLATE}.py to make it from.",
-            why="A Building block is made from the Project's own Template, which start() "
-            "wrote into admin/templates/.",
-            fix="Put it back with project.start(), run again in this Project: it adds only "
-            "what start() makes and the Project is missing, and writes over nothing.",
-            error=FileNotFoundError,
-        )
-    # A Template from before 7.0 also has <BLOCK_NAME>, the name in quotes.
-    fills = {"<BLOCK>": name, "<BLOCK_NAME>": f'"{name}"'}
-    text = _filled_template(template.read_text(encoding="utf-8"), fills)
-    path.write_text(text, encoding="utf-8")
+    report = write_building_block(root, name, call)
     registry.add([(BUILDING_BLOCK, name)], unchecked.now())
     _log(root, call, [], [f"created {shown}"], frame)
+    return report
+
+
+def write_building_block(root: Path, name: str, call: str, *,
+                         restore_template: str | None = None) -> ProjectReport:
+    """Make a Building block from the Project's Template after checking its name."""
+    shown = BUILDING_BLOCK.shown(name)
+    template = _project_template(root, BLOCK_TEMPLATE, call, "Building block", restore_template)
+    # A Template from before 7.0 also has <BLOCK_NAME>, the name in quotes.
+    fills = {"<BLOCK>": name, "<BLOCK_NAME>": python_literal(name)}
+    try:
+        with open(BUILDING_BLOCK.path(root, name), "x", encoding="utf-8") as block:
+            block.write(_filled_template(template, fills))
+    except FileExistsError:
+        refuse(what=f"{call} found {shown} already in this Project.",
+               why="Making this Building block again would write over your file.",
+               fix=f"Open {shown} or give the new Building block a name of its own.",
+               error=FileExistsError)
     return ProjectReport([f"Wrote {shown}, from admin/templates/{BLOCK_TEMPLATE}.py:",
                           "fill in its <...> and TODO lines."])
 
@@ -1764,28 +1765,40 @@ def remove_block(name: str | list[str]) -> ProjectReport:
     """
     frame = callers_frame()
 
-    return _run_for_each_name(name, "project.remove_block", _remove_block_one, frame)
+    return run_for_each_name(name, "project.remove_block", _remove_block_one, frame)
 
 
 def _remove_block_one(name: str, frame: FrameType) -> ProjectReport:
     """remove_block(...) for one name: `frame` is its caller's, for the Admin log."""
-    call = _action_call("remove_block", name)
+    call = project_action_call("remove_block", name)
     root = _project_root(call)
-    _check_block_name(name, call)
-    importers = _importers(root, name)
+    check_block_name(name, call)
+    check_no_block_imports(root, name, call)
+    return _remove(root, BUILDING_BLOCK, name, call, frame)
+
+
+def check_no_block_imports(root: Path, name: str, call: str, *, table_files: bool = False
+                           ) -> None:
+    """Refuse to archive a Building block while another file imports it."""
+    importers = _importers(root, name, table_files)
     if importers:
+        fix = f"Take the import of {name} out of each, and what reads it, then remove it."
+        if table_files:
+            fix = (f"In each file, replace the code that uses {name} and remove its import. "
+                   f"Then run {call} again.")
         refuse(
             what=f"{call}: {in_words(importers)} still "
             f"{singular_or_plural(len(importers), 'imports', 'import')} "
             f"{BUILDING_BLOCK.shown(name)}.",
             why="Without the Building block, each would stop at its import.",
-            fix=f"Take the import of {name} out of each, and what reads it, then remove it.",
+            fix=fix,
             error=ValueError,
         )
-    return _remove(root, BUILDING_BLOCK, name, call, frame)
 
 
-def _check_block_name(name: object, call: str, *, scheduled_run_too: bool = False) -> None:
+def check_block_name(name: object, call: str, *, scheduled_run_too: bool = False,
+                     table_tip: str = ' A table, such as "ops.jobs", is made with '
+                     "project.new_table(...) or project.add_references(...).") -> None:
     """Refuse a Building block's name that Python couldn't import it by: with
     `scheduled_run_too`, as register reads a name with no dot, a Scheduled run's too."""
     shown = "a Building block or a Scheduled run" if scheduled_run_too else "a Building block"
@@ -1797,8 +1810,7 @@ def _check_block_name(name: object, call: str, *, scheduled_run_too: bool = Fals
             why="A notebook imports a Building block by its file's name, as from "
             "building_blocks.runs_per_job import runs_per_job, so the name is letters, digits "
             f"and _, not starting with a digit.{named_too}",
-            fix='Write it like "runs_per_job". A table, such as "ops.jobs", is made with '
-            "project.new_table(...) or project.add_references(...).",
+            fix=f'Write it like "runs_per_job".{table_tip}',
             error=ValueError,
         )
     if keyword.iskeyword(name) or (name.startswith("__") and name.endswith("__")):
@@ -1811,23 +1823,41 @@ def _check_block_name(name: object, call: str, *, scheduled_run_too: bool = Fals
         )
 
 
-def _importers(root: Path, name: str) -> list[str]:
-    """The Table notebooks and other Building blocks whose code imports the Building block
-    `name`, as paths in the Project."""
+def _importers(root: Path, name: str, table_files: bool) -> list[str]:
+    """Each file that imports the Building block `name`. In 9, check the table files and
+    Scheduled runs in place of the Table notebooks. Check other Building blocks in both."""
     imports = re.compile(rf"\bbuilding_blocks\.{name}\b"
                          rf"|\bfrom\s+building_blocks\s+import\b[^\n]*\b{name}\b")
+    if table_files:
+        files = sorted((root / TABLE_FOLDER.folder).glob("*/*.py"))
+        files += sorted((root / SCHEDULED_RUN.folder).glob("*/*.ipynb"))
+    else:
+        files = sorted((root / TABLE_FOLDER.folder).glob("*/*.ipynb"))
+    files += [block for block in sorted((root / BUILDING_BLOCK.folder).glob("*.py"))
+              if block.stem != name]
     found = []
-    for notebook in sorted((root / TABLE_FOLDER.folder).glob("*/*.ipynb")):
-        try:
-            cells = read_cells(notebook)
-        except ValueError:  # a notebook Jupyter can't read either imports nothing
-            continue
-        if any(kind == "code" and imports.search(text) for kind, text in cells):
-            found.append(notebook.relative_to(root).as_posix())
-    found += [block.relative_to(root).as_posix()
-              for block in sorted((root / BUILDING_BLOCK.folder).glob("*.py"))
-              if block.stem != name and imports.search(block.read_text(encoding="utf-8"))]
+    for path in files:
+        if path.suffix == ".ipynb":
+            cells = read_cells_if_readable(path) or []
+            code = [text for kind, text in cells if kind == "code"]
+        else:
+            code = [path.read_text(encoding="utf-8")]
+        if any(_imports_block(text, name, imports, table_files) for text in code):
+            found.append(path.relative_to(root).as_posix())
     return found
+
+
+def _imports_block(text: str, name: str, imports: re.Pattern[str], table_files: bool) -> bool:
+    """Check Python imports in 9, including imports split over lines. Keep the text search
+    for 8 and for unfinished files that don't parse yet."""
+    if table_files:
+        from . import project_9  # project_9 imports this file
+
+        try:
+            return f"{BUILDING_BLOCK.folder}.{name}" in project_9.modules_imported(text)
+        except SyntaxError:
+            pass
+    return bool(imports.search(text))
 
 
 # --- new_scheduled_run and remove_scheduled_run -----------------------------------------------
@@ -1864,16 +1894,16 @@ def new_scheduled_run(name: str | list[str]) -> ProjectReport:
     """
     frame = callers_frame()
 
-    report = _run_for_each_name(name, "project.new_scheduled_run", _new_scheduled_run_one,
-                                frame)
+    report = run_for_each_name(name, "project.new_scheduled_run", _new_scheduled_run_one,
+                               frame)
     return _report_once_recorded(report, "new_scheduled_run", name)
 
 
 def _new_scheduled_run_one(name: str, frame: FrameType) -> ProjectReport:
     """new_scheduled_run(...) for one name: `frame` is its caller's, for the Admin log."""
-    call = _action_call("new_scheduled_run", name)
+    call = project_action_call("new_scheduled_run", name)
     root = _project_root(call)
-    _check_scheduled_run_name(name, call)
+    check_scheduled_run_name(name, call)
     shown = SCHEDULED_RUN.shown(name)
     folder = SCHEDULED_RUN.path(root, name)
     registry = _registry_for_new(
@@ -1881,20 +1911,7 @@ def _new_scheduled_run_one(name: str, frame: FrameType) -> ProjectReport:
         writes_over="your notebook",
         fix=f"Open {shown}{name}.ipynb, or give the new Scheduled run a name of its own. To "
         f'start it again, archive it first with project.remove_scheduled_run("{name}").')
-    template = root / "admin" / "templates" / f"{SCHEDULED_RUN_TEMPLATE}.py"
-    if not template.is_file():
-        refuse(
-            what=f"{call}: there is no admin/templates/{SCHEDULED_RUN_TEMPLATE}.py to make it "
-            "from.",
-            why="A Scheduled run is made from the Project's own Template, which start() "
-            "wrote into admin/templates/.",
-            fix="Put it back with project.start(), run again in this Project: it adds only "
-            "what start() makes and the Project is missing, and writes over nothing.",
-            error=FileNotFoundError,
-        )
-    text = _filled_template(template.read_text(encoding="utf-8"), {"<NAME>": name})
-    folder.mkdir(parents=True)
-    write_notebook(folder / f"{name}.ipynb", template_cells(text))
+    write_scheduled_run_notebook(root, name, call)
     registry.add([(SCHEDULED_RUN, name)], unchecked.now())
     _log(root, call, [], [f"created {shown} ({name}.ipynb)"], frame)
     return ProjectReport([
@@ -1902,7 +1919,38 @@ def _new_scheduled_run_one(name: str, frame: FrameType) -> ProjectReport:
         "Fill in its <...>: its parameters, its connection and the Statements it runs."])
 
 
-def _check_scheduled_run_name(name: object, call: str) -> None:
+def write_scheduled_run_notebook(root: Path, name: str, call: str, *,
+                                 restore_template: str | None = None) -> None:
+    """Make a new folder and notebook from the Project's own Scheduled run Template."""
+    folder = SCHEDULED_RUN.path(root, name)
+    template = _project_template(root, SCHEDULED_RUN_TEMPLATE, call, "Scheduled run",
+                                 restore_template)
+    text = _filled_template(template, {"<NAME>": name})
+    folder.mkdir(parents=True)
+    write_notebook(folder / f"{name}.ipynb", template_cells(text))
+
+
+def _project_template(root: Path, name: str, call: str, kind: str,
+                      restore_template: str | None) -> str:
+    """Read the Project's own Template, or say how to put it back."""
+    template = root / "admin" / "templates" / f"{name}.py"
+    if not template.is_file():
+        if restore_template is None:
+            restore_template = ("Put it back with project.start(), run again in this Project: "
+                                "it adds only what start() makes and the Project is missing, "
+                                "and writes over nothing.")
+        subject = with_article(kind)
+        refuse(
+            what=f"{call}: there is no admin/templates/{name}.py to make it from.",
+            why=f"{subject[0].upper()}{subject[1:]} is made from the Project's own Template, "
+            "which start() wrote into admin/templates/.",
+            fix=restore_template,
+            error=FileNotFoundError,
+        )
+    return template.read_text(encoding="utf-8")
+
+
+def check_scheduled_run_name(name: object, call: str) -> None:
     """Refuse a Scheduled run's name that Python couldn't import, as its folder and notebook
     are named by it."""
     if not isinstance(name, str) or not re.fullmatch(r"[A-Za-z_][A-Za-z0-9_]*", name):
@@ -1952,16 +2000,16 @@ def remove_scheduled_run(name: str | list[str]) -> ProjectReport:
     """
     frame = callers_frame()
 
-    report = _run_for_each_name(name, "project.remove_scheduled_run",
-                                _remove_scheduled_run_one, frame)
+    report = run_for_each_name(name, "project.remove_scheduled_run",
+                               _remove_scheduled_run_one, frame)
     return _report_once_recorded(report, "remove_scheduled_run", name)
 
 
 def _remove_scheduled_run_one(name: str, frame: FrameType) -> ProjectReport:
     """remove_scheduled_run(...) for one name: `frame` is its caller's, for the Admin log."""
-    call = _action_call("remove_scheduled_run", name)
+    call = project_action_call("remove_scheduled_run", name)
     root = _project_root(call)
-    _check_scheduled_run_name(name, call)
+    check_scheduled_run_name(name, call)
     return _remove(root, SCHEDULED_RUN, name, call, frame)
 
 
@@ -2588,16 +2636,16 @@ def register(name: str | list[str]) -> ProjectReport:
     how to run the rest.
     """
     frame = callers_frame()
-    report = _run_for_each_name(name, "project.register", _register_one, frame)
+    report = run_for_each_name(name, "project.register", _register_one, frame)
     return _report_once_recorded(report, "register", name)
 
 
 def _register_one(name: str, frame: FrameType) -> ProjectReport:
     """register(...) for one name: `frame` is its caller's, for the Admin log."""
-    call = _action_call("register", name)
+    call = project_action_call("register", name)
     root = _project_root(call)
     if isinstance(name, str) and "." not in name:
-        _check_block_name(name, call, scheduled_run_too=True)
+        check_block_name(name, call, scheduled_run_too=True)
     else:
         _table_name_parts(name, call)
     named = kinds_named_by(name)
@@ -2726,7 +2774,7 @@ def check(*, query: Callable[[str], pd.DataFrame] | None = None) -> ProjectRepor
     lines += _workflow_lines(root)
     lines += _databases_lines(root)
     # project_lineage imports this file, so it is read here, when check() runs.
-    from .project_lineage import failing_logic_lines, loop_lines, project_tables
+    from .lineage.project_lineage import failing_logic_lines, loop_lines, project_tables
 
     tables = project_tables(registry, "project.check()")
     lines += loop_lines(tables) + failing_logic_lines(tables.passed_over)
@@ -2752,7 +2800,7 @@ def _lineage_state_lines(root: Path, registry: Registry) -> list[str]:
     which the version check names."""
     # effective_logic reads this file's Table references, so both are imported here, when
     # check() runs, as record_lineage_state imports them.
-    from . import effective_logic, lineage_state
+    from .lineage import effective_logic, lineage_state
 
     record_cell = f"project.record_lineage_state(), in {LINEAGE_NOTEBOOK.as_posix()}"
     if not lineage_state.read_rows(root):
@@ -2891,7 +2939,8 @@ def _databases_lines(root: Path) -> list[str]:
             "settings of a Workflow you have started."]
 
 
-def _scripts_given(call: str, files: str | list[str]) -> list[tuple[str, str]]:
+def scripts_given(call: str, files: str | list[str], *,
+                  for_batch: bool = True) -> list[tuple[str, str]]:
     """Each script `files` names, a path or a list of them from the folder you're working
     in, as (its file's name, its Hive); refused when one isn't there."""
     if isinstance(files, str):
@@ -2900,12 +2949,16 @@ def _scripts_given(call: str, files: str | list[str]) -> list[tuple[str, str]]:
     for file in files:
         path = _working_folder() / Path(file)
         if not path.is_file():
-            _refuse_no_file(call, path)
+            _refuse_no_file(call, path, for_batch=for_batch)
         if path.name in dict(scripts):
+            why = ("A batch keeps each script by its file's name, and names a query alone in "
+                   "it for its file.")
+            if not for_batch:
+                why = ("When you give several scripts, convert uses each file's name for "
+                       "its last standalone SELECT.")
             refuse(
                 what=f"{call}: two of its files are named {path.name}.",
-                why="A batch keeps each script by its file's name, and names a query alone in "
-                "it for its file.",
+                why=why,
                 fix="Rename one of the two files, then run it again.",
                 error=ValueError,
             )
@@ -2915,7 +2968,7 @@ def _scripts_given(call: str, files: str | list[str]) -> list[tuple[str, str]]:
 
 def _scripts_and_workbooks(call: str, root: Path, name: str, files: str | list[str],
                            database: str) -> tuple[list[tuple[str, str]], BatchWorkbooks]:
-    """Each script `files` names, as _scripts_given reads it, then each final of each
+    """Each script `files` names, as scripts_given reads it, then each final of each
     workbook it names (Toolbox 8.9, ticket 07) as a script named for its table, its sources in
     `database`, as `_read_workbooks` reads them; and the workbooks. A script named for a final,
     as Copilot names one, is that final's Hive, which the batch converts in place of the
@@ -2926,7 +2979,7 @@ def _scripts_and_workbooks(call: str, root: Path, name: str, files: str | list[s
         if Path(file).suffix.lower() == workbook_conversion.OLD_WORKBOOK:
             workbook_conversion.refuse_an_old_workbook(call, file)
     hql = [file for file in named if not workbook_conversion.is_workbook(file)]
-    scripts = _scripts_given(call, hql) if hql else []
+    scripts = scripts_given(call, hql) if hql else []
     workbooks = _read_workbooks(call, root, name, named, database)
     for script, _ in scripts:
         for final in workbooks.every_final():
@@ -2961,15 +3014,18 @@ def _read_workbooks(call: str, root: Path, name: str, files: list[str],
     return found
 
 
-def _refuse_no_file(call: str, path: Path) -> NoReturn:
+def _refuse_no_file(call: str, path: Path, *, for_batch: bool = True) -> NoReturn:
     """Refuse a file files= names that isn't there, its example a workbook's for a workbook."""
     example = 'such as files=["daily.hql", "weekly.hql"]'
-    if workbook_conversion.is_workbook(path.name):
+    why = ("files= names each script or workbook of the batch, from the folder you're "
+           "working in.")
+    if not for_batch:
+        why = "convert reads each path in files= from the folder you're working in."
+    elif workbook_conversion.is_workbook(path.name):
         example = 'such as files=["runs.xlsx"], a workbook saved beside this notebook'
     refuse(
         what=f"{call}: there is no file {path}.",
-        why="files= names each script or workbook of the batch, from the folder you're "
-        "working in.",
+        why=why,
         fix=f"Check each path, {example}.",
         error=FileNotFoundError,
     )
@@ -3553,8 +3609,8 @@ def _unregistered_batch_lines(root: Path, registry: Registry) -> list[str]:
     Conversion refused partway left one before 8.11: its folder, in admin/workflows/convert/
     or its finished/, and the call that archives it (Toolbox 8.11, ticket 07)."""
     listed = set(registry.in_force(CONVERSION_FOLDER))
-    unlisted = {name: shown for name, shown in _batches_on_disk(root).items()
-                if name not in listed}
+    unlisted = {batch.name: f"{batch.relative_to(root).as_posix()}/"
+                for batch in batch_folders(root) if batch.name not in listed}
     if not unlisted:
         return []
     lines = ["Not registered, a Conversion folder left behind. Archive each with the call "
@@ -3582,23 +3638,22 @@ def _stopped_batch_lines(root: Path) -> list[str]:
     return lines
 
 
-def _batches_on_disk(root: Path) -> dict[str, str]:
-    """Each batch's folder in admin/workflows/convert/ and its finished/, by the batch's
-    name, as messages show it: a folder holding batch.md or written.json, so a folder of your
-    own scripts there is none."""
-    found = {}
+def batch_folders(root: Path, *, include_stopped: bool = False) -> list[Path]:
+    """Each folder in convert/ or its finished/ holding batch.md or written.json.
+
+    The Upgrade also archives a batch that stopped with only stopped.json.
+    """
+    records = [BATCH_LIST, BATCH_RECORD]
+    if include_stopped:
+        records.append(STOPPED_RECORD)
+    found = []
     for folder in (root / BATCHES, root / BATCHES / FINISHED):
         if not folder.is_dir():
             continue
         for batch in sorted(folder.iterdir()):
-            if batch.name != FINISHED and _is_a_batch_folder(batch):
-                found[batch.name] = f"{batch.relative_to(root).as_posix()}/"
+            if batch.name != FINISHED and any((batch / name).is_file() for name in records):
+                found.append(batch)
     return found
-
-
-def _is_a_batch_folder(folder: Path) -> bool:
-    """Whether `folder` is a batch's folder, holding its batch.md or its written.json."""
-    return (folder / BATCH_LIST).is_file() or (folder / BATCH_RECORD).is_file()
 
 
 # --- upgrade ----------------------------------------------------------------------------------
@@ -3607,61 +3662,35 @@ def _is_a_batch_folder(folder: Path) -> bool:
 def upgrade() -> ProjectReport:
     """Carry the Project's files on to this Toolbox's version, step by step.
 
+    In an empty folder, start a Project to try the call. A new Project already matches
+    the Toolbox, so the Upgrade leaves its files alone.
+
     >>> from sqlglot_composer import project
     >>> project.start()
     Started a Project in the folder you're working in: admin/, references/, building_blocks/,
     tables/, scheduled_runs/ and warehouse.py.
     Next: at the top of each notebook, fill in connect(...) with your connection.
-    >>> import os
-    >>> os.remove("admin/project_version.txt")  # only to show a 7.1 Project: never in yours
     >>> project.upgrade()
-    Upgraded the Project from 7.1 to 8.13.
-    7.2: nothing to change by hand. admin/upgrade_7.2.md lists what it did.
-    8.0: 2 changes for you to make, each marked `# UPGRADE 8.0:`, and listed in
-        admin/upgrade_8.0.md.
-    8.1: nothing to change by hand. admin/upgrade_8.1.md lists what it did.
-    8.2: nothing to change by hand. admin/upgrade_8.2.md lists what it did.
-    8.3: nothing to change by hand. admin/upgrade_8.3.md lists what it did.
-    8.4: nothing to change by hand. admin/upgrade_8.4.md lists what it did.
-    8.5: nothing to change by hand. admin/upgrade_8.5.md lists what it did.
-    8.6: nothing to change by hand. admin/upgrade_8.6.md lists what it did.
-    8.7: nothing to change by hand. admin/upgrade_8.7.md lists what it did.
-    8.8: nothing to change by hand. admin/upgrade_8.8.md lists what it did.
-    8.9: nothing to change by hand. admin/upgrade_8.9.md lists what it did.
-    8.10: nothing to change by hand. admin/upgrade_8.10.md lists what it did.
-    8.11: nothing to change by hand. admin/upgrade_8.11.md lists what it did.
-    8.12: nothing to change by hand. admin/upgrade_8.12.md lists what it did.
-    8.13: nothing to change by hand. admin/upgrade_8.13.md lists what it did.
-    Read each step's checklist, in order: admin/upgrade_7.2.md, admin/upgrade_8.0.md,
-        admin/upgrade_8.1.md, admin/upgrade_8.2.md, admin/upgrade_8.3.md,
-        admin/upgrade_8.4.md, admin/upgrade_8.5.md, admin/upgrade_8.6.md,
-        admin/upgrade_8.7.md, admin/upgrade_8.8.md, admin/upgrade_8.9.md,
-        admin/upgrade_8.10.md, admin/upgrade_8.11.md, admin/upgrade_8.12.md and
-        admin/upgrade_8.13.md.
+    The Project is at 8.13 already, as this Toolbox is: nothing to upgrade.
 
-    Run it once you have copied in a newer sqlglot_composer and restarted the kernel: step 1's
-    cell of admin/workflows/upgrade/upgrade.ipynb, the upgrade Workflow's notebook, which
-    start() writes and an Upgrade adds; a Project made before 8.0, which has no such notebook
-    until its first Upgrade, runs it in admin/check_project.ipynb, which imports project
-    already. It reads the version that last wrote the Project from
-    admin/project_version.txt, and runs each version's step from there to this Toolbox's, in
-    order, so you may skip versions: copy in the newest, and every step between runs. A step
-    makes the changes that need no judgement, keeping each file it changes, as it was, in its
-    own folder of admin/removed/, and marks each change that needs you with a
-    `# UPGRADE <version>: <what to change>` comment at the line. admin/upgrade_<version>.md
-    lists what each step did, and a box for each mark: its checklist, which the last line names,
-    in order, and project.check() lists the marks left. It changes only files, never the
-    warehouse, and logs what it did in the Admin log. Run again, it does nothing.
+    In an existing Project, read `admin/project_version.txt`. If it records 8.10 or later,
+    copy in the newer Toolbox and restart the kernel. Run `project.upgrade()` once in step 1
+    of `admin/workflows/upgrade/upgrade.ipynb`. It runs each step from the recorded version
+    to the new one in order. Each step keeps the files it changes in `admin/removed/` and
+    marks each line that needs you with `# UPGRADE <version>: <what to change>`.
 
-    A Project with no admin/project_version.txt, holding warehouse.py and no send.py, was made
-    by 7.1, the first version it upgrades from. A Project 7.0 made looks the same, so bring it
-    to 7.1 by hand first, as CHANGES.md's "To update from 7.0" says; one from before 7.0,
-    holding send.py, is refused, and is updated by hand the same way.
+    Read the checklists in the order the last line gives them. Each `admin/upgrade_<version>.md`
+    lists what that step did and has a box for each mark. Make each change, delete its mark
+    and tick its box. Run `project.check()` to see any marks left. The Upgrade changes only
+    Project files and records its work in the Admin log. It sends nothing to the warehouse.
     """
-    frame = callers_frame()
+    return upgrade_in(_project_root("project.upgrade()"), _toolbox_version())
+
+
+def upgrade_in(root: Path, toolbox: str) -> ProjectReport:
+    """Run the Project's steps. Through 8.13 each step stands on its own. In 9 the
+    whole Upgrade is one Project action, including any steps through 8.13."""
     call = "project.upgrade()"
-    root = _project_root(call)
-    toolbox = _toolbox_version()
     start_from = _version_of_or_refuse(root, call, toolbox)
     versions = upgrades.steps_between(start_from, toolbox)
     if not versions:
@@ -3670,21 +3699,40 @@ def upgrade() -> ProjectReport:
     when = unchecked.now()
     lines = [f"Upgraded the Project from {start_from} to {toolbox}."]
     reports: list[str] = []
-    for upgraded_from, version in zip([start_from, *versions], versions):
-        archive = root / "admin" / "removed" / (
-            f"{when.strftime(unchecked.TIME_IN_A_NAME)}-upgrade_{version}")
-        step = upgrades.Upgrade(root, version, archive, _add_what_start_lacks)
-        upgrades.STEPS[version](step)
-        checklist = step.checklist(upgraded_from, when.strftime(unchecked.TIME_SHOWN))
-        (root / step.checklist_path).write_text(checklist, encoding="utf-8")
-        upgrades.write_project_version(root, version)
-        _log(root, call, [], [*step.changed, *[f"marked {mark}" for mark in step.marks],
-                              f"wrote {step.checklist_path}",
-                              f"wrote {upgrades.PROJECT_VERSION.as_posix()}: {version}"], frame)
-        lines.append(step.report_line())
-        reports.append(step.checklist_path)
+    to_9 = "9.0" in versions
+    rollback = contextlib.nullcontext()
+    if to_9:
+        rollback = put_back_if_refused(root, upgrades.upgrade_parts(root))
+    with rollback:
+        for upgraded_from, version in zip([start_from, *versions], versions):
+            archive = root / "admin" / "removed" / (
+                f"{when.strftime(unchecked.TIME_IN_A_NAME)}-upgrade_{version}")
+            step = upgrades.Upgrade(root, version, archive, _add_what_start_lacks,
+                                    target=toolbox)
+            upgrades.STEPS[version](step)
+            if version == "9.0":
+                _record_upgrade_to_9(step, start_from)
+            step.finish(upgraded_from, when.strftime(unchecked.TIME_SHOWN))
+            if not to_9:
+                marked = [f"marked {mark}" for mark in step.marks]
+                wrote_version = f"wrote {upgrades.PROJECT_VERSION.as_posix()}: {version}"
+                _log(root, call, [], [*step.changed, *marked, f"wrote {step.checklist_path}",
+                                      wrote_version], callers_frame())
+            lines.append(step.report_line())
+            reports.append(step.checklist_path)
     lines.append(_checklists_line(reports))
     return ProjectReport(lines)
+
+
+def _record_upgrade_to_9(step: upgrades.Upgrade, start_from: str) -> None:
+    """Record once from the new table files. Never build the old notebooks."""
+    from . import lineage, project_9  # project_9 imports this module
+
+    call = upgrades.RECORDED_BY.format(version=step.version)
+    with warehouse_closed_for_upgrade():
+        recorded = lineage.record_lineage_state(step.root, call, by_upgrade=True)
+    step.changed += recorded
+    project_9.log_action(step.root, "upgrade", "", f"from {start_from} to {step.version}")
 
 
 def _checklists_line(reports: list[str]) -> str:
@@ -3695,36 +3743,26 @@ def _checklists_line(reports: list[str]) -> str:
 
 
 def _version_of_or_refuse(root: Path, call: str, toolbox: str) -> str:
-    """The version that last wrote the Project: 7.1 if it records none and holds warehouse.py
-    and no send.py, as a 7.1 Project does. Refused if it records none and isn't such a Project,
-    if what it records isn't a version an Upgrade starts from, or if it is newer than this
-    Toolbox."""
-    recorded = upgrades.project_version(root)
-    if recorded is None and ((root / OLD_SEND).exists() or not (root / WAREHOUSE).exists()):
-        if (root / OLD_SEND).exists():
-            holds = f"{OLD_SEND}, so it is from before 7.0."
-        else:
-            holds = f"no {WAREHOUSE}, which every Project from 7.0 on holds."
+    """The recorded version, if this Toolbox can carry the Project on from there."""
+    have = upgrades.project_version(root)
+    if have is None:
         refuse(
-            what=f"{call}: this Project records no Toolbox version, and holds {holds}",
-            why=f"An Upgrade carries a Project from {upgrades.FIRST_UPGRADABLE} on, where "
-            f"every Project holds {WAREHOUSE} and no {OLD_SEND}; the changes before that, "
-            "CHANGES.md's \"To update\" parts, are made by hand.",
-            fix=f"Update it by hand as CHANGES.md says, from 7.0's \"To update from 6.x\" to "
-            f"{upgrades.FIRST_UPGRADABLE}'s, so it holds {WAREHOUSE} and no {OLD_SEND}, then "
-            f"run {call} again.",
+            what=f"{call}: {upgrades.PROJECT_VERSION.as_posix()} gives no Toolbox version.",
+            why=f"An Upgrade needs a recorded version from {upgrades.FIRST_UPGRADABLE} on "
+            "to know which steps to run.",
+            fix="Restore the version file from a backup of this Project. If it records a "
+            "version before 8.10, use Toolbox 8.10 to bring the Project to 8.10 first.",
             error=ValueError,
         )
-    have = recorded or upgrades.FIRST_UPGRADABLE
     if not upgrades.is_upgradable(have):
         refuse(
             what=f"{call}: {upgrades.PROJECT_VERSION.as_posix()} says {have!r}, which isn't a "
             f"version an Upgrade starts from.",
             why=f"An Upgrade carries a Project from {upgrades.FIRST_UPGRADABLE} on, and reads "
             "where to start from that file.",
-            fix=f"Put back on its first line the Toolbox version that last ran project.start() "
-            f"or {call} in this Project, such as {upgrades.FIRST_UPGRADABLE}: the Admin log's "
-            f"last {call} entry names it. Then run {call} again.",
+            fix="If the version is invalid, restore the version file from a backup of "
+            "this Project. If the recorded version is before 8.10, use Toolbox 8.10 "
+            "to bring the Project to 8.10 first.",
             error=ValueError,
         )
     if upgrades.is_older(toolbox, than=have):
@@ -3737,31 +3775,24 @@ def _version_of_or_refuse(root: Path, call: str, toolbox: str) -> str:
             "the kernel.",
             error=ValueError,
         )
+    if have != upgrades.FIRST_UPGRADABLE and have not in upgrades.STEPS:
+        refuse(
+            what=f"{call}: the Project records an unsupported Toolbox version, {have!r}.",
+            why="Each Upgrade starts from a version the Toolbox knows how to read.",
+            fix="Check which Toolbox last wrote this Project and restore "
+            f"{upgrades.PROJECT_VERSION.as_posix()} from a backup of the Project.",
+            error=ValueError,
+        )
     return have
 
 
-# Where to run project.upgrade(): a Project an older Toolbox made has no
-# admin/workflows/upgrade/upgrade.ipynb until an Upgrade adds one, and every admin notebook
-# imports project already.
-RUN_UPGRADE = ("run step 1's cell of admin/workflows/upgrade/upgrade.ipynb, project.upgrade(); "
-               "a Project made before 8.0 has no such notebook until its first Upgrade, so "
-               "there project.upgrade() goes in admin/check_project.ipynb")
-
-
-def _recorded_version(root: Path) -> str | None:
-    """The version that last wrote the Project, as written, or 7.1 for a Project that records
-    none and holds warehouse.py and no send.py, as one 7.1 made does; None for one that
-    records none and isn't such a Project."""
-    recorded = upgrades.project_version(root)
-    if recorded is None and (root / WAREHOUSE).exists() and not (root / OLD_SEND).exists():
-        return upgrades.FIRST_UPGRADABLE
-    return recorded
+RUN_UPGRADE = "run step 1's cell of admin/workflows/upgrade/upgrade.ipynb, project.upgrade()"
 
 
 def _versions_behind(root: Path) -> tuple[str, str] | None:
     """The version that last wrote the Project and this Toolbox's, when the Toolbox copied in
     is the newer, or None when it isn't, or the Project's version can't be told."""
-    have, toolbox = _recorded_version(root), _toolbox_version()
+    have, toolbox = upgrades.project_version(root), _toolbox_version()
     if have is None or not upgrades.is_upgradable(have):
         return None
     if upgrades.is_older(have, than=toolbox):
@@ -3772,12 +3803,13 @@ def _versions_behind(root: Path) -> tuple[str, str] | None:
 def _version_check_line(root: Path) -> str | None:
     """What check() says when the Toolbox copied in and the version that last wrote the Project
     differ, or that version can't be read, or None when they match."""
-    have, toolbox = _recorded_version(root), _toolbox_version()
+    have, toolbox = upgrades.project_version(root), _toolbox_version()
     if have is None:
-        return None  # check() says what a Project from before 7.0 lacks, on a line of its own
+        return (f"{upgrades.PROJECT_VERSION.as_posix()} gives no Toolbox version. An Upgrade "
+                f"needs a recorded version from {upgrades.FIRST_UPGRADABLE} on.")
     if not upgrades.is_upgradable(have):
-        return (f"{upgrades.PROJECT_VERSION.as_posix()} says {have!r}, which isn't a Toolbox "
-                "version: project.upgrade() refuses it, and says what to write there.")
+        return (f"{upgrades.PROJECT_VERSION.as_posix()} says {have!r}, which isn't a version "
+                f"an Upgrade starts from. It needs {upgrades.FIRST_UPGRADABLE} or later.")
     if upgrades.is_older(have, than=toolbox):
         return (f"The Project was last written by Toolbox {have}, and this Toolbox is "
                 f"{toolbox}: {RUN_UPGRADE}.")
@@ -3812,7 +3844,7 @@ def _toolbox_version() -> str:
 
 SCAN_REPORT = "scan.md"
 # The most opt-outs a Conversion adds before it stops and says which refusal it couldn't meet.
-_MOST_OPT_OUTS = 30
+MOST_OPT_OUTS = 30
 
 
 def scan_hive(hive: str | None = None, *, file: str | None = None,
@@ -3854,7 +3886,7 @@ def scan_hive(hive: str | None = None, *, file: str | None = None,
     """
     call = "project.scan_hive(...)"
     root = _project_root(call)
-    text = _hive_given(call, hive, file)
+    text = hive_given(call, hive, file)
     hive_read = _converted_query(call, text, root, database)
     return ProjectReport(_scan_lines(text, hive_read))
 
@@ -4059,13 +4091,13 @@ def convert(name: str, hive: str | None = None, *, file: str | None = None,
     project.batch_tables(name) gives the Saved tables a batch made, for run_tables.
     """
     frame = callers_frame()
-    call = _action_call("convert", name, ", ...")
+    call = project_action_call("convert", name, ", ...")
     root = _project_root(call)
     _check_conversion_name(name, call)
     answers = _overwrite_answers(call, overwrite)
     beside: list[str] = []
     if files == [] and hive is None and file is None:
-        beside = _scripts_beside_the_notebook(call)
+        beside = scripts_beside_the_notebook(call)
         files = beside
     if file is not None and hive is None and workbook_conversion.is_workbook(file):
         files, file = [file], None
@@ -4079,7 +4111,7 @@ def convert(name: str, hive: str | None = None, *, file: str | None = None,
         if file is not None:
             script = Path(file).name
             read_from = _where_each_is(root, [file])
-        scripts = [(script, _hive_given(call, hive, file))]
+        scripts = [(script, hive_given(call, hive, file))]
     report = _run_recording_its_stop(root, name, functools.partial(
         _convert_batch, name, scripts, query, database, rename or {}, answers, frame,
         staging or {}, read_from=read_from, workbooks=workbooks))
@@ -4139,12 +4171,17 @@ def _overwrite_answers(call: str, overwrite: dict[str, str] | bool | None) -> di
     return answers
 
 
-def _scripts_beside_the_notebook(call: str) -> list[str]:
+def scripts_beside_the_notebook(call: str, *, for_batch: bool = True) -> list[str]:
     """The name of each .hql file in the folder you're working in, the convert notebook's, in
     name order: what FILES left [] reads; refused when there is none."""
     folder = _working_folder()
     found = [path.name for path in workflows.scripts_in(folder)]
     if not found:
+        if not for_batch:
+            refuse(what=f"{call} found no .hql files in {folder}.",
+                   why="files=[] reads all the .hql files in the folder you're working in.",
+                   fix='Save the scripts there or give a path, such as files=["jobs.hql"].',
+                   error=FileNotFoundError)
         refuse(
             what=f"{call}: FILES is left [] and HIVE is None, and there is no .hql file beside "
             f"the notebook, in {folder}.",
@@ -4540,17 +4577,17 @@ def _convert_batch(name: str, scripts: list[tuple[str, str]], query: Callable[[s
     `read_from` gives where each script read from a file is, by its file's name, which
     batch.md names; one given as text, which no file holds, is kept in the batch's scripts/,
     as each final of `workbooks` is, a script of the batch already."""
-    call = _action_call("convert", name, ", ...")
+    call = project_action_call("convert", name, ", ...")
     root = _project_root(call)
-    dev = _dev_database(root, call)
+    dev = dev_database(root, call)
     index = CONVERSION_FOLDER.path(root, name)
     if answers is None:
         _refuse_a_finished_name(root, name, call)
     statements = _batch_statements(call, scripts, database, f"{database}.{name}", workbooks)
-    staging_found, folded, unfoldable = _fold_staging_tables(call, statements, staging,
+    staging_found, folded, unfoldable = fold_staging_tables(call, statements, staging,
                                                              database)
     _refuse_a_query_named_like_another(call, statements, _names_queries_for_files(workbooks))
-    names, ordered = _batch_plan(call, statements, dev, rename)
+    names, ordered = conversion_plan(call, statements, dev, rename)
     if not names:
         _check_hive_sqlglot_can_read(call, statements)
         refuse(
@@ -4571,7 +4608,7 @@ def _convert_batch(name: str, scripts: list[tuple[str, str]], query: Callable[[s
         failure = _convert_or_take_back(files, table, name, ordered, names, query, database)
         if failure:
             skipped.append(f"{names[table]} ({failure})")
-        elif _writes_to(ordered, table):
+        elif converting.writes_to(ordered, table):
             made.append(names[table])
             files.originals[names[table]] = files.original_of(ordered, table, names[table])
         else:
@@ -4600,16 +4637,16 @@ def _register_batch(root: Path, name: str) -> None:
         registry.add([(CONVERSION_FOLDER, name)], unchecked.now())
 
 
-def _fold_staging_tables(call: str, statements: list[converting.BatchStatement],
-                         staging: dict[str, str], database: str
-                         ) -> tuple[dict[str, str], list[str], list[str]]:
+def fold_staging_tables(call: str, statements: list[converting.BatchStatement],
+                        staging: dict[str, str], database: str, *, for_batch: bool = True
+                        ) -> tuple[dict[str, str], list[str], list[str]]:
     """Each staging table of a batch, with convert's choice for it, those folded and those
     that couldn't be; then each write that keeps the newest row of each Key made a
     Newest-version write. A staging table a state-based script fills again for the next run,
     which such a write's new rows read, is proposed folded too, once the views it read through
     are (Toolbox 8.11, ticket 03)."""
     staging_found = converting.staging_tables(statements)
-    choices = _staging_choices(call, staging_found, staging, database)
+    choices = _staging_choices(call, staging_found, staging, database, for_batch=for_batch)
     folded, unfoldable = converting.fold_staging(statements, choices, database)
     for table in converting.refilled_for_newest_version(statements, staging_found, database):
         staging_found[table] = converting.FOLD
@@ -4802,12 +4839,14 @@ def _staging_lines(found: dict[str, str], folded: list[str],
 
 
 def _staging_choices(call: str, found: dict[str, str], staging: dict[str, str],
-                     database: str) -> dict[str, str]:
+                     database: str, *, for_batch: bool) -> dict[str, str]:
     """The choice `staging` makes for each staging table `found`, by its name as db.table,
     refusing a choice but "fold" or "keep", or a name that isn't one."""
     if not isinstance(staging, dict):
         fix = ("This Hive has no staging tables: leave staging= out, or give {}, as "
                "STAGING = {} in the convert notebook's names cell.")
+        if not for_batch:
+            fix = "This Hive has no Staging tables. Leave out staging=."
         if found:
             example = python_literal(list(found)[0])
             fix = (f'Give a dict, such as staging={{{example}: "fold"}}, each table named with '
@@ -4827,6 +4866,13 @@ def _staging_choices(call: str, found: dict[str, str], staging: dict[str, str],
         bare = name.replace("`", "").lower()
         table = bare if "." in bare else f"{database}.{bare}"
         if table not in found:
+            if not for_batch:
+                fix = "Leave out staging= because this Hive has no Staging tables."
+                if found:
+                    fix = f"Give staging= for {in_words(list(found), 'or')}."
+                refuse(what=f"{call} can't use {given}.",
+                       why=f"{table} isn't a Staging table that a later statement reads.",
+                       fix=fix, error=ValueError)
             refuse(what=f"{call} was given {given}, but {table} isn't one of its staging "
                    "tables.",
                    why="A staging table is one CREATE TABLE ... AS SELECT, or a view, of the "
@@ -4855,7 +4901,7 @@ def _refuse_a_finished_name(root: Path, name: str, call: str) -> None:
 def _original_of(ordered: list[converting.BatchStatement], table: str) -> str | None:
     """What a table the batch writes is compared with: the original table, or None for a
     query alone, which is compared with its query."""
-    if _writes_to(ordered, table)[0].kind == converting.QUERY:
+    if converting.writes_to(ordered, table)[0].kind == converting.QUERY:
         return None
     return table
 
@@ -4920,9 +4966,9 @@ def _batch_statements(call: str, scripts: list[tuple[str, str]], database: str,
         )
 
 
-def _batch_plan(call: str, statements: list[converting.BatchStatement], dev: str,
-                rename: dict[str, str]
-                ) -> tuple[dict[str, str], list[converting.BatchStatement]]:
+def conversion_plan(call: str, statements: list[converting.BatchStatement], dev: str,
+                    rename: dict[str, str], *, for_batch: bool = True
+                    ) -> tuple[dict[str, str], list[converting.BatchStatement]]:
     """Each table the batch creates or writes and its name in dev, and its statements in the
     order they run; refused, before anything is written, when a rename= names a table the
     scripts don't create or write, or two tables share a name in dev or read each other."""
@@ -4936,6 +4982,11 @@ def _batch_plan(call: str, statements: list[converting.BatchStatement], dev: str
         return (converting.dev_names(statements, dev, rename),
                 converting.in_batch_order(statements))
     except converting.ConversionRefused as why:
+        if not for_batch:
+            refuse(what=f"{call} couldn't name the Saved tables or order their writes.",
+                   why=f"{why}.",
+                   fix="Check the names in rename= against the Hive. If two tables read each "
+                   "other, change the queries so one can run first.", error=ValueError)
         refuse(
             what=f"{call} can't convert the batch: {why}.",
             why="Each table the batch writes becomes a Saved table of its own in the Dev "
@@ -4951,7 +5002,7 @@ def _write_missing_references(call: str, root: Path,
                               ) -> tuple[list[str], list[str]]:
     """Write a Table reference, from DESCRIBE, for each table the batch reads as it was that
     has none: the files written, and each table skipped, with why."""
-    missing = [table for table in _tables_read_as_they_were(ordered, names)
+    missing = [table for table in converting.tables_read_as_they_were(ordered, names)
                if not REFERENCE.path(root, REFERENCE.stem(table)).exists()]
     if not missing:
         return [], []
@@ -4964,21 +5015,11 @@ def _write_proposals_of_added(root: Path, ordered: list[converting.BatchStatemen
     """Write into each Table reference convert added, `added`, by its file, the Key proposed
     for it, as the references Workflow proposes one (Toolbox 8.10, ticket 02): what it says
     of each, as _write_proposals says it."""
-    tables = [table for table in _tables_read_as_they_were(ordered, names)
+    tables = [table for table in converting.tables_read_as_they_were(ordered, names)
               if REFERENCE.shown(REFERENCE.stem(table)) in added]
     if not tables:
         return []
     return _write_proposals(root, tables, query)
-
-
-def _tables_read_as_they_were(ordered: list[converting.BatchStatement],
-                              names: dict[str, str]) -> list[str]:
-    """Each table the batch reads as it was, not its own copy in dev, by its name, once."""
-    read = []
-    for each in ordered:
-        in_dev = converting.names_by_then(ordered, each, names)
-        read += [table for table in each.reads if table not in in_dev]
-    return list(dict.fromkeys(read))
 
 
 def database_settings(name: str) -> dict[str, str]:
@@ -5031,7 +5072,7 @@ def database_settings(name: str) -> dict[str, str]:
     )
 
 
-def _dev_database(root: Path, call: str) -> str:
+def dev_database(root: Path, call: str) -> str:
     """The Dev Database admin/databases.py names; refused until it is filled in."""
     dev = workflows.database_name(root, "DEV")
     if not dev or workflows.PLACEHOLDER.fullmatch(dev):
@@ -5044,12 +5085,6 @@ def _dev_database(root: Path, call: str) -> str:
             error=ValueError,
         )
     return dev
-
-
-def _tables_in_order(ordered: list[converting.BatchStatement]) -> list[str]:
-    """Each table the batch writes, once, in the order of its first write."""
-    return list(dict.fromkeys(statement.table for statement in ordered
-                              if statement.kind in converting.MAKES))
 
 
 def _described_columns(table: str, query: Callable[[str], pd.DataFrame]) -> dict[str, str]:
@@ -5158,19 +5193,19 @@ def _convert_one_table(files: _BatchFiles, table: str, batch: str,
     nothing did. Its Seed, if it is a History table, is SEED in its Table reference (Toolbox
     8.10), which the write step reads. A write its script makes after the tables reading it
     were written is left out of its logic, a note on its checklist (Toolbox 8.11, ticket 02)."""
-    logic_order = _without_next_run_writes(ordered, table)
-    writes = _writes_to(logic_order, table)
+    order = converting.without_next_run_writes(ordered, table)
+    writes = converting.writes_to(order, table)
     if not writes:
         _write_reference_of_a_create_alone(files, table, ordered, names)
         return ""
-    pieces = _pieces_of(writes)
+    pieces = converting.pieces_of(writes)
     first = pieces[0]
-    write_hive = _write_of_pieces(table, pieces, logic_order, names, database)
-    text = _settings_before(first, logic_order) + write_hive
+    write_hive = converting.write_of_pieces(table, pieces, order, names, database)
+    text = converting.settings_before(first, order) + write_hive
     dev = names[table]
     if any(converting.reads_itself(each, database) for each in pieces):
         # Its query reads its own copy in dev, whose Table reference it needs first.
-        _write_first_reference(files, table, dev, logic_order, first, query)
+        _write_first_reference(files, table, dev, order, first, query)
     try:
         hive_read = _converted_query(f"project.convert(...) on {dev}", text, files.root,
                                      database)
@@ -5179,28 +5214,28 @@ def _convert_one_table(files: _BatchFiles, table: str, batch: str,
     if hive_read.missing:
         return f"it reads {in_words(hive_read.missing)}, which has no Table reference"
     logic, built, opt_outs, stopped = _logic_with_opt_outs(files.root, hive_read)
-    columns, partitions = _batch_columns(files.root, table, logic_order, first, built, query)
+    columns, partitions = conversion_columns(files.root, table, order, first, built, query)
     if not columns:
         return ("neither its query nor DESCRIBE of the original names a column, so it can't "
                 "have a Table reference: it is kept as Hive in batch.md")
     files.marks[dev] = list(opt_outs)
-    write = _proposed_write_of(logic_order, first, database)
-    proposed = _proposed_keys_of_write(built, partitions, list(columns), write[0], first.newest)
-    storage = _storage_from_create(table, logic_order)
+    write = converting.proposed_write_of(order, first, database)
+    proposed = proposed_keys_of_write(built, partitions, list(columns), write[0], first.newest)
+    storage = converting.storage_from_create(table, order)
     workbook_notes = _record_workbook_parts(files, dev, pieces)
-    seed = _seed_proposal(query, files.original_of(logic_order, table, dev), partitions, built)
-    named = converting.columns_named(write_hive, target=_target_columns(columns, partitions))
+    seed = _seed_proposal(query, files.original_of(order, table, dev), partitions, built)
+    named = converting.columns_named(write_hive, target=target_columns(columns, partitions))
     _write_table_reference(files, dev, _untyped_as_string(columns), partitions, storage,
                            _guessed(columns), proposed=proposed,
                            tag_is_quoted=hive_read.tag_is_quoted,
                            tag_places=_first_place_of_each_tag(pieces),
-                           decided=_decision_blocks(files, logic_order, pieces, dev,
+                           decided=_decision_blocks(files, order, pieces, dev,
                                                     database, seed, write, named.columns))
     whole_hive = write_hive if hive_read.kept_whole else None
     _write_table_files(files, dev, batch, hive_read, logic, whole_hive,
                        only_new_rows=write[0] == decisions.TableWrite.NEW_ROWS,
                        newest_version=first.newest.version if first.newest else None)
-    scan = _batch_scan_lines(text, hive_read, pieces, logic_order, list(opt_outs))
+    scan = _batch_scan_lines(text, hive_read, pieces, order, list(opt_outs))
     scan += _hive_compared(built, text, stopped)
     items = [*_checklist_notes(opt_outs, hive_read, stopped, proposed),
              *_next_run_notes(ordered, table, names, database), SEED_NOTE]
@@ -5210,7 +5245,7 @@ def _convert_one_table(files: _BatchFiles, table: str, batch: str,
     return ""
 
 
-def _target_columns(columns: dict[str, str], partitions: list[str]) -> list[str] | None:
+def target_columns(columns: dict[str, str], partitions: list[str]) -> list[str] | None:
     """The columns a batch table's write fills, in order, each partition column last, as Hive
     fills them by place: what names its query's columns with no name (ticket 02). None where
     they are its query's own, as one of them is named as Hive names a column with no name."""
@@ -5219,16 +5254,6 @@ def _target_columns(columns: dict[str, str], partitions: list[str]) -> list[str]
         return None
     return names
 
-
-def _proposed_write_of(ordered: list[converting.BatchStatement],
-                       first: converting.BatchStatement, database: str
-                       ) -> tuple[decisions.TableWrite, str]:
-    """The write proposed for a converted table, and why: a Newest-version write where its
-    first piece keeps the newest row of each Key (Toolbox 8.11, ticket 03), else as its
-    writes show."""
-    if first.newest is not None:
-        return decisions.TableWrite.NEWEST_VERSION, first.newest.why
-    return converting.proposed_table_write(ordered, first.table, database)
 
 def _record_workbook_parts(files: _BatchFiles, dev: str,
                           pieces: list[converting.BatchStatement]) -> list[str]:
@@ -5336,7 +5361,8 @@ def _batch_scan_lines(text: str, hive_read: converting.ConvertedQuery,
     """What a batch table's scan says: its Hive's lines as its script wrote them, its
     findings, a query's write said as one, and each opt-out it added."""
     first = pieces[0]
-    written = _settings_before(first, ordered) + "".join(f"{each.text};\n" for each in pieces)
+    written = converting.settings_before(first, ordered)
+    written += "".join(f"{each.text};\n" for each in pieces)
     # A tag is noted at its script's line, which the Hive the scan reads, folded, doesn't keep.
     findings = [each for each in hive_read.findings if each.kind != "tag"]
     without_tags = dataclasses.replace(hive_read, findings=findings)
@@ -5421,11 +5447,7 @@ def _write_conversion_folder(files: _BatchFiles, dev: str,
     notes."""
     first = pieces[0]
     conversion = f"{TABLE_FOLDER.shown(TABLE_FOLDER.stem(dev))}{CONVERSION}"
-    written = list(dict.fromkeys(each.text for each in pieces))
-    if first.kind == converting.QUERY and first.folded:
-        # The compare step sends its query, and its script drops each Staging table folded
-        # into it, so the query holds each one's query, as its tables are named in the scripts.
-        written = [converting.with_dev_names(first, {}, database)]
+    written = list(dict.fromkeys(converting.original_hive(each, database) for each in pieces))
     files.write_text(f"{conversion}/{STATEMENT}", "".join(f"{each};\n" for each in written))
     files.write_text(f"{conversion}/{IN_DEV}", text)
     files.write_text(f"{conversion}/{SCAN_REPORT}", _scan_report_text(dev, scan))
@@ -5455,7 +5477,7 @@ def _with_opt_outs_needed(root: Path, logic: str
     """A logic cell's logic with each opt-out its refusals name added, as
     _logic_with_opt_outs gives it."""
     added: dict[str, str] = {}
-    for _ in range(_MOST_OPT_OUTS):
+    for _ in range(MOST_OPT_OUTS):
         try:
             with warnings.catch_warnings():
                 warnings.simplefilter("error", UserWarning)
@@ -5487,16 +5509,6 @@ def _hive_compared(built: Statement | UncheckedStatement | None, text: str,
     verdict = repr(compare_hive(built, text)).splitlines()
     return [f"Its Hive and the original's: {verdict[0]}",
             *[f"  {line.strip()}" for line in verdict[1:] if line.strip()]]
-
-
-def _storage_from_create(table: str,
-                         ordered: list[converting.BatchStatement]) -> dict[str, str]:
-    """What a table's CREATE says of where and how its files are kept: stored_as and
-    location, each when it says it."""
-    for each in ordered:
-        if each.kind in (converting.CREATE, converting.CREATE_AS) and each.table == table:
-            return converting.created_storage(each)
-    return {}
 
 
 def _write_table_reference(files: _BatchFiles, dev: str, columns: dict[str, str],
@@ -5861,36 +5873,6 @@ def _rows_compared(hive_read: converting.ConvertedQuery, made_for: str) -> str:
             "query=query, reads_all_partitions=True))")
 
 
-def _pieces_of(writes: list[converting.BatchStatement]) -> list[converting.BatchStatement]:
-    """The writes to one table its Saved table's write stacks, in script order: of the
-    writes giving one Partition its values in PARTITION(...), or giving none, those from the
-    last that replaces what it held on, as a later INSERT OVERWRITE replaces only its own
-    Partition's rows."""
-    by_partition: dict[tuple[tuple[str, str], ...], list[converting.BatchStatement]] = {}
-    for each in writes:
-        values = tuple(sorted(converting.static_partition(each).items()))
-        by_partition.setdefault(values, []).append(each)
-    kept = []
-    for same in by_partition.values():
-        last = 0
-        for number, each in enumerate(same):
-            if converting.is_overwrite(each):
-                last = number
-        kept += same[last:]
-    kept_ids = {id(each) for each in kept}
-    return [each for each in writes if id(each) in kept_ids]
-
-
-def _without_next_run_writes(ordered: list[converting.BatchStatement],
-                             table: str) -> list[converting.BatchStatement]:
-    """The batch's statements, in the order they run, but each write of `table` that only
-    leaves the state the next run reads, which its logic leaves out (Toolbox 8.11, ticket
-    02)."""
-    next_run_writes = {id(each)
-                       for each in converting.writes_after_their_readers(ordered, table)}
-    return [each for each in ordered if id(each) not in next_run_writes]
-
-
 def _next_run_hive(statement: converting.BatchStatement,
                    ordered: list[converting.BatchStatement], names: dict[str, str],
                    database: str) -> str:
@@ -5913,31 +5895,6 @@ def _next_run_notes(ordered: list[converting.BatchStatement], table: str,
             for each in converting.writes_after_their_readers(ordered, table)]
 
 
-def _settings_before(first: converting.BatchStatement,
-                     ordered: list[converting.BatchStatement]) -> str:
-    """The SET lines before a table's first write in its script, each ending in ;."""
-    earlier = [each for each in ordered[:ordered.index(first)] if each.script == first.script]
-    return "".join(f"{each.text};\n" for each in earlier if each.kind == converting.SETTING)
-
-
-def _write_of_pieces(table: str, pieces: list[converting.BatchStatement],
-                     ordered: list[converting.BatchStatement], names: dict[str, str],
-                     database: str) -> str:
-    """A table's write as its notebook is built from it: each piece with the names it reads
-    in dev, stacked with UNION ALL when there are several. A TRUNCATE before the first in its
-    script makes it an INSERT OVERWRITE."""
-    first = pieces[0]
-    earlier = [each for each in ordered[:ordered.index(first)] if each.script == first.script]
-    truncated = any(each.table == table and each.note == converting.TRUNCATED
-                    for each in earlier)
-    texts = [converting.insert_hive(each, converting.names_by_then(ordered, each, names),
-                                    database, truncated and each is first)
-             for each in pieces]
-    if len(texts) == 1:
-        return texts[0]
-    return converting.stacked_hive(texts)
-
-
 def _write_first_reference(files: _BatchFiles, table: str, dev: str,
                            ordered: list[converting.BatchStatement],
                            first: converting.BatchStatement,
@@ -5947,11 +5904,12 @@ def _write_first_reference(files: _BatchFiles, table: str, dev: str,
     SELECT gives, each typed from the Table references of the tables it reads, "string" where
     none tells, until convert writes it again with the types its query tells. What was there
     before is kept, for files.take_back if the table then fails (Toolbox 8.11, ticket 07)."""
-    columns, partitions = _batch_columns(files.root, table, ordered, first, None, query)
+    columns, partitions = conversion_columns(files.root, table, ordered, first, None, query)
     if columns:
         files.keep_what_is_there(dev)
         _write_table_reference(files, dev, _untyped_as_string(columns), partitions,
-                               _storage_from_create(table, ordered), _guessed(columns))
+                               converting.storage_from_create(table, ordered),
+                               _guessed(columns))
 
 
 def _proposed_keys(built: Statement | UncheckedStatement | None,
@@ -5970,11 +5928,11 @@ def _proposed_keys(built: Statement | UncheckedStatement | None,
     return tuple(proposed)
 
 
-def _proposed_keys_of_write(built: Statement | UncheckedStatement | None, partitions: list[str],
-                            columns: list[str],
-                            write: decisions.TableWrite | None,
-                            newest: converting.NewestVersion | None = None
-                            ) -> tuple[list[str], ...]:
+def proposed_keys_of_write(built: Statement | UncheckedStatement | None, partitions: list[str],
+                           columns: list[str],
+                           write: decisions.TableWrite | None,
+                           newest: converting.NewestVersion | None = None
+                           ) -> tuple[list[str], ...]:
     """Each Key proposed for a converted table: those _proposed_keys works out of its query,
     or, where its write is proposed a New-rows write, every column, `columns`, the one Key it
     is sure to keep, as it adds a row differing in any column from those the table holds
@@ -6008,38 +5966,24 @@ def _write_reference_of_a_create_alone(files: _BatchFiles, table: str,
                                        names: dict[str, str]) -> None:
     """Write the Table reference of a table the batch creates and never writes, from its
     CREATE, and register it: it has no logic, so no Table folder."""
-    create = _create_of(ordered, table)
+    create = converting.create_of(ordered, table)
     columns, partitions = converting.created_columns(create)
     _write_table_reference(files, names[table], columns, partitions,
                            converting.created_storage(create), guessed=())
     _register_table(files.root, names[table], folder=False)
 
 
-def _writes_to(ordered: list[converting.BatchStatement],
-               table: str) -> list[converting.BatchStatement]:
-    """Each statement of a batch that writes `table`, in the order they run."""
-    return [each for each in ordered if each.kind in converting.WRITES and each.table == table]
-
-
-def _create_of(ordered: list[converting.BatchStatement],
-               table: str) -> converting.BatchStatement | None:
-    """The CREATE of a table's columns a batch holds, if it holds one."""
-    for each in ordered:
-        if each.kind == converting.CREATE and each.table == table:
-            return each
-    return None
-
-
-def _batch_columns(root: Path, table: str, ordered: list[converting.BatchStatement],
-                   first: converting.BatchStatement,
-                   statement: Statement | UncheckedStatement | None,
-                   query: Callable[[str], pd.DataFrame] | None
-                   ) -> tuple[dict[str, str], list[str]]:
+def conversion_columns(root: Path, table: str, ordered: list[converting.BatchStatement],
+                       first: converting.BatchStatement,
+                       statement: Statement | UncheckedStatement | None,
+                       query: Callable[[str], pd.DataFrame] | None,
+                       reference_types: dict[str, dict[str, str]] | None = None
+                       ) -> tuple[dict[str, str], list[str]]:
     """A batch table's columns and types, and its partition columns: its CREATE's when the
     batch has one; else its query's, each type the query doesn't tell taken from DESCRIBE of
     the original, through your query, and "" for each neither tells. A query kept whole as
     Hive tells its types from the Project's Table references."""
-    create = _create_of(ordered, table)
+    create = converting.create_of(ordered, table)
     if create is not None:
         return converting.created_columns(create)
     columns: dict[str, str] = {}
@@ -6049,7 +5993,9 @@ def _batch_columns(root: Path, table: str, ordered: list[converting.BatchStateme
     else:
         # A Statement that didn't build, or one kept whole as Hive: the names its SELECT
         # gives, typed from the tables it reads.
-        columns = converting.typed_selected_columns(first, _reference_types(root))
+        if reference_types is None:
+            reference_types = _reference_types(root)
+        columns = converting.typed_selected_columns(first, reference_types)
     partitions = converting.insert_partitions(first)
     for column in partitions:
         columns.setdefault(column, "")
@@ -6080,7 +6026,7 @@ def _write_batch_index(files: _BatchFiles, name: str, scripts: list[tuple[str, s
              f"write is a Saved table in the Dev Database, {dev}; one they only create has its "
              "Table reference alone.", "", "## Tables", ""]
     _record_final_query_lines(files, ordered, names, database, made)
-    for table in _tables_in_order(ordered):
+    for table in converting.tables_in_order(ordered):
         final = files.final_queries.get(names[table])
         if final is None:
             lines += _table_lines(files, table, ordered, names, made)
@@ -6095,12 +6041,13 @@ def _write_batch_index(files: _BatchFiles, name: str, scripts: list[tuple[str, s
     parts: dict[int, str] = {}
     for table, copy in names.items():
         if copy in made:
-            pieces = _pieces_of(_writes_to(_without_next_run_writes(ordered, table), table))
+            logic_order = converting.without_next_run_writes(ordered, table)
+            pieces = converting.pieces_of(converting.writes_to(logic_order, table))
             parts.update({id(each): _STACKED for each in pieces[1:]})
             parts[id(pieces[0])] = _FIRST
             parts.update({id(each): _NEXT_RUN
                           for each in converting.writes_after_their_readers(ordered, table)})
-            for each in _writes_to(ordered, table):
+            for each in converting.writes_to(ordered, table):
                 parts.setdefault(id(each), _REPLACED)
     lines += _statement_lines(files, ordered, names, database, parts)
     files.write_text(f"{index}{BATCH_LIST}", "\n".join(lines) + "\n")
@@ -6154,7 +6101,7 @@ def _tables_to_make(ordered: list[converting.BatchStatement], names: dict[str, s
     """Each table the batch writes, once, in the order of its first write, but each Final
     query's table a "keep" answer left out, which `left_out` names in dev."""
     finals = _final_query_tables(ordered, names)
-    return [table for table in _tables_in_order(ordered)
+    return [table for table in converting.tables_in_order(ordered)
             if not (names[table] in left_out and names[table] in finals)]
 
 
@@ -6383,7 +6330,7 @@ def _unmatched_original(table: str, answer: dict[str, object],
                 "query's table takes an Original you name: any other table is compared with "
                 "the table its statement writes, or, for a query alone, with its query's rows, "
                 'so take "original" out of its answer']
-    if original is not None and not _is_a_table_name(original):
+    if original is not None and not is_a_table_name(original):
         return [f"{table}: original: give the table its Final query's rows are stored in, "
                 f"written as database.table, such as ops.job_history, or None, not "
                 f"{original!r}"]
@@ -6917,12 +6864,12 @@ def _table_lines(files: _BatchFiles, table: str, ordered: list[converting.BatchS
     stem = TABLE_FOLDER.stem(copy)
     made_as = (f"{TABLE_FOLDER.shown(stem)}, its checklist {TABLE_FOLDER.shown(stem)}"
                f"{CONVERSION}/{CHECKLIST}")
-    if not _writes_to(ordered, table):
+    if not converting.writes_to(ordered, table):
         made_as = f"its Table reference alone, {REFERENCE.shown(REFERENCE.stem(copy))}"
     elif copy not in made:
         made_as = "not made: convert's report says why"
     notes = [_batch_md_mark_line(opt_out) for opt_out in files.marks.get(copy, [])]
-    writes = _writes_to(ordered, table)
+    writes = converting.writes_to(ordered, table)
     if writes and all(each.kind == converting.QUERY for each in writes):
         # Its query names no table to write: the name it was given is only the batch's.
         return [f"- {copy}, from its query: {made_as}", *notes]
@@ -7043,7 +6990,7 @@ def batch_tables(name: str, seeded: bool = False) -> list[str]:
     it gives only those that read themselves, which the Workflow seeds first. It refuses a
     name no batch has.
     """
-    call = _action_call("batch_tables", name)
+    call = project_action_call("batch_tables", name)
     kept = json.loads((_batch_index(_project_root(call), name, call) / BATCH_RECORD).read_text(
         encoding="utf-8"))
     if seeded:
@@ -7154,7 +7101,7 @@ def compare_batch(name: str, *, query: Callable[[str], pd.DataFrame] | None = No
     archives a finished batch, which frees its name. It never needs your execute: it only reads.
     """
     frame = callers_frame()
-    call = _action_call("compare_batch", name)
+    call = project_action_call("compare_batch", name)
     _refuse_partition_given(call, removed)
     refuse_removed_arguments(call, removed, compare_batch)
     root = _project_root(call)
@@ -8100,7 +8047,7 @@ def _unmatched_workbook_answers(root: Path, table: str, answer: dict[str, object
                 problems.append(f"{table}: sources: {source} is no table of its SOURCES"
                                 f"{_nearest_or_all(source, list(proposed), 'tables')}")
             elif (given != decisions.ACCEPT_PROPOSED and not decisions.is_left_to_fill_in(given)
-                  and not _is_a_table_name(given)):
+                  and not is_a_table_name(given)):
                 problems.append(f"{table}: sources: {given} isn't a table's name, written as "
                                 "database.table, such as ops.job_runs")
     return problems + _unmatched_pivot_filter_answers(root, table, answer, reference_text)
@@ -8160,7 +8107,7 @@ def _is_a_column_name_to_give(name: object) -> bool:
             and not converting.UNNAMED_NAME.fullmatch(name))
 
 
-def _is_a_table_name(given: object) -> bool:
+def is_a_table_name(given: object) -> bool:
     """Whether `given` is a table's name written as database.table, such as ops.job_runs."""
     return isinstance(given, str) and bool(TABLE_NAME.fullmatch(given)) and "." in given
 
@@ -8599,34 +8546,6 @@ def _nearest_or_all(name: str, names: list[str], what: str) -> str:
     """_nearest's question, or, when no name is close, each name of `names`, which are the
     table's `what`."""
     return _nearest(name, names) or f"; its {what} are {in_words(names)}"
-
-
-def checklists_written_again(root: Path, note: str | None = None) -> dict[str, str]:
-    """Each converted table's checklist.md, by its path in the Project, as this version writes
-    it, the view of its Decisions, its notes kept, and `note` added last to each that lacks it,
-    as 8.10's Upgrade adds the Seed's: each that differs from the file there, for an Upgrade
-    to write, keeping the file as it was."""
-    texts = {}
-    for checklist in sorted((root / "tables").glob(f"*/{CONVERSION}/{CHECKLIST}")):
-        text = checklist.read_text(encoding="utf-8")
-        table = _checklist_table(text)
-        if table is None:
-            continue
-        notes = _notes_of(text)
-        if note is not None and note not in notes:
-            notes.append(note)
-        rewritten = _checklist_text(root, table, notes, _decisions_notebook_of(text))
-        if rewritten != text:
-            texts[checklist.relative_to(root).as_posix()] = rewritten
-    return texts
-
-
-def _checklist_table(text: str) -> str | None:
-    """The table a checklist.md is of, from its heading, as _checklist_text writes it."""
-    heading = text.split("\n", 1)[0]
-    if not heading.startswith(CHECKLIST_HEADING):
-        return None
-    return heading.removeprefix(CHECKLIST_HEADING).strip()
 
 
 def _write_checklist_again(root: Path, table: str) -> None:
@@ -9642,17 +9561,36 @@ def _compare_one(root: Path, table: Table, original: str | None,
     are the Partitions compared besides the latest, which its result doesn't name as left
     unchecked."""
     dev = table._name
-    stem = table_stem(dev)
+    folder = TABLE_FOLDER.path(root, table_stem(dev)) / CONVERSION
+    heading, hive, unfilled, answered = _what_is_compared(root, table, original)
+    result = compare_table_rows(table, query, original, hive, unfilled, partition, listed)
+    write_compare_md(dev, folder / COMPARED, heading, result, answered,
+                     batch_writes=workflows.write_times(root, dev))
+    return result.chosen, result.summary
+
+
+class ComparedRows(NamedTuple):
+    """The Partition checked, the short answer, and its section in the report."""
+
+    chosen: dict[str, object] | None
+    summary: str
+    section: str
+    text: str
+
+
+def compare_table_rows(table: Table, query: Callable[[str], pd.DataFrame], original: str | None,
+                       hive: str, unfilled: str, partition: dict[str, object] | None,
+                       listed: list[dict[str, object]] | None = None) -> ComparedRows:
+    """Compare a converted table with the rows of the original table or query, then check
+    its Key. Both Project layouts use these checks. Only compare_batch has a list of extra
+    Partitions in its notebook, passed as listed."""
+    dev = table._name
     columns = table._partitioned_by
+    if unfilled:
+        return ComparedRows(None, f"not compared: {unfilled}", _compared_on(None, not columns),
+                            _not_compared_text(unfilled))
     copy = statement(SELECT(all_columns(table)),
                      FROM(table, reads_all_partitions=bool(columns)))
-    folder = TABLE_FOLDER.path(root, stem) / CONVERSION
-    heading, hive, unfilled, answered = _what_is_compared(root, table, original)
-    if unfilled:
-        _write_compare_md(root, dev, folder / COMPARED, heading,
-                          _compared_on(None, not columns), _not_compared_text(unfilled),
-                          answered)
-        return None, f"not compared: {unfilled}"
     verdict, stopped = None, ""
     try:
         chosen, described = None, "every row: it has no Partitions"
@@ -9662,7 +9600,7 @@ def _compare_one(root: Path, table: Table, original: str | None,
             verdict = compare_with_original(copy, hive, query=query, partition=chosen)
     # Whatever stops the compare, such as a table not there yet, is its result.
     except Exception as error:  # noqa: BLE001
-        stopped = str(error).strip()
+        stopped = str(error).strip() or type(error).__name__
         first = stopped.splitlines()[0].strip().removeprefix("What happened:").strip()
         described = f"couldn't compare: {first}"
     passed = verdict is not None and verdict.ok
@@ -9677,10 +9615,10 @@ def _compare_one(root: Path, table: Table, original: str | None,
             verdicts.append(key_verdict)
         if key_verdict is not None and not passed:
             described += f"; but its Key ({', '.join(table._key)}) repeats"
-    _write_compare_md(root, dev, folder / COMPARED, heading,
-                      _compared_on(chosen, not columns or original is None),
-                      _compare_text(passed, described, verdicts, stopped), answered)
-    return chosen, f"{_PASSED_OR_FAILED[passed]}, {described.removeprefix('compared ')}"
+    summary = f"{_PASSED_OR_FAILED[passed]}, {described.removeprefix('compared ')}"
+    whole = not columns or (listed is not None and original is None)
+    return ComparedRows(chosen, summary, _compared_on(chosen, whole),
+                        _compare_text(passed, described, verdicts, stopped))
 
 
 def _what_is_compared(root: Path, table: Table, original: str | None
@@ -9691,20 +9629,57 @@ def _what_is_compared(root: Path, table: Table, original: str | None
     alone, `original` None, its query, filled in as its dev table read it (Toolbox 8.10)."""
     dev = table._name
     if original is None:
-        heading = (f"# {dev} against its query, in {CONVERSION}/{STATEMENT}\n\nBelow, the "
-                   f"Statement is {dev}'s rows, and the original its query's.")
         named = _columns_named_recorded(root, dev).get(dev, {})
-        pairs = [f"its {key} is {name}" for key, name in named.items() if "." not in key]
-        if pairs:
-            # The batch's record pairs each column the query gave no name with its name now.
-            heading += (" Each column the query gives no name is compared with the one named "
-                        f"for it, as your answers named them: {in_words(pairs)}.")
+        heading = original_query_heading(dev, f"{CONVERSION}/{STATEMENT}", named)
         hive, unfilled = _query_alone_filled(root, dev)
         return heading, hive, unfilled, []
-    heading = (f"# {dev} against {original}\n\nBelow, the Statement is {dev}'s rows, "
-               f"and the original {original}'s.")
-    names = ", ".join(column._name for column in all_columns(table))
-    return heading, f"SELECT {names} FROM {original}", "", _answered_tags(root, dev)
+    heading, hive = original_table_heading_and_query(table, original)
+    return heading, hive, "", answered_tags(_tags_of(root, dev))
+
+
+def original_query_heading(dev: str, file: str, named: dict[str, str]) -> str:
+    """The report heading for a comparison with the table's original query."""
+    heading = f"# {dev} against its query, in {file}\n\n"
+    if file.endswith(".original.hql"):
+        rows = (f"The Statement reads {possessive(dev)} rows as stored in the warehouse. "
+                "The original is what the query returns when you compare.")
+    else:
+        rows = _legacy_comparison_rows(dev, "its query")
+    return heading + rows + _column_pairs(named)
+
+
+def _legacy_comparison_rows(dev: str, original: str) -> str:
+    """Frozen 8.13 reports always use 's, even after a name ending in s."""
+    return f"Below, the Statement is {dev}'s rows, and the original {original}'s."
+
+
+def _column_pairs(named: dict[str, str]) -> str:
+    """Pair only the outputs with their new names. Names inside WITH stay out."""
+    pairs = [f"its {key} is {name}" for key, name in named.items() if "." not in key]
+    if not pairs:
+        return ""
+    return (" Each column the query gives no name is compared with the one named "
+            f"for it, as your answers named them: {in_words(pairs)}.")
+
+
+def original_table_heading_and_query(table: Table, original: str,
+                                     named: dict[str, str] | None = None) -> tuple[str, str]:
+    """Read the original table's own column names, giving each the name the user chose."""
+    dev = table._name
+    if named is None:
+        rows = _legacy_comparison_rows(dev, original)
+    else:
+        rows = (f"Below, the Statement is {possessive(dev)} rows, "
+                f"and the original {possessive(original)}." + _column_pairs(named))
+    heading = f"# {dev} against {original}\n\n{rows}"
+    originals = {new: old for old, new in (named or {}).items()}
+    names = []
+    for column in all_columns(table):
+        name = column._name
+        if name in originals:
+            name = f"{originals[name]} AS {name}"
+        names.append(name)
+    return heading, f"SELECT {', '.join(names)} FROM {original}"
 
 
 def _query_alone_filled(root: Path, dev: str) -> tuple[str, str]:
@@ -9731,10 +9706,10 @@ def _tags_of(root: Path, dev: str) -> dict[str, object]:
     return run_logic(root, f"from references.{stem} import TAGS", "table_reference")["TAGS"]
 
 
-def _answered_tags(root: Path, dev: str) -> list[str]:
+def answered_tags(tags: dict[str, object]) -> list[str]:
     """The NAME of each Script tag a table's TAGS answers: each but those still holding the
     tag itself."""
-    return [name for name, answer in _tags_of(root, dev).items()
+    return [name for name, answer in tags.items()
             if not (isinstance(answer, str) and tag_name(answer) is not None)]
 
 
@@ -9744,8 +9719,13 @@ def _hivevars_set(dev: str) -> dict[str, str]:
     logic = load(dev)
     if not hasattr(logic, "session_settings"):
         return {}
+    return hivevars_set_by(logic.session_settings()._lines)
+
+
+def hivevars_set_by(lines: list[str]) -> dict[str, str]:
+    """The Hivevars a table's session settings give, without sending the SET lines."""
     found = {}
-    for line in logic.session_settings()._lines:
+    for line in lines:
         setting, _, value = line.removeprefix("SET ").partition("=")
         if setting.startswith("hivevar:"):
             found[setting.removeprefix("hivevar:")] = value
@@ -9761,7 +9741,7 @@ def _not_compared_text(why: str) -> str:
 def queries_alone_as_sent(name: str) -> list[str]:
     """What the convert Workflow's compare step, in a dry run, says of each query alone of the
     batch `name`: the Hive it would send, filled in, or why it wouldn't compare it."""
-    call = _action_call("compare_batch", name)
+    call = project_action_call("compare_batch", name)
     root = _project_root(call)
     originals = json.loads((_batch_index(root, name, call) / BATCH_RECORD).read_text(
         encoding="utf-8")).get("originals", {})
@@ -9792,18 +9772,27 @@ def _compared_on(chosen: dict[str, object] | None, whole: bool) -> str:
     return _NO_PARTITION
 
 
-def _write_compare_md(root: Path, dev: str, path: Path, heading: str, compared_on: str,
-                      result: str, answered: list[str]) -> None:
+def write_compare_md(dev: str, path: Path, heading: str, result: ComparedRows,
+                     answered: list[str], *, batch_writes: list[str] | None = None,
+                     last_write: str = "") -> None:
     """Write a dev table's compare.md, `path`: its heading, a warning in plain words for
     each result that failed or wasn't compared, then each result it keeps, under the Partition
-    each compared on, `result` under `compared_on` among them: those that failed first, then
+    each compared on, including the new result: those that failed first, then
     those not compared, then those that passed. `answered` names the Script tags its TAGS
     answers, which the warning of a failed result names."""
-    kept = _results_kept(root, dev, path)
-    kept[compared_on] = result
+    previous = workflows.file_text(path)
+    if last_write:
+        # Two writes and compares can share a second. Keep the log entry with the report.
+        marker = f"<!-- admin/log.csv {last_write} -->"
+        heading += "\n\n" + marker
+        if marker not in previous.splitlines():
+            previous = ""
+    kept = _results_kept(previous, batch_writes or [])
+    kept[result.section] = result.text
     order = sorted(kept, key=lambda each: (_result_rank(kept[each]), each))
     blocks = [f"{workflows.RESULT_HEADING}{each}\n\n{kept[each]}" for each in order]
-    warnings = _compare_warnings(dev, [kept[each] for each in order], answered)
+    warnings = _compare_warnings(dev, [kept[each] for each in order], answered,
+                                 batch=batch_writes is not None)
     path.write_text("\n\n".join([heading, *warnings, *blocks]).rstrip("\n") + "\n",
                     encoding="utf-8")
 
@@ -9817,12 +9806,14 @@ def _result_rank(result: str) -> int:
     return 2
 
 
-def _compare_warnings(dev: str, results: list[str], answered: list[str]) -> list[str]:
+def _compare_warnings(dev: str, results: list[str], answered: list[str], *,
+                      batch: bool) -> list[str]:
     """The warnings at the top of a dev table's compare.md, in plain words: one when a result
     it keeps failed, naming the Script tags it answered, `answered`, as a likely reason, and
     one for each reason a result wasn't compared. None when every result passed."""
     warnings = []
-    if any(result.startswith(FAILED) for result in results):
+    failed = any(result.startswith(FAILED) for result in results)
+    if failed and batch:
         warning = (f"Warning: {dev} failed its compare: the first result below says why. That "
                    "stops nothing: its batch is finished all the same, and promote promotes "
                    f"{dev}, naming it, as promoting is your call. Read the rows below before "
@@ -9832,21 +9823,32 @@ def _compare_warnings(dev: str, results: list[str], answered: list[str]) -> list
                         f"({in_words(answered)}): the original's last run may have used other "
                         "values for them, which give other rows.")
         warnings.append(warning)
+    elif failed:
+        warning = ("Warning: the comparison failed. This does not block Promotion. Check "
+                   "the first result before you decide whether to promote this table.")
+        if answered:
+            warning += (f" The original's last run may have used different values for the "
+                        f"Script tags {in_words(answered)}.")
+        warnings.append(warning)
     reasons = [result.split("\n")[0].removeprefix(NOT_COMPARED).rstrip(".")
                for result in results if result.startswith(NOT_COMPARED)]
+    if not batch:
+        if reasons:
+            warnings.append("Warning: no rows were checked for the result marked Not compared. "
+                            "Check the Decisions below and run onboarding.compare again.")
+        return warnings
     warnings += [f"Warning: {dev} wasn't compared: {reason}. Nothing checked its rows: check "
                  "them yourself before you promote it. That stops nothing: promote promotes "
                  "it all the same, naming it." for reason in dict.fromkeys(reasons)]
     return warnings
 
 
-def _results_kept(root: Path, dev: str, path: Path) -> dict[str, str]:
-    """The results a dev table's compare.md, `path`, keeps for a new compare to sit beside, by
+def _results_kept(previous: str, written: list[str]) -> dict[str, str]:
+    """The results a dev table's report keeps for a new compare to sit beside, by
     the Partition each compared on: not one from before the table was last written, one that
     compared no Partition, nor one from before 8.2, which names no Partition."""
-    written = workflows.write_times(root, dev)
     kept = {}
-    for compared_on, said in workflows.compare_results(workflows.file_text(path)).items():
+    for compared_on, said in workflows.compare_results(previous).items():
         if compared_on in ("", _NO_PARTITION):
             continue
         compared_times = workflows.compared_times(said)
@@ -9893,7 +9895,8 @@ def _compare_text(passed: bool, described: str, verdicts: list[Verdict], stopped
 
 
 def _partition_to_compare(query: Callable[[str], pd.DataFrame], dev: str, original: str | None,
-                          given: dict[str, object] | None, listed: list[dict[str, object]]
+                          given: dict[str, object] | None,
+                          listed: list[dict[str, object]] | None
                           ) -> tuple[dict[str, object] | None, str]:
     """The Partition a dev table is compared on, and how it was chosen: the one `given`
     names, else the last SHOW PARTITIONS lists for both the dev table and its original; None,
@@ -9907,33 +9910,58 @@ def _partition_to_compare(query: Callable[[str], pd.DataFrame], dev: str, origin
     if original is not None:
         sides.append((original, _partitions_listed(query, original)))
     if given is not None:
-        lacking = [table for table, held in sides if not _holds(held, given)]
-        if lacking:
-            return None, (f"{_NOT_HELD} {_partition_in_words(given)} in "
-                          f"{in_words(lacking)}: list one {_holders(original, 'both hold')}")
-        return given, f"compared on {_partition_in_words(given)}, the Partition you gave"
+        return _given_partition_to_compare(given, sides, original, batch=listed is not None)
     common = sorted(set(ours) & set(sides[-1][1]))
     if not common and original is None:
+        if listed is None:
+            return None, (f"no Partition in {dev} yet. Run onboarding.compare again once "
+                          "the Dev table holds a Partition")
         return None, f"no Partition in {dev} yet: write one first"
     if not common:
-        return None, (f"no Partition in common: {dev}'s last is {_last_of(ours)}, and "
-                      f"{original}'s {_last_of(sides[1][1])}")
+        return None, (f"no Partition in common: {possessive(dev)} last is {_last_of(ours)}, "
+                      f"and {possessive(original)} {_last_of(sides[1][1])}")
     latest = dict(pair.split("=", 1) for pair in common[-1].split("/"))
     described = (f"compared on {_partition_in_words(latest)}, the latest Partition "
                  f"{_holders(original, 'both hold', dev)}")
     # The others both hold, each named as left unchecked unless PARTITIONS lists it.
     others = 0
     for each in common[:-1]:
-        if not _is_listed(each, listed):
+        if not _is_listed(each, listed or []):
             others += 1
     if others:
         described += (f"; {counted(others, 'other Partition')} "
                       f"{_holders(original, 'both tables hold', dev)} "
-                      f"{singular_or_plural(others, 'was', 'were')} not compared: to compare "
-                      f'one, add it to PARTITIONS, such as PARTITIONS = [{{"'
+                      f"{singular_or_plural(others, 'was', 'were')} not compared")
+    if others > 0 and listed is not None:
+        described += (f': to compare one, add it to PARTITIONS, such as PARTITIONS = [{{"'
                       f'{next(iter(latest))}": "..."}}], in the convert notebook\'s names '
                       "cell, run it, and run step 6 again")
     return latest, described
+
+
+def _given_partition_to_compare(given: dict[str, object], sides: list[tuple[str, list[str]]],
+                                original: str | None, *, batch: bool
+                                ) -> tuple[dict[str, object] | None, str]:
+    """A batch lists Partitions in the notebook. For onboarding.compare the original
+    INSERT picks the Partition, sometimes through a Script tag Decision."""
+    chosen = _partition_in_words(given)
+    lacking = [table for table, held in sides if not _holds(held, given)]
+    if not lacking:
+        if batch:
+            return given, f"compared on {chosen}, the Partition you gave"
+        return given, f"compared on {chosen}, as the original INSERT specifies"
+    missing = f"{_NOT_HELD} {chosen} in {in_words(lacking)}"
+    if batch:
+        return None, f"{missing}: list one {_holders(original, 'both hold')}"
+    dev, ours = sides[0]
+    retry = "Run onboarding.compare again when the Dev table holds that Partition"
+    if not ours:
+        return None, f"{missing}. {retry}"
+    short = split_table_name(dev)[1]
+    return None, (f"{missing}. {retry}. If a Script tag selects the Partition, you can "
+                  f"set its Decision in {short}.py to match an existing Partition such as "
+                  f"{_last_of(ours)}. Restart Python, reload the table and run "
+                  "onboarding.compare again")
 
 
 def _holders(original: str | None, both: str, dev: str = "it") -> str:
@@ -10048,9 +10076,9 @@ def promote(tables: str | list[str], *, rename: dict[str, str] | None = None) ->
     table's.
     """
     frame = callers_frame()
-    call = _action_call("promote", tables)
+    call = project_action_call("promote", tables)
     root = _project_root(call)
-    dev_db = _dev_database(root, call)
+    dev_db = dev_database(root, call)
     prod_db = _prod_database(root, call)
     if isinstance(tables, str):
         tables = [tables]
@@ -10291,7 +10319,7 @@ def promoted_tables(tables: str | list[str], seeded: bool = False) -> list[str]:
     project.promoted_tables(TABLES), execute=execute). With seeded=True, it gives only those
     that need a seed, as their write reads their own table. It refuses a table not promoted.
     """
-    call = _action_call("promoted_tables", tables)
+    call = project_action_call("promoted_tables", tables)
     root = _project_root(call)
     if isinstance(tables, str):
         tables = [tables]
@@ -10780,14 +10808,14 @@ def remove_conversion(name: str | list[str]) -> ProjectReport:
     """
     frame = callers_frame()
 
-    report = _run_for_each_name(name, "project.remove_conversion", _remove_conversion_one,
-                                frame)
+    report = run_for_each_name(name, "project.remove_conversion", _remove_conversion_one,
+                               frame)
     return _report_once_recorded(report, "remove_conversion", name)
 
 
 def _remove_conversion_one(name: str, frame: FrameType) -> ProjectReport:
     """remove_conversion(...) for one name: `frame` is its caller's, for the Admin log."""
-    call = _action_call("remove_conversion", name)
+    call = project_action_call("remove_conversion", name)
     root = _project_root(call)
     _check_conversion_name(name, call)
     registry = Registry(root)
@@ -10839,7 +10867,7 @@ def _batch_tables_removed(root: Path, registry: Registry, going: list[str],
         stem = table_stem(table)
         lines.append(f"Kept {TABLE_FOLDER.shown(stem)} and {REFERENCE.shown(stem)}: "
                      f"{_read_by_line(readers, table)} Remove it with "
-                     f"{_action_call('remove_table', table)} once nothing does.")
+                     f"{project_action_call('remove_table', table)} once nothing does.")
         log.append(_kept_log(f"{TABLE_FOLDER.shown(stem)} and {REFERENCE.shown(stem)}",
                              readers))
     return lines, log
@@ -10906,7 +10934,7 @@ def _check_conversion_name(name: object, call: str) -> None:
         )
 
 
-def _hive_given(call: str, hive: object, file: object) -> str:
+def hive_given(call: str, hive: object, file: object) -> str:
     """The Hive to convert: `hive` from its first line of Hive, ending on one line break, or
     the text of `file`, a path from the folder you're working in; refused when neither or both
     are given, or it isn't text."""
@@ -11058,8 +11086,8 @@ def refresh_reference_sheet(name: str | list[str] | None = None) -> ProjectRepor
     if name is None or isinstance(name, str):
         report = _refresh_reference_sheet_one(name)
     else:
-        report = _run_for_each_name(name, "project.refresh_reference_sheet",
-                                    _refresh_reference_sheet_one)
+        report = run_for_each_name(name, "project.refresh_reference_sheet",
+                                   _refresh_reference_sheet_one)
     call = "project.refresh_reference_sheet()"
     if name is not None:
         call = f"project.refresh_reference_sheet({_names_as_written(name)})"
@@ -11073,12 +11101,8 @@ def _refresh_reference_sheet_one(name: str | None) -> ProjectReport:
         given = python_literal(name)
     call = f"project.refresh_reference_sheet({given})"
     root = _project_root(call)
-    now = unchecked.now().strftime(unchecked.TIME_SHOWN)
-    # Whether the table named had rows in the sheet before, which it keeps if it can't be read.
-    had_rows = False
     if name is None:
         paths = table_references(root)
-        rows_before = []
     else:
         _, _, stem = _table_name_parts(name, call)
         path = REFERENCE.path(root, stem)
@@ -11090,67 +11114,100 @@ def _refresh_reference_sheet_one(name: str | None) -> ProjectReport:
                 error=FileNotFoundError,
             )
         paths = [path]
-        rows_before = _reference_sheet_rows(root)
-        had_rows = any(row["table"] == name for row in rows_before)
-    rows, left_out = [], []
-    for path in paths:
-        read = _reference_rows(path, now)
-        if read is None:
-            left_out.append(path.relative_to(root).as_posix())
-        else:
-            # The table's rows before, by the name it is called by or the one its file gives.
-            names = (name, read[0]["table"])
-            rows_before = [row for row in rows_before if row["table"] not in names]
-            rows += read
-    rows = sorted(rows_before + rows, key=lambda row: row["table"])
-    _write_reference_sheet(root, rows)
-    tables = len({row["table"] for row in rows})
-    report = [f"Wrote references/reference_sheet.csv: {counted(len(rows), 'row')}, "
-              f"{counted(tables, 'table')}."]
-    if left_out:
-        until_then = "."
-        if had_rows:
-            until_then = ", and its rows from before are kept until then."
-        report.append("Left out, since "
-                      f"{singular_or_plural(len(left_out), 'it', 'each')} can't be read "
-                      f"yet: {', '.join(left_out)}. Fill in every <...> in it, and check it "
-                      f"holds a Table(...) call, then refresh again{until_then}")
+    report = write_reference_sheet(root, REFERENCE_SHEET, paths, name)
     _, databases = _write_databases(root)
     return ProjectReport(report + databases)
 
 
-def _write_reference_sheet(root: Path, rows: list[dict[str, object]]) -> None:
-    """Write the Reference sheet of the Project at `root`: its header, then `rows`."""
-    with open(root / REFERENCE_SHEET, "w", encoding="utf-8", newline="") as sheet:
-        writer = csv.DictWriter(sheet, SHEET_COLUMNS, lineterminator="\n")
+def write_reference_sheet(root: Path, sheet: Path, paths: list[Path], name: str | None, *,
+                          table_files: bool = False) -> list[str]:
+    """Write the Reference sheet from the given paths, replacing just one table's rows
+    when named. In 9, read table files (Table or SavedTable) in place of Table references."""
+    now = unchecked.now().strftime(unchecked.TIME_SHOWN)
+    rows_before = [] if name is None else _reference_sheet_rows(root / sheet)
+    had_rows = any(row["table"] == name for row in rows_before)
+    rows, left_out = [], []
+    for path in paths:
+        table_rows = _reference_rows(path, now, table_file=table_files)
+        if not table_rows:
+            left_out.append(path.relative_to(root).as_posix())
+        else:
+            # The table's rows before, by the name it is called by or the one its file gives.
+            names = (name, table_rows[0]["table"])
+            rows_before = [row for row in rows_before if row["table"] not in names]
+            rows += table_rows
+    rows = sorted(rows_before + rows, key=lambda row: row["table"])
+    with open(root / sheet, "w", encoding="utf-8", newline="") as output:
+        writer = csv.DictWriter(output, SHEET_COLUMNS, lineterminator="\n")
         writer.writeheader()
         writer.writerows(rows)
+    tables = len({row["table"] for row in rows})
+    report = [f"Wrote {sheet.as_posix()}: {counted(len(rows), 'row')}, "
+              f"{counted(tables, 'table')}."]
+    if left_out:
+        report.append(_left_out_of_sheet(left_out, table_files, had_rows))
+    return report
 
 
-def _reference_sheet_rows(root: Path) -> list[dict[str, str]]:
+def _left_out_of_sheet(files: list[str], table_files: bool, had_rows: bool) -> str:
+    """What to check in files whose columns the Reference sheet couldn't read."""
+    if table_files:
+        kept = " The sheet kept this table's previous rows." if had_rows else ""
+        return (f"The Reference sheet left out {in_words(files)}.{kept} "
+                "Fill in every <...> and check that both names match the file. "
+                'For example, in tables/ops/jobs.py write jobs = Table("ops.jobs", ...) '
+                'or jobs = SavedTable("ops.jobs", ...). Then refresh again.')
+    until_then = "."
+    if had_rows:
+        until_then = ", and its rows from before are kept until then."
+    return ("Left out, since "
+            f"{singular_or_plural(len(files), 'it', 'each')} can't be read "
+            f"yet: {', '.join(files)}. Fill in every <...> in it, and check it "
+            f"holds a Table(...) call, then refresh again{until_then}")
+
+
+def _reference_sheet_rows(path: Path) -> list[dict[str, str]]:
     """The Reference sheet's rows, or none when it hasn't been written yet."""
-    if not (root / REFERENCE_SHEET).is_file():
+    if not path.is_file():
         return []
-    with open(root / REFERENCE_SHEET, encoding="utf-8", newline="") as sheet:
-        return list(csv.DictReader(sheet))
+    with open(path, encoding="utf-8", newline="") as sheet:
+        reader = csv.DictReader(sheet)
+        columns = reader.fieldnames
+        rows = list(reader)
+    # A partial refresh must be able to keep every other table's rows before writing.
+    if (not columns or sorted(columns) != sorted(SHEET_COLUMNS)
+            or any(None in row or None in row.values() for row in rows)):
+        refuse(what="The Reference sheet's columns have changed. The refresh stopped "
+               "before writing the CSV.",
+               why="To keep the other tables' rows, the Project needs each original "
+               "column heading exactly once and one field per column in every row.",
+               fix="Save any edits elsewhere, then run project.refresh_reference_sheet() "
+               "to rebuild the whole sheet.", error=ValueError)
+    return rows
 
 
-def _read_reference(path: Path) -> tuple[ast.Module, str, dict[str, ast.expr],
-                                          dict[str, object]] | None:
-    """A Table reference file read without running it: its tree, the variable its Table(...)
-    call is given to, the call's arguments, and the values of those written out, its name,
-    columns, partition columns, Key and descriptions. None for a file that doesn't parse, or
-    has no Table(...) call whose name and columns are written out."""
+def table_name_from_file(path: Path) -> str:
+    """The table named by a file in tables/, as tables/ops/jobs.py names ops.jobs."""
+    return f"{path.parent.name}.{path.stem}"
+
+
+def _read_reference(path: Path, *, table_file: bool = False
+                    ) -> tuple[ast.Module, str, dict[str, ast.expr], dict[str, object]] | None:
+    """Read a Table reference or table file without running it. Give its tree, the name
+    assigned the table, the call's arguments and its values written out. In 9 the assignment
+    and table must match the file, so an unfinished copy can't replace another table's rows.
+    Return None if the file doesn't parse or the name and columns aren't written out."""
     try:
         tree = ast.parse(path.read_text(encoding="utf-8"))
     except (SyntaxError, ValueError):
         return None
-    found = _table_call(tree)
+    found = _table_call(tree, path.stem if table_file else None)
     if found is None:
         return None
     variable, table_call = found
     arguments = dict(zip(("name", "columns"), table_call.args))
-    arguments |= {given.arg: given.value for given in table_call.keywords}
+    arguments |= {given.arg: given.value for given in table_call.keywords
+                  if given.arg is not None}
     try:
         values = {argument: ast.literal_eval(node) for argument, node in arguments.items()
                   if argument in ("name", "columns", "partitioned_by", "key", "descriptions")}
@@ -11158,13 +11215,18 @@ def _read_reference(path: Path) -> tuple[ast.Module, str, dict[str, ast.expr],
         return None
     if not isinstance(values.get("name"), str) or not isinstance(values.get("columns"), dict):
         return None
+    if table_file and values["name"] != table_name_from_file(path):
+        return None
     return tree, variable, arguments, values
 
 
-def _table_call(tree: ast.Module) -> tuple[str, ast.Call] | None:
-    """The first top-level `name = Table(...)` of a file, as (name, the call), or None."""
+def _table_call(tree: ast.Module, table: str | None) -> tuple[str, ast.Call] | None:
+    """The first top-level Table assignment, or the named Table or SavedTable in 9."""
+    calls = ("Table", "SavedTable") if table is not None else ("Table",)
     for target, value in _simple_assignments(tree):
-        if isinstance(value, ast.Call) and _function_called(value) == "Table":
+        if table is not None and target != table:
+            continue
+        if isinstance(value, ast.Call) and _function_called(value) in calls:
             return target, value
     return None
 
@@ -11181,12 +11243,12 @@ def reference_columns(path: Path) -> tuple[str, dict[str, str]] | None:
     return values["name"], {column: kind or "" for column, kind in values["columns"].items()}
 
 
-def _reference_rows(path: Path, now: str) -> list[dict[str, object]] | None:
-    """The Reference sheet's rows for one Table reference file, read without running it: its
-    Table(...) call's name, columns, partition columns, Key and descriptions, and the Aliases
-    below it that read one column. None for a file that doesn't parse or has no Table(...), or
-    whose columns are still new_table's <COLUMNS>, to be written from its logic."""
-    read = _read_reference(path)
+def _reference_rows(path: Path, now: str, *, table_file: bool
+                    ) -> list[dict[str, object]] | None:
+    """The Reference sheet's rows for one file, read without running it. Take the columns
+    from Table(...) or, in 9, SavedTable(...) and the Aliases that read one column.
+    Return None for a file that doesn't parse or doesn't give its columns yet."""
+    read = _read_reference(path, table_file=table_file)
     if read is None:
         return None
     tree, variable, _, values = read
@@ -11457,15 +11519,15 @@ class TableLogic:
         self._functions = functions
         for function_name, function in functions.items():
             if _MARKING and inspect.isfunction(function):
-                function = _marking_what_it_gives(function_name, function)
+                function = marking_what_it_gives(function_name, function)
             setattr(self, function_name, function)
 
     def __repr__(self) -> str:
         return f"The logic of {self._name}: {', '.join(self._functions)}."
 
 
-def _marking_what_it_gives(function_name: str,
-                           function: Callable[..., object]) -> Callable[..., object]:
+def marking_what_it_gives(function_name: str,
+                          function: Callable[..., object]) -> Callable[..., object]:
     """`function`, each Statement it gives marked with `function_name`, it alone or each in
     the list it gives; anything else it gives is left as it is."""
 
@@ -11587,8 +11649,8 @@ def reference_from_logic(name: str | list[str], *,
     in turn.
     """
     frame = callers_frame()
-    return _run_for_each_name(name, "project.reference_from_logic", _reference_from_logic_one,
-                              frame, query)
+    return run_for_each_name(name, "project.reference_from_logic", _reference_from_logic_one,
+                             frame, query)
 
 
 def _reference_from_logic_one(name: str, frame: FrameType,
@@ -11643,26 +11705,6 @@ def _reference_from_logic_one(name: str, frame: FrameType,
         lines.append("Answer each open Decision in the new_table Workflow's decisions cell: "
                      + "; ".join(f"{name}: {each.question()}" for each in still_open) + ".")
     return ProjectReport(lines)
-
-
-def proposed_kind_of_logic(root: Path, name: str, call: str
-                           ) -> tuple[decisions.TableKind | None, str]:
-    """The kind proposed for a Saved table from what its logic's write() does to the rows
-    already there, and why, as project.convert proposes one from its write (Toolbox 8.10), for
-    new_table's Table reference and for project.upgrade() to 8.10, a write() of several
-    Statements, as one per region, read as one script. Nothing is proposed where write()
-    doesn't build yet, as before its location is answered."""
-    return _proposed_kind_of_write_hive(_write_hive_of_logic(root, name, call), name)
-
-
-def proposed_write_of_logic(root: Path, name: str, call: str
-                            ) -> tuple[decisions.TableWrite | None, str]:
-    """How each write of a History table is proposed to add its rows, from its logic's
-    write(), and why, as project.convert proposes it from its write (Toolbox 8.10, ticket 12),
-    for project.upgrade() to 8.10 (ticket 14), read as proposed_kind_of_logic reads it.
-    Nothing is proposed where write() doesn't build yet, nor, with "" as why, where its write
-    is proposed Rebuilt."""
-    return _proposed_write_of_write_hive(_write_hive_of_logic(root, name, call), name)
 
 
 # Why nothing is proposed for a table whose logic's write() doesn't build yet.
@@ -11940,7 +11982,7 @@ def run_tables(*, execute: Callable[[str], None] | None = None,
     anything is sent.
     """
     refuse_removed_arguments("project.run_tables", removed, run_tables)
-    from .lineage import in_order  # lineage imports what imports this
+    from .lineage.graph import in_order  # lineage imports what imports this
     from .running import run_execute, settings_needed
 
     call = ("project.run_tables(execute=...)" if execute is not None
@@ -12094,24 +12136,22 @@ def _run_tables_report(ordered: list[tuple[Statement | UncheckedStatement | Pyth
     return lines
 
 
-def writes_of(name: str, logic: TableLogic, call: str
+def writes_of(name: str, logic: TableLogic | tables_9.Logic, call: str
                ) -> list[Statement | UncheckedStatement | PythonStep]:
-    """What the write() of `name`'s Table notebook gives, its logic as load gave it, each one
-    checked, for run_tables to send and export_hive to show. load has checked that its logic
-    cell defines a write() taking nothing."""
+    """The checked writes of a Saved table, from its file or its Table notebook."""
     written = logic.write()
     # A write() may give several writes, sent in the order it gives them.
     several = isinstance(written, (list, tuple))
     writes = items_of(written)
     kind = type(written).__name__
     if not writes:
-        _refuse_a_write(call, name, f"an empty {kind}, with no write in it", written)
+        _refuse_a_write(call, name, f"an empty {kind}, with no write in it", written, logic)
     for write in writes:
         if kinds.kind(write) not in _WRITES:
             gave = (f"a {kind}, and {write!r} in it isn't" if several
                     else f"{write!r}, which isn't")
             _refuse_a_write(call, name, f"{gave} a Statement that writes, an Unchecked "
-                            "statement or a Python step", write)
+                            "statement or a Python step", write, logic)
     return writes
 
 
@@ -12119,8 +12159,19 @@ def writes_of(name: str, logic: TableLogic, call: str
 _WRITES = (kinds.WRITE, kinds.CREATE, kinds.UPKEEP, kinds.ADMIN, kinds.UNCHECKED, kinds.PYTHON)
 
 
-def _refuse_a_write(call: str, name: str, gave: str, given: object) -> NoReturn:
+def _refuse_a_write(call: str, name: str, gave: str, given: object,
+                    logic: TableLogic | tables_9.Logic) -> NoReturn:
     """Refuse what `name`'s write() gave, which run_tables can't send."""
+    if not isinstance(logic, TableLogic):
+        refuse(
+            what=f"{call}: write() in {name}'s file gave {gave}.",
+            why="Each Saved table's write() must give a Statement that writes, an Unchecked "
+            "statement, a Python step or a list of these.",
+            fix="Open the table's file and check that write() returns the Statement that "
+            "writes the table. Return a SELECT from preview() and Session settings from "
+            "session_settings() in the same file.",
+            given=given, call=call,
+        )
     refuse(
         what=f"{call}: write(), in the logic cell of {name}'s Table notebook, gave {gave}.",
         why="run_tables sends what each write() gives through your execute, in order of the "
@@ -12237,6 +12288,13 @@ def build_run(statements: Callable[[], dict[str, object] | list[object]], *,
     It prints each heading, such as -- 3 of 7: mart.team_days (read by week_totals), and its
     Hive, and gives back the built run, which built.run(query, execute) sends.
     """
+    return build_run_in(None, statements, run_values, leave_out, hivevars)
+
+
+def build_run_in(project: project_9.Project | None, statements: Callable[[], object],
+                 run_values: dict[str, object] | None, leave_out: list[str] | None,
+                 hivevars: dict[str, object] | None) -> BuiltRun:
+    """Check the call before building in a Project, or from the registry in 8.13."""
     call = _build_run_call(statements, run_values, leave_out, hivevars)
     if not callable(statements) or _arguments_needed(statements):
         refuse(
@@ -12251,7 +12309,7 @@ def build_run(statements: Callable[[], dict[str, object] | list[object]], *,
     from .scheduled_runs import build_scheduled_run
 
     return build_scheduled_run(statements, run_values or {}, hivevars or {}, leave_out or [],
-                               callers_frame(), call)
+                               callers_frame(), call, project)
 
 
 def _build_run_call(statements: object, run_values: dict[str, object] | None,
@@ -12323,7 +12381,7 @@ def export_project_lineage() -> ProjectReport:
     call = "project.export_project_lineage()"
     root = _project_root(call)
     # project_lineage imports this file, so it is read here, when the lineage is written.
-    from .project_lineage import write_project_lineage
+    from .lineage.project_lineage import write_project_lineage
 
     return ProjectReport(write_project_lineage(root, call))
 
@@ -12372,7 +12430,7 @@ def record_lineage_state() -> ProjectReport:
     root = _project_root(call)
     # effective_logic reads this file's Table references, so both are imported here, when the
     # state is recorded, as export_project_lineage imports project_lineage.
-    from . import effective_logic, lineage_state
+    from .lineage import effective_logic, lineage_state
 
     lines = lineage_state.record(root, effective_logic.project_logic(root), call)
     files = [f"added to {lineage_state.STATE_FILE.as_posix()}"]
@@ -12432,8 +12490,8 @@ def export_lineage_difference(since: str | None = None,
     root = _project_root(call)
     # Both import what imports this file, so they are imported here, when the page is
     # written, as record_lineage_state imports them.
-    from . import effective_logic
-    from .lineage_difference import write_difference
+    from .lineage import effective_logic
+    from .lineage.lineage_difference import write_difference
 
     not_built = effective_logic.project_logic(root).not_built
     lines, written = write_difference(root, call, since, tables, not_built)
@@ -12458,7 +12516,7 @@ def record_after_a_change(root: Path, recorded_by: str, by_upgrade: bool = False
     gives one line saying so, and which call records."""
     # effective_logic reads this file's Table references, so both are imported here, when the
     # state is recorded, as export_project_lineage imports project_lineage.
-    from . import effective_logic, lineage_state
+    from .lineage import effective_logic, lineage_state
 
     try:
         return lineage_state.record(root, effective_logic.project_logic(root), recorded_by,
@@ -12546,10 +12604,10 @@ def export_run_lineage(name: str | list[str]) -> ProjectReport:
     one Statement is its write().
     """
     # project_lineage imports this file, so it is read here, when the lineage is written.
-    from .project_lineage import write_run_lineage
+    from .lineage.project_lineage import write_run_lineage
 
-    return _run_for_each_name(name, "project.export_run_lineage", _export_run_one,
-                              "export_run_lineage", write_run_lineage)
+    return run_for_each_name(name, "project.export_run_lineage", _export_run_one,
+                             "export_run_lineage", write_run_lineage)
 
 
 def _export_run_one(name: str, function: str,
@@ -12557,7 +12615,7 @@ def _export_run_one(name: str, function: str,
     """export_run_lineage or export_run_hive, `function`, for one Scheduled run: `write`
     writes its file, given the Project's folder, the run's name and the call, and gives what
     the report says."""
-    call = _action_call(function, name)
+    call = project_action_call(function, name)
     root = _project_root(call)
     check_there_is_one(root, SCHEDULED_RUN, name, call)
     return ProjectReport(write(root, name, call))
@@ -12640,10 +12698,10 @@ def export_run_hive(name: str | list[str]) -> ProjectReport:
     one Statement is its write().
     """
     # project_lineage imports this file, so it is read here, when the file is written.
-    from .project_lineage import write_run_hive
+    from .lineage.project_lineage import write_run_hive
 
-    return _run_for_each_name(name, "project.export_run_hive", _export_run_one,
-                              "export_run_hive", write_run_hive)
+    return run_for_each_name(name, "project.export_run_hive", _export_run_one,
+                             "export_run_hive", write_run_hive)
 
 
 def check_there_is_one(root: Path, kind: FileKind, name: object, call: str) -> None:
@@ -12710,40 +12768,7 @@ def collate_run_logs() -> None:
     to the Admin log, and never reaches the warehouse. admin/run_logs.ipynb runs it.
     """
     root = _project_root("project.collate_run_logs()")
-    rows = []
-    runs = set()
-    for log in sorted((root / SCHEDULED_RUN.folder).glob(f"*/{RUN_LOG}")):
-        run = log.parent.name
-        runs.add(run)
-        with open(log, encoding="utf-8", newline="") as text:
-            for row in csv.DictReader(text):
-                row["scheduled_run"] = run
-                rows.append(row)
-    rows.sort(key=lambda row: (row["run_day"], row["scheduled_run"], row["run_started"]))
-    with open(root / COLLATED_RUN_LOG, "w", encoding="utf-8", newline="") as collated:
-        writer = csv.DictWriter(collated, fieldnames=["scheduled_run", *RUN_LOG_COLUMNS])
-        writer.writeheader()
-        writer.writerows(rows)
-    failed = [row for row in rows if row["result"] == "failed"]
-    wrote = (f"Wrote {COLLATED_RUN_LOG}: {counted(len(rows), 'line')}, from "
-             f"{counted(len(runs), 'Scheduled run')}; {len(failed)} failed")
-    if not failed:
-        print(f"{wrote}.")
-        return
-    print(f"{wrote}:")
-    for row in failed:
-        print(f"  {failed_run_day(row)} (the run started {row['run_started']})")
-
-
-def failed_run_day(row: dict[str, str]) -> str:
-    """The line a failed Run day prints, from its line of a Run log, as log.day prints it
-    and collate_run_logs lists it: "Scheduled run daily, Run day 2026-09-24, failed:
-    RuntimeError: The warehouse lost a node." An error with no text gives its type alone."""
-    line = (f"Scheduled run {row['scheduled_run']}, Run day {row['run_day']}, failed: "
-            f"{row['error_type']}")
-    if row["error"]:
-        line += f": {row['error']}"
-    return line
+    logs.collate_run_logs(root)
 
 
 # --- describe_logic ---------------------------------------------------------------------------
@@ -12863,7 +12888,7 @@ def _log(project: Path, call: str, tables: list[str], files: list[str], frame: F
     names, what it did to which files, what it skipped and why, the script and its commit, and
     whether it worked. An action refused before it changes anything isn't logged;
     add_references logs what it wrote and skipped, then refuses."""
-    from .lineage import calling_file  # lineage imports what imports this
+    from .lineage.graph import calling_file  # lineage imports what imports this
 
     when = unchecked.now().strftime(unchecked.TIME_SHOWN)
     lines = ["", f"## {when}, Project action", "", f"- Call: {inline_code(call)}"]
@@ -12899,8 +12924,8 @@ def _names_in_list(names: object, call: str) -> list[str]:
     return list(names)
 
 
-def _run_for_each_name(names: object, call: str, action: Callable[..., ProjectReport],
-                       *fixed: object, more: str = "") -> ProjectReport:
+def run_for_each_name(names: object, call: str, action: Callable[..., ProjectReport],
+                      *fixed: object, more: str = "") -> ProjectReport:
     """Run `action` for one name, or for each of a list of them in turn, with the `fixed`
     arguments after it, and give one report: each line once, in the order first given. A name
     refused stops the rest: the refusal gains a note naming the names done before it, which
@@ -12933,7 +12958,7 @@ def _stopped_batch_note(call: str, done: list[str], rest: list[str], more: str) 
             f"{call}([{remaining}]{more})")
 
 
-def _action_call(function: str, name: object, more: str = "") -> str:
+def project_action_call(function: str, name: object, more: str = "") -> str:
     """A Project action's call, as its notebook writes it, such as
     project.remove_table("mart.daily_job_runs")."""
     return f"project.{function}({python_literal(name)}{more})"
@@ -12962,7 +12987,7 @@ def _project_root(call: str) -> Path:
 
 def _table_name_parts(name: object, call: str) -> tuple[str, str, str]:
     """The database, the table, and the two as one name for files, such as mart__daily_runs."""
-    if not isinstance(name, str) or not TABLE_NAME.fullmatch(name) or "." not in name:
+    if not is_a_table_name(name):
         refuse(
             what=f"{call}: {name!r} isn't a table's name with its database.",
             why="Its files and folders are named for the database and the table, such as "

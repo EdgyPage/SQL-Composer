@@ -9,23 +9,26 @@ Hive, and export_hive keeps it in a file: a Table notebook's, beside the noteboo
 
 from __future__ import annotations
 
+import contextlib
 import inspect
 import shlex
+import sys
 import textwrap
-from collections.abc import Callable
+from collections.abc import Callable, Iterator
 from pathlib import Path
-from types import FrameType
+from types import FrameType, ModuleType
 from typing import TYPE_CHECKING, NoReturn
 
 import pandas as pd
 
-from . import _FOLDER, kinds, writing
-from .writing import NEW_ROWS
-from .clauses import Clause, Statement, derived_tables, stack_steps
-from .conditions import Condition
-from .joins import HOW, anti_join_tests, broadcast
+from . import _FOLDER
+from .core import kinds, writing
+from .core.writing import NEW_ROWS
+from .core.clauses import Clause, Statement, derived_tables, stack_steps
+from .core.conditions import Condition
+from .core.joins import HOW, anti_join_tests, broadcast
 from .python_steps import PythonStep, python_step_text
-from .refusals import (
+from .core.refusals import (
     arguments_of,
     callers_frame,
     is_count,
@@ -35,11 +38,11 @@ from .refusals import (
     refuse_removed_arguments,
     refuse_what_isnt_a_dataframe,
 )
-from .project_files import TABLE_FOLDER
-from .run_values import HIVEVAR_IN_HIVE, note_read, refuse_failed_run_values
-from .shared import counted, in_words
-from .stacking import STACK_HOW
-from .tables import (
+from .project_files import BUILDING_BLOCK, TABLE_FOLDER
+from .core.run_values import HIVEVAR_IN_HIVE, note_read, refuse_failed_run_values
+from .core.shared import counted, in_words
+from .core.stacking import STACK_HOW
+from .core.tables import (
     Column,
     Table,
     is_unchecked,
@@ -48,7 +51,7 @@ from .tables import (
     source,
     table_node,
 )
-from .trees import Node, combined, number, unchecked_calls
+from .core.trees import Node, combined, number, unchecked_calls
 from .unchecked import (
     SHIPPED,
     SessionSettings,
@@ -64,8 +67,8 @@ from .unchecked import (
 )
 
 if TYPE_CHECKING:
-    # Only a hint names them, and project.py imports this file: imported here, they would
-    # make an import cycle.
+    # Both project.py and tables_9.py import this file.
+    from . import tables_9
     from .project import ProjectReport, TableLogic
 
 # The seam that ships switched off. set_load_limits(...) switches it on.
@@ -905,7 +908,7 @@ def export_hive(s: Statement | SessionSettings | UncheckedStatement | PythonStep
     """
     frame = inspect.currentframe().f_back
     # lineage imports this file, so it is read here, when the file is written.
-    from .lineage import caller_folder, calling_file
+    from .lineage.graph import caller_folder, calling_file
 
     here = caller_folder(calling_file(frame))
     if s is None:
@@ -1066,7 +1069,7 @@ def _notebooks_table_folder(here: Path) -> Path:
     )
 
 
-def _steps_sent(name: str, logic: TableLogic
+def _steps_sent(name: str, logic: TableLogic | tables_9.Logic
                 ) -> list[tuple[str, str, Statement | SessionSettings | UncheckedStatement
                                 | PythonStep]]:
     """Each step of `name`'s logic in the order it is sent: its name, its heading in the file,
@@ -1083,8 +1086,9 @@ def _steps_sent(name: str, logic: TableLogic
         steps.append((setting, f"{setting}, sent before seed()",
                       hive_settings("dynamic_partitions")))
         steps.append(("seed()", "seed()", logic.seed()))
-    if hasattr(logic, "session_settings"):
-        steps.append(("session_settings()", "session_settings()", logic.session_settings()))
+    session_settings = getattr(logic, "session_settings", None)
+    if session_settings is not None:
+        steps.append(("session_settings()", "session_settings()", session_settings()))
     writes = writes_of(name, logic, "export_hive()")
     if len(writes) == 1:
         steps.append(("write()", "write()", writes[0]))
@@ -1102,6 +1106,42 @@ def _steps_held(steps: list[tuple[str, str, Statement | SessionSettings | Unchec
     if len(steps) > 1:
         held += ", in the order they are sent"
     return f"{held}: {in_words([step for step, _, _ in steps])}"
+
+
+def _refuse_upgrade_send(*args: object, **kwargs: object) -> NoReturn:
+    refuse(what="A table tried to use the warehouse during the Upgrade.",
+           why="The Upgrade builds Statements to record Lineage without sending them.",
+           fix="Keep warehouse calls out of the table file's imports and write(). "
+           "If lookup() reads a value, pass the function to run_value(lookup) where "
+           "the value goes. The Upgrade uses a stand-in without calling lookup().",
+           error=ValueError)
+
+
+# Even an import under another name gets these functions during the Upgrade.
+_UPGRADE_WAREHOUSE = ModuleType("warehouse")
+_UPGRADE_WAREHOUSE.connect = _refuse_upgrade_send
+_UPGRADE_WAREHOUSE.query = _refuse_upgrade_send
+_UPGRADE_WAREHOUSE.execute = _refuse_upgrade_send
+
+
+@contextlib.contextmanager
+def warehouse_closed_for_upgrade() -> Iterator[None]:
+    """Read the new files with no connection. A Building block already in memory
+    may still hold the real query or execute, so import those files afresh too.
+    Put the notebook's modules back even if a file or the recording fails."""
+    folders = ("warehouse", BUILDING_BLOCK.folder, TABLE_FOLDER.folder)
+
+    def project_modules() -> list[str]:
+        return [name for name in sys.modules if name.split(".")[0] in folders]
+
+    before = {name: sys.modules.pop(name) for name in project_modules()}
+    sys.modules["warehouse"] = _UPGRADE_WAREHOUSE
+    try:
+        yield
+    finally:
+        for name in project_modules():
+            del sys.modules[name]
+        sys.modules.update(before)
 
 
 def run_query(s: Statement | UncheckedStatement,
@@ -1280,6 +1320,9 @@ def _need_its_call(s: object, call: str, through: str, frame: FrameType | None) 
     """Refuse what `call` can't send: anything no maker made, a Python step, and the plain
     mix-up, a step that goes through your other call. `through` is the call it sends
     through."""
+    # Also stop run_query and run_execute given the user's own callback.
+    if sys.modules.get("warehouse") is _UPGRADE_WAREHOUSE:
+        _refuse_upgrade_send()
     kind = kinds.kind(s)
     if kind == kinds.PYTHON:
         _refuse_a_python_step(call, "It sends Hive through your query or execute, and a "

@@ -20,10 +20,10 @@ import pytest
 from conftest import ROOT, forget_the_projects_modules, toolbox_module
 
 from sqlglot_composer import project
-from sqlglot_composer.effective_logic import (REFERENCE, SAVED_TABLE, SCHEDULED_RUN,
-                                              ColumnLogic, ProjectLogic)
-from sqlglot_composer.lineage_state import (STATE_COLUMNS, STATE_FILE, columns_at, read_rows,
-                                            record)
+from sqlglot_composer.lineage.effective_logic import (REFERENCE, SAVED_TABLE, SCHEDULED_RUN,
+                                                      ColumnLogic, ProjectLogic)
+from sqlglot_composer.lineage.lineage_state import (STATE_COLUMNS, STATE_FILE, columns_at,
+                                                    read_rows, record)
 from sqlglot_composer.project_files import start_registry
 
 FIRST_TIME = datetime.datetime(2026, 11, 20, 6, 0, 0)

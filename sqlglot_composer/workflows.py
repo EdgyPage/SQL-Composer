@@ -36,18 +36,19 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import TYPE_CHECKING
 
-from . import decisions, kinds
+from . import decisions
+from .core import kinds
 from .notebooks import cell_as_written, read_cells_if_readable, write_cell_text
 from .project_files import REFERENCE, SCHEDULED_RUN, table_stem
-from .run_values import hivevar
-from .shared import escaped_literal, in_words, items_of, split_table_name
+from .core.run_values import hivevar
+from .core.shared import escaped_literal, in_words, items_of, split_table_name
 from .unchecked import SENT
 from .upgrades import MARK_LINE, marks_in, project_version
 
 if TYPE_CHECKING:  # project.py imports this file, so its name is for the hints alone
     import pandas as pd
 
-    from .clauses import Statement
+    from .core.clauses import Statement
     from .project import ProjectReport
     from .unchecked import SessionSettings, UncheckedStatement
 
@@ -238,7 +239,7 @@ def read_database_settings(root: Path) -> dict[str, dict[str, str]]:
 def _database_settings_of(name: str, value: ast.expr) -> dict[str, str]:
     """One Database's settings, DEV's or PROD's, from the code that gives them: refused unless
     it is text alone, or a dict of text holding "database"."""
-    from .refusals import refuse  # it imports what imports this
+    from .core.refusals import refuse  # it imports what imports this
 
     try:
         given = ast.literal_eval(value)
@@ -269,7 +270,7 @@ def _database_settings_of(name: str, value: ast.expr) -> dict[str, str]:
 
 def _check_the_same_names_in_both(found: dict[str, dict[str, str]]) -> None:
     """Refuse a setting DEV gives and PROD doesn't, or PROD and not DEV, naming it."""
-    from .refusals import refuse  # it imports what imports this
+    from .core.refusals import refuse  # it imports what imports this
 
     for name, other in (DATABASE_NAMES, DATABASE_NAMES[::-1]):
         missing = [setting for setting in found[name] if setting not in found[other]]
@@ -1111,7 +1112,7 @@ def preview_each(inputs: dict[str, object], calls: Calls) -> list[str]:
 def the_changes(calls: Calls) -> list[Statement | UncheckedStatement]:
     """The steps change_a_saved_table sends, as project.run_workflow was given them: the one
     Statement or Unchecked statement as a list of one, or the list as it was given."""
-    from .refusals import refuse  # it imports what imports this
+    from .core.refusals import refuse  # it imports what imports this
 
     steps = [] if calls.change is None else items_of(calls.change)
     if not steps:

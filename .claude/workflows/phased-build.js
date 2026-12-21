@@ -134,7 +134,7 @@ const nearbyFiles = (t) => {
 // the ticket's scratch folder (a `pip install --target` copy) and put first on PYTHONPATH.
 const newestOnPath = (t) => {
   const dir = folderOf(t)
-  return `newest=$(${PYTHON} -c "from sqlglot_composer.engine import _NEWEST_TESTED as v; print('.'.join(map(str, v)))" | tr -d '\\r') && ` +
+  return `newest=$(${PYTHON} -c "from sqlglot_composer.core.engine import _NEWEST_TESTED as v; print('.'.join(map(str, v)))" | tr -d '\\r') && ` +
     `{ [ -d "${dir}/sqlglot-$newest/sqlglot" ] || ${PYTHON} -m pip install -q --disable-pip-version-check --no-deps --target "${dir}/sqlglot-$newest" "sqlglot==$newest"; } && ` +
     `export PYTHONPATH="${dir}/sqlglot-$newest"`
 }

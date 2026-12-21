@@ -18,13 +18,13 @@ from pathlib import Path
 
 import pandas as pd
 
-from . import kinds
-from .clauses import Statement
-from .refusals import kind_name, refuse
-from .shared import in_words, with_article
-from .tables import COMPARABLE_VALUES, Column, Table, literal, type_family, value_family
+from .core import kinds
+from .core.clauses import Statement
+from .core.refusals import kind_name, refuse
+from .core.shared import in_words, with_article
+from .core.tables import COMPARABLE_VALUES, Column, Table, literal, type_family, value_family
 from .unchecked import UncheckedStatement
-from .writing import hive_text
+from .core.writing import hive_text
 
 # What a refusal's usual fix shows a call as.
 _EXAMPLE = "python_step(add_margin, reads=[sales.price, sales.cost], writes=margins)"
@@ -311,7 +311,7 @@ def _check_rows(rows: object) -> None:
 
 def _where_it_lives(function: Callable[..., object]) -> tuple[str | None, bool]:
     """A function's file, as Lineage shows it, and whether it was defined in a notebook cell."""
-    from .lineage import file_of  # lineage.py imports this file
+    from .lineage.graph import file_of  # lineage.py imports this file
     from .project import logic_notebook, project_folder  # project.py imports this file
 
     loaded = logic_notebook(function.__module__ or "")

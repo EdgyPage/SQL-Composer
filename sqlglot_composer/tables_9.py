@@ -1,0 +1,1024 @@
+"""Table and SavedTable: a table's own file, `tables/<db>/<table>.py`, and what it does.
+
+A source table's file holds its `Table(...)`. A Saved table's file holds a `SavedTable(...)`,
+its Decision lines (`KIND = ...`, `WRITE = ...`, the lines a Project action rewrites), then
+its logic, the functions `create`, `preview` and `write`. Each file is imported plainly, as
+`from tables.mart_dev.job_days import job_days`, so nothing reads a file's text and runs it.
+
+Each table has methods for what it does. Any table reads what is there:
+`latest_partition(query)` and `rows(query)`. A Saved table adds the methods on its logic:
+`hive()`, `preview(query)`, `write(execute)`, `lineage()`, `export()` and `promote()`; and
+the methods that change or remove the table itself: `change(execute, ...)` and `remove()`.
+
+Import them as `from sqlglot_composer.tables_9 import SavedTable, Table`: this Table, not
+sqlglot_composer's, is the one with these methods. Both names are working ones, and a later
+version of the Toolbox renames them.
+"""
+
+from __future__ import annotations
+
+import ast
+import copy
+import datetime
+import importlib.util
+import re
+import sys
+from collections.abc import Callable, Iterable
+from pathlib import Path
+from typing import Any, NoReturn
+
+import pandas as pd
+
+from . import admin, unchecked
+from .core import kinds
+from .core.clauses import FROM, SELECT, WHERE, Statement, statement
+from .core.conditions import Condition, equals
+from .core.refusals import refuse
+from .core.run_values import Hivevar, latest_partition
+from .core.shared import counted, in_words, python_literal, split_table_name
+from .core.tables import (
+    PURGE, Column, column_definition, need_saved_table, python_text, table_node,
+)
+from .core.tables import Table as TableReference
+from .core.trees import Node
+from .core.writing import hive_text
+from .decisions import location_under
+from .lineage import record_lineage_state
+from .lineage.graph import in_order, lineage_footer, scripts_commit, write_lineage
+from .notebooks import read_cells_if_readable
+from .project import (
+    NOT_RECORDED, PROD_BLOCKS_PACKAGE, _column_constants, one_line_message,
+    table_name_from_file, writes_of,
+)
+from . import project_9
+from .python_steps import PythonStep
+from .running import (
+    _HIVE_FILE_END, _steps_held, _steps_sent, _values_worked_out, hive_file_header,
+    hive_to_show, hivevar_values_of_each, run_execute, run_query, settings_needed, show_hive,
+    write_hivevars_file,
+)
+from .unchecked import SessionSettings, UncheckedStatement, hive_settings
+
+
+PENDING_COLUMN = "<fill in COLUMNS>"
+
+
+def needs_columns(table: SavedTable) -> bool:
+    """Whether convert had no columns for this file and only its preview can be built."""
+    return table._columns == {PENDING_COLUMN: None}
+
+
+def check_columns(table: SavedTable) -> None:
+    """Stop a converted table with no known columns before its create or write."""
+    if needs_columns(table):
+        refuse(what=f"{table._name} still needs its columns before you create or write it.",
+               why="The Unchecked statement gave no column list for this table.",
+               fix=f"In {table._logic.file_path().name}, fill in COLUMNS and check the Hive. "
+               "Start a fresh session before you run it.", error=ValueError)
+
+
+def script_tag_function(function: Callable[[], object]) -> Callable[[], object]:
+    """In a table file's Decision line, run_value(period_end) keeps the function itself.
+    script_tag and tag_text call it when they build each Statement, on its Run day."""
+    return function
+
+
+def script_tag_answers(answers: dict[str, str | Callable[[], object] | Hivevar | None]
+                       ) -> dict[str, str | Callable[[], object] | Hivevar]:
+    """Keep each unanswered Script tag visible in the Hive until its Decision is made."""
+    return {name: f'<PARM="{name}"/>' if value is None else value
+            for name, value in answers.items()}
+
+
+class Table(TableReference):
+    """A table in its own file, `tables/<db>/<table>.py`: a Table reference that also reads
+    what is in the table.
+
+    It takes the same arguments as sqlglot_composer's Table(...) (see
+    help(sqlglot_composer.Table)). Its columns are reached as `job_runs.status`, as today, and
+    it adds two methods, each sending through your query:
+
+    - `job_runs.latest_partition(query)`, the newest value of its first partition column, as
+      the function latest_partition(job_runs.dt, query) gives it, such as
+      datetime.date(2026, 9, 24);
+    - `job_runs.rows(query)`, every column of the rows whose first partition column holds
+      that newest value (for partitioned_by=["dt", "region"], the newest dt, every region),
+      or of all its rows when it has no partition column, as run_query gives them.
+
+    A column named as one of these methods, such as `rows`, is still reached as `t.rows`, a
+    Column; the method is then reached through the class, with the table first:
+    `Table.rows(t, query)`, or `SavedTable.rows(t, query)` for a Saved table. Called as
+    `t.rows(query)`, it is refused, saying so.
+    """
+
+    def __getattribute__(self, attribute: str) -> Any:  # noqa: ANN401 - any attribute
+        """A column named as one of the table's calls, such as `rows` or `logic`, before the
+        call, so a table's columns are reached as `t.<name>` whatever their names."""
+        if not attribute.startswith("_"):
+            columns = object.__getattribute__(self, "__dict__").get("_columns", {})
+            if attribute in columns:
+                column = object.__getattribute__(self, "_column")(attribute)
+                if callable(getattr(type(self), attribute, None)):
+                    # Called, it says how to reach the call it hides.
+                    column.__class__ = _ColumnNamedAsACall
+                return column
+        return super().__getattribute__(attribute)
+
+    def latest_partition(self, query: Callable[[str], pd.DataFrame]
+                         ) -> datetime.date | int | str:
+        """The newest value of the table's first partition column, from the warehouse's
+        SHOW PARTITIONS, sent through your query; see help(latest_partition)."""
+        return latest_partition(self._first_partition_column(), query)
+
+    def rows(self, query: Callable[[str], pd.DataFrame]) -> pd.DataFrame:
+        """Every column of the table's rows in its newest Partition, or all its rows when it
+        has no partition column, read through your query."""
+        every_column = [self._column(name) for name in self._columns]
+        if not self._partitioned_by:
+            return run_query(statement(SELECT(*every_column), FROM(self)), query)
+        newest = Table.latest_partition(self, query)
+        if isinstance(newest, datetime.date):
+            newest = newest.isoformat()
+        return run_query(statement(SELECT(*every_column), FROM(self),
+                                   WHERE(equals(self._first_partition_column(), newest))),
+                         query)
+
+    def _first_partition_column(self) -> Column:
+        """The table's first partition column, whose newest value picks its newest Partition;
+        refused for a table with none."""
+        if not self._partitioned_by:
+            refuse(
+                what=f"{self._name} has no partition column, so it has no newest Partition.",
+                why="latest_partition reads the values of a table's first partition column, "
+                "its partitioned_by=[...].",
+                fix=f"Read all its rows with {self._alias}.rows(query) instead.",
+                error=ValueError,
+            )
+        return self._column(self._partitioned_by[0])
+
+
+class _ColumnNamedAsACall(Column):
+    """A column named as one of its table's calls, such as `rows`: a Column, refused with a
+    fix when it is called as the call it hides."""
+
+    def __call__(self, *arguments: object, **keywords: object) -> NoReturn:
+        """Refused: the table's call of this name is reached through its class."""
+        table = self._table
+        alias, call = table._alias, self._name
+        refuse(
+            what=f"{alias}.{call} is {alias}'s column `{call}`, not its method {call}(...), "
+            "so it can't be called.",
+            why="A column named as one of a table's calls is reached as t.<name>, as every "
+            "column is, so the call is reached through the table's class.",
+            fix=f"Call {type(table).__name__}.{call}({alias}, ...) in its place: {alias} "
+            f"first, then what {call}(...) takes.",
+            error=TypeError,
+        )
+
+
+class SavedTable(Table):
+    """A Saved table: a Table whose own file holds the logic that writes it.
+
+    Write it in the table's file, `tables/<db>/<table>.py`, with the same arguments as
+    Table(...), then its Decision lines, then `create`, `preview` and `write` below it. The
+    whole of `tables/mart_dev/job_days.py`, reading the source table `tables/ops/job_events.py`:
+
+        '''mart_dev.job_days - one row per job and day: its events and minutes.'''
+        from sqlglot_composer import (
+            AS, FROM, GROUP_BY, INSERT_OVERWRITE, SELECT, WHERE, Statement, count_rows,
+            create_table, equals, statement, sum_of,
+        )
+        from sqlglot_composer.tables_9 import SavedTable
+        from tables.ops.job_events import job_events
+
+        job_days = SavedTable(
+            "mart_dev.job_days",
+            columns={"job_id": "bigint", "events": "bigint", "minutes": "bigint",
+                     "dt": "string"},
+            partitioned_by=["dt"],
+            key=["job_id", "dt"],
+            location="/data/your_team/mart_dev.db/job_days",
+        )
+
+        KIND = "rebuilt"
+        WRITE = None
+
+        DAY = "2026-09-24"
+
+
+        def create() -> Statement:
+            return create_table(job_days, may_exist=True)
+
+
+        def preview() -> Statement:
+            return statement(
+                SELECT(job_events.job_id, AS(count_rows(), "events"),
+                       AS(sum_of(job_events.minutes), "minutes"), job_events.dt),
+                FROM(job_events),
+                WHERE(equals(job_events.dt, DAY)),
+                GROUP_BY(job_events.job_id, job_events.dt),
+            )
+
+
+        def write() -> Statement:
+            return statement(
+                INSERT_OVERWRITE(job_days),
+                SELECT(job_events.job_id, AS(count_rows(), "events"),
+                       AS(sum_of(job_events.minutes), "minutes"), job_events.dt),
+                FROM(job_events),
+                WHERE(equals(job_events.dt, DAY)),
+                GROUP_BY(job_events.job_id, job_events.dt),
+            )
+
+    `write` may give one Statement or a list of them, sent in that order. `create` may be
+    left out: hive() and export() then start at the first write. Then, from a notebook in
+    the Project's folder:
+
+    - `job_days.hive()` prints the Hive of create() and each write, as
+      show_hive([create(), *write()]) does, and returns it;
+    - `job_days.preview(query)` gives the rows preview() reads, as run_query does;
+    - `job_days.write(execute)` sends each write through your execute, the Session setting
+      "dynamic_partitions" first when a write fills Partitions from its rows;
+    - `job_days.lineage()` draws where each column comes from, into tables/mart_dev/lineage/,
+      and returns the paths of the HTML page and its Markdown twin, HTML first;
+    - `job_days.export()` writes the Hive of each step into job_days.hql beside job_days.py,
+      and records the Project's Lineage state in admin/lineage/lineage_state.csv;
+    - `job_days.promote()` copies tables/mart_dev/job_days.py to tables/mart_prod/job_days.py,
+      with your Prod Database's name written in place of your Dev one's, and says, for each
+      Scheduled run that imports the dev file, the import line to change;
+    - `job_days.change(execute, add_columns={"fails": "bigint"})` changes the table in the
+      warehouse and its columns in its file; it also takes rename=, retype=, add_partitions=
+      and drop_table=True;
+    - `job_days.remove()` moves the table's files into admin/removed/, deleting nothing.
+
+    The method `job_days.write(execute)` sends to the warehouse; the file's `write()`, which
+    `job_days.logic.write()` calls, only gives its steps, and `job_days.hive()` shows
+    their Hive.
+
+    `to_hive(job_days.logic.write())` gives the write's Hive:
+
+        INSERT OVERWRITE TABLE mart_dev.job_days PARTITION(dt)
+        SELECT
+          job_events.job_id,
+          COUNT(*) AS events,
+          SUM(job_events.minutes) AS minutes,
+          job_events.dt
+        FROM ops.job_events AS job_events
+        WHERE
+          job_events.dt = '2026-09-24'
+        GROUP BY
+          job_events.job_id,
+          job_events.dt
+
+    `job_days.logic.write` is that file's `write`, looked up by its name each time you ask: a
+    `write` the file defines after `SavedTable(...)` is found, and if the file later sets
+    `write = another_function`, that is the one you get.
+
+    SavedTable(...) takes `create`, `preview` and `write` from the file whose code calls it,
+    so you write nothing more than a Table(...) would take. Call it in the table's own file:
+    called from a function another file defines, it would take that other file's `create`,
+    `preview` and `write`.
+
+    A column named as one of these methods, or `logic`, is still reached as `t.<name>`, a
+    Column; a method it hides is then reached through the class, with the table first, as
+    `SavedTable.hive(t)`.
+    """
+
+    def __init__(self, name: str, columns: dict[str, str | None], **arguments: Any) -> None:
+        """Takes Table(...)'s arguments: `name`, `columns`, and its keywords, such as
+        `partitioned_by`, `key` and `location`; see help(Table)."""
+        super().__init__(name, columns, **arguments)
+        # The file that wrote SavedTable(...) is the one calling this: its names are where its
+        # logic is found. B1 lays the file out with no more than Table's arguments, so the
+        # file isn't passed in.
+        self._logic = Logic(name, sys._getframe(1).f_globals)
+
+    @property
+    def logic(self) -> Logic:
+        """The table's `create`, `preview` and `write`, from its own file."""
+        return self._logic
+
+    def hive(self) -> str:
+        """Print the Hive of create() and session_settings() when the file has them, then
+        each write, as show_hive prints them, and return that same text too. End a
+        notebook cell with `job_days.hive();` to see it once.
+
+        Each step is headed by its number alone, as "-- 2 of 3"; the .hql export() writes also
+        names it, as "-- 2 of 3: write()[0]". A write that fills Partitions from its rows shows
+        the Session setting "dynamic_partitions" in its own step, so the Hive can be run step
+        by step; write(execute) sends it once, before the first write."""
+        steps = [self._logic.create()] if hasattr(self._logic, "create") else []
+        # No variable here holds a Statement, so show_hive heads each by its number alone, as
+        # the Table notebook's show_hive([create(), write()]) did.
+        settings = self._logic.session_settings
+        if settings is not None:
+            steps.append(settings())
+        return show_hive([*steps, *self._writes("hive()")])
+
+    def preview(self, query: Callable[[str], pd.DataFrame]) -> pd.DataFrame:
+        """The rows the file's preview() reads, through your query, as run_query gives them."""
+        sent = project_9.logged_sends(self._logic.file_path(), self._name, query)
+        return run_query(self._logic.preview(), sent)
+
+    def write(self, execute: Callable[[str], None]) -> None:
+        """Send the file's session_settings() when it has them, then each write through
+        your execute in order. Send "dynamic_partitions" once before a write that fills
+        Partitions from its rows. Run any Python step yourself to save its rows."""
+        writes = self._writes("write(execute)")
+        settings = self._logic.session_settings
+        self._send_writes(writes, settings() if settings is not None else None, execute)
+
+    def _send_writes(self, writes: list[Statement | UncheckedStatement | PythonStep],
+                     settings: SessionSettings | None, execute: Callable[[str], None]) -> None:
+        """Send exactly the writes built and checked for this table and Run day."""
+        execute = project_9.logged_sends(self._logic.file_path(), self._name, execute)
+        if settings is not None:
+            run_execute(settings, execute)
+        if any(kinds.kind(each) == kinds.WRITE and settings_needed(each) for each in writes):
+            run_execute(hive_settings("dynamic_partitions"), execute)
+        for each in writes:
+            if kinds.kind(each) != kinds.PYTHON:
+                run_execute(each, execute)
+
+    def lineage(self) -> tuple[Path, Path]:
+        """Draw where each column the file's write() saves comes from, as an HTML page and a
+        Markdown twin, into the lineage/ folder beside the table's file, named by the time
+        and the table, such as tables/mart_dev/lineage/20260925-143000-job_days.html: the
+        two paths, HTML first."""
+        writes = self._writes("lineage()")
+        file = self._logic.file_path()
+        when = unchecked.now()
+        html_path = (file.parent / "lineage"
+                     / f"{when.strftime(unchecked.TIME_IN_A_NAME)}-{file.stem}.html")
+        made_by = f"{file.stem}.lineage()"
+        footer = lineage_footer(when, scripts_commit(file.parent), [], made_by=made_by)
+        named = list(zip(writes, _write_names(len(writes))))
+        return write_lineage(in_order(named), self._name, html_path, footer,
+                             [[] for _ in writes], made_by=made_by)
+
+    def export(self) -> None:
+        """Write the Hive of each step of the table's logic into <table>.hql beside its file,
+        then record the Project's Lineage state, printing what each did.
+
+        The steps are create(), session_settings() if the file gives it, and each write,
+        in order. Each step starts with its number and name. The file
+        starts with lines saying it is generated: edit the table's .py, not it. When a step
+        holds a Hivevar, a `${hivevar:NAME}` the warehouse fills in each run, its value goes
+        in <table>.hivevars beside it. Exported again with nothing changed, the file is the
+        same text and the Lineage state says so.
+
+        The state is recorded from every table file of the Project, each read as it is on
+        disk now, whether the notebook has imported it or not: a file that doesn't import is
+        listed as not recorded, and its rows from the last recording stay as they were."""
+        file = self._logic.file_path()
+        path = file.with_suffix(_HIVE_FILE_END)
+        text, hivevar_values, steps_in_words = exported_hive(self)
+        # \n line endings on every computer, so a file written again matches the one committed.
+        path.write_text(text, encoding="utf-8", newline="\n")
+        hivevars_note = (f"{_values_worked_out(path)} {path.name} is never run whole: pass "
+                         "each line below to Hive when your scheduler runs its write() steps.")
+        lines_printed = [
+            f"Wrote {path.name} beside {file.name}, the Hive of {steps_in_words}.",
+            *write_hivevars_file(path, hivevar_values, "export()", use=hivevars_note,
+                                 said="for your scheduler to pass to Hive."),
+        ]
+        root = file.parents[2]  # tables/<db>/<table>.py is in the Project's folder
+        recorded_by = f"tables/{file.parent.name}/{file.name} export()"
+        print("\n".join([*lines_printed,
+                         *record_the_tables_lineage_state(root, recorded_by)]))
+
+    def promote(self) -> None:
+        """Copy tables/mart_dev/job_days.py to tables/mart_prod/job_days.py, as prod's copy.
+
+        admin/databases.py gives the two Databases. promote() then records the Project's
+        Lineage state and prints what it did.
+
+        The prod copy is the dev file with each name of the Dev Database, such as mart_dev,
+        written as the Prod one's, such as mart_prod, and DEV's "location_root" as PROD's. So
+        the prod copy writes mart_prod.job_days, and where the dev file reads another dev
+        table, such as mart_dev.job_events, the prod copy reads mart_prod.job_events: promote
+        each of those tables first. A location= outside DEV's location_root is placed under
+        PROD's, as <PROD's location_root>/mart_prod.db/job_days. Each Building block the file
+        imports, and each one that block imports, gets a prod copy in building_blocks/prod/,
+        and the prod copies import those in place of the dev blocks. The dev files are kept as
+        they were, and a prod copy promoted before is written over.
+
+        A Scheduled run that imports the dev file still writes the dev table: promote() names
+        each one and the import line to change in it, and edits none."""
+        file = self._logic.file_path()
+        root = file.parents[2]  # tables/<db>/<table>.py is in the Project's folder
+        project = project_9.Project(root)
+        dev, prod = project.dev, project.prod
+        _check_promoted_from_dev(self._name, dev, prod)
+        short = split_table_name(self._name)[1]
+        prod_name = f"{prod['database']}.{short}"
+        prod_location = None
+        if (self._location is not None and prod.get("location_root")
+                and not _is_under(self._location, dev)):
+            prod_location = location_under(prod["location_root"], prod_name)
+        copies = {root / project_9.table_file_path(prod_name):
+                  _prod_copy_text(file, dev, prod, self._location, prod_location)}
+        blocks = root / project_9.BLOCKS
+        for block in _blocks_read(root, file):
+            copies[blocks / PROD_BLOCKS_PACKAGE / block.relative_to(blocks)] = (
+                _prod_copy_text(block, dev, prod, None, None))
+        for path, text in copies.items():
+            path.parent.mkdir(parents=True, exist_ok=True)
+            # Bytes, so the copy keeps the dev file's line endings.
+            path.write_bytes(text.encode("utf-8"))
+        lines_printed = [f"Wrote {path.relative_to(root).as_posix()}." for path in copies]
+        lines_printed += _scheduled_runs_to_change(root, self._name, prod_name)
+        print("\n".join([*lines_printed,
+                         *_record_the_prod_copys_lineage_state(project, prod_name, copies)]))
+
+    def change(self, execute: Callable[[str], None], *,
+               add_columns: dict[str, str] | None = None,
+               rename: dict[str, str] | None = None,
+               retype: dict[str, str] | None = None,
+               add_partitions: Condition | list[Condition] | None = None,
+               drop_table: bool = False) -> None:
+        """Change the table in the warehouse and its columns in its file, as one action.
+
+            job_days.change(execute, add_columns={"fails": "bigint"})
+            job_days.change(execute, rename={"events": "event_count"})
+            job_days.change(execute, retype={"minutes": "bigint"})
+            job_days.change(execute, add_partitions=equals(job_days.dt, "2026-09-25"))
+            job_days.change(execute, drop_table=True)
+
+        (equals comes from `from sqlglot_composer import equals`.)
+
+        add_columns= adds each column, by its name and its Hive type, after the table's other
+        columns and before its partition columns; rename= gives a column its new name, and
+        retype= its new type, each sent as CHANGE COLUMN. A new type can't be undone: Hive 3
+        refuses to make it the old one again. For a table with partitioned_by=, each of these
+        ends in CASCADE, so each Partition already there changes too: no column change drops
+        the table or a Partition. The rows already written read NULL in a new column until
+        they are written again. add_partitions= adds the Partitions it names to the
+        warehouse's list of the table's Partitions, as admin.add_partitions does, and edits no
+        file. drop_table=True drops the table, purging its data and its definition in the
+        warehouse, and keeps its file; give it alone. The other changes may go together.
+
+        It shows each edit to the table's file and the Hive first, then sends the Hive through
+        your execute, writes the columns into the table's file, leaving its Decision lines
+        (KIND = and WRITE =), create(), preview() and write() as they were, records the
+        Project's Lineage state and says what it did. To use the new columns, restart the
+        notebook's kernel and import the table again.
+
+        It refuses a call that gives no change, drop_table=True with another change, a column
+        the table hasn't got, a partition column, a new name another column has, a type Hive 3
+        refuses, and a column to add that the table has already, before anything is sent or
+        written."""
+        adds, renames, retypes = add_columns or {}, rename or {}, retype or {}
+        call = _change_call(self, adds, renames, retypes, add_partitions, drop_table)
+        _check_a_change_given(call, [adds, renames, retypes], add_partitions, drop_table)
+        file = self._logic.file_path()
+        root = file.parents[2]  # tables/<db>/<table>.py is in the Project's folder
+        shown = file.relative_to(root).as_posix()
+        text = file.read_bytes().decode("utf-8")
+        changed = _columns_changed(self, renames, retypes, call)
+        if drop_table:
+            steps, written = _drop_steps(self, call), text
+        else:
+            steps = _column_steps(self, adds, changed, call)
+            if add_partitions is not None:
+                steps.append(admin.add_partitions(self, where=add_partitions))
+            written = file_with_columns_changed(text, self, adds, changed, shown)
+        edits = _column_edits(self, shown, adds, changed)
+        print("\n".join([f"{call} will:", *edits,
+                         f"- send {counted(len(steps), 'statement')} through your execute:"]))
+        show_hive(*steps)
+        sent = project_9.logged_sends(file, self._name, execute)
+        for each in steps:
+            run_execute(each, sent)
+        if written != text:
+            # Bytes, so the file keeps its own line endings.
+            file.write_bytes(written.encode("utf-8"))
+        _log_action(root, "change", self._name, "; ".join(edits) or call)
+        print("\n".join([*_change_report(self, shown, len(steps), edits, drop_table),
+                         *record_the_tables_lineage_state(root, f"{shown} {call}")]))
+
+    def remove(self) -> None:
+        """Move the table's file, its exports, original Hive, compare report and drawing into
+        admin/removed/<time>-<db>.<table>/, deleting nothing, then record the Project's
+        Lineage state and say what it moved. The table in the warehouse stays as it is: drop
+        it first with job_days.change(execute, drop_table=True). To bring the table back, move
+        its files back. It refuses a table another table's file imports."""
+        file = self._logic.file_path()
+        root = file.parents[2]  # tables/<db>/<table>.py is in the Project's folder
+        shown = file.relative_to(root).as_posix()
+        _check_no_table_imports(root, file, self._name)
+        moved_into = (root / "admin" / "removed"
+                      / f"{unchecked.now().strftime(unchecked.TIME_IN_A_NAME)}-{self._name}")
+        moved_into.mkdir(parents=True)
+        lines_printed = []
+        for suffix in (".py", _HIVE_FILE_END, ".hivevars", ".original.hql",
+                       ".compare.md", ".drawing.json"):
+            path = file.with_suffix(suffix)
+            if path.is_file():
+                path.replace(moved_into / path.name)
+                lines_printed.append(f"Moved {path.relative_to(root).as_posix()} to "
+                                     f"{moved_into.relative_to(root).as_posix()}/.")
+        lines_printed.append(f"{self._name} in the warehouse stays as it is.")
+        _log_action(root, "remove", self._name,
+                    f"moved its files to {moved_into.relative_to(root).as_posix()}/")
+        print("\n".join([*lines_printed,
+                         *record_the_tables_lineage_state(root, f"{shown} remove()")]))
+
+    def _writes(self, call: str) -> list[Statement | UncheckedStatement | PythonStep]:
+        """What the file's write() gives, as a list, each one checked as run_tables checks
+        it."""
+        return writes_of(self._name, self._logic, call)
+
+
+def exported_hive(table: SavedTable) -> tuple[str, dict[str, str], str]:
+    """The .hql text, Hivevar values and steps to report, for both export and convert."""
+    file = table._logic.file_path()
+    if not needs_columns(table):
+        steps = _steps_sent(table._name, table._logic)
+    else:
+        steps = [("preview()", "preview() only until you fill in COLUMNS",
+                  table._logic.preview())]
+    # Worked out first: a NAME given two values is refused before any file is written.
+    hivevar_values = hivevar_values_of_each([sent for _, _, sent in steps], "export()")
+    steps_in_words = _steps_held(steps)
+    header = (f"The Hive of {table._name}, generated by export() from {file.name}, beside "
+              "this file. Edit the logic there, not this file: each export() writes it "
+              f"again. It holds {steps_in_words}.")
+    pieces_of_the_file = [hive_file_header(header)]
+    for position, (_, heading, sent) in enumerate(steps, start=1):
+        pieces_of_the_file.append(f"-- {position} of {len(steps)}: {heading}\n"
+                                  f"{hive_to_show(sent, None, with_hivevars=False)}")
+    return "\n\n".join(pieces_of_the_file) + "\n", hivevar_values, steps_in_words
+
+
+def _log_action(root: Path, action: str, table: str, detail: str) -> None:
+    """Log a Project action in the Project's admin/log.csv, as project_9.log_action does, when
+    the Project has one: a Project not made by start() has none, and logs nothing."""
+    if (root / project_9.LOG).is_file():
+        project_9.log_action(root, action, table, detail)
+
+
+def _write_names(count: int) -> list[str]:
+    """Each write's name in a lineage, as export_hive() heads it: write(), or write()[0] and
+    on, for several."""
+    if count == 1:
+        return ["write()"]
+    return [f"write()[{index}]" for index in range(count)]
+
+
+def record_the_tables_lineage_state(root: Path, recorded_by: str, *,
+                                    fix: str = "Export the table again once it is fixed."
+                                    ) -> list[str]:
+    """Record the Lineage state of the Project at `root`, from its table files, as
+    `recorded_by`: the lines the recording gives. A recording that fails never fails what
+    called it: it gives one line saying so."""
+    try:
+        return record_lineage_state(root, recorded_by)
+    # Whatever stops the recording, the Project action is done, and stays done.
+    except Exception as error:  # noqa: BLE001
+        return [f"{NOT_RECORDED}: {type(error).__name__}: {one_line_message(error)}. {fix}"]
+
+
+def _check_promoted_from_dev(name: str, dev: dict[str, str], prod: dict[str, str]) -> None:
+    """Refuse to promote the table `name` unless it is in the Dev Database and the Prod one is
+    filled in, before any file is written."""
+    database = split_table_name(name)[0]
+    dev_database = dev.get("database", "<DEV_DATABASE>")
+    prod_database = prod.get("database", "<PROD_DATABASE>")
+    if database != dev_database:
+        refuse(what=f"{name} is not in your Dev Database, {dev_database}, so promote() can't "
+               "copy it.",
+               why="promote() copies a table from your Dev Database to your Prod one, as "
+               "admin/databases.py's DEV and PROD give them.",
+               fix=f"Promote a table of {dev_database}, or, if {database} is your Dev "
+               "Database, write it as DEV's \"database\" in admin/databases.py.",
+               error=ValueError)
+    if prod_database.startswith("<") or prod_database == dev_database:
+        refuse(what=f"admin/databases.py's PROD gives the Database {prod_database}, which "
+               "is not filled in or is your Dev Database.",
+               why="promote() writes the table's prod copy in your Prod Database's folder, "
+               "which can't be your Dev Database's.",
+               fix="Write your Prod Database's name as PROD's \"database\" in "
+               "admin/databases.py, then promote() again.",
+               error=ValueError)
+
+
+def _is_under(location: str, settings: dict[str, str]) -> bool:
+    """Whether `location` is in the folder a Database's settings give as its "location_root"."""
+    location_root = settings.get("location_root", "").rstrip("/")
+    return bool(location_root) and location.startswith(f"{location_root}/")
+
+
+def _prod_copy_text(file: Path, dev: dict[str, str], prod: dict[str, str],
+                    location: str | None, prod_location: str | None) -> str:
+    """The text of `file`'s prod copy: its `location`, when `prod_location` is given, written as
+    that; each name of the Dev Database as the Prod one's, DEV's location_root as PROD's; and
+    each Building block it imports as its prod copy, building_blocks.prod.<name>."""
+    text = file.read_bytes().decode("utf-8")
+    if location is not None and prod_location is not None:
+        # The file may quote the location in either kind of quote.
+        for quote in ('"', "'"):
+            text = text.replace(f"{quote}{location}{quote}", python_literal(prod_location))
+    dev_root = dev.get("location_root", "").rstrip("/")
+    prod_root = prod.get("location_root", "").rstrip("/")
+    if dev_root and prod_root:
+        text = re.sub(rf"{re.escape(dev_root)}(?=[/\"'])", prod_root, text)
+    text = re.sub(rf"\b{re.escape(dev['database'])}\b", prod["database"], text)
+    return re.sub(rf"\b{project_9.BLOCKS}\.(?!{PROD_BLOCKS_PACKAGE}\.)(\w+)",
+                  rf"{project_9.BLOCKS}.{PROD_BLOCKS_PACKAGE}.\1", text)
+
+
+def _blocks_read(root: Path, file: Path) -> list[Path]:
+    """Each Building block file `file` imports, and each one that block imports, in the order
+    found: the dev files below building_blocks/, not their prod copies."""
+    found: list[Path] = []
+    to_read = [file]
+    while to_read:
+        source_text = to_read.pop(0).read_text(encoding="utf-8")
+        for module in project_9.modules_imported(source_text):
+            parts = module.split(".")
+            path = root.joinpath(*parts[:-1], f"{parts[-1]}.py")
+            if (parts[0] == project_9.BLOCKS and parts[1:2] != [PROD_BLOCKS_PACKAGE]
+                    and path.is_file() and path not in found):
+                found.append(path)
+                to_read.append(path)
+    return found
+
+
+def _scheduled_runs_to_change(root: Path, dev_name: str, prod_name: str) -> list[str]:
+    """For each Scheduled run's notebook, scheduled_runs/<name>/<name>.ipynb, that imports the
+    table `dev_name`'s file, its path and each import line to change, with the line that
+    imports `prod_name`'s file in its place."""
+    dev_module = f"tables.{dev_name}"
+    importing = re.compile(rf"^\s*(from|import)\s+{re.escape(dev_module)}\b")
+    found = []
+    for notebook in sorted((root / "scheduled_runs").glob("*/*.ipynb")):
+        code = [text for kind, text in read_cells_if_readable(notebook) or [] if kind == "code"]
+        for line in "\n".join(code).splitlines():
+            if importing.match(line):
+                prod_line = line.strip().replace(dev_module, f"tables.{prod_name}", 1)
+                found.append(f"{notebook.relative_to(root).as_posix()} still writes "
+                             f"{dev_name}: change its line\n    {line.strip()}\nto\n"
+                             f"    {prod_line}")
+    if not found:
+        found.append(f"No Scheduled run imports tables/{dev_name.replace('.', '/')}.py.")
+    return found
+
+
+def forget_written_modules(paths: Iterable[Path]) -> None:
+    """Make the next import read each rewritten table or Building block from its file."""
+    written = set()
+    for path in paths:
+        written.add(path.resolve())
+        # Python can reuse old bytecode for a same-size edit in the same second.
+        cache = Path(importlib.util.cache_from_source(str(path)))
+        if not cache.is_file():
+            continue
+        if (cache.parent != path.parent / "__pycache__" or cache.resolve() != cache
+                or path.is_symlink()):
+            refuse(what=f"Python's cached copy of {path.name} is outside its own folder.",
+                   why="Python could read the old copy instead of your new file.",
+                   fix="Check __pycache__ for links or a different Python cache location.",
+                   error=ValueError)
+        cache.unlink()
+    if written:
+        for module in [name for name in sys.modules if _module_file(name) in written]:
+            del sys.modules[module]
+    # Python keeps what it found in each folder. Look again for new Databases too.
+    importlib.invalidate_caches()
+
+
+def _record_the_prod_copys_lineage_state(project: project_9.Project, prod_name: str,
+                                         copies: dict[Path, str]) -> list[str]:
+    """Import the prod copy `prod_name` as written now, then record the Lineage state of the
+    Project from its table files: the lines the recording gives. Whatever stops it never stops
+    promote(), which is done: it gives one line saying so."""
+    try:
+        forget_written_modules(copies)
+        project.table(prod_name)
+    # Whatever stops the prod copy's import, its files are written, and stay written.
+    except Exception as error:  # noqa: BLE001
+        return [f"{NOT_RECORDED}: {type(error).__name__}: {one_line_message(error)}. If it "
+                "names a prod table not there yet, promote that table's dev file first, then "
+                "this one again."]
+    database, short = split_table_name(prod_name)
+    return record_the_tables_lineage_state(project.root,
+                                           f"tables/{database}/{short}.py promote()")
+
+
+def _change_call(t: Table, added: dict[str, str], rename: dict[str, str],
+                 retype: dict[str, str], add_partitions: Condition | list[Condition] | None,
+                 drop_table: bool) -> str:
+    """The change(...) call as the user wrote it, such as
+    job_days.change(execute, add_columns={"fails": "bigint"}), for its messages."""
+    given = ["execute"]
+    for keyword, value in [("add_columns", added), ("rename", rename), ("retype", retype)]:
+        if value:
+            pairs = [f"{python_literal(k)}: {python_literal(v)}" for k, v in value.items()]
+            given.append(f"{keyword}={{{', '.join(pairs)}}}")
+    if add_partitions is not None:
+        given.append(f"add_partitions={python_text(add_partitions)}")
+    if drop_table:
+        given.append("drop_table=True")
+    return f"{t._alias}.change({', '.join(given)})"
+
+
+def _check_a_change_given(call: str, column_changes: list[dict[str, str]],
+                          add_partitions: Condition | list[Condition] | None,
+                          drop_table: bool) -> None:
+    """Refuse a change() given no change, or drop_table=True with another change."""
+    others = [each for each in column_changes if each]
+    if add_partitions is not None:
+        others.append(add_partitions)
+    if not others and not drop_table:
+        refuse(what=f"{call} was given no change.",
+               why="change() makes the changes you give it, and was given none.",
+               fix='Give one, such as add_columns={"fails": "bigint"}, rename={"old": "new"}, '
+               'retype={"minutes": "bigint"}, '
+               'add_partitions=equals(<table>.dt, "2026-09-25") or drop_table=True.',
+               error=ValueError)
+    if others and drop_table:
+        refuse(what=f"{call} was given drop_table=True with another change.",
+               why="A dropped table has no columns or Partitions left to change.",
+               fix="Give drop_table=True alone; make the other changes once the table is "
+               "created again.",
+               error=ValueError)
+
+
+def _columns_changed(t: Table, rename: dict[str, str], retype: dict[str, str],
+                     call: str) -> dict[str, tuple[str, str]]:
+    """Each column rename= or retype= changes, with its new name and type, each checked as
+    admin.change_column checks it."""
+    changed = {}
+    for column in dict.fromkeys([*rename, *retype]):
+        admin._check_column_to_change(t, column, call)
+        new_name = rename.get(column, column)
+        new_type = retype.get(column, t._columns[column])
+        admin._check_new_name(t, column, rename.get(column), retype.get(column), call)
+        admin._check_new_type(t, column, new_name, new_type, call)
+        changed[column] = (new_name, new_type)
+    return changed
+
+
+def _column_steps(t: Table, added: dict[str, str], changed: dict[str, tuple[str, str]],
+                  call: str) -> list[Statement]:
+    """The Admin statements that add `added` and change each column of `changed`, each with
+    CASCADE in a table with partitioned_by=."""
+    steps = []
+    if added:
+        steps.append(_add_columns_step(t, added, call))
+    for column, (name, column_type) in changed.items():
+        definition = hive_text(column_definition(_with_columns(t, {name: column_type}), name,
+                                                 call))
+        hive = (f"ALTER TABLE {admin._hive_table_name(t)} CHANGE COLUMN "
+                f"{hive_text(Node('Column', name=column))} {definition}")
+        if t._partitioned_by:
+            hive += " CASCADE"
+        about = admin._change_notes(t, call, column, name, column_type)
+        steps.append(admin._admin_statement(call, about, table_node(t._name), hive))
+    return steps
+
+
+def _add_columns_step(t: Table, added: dict[str, str], call: str) -> Statement:
+    """ALTER TABLE ... ADD COLUMNS for `added`, refused for a column the table has already or
+    one given no type."""
+    for column, column_type in added.items():
+        if column in t._columns:
+            refuse(what=f"{call}: {t._name} has a column {column} already.",
+                   why="add_columns= adds columns the table hasn't got.",
+                   fix=f"Give the new column a name no other column has, or change {column} "
+                   "with rename= or retype=.",
+                   error=ValueError)
+        if not isinstance(column_type, str) or not column_type:
+            refuse(what=f"{call}: {column} has no type.",
+                   why="Hive needs each new column's type to add it.",
+                   fix=f'Give its Hive type, as {{{python_literal(column)}: "string"}}.',
+                   error=ValueError)
+    with_new = _with_columns(t, added)
+    definitions = [hive_text(column_definition(with_new, column, call)) for column in added]
+    hive = (f"ALTER TABLE {admin._hive_table_name(t)} ADD COLUMNS "
+            f"{admin._bracketed_lines(definitions)}")
+    about = [f"{call} adds {in_words(list(added))} to {t._name}, after its other columns. "
+             "The rows already there read NULL in them until they are written again."]
+    if t._partitioned_by:
+        hive += " CASCADE"
+        about.append("CASCADE adds them to each Partition already in the table too, so a "
+                     "Partition written again keeps their values.")
+    return admin._admin_statement(call, about, table_node(t._name), hive)
+
+
+def column_alter(t: Table, column: str, column_type: str | None) -> Statement:
+    """The ALTER for one change_column, before or after the table file has changed."""
+    call = f"project.change_column({python_literal(column)}, ...)"
+    if column_type is not None:
+        before = copy.copy(t)
+        before._columns = dict(t._columns)
+        before._columns.pop(column, None)
+        return _add_columns_step(before, {column: column_type}, call)
+    remaining = [name for name in t._columns if name not in [column, *t._partitioned_by]]
+    if not remaining or any(not t._columns[name] for name in remaining):
+        refuse(what=f"{call} needs the other columns of {t._name}.",
+               why="REPLACE COLUMNS lists every data column the table keeps, with its type.",
+               fix="Keep at least one data column and give each its Hive type.",
+               error=ValueError)
+    definitions = [hive_text(column_definition(t, name, call)) for name in remaining]
+    hive = (f"ALTER TABLE {admin._hive_table_name(t)} REPLACE COLUMNS "
+            f"{admin._bracketed_lines(definitions)}")
+    if t._partitioned_by:
+        hive += " CASCADE"
+    return admin._admin_statement(call, [f"Remove {column} from {t._name}."],
+                                  table_node(t._name), hive)
+
+
+def _with_columns(t: Table, columns: dict[str, str]) -> Table:
+    """A copy of `t` with `columns` among its columns, so column_definition can write a
+    column's Hive before the table has it; `t` itself stays as it was."""
+    with_new = copy.copy(t)
+    with_new._columns = {**t._columns, **columns}
+    return with_new
+
+
+def _drop_steps(t: Table, call: str) -> list[Statement]:
+    """The Admin statements that drop `t` and purge its data with it: external.table.purge set
+    true first, so the warehouse deletes the table's files too, then the DROP TABLE."""
+    t = need_saved_table(t, call)
+    purge_hive = admin._set_tblproperties(t, [(PURGE, "true")])
+    purge_about = [f"{call} sets {PURGE} true on {t._name} first, so dropping it deletes its "
+                   "files too."]
+    drop_hive = f"DROP TABLE IF EXISTS {admin._hive_table_name(t)} PURGE"
+    drop_about = [f"{call} drops {t._name}, its data and its definition in the warehouse. "
+                  "It can't be undone: create the table again and write its rows again.",
+                  admin._purge_check_first(t)]
+    return [admin._admin_statement(call, purge_about, table_node(t._name), purge_hive),
+            admin._admin_statement(call, drop_about, table_node(t._name), drop_hive)]
+
+
+def _column_edits(t: Table, shown: str, added: dict[str, str],
+                  changed: dict[str, tuple[str, str]]) -> list[str]:
+    """A line for each edit change() makes to `t`'s file, `shown`, such as
+    - make the column minutes bigint (was int) in tables/mart_dev/job_days.py"""
+    lines = [f"- add {python_literal(column)}: {python_literal(column_type)} to the columns "
+             f"in {shown}" for column, column_type in added.items()]
+    for column, (name, column_type) in changed.items():
+        was = t._columns[column]
+        edit = [f"rename the column {column} to {name}"] if name != column else []
+        if column_type != was:
+            edit.append(f"make {'it' if edit else f'the column {column}'} {column_type} "
+                        f"(was {was})")
+        if edit:
+            lines.append(f"- {' and '.join(edit)} in {shown}")
+    return lines
+
+
+def _change_report(t: Table, shown: str, sent: int, edits: list[str], drop_table: bool
+                   ) -> list[str]:
+    """What change() says it did: what it sent, and how it edited the table's file."""
+    lines = [f"Sent {counted(sent, 'statement')} to {t._name} through your execute."]
+    if drop_table:
+        lines.append(f"Dropped {t._name}, with its data. Kept {shown} as it was: send its "
+                     f"create() with run_execute({t._alias}.logic.create(), execute) to make "
+                     "the table again, then write it.")
+    elif edits:
+        lines += [f"Wrote {shown}:", *edits,
+                  "To use its new columns, restart the notebook's kernel and import the table "
+                  "again; change any column write() names by its old name yourself."]
+    return lines
+
+
+def file_with_columns_changed(text: str, t: Table, added: dict[str, str],
+                              changed: dict[str, tuple[str, str]], shown: str) -> str:
+    """The table file's text with `added` written into its columns= before the partition
+    columns, and each column of `changed` written with its new name and type there and in the
+    SavedTable(...) call's lists, such as key=; nothing else of it edited."""
+    call, columns = table_columns_call(text, t, shown)
+    data = text.encode("utf-8")
+    starts = [0]
+    for line in data.splitlines(keepends=True):
+        starts.append(starts[-1] + len(line))
+    edits = []
+    for column, (name, column_type) in changed.items():
+        for keyword in call.keywords:
+            for constant, written in _column_constants(keyword, column, name, column_type):
+                edits.append((starts[constant.lineno - 1] + constant.col_offset,
+                              starts[constant.end_lineno - 1] + constant.end_col_offset,
+                              written))
+    if added:
+        new_lines = [f"{python_literal(column)}: {python_literal(column_type)}"
+                     for column, column_type in added.items()]
+        partition_keys = [key for key in columns.keys
+                          if isinstance(key, ast.Constant) and key.value in t._partitioned_by]
+        if partition_keys:
+            at = starts[partition_keys[0].lineno - 1] + partition_keys[0].col_offset
+            edits.append((at, at, ", ".join(new_lines) + ", "))
+        else:
+            last = columns.values[-1]
+            at = starts[last.end_lineno - 1] + last.end_col_offset
+            edits.append((at, at, ", " + ", ".join(new_lines)))
+    for start, end, written in sorted(edits, reverse=True):
+        data = data[:start] + written.encode("utf-8") + data[end:]
+    return data.decode("utf-8")
+
+
+def table_columns_call(text: str, t: Table, shown: str) -> tuple[ast.Call, ast.Dict]:
+    """The Table or SavedTable call in the table's file that makes `t`, and its columns= written
+    out as a dict; refused when the file has none such."""
+    constructor = "SavedTable" if isinstance(t, SavedTable) else "Table"
+    for node in ast.walk(ast.parse(text)):
+        matches = (isinstance(node, ast.Call) and isinstance(node.func, ast.Name)
+                   and node.func.id == constructor and bool(node.args)
+                   and isinstance(node.args[0], ast.Constant)
+                   and node.args[0].value == t._name)
+        if not matches:
+            continue
+        for keyword in node.keywords:
+            if keyword.arg == "columns" and isinstance(keyword.value, ast.Dict):
+                return node, keyword.value
+    refuse(what=f"{shown} has no {constructor}({python_literal(t._name)}, columns={{...}}) "
+           "with its columns written out.",
+           why="To edit a column, the Toolbox needs the columns and their types written "
+           "in the table's own file.",
+           fix=f'Write them in {shown} as columns={{"job_id": "bigint", ...}}, then try again.',
+           error=ValueError)
+
+
+def _check_no_table_imports(root: Path, file: Path, name: str) -> None:
+    """Refuse removing the table in `file` while another table's file imports it."""
+    database, short = split_table_name(name)
+    module = f"{project_9.TABLES}.{table_name_from_file(file)}"
+    for path in sorted((root / project_9.TABLES).rglob("*.py")):
+        if path != file and module in project_9.modules_imported(
+                path.read_text(encoding="utf-8")):
+            refuse(what=f"{database}.{short} can't be removed: "
+                   f"{path.relative_to(root).as_posix()} imports it.",
+                   why="remove() moves the table's file away, and a table that imports it "
+                   "would stop at its import.",
+                   fix=f"Change {path.relative_to(root).as_posix()} to read another table, or "
+                   "remove it first.",
+                   error=ValueError)
+
+
+def _module_file(name: str) -> Path | None:
+    """The file the imported module `name` was read from, or None for one with no file."""
+    file = getattr(sys.modules.get(name), "__file__", None)
+    if file is None:
+        return None
+    return Path(file).resolve()
+
+
+class Logic:
+    """A Saved table's `create`, `preview` and `write`, read from its own file when asked.
+
+    You don't build one: reach it as a Saved table's `.logic`, as `job_days.logic.write`."""
+
+    def __init__(self, table_name: str, file_names: dict[str, Any]) -> None:
+        self._table_name = table_name
+        self._file_names = file_names
+
+    @property
+    def create(self) -> Callable[[], Statement]:
+        """The file's `create`, the Statement that creates the table."""
+        return self._function("create")
+
+    @property
+    def preview(self) -> Callable[[], Statement | UncheckedStatement]:
+        """The file's `preview`, the Statement that reads what `write` would write."""
+        return self._function("preview")
+
+    @property
+    def write(self) -> Callable[[], Statement | UncheckedStatement | PythonStep
+                                   | list[Statement | UncheckedStatement | PythonStep]]:
+        """The file's `write`, the Statement that writes the table, or a list of them, each a
+        Statement, an Unchecked statement or a Python step."""
+        return self._function("write")
+
+    @property
+    def session_settings(self) -> Callable[[], SessionSettings] | None:
+        """The function giving the SET lines to send before the writes, if the file has one."""
+        if "session_settings" not in self._file_names:
+            return None
+        return self._function("session_settings")
+
+    def file_path(self) -> Path:
+        """The table's own file, the one that called SavedTable(...)."""
+        return Path(self._file_names["__file__"]).resolve()
+
+    def _function(self, name: str) -> Callable[[], Any]:
+        """The file's function `name`, giving whatever the file's code gives; refused when the
+        file has none."""
+        found: Callable[[], Any] | None = self._file_names.get(name)
+        if not callable(found):
+            refuse(
+                what=f"{self._table_name}'s file, {self._file_path()}, has no function {name}.",
+                why=f"SavedTable takes create, preview and write from its own file, so "
+                f"logic.{name} needs a function {name} there.",
+                fix=f"In {self._file_path()}, define `def {name}() -> Statement:`, or point "
+                f"the name at a function the file has, as `{name} = your_function`.",
+                error=AttributeError,
+            )
+        return found
+
+    def _file_path(self) -> str:
+        """The table's file, `tables/<db>/<table>.py`, from its name; with no Database in
+        the name, the words "its file"."""
+        database, _, table = self._table_name.rpartition(".")
+        return f"tables/{database}/{table}.py" if database else "its file"

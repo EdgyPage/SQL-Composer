@@ -30,8 +30,8 @@ from sqlglot.executor import env
 from sqlglot.executor import table as executed
 from sqlglot.optimizer.scope import traverse_scope
 
-from .shared import is_written_as_a_number, number_read_from, whole_number_read_from
-from .writing import (
+from .core.shared import is_written_as_a_number, number_read_from, whole_number_read_from
+from .core.writing import (
     executed_hive,
     optimized_hive,
     qualified_hive,

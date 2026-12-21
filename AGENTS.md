@@ -66,22 +66,17 @@ record`. Pass `--model` your model's name.
 Each worktree gets its own `.venv` (`py -3.13 -m venv .venv`, then `.venv/Scripts/python -m
 pip install -r requirements-dev.txt`). Never link one, and never use a bare `git stash`.
 
-## 4. Where the work stands (2026-12-20)
+## 4. Where the work stands (2026-12-21)
 
 **Toolbox 8.13** is built and on `dev`. It will never be exported: `main` goes from 8.10
 straight to 9.
 
-**Toolbox 9** is built on the branch `toolbox-9`, never on `dev` until its last ticket, 33. Its
-spec, map and tickets are on that branch only, at .scratch/toolbox-9-build/ (spec.md, map.md,
-issues/, reports/). Check out `toolbox-9`, or its worktree `.claude/worktrees/toolbox-9`, to
-read them. The map's "Decisions so far" says what each merged ticket did, and its Notes and
-"Settled" lines (B1 to B14) are the user's design answers.
-
-- Merged into `toolbox-9`: tickets 01 to 08, 11, 12, 18, 19 and 20 (waves 1 to 6). The build
-  stopped there for the user's usage limit; the map's "Hand-off" section lists what each wave
-  left open for the user.
-- Next, in waves: 09 and 10 (wave 7); 13, 21 and 22; 14, 15 and 34; 16; 17; 23; 24; 25; 26;
-  27; 28; 29, 30 and 31; 32; 33. Each ticket's "Blocked by" line is the order.
+**Toolbox 9 work has stopped.** Read [HANDOFF.md](HANDOFF.md). The user requested an
+early merge into `dev` through wave 14 and removal of work in progress. Tickets 01 through
+25 and 34 are resolved. Tickets 26 through 33 remain open. No ticket is claimed.
+The map, spec, tickets and reports in `.scratch/toolbox-9-build/` are now on `dev`.
+The map's Notes and Settled lines B1 to B14 hold the user's design answers.
+The earlier instruction to keep this checkpoint off `dev` until 33 is superseded.
 
 **How a wave was run (the coordinator's steps):**
 

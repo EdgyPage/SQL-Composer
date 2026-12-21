@@ -18,6 +18,7 @@ import datetime
 import html
 import inspect
 import itertools
+import json
 import os
 import re
 from collections.abc import Callable, Iterable
@@ -26,22 +27,23 @@ from types import FrameType
 from typing import NamedTuple, NoReturn
 
 # unchecked.now is read through its module, never imported, so patching it pins every clock.
-from . import html_page, kinds, unchecked
-from .clauses import Statement, derived_tables
-from .conditions import Condition
-from .keys import Keys, statement_keys, wanted_key, why_key_unproven
-from .python_steps import PythonStep, step_about, step_line, step_place, step_tables_read
-from .refusals import refuse
-from .running import (hivevar_values, name_in, settings_needed, statement_tree,
-                      statements_within, to_hive)
-from .shared import in_words, possessive, singular_or_plural
-from .stacking import STACK_HOW, nth
-from .tables import Table, is_unchecked, readable
-from .trees import Node, rows_text, unchecked_calls
-from .unchecked import (SessionSettings, UncheckedStatement, hive_settings, inline_code,
-                        tables_read_and_written)
-from .windows import call_of
-from .writing import hive_text
+from .. import html_page, unchecked
+from ..core import kinds
+from ..core.clauses import Statement, derived_tables
+from ..core.conditions import Condition
+from ..core.keys import Keys, statement_keys, wanted_key, why_key_unproven
+from ..python_steps import PythonStep, step_about, step_line, step_place, step_tables_read
+from ..core.refusals import refuse
+from ..running import (hivevar_values, name_in, settings_needed, statement_tree,
+                       statements_within, to_hive)
+from ..core.shared import in_words, possessive, singular_or_plural
+from ..core.stacking import STACK_HOW, nth
+from ..core.tables import Table, is_unchecked, readable
+from ..core.trees import Node, rows_text, unchecked_calls
+from ..unchecked import (SessionSettings, UncheckedStatement, hive_settings, inline_code,
+                         tables_read_and_written)
+from ..core.windows import call_of
+from ..core.writing import hive_text
 
 
 # --- What a box shows ------------------------------------------------------------------------
@@ -1274,10 +1276,17 @@ def _drawn_kind(box: dict[str, object]) -> str:
 
 
 def to_html(graph: Graph, parts: list[html_page.Part], title: str, about: list[str],
-            markdown_name: str, footer: str) -> str:
+            markdown_name: str, footer: str, drawing: TableDrawing | None = None) -> str:
     """The HTML page, built from the page module: the title, `about` and the legend, the
-    controls, the drawing SCRIPT draws, the side panel holding each Statement's section, the
-    footer."""
+    controls, the drawing SCRIPT draws, then the table's `drawing` as shapes when there is
+    one, the side panel holding each of `parts`, the footer."""
+    drawings = '<div class="wrap" id="graph"></div>'
+    css = [CSS, html_page.DRAWING_CSS, html_page.PANEL_CSS]
+    scripts = [html_page.DRAWING_SCRIPT, html_page.PANEL_SCRIPT]
+    if drawing is not None:
+        drawings = f'<div class="drawings">{drawings}\n{table_drawing_html(drawing)}</div>'
+        css.append(TABLE_DRAWING_CSS)
+        scripts.append(TABLE_DRAWING_SCRIPT)
     intro = "".join(f"<p>{html_page.inline_html(line)}</p>" for line in about)
     body = (f"<header><h1>Lineage: {html.escape(title)}</h1>{intro}"
             f"{html_page.legend(LEGEND)}</header>\n{CONTROLS}\n<main>\n"
@@ -1285,14 +1294,282 @@ def to_html(graph: Graph, parts: list[html_page.Part], title: str, about: list[s
             "Statement's section is below, and in\n"
             f"<code>{html.escape(markdown_name)}</code>, written beside this file.</p>"
             "</noscript>\n"
-            '<div class="wrap" id="graph"></div>\n'
-            f"{html_page.panel(parts)}\n</main>\n"
+            f"{drawings}\n{html_page.panel(parts)}\n</main>\n"
             f"<footer>{html.escape(footer)}</footer>")
     # SCRIPT's one marker, filled in once: everything to draw, as JSON.
     script = SCRIPT.replace("__DATA__", html_page.script_json(graph_data(graph)), 1)
-    return html_page.page(f"Lineage: {title}", body,
-                          [CSS, html_page.DRAWING_CSS, html_page.PANEL_CSS],
-                          [html_page.DRAWING_SCRIPT, html_page.PANEL_SCRIPT, script])
+    return html_page.page(f"Lineage: {title}", body, css, [*scripts, script])
+
+
+# --- A table drawn as shapes ------------------------------------------------------------------
+# Toolbox 9 (ticket 19): each Saved table's steps, drawn read-only as the builder's shapes. A
+# shape is a dict, {"id", "kind", "name", "code"}, its kind a kind of box html_page.KINDS
+# draws; an arrow, {"from", "to"}, two shapes' ids. The drawing is written to
+# tables/<db>/<table>.drawing.json, the file the builder opens, and the table's lineage page,
+# from its lineage(), draws it too, each shape opening its Hive in the page's side panel.
+
+# The drawing's id on the lineage page, where its JSON is held.
+TABLE_DRAWING_ID = "table-drawing"
+
+# What each kind of shape is called in the side panel.
+_SHAPE_WORDS = {"table": "Table", "derived": "Derived table", "join": "Join",
+                "stack": "Stack", "output": "Saved", "unchecked": "Unchecked statement",
+                "python": "Python step"}
+
+
+class TableDrawing(NamedTuple):
+    """A Saved table's steps as the builder's shapes: the table's name; its shapes, each
+    {"id", "kind", "name", "code"}, with "sources" too for an Unchecked statement or a Python
+    step, whose "code" says where it is, as it has no Hive, and "write" for each of several
+    writes; and its arrows, each {"from", "to"}."""
+
+    table: str
+    shapes: list[dict[str, str | list[str]]]
+    arrows: list[dict[str, str]]
+
+
+class _Drawing:
+    """A table's drawing as it is built: its shapes and arrows, and the shape already drawn
+    for each table read and each Derived table, so each is drawn once."""
+
+    def __init__(self, name: str) -> None:
+        self.drawn = TableDrawing(name, [], [])
+        self.tables: dict[str, str] = {}
+        self.derived: list[tuple[Statement, str]] = []
+
+    def add_shape(self, kind: str, name: str, hive: str,
+                  **more: str | list[str]) -> str:
+        """Add a shape of `kind`, named `name`, holding its own Hive and any `more` fields:
+        the new shape's id."""
+        shape_id = f"s{len(self.drawn.shapes)}"
+        self.drawn.shapes.append({"id": shape_id, "kind": kind, "name": name, "code": hive,
+                                  **more})
+        return shape_id
+
+    def add_arrow(self, start: str, end: str) -> None:
+        """Add an arrow from the shape `start` to the shape `end`, once."""
+        arrow = {"from": start, "to": end}
+        if arrow not in self.drawn.arrows:
+            self.drawn.arrows.append(arrow)
+
+
+def write_names(count: int) -> list[str]:
+    """Each of a table's `count` writes named by its place, as its drawing names them:
+    write()[0], write()[1] and on."""
+    return [f"write()[{index}]" for index in range(count)]
+
+
+def table_drawing(name: str,
+                  ordered: list[tuple[Statement | UncheckedStatement | PythonStep, str]]
+                  ) -> TableDrawing:
+    """The drawing of the Saved table `name`, from its writes in `ordered`, each with its
+    name: each table read, each Derived table, each join and each stack a shape, and each
+    write's output the last, joined by arrows. An Unchecked statement is one shape naming the
+    tables its text reads, and so is a Python step: what happens inside either can't be
+    drawn. With several writes, each shape a write makes names it in its "write" field."""
+    drawing = _Drawing(name)
+    for write, write_name in ordered:
+        write_field: dict[str, str] = {}
+        if len(ordered) > 1:
+            write_field = {"write": write_name}
+        if kinds.kind(write) == kinds.UNCHECKED:
+            drawing.add_shape("unchecked", name, write._text,
+                              sources=sorted(tables_read(write)), **write_field)
+        elif kinds.kind(write) == kinds.PYTHON:
+            drawing.add_shape("python", name, step_place(write),
+                              sources=sorted(tables_read(write)), **write_field)
+        else:
+            output = drawing.add_shape("output", name, to_hive(write), **write_field)
+            if kinds.kind(write) != kinds.CREATE:
+                drawing.add_arrow(_draw_rows(drawing, write), output)
+    return drawing.drawn
+
+
+def _draw_rows(drawing: _Drawing, statement: Statement) -> str:
+    """Draw where the rows of `statement` come from: the id of the last shape they pass, the
+    stack of a Stack, or else the last join of its reads, or the table it reads FROM. A
+    Statement that isn't a Stack reads FROM first, as statement(...) holds."""
+    if statement._stack is not None:
+        call, branches = statement._stack
+        stack = drawing.add_shape("stack", STACK_HOW[call], STACK_HOW[call])
+        for branch in branches:
+            drawing.add_arrow(_draw_rows(drawing, branch), stack)
+        return stack
+    first, *joins = statement._reads
+    rows = _draw_read(drawing, first.table)
+    for read, hive in zip(joins, _joins_hive(statement)):
+        join = drawing.add_shape("join", f"{read._name} {read.table._name}", hive)
+        drawing.add_arrow(rows, join)
+        drawing.add_arrow(_draw_read(drawing, read.table), join)
+        rows = join
+    return rows
+
+
+def _joins_hive(statement: Statement) -> list[str]:
+    """The Hive of each join clause of `statement`, on one line, in order, as to_hive writes
+    them: the joins of the first SELECT its tree holds, which is its own, outside any Derived
+    table's."""
+    waiting = [statement_tree(statement)]
+    while waiting:
+        node = waiting.pop(0)
+        if node.kind == "Select":
+            return [hive_text(join) for join in node.parts.get("joins") or []]
+        for part in node.parts.values():
+            waiting += [each for each in (part if isinstance(part, list) else [part])
+                        if isinstance(each, Node)]
+    return []
+
+
+def _draw_read(drawing: _Drawing, table: Table) -> str:
+    """The shape of a table a Statement reads, drawn once: a table, or a Derived table with
+    the shapes its rows come from before it."""
+    if table._statement is None:
+        return _draw_read_name(drawing, table._name)
+    for statement, shape_id in drawing.derived:
+        if statement is table._statement:
+            return shape_id
+    if is_unchecked(table):
+        derived = drawing.add_shape("derived", table._name, table._statement._text)
+        for read in sorted(table._statement._tables):
+            drawing.add_arrow(_draw_read_name(drawing, read), derived)
+    else:
+        derived = drawing.add_shape("derived", table._name, to_hive(table._statement))
+        drawing.add_arrow(_draw_rows(drawing, table._statement), derived)
+    drawing.derived.append((table._statement, derived))
+    return derived
+
+
+def _draw_read_name(drawing: _Drawing, name: str) -> str:
+    """The shape of the table called `name` that a Statement reads, drawn once."""
+    if name not in drawing.tables:
+        drawing.tables[name] = drawing.add_shape("table", name, "")
+    return drawing.tables[name]
+
+
+def write_table_drawing(file: Path, name: str,
+                        ordered: list[tuple[Statement | UncheckedStatement | PythonStep, str]]
+                        ) -> Path:
+    """Write the drawing of the Saved table `name`, whose file is `file`, from its writes in
+    `ordered`, each with its name, beside the file, as <table>.drawing.json: its path."""
+    path = file.with_suffix(".drawing.json")
+    text = json.dumps(table_drawing(name, ordered)._asdict(), ensure_ascii=False, indent=1)
+    path.write_text(text + "\n", encoding="utf-8")
+    return path
+
+
+# Sizes in the table's drawing on its lineage page, in pixels.
+_SHAPE_WIDTH = 190
+_SHAPE_HEIGHT = 34
+_SHAPE_COLUMN_GAP = 60
+_SHAPE_ROW_GAP = 14
+_SHAPE_MARGIN = 10
+
+# The CSS of the table's drawing, after html_page's, whose BASE_CSS draws its shapes (.n),
+# their names (.l), its arrows (.e) and its frame (.wrap): while the side panel is open, the
+# lineage's drawing and the table's sit together beside it.
+TABLE_DRAWING_CSS = "body.panel-open .drawings{flex:1 1 0;min-width:0}"
+
+# The script of the table's drawing, after html_page.DRAWING_SCRIPT and html_page.PANEL_SCRIPT,
+# whose functions it calls.
+TABLE_DRAWING_SCRIPT = """\
+// The table drawn as shapes: its shapes answer the mouse as the lineage's boxes do, and a
+// click on one, or Enter on one reached with Tab, opens its Hive in the side panel.
+const tableDrawing = JSON.parse(document.getElementById('""" + TABLE_DRAWING_ID + """')
+  .textContent);
+const tableShapes = document.getElementById('shapes');
+addMouseHandlers(tableShapes.querySelector('svg'), {
+  boxes: tableDrawing.shapes.map(shape => ({id: 'shape-' + shape.id, group: shape.id})),
+  arrows: tableDrawing.arrows.map(arrow => ['shape-' + arrow.from, 'shape-' + arrow.to]),
+});
+addPanelHandlers(tableShapes);"""
+
+
+def table_drawing_part(drawing: TableDrawing) -> html_page.Part:
+    """The section of the table's drawing on its lineage page and in its Markdown twin: an
+    entry for each shape, which the side panel shows when the shape is clicked."""
+    entries: list[html_page.Piece | html_page.Part] = [html_page.Piece(html_page.TEXT, [
+        "Each table it reads, each Derived table, each join and each stack, as the builder "
+        "draws them, and below, the Hive of each. On the page, click a shape to see its "
+        "Hive."])]
+    for shape in drawing.shapes:
+        pieces = []
+        if shape["kind"] == "python":
+            # A Python step has no Hive: its shape holds where the step is.
+            pieces.append(html_page.Piece(html_page.TEXT,
+                                          [f"Changed in Python: {shape['code']}"]))
+        elif shape["code"]:
+            pieces.append(html_page.Piece(html_page.HIVE, [str(shape["code"])]))
+        else:
+            pieces.append(html_page.Piece(html_page.TEXT,
+                                          [f"`{shape['name']}`: a table it reads."]))
+        if "sources" in shape:
+            pieces.append(html_page.Piece(html_page.ITEMS, [
+                f"reads `{source}`" for source in shape["sources"]]))
+        # A join's name is its clause, such as "JOIN ops.jobs", which says it is a join.
+        heading = (f"`{shape['name']}`" if shape["kind"] == "join"
+                   else f"{_SHAPE_WORDS[str(shape['kind'])]}: `{shape['name']}`")
+        if "write" in shape:
+            heading += f", {shape['write']}"
+        entries.append(html_page.Part(f"shape-entry-{shape['id']}", 3, heading, pieces))
+    return html_page.Part("table-drawing-part", 2, f"Each shape of `{drawing.table}`",
+                          entries)
+
+
+def _shape_places(drawing: TableDrawing) -> dict[str, tuple[int, int]]:
+    """Where each shape sits, by its id, as the top left corner of its box: in the column
+    after the shapes that lead into it, under the shapes already in that column."""
+    column: dict[str, int] = {}
+    places = {}
+    filled: dict[int, int] = {}
+    for shape in drawing.shapes:
+        shape_id = str(shape["id"])
+        at = _shape_column(shape_id, drawing.arrows, column)
+        row = filled.get(at, 0)
+        filled[at] = row + 1
+        places[shape_id] = (_SHAPE_MARGIN + at * (_SHAPE_WIDTH + _SHAPE_COLUMN_GAP),
+                            _SHAPE_MARGIN + row * (_SHAPE_HEIGHT + _SHAPE_ROW_GAP))
+    return places
+
+
+def _shape_column(shape_id: str, arrows: list[dict[str, str]], column: dict[str, int]) -> int:
+    """The column of the shape `shape_id`, kept in `column`: the first for a shape no arrow
+    leads into, else the one after the last of the shapes that lead into it. A drawing has no
+    loop, so this ends."""
+    if shape_id not in column:
+        before = [_shape_column(arrow["from"], arrows, column)
+                  for arrow in arrows if arrow["to"] == shape_id]
+        column[shape_id] = max(before, default=-1) + 1
+    return column[shape_id]
+
+
+def table_drawing_html(drawing: TableDrawing) -> str:
+    """The table's drawing on its lineage page: a picture of its shapes, each a box as the
+    lineage's are, which opens its entry in the side panel; and the drawing itself, held as
+    JSON for a script, such as the builder's, to read."""
+    places = _shape_places(drawing)
+    pieces = []
+    for arrow in drawing.arrows:
+        (start_x, start_y), (end_x, end_y) = places[arrow["from"]], places[arrow["to"]]
+        middle = _SHAPE_HEIGHT // 2
+        pieces.append(f'<path class="e" data-a="shape-{arrow["from"]}" '
+                      f'data-b="shape-{arrow["to"]}" d="M{start_x + _SHAPE_WIDTH},'
+                      f'{start_y + middle} L{end_x},{end_y + middle}"/>')
+    for shape in drawing.shapes:
+        x, y = places[str(shape["id"])]
+        kind = html.escape(str(shape["kind"]))
+        pieces.append(f'<g class="n {kind}" id="shape-{shape["id"]}" tabindex="0" '
+                      f'role="button" data-parts="" data-entry="shape-entry-{shape["id"]}">'
+                      f'<rect x="{x}" y="{y}" width="{_SHAPE_WIDTH}" height="{_SHAPE_HEIGHT}" '
+                      f'rx="4"/><text class="l" x="{x + 8}" y="{y + 21}">'
+                      f"{html.escape(shortened(str(shape['name']), 26))}</text>"
+                      f"<title>{html.escape(str(shape['name']))}</title></g>")
+    width = max(x for x, _ in places.values()) + _SHAPE_WIDTH + _SHAPE_MARGIN
+    height = max(y for _, y in places.values()) + _SHAPE_HEIGHT + _SHAPE_MARGIN
+    return (f'<h2>{html.escape(drawing.table)} drawn as shapes</h2>'
+            f'<div class="wrap" id="shapes"><svg viewBox="0 0 {width} {height}">'
+            f'{"".join(pieces)}</svg></div>'
+            f'<script type="application/json" id="{TABLE_DRAWING_ID}">'
+            f"{html_page.script_json(drawing._asdict())}</script>")
 
 
 # --- Naming and placing the files ------------------------------------------------------------
@@ -1386,7 +1663,7 @@ def _table_folder_path(statements: list[Statement | UncheckedStatement | PythonS
     """Inside a Project, the Table folder's lineage/{time}-{db}__{table}.html for the
     Statements, or None: the folder of the one Saved table they all write, or else of the
     table of the Table folder you're working in, when one of them writes it."""
-    from .project import project_folder, table_stem  # it imports what imports this
+    from ..project import project_folder, table_stem  # it imports what imports this
 
     here = caller_folder(caller)
     project = project_folder(here) or project_folder(Path.cwd())
@@ -1554,22 +1831,35 @@ def write_lineage(ordered: list[tuple[Statement | UncheckedStatement | PythonSte
     at `html_path` and its Markdown twin beside it, ending in .md, each titled `title` and
     ending with `footer`: the two paths, HTML first. `settings` gives the Session settings
     sent before each Statement, in the same order. export_lineage writes with it, and so does
-    project.export_run_lineage, `made_by` naming it."""
+    project.export_run_lineage, `made_by` naming it. A Saved table's lineage() has its page
+    and its Markdown twin show the table drawn as shapes too, as export_table_drawing writes
+    it: its `title` is the table's name."""
     markdown_path = html_path.with_suffix(".md")
     graph = build_graph(ordered)
     parts = report(graph, ordered, settings)
+    drawing = None
+    if _is_a_tables_lineage(made_by):
+        drawing = table_drawing(title, ordered)
+        parts.append(table_drawing_part(drawing))
     about = about_lines(made_by)
     markdown = to_markdown(parts, title, about, footer)
-    page = to_html(graph, parts, title, about, markdown_path.name, footer)
+    page = to_html(graph, parts, title, about, markdown_path.name, footer, drawing)
     html_path.parent.mkdir(parents=True, exist_ok=True)
     markdown_path.write_text(markdown, encoding="utf-8")
     html_path.write_text(page, encoding="utf-8")
     return html_path, markdown_path
 
 
+def _is_a_tables_lineage(made_by: str) -> bool:
+    """Whether the lineage `made_by` names is a Saved table's own, from its file's lineage(),
+    such as "team_minutes.lineage()": the one lineage of a single table's writes. A tables_9
+    SavedTable names itself so, and passes nothing else that says it."""
+    return made_by.endswith(".lineage()")
+
+
 def _version() -> str:
     """The Toolbox version a lineage's footer names."""
-    from . import VERSION
+    from .. import VERSION
 
     return VERSION
 
@@ -1847,29 +2137,7 @@ function boxHeights(boxes) {
   return heights;
 }
 
-// The column each item goes in, counting from 0: one column right of its furthest source.
-// sourcesOf(id) lists an item's sources. When sources go round in a loop, the item met again
-// counts as column 0, so the loop ends.
-function columnNumbers(ids, sourcesOf) {
-  const columnOf = {};
-  const working = new Set();  // the items whose column is still being worked out
-  function columnFor(id) {
-    if (id in columnOf) {
-      return columnOf[id];
-    }
-    if (working.has(id)) {
-      return 0;
-    }
-    working.add(id);
-    const column = 1 + Math.max(-1, ...sourcesOf(id).map(source => columnFor(source)));
-    working.delete(id);
-    columnOf[id] = column;
-    return column;
-  }
-  ids.forEach(id => columnFor(id));
-  return columnOf;
-}
-
+""" + html_page.COLUMN_NUMBERS_SCRIPT + """\
 // Where each box goes in the Graph. Each box sits one column right of its furthest source,
 // and an output that feeds nothing sits in the last column. Then the boxes in each column are
 // reordered, to sit level with the boxes they are linked to, so fewer arrows cross.

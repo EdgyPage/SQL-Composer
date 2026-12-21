@@ -1,0 +1,836 @@
+"""Project: a Project on disk, its tables found by their folders and its Decision lines.
+
+Each table is a file, `tables/<db>/<table>.py`, in its Database's folder, so the folders are the
+list of tables: nothing else, such as a `registry.csv`, keeps one. A Decision line is one of the
+named `UPPER_CASE = ...` lines at the top level of a table's file, such as `KIND = "rebuilt"` or
+`WRITE = None`: the lines a Project action rewrites, and the only ones. A name in UPPER_CASE
+inside one of your functions is yours, not a Decision line. `admin/databases.py` gives the Dev
+and Prod Database settings, read as the Workflows read them. `check()` names what waits on
+you in the Project, a line for each, naming its file.
+
+`start()` makes a Project in the folder you're working in, and `admin/log.csv` is its one log:
+a line for each Project action, written by `log_action(...)`, and a line for each Statement a
+table sends.
+
+Use it as `Project(".").table("mart_dev.job_days")`, from `sqlglot_composer.project_9`. That
+module's name is a working one, which a later step of Toolbox 9 changes.
+"""
+
+from __future__ import annotations
+
+import ast
+import csv
+import datetime
+import importlib
+import re
+import sys
+from collections.abc import Callable, Iterable
+from pathlib import Path
+
+import pandas as pd
+
+from . import (_PRODUCT, TOOLBOX_VERSION, builder_page, checks, project, scheduled_runs,
+               unchecked)
+from .core.refusals import refuse
+from .core.shared import (counted, escaped_literal, in_words, python_literal,
+                          singular_or_plural, split_table_name)
+from .core.tables import Table, Verdict, check_table_reference
+from .notebooks import cell_as_written, write_notebook
+from .project import (DATABASES, DATABASES_TEXT, WAREHOUSE, WAREHOUSE_TEXT, ProjectReport,
+                      one_line_message, table_name_from_file)
+from .project_files import BUILDING_BLOCK, SCHEDULED_RUN
+from .project_templates import ONBOARDING_CELLS, TEMPLATES_9, WORKBENCH_CELLS
+from .schedule import logs
+from . import column_changes, tables_9, upgrades
+from .workflows import read_database_settings
+
+# The folder each Database's tables are in, one folder per Database below it.
+TABLES = "tables"
+REFERENCE_SHEET = Path(TABLES) / "reference_sheet.csv"
+# The folder of a Project's Building blocks, as their modules are named from.
+BLOCKS = "building_blocks"
+# What makes a name a Decision line's: UPPER_CASE, as KIND and WRITE are.
+DECISION_NAME = re.compile(r"[A-Z][A-Z0-9_]*")
+# What keeps a Decision line open: a marked None, an older TODO: or a placeholder, such
+# as KIND = "<rebuilt or history>". decisions.OPEN takes only a <PLACEHOLDER> in capitals,
+# which a table file's proposals, written in words, don't use.
+OPEN_DECISION = "# Decision:"
+_TODO = re.compile(r"TODO:")
+_PLACEHOLDER = re.compile(r"<[^<>\n]+>")
+# The Toolbox's folder, when you pasted a copy of it into the Project.
+_TOOLBOX_FOLDER = "sqlglot_composer"
+# The four folders start() makes, admin/ first.
+FOLDERS = ("admin", TABLES, BLOCKS, "scheduled_runs")
+# The folders start() makes in admin/: what 9 drops goes in removed/, the Project's lineage
+# pages in lineage/, and the Templates you may edit in templates/.
+ADMIN_FOLDERS = ("removed", "lineage", "templates")
+START_FOLDERS = [*FOLDERS, *(f"admin/{name}" for name in ADMIN_FOLDERS)]
+_RESTORE_TEMPLATE = ("From the Project's top folder, run "
+                     "`from sqlglot_composer import project_9` and then `project_9.start()`. "
+                     "It adds only what the Project is missing and writes over nothing.")
+# admin/log.csv, the one log (B11): a line for each Project action and each Statement sent.
+LOG = Path("admin") / "log.csv"
+LOG_COLUMNS = ["when", "kind", "table", "what"]
+# admin/workbench.ipynb, the one daily notebook (B9).
+WORKBENCH = Path("admin") / "workbench.ipynb"
+ONBOARDING = Path("admin") / "onboarding.ipynb"
+BUILDER = Path("admin") / "builder.html"
+# Collating the Run logs reads files alone and needs no warehouse connection.
+RUN_LOGS_ABOUT = """# Check the Run logs
+
+Run both cells in order. They read each Scheduled run's `run_log.csv` and write all
+attempts to `admin/run_log.csv`, sorted by Run day, Scheduled run and start time.
+You need no warehouse connection.
+
+**Every failed attempt prints, even after a successful retry.** Check the last line
+for that Run day and Scheduled run in `admin/run_log.csv`. If its `result` is `ok`,
+the retry worked. If it is `failed`, check that run's Loop output for the error.
+Before retrying, check which writes succeeded. An `append` can add the same rows again."""
+RUN_LOGS_SETUP = """import pathlib
+import sys
+
+sys.path.insert(0, str(pathlib.Path.cwd().parent))
+from sqlglot_composer.project_9 import Project
+
+project = Project("..")"""
+# What a log line's kind is: a Project action, or a Statement a table sent.
+ACTION = "action"
+SENT = "sent"
+
+
+class Project:
+    """A Project on disk, at `root`: the folder that holds `tables/` and `admin/`."""
+
+    def __init__(self, root: str | Path) -> None:
+        self.root = Path(root).resolve()
+
+    def upgrade(self) -> ProjectReport:
+        """Bring this Project from Toolbox 8.10 or later to the new Toolbox version.
+
+        After copying the new sqlglot_composer folder into the Project, restart the
+        kernel and run project.upgrade() once. It keeps originals in admin/removed/.
+        Read each step's admin/upgrade_<version>.md in order. Run project.check()
+        to find any # UPGRADE comments left in your files.
+
+        Scheduled runs keep their paths. The Upgrade sends nothing to the warehouse.
+        If a step fails, the Project's files go back to how they were before the call.
+        """
+        return project.upgrade_in(self.root, TOOLBOX_VERSION)
+
+    @property
+    def tables(self) -> list[Table]:
+        """Every table in the Project: the one each `tables/<db>/<table>.py` holds, by its
+        Database's folder and then its name. Other files beside them, such as a `.hql`, are
+        not tables."""
+        return [self.table(name) for name in table_names_in(self)]
+
+    def table(self, name: str) -> Table:
+        """The table named `name`, such as "mart_dev.job_days": the same object
+        `from tables.mart_dev.job_days import job_days` gives."""
+        relative = table_file_path(name)
+        if not (self.root / relative).is_file():
+            refuse(what=f"The Project has no table {name}: there is no {relative}.",
+                   why="Each table is the file in its Database's folder, named for it.",
+                   fix=f"Check the name, or add the table's file, {relative}.",
+                   error=ValueError)
+        # The table's own file, imported by its name: tools/offline_policy.py's ALLOWED lists
+        # this site (the user's OK, 2026-12-20). The Project's folder goes first on the path,
+        # so `tables` is its own tables/ folder.
+        if str(self.root) not in sys.path:
+            sys.path.insert(0, str(self.root))
+        database, table = split_table_name(name)
+        module = importlib.import_module(f"tables.{database}.{table}")
+        return getattr(module, table)
+
+    def refresh_reference_sheet(self, name: str | list[str] | None = None) -> ProjectReport:
+        """Write tables/reference_sheet.csv from the files in tables/.
+
+        project.refresh_reference_sheet() rebuilds the whole sheet. It leaves out
+        unfinished files, including any rows they had on the previous sheet.
+
+        project.refresh_reference_sheet("ops.jobs") replaces only that table's rows.
+        If its file is unfinished, this call keeps the table's previous rows. Give a
+        list of names to refresh several tables in turn.
+
+        Each row describes one column of a source or Saved table. It gives the type,
+        description and time the row was written. The `in_key` field marks the columns
+        that together identify one row (the Key). The `partition` field marks columns
+        that divide the table into groups of rows (Partitions), such as one per day.
+        Aliases are names you gave the column or a condition on it.
+
+        The Project logs the refresh in admin/log.csv and records changes to the
+        tables' columns and logic in admin/lineage/lineage_state.csv. The report names
+        files left out and tables whose Lineage state could not be recorded.
+        """
+        report = project.run_for_each_name(name, "project.refresh_reference_sheet",
+                                           self._refresh_sheet_rows)
+        call = "project.refresh_reference_sheet()"
+        if name is not None:
+            call = project.project_action_call("refresh_reference_sheet", name)
+        recorded = tables_9.record_the_tables_lineage_state(
+            self.root, call, fix="Refresh the sheet again once it is fixed.")
+        warnings = [line for line in recorded
+                    if line.startswith((project.NOT_RECORDED, "Not recorded,"))]
+        return ProjectReport(report.lines + warnings)
+
+    def _refresh_sheet_rows(self, name: str | None) -> ProjectReport:
+        """Refresh every table or just the one named, keeping the other rows as they are."""
+        if name is None:
+            paths = self._table_files()
+        else:
+            if not project.is_a_table_name(name):
+                refuse(what=f"{name!r} isn't a table's name with its Database.",
+                       why="The Database names the folder and the table names the file.",
+                       fix='Write the name as "ops.job_events".', error=ValueError)
+            relative = table_file_path(name)
+            path = self.root / relative
+            if not path.is_file():
+                refuse(what=f"There is no {relative} to read.",
+                       why="The Reference sheet reads each table from its file in tables/.",
+                       fix="Check the name, or leave it out to rebuild the whole sheet.",
+                       error=FileNotFoundError)
+            paths = [path]
+        report = project.write_reference_sheet(self.root, REFERENCE_SHEET, paths, name,
+                                               table_files=True)
+        log_action(self.root, "refresh_reference_sheet", name or "", " ".join(report))
+        return ProjectReport(report)
+
+    def new_block(self, name: str | list[str]) -> ProjectReport:
+        """Make a Building block, a Python file with code you can reuse across tables.
+
+        project.new_block("runs_per_job") makes building_blocks/runs_per_job.py from
+        admin/templates/building_block.py. Fill in the <...> and TODO lines there, or
+        replace the example with your own code. In a Saved table's file, import the
+        function with `from building_blocks.runs_per_job import runs_per_job`.
+
+        Give a list of names to make several files. A name Python can't import or a file
+        already there stops the list. The files already made stay as they are.
+        """
+        return project.run_for_each_name(name, "project.new_block", self._make_block)
+
+    def _make_block(self, name: str) -> ProjectReport:
+        """Make and log one Building block."""
+        call = project.project_action_call("new_block", name)
+        project.check_block_name(name, call, table_tip="")
+        report = project.write_building_block(self.root, name, call,
+                                              restore_template=_RESTORE_TEMPLATE)
+        log_action(self.root, "new_block", "", f"made {BUILDING_BLOCK.shown(name)}")
+        return report
+
+    def remove_block(self, name: str | list[str]) -> ProjectReport:
+        """Archive a Building block, or a list of them, in admin/removed/.
+
+        project.remove_block("runs_per_job") moves building_blocks/runs_per_job.py to a
+        file whose name starts with the time. The report gives its path. To bring it back,
+        move it back to building_blocks/ and restore its original name.
+
+        If a table, Scheduled run or other Building block still imports it, the action
+        stops and names those files. Any earlier moves in the list stay done.
+        """
+        return project.run_for_each_name(name, "project.remove_block", self._archive_block)
+
+    def _archive_block(self, name: str) -> ProjectReport:
+        """Archive one Building block once nothing imports it, and log the move."""
+        call = project.project_action_call("remove_block", name)
+        project.check_block_name(name, call, table_tip="")
+        shown = BUILDING_BLOCK.shown(name)
+        if not BUILDING_BLOCK.path(self.root, name).is_file():
+            refuse(what=f"{call} found no {shown} to archive.",
+                   why="Removing a Building block moves its file into admin/removed/.",
+                   fix="Check the file name in building_blocks/ and give it without .py.",
+                   error=FileNotFoundError)
+        project.check_no_block_imports(self.root, name, call, table_files=True)
+        moved = BUILDING_BLOCK.archive(self.root, name, unchecked.now())
+        log_action(self.root, "remove_block", "", f"moved {shown} to {moved}")
+        return ProjectReport([f"Moved {shown} to {moved}."])
+
+    def new_scheduled_run(self, name: str | list[str]) -> ProjectReport:
+        """Make a Scheduled run from admin/templates/scheduled_run.py.
+
+        project.new_scheduled_run("daily") makes scheduled_runs/daily/daily.ipynb. Open it,
+        fill in your connection, import the tables you read and choose the days to run.
+        Give a list of names to make several notebooks. Each gets its own new folder.
+        """
+        return project.run_for_each_name(name, "project.new_scheduled_run",
+                                         self._make_run_notebook)
+
+    def _make_run_notebook(self, name: str) -> ProjectReport:
+        """Make one Scheduled run after checking its name and folder."""
+        call = project.project_action_call("new_scheduled_run", name)
+        project.check_scheduled_run_name(name, call)
+        folder = SCHEDULED_RUN.path(self.root, name)
+        shown = SCHEDULED_RUN.shown(name)
+        if folder.exists():
+            refuse(what=f"{call} found {shown} already in this Project.",
+                   why="Each Scheduled run has its own folder and keeps its Run log there.",
+                   fix=f"Open {shown}{name}.ipynb or choose a new name for this run.",
+                   error=FileExistsError)
+        project.write_scheduled_run_notebook(self.root, name, call,
+                                             restore_template=_RESTORE_TEMPLATE)
+        log_action(self.root, "new_scheduled_run", "", f"made {shown}{name}.ipynb")
+        return ProjectReport([f"Made {shown}{name}.ipynb.",
+                              "Fill in your connection, Statements and Run days."])
+
+    def build_run(self, statements: Callable[[], dict[str, object] | list[object]], *,
+                  run_values: dict[str, object] | None = None,
+                  leave_out: list[str] | None = None,
+                  hivevars: dict[str, object] | None = None) -> scheduled_runs.BuiltRun:
+        """Build and print the Statements for one Run day, sending none.
+
+        In the Loop cell, built = project.build_run(statements) calls statements().
+        It adds a write for each Saved table read, starting with the tables those
+        writes read. If another run supplies mart.daily_job_runs, use
+        leave_out=["mart.daily_job_runs"] to read its existing rows. The build skips
+        that write and any writes needed only for it. If a second table needs the
+        same source, the build keeps the source's write.
+
+        Python fills in a Run value as it builds the Statement. Call run_value(period_end)
+        inside statements() or write() so period_end() sees the Run day. To use RUN_DATE
+        in place of what period_end() returns, pass run_values={"period_end": RUN_DATE}.
+        Hive fills in a Hivevar when the Statement runs. For example, pass
+        hivevars={"region": REGION} for `${hivevar:region}` in the Hive.
+
+        Send the Statements with results[day] = built.run(query, execute). Each SELECT's
+        name in the dict statements() gives is its name in results[day].
+        """
+        return project.build_run_in(self, statements, run_values, leave_out, hivevars)
+
+    def collate_run_logs(self) -> None:
+        """Write every attempt to admin/run_log.csv, sorted by Run day, Scheduled run
+        and start time. Print every failed attempt, even after a successful retry.
+        Check the latest run_started for that Run day and Scheduled run in the CSV.
+        """
+        logs.collate_run_logs(self.root)
+        log_action(self.root, "collate_run_logs", "", f"wrote {logs.COLLATED_RUN_LOG}")
+
+    @property
+    def dev(self) -> dict[str, str]:
+        """The Dev Database's settings, as admin/databases.py's DEV gives them, such as
+        {"database": "mart_dev", "location_root": "/data/your_team/dev"}: each value reads
+        "<DEV_DATABASE>" until you fill it in."""
+        return read_database_settings(self.root)["DEV"]
+
+    @property
+    def prod(self) -> dict[str, str]:
+        """The Prod Database's settings, as admin/databases.py's PROD gives them, in the same
+        form as `dev`'s."""
+        return read_database_settings(self.root)["PROD"]
+
+    def change_column(self, column: str, column_type: str | None = None, *,
+                      from_table: str, to: str | list[str], remove: bool = False,
+                      leave_out: list[str] | None = None) -> column_changes.ColumnChange:
+        """Preview a column change from the first table through the final tables.
+
+        The change includes from_table, each final table in to= and the tables on
+        the paths between them. Give to= a list for several final tables. You can
+        skip a middle table with leave_out=["mart.other"] only if a path to each
+        final table remains. Give the new column's type or use remove=True to take
+        a column out.
+
+        Suppose the warehouse added status to ops.job_runs. Leave its local file
+        alone. The Project will update that Table reference for you. It changes
+        the Saved tables in the warehouse and leaves the source there as it is.
+
+        The first cell shows the proposed file edits and each ALTER, the command
+        that changes a table's columns in the warehouse. It changes nothing.
+
+            change = project.change_column("status", "string", from_table="ops.job_runs",
+                                           to="mart.all_runs")
+
+        In the second cell, apply the edits and rewrite rows for the dates you choose.
+
+            change.run(query, execute, days=days_between("2026-09-23", "2026-09-24"))
+
+        If the second cell adds a Decision line, it pauses before sending any ALTER.
+        Open the file it names. Edit the SELECT in both preview() and write(). For
+        example, to count runs separately for each status, add the input's status to
+        SELECT and GROUP_BY in both functions. Set the Decision to True to confirm
+        both give the rows you want. Save the file and repeat the two cells shown
+        by project.check(), even in a new session.
+        """
+        return column_changes.preview_change(self.root, column, column_type, from_table, to,
+                                             remove, leave_out)
+
+    def check(self, query: Callable[[str], pd.DataFrame] | None = None) -> Verdict:
+        """List what needs your attention in this Project and where to find it.
+
+        An unfinished column change comes first, then any `# UPGRADE` comments left
+        in your files. The check skips the copies in `admin/removed/`. It also lists
+        open Decision lines, a `.hql` older than its table's `.py`, a table file that
+        doesn't import, with its error, and a pasted Toolbox folder that differs from
+        its download.
+
+        >>> project.check()
+        Nothing to do: 2 tables checked.
+
+        Given your `query`, it also sends DESCRIBE for each source table, each Table that isn't
+        a SavedTable, and compares its columns with the warehouse's, as check_table_reference
+        does. It changes no file, and refuses nothing: a file that doesn't import is one of the
+        lines, and the other tables are still checked.
+
+        For a new source column, the suggested change is optional. To carry it to
+        Saved tables, leave the local file alone and use the two cells. The Project
+        adds the column to the Table reference for you.
+        """
+        decision_lines: list[str] = []
+        hql_lines: list[str] = []
+        import_lines: list[str] = []
+        tables: list[Table] = []
+        for path in self._table_files():
+            relative = path.relative_to(self.root).as_posix()
+            decision_lines += open_decision_lines(path, relative)
+            hql_lines += _older_hql_lines(path, relative,
+                                          path.with_suffix(".hql").relative_to(self.root))
+            try:
+                tables.append(self.table(table_name_from_file(path)))
+            # Whatever stops a table's file, the other tables are still checked.
+            except Exception as error:  # noqa: BLE001
+                import_lines.append(f"{relative} doesn't import, so nothing in it was checked: "
+                                    f"{type(error).__name__}: {one_line_message(error)}. Fix "
+                                    "the file, then check again.")
+        # What is left half done comes first.
+        lines = (column_changes.pending_lines(self.root)
+                 + upgrades.marks_in(self.root, upgrades.MARK_LINE)
+                 + decision_lines + hql_lines + import_lines
+                 + _pasted_toolbox_lines(self.root / _TOOLBOX_FOLDER))
+        ok = not lines
+        if query is not None:
+            for table in tables:
+                if isinstance(table, tables_9.SavedTable):
+                    continue
+                verdict = self._source_check(table, query)
+                ok = ok and verdict.ok
+                lines += verdict.lines
+        if ok:
+            lines.append(f"Nothing to do: {counted(len(tables), 'table')} checked.")
+        return Verdict(ok, lines)
+
+    def _source_check(self, table: Table, query: Callable[[str], pd.DataFrame]) -> Verdict:
+        """Keep the DESCRIBE answer for the suggested change, without sending it twice."""
+        answers = []
+
+        def describe(hive: str) -> pd.DataFrame:
+            answer = query(hive)
+            answers.append(answer)
+            return answer
+
+        verdict = check_table_reference(table, query=describe)
+        if answers and isinstance(answers[0], pd.DataFrame):
+            verdict.lines += column_changes.source_suggestions(self.root, table, answers[0])
+        return verdict
+
+    def _table_files(self) -> list[Path]:
+        """Each table's file, `tables/<db>/<table>.py`, by its Database's folder and then its
+        name."""
+        return [path for path in sorted((self.root / TABLES).glob("*/*.py"))
+                if path.name != "__init__.py"]
+
+    def write_decision(self, table: str, name: str, value: object) -> None:
+        """Rewrite the Decision line `name` in `table`'s file to give `value`, such as
+        write_decision("mart_dev.job_days", "KIND", "history"): `table` is the table's name,
+        as text, not the object `table()` gives. Only the value is rewritten:
+        every other byte of the file is kept, your spacing, comments and own lines with it.
+
+        Give a fixed value such as "history" or True. For a Run value, edit the table's
+        .py directly. For example, define period_end() above the Script tag's Decision
+        line and write PERIOD_END = run_value(period_end) on that line. Quoting the call
+        here would save it as text."""
+        relative = table_file_path(table)
+        if not DECISION_NAME.fullmatch(name):
+            refuse(what=f"{name} is not a Decision line's name.",
+                   why="A Decision line is named in UPPER_CASE, such as KIND or WRITE: the "
+                   "Project rewrites only those lines.",
+                   fix=f"Write the name in UPPER_CASE, such as {name.upper()}, if that is the "
+                   f"line you meant; a line of your own in {relative} you change yourself.",
+                   error=ValueError)
+        path = self.root / relative
+        data = path.read_bytes()
+        value_node = decision_value(ast.parse(data), name)
+        if value_node is None:
+            refuse(what=f"{relative} has no Decision line {name}.",
+                   why=f"A Project action rewrites a Decision line, such as {name} = ..., "
+                   "and adds none.",
+                   fix=f"Add the line {name} = None at the top level of {relative}, below "
+                   "the table, then run it again.",
+                   error=ValueError)
+        # ast gives each line's offsets in bytes, as the file holds them.
+        lines = data.splitlines(keepends=True)
+        start = sum(len(line) for line in lines[:value_node.lineno - 1]) + value_node.col_offset
+        end_line = value_node.end_lineno or value_node.lineno
+        end = sum(len(line) for line in lines[:end_line - 1]) + (value_node.end_col_offset or 0)
+        path.write_bytes(data[:start] + python_literal(value).encode("utf-8") + data[end:])
+
+
+def start() -> ProjectReport:
+    """Make a Project in the folder you're working in, from a notebook there.
+
+    >>> from sqlglot_composer import project_9
+    >>> project_9.start()
+    Started a Project in the folder you're working in: admin/, tables/, building_blocks/,
+    scheduled_runs/ and warehouse.py.
+    Open admin/onboarding.ipynb to add a source table. In the add_table cell,
+    fill in connect(...) and the table name, then run that cell.
+    Open admin/builder.html in your browser without a warehouse connection.
+    To preview rows, fill in connect(...) in admin/workbench.ipynb.
+
+    In admin/onboarding.ipynb, choose one cell to add a table, convert Hive or a
+    Formula workbook, or compare a converted table. Before converting, fill in DEV
+    in admin/databases.py. You can leave PROD unchanged.
+
+    In admin/, open workbench.ipynb to see a table's Hive, rows and lineage. Each
+    notebook needs its own connection to read the warehouse. Open run_logs.ipynb to see
+    how each Scheduled run went. Open builder.html to draw the steps of a Formula workbook
+    or see a table's drawing beside its code.
+
+    admin/ also gets project_version.txt, removed/, lineage/ and templates/ with the
+    Templates you can edit for a Saved table, a Building block and a Scheduled run.
+    The Project records this first action in log.csv.
+
+    Run again in a Project's own folder, it adds only what the Project lacks and writes over
+    nothing. It refuses a folder that isn't a Project but holds any of these already, and a
+    folder inside a Project.
+    """
+    here = Path.cwd()
+    enclosing_project = enclosing_project_folder(here)
+    if enclosing_project == here:
+        added = add_what_start_makes(here)
+        if added:
+            log_action(here, "start", "", f"added {in_words(added)}")
+            return ProjectReport([f"This folder is a Project already. Added what it lacked: "
+                                  f"{in_words(added)}."])
+        return ProjectReport(["This folder is a Project already, and lacks nothing start() "
+                              "makes."])
+    if enclosing_project is not None:
+        refuse(what=f"project_9.start() was run inside a Project: the folder "
+               f"{str(enclosing_project)!r} is one.",
+               why="A Project is made once, and one inside another would split its tables "
+               "and its log in two.",
+               fix="Use the Project there is. To start another, run start() from a notebook "
+               "in a folder of its own.",
+               error=FileExistsError)
+    names_already_in_folder = [f"{name}/" for name in FOLDERS if (here / name).exists()]
+    if (here / WAREHOUSE).exists():
+        names_already_in_folder.append(WAREHOUSE)
+    if names_already_in_folder:
+        found = in_words(names_already_in_folder)
+        verb = singular_or_plural(len(names_already_in_folder), "is", "are")
+        refuse(what=f"project_9.start(): {found} {verb} already in the folder you're "
+               "working in, so nothing was made.",
+               why="start() makes each of them new, and never writes over a file or folder of "
+               "yours.",
+               fix="Run it from a folder holding only sqlglot_composer and this notebook, or "
+               "move those out first.",
+               error=FileExistsError)
+    added = add_what_start_makes(here)
+    log_action(here, "start", "", f"made {in_words(added)}")
+    return ProjectReport([
+        "Started a Project in the folder you're working in: admin/, tables/, building_blocks/,",
+        f"scheduled_runs/ and {WAREHOUSE}.",
+        "Open admin/onboarding.ipynb to add a source table. In the add_table cell,",
+        "fill in connect(...) and the table name, then run that cell.",
+        "Open admin/builder.html in your browser without a warehouse connection.",
+        "To preview rows, fill in connect(...) in admin/workbench.ipynb.",
+    ])
+
+
+def enclosing_project_folder(folder: Path) -> Path | None:
+    """The Project `folder` is in, or is: the nearest folder up holding admin/log.csv."""
+    for place in [folder, *folder.parents]:
+        if (place / LOG).is_file():
+            return place
+    return None
+
+
+def _start_texts() -> dict[str, str]:
+    return {DATABASES.as_posix(): DATABASES_TEXT, WAREHOUSE: WAREHOUSE_TEXT,
+            upgrades.PROJECT_VERSION.as_posix():
+            upgrades.PROJECT_VERSION_TEXT.format(version=TOOLBOX_VERSION),
+            **{f"admin/templates/{name}.py": text for name, text in TEMPLATES_9.items()}}
+
+
+def _start_notebooks() -> dict[Path, list[tuple[str, str]]]:
+    _, code = project.ADMIN_NOTEBOOKS["run_logs"]
+    run_logs = [("markdown", RUN_LOGS_ABOUT), ("code", RUN_LOGS_SETUP)]
+    run_logs += [("code", cell) for cell in code]
+    return {WORKBENCH: WORKBENCH_CELLS, ONBOARDING: ONBOARDING_CELLS,
+            Path("admin/run_logs.ipynb"): run_logs}
+
+
+def start_files() -> list[Path]:
+    """Every file start() offers to add, so an Upgrade can check their paths first."""
+    return [*(Path(name) for name in _start_texts()), BUILDER, *_start_notebooks(), LOG]
+
+
+def add_what_start_makes(root: Path, log_rows: Iterable[list[str]] = ()) -> list[str]:
+    """Make each folder and file start() makes that the Project at `root` lacks, writing over
+    nothing. Give back the paths made. Write the Admin log last, with any earlier entries
+    an Upgrade brings from an older Project, so a folder that has it is a Project."""
+    added = []
+    for name in START_FOLDERS:
+        if not (root / name).exists():
+            (root / name).mkdir()
+            added.append(f"{name}/")
+    for relative, text in _start_texts().items():
+        if not (root / relative).exists():
+            (root / relative).write_text(text, encoding="utf-8")
+            added.append(relative)
+    if not (root / BUILDER).exists():
+        (root / BUILDER).write_text(builder_page.builder_page(), encoding="utf-8")
+        added.append(BUILDER.as_posix())
+    for path, cells in _start_notebooks().items():
+        if not (root / path).exists():
+            write_notebook(root / path, [cell_as_written(kind, text) for kind, text in cells])
+            added.append(path.as_posix())
+    if not (root / LOG).exists():
+        with open(root / LOG, "w", encoding="utf-8", newline="") as log:
+            writer = csv.writer(log)
+            writer.writerow(LOG_COLUMNS)
+            writer.writerows(log_rows)
+        added.append(LOG.as_posix())
+    return added
+
+
+def log_action(root: str | Path, action: str, table: str, detail: str) -> None:
+    """Add a line to the Project's admin/log.csv for a Project action: when, the kind
+    "action", the table it was on ("" for the whole Project), and what it did, as
+    "<action>: <detail>". log_action(".", "change", "mart_dev.job_totals", "added the column
+    minutes") writes "change: added the column minutes" in the line's what."""
+    _log_line(Path(root), ACTION, table, f"{action}: {detail}")
+
+
+def logged_sends(table_file: Path, table: str, send: Callable[[str], object]
+                 ) -> Callable[[str], object]:
+    """Give back your query or execute, `send`, adding a "sent" line to admin/log.csv for each
+    Statement it sends for `table`, whose file is `table_file`, then giving back what `send`
+    gives. A table outside a started Project, with no admin/log.csv in any folder above its
+    file, logs nothing."""
+    root = enclosing_project_folder(table_file.resolve().parent)
+    if root is None:
+        return send
+
+    return LoggedSend(root, table, send)
+
+
+class LoggedSend:
+    """A query or execute in a started Project. Log each send before it reaches Hive."""
+
+    def __init__(self, root: Path, table: str, send: Callable[[str], object]) -> None:
+        self.root = root
+        self.table = table
+        self.send = send
+
+    def __call__(self, hive: str) -> object:
+        if not (self.root / LOG).is_file():
+            refuse(
+                what="The Project's admin/log.csv is missing or unreadable.",
+                why="Each send to the warehouse must have a line in admin/log.csv.",
+                fix="Restore admin/log.csv and give the account running this code permission "
+                "to append to it. Then retry the call.",
+                error=FileNotFoundError,
+            )
+        _log_line(self.root, SENT, self.table, hive)
+        return self.send(hive)
+
+
+def _log_line(root: Path, kind: str, table: str, what: str) -> None:
+    """Append one line to the log of the Project at `root`, stamped with the time now."""
+    when = datetime.datetime.now().isoformat(timespec="seconds")
+    with open(root / LOG, "a", encoding="utf-8", newline="") as log:
+        csv.writer(log).writerow([when, kind, table, what])
+
+
+def table_names_in(project: Project) -> list[str]:
+    """The tables a run can look up without importing unrelated table files."""
+    return [table_name_from_file(path) for path in project._table_files()]
+
+
+def table_file_path(name: str) -> str:
+    """The file a table named `name` is in, relative to the Project's root: "mart_dev.job_days"
+    gives "tables/mart_dev/job_days.py"."""
+    database, table_name = split_table_name(name)
+    if not database:
+        refuse(what=f"{name} names no Database.",
+               why="Each table is in its Database's folder, so its name says which, as "
+               "mart_dev.job_days does.",
+               fix=f"Write the name as <database>.{name}.", error=ValueError)
+    return f"{TABLES}/{database}/{table_name}.py"
+
+
+def script_tag_decision(name: str, number: int, taken: set[str]) -> str:
+    """The Script tag's own name in capitals, or a free Decision name for it."""
+    decision = name.upper()
+    if (not DECISION_NAME.fullmatch(decision)
+            or re.fullmatch(r"COLUMN_\d+_(NAME|TYPE)", decision) or decision in taken):
+        decision = f"SCRIPT_TAG_{number}"
+        while decision in taken:
+            decision += "_"
+    return decision
+
+
+def decision_tag(name: str) -> str:
+    """The Script tag as the Decision line spells it, including any escaped letters."""
+    return f"<PARM={escaped_literal(name)}/>"
+
+
+def script_tag_answer_lines(entries: list[tuple[str, str]]) -> list[str]:
+    """Keep each Decision under the original Script tag name the logic looks up."""
+    lines = ["TAGS = script_tag_answers({"]
+    for name, decision in entries:
+        lines.append(f"    {escaped_literal(name)}: {decision},")
+    return [*lines, "})"]
+
+
+def _decision_lines(tree: ast.Module) -> list[tuple[str, ast.stmt, ast.expr]]:
+    """Each Decision line of the module: its name, its statement and its value, for each
+    `NAME = ...` or `NAME: type = ...` at its top level, NAME in UPPER_CASE."""
+    found = []
+    for node in tree.body:
+        target = None
+        if isinstance(node, ast.Assign) and len(node.targets) == 1:
+            target = node.targets[0]
+        if isinstance(node, ast.AnnAssign) and node.value is not None:
+            target = node.target
+        if isinstance(target, ast.Name) and DECISION_NAME.fullmatch(target.id):
+            found.append((target.id, node, node.value))
+    return found
+
+
+def decision_value(tree: ast.Module, name: str) -> ast.expr | None:
+    """The value of the module's own `name = ...` line, or `name: type = ...`, or None when it
+    has none."""
+    for found, _, value in _decision_lines(tree):
+        if found == name:
+            return value
+    return None
+
+
+def _template_tree(text: str) -> ast.Module | None:
+    """Read an unfinished Template, standing a name in for each bare <NAME> Python stops at.
+    Keep the same columns so each name still points to what the user wrote. Python skips over
+    quoted text and comparisons on its own."""
+    lines = text.splitlines(keepends=True)
+    while True:
+        try:
+            return ast.parse("".join(lines))
+        except SyntaxError as error:
+            if not error.lineno or not error.offset:
+                return None
+            line = lines[error.lineno - 1]
+            start = error.offset - 1
+            marker = re.match(r"<([A-Z][A-Z_0-9]*)>", line[start:])
+            if marker is None:
+                return None
+            end = start + marker.end()
+            lines[error.lineno - 1] = line[:start] + f"_{marker[1]}_" + line[end:]
+
+
+def template_names(text: str) -> set[str]:
+    """The Decision lines, functions and imports that need their names in this Template."""
+    tree = _template_tree(text)
+    if tree is None:
+        return set()
+    names = {name for name, _, _ in _decision_lines(tree)}
+    for node in tree.body:
+        if isinstance(node, ast.FunctionDef):
+            names.add(node.name)
+        if isinstance(node, (ast.Import, ast.ImportFrom)):
+            for imported in node.names:
+                if imported.asname:
+                    names.add(imported.asname)
+                elif not (ast.get_source_segment(text, imported) or "").startswith("<"):
+                    names.add(imported.name.split(".")[0])
+    return names
+
+
+def _has_placeholder(value: ast.expr, text: str) -> bool:
+    """A quoted placeholder or a bare <NAME> in a Decision line's value."""
+    for part in ast.walk(value):
+        if isinstance(part, ast.Constant) and isinstance(part.value, str):
+            written = part.value
+        elif isinstance(part, ast.Name) and part.id.startswith("_"):
+            written = ast.get_source_segment(text, part) or ""
+        else:
+            continue
+        if _PLACEHOLDER.fullmatch(written):
+            return True
+    return False
+
+
+def open_decision_lines(path: Path, relative: str) -> list[str]:
+    """A line naming each Decision line of the table file at `path` still open: one holding a
+    None marked with # Decision:, an older TODO: or a placeholder, such as
+    "<rebuilt or history>". A new Saved table still has names like <SOURCE_TABLE> to
+    fill in. Read those as names just for this check, keeping quoted values as written."""
+    text = path.read_text(encoding="utf-8")
+    answer = "Edit that line. Use project.write_decision(...) only for fixed values."
+    try:
+        tree = ast.parse(text)
+    except SyntaxError:
+        # Keep the line numbers and the text the user sees, including the placeholders.
+        answer = "Answer it in that line."
+        tree = _template_tree(text)
+        if tree is None:
+            return []  # The import's line names the error.
+    source_lines = text.splitlines()
+    found = []
+    for name, node, value in _decision_lines(tree):
+        written = source_lines[node.lineno - 1:node.end_lineno or node.lineno]
+        unanswered = (isinstance(value, ast.Constant) and value.value is None
+                      and any(OPEN_DECISION in line for line in written))
+        if (unanswered or _has_placeholder(value, text)
+                or any(_TODO.search(line) for line in written)):
+            found.append(f"{relative}: its Decision line {name} waits on you "
+                         f"({written[0].strip()}). {answer}")
+    return found
+
+
+def _older_hql_lines(path: Path, relative: str, hql_relative: Path) -> list[str]:
+    """A line naming the `.hql` beside the table file at `path` when it is older than the
+    file, so it isn't the table's Hive as the file has it now; none when it is newer, or
+    there is none yet. `relative` and `hql_relative` are the two files' paths in the
+    Project."""
+    hql = path.with_suffix(".hql")
+    if not hql.is_file() or hql.stat().st_mtime >= path.stat().st_mtime:
+        return []
+    return [f"{hql_relative.as_posix()} is older than {relative}, so it "
+            f"may not be the table's Hive now: run {path.stem}.export() to write it again."]
+
+
+def _pasted_toolbox_lines(folder: Path) -> list[str]:
+    """A line naming each file of the Toolbox folder pasted into the Project at `folder` that
+    isn't as its download has it: one its version.txt doesn't list, one it lists that is
+    missing, and one whose hash differs. None when there is no such folder, or its
+    version.txt lists no files, as dev's doesn't."""
+    if not (folder / checks.VERSION_FILE).is_file():
+        return []
+    fix = ("Delete the sqlglot_composer folder in your Project, then copy the whole folder in "
+           "again from the download.")
+    try:
+        hashes = checks.read_version_file(str(folder), _PRODUCT, _TOOLBOX_FOLDER).hashes
+    except ImportError:
+        return [f"{_TOOLBOX_FOLDER}/{checks.VERSION_FILE} doesn't say which Toolbox it is. "
+                f"{fix}"]
+    if hashes is None:
+        return []
+    present = checks.file_paths_in(str(folder))
+    found = [f"{_TOOLBOX_FOLDER}/{name} isn't one of the download's files. {fix}"
+             for name in present if name not in hashes and name != checks.VERSION_FILE]
+    for name, listed in hashes.items():
+        if name not in present:
+            found.append(f"{_TOOLBOX_FOLDER}/{name} is missing. {fix}")
+        elif checks.git_hash((folder / name).read_bytes()) != listed:
+            found.append(f"{_TOOLBOX_FOLDER}/{name} isn't as the download has it. {fix}")
+    return found
+
+
+def modules_imported(text: str) -> list[str]:
+    """Each module a cell imports from, or imports, by its dotted name: from a.b import c gives
+    a.b, and a.b.c too, since c may be a module; whether it is, its caller looks."""
+    found = []
+    for node in ast.walk(ast.parse(text)):
+        if isinstance(node, ast.ImportFrom) and node.module:
+            found.append(node.module)
+            found += [f"{node.module}.{alias.name}" for alias in node.names]
+        elif isinstance(node, ast.Import):
+            found += [alias.name for alias in node.names]
+    return found

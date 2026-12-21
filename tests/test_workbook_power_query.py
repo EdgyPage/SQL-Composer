@@ -41,7 +41,7 @@ from sqlglot_composer.workbook_formulas import LEFT_ALONE, MARK, REFUSED
 from sqlglot_composer.workbook_hive import STEP
 from sqlglot_composer.workbook_m_reader import MCall, MField, MLet, MName, MValue, read_m
 from sqlglot_composer.workbook_reader import LoopError, Workbook, read_workbook
-from sqlglot_composer.writing import sql_text
+from sqlglot_composer.core.writing import sql_text
 
 # Each Excel task whose workbook holds a Power Query, a whole-column total or a Total Row:
 # every task ticket 04's formula tasks leave, but the pivot tasks (ticket 10), which ticket 14

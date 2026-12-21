@@ -51,9 +51,9 @@ from sqlglot_composer import (
     to_hive,
     week_start,
 )
-from sqlglot_composer.clauses import Clause, Named
+from sqlglot_composer.core.clauses import Clause, Named
 from example_database import job_owners, job_runs, jobs, run_alerts
-from sqlglot_composer.stacking import Subtotals
+from sqlglot_composer.core.stacking import Subtotals
 
 DAY = "2026-09-24"
 BASE = "/data/your_team/mart.db"

@@ -331,7 +331,7 @@ with a Guard, a check that refuses a Statement that would give a wrong result:
 >>> count_rows(where=equals(job_owners.owner, None))
 Traceback (most recent call last):
 ...
-sqlglot_composer.refusals.GuardRefused:
+sqlglot_composer.core.refusals.GuardRefused:
   What happened:  equals(job_owners.owner, None) compares with None.
 ...
 
@@ -373,7 +373,7 @@ the cluster, naming its partition columns:
 ...           FROM(region_costs))
 Traceback (most recent call last):
 ...
-sqlglot_composer.refusals.LoadRefused:
+sqlglot_composer.core.refusals.LoadRefused:
   What happened:  FROM(region_costs) reads ops.region_costs, but filters none of its partition
                   columns: region, dt.
 ...

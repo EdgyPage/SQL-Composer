@@ -34,7 +34,7 @@ from sqlglot_composer import (
     sum_of,
     to_hive,
 )
-from sqlglot_composer.clauses import Clause
+from sqlglot_composer.core.clauses import Clause
 
 job_runs = example_database.job_runs
 

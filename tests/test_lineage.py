@@ -521,7 +521,7 @@ def test_a_column_nothing_uses_is_left_out(tmp_path: Path) -> None:
 
 def test_box_lines_decides_what_every_view_shows(
         tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
-    from sqlglot_composer import lineage
+    from sqlglot_composer.lineage import graph as lineage
 
     shown = lineage.box_lines
 

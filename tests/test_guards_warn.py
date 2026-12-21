@@ -47,7 +47,7 @@ from sqlglot_composer import (
     to_hive,
 )
 from example_database import job_runs, jobs
-from sqlglot_composer.refusals import GuardWarning
+from sqlglot_composer.core.refusals import GuardWarning
 
 # This module's names stand for the notebook's: the parameters cell's START_FROM.
 START_FROM = ""

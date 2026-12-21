@@ -1,8 +1,9 @@
 """The Toolbox's folder, `sqlglot_composer/`, defined once for every tool and test on `dev`.
 
 From 6.0 the Toolbox is this one folder (ADR 0008 and ADR 0009). It holds every function a user
-calls, the import self-check, `writing.py`, which writes a Statement as Hive with sqlglot,
-`engine.py`, which checks sqlglot, and `version.txt`, the one place its version is written.
+calls, the import self-check, `version.txt`, the one place its version is written, and since
+Toolbox 9 one subfolder, `CORE`, the engine, which holds `writing.py`, which writes a Statement
+as Hive with sqlglot, and `engine.py`, which checks sqlglot.
 
 The Example database is not in it: since Toolbox 8.7 (ticket 12) it is dev's alone, the package
 `EXAMPLE_DATABASE` beside the folder, which no Toolbox file imports.
@@ -44,25 +45,46 @@ LIBRARY_FILES = ("writing.py", "engine.py", "converting.py", "workbook_hive.py",
                  "workbook_formulas.py", "workbook_power_query.py", "workbook_totals.py",
                  "workbook_pivot_hive.py", "lean_hive.py", "pivot_filters.py",
                  "hive_executor.py", "workbook_check.py")
-PYTHON_FILES = ("__init__.py", "admin.py", "calculations.py", "checks.py", "clauses.py",
-                "decisions.py",
-                "comparisons.py", "conditions.py", "converting.py", "describe.py",
-                "effective_logic.py", "engine.py", "hive_executor.py", "hive_types.py",
-                "html_page.py", "joins.py",
-                "keys.py", "kinds.py", "lean_hive.py", "lineage.py", "lineage_difference.py",
-                "lineage_state.py", "notebooks.py", "pivot_filters.py", "project.py",
-                "project_files.py", "project_lineage.py", "project_templates.py", "public.py",
-                "python_steps.py",
-                "refusals.py", "run_values.py", "running.py", "scheduled_runs.py",
-                "script_tags.py", "seeding.py", "shared.py",
-                "stacking.py", "tables.py",
-                "trees.py",
-                "unchecked.py", "upgrades.py", "upkeep.py", "windows.py",
-                "workbook_check.py", "workbook_conversion.py", "workbook_formula_reader.py",
-                "workbook_formulas.py",
-                "workbook_hive.py",
-                "workbook_m_reader.py", "workbook_pivot_hive.py", "workbook_power_query.py",
-                "workbook_totals.py", "workbook_reader.py", "workflows.py", "writing.py")
+# The engine (Toolbox 9, toolbox-9-build ticket 02; planning 08 Q1): the files that turn the
+# user's logic into Hive, and every file of the folder they import at their top, in the
+# subfolder CORE. The shell, every other file, stays at the folder's top.
+CORE = "core"
+CORE_FILES = ("__init__.py", "calculations.py", "clauses.py", "conditions.py", "describe.py",
+              "engine.py", "hive_types.py", "joins.py", "keys.py", "kinds.py", "lean_hive.py",
+              "refusals.py", "run_values.py", "script_tags.py", "shared.py", "stacking.py",
+              "tables.py", "trees.py", "windows.py", "writing.py")
+# Lineage (toolbox-9-build ticket 18): the Lineage state, the Lineage difference, the Project
+# lineage page and the lineage of a Statement, graph.py, in the subfolder LINEAGE.
+LINEAGE = "lineage"
+LINEAGE_FILES = ("__init__.py", "effective_logic.py", "graph.py", "lineage_difference.py",
+                 "lineage_state.py", "project_lineage.py")
+# One-time Project actions (toolbox-9-build ticket 10), imported from onboarding alone.
+ONBOARDING = "onboarding"
+ONBOARDING_FILES = ("__init__.py", "adding.py", "comparison.py", "conversion.py", "files.py",
+                    "workbook.py")
+# A Scheduled run's Run days, Run log and notebook Template.
+SCHEDULE = "schedule"
+SCHEDULE_FILES = ("__init__.py", "backfill.py", "logs.py", "template.py")
+# Each subfolder of the folder, with its files.
+SUBFOLDERS = {CORE: CORE_FILES, LINEAGE: LINEAGE_FILES, ONBOARDING: ONBOARDING_FILES,
+              SCHEDULE: SCHEDULE_FILES}
+# The .py files at the folder's top. tables_9.py and project_9.py, a table's file and a Project
+# in 9 (toolbox-9-build 04, 06; ADR 0018), and the builder (20 and 21; ADR 0019),
+# import what every shell file may; 28 renames the working names.
+PYTHON_FILES = ("__init__.py", "admin.py", "builder_open.py", "builder_page.py",
+                "checks.py", "column_changes.py", "comparisons.py",
+                "converting.py",
+                "decisions.py", "hive_executor.py", "html_page.py", "notebooks.py",
+                "pivot_filters.py", "project.py", "project_files.py",
+                "project_templates.py", "project_9.py", "public.py", "python_steps.py",
+                "running.py", "scheduled_runs.py", "seeding.py", "tables_9.py", "unchecked.py",
+                "upgrade_admin.py", "upgrade_runs.py", "upgrade_tables.py", "upgrades.py",
+                "upkeep.py",
+                "workbook_check.py", "workbook_conversion.py",
+                "workbook_formula_reader.py",
+                "workbook_formulas.py", "workbook_hive.py", "workbook_m_reader.py",
+                "workbook_pivot_hive.py", "workbook_power_query.py", "workbook_totals.py",
+                "workbook_reader.py", "workflows.py")
 # The workbook reader (Toolbox 8.9, ticket 01; ADR 0016), the one reader of an Excel workbook,
 # and the one file outside the folder that loads it. That file writes a workbook as text for a
 # Copilot chat with nothing but Python, so it loads the reader alone, by the folder's path,
@@ -73,7 +95,14 @@ WORKBOOK_READER_LOADED_BY = "copilot/workbook_text.py"
 # The one file that says which Toolbox version the folder is (ADR 0013). On dev it holds the
 # version alone; the export adds when it was exported, from which commit, and each file's hash.
 VERSION_FILE = "version.txt"
-FILES = PYTHON_FILES + (VERSION_FILE,)
+# Every name one listing of the folder's top shows: its own files and, though not files, its
+# subfolders. PATHS, below, names the files inside them as well.
+FILES = PYTHON_FILES + (VERSION_FILE, *SUBFOLDERS)
+# Every file the folder holds, by its path in the folder, such as "core/writing.py": the list
+# the export checks the folder against: version.txt and each file it hashes.
+PATHS = PYTHON_FILES + (VERSION_FILE,)
+for _folder, _names in SUBFOLDERS.items():
+    PATHS += tuple(f"{_folder}/{name}" for name in _names)
 
 # Main's docs/ and where dev writes it: the pages a user reads in place of code (Toolbox 8.7,
 # ticket 13). Dev's own docs/ holds its other files, which never ship.
@@ -107,16 +136,22 @@ def may_import(file_name: str) -> frozenset[str]:
 
 
 def imports_outside(folder: Path) -> list[str]:
-    """Each import in the Toolbox's folder that `may_import` refuses, as
-    "<file> imports <name>", and each import of its own folder in the workbook reader, which is
-    loaded alone, as "workbook_reader.py imports .<name>"."""
+    """Each import in the Toolbox's folder and every subfolder of it that `may_import`
+    refuses, as "<file> imports <name>", such as "core/clauses.py imports sqlglot", and each
+    import of its own folder in the workbook reader, which is loaded alone, as
+    "workbook_reader.py imports .<name>". Nothing outside onboarding/ imports it."""
     found = []
-    for path in sorted(folder.glob("*.py")):
+    for path in sorted(folder.rglob("*.py")):
+        if "__pycache__" in path.parts:
+            continue
+        named = path.relative_to(folder).as_posix()
         allowed = sys.stdlib_module_names | may_import(path.name) | {"__future__"}
-        found += [f"{path.name} imports {name}" for name in _imported(path)
+        found += [f"{named} imports {name}" for name in _imported(path)
                   if name.split(".")[0] not in allowed]
-        if path.name == WORKBOOK_READER:
-            found += [f"{path.name} imports {name}" for name in _imported_relatively(path)]
+        if path.relative_to(folder).parts[0] != ONBOARDING:
+            for name in _imported_relatively(path):
+                if named == WORKBOOK_READER or name.lstrip(".").split(".")[0] == ONBOARDING:
+                    found.append(f"{named} imports {name}")
     return found
 
 
@@ -137,5 +172,9 @@ def _imported_relatively(path: Path) -> list[str]:
     names = []
     for node in ast.walk(ast.parse(path.read_text(encoding="utf-8"))):
         if isinstance(node, ast.ImportFrom) and node.level > 0:
-            names.append("." * node.level + (node.module or ""))
+            prefix = "." * node.level
+            if node.module:
+                names.append(prefix + node.module)
+            else:
+                names += [prefix + alias.name for alias in node.names]
     return names

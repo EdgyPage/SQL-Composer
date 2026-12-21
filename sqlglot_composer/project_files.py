@@ -22,9 +22,10 @@ import contextlib
 import csv
 import datetime
 import shutil
+import sys
 from collections.abc import Iterator
 from pathlib import Path
-from typing import NamedTuple
+from typing import NamedTuple, TextIO
 
 from .unchecked import TIME_IN_A_NAME, TIME_SHOWN
 
@@ -99,11 +100,18 @@ class FileKind(NamedTuple):
 
     def archive(self, root: Path, stem: str, when: datetime.datetime) -> str:
         """Move it into admin/removed/, named by `when`, such as
-        admin/removed/20261021-093000-ops__jobs.py, and give that path, as messages show it."""
+        admin/removed/20261021-093000-ops__jobs.py, and give that path, as messages show it.
+        Number a second move of the same name in the same second to keep both copies."""
         removed = root / REMOVED
         removed.mkdir(exist_ok=True)
-        target = removed / f"{when.strftime(TIME_IN_A_NAME)}-{self.path(root, stem).name}"
-        shutil.move(str(self.path(root, stem)), str(target))
+        source = self.path(root, stem)
+        stamp = when.strftime(TIME_IN_A_NAME)
+        target = removed / f"{stamp}-{source.name}"
+        number = 2
+        while target.exists():
+            target = removed / f"{stamp}-{number}-{source.name}"
+            number += 1
+        shutil.move(str(source), str(target))
         return f"{REMOVED}/{target.name}{'/' if self.is_folder else ''}"
 
 
@@ -181,6 +189,17 @@ def table_references(root: Path) -> list[Path]:
 
 
 # --- The registry -----------------------------------------------------------------------------
+
+
+@contextlib.contextmanager
+def open_csv_log(path: Path) -> Iterator[TextIO]:
+    """Read a Project log whose Hive can exceed the CSV reader's limit for one field."""
+    with path.open(encoding="utf-8-sig", newline="") as log:
+        previous = csv.field_size_limit(sys.maxsize)
+        try:
+            yield log
+        finally:
+            csv.field_size_limit(previous)
 
 
 def start_registry(root: Path) -> None:
@@ -287,11 +306,11 @@ def _files_and_folders(root: Path, parts: tuple[str, ...]) -> dict[Path, bytes |
 
 
 @contextlib.contextmanager
-def put_back_if_refused(root: Path) -> Iterator[None]:
+def put_back_if_refused(root: Path, parts: tuple[str, ...] = PROJECT_PARTS) -> Iterator[None]:
     """Run the block; if it raises, as a Project action does when it is refused partway, put
     the Project at `root` back as it was before the block, byte for byte, then raise it again:
     a Project action that refuses writes nothing."""
-    before = FilesBefore(root)
+    before = FilesBefore(root, parts)
     try:
         yield
     # Any exception, a KeyboardInterrupt too, puts the files back, then goes on as it was.

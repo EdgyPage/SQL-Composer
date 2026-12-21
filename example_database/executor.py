@@ -24,9 +24,9 @@ from sqlglot_composer.hive_executor import (
     reason_without_place,
     run_on_executor,
 )
-from sqlglot_composer.refusals import four_part_message, refuse
-from sqlglot_composer.shared import in_words
-from sqlglot_composer.tables import Table
+from sqlglot_composer.core.refusals import four_part_message, refuse
+from sqlglot_composer.core.shared import in_words
+from sqlglot_composer.core.tables import Table
 
 
 def _dotted(numbers: tuple[int, ...]) -> str:

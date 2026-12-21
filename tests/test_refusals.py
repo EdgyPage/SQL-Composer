@@ -59,7 +59,7 @@ from sqlglot_composer import (
     unchecked_derived,
     week_start,
 )
-from sqlglot_composer import refusals
+from sqlglot_composer.core import refusals
 from example_database import (
     job_events,
     job_owners,
@@ -68,7 +68,7 @@ from example_database import (
     region_costs,
     run_alerts,
 )
-from sqlglot_composer.refusals import (
+from sqlglot_composer.core.refusals import (
     RepeatedRowsWarning,
     UncheckedWarning,
     WholeTableReadWarning,

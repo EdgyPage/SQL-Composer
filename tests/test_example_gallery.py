@@ -46,7 +46,7 @@ def test_the_committed_gallery_is_what_the_generator_writes() -> None:
 def toolbox_docstrings() -> list[doctest.DocTest]:
     """Every docstring in the Toolbox that holds a >>> example."""
     finder = doctest.DocTestFinder()
-    stems = {path.stem for path in toolbox_folder().glob("*.py")}
+    stems = {path.stem for path in toolbox_folder().rglob("*.py")}
     modules = [toolbox_module()] + [toolbox_module(stem) for stem in sorted(stems)
                                     if stem != "__init__"]
     return [test for module in modules for test in finder.find(module) if test.examples]
@@ -287,7 +287,7 @@ def test_a_scripts_statements_are_found_on_the_example_day() -> None:
     page is written, so one that builds its Statement only on that day is still found."""
     import types
 
-    from sqlglot_composer import conditions
+    from sqlglot_composer.core import conditions
     from sqlglot_composer import FROM, SELECT, statement
     from example_database import jobs
 

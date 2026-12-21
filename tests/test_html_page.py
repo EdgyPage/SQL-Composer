@@ -356,7 +356,7 @@ def contrast(one: str, other: str) -> float:
 
 def page_kinds(made_by: str) -> list[str]:
     """The kinds of box the page made by `made_by` draws, as its legend names them."""
-    builder = toolbox_module("lineage")
+    builder = toolbox_module("graph")
     if "project" in made_by:
         builder = toolbox_module("project_lineage")
     elif "difference" in made_by:

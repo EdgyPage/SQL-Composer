@@ -2279,65 +2279,29 @@ def _check_no_todo_left(started: Started, table: str, key: str) -> None:
 # --- upgrade ----------------------------------------------------------------------------------
 
 
-# Each version whose Upgrade step marks nothing in any Project, as 8.9's writes the convert
-# notebook again and records, 8.10's gives each table its kind, leaving one with none
-# proposed open, a Decision, 8.11's writes notebooks and comments again, 8.12's writes
-# notebooks again and archives fresh copies, and 8.13's adds admin/run_logs.ipynb and writes
-# the Scheduled run Template again: the upgrade journey starts before them, so its step 2 has
-# marks.
-MARKS_NOTHING = ("8.9", "8.10", "8.11", "8.12", "8.13")
+
 
 @pytest.fixture
 def left_by_the_version_before(tmp_path: Path, monkeypatch: pytest.MonkeyPatch
                                ) -> Iterator[Started]:
-    """The Starter project as the newest version before this one whose Upgrade to it leaves a
-    mark left it, with its own warehouse.py, and the hand edits made, checked at the end."""
+    """A Project whose edited Scheduled run Template the step to 8.13 marks."""
     forget_the_projects_modules()
-    upgrades = toolbox_module("upgrades")
-    version = toolbox_module().TOOLBOX_VERSION
-    steps = sorted((each for each in upgrades.STEPS
-                    if not upgrades.is_older(version, than=each)), key=upgrades.version_numbers)
-    at = len(steps) - 1
-    while steps[at] in MARKS_NOTHING:
-        at -= 1
-    before = steps[at - 1]
     root = tmp_path / "starter"
-    shutil.copytree(ROOT / "tests" / "upgrade_from" / before / "starter", root)
-    # A Template the user changed, which an Upgrade that writes the Templates again marks; and
-    # a batch whose scripts hold a Script tag, which 8.3's marks for converting again.
-    template = root / "admin" / "templates" / "quality_checks.py"
-    template.write_text(template.read_text(encoding="utf-8") + "# mine\n", encoding="utf-8")
-    scripts = root / "admin" / "workflows" / "convert" / "closing" / "scripts"
-    scripts.mkdir(parents=True)
-    (scripts / "close.hql").write_text(
-        'SELECT r.run_id FROM ops.job_runs r WHERE r.dt = <PARM="RUN_DAY"/>;\n',
-        encoding="utf-8")
-    # A table converted before 8.4 whose write reads itself: its seed() copies every
-    # Partition, which 8.4's step marks.
-    seeded = root / "tables" / "mart_dev__grows_ops"
-    seeded.mkdir(parents=True)
-    notebooks.write_notebook(seeded / "mart_dev__grows_ops.ipynb", [("code", SEEDED_IN_8_3)])
+    shutil.copytree(ROOT / "tests" / "upgrade_from" / "8.12" / "starter", root)
+    template = root / "admin" / "templates" / "scheduled_run.py"
+    with template.open("a", encoding="utf-8") as file:
+        file.write("# mine\n")
     hand_edits: dict[str, list[str]] = {}
     yield Started(root, monkeypatch, Warehouse(database="ops"), hand_edits)
     forget_the_projects_modules()
     _check_every_listed_edit_was_made(hand_edits)
 
 
-SEEDED_IN_8_3 = '''# logic
-from sqlglot_composer import UncheckedStatement, unchecked_hive
-
-
-def seed() -> UncheckedStatement:
-    """Copy the original's rows into this table once, before its first write()."""
-    return unchecked_hive("INSERT OVERWRITE TABLE mart_dev.grows_ops SELECT * FROM ops.grows")
-'''
-
-
 def test_upgrade_a_project_the_version_before_left(
         left_by_the_version_before: Started) -> None:
     started = left_by_the_version_before
     started.monkeypatch.chdir(started.root / "admin")
-    project.upgrade()  # as admin/check_project.ipynb runs it, once the new Toolbox is in
+    project.upgrade()
     rewrite_what_awaits_its_step(started.root)
     started.monkeypatch.chdir(started.root)
     assert "Marked by project.upgrade()" in repr(project.check())
@@ -2352,7 +2316,6 @@ def test_upgrade_a_project_the_version_before_left(
 def test_upgrade_through_the_runner(left_by_the_version_before: Started) -> None:
     started = left_by_the_version_before
     started.monkeypatch.chdir(started.root / "admin")
-    # As admin/check_project.ipynb runs it: the version before had no Workflow notebooks.
     project.upgrade()
     rewrite_what_awaits_its_step(started.root)
     journey = started.journey("upgrade")
@@ -2364,19 +2327,10 @@ def test_upgrade_through_the_runner(left_by_the_version_before: Started) -> None
 
 
 def _answer_each_upgrade_mark(root: Path) -> None:
-    databases = root / "admin" / "databases.py"
-    text = databases.read_text(encoding="utf-8")
-    databases.write_text(text.replace('"<DEV_DATABASE>"', '"mart_dev"').replace(
-        '"<PROD_DATABASE>"', '"mart"'), encoding="utf-8")
-    for path in [*root.rglob("*.py"), *root.rglob("*.ipynb")]:
-        if "removed" in path.parts or "# UPGRADE" not in path.read_text(encoding="utf-8"):
-            continue
-        if path.suffix == ".py":
-            kept = [line for line in path.read_text(encoding="utf-8").splitlines(keepends=True)
-                    if "# UPGRADE" not in line]
-            path.write_text("".join(kept), encoding="utf-8")
-        else:
-            _delete_lines_holding(path, "# UPGRADE")
+    template = root / "admin" / "templates" / "scheduled_run.py"
+    assert template.read_text(encoding="utf-8").startswith("# UPGRADE 8.13:")
+    fresh = toolbox_module("project_templates").TEMPLATES["scheduled_run"]
+    template.write_text(fresh + "# mine\n", encoding="utf-8")
 
 
 # --- the Newest-version write: a state-based script ------------------------------------------

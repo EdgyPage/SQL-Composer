@@ -9,7 +9,7 @@ import pytest
 from conftest import example_rows
 import example_database
 from sqlglot_composer import run_query
-from sqlglot_composer.refusals import RepeatedRowsWarning
+from sqlglot_composer.core.refusals import RepeatedRowsWarning
 from statements import repeated_rows as example
 
 

@@ -546,7 +546,8 @@ def pin(clock: list[datetime.datetime]) -> None:
       the Toolbox's alone, so another sqlglot writes the same pages.
     """
     import sqlglot_composer
-    from sqlglot_composer import lineage, unchecked
+    from sqlglot_composer import unchecked
+    from sqlglot_composer.lineage import graph as lineage
 
     def pinned_now() -> datetime.datetime:
         return clock[0]
@@ -818,7 +819,7 @@ def convert_open_batch() -> None:
     answer its Decisions in its decisions cell, and compare only COMPARED."""
     import example_database
     from sqlglot_composer import notebooks, project
-    from sqlglot_composer.shared import split_table_name
+    from sqlglot_composer.core.shared import split_table_name
 
     batch, hive = OPEN_BATCH
     notebook = Path("admin/workflows/convert/convert.ipynb")

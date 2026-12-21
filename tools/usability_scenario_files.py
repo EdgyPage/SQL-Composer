@@ -1146,12 +1146,12 @@ def held_out_workflow_scenarios() -> dict[str, Built]:
             reads=path_reads(CONVERT_README, CONVERT_HOW_TOS,
                              [*CONVERT_COPILOT, "16_workflows_promote.txt"])),
         "H2": Built({
-            "id": "H2", "split": "held_out", "title": "upgrade a Project left by 8.0",
+            "id": "H2", "split": "held_out", "title": "upgrade a Project left by 8.10",
             "phases": [technical(
                 "Your team's Project, my_project, was made with an older Toolbox. You have "
                 "downloaded the new one, main/. Bring the Project up to date with it, every "
                 f"change it asks for made. {DATABASES_SAID}")],
-            "project": "tests/upgrade_from/8.0/starter"},
+            "project": "tests/upgrade_from/8.10/starter"},
             key=lambda: {"files": [{"path": "admin/project_version.txt",
                                     "holds": [TOOLBOX_VERSION]},
                                    {"path": "admin/databases.py", "holds": [f'"{DEV}"']}]},
@@ -1598,6 +1598,10 @@ def without_upgrade_marks(text: str) -> str:
 def reference_h2(root: Path, warehouse: SavedWarehouse) -> None:
     with contextlib.chdir(root / "admin"):
         project.upgrade()
+    # In the Starter project 8.10 left, DEV is set to mart. H2 asks for mart_dev.
+    databases = root / "admin" / "databases.py"
+    text = databases.read_text(encoding="utf-8").replace('"mart"', f'"{DEV}"')
+    databases.write_text(text, encoding="utf-8")
     fill_in_the_databases(root)
     for path in [*root.rglob("*.py"), *root.rglob("*.ipynb")]:
         if "removed" in path.parts or "# UPGRADE" not in path.read_text(encoding="utf-8"):
@@ -1659,8 +1663,7 @@ def reference_end(scenario_id: str, run: Path) -> None:
     warehouse = SavedWarehouse(run / "_loop" / "warehouse.json")
     with contextlib.chdir(root), project_on_the_path(root):
         # As each notebook's setup cell connects, so a Run value reading the warehouse through
-        # warehouse.py's query reads the run's (Toolbox 8.6). A Project from before 8.6, such
-        # as H2's, has no connect: its warehouse.py's conn is the team's already.
+        # warehouse.py's query reads the run's (Toolbox 8.6).
         warehouse_module = importlib.import_module("warehouse")
         if hasattr(warehouse_module, "connect"):
             warehouse_module.connect(warehouse)

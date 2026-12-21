@@ -335,7 +335,7 @@ read, so the Toolbox refuses as you build the Statement:
 ... )
 Traceback (most recent call last):
 ...
-sqlglot_composer.refusals.LoadRefused:
+sqlglot_composer.core.refusals.LoadRefused:
   What happened:  JOIN(job_owners, ON=...) reads ops.job_owners, but filters none of its
                   partition columns: dt.
 ...

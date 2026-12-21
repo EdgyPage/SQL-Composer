@@ -308,7 +308,9 @@ BINARY_SUFFIXES = (".xlsx",)
 def pin(sqlglot_composer: ModuleType) -> None:
     """Pin what would differ between computers: the time, today, the commit, the calling
     script (a notebook, as a user runs it) and the version the lineage names."""
-    from sqlglot_composer import conditions, lineage, unchecked
+    from sqlglot_composer import unchecked
+    from sqlglot_composer.lineage import graph as lineage
+    from sqlglot_composer.core import conditions
 
     def pinned_now() -> datetime.datetime:
         return PINNED_TIME
@@ -648,7 +650,8 @@ def _export_lineage(name: str, folder: Path) -> None:
     Each write is named as a Table notebook's cell 4 names it, in a variable of its own:
     write_ and the table's name, such as write_team_day, and a number after it for each of a
     write() that gives several, such as write_budget_overruns_1."""
-    from sqlglot_composer import export_lineage, lineage, project
+    from sqlglot_composer import export_lineage, project
+    from sqlglot_composer.lineage import graph as lineage
 
     for table in saved_and_converted_tables(name):
         os.chdir(folder / "tables" / project.table_stem(table))

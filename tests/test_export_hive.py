@@ -359,7 +359,7 @@ def test_outside_a_project_it_is_refused_in_four_parts(
 def beside_the_notebook(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
     """The folder you're working in, standing in for a notebook's: a test's own file isn't a
     notebook, so the calling file is told as none, as in a notebook Python can't name."""
-    monkeypatch.setattr(toolbox_module("lineage"), "calling_file", lambda frame: None)
+    monkeypatch.setattr(toolbox_module("graph"), "calling_file", lambda frame: None)
     monkeypatch.chdir(tmp_path)
     return tmp_path
 

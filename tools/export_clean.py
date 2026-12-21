@@ -410,14 +410,16 @@ def files_in(folder: Path) -> list[str]:
 
 
 def outside_allowlist(paths: list[str]) -> list[str]:
-    """The paths `main` may not hold: it holds the Toolbox's flat folder, the Templates inside
-    it, the pages in docs/ and the Example projects' lineage pages beside them, the Copilot
-    files, the README, the change notes, the license, requirements.txt and the nightly
-    run."""
+    """The paths `main` may not hold: it holds the Toolbox's folder and its subfolders, the
+    Templates inside it, the pages in docs/ and the Example projects' lineage pages beside
+    them, the Copilot files, the README, the change notes, the license, requirements.txt and
+    the nightly run."""
     def allowed(path: str) -> bool:
         parts = path.split("/")
         return (path == README or path in AS_DEV_HOLDS
                 or (len(parts) == 2 and parts[0] == toolbox_registry.FOLDER)
+                or (len(parts) == 3 and parts[0] == toolbox_registry.FOLDER
+                    and parts[1] in toolbox_registry.SUBFOLDERS)
                 or (len(parts) == 2 and parts[0] == DOCS and parts[1] in toolbox_registry.PAGES)
                 or (len(parts) > 4 and parts[:2] == [DOCS, EXAMPLE_PROJECTS]
                     and parts[-2] == "lineage" and path.endswith(".html"))
@@ -534,27 +536,68 @@ def build_copies(source: Path, into: Path, stamp: str) -> None:
             target.write_text(text, encoding="utf-8", newline="\n")
 
 
+def entries_in(folder: Path) -> list[str]:
+    """The sorted names in one level of a Toolbox folder, but for Python's __pycache__."""
+    return sorted(path.name for path in folder.iterdir() if path.name != "__pycache__")
+
+
+def file_paths_in(folder: Path) -> list[str]:
+    """Each file in a Toolbox folder, by its posix path in it, such as "core/writing.py",
+    walking every subfolder however deep, but for Python's __pycache__."""
+    paths = []
+    for name in entries_in(folder):
+        if (folder / name).is_dir():
+            paths += [f"{name}/{path}" for path in file_paths_in(folder / name)]
+        else:
+            paths.append(name)
+    return paths
+
+
+def subfolders_in(file_paths: list[str]) -> list[str]:
+    """Each subfolder that holds one of `file_paths`, by its posix path, such as "schedule"
+    and "schedule/inner"."""
+    folders = set()
+    for path in file_paths:
+        parts = path.split("/")[:-1]
+        folders.update("/".join(parts[:end]) for end in range(1, len(parts) + 1))
+    return sorted(folders)
+
+
+def refuse_subfolders_without_init(file_paths: list[str], folder: str) -> None:
+    """Refuse when a subfolder of the Toolbox's `folder`, however deep, has no __init__.py,
+    `file_paths` being the files in it."""
+    without_init = [f"{folder}/{subfolder}/" for subfolder in subfolders_in(file_paths)
+                    if f"{subfolder}/__init__.py" not in file_paths]
+    if not without_init:
+        return
+    verb = "have"
+    if len(without_init) == 1:
+        verb = "has"
+    raise ExportRefused(f"{', '.join(without_init)} {verb} no __init__.py, which each "
+                        "subfolder of the Toolbox's folder holds. Add one on dev.")
+
+
 def build_folder(source: Path, into: Path, folder: str) -> dict[str, str]:
     """Copy one Toolbox folder into `into` as dev holds it, all but its version.txt, which
-    `build` writes, check its imports, and return each file's git hash by name."""
-    names = sorted(path.name for path in (source / folder).iterdir()
-                   if path.name != "__pycache__")
-    folders = [name for name in names if (source / folder / name).is_dir()]
-    if folders:
-        raise ExportRefused(f"The Toolbox is one flat folder, but {folder}/ holds {folders}. "
-                            "Move them out of it on dev.")
-    unlisted = [f"{folder}/{name}" for name in names if name not in toolbox_registry.FILES]
+    `build` writes, check its imports, and return each file's git hash by its path in the
+    folder, such as "core/writing.py"."""
+    file_paths = file_paths_in(source / folder)
+    refuse_subfolders_without_init(file_paths, folder)
+    unlisted = [f"{folder}/{name}" for name in file_paths
+                if name not in toolbox_registry.PATHS]
     if unlisted:
         raise ExportRefused(
             f"{', '.join(unlisted)} {'is' if len(unlisted) == 1 else 'are'} in the Toolbox's "
-            "folder, but tools/toolbox_registry.py doesn't list it. Add it to FILES there, or "
-            "move it out of the folder on dev.")
+            "folder, but tools/toolbox_registry.py doesn't list it. Add it to PYTHON_FILES, or "
+            "to its subfolder's list in SUBFOLDERS, there, or move it out of the folder on "
+            "dev.")
     (into / folder).mkdir(parents=True)
     hashes: dict[str, str] = {}
-    for name in names:
+    for name in file_paths:
         if name == toolbox_registry.VERSION_FILE:
             continue
         text = (source / folder / name).read_text(encoding="utf-8")
+        (into / folder / name).parent.mkdir(parents=True, exist_ok=True)
         (into / folder / name).write_text(text, encoding="utf-8", newline="\n")
         hashes[name] = git_hash((into / folder / name).read_bytes())
     bad_imports = toolbox_registry.imports_outside(into / folder)

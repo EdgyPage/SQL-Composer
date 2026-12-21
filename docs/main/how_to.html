@@ -20267,12 +20267,12 @@ SELECT COUNT(*) AS events FROM ops.job_events AS job_events
 <h4>Goal</h4>
 <p>Carry your Project&#x27;s files, its Table references, Building blocks, Table notebooks and the rest, to a newer Toolbox you copied in, so you never redo by hand what a Project action made once. A Project is your folder of scripts at work, in the Toolbox&#x27;s fixed layout; a Project action is a one-time change to its files, such as starting it or adding a Table reference. An Upgrade is the Project action that carries the files from one Toolbox version to the next: it makes each change that needs no judgement itself, and marks each one it leaves for you at its line.</p>
 <h4>When you&#x27;d use it</h4>
-<ul><li>If you copied in a newer <code>sqlglot_composer</code> download, upgrade the Project: after deleting the old folder, copying in the new one and restarting the kernel, as the README&#x27;s Update says.</li><li>If the Project was made by Toolbox 7.1 or later, <code>project.upgrade()</code> carries it: from 7.1 on, every Toolbox version ships the step that carries a Project to it from the version before.</li><li>An Upgrade never moves, renames or deletes a file under <code>scheduled_runs/</code>, so a scheduler that finds each Scheduled run by its path keeps working; it may change lines inside them, each marked <code># UPGRADE &lt;version&gt;:</code>.</li><li>If you skipped versions, copy in the newest and upgrade once: <code>project.upgrade()</code> runs each version&#x27;s step in turn, from the Project&#x27;s version to the Toolbox&#x27;s. If Toolbox 8.3 or a later version last wrote your Project, it upgrades straight to the newest, as each new Toolbox is tested to do on its Example projects. A Project that 7.1 to 8.2 last wrote upgrades the same way, though no test runs its whole chain of steps.</li><li>If you have no Project yet, do <a href="#start_a_project">Start a Project</a> first, and read <a href="#keep_the_project_in_order">Keep the Project in order</a> for <code>project.check()</code>.</li></ul>
+<ul><li>If you copied in a newer <code>sqlglot_composer</code> download, upgrade the Project: after deleting the old folder, copying in the new one and restarting the kernel, as the README&#x27;s Update says.</li><li>If admin/project_version.txt records 8.10 or later, up to the version of the Toolbox you installed, you can run <code>project.upgrade()</code>.</li><li>An Upgrade never moves, renames or deletes a file under <code>scheduled_runs/</code>, so a scheduler that finds each Scheduled run by its path keeps working; it may change lines inside them, each marked <code># UPGRADE &lt;version&gt;:</code>.</li><li>If you skipped versions, copy in the newest and upgrade once: <code>project.upgrade()</code> runs each version&#x27;s step in turn, from the Project&#x27;s recorded version to the Toolbox&#x27;s.</li><li>If you have no Project yet, do <a href="#start_a_project">Start a Project</a> first, and read <a href="#keep_the_project_in_order">Keep the Project in order</a> for <code>project.check()</code>.</li></ul>
 <h4>Steps</h4>
 <h5>1. Start from a Project an older Toolbox wrote</h5>
-<p>Goal: a Project to upgrade. Work in your own Project. This page makes one: a copy of the Intermediate Example project, which the download&#x27;s Example projects page shows file by file, made by <code>example_project(&quot;intermediate&quot;)</code>, a line you leave out in your own Project, with the files and the folder 8.0&#x27;s Upgrade adds taken out, and 7.2 recorded as the version that last wrote it, so it looks to <code>project.upgrade()</code> like a Project 7.2 left:</p>
-<pre class="python">import shutil
-from pathlib import Path
+<p>Goal: know which version last wrote your Project. In your own Project, read admin/project_version.txt, leave it as it is and go straight to step 2.</p>
+<p><strong>Practice copy only.</strong> To practise the Upgrade from 8.12, we start with a copy of the Intermediate Example project at 8.13 and take out its new Run logs notebook. We save the 8.13 Scheduled run Template in <code>fresh</code> for step 5, then add a note to the Template so the Upgrade will mark it for us to review. Finally we set the copy&#x27;s version to 8.12.</p>
+<pre class="python">from pathlib import Path
 example_project(&quot;intermediate&quot;)</pre>
 <p class="label">It writes 115 files</p>
 <pre class="file">README.md
@@ -20390,187 +20390,612 @@ tables/mart__team_failures/lineage/20260925-060000-mart__team_failures.md
 tables/mart__team_failures/mart__team_failures.hql
 tables/mart__team_failures/mart__team_failures.ipynb
 warehouse.py</pre>
-<pre class="python">for added in [&quot;admin/databases.py&quot;, &quot;admin/sent.csv&quot;, &quot;admin/remove.ipynb&quot;]:
-    Path(added).unlink()
-shutil.rmtree(&quot;admin/workflows&quot;)
-version = Path(&quot;admin/project_version.txt&quot;)  # -&gt; Path
-_ = version.write_text(version.read_text(encoding=&quot;utf-8&quot;).replace(&quot;8.13&quot;, &quot;7.2&quot;, 1),
-                       encoding=&quot;utf-8&quot;)</pre>
+<pre class="python">Path(&quot;admin/run_logs.ipynb&quot;).unlink()
+template = Path(&quot;admin/templates/scheduled_run.py&quot;)  # -&gt; Path
+fresh = template.read_text(encoding=&quot;utf-8&quot;)  # -&gt; str
+note = &quot;# Check the team calendar before choosing the Run days.&quot;  # -&gt; str
+_ = template.write_text(fresh + note, encoding=&quot;utf-8&quot;)</pre>
+<p class="label">It writes admin/templates/scheduled_run.py</p>
+<details><summary>Show its 157 lines</summary>
+<pre class="python"># %% [markdown]
+# # Scheduled run: &lt;NAME&gt;
+#
+# Fill in every `&lt;...&gt;` in the code cells below, brackets and all: the notebook won&#x27;t run with
+# one left. They are:
+#   - `&lt;RESULT_NAME&gt;`: the name a Statement goes by in the build, in quotes, such as
+#     `&quot;week_totals&quot;`;
+#   - `&lt;SAVED_TABLE&gt;`: a Saved table whose Table notebook&#x27;s logic it uses, such as
+#     `mart.team_days`;
+#   - `&lt;LOGIC_FUNCTION&gt;`: the function of that logic it calls, with what it takes, such as
+#     `week_totals(FIRST_DAY, LAST_DAY)`, two parameters, or `write()`.
+#
+# Follow the steps in order, as written.
+#
+# ## Terms
+#
+# - **Scheduled run**: this notebook, which an outside scheduler runs top to bottom: the Days
+#   cell says which days it runs, and the Loop cell builds and sends its Statements once for
+#   each of them.
+# - **Run day**: one day the loop runs, as of that day: `today()`, `today_in(...)` and each
+#   Run value built on them give it, so a Statement built on them writes that day&#x27;s
+#   Partitions. A Run value that reads a table, such as its latest Partition, gives the same
+#   on every Run day.
+# - **Run log**: `run_log.csv`, beside this notebook: a line for each Run day each run ran,
+#   ok or failed, and the error of a day that failed. `admin/run_logs.ipynb` collates every
+#   Scheduled run&#x27;s Run log into one.
+# - **Parameter**: a value the scheduler passes in, one of the names in the `# parameters`
+#   cell, read by its type hint: `&quot;2026-11-01&quot;` given for a `datetime.date` is that date.
+# - **Run value**: what a Python function gives each time a Statement is built, such as the
+#   latest Partition of a table; `run_values=` gives one a value of yours for this run.
+#
+# ## Steps
+#
+# 1. **Name the parameters.** Goal: each value the scheduler passes in. Action: write each in
+#    the `# parameters` cell as a name, its type hint and its default, such as
+#    `RUN_DATE: datetime.date | None = None`; keep `START_FROM`. Done when each has a hint;
+#    then step 2.
+# 2. **Connect.** Goal: this run&#x27;s account. Action: in the setup cell, write your connection
+#    in the `connect(...)` line and delete its `#`. Done when the setup cell runs; then step 3.
+# 3. **Name the Statements.** Goal: what this run sends. Action: write each in the dict
+#    `statements()` gives, in the `# scheduled` cell, by name. If it is a Table notebook&#x27;s
+#    logic, load it: `project.load(&quot;mart.team_days&quot;).week_totals(FIRST_DAY, LAST_DAY)`. If
+#    it is your own, compose it there, with `statement(...)`. Done when each is named; then
+#    step 4.
+# 4. **Set the days.** Goal: the Run days the loop runs. Action: in the Days cell, write
+#    where they start and end. If this is the first run, catch up: give a wide range, write
+#    `first_day = earliest_partition(job_events.dt, query)`, the oldest Partition of the
+#    table the days start from, with its Table reference imported in the `# scheduled` cell,
+#    such as `from references.ops__job_events import job_events`; `last_day` stays today. Once
+#    caught up, run daily: keep `first_day = last_day`, as written, so each run runs today
+#    alone. Done when `days` lists the days to run; then step 5.
+# 5. **Run.** Goal: each Run day built and sent. Action: run the Loop cell, or have the
+#    scheduler run the notebook. If a table it would write is written elsewhere, name it in
+#    `leave_out=`. Done when `log.done()` prints that no Run day failed. If one failed, it
+#    prints `days = [...]`, such as `days = [&quot;2026-09-24&quot;]`: paste that line into the Days
+#    cell in place of its `days = ` line, and run the Loop cell again. Once it has run, put
+#    back `days = days_between(first_day, last_day)`, so the next run runs its own days. A
+#    failed day doesn&#x27;t fail the notebook, so the scheduler shows the run as a success: read
+#    `log.done()`&#x27;s printout, or `admin/run_logs.ipynb`, for the days that failed.
+#
+# ## What the loop prints
+#
+# For each Run day, first its day, then each parameter as used, then each Statement in the
+# order it is sent, headed like `-- 3 of 7: mart.team_days (read by week_totals)`, and its
+# Hive, then a line as each is sent. The writes of each table of this Project the Statements
+# read are added, all the way up, before what reads them. A day that fails prints its error,
+# and the next day runs. Each SELECT&#x27;s rows are kept in `results[day]`, by its name. Last,
+# `log.done()` prints the days that failed. To read the Hive before anything is sent, run
+# `project.export_run_hive(&quot;&lt;NAME&gt;&quot;)` in `admin/scheduled_runs.ipynb`.
+#
+# Made by `project.new_scheduled_run(&quot;&lt;NAME&gt;&quot;)` from `admin/templates/scheduled_run.py`.
+#
+# ## Self-check
+#
+# - No code cell holds a `&lt;...&gt;`.
+# - Each parameter in the `# parameters` cell has a type hint.
+# - The Days cell&#x27;s `days` lists each Run day to run, and `log.done()` prints that none
+#   failed.
+
+# %%
+# parameters
+# The values a scheduler passes in, each a name, its type hint and its default. A scheduler
+# passes text, which each Run day&#x27;s build reads by the hint, and refuses a value it can&#x27;t
+# read. The hints it reads: datetime.date, int, float, bool, str, each alone, in list[...] or
+# with | None, such as list[datetime.date] for &quot;2026-11-01,2026-11-08&quot;.
+import datetime  # for a datetime.date hint
+
+START_FROM: str = &quot;&quot;  # a table or SELECT to start from; &quot;&quot; sends all
+# RUN_DATE: datetime.date | None = None  # such as &quot;2026-11-01&quot;, passed in as text
+
+# %%
+# Setup: the Project on Python&#x27;s path, the Toolbox and your connection
+import pathlib
+import sys
+sys.path.insert(0, str(pathlib.Path.cwd().parents[1]))  # the Project folder: two up from here
+
+from sqlglot_composer import (Statement, days_between, earliest_partition, project, run_log,
+                              statement, today_in)
+from warehouse import connect, execute, query
+
+# Your connection to the warehouse. Each notebook runs on its own, so each connects here, at
+# its top, before it calls query or execute: on the line connect(your_connection) under this
+# comment, delete the # and the space after it, and write your connection in its brackets, as
+# connect(your_library.connect(...)). Write each line of yours on a line of its own: a line
+# pasted at the end of a line that starts with # is part of that comment, and never runs.
+# A connection kept in a file outside the Project, such as team_connection.py, is imported
+# by these three lines, written in place of the line connect(your_connection) below,
+# each with its # deleted:
+#sys.path.append(&quot;C:/work/connections&quot;)  # the folder team_connection.py is in
+#from team_connection import conn
+#connect(conn)
+# connect(your_connection)
+
+# %%
+# scheduled
+# The Statements this run sends, each by its name, which the build prints it by. A Table
+# notebook&#x27;s logic gives them through project.load, such as
+#     &quot;week_totals&quot;: project.load(&quot;mart.team_days&quot;).week_totals(FIRST_DAY, LAST_DAY),
+# and a Statement of your own is composed here with statement(...). A value worked out each
+# time the run is built goes in as run_value(function), a function of this cell, such as
+# week_totals(run_value(week_start), ...): import run_value from sqlglot_composer here.
+
+
+def statements() -&gt; dict[str, Statement]:
+    &quot;&quot;&quot;What this run sends, by name: the build adds the writes of each table they read.&quot;&quot;&quot;
+    return {
+        &quot;&lt;RESULT_NAME&gt;&quot;: project.load(&quot;&lt;SAVED_TABLE&gt;&quot;).&lt;LOGIC_FUNCTION&gt;,
+    }
+
+# %%
+# Days: where the loop starts and ends
+# Each Run day from first_day to last_day, both included. Each may be a date, digits such as
+# 20260923, or text such as &quot;2026-09-23&quot;. As written, the run runs today alone, daily. To
+# catch up, give a wide range: write first_day = earliest_partition(job_events.dt, query),
+# the oldest Partition of the table the days start from, its Table reference imported in
+# the # scheduled cell, such as from references.ops__job_events import job_events. Once
+# caught up, put back first_day = last_day.
+last_day = today_in(&quot;America/Chicago&quot;)  # your zone&#x27;s today; or a parameter, or a date
+first_day = last_day  # daily; to catch up: earliest_partition(job_events.dt, query)
+days = days_between(first_day, last_day)
+
+# %%
+# Loop: each Run day built and sent
+# Each Run day runs as of that day. A day that fails prints its error, is written in
+# run_log.csv beside this notebook, and the next day runs. run_values={&quot;period_end&quot;:
+# RUN_DATE} gives a parameter of yours, RUN_DATE, to each Run value whose function is named
+# period_end, in the writes added too; leave_out=[&quot;mart.daily_job_runs&quot;] leaves out that
+# table&#x27;s write, and what only it reads. Each SELECT&#x27;s rows are kept by day and name, such
+# as results[day][&quot;week_totals&quot;], day as days lists it: a date, or text you pasted.
+results = {}
+log = run_log()
+for day in days:
+    with log.day(day):  # as of day; a failure printed and logged, the next day run
+        built = project.build_run(statements, run_values={}, leave_out=[])
+        results[day] = built.run(query, execute)
+log.done()  # the failed days, as days = [...], to paste into the Days cell
+# Check the team calendar before choosing the Run days.</pre>
+</details>
+<pre class="python">version = Path(&quot;admin/project_version.txt&quot;)  # -&gt; Path
+_ = version.write_text(&quot;8.12&quot;, encoding=&quot;utf-8&quot;)</pre>
 <p class="note">It writes <code>admin/project_version.txt</code> too.</p>
-<p>admin/project_version.txt says which Toolbox version last wrote a Project; one 7.1 made has none, and is taken to be 7.1.</p>
-<p>Done when admin/project_version.txt says 7.2. Then step 2.</p>
+<p>Done when you know the version that last wrote the Project, here 8.12. Then step 2.</p>
 <h5>2. See that it needs an Upgrade</h5>
-<p>Goal: know the Project is behind the Toolbox. Importing the Toolbox in the Project warns that an older Toolbox last wrote it, the next time you restart the kernel (this page imported it before writing 7.2 in the version file, so it shows no warning), and <code>project.check()</code> says so too. Nothing is refused meanwhile: your notebooks still run.</p>
+<p>Goal: check whether the Project needs an Upgrade. When you restart the kernel and import the Toolbox, it warns you if your Project is behind. Your notebooks can still run. Here the Toolbox was already imported, so read the first lines of <code>project.check()</code> for the warning.</p>
+<p>If they name the older version and point you to <code>project.upgrade()</code>, go to step 3. You can upgrade even if you see &quot;Open in a Table reference&quot;. The choices about each table&#x27;s kind and loading its past rows (its Seed) can wait until you put the table into production.</p>
 <pre class="python">from sqlglot_composer import project
 print(project.check())</pre>
-<p class="label">Python prints</p><pre class="output">The Project was last written by Toolbox 7.2, and this Toolbox is 8.13: run step 1&#x27;s cell of admin/workflows/upgrade/upgrade.ipynb, project.upgrade(); a Project made before 8.0 has no such notebook until its first Upgrade, so there project.upgrade() goes in admin/check_project.ipynb.
+<p class="label">Python prints</p><pre class="output">The Project was last written by Toolbox 8.12, and this Toolbox is 8.13: run step 1&#x27;s cell of admin/workflows/upgrade/upgrade.ipynb, project.upgrade().
 Open in a Table reference, which only promote waits on: each table&#x27;s kind, Rebuilt or History, or its Seed, below. Answer each by the table&#x27;s name in the decisions cell of the Workflow you run next on it, or in admin/check_project.ipynb, such as project.write_decisions({&quot;mart.x&quot;: {&quot;kind&quot;: &quot;history&quot;}}).
   references/mart__budget_overruns.py: mart.budget_overruns&#x27; seed, nothing proposed
   references/mart__job_day_costs.py: mart.job_day_costs&#x27; kind, nothing proposed
   references/mart__job_events_checks.py: mart.job_events_checks&#x27; kind, nothing proposed
   references/mart__team_days.py: mart.team_days&#x27; kind, nothing proposed
-  references/mart__team_failures.py: mart.team_failures&#x27; kind, nothing proposed</pre>
+  references/mart__team_failures.py: mart.team_failures&#x27; kind, nothing proposed
+Done: each convert batch below.
+  admin/workflows/convert/convert.ipynb, job_hours: every table the batch wrote passed its compare, and its folder is admin/workflows/convert/finished/job_hours/.
+  admin/workflows/convert/convert.ipynb, team_failures: every table the batch wrote passed its compare, and its folder is admin/workflows/convert/finished/team_failures/.</pre>
 <p>Done when <code>project.check()</code> names the version that last wrote the Project. Then step 3.</p>
 <h5>3. Upgrade it</h5>
-<p>Goal: the Project&#x27;s files carried to this Toolbox. Run <code>project.upgrade()</code> from a notebook in the Project. If the Project has admin/workflows/upgrade/upgrade.ipynb, as one 8.0 or later made does, run its step 1 cell, which is this call. If it has none, as here, run the call from admin/check_project.ipynb, which imports <code>project</code> already; the Upgrade adds the upgrade notebook, for the next time.</p>
+<p>Goal: the Project&#x27;s files carried to this Toolbox. Open admin/workflows/upgrade/upgrade.ipynb and run its step 1 cell.</p>
 <pre class="python">print(project.upgrade())</pre>
-<p class="label">Python prints</p><pre class="output">Upgraded the Project from 7.2 to 8.13.
-8.0: 2 changes for you to make, each marked `# UPGRADE 8.0:`, and listed in admin/upgrade_8.0.md.
-8.1: nothing to change by hand. admin/upgrade_8.1.md lists what it did.
-8.2: nothing to change by hand. admin/upgrade_8.2.md lists what it did.
-8.3: nothing to change by hand. admin/upgrade_8.3.md lists what it did.
-8.4: nothing to change by hand. admin/upgrade_8.4.md lists what it did.
-8.5: nothing to change by hand. admin/upgrade_8.5.md lists what it did.
-8.6: nothing to change by hand. admin/upgrade_8.6.md lists what it did.
-8.7: nothing to change by hand. admin/upgrade_8.7.md lists what it did.
-8.8: nothing to change by hand. admin/upgrade_8.8.md lists what it did.
-8.9: nothing to change by hand. admin/upgrade_8.9.md lists what it did.
-8.10: nothing to change by hand. admin/upgrade_8.10.md lists what it did.
-8.11: nothing to change by hand. admin/upgrade_8.11.md lists what it did.
-8.12: nothing to change by hand. admin/upgrade_8.12.md lists what it did.
-8.13: nothing to change by hand. admin/upgrade_8.13.md lists what it did.
-Read each step&#x27;s checklist, in order: admin/upgrade_8.0.md, admin/upgrade_8.1.md, admin/upgrade_8.2.md, admin/upgrade_8.3.md, admin/upgrade_8.4.md, admin/upgrade_8.5.md, admin/upgrade_8.6.md, admin/upgrade_8.7.md, admin/upgrade_8.8.md, admin/upgrade_8.9.md, admin/upgrade_8.10.md, admin/upgrade_8.11.md, admin/upgrade_8.12.md and admin/upgrade_8.13.md.</pre>
-<p class="label">It writes 93 files</p>
-<pre class="file">admin/admin_log.md
-admin/check_references.ipynb
-admin/databases.py
-admin/project_version.txt
-admin/remove.ipynb
-admin/removed/20260925-090000-upgrade_8.0/admin/databases.py
-admin/removed/20260925-090000-upgrade_8.0/admin/new_block.ipynb
-admin/removed/20260925-090000-upgrade_8.1/admin/workflows/change_a_saved_table/change_a_saved_table.ipynb
-admin/removed/20260925-090000-upgrade_8.1/admin/workflows/convert/convert.ipynb
-admin/removed/20260925-090000-upgrade_8.1/admin/workflows/new_table/new_table.ipynb
-admin/removed/20260925-090000-upgrade_8.1/admin/workflows/promote/promote.ipynb
-admin/removed/20260925-090000-upgrade_8.1/admin/workflows/references/references.ipynb
-admin/removed/20260925-090000-upgrade_8.1/admin/workflows/schedule/schedule.ipynb
-admin/removed/20260925-090000-upgrade_8.1/admin/workflows/upgrade/upgrade.ipynb
-admin/removed/20260925-090000-upgrade_8.10/admin/workflows/change_a_saved_table/change_a_saved_table.ipynb
-admin/removed/20260925-090000-upgrade_8.10/admin/workflows/convert/convert.ipynb
-admin/removed/20260925-090000-upgrade_8.10/admin/workflows/new_table/new_table.ipynb
-admin/removed/20260925-090000-upgrade_8.10/admin/workflows/promote/promote.ipynb
-admin/removed/20260925-090000-upgrade_8.10/admin/workflows/references/references.ipynb
-admin/removed/20260925-090000-upgrade_8.10/admin/workflows/schedule/schedule.ipynb
-admin/removed/20260925-090000-upgrade_8.10/admin/workflows/upgrade/upgrade.ipynb
-admin/removed/20260925-090000-upgrade_8.11/admin/workflows/change_a_saved_table/change_a_saved_table.ipynb
-admin/removed/20260925-090000-upgrade_8.11/admin/workflows/convert/convert.ipynb
-admin/removed/20260925-090000-upgrade_8.11/admin/workflows/new_table/new_table.ipynb
-admin/removed/20260925-090000-upgrade_8.11/admin/workflows/promote/promote.ipynb
-admin/removed/20260925-090000-upgrade_8.11/admin/workflows/references/references.ipynb
-admin/removed/20260925-090000-upgrade_8.11/admin/workflows/schedule/schedule.ipynb
-admin/removed/20260925-090000-upgrade_8.11/admin/workflows/upgrade/upgrade.ipynb
-admin/removed/20260925-090000-upgrade_8.12/admin/workflows/change_a_saved_table/change_a_saved_table.ipynb
-admin/removed/20260925-090000-upgrade_8.12/admin/workflows/convert/convert.ipynb
-admin/removed/20260925-090000-upgrade_8.12/admin/workflows/new_table/new_table.ipynb
-admin/removed/20260925-090000-upgrade_8.12/admin/workflows/promote/promote.ipynb
-admin/removed/20260925-090000-upgrade_8.12/admin/workflows/references/references.ipynb
-admin/removed/20260925-090000-upgrade_8.12/admin/workflows/schedule/schedule.ipynb
-admin/removed/20260925-090000-upgrade_8.12/admin/workflows/upgrade/upgrade.ipynb
-admin/removed/20260925-090000-upgrade_8.2/admin/check_references.ipynb
-admin/removed/20260925-090000-upgrade_8.2/admin/workflows/change_a_saved_table/change_a_saved_table.ipynb
-admin/removed/20260925-090000-upgrade_8.2/admin/workflows/convert/convert.ipynb
-admin/removed/20260925-090000-upgrade_8.2/admin/workflows/new_table/new_table.ipynb
-admin/removed/20260925-090000-upgrade_8.2/admin/workflows/promote/promote.ipynb
-admin/removed/20260925-090000-upgrade_8.2/admin/workflows/references/references.ipynb
-admin/removed/20260925-090000-upgrade_8.2/admin/workflows/schedule/schedule.ipynb
-admin/removed/20260925-090000-upgrade_8.2/admin/workflows/upgrade/upgrade.ipynb
-admin/removed/20260925-090000-upgrade_8.3/admin/workflows/change_a_saved_table/change_a_saved_table.ipynb
-admin/removed/20260925-090000-upgrade_8.3/admin/workflows/convert/convert.ipynb
-admin/removed/20260925-090000-upgrade_8.3/admin/workflows/new_table/new_table.ipynb
-admin/removed/20260925-090000-upgrade_8.3/admin/workflows/promote/promote.ipynb
-admin/removed/20260925-090000-upgrade_8.3/admin/workflows/references/references.ipynb
-admin/removed/20260925-090000-upgrade_8.3/admin/workflows/schedule/schedule.ipynb
-admin/removed/20260925-090000-upgrade_8.3/admin/workflows/upgrade/upgrade.ipynb
-admin/removed/20260925-090000-upgrade_8.4/admin/workflows/change_a_saved_table/change_a_saved_table.ipynb
-admin/removed/20260925-090000-upgrade_8.4/admin/workflows/convert/convert.ipynb
-admin/removed/20260925-090000-upgrade_8.4/admin/workflows/new_table/new_table.ipynb
-admin/removed/20260925-090000-upgrade_8.4/admin/workflows/promote/promote.ipynb
-admin/removed/20260925-090000-upgrade_8.4/admin/workflows/references/references.ipynb
-admin/removed/20260925-090000-upgrade_8.4/admin/workflows/schedule/schedule.ipynb
-admin/removed/20260925-090000-upgrade_8.4/admin/workflows/upgrade/upgrade.ipynb
-admin/removed/20260925-090000-upgrade_8.5/admin/workflows/change_a_saved_table/change_a_saved_table.ipynb
-admin/removed/20260925-090000-upgrade_8.5/admin/workflows/convert/convert.ipynb
-admin/removed/20260925-090000-upgrade_8.5/admin/workflows/new_table/new_table.ipynb
-admin/removed/20260925-090000-upgrade_8.5/admin/workflows/promote/promote.ipynb
-admin/removed/20260925-090000-upgrade_8.5/admin/workflows/references/references.ipynb
-admin/removed/20260925-090000-upgrade_8.5/admin/workflows/schedule/schedule.ipynb
-admin/removed/20260925-090000-upgrade_8.5/admin/workflows/upgrade/upgrade.ipynb
-admin/removed/20260925-090000-upgrade_8.6/admin/workflows/change_a_saved_table/change_a_saved_table.ipynb
-admin/removed/20260925-090000-upgrade_8.6/admin/workflows/convert/convert.ipynb
-admin/removed/20260925-090000-upgrade_8.6/admin/workflows/new_table/new_table.ipynb
-admin/removed/20260925-090000-upgrade_8.6/admin/workflows/promote/promote.ipynb
-admin/removed/20260925-090000-upgrade_8.6/admin/workflows/references/references.ipynb
-admin/removed/20260925-090000-upgrade_8.6/admin/workflows/schedule/schedule.ipynb
-admin/removed/20260925-090000-upgrade_8.6/admin/workflows/upgrade/upgrade.ipynb
-admin/sent.csv
-admin/upgrade_8.0.md
-admin/upgrade_8.1.md
-admin/upgrade_8.10.md
-admin/upgrade_8.11.md
-admin/upgrade_8.12.md
-admin/upgrade_8.13.md
-admin/upgrade_8.2.md
-admin/upgrade_8.3.md
-admin/upgrade_8.4.md
-admin/upgrade_8.5.md
-admin/upgrade_8.6.md
-admin/upgrade_8.7.md
-admin/upgrade_8.8.md
-admin/upgrade_8.9.md
-admin/workflows/change_a_saved_table/change_a_saved_table.ipynb
-admin/workflows/convert/convert.ipynb
-admin/workflows/new_table/new_table.ipynb
-admin/workflows/promote/promote.ipynb
-admin/workflows/references/references.ipynb
-admin/workflows/schedule/schedule.ipynb
-admin/workflows/upgrade/upgrade.ipynb</pre>
-<p>8.10&#x27;s step had nothing to change here: this copy holds each table&#x27;s KIND already, as 8.10&#x27;s Upgrade writes it. In a Project 8.9 last wrote, it writes each table&#x27;s kind, Rebuilt or History, from its write, and each History table&#x27;s WRITE, how each write adds its rows, leaves open a kind or a write it can&#x27;t tell, and asks a History table with no SEED for one; its checklist says so, and <code>project.check()</code> names each it left open. Those are Decisions, not changes marked <code># UPGRADE</code>: only promote waits on them. 8.11&#x27;s step writes admin/remove.ipynb, each Workflow notebook and admin/check_project.ipynb&#x27;s text again, keeping each name and cell you wrote, and the comment above each History table&#x27;s WRITE line, which now names &quot;newest_version&quot;; it moves to admin/removed/ the fresh copies a finished batch kept, the files convert wrote for you to compare where you had changed one of its own. 8.12&#x27;s step writes each Workflow notebook again, the convert notebook&#x27;s names cell gaining OVERWRITE = {}, which its step 1 hands to project.convert(..., overwrite=OVERWRITE), and admin/check_project.ipynb&#x27;s text; it moves to admin/removed/ the fresh copies any batch kept, open or finished, as convert now stops and asks in OVERWRITE; and if you patched json.dumps to get past &quot;Object of type date is not JSON serializable&quot; in 8.10 or 8.11, it marks the line in each file that sets it, for you to take the patch out. 8.13&#x27;s step adds admin/run_logs.ipynb, which collates every Scheduled run&#x27;s Run log, and writes the Scheduled run Template again, or marks it where you changed it, and admin/scheduled_runs.ipynb&#x27;s text; it leaves every file in scheduled_runs/ as it was, so your scheduler runs each as before, and marks each line of yours that gives convert&#x27;s overwrite as True, which 8.13 refuses, with the OVERWRITE to give in its place.</p>
-<p>Done when it prints &quot;Upgraded the Project from 7.2 to 8.13.&quot;. Then step 4.</p>
+<p class="label">Python prints</p><pre class="output">Upgraded the Project from 8.12 to 8.13.
+8.13: 1 change for you to make, each marked `# UPGRADE 8.13:`, and listed in admin/upgrade_8.13.md.
+Read the step&#x27;s checklist: admin/upgrade_8.13.md.</pre>
+<p class="label">It writes admin/admin_log.md</p>
+<details><summary>Show its 185 lines</summary>
+<pre class="file"># Admin log
+
+Each Admin statement, Unchecked statement, Statement holding an Unchecked expression or Unchecked derived table, and Project action the Toolbox has run, oldest first. The Toolbox only ever adds to this file. Its Unchecked statements, expressions and derived tables are the list of what the Toolbox should learn to write next.
+
+## 2026-09-25 06:00:00, Project action
+
+- Call: `project.start()`
+- Files: created admin/, references/, building_blocks/, tables/, scheduled_runs/, warehouse.py
+- Script: a notebook, at commit nogit
+- Result: worked
+
+## 2026-09-25 06:00:00, Project action
+
+- Call: `project.add_references([&quot;ops.job_events&quot;, &quot;ops.job_owners&quot;, &quot;ops.region_costs&quot;, &quot;ops.region_budgets&quot;, &quot;ops.team_notes&quot;], query=...)`
+- Tables named: ops.job_events, ops.job_owners, ops.region_costs, ops.region_budgets, ops.team_notes
+- Files: created references/ops__job_events.py; created references/ops__job_owners.py; created references/ops__region_costs.py; created references/ops__region_budgets.py; created references/ops__team_notes.py; wrote references/ops.py
+- Script: a notebook, at commit nogit
+- Result: worked
+
+## 2026-09-25 06:00:00, Project action
+
+- Call: `project.new_block(&quot;costs_per_job&quot;)`
+- Files: created building_blocks/costs_per_job.py
+- Script: a notebook, at commit nogit
+- Result: worked
+
+## 2026-09-25 06:00:00, Project action
+
+- Call: `project.new_block(&quot;days_rewritten&quot;)`
+- Files: created building_blocks/days_rewritten.py
+- Script: a notebook, at commit nogit
+- Result: worked
+
+## 2026-09-25 06:00:00, Project action
+
+- Call: `project.new_block(&quot;events_per_job&quot;)`
+- Files: created building_blocks/events_per_job.py
+- Script: a notebook, at commit nogit
+- Result: worked
+
+## 2026-09-25 06:00:00, Project action
+
+- Call: `project.new_block(&quot;owner_on_day&quot;)`
+- Files: created building_blocks/owner_on_day.py
+- Script: a notebook, at commit nogit
+- Result: worked
+
+## 2026-09-25 06:00:00, Project action
+
+- Call: `project.new_table(&quot;mart.job_day_costs&quot;)`
+- Tables named: mart.job_day_costs
+- Files: created tables/mart__job_day_costs/ (mart__job_day_costs.ipynb, lineage/); created references/mart__job_day_costs.py
+- Script: a notebook, at commit nogit
+- Result: worked
+
+## 2026-09-25 06:00:00, Project action
+
+- Call: `project.new_table(&quot;mart.job_day_facts&quot;)`
+- Tables named: mart.job_day_facts
+- Files: created tables/mart__job_day_facts/ (mart__job_day_facts.ipynb, lineage/); created references/mart__job_day_facts.py; wrote references/mart.py
+- Script: a notebook, at commit nogit
+- Result: worked
+
+## 2026-09-25 06:00:00, Project action
+
+- Call: `project.new_table(&quot;mart.team_days&quot;)`
+- Tables named: mart.team_days
+- Files: created tables/mart__team_days/ (mart__team_days.ipynb, lineage/); created references/mart__team_days.py; wrote references/mart.py
+- Script: a notebook, at commit nogit
+- Result: worked
+
+## 2026-09-25 06:00:00, Project action
+
+- Call: `project.new_table(&quot;mart.job_events_checks&quot;, template=&quot;quality_checks&quot;)`
+- Tables named: mart.job_events_checks
+- Files: created tables/mart__job_events_checks/ (mart__job_events_checks.ipynb, lineage/); created references/mart__job_events_checks.py; wrote references/mart.py
+- Script: a notebook, at commit nogit
+- Result: worked
+
+## 2026-09-25 06:00:00, Project action
+
+- Call: `project.new_table(&quot;mart.budget_overruns&quot;)`
+- Tables named: mart.budget_overruns
+- Files: created tables/mart__budget_overruns/ (mart__budget_overruns.ipynb, lineage/); created references/mart__budget_overruns.py; wrote references/mart.py
+- Script: a notebook, at commit nogit
+- Result: worked
+
+## 2026-09-25 06:00:00, Project action
+
+- Call: `project.new_table(&quot;mart.job_notes&quot;)`
+- Tables named: mart.job_notes
+- Files: created tables/mart__job_notes/ (mart__job_notes.ipynb, lineage/); created references/mart__job_notes.py; wrote references/mart.py
+- Script: a notebook, at commit nogit
+- Result: worked
+
+## 2026-09-25 06:00:00, Project action
+
+- Call: `project.convert(&quot;team_failures&quot;, ...)`
+- Tables named: mart.team_failures
+- Files: converted 1 script into 1 Saved table; wrote admin/workflows/convert/team_failures/
+- Script: a notebook, at commit nogit
+- Result: worked
+
+## 2026-09-25 06:00:00, Project action
+
+- Call: `project.write_decisions(...)`
+- Tables named: mart.team_failures
+- Files: wrote references/mart__team_failures.py
+- Script: a notebook, at commit nogit
+- Result: worked
+
+## 2026-09-25 06:00:00, Project action
+
+- Call: `project.compare_batch(&quot;team_failures&quot;)`
+- Tables named: mart.team_failures
+- Files: wrote tables/mart__team_failures/conversion/compare.md; moved admin/workflows/convert/team_failures/ to admin/workflows/convert/finished/team_failures/
+- Script: a notebook, at commit nogit
+- Result: worked
+
+## 2026-09-25 06:00:00, Project action
+
+- Call: `project.convert(&quot;job_hours&quot;, ...)`
+- Tables named: mart.teams_pivot
+- Files: converted 1 script into 1 Saved table; wrote admin/workflows/convert/job_hours/
+- Script: a notebook, at commit nogit
+- Result: worked
+
+## 2026-09-25 06:00:00, Project action
+
+- Call: `project.write_decisions(...)`
+- Tables named: mart.teams_pivot
+- Files: wrote references/mart__teams_pivot.py
+- Script: a notebook, at commit nogit
+- Result: worked
+
+## 2026-09-25 06:00:00, Project action
+
+- Call: `project.write_decisions(...)`
+- Tables named: mart.job_hours
+- Files: wrote references/mart__job_hours.py
+- Script: a notebook, at commit nogit
+- Result: worked
+
+## 2026-09-25 06:00:00, Project action
+
+- Call: `project.compare_batch(&quot;job_hours&quot;)`
+- Tables named: mart.job_hours
+- Files: wrote tables/mart__job_hours/conversion/compare.md; moved admin/workflows/convert/job_hours/ to admin/workflows/convert/finished/job_hours/
+- Script: a notebook, at commit nogit
+- Result: worked
+
+## 2026-09-25 06:00:00, Project action
+
+- Call: `project.new_scheduled_run(&quot;weekly_team&quot;)`
+- Files: created scheduled_runs/weekly_team/ (weekly_team.ipynb)
+- Script: a notebook, at commit nogit
+- Result: worked
+
+## 2026-09-25 06:00:00, Project action
+
+- Call: `project.new_scheduled_run(&quot;daily_team&quot;)`
+- Files: created scheduled_runs/daily_team/ (daily_team.ipynb)
+- Script: a notebook, at commit nogit
+- Result: worked
+
+## 2026-09-25 08:00:00, Project action
+
+- Call: `project.record_lineage_state()`
+- Files: none changed
+- Script: a notebook, at commit nogit
+- Result: worked
+
+## 2026-09-25 08:00:00, Project action
+
+- Call: `project.export_lineage_difference()`
+- Files: wrote admin/lineage/20260925-080000-difference.html; wrote admin/lineage/20260925-080000-difference.md
+- Script: a notebook, at commit nogit
+- Result: worked
+
+## 2026-09-25 09:00:00, Project action
+
+- Call: `project.upgrade()`
+- Files: added admin/run_logs.ipynb; recorded the Lineage state: Lineage state: no change since the last recording.; marked admin/templates/scheduled_run.py, line 1: 8.13&#x27;s Scheduled runs loop over their Run days: in place of this Template&#x27;s Build and Run cells, copy in the Days and Loop cells, and the text above them, from 8.13&#x27;s scheduled_run Template, which project.start() writes in an empty folder&#x27;s admin/templates/; wrote admin/upgrade_8.13.md; wrote admin/project_version.txt: 8.13
+- Script: a notebook, at commit 1a2b3c4
+- Result: worked</pre>
+</details>
+<p class="note">It writes <code>admin/removed/20260925-090000-upgrade_8.13/admin/templates/scheduled_run.py</code> too, line for line the same as <code>admin/templates/scheduled_run.py</code> above.</p>
+<p class="label">It writes admin/templates/scheduled_run.py</p>
+<details><summary>Show its 158 lines</summary>
+<pre class="python"># UPGRADE 8.13: 8.13&#x27;s Scheduled runs loop over their Run days: in place of this Template&#x27;s Build and Run cells, copy in the Days and Loop cells, and the text above them, from 8.13&#x27;s scheduled_run Template, which project.start() writes in an empty folder&#x27;s admin/templates/
+# %% [markdown]
+# # Scheduled run: &lt;NAME&gt;
+#
+# Fill in every `&lt;...&gt;` in the code cells below, brackets and all: the notebook won&#x27;t run with
+# one left. They are:
+#   - `&lt;RESULT_NAME&gt;`: the name a Statement goes by in the build, in quotes, such as
+#     `&quot;week_totals&quot;`;
+#   - `&lt;SAVED_TABLE&gt;`: a Saved table whose Table notebook&#x27;s logic it uses, such as
+#     `mart.team_days`;
+#   - `&lt;LOGIC_FUNCTION&gt;`: the function of that logic it calls, with what it takes, such as
+#     `week_totals(FIRST_DAY, LAST_DAY)`, two parameters, or `write()`.
+#
+# Follow the steps in order, as written.
+#
+# ## Terms
+#
+# - **Scheduled run**: this notebook, which an outside scheduler runs top to bottom: the Days
+#   cell says which days it runs, and the Loop cell builds and sends its Statements once for
+#   each of them.
+# - **Run day**: one day the loop runs, as of that day: `today()`, `today_in(...)` and each
+#   Run value built on them give it, so a Statement built on them writes that day&#x27;s
+#   Partitions. A Run value that reads a table, such as its latest Partition, gives the same
+#   on every Run day.
+# - **Run log**: `run_log.csv`, beside this notebook: a line for each Run day each run ran,
+#   ok or failed, and the error of a day that failed. `admin/run_logs.ipynb` collates every
+#   Scheduled run&#x27;s Run log into one.
+# - **Parameter**: a value the scheduler passes in, one of the names in the `# parameters`
+#   cell, read by its type hint: `&quot;2026-11-01&quot;` given for a `datetime.date` is that date.
+# - **Run value**: what a Python function gives each time a Statement is built, such as the
+#   latest Partition of a table; `run_values=` gives one a value of yours for this run.
+#
+# ## Steps
+#
+# 1. **Name the parameters.** Goal: each value the scheduler passes in. Action: write each in
+#    the `# parameters` cell as a name, its type hint and its default, such as
+#    `RUN_DATE: datetime.date | None = None`; keep `START_FROM`. Done when each has a hint;
+#    then step 2.
+# 2. **Connect.** Goal: this run&#x27;s account. Action: in the setup cell, write your connection
+#    in the `connect(...)` line and delete its `#`. Done when the setup cell runs; then step 3.
+# 3. **Name the Statements.** Goal: what this run sends. Action: write each in the dict
+#    `statements()` gives, in the `# scheduled` cell, by name. If it is a Table notebook&#x27;s
+#    logic, load it: `project.load(&quot;mart.team_days&quot;).week_totals(FIRST_DAY, LAST_DAY)`. If
+#    it is your own, compose it there, with `statement(...)`. Done when each is named; then
+#    step 4.
+# 4. **Set the days.** Goal: the Run days the loop runs. Action: in the Days cell, write
+#    where they start and end. If this is the first run, catch up: give a wide range, write
+#    `first_day = earliest_partition(job_events.dt, query)`, the oldest Partition of the
+#    table the days start from, with its Table reference imported in the `# scheduled` cell,
+#    such as `from references.ops__job_events import job_events`; `last_day` stays today. Once
+#    caught up, run daily: keep `first_day = last_day`, as written, so each run runs today
+#    alone. Done when `days` lists the days to run; then step 5.
+# 5. **Run.** Goal: each Run day built and sent. Action: run the Loop cell, or have the
+#    scheduler run the notebook. If a table it would write is written elsewhere, name it in
+#    `leave_out=`. Done when `log.done()` prints that no Run day failed. If one failed, it
+#    prints `days = [...]`, such as `days = [&quot;2026-09-24&quot;]`: paste that line into the Days
+#    cell in place of its `days = ` line, and run the Loop cell again. Once it has run, put
+#    back `days = days_between(first_day, last_day)`, so the next run runs its own days. A
+#    failed day doesn&#x27;t fail the notebook, so the scheduler shows the run as a success: read
+#    `log.done()`&#x27;s printout, or `admin/run_logs.ipynb`, for the days that failed.
+#
+# ## What the loop prints
+#
+# For each Run day, first its day, then each parameter as used, then each Statement in the
+# order it is sent, headed like `-- 3 of 7: mart.team_days (read by week_totals)`, and its
+# Hive, then a line as each is sent. The writes of each table of this Project the Statements
+# read are added, all the way up, before what reads them. A day that fails prints its error,
+# and the next day runs. Each SELECT&#x27;s rows are kept in `results[day]`, by its name. Last,
+# `log.done()` prints the days that failed. To read the Hive before anything is sent, run
+# `project.export_run_hive(&quot;&lt;NAME&gt;&quot;)` in `admin/scheduled_runs.ipynb`.
+#
+# Made by `project.new_scheduled_run(&quot;&lt;NAME&gt;&quot;)` from `admin/templates/scheduled_run.py`.
+#
+# ## Self-check
+#
+# - No code cell holds a `&lt;...&gt;`.
+# - Each parameter in the `# parameters` cell has a type hint.
+# - The Days cell&#x27;s `days` lists each Run day to run, and `log.done()` prints that none
+#   failed.
+
+# %%
+# parameters
+# The values a scheduler passes in, each a name, its type hint and its default. A scheduler
+# passes text, which each Run day&#x27;s build reads by the hint, and refuses a value it can&#x27;t
+# read. The hints it reads: datetime.date, int, float, bool, str, each alone, in list[...] or
+# with | None, such as list[datetime.date] for &quot;2026-11-01,2026-11-08&quot;.
+import datetime  # for a datetime.date hint
+
+START_FROM: str = &quot;&quot;  # a table or SELECT to start from; &quot;&quot; sends all
+# RUN_DATE: datetime.date | None = None  # such as &quot;2026-11-01&quot;, passed in as text
+
+# %%
+# Setup: the Project on Python&#x27;s path, the Toolbox and your connection
+import pathlib
+import sys
+sys.path.insert(0, str(pathlib.Path.cwd().parents[1]))  # the Project folder: two up from here
+
+from sqlglot_composer import (Statement, days_between, earliest_partition, project, run_log,
+                              statement, today_in)
+from warehouse import connect, execute, query
+
+# Your connection to the warehouse. Each notebook runs on its own, so each connects here, at
+# its top, before it calls query or execute: on the line connect(your_connection) under this
+# comment, delete the # and the space after it, and write your connection in its brackets, as
+# connect(your_library.connect(...)). Write each line of yours on a line of its own: a line
+# pasted at the end of a line that starts with # is part of that comment, and never runs.
+# A connection kept in a file outside the Project, such as team_connection.py, is imported
+# by these three lines, written in place of the line connect(your_connection) below,
+# each with its # deleted:
+#sys.path.append(&quot;C:/work/connections&quot;)  # the folder team_connection.py is in
+#from team_connection import conn
+#connect(conn)
+# connect(your_connection)
+
+# %%
+# scheduled
+# The Statements this run sends, each by its name, which the build prints it by. A Table
+# notebook&#x27;s logic gives them through project.load, such as
+#     &quot;week_totals&quot;: project.load(&quot;mart.team_days&quot;).week_totals(FIRST_DAY, LAST_DAY),
+# and a Statement of your own is composed here with statement(...). A value worked out each
+# time the run is built goes in as run_value(function), a function of this cell, such as
+# week_totals(run_value(week_start), ...): import run_value from sqlglot_composer here.
+
+
+def statements() -&gt; dict[str, Statement]:
+    &quot;&quot;&quot;What this run sends, by name: the build adds the writes of each table they read.&quot;&quot;&quot;
+    return {
+        &quot;&lt;RESULT_NAME&gt;&quot;: project.load(&quot;&lt;SAVED_TABLE&gt;&quot;).&lt;LOGIC_FUNCTION&gt;,
+    }
+
+# %%
+# Days: where the loop starts and ends
+# Each Run day from first_day to last_day, both included. Each may be a date, digits such as
+# 20260923, or text such as &quot;2026-09-23&quot;. As written, the run runs today alone, daily. To
+# catch up, give a wide range: write first_day = earliest_partition(job_events.dt, query),
+# the oldest Partition of the table the days start from, its Table reference imported in
+# the # scheduled cell, such as from references.ops__job_events import job_events. Once
+# caught up, put back first_day = last_day.
+last_day = today_in(&quot;America/Chicago&quot;)  # your zone&#x27;s today; or a parameter, or a date
+first_day = last_day  # daily; to catch up: earliest_partition(job_events.dt, query)
+days = days_between(first_day, last_day)
+
+# %%
+# Loop: each Run day built and sent
+# Each Run day runs as of that day. A day that fails prints its error, is written in
+# run_log.csv beside this notebook, and the next day runs. run_values={&quot;period_end&quot;:
+# RUN_DATE} gives a parameter of yours, RUN_DATE, to each Run value whose function is named
+# period_end, in the writes added too; leave_out=[&quot;mart.daily_job_runs&quot;] leaves out that
+# table&#x27;s write, and what only it reads. Each SELECT&#x27;s rows are kept by day and name, such
+# as results[day][&quot;week_totals&quot;], day as days lists it: a date, or text you pasted.
+results = {}
+log = run_log()
+for day in days:
+    with log.day(day):  # as of day; a failure printed and logged, the next day run
+        built = project.build_run(statements, run_values={}, leave_out=[])
+        results[day] = built.run(query, execute)
+log.done()  # the failed days, as days = [...], to paste into the Days cell
+# Check the team calendar before choosing the Run days.</pre>
+</details>
+<p class="label">It writes admin/upgrade_8.13.md</p>
+<pre class="file"># Upgrade to 8.13
+
+project.upgrade() carried this Project from 8.12 to 8.13 on 2026-09-25 09:00:00.
+
+## Done for you
+
+- added admin/run_logs.ipynb
+- recorded the Lineage state: Lineage state: no change since the last recording.
+- recorded 8.13 in admin/project_version.txt
+
+Each file it changed or marked is kept as it was in admin/removed/20260925-090000-upgrade_8.13/.
+
+## For you to do
+
+Look for `# UPGRADE 8.13:`. Count notebook cells from 1, including text cells.
+
+For each remaining item, make the change, delete the mark and tick its box here by writing [x] for [ ]. Run project.check() to find any marks left in your files.
+
+- [ ] admin/templates/scheduled_run.py, line 1: 8.13&#x27;s Scheduled runs loop over their Run days: in place of this Template&#x27;s Build and Run cells, copy in the Days and Loop cells, and the text above them, from 8.13&#x27;s scheduled_run Template, which project.start() writes in an empty folder&#x27;s admin/templates/</pre>
+<p class="note">It writes <code>admin/project_version.txt</code> too.</p>
+<p class="note">It writes <code>admin/run_logs.ipynb</code> too.</p>
+<p>The step to 8.13 adds admin/run_logs.ipynb and keeps each Scheduled run as it was. It writes the Scheduled run Template again if you left it as it was. If you changed it, as we did by adding the note, the Upgrade marks it so you can keep your changes.</p>
+<p>Done when the report names your Toolbox&#x27;s version and its checklist. Then step 4.</p>
 <h5>4. Read each checklist</h5>
-<p>Goal: know what the Upgrade did and what it left you. It ran the step from each version to the next, here fourteen, and wrote a checklist for each, which its last line names in order:</p>
-<pre class="python">checklist = Path(&quot;admin/upgrade_8.0.md&quot;).read_text(encoding=&quot;utf-8&quot;)  # -&gt; str
+<p>Goal: know what the Upgrade did and what it left you. Read each checklist in the order the report names them. Under Done for you, look for the new notebook. Under For you to do, look for a box for each change left to you. Here is the file the Upgrade marked.</p>
+<pre class="python">report = Path(&quot;admin/upgrade_8.13.md&quot;)  # -&gt; Path
+checklist = report.read_text(encoding=&quot;utf-8&quot;)  # -&gt; str
 for line in checklist.splitlines():
-    if line.startswith(&quot;- &quot;):
-        print(line)</pre>
-<p class="label">Python prints</p><pre class="output">- rewrote admin/new_block.ipynb
-- added admin/remove.ipynb
-- added admin/workflows/convert/convert.ipynb
-- added admin/workflows/promote/promote.ipynb
-- added admin/workflows/new_table/new_table.ipynb
-- added admin/workflows/references/references.ipynb
-- added admin/workflows/upgrade/upgrade.ipynb
-- added admin/workflows/change_a_saved_table/change_a_saved_table.ipynb
-- added admin/workflows/schedule/schedule.ipynb
-- added admin/databases.py
-- added admin/sent.csv
-- recorded 8.0 in admin/project_version.txt
-- [ ] admin/databases.py, line 12: fill in your Dev Database&#x27;s name
-- [ ] admin/databases.py, line 14: fill in your Prod Database&#x27;s name</pre>
-<p>Under Done for you, it lists each change it made, keeping each file it changed as it was in admin/removed/, and under For you to do, each change it left you, marked with an <code># UPGRADE</code> comment at its line, with a box. Here 8.0 added admin/databases.py, whose two names are yours to fill in: your Dev Database, where you create and write tables of your own, and your Prod Database, which others read your finished tables from.</p>
-<p>Done when you have the list of boxes under For you to do. Then step 5.</p>
+    if line.startswith(&quot;- added admin/run_logs&quot;):
+        print(line)
+    if line.startswith(&quot;- [ ]&quot;):
+        print(line.split(&quot;,&quot;)[0])</pre>
+<p class="label">Python prints</p><pre class="output">- added admin/run_logs.ipynb
+- [ ] admin/templates/scheduled_run.py</pre>
+<p>Done when you know which files hold a mark. Then step 5.</p>
 <h5>5. Make each change it marked</h5>
-<p>Goal: no change left for you. Make each change, delete its mark, and tick its box. Open admin/databases.py, fill in DEV and PROD with your own databases&#x27; names, and delete the two <code># UPGRADE 8.0:</code> lines. This page stands in for your editor:</p>
-<pre class="python">databases = Path(&quot;admin/databases.py&quot;)  # -&gt; Path
-text = databases.read_text(encoding=&quot;utf-8&quot;)  # -&gt; str
-text = text.replace(&#x27;&quot;&lt;DEV_DATABASE&gt;&quot;&#x27;, &#x27;&quot;mart_dev&quot;&#x27;).replace(&#x27;&quot;&lt;PROD_DATABASE&gt;&quot;&#x27;, &#x27;&quot;mart&quot;&#x27;)
-kept = [line for line in text.splitlines(keepends=True)
-        if not line.startswith(&quot;# UPGRADE&quot;)]  # -&gt; list
-_ = databases.write_text(&quot;&quot;.join(kept), encoding=&quot;utf-8&quot;)</pre>
-<p class="label">It writes admin/databases.py</p>
-<pre class="python">&quot;&quot;&quot;databases - the settings of the two Databases you own: DEV, where
-you build and check tables, and PROD, where tables other people rely on are written. Set each
-once; the Workflows read them.
+<p>Goal: make each change, delete its mark and tick its box. Open admin/templates/scheduled_run.py. If your Template still has the Build and Run cells, replace them and the text above them with the Days and Loop cells and their text from the 8.13 Template. To get a clean copy, run <code>project.start()</code> in an empty folder. Keep your own edits. The Upgrade keeps the original file under admin/removed/.</p>
+<p><strong>Practice copy only.</strong> The <code>fresh</code> text we saved in step 1 already has the 8.13 Days and Loop cells. Our only edit was the note. Writing <code>fresh + note</code> keeps that edit and leaves out the Upgrade mark. Then we tick the box in the checklist.</p>
+<pre class="python">_ = template.write_text(fresh + note, encoding=&quot;utf-8&quot;)</pre>
+<p class="note">It writes <code>admin/templates/scheduled_run.py</code> too, line for line the same as <code>admin/templates/scheduled_run.py</code> above.</p>
+<pre class="python">box = &quot;- [ ] admin/templates/scheduled_run.py&quot;  # -&gt; str
+done = checklist.replace(box, &quot;- [x] admin/templates/scheduled_run.py&quot;)  # -&gt; str
+_ = report.write_text(done, encoding=&quot;utf-8&quot;)</pre>
+<p class="label">It writes admin/upgrade_8.13.md</p>
+<pre class="file"># Upgrade to 8.13
 
-&quot;database&quot; is the Database&#x27;s name, such as &quot;mart_dev&quot;. &quot;location_root&quot; is the folder its
-tables&#x27; files go under: a table with no folder of its own goes in
-&lt;location_root&gt;/&lt;database&gt;.db/&lt;table&gt;, such as /data/your_team/dev/mart_dev.db/daily_runs.
-Any other setting is yours, such as &quot;run_as&quot;, the account your connection runs as: give it
-in both, each its own value, and database_settings(&quot;mart_dev&quot;) gives DEV&#x27;s to your code.
-&quot;&quot;&quot;
+project.upgrade() carried this Project from 8.12 to 8.13 on 2026-09-25 09:00:00.
 
-DEV = {&quot;database&quot;: &quot;mart_dev&quot;, &quot;location_root&quot;: &quot;&lt;DEV_LOCATION_ROOT&gt;&quot;}
-PROD = {&quot;database&quot;: &quot;mart&quot;, &quot;location_root&quot;: &quot;&lt;PROD_LOCATION_ROOT&gt;&quot;}</pre>
-<p>Done when admin/databases.py names both databases and holds no <code># UPGRADE</code> line. Then check it worked, below.</p>
+## Done for you
+
+- added admin/run_logs.ipynb
+- recorded the Lineage state: Lineage state: no change since the last recording.
+- recorded 8.13 in admin/project_version.txt
+
+Each file it changed or marked is kept as it was in admin/removed/20260925-090000-upgrade_8.13/.
+
+## For you to do
+
+Look for `# UPGRADE 8.13:`. Count notebook cells from 1, including text cells.
+
+For each remaining item, make the change, delete the mark and tick its box here by writing [x] for [ ]. Run project.check() to find any marks left in your files.
+
+- [x] admin/templates/scheduled_run.py, line 1: 8.13&#x27;s Scheduled runs loop over their Run days: in place of this Template&#x27;s Build and Run cells, copy in the Days and Loop cells, and the text above them, from 8.13&#x27;s scheduled_run Template, which project.start() writes in an empty folder&#x27;s admin/templates/</pre>
+<p>Done when the file holds your choice and the checklist&#x27;s box is ticked. Then check it worked, below.</p>
 <h4>Check it worked</h4>
 <p><code>project.check()</code> says nothing of the version, and lists no <code># UPGRADE</code> mark left:</p>
 <pre class="python">print(project.check())</pre>
@@ -20580,8 +21005,11 @@ Open in a Table reference, which only promote waits on: each table&#x27;s kind, 
   references/mart__job_day_costs.py: mart.job_day_costs&#x27; kind, nothing proposed
   references/mart__job_events_checks.py: mart.job_events_checks&#x27; kind, nothing proposed
   references/mart__team_days.py: mart.team_days&#x27; kind, nothing proposed
-  references/mart__team_failures.py: mart.team_failures&#x27; kind, nothing proposed</pre>
-<p>It still names the kinds and the Seed the Example project leaves open, which step 2&#x27;s check named too: Decisions, not <code># UPGRADE</code> marks, so nothing waits on them but promote. <a href="#load_a_history_tables_past_days">Load a History table&#x27;s past days</a> says how to answer each.</p>
+  references/mart__team_failures.py: mart.team_failures&#x27; kind, nothing proposed
+Done: each convert batch below.
+  admin/workflows/convert/convert.ipynb, job_hours: every table the batch wrote passed its compare, and its folder is admin/workflows/convert/finished/job_hours/.
+  admin/workflows/convert/convert.ipynb, team_failures: every table the batch wrote passed its compare, and its folder is admin/workflows/convert/finished/team_failures/.</pre>
+<p>The Upgrade is complete even though the Example project still has the same open Decisions as in step 2. <a href="#load_a_history_tables_past_days">Load a History table&#x27;s past days</a> says how to answer them before you use <code>project.promote</code>.</p>
 <p>Run again, the Upgrade does nothing:</p>
 <pre class="python">print(project.upgrade())</pre>
 <p class="label">Python prints</p><pre class="output">The Project is at 8.13 already, as this Toolbox is: nothing to upgrade.</pre>
@@ -20590,8 +21018,8 @@ Open in a Table reference, which only promote waits on: each table&#x27;s kind, 
 <h4>Common mistakes</h4>
 <h5>Pasting the new folder over the old one</h5>
 <p>Delete the old <code>sqlglot_composer</code> folder first, then copy in the new one: a file a newer version dropped would otherwise be left behind, and the import stops on it, since the folder checks itself against its version.txt, as the README&#x27;s Update says.</p>
-<h5>Upgrading a Project made before 7.1</h5>
-<p>An Upgrade carries a Project from 7.1 on: bring an older one to 7.1 by hand, as CHANGES.md says, then upgrade it.</p>
+<h5>Checking the Project&#x27;s version</h5>
+<ul><li>If admin/project_version.txt is missing, blank or holds an invalid version, restore it from a backup of the Project. Guessing a version could make the Upgrade skip a step.</li><li>If the recorded version is older than 8.10, first use Toolbox 8.10 to bring the Project to 8.10.</li><li>If the recorded version is newer than your installed Toolbox, copy in that version of the Toolbox or a newer one and restart the kernel before you upgrade.</li></ul>
 <h5>Leaving the marks</h5>
 <p>Each <code># UPGRADE</code> mark is a change only you can make: make it, then delete the mark. <code>project.check()</code> lists every one left.</p>
 <h4>Next</h4>

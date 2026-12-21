@@ -16,7 +16,7 @@ import json
 from pathlib import Path
 from typing import NoReturn
 
-from .refusals import refuse
+from .core.refusals import refuse
 
 # The first line of a Table notebook's logic cell, the cell project.load runs.
 LOGIC = "# logic"

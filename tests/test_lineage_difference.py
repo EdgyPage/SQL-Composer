@@ -25,9 +25,10 @@ from test_html_page import markdown_lines, text_shown
 from test_lineage_state import FIRST_TIME, chain, column, logic_of, start_registry_folder
 
 from sqlglot_composer import project
-from sqlglot_composer.lineage_difference import (Difference, difference, effective_logic_text,
-                                                 to_html, to_markdown)
-from sqlglot_composer.lineage_state import columns_at, read_rows, record
+from sqlglot_composer.lineage.lineage_difference import (Difference, SentRows, difference,
+                                                         effective_logic_text, to_html,
+                                                         to_markdown)
+from sqlglot_composer.lineage.lineage_state import columns_at, read_rows, record
 
 # What admin/sent.csv holds after its header: one write of each table, a minute apart from
 # the recordings, which are a minute apart from each other from FIRST_TIME.
@@ -256,7 +257,7 @@ def test_each_changed_saved_table_says_when_it_was_next_written(root: Path) -> N
             {"time": "2026-11-20 06:09:00", "kind": "write", "tables": "mart.team_failures",
              "script": "c"}]
 
-    found = difference(changed_up_the_chain(root), sent=sent)
+    found = difference(changed_up_the_chain(root), sent=SentRows(sent))
 
     written = {table.table: table.first_written for table in found.tables}
     assert written == {"mart.team_failures": "2026-11-20 06:05:00", "mart.team_report": None}
@@ -265,13 +266,26 @@ def test_each_changed_saved_table_says_when_it_was_next_written(root: Path) -> N
     assert "Not written since the change (admin/sent.csv)." in markdown
 
 
+def test_a_log_send_in_the_second_of_the_change_counts_but_an_earlier_one_does_not(
+        root: Path) -> None:
+    sent = SentRows([{"time": "2026-11-20T06:00:59", "tables": "mart.team_failures"},
+                     {"time": "2026-11-20T06:01:00", "tables": "mart.team_failures"}],
+                    "admin/log.csv")
+
+    found = difference(changed_up_the_chain(root), sent=sent)
+
+    written = {table.table: table.first_written for table in found.tables}
+    assert written["mart.team_failures"] == "2026-11-20T06:01:00"
+
+
 # --- The page and its twin --------------------------------------------------------------------
 
 
 def test_every_line_of_the_markdown_is_on_the_page_which_comes_from_the_one_module(
         root: Path) -> None:
     rows = changed_up_the_chain(root)
-    found = difference(rows, sent=[], not_built={"mart.broken": "its logic cell doesn't load"})
+    found = difference(rows, sent=SentRows([]),
+                       not_built={"mart.broken": "its logic cell doesn't load"})
 
     page, markdown = to_html(found, FOOTER), to_markdown(found, FOOTER)
 

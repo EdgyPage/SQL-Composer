@@ -1,8 +1,7 @@
 """Scheduled runs: a notebook an outside scheduler runs top to bottom (Toolbox 8.6).
 
-Most of it isn't for you to call, and isn't brought by `from sqlglot_composer import *`:
-project.build_run uses it. The one exception is run_log (Toolbox 8.13): the star import
-brings it, and a Scheduled run's Loop cell calls it to run each Run day and write its Run log.
+project.build_run uses this module. A Scheduled run's Loop cell uses run_log from
+schedule/ to run each Run day and write its Run log.
 
 A Scheduled run's parameters cell, the code cell whose first line is # parameters, names
 each Parameter, a value the scheduler passes in, with its type hint and its default, such as
@@ -19,35 +18,34 @@ built.run(query, execute) sends them, in that order.
 from __future__ import annotations
 
 import ast
-import csv
 import datetime
 import inspect
 import json
 import re
-from collections.abc import Callable, Iterator
-from contextlib import contextmanager
+from collections.abc import Callable
 from functools import partial
 from pathlib import Path
-from types import FrameType
+from types import FrameType, ModuleType
 from typing import NamedTuple, NoReturn
 
 import pandas as pd
 
-from . import conditions, kinds
-from .clauses import Statement
-from .conditions import as_of
-from .lineage import caller_folder, calling_file, in_order, tables_read, tables_written
+from . import project_9, tables_9, unchecked
+from .core import kinds
+from .core.clauses import Statement
+from .lineage.graph import in_order, tables_read, tables_written
 from .notebooks import PARAMETERS, PARAMETERS_TAG, parameters_cell
-from .project import (LOGIC_FUNCTION, RUN_LOG, RUN_LOG_COLUMNS, TableLogic, failed_run_day,
-                      load, logic_functions_marked, project_folder, writes_of)
-from .project_files import SCHEDULED_RUN, TABLE_FOLDER, Registry
+from .project import (LOGIC_FUNCTION, TableLogic, load, logic_functions_marked,
+                      marking_what_it_gives, writes_of)
+from .project_files import TABLE_FOLDER, Registry
+from .schedule import logs
 from .python_steps import PythonStep, changed_rows, is_partitioned, saving_hive, step_rows
-from .refusals import GuardLetThrough, guards_warn_in, need_warehouse_call, refuse
-from .run_values import as_day, hivevars_given, values_given
+from .core.refusals import GuardLetThrough, guards_warn_in, need_warehouse_call, refuse
+from .core.run_values import hivevars_given, values_given
 from .running import hive_to_show, run_execute, run_query, settings_needed, statement_text
-from .shared import (counted, in_words, items_of, python_literal, singular_or_plural,
-                     with_article)
-from .unchecked import TIME_SHOWN, SessionSettings, UncheckedStatement, hive_settings
+from .core.shared import (counted, in_words, items_of, python_literal, singular_or_plural,
+                          with_article)
+from .unchecked import SessionSettings, UncheckedStatement, hive_settings
 
 # How a list is passed: its items split at commas, or as a JSON list.
 LIST_PASSED_AS = 'its items split by commas, as "2026-11-01,2026-11-08", or a JSON list'
@@ -475,7 +473,10 @@ class BuiltRun:
                  passed_over: list[RunStep], settings: dict[str, SessionSettings],
                  run_values: dict[str, object], run_values_read_from: dict[str, object],
                  guards_let_through: list[GuardLetThrough],
-                 hivevars: dict[str, object], hivevars_read_from: dict[str, object]) -> None:
+                 hivevars: dict[str, object], hivevars_read_from: dict[str, object],
+                 project_root: Path | None = None) -> None:
+        # A Project of 9 logs each send and reruns whole days. 8.13 keeps its own log rules.
+        self.project_root = project_root
         self.parameters = parameters
         self.steps = steps
         self.passed_over = passed_over
@@ -497,7 +498,7 @@ class BuiltRun:
         """Send each Statement the build made, in its order, and give back each SELECT's rows.
 
         >>> import os
-        >>> from sqlglot_composer import project
+        >>> from sqlglot_composer import project  # This example uses Toolbox 8.13.
         >>> project.start()
         Started a Project in the folder you're working in: admin/, references/,
         building_blocks/, tables/, scheduled_runs/ and warehouse.py.
@@ -506,7 +507,7 @@ class BuiltRun:
         Made scheduled_runs/weekly/: weekly.ipynb, from admin/templates/scheduled_run.py.
         Fill in its <...>: its parameters, its connection and the Statements it runs.
         >>> os.chdir("scheduled_runs/weekly")
-        >>> START_FROM = ""  # as the notebook's parameters cell sets it
+        >>> START_FROM = ""  # Only 8.13 has this parameter.
         >>> def statements():
         ...     return {"failed_runs": statement(
         ...         SELECT(job_runs.run_id),
@@ -528,9 +529,11 @@ class BuiltRun:
         results[day] = built.run(query, execute), your own two functions, from warehouse.py.
         Inside a `with log.day(day):` block its lines name the rows results[day] keeps, such as
         results[day]["failed_runs"]. Each Statement goes in the order the build
-        printed: a SELECT through run_query and your query, its rows kept in results by its
-        name; a write, an Admin statement or an Unchecked statement through run_execute and
-        your execute. It prints a line as each one works, numbered as the build numbered it.
+        printed. A SELECT goes through run_query and your query, its rows kept in results
+        by name. A write or an Unchecked statement goes through run_execute and your execute.
+        In a Project of 9 each send goes in admin/log.csv. Make changes to a Saved table
+        separately with its .change() method. Only 8.13 sends Admin statements in a run.
+        It prints a line as each one works, numbered as the build numbered it.
         The Session setting "dynamic_partitions" is sent once, before the first write that fills
         Partitions from its rows, and a table's session_settings() before its first write, as
         the build printed them.
@@ -540,29 +543,29 @@ class BuiltRun:
         is saved to its table through your execute, each value cast to its column's type. A
         Python step with no rows= is refused before anything is sent.
 
-        The first that fails stops the rest. Inside a `with log.day(day):` block, the day is
-        printed and logged as failed, and log.done() prints how to run it again. Otherwise it
-        prints the tables this run wrote before it, and the parameter that sends the rest, such
-        as START_FROM = "mart.team_days", or a SELECT's name, as START_FROM = "week_totals", for
-        a SELECT that failed, so a rerun sends no write before it again; then it raises the
-        error your query or execute raised, so the scheduler sees the notebook fail. Rerun with
-        that START_FROM, or run it all again: each write writes its table again. It writes no
-        lineage and no file of its own; an Admin or Unchecked statement is logged in the Admin
-        log by run_execute, as anywhere.
+        The first failure stops the rest of that day. In the Loop, log.done() lists the
+        failed days. A retry runs each whole day again. Check which writes succeeded first.
+        An append can add the same rows twice.
+
+        In 8.13 only, outside the Loop, a failure raises the error and prints a START_FROM
+        value. Set START_FROM to that table or SELECT name, such as "mart.team_days" or
+        "week_totals", to resume there. In 8.13 run_execute logs an Admin or Unchecked
+        statement in the Admin log.
         """
         return run_built(self, query, execute)
 
 
 def build_scheduled_run(statements: Callable[[], object], run_values: dict[str, object],
                         hivevars: dict[str, object], leave_out: list[str], frame: FrameType,
-                        call: str) -> BuiltRun:
+                        call: str, project: project_9.Project | None = None) -> BuiltRun:
     """project.build_run's work, the caller's frame `frame`: the parameters read and printed,
     then the Statements built within the Run values given, each read for its function, and the
     Hivevars given, the writes of each Project table they read added, all put in lineage
     order, and printed."""
-    notebook, root = _scheduled_run_notebook(
+    notebook, root = logs.scheduled_run_notebook(
         frame, call, "The build reads the parameters from the Scheduled run's own notebook, "
-        "its # parameters cell, so it runs in that notebook.")
+        "its # parameters cell, so it runs in that notebook.",
+        project_root=project.root if project is not None else None)
     parameters = use_parameters(notebook, _path_in_project(notebook, root), frame.f_globals,
                                 call)
     print("\n".join(parameter_lines(parameters)))
@@ -570,16 +573,57 @@ def build_scheduled_run(statements: Callable[[], object], run_values: dict[str, 
     with (values_given(run_values, partial(_run_value_read, call=call)) as run_values_given,
           hivevars_given(hivevars_read) as hivevars_met):
         given, guards_let_through = _given_by(statements, frame.f_globals)
-        steps = _given_steps(given, call)
-        added, settings = _added_writes(root, steps, leave_out, call)
+        steps = _given_steps(given, call, from_files=project is not None)
+        added, settings = _added_writes(root, steps, leave_out, call, project)
+        if project is not None:
+            _check_no_admin_statements(steps + added, settings, call)
     _check_values_given_were_met(run_values, run_values_given.met, call)
     _check_hivevars_were_met(hivevars, hivevars_met.met, call)
     ordered = _steps_in_order(steps + added, call)
-    passed_over, sent = _split_at_start_from(ordered, _start_from(parameters), call)
+    if project is None:
+        passed_over, sent = _split_at_start_from(ordered, _start_from(parameters), call)
+    else:
+        passed_over, sent = [], ordered
+        _warn_about_repeated_rows(sent)
     built = BuiltRun(parameters, sent, passed_over, settings, run_values_given.used,
-                     run_values, guards_let_through, hivevars_read, hivevars)
+                     run_values, guards_let_through, hivevars_read, hivevars,
+                     project_root=root if project is not None else None)
     _print_build(built)
     return built
+
+
+def _check_no_admin_statements(steps: list[RunStep], settings: dict[str, SessionSettings],
+                               call: str) -> None:
+    """Refuse an Admin statement from the run, an added write or a table's settings."""
+    statements = [step.statement for step in steps]
+    for statement in statements + list(settings.values()):
+        if kinds.kind(statement) == kinds.ADMIN:
+            refuse(
+                what=f"{call} found {statement._admin_call}, an Admin statement.",
+                why="The Project records changes to a Saved table in its log and Lineage. "
+                "Sending an Admin statement directly would skip those records.",
+                fix="Remove that Statement from the run or the table's file. Make the "
+                "change separately in admin/workbench.ipynb with the Saved table's .change() "
+                "method. For example, use help(job_days.change) for job_days.",
+                error=ValueError,
+            )
+
+
+def _warn_about_repeated_rows(steps: list[RunStep]) -> None:
+    """Warn once per table for an append, skipping writes that add only new rows."""
+    tables = []
+    for step in steps:
+        statement = step.statement
+        if kinds.kind(statement) == kinds.WRITE:
+            if not statement._replaces_rows and not statement._only_new_rows:
+                tables.append(statement._write._name)
+        elif kinds.kind(statement) == kinds.UNCHECKED:
+            tables.extend(unchecked.tables_appended_to(statement._text))
+    for table in dict.fromkeys(tables):
+        print(f"Warning for {table}. This append write (INSERT INTO) can add the same rows "
+              "again if you rerun a day. Before retrying, check which rows the table already "
+              "holds. A replace_partition write replaces every row in each Partition it "
+              "writes. Any rows missing from the replacement would be lost.")
 
 
 def _hivevar_read(given: object) -> object:
@@ -595,33 +639,26 @@ def _hivevar_read(given: object) -> object:
     return given
 
 
-def _scheduled_run_notebook(frame: FrameType, call: str, why: str) -> tuple[Path, Path]:
-    """The notebook of the Scheduled run `call` runs in, and its Project's folder: the
-    calling notebook's folder, or else the folder you're working in, where a scheduler runs a
-    notebook. Refused when neither is a Scheduled run's folder holding its notebook, `why`
-    saying why the call needs one."""
-    for folder in dict.fromkeys([caller_folder(calling_file(frame)).resolve(),
-                                 Path.cwd().resolve()]):
-        root = project_folder(folder)
-        is_a_run_folder = root is not None and folder.parent == root / SCHEDULED_RUN.folder
-        notebook = folder / f"{folder.name}.ipynb"
-        if is_a_run_folder and notebook.is_file():
-            return notebook, root
-    refuse(
-        what=f"{call} was run outside a Scheduled run: neither your notebook's folder nor the "
-        "folder you're working in is a Scheduled run's folder of a Project, such as "
-        "scheduled_runs/weekly/.",
-        why=why,
-        fix="Make one with project.new_scheduled_run(\"weekly\"), and run its cells from its "
-        "folder, as Jupyter does, or as a scheduler does from the notebook's folder, such as "
-        "papermill with --cwd scheduled_runs/weekly.",
-        error=FileNotFoundError,
-    )
-
-
 def _path_in_project(notebook: Path, root: Path) -> str:
     """A notebook's path in its Project, as messages show it."""
     return notebook.relative_to(root).as_posix()
+
+
+def with_result_names(module: ModuleType) -> ModuleType:
+    """Keep the result names a Scheduled run used before the Upgrade.
+
+    When statements() returns a list, the function that built each SELECT
+    gives its result key. For example, the rows from week_totals() are in
+    results["week_totals"] after results = built.run(query, execute).
+    Wrap only the run's copies of those functions. The table file itself and
+    other code importing it keep the original functions.
+    """
+    named = ModuleType(module.__name__)
+    vars(named).update(vars(module))
+    for name, value in vars(module).items():
+        if inspect.isfunction(value) and value.__module__ == module.__name__:
+            setattr(named, name, marking_what_it_gives(name, value))
+    return named
 
 
 def _given_by(statements: Callable[[], object], names: dict[str, object]
@@ -633,7 +670,7 @@ def _given_by(statements: Callable[[], object], names: dict[str, object]
         return statements(), let_through
 
 
-def _given_steps(given: object, call: str) -> list[RunStep]:
+def _given_steps(given: object, call: str, *, from_files: bool) -> list[RunStep]:
     """Each Statement statements() gave, as a step: a dict names each by its key; a list
     names each SELECT by the logic function it came from. Refused: anything else, a
     Statement no run sends, two SELECTs by one name, and a SELECT in a list that came from no
@@ -641,24 +678,25 @@ def _given_steps(given: object, call: str) -> list[RunStep]:
     if isinstance(given, dict):
         steps = []
         for key, value in given.items():
-            steps += _named_steps(key, value, call)
+            steps += _named_steps(key, value, call, from_files)
         return steps
     if not isinstance(given, (list, tuple)):
-        _refuse_given(call, f"{given!r}, {with_article(type(given).__name__)}", given)
+        _refuse_given(call, f"{given!r}, {with_article(type(given).__name__)}", given,
+                      from_files)
     steps = []
     for value in given:
-        steps += [_step_of(item, getattr(item, LOGIC_FUNCTION, None), call)
-                  for item in items_of(value)]
+        for item in items_of(value):
+            steps.append(_step_of(item, getattr(item, LOGIC_FUNCTION, None), call, from_files))
     _check_each_select_named(steps, call)
     return steps
 
 
-def _named_steps(key: object, value: object, call: str) -> list[RunStep]:
+def _named_steps(key: object, value: object, call: str, from_files: bool) -> list[RunStep]:
     """The steps of one entry of statements()'s dict: one Statement or a list of them, at
     most one a SELECT, which `key` names."""
     if not isinstance(key, str) or not key:
         _refuse_given(call, f"a dict with the key {key!r}, where each key is a name, as text",
-                      key)
+                      key, from_files)
     items = items_of(value)
     selects = [item for item in items if kinds.kind(item) == kinds.READ]
     if len(selects) > 1:
@@ -670,18 +708,26 @@ def _named_steps(key: object, value: object, call: str) -> list[RunStep]:
             fix="Give each SELECT a name of its own in the dict statements() gives.",
             error=ValueError,
         )
-    return [_step_of(item, key, call) for item in items]
+    return [_step_of(item, key, call, from_files) for item in items]
 
 
-def _step_of(item: object, name: str | None, call: str) -> RunStep:
+def _step_of(item: object, name: str | None, call: str, from_files: bool) -> RunStep:
     """A Statement statements() gave, as a step: a SELECT by `name`, a write by the table it
     writes; refused if no run sends it."""
     if kinds.kind(item) not in GIVEN_KINDS:
-        _refuse_given(call, f"{item!r}, which isn't a Statement a run sends", item)
+        _refuse_given(call, f"{item!r}, which isn't a Statement a run sends", item, from_files)
     written = tables_written(item)
     table = written[0] if written else None
     if kinds.kind(item) == kinds.READ:
         if name is None:
+            if from_files:
+                refuse(
+                    what=f"{call}: statements() gave a SELECT in a list without a name.",
+                    why="Each SELECT needs a name so you can find its rows in results[day].",
+                    fix='In # scheduled, return a dict with a name for each SELECT, for '
+                    'example {"runs": statement(SELECT(jobs.job_id), FROM(jobs))}.',
+                    error=ValueError,
+                )
             refuse(
                 what=f"{call}: statements() gave a list holding a SELECT that came from no "
                 "Table notebook's logic, so it has no name.",
@@ -712,8 +758,19 @@ def _check_each_select_named(steps: list[RunStep], call: str) -> None:
         )
 
 
-def _refuse_given(call: str, gave: str, given: object) -> NoReturn:
+def _refuse_given(call: str, gave: str, given: object, from_files: bool) -> NoReturn:
     """Refuse what statements() gave, which a run can't send."""
+    if from_files:
+        refuse(
+            what=f"{call}: statements() gave {gave}.",
+            why="A run needs Statements to send. Each SELECT's name tells you where to find "
+            "its rows in results[day].",
+            fix='In # scheduled, have statements() return a dict of Statements, for example '
+            '{"jobs": statement(SELECT(jobs.job_id), FROM(jobs))} after importing jobs. '
+            "A function with no return gives None. Put Session settings in the table's "
+            "session_settings() so the run sends them before its writes.",
+            given=given, call=call,
+        )
     refuse(
         what=f"{call}: statements() gave {gave}.",
         why="A run sends what statements() gives: a dict of Statements by name, or a list of "
@@ -728,44 +785,77 @@ def _refuse_given(call: str, gave: str, given: object) -> NoReturn:
     )
 
 
-def _added_writes(root: Path, steps: list[RunStep], leave_out: list[str], call: str
+def _logic_for_run(table: str, project: project_9.Project | None,
+                   project_tables: list[str]) -> TableLogic | tables_9.Logic | None:
+    """A Saved table's logic from its own file, or from its Table notebook in 8.13."""
+    if table not in project_tables:
+        return None
+    if project is None:
+        return load(table)
+    found = project.table(table)
+    if isinstance(found, tables_9.SavedTable):
+        # found.logic is the column when the table has one by that name.
+        return found._logic
+    return None
+
+
+def _added_writes(root: Path, steps: list[RunStep], leave_out: list[str], call: str,
+                  project: project_9.Project | None
                   ) -> tuple[list[RunStep], dict[str, SessionSettings]]:
-    """The writes of each Project table the steps read, all the way up, less `leave_out`,
-    each from its Table notebook's logic through load; and the Session settings of each
-    Project table the run writes. A `leave_out` name the build wouldn't add is refused,
-    naming those it would."""
-    project_tables = Registry(root).in_force(TABLE_FOLDER)
-    logics: dict[str, TableLogic] = {}
+    """Add the writes of the Saved tables read, all the way up, and take each written
+    table's Session settings. Read only files the run reaches. Build each write once."""
+    if project is None:
+        project_tables = Registry(root).in_force(TABLE_FOLDER)
+    else:
+        project_tables = project_9.table_names_in(project)
+    logics: dict[str, TableLogic | tables_9.Logic | None] = {}
+    writes: dict[str, list[Statement | UncheckedStatement | PythonStep]] = {}
+
+    def logic_of(table: str) -> TableLogic | tables_9.Logic | None:
+        if table not in logics:
+            logics[table] = _logic_for_run(table, project, project_tables)
+        return logics[table]
 
     def writes_of_table(table: str) -> list[Statement | UncheckedStatement | PythonStep]:
-        if table not in logics:
-            logics[table] = load(table)
-        return writes_of(table, logics[table], call)
+        if table not in writes:
+            writes[table] = writes_of(table, logics[table], call)
+        return writes[table]
 
-    every_table_read_up = _tables_read_up(steps, project_tables, [], writes_of_table)
-    unknown = [name for name in leave_out if name not in every_table_read_up]
-    if unknown:
-        _refuse_leave_out(call, unknown, list(every_table_read_up))
-    readers = _tables_read_up(steps, project_tables, leave_out, writes_of_table)
+    readers = _tables_read_up(steps, logic_of, leave_out, writes_of_table)
+    if any(name not in readers for name in leave_out):
+        # One omitted table might read another. Only then look past the ones left out.
+        all_readers = _tables_read_up(steps, logic_of, [], writes_of_table)
+        unknown = [name for name in leave_out if name not in all_readers]
+        if unknown:
+            _refuse_leave_out(call, unknown, list(all_readers), from_files=project is not None)
     added = []
     for table, read_by in readers.items():
-        added += [RunStep(write, table, None, table, read_by)
-                  for write in writes_of_table(table)]
+        if table not in leave_out:
+            added += [RunStep(write, table, None, table, read_by) for write in writes[table]]
+    return added, _settings_for_writes(steps + added, logic_of)
+
+
+def _settings_for_writes(steps: list[RunStep],
+                         logic_of: Callable[[str], TableLogic | tables_9.Logic | None]
+                         ) -> dict[str, SessionSettings]:
+    """Take Session settings once for each table the run writes, including its own steps."""
     settings = {}
-    for table in dict.fromkeys(step.table for step in steps + added):
-        if table in project_tables and table not in logics:
-            logics[table] = load(table)
-        if table in logics and hasattr(logics[table], "session_settings"):
-            settings[table] = logics[table].session_settings()
-    return added, settings
+    for table in dict.fromkeys(step.table for step in steps):
+        if table:
+            session_settings = getattr(logic_of(table), "session_settings", None)
+            if session_settings is not None:
+                settings[table] = session_settings()
+    return settings
 
 
-def _tables_read_up(steps: list[RunStep], project_tables: list[str], leave_out: list[str],
+def _tables_read_up(steps: list[RunStep],
+                    logic_of: Callable[[str], TableLogic | tables_9.Logic | None],
+                    leave_out: list[str],
                     writes: Callable[[str], list[Statement | UncheckedStatement | PythonStep]]
                     ) -> dict[str, list[str]]:
     """Each Project table the steps read, and the tables their writes read, all the way up,
-    with what reads each, in the order they are met: none the steps write themselves, none
-    in `leave_out`, and none the Project holds no Table folder for, which are read only."""
+    with what reads each, in the order they are met. Pass over tables the steps write
+    themselves and stop at each table in `leave_out` without building its writes."""
     written: set[str] = set()
     for step in steps:
         written.update(tables_written(step.statement))
@@ -774,18 +864,20 @@ def _tables_read_up(steps: list[RunStep], project_tables: list[str], leave_out: 
     while to_read:
         reader, statement = to_read.pop(0)
         for table in sorted(tables_read(statement)):
-            if table not in project_tables or table in written or table in leave_out:
+            if table in written or logic_of(table) is None:
                 continue
             if table in readers:
                 if reader != table and reader not in readers[table]:
                     readers[table].append(reader)
                 continue
             readers[table] = [reader]
-            to_read += [(table, write) for write in writes(table)]
+            if table not in leave_out:
+                to_read += [(table, write) for write in writes(table)]
     return readers
 
 
-def _refuse_leave_out(call: str, unknown: list[str], would_add: list[str]) -> NoReturn:
+def _refuse_leave_out(call: str, unknown: list[str], would_add: list[str], *,
+                      from_files: bool) -> NoReturn:
     """Refuse a leave_out= name the build wouldn't add, naming those it would."""
     if would_add:
         could = (f"It would add the writes of {in_words(would_add)}: leave out any of "
@@ -793,12 +885,13 @@ def _refuse_leave_out(call: str, unknown: list[str], would_add: list[str]) -> No
     else:
         could = ("It adds no table's writes, so there is nothing to leave out: take "
                  "leave_out= away.")
+    source = "a source table" if from_files else "a table with no Table folder"
     refuse(
         what=f"{call}: leave_out= names {in_words(unknown)}, whose writes the build wouldn't "
         "add.",
         why="leave_out= leaves out a table of this Project the run's Statements read, whose "
         "writes the build would add before them; it can't leave out what the run's own "
-        "Statements write, or a table with no Table folder, which is only read.",
+        f"Statements write, or {source}, which is only read.",
         fix=could,
         error=ValueError,
     )
@@ -1027,17 +1120,16 @@ RUN_CALL = "built.run(query, execute)"
 def results_name() -> str:
     """What the run's rows are kept in, as its messages name it: results[day] inside a
     `with log.day(day):` block, as the Loop cell keeps each Run day's rows, else results."""
-    return "results[day]" if _RUN_DAYS_OPEN else "results"
+    return "results[day]" if logs.RUN_DAYS_OPEN else "results"
 
 
 def run_built(built: BuiltRun, query: Callable[[str], pd.DataFrame],
               execute: Callable[[str], None]) -> dict[str, pd.DataFrame]:
     """built.run's work: each step sent in the build's order, a line printed as each works,
     and each SELECT's rows given back by its name. The first that fails stops the rest, and
-    its error is raised again once the START_FROM that sends the rest is printed; inside
-    log.day, which names the day to run again, no START_FROM is printed."""
-    _check_query_and_execute(query, execute)
-    _check_python_steps_have_rows(built.steps)
+    its error is raised again. Only 8.13 outside log.day prints START_FROM."""
+    check_query_and_execute(RUN_CALL, query, execute)
+    _check_python_steps_have_rows(built.steps, from_files=built.project_root is not None)
     if not built.steps:
         print("Sent nothing: the build has no Statement to send.")
         return {}
@@ -1049,15 +1141,19 @@ def run_built(built: BuiltRun, query: Callable[[str], pd.DataFrame],
     for index, step in enumerate(built.steps):
         position = len(built.passed_over) + index + 1
         shown = f"{position} of {count}: {step.name:<{width}}"
+        logged_query, logged_execute = query, execute
+        if built.project_root is not None:
+            logged_query = project_9.LoggedSend(built.project_root, step.table or "", query)
+            logged_execute = project_9.LoggedSend(built.project_root, step.table or "", execute)
         try:
             if index == first_filling:
-                run_execute(hive_settings("dynamic_partitions"), execute)
+                run_execute(hive_settings("dynamic_partitions"), logged_execute)
             if settings_before[index] is not None:
-                run_execute(settings_before[index], execute)
-            worked = _send_step(step, query, execute, results)
+                run_execute(settings_before[index], logged_execute)
+            worked = _send_step(step, logged_query, logged_execute, results)
         except Exception:
             print(f"{shown}  failed: see below. The Statements after it weren't sent.")
-            if not _RUN_DAYS_OPEN:
+            if built.project_root is None and not logs.RUN_DAYS_OPEN:
                 print("\n".join(_rerun_lines(built, index)))
             raise
         print(f"{shown}  {worked}")
@@ -1065,42 +1161,49 @@ def run_built(built: BuiltRun, query: Callable[[str], pd.DataFrame],
     return results
 
 
-def _check_query_and_execute(query: object, execute: object) -> None:
+def check_query_and_execute(call: str, query: object, execute: object) -> None:
     """Refuse a query or an execute that isn't a function, and the two given the other way
     round, before anything is sent."""
-    need_warehouse_call(RUN_CALL, "query", query,
+    need_warehouse_call(call, "query", query,
                         "A run sends each SELECT through your query, which gives back rows.")
-    need_warehouse_call(RUN_CALL, "execute", execute,
+    need_warehouse_call(call, "execute", execute,
                         "A run sends each write through your execute, which changes something.")
     is_swapped = (getattr(query, "__name__", "") == "execute"
                   or getattr(execute, "__name__", "") == "query")
     if is_swapped:
+        example = f"{results_name()} = {call}" if call == RUN_CALL else call
         refuse(
-            what=f"{RUN_CALL} was given your query and execute the other way round.",
+            what=f"{call} was given your query and execute the other way round.",
             why="It sends each SELECT through your query, which gives back rows, and each "
             "write through your execute: the other way round, each would get Hive it isn't "
             "for.",
-            fix=f"Pass your query first, then your execute: {results_name()} = {RUN_CALL}.",
+            fix=f"Pass your query first, then your execute: {example}.",
         )
 
 
-def _check_python_steps_have_rows(steps: list[RunStep]) -> None:
+def _check_python_steps_have_rows(steps: list[RunStep], *, from_files: bool) -> None:
     """Refuse a Python step with no rows=, whose rows the run can't pull, before anything is
     sent."""
     lacking = [step.table for step in steps
                if step.is_python_step and step_rows(step.statement) is None]
     if not lacking:
         return
+    if from_files:
+        fix = ("Give python_step the SELECT whose rows its function takes, for example "
+               "python_step(add_margin, reads=[...], writes=margins, rows=rows()). If "
+               "another run writes this table, name it in leave_out in the Loop cell.")
+    else:
+        fix = ("Give python_step the SELECT whose rows its function takes, such as its Table "
+               "notebook's rows(): python_step(add_margin, reads=[...], writes=margins, "
+               "rows=rows()). Or leave the table out of this run with leave_out=[...] in the "
+               "Build cell, and save its rows as its own notebook does.")
     refuse(
         what=f"{RUN_CALL}: the Python step writing {in_words(lacking)} has no rows=, so the "
         "run can't pull the rows its function takes.",
         why="A run writes a Python step's table itself: it sends the step's rows= SELECT "
         "through your query, gives the rows to the function, and saves what it gives back "
         "through your execute.",
-        fix="Give python_step the SELECT whose rows its function takes, such as its Table "
-        "notebook's rows(): python_step(add_margin, reads=[...], writes=margins, "
-        "rows=rows()). Or leave the table out of this run with leave_out=[...] in the Build "
-        "cell, and save its rows as its own notebook does.",
+        fix=fix,
         error=ValueError,
     )
 
@@ -1178,138 +1281,3 @@ def _run_end_line(built: BuiltRun, results: dict[str, pd.DataFrame]) -> str:
         line += (f" {kept_in} holds the rows of {in_words(names)}, by name, as "
                  f"{kept_in}[{python_literal(names[0])}].")
     return line
-
-
-# --- The Run log: each Run day of a Scheduled run's loop, a line (Toolbox 8.13) ---------------
-
-# The Run days whose `with log.day(day):` block is running: inside one, a failed run prints
-# no START_FROM, as log.done()'s days = [...] is the one way to run the day again.
-_RUN_DAYS_OPEN: list[datetime.date] = []
-
-
-class RunLog:
-    """A Scheduled run's Run log, as run_log() gives it: log.day(day) runs one Run day, and
-    log.done() prints the days that failed."""
-
-    def __init__(self, path: Path, run_started: str) -> None:
-        self.path = path
-        self.run_started = run_started
-        self.failed_days: list[datetime.date] = []
-        self.days_started = 0
-
-    def __repr__(self) -> str:
-        return f"<Run log {self.path.name}: {counted(self.days_started, 'Run day')} so far>"
-
-    @contextmanager
-    def day(self, day: datetime.date | int | str) -> Iterator[None]:
-        """Used as `with log.day(day):`, its block runs as if today were that day: today(),
-        today_in() and each Run value built on them give that day, as inside as_of(day).
-
-        An error in the block is printed, the rest of the block skipped, and the loop goes on
-        to the next day: the notebook itself doesn't fail, so read log.done()'s printout or
-        the Run log for the days that did. Either way the day is a line of the Run log: ok, or
-        failed with the error's type and its first line that isn't blank. The day may be a date,
-        digits or text, as as_day reads it.
-        """
-        run_day = as_day(day)
-        print(f"Run day {run_day.isoformat()}:")
-        self.days_started += 1
-        _RUN_DAYS_OPEN.append(run_day)
-        try:
-            with as_of(run_day):
-                yield
-        except Exception as error:  # a failed day is logged, and the loop goes on
-            self.failed_days.append(run_day)
-            row = self._write_line(run_day, "failed", type(error).__name__,
-                                   _first_line_of(error))
-            print(failed_run_day(row))
-            return
-        finally:
-            _RUN_DAYS_OPEN.pop()
-        print(f"Run day {run_day.isoformat()} ran.")
-        self._write_line(run_day, "ok", "", "")
-
-    def done(self) -> None:
-        """Print the days that failed as a days = [...] line, to paste into the Days cell in
-        place of its days line and run again, or say that none failed."""
-        if not self.failed_days:
-            print(f"No Run day failed: {counted(self.days_started, 'Run day')} ran.")
-            return
-        failed = len(self.failed_days)
-        print(f"{counted(failed, 'Run day')} of {self.days_started} failed, as {RUN_LOG} "
-              f"records. To run {singular_or_plural(failed, 'it', 'them')} again, paste "
-              "this line into the Days cell in place of its days = line:")
-        days = ", ".join(python_literal(day.isoformat()) for day in self.failed_days)
-        print(f"days = [{days}]")
-
-    def _write_line(self, run_day: datetime.date, result: str, error_type: str,
-                    error: str) -> dict[str, str]:
-        """Append one Run day's line to the Run log, its header first in a new file, and give
-        the line back with its Scheduled run's name, as collate_run_logs reads it."""
-        row = {"run_started": self.run_started, "run_day": run_day.isoformat(),
-               "result": result, "error_type": error_type, "error": error}
-        is_new = not self.path.is_file() or self.path.stat().st_size == 0
-        with open(self.path, "a", encoding="utf-8", newline="") as log:
-            writer = csv.DictWriter(log, fieldnames=RUN_LOG_COLUMNS)
-            if is_new:
-                writer.writeheader()
-            writer.writerow(row)
-        return {**row, "scheduled_run": self.path.parent.name}
-
-
-def _first_line_of(error: Exception) -> str:
-    """An error's first line with text, as the Run log keeps it, its spaces run together: a
-    Toolbox refusal starts on a new line, so this is its "What happened:" line. "" when the
-    error has no text."""
-    for line in str(error).splitlines():
-        if line.strip():
-            return " ".join(line.split())
-    return ""
-
-
-def run_log() -> RunLog:
-    """Give this notebook's Run log, which runs each Run day and records how it went.
-
-    >>> import os
-    >>> from sqlglot_composer import project
-    >>> project.start()
-    Started a Project in the folder you're working in: admin/, references/, building_blocks/,
-    tables/, scheduled_runs/ and warehouse.py.
-    Next: at the top of each notebook, fill in connect(...) with your connection.
-    >>> project.new_scheduled_run("daily")
-    Made scheduled_runs/daily/: daily.ipynb, from admin/templates/scheduled_run.py.
-    Fill in its <...>: its parameters, its connection and the Statements it runs.
-    >>> os.chdir("scheduled_runs/daily")  # where the notebook runs
-    >>> from sqlglot_composer import days_between, run_log, today
-    >>> log = run_log()
-    >>> for day in days_between("2026-09-23", "2026-09-24"):
-    ...     with log.day(day):  # the Loop cell builds and sends here; this stands in for it
-    ...         print("today() is", today())
-    ...         if day.isoformat() == "2026-09-24":
-    ...             raise RuntimeError("The warehouse lost a node.")
-    Run day 2026-09-23:
-    today() is 2026-09-23
-    Run day 2026-09-23 ran.
-    Run day 2026-09-24:
-    today() is 2026-09-24
-    Scheduled run daily, Run day 2026-09-24, failed: RuntimeError: The warehouse lost a node.
-    >>> log.done()
-    1 Run day of 2 failed, as run_log.csv records. To run it again, paste this line into the
-    Days cell in place of its days = line:
-    days = ["2026-09-24"]
-
-    Each `with log.day(day):` runs its block as of that day, and a day that fails is printed and
-    the next day run. Each day is a line of run_log.csv beside the notebook, added to what
-    earlier runs wrote: when this run started, in UTC, the Run day, ok or failed, and the
-    error's type and first line that isn't blank. log.done() prints the days that failed as
-    days = [...], to paste into the Days cell and run again. A failed day doesn't fail the
-    notebook, so a scheduler shows the run as a success: admin/run_logs.ipynb collates every
-    Scheduled run's Run log.
-
-    Refused outside a Scheduled run's notebook, or its folder, as project.build_run is.
-    """
-    notebook, _ = _scheduled_run_notebook(
-        inspect.currentframe().f_back, "run_log()",
-        "The Run log is written beside the Scheduled run's own notebook, as run_log.csv, so "
-        "it runs in that notebook.")
-    return RunLog(notebook.parent / RUN_LOG, conditions.utc_now().strftime(TIME_SHOWN))

@@ -27,7 +27,7 @@ from dataclasses import dataclass
 
 from sqlglot import exp
 
-from .shared import counted, in_words
+from .core.shared import counted, in_words
 from .workbook_formulas import (
     FUNCTIONS,
     KEYS,
@@ -49,7 +49,7 @@ from .workbook_formulas import (
     table_query,
     tables_of,
 )
-from .lean_hive import lean_ctes
+from .core.lean_hive import lean_ctes
 from .workbook_formula_reader import Refused
 from .workbook_pivot_hive import (
     PIVOT_FUNCTIONS,
@@ -70,7 +70,7 @@ from .workbook_reader import (
     coordinate,
 )
 from .workbook_totals import TOTAL_ROW, WHOLE_COLUMN_FUNCTIONS, total_row_finals
-from .writing import sql_text
+from .core.writing import sql_text
 
 # Each piece's role, in file 15's words.
 SOURCE = "source"

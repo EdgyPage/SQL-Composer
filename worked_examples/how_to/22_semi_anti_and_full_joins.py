@@ -443,7 +443,7 @@ it is refused. Pick each side's rows in its own Derived table instead.
 ... )
 Traceback (most recent call last):
 ...
-sqlglot_composer.refusals.GuardRefused:
+sqlglot_composer.core.refusals.GuardRefused:
   What happened:  WHERE has recorded.run_id > 100, a condition on recorded, and
                   FULL_JOIN(started) keeps the rows of both sides that have no match.
 ...

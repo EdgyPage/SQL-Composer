@@ -19,6 +19,8 @@ Editing a Template changes only the notebooks made after.
 
 from __future__ import annotations
 
+from .schedule.template import DAYS, LOOP, SCHEDULED_RUN_9
+
 # The line of a notebook's setup cell the user fills in with their connection: each notebook
 # runs on its own, so each gives warehouse.py its connection at its top (Toolbox 8.6). The
 # Example projects, on dev, fill it in with dev's Example database.
@@ -410,7 +412,7 @@ from sqlglot_composer import Table
 #     <alias> = equals(<TABLE>.<column>, <value>)
 '''
 
-BUILDING_BLOCK = '''"""<BLOCK> - TODO: say in one line what one row of it is.
+_BLOCK_ABOUT = '''"""<BLOCK> - TODO: say in one line what one row of it is.
 
 Fill in every <...> in the code below this text, brackets and all: Python stops at one left
 in. They are:
@@ -436,13 +438,16 @@ as READS, the condition at the top of a saved_table notebook's logic cell:
         return statement(SELECT(per_group.<GROUP_COLUMN>, per_group.row_count),
                          FROM(per_group))
 """
+'''
 
+_BLOCK_IMPORTS = '''
 from sqlglot_composer import (
     AS, FROM, GROUP_BY, SELECT, WHERE, Condition, Table, count_rows, derived, statement,
     sum_of,
 )
-from references.<SOURCE_NAME> import <SOURCE_TABLE>  # the Table reference it reads
+'''
 
+_BLOCK_FUNCTION = '''
 
 def <BLOCK>(reads: Condition) -> Table:  # named as its file is
     """One row per group of the rows `reads` picks: its rows, and its total.
@@ -467,6 +472,12 @@ def <BLOCK>(reads: Condition) -> Table:  # named as its file is
         ),
     )
 '''
+
+BUILDING_BLOCK = (
+    _BLOCK_ABOUT + _BLOCK_IMPORTS
+    + "from references.<SOURCE_NAME> import <SOURCE_TABLE>  # the Table reference it reads\n"
+    + _BLOCK_FUNCTION
+)
 
 # A Scheduled run's notebook, which project.new_scheduled_run makes in scheduled_runs/<NAME>/
 # (Toolbox 8.6): its cells top to bottom, the parameters cell first, which write_notebook tags
@@ -588,34 +599,7 @@ def statements() -> dict[str, Statement]:
         "<RESULT_NAME>": project.load("<SAVED_TABLE>").<LOGIC_FUNCTION>,
     }
 
-# %%
-# Days: where the loop starts and ends
-# Each Run day from first_day to last_day, both included. Each may be a date, digits such as
-# 20260923, or text such as "2026-09-23". As written, the run runs today alone, daily. To
-# catch up, give a wide range: write first_day = earliest_partition(job_events.dt, query),
-# the oldest Partition of the table the days start from, its Table reference imported in
-# the # scheduled cell, such as from references.ops__job_events import job_events. Once
-# caught up, put back first_day = last_day.
-last_day = today_in("America/Chicago")  # your zone's today; or a parameter, or a date
-first_day = last_day  # daily; to catch up: earliest_partition(job_events.dt, query)
-days = days_between(first_day, last_day)
-
-# %%
-# Loop: each Run day built and sent
-# Each Run day runs as of that day. A day that fails prints its error, is written in
-# run_log.csv beside this notebook, and the next day runs. run_values={"period_end":
-# RUN_DATE} gives a parameter of yours, RUN_DATE, to each Run value whose function is named
-# period_end, in the writes added too; leave_out=["mart.daily_job_runs"] leaves out that
-# table's write, and what only it reads. Each SELECT's rows are kept by day and name, such
-# as results[day]["week_totals"], day as days lists it: a date, or text you pasted.
-results = {}
-log = run_log()
-for day in days:
-    with log.day(day):  # as of day; a failure printed and logged, the next day run
-        built = project.build_run(statements, run_values={}, leave_out=[])
-        results[day] = built.run(query, execute)
-log.done()  # the failed days, as days = [...], to paste into the Days cell
-'''
+''' + DAYS + LOOP
 
 # Each Template by its name, as start() writes it into admin/templates/<name>.py. The Table
 # notebook Templates are the ones new_table's template= takes; new_block makes a Building
@@ -630,3 +614,260 @@ TEMPLATES = {
     "building_block": BUILDING_BLOCK,
     "scheduled_run": SCHEDULED_RUN,
 }
+
+# --- Toolbox 9 --------------------------------------------------------------------------------
+
+# A Saved table's file in 9 (B1): a module, not a notebook. Its docstring says what one row
+# is; then its imports, the SavedTable, the Decision lines a Project action rewrites, and the
+# logic, whose create(), preview() and write() the SavedTable finds by their names.
+SAVED_TABLE_9 = '''"""<DB>.<TABLE> - TODO: say in one line what one row is.
+
+Why: TODO: who reads this table, and why it is saved rather than worked out each time.
+
+Fill in every <...> below, brackets and all: Python stops at the first one left in its code. The
+lines in UPPER_CASE at the top level, KIND and WRITE, are its Decision lines, which a Project
+action rewrites; every other line is yours.
+"""
+
+from sqlglot_composer import FROM, INSERT_OVERWRITE, SELECT, Statement, create_table, statement
+from sqlglot_composer.tables_9 import SavedTable
+# each table it reads, such as: from tables.ops.job_events import job_events
+from tables.<SOURCE_DB>.<SOURCE_TABLE> import <SOURCE_TABLE>
+
+<TABLE> = SavedTable(
+    "<DB>.<TABLE>",
+    columns={"<COLUMN>": "<TYPE>"},  # each column write() saves, in its SELECT's order
+    location="<LOCATION>",  # its own folder, such as "/data/your_team/dev/<TABLE>"
+)
+
+# "rebuilt": each write replaces the whole table; "history": each adds to the rows before.
+KIND = "<rebuilt or history>"
+# How a History table's write keeps the rows before: None for a Rebuilt table.
+WRITE = None
+
+
+def create() -> Statement:
+    """Create <DB>.<TABLE>, if it isn't there yet."""
+    return create_table(<TABLE>, may_exist=True)
+
+
+def preview() -> Statement:
+    """The rows write() would save, as a SELECT to run and check first."""
+    return statement(SELECT(<SOURCE_TABLE>.<COLUMN>), FROM(<SOURCE_TABLE>))
+
+
+def write() -> Statement:
+    """Save the rows preview() gives, replacing the table's."""
+    return statement(INSERT_OVERWRITE(<TABLE>), SELECT(<SOURCE_TABLE>.<COLUMN>),
+                     FROM(<SOURCE_TABLE>))
+'''
+
+_BLOCK_ABOUT_9 = '''"""<BLOCK> - TODO: say in one line what one row is.
+
+project.new_block("<BLOCK>") made this file from admin/templates/building_block.py.
+This Building block counts rows and adds up a number for each group. Replace every <...>
+in the code below, including the brackets.
+
+    <SOURCE_DB> and <SOURCE_TABLE> name a table, such as ops and job_runs.
+    <GROUP_COLUMN> names the column to group by, such as job_id.
+    <NUMBER_COLUMN> names the column to add up, such as duration_mins.
+    <TOTAL_NAME> names the total, in quotes, such as "minutes".
+
+With the example names above, ops.job_runs in tables/ops/job_runs.py holds the runs to
+count. Leave that file as it is. Suppose the Saved table mart.job_totals needs the
+counts. In tables/mart/job_totals.py, use these imports and this preview() function.
+
+    from sqlglot_composer import FROM, SELECT, Statement, equals, statement
+    from tables.ops.job_runs import job_runs
+    from building_blocks.<BLOCK> import <BLOCK>
+
+    def preview() -> Statement:
+        per_job = <BLOCK>(equals(job_runs.dt, "2026-09-24"))
+        return statement(
+            SELECT(per_job.job_id, per_job.row_count, per_job.minutes),
+            FROM(per_job),
+        )
+
+per_job is a Derived table. It exists only inside the Statement that preview() returns.
+This example picks one day, so grouping by job_id gives one row per job for that day.
+If you pick several days and want a row per job per day, add job_runs.dt to both
+SELECT and GROUP_BY in the Building block below.
+"""
+'''
+
+BUILDING_BLOCK_9 = (
+    _BLOCK_ABOUT_9 + _BLOCK_IMPORTS
+    + "from tables.<SOURCE_DB>.<SOURCE_TABLE> import <SOURCE_TABLE>\n"
+    + _BLOCK_FUNCTION
+)
+
+# Each of 9's Templates by its name, as project_9.start() writes it into admin/templates/.
+TEMPLATES_9 = {
+    "saved_table": SAVED_TABLE_9,
+    "building_block": BUILDING_BLOCK_9,
+    "scheduled_run": SCHEDULED_RUN_9.replace("<CONNECT_LINES>", CONNECT_LINES),
+}
+
+# admin/workbench.ipynb's cells (B9), each as (kind, text): the one daily notebook, where you
+# name any table of the Project and see its Hive, its rows and its lineage, and export it.
+WORKBENCH_CELLS = [
+    ("markdown", "# Workbench\n\n"
+     "Fill in connect(...) in the first cell and run it. Then name any table of the Project "
+     "and run the cells below it: its Hive, the rows its preview() reads, its lineage, and "
+     "its export, which writes its `.hql` beside its file "
+     "and records the Project's Lineage state. Name another table and run them again."),
+    ("code", f'''import pathlib
+import sys
+sys.path.insert(0, str(pathlib.Path.cwd().parent))  # the Project: one up from admin/
+
+from sqlglot_composer.project_9 import Project
+from warehouse import connect, query
+{CONNECT_LINES}
+
+project = Project("..")'''),
+    ("code", '''# The table you work on: any table of the Project, by its Database and its name.
+table = project.table("mart_dev.team_days")'''),
+    ("code", '''# Its Hive: create(), then each write, numbered. hive() prints it and gives it
+# back too; the ; at the end keeps the notebook from showing it a second time.
+table.hive();'''),
+    ("code", '''# The rows its file's preview() Statement reads, run through your query.
+table.preview(query)'''),
+    ("code", '''# Its lineage: where each column write() saves comes from, a page in lineage/.
+table.lineage()'''),
+    ("code", '''# Its Hive into <table>.hql beside its file, and the Lineage state recorded.
+table.export()'''),
+    ("markdown", "## Optional Project actions\n\n"
+     "Run the first cell to open the Project. For the action you want, remove the `#` "
+     "before its call, run that cell, then put the `#` back.\n\n"
+     "- To reuse code in several tables, make a Building block. Choose a name, then "
+     "fill in the new file in `building_blocks/`.\n"
+     "- To list the columns of all your tables, refresh the Reference sheet. Check "
+     "the report in the cell's output for files left out, then open "
+     "`tables/reference_sheet.csv`."),
+    ("code", '''# Choose a name for your Building block.
+# project.new_block("runs_per_job")'''),
+    ("code", '''# Rebuild the Reference sheet from the files in tables/.
+# project.refresh_reference_sheet()'''),
+]
+
+# Each action in admin/onboarding.ipynb runs alone, even in a fresh kernel.
+_ONBOARDING_SETUP = '''import pathlib
+import sys
+
+sys.path.insert(0, str(pathlib.Path.cwd().parent))  # the Project folder above admin/
+from sqlglot_composer import onboarding'''
+_ONBOARDING_CONNECTION = f'''from warehouse import connect, query
+
+{CONNECT_PLACEHOLDER}'''
+
+ONBOARDING_CELLS = [
+    ("markdown", """# Add or compare a table
+
+**Choose one action and run just its cell.** Replace the example names with yours.
+These cells write files in your Project and leave the warehouse unchanged.
+
+- To add a source table, convert Hive or compare a table, set up the connection
+  **in that cell**. Replace `# connect(your_connection)` with your connection code.
+  For example, write `from team_connection import conn` and then `connect(conn)`
+  on the next line.
+- You can make a Saved table's Python file or convert a workbook offline.
+- Before converting Hive or a workbook, fill in `DEV` in `admin/databases.py`.
+  Set `database` to the Dev Database where you build tables (here `mart_dev`).
+  Set `location_root` to the folder where the warehouse stores their data
+  (for example, `/data/your_team/dev`). Leave `PROD` unchanged.
+- When adding a table or converting Hive or a workbook, start with `OVERWRITE = {}`.
+  If an output file exists, the cell stops. Replace that line with the printed choices.
+  **Each `"overwrite"` moves the old file to `admin/removed/` and writes a new one.**
+  Change it to `"keep"` for each file to leave alone, then run the cell again.
+  Reset `OVERWRITE` to `{}` afterwards.
+- When comparing a table, the cell updates its report without asking for `OVERWRITE`."""),
+    ("markdown", """## Add a table
+
+If you read from an existing source table, connect in this cell and give its
+Database and name. Run the cell and check the columns it read from the warehouse
+in `tables/ops/job_events.py`.
+
+If you want to define the rows of a Saved table yourself, leave the `#` before
+`connect`. Replace the last line with
+`onboarding.add_table("mart_dev.totals", overwrite=OVERWRITE)`.
+Run the cell to make the Python file from a Template. Fill in every `<...>` in
+`tables/mart_dev/totals.py`. The warehouse table still needs to be created."""),
+    ("code", f'''{_ONBOARDING_SETUP}
+{_ONBOARDING_CONNECTION}
+
+OVERWRITE = {{}}
+onboarding.add_table("ops.job_events", query, overwrite=OVERWRITE)'''),
+    ("markdown", """## Convert Hive
+
+Replace `slow` with your Saved table's name and the text between the triple
+quotes in `hive` with your SQL. Keep `query=query`. It passes the Python function
+that reads source columns from the warehouse when their files are missing.
+
+Run the cell. Open `tables/mart_dev/slow.py` for the Python code and `slow.hql`
+beside it for the Hive it generates."""),
+    ("code", f'''{_ONBOARDING_SETUP}
+{_ONBOARDING_CONNECTION}
+
+OVERWRITE = {{}}
+hive = """SELECT job_id, minutes FROM ops.job_events WHERE minutes > 30"""
+onboarding.convert("slow", hive, query=query, overwrite=OVERWRITE)'''),
+    ("markdown", """## Convert a Formula workbook
+
+A Formula workbook holds sample rows in Excel Tables. Table formulas, Power Query
+steps or PivotTables describe how to calculate the results.
+
+[Open the builder](builder.html) to draw your calculations, or use a workbook from
+Copilot. Save the Excel file beside this notebook in `admin/`. Give its file name
+and the Database its sample rows came from. This cell works without a connection.
+Check the column types it gets from the samples and each result's `.py` and `.hql`
+in `tables/mart_dev/`."""),
+    ("code", f'''{_ONBOARDING_SETUP}
+
+OVERWRITE = {{}}
+onboarding.convert_workbook("drawing.xlsx", database="ops", overwrite=OVERWRITE)'''),
+    ("markdown", """## Compare a converted table
+
+**Comparison reads the rows stored in your Dev Database.** Conversion only writes files.
+If the Dev table already holds the rows you want to check, skip to **Run the comparison**.
+
+### Review the table before writing rows
+
+1. Open [the workbench](workbench.ipynb). Fill in `connect(...)` in the first code
+   cell and run it.
+2. Run `print(project.check())` in a new cell. Answer the open Decisions it lists
+   for `slow.py` by filling in the settings in capital letters there. After edits,
+   restart the kernel and run the first cell again.
+3. Set `table = project.table("mart_dev.slow")` in the table cell and run it.
+4. Run `table.hive()` to review the Hive that would create the table and write
+   its rows. This only displays the Hive.
+5. Run `table.preview(query)` to check the rows without saving them.
+
+- If your Dev table doesn't exist yet, stop after the preview. These notebooks
+  have no action to create it in the warehouse.
+- If the Dev table exists, write only if you intend to add or replace rows as
+  shown in the Hive you reviewed. **The example write replaces every row in
+  `mart_dev.slow`.** To write, run `from warehouse import execute` and then
+  `table.write(execute)` in a new workbench cell.
+
+### Run the comparison
+
+Once the rows are there, return to this notebook. If you edited the table's Python
+file, restart this notebook's kernel. Keep `slow.original.hql` unchanged so the
+comparison can read the original Hive.
+
+Connect in the cell below, name your table and run it.
+Check the row counts and any differences in `tables/mart_dev/slow.compare.md`."""),
+    ("code", f'''{_ONBOARDING_SETUP}
+from sqlglot_composer import project_9
+{_ONBOARDING_CONNECTION}
+
+project = project_9.Project("..")
+table = project.table("mart_dev.slow")
+onboarding.compare(table, query=query)'''),
+    ("markdown", """## Check your new files
+
+- Check the paths printed by the cell. Open each new `.py` file and answer the
+  Decision lines, the settings in capital letters that the output asks you to fill in.
+- To review a Saved table's Hive and preview its rows, open [the workbench](workbench.ipynb)
+  and name your table there."""),
+]

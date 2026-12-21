@@ -53,7 +53,7 @@ from sqlglot_composer import (
     unchecked_condition,
     unchecked_derived,
 )
-from sqlglot_composer.refusals import RepeatedRowsWarning, UncheckedWarning
+from sqlglot_composer.core.refusals import RepeatedRowsWarning, UncheckedWarning
 
 job_runs = example_database.job_runs
 jobs = example_database.jobs
@@ -530,7 +530,7 @@ def test_a_write_from_one_whose_key_holds_isnt_refused() -> None:
 
 
 def test_its_key_is_in_the_lineage_keys() -> None:
-    from sqlglot_composer.lineage import keys_report
+    from sqlglot_composer.lineage.graph import keys_report
 
     table = per_run()
     read = quietly(lambda: statement(SELECT(table.run_id, table.checks),

@@ -101,11 +101,11 @@ from sqlglot_composer import (
     week_start,
     window,
 )
-from sqlglot_composer.clauses import Clause, Named
-from sqlglot_composer.describe import StandIn, of_table
+from sqlglot_composer.core.clauses import Clause, Named
+from sqlglot_composer.core.describe import StandIn, of_table
 from example_database import job_runs, jobs, run_alerts, scheduler_runs
-from sqlglot_composer.stacking import Subtotals
-from sqlglot_composer.windows import Window
+from sqlglot_composer.core.stacking import Subtotals
+from sqlglot_composer.core.windows import Window
 from sqlglot_composer import admin
 
 DAY = "2026-09-24"

@@ -2,7 +2,7 @@
 
 8.0 replaced 7.2's one-action admin notebooks with the Workflow notebooks in admin/workflows/,
 made every Conversion a batch whose index is admin/workflows/convert/<name>/, and took out
-finish_conversion and conversion_notebook. The upgrade steps, CHANGES.md and the frozen 7.2
+finish_conversion and conversion_notebook. CHANGES.md and the frozen 7.2
 Example projects name them on purpose, to say what changed, and are not read here.
 """
 
@@ -13,8 +13,6 @@ from pathlib import Path
 
 import pytest
 
-from sqlglot_composer import upgrades
-
 ROOT = Path(__file__).resolve().parents[2]
 # Every page a user reads: the README template, the glossary, the how-tos and Worked examples,
 # the Copilot files, both Example projects, the Toolbox's docstrings and refusals, and the
@@ -24,11 +22,15 @@ READ = [ROOT / "docs" / "clean-branch-readme.md", ROOT / "CONTEXT.md",
         *sorted((ROOT / "copilot").glob("*.txt")),
         *sorted((ROOT / "example_projects").rglob("*.md")),
         *sorted((ROOT / "example_projects").rglob("*.ipynb")),
-        *[path for path in sorted((ROOT / "sqlglot_composer").glob("*.py"))
+        *[path for path in sorted((ROOT / "sqlglot_composer").rglob("*.py"))
           if path.name != "upgrades.py"],
         *sorted((ROOT / "docs" / "main").glob("*.html"))]
+# The one-action admin notebooks 7.2's start() wrote, which 8.0's Workflow notebooks, in
+# admin/workflows/, and admin/remove.ipynb take the place of.
+RETIRED_IN_8_0 = ("new_table", "remove_table", "add_references", "change_a_saved_table",
+                  "convert", "upgrade")
 RETIRED = [
-    *[f"admin/{name}.ipynb" for name in upgrades.RETIRED_IN_8_0],
+    *[f"admin/{name}.ipynb" for name in RETIRED_IN_8_0],
     "admin/conversions/", "finish_conversion", "conversion_notebook",
 ]
 

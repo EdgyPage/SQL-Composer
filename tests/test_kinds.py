@@ -31,7 +31,7 @@ from sqlglot_composer import (
     unchecked_hive,
 )
 from sqlglot_composer import admin
-from sqlglot_composer.describe import StandIn, of_table
+from sqlglot_composer.core.describe import StandIn, of_table
 from example_database import job_runs
 
 kinds = toolbox_module("kinds")

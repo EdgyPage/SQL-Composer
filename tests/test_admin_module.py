@@ -43,7 +43,7 @@ from sqlglot_composer import (
     statement,
     to_hive,
 )
-from sqlglot_composer.describe import StandIn
+from sqlglot_composer.core.describe import StandIn
 
 job_runs = example_database.job_runs
 # Where the warehouse says a Saved table is before it is moved: a folder it shares with others.

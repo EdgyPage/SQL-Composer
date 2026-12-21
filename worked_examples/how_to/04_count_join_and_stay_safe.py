@@ -548,7 +548,7 @@ read every Partition:
 ... )
 Traceback (most recent call last):
 ...
-sqlglot_composer.refusals.LoadRefused:
+sqlglot_composer.core.refusals.LoadRefused:
   What happened:  FROM(region_budgets) reads ops.region_budgets, but filters none of its
                   partition columns: region.
 ...
@@ -591,7 +591,7 @@ act as a `JOIN`. A Guard stops it:
 ... )
 Traceback (most recent call last):
 ...
-sqlglot_composer.refusals.GuardRefused:
+sqlglot_composer.core.refusals.GuardRefused:
   What happened:  WHERE has region_budgets.region = 'eu', a condition on region_budgets, which
                   LEFT_JOIN brought in.
 ...
@@ -675,7 +675,7 @@ is a good start. The Example database is tiny, so this page sets 5:
 ... ), query)
 Traceback (most recent call last):
 ...
-sqlglot_composer.refusals.LoadRefused:
+sqlglot_composer.core.refusals.LoadRefused:
   What happened:  run_query(...) got back 5 rows, exactly the automatic LIMIT set by
                   set_load_limits(rows=...).
 ...
@@ -755,7 +755,7 @@ statuses:
 ... )
 Traceback (most recent call last):
 ...
-sqlglot_composer.refusals.GuardRefused:
+sqlglot_composer.core.refusals.GuardRefused:
   What happened:  SELECT has job_runs.status, which GROUP_BY leaves out.
 ...
 
@@ -774,7 +774,7 @@ of it stops as you build it:
 ... )
 Traceback (most recent call last):
 ...
-sqlglot_composer.refusals.GuardRefused:
+sqlglot_composer.core.refusals.GuardRefused:
   What happened:  sum_of(job_runs.avg_retry_secs) adds up job_runs.avg_retry_secs, which is
                   listed in does_not_add_up in its Table reference.
 ...
@@ -796,7 +796,7 @@ is slow on a big table. A Load limit stops a sort with no `LIMIT`:
 ... )
 Traceback (most recent call last):
 ...
-sqlglot_composer.refusals.LoadRefused:
+sqlglot_composer.core.refusals.LoadRefused:
   What happened:  ORDER_BY has no LIMIT.
 ...
 
@@ -834,7 +834,7 @@ the joined one too:
 ... )
 Traceback (most recent call last):
 ...
-sqlglot_composer.refusals.LoadRefused:
+sqlglot_composer.core.refusals.LoadRefused:
   What happened:  JOIN(run_alerts, ON=...) reads ops.run_alerts, but filters none of its
                   partition columns: dt.
 ...
