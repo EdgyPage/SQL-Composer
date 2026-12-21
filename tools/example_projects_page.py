@@ -163,6 +163,12 @@ def pinned_today() -> datetime.date:
     return TODAY
 
 
+def pinned_utc_now() -> datetime.datetime:
+    """The time now, while the notebooks run: noon on TODAY, in UTC, as the tests pin it, so
+    today_in, which a Scheduled run's Days cell ends its loop with, gives TODAY too."""
+    return datetime.datetime.combine(TODAY, datetime.time(12), datetime.timezone.utc)
+
+
 @contextlib.contextmanager
 def in_its_folder(notebook: Path) -> Iterator[None]:
     """While it lasts, Python works in the notebook's folder, with the Project's folder, two
@@ -175,7 +181,8 @@ def in_its_folder(notebook: Path) -> Iterator[None]:
           project_on_the_path(notebook.parent),
           mock.patch.object(how_to_page, "LINEAGE_TIME", PINNED_TIME),
           mock.patch.object(how_to_page, "LINEAGE_COMMIT", PINNED_COMMIT), times_pinned(),
-          mock.patch.object(conditions, "today", pinned_today)):
+          mock.patch.object(conditions, "today", pinned_today),
+          mock.patch.object(conditions, "utc_now", pinned_utc_now)):
         yield
 
 

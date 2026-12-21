@@ -170,6 +170,27 @@ Tickets that share a file wait on each other through `Blocked by:`; a wave's tic
 - 07: `Project.check(query=None)`, what is left half done first: open Decision lines, a stale `.hql`, a table file that doesn't import, a pasted Toolbox that doesn't match (c721622c).
 - 11: `SavedTable.promote()`, the Prod copy with its Building blocks, the Lineage state recorded, each Scheduled run's import line printed and none edited (c7a95fb1).
 - 18: the lineage modules in `sqlglot_composer/lineage/`, read from tables' files (7bf0c0ec). With 07 and 11, project_9, tables_9 and the lineage modules import each other as modules (97530c8f): a later ticket imports them the same way.
+- 08: `project_9.start()` makes a Project's folders and `admin/` (databases.py, the version file, removed/, lineage/, templates/, log.csv, workbench.ipynb, warehouse.py); `log_action` and `logged_sends` write `admin/log.csv` (6cf8521b).
+- 12: `SavedTable.change(execute, ...)`, ADD COLUMNS or CHANGE COLUMN ... CASCADE, ADD PARTITION, or a purging DROP TABLE alone, never a drop to change columns; `SavedTable.remove()` archives to `admin/removed/` (b2c7d1d5).
+- 19: a table drawn as shapes from its Statement, `lineage.export_table_drawing`, shown on its lineage page (4e53a3d4).
+- Wave 6's merge: preview(), write(), change() and remove() log themselves in `admin/log.csv` (B14); a drawn shape's text field is "code", as only the edition files may write the string "hive".
+
+## Hand-off (2026-12-20)
+
+The build stopped after wave 6 for the user's usage limit; the next agent may not be Claude.
+Read the repo's AGENTS.md (on dev, merged here) first: it says how to run this build by hand.
+Next is wave 7, tickets 09 and 10. Left open from waves 4 to 6, for the user (each in its
+ticket's Comments and its report in reports/):
+
+- 08: what start() and the workbench say about getting a first table into tables/; the name
+  of `admin/log.csv` against CONTEXT.md's Admin log and Run log; whether 9 gets its own
+  Scheduled run template (the copied one speaks of Table notebooks); what WRITE holds for a
+  History table in the Saved table template; project_version.txt keeping 8.x's form.
+- 12: public builders in `admin.py` for ADD COLUMNS, CHANGE COLUMN and the purging DROP
+  TABLE, so `tables_9.py` stops reaching admin's private names (PRIVATE_SEAMS lists ten);
+  `lineage_state.py` still asks 8.x's registry whether a gone table was removed, so after
+  remove() it prints that the registry doesn't mark it removed.
+- 05, 06, 07, 11, 18, 19 and 20: the beginner readers' open stops, in their reports.
 
 ## Out of scope
 
