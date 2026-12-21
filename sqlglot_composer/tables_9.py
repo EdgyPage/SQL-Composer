@@ -498,7 +498,7 @@ class SavedTable(Table):
                          *record_the_tables_lineage_state(root, f"{shown} {call}")]))
 
     def remove(self) -> None:
-        """Move the table's file, its exports, original Hive and drawing into
+        """Move the table's file, its exports, original Hive, compare report and drawing into
         admin/removed/<time>-<db>.<table>/, deleting nothing, then record the Project's
         Lineage state and say what it moved. The table in the warehouse stays as it is: drop
         it first with job_days.change(execute, drop_table=True). To bring the table back, move
@@ -511,7 +511,8 @@ class SavedTable(Table):
                       / f"{unchecked.now().strftime(unchecked.TIME_IN_A_NAME)}-{self._name}")
         moved_into.mkdir(parents=True)
         lines_printed = []
-        for suffix in (".py", _HIVE_FILE_END, ".hivevars", ".original.hql", ".drawing.json"):
+        for suffix in (".py", _HIVE_FILE_END, ".hivevars", ".original.hql",
+                       ".compare.md", ".drawing.json"):
             path = file.with_suffix(suffix)
             if path.is_file():
                 path.replace(moved_into / path.name)

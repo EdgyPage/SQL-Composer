@@ -2125,6 +2125,9 @@ class BatchStatement:
     # The Newest-version write convert found its write to be, and made its query the new rows
     # alone (Toolbox 8.11, ticket 03); None for any other.
     newest: NewestVersion | None = None
+    # For a shared FROM, text keeps the script and its line breaks. This INSERT alone
+    # keeps the shared FROM and WITH for the target's .original.hql.
+    single_insert: str | None = None
 
     def where(self) -> str:
         """Its script and its line there, such as "daily.hql line 3"."""
@@ -2255,9 +2258,14 @@ def _read_statements(script: str, line: int, text: str,
     writes = []
     for each in statement.tree.expressions:
         insert = each.copy()
+        if not isinstance(insert.expression, exp.Select):
+            raise ConversionRefused("each INSERT after a shared FROM needs a SELECT")
         insert.expression.from_(source.copy(), copy=False)
+        if statement.tree.args.get("with_") is not None:
+            insert.set("with_", statement.tree.args["with_"].copy())
         write = BatchStatement(script, line, text, insert, INSERT,
-                               note="was one target of a FROM with several INSERTs")
+                               note="was one target of a FROM with several INSERTs",
+                               single_insert=tags_as_written(sql_text(insert)))
         write.table = _full_name(_target(insert), database)
         write.reads = _tables_it_reads(insert, write.table, database)
         writes.append(write)
@@ -3040,6 +3048,124 @@ def original_hive(statement: BatchStatement, database: str) -> str:
     if statement.kind == QUERY and statement.folded:
         return with_dev_names(statement, {}, database)
     return statement.text
+
+
+def needs_original_database(statement: BatchStatement) -> bool:
+    """Whether the original has a target or source named without its Database."""
+    tree = statement.tree
+    if tree is None:
+        return False
+    if statement.kind != QUERY and not _target(tree).db:
+        return True
+    return any(not source.db for source in _comparison_sources(tree))
+
+
+def _comparison_sources(tree: exp.Expression) -> list[exp.Table]:
+    """Include the right side of SEMI and ANTI joins, which selected_sources skips.
+    Only an unqualified name can stand for a CTE visible in this scope."""
+    sources = []
+    for scope in traverse_scope(tree):
+        ctes = {name.lower() for name in scope.cte_sources}
+        for table in scope.tables:
+            if bool(table.db) or table.name.lower() not in ctes:
+                sources.append(table)
+    return sources
+
+
+def comparison_target(file: str, text: str, database: str, dev: str) -> tuple[str | None, str]:
+    """The one original warehouse table, or the one query or write to Dev itself.
+    For a warehouse table, keep its CREATE AS to pair unnamed columns with the
+    Saved table's. Only a query or a write to Dev needs its Script tags filled."""
+    try:
+        statements = batch_statements([(file, text)], database, dev)
+    except sqlglot.errors.SqlglotError as error:
+        raise ConversionRefused("the original Hive could not be read") from error
+    pieces = [each for each in statements if each.kind != SETTING]
+    targets = {each.table for each in pieces}
+    if len(targets) != 1 or any(each.kind not in MAKES for each in pieces):
+        raise ConversionRefused("the original needs one query or one table")
+    for each in pieces:
+        _check_comparison_selects(each.tree)
+        if each.kind != QUERY and _target(each.tree).catalog:
+            raise ConversionRefused("use a two-part name like reports.late for the table")
+    [target] = targets
+    if target is None:
+        raise ConversionRefused("the original needs a table name")
+    if target.lower() != dev.lower():
+        for each in pieces:
+            if each.kind == CREATE_AS and not isinstance(each.tree.this, exp.Schema):
+                return target, readable_tags(each.text)
+        return target, ""
+    writes = writes_to(pieces, target)
+    if len(writes) != 1:
+        raise ConversionRefused(f"there must be one query to compare with {dev}")
+    return None, writes[0].text
+
+
+def comparison_query(hive: str, dev: str, database: str, partitions: list[str]
+                     ) -> tuple[str, dict[str, object] | None]:
+    """Just the query of a converted SELECT or a write to Dev itself. An INSERT can
+    supply a Partition outside the SELECT, as a workbook does for the chosen team.
+    Compare those rows in that Partition, even when a newer Partition exists."""
+    try:
+        trees = read_hive(hive)
+    except sqlglot.errors.SqlglotError as error:
+        raise ConversionRefused("check the values on the Script tag Decision lines") from error
+    if len(trees) != 1:
+        raise ConversionRefused("the filled query must be a single statement")
+    [tree] = trees
+    query = _query_against_dev(tree, dev, database)
+    _check_comparison_selects(query)
+    chosen = None
+    if isinstance(tree, exp.Insert) and tree.this.args.get("partition"):
+        chosen = _add_compare_partition(tree, query, partitions)
+    for source in _comparison_sources(query):
+        if _full_name(source, database) == dev.lower():
+            raise ConversionRefused(f"the original query reads {dev} itself")
+        if not source.db:
+            source.set("db", exp.to_identifier(database))
+    return sql_text(query), chosen
+
+
+def _check_comparison_selects(tree: exp.Expression) -> None:
+    """Hive needs a column after SELECT even where the parser accepts an empty list."""
+    if any(not select.expressions for select in tree.find_all(exp.Select)):
+        raise ConversionRefused("each SELECT needs at least one column")
+
+
+def _query_against_dev(tree: exp.Expression, dev: str, database: str) -> exp.Expression:
+    """A read alone, keeping the WITH of an INSERT or CREATE AS that writes to Dev."""
+    query = tree
+    if isinstance(tree, (exp.Insert, exp.Create)):
+        if _full_name(_target(tree), database) != dev.lower():
+            raise ConversionRefused("the write no longer names the Dev table")
+        query = tree.expression
+        if query is None:
+            raise ConversionRefused("the original write needs a query")
+        if tree.args.get("with_") is not None:
+            if query.args.get("with_") is not None:
+                raise ConversionRefused("the write and its query each have a WITH")
+            query = _query_with(query, tree.args["with_"])
+    if (not isinstance(query, _QUERIES)
+            or query.find(exp.Into, exp.DML, exp.DDL, exp.Command) is not None):
+        raise ConversionRefused("the original needs a SELECT that only reads rows")
+    return query
+
+
+def _add_compare_partition(insert: exp.Insert, query: exp.Expression, partitions: list[str]
+                           ) -> dict[str, object]:
+    """Include the literal values from PARTITION(...) as columns of the SELECT."""
+    values = _static_values(insert)
+    if (not isinstance(query, exp.Select) or not values or set(values) != set(partitions)
+            or len(insert.this.args["partition"].expressions) != len(values)):
+        raise ConversionRefused("the INSERT needs one fixed value for each partition column")
+    chosen = {}
+    for name, value in values.items():
+        if not isinstance(value, exp.Literal):
+            raise ConversionRefused(f"the Partition needs a fixed value for {name}")
+        chosen[name] = value.this
+        query.select(exp.alias_(value.copy(), name), copy=False)
+    return chosen
 
 
 def insert_hive(statement: BatchStatement, names: dict[str, str], database: str,

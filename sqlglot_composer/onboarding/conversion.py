@@ -49,9 +49,11 @@ def convert(name: str, hive: str | None = None, *, file: str | None = None,
     the name daily for one script or the file's name without .hql for several. An INSERT
     INTO ops.jobs SELECT ... makes jobs_ops. Pass rename={"ops.jobs": "my_jobs"} to change it.
 
-    Each .original.hql holds just that table's original statements. If a script makes a
+    Each .original.hql holds that table's original statements. If a script makes a
     temporary Staging table for its Final query, convert can put its query in WITH instead
     of making a separate table file. That WITH goes in the Final query's .original.hql too.
+    With database="ops", convert records ops in a comment at the top of .original.hql
+    when a name like events needs it. That lets compare read FROM events as FROM ops.events.
     To keep a Staging table as its own file, pass staging={"ops.stage": "keep"}.
     The .drawing.json beside each .py holds the steps and arrows for admin/builder.html.
 
@@ -284,6 +286,11 @@ def _check_query_inputs(first: BatchStatement, converted: converting.ConvertedQu
                error=ValueError)
 
 
+def decision_tag(name: str) -> str:
+    """The Script tag as the Decision line spells it, including any escaped letters."""
+    return f"<PARM={escaped_literal(name)}/>"
+
+
 def _script_tag_lines(converted: converting.ConvertedQuery, short: str) -> list[str]:
     """Keep each Script tag under its original name in TAGS, even when its Decision
     needs a different Python name. A missing answer leaves the tag visible in the Hive."""
@@ -305,7 +312,7 @@ def _script_tag_lines(converted: converting.ConvertedQuery, short: str) -> list[
         if quoted:
             how = 'Hive already has quotes. Use "2026-09-24" without single quotes.'
         lines.append(f"{decision} = None  {project_9.OPEN_DECISION} Script tag "
-                     f"<PARM={escaped_literal(name)}/>. {how} For a Run value, write "
+                     f"{decision_tag(name)}. {how} For a Run value, write "
                      "run_value(your_function) here in the .py.")
         entries.append(f"    {escaped_literal(name)}: {decision},")
     return ["", "# Keep Script tag Decisions between the two run_value imports.",
@@ -333,6 +340,25 @@ def _review_and_tags(converted: converting.ConvertedQuery, short: str) -> str:
                      "convert again. Then set REVIEWED = True.")
     lines += _script_tag_lines(converted, short)
     return "".join("\n" + line for line in lines)
+
+
+# The Database travels with the original, even when the user keeps the old Python file.
+ORIGINAL_DATABASE = "-- sqlglot_composer original database = "
+DATABASE_WORD = re.compile("[A-Za-z0-9_]+")
+
+
+def _original_text(writes: list[BatchStatement], database: str) -> str:
+    """Keep a shared FROM with just this table's INSERT. Only unqualified names
+    need their Database."""
+    statements = [each.single_insert or converting.original_hive(each, database)
+                  for each in writes]
+    text = ";\n".join(statements) + ";\n"
+    if (text.startswith(ORIGINAL_DATABASE)
+            or database != "default" and any(map(converting.needs_original_database, writes))):
+        if not DATABASE_WORD.fullmatch(database):
+            raise converting.ConversionRefused("use letters, digits and _ for the Database")
+        text = f"{ORIGINAL_DATABASE}{database}\n{text}"
+    return text
 
 
 def _known_types(table: tables_9.Table) -> dict[str, str]:
@@ -371,9 +397,9 @@ class _ConversionTable:
             export = self.write_python(opened, types, logged)
             lines.append(f"Wrote {relative}.")
         if original in choices:
-            writes = [converting.original_hive(each, self.database) for each in self.ordered
+            writes = [each for each in self.ordered
                       if each.table == self.original and each.kind in converting.MAKES]
-            lines.append(write_file(root, original, ";\n".join(writes) + ";\n"))
+            lines.append(write_file(root, original, _original_text(writes, self.database)))
         table = opened.table(self.name)
         if not isinstance(table, tables_9.SavedTable) or table._name != self.name:
             refuse(what=f"{relative} doesn't define the Saved table {self.name}.",
