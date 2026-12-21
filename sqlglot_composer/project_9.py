@@ -104,6 +104,19 @@ class Project:
     def __init__(self, root: str | Path) -> None:
         self.root = Path(root).resolve()
 
+    def upgrade(self) -> ProjectReport:
+        """Bring this Project from Toolbox 8.10 or later to the new Toolbox version.
+
+        After copying the new sqlglot_composer folder into the Project, restart the
+        kernel and run project.upgrade() once. It keeps originals in admin/removed/.
+        Read each step's admin/upgrade_<version>.md in order. Run project.check()
+        to find any # UPGRADE comments left in your files.
+
+        Scheduled runs keep their paths. The Upgrade sends nothing to the warehouse.
+        If a step fails, the Project's files go back to how they were before the call.
+        """
+        return project.upgrade_in(self.root, TOOLBOX_VERSION)
+
     @property
     def tables(self) -> list[Table]:
         """Every table in the Project: the one each `tables/<db>/<table>.py` holds, by its
@@ -339,11 +352,13 @@ class Project:
                                              remove, leave_out)
 
     def check(self, query: Callable[[str], pd.DataFrame] | None = None) -> Verdict:
-        """What waits on you in the Project, a line for each, naming its file and what settles
-        it. An unfinished column change comes first, then a Decision line still open,
-        a `.hql` older than its table's `.py`, a
-        table file that doesn't import, with its error, and a pasted Toolbox folder that isn't
-        as its download has it.
+        """List what needs your attention in this Project and where to find it.
+
+        An unfinished column change comes first, then any `# UPGRADE` comments left
+        in your files. The check skips the copies in `admin/removed/`. It also lists
+        open Decision lines, a `.hql` older than its table's `.py`, a table file that
+        doesn't import, with its error, and a pasted Toolbox folder that differs from
+        its download.
 
         >>> project.check()
         Nothing to do: 2 tables checked.
@@ -374,8 +389,9 @@ class Project:
                                     f"{type(error).__name__}: {one_line_message(error)}. Fix "
                                     "the file, then check again.")
         # What is left half done comes first.
-        lines = (column_changes.pending_lines(self.root) + decision_lines + hql_lines
-                 + import_lines
+        lines = (column_changes.pending_lines(self.root)
+                 + upgrades.marks_in(self.root, upgrades.MARK_LINE)
+                 + decision_lines + hql_lines + import_lines
                  + _pasted_toolbox_lines(self.root / _TOOLBOX_FOLDER))
         ok = not lines
         if query is not None:

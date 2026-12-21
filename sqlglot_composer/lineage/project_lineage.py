@@ -36,12 +36,11 @@ from .graph import (changed_in_python, hive_of, in_order, lineage_footer, names_
                     write_table_drawing)
 from ..notebooks import PARAMETERS, SCHEDULED, first_line, read_cells
 from ..project import PLACEHOLDER, load, one_line_message, run_logic, writes_of
-from .. import project_9, tables_9
+from .. import project_9, scheduled_runs, tables_9
 from ..project_files import SCHEDULED_RUN, TABLE_FOLDER, Registry, table_notebook, table_stem
 from ..python_steps import PythonStep
 from ..core.refusals import refuse
 from ..running import hive_file_header, hivevar_values_of_each, write_hivevars_file
-from ..scheduled_runs import BuiltRun, RunStep, lines_before_steps, step_texts
 from ..core.shared import counted, in_words, singular_or_plural
 from ..unchecked import SessionSettings, UncheckedStatement, inline_code
 
@@ -69,7 +68,7 @@ def _warnings_silenced() -> Iterator[None]:
 # --- A Scheduled run, built from outside its notebook -----------------------------------------
 
 
-def built_run_of(root: Path, name: str, call: str) -> tuple[BuiltRun, str]:
+def built_run_of(root: Path, name: str, call: str) -> tuple[scheduled_runs.BuiltRun, str]:
     """The Scheduled run `name` of the Project at `root`, built as its notebook's
     project.build_run(...) call builds it, as of today, and what the build printed, sending
     nothing.
@@ -528,7 +527,8 @@ def _settings_of(settings: dict[str, SessionSettings], table: str) -> list[Sessi
     return [settings[table]] if table in settings else []
 
 
-def _run_settings(built: BuiltRun, step: RunStep) -> list[SessionSettings]:
+def _run_settings(built: scheduled_runs.BuiltRun, step: scheduled_runs.RunStep
+                  ) -> list[SessionSettings]:
     """The Session settings a built run sends before one of its steps: the table's it writes,
     as built.run sends them before its writes; none before a Python step's or a SELECT's."""
     if step.is_python_step or step.table is None:
@@ -982,9 +982,9 @@ def write_run_hive(root: Path, name: str, call: str) -> list[str]:
               "the notebook builds its Hive again each time it runs, its Run values worked out "
               "then, so this file is never what is sent. To change it, edit the notebook, save "
               f"it and call {call} again. It holds {count}.")
-    build_lines = [f"-- {line}".rstrip() for line in lines_before_steps(built)]
+    build_lines = [f"-- {line}".rstrip() for line in scheduled_runs.lines_before_steps(built)]
     texts = [f"{hive_file_header(header)}\n--\n" + "\n".join(build_lines),
-             *step_texts(built, with_hivevars=False)]
+             *scheduled_runs.step_texts(built, with_hivevars=False)]
     path = root / SCHEDULED_RUN.folder / name / f"{name}.hql"
     # \n line endings on every computer, so a file written again matches the one committed.
     path.write_text("\n\n".join(texts) + "\n", encoding="utf-8", newline="\n")

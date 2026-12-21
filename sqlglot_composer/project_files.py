@@ -306,11 +306,11 @@ def _files_and_folders(root: Path, parts: tuple[str, ...]) -> dict[Path, bytes |
 
 
 @contextlib.contextmanager
-def put_back_if_refused(root: Path) -> Iterator[None]:
+def put_back_if_refused(root: Path, parts: tuple[str, ...] = PROJECT_PARTS) -> Iterator[None]:
     """Run the block; if it raises, as a Project action does when it is refused partway, put
     the Project at `root` back as it was before the block, byte for byte, then raise it again:
     a Project action that refuses writes nothing."""
-    before = FilesBefore(root)
+    before = FilesBefore(root, parts)
     try:
         yield
     # Any exception, a KeyboardInterrupt too, puts the files back, then goes on as it was.
