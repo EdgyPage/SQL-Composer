@@ -5,7 +5,8 @@ Label: wayfinder:map
 The build of the Toolbox 9 spec, [spec.md](spec.md), charted by the planning map
 (`.scratch/toolbox-9/map.md`), whose eleven resolved tickets hold every decision. Built by the
 phased build (`.claude/workflows/phased-build.js`), each ticket fresh in its own worktree, on
-the branch `toolbox-9` (ticket 01), never on dev until ticket 33.
+the branch `toolbox-9` (ticket 01). Waves 1 to 14 went into dev early, on 2026-12-21, and the
+build resumed on `toolbox-9` on 2026-12-22, each green wave merged into dev.
 
 ## For you, in short
 
@@ -90,7 +91,7 @@ the branch `toolbox-9` (ticket 01), never on dev until ticket 33.
 
 ## Tickets
 
-Recut 2026-12-19, as they fit (Notes), 33 in all; 34 added 2026-12-20 at the user's word.
+Recut 2026-12-19, as they fit (Notes), 33 in all; 34 added 2026-12-20 at the user's word; 35 to 41 from the review of 2026-12-22.
 
 - [01 The toolbox-9 branch and its CI](issues/01-the-branch-and-its-ci.md)
 - [02 The engine into core/](issues/02-the-engine-into-core.md) (after 01)
@@ -218,12 +219,18 @@ Tickets that share a file wait on each other through `Blocked by:`; a wave's tic
   still work. Project.check() lists the marks left to review. Upgrade records
   Lineage with warehouse sends blocked and restores the Project on failure.
 
+## Resumed (2026-12-22)
+
+The user: "Examine the commits you were not responsible for and assess whether or not you need
+to refactor ... do the refactor before getting on with the open map tickets. Implement all the
+remaining tickets." The [review](reports/review-of-waves-7-to-14.md) kept the code and opened
+35 to 41. Waves: 35, 36 and 37; 38, 39 and 40; 26 and 41; 27; 28; 29, 30 and 31; 32; 33.
+
 ## Hand-off (2026-12-21)
 
 Wave 14 passed at both sqlglots. The user stopped the build here, requested an
 early merge to dev and discarded the unfinished wave 15. Tickets 26 to 33 are
-open. See the [handoff](../../HANDOFF.md) before any future work.
-Read AGENTS.md for the steps.
+open. AGENTS.md has the steps.
 The beginner reports and the tickets' Comments keep the choices left for the user.
 
 - 08: what start() and the workbench say about getting a first table into tables/; the name
@@ -236,6 +243,11 @@ The beginner reports and the tickets' Comments keep the choices left for the use
 - 05, 06, 07, 11, 18, 19 and 20: the beginner readers' open stops, in their reports.
 - 09 and 10 also record the History table's WRITE question. Ticket 09 provides 9's own
   Scheduled run Template and keeps the engine's older examples untouched.
+
+- The review of 2026-12-22: F1, whether a scratch ORC table in the user's warehouse takes
+  REPLACE COLUMNS with fewer columns once `hive.exec.schema.evolution` is off (38 refuses until
+  then); B21-10, whether an Upgrade rewrites `admin/builder.html`; U11, whether to fold the steps
+  to 8.11 to 8.13 into `to_9`.
 
 ## Out of scope
 

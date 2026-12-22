@@ -365,7 +365,7 @@ the map's Decisions so far to the coordinator. Then fold any \`wip(\` commits ba
 last commit that isn't one, and commit everything (\`git add -A && git commit\`,
 never --no-verify), the message \`feat(${tag}): ${t.n} <the ticket's title> (${effort} ticket ${t.n})\`
 with a body in the repo's style, ending with the line
-\`Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>\`. Report the commit hash.`
+\`Co-Authored-By: Claude Opus 5.6 <noreply@anthropic.com>\`. Report the commit hash.`
       : `did NOT pass (at the pin: ${prior?.pin?.summary ?? '?'}; at the newest: ${prior?.newest?.summary ?? '?'}).
 Do not commit. Report commit as "none" and say in summary what still fails.`}
 Gather from the ticket's Comments every outside edit made or left undone, and anything only the

@@ -2,7 +2,7 @@
 
 Type: task
 Status: open
-Blocked by: 27, 34
+Blocked by: 27, 34, 41
 Size: M
 
 ## Question
@@ -16,6 +16,14 @@ Planning 08 Q1; the spec, `.scratch/toolbox-9-build/spec.md`.
 ## Done when
 
 - `project.py`, `workflows.py`, `decisions.py` and what only they used deleted; working names renamed; the registry and the suite on 9 alone.
+- The Hive reader and the workbook modules in `onboarding/`, one reader only, ADR 0016's reader
+  usable alone (left by 13 and 15).
+- The flags that serve two products (`for_batch`, `table_files`, `from_files`, `batch`) gone, 9's
+  path the only one (O6); docstrings and pages say 9's calls alone (O8, H10), and the workbench
+  shows where the Project lineage and the Lineage difference are exported.
+- `check()` and the import say when a Project is behind and name `upgrade()` (H4, O5); a bare send
+  in a Project of 9 is logged once in `admin/log.csv` (O5).
+- An 8.10 Project still upgrades to 9.0; `tests/upgrade_from/` keeps 8.10 on (O9).
 - The raise to 9 asked of the user before `version.txt` changes; then `version.txt` reads 9.0.
 
 ## Files

@@ -14,10 +14,9 @@ Create and read files under `.scratch/` instead.
 
 ## A long-running branch: toolbox-9
 
-Toolbox 9 began on `toolbox-9` after 8.13 merged. On 2026-12-21 the user stopped
-the build after wave 14 and asked to merge completed work into dev early.
-The map and tickets in `.scratch/toolbox-9-build/` moved with that work. Read
-[`HANDOFF.md`](../../HANDOFF.md) before resuming. Tickets 26 through 33 remain open.
+Toolbox 9 began on `toolbox-9` after 8.13 merged. Waves 1 to 14 went into dev early, on
+2026-12-21, and the build resumed on 2026-12-22: each wave merges into `toolbox-9`, and into dev
+once its whole suite passes. The map in `.scratch/toolbox-9-build/` says which tickets are open.
 The drift gate and CI still cover both branches. Only dev can be exported.
 
 ## A ticket's sections

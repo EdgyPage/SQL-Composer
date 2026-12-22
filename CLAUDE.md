@@ -100,8 +100,9 @@ one of its tickets. Toolbox 9 (fewer moving parts, an HTML builder preferred ove
 Scheduled run's default, and Upgrades only from 8.10 on) is charted through
 `.scratch/toolbox-9/map.md`; read its Notes before working one of its tickets. Its spec is
 `.scratch/toolbox-9-build/spec.md`, built through `.scratch/toolbox-9-build/map.md`.
-The user stopped the build after wave 14 and requested an early merge to dev.
-Read `HANDOFF.md` and that map's Notes before working on any remaining ticket.
+Waves 1 to 14 went into dev early, on 2026-12-21; the build resumed on `toolbox-9` on 2026-12-22,
+each green wave merged into dev. Read that map's Notes and its Resumed section before working on
+one of its tickets.
 Toolbox 8.13 (the catch-up loop, its day helpers and the Run log, on
 today's layout, before 9) is charted through `.scratch/toolbox-8-13/map.md`; read its Notes
 before working one of its tickets. Build and CI (dev-only, no version: tickets built by phases, each a fresh

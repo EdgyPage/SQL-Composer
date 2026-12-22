@@ -66,19 +66,17 @@ record`. Pass `--model` your model's name.
 Each worktree gets its own `.venv` (`py -3.13 -m venv .venv`, then `.venv/Scripts/python -m
 pip install -r requirements-dev.txt`). Never link one, and never use a bare `git stash`.
 
-## 4. Where the work stands (2026-12-21)
+## 4. Where the work stands (2026-12-22)
 
 **Toolbox 8.13** is built and on `dev`. It will never be exported: `main` goes from 8.10
 straight to 9.
 
-**Toolbox 9 work has stopped.** Read [HANDOFF.md](HANDOFF.md). The user requested an
-early merge into `dev` through wave 14 and removal of work in progress. Tickets 01 through
-25 and 34 are resolved. Tickets 26 through 33 remain open. No ticket is claimed.
-The map, spec, tickets and reports in `.scratch/toolbox-9-build/` are now on `dev`.
-The map's Notes and Settled lines B1 to B14 hold the user's design answers.
-The earlier instruction to keep this checkpoint off `dev` until 33 is superseded.
+**Toolbox 9 is being built** on `toolbox-9`, each green wave merged into `dev`. Waves 1 to 14
+went into `dev` early, on 2026-12-21. A review of 7 to 14 opened tickets 35 to 41, which come
+before 26 to 33. The map, `.scratch/toolbox-9-build/map.md`, says which tickets are open and in
+which waves; its Notes and its Settled lines B1 to B14 hold the user's design answers.
 
-**How a wave was run (the coordinator's steps):**
+**How a wave is run (the coordinator's steps):**
 
 1. From the tip of `toolbox-9`, make one worktree per ticket, on branch `claude/t9-<n>-<word>`,
    each with its own `.venv`.
