@@ -46,7 +46,7 @@ Load this file when the user pastes Hive or has scripts to convert.
   `staging={"ops.stage": "keep"}`, a file of its own.
 - **R5** Stopped by a file there: paste the OVERWRITE it prints over
   `OVERWRITE = {}`, `"keep"` to leave a file.
-- **R6** After convert, the user answers each Decision line it prints, in the file:
+- **R6** Then the user answers each Decision line it prints, in the file:
   `KIND`, `WRITE` (file 06), `COLUMN_1_NAME = "runs"`; then `project.check()`, then
   `table.create(execute)`, `table.write(execute)`, file 08. A tag's value: `PERIOD_END = "'2026-09-24'"`, with the quotes; a tag inside
   quotes, `"2026-09-24"`. No value given: ask.

@@ -1099,8 +1099,8 @@ asked for either.
 - **R7** Several days a run: `rows(first, last)` bounds its read with `between(...)`;
   `write_days(first, last)` is `statement(INSERT_OVERWRITE(t), *rows(first, last))`, which
   write() calls.
-- **R8** `onboarding.add_table("mart_dev.x")`, no query, writes the file, each `<...>` to
-  fill in. `location=` is the table's own folder.
+- **R8** `from sqlglot_composer import onboarding`; `onboarding.add_table("mart_dev.x")`,
+  no query, writes the file, each `<...>` to fill in.
 - **R9** A Building block, code several tables import: `project.new_block("runs_per_job")` makes
   building_blocks/runs_per_job.py, a function giving a named subquery.
 - **R10** The file calls no run_query or run_execute: W2 sends. `.export()` writes its .hql,
@@ -1277,13 +1277,13 @@ Load this file when the user pastes Hive or has scripts to convert.
 - **R3** Hive reading a partitioned table whole: say so; `reads_all_partitions=True` only
   if every day is wanted.
 - **R4** convert's other arguments, as asked: `files=["daily.hql"]` in place of HIVE;
-  `database="ops"`, that of a table named bare; `rename={"ops.jobs": "my_jobs"}`;
+  `database="ops"`, of a source named bare, not a temporary one; `rename={"ops.jobs": "my_jobs"}`;
   `staging={"ops.stage": "keep"}`, a file of its own.
-- **R5** Stopped by a file already there: paste the OVERWRITE it prints over
-  `OVERWRITE = {}`, `"keep"` for each file to leave.
-- **R6** After convert, the user answers each Decision line it prints, in the file, such as
-  `KIND` and `WRITE` (file 06) or `COLUMN_1_NAME = "runs"`; then `project.check()`, then
-  file 08. A tag's value: `PERIOD_END = "'2026-09-24'"`, with the quotes; a tag inside
+- **R5** Stopped by a file there: paste the OVERWRITE it prints over
+  `OVERWRITE = {}`, `"keep"` to leave a file.
+- **R6** Then the user answers each Decision line it prints, in the file:
+  `KIND`, `WRITE` (file 06), `COLUMN_1_NAME = "runs"`; then `project.check()`, then
+  `table.create(execute)`, `table.write(execute)`, file 08. A tag's value: `PERIOD_END = "'2026-09-24'"`, with the quotes; a tag inside
   quotes, `"2026-09-24"`. No value given: ask.
 - **R7** A tag worked out each run, a Run value: above its line, a function of no arguments,
   then `PERIOD_END = run_value(period_end)`. It returns `today()` (in a scheduler's
@@ -3429,7 +3429,7 @@ or a Partition.
 ## Rules
 
 - **R1** `t.change(execute, ...)` shows the Hive, sends each ALTER and writes the columns in
-  the table's file. The user edits preview() and write() and saves: each call reads
+  the table's file. Tell the user to edit preview() and write() too: each call reads
   the file as last saved.
 - **R2** Its changes, one or several in a call: `add_columns={"fails": "bigint"}`,
   `rename={"events": "event_count"}`, `retype={"minutes": "bigint"}` (no undo) and

@@ -42,13 +42,13 @@ Load this file when the user pastes Hive or has scripts to convert.
 - **R3** Hive reading a partitioned table whole: say so; `reads_all_partitions=True` only
   if every day is wanted.
 - **R4** convert's other arguments, as asked: `files=["daily.hql"]` in place of HIVE;
-  `database="ops"`, that of a table named bare; `rename={"ops.jobs": "my_jobs"}`;
+  `database="ops"`, of a source named bare, not a temporary one; `rename={"ops.jobs": "my_jobs"}`;
   `staging={"ops.stage": "keep"}`, a file of its own.
-- **R5** Stopped by a file already there: paste the OVERWRITE it prints over
-  `OVERWRITE = {}`, `"keep"` for each file to leave.
-- **R6** After convert, the user answers each Decision line it prints, in the file, such as
-  `KIND` and `WRITE` (file 06) or `COLUMN_1_NAME = "runs"`; then `project.check()`, then
-  file 08. A tag's value: `PERIOD_END = "'2026-09-24'"`, with the quotes; a tag inside
+- **R5** Stopped by a file there: paste the OVERWRITE it prints over
+  `OVERWRITE = {}`, `"keep"` to leave a file.
+- **R6** Then the user answers each Decision line it prints, in the file:
+  `KIND`, `WRITE` (file 06), `COLUMN_1_NAME = "runs"`; then `project.check()`, then
+  `table.create(execute)`, `table.write(execute)`, file 08. A tag's value: `PERIOD_END = "'2026-09-24'"`, with the quotes; a tag inside
   quotes, `"2026-09-24"`. No value given: ask.
 - **R7** A tag worked out each run, a Run value: above its line, a function of no arguments,
   then `PERIOD_END = run_value(period_end)`. It returns `today()` (in a scheduler's
