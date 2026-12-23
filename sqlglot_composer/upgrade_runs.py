@@ -93,16 +93,25 @@ class _RunImports:
         """A replacement by name alone is unsafe if a parameter or alias reuses it."""
         changed = {name.split(".")[0] for name in self.project_names}
         changed.update(self.load_names)
-        seen = set()
+        # An import gives its names their meaning. Any other binding has one of its own.
+        imported = {}
+        for node in ast.walk(tree):
+            if isinstance(node, (ast.Import, ast.ImportFrom)):
+                meanings = upgrade_tables.import_meanings(node)
+                for alias in node.names:
+                    local = upgrade_tables.binding_name(alias)
+                    imported[alias] = meanings.get(local)
+        seen: dict[str, str | None] = {}
         for node in ast.walk(tree):
             name = upgrade_tables.binding_name(node)
             if name not in changed:
                 continue
-            if name in seen:
+            meaning = imported.get(node)
+            if name in seen and (meaning is None or meaning != seen[name]):
                 _stop_run_upgrade(self._location(node), f"{name} has two meanings.",
                                   "Give the Project or load a different name with as, "
                                   "or rename the local value.")
-            seen.add(name)
+            seen[name] = meaning
 
     def _add_project_setup(self, local: str) -> list[str]:
         """Keep the old module's local name for the Project in the run's folder."""
@@ -292,12 +301,18 @@ def _run_code(root: Path, path: Path, relative: str) -> list[_RunCode]:
 
 def _mark_run_code(upgrade: upgrades.Upgrade, relative: str, number: int | None,
                    text: str, imports: _RunImports) -> None:
+    from . import project_9  # project_9 imports upgrades
+
     marks = []
     patch = upgrades.json_patch_line(text)
     if patch is not None:
         marks.append((patch, upgrades.JSON_DUMPS_PATCH_8_12))
+    tree = ast.parse(upgrades.without_magics(text))
+    for node in ast.walk(tree):
+        if (isinstance(node, ast.Attribute) and ast.unparse(node.value) in imports.project_names
+                and node.attr not in dir(project_9.Project) and node.attr != "root"):
+            marks.append((node.lineno, upgrade_tables.missing_action_mark(node.attr)))
     if "# Loop:" not in text and LOOP_MARK not in text:
-        tree = ast.parse(upgrades.without_magics(text))
         for node in ast.walk(tree):
             if isinstance(node, ast.Call):
                 name = ast.unparse(node.func)
@@ -305,7 +320,7 @@ def _mark_run_code(upgrade: upgrades.Upgrade, relative: str, number: int | None,
                 if imports.is_build(name) or run:
                     marks.append((node.lineno, LOOP_MARK))
                     break
-    for line, message in sorted(marks, reverse=True):
+    for line, message in sorted(set(marks), reverse=True):
         upgrade.mark(relative, line, message, cell=number)
 
 

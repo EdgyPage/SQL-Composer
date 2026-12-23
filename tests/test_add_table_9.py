@@ -151,7 +151,7 @@ def test_a_name_without_its_database_is_refused_before_writing(project: Path) ->
     with pytest.raises(ValueError, match="(?i)database"):
         add_table("x")
 
-    assert not list((project / "tables").rglob("*.py"))
+    assert list((project / "tables").rglob("*.py")) == [project / "tables/__init__.py"]
 
 
 @pytest.mark.parametrize("name", ["write", "preview", "create", "KIND", "WRITE", "SELECT"])

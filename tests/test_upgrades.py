@@ -1277,7 +1277,7 @@ def test_to_9_refuses_an_import_named_for_the_destination_before_writing(
     with pytest.raises(ValueError) as stopped:
         _run_to_9(copy)
     assert "mart.daily_job_runs" in str(stopped.value)
-    assert "with as" in str(stopped.value)
+    assert "import daily_job_runs as other_name" in str(stopped.value)
     assert tree_state(copy) == before
 
 

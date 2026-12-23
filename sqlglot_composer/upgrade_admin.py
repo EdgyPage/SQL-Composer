@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import csv
 import datetime
+import io
 import re
 from pathlib import Path
 from typing import NoReturn
@@ -171,12 +172,59 @@ def _read_admin_log(path: Path) -> list[list[str]]:
     return [_action_row(path, entry) for entry in entries]
 
 
-def merged_log(root: Path) -> list[list[str]]:
-    """Every entry, oldest first. A stable sort keeps repeated calls in the same second."""
+def _rows_of_8(root: Path) -> list[list[str]]:
+    """The entries of admin_log.md and sent.csv, as rows of admin/log.csv."""
     rows = _read_admin_log(project.project_log(root))
     sends = _read_csv_log(root / unchecked.SENT, project.SENT_HEADER.strip().split(","))
     for when, kind, tables, script in sends:
         rows.append([when, project_9.SENT, tables, f"{kind}: {script}"])
+    return rows
+
+
+def _rows_as_written(log: bytes) -> list[list[str]]:
+    """Each whole row of an admin/log.csv, passing over one a kill cut short."""
+    text = log.decode("utf-8-sig", errors="replace")
+    rows = []
+    try:
+        for row in csv.reader(io.StringIO(text, newline="")):
+            if len(row) == len(project_9.LOG_COLUMNS) and row[1] and row[3]:
+                rows.append(row)
+    except csv.Error:
+        pass  # what was read before the damage still counts
+    return [row for row in rows if _is_a_time(row[0])]
+
+
+def _is_a_time(when: str) -> bool:
+    try:
+        return datetime.datetime.fromisoformat(when).tzinfo is None
+    except ValueError:
+        return False
+
+
+def log_with_sends_since(root: Path, before: bytes | None, now: bytes) -> bytes | None:
+    """admin/log.csv as it was `before` an Upgrade that was killed, None for no log, with each
+    row added since that isn't the Upgrade's own: a Scheduled run may have sent Statements
+    after the kill. The 8.x logs in the Project tell which rows the Upgrade copied in."""
+    known = _rows_of_8(root) + _rows_as_written(before or b"")
+    since = []
+    for when, kind, table, what in _rows_as_written(now):
+        copied = any(row[:3] == [when, kind, table] and row[3].startswith(what)
+                     for row in known)
+        upgraded = kind == project_9.ACTION and what.startswith("upgrade: ")
+        if not copied and not upgraded:
+            since.append([when, kind, table, what])
+    if not since:
+        return before
+    added = io.StringIO(newline="")
+    if before is None:
+        csv.writer(added).writerow(project_9.LOG_COLUMNS)
+    csv.writer(added).writerows(since)
+    return (before or b"") + added.getvalue().encode("utf-8")
+
+
+def merged_log(root: Path) -> list[list[str]]:
+    """Every entry, oldest first. A stable sort keeps repeated calls in the same second."""
+    rows = _rows_of_8(root)
     current = _read_csv_log(root / project_9.LOG, project_9.LOG_COLUMNS)
     if not rows:
         return []  # Leave an existing log.csv exactly as it is.
