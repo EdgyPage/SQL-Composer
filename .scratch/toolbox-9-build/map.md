@@ -253,6 +253,10 @@ Tickets that share a file wait on each other through `Blocked by:`; a wave's tic
 - 31: 22 Copilot files teach 9; 13, 14, 16 and 17 are cut (43f734c8).
 - 46 and 47: what the old shell's tests held of 9 stands in 9's own, with journeys that convert, write, compare and promote; promoting again keeps a prod location set by hand (49a96a39, b70559fa, e845b612).
 
+- 30: the overview of 9's ten actions, the gallery, CHANGES.md's 9.0 section and the glossary (d14e832f).
+- 32: the Excel Copilot files list the functions the conversion takes from its own tables; the Copilot evaluation's tasks are 9's; its rounds wait for 52 (c60e5336).
+- 51: `"stored_as"` in DEV or PROD, ORC or PARQUET, is each new Saved table's format; each table's file says its own (1aa56955).
+
 ## Resumed (2026-12-22)
 
 The user: "Examine the commits you were not responsible for and assess whether or not you need
