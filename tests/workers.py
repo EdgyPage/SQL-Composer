@@ -33,6 +33,7 @@ WORKERS = 8
 # Each costly fixture, as the file that defines it and its name, and the group of the tests
 # that use it.
 GROUPS = {
+    "tests/test_to_9_accepted.py::upgraded": "to_9_upgraded",
     "tests/repo/test_export_clean.py::clean_build": "clean_tree",
     "tests/test_usability_loop.py::built_main": "mains_tree",
     "tests/test_copilot_eval.py::references": "copilot_eval_references",

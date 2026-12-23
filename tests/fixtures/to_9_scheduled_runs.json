@@ -1,0 +1,780 @@
+{
+ "8.10/intermediate": {
+  "weekly_team": {
+   "parameters": {
+    "WEEK": "2026-09-23"
+   },
+   "results": {
+    "": {
+     "week_totals": {
+      "columns": [
+       "week",
+       "team",
+       "events",
+       "runs",
+       "minutes",
+       "cost_cents"
+      ],
+      "rows": [
+       [
+        "2026-09-21",
+        "data",
+        "6",
+        "3",
+        "32",
+        "320"
+       ],
+       [
+        "2026-09-21",
+        "finance",
+        "5",
+        "3",
+        "36",
+        "360"
+       ]
+      ]
+     }
+    }
+   },
+   "written": {
+    "mart.job_day_costs": {
+     "columns": [
+      "job_id",
+      "cost_cents",
+      "dt"
+     ],
+     "rows": [
+      [
+       "1",
+       "100.0",
+       "2026-09-22"
+      ],
+      [
+       "1",
+       "100.0",
+       "2026-09-24"
+      ],
+      [
+       "1",
+       "120.0",
+       "2026-09-23"
+      ],
+      [
+       "2",
+       "180.0",
+       "2026-09-22"
+      ],
+      [
+       "2",
+       "180.0",
+       "2026-09-23"
+      ],
+      [
+       "2",
+       "nan",
+       "2026-09-24"
+      ]
+     ]
+    },
+    "mart.job_day_facts": {
+     "columns": [
+      "job_id",
+      "team",
+      "events",
+      "runs",
+      "minutes",
+      "dt"
+     ],
+     "rows": [
+      [
+       "1",
+       "data",
+       "2",
+       "1",
+       "10",
+       "2026-09-22"
+      ],
+      [
+       "1",
+       "data",
+       "2",
+       "1",
+       "10",
+       "2026-09-24"
+      ],
+      [
+       "1",
+       "data",
+       "2",
+       "1",
+       "12",
+       "2026-09-23"
+      ],
+      [
+       "2",
+       "finance",
+       "1",
+       "1",
+       "0",
+       "2026-09-24"
+      ],
+      [
+       "2",
+       "finance",
+       "2",
+       "1",
+       "18",
+       "2026-09-22"
+      ],
+      [
+       "2",
+       "finance",
+       "2",
+       "1",
+       "18",
+       "2026-09-23"
+      ]
+     ]
+    },
+    "mart.team_days": {
+     "columns": [
+      "team",
+      "events",
+      "runs",
+      "minutes",
+      "cost_cents",
+      "dt"
+     ],
+     "rows": [
+      [
+       "data",
+       "2",
+       "1",
+       "10",
+       "100.0",
+       "2026-09-22"
+      ],
+      [
+       "data",
+       "2",
+       "1",
+       "10",
+       "100.0",
+       "2026-09-24"
+      ],
+      [
+       "data",
+       "2",
+       "1",
+       "12",
+       "120.0",
+       "2026-09-23"
+      ],
+      [
+       "finance",
+       "1",
+       "1",
+       "0",
+       "nan",
+       "2026-09-24"
+      ],
+      [
+       "finance",
+       "2",
+       "1",
+       "18",
+       "180.0",
+       "2026-09-22"
+      ],
+      [
+       "finance",
+       "2",
+       "1",
+       "18",
+       "180.0",
+       "2026-09-23"
+      ]
+     ]
+    }
+   }
+  }
+ },
+ "8.13/intermediate": {
+  "daily_team": {
+   "parameters": {},
+   "results": {
+    "2026-09-11": {
+     "team_day": {
+      "columns": [
+       "team",
+       "events",
+       "runs",
+       "minutes"
+      ],
+      "rows": [
+       [
+        "data",
+        "4",
+        "2",
+        "42"
+       ],
+       [
+        "finance",
+        "2",
+        "1",
+        "18"
+       ]
+      ]
+     }
+    },
+    "2026-09-12": {
+     "team_day": {
+      "columns": [
+       "team",
+       "events",
+       "runs",
+       "minutes"
+      ],
+      "rows": [
+       [
+        "data",
+        "2",
+        "1",
+        "11"
+       ]
+      ]
+     }
+    },
+    "2026-09-13": {
+     "team_day": {
+      "columns": [
+       "team",
+       "events",
+       "runs",
+       "minutes"
+      ],
+      "rows": [
+       [
+        "data",
+        "2",
+        "1",
+        "13"
+       ]
+      ]
+     }
+    },
+    "2026-09-14": {
+     "team_day": {
+      "columns": [
+       "team",
+       "events",
+       "runs",
+       "minutes"
+      ],
+      "rows": [
+       [
+        "data",
+        "5",
+        "2",
+        "53"
+       ],
+       [
+        "finance",
+        "2",
+        "1",
+        "20"
+       ]
+      ]
+     }
+    },
+    "2026-09-15": {
+     "team_day": {
+      "columns": [
+       "team",
+       "events",
+       "runs",
+       "minutes"
+      ],
+      "rows": [
+       [
+        "data",
+        "2",
+        "1",
+        "10"
+       ],
+       [
+        "finance",
+        "2",
+        "1",
+        "17"
+       ]
+      ]
+     }
+    },
+    "2026-09-16": {
+     "team_day": {
+      "columns": [
+       "team",
+       "events",
+       "runs",
+       "minutes"
+      ],
+      "rows": [
+       [
+        "data",
+        "3",
+        "1",
+        "25"
+       ],
+       [
+        "finance",
+        "2",
+        "1",
+        "19"
+       ]
+      ]
+     }
+    },
+    "2026-09-17": {
+     "team_day": {
+      "columns": [
+       "team",
+       "events",
+       "runs",
+       "minutes"
+      ],
+      "rows": [
+       [
+        "data",
+        "2",
+        "1",
+        "12"
+       ],
+       [
+        "finance",
+        "2",
+        "1",
+        "16"
+       ]
+      ]
+     }
+    },
+    "2026-09-18": {
+     "team_day": {
+      "columns": [
+       "team",
+       "events",
+       "runs",
+       "minutes"
+      ],
+      "rows": [
+       [
+        "data",
+        "2",
+        "1",
+        "14"
+       ],
+       [
+        "finance",
+        "4",
+        "2",
+        "34"
+       ]
+      ]
+     }
+    },
+    "2026-09-19": {
+     "team_day": {
+      "columns": [
+       "team",
+       "events",
+       "runs",
+       "minutes"
+      ],
+      "rows": [
+       [
+        "data",
+        "2",
+        "1",
+        "11"
+       ]
+      ]
+     }
+    },
+    "2026-09-20": {
+     "team_day": {
+      "columns": [
+       "team",
+       "events",
+       "runs",
+       "minutes"
+      ],
+      "rows": [
+       [
+        "data",
+        "2",
+        "1",
+        "12"
+       ]
+      ]
+     }
+    },
+    "2026-09-21": {
+     "team_day": {
+      "columns": [
+       "team",
+       "events",
+       "runs",
+       "minutes"
+      ],
+      "rows": [
+       [
+        "data",
+        "2",
+        "1",
+        "13"
+       ],
+       [
+        "finance",
+        "4",
+        "2",
+        "54"
+       ]
+      ]
+     }
+    },
+    "2026-09-22": {
+     "team_day": {
+      "columns": [
+       "team",
+       "events",
+       "runs",
+       "minutes"
+      ],
+      "rows": [
+       [
+        "data",
+        "2",
+        "1",
+        "10"
+       ],
+       [
+        "finance",
+        "2",
+        "1",
+        "18"
+       ]
+      ]
+     }
+    },
+    "2026-09-23": {
+     "team_day": {
+      "columns": [
+       "team",
+       "events",
+       "runs",
+       "minutes"
+      ],
+      "rows": [
+       [
+        "data",
+        "2",
+        "1",
+        "12"
+       ],
+       [
+        "finance",
+        "2",
+        "1",
+        "18"
+       ]
+      ]
+     }
+    },
+    "2026-09-24": {
+     "team_day": {
+      "columns": [
+       "team",
+       "events",
+       "runs",
+       "minutes"
+      ],
+      "rows": [
+       [
+        "data",
+        "2",
+        "1",
+        "10"
+       ],
+       [
+        "finance",
+        "1",
+        "1",
+        "0"
+       ]
+      ]
+     }
+    },
+    "2026-09-25": {
+     "team_day": {
+      "columns": [
+       "team",
+       "events",
+       "runs",
+       "minutes"
+      ],
+      "rows": []
+     }
+    }
+   },
+   "written": {}
+  },
+  "weekly_team": {
+   "parameters": {
+    "WEEK": "2026-09-23"
+   },
+   "results": {
+    "2026-09-25": {
+     "week_totals": {
+      "columns": [
+       "week",
+       "team",
+       "events",
+       "runs",
+       "minutes",
+       "cost_cents"
+      ],
+      "rows": [
+       [
+        "2026-09-21",
+        "data",
+        "6",
+        "3",
+        "32",
+        "320"
+       ],
+       [
+        "2026-09-21",
+        "finance",
+        "5",
+        "3",
+        "36",
+        "360"
+       ]
+      ]
+     }
+    }
+   },
+   "written": {
+    "mart.job_day_costs": {
+     "columns": [
+      "job_id",
+      "cost_cents",
+      "dt"
+     ],
+     "rows": [
+      [
+       "1",
+       "100.0",
+       "2026-09-22"
+      ],
+      [
+       "1",
+       "100.0",
+       "2026-09-24"
+      ],
+      [
+       "1",
+       "120.0",
+       "2026-09-23"
+      ],
+      [
+       "2",
+       "180.0",
+       "2026-09-22"
+      ],
+      [
+       "2",
+       "180.0",
+       "2026-09-23"
+      ],
+      [
+       "2",
+       "nan",
+       "2026-09-24"
+      ]
+     ]
+    },
+    "mart.job_day_facts": {
+     "columns": [
+      "job_id",
+      "team",
+      "events",
+      "runs",
+      "minutes",
+      "dt"
+     ],
+     "rows": [
+      [
+       "1",
+       "data",
+       "2",
+       "1",
+       "10",
+       "2026-09-22"
+      ],
+      [
+       "1",
+       "data",
+       "2",
+       "1",
+       "10",
+       "2026-09-24"
+      ],
+      [
+       "1",
+       "data",
+       "2",
+       "1",
+       "12",
+       "2026-09-23"
+      ],
+      [
+       "2",
+       "finance",
+       "1",
+       "1",
+       "0",
+       "2026-09-24"
+      ],
+      [
+       "2",
+       "finance",
+       "2",
+       "1",
+       "18",
+       "2026-09-22"
+      ],
+      [
+       "2",
+       "finance",
+       "2",
+       "1",
+       "18",
+       "2026-09-23"
+      ]
+     ]
+    },
+    "mart.team_days": {
+     "columns": [
+      "team",
+      "events",
+      "runs",
+      "minutes",
+      "cost_cents",
+      "dt"
+     ],
+     "rows": [
+      [
+       "data",
+       "2",
+       "1",
+       "10",
+       "100.0",
+       "2026-09-22"
+      ],
+      [
+       "data",
+       "2",
+       "1",
+       "10",
+       "100.0",
+       "2026-09-24"
+      ],
+      [
+       "data",
+       "2",
+       "1",
+       "12",
+       "120.0",
+       "2026-09-23"
+      ],
+      [
+       "finance",
+       "1",
+       "1",
+       "0",
+       "nan",
+       "2026-09-24"
+      ],
+      [
+       "finance",
+       "2",
+       "1",
+       "18",
+       "180.0",
+       "2026-09-22"
+      ],
+      [
+       "finance",
+       "2",
+       "1",
+       "18",
+       "180.0",
+       "2026-09-23"
+      ]
+     ]
+    }
+   }
+  }
+ },
+ "in_use/8.10": {
+  "alerts_daily": {
+   "sent": [
+    "SET hive.exec.dynamic.partition=true",
+    "SET hive.exec.dynamic.partition.mode=nonstrict",
+    "INSERT OVERWRITE TABLE mart_dev.alerts_per_run PARTITION(dt)\nSELECT\n  run_alerts.run_id,\n  COUNT(*) AS alerts,\n  run_alerts.dt\nFROM ops.run_alerts AS run_alerts\nWHERE\n  run_alerts.dt = '2026-09-24'\nGROUP BY\n  run_alerts.run_id,\n  run_alerts.dt",
+    "INSERT OVERWRITE TABLE mart_dev.alerts_per_severity PARTITION(dt)\nSELECT\n  run_alerts.severity,\n  COUNT(*) AS alerts,\n  run_alerts.dt\nFROM ops.run_alerts AS run_alerts\nWHERE\n  run_alerts.dt = '2026-09-24'\nGROUP BY\n  run_alerts.severity,\n  run_alerts.dt"
+   ]
+  },
+  "daily_runs": {
+   "sent": [
+    "SET hive.exec.dynamic.partition=true",
+    "SET hive.exec.dynamic.partition.mode=nonstrict",
+    "INSERT OVERWRITE TABLE mart_dev.runs_per_job PARTITION(dt)\nSELECT\n  job_runs.job_id,\n  COUNT(*) AS runs,\n  job_runs.dt\nFROM ops.job_runs AS job_runs\nWHERE\n  job_runs.dt = '2026-09-24'\nGROUP BY\n  job_runs.job_id,\n  job_runs.dt",
+    "INSERT OVERWRITE TABLE mart_dev.busy_jobs PARTITION(dt)\nSELECT\n  runs_per_job.job_id,\n  runs_per_job.runs,\n  runs_per_job.dt\nFROM mart_dev.runs_per_job AS runs_per_job\nWHERE\n  runs_per_job.dt = '2026-09-24' AND runs_per_job.runs >= 1",
+    "INSERT OVERWRITE TABLE mart_dev.runs_per_status PARTITION(dt)\nSELECT\n  job_runs.status,\n  COUNT(*) AS runs,\n  job_runs.dt\nFROM ops.job_runs AS job_runs\nWHERE\n  job_runs.dt = '2026-09-24'\nGROUP BY\n  job_runs.status,\n  job_runs.dt"
+   ]
+  },
+  "day_report": {
+   "sent": [
+    "SET hivevar:RUN_DAY=2026-09-23",
+    "INSERT OVERWRITE TABLE mart_dev.day_report\nSELECT\n  job_runs.status,\n  COUNT(*) AS runs\nFROM ops.job_runs AS job_runs\nWHERE\n  job_runs.dt = '${hivevar:RUN_DAY}'\nGROUP BY\n  job_runs.status",
+    "ANALYZE TABLE mart_dev.day_report COMPUTE STATISTICS"
+   ]
+  },
+  "period_close": {
+   "sent": [
+    "INSERT OVERWRITE TABLE mart_dev.period_runs\nSELECT\n  job_runs.run_id,\n  job_runs.job_id,\n  job_runs.status\nFROM ops.job_runs AS job_runs\nWHERE\n  job_runs.dt <= '2026-09-24'",
+    "SET hive.exec.dynamic.partition=true",
+    "SET hive.exec.dynamic.partition.mode=nonstrict",
+    "INSERT OVERWRITE TABLE mart_dev.failed_runs PARTITION(dt)\nSELECT\n  job_runs.job_id,\n  COUNT(*) AS failures,\n  job_runs.dt\nFROM ops.job_runs AS job_runs\nWHERE\n  job_runs.dt = '2026-09-24' AND job_runs.status = 'FAILED'\nGROUP BY\n  job_runs.job_id,\n  job_runs.dt"
+   ]
+  },
+  "team_costs": {
+   "sent": [
+    "SET hive.exec.dynamic.partition=true",
+    "SET hive.exec.dynamic.partition.mode=nonstrict",
+    "INSERT OVERWRITE TABLE mart_dev.bills_per_job PARTITION(region)\nSELECT\n  region_costs.job_id,\n  COUNT(*) AS bills,\n  region_costs.region\nFROM ops.region_costs AS region_costs\nWHERE\n  region_costs.region = 'eu'\nGROUP BY\n  region_costs.job_id,\n  region_costs.region",
+    "INSERT OVERWRITE TABLE mart_dev.budgets_per_job PARTITION(region)\nSELECT\n  region_budgets.job_id,\n  COUNT(*) AS budgets,\n  region_budgets.region\nFROM ops.region_budgets AS region_budgets\nWHERE\n  region_budgets.region = 'us'\nGROUP BY\n  region_budgets.job_id,\n  region_budgets.region",
+    "INSERT OVERWRITE TABLE mart_dev.stg_events_ops_reports\nSELECT\n  job_events.job_id,\n  COUNT(*) AS events\nFROM ops.job_events AS job_events\nWHERE\n  job_events.dt = '2026-09-24'\nGROUP BY\n  job_events.job_id",
+    "INSERT OVERWRITE TABLE mart_dev.stg_alerts_ops_reports\nSELECT\n  run_alerts.run_id,\n  COUNT(*) AS alerts\nFROM ops.run_alerts AS run_alerts\nWHERE\n  run_alerts.dt = '2026-09-24'\nGROUP BY\n  run_alerts.run_id",
+    "INSERT OVERWRITE TABLE mart_dev.stg_jobs_ops_reports\nSELECT\n  jobs.job_id,\n  jobs.team\nFROM ops.jobs AS jobs",
+    "INSERT OVERWRITE TABLE mart_dev.stg_runs_ops_reports\nSELECT\n  job_runs.run_id,\n  job_runs.job_id,\n  job_runs.status,\n  job_runs.duration_mins\nFROM ops.job_runs AS job_runs\nWHERE\n  job_runs.dt = '2026-09-24'",
+    "INSERT OVERWRITE TABLE mart_dev.stg_run_jobs_ops_reports SELECT stg_runs.run_id, stg_runs.job_id, stg_jobs.team, stg_runs.duration_mins FROM mart_dev.stg_runs_ops_reports JOIN mart_dev.stg_jobs_ops_reports ON stg_runs.job_id = stg_jobs.job_id",
+    "INSERT OVERWRITE TABLE mart_dev.stg_run_alerts_ops_reports SELECT stg_run_jobs.run_id, stg_run_jobs.job_id, stg_run_jobs.team, stg_run_jobs.duration_mins, COALESCE(stg_alerts.alerts, 0) AS alerts FROM mart_dev.stg_run_jobs_ops_reports LEFT JOIN mart_dev.stg_alerts_ops_reports ON stg_run_jobs.run_id = stg_alerts.run_id",
+    "INSERT OVERWRITE TABLE mart_dev.team_day_ops_reports SELECT stg_run_alerts.team, COUNT(*) AS runs, SUM(stg_run_alerts.duration_mins) AS minutes, SUM(stg_run_alerts.alerts) AS alerts, SUM(stg_events.events) AS events FROM mart_dev.stg_run_alerts_ops_reports LEFT JOIN mart_dev.stg_events_ops_reports ON stg_run_alerts.job_id = stg_events.job_id GROUP BY stg_run_alerts.team"
+   ]
+  }
+ }
+}
