@@ -25,7 +25,8 @@ from .core.shared import in_words, with_article
 from .core.tables import COMPARABLE_VALUES, Column, Table, literal, type_family, value_family
 from .unchecked import UncheckedStatement
 from .core.writing import hive_text
-from .project_files import logic_notebook, project_folder
+from .project_files import logic_notebook
+from .project_log import project_on_either_layout
 
 # What a refusal's usual fix shows a call as.
 _EXAMPLE = "python_step(add_margin, reads=[sales.price, sales.cost], writes=margins)"
@@ -325,7 +326,7 @@ def _where_it_lives(function: Callable[..., object]) -> tuple[str | None, bool]:
     if not found.is_absolute():
         return found.as_posix(), in_notebook
     found = found.resolve()
-    project = project_folder(found.parent)
+    project = project_on_either_layout(found.parent)
     if project is None:
         return f"{found.parent.name}/{found.name}", in_notebook
     return found.relative_to(project).as_posix(), in_notebook

@@ -18,7 +18,7 @@ from pathlib import Path
 
 import pytest
 
-from sqlglot_composer import lineage, notebooks, project_9, unchecked
+from sqlglot_composer import database_settings, lineage, notebooks, project_9, unchecked
 from sqlglot_composer.project_9 import Project
 
 JOB_EVENTS_FILE = '''"""ops.job_events - one row per event of a run."""
@@ -582,3 +582,31 @@ def test_a_setting_given_in_one_database_and_not_the_other_is_refused(root: Path
 
     with pytest.raises(ValueError, match="run_as"):
         Project(root).dev
+
+
+def test_database_settings_gives_a_databases_settings_in_a_project_of_9(
+        root: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    project_9.start()
+    _write(root, "admin/databases.py", DATABASES_FILE)
+    monkeypatch.chdir(root / "admin")
+
+    assert database_settings("mart_dev")["run_as"] == "svc_team_dev"
+    assert database_settings("mart_prod.job_days")["location_root"] == "/data/team/prod"
+
+
+def test_database_settings_outside_a_project_names_the_file_a_project_of_9_has(
+        root: Path) -> None:
+    with pytest.raises(FileNotFoundError, match="outside a Project") as refused:
+        database_settings("mart_dev")
+
+    assert "admin/log.csv" in str(refused.value)
+
+
+def test_write_decision_on_a_table_with_no_file_is_refused_naming_where_it_looked(
+        root: Path) -> None:
+    _write(root, "tables/ops/job_events.py", JOB_EVENTS_FILE)
+
+    with pytest.raises((ValueError, FileNotFoundError), match="What happened") as refused:
+        Project(root).write_decision("mart_dev.slo", "KIND", "history")
+
+    assert "tables/mart_dev/slo.py" in str(refused.value)

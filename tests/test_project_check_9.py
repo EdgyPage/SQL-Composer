@@ -318,3 +318,104 @@ def test_check_without_query_compares_no_columns(root: Path) -> None:
            JOB_EVENTS_FILE.replace('"minutes": "int"', '"minutes": "bigint"'))
     report = project.check()
     assert "is bigint in the table" not in str(report)
+
+
+# What 8.x's check() named and 9's missed (ticket 43)
+
+
+@pytest.mark.parametrize("blank", ["<LOCATION>", "<PROD_LOCATION_ROOT>/mart_dev.db/team_days"])
+def test_a_blank_left_in_quotes_is_named_with_its_file(root: Path, blank: str) -> None:
+    project = _project(root)
+    text = (root / TEAM_DAYS).read_text(encoding="utf-8")
+    _write(root, TEAM_DAYS, text.replace("/data/your_team/dev/team_days", blank))
+    report = project.check()
+    assert not report.ok
+    assert _lines_naming(report, TEAM_DAYS, blank.split("/")[0])
+
+
+def _write_saved_table(root: Path, name: str, reads: str) -> None:
+    """A Saved table in mart_dev whose write() reads the Saved table `reads` of mart_dev,
+    imported inside write(), so each file imports even when the two read each other."""
+    imported = "" if reads == name else f"    from tables.mart_dev.{reads} import {reads}\n"
+    _write(root, f"tables/mart_dev/{name}.py", f'''"""mart_dev.{name}."""
+from sqlglot_composer import FROM, INSERT_OVERWRITE, SELECT, Statement, statement
+from sqlglot_composer.tables_9 import SavedTable
+
+{name} = SavedTable("mart_dev.{name}", columns={{"job_id": "bigint"}},
+                    location="/data/your_team/dev/{name}")
+
+KIND = "rebuilt"
+WRITE = None
+
+
+def write() -> Statement:
+{imported}    return statement(INSERT_OVERWRITE({name}), SELECT({reads}.job_id), FROM({reads}))
+''')
+
+
+def test_a_loop_of_two_tables_is_named_with_both_their_files(root: Path) -> None:
+    _write_saved_table(root, "ping", reads="pong")
+    _write_saved_table(root, "pong", reads="ping")
+    report = Project(root).check()
+    assert not report.ok
+    assert _lines_naming(report, "loop", "mart_dev.ping", "mart_dev.pong")
+    assert _lines_naming(report, "tables/mart_dev/ping.py")
+    assert _lines_naming(report, "tables/mart_dev/pong.py")
+
+
+def _import_at_the_top(root: Path, name: str, reads: str) -> None:
+    """Move a Saved table's import of the table it reads to the top of its file."""
+    path = root / f"tables/mart_dev/{name}.py"
+    imported = f"from tables.mart_dev.{reads} import {reads}\n"
+    text = path.read_text(encoding="utf-8").replace(f"    {imported}", "")
+    path.write_text(text.replace("\n\n", f"\n{imported}\n", 1), encoding="utf-8")
+
+
+def test_a_loop_of_two_tables_that_import_each_other_at_the_top_is_named(root: Path) -> None:
+    _write_saved_table(root, "ping", reads="pong")
+    _write_saved_table(root, "pong", reads="ping")
+    _write_saved_table(root, "scores", reads="ping")
+    for name, reads in {"ping": "pong", "pong": "ping", "scores": "ping"}.items():
+        _import_at_the_top(root, name, reads)
+    report = Project(root).check()
+    assert not report.ok
+    loop = _lines_naming(report, "loop", "mart_dev.ping reads mart_dev.pong",
+                         "mart_dev.pong reads mart_dev.ping")
+    assert loop
+    assert "mart_dev.scores" not in str(loop)
+    files = [line.strip() for line in report.lines]
+    assert "tables/mart_dev/ping.py" in files
+    assert "tables/mart_dev/pong.py" in files
+    assert "tables/mart_dev/scores.py" not in files
+
+
+def test_a_table_that_reads_itself_is_not_named_beside_a_loop(root: Path) -> None:
+    _write_saved_table(root, "ping", reads="pong")
+    _write_saved_table(root, "pong", reads="ping")
+    _write_saved_table(root, "balances", reads="balances")
+    report = Project(root).check()
+    assert _lines_naming(report, "loop")
+    assert not _lines_naming(report, "balances")
+
+
+@pytest.mark.parametrize(("line", "values"), [
+    ('KIND = "daily"', ["rebuilt", "history"]),
+    ('WRITE = "sometimes"', ["append", "replace_partition", "new_rows", "newest_version"]),
+])
+def test_a_kind_or_write_that_isnt_one_of_its_values_is_named_with_those_it_takes(
+        root: Path, line: str, values: list[str]) -> None:
+    decisions = {"KIND": 'KIND = "history"', "WRITE": 'WRITE = "append"'}
+    name, bad_value = line.split(" = ")
+    project = _project(root, "\n".join({**decisions, name: line}.values()))
+    report = project.check()
+    assert not report.ok
+    assert _lines_naming(report, TEAM_DAYS, name, bad_value.strip('"'), *values)
+
+
+def test_check_of_a_folder_that_is_no_project_does_not_say_nothing_to_do(root: Path) -> None:
+    _project(root)
+    (root / "admin").mkdir()
+    report = Project("admin").check()
+    assert not report.ok
+    assert "Nothing to do" not in str(report)
+    assert "tables/" in str(report)

@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import ast
 import builtins
+import contextlib
 import datetime
 import io
 import itertools
@@ -22,7 +23,8 @@ import pytest
 import test_upgrades as upgrading
 from conftest import project_on_the_path, toolbox_module, tree_state
 
-from sqlglot_composer import project, project_9, to_hive
+import sqlglot_composer
+from sqlglot_composer import project, project_9, to_hive, upgrade_driver
 
 notebooks = toolbox_module("notebooks")
 upgrades = toolbox_module("upgrades")
@@ -577,3 +579,70 @@ def test_the_import_warning_says_nothing_of_a_project_made_before_8_0(
     said = str(caught[0].message)
     assert "last written by Toolbox 8.12" in said
     assert "before 8.0" not in said
+
+
+# --- A Project behind this Toolbox (ticket 43) ------------------------------------------------
+
+
+@pytest.fixture
+def a_project_of_9_behind(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
+    """A Project on 9's layout, which an older Toolbox last wrote."""
+    root = tmp_path / "behind"
+    root.mkdir()
+    monkeypatch.chdir(root)
+    project_9.start()
+    upgrades.write_project_version(root, "8.11")
+    return root
+
+
+def test_the_import_warns_in_a_project_of_9_that_is_behind(
+        a_project_of_9_behind: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.chdir(a_project_of_9_behind / "admin")
+    with pytest.warns(UserWarning) as caught:
+        upgrade_driver.warn_if_behind()
+    said = str(caught[0].message)
+    assert "last written by Toolbox 8.11" in said
+    assert "project.upgrade()" in said
+    # Only an 8.x Project has the Workflow's notebook.
+    assert "upgrade.ipynb" not in said
+
+
+def test_check_says_a_project_of_9_is_behind_and_names_the_upgrade(
+        a_project_of_9_behind: Path) -> None:
+    report = project_9.Project(a_project_of_9_behind).check()
+    assert not report.ok
+    assert "8.11" in str(report)
+    assert "project.upgrade()" in str(report)
+
+
+@pytest.mark.parametrize("version", ["8.10", "8.13"])
+def test_check_says_a_project_not_upgraded_to_9_yet_is_behind(
+        tmp_path: Path, monkeypatch: pytest.MonkeyPatch, version: str) -> None:
+    copy = shutil.copytree(upgrading.UPGRADE_FROM / version / "starter", tmp_path / "older")
+    monkeypatch.setattr(sqlglot_composer, "TOOLBOX_VERSION", "9.0")
+    monkeypatch.setattr(project_9, "TOOLBOX_VERSION", "9.0")
+    report = project_9.Project(copy).check()
+    assert not report.ok
+    assert version in str(report)
+    assert "project.upgrade()" in str(report)
+
+
+def test_the_upgrade_notebook_of_8_10_upgrades_its_project_to_9(
+        tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    """Its first cells run from its own folder, as Jupyter runs them: the last one calls
+    upgrade() on the project module they import."""
+    copy = shutil.copytree(upgrading.UPGRADE_FROM / "8.10" / "starter", tmp_path / "older")
+    folder = copy / "admin" / "workflows" / "upgrade"
+    code = [text for kind, text in notebooks.read_cells(folder / "upgrade.ipynb")
+            if kind == "code"]
+    last = [text.strip() for text in code].index("project.upgrade()")
+    monkeypatch.setattr(sqlglot_composer, "TOOLBOX_VERSION", "9.0")
+    monkeypatch.setattr(project_9, "TOOLBOX_VERSION", "9.0")
+    monkeypatch.setattr(sys, "path", list(sys.path))
+    cells = tmp_path / "upgrade_cells.py"  # not in the folder, which the Upgrade archives
+    cells.write_text("\n\n".join(code[:last + 1]) + "\n", encoding="utf-8")
+    with project_on_the_path(copy.parent, (*PROJECT_MODULES, cells.stem)), \
+            contextlib.chdir(folder):
+        import upgrade_cells  # noqa: F401  runs the cells, in order
+    assert upgrades.project_version(copy) == "9.0"
+    assert names_of_tables_that_open(copy) == STARTER_TABLES

@@ -21,7 +21,7 @@ import itertools
 import json
 import os
 import re
-from collections.abc import Callable, Iterable
+from collections.abc import Callable, Iterable, Mapping
 from pathlib import Path
 from types import FrameType
 from typing import NamedTuple, NoReturn
@@ -773,6 +773,18 @@ def names_in_a_loop(named: list[tuple[Statement | UncheckedStatement | PythonSte
         return []
     stuck = _in_the_loop(needs, placed)
     return list(dict.fromkeys(named[i][1] for i in sorted(stuck)))
+
+
+def tables_in_a_loop(reads: Mapping[str, set[str]]) -> list[str]:
+    """The tables that go round in a loop, by the tables each one reads, in the order given;
+    [] when none does. A table that reads itself is no loop."""
+    names = list(reads)
+    place = {name: i for i, name in enumerate(names)}
+    needs: list[set[int]] = []
+    for name in names:
+        others = reads[name] & place.keys() - {name}
+        needs.append({place[other] for other in others})
+    return [names[i] for i in _in_the_loop(needs, _placed(needs))]
 
 
 def _tables_waited_on(s: Statement | UncheckedStatement | PythonStep) -> set[str]:

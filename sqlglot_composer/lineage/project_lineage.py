@@ -469,7 +469,7 @@ def files_lineage(files: TableFiles, call: str) -> ProjectLineage:
     loop = names_in_a_loop(statements)
     runs = _drawn_runs(built_runs(files.root, call))
     statements += runs.statements
-    reads = _reads_of_each_table(statements)
+    reads = reads_of_each_table(statements)
     arrows: list[tuple[str, str]] = []
     for written, read_by in reads.items():
         arrows += [(read, written) for read in read_by]
@@ -486,16 +486,22 @@ def loop_lines(tables: ProjectTables) -> list[str]:
     the loop it reads, and the notebook whose logic cell to mend; [] when there is none."""
     if not tables.loop:
         return []
-    reads = _reads_of_each_table(tables.writes)
-    links = []
-    for table in tables.loop:
-        in_the_loop = [read for read in reads.get(table, []) if read in tables.loop]
-        links.append(f"{table} reads {in_words(sorted(in_the_loop))}")
-    lines = [f"A loop among your tables: {'; '.join(links)}. So none of them can be written "
-             "first: run_tables refuses them, and so does each Scheduled run that reads them.",
+    lines = [f"{what_loops(tables.loop, reads_of_each_table(tables.writes))}: run_tables "
+             "refuses them, and so does each Scheduled run that reads them.",
              "Mend the # logic cell of one of them, so it no longer reads the table it "
              "waits on:"]
     return lines + [f"  {table}: {table_notebook(table_stem(table))}" for table in tables.loop]
+
+
+def what_loops(loop: list[str], reads: Mapping[str, Sequence[str]]) -> str:
+    """What each check says of a loop, with no full stop, so its caller goes on from it: each
+    table in the loop with what of the loop it reads, by `reads`."""
+    links = []
+    for table in loop:
+        in_the_loop = [read for read in reads.get(table, []) if read in loop and read != table]
+        links.append(f"{table} reads {in_words(sorted(in_the_loop))}")
+    return (f"A loop among your tables: {'; '.join(links)}. So none of them can be written "
+            "first")
 
 
 def passed_over_lines(passed_over: dict[str, Exception]) -> list[str]:
@@ -526,7 +532,7 @@ def _is_logic_not_there_yet(error: Exception) -> bool:
     return isinstance(cause, SyntaxError) and bool(PLACEHOLDER.search(cause.text or ""))
 
 
-def _reads_of_each_table(statements: list[NamedStatement]) -> dict[str, list[str]]:
+def reads_of_each_table(statements: list[NamedStatement]) -> dict[str, list[str]]:
     """The tables each table's writes read, by the table written, each once, in the order the
     tables written are met: none reading itself, as a write adding to its own table does."""
     reads: dict[str, list[str]] = {}
@@ -599,7 +605,7 @@ def project_lineage(root: Path, call: str) -> ProjectLineage:
             built_by_name[name] = error
     runs = _drawn_runs(built_by_name)
     statements += runs.statements
-    reads = _reads_of_each_table(statements)
+    reads = reads_of_each_table(statements)
     arrows: list[tuple[str, str]] = []
     for written, read in reads.items():
         arrows += [(table, written) for table in read]

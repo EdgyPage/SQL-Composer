@@ -3113,8 +3113,8 @@ onboarding.convert_workbook(&quot;drawing.xlsx&quot;, database=&quot;ops&quot;, 
 <div class="md"><h4>Compare a converted table</h4>
 <p><strong>Comparison reads the rows stored in your Dev Database.</strong> Conversion only writes files. If the Dev table already holds the rows you want to check, skip to <strong>Run the comparison</strong>.</p>
 <h5>Review the table before writing rows</h5>
-<p>1. Open <a href="#starter/admin/workbench.ipynb">the workbench</a>. Fill in <code>connect(...)</code> in the first code cell and run it. 2. Run <code>print(project.check())</code> in a new cell. Answer the open Decisions it lists for <code>slow.py</code> by filling in the settings in capital letters there. After edits, restart the kernel and run the first cell again. 3. Set <code>table = project.table(&quot;mart_dev.slow&quot;)</code> in the table cell and run it. 4. Run <code>table.hive()</code> to review the Hive that would create the table and write its rows. This only displays the Hive. 5. Run <code>table.preview(query)</code> to check the rows without saving them.</p>
-<ul><li>If your Dev table doesn&#x27;t exist yet, create it once the preview looks right. In a new workbench cell, run <code>from warehouse import execute</code> and then <code>table.create(execute)</code>. The new table is empty until you write its rows.</li><li>If the Dev table exists, write only if you intend to add or replace rows as shown in the Hive you reviewed. <strong>The example write replaces every row in <code>mart_dev.slow</code>.</strong> To write, run <code>from warehouse import execute</code> and then <code>table.write(execute)</code> in a new workbench cell.</li></ul>
+<p>1. Open <a href="#starter/admin/workbench.ipynb">the workbench</a>. Fill in <code>connect(...)</code> in the first code cell and run it. 2. Run the cell that holds <code>project.check()</code>. Answer the open Decisions it lists for <code>slow.py</code> by filling in the settings in capital letters there. After edits, restart the kernel and run the first cell again. 3. Set <code>table = project.table(&quot;mart_dev.slow&quot;)</code> in the table cell and run it. 4. Run <code>table.hive()</code> to review the Hive that would create the table and write its rows. This only displays the Hive. 5. Run <code>table.preview(query)</code> to check the rows without saving them.</p>
+<ul><li>If your Dev table doesn&#x27;t exist yet, create it once the preview looks right. Run the workbench cell that holds <code>table.create(execute)</code>, as its comment says. The new table is empty until you write its rows.</li><li>If the Dev table exists, write only if you intend to add or replace rows as shown in the Hive you reviewed. <strong>The example write replaces every row in <code>mart_dev.slow</code>.</strong> To write, run the workbench cell that holds <code>table.write(execute)</code>, as its comment says.</li></ul>
 <h5>Run the comparison</h5>
 <p>Once the rows are there, return to this notebook. If you edited the table&#x27;s Python file, restart this notebook&#x27;s kernel. Keep <code>slow.original.hql</code> unchanged so the comparison can read the original Hive.</p>
 <p>Connect in the cell below, name your table and run it. Check the row counts and any differences in <code>tables/mart_dev/slow.compare.md</code>.</p></div>
@@ -3378,8 +3378,8 @@ log.done()  # the failed days, as days = [...], to paste into the Days cell
 </pre></details></section>
 <section class="file"><h3 id="starter/admin/workbench.ipynb"><code>admin/workbench.ipynb</code></h3>
 <div class="md"><h3>Workbench</h3>
-<p>Fill in connect(...) in the first cell and run it. Then name any table of the Project and run the cells below it: its Hive, the rows its preview() reads, its lineage, and its export, which writes its <code>.hql</code> beside its file and records the Project&#x27;s Lineage state. Name another table and run them again.</p>
-<p>For a new table, also run the cell just above Optional Project actions once. It creates the table in the warehouse. Run it before you first call <code>table.write(execute)</code>.</p></div>
+<p>Fill in connect(...) in the first cell and run it. Run the next cell whenever you want to see what waits on you in the Project. Then name any table of the Project and run the cells below it: its Hive, the rows its preview() reads, its lineage, and its export, which writes its <code>.hql</code> beside its file and records the Project&#x27;s Lineage state. Name another table and run them again.</p>
+<p>For a new table, also run the cell that holds <code>table.create(execute)</code> once. It creates the table in the warehouse. The cell below it saves the table&#x27;s rows.</p></div>
 <p class="label">Code cell 1</p><pre>import pathlib
 import sys
 sys.path.insert(0, str(pathlib.Path.cwd().parent))  # the Project: one up from admin/
@@ -3403,10 +3403,13 @@ connect(conn)  # conn: your team&#x27;s connection; here, the Example database&#
 project = Project(&quot;..&quot;)
 </pre>
 <p class="muted">It shows nothing.</p>
-<p class="label">Code cell 2</p><pre># The table you work on: any table of the Project, by its Database and its name.
+<p class="label">Code cell 2</p><pre># What waits on you in the Project, such as a Decision to answer.
+project.check()</pre>
+<p class="label">It gives</p><pre class="out">Nothing to do: 9 tables checked.</pre>
+<p class="label">Code cell 3</p><pre># The table you work on: any table of the Project, by its Database and its name.
 table = project.table(&quot;mart_dev.daily_job_runs&quot;)</pre>
 <p class="muted">It shows nothing.</p>
-<p class="label">Code cell 3</p><pre># Its Hive: create(), then each write, numbered. hive() prints it and gives it
+<p class="label">Code cell 4</p><pre># Its Hive: create(), then each write, numbered. hive() prints it and gives it
 # back too; the ; at the end keeps the notebook from showing it a second time.
 table.hive();</pre>
 <p class="label">It prints</p><pre class="out">-- 1 of 2
@@ -3450,29 +3453,47 @@ SELECT
   runs_per_job.dt
 FROM runs_per_job;</pre>
 <p class="label">It gives</p><pre class="out">&#x27;-- 1 of 2\nCREATE EXTERNAL TABLE IF NOT EXISTS mart_dev.daily_job_runs (\n  job_id BIGINT,\n  runs BIGINT,\n  failed_runs BIGINT,\n  minutes BIGINT,\n  PRIMARY KEY (job_id, dt) DISABLE NOVALIDATE\n)\nPARTITIONED BY (\n  dt STRING\n)\nSTORED AS ORC\nLOCATION \&#x27;/data/your_team/dev/mart_dev.db/daily_job_runs\&#x27;;\n\n-- 2 of 2\n-- The Session setting &quot;dynamic_partitions&quot;: this write fills dt from its rows.\nSET hive.exec.dynamic.partition=true;\nSET hive.exec.dynamic.partition.mode=nonstrict;\nWITH runs_per_job AS (\n  SELECT\n    job_runs.job_id,\n    job_runs.dt,\n    COUNT(*) AS runs,\n    COUNT(CASE WHEN job_runs.status = \&#x27;FAILED\&#x27; THEN 1 END) AS failed_runs,\n    SUM(job_runs.duration_mins) AS minutes\n  FROM ops.job_runs AS job_runs\n  WHERE\n    job_runs.dt = \&#x27;2026-09-24\&#x27;\n  GROUP BY\n    job_runs.job_id,\n    job_runs.dt\n)\nINSERT OVERWRITE TABLE mart_dev.daily_job_runs PARTITION(dt)\nSELECT\n  runs_per_job.job_id,\n  runs_per_job.runs,\n  runs_per_job.failed_runs,\n  runs_per_job.minutes,\n  runs_per_job.dt\nFROM runs_per_job;&#x27;</pre>
-<p class="label">Code cell 4</p><pre># The rows its file&#x27;s preview() Statement reads, run through your query.
+<p class="label">Code cell 5</p><pre># The rows its file&#x27;s preview() Statement reads, run through your query.
 table.preview(query)</pre>
 <p class="label">It gives</p><div class="scroll"><table><tr><th>job_id</th><th>runs</th><th>failed_runs</th><th>minutes</th><th>dt</th></tr><tr><td>1</td><td>2</td><td>0</td><td>50</td><td>2026-09-24</td></tr><tr><td>2</td><td>1</td><td>1</td><td>20</td><td>2026-09-24</td></tr><tr><td>3</td><td>1</td><td>0</td><td>30</td><td>2026-09-24</td></tr></table></div>
-<p class="label">Code cell 5</p><pre># Its lineage: where each column write() saves comes from, a page in lineage/.
+<p class="label">Code cell 6</p><pre># Its lineage: where each column write() saves comes from, a page in lineage/.
 table.lineage()</pre>
 <p class="label">It gives</p><pre class="out">(Path(&#x27;&lt;the Project&#x27;s folder&gt;/tables/mart_dev/lineage/20260925-060000-daily_job_runs.html&#x27;), Path(&#x27;&lt;the Project&#x27;s folder&gt;/tables/mart_dev/lineage/20260925-060000-daily_job_runs.md&#x27;))</pre>
-<p class="label">Code cell 6</p><pre># Its Hive into &lt;table&gt;.hql beside its file, and the Lineage state recorded.
+<p class="label">Code cell 7</p><pre># Its Hive into &lt;table&gt;.hql beside its file, and the Lineage state recorded.
 table.export()</pre>
 <p class="label">It prints</p><pre class="out">Wrote daily_job_runs.hql beside daily_job_runs.py, the Hive of 2 steps, in the order they are sent: create() and write().
 Lineage state: no change since the last recording.</pre>
-<p class="label">Code cell 7</p><pre># For a new table: make it in the warehouse, once, before its first write.
+<p class="label">Code cell 8</p><pre># For a new table: make it in the warehouse, once, before its first write.
 # It must be in your Dev or Prod Database. To run this, take the # off the last two lines.
 # from warehouse import execute
 # table.create(execute)</pre>
 <p class="muted">It shows nothing.</p>
+<p class="label">Code cell 9</p><pre># Save the table&#x27;s rows: this sends each write that table.hive() shows.
+# To run this, take the # off the last two lines. Put it back after.
+# from warehouse import execute
+# table.write(execute)</pre>
+<p class="muted">It shows nothing.</p>
 <div class="md"><h4>Optional Project actions</h4>
 <p>Run the first cell to open the Project. For the action you want, remove the <code>#</code> before its call, run that cell, then put the <code>#</code> back.</p>
-<ul><li>To reuse code in several tables, make a Building block. Choose a name, then fill in the new file in <code>building_blocks/</code>.</li><li>To list the columns of all your tables, refresh the Reference sheet. Check the report in the cell&#x27;s output for files left out, then open <code>tables/reference_sheet.csv</code>.</li></ul></div>
-<p class="label">Code cell 8</p><pre># Choose a name for your Building block.
+<ul><li>To reuse code in several tables, make a Building block. Choose a name, then fill in the new file in <code>building_blocks/</code>.</li><li>To list the columns of all your tables, refresh the Reference sheet. Check the report in the cell&#x27;s output for files left out, then open <code>tables/reference_sheet.csv</code>.</li><li>To see every table, what it reads and which Scheduled runs write it, export the Project lineage. To see which columns&#x27; logic changed between the last two recordings of the Project&#x27;s Lineage state, such as <code>table.export()</code> makes when something changed, export the Lineage difference. Each is an HTML page and a Markdown twin in <code>admin/lineage/</code>.</li><li>To move the Project to a newer Toolbox, copy its <code>sqlglot_composer</code> folder in, restart the kernel, run the first code cell, then upgrade.</li></ul></div>
+<p class="label">Code cell 10</p><pre># Choose a name for your Building block.
 # project.new_block(&quot;runs_per_job&quot;)</pre>
 <p class="muted">It shows nothing.</p>
-<p class="label">Code cell 9</p><pre># Rebuild the Reference sheet from the files in tables/.
+<p class="label">Code cell 11</p><pre># Rebuild the Reference sheet from the files in tables/.
 # project.refresh_reference_sheet()</pre>
+<p class="muted">It shows nothing.</p>
+<p class="label">Code cell 12</p><pre># Draw the Project lineage into admin/lineage/.
+# To run this, take the # off the last two lines.
+# from sqlglot_composer import lineage
+# print(*lineage.export_project_lineage(project.root), sep=&quot;\n&quot;)</pre>
+<p class="muted">It shows nothing.</p>
+<p class="label">Code cell 13</p><pre># Write the Lineage difference into admin/lineage/.
+# To run this, take the # off the last two lines.
+# from sqlglot_composer import lineage
+# print(*lineage.export_lineage_difference(project.root), sep=&quot;\n&quot;)</pre>
+<p class="muted">It shows nothing.</p>
+<p class="label">Code cell 14</p><pre># Upgrade the Project to the Toolbox you copied in, once.
+# project.upgrade()</pre>
 <p class="muted">It shows nothing.</p></section>
 <section class="file"><h3 id="starter/building_blocks/prod/runs_per_job.py"><code>building_blocks/prod/runs_per_job.py</code></h3>
 <details><summary>Show its 41 lines</summary><pre>&quot;&quot;&quot;runs_per_job - each job&#x27;s runs, failed runs and minutes for each dt it reads.
@@ -7665,7 +7686,7 @@ ops.region_costs.job_id&quot;,ops.region_budgets.job_id;ops.region_budgets.regio
 2026-09-25 07:00:00,,tables/mart_dev/job_day_facts.py export(),8.13,events_per_job,,building_block,own,,,,,948a1fd5e893e806,,
 </pre></details></section>
 <section class="file"><h3 id="intermediate/admin/log.csv"><code>admin/log.csv</code></h3>
-<details><summary>Show its 425 lines</summary><pre>when,kind,table,what
+<details><summary>Show its 427 lines</summary><pre>when,kind,table,what
 2026-09-25T06:00:00,action,,&quot;start: made admin/, tables/, building_blocks/, scheduled_runs/, admin/removed/, admin/lineage/, admin/templates/, tables/__init__.py, admin/databases.py, warehouse.py, admin/project_version.txt, admin/templates/saved_table.py, admin/templates/building_block.py, admin/templates/scheduled_run.py, admin/builder.html, admin/workbench.ipynb, admin/onboarding.ipynb, admin/run_logs.ipynb and admin/log.csv&quot;
 2026-09-25T06:00:00,sent,ops.job_events,DESCRIBE ops.job_events
 2026-09-25T06:00:00,sent,ops.job_events,SHOW PARTITIONS ops.job_events
@@ -7692,6 +7713,8 @@ ops.region_costs.job_id&quot;,ops.region_budgets.job_id;ops.region_budgets.regio
 2026-09-25T06:00:00,action,mart_dev.budget_overruns,add_table: Wrote tables/mart_dev/budget_overruns.py.
 2026-09-25T06:00:00,action,mart_dev.job_notes,add_table: Wrote tables/mart_dev/job_notes.py.
 2026-09-25T06:00:00,action,mart_dev.team_failures,convert: Wrote tables/mart_dev/team_failures.py. Wrote tables/mart_dev/team_failures.original.hql. Wrote tables/mart_dev/team_failures.hql. Wrote tables/mart_dev/team_failures.drawing.json.
+2026-09-25T06:00:00,sent,,SET hive.exec.dynamic.partition=true
+2026-09-25T06:00:00,sent,,SET hive.exec.dynamic.partition.mode=nonstrict
 2026-09-25T06:00:00,sent,mart_dev.team_failures,&quot;CREATE EXTERNAL TABLE IF NOT EXISTS mart_dev.team_failures (
   team STRING,
   team_name STRING,
@@ -8151,8 +8174,8 @@ onboarding.convert_workbook(&quot;drawing.xlsx&quot;, database=&quot;ops&quot;, 
 <div class="md"><h4>Compare a converted table</h4>
 <p><strong>Comparison reads the rows stored in your Dev Database.</strong> Conversion only writes files. If the Dev table already holds the rows you want to check, skip to <strong>Run the comparison</strong>.</p>
 <h5>Review the table before writing rows</h5>
-<p>1. Open <a href="#intermediate/admin/workbench.ipynb">the workbench</a>. Fill in <code>connect(...)</code> in the first code cell and run it. 2. Run <code>print(project.check())</code> in a new cell. Answer the open Decisions it lists for <code>slow.py</code> by filling in the settings in capital letters there. After edits, restart the kernel and run the first cell again. 3. Set <code>table = project.table(&quot;mart_dev.slow&quot;)</code> in the table cell and run it. 4. Run <code>table.hive()</code> to review the Hive that would create the table and write its rows. This only displays the Hive. 5. Run <code>table.preview(query)</code> to check the rows without saving them.</p>
-<ul><li>If your Dev table doesn&#x27;t exist yet, create it once the preview looks right. In a new workbench cell, run <code>from warehouse import execute</code> and then <code>table.create(execute)</code>. The new table is empty until you write its rows.</li><li>If the Dev table exists, write only if you intend to add or replace rows as shown in the Hive you reviewed. <strong>The example write replaces every row in <code>mart_dev.slow</code>.</strong> To write, run <code>from warehouse import execute</code> and then <code>table.write(execute)</code> in a new workbench cell.</li></ul>
+<p>1. Open <a href="#intermediate/admin/workbench.ipynb">the workbench</a>. Fill in <code>connect(...)</code> in the first code cell and run it. 2. Run the cell that holds <code>project.check()</code>. Answer the open Decisions it lists for <code>slow.py</code> by filling in the settings in capital letters there. After edits, restart the kernel and run the first cell again. 3. Set <code>table = project.table(&quot;mart_dev.slow&quot;)</code> in the table cell and run it. 4. Run <code>table.hive()</code> to review the Hive that would create the table and write its rows. This only displays the Hive. 5. Run <code>table.preview(query)</code> to check the rows without saving them.</p>
+<ul><li>If your Dev table doesn&#x27;t exist yet, create it once the preview looks right. Run the workbench cell that holds <code>table.create(execute)</code>, as its comment says. The new table is empty until you write its rows.</li><li>If the Dev table exists, write only if you intend to add or replace rows as shown in the Hive you reviewed. <strong>The example write replaces every row in <code>mart_dev.slow</code>.</strong> To write, run the workbench cell that holds <code>table.write(execute)</code>, as its comment says.</li></ul>
 <h5>Run the comparison</h5>
 <p>Once the rows are there, return to this notebook. If you edited the table&#x27;s Python file, restart this notebook&#x27;s kernel. Keep <code>slow.original.hql</code> unchanged so the comparison can read the original Hive.</p>
 <p>Connect in the cell below, name your table and run it. Check the row counts and any differences in <code>tables/mart_dev/slow.compare.md</code>.</p></div>
@@ -8416,8 +8439,8 @@ log.done()  # the failed days, as days = [...], to paste into the Days cell
 </pre></details></section>
 <section class="file"><h3 id="intermediate/admin/workbench.ipynb"><code>admin/workbench.ipynb</code></h3>
 <div class="md"><h3>Workbench</h3>
-<p>Fill in connect(...) in the first cell and run it. Then name any table of the Project and run the cells below it: its Hive, the rows its preview() reads, its lineage, and its export, which writes its <code>.hql</code> beside its file and records the Project&#x27;s Lineage state. Name another table and run them again.</p>
-<p>For a new table, also run the cell just above Optional Project actions once. It creates the table in the warehouse. Run it before you first call <code>table.write(execute)</code>.</p></div>
+<p>Fill in connect(...) in the first cell and run it. Run the next cell whenever you want to see what waits on you in the Project. Then name any table of the Project and run the cells below it: its Hive, the rows its preview() reads, its lineage, and its export, which writes its <code>.hql</code> beside its file and records the Project&#x27;s Lineage state. Name another table and run them again.</p>
+<p>For a new table, also run the cell that holds <code>table.create(execute)</code> once. It creates the table in the warehouse. The cell below it saves the table&#x27;s rows.</p></div>
 <p class="label">Code cell 1</p><pre>import pathlib
 import sys
 sys.path.insert(0, str(pathlib.Path.cwd().parent))  # the Project: one up from admin/
@@ -8441,10 +8464,13 @@ connect(conn)  # conn: your team&#x27;s connection; here, the Example database&#
 project = Project(&quot;..&quot;)
 </pre>
 <p class="muted">It shows nothing.</p>
-<p class="label">Code cell 2</p><pre># The table you work on: any table of the Project, by its Database and its name.
+<p class="label">Code cell 2</p><pre># What waits on you in the Project, such as a Decision to answer.
+project.check()</pre>
+<p class="label">It gives</p><pre class="out">Nothing to do: 16 tables checked.</pre>
+<p class="label">Code cell 3</p><pre># The table you work on: any table of the Project, by its Database and its name.
 table = project.table(&quot;mart_dev.job_day_facts&quot;)</pre>
 <p class="muted">It shows nothing.</p>
-<p class="label">Code cell 3</p><pre># Its Hive: create(), then each write, numbered. hive() prints it and gives it
+<p class="label">Code cell 4</p><pre># Its Hive: create(), then each write, numbered. hive() prints it and gives it
 # back too; the ; at the end keeps the notebook from showing it a second time.
 table.hive();</pre>
 <p class="label">It prints</p><pre class="out">-- 1 of 2
@@ -8499,29 +8525,47 @@ LEFT JOIN ops.job_owners AS job_owners
   AND job_owners.dt = events_per_job.dt
   AND job_owners.dt BETWEEN &#x27;2026-09-22&#x27; AND &#x27;2026-09-24&#x27;;</pre>
 <p class="label">It gives</p><pre class="out">&#x27;-- 1 of 2\nCREATE EXTERNAL TABLE IF NOT EXISTS mart_dev.job_day_facts (\n  job_id BIGINT,\n  team STRING,\n  events BIGINT,\n  runs BIGINT,\n  minutes BIGINT,\n  PRIMARY KEY (job_id, dt) DISABLE NOVALIDATE\n)\nPARTITIONED BY (\n  dt STRING\n)\nSTORED AS ORC\nLOCATION \&#x27;/data/your_team/dev/mart_dev.db/job_day_facts\&#x27;;\n\n-- 2 of 2\n-- The Session setting &quot;dynamic_partitions&quot;: this write fills dt from its rows.\nSET hive.exec.dynamic.partition=true;\nSET hive.exec.dynamic.partition.mode=nonstrict;\nWITH events_per_job AS (\n  SELECT\n    job_events.job_id,\n    job_events.dt,\n    COUNT(*) AS events,\n    COUNT(CASE WHEN job_events.event_type IN (\&#x27;start\&#x27;, \&#x27;restart\&#x27;) THEN 1 END) AS runs,\n    COALESCE(\n      SUM(\n        CASE WHEN job_events.event_type IN (\&#x27;finish\&#x27;, \&#x27;fail\&#x27;) THEN job_events.minutes END\n      ),\n      0\n    ) AS minutes\n  FROM ops.job_events AS job_events\n  WHERE\n    job_events.dt BETWEEN \&#x27;2026-09-22\&#x27; AND \&#x27;2026-09-24\&#x27;\n  GROUP BY\n    job_events.job_id,\n    job_events.dt\n)\nINSERT OVERWRITE TABLE mart_dev.job_day_facts PARTITION(dt)\nSELECT\n  events_per_job.job_id,\n  job_owners.team,\n  events_per_job.events,\n  events_per_job.runs,\n  events_per_job.minutes,\n  events_per_job.dt\nFROM events_per_job\nLEFT JOIN ops.job_owners AS job_owners\n  ON job_owners.job_id = events_per_job.job_id\n  AND job_owners.dt = events_per_job.dt\n  AND job_owners.dt BETWEEN \&#x27;2026-09-22\&#x27; AND \&#x27;2026-09-24\&#x27;;&#x27;</pre>
-<p class="label">Code cell 4</p><pre># The rows its file&#x27;s preview() Statement reads, run through your query.
+<p class="label">Code cell 5</p><pre># The rows its file&#x27;s preview() Statement reads, run through your query.
 table.preview(query)</pre>
 <p class="label">It gives</p><div class="scroll"><table><tr><th>job_id</th><th>team</th><th>events</th><th>runs</th><th>minutes</th><th>dt</th></tr><tr><td>1</td><td>data</td><td>2</td><td>1</td><td>10</td><td>2026-09-22</td></tr><tr><td>1</td><td>data</td><td>2</td><td>1</td><td>10</td><td>2026-09-24</td></tr><tr><td>1</td><td>data</td><td>2</td><td>1</td><td>12</td><td>2026-09-23</td></tr><tr><td>2</td><td>finance</td><td>1</td><td>1</td><td>0</td><td>2026-09-24</td></tr><tr><td>2</td><td>finance</td><td>2</td><td>1</td><td>18</td><td>2026-09-22</td></tr><tr><td>2</td><td>finance</td><td>2</td><td>1</td><td>18</td><td>2026-09-23</td></tr></table></div>
-<p class="label">Code cell 5</p><pre># Its lineage: where each column write() saves comes from, a page in lineage/.
+<p class="label">Code cell 6</p><pre># Its lineage: where each column write() saves comes from, a page in lineage/.
 table.lineage()</pre>
 <p class="label">It gives</p><pre class="out">(Path(&#x27;&lt;the Project&#x27;s folder&gt;/tables/mart_dev/lineage/20260925-060000-job_day_facts.html&#x27;), Path(&#x27;&lt;the Project&#x27;s folder&gt;/tables/mart_dev/lineage/20260925-060000-job_day_facts.md&#x27;))</pre>
-<p class="label">Code cell 6</p><pre># Its Hive into &lt;table&gt;.hql beside its file, and the Lineage state recorded.
+<p class="label">Code cell 7</p><pre># Its Hive into &lt;table&gt;.hql beside its file, and the Lineage state recorded.
 table.export()</pre>
 <p class="label">It prints</p><pre class="out">Wrote job_day_facts.hql beside job_day_facts.py, the Hive of 2 steps, in the order they are sent: create() and write().
 Lineage state: no change since the last recording.</pre>
-<p class="label">Code cell 7</p><pre># For a new table: make it in the warehouse, once, before its first write.
+<p class="label">Code cell 8</p><pre># For a new table: make it in the warehouse, once, before its first write.
 # It must be in your Dev or Prod Database. To run this, take the # off the last two lines.
 # from warehouse import execute
 # table.create(execute)</pre>
 <p class="muted">It shows nothing.</p>
+<p class="label">Code cell 9</p><pre># Save the table&#x27;s rows: this sends each write that table.hive() shows.
+# To run this, take the # off the last two lines. Put it back after.
+# from warehouse import execute
+# table.write(execute)</pre>
+<p class="muted">It shows nothing.</p>
 <div class="md"><h4>Optional Project actions</h4>
 <p>Run the first cell to open the Project. For the action you want, remove the <code>#</code> before its call, run that cell, then put the <code>#</code> back.</p>
-<ul><li>To reuse code in several tables, make a Building block. Choose a name, then fill in the new file in <code>building_blocks/</code>.</li><li>To list the columns of all your tables, refresh the Reference sheet. Check the report in the cell&#x27;s output for files left out, then open <code>tables/reference_sheet.csv</code>.</li></ul></div>
-<p class="label">Code cell 8</p><pre># Choose a name for your Building block.
+<ul><li>To reuse code in several tables, make a Building block. Choose a name, then fill in the new file in <code>building_blocks/</code>.</li><li>To list the columns of all your tables, refresh the Reference sheet. Check the report in the cell&#x27;s output for files left out, then open <code>tables/reference_sheet.csv</code>.</li><li>To see every table, what it reads and which Scheduled runs write it, export the Project lineage. To see which columns&#x27; logic changed between the last two recordings of the Project&#x27;s Lineage state, such as <code>table.export()</code> makes when something changed, export the Lineage difference. Each is an HTML page and a Markdown twin in <code>admin/lineage/</code>.</li><li>To move the Project to a newer Toolbox, copy its <code>sqlglot_composer</code> folder in, restart the kernel, run the first code cell, then upgrade.</li></ul></div>
+<p class="label">Code cell 10</p><pre># Choose a name for your Building block.
 # project.new_block(&quot;runs_per_job&quot;)</pre>
 <p class="muted">It shows nothing.</p>
-<p class="label">Code cell 9</p><pre># Rebuild the Reference sheet from the files in tables/.
+<p class="label">Code cell 11</p><pre># Rebuild the Reference sheet from the files in tables/.
 # project.refresh_reference_sheet()</pre>
+<p class="muted">It shows nothing.</p>
+<p class="label">Code cell 12</p><pre># Draw the Project lineage into admin/lineage/.
+# To run this, take the # off the last two lines.
+# from sqlglot_composer import lineage
+# print(*lineage.export_project_lineage(project.root), sep=&quot;\n&quot;)</pre>
+<p class="muted">It shows nothing.</p>
+<p class="label">Code cell 13</p><pre># Write the Lineage difference into admin/lineage/.
+# To run this, take the # off the last two lines.
+# from sqlglot_composer import lineage
+# print(*lineage.export_lineage_difference(project.root), sep=&quot;\n&quot;)</pre>
+<p class="muted">It shows nothing.</p>
+<p class="label">Code cell 14</p><pre># Upgrade the Project to the Toolbox you copied in, once.
+# project.upgrade()</pre>
 <p class="muted">It shows nothing.</p></section>
 <section class="file"><h3 id="intermediate/building_blocks/costs_per_job.py"><code>building_blocks/costs_per_job.py</code></h3>
 <details><summary>Show its 56 lines</summary><pre>&quot;&quot;&quot;costs_per_job - each job&#x27;s cost in cents per day billed, all regions added up.
@@ -10940,7 +10984,7 @@ def null_counts() -&gt; Statement:
 
 The Statement reads mart_dev.job_hours&#x27; rows as stored in the warehouse. The original is what the query returns when you compare.
 
-&lt;!-- admin/log.csv write 39 at 2026-09-25T06:00:00 --&gt;
+&lt;!-- admin/log.csv write 41 at 2026-09-25T06:00:00 --&gt;
 
 ## Every row
 
@@ -11503,7 +11547,7 @@ def team_day_from_job_events(day: str | Column) -&gt; Statement:
 
 Below, the Statement is mart_dev.team_failures&#x27; rows, and the original ops_reports.team_failures&#x27;.
 
-&lt;!-- admin/log.csv write 31 at 2026-09-25T06:00:00 --&gt;
+&lt;!-- admin/log.csv write 33 at 2026-09-25T06:00:00 --&gt;
 
 ## dt = &#x27;2026-09-24&#x27;
 

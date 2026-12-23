@@ -39,6 +39,7 @@ from .core.run_values import stand_ins
 from .core.shared import (counted, escaped_literal, in_words, python_literal,
                           singular_or_plural, split_table_name)
 from .core.tables import Table, Verdict, check_table_reference
+from .decision_types import PLACEHOLDER_WORD, TableKind, TableWrite
 from .notebooks import cell_as_written, write_notebook
 from .project_files import BUILDING_BLOCK, SCHEDULED_RUN
 from .project_log import (  # noqa: F401 - other files read the log's names from here too
@@ -49,6 +50,7 @@ from .project_templates import ONBOARDING_CELLS, TEMPLATES_9, WORKBENCH_CELLS
 from .schedule import logs
 from . import column_changes, tables_9, upgrades
 from .lineage import project_lineage
+from .lineage.graph import names_in_a_loop, tables_in_a_loop
 from .project_databases import DATABASES, DATABASES_TEXT, read_database_settings
 from .project_making import (
     WAREHOUSE, WAREHOUSE_TEXT, check_block_name, check_no_block_imports,
@@ -59,7 +61,7 @@ from .project_shared import (
     run_for_each_name, table_name_from_file,
 )
 from .table_files import write_reference_sheet
-from .upgrade_driver import before_8_10_line, put_back_unfinished_upgrade, upgrade_in
+from .upgrade_driver import behind_line, put_back_unfinished_upgrade, upgrade_in
 from .upgrade_notebooks import ADMIN_NOTEBOOKS
 
 # The folder each Database's tables are in, one folder per Database below it.
@@ -83,6 +85,11 @@ _CONVERTED_VALUE = re.compile(rf'{CONVERTED_WITH}("(?:[^"\\]|\\.)*")\.')
 _CONVERT_AGAIN = re.compile(r"\brun (convert_workbook\(.*\))\s*$")
 _TODO = re.compile(r"TODO:")
 _PLACEHOLDER = re.compile(r"<[^<>\n]+>")
+# The values KIND and WRITE take. WRITE is None for a Rebuilt table.
+_VALUES_TAKEN: dict[str, list[str | None]] = {
+    "KIND": [kind.value for kind in TableKind],
+    "WRITE": [None, *(write.value for write in TableWrite)],
+}
 # The Toolbox's folder, when you pasted a copy of it into the Project.
 _TOOLBOX_FOLDER = "sqlglot_composer"
 # How many seconds a .hql may be older than its .py before check() names it. Git keeps no
@@ -215,15 +222,7 @@ class Project:
         as in Hive. A Saved table's hive(), preview(query), create(execute), write(execute),
         lineage() and export() each read its file again, so they use what you saved in it
         since you imported it."""
-        for known in table_names_in(self):
-            if in_small_letters(known) == in_small_letters(name):
-                name = known
-        relative = table_file_path(name)
-        if not (self.root / relative).is_file():
-            refuse(what=f"The Project has no table {name}: there is no {relative}.",
-                   why="Each table is the file in its Database's folder, named for it.",
-                   fix=f"Check the name, or add the table's file, {relative}.",
-                   error=ValueError)
+        name = self._name_with_a_file(name)
         # The table's own file, imported by its name: tools/offline_policy.py's ALLOWED lists
         # this site (the user's OK, 2026-12-20). The Project's folder goes first on the path,
         # so `tables` is its own tables/ folder.
@@ -232,6 +231,18 @@ class Project:
         database, table = split_table_name(name)
         module = importlib.import_module(f"tables.{database}.{table}")
         return getattr(module, table)
+
+    def _name_with_a_file(self, name: str) -> str:
+        """The table's name as its file spells it, whatever its capitals; refused, naming the
+        file looked for, when there is none."""
+        for known in table_names_in(self):
+            if in_small_letters(known) == in_small_letters(name):
+                return known
+        relative = table_file_path(name)
+        refuse(what=f"The Project has no table {name}: there is no {relative}.",
+               why="Each table is the file in its Database's folder, named for it.",
+               fix=f"Check the name, or add the table's file, {relative}.",
+               error=ValueError)
 
     def refresh_reference_sheet(self, name: str | list[str] | None = None) -> ProjectReport:
         """Write tables/reference_sheet.csv from the files in tables/.
@@ -476,16 +487,27 @@ class Project:
         The check changes no other file. It refuses only when it can't read
         `admin/upgrade_unfinished.zip`, the copy it puts the Project back from.
 
-        An unfinished column change comes next, then any `# UPGRADE` comments left
-        in your files. The check skips the copies in `admin/removed/`. It also lists
-        open Decision lines, a Decision line you changed after its workbook was converted,
-        a `.hql` over a minute older than its table's `.py`, a prod copy edited by hand since
-        `promote()` wrote it, and a pasted Toolbox folder that differs from its
-        download. It names each table file that doesn't import, or whose `write()`
-        stops with an error before it gives its Hive, and shows the error.
+        Next it says when an older Toolbox last wrote this Project, naming the call that
+        upgrades it. Then come an unfinished column change and any `# UPGRADE` comments left in
+        your files. The check skips the copies in `admin/removed/`. It also lists:
+
+        - open Decision lines, the settings in a table's file that wait for your answer, and a
+          KIND or WRITE that isn't one of its values, with the values it takes;
+        - a blank such as "<LOCATION>" left in a table's settings;
+        - a Decision line you changed after its workbook was converted;
+        - a `.hql` over a minute older than its table's `.py`;
+        - a prod copy edited by hand since `promote()` wrote it;
+        - a pasted Toolbox folder that differs from its download;
+        - each table file that doesn't import, or whose `write()` stops with an error before
+          it gives its Hive, with the error;
+        - tables that read each other in a loop, so none can be written first. A table that
+          reads itself is no loop.
 
         >>> project.check()
         Nothing to do: 2 tables checked.
+
+        What it finds is a line each, such as "tables/mart_dev/a.py: line 1 still holds the
+        blank <LOCATION>. Write what it stands for in its place, then check again."
 
         Given your `query`, it also sends DESCRIBE for each source table, each Table that isn't
         a SavedTable, and compares its columns with the warehouse's, as check_table_reference
@@ -493,10 +515,16 @@ class Project:
         checked.
 
         For a new source column, the suggested change is optional. To carry it to
-        Saved tables, leave the local file alone and use the two cells. The Project
+        Saved tables, leave the local file alone and use the two cells this prints. The Project
         adds the column to the Table reference for you.
         """
         upgrade_lines = put_back_unfinished_upgrade(self.root)
+        if not (self.root / TABLES).is_dir():
+            return Verdict(False, [
+                *upgrade_lines,
+                f"{self.root.name}/ isn't a Project's folder, as it has no {TABLES}/ in it, so "
+                "nothing was checked. Give Project(...) the folder that holds admin/ and "
+                f"{TABLES}/: from a notebook in admin/, that is Project(\"..\")."])
         decision_lines: list[str] = []
         changed_choices: list[_ChangedChoice] = []
         hql_lines: list[str] = []
@@ -504,7 +532,8 @@ class Project:
         tables: list[Table] = []
         for path in self._table_files():
             relative = path.relative_to(self.root).as_posix()
-            decision_lines += open_decision_lines(path, relative)
+            decision_lines += [*open_decision_lines(path, relative),
+                               *_blank_lines(path, relative), *_bad_value_lines(path, relative)]
             changed_choices += _changed_workbook_choices(path, relative)
             hql_lines += _older_hql_lines(path, relative,
                                           path.with_suffix(".hql").relative_to(self.root))
@@ -515,15 +544,15 @@ class Project:
                 import_lines.append(f"{relative} doesn't import, so nothing in it was checked: "
                                     f"{type(error).__name__}: {one_line_message(error)}. Fix "
                                     "the file, then check again.")
-        before_8_10 = before_8_10_line(self.root)
-        if before_8_10 is not None:
-            upgrade_lines.append(before_8_10)
+        behind = behind_line(self.root)
+        if behind is not None:
+            upgrade_lines.append(behind)
         # What is left half done comes first.
         lines = (upgrade_lines + column_changes.pending_lines(self.root)
                  + upgrades.marks_in(self.root, upgrades.MARK_LINE)
                  + decision_lines + _changed_workbook_lines(changed_choices) + hql_lines
                  + tables_9.edited_prod_copy_lines(self.root)
-                 + import_lines + self._unbuilt_write_lines()
+                 + import_lines + self._unbuilt_and_loop_lines()
                  + _pasted_toolbox_lines(self.root / _TOOLBOX_FOLDER))
         ok = not lines
         if query is not None:
@@ -537,28 +566,35 @@ class Project:
             lines.append(f"Nothing to do: {counted(len(tables), 'table')} checked.")
         return Verdict(ok, lines)
 
-    def _unbuilt_write_lines(self) -> list[str]:
+    def _unbuilt_and_loop_lines(self) -> list[str]:
         """A line for each Saved table whose write() doesn't build, such as one that reads a
-        column its source no longer has. Stand-ins take each Run value's place, so nothing is
-        read from the warehouse. A table that waits on you has its own line already."""
+        column its source no longer has, then the lines naming a loop: among the writes that
+        do build, or among the files whose imports stop each other. Stand-ins take each Run
+        value's place, so nothing is read from the warehouse. A table that waits on you has
+        its own line already."""
         waiting = column_changes.tables_waiting(self.root)
         lines = []
+        writes: list[project_lineage.NamedStatement] = []
         with stand_ins(), warnings.catch_warnings():
             warnings.simplefilter("ignore")
-            for table in project_lineage.table_files(self.root).tables:
+            files = project_lineage.table_files(self.root)
+            for table in files.tables:
                 relative = table_file_path(table._name)
                 if (not isinstance(table, tables_9.SavedTable) or table._name in waiting
                         or open_decision_lines(self.root / relative, relative)):
                     continue
                 try:
-                    table._writes("write()")
+                    writes += [project_lineage.NamedStatement(write, table._name)
+                               for write in table._writes("write()")]
                 # Whatever stops one table's write(), the others are still checked.
                 except Exception as error:  # noqa: BLE001
                     lines.append(f"{relative}: its write() doesn't build: "
                                  f"{type(error).__name__}: "
                                  f"{one_line_message(error).rstrip('.')}. Fix the file, then "
                                  "check again.")
-        return lines
+            imports = {name: _tables_imported(self.root / table_file_path(name))
+                       for name in files.not_imported}
+            return lines + _loop_lines(writes, imports)
 
     def _source_check(self, table: Table, query: Callable[[str], pd.DataFrame]) -> Verdict:
         """Keep the DESCRIBE answer for the suggested change, without sending it twice."""
@@ -590,7 +626,7 @@ class Project:
         .py directly. For example, define period_end() above the Script tag's Decision
         line and write PERIOD_END = run_value(period_end) on that line. Quoting the call
         here would save it as text."""
-        relative = table_file_path(table)
+        relative = table_file_path(self._name_with_a_file(table))
         if not DECISION_NAME.fullmatch(name):
             refuse(what=f"{name} is not a Decision line's name.",
                    why="A Decision line is named in UPPER_CASE, such as KIND or WRITE: the "
@@ -922,13 +958,97 @@ def open_decision_lines(path: Path, relative: str) -> list[str]:
     source_lines = text.splitlines()
     found = []
     for name, node, value in _decision_lines(tree):
-        written = source_lines[node.lineno - 1:node.end_lineno or node.lineno]
-        unanswered = (isinstance(value, ast.Constant) and value.value is None
-                      and any(OPEN_DECISION in line for line in written))
-        if (unanswered or _has_placeholder(value, text)
-                or any(_TODO.search(line) for line in written)):
+        if _is_open(node, value, text):
             found.append(f"{relative}: its Decision line {name} waits on you "
-                         f"({written[0].strip()}). {answer}")
+                         f"({source_lines[node.lineno - 1].strip()}). {answer}")
+    return found
+
+
+def _is_open(node: ast.stmt, value: ast.expr, text: str) -> bool:
+    """Whether a Decision line still waits on the user."""
+    written = text.splitlines()[node.lineno - 1:node.end_lineno or node.lineno]
+    unanswered = (isinstance(value, ast.Constant) and value.value is None
+                  and any(OPEN_DECISION in line for line in written))
+    return (unanswered or _has_placeholder(value, text)
+            or any(_TODO.search(line) for line in written))
+
+
+def _parsed_or_none(text: str) -> ast.Module | None:
+    """A table file's Python, or None when it isn't Python yet: its import's line says so."""
+    try:
+        return ast.parse(text)
+    except SyntaxError:
+        return None
+
+
+def _tables_imported(path: Path) -> set[str]:
+    """The tables a table's file imports at its top, as `from tables.ops.jobs import jobs`
+    does. An import inside write() stops no other file's import."""
+    tree = _parsed_or_none(path.read_text(encoding="utf-8"))
+    if tree is None:
+        return set()
+    imported = set()
+    for node in tree.body:
+        if isinstance(node, ast.ImportFrom):
+            package, _, name = (node.module or "").partition(".")
+            if package == TABLES and "." in name:
+                imported.add(name)
+    return imported
+
+
+def _loop_lines(writes: list[project_lineage.NamedStatement],
+                imports: dict[str, set[str]]) -> list[str]:
+    """The lines naming a loop: among the tables' writes, or among `imports`, the tables each
+    file that doesn't import takes from the others at its top. Each table in it is named with
+    what of the loop it reads, then its file; [] when there is none. A table that reads itself
+    is no loop."""
+    loop = names_in_a_loop(writes) + tables_in_a_loop(imports)
+    if not loop:
+        return []
+    reads = {**project_lineage.reads_of_each_table(writes),
+             **{table: sorted(imported) for table, imported in imports.items()}}
+    return [f"{project_lineage.what_loops(loop, reads)}. Change the write() of one of them, so "
+            "it no longer reads the table it waits on, and take out its import of that table:",
+            *[f"  {table_file_path(table)}" for table in loop]]
+
+
+def _blank_lines(path: Path, relative: str) -> list[str]:
+    """A line for each blank such as <LOCATION> left in quotes in the table's own settings, its
+    Table(...) or SavedTable(...) call: the file imports, and create() would send the blank.
+    Text elsewhere is yours: '<BR>' in a WHERE is no blank."""
+    text = path.read_text(encoding="utf-8")
+    tree = _parsed_or_none(text)
+    if tree is None:
+        return []
+    found = []
+    for call in ast.walk(tree):
+        if not (isinstance(call, ast.Call) and isinstance(call.func, ast.Name)
+                and call.func.id in ("Table", "SavedTable")):
+            continue
+        for part in ast.walk(call):
+            if isinstance(part, ast.Constant) and isinstance(part.value, str):
+                found += [(part.lineno, blank)
+                          for blank in PLACEHOLDER_WORD.findall(part.value)]
+    return [f"{relative}: line {number} still holds the blank {blank}. Write what it stands "
+            "for in its place, then check again." for number, blank in dict.fromkeys(found)]
+
+
+def _bad_value_lines(path: Path, relative: str) -> list[str]:
+    """A line for each KIND or WRITE that holds none of the values it takes. One still open
+    has its own line."""
+    text = path.read_text(encoding="utf-8")
+    tree = _parsed_or_none(text)
+    if tree is None:
+        return []
+    found = []
+    for name, node, value in _decision_lines(tree):
+        if (name not in _VALUES_TAKEN or not isinstance(value, ast.Constant)
+                or value.value in _VALUES_TAKEN[name] or _is_open(node, value, text)):
+            continue
+        takes = in_words([python_literal(taken) for taken in _VALUES_TAKEN[name]], "or")
+        when_none = " None is for a rebuilt table." if None in _VALUES_TAKEN[name] else ""
+        found.append(f"{relative}: its Decision line {name} can't be "
+                     f"{python_literal(value.value)}. It takes {takes}.{when_none}")
     return found
 
 

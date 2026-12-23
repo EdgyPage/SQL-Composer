@@ -2,7 +2,7 @@
 
 The Statement reads mart_dev.job_hours' rows as stored in the warehouse. The original is what the query returns when you compare.
 
-<!-- admin/log.csv write 39 at 2026-09-25T06:00:00 -->
+<!-- admin/log.csv write 41 at 2026-09-25T06:00:00 -->
 
 ## Every row
 

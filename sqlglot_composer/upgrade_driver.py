@@ -15,7 +15,8 @@ from .core.refusals import callers_frame, refuse, warn_upgrade_needed
 from .core.shared import in_words, split_table_name
 from .notebooks import write_notebook
 from .project_databases import DATABASES, DATABASES_TEXT
-from .project_files import LOGIC_OF, project_folder, table_notebook, working_folder
+from .project_files import LOGIC_OF, table_notebook, working_folder
+from .project_log import project_on_either_layout
 from .project_shared import ProjectReport, log_call, one_line_message, this_toolbox_version
 from .project_templates import TEMPLATES
 from .running import warehouse_closed_for_upgrade
@@ -29,6 +30,9 @@ from .upgrade_workflows import WORKFLOWS
 # The folders and the file start() makes, which a Project has and a folder about to be one
 # can't.
 FOLDERS = ("admin", "references", "building_blocks", "tables", "scheduled_runs")
+
+# The notebook an 8.x Project upgrades itself from; 9's layout has none.
+UPGRADE_NOTEBOOK = Path("admin") / "workflows" / "upgrade" / "upgrade.ipynb"
 
 
 def add_files_start_lacks(root: Path) -> list[str]:
@@ -293,8 +297,9 @@ def is_before_the_first_upgradable(have: str | None) -> bool:
 def _advice_before_8_10(toolbox: str) -> str:
     """How a Project from before 8.10 gets to this Toolbox."""
     first = upgrades.FIRST_UPGRADABLE
-    return (f"First copy in Toolbox {first} and run project.upgrade(). Then copy in Toolbox "
-            f"{toolbox} and run project.upgrade().")
+    return (f"First copy in Toolbox {first}, its sqlglot_composer folder into the Project, and "
+            f"run project.upgrade(). Then copy in Toolbox {toolbox} the same way and run "
+            "project.upgrade().")
 
 
 def before_8_10_line(root: Path) -> str | None:
@@ -325,21 +330,43 @@ def _versions_behind(root: Path) -> tuple[str, str] | None:
     return None
 
 
+def _how_to_upgrade(root: Path, have: str, toolbox: str) -> str:
+    """The call that brings the Project at `root` from version `have` to the Toolbox's, and
+    the notebook to run it in."""
+    if is_before_the_first_upgradable(have):
+        return _advice_before_8_10(toolbox)
+    if (root / UPGRADE_NOTEBOOK).is_file():
+        return (f"Run step 1's cell of {UPGRADE_NOTEBOOK.as_posix()}, project.upgrade(), "
+                f"then work through the checklist it writes, admin/upgrade_{toolbox}.md.")
+    return ("Restart the kernel of admin/workbench.ipynb, run its first code cell, then run "
+            "project.upgrade() once and work through the checklist it writes, "
+            f"admin/upgrade_{toolbox}.md.")
+
+
+def behind_line(root: Path) -> str | None:
+    """What check() says of a Project an older Toolbox last wrote, with the call that upgrades
+    it, or None when it isn't behind, or its version can't be told."""
+    behind = _versions_behind(root)
+    if behind is None:
+        return None
+    have, toolbox = behind
+    if is_before_the_first_upgradable(have):
+        return before_8_10_line(root)
+    return (f"The Project was last written by Toolbox {have}, and this Toolbox is {toolbox}. "
+            f"{_how_to_upgrade(root, have, toolbox)}")
+
+
 def warn_if_behind() -> None:
     """Warn, when the Toolbox is imported inside a Project, that the Project needs an Upgrade.
 
     It only warns: a Statement run in a notebook harms nothing. The import calls it, and
     project.check() says the same.
     """
-    root = project_folder(working_folder())
+    root = project_on_either_layout(working_folder())
     if root is None:
         return
     behind = _versions_behind(root)
     if behind is None:
         return
     have, toolbox = behind
-    fix = ("Run step 1's cell of admin/workflows/upgrade/upgrade.ipynb, project.upgrade(), "
-           f"then work through the checklist it writes, admin/upgrade_{toolbox}.md.")
-    if is_before_the_first_upgradable(have):
-        fix = _advice_before_8_10(toolbox)
-    warn_upgrade_needed(have, toolbox, fix)
+    warn_upgrade_needed(have, toolbox, _how_to_upgrade(root, have, toolbox))
