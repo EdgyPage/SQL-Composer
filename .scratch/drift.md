@@ -543,7 +543,8 @@ any item is open.
 - [x] D532 | cd1c91d | standing-docs | CLAUDE.md's Drift list (lines 203-206) omits AGENTS.md, which this commit added to WATCHED_FILES in .claude/hooks/drift_list.py. Following the list skips the AGENTS.md-only commit 85e5205. Include AGENTS.md in the list of reviewed files. - fixed in d36d86cf
 - [x] D533 | 812bf2e | standing-docs | CLAUDE.md (lines 102-104) and docs/agents/issue-tracker.md under "A long-running branch" still say Toolbox 9 stays off dev until the last ticket. Record the maintainer's early merge after wave 14, the location of the tickets on dev and the handoff in HANDOFF.md. - fixed in d36d86cf
 - [x] D534 | 812bf2e | change-notes | The public project.upgrade() now requires a recorded version from 8.10 on (project.py, _version_of_or_refuse). Add the new limit to CHANGES.md under 8.13. Tell readers to restore a missing, blank or invalid admin/project_version.txt from a backup and to use Toolbox 8.10 first for earlier versions, as the README's Update does. - fixed in d36d86cf
-
+- [x] D535 | 92de7bd | standing-docs | CLAUDE.md's "A Project's admin folder" section (lines 189-201) says that, as `example_projects/intermediate/admin/` shows, the admin folder keeps each Workflow's notebook in workflows/<workflow>/, convert batches, promoted.json, and check_project.ipynb, remove.ipynb, lineage.ipynb and scheduled_runs.ipynb, and that Table notebooks' `export_hive()` adds to the Lineage state; since this commit (ticket 26) the Example projects are 9's, whose admin/ holds databases.py, workbench.ipynb, onboarding.ipynb, run_logs.ipynb, builder.html, log.csv, lineage/, templates/ and removed/, with none of those. Rewrite the section for 9's layout, or mark it as 8.x's. - fixed by 6e557f2
+- [x] D536 | 6e557f2 | standing-docs | CLAUDE.md's "A Project's admin folder" section, last paragraph (lines 201-203), says 8.x's admin folder, with promoted.json among its files, "is kept as each version left it in `tests/upgrade_from/`" and that `Project.upgrade()` turns it into 9's: no snapshot there holds a promoted.json (nor do those before 8.6 hold a scheduled_runs.ipynb, or before 8.8 a lineage.ipynb), and Toolbox 9's upgrade() refuses a Project from before 8.10 (upgrades.FIRST_UPGRADABLE). Say that upgrade() carries an 8.10 or later admin folder into 9's, and drop or qualify the list. - fixed by d2dc37a
 
 ## Reviewed commits
 
@@ -1396,3 +1397,22 @@ any item is open.
 - 85e5205: clean
 - 812bf2e: D533, D534
 - d36d86c: clean
+- 68954ff: clean
+- 43cf5ff: clean
+- 59e5efd: clean
+- 8970f12: clean
+- 1c45289: clean
+- 463d839: clean
+- 4acbe7b: clean
+- 18c3a01: clean
+- ca41d44: clean
+- 1b8600e: clean
+- 4023bd2: clean
+- 92de7bd: D535
+- aa5a05e: clean
+- 1448206: clean
+- 45ed882: clean
+- ddc9294: clean
+- 06eaa57: clean
+- 6e557f2: D536
+- d2dc37a: clean
