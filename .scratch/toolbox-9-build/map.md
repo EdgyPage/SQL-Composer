@@ -242,6 +242,11 @@ Tickets that share a file wait on each other through `Blocked by:`; a wave's tic
 
 - 27: the Example projects at 8.10 and 8.13 and the in-use 8.10 Project upgrade whole to 9: each table's Hive the same byte for byte, each Scheduled run the same rows, each file in 9's layout or in `admin/removed/`. No fault was found (1630883c).
 
+- 42: `from sqlglot_composer import Project, SavedTable, Table` is the one import a user's file holds (b9335c92).
+- 43: one finder for both layouts; the import and `check()` say when a Project is behind, and `check()` names blanks, loops and wrong KIND or WRITE values; a bare send is one line of admin/log.csv (db821bdc).
+- 44: a table's methods read its file as it is on disk; promotion never points prod at dev; CURRENT_DATE follows the Run day in a Loop; `remove()` refuses while anything imports the table (10cab09f).
+- 45: a conversion names what it left out or changed, keeps what the engine refuses as an Unchecked statement, and refuses a Script tag's answer that would match no row (51ab8978).
+
 ## Resumed (2026-12-22)
 
 The user: "Examine the commits you were not responsible for and assess whether or not you need
