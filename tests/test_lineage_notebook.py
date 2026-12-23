@@ -25,7 +25,8 @@ FIRST_TIME = datetime.datetime(2026, 11, 20, 6, 0, 0)
 def intermediate(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Iterator[Path]:
     """A copy of the Intermediate Example project, its clock a minute on at each reading; its
     modules put away after, so the next test imports its own."""
-    shutil.copytree(ROOT / "example_projects" / "intermediate", tmp_path, dirs_exist_ok=True)
+    shutil.copytree(ROOT / "tests" / "upgrade_from" / "8.12" / "intermediate", tmp_path,
+                    dirs_exist_ok=True)
     forget_the_projects_modules()
     times = iter(FIRST_TIME + datetime.timedelta(minutes=n) for n in range(1000))
     monkeypatch.setattr(toolbox_module("unchecked"), "now", lambda: next(times))

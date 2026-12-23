@@ -1,0 +1,425 @@
+when,kind,table,what
+2026-09-25T06:00:00,action,,"start: made admin/, tables/, building_blocks/, scheduled_runs/, admin/removed/, admin/lineage/, admin/templates/, tables/__init__.py, admin/databases.py, warehouse.py, admin/project_version.txt, admin/templates/saved_table.py, admin/templates/building_block.py, admin/templates/scheduled_run.py, admin/builder.html, admin/workbench.ipynb, admin/onboarding.ipynb, admin/run_logs.ipynb and admin/log.csv"
+2026-09-25T06:00:00,sent,ops.job_events,DESCRIBE ops.job_events
+2026-09-25T06:00:00,sent,ops.job_events,SHOW PARTITIONS ops.job_events
+2026-09-25T06:00:00,action,ops.job_events,add_table: Wrote tables/ops/job_events.py.
+2026-09-25T06:00:00,sent,ops.job_owners,DESCRIBE ops.job_owners
+2026-09-25T06:00:00,sent,ops.job_owners,SHOW PARTITIONS ops.job_owners
+2026-09-25T06:00:00,action,ops.job_owners,add_table: Wrote tables/ops/job_owners.py.
+2026-09-25T06:00:00,sent,ops.region_costs,DESCRIBE ops.region_costs
+2026-09-25T06:00:00,sent,ops.region_costs,SHOW PARTITIONS ops.region_costs
+2026-09-25T06:00:00,action,ops.region_costs,add_table: Wrote tables/ops/region_costs.py.
+2026-09-25T06:00:00,sent,ops.region_budgets,DESCRIBE ops.region_budgets
+2026-09-25T06:00:00,sent,ops.region_budgets,SHOW PARTITIONS ops.region_budgets
+2026-09-25T06:00:00,action,ops.region_budgets,add_table: Wrote tables/ops/region_budgets.py.
+2026-09-25T06:00:00,sent,ops.team_notes,DESCRIBE ops.team_notes
+2026-09-25T06:00:00,action,ops.team_notes,add_table: Wrote tables/ops/team_notes.py.
+2026-09-25T06:00:00,action,,new_block: made building_blocks/costs_per_job.py
+2026-09-25T06:00:00,action,,new_block: made building_blocks/days_rewritten.py
+2026-09-25T06:00:00,action,,new_block: made building_blocks/events_per_job.py
+2026-09-25T06:00:00,action,,new_block: made building_blocks/owner_on_day.py
+2026-09-25T06:00:00,action,mart_dev.job_day_costs,add_table: Wrote tables/mart_dev/job_day_costs.py.
+2026-09-25T06:00:00,action,mart_dev.job_day_facts,add_table: Wrote tables/mart_dev/job_day_facts.py.
+2026-09-25T06:00:00,action,mart_dev.team_days,add_table: Wrote tables/mart_dev/team_days.py.
+2026-09-25T06:00:00,action,mart_dev.job_events_checks,add_table: Wrote tables/mart_dev/job_events_checks.py.
+2026-09-25T06:00:00,action,mart_dev.budget_overruns,add_table: Wrote tables/mart_dev/budget_overruns.py.
+2026-09-25T06:00:00,action,mart_dev.job_notes,add_table: Wrote tables/mart_dev/job_notes.py.
+2026-09-25T06:00:00,action,mart_dev.team_failures,convert: Wrote tables/mart_dev/team_failures.py. Wrote tables/mart_dev/team_failures.original.hql. Wrote tables/mart_dev/team_failures.hql. Wrote tables/mart_dev/team_failures.drawing.json.
+2026-09-25T06:00:00,sent,mart_dev.team_failures,"CREATE EXTERNAL TABLE IF NOT EXISTS mart_dev.team_failures (
+  team STRING,
+  team_name STRING,
+  events BIGINT,
+  fails BIGINT,
+  PRIMARY KEY (team, dt) DISABLE NOVALIDATE
+)
+PARTITIONED BY (
+  dt STRING
+)
+STORED AS ORC
+LOCATION '/data/your_team/dev/mart_dev.db/team_failures'"
+2026-09-25T06:00:00,action,mart_dev.team_failures,create: sent create() of tables/mart_dev/team_failures.py
+2026-09-25T06:00:00,sent,mart_dev.team_failures,SET hive.exec.dynamic.partition=true
+2026-09-25T06:00:00,sent,mart_dev.team_failures,SET hive.exec.dynamic.partition.mode=nonstrict
+2026-09-25T06:00:00,sent,mart_dev.team_failures,"WITH ev AS (
+  SELECT
+    e.job_id,
+    e.dt,
+    e.event_type
+  FROM ops.job_events AS e
+  WHERE
+    e.dt BETWEEN '2026-09-20' AND '2026-09-24'
+    AND e.event_type IN ('start', 'retry', 'fail', 'finish')
+), per_team AS (
+  SELECT
+    o.team,
+    ev.dt,
+    COUNT(*) AS events,
+    SUM(CASE WHEN ev.event_type = 'fail' THEN 1 ELSE 0 END) AS fails
+  FROM ev
+  JOIN ops.job_owners AS o
+    ON o.job_id = ev.job_id AND o.dt = ev.dt
+  GROUP BY
+    o.team,
+    ev.dt
+)
+INSERT OVERWRITE TABLE mart_dev.team_failures PARTITION(dt)
+SELECT
+  p.team,
+  CASE p.team WHEN 'data' THEN 'Data platform' WHEN 'web' THEN 'Web' ELSE 'Other' END AS team_name,
+  p.events,
+  p.fails,
+  p.dt
+FROM per_team AS p"
+2026-09-25T06:00:00,sent,mart_dev.team_failures,SHOW PARTITIONS mart_dev.team_failures
+2026-09-25T06:00:00,sent,mart_dev.team_failures,SHOW PARTITIONS ops_reports.team_failures
+2026-09-25T06:00:00,sent,mart_dev.team_failures,"WITH from_statement AS (
+  SELECT
+    team_failures.team,
+    team_failures.team_name,
+    team_failures.events,
+    team_failures.fails,
+    team_failures.dt
+  FROM mart_dev.team_failures AS team_failures
+), from_original AS (
+  SELECT
+    team,
+    team_name,
+    events,
+    fails,
+    dt
+  FROM ops_reports.team_failures
+), both_sides AS (
+  SELECT
+    from_statement.team AS column_1,
+    from_statement.team_name AS column_2,
+    from_statement.events AS column_3,
+    from_statement.fails AS column_4,
+    from_statement.dt AS column_5,
+    1 AS in_statement,
+    0 AS in_original
+  FROM from_statement
+  WHERE
+    from_statement.dt = '2026-09-24'
+  UNION ALL
+  SELECT
+    from_original.team AS column_1,
+    from_original.team_name AS column_2,
+    from_original.events AS column_3,
+    from_original.fails AS column_4,
+    from_original.dt AS column_5,
+    0 AS in_statement,
+    1 AS in_original
+  FROM from_original
+  WHERE
+    from_original.dt = '2026-09-24'
+), compared AS (
+  SELECT
+    column_1,
+    column_2,
+    column_3,
+    column_4,
+    column_5,
+    SUM(in_statement) AS in_statement,
+    SUM(in_original) AS in_original
+  FROM both_sides
+  GROUP BY
+    column_1,
+    column_2,
+    column_3,
+    column_4,
+    column_5
+), totals AS (
+  SELECT
+    1 AS joined,
+    SUM(in_statement) AS statement_rows,
+    SUM(in_original) AS original_rows,
+    SUM(CASE WHEN in_statement > in_original THEN in_statement - in_original ELSE 0 END) AS only_in_statement,
+    SUM(CASE WHEN in_original > in_statement THEN in_original - in_statement ELSE 0 END) AS only_in_original
+  FROM compared
+), statement_sample AS (
+  SELECT
+    column_1,
+    column_2,
+    column_3,
+    column_4,
+    column_5,
+    in_statement,
+    in_original
+  FROM compared
+  WHERE
+    in_statement > in_original
+  LIMIT 5
+), original_sample AS (
+  SELECT
+    column_1,
+    column_2,
+    column_3,
+    column_4,
+    column_5,
+    in_statement,
+    in_original
+  FROM compared
+  WHERE
+    in_original > in_statement
+  LIMIT 5
+), differing AS (
+  SELECT
+    1 AS joined,
+    column_1,
+    column_2,
+    column_3,
+    column_4,
+    column_5,
+    in_statement,
+    in_original
+  FROM statement_sample
+  UNION ALL
+  SELECT
+    1 AS joined,
+    column_1,
+    column_2,
+    column_3,
+    column_4,
+    column_5,
+    in_statement,
+    in_original
+  FROM original_sample
+)
+SELECT
+  totals.statement_rows,
+  totals.original_rows,
+  totals.only_in_statement,
+  totals.only_in_original,
+  differing.column_1,
+  differing.column_2,
+  differing.column_3,
+  differing.column_4,
+  differing.column_5,
+  differing.in_statement,
+  differing.in_original
+FROM totals
+LEFT JOIN differing
+  ON totals.joined = differing.joined"
+2026-09-25T06:00:00,sent,mart_dev.team_failures,"SELECT
+  team_failures.team,
+  team_failures.dt,
+  COUNT(*) AS copies
+FROM mart_dev.team_failures AS team_failures
+WHERE
+  team_failures.dt = '2026-09-24'
+GROUP BY
+  team_failures.team,
+  team_failures.dt
+HAVING
+  COUNT(*) > 1
+LIMIT 20"
+2026-09-25T06:00:00,action,mart_dev.job_hours,convert_workbook: Wrote tables/mart_dev/job_hours.py. Wrote tables/mart_dev/job_hours.original.hql. Wrote tables/mart_dev/job_hours.hql. Wrote tables/mart_dev/job_hours.drawing.json.
+2026-09-25T06:00:00,sent,mart_dev.job_hours,"CREATE EXTERNAL TABLE IF NOT EXISTS mart_dev.job_hours (
+  job_id BIGINT,
+  team STRING,
+  sum_of_hours DOUBLE,
+  PRIMARY KEY (job_id, team) DISABLE NOVALIDATE
+)
+STORED AS ORC
+LOCATION '/data/your_team/dev/mart_dev.db/job_hours'"
+2026-09-25T06:00:00,action,mart_dev.job_hours,create: sent create() of tables/mart_dev/job_hours.py
+2026-09-25T06:00:00,sent,mart_dev.job_hours,"WITH job_events AS (
+  SELECT
+    job_events.job_id,
+    job_events.event_type,
+    job_events.dt,
+    job_events.minutes / 60 AS hours
+  FROM ops.job_events AS job_events
+), run_hours AS (
+  SELECT
+    e.job_id,
+    o.team,
+    e.hours
+  FROM job_events AS e
+  LEFT JOIN ops.job_owners AS o
+    ON e.job_id = o.job_id AND e.dt = o.dt
+  WHERE
+    e.event_type = 'finish'
+)
+INSERT OVERWRITE TABLE mart_dev.job_hours
+SELECT
+  run_hours.job_id,
+  run_hours.team,
+  SUM(run_hours.hours) AS sum_of_hours
+FROM run_hours
+GROUP BY
+  run_hours.job_id,
+  run_hours.team"
+2026-09-25T06:00:00,sent,mart_dev.job_hours,"WITH original_job_events AS (
+  SELECT
+    job_id,
+    event_type,
+    dt,
+    minutes / 60 AS hours
+  FROM ops.job_events
+), original_run_hours AS (
+  SELECT
+    e.job_id,
+    o.team,
+    e.hours
+  FROM original_job_events AS e
+  LEFT JOIN ops.job_owners AS o
+    ON e.job_id = o.job_id AND e.dt = o.dt
+  WHERE
+    e.event_type = 'finish'
+), from_statement AS (
+  SELECT
+    job_hours.job_id,
+    job_hours.team,
+    job_hours.sum_of_hours
+  FROM mart_dev.job_hours AS job_hours
+), from_original AS (
+  SELECT
+    job_id,
+    team,
+    SUM(hours) AS sum_of_hours
+  FROM original_run_hours AS run_hours
+  GROUP BY
+    job_id,
+    team
+), both_sides AS (
+  SELECT
+    from_statement.job_id AS column_1,
+    from_statement.team AS column_2,
+    from_statement.sum_of_hours AS column_3,
+    1 AS in_statement,
+    0 AS in_original
+  FROM from_statement
+  UNION ALL
+  SELECT
+    from_original.job_id AS column_1,
+    from_original.team AS column_2,
+    from_original.sum_of_hours AS column_3,
+    0 AS in_statement,
+    1 AS in_original
+  FROM from_original
+), compared AS (
+  SELECT
+    column_1,
+    column_2,
+    column_3,
+    SUM(in_statement) AS in_statement,
+    SUM(in_original) AS in_original
+  FROM both_sides
+  GROUP BY
+    column_1,
+    column_2,
+    column_3
+), totals AS (
+  SELECT
+    1 AS joined,
+    SUM(in_statement) AS statement_rows,
+    SUM(in_original) AS original_rows,
+    SUM(CASE WHEN in_statement > in_original THEN in_statement - in_original ELSE 0 END) AS only_in_statement,
+    SUM(CASE WHEN in_original > in_statement THEN in_original - in_statement ELSE 0 END) AS only_in_original
+  FROM compared
+), statement_sample AS (
+  SELECT
+    column_1,
+    column_2,
+    column_3,
+    in_statement,
+    in_original
+  FROM compared
+  WHERE
+    in_statement > in_original
+  LIMIT 5
+), original_sample AS (
+  SELECT
+    column_1,
+    column_2,
+    column_3,
+    in_statement,
+    in_original
+  FROM compared
+  WHERE
+    in_original > in_statement
+  LIMIT 5
+), differing AS (
+  SELECT
+    1 AS joined,
+    column_1,
+    column_2,
+    column_3,
+    in_statement,
+    in_original
+  FROM statement_sample
+  UNION ALL
+  SELECT
+    1 AS joined,
+    column_1,
+    column_2,
+    column_3,
+    in_statement,
+    in_original
+  FROM original_sample
+)
+SELECT
+  totals.statement_rows,
+  totals.original_rows,
+  totals.only_in_statement,
+  totals.only_in_original,
+  differing.column_1,
+  differing.column_2,
+  differing.column_3,
+  differing.in_statement,
+  differing.in_original
+FROM totals
+LEFT JOIN differing
+  ON totals.joined = differing.joined"
+2026-09-25T06:00:00,sent,mart_dev.job_hours,"SELECT
+  job_hours.job_id,
+  job_hours.team,
+  COUNT(*) AS copies
+FROM mart_dev.job_hours AS job_hours
+GROUP BY
+  job_hours.job_id,
+  job_hours.team
+HAVING
+  COUNT(*) > 1
+LIMIT 20"
+2026-09-25T06:00:00,action,mart_prod.job_day_costs,"promote: wrote tables/mart_prod/job_day_costs.py (git hash 746968104973), building_blocks/prod/costs_per_job.py (git hash ec44073035b5) and building_blocks/prod/days_rewritten.py (git hash da0e49447aee)"
+2026-09-25T06:00:00,action,mart_prod.job_day_facts,"promote: wrote tables/mart_prod/job_day_facts.py (git hash 45e9958abb67), building_blocks/prod/days_rewritten.py (git hash da0e49447aee), building_blocks/prod/events_per_job.py (git hash 5eb089ee8ba2) and building_blocks/prod/owner_on_day.py (git hash 1671775b473f)"
+2026-09-25T06:00:00,action,mart_prod.team_days,"promote: wrote tables/mart_prod/team_days.py (git hash 57df021b50ee), building_blocks/prod/days_rewritten.py (git hash da0e49447aee), building_blocks/prod/events_per_job.py (git hash 5eb089ee8ba2) and building_blocks/prod/owner_on_day.py (git hash 1671775b473f)"
+2026-09-25T06:00:00,action,,new_scheduled_run: made scheduled_runs/weekly_team/weekly_team.ipynb
+2026-09-25T06:00:00,action,,new_scheduled_run: made scheduled_runs/daily_team/daily_team.ipynb
+2026-09-25T06:00:00,action,,"refresh_reference_sheet: Wrote tables/reference_sheet.csv: 68 rows, 16 tables."
+2026-09-25T08:00:00,sent,mart_dev.job_day_facts,SET hive.exec.dynamic.partition=true
+2026-09-25T08:00:00,sent,mart_dev.job_day_facts,SET hive.exec.dynamic.partition.mode=nonstrict
+2026-09-25T08:00:00,sent,mart_dev.job_day_facts,"WITH events_per_job AS (
+  SELECT
+    job_events.job_id,
+    job_events.dt,
+    COUNT(*) AS events,
+    COUNT(CASE WHEN job_events.event_type IN ('start', 'restart') THEN 1 END) AS runs,
+    COALESCE(
+      SUM(
+        CASE WHEN job_events.event_type IN ('finish', 'fail') THEN job_events.minutes END
+      ),
+      0
+    ) AS minutes
+  FROM ops.job_events AS job_events
+  WHERE
+    job_events.dt BETWEEN '2026-09-22' AND '2026-09-24'
+  GROUP BY
+    job_events.job_id,
+    job_events.dt
+)
+INSERT OVERWRITE TABLE mart_dev.job_day_facts PARTITION(dt)
+SELECT
+  events_per_job.job_id,
+  job_owners.team,
+  events_per_job.events,
+  events_per_job.runs,
+  events_per_job.minutes,
+  events_per_job.dt
+FROM events_per_job
+LEFT JOIN ops.job_owners AS job_owners
+  ON job_owners.job_id = events_per_job.job_id
+  AND job_owners.dt = events_per_job.dt
+  AND job_owners.dt BETWEEN '2026-09-22' AND '2026-09-24'"

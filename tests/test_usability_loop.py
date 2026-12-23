@@ -547,7 +547,7 @@ def test_a_project_brought_in_is_recorded_file_by_file_without_the_toolbox(
     (folder / "T2" / "scenario.json").write_text(json.dumps({
         "id": "T2", "split": "dev", "title": "a Project brought in",
         "phases": [{"role": "technical", "job": "Change my_project."}],
-        "project": "example_projects/starter"}), encoding="utf-8")
+        "project": "tests/upgrade_from/8.13/starter"}), encoding="utf-8")
     (folder / "T2" / "key.json").write_text("{}", encoding="utf-8")
     (folder / "T2" / "reads.json").write_text(json.dumps(T1_READS), encoding="utf-8")
     chosen = usability_loop.read_scenario("T2", folder)

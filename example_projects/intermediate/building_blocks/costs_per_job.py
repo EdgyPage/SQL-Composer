@@ -1,6 +1,6 @@
 """costs_per_job - each job's cost in cents per day billed, all regions added up.
 
-Why: mart.job_day_costs saves these numbers, and writing them once here means a check of a
+Why: mart_dev.job_day_costs saves these numbers, and writing them once here means a check of a
 day, or another table, adds them up the same way.
 
 ops.region_costs writes its days like 20260924, where the project's other tables write
@@ -17,7 +17,7 @@ from sqlglot_composer import (
     AS, FROM, GROUP_BY, SELECT, WHERE, Column, Table, between, derived, hive_function,
     statement, sum_of,
 )
-from references.ops__region_costs import region_costs
+from tables.ops.region_costs import region_costs
 
 
 def as_written_here(day: str) -> str:
@@ -37,7 +37,7 @@ def costs_per_job(first_day: str, last_day: str) -> Table:
     """One row per job and day it was billed from first_day to last_day: its cost in cents.
 
     first_day and last_day are written like "2026-09-24", as everywhere else in the project,
-    and so is dt, the day each row holds, so mart.job_day_costs saves its days like
+    and so is dt, the day each row holds, so mart_dev.job_day_costs saves its days like
     2026-09-24 too.
 
     sum_of leaves out NULL, so a day whose only bill hasn't come in yet is NULL, not 0: no

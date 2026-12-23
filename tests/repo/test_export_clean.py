@@ -464,11 +464,16 @@ def test_every_path_the_readme_names_is_on_main(clean: Path) -> None:
     """Each path the README names in backticks or as a link: from main's top folder, or, for
     a name inside a folder it has just named, such as `run_pipeline.py`, somewhere on main,
     or, for a file of an Example project, such as `building_blocks/runs_per_job.py`, on the
-    Example projects page, which shows each by its path (Toolbox 8.7, ticket 13)."""
+    Example projects page, which shows each by its path (Toolbox 8.7, ticket 13). A path inside
+    a Project its steps make, such as `references/ops.py`, is one 8.13's Example projects hold,
+    made by the same calls, until ticket 29 writes the README for 9."""
     held = export_clean.files_in(clean)
+    frozen = ROOT / "tests" / "upgrade_from" / "8.13"
+    started = [path.relative_to(frozen).as_posix() for path in frozen.rglob("*")
+               if path.is_file()]
     shown = re.findall(r'<h3 id="\w+/([^"]+)">',
                        (clean / "docs" / "example_projects.html").read_text(encoding="utf-8"))
-    on_main = [*held, *shown]
+    on_main = [*held, *shown, *started]
     folders = {f"{folder}/" for path in on_main for folder in
                ("/".join(path.split("/")[:end]) for end in range(1, path.count("/") + 1))}
     # The README is .github/README.md: a path going up one folder starts at main's top.
@@ -730,10 +735,10 @@ def test_a_copilot_script_that_imports_a_network_client_is_refused(tmp_path: Pat
 
 @pytest.mark.parametrize(("on_dev", "on_main"), [
     ("docs/main/how_to.html", "docs/how_to.html"),
-    ("example_projects/starter/tables/mart__team_day/lineage/"
-     "20260925-060000-mart__team_day.html",
-     "docs/example_projects/starter/tables/mart__team_day/lineage/"
-     "20260925-060000-mart__team_day.html"),
+    ("example_projects/starter/tables/mart_dev/lineage/"
+     "20260925-060000-team_day.html",
+     "docs/example_projects/starter/tables/mart_dev/lineage/"
+     "20260925-060000-team_day.html"),
 ])
 def test_a_page_that_loads_a_script_from_the_internet_is_refused(
         tmp_path: Path, on_dev: str, on_main: str) -> None:

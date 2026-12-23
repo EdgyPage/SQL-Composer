@@ -227,7 +227,7 @@ def test_no_partition_in_common_names_the_last_of_each_table(project: Path) -> N
 
 def workbook_for_team_data(project: Path) -> project_9.Project:
     workbook = (Path(__file__).resolve().parents[1]
-                / "example_projects/intermediate/admin/workflows/convert/job_hours.xlsx")
+                / "example_projects/intermediate/admin/job_hours.xlsx")
     onboarding.convert_workbook(workbook, database="ops",
                                 filters={"PivotTable1": {"team": "batch"}})
     opened = project_9.Project(project)

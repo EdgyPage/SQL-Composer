@@ -22,8 +22,8 @@ give a wrong number, or read or return too much, and says what to change.**
   doesn't hold, not tables of your warehouse at work: each how-to shows
   the tables it reads, their columns, types and first rows. Run the same steps in your own
   Project, on your own warehouse and tables.
-- The Starter Example project, on `docs/example_projects.html`, shows a Project much like the
-  one the story leaves, filled in.
+- The Starter Example project, on `docs/example_projects.html`, shows a Project filled in, with
+  each table in one Python file.
 - The sections after step 9 are reference: the Workflows, Scheduled runs, the how-tos, the
   Example gallery, the Example projects, the Templates, Copilot, updating, the license and the
   cheat sheet.
@@ -302,10 +302,11 @@ the table's columns and their types, its **Partitions** (the columns it is store
 day or a region) and its **Key** (the columns that name one row), where it has them. Each
 **Database**, the first part of a table's name (`ops` in `ops.jobs`), has a **Database module**,
 such as `references/ops.py`, that gives each of its tables at a dot. The references Workflow,
-`admin/workflows/references/references.ipynb`, takes you through it: the Starter Example
-project's, on the
-[Example projects page](../docs/example_projects.html#starter/admin/workflows/references/references.ipynb),
-shows its cells. The code below calls the functions its cells call, to show what each gives.
+`admin/workflows/references/references.ipynb`, takes you through it. The Starter Example
+project, on the [Example projects page](../docs/example_projects.html#starter),
+shows the columns, Partitions and Key of three tables filled in, each in a file in
+`tables/ops/`. The code below calls the functions the Workflow's cells call, to show what each
+gives.
 
 1. **Name the tables.** Goal: the Workflow knows which tables to read. Action: name the tables
    in the references Workflow's names cell, and save the notebook. Done when the names cell
@@ -1773,36 +1774,28 @@ and any result. Open it in your browser.
 An Example project is a Project made for the Example database's tables, laid out as yours is:
 made by the `project` module's Project actions, then filled in by hand. The
 [Example projects](../docs/example_projects.html) page, `docs/example_projects.html`, shows
-two, each with its own note, the file map of step 1 filled in and how each file was made; its
-folders; each file; each notebook's cells with what each gave when run top to bottom; and a
-link to each table's Lineage page:
+two, each with its own note, which says how each file was made; its folders; each file; each
+notebook's cells with what each gave when run top to bottom; and a link to each table's
+Lineage page:
 
 - the starter Example project, on `ops.jobs`, `ops.job_runs` and `ops.run_alerts`: four Saved
-  tables, each made from the `saved_table` Template. `mart.alerts_per_severity` is the Template
-  filled in and nothing else; `mart.daily_job_runs` takes its rows from the Building block
-  `runs_per_job`; `mart.alerts_per_job` joins each alert to its run; and `mart.team_day` adds
-  up each team's day from `mart.daily_job_runs` alone among the Saved tables, with each job's
-  team from `ops.jobs`, so it is written after it. It is much like the Project the Getting
-  started how-tos leave, but not the same: it also holds `mart.alerts_per_job`, which no
-  how-to makes, and it lacks what the how-tos add to show one thing each: the Table references
-  of `ops.region_budgets` and `ops.team_notes`, from Count, join and stay safe,
-  `mart.run_speed`, from Follow lineage, `ops.scheduler_runs`, from Keep the Project in order,
-  and the four Saved tables of the ops_reports batch, from Convert someone else's Hive.
-- the intermediate Example project, where the Intermediate how-tos start, on
-  `ops.job_events`, `ops.job_owners`, `ops.region_costs`, `ops.region_budgets` and
-  `ops.team_notes`: eight Saved tables, among them
-  an incremental load, an as-of lookup, a weekly rollup, quality checks from the
-  `quality_checks` Template, a table partitioned by region and written a region at a time, one
-  with no partitions and no Key, a finished Conversion, with the Hive it replaced, and a
+  tables, each one Python file in `tables/mart_dev/`, made from the `saved_table` Template.
+  `mart_dev.alerts_per_severity` is the Template filled in and nothing else;
+  `mart_dev.daily_job_runs` takes its rows from the Building block `runs_per_job`;
+  `mart_dev.alerts_per_job` joins each alert to its run; and `mart_dev.team_day` adds up each
+  team's day from `mart_dev.daily_job_runs` alone among the Saved tables, with each job's team
+  from `ops.jobs`, so it is written after it. Two are promoted to `mart_prod`.
+- the intermediate Example project, on `ops.job_events`, `ops.job_owners`, `ops.region_costs`,
+  `ops.region_budgets` and `ops.team_notes`: eight Saved tables, among them
+  an incremental load, an as-of lookup, a weekly rollup, quality checks, a
+  table partitioned by region and written a region at a time, one with no partitions and no Key, a finished Conversion, with the Hive it replaced, and a
   finished Conversion of an Excel workbook, `job_hours.xlsx`, its PivotTable's slicer folded
-  into the table; and a Scheduled run, `weekly_team`, which adds up a week of
-  `mart.team_days`.
+  into the table; and two Scheduled runs: `weekly_team`, which adds up a week of
+  `mart_prod.team_days`, and `daily_team`, which counts each team's day.
 
-The Example database can be read but not written, so on the page a Table notebook prints each
-write's Hive and runs only what reads the ops tables, and `admin/run_tables.ipynb`, with no
-execute, prints every write in order, writers first, and sends nothing (a dry run). A Workflow's
-notebook starts with its names cell empty, so run as it is, it stops at the first step that
-needs a name: the how-tos run each Workflow with names filled in.
+The Example database can be read but not written, so on the page `admin/workbench.ipynb` shows
+a table's Hive, its rows, its lineage and its export, and a Scheduled run prints each write's
+Hive, then stops at a SELECT that reads a table such a write would fill.
 
 The Example projects are for reading: the download holds them as this page, not as folders.
 Start a Project of your own with `project.start()`, as step 1 does.
