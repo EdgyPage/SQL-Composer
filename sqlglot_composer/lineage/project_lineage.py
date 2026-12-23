@@ -402,16 +402,18 @@ class TableFiles(NamedTuple):
     root: Path
 
 
-def table_files(root: Path) -> TableFiles:
+def table_files(root: Path, *, works_out_run_values: bool = False) -> TableFiles:
     """Every table file of the Project at `root`, each imported afresh, as the file is on disk
     now, through Project.table, with the Building blocks it imports. A file that doesn't import
-    is in `not_imported`, never raised. A Run value at the top of a file gives a stand-in. What
+    is in `not_imported`, never raised. A Run value at the top of a file gives a stand-in,
+    unless `works_out_run_values`, for a check that compares two days' real values. What
     Python had imported before is put back after, so a notebook's own tables are as they were:
     an edit it hasn't imported yet is read here all the same."""
     project = project_9.Project(root)
     tables: list[tables_9.Table] = []
     not_imported: dict[str, Exception] = {}
-    with project_9.files_read_afresh(), stand_ins():
+    with (project_9.files_read_afresh(),
+          contextlib.nullcontext() if works_out_run_values else stand_ins()):
         for name in project_9.table_names_in(project):
             try:
                 tables.append(project.table(name))

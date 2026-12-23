@@ -555,7 +555,8 @@ def _blocks_of_a_file(root: Path, file: Path) -> tuple[str, ...]:
     blocks: list[str] = []
     to_read = [file]
     while to_read:
-        imported = project_9.modules_imported(to_read.pop().read_text(encoding="utf-8"))
+        # utf-8-sig, as Python itself reads past a byte order mark at a file's start.
+        imported = project_9.modules_imported(to_read.pop().read_text(encoding="utf-8-sig"))
         for block in _blocks_among(root, imported):
             if block not in blocks:
                 blocks.append(block)

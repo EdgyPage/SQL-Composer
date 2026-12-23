@@ -905,7 +905,7 @@ def _check_reads_the_run_day(root: Path, changes: list[TableChange], day: str,
     for run_day in (as_day(day), as_day(day) - datetime.timedelta(days=400)):
         with conditions.as_of(run_day), warnings.catch_warnings():
             warnings.simplefilter("ignore")  # the write itself warns again
-            files = project_lineage.table_files(root)
+            files = project_lineage.table_files(root, works_out_run_values=True)
             tables = {table._name: table for table in files.tables}
             for change in changes:
                 if change.kind != "history" or change.name in same_rows_each_day:
@@ -1176,8 +1176,9 @@ def preview_change(root: Path, column: str, column_type: str | None, first: str,
         _show_readers_outside(root, tables, progress)
         print("Text files are read by position. Removing a column can put values from "
               "existing rows under the wrong headings until you rewrite those rows.")
-        print("For Parquet, check how your warehouse reads the columns. This warning applies "
-              "when it reads by position. Hive never takes a column out of an ORC table.")
+        print("Hive reads Parquet by name unless your warehouse sets "
+              "parquet.column.index.access to true, so this rarely applies to Parquet. The "
+              "Project removes no column from a table stored as ORC.")
     for change in progress.changes:
         if change.name not in tables.tables:
             raise tables.errors[change.name]
