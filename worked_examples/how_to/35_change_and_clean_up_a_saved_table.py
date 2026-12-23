@@ -64,8 +64,8 @@ execute: ALTER TABLE mart_dev.job_notes ADD COLUMNS (
 Sent 1 statement to mart_dev.job_notes through your execute.
 Wrote tables/mart_dev/job_notes.py:
 - add "owned_on": "string" to the columns in tables/mart_dev/job_notes.py
-This notebook's job_notes has this change too. If write() names a renamed column by its old name,
-    change it there yourself.
+This notebook's job_notes has this change too. Edit preview() and write() yourself: give a
+    column you added a value in their SELECT, and a renamed one its new name.
 Lineage state: no change since the last recording.
 Not recorded, its rows from before kept: mart_dev.job_notes: INSERT_OVERWRITE(job_notes): it
     leaves out owned_on.
@@ -135,8 +135,8 @@ execute: ALTER TABLE mart_dev.job_hours CHANGE COLUMN sum_of_hours hours DOUBLE
 Sent 1 statement to mart_dev.job_hours through your execute.
 Wrote tables/mart_dev/job_hours.py:
 - rename the column sum_of_hours to hours in tables/mart_dev/job_hours.py
-This notebook's job_hours has this change too. If write() names a renamed column by its old name,
-    change it there yourself.
+This notebook's job_hours has this change too. Edit preview() and write() yourself: give a
+    column you added a value in their SELECT, and a renamed one its new name.
 Lineage state: 1 column changed (1 added): project.export_lineage_difference() shows them.
 Not recorded, its rows from before kept: mart_dev.job_hours: INSERT_OVERWRITE(job_hours): it
     leaves out hours, and it also selects sum_of_hours.
