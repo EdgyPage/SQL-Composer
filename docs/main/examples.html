@@ -5686,7 +5686,7 @@ Each Decision of ops.team_notes is made.</pre>
 <section class="entry" id="project_9.Project.check">
 <h3><code>project_9.Project.check</code></h3>
 <p class="why">List what needs your attention in this Project and where to find it.</p>
-<p>An unfinished column change comes first, then any <code># UPGRADE</code> comments left in your files. The check skips the copies in <code>admin/removed/</code>. It also lists open Decision lines, a <code>.hql</code> older than its table&#x27;s <code>.py</code>, a prod copy edited by hand since <code>promote()</code> wrote it, a table file that doesn&#x27;t import, with its error, and a pasted Toolbox folder that differs from its download.</p>
+<p>An unfinished column change comes first, then any <code># UPGRADE</code> comments left in your files. The check skips the copies in <code>admin/removed/</code>. It also lists open Decision lines, a <code>.hql</code> older than its table&#x27;s <code>.py</code>, a prod copy edited by hand since <code>promote()</code> wrote it, and a pasted Toolbox folder that differs from its download. It names each table file that doesn&#x27;t import, or whose <code>write()</code> stops with an error before it gives its Hive, and shows the error.</p>
 <pre class="python">project.check()</pre>
 <p class="label">Python stops with an error</p>
 <pre class="output">Nothing to do: 2 tables checked.</pre>
