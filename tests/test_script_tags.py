@@ -46,8 +46,18 @@ def _statement_of(text: str) -> converting.BatchStatement:
     return statement_read
 
 
+def _file_of(converted: converting.ConvertedQuery) -> str:
+    """The converted table's file, as convert writes it, but for its Decision lines, which
+    tests/test_convert.py reads."""
+    return converting.saved_table_logic(converted.logic(), "mart_dev.daily_close_mart",
+                                        "daily_close_mart", converted.write,
+                                        converted.static_partition,
+                                        definition="daily_close_mart = None",
+                                        script_tags=converted.tag_is_quoted)
+
+
 def _logic_of(text: str) -> str:
-    return converting.convert_query(text, COLUMNS.get, "ops").logic()
+    return _file_of(converting.convert_query(text, COLUMNS.get, "ops"))
 
 
 # --- Reading the Hive -----------------------------------------------------------------------
@@ -108,13 +118,11 @@ def test_a_tag_in_a_comment_is_passed_over() -> None:
 def test_a_bare_tags_place_is_script_tag_of_its_tags_entry() -> None:
     logic = _logic_of(TWICE)
     assert logic.count('script_tag(TAGS["PERIOD_END"])') == 2
-    assert 'TAGS = {\n    "PERIOD_END": "<PARM=\\"PERIOD_END\\"/>",  # bare' in logic
 
 
 def test_a_quoted_tags_place_is_its_tags_entry_as_a_string() -> None:
     logic = _logic_of(QUOTED)
     assert 'at_most(r.dt, tag_text(TAGS["run_month_2"]))' in logic
-    assert '    "run_month_2": "<PARM=\\"run_month_2\\"/>",  # inside quotes' in logic
 
 
 def test_a_tag_inside_a_longer_string_is_read_into_it() -> None:
@@ -162,7 +170,7 @@ def test_a_bare_tag_in_an_in_list_binds_its_column_as_a_value_there_would() -> N
     converted = converting.convert_query(
         'SELECT r.job_id FROM ops.job_runs r WHERE r.job_id IN (1, <PARM="Job_2"/>)',
         COLUMNS.get, "ops")
-    logic = converted.logic()
+    logic = _file_of(converted)
     assert ('unchecked_condition("{job_id} IN (1, {parm_job_2})", job_id=r.job_id, '
             'parm_job_2=script_tag(TAGS["Job_2"]))') in logic
     assert converted.tables == ["ops.job_runs"]
@@ -179,8 +187,8 @@ def test_a_bare_tag_among_values_converts_as_a_value_there_would(where: str) -> 
     with_value = converting.convert_query(text.replace('<PARM="Job_2"/>', "7"), COLUMNS.get,
                                           "ops")
     with_tag = converting.convert_query(text, COLUMNS.get, "ops")
-    assert with_tag.logic().replace('script_tag(TAGS["Job_2"])', "7").split("def rows")[1] \
-        == with_value.logic().split("def rows")[1]
+    assert _file_of(with_tag).replace('script_tag(TAGS["Job_2"])', "7").split("def rows")[1] \
+        == _file_of(with_value).split("def rows")[1]
     assert with_tag.tables == with_value.tables
 
 
@@ -208,9 +216,7 @@ IN_PARTITION = ('INSERT OVERWRITE TABLE mart.daily_close PARTITION (dt=<PARM="RU
 def test_a_bare_tag_in_partition_names_the_partition_through_script_tag() -> None:
     converted = converting.convert_query(IN_PARTITION.rstrip(";"), COLUMNS.get, "ops")
     assert converted.tag_is_quoted == {"RUN_DAY": False}
-    logic = converting.saved_table_logic(converted.logic(), "mart_dev.daily_close_mart",
-                                         "daily_close_mart", converted.write,
-                                         converted.static_partition)
+    logic = _file_of(converted)
     assert ('INSERT_OVERWRITE(daily_close_mart, partition={"dt": script_tag(TAGS["RUN_DAY"])})'
             in logic)
     ast.parse(logic)
@@ -227,20 +233,6 @@ def test_a_tag_only_in_partition_is_a_tag_of_its_table(value: str, quoted: bool)
     converted = converting.convert_query(text, COLUMNS.get, "ops")
     assert converted.tag_is_quoted == {"RUN_DAY": quoted}
     assert [finding.line for finding in converted.findings if finding.kind == "tag"] == [1]
-    # Its TAGS line holds the tag itself, which is how a Decision is left open.
-    how = "inside quotes" if quoted else "bare"
-    assert f'''    "RUN_DAY": "<PARM=\\"RUN_DAY\\"/>",  # {how}.''' in converted.logic()
-
-
-def test_the_saved_tables_logic_imports_tags_from_its_table_reference() -> None:
-    converted = converting.convert_query(BARE.rstrip(";"), COLUMNS.get, "ops")
-    logic = converting.saved_table_logic(converted.logic(), "mart_dev.daily_close_mart",
-                                         "daily_close_mart", converted.write,
-                                         converted.static_partition)
-    assert "TAGS = {" not in logic
-    assert ("from references.mart_dev__daily_close_mart import daily_close_mart, TAGS"
-            in logic)
-    assert 'at_most(r.dt, script_tag(TAGS["PERIOD_END"]))' in logic
 
 
 # --- Hive written back ---------------------------------------------------------------------

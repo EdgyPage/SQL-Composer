@@ -21,11 +21,11 @@ from types import ModuleType
 
 import pandas as pd
 import pytest
-import test_convert_9 as hive_conversion
+import test_convert as hive_conversion
 from conftest import example_rows, project_on_the_path
 
 from formula_workbook_examples import EXAMPLES_FOLDER
-from sqlglot_composer import onboarding, project_9
+from sqlglot_composer import Project, onboarding
 from workflow_warehouse import Warehouse
 
 project = hive_conversion.project
@@ -334,7 +334,7 @@ def check_rows(warehouse: Warehouse, table: str, expected: pd.DataFrame) -> None
 def create_and_write(root: Path, warehouse: Warehouse, name: str) -> None:
     """Create and write one table, in a session of its own."""
     with project_on_the_path(root, OF_THE_PROJECT):
-        table = project_9.Project(root).table(name)
+        table = Project(root).table(name)
         table.create(warehouse.execute)
         table.write(warehouse.execute)
 
@@ -342,7 +342,7 @@ def create_and_write(root: Path, warehouse: Warehouse, name: str) -> None:
 def compare_table(root: Path, warehouse: Warehouse, name: str) -> str:
     """Compare a table with its original, and give the report written."""
     with project_on_the_path(root, OF_THE_PROJECT):
-        onboarding.compare(project_9.Project(root).table(f"mart_dev.{name}"),
+        onboarding.compare(Project(root).table(f"mart_dev.{name}"),
                            query=warehouse.query)
     return (root / f"tables/mart_dev/{name}.compare.md").read_text(encoding="utf-8")
 
@@ -357,7 +357,7 @@ def write_compare_and_promote(root: Path, warehouse: Warehouse,
         assert "Passed:" in report and "Failed" not in report, report
     for name, expected in rows.items():
         with project_on_the_path(root, OF_THE_PROJECT):
-            project_9.Project(root).table(f"mart_dev.{name}").promote()
+            Project(root).table(f"mart_dev.{name}").promote()
         create_and_write(root, warehouse, f"mart_prod.{name}")
         check_rows(warehouse, f"mart_prod.{name}", expected())
 
@@ -457,7 +457,7 @@ WHERE r.dt = <PARM="RUN_DAY"/> GROUP BY o.team;
 
     assert "Failed" in report and "RUN_DAY" in report
     with project_on_the_path(project, OF_THE_PROJECT):
-        project_9.Project(project).table("mart_dev.team_runs_mart").promote()
+        Project(project).table("mart_dev.team_runs_mart").promote()
     create_and_write(project, warehouse, "mart_prod.team_runs_mart")
     check_rows(warehouse, "mart_prod.team_runs_mart",
                counted(with_teams(runs(dt="2026-09-24")), ["team"], "runs"))
@@ -469,7 +469,7 @@ def test_a_hivevar_only_the_owners_program_sets_stops_the_write_and_the_compare(
 WHERE r.dt = '2026-09-24' AND r.status <> '${hivevar:skip}';
 """, {}))
     with project_on_the_path(project, OF_THE_PROJECT):
-        table = project_9.Project(project).table("mart_dev.report")
+        table = Project(project).table("mart_dev.report")
         table.create(warehouse.execute)
 
         with pytest.raises(ValueError, match=r"Nothing sets \$\{hivevar:skip\}"):
@@ -561,7 +561,7 @@ def test_a_state_based_script_keeps_each_jobs_newest_row_written_once_or_twice(
     convert(project, warehouse, original)
     dev = "mart_dev.owner_history_rep"
     with project_on_the_path(project, OF_THE_PROJECT):
-        project_9.Project(project).table(dev).create(warehouse.execute)
+        Project(project).table(dev).create(warehouse.execute)
     # The user copies the rows the original held before its run, as 9 has no Seed.
     warehouse.tables[dev].rows = list(HELD)
 

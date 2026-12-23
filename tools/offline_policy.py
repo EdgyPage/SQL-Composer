@@ -260,7 +260,7 @@ ALLOWED: tuple[Allowed, ...] = (
             "(the user's OK, 2026-10-21), and for convert, on the logic it has just written "
             "(moved from load, the user's OK, 2026-10-31; moved from project.py, the user's "
             "OK, 2026-12-23)"),
-    Allowed("sqlglot_composer/project_9.py", "Project.table", "dynamic code",
+    Allowed("sqlglot_composer/project.py", "Project.table", "dynamic code",
             "importlib.import_module",
             "imports a Project's own table file, tables/<database>/<table>.py, by the table's "
             "name, as `from tables.<database>.<table> import <table>` would (the user's OK, "
@@ -339,11 +339,6 @@ ALLOWED: tuple[Allowed, ...] = (
     Allowed("tests/test_lineage.py",
             "test_several_statements_are_named_by_their_variables_in_the_order_passed",
             "dynamic code", "exec", "runs the test's own line of code as typed at a prompt"),
-    # Reviewed with the user, 2026-10-31 (Toolbox 8.1's ticket 01).
-    Allowed("tests/journeys/test_workflow_journeys.py", "Journey.run_to", "dynamic code",
-            "exec",
-            "runs a Project's own Workflow notebook's code cells, as Jupyter runs them, in a "
-            "test's temp Project"),
     # Reviewed with the user, 2026-11-01 (Toolbox 8.2's ticket 02).
     Allowed("tools/notebook_runner.py", "run_cell", "dynamic code", "exec",
             "runs a notebook's own code cells, as Jupyter's Run All runs them, for the "

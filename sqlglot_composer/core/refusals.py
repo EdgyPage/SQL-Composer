@@ -42,7 +42,7 @@ import pandas as pd
 # import self-check needs it before this file can be trusted.
 from .. import _FOLDER
 from .. import _four_part_message as four_part_message
-from .shared import counted, in_words, possessive, singular_or_plural, with_article
+from .shared import in_words, possessive, with_article
 
 
 class GuardRefused(Exception):
@@ -536,7 +536,7 @@ def warning_whole_table_read(call: str, table: str) -> None:
 
 def text_version_said(column: str, kind: str) -> str:
     """What is said of a Version column of text (Toolbox 8.11, ticket 03), by the warning a
-    write() gives and by write_decisions' report: Hive orders text letter by letter."""
+    write() gives: Hive orders text letter by letter."""
     return (f"{column} is a {kind}, so the highest version is the last in alphabetical order, "
             "not the biggest number: '10' comes before '9'.")
 
@@ -633,6 +633,20 @@ def warn_upgrade_needed(have: str, toolbox: str, fix: str) -> None:
     warn_at_callers_line(message, UserWarning)
 
 
+def warn_newer_toolbox_needed(have: str, toolbox: str, fix: str) -> None:
+    """Warn, as the Toolbox is imported in a Project a newer Toolbox last wrote, that the
+    Project needs that one, `fix` saying how to get it."""
+    message = "sqlglot_composer on import:" + four_part_message(
+        what=f"The Project was last written by Toolbox {have}, newer than this Toolbox, "
+        f"{toolbox}.",
+        why="An older Toolbox may not read files a newer one wrote, or may write them the old "
+        "way. The import worked: this only warns.",
+        fix=fix,
+        opt_out="none - it shows at each import until the newer Toolbox is copied in.",
+    )
+    warn_at_callers_line(message, UserWarning)
+
+
 def warn_at_callers_line(message: str, category: type[Warning]) -> None:
     """Show a Warning at the first line outside the Toolbox, every time it happens.
 
@@ -716,82 +730,6 @@ def refuse(what: str, why: str, fix: str, *, error: type[Exception] = TypeError,
     if given is not None:
         refuse_what_another_folder_made(given, call)
     raise error(four_part_message(what=what, why=why, fix=fix, opt_out=opt_out))
-
-
-# --- Convert stops before it overwrites (Toolbox 8.12, ticket 01) -----------------------------
-
-# Why a file convert would write is a conflict, each with what its OVERWRITE line's comment
-# says of it: whose it is, then what "overwrite" does with it.
-CHANGED_SINCE = "changed"
-AS_IT_WROTE = "as_written"
-NOT_THE_BATCHS = "not_the_batchs"
-FINISHED_FOLDER = "finished"
-_WHOSE = {
-    CHANGED_SINCE: 'changed since this batch wrote it: "overwrite" replaces it, and moves '
-    "yours to admin/removed/",
-    AS_IT_WROTE: "as this batch last wrote it, and the scripts now give it other contents: "
-    '"overwrite" replaces it, and moves the old one to admin/removed/',
-    NOT_THE_BATCHS: "not written by this batch, so another batch's or yours: \"overwrite\" "
-    "replaces it, and moves the old one to admin/removed/",
-    FINISHED_FOLDER: 'the finished batch of this name: "overwrite" moves its whole folder to '
-    "admin/removed/",
-}
-
-
-class ConvertStopped(FileExistsError):
-    """Convert stopped before writing over a file no answer of `overwrite=` names: its
-    four-part message, then the OVERWRITE = {...} to paste; and each such file, relative to the
-    Project, with why it is one, for the record check() reads."""
-
-    def __init__(self, message: str, conflicts: dict[str, str]) -> None:
-        super().__init__(f"{message}\n\n{overwrite_block(conflicts)}")
-        self.conflicts = conflicts
-
-
-def overwrite_block(conflicts: dict[str, str]) -> str:
-    """The OVERWRITE = {...} to paste into the convert notebook's names cell: a line a file,
-    each "overwrite", with a comment saying whose it is, that it is replaced, and where the
-    old one goes."""
-    lines = [f'    "{path}": "overwrite",  # {_WHOSE[why]}' for path, why in conflicts.items()]
-    return "\n".join(["OVERWRITE = {", *lines, "}"])
-
-
-def refuse_overwrite_true(call: str) -> NoReturn:
-    """Refuse convert's overwrite=True, which 8.12 kept for one version as
-    {"all_files": "overwrite"} and 8.13 takes away (map Q7), its fix the OVERWRITE = {...} to
-    paste."""
-    refuse(what=f"{call} was given overwrite=True, which convert no longer takes.",
-           why='You answer each file convert would write over, "overwrite" or "keep", by its '
-           'path in the Project, so overwrite= is a dict; its key "all_files" answers every '
-           "file no path names.",
-           fix='Paste OVERWRITE = {"all_files": "overwrite"} into the convert notebook\'s '
-           "names cell to write over every file. In your own code, give "
-           'overwrite={"all_files": "overwrite"} instead.',
-           error=TypeError)
-
-
-def stop_before_overwriting(call: str, conflicts: dict[str, str]) -> NoReturn:
-    """Stop a convert that would write over files that hold something else, naming every one
-    of them across the batch at once, ending with the OVERWRITE = {...} to paste: it wrote
-    nothing. The user: "stop immediately on any overwrite to allow the user to make a
-    decision"."""
-    count = len(conflicts)
-    hold = singular_or_plural(count, "holds", "hold")
-    raise ConvertStopped(four_part_message(
-        what=f"{call} would write over {counted(count, 'file')} that {hold} something else, "
-        "so it wrote nothing.",
-        why='It never writes over a file without your answer. "overwrite" replaces the file, '
-        'and moves the old one to admin/removed/ first. "keep" leaves the file as it is, and '
-        "writes nothing in its place. Every such file of the batch's scripts is listed here at "
-        "once, so you answer them together. Only the batch's own batch.md and scripts/, still "
-        "as it last wrote them, are moved to admin/removed/ and written again without asking.",
-        fix="Paste the OVERWRITE below over OVERWRITE = {} in the convert notebook's names "
-        'cell. Change "overwrite" to "keep" for each file you want left as it is. Save the '
-        'notebook, then run "Run up to your Decisions" again, which runs step 1 with it: '
-        'project.convert(..., overwrite=OVERWRITE). A line "all_files": "overwrite", or '
-        '"keep", answers every file no other line names.',
-        opt_out=None,
-    ), conflicts)
 
 
 def arguments_of(function: Callable[..., object]) -> str:

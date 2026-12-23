@@ -14,7 +14,7 @@ from .core.shared import escaped_literal, in_words, python_literal, split_table_
 from .core.tables import FILE_FORMATS
 from .decision_types import PLACEHOLDER_WORD
 from .project_files import file_text, found_or_refused, working_folder
-from .project_log import project_on_either_layout
+from .project_log import KNOWN_BY, project_on_either_layout
 
 # The file naming the user's two Databases.
 DATABASES = Path("admin") / "databases.py"
@@ -155,11 +155,8 @@ PROD = {"database": "<PROD_DATABASE>", "location_root": "<PROD_LOCATION_ROOT>"}
 def database_settings(name: str) -> dict[str, str]:
     """The Database settings of your Dev or Prod Database, by its name or a table's.
 
-    >>> from sqlglot_composer import project
-    >>> project.start()
-    Started a Project in the folder you're working in: admin/, references/, building_blocks/,
-    tables/, scheduled_runs/ and warehouse.py.
-    Next: at the top of each notebook, fill in connect(...) with your connection.
+    >>> from sqlglot_composer import Project
+    >>> _ = Project.start()
     >>> from pathlib import Path
     >>> _ = Path("admin/databases.py").write_text(  # only to stand in for filling it in
     ...     'DEV = {"database": "mart_dev", "location_root": "/data/team/dev", '
@@ -185,12 +182,10 @@ def database_settings(name: str) -> dict[str, str]:
     """
     call = f"database_settings({python_literal(name)})"
     root = found_or_refused(
-        project_on_either_layout(working_folder()), call,
-        "admin/log.csv, the file a Project is known by (before Toolbox 9, "
-        "admin/registry.csv)",
+        project_on_either_layout(working_folder()), call, KNOWN_BY,
         why="It reads the settings in the Project's admin/databases.py.",
         fix="Run it from a notebook or script in your Project, such as admin/workbench.ipynb. "
-        "If you have no Project yet, make one with project_9.start().")
+        "If you have no Project yet, make one with Project.start().")
     database = split_table_name(name)[0] if "." in name else name
     settings = read_database_settings(root)
     for each in settings.values():

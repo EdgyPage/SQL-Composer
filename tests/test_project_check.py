@@ -1,0 +1,593 @@
+"""project.check() in 9 (toolbox-9-build ticket 07, B13 and B14; spec story 13).
+
+`Project(root).check()` names what waits on the user, a line for each, naming its file: a
+Decision line still open, a `.hql` older than its table's `.py`, a table file that doesn't
+import, with its error, and a stale pasted Toolbox folder. Given the user's query,
+`check(query)` also compares each source table's columns with the warehouse, as
+check_references does today. It changes nothing. The tests write a Project on disk, as a
+user's is, and read back the report the user sees.
+"""
+
+from __future__ import annotations
+
+import importlib
+import os
+import sys
+from collections.abc import Iterator
+from pathlib import Path
+
+import pytest
+from conftest import project_on_the_path
+
+from sqlglot_composer import Table as TableReference
+from sqlglot_composer.checks import git_hash
+from sqlglot_composer.core.describe import StandIn
+from sqlglot_composer.project import Project
+
+JOB_EVENTS_FILE = '''"""ops.job_events - one row per event of a run."""
+from sqlglot_composer.saved_tables import Table
+
+job_events = Table(
+    "ops.job_events",
+    columns={"event_id": "bigint", "job_id": "bigint", "minutes": "int", "dt": "string"},
+    partitioned_by=["dt"],
+    key=["event_id"],
+)
+'''
+
+TEAM_DAYS_FILE = '''"""mart_dev.team_days - one row per job and day."""
+from sqlglot_composer import FROM, INSERT_OVERWRITE, SELECT, Statement, create_table, statement
+from sqlglot_composer.saved_tables import SavedTable
+from tables.ops.job_events import job_events
+
+team_days = SavedTable(
+    "mart_dev.team_days",
+    columns={"job_id": "bigint", "dt": "string"},
+    partitioned_by=["dt"], location="/data/your_team/dev/team_days",
+)
+
+{decisions}
+
+
+def create() -> Statement:
+    # TODO: my own note, no Decision line
+    return create_table(team_days, may_exist=True)
+
+
+def preview() -> Statement:
+    return statement(SELECT(job_events.job_id, job_events.dt), FROM(job_events))
+
+
+def write() -> Statement:
+    return statement(INSERT_OVERWRITE(team_days), SELECT(job_events.job_id, job_events.dt),
+                     FROM(job_events, reads_all_partitions=True))
+'''
+
+ANSWERED = ('KIND = "rebuilt"  # answered, accepting the proposed rebuilt: its INSERT '
+            "OVERWRITE replaces the whole table\nWRITE = None")
+KIND_OPEN = ("KIND = None  # TODO: nothing proposed: its INSERT OVERWRITE fills Partitions "
+             "from its rows' own dt\nWRITE = None")
+KIND_PLACEHOLDER = 'KIND = "<rebuilt or history>"\nWRITE = None'
+
+BROKEN_FILE = '''"""mart_dev.broken_days - reads a table the Project doesn't have."""
+from sqlglot_composer.saved_tables import SavedTable
+from tables.ops.no_such_table import no_such_table
+
+broken_days = SavedTable("mart_dev.broken_days", columns={"job_id": "bigint"})
+'''
+
+TEAM_DAYS = "tables/mart_dev/team_days.py"
+
+BLOCK = "building_blocks/minutes_per_job.py"
+# Its docstring keeps the Template's own words, and "<BR>" is the user's text: neither is a
+# blank.
+FILLED_BLOCK = '''"""minutes_per_job - one row per job: its minutes.
+
+    <NUMBER_COLUMN> names the column to add up, such as duration_mins.
+"""
+from sqlglot_composer import (
+    AS, FROM, GROUP_BY, SELECT, WHERE, Condition, Table, derived, statement, sum_of,
+)
+from tables.ops.job_events import job_events
+
+LINE_BREAK = "<BR>"
+
+
+def minutes_per_job(reads: Condition) -> Table:
+    return derived(
+        "minutes_per_job",
+        statement(
+            SELECT(job_events.job_id, AS(sum_of(job_events.minutes), "minutes")),
+            FROM(job_events),
+            WHERE(reads),
+            GROUP_BY(job_events.job_id),
+        ),
+    )
+'''
+
+
+@pytest.fixture
+def root(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Iterator[Path]:
+    """A Project folder, worked in and on Python's path, as a notebook in it has it; its
+    `tables` and `building_blocks` packages forgotten afterwards, so each test imports its
+    own."""
+    monkeypatch.chdir(tmp_path)
+    with project_on_the_path(tmp_path, ("tables", "building_blocks")):
+        yield tmp_path
+
+
+def _write(root: Path, relative: str, text: str) -> Path:
+    path = root / relative
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(text, encoding="utf-8")
+    importlib.invalidate_caches()
+    return path
+
+
+def _project(root: Path, decisions: str = ANSWERED) -> Project:
+    """A Project with a source, ops.job_events, and a Saved table, mart_dev.team_days, whose
+    Decision lines are `decisions`."""
+    _write(root, "tables/ops/job_events.py", JOB_EVENTS_FILE)
+    _write(root, TEAM_DAYS, TEAM_DAYS_FILE.replace("{decisions}", decisions))
+    return Project(root)
+
+
+def _project_with_a_block(root: Path, block: str) -> Project:
+    """The Project of `_project`, its Saved table importing the Building block `block`."""
+    project = _project(root)
+    text = (root / TEAM_DAYS).read_text(encoding="utf-8")
+    first_import = "from tables.ops.job_events import job_events\n"
+    _write(root, TEAM_DAYS, text.replace(
+        first_import,
+        f"from building_blocks.minutes_per_job import minutes_per_job\n{first_import}"))
+    _write(root, BLOCK, block)
+    return project
+
+
+def _lines(report: object) -> list[str]:
+    return str(report).splitlines()
+
+
+def _lines_naming(report: object, *words: str) -> list[str]:
+    return [line for line in _lines(report) if all(word in line for word in words)]
+
+
+def _snapshot(root: Path) -> dict[str, bytes]:
+    return {path.relative_to(root).as_posix(): path.read_bytes()
+            for path in sorted(root.rglob("*"))
+            if path.is_file() and "__pycache__" not in path.parts}
+
+
+# Decision lines waiting on the user
+
+
+def test_an_open_decision_line_is_named_with_its_file(root: Path) -> None:
+    project = _project(root, KIND_OPEN)
+    assert _lines_naming(project.check(), "KIND", TEAM_DAYS, "waits on you")
+
+
+def test_a_decision_line_holding_a_placeholder_is_named_with_its_file(root: Path) -> None:
+    project = _project(root, KIND_PLACEHOLDER)
+    assert _lines_naming(project.check(), "KIND", TEAM_DAYS, "waits on you")
+
+
+def test_a_decision_line_whose_text_holds_angle_brackets_is_not_named(root: Path) -> None:
+    project = _project(root, ANSWERED + '\nNOTE = "keep each <b> tag"')
+    assert not _lines_naming(project.check(), "NOTE")
+
+
+def test_an_answered_decision_line_and_a_todo_of_your_own_are_not_named(root: Path) -> None:
+    project = _project(root, ANSWERED)
+    report = project.check()
+    assert not _lines_naming(report, "KIND")
+    assert not _lines_naming(report, "waits on you")
+
+
+# A .hql older than its .py
+
+
+def test_a_hql_older_than_its_py_is_named_with_the_call_that_writes_it_again(
+        root: Path) -> None:
+    project = _project(root)
+    hql = _write(root, "tables/mart_dev/team_days.hql", "-- exported earlier\n")
+    py_time = (root / TEAM_DAYS).stat().st_mtime
+    os.utime(hql, (py_time - 3600, py_time - 3600))
+    found = _lines_naming(project.check(), "tables/mart_dev/team_days.hql")
+    assert found
+    assert any("export()" in line for line in found)
+
+
+@pytest.mark.parametrize(("older_by", "named"), [(50, False), (70, True)])
+def test_a_hql_is_named_only_when_its_py_is_over_a_minute_newer(
+        root: Path, older_by: int, named: bool) -> None:
+    # Git keeps no file's time: a clone writes the two files moments apart, in any order.
+    project = _project(root)
+    hql = _write(root, "tables/mart_dev/team_days.hql", "-- exported\n")
+    py_time = (root / TEAM_DAYS).stat().st_mtime
+    os.utime(hql, (py_time - older_by, py_time - older_by))
+    assert bool(_lines_naming(project.check(), "team_days.hql")) is named
+
+
+def test_a_hql_newer_than_its_py_is_not_named(root: Path) -> None:
+    project = _project(root)
+    hql = _write(root, "tables/mart_dev/team_days.hql", "-- exported since\n")
+    py_time = (root / TEAM_DAYS).stat().st_mtime
+    os.utime(hql, (py_time + 3600, py_time + 3600))
+    assert not _lines_naming(project.check(), "team_days.hql")
+
+
+# A table file that doesn't import
+
+
+def test_a_table_file_that_does_not_import_is_named_with_its_error(root: Path) -> None:
+    project = _project(root)
+    _write(root, "tables/mart_dev/broken_days.py", BROKEN_FILE)
+    report = project.check()
+    assert _lines_naming(report, "tables/mart_dev/broken_days.py")
+    assert "tables.ops.no_such_table" in str(report)
+
+
+def test_a_file_that_does_not_import_leaves_the_other_tables_checked(root: Path) -> None:
+    project = _project(root, KIND_OPEN)
+    _write(root, "tables/mart_dev/broken_days.py", BROKEN_FILE)
+    assert _lines_naming(project.check(), "KIND", TEAM_DAYS, "waits on you")
+
+
+# A table whose write doesn't build
+
+
+def test_a_table_whose_write_does_not_build_is_named_with_its_error(root: Path) -> None:
+    project = _project(root)
+    before, write = TEAM_DAYS_FILE.replace("{decisions}", ANSWERED).split("def write()")
+    write = write.replace("job_events.job_id", "job_events.gone")
+    _write(root, TEAM_DAYS, before + "def write()" + write)
+    report = project.check()
+    assert not report.ok
+    assert _lines_naming(report, TEAM_DAYS, "write()", "gone")
+
+
+# A stale pasted Toolbox folder
+
+
+def _paste_toolbox(root: Path, *, extra: str | None = None, edited: bool = False) -> None:
+    """A Toolbox folder pasted into the Project, as an export's: its version.txt lists each
+    file with its hash. `extra` is a file left over from an older paste, not listed; `edited`
+    changes a listed file after its hash was taken."""
+    folder = root / "sqlglot_composer"
+    files = {"__init__.py": '"""The Toolbox."""\n', "core/__init__.py": "",
+             "core/engine.py": "ENGINE = 1\n"}
+    for name, text in files.items():
+        _write(folder, name, text)
+    listed = [f"{git_hash(text.encode('utf-8'))}  {name}"
+              for name, text in sorted(files.items())]
+    _write(folder, "version.txt", "sqlglot Composer 9.0\n"
+           "exported 2026-12-20 10:00 from dev commit 0123456\n" + "\n".join(listed) + "\n")
+    if extra:
+        _write(folder, extra, "OLD = True\n")
+    if edited:
+        _write(folder, "core/engine.py", "ENGINE = 2\n")
+
+
+def test_a_file_left_in_the_pasted_toolbox_folder_is_named(root: Path) -> None:
+    project = _project(root)
+    _paste_toolbox(root, extra="core/old_engine.py")
+    assert _lines_naming(project.check(), "core/old_engine.py")
+
+
+def test_a_file_of_the_pasted_toolbox_folder_that_differs_is_named(root: Path) -> None:
+    project = _project(root)
+    _paste_toolbox(root, edited=True)
+    assert _lines_naming(project.check(), "core/engine.py")
+
+
+def test_a_pasted_toolbox_folder_as_its_download_has_it_is_not_named(root: Path) -> None:
+    project = _project(root)
+    _paste_toolbox(root)
+    assert not _lines_naming(project.check(), "sqlglot_composer")
+
+
+# Nothing waiting, and nothing changed
+
+
+def test_a_project_with_nothing_waiting_names_no_file(root: Path) -> None:
+    project = _project(root)
+    report = project.check()
+    assert _lines(report)
+    assert not _lines_naming(report, "tables/")
+
+
+def test_check_changes_no_file(root: Path) -> None:
+    project = _project(root, KIND_OPEN)
+    hql = _write(root, "tables/mart_dev/team_days.hql", "-- exported earlier\n")
+    py_time = (root / TEAM_DAYS).stat().st_mtime
+    os.utime(hql, (py_time - 3600, py_time - 3600))
+    _write(root, "tables/mart_dev/broken_days.py", BROKEN_FILE)
+    before = _snapshot(root)
+    project.check()
+    assert _snapshot(root) == before
+
+
+# check(query): each source table's columns compared with the warehouse
+
+
+def _warehouse(minutes_type: str = "int") -> StandIn:
+    """A warehouse holding ops.job_events, its minutes column of type `minutes_type`."""
+    return StandIn(TableReference(
+        "ops.job_events",
+        columns={"event_id": "bigint", "job_id": "bigint", "minutes": minutes_type,
+                 "dt": "string"},
+        partitioned_by=["dt"]))
+
+
+def test_a_source_table_that_differs_from_the_warehouse_is_named_with_the_line_to_change(
+        root: Path) -> None:
+    project = _project(root)
+    report = project.check(_warehouse("bigint"))
+    assert "ops.job_events" in str(report)
+    assert "minutes is bigint in the table" in str(report)
+
+
+def test_a_clean_project_whose_source_differs_from_the_warehouse_is_not_all_clear(
+        root: Path) -> None:
+    project = _project(root)
+    report = project.check(_warehouse("bigint"))
+    assert not report.ok
+    assert "Nothing to do" not in str(report)
+
+
+def test_a_source_table_that_matches_the_warehouse_reports_no_difference(root: Path) -> None:
+    project = _project(root)
+    report = project.check(_warehouse())
+    assert "differs" not in str(report)
+    assert "is bigint in the table" not in str(report)
+
+
+def test_check_with_query_reads_the_sources_columns_and_only_the_saved_tables_formats(
+        root: Path) -> None:
+    project = _project(root)
+    warehouse = _warehouse()
+    project.check(warehouse)
+    assert warehouse.sent == ["DESCRIBE ops.job_events",
+                              "DESCRIBE FORMATTED mart_dev.team_days"]
+
+
+def test_check_without_query_compares_no_columns(root: Path) -> None:
+    project = _project(root)
+    _write(root, "tables/ops/job_events.py",
+           JOB_EVENTS_FILE.replace('"minutes": "int"', '"minutes": "bigint"'))
+    report = project.check()
+    assert "is bigint in the table" not in str(report)
+
+
+# What 8.x's check() named and 9's missed (ticket 43)
+
+
+@pytest.mark.parametrize("blank", ["<LOCATION>", "<PROD_LOCATION_ROOT>/mart_dev.db/team_days"])
+def test_a_blank_left_in_quotes_is_named_with_its_file(root: Path, blank: str) -> None:
+    project = _project(root)
+    text = (root / TEAM_DAYS).read_text(encoding="utf-8")
+    _write(root, TEAM_DAYS, text.replace("/data/your_team/dev/team_days", blank))
+    report = project.check()
+    assert not report.ok
+    assert _lines_naming(report, TEAM_DAYS, blank.split("/")[0])
+
+
+def _write_saved_table(root: Path, name: str, reads: str) -> None:
+    """A Saved table in mart_dev whose write() reads the Saved table `reads` of mart_dev,
+    imported inside write(), so each file imports even when the two read each other."""
+    imported = "" if reads == name else f"    from tables.mart_dev.{reads} import {reads}\n"
+    _write(root, f"tables/mart_dev/{name}.py", f'''"""mart_dev.{name}."""
+from sqlglot_composer import FROM, INSERT_OVERWRITE, SELECT, Statement, statement
+from sqlglot_composer.saved_tables import SavedTable
+
+{name} = SavedTable("mart_dev.{name}", columns={{"job_id": "bigint"}},
+                    location="/data/your_team/dev/{name}")
+
+KIND = "rebuilt"
+WRITE = None
+
+
+def write() -> Statement:
+{imported}    return statement(INSERT_OVERWRITE({name}), SELECT({reads}.job_id), FROM({reads}))
+''')
+
+
+def test_a_loop_of_two_tables_is_named_with_both_their_files(root: Path) -> None:
+    _write_saved_table(root, "ping", reads="pong")
+    _write_saved_table(root, "pong", reads="ping")
+    report = Project(root).check()
+    assert not report.ok
+    assert _lines_naming(report, "loop", "mart_dev.ping", "mart_dev.pong")
+    assert _lines_naming(report, "tables/mart_dev/ping.py")
+    assert _lines_naming(report, "tables/mart_dev/pong.py")
+
+
+def _import_at_the_top(root: Path, name: str, reads: str) -> None:
+    """Move a Saved table's import of the table it reads to the top of its file."""
+    path = root / f"tables/mart_dev/{name}.py"
+    imported = f"from tables.mart_dev.{reads} import {reads}\n"
+    text = path.read_text(encoding="utf-8").replace(f"    {imported}", "")
+    path.write_text(text.replace("\n\n", f"\n{imported}\n", 1), encoding="utf-8")
+
+
+def test_a_loop_of_two_tables_that_import_each_other_at_the_top_is_named(root: Path) -> None:
+    _write_saved_table(root, "ping", reads="pong")
+    _write_saved_table(root, "pong", reads="ping")
+    _write_saved_table(root, "scores", reads="ping")
+    for name, reads in {"ping": "pong", "pong": "ping", "scores": "ping"}.items():
+        _import_at_the_top(root, name, reads)
+    report = Project(root).check()
+    assert not report.ok
+    loop = _lines_naming(report, "loop", "mart_dev.ping reads mart_dev.pong",
+                         "mart_dev.pong reads mart_dev.ping")
+    assert loop
+    assert "mart_dev.scores" not in str(loop)
+    files = [line.strip() for line in report.lines]
+    assert "tables/mart_dev/ping.py" in files
+    assert "tables/mart_dev/pong.py" in files
+    assert "tables/mart_dev/scores.py" not in files
+
+
+def test_a_table_that_reads_itself_is_not_named_beside_a_loop(root: Path) -> None:
+    _write_saved_table(root, "ping", reads="pong")
+    _write_saved_table(root, "pong", reads="ping")
+    _write_saved_table(root, "balances", reads="balances")
+    report = Project(root).check()
+    assert _lines_naming(report, "loop")
+    assert not _lines_naming(report, "balances")
+
+
+@pytest.mark.parametrize(("line", "values"), [
+    ('KIND = "daily"', ["rebuilt", "history"]),
+    ('WRITE = "sometimes"', ["append", "replace_partition", "new_rows", "newest_version"]),
+])
+def test_a_kind_or_write_that_isnt_one_of_its_values_is_named_with_those_it_takes(
+        root: Path, line: str, values: list[str]) -> None:
+    decisions = {"KIND": 'KIND = "history"', "WRITE": 'WRITE = "append"'}
+    name, bad_value = line.split(" = ")
+    project = _project(root, "\n".join({**decisions, name: line}.values()))
+    report = project.check()
+    assert not report.ok
+    assert _lines_naming(report, TEAM_DAYS, name, bad_value.strip('"'), *values)
+
+
+def test_check_of_a_folder_that_is_no_project_does_not_say_nothing_to_do(root: Path) -> None:
+    _project(root)
+    (root / "admin").mkdir()
+    report = Project("admin").check()
+    assert not report.ok
+    assert "Nothing to do" not in str(report)
+    assert "tables/" in str(report)
+
+
+@pytest.mark.parametrize(("write", "said"), [
+    ("", "write"), ("def write(day: str) -> Statement:", "'day'")],
+    ids=["no write()", "a write() needing a value"])
+def test_a_table_whose_write_cannot_be_called_is_named_with_why(
+        root: Path, write: str, said: str) -> None:
+    project = _project(root)
+    before, body = TEAM_DAYS_FILE.replace("{decisions}", ANSWERED).split(
+        "def write() -> Statement:")
+    _write(root, TEAM_DAYS, before + (write + body if write else ""))
+
+    report = project.check()
+
+    assert not report.ok
+    assert _lines_naming(report, TEAM_DAYS, said)
+
+
+# Each file as it is on disk now, in the session that imported it (ticket 52)
+
+
+def test_an_error_saved_after_the_import_is_named_until_it_is_mended(root: Path) -> None:
+    project = _project(root)
+    project.table("mart_dev.team_days")
+    as_it_was = (root / TEAM_DAYS).read_text(encoding="utf-8")
+    _write(root, TEAM_DAYS, as_it_was + "\nfrom tables.ops.gone import gone\n")
+
+    broken = project.check()
+
+    assert not broken.ok
+    assert _lines_naming(broken, TEAM_DAYS, "doesn't import", "tables.ops.gone")
+    _write(root, TEAM_DAYS, as_it_was)
+    assert project.check().ok
+
+
+def test_an_error_saved_in_a_building_block_after_the_import_is_named_until_it_is_mended(
+        root: Path) -> None:
+    project = _project_with_a_block(root, FILLED_BLOCK)
+    project.table("mart_dev.team_days")
+    _write(root, BLOCK, FILLED_BLOCK + "\nfrom tables.ops.gone import gone\n")
+
+    broken = project.check()
+
+    assert not broken.ok
+    assert _lines_naming(broken, "tables.ops.gone")
+    _write(root, BLOCK, FILLED_BLOCK)
+    assert project.check().ok
+
+
+def test_a_source_column_mended_after_the_import_is_compared_as_saved(root: Path) -> None:
+    project = _project(root)
+    warehouse = _warehouse("bigint")
+    assert "minutes is bigint in the table" in str(project.check(warehouse))
+    _write(root, "tables/ops/job_events.py",
+           JOB_EVENTS_FILE.replace('"minutes": "int"', '"minutes": "bigint"'))
+
+    assert "minutes is bigint in the table" not in str(project.check(warehouse))
+
+
+def test_a_source_column_made_wrong_after_the_import_is_named(root: Path) -> None:
+    project = _project(root)
+    warehouse = _warehouse()
+    assert "ops.job_events matches" in str(project.check(warehouse))
+    _write(root, "tables/ops/job_events.py",
+           JOB_EVENTS_FILE.replace('"minutes": "int"', '"minutes": "bigint"'))
+
+    report = project.check(warehouse)
+
+    assert not report.ok
+    assert "minutes is int in the table" in str(report)
+
+
+# A blank left in a Building block a table imports (ticket 52)
+
+
+@pytest.mark.parametrize(("filled", "left", "blank"), [
+    ('"minutes")', "<TOTAL_NAME>)", "<TOTAL_NAME>"),
+    ('"minutes")', '"<TOTAL_NAME>")', "<TOTAL_NAME>"),
+    ("sum_of(job_events.minutes)", "sum_of(job_events.<NUMBER_COLUMN>)", "<NUMBER_COLUMN>"),
+    ("sum_of(job_events.minutes)", "sum_of(<the minutes>)", "<the minutes>"),
+], ids=["bare", "in quotes", "a column", "in small letters"])
+def test_a_blank_left_in_a_building_block_a_table_imports_is_named_until_it_is_filled_in(
+        root: Path, filled: str, left: str, blank: str) -> None:
+    assert FILLED_BLOCK.count(filled) == 1
+    unfinished = FILLED_BLOCK.replace(filled, left)
+    line = 1 + unfinished[:unfinished.index(left)].count("\n")
+    project = _project_with_a_block(root, unfinished)
+
+    report = project.check()
+
+    assert not report.ok
+    assert _lines_naming(report, BLOCK, blank, f"line {line} ")
+    assert "<BR>" not in str(report)
+    _write(root, BLOCK, FILLED_BLOCK)
+    assert project.check().ok
+
+
+def test_an_f_string_or_a_comparison_in_a_building_block_is_no_blank(root: Path) -> None:
+    project = _project_with_a_block(root, FILLED_BLOCK.replace(
+        'LINE_BREAK = "<BR>"',
+        'TAG = "br"\nLINE_BREAK = f"<{TAG}>"\n'
+        'IS_BETWEEN = f"{TAG}" < "c" and "c" > TAG'))
+
+    assert project.check().ok
+
+
+def test_a_blank_in_a_building_block_another_block_imports_is_named(root: Path) -> None:
+    project = _project_with_a_block(root, FILLED_BLOCK.replace(
+        "from tables.ops", "from building_blocks.day_read import DAY_READ\nfrom tables.ops"))
+    _write(root, "building_blocks/day_read.py", '"""The day read."""\nDAY_READ = <RUN_DAY>\n')
+
+    assert _lines_naming(project.check(), "building_blocks/day_read.py", "<RUN_DAY>")
+
+
+def test_a_check_of_a_second_project_leaves_pythons_path_as_it_was(
+        root: Path, tmp_path_factory: pytest.TempPathFactory) -> None:
+    second = _project(tmp_path_factory.mktemp("second"))
+    path_before = list(sys.path)
+
+    second.check()
+
+    assert sys.path == path_before
+
+
+def test_the_check_reads_its_own_project_while_another_is_open(
+        root: Path, tmp_path_factory: pytest.TempPathFactory) -> None:
+    _project(root).table("mart_dev.team_days")
+    other = tmp_path_factory.mktemp("other")
+    broken = _project(other)
+    _write(other, TEAM_DAYS, "from tables.ops.gone import gone\n")
+
+    assert _lines_naming(broken.check(), TEAM_DAYS, "doesn't import", "tables.ops.gone")
+    assert Project(root).check().ok

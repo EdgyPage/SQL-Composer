@@ -17,7 +17,7 @@ names:
 - each Statement's Hive, from `to_hive(...)`, or the refusal it stops with, and for Session
   settings, an Unchecked statement and an Admin statement, what `show_hive(...)` prints too;
 - the repr of each output and condition, of the Statement and of each Derived table it reads;
-- the commands `write_table_reference`, `check_table_reference` and `check_key` send;
+- the commands `check_table_reference` and `check_key` send;
 - `export_lineage`'s Markdown report of the case's Statements, without its dated last line,
   but for the Session settings it names.
 
@@ -271,12 +271,11 @@ def _undated(line: str) -> str | None:
 
 
 def warehouse_text(t: Table) -> str:
-    """The commands write_table_reference, check_table_reference and check_key send for `t`,
-    each through a stand-in warehouse holding the table, which keeps them; any query but
-    DESCRIBE gives back nothing, so check_key's is refused for its answer's lack of columns."""
+    """The commands check_table_reference and check_key send for `t`, each through a stand-in
+    warehouse holding the table, which keeps them; any query but DESCRIBE gives back nothing, so
+    check_key's is refused for its answer's lack of columns."""
     lines = [CASE_MARK + f"warehouse:{t._name}"]
-    helpers = [("write_table_reference", _write_table_reference),
-               ("check_table_reference", sqlglot_composer.check_table_reference),
+    helpers = [("check_table_reference", sqlglot_composer.check_table_reference),
                ("check_key", _check_key)]
     with gallery.example_setting():
         for name, helper in helpers:
@@ -292,12 +291,6 @@ def warehouse_text(t: Table) -> str:
 def _check_key(t: Table, *, query: StandIn) -> None:
     """check_key, reading every Partition of a partitioned table, which picks none itself."""
     sqlglot_composer.check_key(t, query=query, reads_all_partitions=bool(t._partitioned_by))
-
-
-def _write_table_reference(t: Table, *, query: StandIn) -> None:
-    """write_table_reference, in a folder of its own, so its file never meets another."""
-    with tempfile.TemporaryDirectory() as folder, contextlib.chdir(folder):
-        sqlglot_composer.write_table_reference(t._name, query=query)
 
 
 def tables() -> list[Table]:

@@ -224,7 +224,7 @@ def test_an_example_projects_imports_point_only_downward(script: tuple[Path, int
         ("from tables.mart_dev.daily_job_runs import daily_job_runs", SAVED_TABLE_LEVEL, None),
         ("from building_blocks.runs import runs", SAVED_TABLE_LEVEL, None),
         ("from sqlglot_composer import SavedTable", SAVED_TABLE_LEVEL, None),
-        ("from sqlglot_composer.tables_9 import SavedTable", SAVED_TABLE_LEVEL,
+        ("from sqlglot_composer.saved_tables import SavedTable", SAVED_TABLE_LEVEL,
          "reaches inside the Toolbox"),
         ("from references.ops__jobs import jobs", SAVED_TABLE_LEVEL, "neither a lower Level"),
     ],

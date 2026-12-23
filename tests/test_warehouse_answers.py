@@ -14,9 +14,11 @@ from sqlglot_composer import (
     check_key,
     check_table_reference,
     first_look,
-    write_table_reference,
 )
 from sqlglot_composer.core.describe import DESCRIBE_COLUMNS, StandIn
+
+# onboarding.add_table, giving the file it writes: conftest's add_source.
+AddSource = Callable[[str, Callable[[str], pd.DataFrame]], Path]
 
 
 def runs(**more: object) -> Table:
@@ -38,46 +40,42 @@ def nothing_listed(hive: str) -> pd.DataFrame:
 # --- An answer the tools can't use ---------------------------------------------------------
 
 
-@pytest.mark.parametrize("answer", [
+NO_FRAMES = [
     pytest.param(lambda hive: None, id="none"),
     pytest.param(lambda hive: pd.DataFrame(), id="no_columns"),
     pytest.param(lambda hive: [("dt=2026-09-24",)], id="a_list"),
-])
-@pytest.mark.parametrize("tool", [
-    pytest.param(lambda query: write_table_reference("ops.runs", query=query),
-                 id="write_table_reference"),
-    pytest.param(lambda query: check_key(runs(), query=query, reads_all_partitions=True),
-                 id="check_key"),
-])
-def test_an_answer_that_isnt_a_frame_is_refused(tool: Callable[..., object],
-                                                answer: Callable[[str], object], tmp_path: Path,
-                                                monkeypatch: pytest.MonkeyPatch) -> None:
-    monkeypatch.chdir(tmp_path)
+]
+
+
+@pytest.mark.parametrize("answer", NO_FRAMES)
+def test_check_key_refuses_an_answer_that_isnt_a_frame(answer: Callable[[str], object]) -> None:
     with pytest.raises((TypeError, ValueError), match="What happened:.*query gave back"):
-        tool(answer)
+        check_key(runs(), query=answer, reads_all_partitions=True)
 
 
-def test_a_query_that_isnt_a_function_is_refused(tmp_path: Path,
-                                                 monkeypatch: pytest.MonkeyPatch) -> None:
-    monkeypatch.chdir(tmp_path)
+@pytest.mark.parametrize("answer", NO_FRAMES)
+def test_add_table_refuses_an_answer_that_isnt_a_frame(
+        add_source: AddSource, answer: Callable[[str], object]) -> None:
+    with pytest.raises((TypeError, ValueError), match="What happened:.*query gave back"):
+        add_source("ops.runs", answer)
+    assert not Path("tables/ops/runs.py").exists()
+
+
+def test_a_query_that_isnt_a_function_is_refused(add_source: AddSource) -> None:
     with pytest.raises(TypeError, match="query= is an int, not a function"):
-        write_table_reference("ops.runs", query=5)
+        add_source("ops.runs", 5)
     with pytest.raises(TypeError, match=r"needs query=, and wasn't given it\."):
-        write_table_reference("ops.runs", query=None)
+        check_key(runs(), query=None)
 
 
 @pytest.mark.parametrize("tool", [
-    pytest.param(lambda **given: write_table_reference("ops.runs", **given),
-                 id="write_table_reference"),
     pytest.param(lambda **given: check_table_reference(runs(), **given),
                  id="check_table_reference"),
     pytest.param(lambda **given: check_key(runs(), **given), id="check_key"),
 ])
-def test_send_is_refused_naming_query(tool: Callable[..., object], tmp_path: Path,
-                                      monkeypatch: pytest.MonkeyPatch) -> None:
+def test_send_is_refused_naming_query(tool: Callable[..., object]) -> None:
     """Toolbox 7.0 replaced send with query and execute: the Toolbox's own refusal says so,
     not Python's TypeError, and nothing is sent."""
-    monkeypatch.chdir(tmp_path)
     sent = []
     with pytest.raises(TypeError) as refused:
         tool(send=sent.append)
@@ -86,7 +84,6 @@ def test_send_is_refused_naming_query(tool: Callable[..., object], tmp_path: Pat
     assert "Pass query= instead, imported with from warehouse import query, execute." in message
     assert "What happened:" in message and "Usual fix:" in message
     assert sent == []
-    assert list(tmp_path.iterdir()) == []
 
 
 def test_a_keyword_a_tool_doesnt_take_is_refused() -> None:
@@ -98,11 +95,9 @@ def test_a_keyword_a_tool_doesnt_take_is_refused() -> None:
             in message)
 
 
-def test_a_describe_with_no_columns_is_refused_by_write_table_reference(
-        tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
-    monkeypatch.chdir(tmp_path)
+def test_a_describe_with_no_columns_is_refused_by_add_table(add_source: AddSource) -> None:
     with pytest.raises(ValueError, match="DESCRIBE ops.runs listed no columns"):
-        write_table_reference("ops.runs", query=nothing_listed)
+        add_source("ops.runs", nothing_listed)
 
 
 def test_check_table_reference_reports_a_describe_with_no_columns() -> None:
@@ -178,29 +173,8 @@ def test_table_refuses_arguments_that_arent_text(
         Table("ops.runs", **arguments)
 
 
-@pytest.mark.parametrize(("table", "file", "variable"), [
-    # Named for its database too, a file never shadows a module, such as calendar or pandas.
-    ("dim.calendar", "dim__calendar.py", "calendar"),
-    ("dim.pandas", "dim__pandas.py", "pandas"),
-    ("dim.customers", "dim__customers.py", "customers"),
-    # A table named like a Python word can't be a Python name itself.
-    ("dim.class", "dim__class.py", "t_class"),
-])
-def test_write_table_reference_names_the_file_and_the_table(
-        table: str, file: str, variable: str, tmp_path: Path,
-        monkeypatch: pytest.MonkeyPatch) -> None:
-    monkeypatch.chdir(tmp_path)
-    path = write_table_reference(table, query=StandIn(Table(table, columns={"id": "bigint"})))
-    assert path.name == file
-    assert f"\n{variable} = Table(\n" in path.read_text(encoding="utf-8")
-
-
-def test_write_table_reference_writes_every_partition_column_with_no_guess_at_a_day(
-        tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
-    monkeypatch.chdir(tmp_path)
-    by_region = Table("ops.runs", columns={"run_id": "bigint", "region": "string",
-                                           "dt": "string"}, partitioned_by=["region", "dt"])
-    text = write_table_reference("ops.runs", query=StandIn(by_region)).read_text(
-        encoding="utf-8")
-    assert '    partitioned_by=["region", "dt"],\n' in text
-    assert "day" not in text
+@pytest.mark.parametrize("name", ["calendar", "pandas", "customers"])
+def test_a_source_named_like_a_module_shadows_none(add_source: AddSource, name: str) -> None:
+    path = add_source(f"dim.{name}", StandIn(Table(f"dim.{name}", columns={"id": "bigint"})))
+    assert path == Path.cwd() / "tables" / "dim" / f"{name}.py"
+    assert f"\n{name} = Table(\n" in path.read_text(encoding="utf-8")

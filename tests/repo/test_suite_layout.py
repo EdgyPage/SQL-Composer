@@ -10,6 +10,7 @@ pytest imports every file under `tests/` by its name alone, so no two may share 
 from __future__ import annotations
 
 import ast
+import re
 from pathlib import Path
 
 import pytest
@@ -36,3 +37,17 @@ def test_a_shared_test_imports_no_library_of_its_own(path: Path) -> None:
         elif isinstance(node, ast.ImportFrom) and node.module:
             imported.add(node.module.split(".")[0])
     assert imported & {"sqlglot"} == set()
+
+
+def test_no_test_file_has_a_working_name() -> None:
+    """9's tests stood beside 8.x's as test_project_9.py until ticket 28 of the toolbox-9 build.
+    A name that says what is on version 9, such as test_docs_on_9.py, is no working name."""
+    working = re.compile(r"(?<!_on)(?<!_teach)(?<!_for)_9$")
+    assert [path.name for path in SHARED if working.search(path.stem)] == []
+
+
+def test_the_frozen_projects_are_the_ones_an_upgrade_starts_from() -> None:
+    """An Upgrade starts from 8.10 or later (O9)."""
+    frozen = {tuple(int(part) for part in folder.name.split("."))
+              for folder in (TESTS / "upgrade_from").iterdir()}
+    assert min(frozen) == (8, 10)

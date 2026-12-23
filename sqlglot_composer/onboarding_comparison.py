@@ -1,8 +1,8 @@
 """A table compared with its original: the Partition to compare them on, the two queries, and
 the results compare.md keeps.
 
-It is outside onboarding/ only while project.py reads it, as nothing outside that folder may
-import it: ticket 28 of .scratch/toolbox-9-build/ folds it into onboarding/comparison.py.
+It is outside onboarding/ as saved_tables.py reads it too, and nothing outside that folder may
+import from it: ticket 49 of .scratch/toolbox-9-build/ settles where it goes.
 """
 
 from __future__ import annotations
@@ -60,24 +60,22 @@ def compare_results(text: str) -> dict[str, str]:
 
 
 class ComparedRows(NamedTuple):
-    """The Partition checked, the short answer, and its section in the report."""
+    """The short answer of a compare, and its section in the report."""
 
-    chosen: dict[str, object] | None
     summary: str
     section: str
     text: str
 
 
 def compare_table_rows(table: Table, query: Callable[[str], pd.DataFrame], original: str | None,
-                       hive: str, unfilled: str, partition: dict[str, object] | None,
-                       listed: list[dict[str, object]] | None = None) -> ComparedRows:
+                       hive: str, unfilled: str, partition: dict[str, object] | None
+                       ) -> ComparedRows:
     """Compare a converted table with the rows of the original table or query, then check
-    its Key. Both Project layouts use these checks. Only compare_batch has a list of extra
-    Partitions in its notebook, passed as listed."""
+    its Key."""
     dev = table._name
     columns = table._partitioned_by
     if unfilled:
-        return ComparedRows(None, f"not compared: {unfilled}", _compared_on(None, not columns),
+        return ComparedRows(f"not compared: {unfilled}", _compared_on(None, not columns),
                             _not_compared_text(unfilled))
     copy = statement(SELECT(all_columns(table)),
                      FROM(table, reads_all_partitions=bool(columns)))
@@ -85,7 +83,7 @@ def compare_table_rows(table: Table, query: Callable[[str], pd.DataFrame], origi
     try:
         chosen, described = None, "every row: it has no Partitions"
         if columns:
-            chosen, described = _partition_to_compare(query, dev, original, partition, listed)
+            chosen, described = _partition_to_compare(query, dev, original, partition)
         if chosen is not None or not columns:
             verdict = compare_with_original(copy, hive, query=query, partition=chosen)
     # Whatever stops the compare, such as a table not there yet, is its result.
@@ -106,8 +104,7 @@ def compare_table_rows(table: Table, query: Callable[[str], pd.DataFrame], origi
         if key_verdict is not None and not passed:
             described += f"; but its Key ({', '.join(table._key)}) repeats"
     summary = f"{_PASSED_OR_FAILED[passed]}, {described.removeprefix('compared ')}"
-    whole = not columns or (listed is not None and original is None)
-    return ComparedRows(chosen, summary, _compared_on(chosen, whole),
+    return ComparedRows(summary, _compared_on(chosen, not columns),
                         _compare_text(passed, described, verdicts, stopped))
 
 
@@ -195,8 +192,7 @@ def _compared_on(chosen: dict[str, object] | None, whole: bool) -> str:
     return _NO_PARTITION
 
 
-def write_compare_md(dev: str, path: Path, heading: str, result: ComparedRows,
-                     answered: list[str], *, batch_writes: list[str] | None = None,
+def write_compare_md(path: Path, heading: str, result: ComparedRows, answered: list[str], *,
                      last_write: str = "") -> None:
     """Write a dev table's compare.md, `path`: its heading, a warning in plain words for
     each result that failed or wasn't compared, then each result it keeps, under the Partition
@@ -210,12 +206,11 @@ def write_compare_md(dev: str, path: Path, heading: str, result: ComparedRows,
         heading += "\n\n" + marker
         if marker not in previous.splitlines():
             previous = ""
-    kept = _results_kept(previous, batch_writes or [])
+    kept = _results_kept(previous)
     kept[result.section] = result.text
     order = sorted(kept, key=lambda each: (_result_rank(kept[each]), each))
     blocks = [f"{RESULT_HEADING}{each}\n\n{kept[each]}" for each in order]
-    warnings = _compare_warnings(dev, [kept[each] for each in order], answered,
-                                 batch=batch_writes is not None)
+    warnings = _compare_warnings([kept[each] for each in order], answered)
     path.write_text("\n\n".join([heading, *warnings, *blocks]).rstrip("\n") + "\n",
                     encoding="utf-8")
 
@@ -229,53 +224,34 @@ def _result_rank(result: str) -> int:
     return 2
 
 
-def _compare_warnings(dev: str, results: list[str], answered: list[str], *,
-                      batch: bool) -> list[str]:
+def _compare_warnings(results: list[str], answered: list[str]) -> list[str]:
     """The warnings at the top of a dev table's compare.md, in plain words: one when a result
     it keeps failed, naming the Script tags it answered, `answered`, as a likely reason, and
-    one for each reason a result wasn't compared. None when every result passed."""
+    one when a result wasn't compared. None when every result passed."""
     warnings = []
     failed = any(result.startswith(FAILED) for result in results)
-    if failed and batch:
-        warning = (f"Warning: {dev} failed its compare: the first result below says why. That "
-                   "stops nothing: its batch is finished all the same, and promote promotes "
-                   f"{dev}, naming it, as promoting is your call. Read the rows below before "
-                   "you do.")
-        if answered:
-            warning += (" Its Script tags were answered in the decisions cell "
-                        f"({in_words(answered)}): the original's last run may have used other "
-                        "values for them, which give other rows.")
-        warnings.append(warning)
-    elif failed:
+    if failed:
         warning = ("Warning: the comparison failed. This does not block Promotion. Check "
                    "the first result before you decide whether to promote this table.")
         if answered:
             warning += (f" The original's last run may have used different values for the "
                         f"Script tags {in_words(answered)}.")
         warnings.append(warning)
-    reasons = [result.split("\n")[0].removeprefix(NOT_COMPARED).rstrip(".")
-               for result in results if result.startswith(NOT_COMPARED)]
-    if not batch:
-        if reasons:
-            warnings.append("Warning: no rows were checked for the result marked Not compared. "
-                            "Check the Decisions below and run onboarding.compare again.")
-        return warnings
-    warnings += [f"Warning: {dev} wasn't compared: {reason}. Nothing checked its rows: check "
-                 "them yourself before you promote it. That stops nothing: promote promotes "
-                 "it all the same, naming it." for reason in dict.fromkeys(reasons)]
+    if any(result.startswith(NOT_COMPARED) for result in results):
+        warnings.append("Warning: no rows were checked for the result marked Not compared. "
+                        "Check the Decisions below and run onboarding.compare again.")
     return warnings
 
 
-def _results_kept(previous: str, written: list[str]) -> dict[str, str]:
+def _results_kept(previous: str) -> dict[str, str]:
     """The results a dev table's report keeps for a new compare to sit beside, by
-    the Partition each compared on: not one from before the table was last written, one that
-    compared no Partition, nor one from before 8.2, which names no Partition."""
+    the Partition each compared on: not one that compared no Partition, nor one from before
+    8.2, which names no Partition."""
     kept = {}
     for compared_on, said in compare_results(previous).items():
         if compared_on in ("", _NO_PARTITION):
             continue
-        times = compared_times(said)
-        if times and all(time <= times[0] for time in written):
+        if compared_times(said):
             kept[compared_on] = said
     return kept
 
@@ -318,64 +294,46 @@ def _compare_text(passed: bool, described: str, verdicts: list[Verdict], stopped
 
 
 def _partition_to_compare(query: Callable[[str], pd.DataFrame], dev: str, original: str | None,
-                          given: dict[str, object] | None,
-                          listed: list[dict[str, object]] | None
+                          given: dict[str, object] | None
                           ) -> tuple[dict[str, object] | None, str]:
     """The Partition a dev table is compared on, and how it was chosen: the one `given`
     names, else the last SHOW PARTITIONS lists for both the dev table and its original; None,
-    saying why, when they don't both hold it. The latest's names how many others both hold
-    that neither it nor `listed`, the Partitions compared besides it, compares. With no
-    `original`, a table made from a query alone that each write inserts one Partition of, as
-    a Pivot filter's "batch" answer has it (Toolbox 8.9), the dev table's own Partitions are
-    read, each compared with its query's rows of it."""
+    saying why, when they don't both hold it. The latest's names how many others both hold,
+    which aren't compared. With no `original`, a table made from a query alone that each write
+    inserts one Partition of, as a Pivot filter's "batch" answer has it (Toolbox 8.9), the dev
+    table's own Partitions are read."""
     ours = _partitions_listed(query, dev)
     sides = [(dev, ours)]
     if original is not None:
         sides.append((original, _partitions_listed(query, original)))
     if given is not None:
-        return _given_partition_to_compare(given, sides, original, batch=listed is not None)
+        return _given_partition_to_compare(given, sides)
     common = sorted(set(ours) & set(sides[-1][1]))
     if not common and original is None:
-        if listed is None:
-            return None, (f"no Partition in {dev} yet. Run onboarding.compare again once "
-                          "the Dev table holds a Partition")
-        return None, f"no Partition in {dev} yet: write one first"
+        return None, (f"no Partition in {dev} yet. Run onboarding.compare again once "
+                      "the Dev table holds a Partition")
     if not common:
         return None, (f"no Partition in common: {possessive(dev)} last is {_last_of(ours)}, "
                       f"and {possessive(original)} {_last_of(sides[1][1])}")
     latest = dict(pair.split("=", 1) for pair in common[-1].split("/"))
     described = (f"compared on {partition_in_words(latest)}, the latest Partition "
                  f"{_holders(original, 'both hold', dev)}")
-    # The others both hold, each named as left unchecked unless PARTITIONS lists it.
-    others = 0
-    for each in common[:-1]:
-        if not _is_listed(each, listed or []):
-            others += 1
+    others = len(common) - 1
     if others:
         described += (f"; {counted(others, 'other Partition')} "
                       f"{_holders(original, 'both tables hold', dev)} "
                       f"{singular_or_plural(others, 'was', 'were')} not compared")
-    if others > 0 and listed is not None:
-        described += (f': to compare one, add it to PARTITIONS, such as PARTITIONS = [{{"'
-                      f'{next(iter(latest))}": "..."}}], in the convert notebook\'s names '
-                      "cell, run it, and run step 6 again")
     return latest, described
 
 
-def _given_partition_to_compare(given: dict[str, object], sides: list[tuple[str, list[str]]],
-                                original: str | None, *, batch: bool
+def _given_partition_to_compare(given: dict[str, object], sides: list[tuple[str, list[str]]]
                                 ) -> tuple[dict[str, object] | None, str]:
-    """A batch lists Partitions in the notebook. For onboarding.compare the original
-    INSERT picks the Partition, sometimes through a Script tag Decision."""
+    """The original INSERT picks the Partition, sometimes through a Script tag Decision."""
     chosen = partition_in_words(given)
     lacking = [table for table, held in sides if not _holds(held, given)]
     if not lacking:
-        if batch:
-            return given, f"compared on {chosen}, the Partition you gave"
         return given, f"compared on {chosen}, as the original INSERT specifies"
     missing = f"{_NOT_HELD} {chosen} in {in_words(lacking)}"
-    if batch:
-        return None, f"{missing}: list one {_holders(original, 'both hold')}"
     dev, ours = sides[0]
     retry = "Run onboarding.compare again when the Dev table holds that Partition"
     if not ours:
@@ -387,7 +345,7 @@ def _given_partition_to_compare(given: dict[str, object], sides: list[tuple[str,
                   "onboarding.compare again")
 
 
-def _holders(original: str | None, both: str, dev: str = "it") -> str:
+def _holders(original: str | None, both: str, dev: str) -> str:
     """Who holds a Partition compared, as a compare's result says it: `both`, a dev table and
     its original; or, with no original, the dev table, `dev`, alone."""
     if original is None:
@@ -405,12 +363,6 @@ def _holds(partitions: list[str], given: dict[str, object]) -> bool:
     `given` names, such as dt=2026-09-24."""
     wanted = {f"{column}={value}" for column, value in given.items()}
     return any(wanted <= set(partition.split("/")) for partition in partitions)
-
-
-def _is_listed(shown: str, listed: list[dict[str, object]]) -> bool:
-    """Whether a Partition as SHOW PARTITIONS lists it, such as dt=2026-09-23, is one of
-    those `listed` names."""
-    return any(_holds([shown], partition) for partition in listed)
 
 
 def _partitions_listed(query: Callable[[str], pd.DataFrame], table: str) -> list[str]:

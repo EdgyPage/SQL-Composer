@@ -78,13 +78,13 @@ class TableWrite(StrEnum):
 # as a table no answer leaves out is kept, it is written into the batch's record, not a line.
 KEEP = "keep"
 PLACEHOLDER_WORD = re.compile(r"<[A-Z][A-Z_]*>")
-# What new_table's Table reference holds for a Saved table's columns, until
-# project.reference_from_logic writes them from its logic.
+# What an 8.x Table reference holds for a Saved table's columns until they are written from its
+# logic.
 COLUMNS = "<COLUMNS>"
 
 
 def has_columns_written(text: str) -> bool:
-    """Whether a Table reference's code lists its columns: not new_table's <COLUMNS>, nor an
+    """Whether a Table reference's code lists its columns: not 8.x's <COLUMNS>, nor an
     older Template's <COLUMN> and <COLUMN_TYPE>, left for its logic to write."""
     return COLUMNS[:-2] not in code_of(text)
 

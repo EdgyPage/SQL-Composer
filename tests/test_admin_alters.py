@@ -1,10 +1,9 @@
 """The ALTERs that had no Admin statement: Toolbox 8.11, ticket 04.
 
 The user: "I want to be able to do the maintenence level actions like ALTER, manage external
-tables, etc." No admin function renamed a table, changed a column, set a location or added a
-Partition. Now `project.rename_table` moves a Saved table's files to its new name and gives back
-the ALTER TABLE ... RENAME TO; `admin.change_column`, `admin.set_location` and
-`admin.add_partitions` each give an Admin statement. Each refuses a table that isn't one of the
+tables, etc." No admin function changed a column, set a location or added a Partition. Now
+`admin.change_column`, `admin.set_location` and `admin.add_partitions` each give an Admin
+statement. Each refuses a table that isn't one of the
 user's Saved tables, naming unchecked_hive as the way to send it anyway; each shows what it
 changes and what can't be undone before its Hive, and is logged when it runs.
 """
@@ -15,7 +14,6 @@ import datetime
 from pathlib import Path
 
 import pytest
-from conftest import forget_the_projects_modules, toolbox_module
 
 import example_database
 from sqlglot_composer import (
@@ -26,7 +24,6 @@ from sqlglot_composer import (
     equals,
     is_in,
     less_than,
-    notebooks,
     run_execute,
     set_admin_log,
     show_hive,
@@ -279,7 +276,6 @@ def test_show_hive_prints_the_notes_first() -> None:
 
 
 @pytest.mark.parametrize(("text", "function"), [
-    ("ALTER TABLE mart.daily_runs RENAME TO mart.day_runs", "project.rename_table("),
     ("ALTER TABLE mart.daily_runs CHANGE COLUMN runs run_count bigint",
      "admin.change_column("),
     ("alter table mart.daily_runs change runs runs bigint cascade", "admin.change_column("),
@@ -287,7 +283,7 @@ def test_show_hive_prints_the_notes_first() -> None:
     ("ALTER TABLE mart.daily_runs ADD IF NOT EXISTS PARTITION (dt='2026-09-24')",
      "admin.add_partitions("),
     ("ALTER TABLE mart.daily_runs ADD PARTITION (dt='2026-09-24')", "admin.add_partitions("),
-], ids=["rename", "change column", "change", "set location", "add if not exists partition",
+], ids=["change column", "change", "set location", "add if not exists partition",
         "add partition"])
 def test_an_unchecked_alter_is_noted_with_the_function_that_does_it(text: str,
                                                                     function: str) -> None:
@@ -297,11 +293,12 @@ def test_an_unchecked_alter_is_noted_with_the_function_that_does_it(text: str,
 
 
 @pytest.mark.parametrize("text", [
+    "ALTER TABLE mart.daily_runs RENAME TO mart.day_runs",
     "ALTER TABLE mart.daily_runs PARTITION (dt='a') RENAME TO PARTITION (dt='b')",
     "ALTER TABLE mart.daily_runs PARTITION (dt='a') SET LOCATION '/data/x'",
     "ALTER TABLE mart.daily_runs PARTITION (dt='a') CHANGE COLUMN runs runs bigint",
-], ids=["rename", "set location", "change column"])
-def test_a_partitions_own_alter_by_hand_names_no_function(text: str) -> None:
+], ids=["rename", "rename a partition", "set location", "change column"])
+def test_a_rename_or_a_partitions_own_alter_by_hand_names_no_function(text: str) -> None:
     with pytest.warns(UserWarning) as noted:
         unchecked_hive(text)
     assert "no admin function does that job yet" in str(noted[0].message)
@@ -315,230 +312,3 @@ def test_change_column_outside_a_project_says_which_line_to_change(
     monkeypatch.chdir(tmp_path)
     said = notes(admin.change_column(saved(), "runs", name="run_count", type="bigint"))
     assert 'its line as "run_count": "bigint"' in said
-
-
-# --- Goes with the old shell: ticket 28 deletes from here down --------------------------------
-
-from sqlglot_composer import project, project_files  # noqa: E402  the old shell
-
-
-def test_rename_table_is_a_project_action() -> None:
-    assert callable(project.rename_table)
-
-
-OPS_JOB_RUNS = '''from sqlglot_composer import Table
-
-job_runs = Table("ops.job_runs", columns={"run_id": "bigint", "job_id": "bigint",
-                                          "dt": "string"}, partitioned_by=["dt"])
-'''
-
-
-def _reference(short: str, location: str | None) -> str:
-    """A filled Table reference of mart.<short>."""
-    where = f'"{location}"' if location else "None"
-    return (f'"""mart.{short} - one row per job and day."""\n\n'
-            "from sqlglot_composer import Table\n\n"
-            f"{short} = Table(\n"
-            f'    "mart.{short}",\n'
-            '    columns={\n        "job_id": "bigint",\n        "runs": "bigint",\n'
-            '        "dt": "string",\n    },\n'
-            '    partitioned_by=["dt"],\n'
-            '    key=["job_id", "dt"],\n'
-            f"    location={where},\n)\n")
-
-
-def _fill(notebook: Path, fills: dict[str, str]) -> None:
-    """Fill each <...> of a Table notebook new_table made."""
-    cells = []
-    for kind, text in notebooks.read_cells(notebook):
-        for placeholder, value in fills.items():
-            text = text.replace(placeholder, value)
-        cells.append((kind, text))
-    notebook.write_bytes(notebooks.notebook_bytes(cells))
-
-
-@pytest.fixture
-def in_project(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
-    """A Project holding mart.daily_runs, read by mart.team_runs, a Building block and a
-    Scheduled run, the time pinned."""
-    monkeypatch.setattr(toolbox_module("unchecked"), "now", lambda: NOW)
-    set_admin_log()
-    monkeypatch.chdir(tmp_path)
-    forget_the_projects_modules()
-    project.start()
-    (tmp_path / "references" / "ops__job_runs.py").write_text(OPS_JOB_RUNS, encoding="utf-8")
-    project.register("ops.job_runs")
-    for short, source, column in (("daily_runs", ("ops__job_runs", "job_runs"), "job_id"),
-                                  ("team_runs", ("mart__daily_runs", "daily_runs"), "runs")):
-        project.new_table(f"mart.{short}")
-        (tmp_path / "references" / f"mart__{short}.py").write_text(
-            _reference(short, f"/data/your_team/mart.db/{short}"), encoding="utf-8")
-        _fill(tmp_path / "tables" / f"mart__{short}" / f"mart__{short}.ipynb", {
-            "<SOURCE_NAME>": source[0], "<SOURCE_TABLE>": source[1],
-            "<READS>": f'equals({source[1]}.dt, "2026-09-24")', "<GROUP_COLUMN>": column,
-            "<COUNT_NAME>": '"runs"', "<PARTITION_COLUMN>": "dt"})
-    (tmp_path / "tables" / "mart__team_runs" / "mart__team_runs.hql").write_text(
-        "INSERT OVERWRITE TABLE mart.team_runs PARTITION(dt)\nSELECT daily_runs.runs\n"
-        "FROM mart.daily_runs AS daily_runs\n", encoding="utf-8")
-    (tmp_path / "building_blocks" / "late_days.py").write_text(
-        "from sqlglot_composer import equals\n"
-        "from references.mart__daily_runs import daily_runs\n\n"
-        'LATE = equals(daily_runs.dt, "2026-09-24")\n', encoding="utf-8")
-    weekly = tmp_path / "scheduled_runs" / "weekly"
-    weekly.mkdir()
-    (weekly / "weekly.ipynb").write_bytes(notebooks.notebook_bytes([
-        ("code", "from references import mart\n\nprint(mart.daily_runs.runs)")]))
-    return tmp_path
-
-
-def every_file(root: Path) -> dict[str, bytes]:
-    return {path.relative_to(root).as_posix(): path.read_bytes()
-            for path in sorted(root.rglob("*")) if path.is_file()
-            and "__pycache__" not in path.parts}
-
-
-def logic_of(root: Path, stem: str) -> str:
-    notebook = root / "tables" / stem / f"{stem}.ipynb"
-    return next(text for _, text in notebooks.read_cells(notebook)
-                if text.startswith("# logic"))
-
-
-def test_rename_table_moves_its_files_and_gives_back_the_alter(in_project: Path) -> None:
-    root = in_project
-    rename = project.rename_table("mart.daily_runs", "mart.day_runs")
-    assert isinstance(rename, Statement)
-    assert to_hive(rename) == "ALTER TABLE mart.daily_runs RENAME TO mart.day_runs"
-    # Its Table reference and Table folder, at the new name; the old ones archived.
-    reference = (root / "references" / "mart__day_runs.py").read_text(encoding="utf-8")
-    assert 'day_runs = Table(\n    "mart.day_runs",' in reference
-    # Its files stay where they are: the rename moves none of them.
-    assert 'location="/data/your_team/mart.db/daily_runs"' in reference
-    assert not (root / "references" / "mart__daily_runs.py").exists()
-    assert not (root / "tables" / "mart__daily_runs").exists()
-    removed = root / "admin" / "removed"
-    assert (removed / "20261203-093000-mart__daily_runs.py").is_file()
-    assert (removed / "20261203-093000-mart__daily_runs" / "mart__daily_runs.ipynb").is_file()
-    assert "from references.mart__day_runs import day_runs" in logic_of(root, "mart__day_runs")
-    # Every file that reads it, followed.
-    logic = logic_of(root, "mart__team_runs")
-    assert "from references.mart__day_runs import day_runs" in logic
-    assert 'equals(day_runs.dt, "2026-09-24")' in logic
-    assert "daily_runs" not in logic
-    assert "FROM mart.day_runs AS" in (root / "tables" / "mart__team_runs"
-                                        / "mart__team_runs.hql").read_text(encoding="utf-8")
-    block = (root / "building_blocks" / "late_days.py").read_text(encoding="utf-8")
-    assert ("from references.mart__day_runs import day_runs\n\n"
-            "LATE = equals(day_runs.dt") in block
-    run = notebooks.read_cells(root / "scheduled_runs" / "weekly" / "weekly.ipynb")
-    assert run[0][1] == "from references import mart\n\nprint(mart.day_runs.runs)"
-    # The Database module, the registry and the Admin log.
-    database = (root / "references" / "mart.py").read_text(encoding="utf-8")
-    assert "from references.mart__day_runs import day_runs" in database
-    assert "daily_runs" not in database
-    rows = {(row["kind"], row["table"]): row["removed_at"]
-            for row in project_files.Registry(root).rows}
-    assert rows[("table_folder", "mart.daily_runs")] == "2026-12-03 09:30:00"
-    assert rows[("reference", "mart.daily_runs")] == "2026-12-03 09:30:00"
-    assert rows[("table_folder", "mart.day_runs")] == ""
-    assert rows[("reference", "mart.day_runs")] == ""
-    log = (root / "admin" / "admin_log.md").read_text(encoding="utf-8")
-    assert '- Call: `project.rename_table("mart.daily_runs", "mart.day_runs")`' in log
-    assert "Project action" in log
-    # The Lineage state follows, recorded at its end.
-    state = (root / "admin" / "lineage" / "lineage_state.csv").read_text(encoding="utf-8")
-    assert "mart.day_runs" in state
-    # Its notes: what moved, that its files stay, and what to send.
-    said = notes(rename)
-    assert "renamed its files: references/mart__day_runs.py" in said
-    assert "tables/mart__team_runs/mart__team_runs.ipynb" in said
-    assert "building_blocks/late_days.py" in said
-    assert "scheduled_runs/weekly/weekly.ipynb" in said
-    assert f"Its files stay in {FOLDER}" in said
-    assert 'project.rename_table("mart.day_runs", "mart.daily_runs")' in said
-    assert "Check first: SHOW TABLES IN mart LIKE 'day_runs'" in said
-
-
-def test_the_rename_it_gives_back_goes_to_execute_and_is_logged(in_project: Path) -> None:
-    rename = project.rename_table("mart.daily_runs", "mart.day_runs")
-    sent = []
-    run_execute(rename, sent.append)
-    assert sent == ["ALTER TABLE mart.daily_runs RENAME TO mart.day_runs"]
-    log = (in_project / "admin" / "admin_log.md").read_text(encoding="utf-8")
-    assert log.count('`project.rename_table("mart.daily_runs", "mart.day_runs")`') == 2
-    assert "Admin statement" in log
-
-
-@pytest.mark.parametrize(("old", "new", "says"), [
-    ("mart.daily_runs", "mart.team_runs", "mart.team_runs has a Table reference already"),
-    ("mart.daily_runs", "ops.daily_runs", "renames a table within its own Database"),
-    ("mart.daily_runs", "mart.daily_runs", "is the name it has"),
-    ("mart.weekly_runs", "mart.week_runs", "there is no references/mart__weekly_runs.py"),
-    ("mart.daily_runs", "mart.day runs", "'mart.day runs' isn't a table's name"),
-], ids=["a name taken", "another Database", "the same name", "no Table reference",
-        "not a name"])
-def test_rename_table_refuses_and_writes_nothing(in_project: Path, old: str, new: str,
-                                                 says: str) -> None:
-    before = every_file(in_project)
-    with pytest.raises((ValueError, FileNotFoundError)) as refused:
-        project.rename_table(old, new)
-    assert says in refusal(refused)
-    assert every_file(in_project) == before
-
-
-def test_rename_table_refuses_a_table_that_isnt_yours_naming_unchecked_hive(
-        in_project: Path) -> None:
-    (in_project / "references" / "mart__team_runs.py").write_text(
-        _reference("team_runs", None), encoding="utf-8")
-    before = every_file(in_project)
-    with pytest.raises(ValueError) as refused:
-        project.rename_table("mart.team_runs", "mart.teams")
-    said = refusal(refused)
-    assert "isn't one of your Saved tables" in said
-    assert "unchecked_hive(" in said
-    assert every_file(in_project) == before
-
-
-def test_a_rename_is_undone_in_the_same_python(in_project: Path) -> None:
-    # The renamed Table reference and the rename back each take the folder the old name had.
-    project.rename_table("mart.daily_runs", "mart.day_runs")
-    assert project.table_reference("mart.day_runs")._location == FOLDER
-    back = project.rename_table("mart.day_runs", "mart.daily_runs")
-    assert to_hive(back) == "ALTER TABLE mart.day_runs RENAME TO mart.daily_runs"
-    assert project.table_reference("mart.daily_runs")._location == FOLDER
-
-
-def test_rename_table_refuses_a_promoted_table(in_project: Path) -> None:
-    promoted = in_project / "admin" / "workflows" / "promote" / "promoted.json"
-    promoted.parent.mkdir(parents=True, exist_ok=True)
-    promoted.write_text('{"mart_prod.daily_runs": {"dev": "mart.daily_runs", "files": {}, '
-                        '"seeded": false}}', encoding="utf-8")
-    before = every_file(in_project)
-    with pytest.raises(ValueError, match="promote's record ties mart.daily_runs"):
-        project.rename_table("mart.daily_runs", "mart.day_runs")
-    assert every_file(in_project) == before
-
-
-def test_change_column_writes_the_table_reference_and_names_the_notebooks_naming_it(
-        in_project: Path) -> None:
-    root = in_project
-    team_runs = root / "tables" / "mart__team_runs" / "mart__team_runs.ipynb"
-    notebook_before = team_runs.read_bytes()
-    t = project.table_reference("mart.daily_runs")
-    change = admin.change_column(t, "runs", name="run_count")
-    reference = (root / "references" / "mart__daily_runs.py").read_text(encoding="utf-8")
-    assert '"run_count": "bigint",' in reference
-    assert '"runs"' not in reference
-    said = notes(change)
-    assert "Wrote references/mart__daily_runs.py's line for runs again" in said
-    # The Lineage state follows the Table reference, recorded as the call.
-    state = (root / "admin" / "lineage" / "lineage_state.csv").read_text(encoding="utf-8")
-    assert 'admin.change_column(mart.daily_runs, ""runs"", name=""run_count"")' in state
-    assert "tables/mart__team_runs/mart__team_runs.ipynb" in said
-    assert "scheduled_runs/weekly/weekly.ipynb" in said
-    assert "tables/mart__daily_runs/mart__daily_runs.ipynb" in said
-    assert "building_blocks/late_days.py" not in said
-    # The notebooks are named, never written.
-    assert team_runs.read_bytes() == notebook_before
-    # Made again from the same Table reference, it finds its line written already.
-    again = admin.change_column(t, "runs", name="run_count")
-    assert "already" in notes(again)

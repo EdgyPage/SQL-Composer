@@ -35,7 +35,7 @@ from ..python_steps import PythonStep, step_columns_read, step_place
 from ..core.run_values import stand_ins
 from ..core.script_tags import SCRIPT_TAG
 from ..core.tables import Table, is_unchecked
-from .. import project_9, scheduled_runs, tables_9
+from .. import project, scheduled_runs, saved_tables
 from ..core.trees import Node
 from ..unchecked import UncheckedStatement
 from ..core.writing import hive_text
@@ -167,9 +167,9 @@ def tables_logic(root: Path) -> ProjectLogic:
     # An Unchecked write names a whole table. Its columns come from the Saved table.
     references = {table._name: dict(table._columns) for table in files.tables}
     written: set[str] = set()
-    saved_tables = [table for table in files.tables if isinstance(table, tables_9.SavedTable)]
+    own_tables = [table for table in files.tables if isinstance(table, saved_tables.SavedTable)]
     with stand_ins():
-        for saved_table in saved_tables:
+        for saved_table in own_tables:
             try:
                 writes = writes_of(saved_table._name, saved_table._logic, _TABLES_CALL)
             # Whatever stops a table's write(), the rest of the Project is still recorded.
@@ -178,7 +178,7 @@ def tables_logic(root: Path) -> ProjectLogic:
                 continue
             _add_writes(columns, written, writes, references)
     # A table with its own file is recorded from that file alone, never from a run.
-    written.update(table._name for table in saved_tables)
+    written.update(table._name for table in own_tables)
     for name, built in project_lineage.built_runs(root, _TABLES_CALL).items():
         if isinstance(built, Exception):
             not_built[name] = one_line_message(built)
@@ -186,7 +186,7 @@ def tables_logic(root: Path) -> ProjectLogic:
             _add_run(columns, written, name, built, references)
     _add_roots(columns, references, written)
     blocks_of = {table._name: _blocks_of_a_file(root, table._logic.file_path())
-                 for table in saved_tables}
+                 for table in own_tables}
     return ProjectLogic(_with_effective_hashes(columns), not_built, blocks_of)
 
 
@@ -536,7 +536,7 @@ def _building_blocks_imported(root: Path, table: str) -> tuple[str, ...]:
     found = []
     for kind, text in read_cells(notebook):
         if kind == "code" and first_line(text) == LOGIC:
-            found += project_9.modules_imported(text)
+            found += project.modules_imported(text)
     return tuple(sorted(set(_blocks_among(root, found))))
 
 
@@ -545,8 +545,8 @@ def _blocks_among(root: Path, modules: list[str]) -> list[str]:
     blocks = []
     for module in modules:
         parts = module.split(".")
-        block_file = root / project_9.BLOCKS / f"{'/'.join(parts[1:])}.py"
-        if parts[0] == project_9.BLOCKS and block_file.is_file():
+        block_file = root / project.BLOCKS / f"{'/'.join(parts[1:])}.py"
+        if parts[0] == project.BLOCKS and block_file.is_file():
             blocks.append("/".join(parts[1:]))
     return blocks
 
@@ -558,11 +558,11 @@ def _blocks_of_a_file(root: Path, file: Path) -> tuple[str, ...]:
     to_read = [file]
     while to_read:
         # utf-8-sig, as Python itself reads past a byte order mark at a file's start.
-        imported = project_9.modules_imported(to_read.pop().read_text(encoding="utf-8-sig"))
+        imported = project.modules_imported(to_read.pop().read_text(encoding="utf-8-sig"))
         for block in _blocks_among(root, imported):
             if block not in blocks:
                 blocks.append(block)
-                to_read.append(root / project_9.BLOCKS / f"{block}.py")
+                to_read.append(root / project.BLOCKS / f"{block}.py")
     return tuple(sorted(blocks))
 
 

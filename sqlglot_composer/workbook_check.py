@@ -2,8 +2,8 @@
 with the values the workbook shows, as last saved (Toolbox 8.9, ticket 09; ADR 0016;
 CONTEXT.md's Workbook check).
 
-A convert of a batch holding a workbook ends with it. Each final the batch converted, from the
-workbook's own Hive or from a script Copilot wrote for it, runs on sqlglot's executor
+onboarding.convert_workbook ends with it. Each final it converted, from the workbook's own
+Hive or from a script Copilot wrote for it, runs on sqlglot's executor
 (`hive_executor.run_on_executor`) on this computer, each `<database>.<table>` it reads standing
 for the rows of the workbook's Table of that name, or a plain range's rows for the table its
 pivot reads. Its rows are then compared with the values Excel last saved in the workbook: a
@@ -100,9 +100,9 @@ ABOUT = ("ran the Hive of each table the workbook gave, on this computer, over t
          "or PivotTable gave on the same rows: look at each one, though none stops anything. "
          "The workbook's rows are an old sample, so the warehouse's rows will differ from "
          "them: this compares the Hive with the workbook alone, never with the warehouse.")
-NEXT = ("For each difference, compare the table's Hive, in the `# logic` cell of its notebook, "
-        "with the workbook's formula, query or PivotTable; the rule its checklist names may "
-        "explain it. Convert again after a change to check again.")
+NEXT = ("The Workbook check uses the Hive generated from the saved workbook before applying "
+        "sources= or filters=. It skips edits to the .py file. After changing the workbook, "
+        "save it and convert it again.")
 # What the report says of a table it couldn't check: how to compare it by hand.
 BY_HAND = ("To compare it by hand, run its table's preview() on your warehouse and look for "
            "the same rows in the workbook, though the warehouse's rows may have moved on.")
@@ -111,7 +111,7 @@ BUILDER_PREVIEW = ("the builder worked its rows out as a preview, so there are n
                    "Excel's to compare. Nothing is wrong: look at the table's rows with its "
                    "preview() on your warehouse")
 # What to do about a row the Hive gives that the workbook doesn't show.
-FIX_THE_HIVE = "fix the Hive, in the `# logic` cell of its table's notebook"
+CHECK_IN_EXCEL = "check the calculation in Excel"
 
 
 def _to_date(day: object, *_: object) -> datetime.date | None:
@@ -452,7 +452,7 @@ def _compare_rows(checked: CheckedFinal, table: Table, key: list[str], given: _H
                               found[column], column in marked)
     for rows in waiting.values():
         checked.differences += [f"{_said_key(row, key)}: the Hive gives this row, and the "
-                                f"workbook's Table doesn't hold it: {FIX_THE_HIVE}"
+                                f"workbook's Table doesn't hold it: {CHECK_IN_EXCEL}"
                                 for row in rows]
 
 
@@ -461,7 +461,7 @@ def _compare_total_row(checked: CheckedFinal, table: Table, given: _HiveRows) ->
     if len(given.rows) != 1:
         rows = counted(len(given.rows), "row")
         checked.differences.append(f"Total Row: the Hive gives {rows} where the workbook "
-                                   f"shows one: {FIX_THE_HIVE}")
+                                   f"shows one: {CHECK_IN_EXCEL}")
         return
     row = given.as_dicts()[0]
     for column in table.columns:
@@ -586,11 +586,11 @@ def _rows_not_shown(rows: list[dict[str, object]], shown: set[int], level: list[
     for said, count in extra.items():
         if said in shown_said:
             lines.append(f"{said}: the Hive gives {count + 1} rows where the PivotTable shows "
-                         f"one: {FIX_THE_HIVE}")
+                         f"one: {CHECK_IN_EXCEL}")
         else:
             rows_said = singular_or_plural(count, "a row", f"{count} rows")
             lines.append(f"{said}: the Hive gives {rows_said} the PivotTable doesn't show: "
-                         f"{FIX_THE_HIVE}")
+                         f"{CHECK_IN_EXCEL}")
     return lines
 
 
@@ -756,7 +756,7 @@ def _named(checked: CheckedFinal) -> str:
     return f"{checked.final.table}, from {checked.place}"
 
 
-def _final_lines(checked: CheckedFinal, *, for_batch: bool = True) -> list[str]:
+def _final_lines(checked: CheckedFinal) -> list[str]:
     """What the report says of one final: a line, then each difference and each cell where the
     workbook shows an Excel error indented below it, a line said more than once said once; a
     line for a PivotTable's totals, never compared; and the lines of its Pivot filters'
@@ -787,10 +787,9 @@ def _final_lines(checked: CheckedFinal, *, for_batch: bool = True) -> list[str]:
                      "no value saved for them: a file saved by a tool, not by Excel, holds "
                      "none. Open it in Excel, save it, and convert again to compare them.")
     if checked.totals_not_compared:
-        end = ", as its checklist says." if for_batch else "."
         lines.append(f"{named}: its totals, {counted(checked.totals_not_compared, 'cell')}, "
                      "not compared: its table holds the PivotTable's rows alone, each total "
-                     f"left out{end}")
+                     "left out.")
     return lines + _pivot_filter_lines(checked)
 
 
@@ -811,33 +810,11 @@ def _pivot_filter_lines(checked: CheckedFinal) -> list[str]:
     return lines
 
 
-def report_lines(check: WorkbookCheck, *, for_batch: bool = True) -> list[str]:
+def report_lines(check: WorkbookCheck) -> list[str]:
     """What convert's report says of a workbook's check: what it is, then each final."""
     lines = [f"The Workbook check of {check.file} {ABOUT}"]
     for checked in check.finals:
-        lines += _final_lines(checked, for_batch=for_batch)
+        lines += _final_lines(checked)
     if any(checked.differences for checked in check.finals):
-        if for_batch:
-            lines.append(NEXT)
-        else:
-            lines = [line.replace(FIX_THE_HIVE, "check the calculation in Excel")
-                     for line in lines]
-            lines.append("The Workbook check uses the Hive generated from the saved workbook "
-                         "before applying sources= or filters=. It skips edits to the .py "
-                         "file. After changing the workbook, save it and convert it again.")
-    return lines
-
-
-def batch_md_lines(check: WorkbookCheck) -> list[str]:
-    """batch.md's section for a workbook's check: its heading, what it is, and each final, as
-    a list, each difference an item under its final's."""
-    lines = ["", f"## The Workbook check of {check.file}", "", f"It {ABOUT}", ""]
-    for checked in check.finals:
-        for line in _final_lines(checked):
-            if line.startswith("  "):
-                lines.append(f"  - {line.strip()}")
-            else:
-                lines.append(f"- {line}")
-    if any(checked.differences for checked in check.finals):
-        lines += ["", NEXT]
+        lines.append(NEXT)
     return lines

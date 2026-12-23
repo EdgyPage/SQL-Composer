@@ -432,7 +432,7 @@ def put_back_unfinished(root: Path) -> str | None:
     None when none was. Nothing is deleted: each file written or changed since goes to a folder
     in admin/removed/. A Scheduled run's file never leaves its path, and what was logged since
     stays logged. Killed itself, it starts again at the next call: UNFINISHED goes last."""
-    from . import project_9, upgrade_admin  # they import what imports this file
+    from . import project, upgrade_admin  # they import what imports this file
 
     if not (root / UNFINISHED).is_file():
         return None
@@ -444,7 +444,7 @@ def put_back_unfinished(root: Path) -> str | None:
            if _is_put_back(path.relative_to(root).as_posix())}
     kept = {path for path, content in now.items() if content is not None
             and _is_kept_since(path.relative_to(root), before.get(path), content)}
-    log = root / project_9.LOG
+    log = root / project.LOG
     changed = [path for path, content in now.items() if content is not None
                and before.get(path) != content and path not in kept]
     aside = _set_aside(root, changed, stays=log)
@@ -1284,7 +1284,7 @@ class _TablesFor9(NamedTuple):
 
 def _tables_for_9(root: Path) -> _TablesFor9:
     """Plan each new table and collect only the outputs of its own old folder."""
-    from . import project_9, project_files, upgrade_admin, upgrade_tables
+    from . import project, project_files, upgrade_admin, upgrade_tables
 
     names = upgrade_tables.reference_names(root)
     tables: dict[str, str] = {}
@@ -1294,7 +1294,7 @@ def _tables_for_9(root: Path) -> _TablesFor9:
     for stem, name in names.items():
         reference = project_files.REFERENCE.shown(stem)
         notebook = root / project_files.table_notebook(stem)
-        target = project_9.table_file_path(name)
+        target = project.table_file_path(name)
         logic = ""
         if notebook.is_file():
             logic = upgrade_tables.notebook_logic(notebook)
@@ -1312,7 +1312,7 @@ def _tables_for_9(root: Path) -> _TablesFor9:
         if logic:
             made_from[name].append(notebook.relative_to(root).as_posix())
     if (root / REFERENCE_SHEET).is_file():
-        exports[project_9.REFERENCE_SHEET.as_posix()] = REFERENCE_SHEET.as_posix()
+        exports[project.REFERENCE_SHEET.as_posix()] = REFERENCE_SHEET.as_posix()
     originals += exports.values()
     blocks = _upgraded_building_blocks(root, names, tables)
     return _TablesFor9(names, tables, blocks, exports, originals, made_from)
@@ -1320,10 +1320,10 @@ def _tables_for_9(root: Path) -> _TablesFor9:
 
 def _check_paths_for_9(upgrade: Upgrade, plan: _TablesFor9, originals: list[str],
                        start_files: list[Path]) -> None:
-    from . import project_9  # project_9 imports upgrades
+    from . import project  # project imports upgrades
 
     root = upgrade.root
-    for folder in project_9.START_FOLDERS:
+    for folder in project.START_FOLDERS:
         _check_upgrade_folder(root / folder, root)
     for path in start_files:
         _check_upgrade_destination(root / path, root, allow_file=True)
@@ -1392,15 +1392,15 @@ def to_9(upgrade: Upgrade) -> None:
     Plan the whole step before writing. Archive originals, including edited Templates and
     notebooks, before adding anything start() makes in their place.
     """
-    from . import project_9, project_files, upgrade_admin, upgrade_runs
+    from . import project, project_files, upgrade_admin, upgrade_runs
 
     root = upgrade.root
     plan = _tables_for_9(root)
     log_rows = upgrade_admin.merged_log(root)
     originals = plan.originals + upgrade_admin.retired_files(root)
-    if log_rows and (root / project_9.LOG).is_file():
-        originals.append(project_9.LOG.as_posix())
-    start_files = project_9.start_files()
+    if log_rows and (root / project.LOG).is_file():
+        originals.append(project.LOG.as_posix())
+    start_files = project.start_files()
     _check_paths_for_9(upgrade, plan, originals, start_files)
     upgrade.planned_tables = plan.made_from
     with project_files.put_back_if_refused(root, upgrade_parts(root)):
@@ -1416,7 +1416,7 @@ def to_9(upgrade: Upgrade) -> None:
         _retire_for_9(upgrade, originals, start_files)
         _mark_code_for_8(upgrade, plan)
         _list_files_left_in_table_folders(upgrade, plan)
-        added = project_9.add_what_start_makes(root, log_rows)
+        added = project.add_what_start_makes(root, log_rows)
         upgrade.changed += [f"added {path}" for path in added if path not in originals]
         if log_rows:
             upgrade.changed += [

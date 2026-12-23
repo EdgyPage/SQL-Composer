@@ -199,14 +199,12 @@ def run_log() -> RunLog:
     scheduler can report success even then, so check log.done().
 
     >>> import os
-    >>> from sqlglot_composer import project  # This example uses Toolbox 8.13.
-    >>> project.start()
-    Started a Project in the folder you're working in: admin/, references/, building_blocks/,
-    tables/, scheduled_runs/ and warehouse.py.
-    Next: at the top of each notebook, fill in connect(...) with your connection.
+    >>> from sqlglot_composer import Project
+    >>> _ = Project.start()
+    >>> project = Project(".")
     >>> project.new_scheduled_run("daily")
-    Made scheduled_runs/daily/: daily.ipynb, from admin/templates/scheduled_run.py.
-    Fill in its <...>: its parameters, its connection and the Statements it runs.
+    Made scheduled_runs/daily/daily.ipynb.
+    Fill in your connection, Statements and Run days.
     >>> os.chdir("scheduled_runs/daily")  # where the notebook runs
     >>> from sqlglot_composer import days_between, run_log, today
     >>> log = run_log()
@@ -226,12 +224,12 @@ def run_log() -> RunLog:
     Days cell in place of its days = line:
     days = ["2026-09-24"]
 
-    In 9, the Scheduled run's Setup cell creates the Project object for you. The Loop
-    shows the whole Toolbox refusal, including the fix. In both versions, run_log.csv
-    beside the notebook keeps one line per attempt with the run's start time in UTC,
-    the Run day, ok or failed, and the error's type and first nonblank line.
-    Before retrying a whole day, check which writes succeeded. An append can add the
-    same rows again. admin/run_logs.ipynb collects every attempt across Scheduled runs.
+    The Scheduled run's Setup cell creates the Project object for you. The Loop shows the
+    whole Toolbox refusal, including the fix. run_log.csv beside the notebook keeps one line
+    per attempt with the run's start time in UTC, the Run day, ok or failed, and the error's
+    type and first nonblank line. Before retrying a whole day, check which writes succeeded. An
+    append can add the same rows again. admin/run_logs.ipynb collects every attempt across
+    Scheduled runs.
 
     Refused outside a Scheduled run's notebook, or its folder, as project.build_run is.
     """

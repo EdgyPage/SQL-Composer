@@ -19,6 +19,7 @@
 from __future__ import annotations
 
 import ast
+import inspect
 import json
 import re
 import subprocess
@@ -45,7 +46,7 @@ TOOLBOX = toolbox_folder()
 # that decided it.
 PUBLIC_NAMES = [
     "TOOLBOX_VERSION", "VERSION",
-    "Table", "write_table_reference", "first_look", "check_key", "check_table_reference",
+    "Table", "first_look", "check_key", "check_table_reference",
     "create_table", "all_columns",
     "SELECT", "SELECT_DISTINCT", "AS", "FROM", "JOIN", "LEFT_JOIN", "CROSS_JOIN", "WHERE",
     "GROUP_BY", "HAVING", "ORDER_BY", "LIMIT", "INSERT_OVERWRITE", "INSERT_INTO", "statement",
@@ -85,15 +86,11 @@ PUBLIC_NAMES = [
     "first_match", "mapped",
     # Toolbox 7.2, ticket 08: checking a Conversion against the Hive it was converted from.
     "compare_hive", "compare_with_original",
-    # Toolbox 8.2, ticket 01: a Table notebook's Hive, or one Statement's, kept in a file.
-    "export_hive",
     # Toolbox 8.3, ticket 02: the value a Script tag stands for, where the tag stood.
     "script_tag",
     # Toolbox 8.4, tickets 05 to 07: Run values, a function's value each time a Statement is
     # built, and the helpers a Run value's function is written with.
     "tag_text", "run_value", "today", "latest_partition", "hive_date",
-    # Toolbox 8.4, ticket 09: a converted table's seed, limited by Partition.
-    "seed_copy",
     # Toolbox 8.5, ticket 09: the settings of the Dev or Prod Database, for the user's code.
     "database_settings",
     # Toolbox 8.7, ticket 09: a Script tag answered with a Hivevar, filled in at run time.
@@ -115,50 +112,13 @@ PUBLIC_NAMES = [
 ADMIN_NAMES = ["drop_table", "drop_partitions", "add_columns", "set_properties",
                "move_to_own_folder", "check_the_copy", "change_column", "set_location",
                "add_partitions"]
-# The project module's names, `from sqlglot_composer import project`, as decided in Toolbox
-# 6.0's ticket 06. Toolbox 7.0, ticket 06: new_block and remove_block, for Building blocks.
-PROJECT_NAMES = ["start", "new_table", "remove_table", "new_block", "remove_block",
-                 "add_references", "remove_reference", "register", "check",
-                 "refresh_reference_sheet", "load", "run_tables",
-                 # Toolbox 7.2, ticket 02: upgrade carries a Project to a newer Toolbox.
-                 "upgrade",
-                 # Toolbox 7.2, ticket 07: a Conversion, from scan to Saved table.
-                 "scan_hive", "convert", "remove_conversion",
-                 # Toolbox 8.0, ticket 12: do_next runs a Workflow's next file steps.
-                 "do_next",
-                 # Toolbox 8.0, ticket 14: the Saved tables a batch made, for run_tables.
-                 "batch_tables", "compare_batch", "promote", "promoted_tables",
-                 "table_reference",
-                 # Toolbox 8.1, ticket 03: each answer of a decisions cell, written in.
-                 "write_decisions",
-                 # Toolbox 8.1, ticket 07: every step left of a Workflow, up to the first
-                 # that needs you.
-                 "run_workflow",
-                 # Toolbox 8.1, ticket 08: a new table's Table reference, from its logic.
-                 "reference_from_logic",
-                 # Toolbox 8.5, ticket 06: a Run value's function, giving a table's latest
-                 # Partition.
-                 "new_run_value",
-                 # Toolbox 8.6, ticket 02: a Scheduled run's folder, made and archived.
-                 "new_scheduled_run", "remove_scheduled_run",
-                 # Toolbox 8.6, ticket 04: a Scheduled run's Statements, built and printed.
-                 "build_run",
-                 # Toolbox 8.6, ticket 07: every Saved table, and the Scheduled runs writing it.
-                 "export_project_lineage",
-                 # Toolbox 8.6, ticket 08: one run's lineage and Hive, and a table's logic
-                 # functions described for Copilot.
-                 "export_run_lineage", "export_run_hive", "describe_logic",
-                 # Toolbox 8.8, ticket 02: the Lineage state, recorded by hand.
-                 "record_lineage_state",
-                 # Toolbox 8.8, ticket 05: what changed in it, as a page and its twin.
-                 "export_lineage_difference",
-                 # Toolbox 8.10, ticket 05: each History table's past rows, its Seed, loaded
-                 # once before its first write (listed here by ticket 06).
-                 "seed_tables",
-                 # Toolbox 8.11, ticket 04: a Saved table renamed, its files then its ALTER.
-                 "rename_table",
-                 # Toolbox 8.13, ticket 02: every Scheduled run's Run log, in one.
-                 "collate_run_logs"]
+# The project module's names, `from sqlglot_composer import project`, as an 8.10 Project's own
+# upgrade.ipynb imports it (toolbox-9-build ticket 28). Everything else is a method of Project.
+PROJECT_NAMES = ["start", "upgrade"]
+# The names that went with 8.x's shell, on the user's word (2026-12-23), though 9 could have
+# kept them: the public ones, and what wrote a Scheduled run's own lineage page and Hive file.
+GONE_WITH_THE_OLD_SHELL = ("seed_copy", "write_table_reference", "export_hive",
+                           "write_run_lineage", "write_run_hive")
 
 
 FOLDER = ROOT / toolbox_registry.FOLDER
@@ -175,8 +135,8 @@ def test_the_folder_holds_exactly_its_files() -> None:
 
 
 def test_the_public_names_are_the_decided_ones() -> None:
-    assert len(PUBLIC_NAMES) == 130
-    assert len(set(PUBLIC_NAMES)) == 130
+    assert len(PUBLIC_NAMES) == 127
+    assert len(set(PUBLIC_NAMES)) == 127
     assert sorted(sqlglot_composer.__all__) == sorted(PUBLIC_NAMES)
     for name in sqlglot_composer.__all__:
         assert hasattr(sqlglot_composer, name), name
@@ -235,12 +195,12 @@ def test_the_workbook_reader_may_import_the_standard_library_alone(tmp_path: Pat
 
 
 def test_no_other_toolbox_file_imports_onboarding(tmp_path: Path) -> None:
-    (tmp_path / "project_9.py").write_text("from . import onboarding\n", encoding="utf-8")
+    (tmp_path / "project.py").write_text("from . import onboarding\n", encoding="utf-8")
     folder = tmp_path / "lineage"
     folder.mkdir()
     (folder / "graph.py").write_text("from ..onboarding import add_table\n", encoding="utf-8")
     assert toolbox_registry.imports_outside(tmp_path) == [
-        "lineage/graph.py imports ..onboarding", "project_9.py imports .onboarding"]
+        "lineage/graph.py imports ..onboarding", "project.py imports .onboarding"]
 
 
 # The engine, settled in toolbox-9-build ticket 02's first phase from the registry: the modules
@@ -286,7 +246,8 @@ def test_each_public_name_of_the_engine_comes_from_core() -> None:
 # modules that reach the log through it.
 LOG_NAMES = ("LOG", "LOG_COLUMNS", "LoggedSend", "log_action", "logged_sends",
              "enclosing_project_folder", "open_csv_log")
-READ_THE_LOG = ("unchecked.py", "schedule/logs.py", "scheduled_runs.py", "tables_9.py")
+READ_THE_LOG = ("unchecked.py", "schedule/logs.py", "scheduled_runs.py",
+                "saved_tables.py")
 
 
 def test_the_admin_log_is_one_low_module() -> None:
@@ -305,7 +266,7 @@ def test_a_module_reaches_the_log_through_the_low_module_at_its_top(file: str) -
     tree = ast.parse((FOLDER / file).read_text(encoding="utf-8"))
 
     def imported(nodes: Iterable[ast.AST]) -> set[str]:
-        """The modules imported. project.py has a function called project_log too."""
+        """The modules imported. project_files.py has a function called project_log too."""
         return {name for node in nodes if isinstance(node, ast.ImportFrom)
                 for name in ([node.module] if node.module
                              else [alias.name for alias in node.names])}
@@ -313,28 +274,30 @@ def test_a_module_reaches_the_log_through_the_low_module_at_its_top(file: str) -
     inside = imported(node for function in ast.walk(tree)
                       if isinstance(function, (ast.FunctionDef, ast.AsyncFunctionDef))
                       for node in ast.walk(function))
-    through_project_9 = [node.attr for node in ast.walk(tree)
-                         if isinstance(node, ast.Attribute) and node.attr in LOG_NAMES
-                         and isinstance(node.value, ast.Name) and node.value.id == "project_9"]
+    through_project = [node.attr for node in ast.walk(tree)
+                       if isinstance(node, ast.Attribute) and node.attr in LOG_NAMES
+                       and isinstance(node.value, ast.Name) and node.value.id == "project"]
     assert "project_log" in imported(tree.body)
-    assert inside & {"project_log", "project_9"} == set()
-    assert through_project_9 == []
+    assert inside & {"project_log", "project"} == set()
+    assert through_project == []
 
 
 # The old shell (toolbox-9-build ticket 41): the modules ticket 28 deletes. seeding.py is 8.x's
 # Seed action, which 9 drops (the map's B5) and only project.py imports.
-OLD_SHELL = ("project", "workflows", "decisions", "seeding")
-KEPT_BY_9 = [path for path in toolbox_registry.PATHS
-             if path.endswith(".py") and path.removesuffix(".py") not in OLD_SHELL]
-# The one import left: __init__.py's __getattr__ gives sqlglot_composer.project when something
-# asks for it. Ticket 28, which puts project_9.py's module in its place, changes that line too.
-IMPORTED_WHEN_ASKED_FOR = {"__init__.py": ["project when asked for"]}
+OLD_SHELL = ("workflows", "decisions", "seeding")
+# Every module of the Toolbox, by its path in the folder.
+TOOLBOX_MODULES = [path for path in toolbox_registry.PATHS if path.endswith(".py")]
+# What 28 names 9's modules, by the working name each had.
+NAMED_IN_28 = {"project_9.py": "project.py", "tables_9.py": "saved_tables.py"}
+# A working name's end, on a file, a function, a class or a constant. In a name such as to_9 or
+# marks_for_9, 9 is the version the Upgrade carries a Project to.
+WORKING_NAME = re.compile(r"(?<!\bto)(?<!_to)(?<!_for)(?<!_before)_9$")
 
 
 def _old_shell_imports(path: Path, folder: Path) -> list[str]:
     """Each old shell module a file of the Toolbox at `folder` imports, at its top, inside a
-    function or for its type hints alone, with its line, as "project at line 12", or, through
-    importlib.import_module, as "project when asked for"."""
+    function or for its type hints alone, with its line, as "seeding at line 12", or, through
+    importlib.import_module, as "seeding when asked for"."""
     found = []
     package = [folder.name, *path.relative_to(folder).parent.parts]
     for node in ast.walk(ast.parse(path.read_text(encoding="utf-8"))):
@@ -363,34 +326,61 @@ def test_an_import_of_the_old_shell_is_found_however_it_is_written(tmp_path: Pat
     (folder / "lineage").mkdir(parents=True)
     path = folder / "lineage" / "graph.py"
     path.write_text(
-        "from . import project\n"  # lineage's own, not the old shell's
-        "from .. import project_9, project_log\n"
-        "from ..project_files import project\n"
+        "from . import decisions\n"  # lineage's own, not the old shell's
+        "from .. import workbook_check, project_log\n"
+        "from ..project_files import seeding\n"
         "from .. import workflows\n"
         "def late():\n"
-        "    from ..project import load\n"
+        "    from ..workflows import load\n"
         "import sqlglot_composer.decisions\n"
-        "from sqlglot_composer import project\n"
+        "from sqlglot_composer import seeding\n"
         "importlib.import_module('sqlglot_composer.seeding')\n", encoding="utf-8")
     assert sorted(_old_shell_imports(path, folder)) == [
-        "decisions at line 7", "project at line 6", "project at line 8",
-        "seeding when asked for", "workflows at line 4"]
+        "decisions at line 7", "seeding at line 8", "seeding when asked for",
+        "workflows at line 4", "workflows at line 6"]
 
 
-@pytest.mark.parametrize("file", KEPT_BY_9)
-def test_no_module_9_keeps_imports_the_old_shell(file: str) -> None:
-    assert _old_shell_imports(FOLDER / file, FOLDER) == IMPORTED_WHEN_ASKED_FOR.get(file, [])
+@pytest.mark.parametrize("file", TOOLBOX_MODULES)
+def test_no_module_imports_the_old_shell(file: str) -> None:
+    assert _old_shell_imports(FOLDER / file, FOLDER) == []
 
 
-def test_the_project_module_is_there_after_a_plain_import(
-        monkeypatch: pytest.MonkeyPatch) -> None:
-    from sqlglot_composer import project
+def test_the_old_shells_files_are_gone() -> None:
+    left = [f"{name}.py" for name in OLD_SHELL
+            if (FOLDER / f"{name}.py").exists() or f"{name}.py" in toolbox_registry.PATHS]
+    assert left == []
 
-    # As before anything imported it by name.
-    monkeypatch.delattr(sqlglot_composer, "project")
-    assert sqlglot_composer.project is project
+
+@pytest.mark.parametrize(("working", "final"), NAMED_IN_28.items(), ids=NAMED_IN_28)
+def test_a_module_of_9_has_its_own_name(working: str, final: str) -> None:
+    assert not (FOLDER / working).exists()
+    assert (FOLDER / final).is_file()
+
+
+def test_no_name_in_the_toolbox_is_a_working_one() -> None:
+    working = [path for path in TOOLBOX_MODULES
+               if WORKING_NAME.search(path.removesuffix(".py"))]
+    working += [f"{path}: {name}" for path in TOOLBOX_MODULES
+                for name in sorted(_defined_at_the_top(FOLDER / path))
+                if WORKING_NAME.search(name)]
+    assert working == []
+
+
+def test_the_project_module_is_9s_after_a_plain_import() -> None:
+    assert sqlglot_composer.project.Project is sqlglot_composer.Project
     with pytest.raises(AttributeError, match="no attribute 'projects'"):
         sqlglot_composer.projects
+
+
+@pytest.mark.parametrize("name", PROJECT_NAMES)
+def test_the_project_modules_help_sends_you_to_the_method_of_its_name(name: str) -> None:
+    said = inspect.getdoc(getattr(sqlglot_composer.project, name)) or ""
+    assert f"help(Project.{name})" in said
+
+
+@pytest.mark.parametrize("name", GONE_WITH_THE_OLD_SHELL)
+def test_what_the_user_let_go_is_defined_nowhere(name: str) -> None:
+    assert _homes_of(name) == []
 
 
 def _defined_at_the_top(path: Path) -> set[str]:
@@ -414,13 +404,11 @@ def _homes_of(name: str) -> list[str]:
 # What 9 uses of the old shell, each with the start of the path of the one file it moves to,
 # "" for any file 9 keeps.
 MOVED_OUT = {
-    # The Decision texts the engine writes.
-    "GUESSED": "core/", "PROPOSED": "core/", "ROW_TODO": "core/",
     # The Decision types.
     "TableKind": "", "PivotFilterAnswer": "", "location_under": "",
     # What the Project, its tables, its runs and its lineage share.
     "writes_of": "", "one_line_message": "", "ProjectReport": "", "table_name_from_file": "",
-    "read_database_settings": "", "warn_if_behind": "",
+    "read_database_settings": "", "warn_if_another_version_wrote_it": "",
     # Conversion and comparison.
     "conversion_plan": "", "conversion_columns": "", "fold_staging_tables": "",
     "scripts_given": "", "compare_table_rows": "", "write_compare_md": "",
@@ -432,10 +420,9 @@ MOVED_OUT = {
 
 @pytest.mark.parametrize(("name", "home"), MOVED_OUT.items(), ids=MOVED_OUT)
 def test_each_thing_moved_out_of_the_old_shell_has_one_home(name: str, home: str) -> None:
-    """The old shell imports it back until ticket 28, so a second definition is a copy."""
+    """A second definition is a copy one of them would drift from."""
     homes = _homes_of(name)
     assert len(homes) == 1, homes
-    assert homes[0] in KEPT_BY_9
     assert homes[0].startswith(home)
 
 

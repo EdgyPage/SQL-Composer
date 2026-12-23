@@ -1,7 +1,6 @@
 """A Formula workbook given to a Conversion (Toolbox 8.9, ticket 07; ADR 0016).
 
-`project.convert(..., files=["runs.xlsx"])` reads a workbook beside any `.hql` scripts.
-`converted_workbook` gives what the Conversion needs of it: each final's Hive, as
+`workbook_finals` gives what the Conversion needs of it: each final's Hive, as
 `workbook_hive.py` writes it with the batch's database filled in, under the name of the Saved
 table it becomes; what the workbook's map says of each final, in plain words, for that
 table's checklist; what it says of no one final, for batch.md; each source a final reads, a
@@ -35,8 +34,6 @@ from pathlib import Path
 from typing import NoReturn
 
 from .core.refusals import refuse
-from .core.shared import in_words, split_table_name
-from .workbook_check import FinalHive
 from .workbook_formulas import (
     KEYS,
     LEFT_ALONE,
@@ -78,7 +75,6 @@ from .workbook_reader import (
     Workbook,
     read_workbook,
 )
-from .conversion_batches import batch_record
 
 # The files a Conversion reads as a workbook, by their ending; an .xls, Excel's older kind, it
 # can't read.
@@ -86,8 +82,6 @@ WORKBOOK_SUFFIXES = (".xlsx", ".xlsm")
 OLD_WORKBOOK = ".xls"
 # What a final's name is proposed with, where it is named as a database table the batch reads.
 REPORT = "_report"
-# Where a batch's written.json keeps the workbook and the final each table came from.
-WORKBOOK_FINALS = "workbook_finals"
 # What each kind of the map's notes is, as a checklist says it, in file 15's Output's words,
 # and what the person does about it.
 NOTE_WORDS = {WRITTEN_IN: "written in", TYPED_OVER: "typed over a formula", MARK: "marked",
@@ -96,9 +90,8 @@ NEXT_STEPS = {
     WRITTEN_IN: "check it still holds for the database's rows, which may hold more",
     TYPED_OVER: "the value typed over the formula is kept, as Excel shows it: check it is "
                 "still wanted",
-    MARK: "check the values it gives are the ones you want, as the compare step shows them",
-    REFUSED: "it is NULL, or left out, in the table: if you need it, write it yourself in the "
-             "table's logic cell",
+    MARK: "check the values in the table's .py file",
+    REFUSED: "check the table's .py file and add any missing calculation you need",
     LEFT_ALONE: "nothing to do",
     TO_FILL_IN: "write the database's name in its place",
 }
@@ -129,16 +122,6 @@ class FinalName:
 
     table: str
     proposed: str = ""
-
-
-@dataclass(frozen=True)
-class FinalOrigin:
-    """Where a converted table came from: its workbook, by its path as the batch names it, and
-    its final's name in the workbook, such as `PivotTable1`, for the Workbook check (ticket
-    09)."""
-
-    workbook: str
-    final: str
 
 
 @dataclass(frozen=True)
@@ -193,83 +176,13 @@ class ConvertedWorkbook:
     notes: list[str] = field(default_factory=list)
 
 
-@dataclass
-class BatchWorkbooks:
-    """The workbooks a batch reads, where each is, by its file's name, its path as the batch
-    names it; and what each of its scripts stands for: each script named for a workbook's
-    final, as Copilot names one, by its name, and the final it is the Hive of, which the batch
-    converts from the script in place of the workbook. A batch holding a workbook names each
-    query alone for its file."""
-
-    workbooks: list[ConvertedWorkbook] = field(default_factory=list)
-    places: dict[str, str] = field(default_factory=dict)
-    copilot_finals: dict[str, WorkbookFinal] = field(default_factory=dict)
-
-    def every_final(self) -> list[WorkbookFinal]:
-        """Each final of each workbook, in order."""
-        finals = []
-        for workbook in self.workbooks:
-            finals += workbook.finals
-        return finals
-
-    def finals_kept(self, workbook: ConvertedWorkbook | None = None) -> list[WorkbookFinal]:
-        """Each final of each workbook, or of `workbook`, whose Hive the batch keeps in its
-        scripts/: each but one a script of the batch is the Hive of."""
-        stood_for = [id(final) for final in self.copilot_finals.values()]
-        finals = self.every_final() if workbook is None else workbook.finals
-        return [final for final in finals if id(final) not in stood_for]
-
-    def finals_converted(self) -> list[WorkbookFinal]:
-        """Each final the batch converts from its workbook: each it keeps but one whose Hive
-        holds a `<...>`."""
-        return [final for final in self.finals_kept() if not final.to_fill_in]
-
-    def final_of_script(self) -> dict[str, WorkbookFinal]:
-        """Each final the batch converts from its workbook, by its script's name."""
-        return {final.script: final for final in self.finals_converted()}
-
-    def copilot_script_of(self, final: WorkbookFinal) -> str:
-        """The script Copilot wrote that stands for `final`, by its name, or ""."""
-        for script, stood_for in self.copilot_finals.items():
-            if stood_for is final:
-                return script
-        return ""
-
-    def finals_to_check(self, workbook: ConvertedWorkbook, texts: dict[str, str],
-                        dev: str) -> list[FinalHive]:
-        """Each final of `workbook` the batch converted, as the Workbook check (ticket 09)
-        takes it, its table in `dev`: from the script Copilot wrote for it, by the scripts'
-        texts `texts`, where one stands for it, else from the workbook's own Hive."""
-        finals = []
-        converted = self.finals_converted()
-        for final in workbook.finals:
-            table = f"{dev}.{final.table}"
-            script = self.copilot_script_of(final)
-            if script:
-                finals.append(FinalHive(final.final, table, texts[script], script))
-            elif final in converted:
-                finals.append(FinalHive(final.final, table, final.hive))
-        return finals
-
-
 def is_workbook(file: str) -> bool:
     """Whether a file a Conversion is given is a workbook, by its ending."""
     return Path(file).suffix.lower() in WORKBOOK_SUFFIXES
 
 
-def converted_workbook(call: str, path: Path, database: str,
-                       names_kept: dict[str, str]) -> ConvertedWorkbook:
-    """A workbook as a Conversion takes it, its sources in `database`, each final's table
-    named as `names_kept` names it, by the final's name in the workbook, as a batch converted
-    before named it, or else for itself, as the module docstring says. Refused for a file that
-    isn't a workbook the reader reads, such as one whose pieces read each other in a loop, and
-    for a workbook with no final."""
-    workbook = read_workbook_or_refuse(call, path)
-    return workbook_finals(call, path, database, names_kept, workbook, for_batch=True)
-
-
 def workbook_finals(call: str, path: Path, database: str, names_kept: dict[str, str],
-                    workbook: Workbook, *, for_batch: bool) -> ConvertedWorkbook:
+                    workbook: Workbook) -> ConvertedWorkbook:
     """The Hive, sources, Pivot filters and notes for each final of a workbook already read."""
     hive = workbook_hive(workbook, database=database)
     if not hive.finals:
@@ -281,11 +194,7 @@ def workbook_finals(call: str, path: Path, database: str, names_kept: dict[str, 
     finals = []
     for final, text in hive_texts(hive).items():
         name = names[final]
-        notes = []
-        if for_batch and name.proposed:
-            notes.append(proposed_name_note(name))
-        notes += [checklist_note_text(note, for_batch=for_batch)
-                  for note in owned[final] if note.rule != "PN2"]
+        notes = [checklist_note_text(note) for note in owned[final] if note.rule != "PN2"]
         read = _pieces_a_final_reads(final, workbook)
         to_fill_in = [note.where for note in owned[final] if note.kind == TO_FILL_IN]
         read_names = {piece.name.lower() for piece in read}
@@ -293,7 +202,7 @@ def workbook_finals(call: str, path: Path, database: str, names_kept: dict[str, 
             final, name.table, text, name.proposed, notes, to_fill_in,
             [each for each in filters if each.final.lower() in read_names], path.name,
             sources_of(text, read, workbook, database, path.name), pivots.get(final, "")))
-    other_notes = [checklist_note_text(note, for_batch=for_batch) for note in of_no_final]
+    other_notes = [checklist_note_text(note) for note in of_no_final]
     return ConvertedWorkbook(path.name, finals, other_notes)
 
 
@@ -424,31 +333,6 @@ def is_read_from_the_database(table: str, workbook: Workbook) -> bool:
     return not found.loaded_by and not is_summary(found)
 
 
-def proposed_name_note(name: FinalName) -> str:
-    """A table's checklist note saying its name was proposed, a Decision, and how to answer
-    it."""
-    return (f"Its name, {name.table}, is proposed: {name.proposed}. It is a Decision: answer "
-            '"name" in the decisions cell, "proposed" to keep it, or a name of your own, such '
-            'as "runs_by_job", which renames the table, and its Total Row\'s table, if it has '
-            "one, with it.")
-
-
-def names_kept_of(origins: dict[str, FinalOrigin], workbook: str) -> dict[str, str]:
-    """The name each final of `workbook`, by its path as the batch names it, has as its
-    table's, by the final's name: as a batch converted before named it, `origins` being what
-    its written.json keeps."""
-    return {origin.final: split_table_name(table)[1] for table, origin in origins.items()
-            if origin.workbook == workbook}
-
-
-def final_origins_of_batch(root: Path, name: str) -> dict[str, FinalOrigin]:
-    """Where each table the batch `name` made from a workbook came from, by the table, as its
-    written.json keeps it: none for a batch with no workbook, or that isn't there."""
-    kept = batch_record(root, name).get(WORKBOOK_FINALS, {})
-    return {table: FinalOrigin(origin["workbook"], origin["final"])
-            for table, origin in kept.items()}
-
-
 # --- Each source's database table -----------------------------------------------------------
 
 
@@ -522,14 +406,10 @@ def _guessed_columns(columns: list[Column]) -> dict[str, str]:
 # --- What the map says, table by table -----------------------------------------------------
 
 
-def checklist_note_text(note: Note, *, for_batch: bool = True) -> str:
+def checklist_note_text(note: Note) -> str:
     """One line of the workbook's map in plain words, as a checklist or batch.md lists it: what
     it is, the rule and the Copilot file that explains it, and what to do about it."""
     next_step = NEXT_STEPS[note.kind]
-    if not for_batch and note.kind == REFUSED:
-        next_step = "check the table's .py file and add any missing calculation you need"
-    if not for_batch and note.kind == MARK:
-        next_step = "check the values in the table's .py file"
     if note.rule == TOTAL_LEFT_OUT:
         next_step = TOTAL_NEXT_STEP
     return (f"From the workbook, {NOTE_WORDS[note.kind]} (rule {note.rule}, in Copilot file "
@@ -601,12 +481,6 @@ def _pieces_a_final_reads(final: str, workbook: Workbook) -> set[Piece]:
     return found
 
 
-def filters_retargeted_to(final: WorkbookFinal, table: str) -> list[ConvertedPivotFilter]:
-    """Each Pivot filter a final's rows go through, its `final` the name of the table the final
-    became, as the Copilot path's Hive gives it."""
-    return [replace(each, final=table) for each in final.filters]
-
-
 def notes_retargeted_to(final: WorkbookFinal, table: str) -> list[str]:
     """Each line of the map about a final, for its table's checklist, each query of a
     PivotTable's total reading the table the final became, `table`, by its full name, which a
@@ -615,17 +489,3 @@ def notes_retargeted_to(final: WorkbookFinal, table: str) -> list[str]:
         return list(final.notes)
     read = re.compile(rf"FROM {re.escape(final.totals_read)}(?=`| GROUP BY )")
     return [read.sub(f"FROM {table}", note) for note in final.notes]
-
-
-def not_converted_text(final: WorkbookFinal) -> str:
-    """Why a final whose Hive holds a `<...>` isn't converted, as convert's report says it."""
-    return (f"its Hive holds {in_words(final.to_fill_in)}, a name to fill in: in the workbook, "
-            "name the Table or the column as the database names it, and convert again, or "
-            f"fill each in the Hive kept in scripts/, {final.script}, and convert that file")
-
-
-def is_copilots_hive_of(script: str, final: WorkbookFinal) -> bool:
-    """Whether a script is a workbook final's Hive, as Copilot writes it: named for the final,
-    by its name in the workbook or its table's, such as pivot.hql or PivotTable1.hql."""
-    stem = Path(script).stem.lower()
-    return stem in (final.table, snake_case(final.final))

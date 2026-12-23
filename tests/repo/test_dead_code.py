@@ -60,11 +60,11 @@ PRIVATE_SEAMS = {
     ("writing", "_REPLAY"): "the replay table a sqlglot check reads",
     ("graph", "_version"): "pinned by the page tools so pages don't name a dev version",
     # The Toolbox reaches these across its own files.
-    # toolbox-9-build ticket 05: SavedTable.export() writes the .hql as export_hive() does.
-    ("running", "_steps_held"): "SavedTable.export() heads its .hql as export_hive() does",
-    ("running", "_HIVE_FILE_END"): "SavedTable.export() names its .hql as export_hive() does",
-    ("running", "_values_worked_out"): "SavedTable.export() says where its Hivevars are, as "
-    "export_hive() does",
+    # toolbox-9-build ticket 05: SavedTable.export() writes the .hql with running.py's pieces.
+    ("running", "_steps_held"): "SavedTable.export() heads its .hql with it",
+    ("running", "_HIVE_FILE_END"): "SavedTable.export() names its .hql with it",
+    ("running", "_values_worked_out"): "SavedTable.export() says where its Hivevars are "
+    "with it",
     # toolbox-9-build ticket 34: the engine stays unchanged.
     ("tables", "_same_type"): "a column change compares types as check_table_reference "
     "does, ignoring case and all whitespace, including inside nested types",
@@ -177,6 +177,70 @@ def _dead() -> set[tuple[str, str]]:
 
 def test_nothing_is_defined_that_nothing_uses() -> None:
     assert _dead() == KNOWN_DEAD
+
+
+# What the Toolbox defines and reads nowhere itself, each for a reader outside it.
+READ_OUTSIDE_THE_TOOLBOX = {
+    "core/describe.py StandIn": "the stand-in warehouse the tests and tools ask",
+    "core/describe.py _lookup_name": "StandIn's own",
+    "hive_executor.py executor_counts_right": "dev's Example database's executor",
+    "workbook_hive.py map_text": "the Formula workbook examples' tool",
+    "workbook_hive.py NOTE_HEADINGS": "map_text's own",
+    "workbook_hive.py _piece_shown": "map_text's own",
+    "workbook_hive.py _sources_shown": "map_text's own",
+}
+
+
+def _names_read_by_each_definition(path: Path) -> tuple[dict[str, set[str]], set[str]]:
+    """The names each top-level definition of `path` reads, and those its other lines read: its
+    __all__ and, in an __init__.py, what it imports, which a user may."""
+    by_name: dict[str, set[str]] = {}
+    outside: set[str] = set()
+    for node in TREES[path].body:
+        if isinstance(node, (ast.Import, ast.ImportFrom)):
+            if path.name == "__init__.py":
+                outside |= {alias.name for alias in node.names}
+            continue
+        read, _ = _uses(ast.Module(body=[node], type_ignores=[]))
+        if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef)):
+            by_name[node.name] = read
+        elif isinstance(node, (ast.Assign, ast.AnnAssign)):
+            targets = node.targets if isinstance(node, ast.Assign) else [node.target]
+            names = {target.id for target in targets if isinstance(target, ast.Name)}
+            by_name.update(dict.fromkeys(names - READ_BY_NAME, read))
+            if names & READ_BY_NAME:
+                outside |= read
+        else:
+            outside |= read
+    return by_name, outside
+
+
+def _never_reached() -> set[str]:
+    """Each definition of the Toolbox that nothing a user may call leads to, by the names read
+    on the way, as "unchecked.py seed_copy"."""
+    waiting: set[str] = set()
+    definitions: dict[str, list[set[str]]] = {}
+    places: dict[str, list[str]] = {}
+    for path in sorted(TOOLBOX.rglob("*.py")):
+        by_name, outside = _names_read_by_each_definition(path)
+        waiting |= outside
+        for name, read in by_name.items():
+            definitions.setdefault(name, []).append(read)
+            places.setdefault(name, []).append(path.relative_to(TOOLBOX).as_posix())
+    reached: set[str] = set()
+    while waiting:
+        name = waiting.pop()
+        reached.add(name)
+        waiting |= set().union(*definitions.get(name, [])) - reached
+    return {f"{place} {name}" for name in definitions if name not in reached
+            and not name.startswith("__") for place in places[name]}
+
+
+def test_the_toolbox_defines_nothing_a_user_never_reaches() -> None:
+    """The test above counts a test's use of a name, and a name's use by another nothing
+    reaches. This one doesn't: ticket 28 of the toolbox-9 build took out what only 8.x's shell
+    read, some of which a test still read."""
+    assert _never_reached() == set(READ_OUTSIDE_THE_TOOLBOX)
 
 
 STEMS = {path.stem for path in TOOLBOX.rglob("*.py")}

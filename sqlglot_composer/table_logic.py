@@ -24,8 +24,8 @@ from .python_steps import PythonStep
 from .table_files import function_called
 from .unchecked import UncheckedStatement
 
-if TYPE_CHECKING:  # tables_9.py imports this file, so its name is for the hints alone
-    from . import tables_9
+if TYPE_CHECKING:  # saved_tables.py imports this file, so its name is for the hints alone
+    from . import saved_tables
 
 # The folders of a Project whose modules a logic cell imports, read again by each load.
 OWN_MODULES = ("references", "building_blocks")
@@ -81,36 +81,15 @@ def marking_what_it_gives(function_name: str,
 
 
 def load(name: str) -> TableLogic:
-    r"""A Table notebook's or Conversion's logic, its functions by name, from anywhere.
+    """The logic of an 8.x Table notebook, its functions by name.
 
-    >>> from sqlglot_composer import project
-    >>> project.start()
-    Started a Project in the folder you're working in: admin/, references/, building_blocks/,
-    tables/, scheduled_runs/ and warehouse.py.
-    Next: at the top of each notebook, fill in connect(...) with your connection.
-    >>> from pathlib import Path
-    >>> _ = Path("admin/templates/plain.py").write_text(
-    ...     "# %%\n# logic\ndef write() -> str:\n    return 'what writes it'\n")
-    >>> _ = project.new_table("mart.daily_job_runs", template="plain")
-    >>> logic = project.load("mart.daily_job_runs")
-    >>> logic
-    The logic of mart.daily_job_runs: write.
-    >>> logic.write()
-    'what writes it'
-
-    It reads tables/<db>__<table>/<db>__<table>.ipynb and runs only its logic cell, the cell
-    whose first line is # logic. That cell only imports and defines, and it defines write(),
-    which takes nothing and gives what writes the table: a Statement, an Unchecked statement,
-    a Python step, or a list of them. In a notebook made from the saved_table Template, it
-    defines create, rows, preview and write, and load gives each of them (the functions and
-    classes only, not other names the cell sets). So another table's notebook can use this
-    table's write, for lineage across your tables, and run_tables can write every table in
-    order. It reads the notebook file as last saved, and your references/ and building_blocks/
-    as they are on disk now. It refuses a notebook with no logic cell, a logic cell that calls
-    run_query or run_execute, which would send Hive just by loading, one with a <...> still to
-    fill in, and one that defines no write() taking nothing.
-
-    In the example above, a one-line Template stands in for a notebook of yours.
+    It reads tables/<db>__<table>/<db>__<table>.ipynb as last saved and runs only its logic
+    cell, the cell whose first line is # logic, which only imports and defines, and defines
+    write(), taking nothing. The functions and classes it defines are given, not other names it
+    sets. references/ and building_blocks/ are read as they are on disk now. A notebook with no
+    logic cell is refused, and so is a logic cell that calls run_query or run_execute, which
+    would send Hive just by loading, that has a <...> still to fill in, or that defines no
+    write() taking nothing.
     """
     call = f"project.load({python_literal(name)})"
     root = project_root(call)
@@ -256,7 +235,7 @@ def _sender_called(tree: ast.Module) -> str | None:
     return None
 
 
-def writes_of(name: str, logic: TableLogic | tables_9.Logic, call: str
+def writes_of(name: str, logic: TableLogic | saved_tables.Logic, call: str
                ) -> list[Statement | UncheckedStatement | PythonStep]:
     """The checked writes of a Saved table, from its file or its Table notebook."""
     written = logic.write()
@@ -280,7 +259,7 @@ _WRITES = (kinds.WRITE, kinds.CREATE, kinds.UPKEEP, kinds.ADMIN, kinds.UNCHECKED
 
 
 def _refuse_a_write(call: str, name: str, gave: str, given: object,
-                    logic: TableLogic | tables_9.Logic) -> NoReturn:
+                    logic: TableLogic | saved_tables.Logic) -> NoReturn:
     """Refuse what `name`'s write() gave, which run_tables can't send."""
     if not isinstance(logic, TableLogic):
         refuse(

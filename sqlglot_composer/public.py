@@ -71,7 +71,7 @@ from .core.conditions import (
 from .lineage.graph import export_lineage
 from .python_steps import PythonStep, python_step
 from .core.refusals import GuardRefused, LoadRefused
-from .running import export_hive, run_execute, run_query, set_load_limits, show_hive, to_hive
+from .running import run_execute, run_query, set_load_limits, show_hive, to_hive
 from .core.stacking import (
     EXCEPT,
     INTERSECT,
@@ -91,13 +91,11 @@ from .core.tables import (
     check_table_reference,
     create_table,
     first_look,
-    write_table_reference,
 )
 from .unchecked import (
     SessionSettings,
     UncheckedStatement,
     hive_settings,
-    seed_copy,
     set_admin_log,
     unchecked_column,
     unchecked_condition,
@@ -127,16 +125,16 @@ from .core.windows import (
     window,
 )
 from .project_databases import database_settings
-from .project_9 import Project
+from .project import Project
 from .scheduled_runs import with_result_names
-from .tables_9 import (SavedTable, Table, check_columns, script_tag_answers,
+from .saved_tables import (SavedTable, Table, check_columns, script_tag_answers,
                        script_tag_function)
 
 # Every public name, grouped by the file it lives in.
 __all__ = [
-    # project_9.py
+    # project.py
     "Project",
-    # tables_9.py
+    # saved_tables.py
     "Table",
     "SavedTable",
     "check_columns",
@@ -144,7 +142,6 @@ __all__ = [
     "script_tag_function",
     # tables.py
     "Column",
-    "write_table_reference",
     "first_look",
     "check_key",
     "check_table_reference",
@@ -237,7 +234,6 @@ __all__ = [
     # running.py
     "to_hive",
     "show_hive",
-    "export_hive",
     "run_query",
     "run_execute",
     "set_load_limits",
@@ -251,7 +247,6 @@ __all__ = [
     "PythonStep",
     # unchecked.py
     "hive_settings",
-    "seed_copy",
     "unchecked_hive",
     "unchecked_column",
     "unchecked_condition",

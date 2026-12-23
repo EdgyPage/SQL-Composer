@@ -293,7 +293,7 @@ BINARY_SUFFIXES = (".xlsx",)
 def pin(sqlglot_composer: ModuleType) -> None:
     """Pin what would differ between computers: the time, today, the commit, the calling
     script (a notebook, as a user runs it) and the version the lineage names."""
-    from sqlglot_composer import project_log, tables_9, unchecked
+    from sqlglot_composer import project_log, saved_tables, unchecked
     from sqlglot_composer.lineage import graph as lineage, project_lineage
     from sqlglot_composer.core import conditions
 
@@ -321,8 +321,8 @@ def pin(sqlglot_composer: ModuleType) -> None:
     # The Admin log reads the clock through its own import of datetime.
     project_log.datetime = SimpleNamespace(datetime=SimpleNamespace(now=now_as_pinned))
     conditions.utc_now = pinned_utc_now
-    # tables_9 and project_lineage hold names of their own for it.
-    for module in (lineage, project_lineage, tables_9):
+    # saved_tables and project_lineage hold names of their own for it.
+    for module in (lineage, project_lineage, saved_tables):
         module.scripts_commit = pinned_commit
     lineage.calling_file = no_calling_file
     lineage._version = pinned_version
@@ -446,7 +446,8 @@ def _finish_conversion(folder: Path, table: str, one_row: str, answers: dict[str
     converted_from = lines[0].strip('"').removeprefix(f"{dev_name}, ")
     sentence = converted_from.replace("converted", "Converted", 1)
     lines[0] = f'"""{dev_name} - {one_row}\n\n{sentence}\n"""'
-    kept = [line for line in lines if not converting.CONVERSION_MARK_LINE.search(line)]
+    mark = converting.CONVERSION_MARK.partition("{")[0]  # what each such line starts with
+    kept = [line for line in lines if mark not in line]
     path.write_text("\n".join(kept), encoding="utf-8")
     for decision, answer in answers.items():
         _fresh_project(folder).write_decision(dev_name, decision, answer)

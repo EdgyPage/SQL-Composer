@@ -17,7 +17,7 @@ from pathlib import Path
 import pytest
 import test_upgrades
 from conftest import ROOT, project_on_the_path, toolbox_module
-from test_convert_9 import HIVE
+from test_convert import HIVE
 
 import sqlglot_composer
 from formula_workbook_examples import EXAMPLES_FOLDER
@@ -89,7 +89,7 @@ def started(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Iterator[Path]:
     root.mkdir()
     monkeypatch.chdir(root)
     with project_on_the_path(root, PROJECT_MODULES):
-        toolbox_module("project_9").start()
+        toolbox_module("project").start()
         (root / "admin/databases.py").write_text(DATABASES_FILE, encoding="utf-8")
         monkeypatch.chdir(root / "admin")
         yield root
@@ -142,7 +142,7 @@ def test_start_writes_only_the_one_import(started: Path) -> None:
 
 
 def test_a_new_scheduled_run_holds_only_the_one_import(started: Path) -> None:
-    toolbox_module("project_9").Project(started).new_scheduled_run("daily")
+    toolbox_module("project").Project(started).new_scheduled_run("daily")
 
     assert wrong_imports(started / "scheduled_runs/daily") == []
 
@@ -180,7 +180,7 @@ def test_a_workbook_the_builder_writes_converts_to_only_the_one_import(started: 
 def test_a_promoted_table_holds_only_the_one_import(started: Path) -> None:
     onboarding.convert("slow", HIVE, query=_warehouse())
 
-    toolbox_module("project_9").Project(started).table("mart_dev.slow").promote()
+    toolbox_module("project").Project(started).table("mart_dev.slow").promote()
 
     assert (started / "tables/mart_prod/slow.py").is_file()
     assert wrong_imports(started / "tables/mart_prod") == []

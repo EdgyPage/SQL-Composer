@@ -8,10 +8,12 @@ from pathlib import Path
 
 import pandas as pd
 
-from .. import project_9, tables_9
+from .. import project, saved_tables
 from ..core import describe
 from ..core.refusals import need_warehouse_call, refuse
 from ..core.shared import counted, escaped_literal, python_literal, split_table_name
+from ..core.tables import table_node
+from ..core.writing import hive_text
 from ..decision_types import location_under
 from ..project_databases import database_name, file_format_of, location_root
 from .files import (
@@ -40,7 +42,7 @@ def add_table(name: str, query: Callable[[str], pd.DataFrame] | None = None, *,
     which moves the old file to admin/removed/ and writes a new one. To leave the file alone,
     change "overwrite" to "keep" before you run the call again with overwrite=OVERWRITE.
     """
-    name = project_9.in_small_letters(name)
+    name = project.in_small_letters(name)
     arguments = python_literal(name)
     if query is not None:
         arguments += ", query"
@@ -50,7 +52,7 @@ def add_table(name: str, query: Callable[[str], pd.DataFrame] | None = None, *,
     choices = files_to_write(root, [relative], overwrite, call)
     path = root / relative
     if not choices:
-        decisions = project_9.open_decision_lines(path, relative)
+        decisions = project.open_decision_lines(path, relative)
         print("\n".join([f"Kept {relative}.", *decisions]))
         return
     with put_back_written_files(root, "add_table", name) as files:
@@ -72,7 +74,7 @@ def add_table(name: str, query: Callable[[str], pd.DataFrame] | None = None, *,
         written = archive_replaced(files, files_answered_overwrite(choices))
         written.append(write_file(files, relative, text))
         files.log_lines.append((name, " ".join(written)))
-        decisions = project_9.open_decision_lines(path, relative)
+        decisions = project.open_decision_lines(path, relative)
         lineage = record_lineage(files, f"{relative} add_table()")
     print("\n".join([*written, *lines, *decisions, *lineage]))
 
@@ -87,7 +89,7 @@ def _saved_table_text(root: Path, name: str) -> str:
                error=FileNotFoundError)
     database, table = split_table_name(name)
     text = template.read_text(encoding="utf-8")
-    if table in project_9.template_names(text):
+    if table in project.template_names(text):
         refuse(what=f"The Saved table {name} would use the name {table} twice.",
                why=f"Your Template already uses {table}. Python needs a separate name "
                "for the Saved table.",
@@ -96,10 +98,10 @@ def _saved_table_text(root: Path, name: str) -> str:
     # Its name as admin/databases.py writes it, capitals and all.
     dev = database_name(root, "DEV")
     folder = location_root(root, dev)
-    if folder and project_9.in_small_letters(dev) == database:
+    if folder and project.in_small_letters(dev) == database:
         text = text.replace('"<LOCATION>"', escaped_literal(location_under(folder, name)))
     # A Template you wrote may lack it.
-    text = project_9.with_stored_as(
+    text = project.with_stored_as(
         text, 'stored_as="<STORED_AS>",  # "ORC" or "PARQUET": choose before create()')
     text = text.replace("<STORED_AS>", file_format_of(root, database))
     return text.replace("<DB>", database).replace("<TABLE>", table)
@@ -124,7 +126,7 @@ def source_from_warehouse(name: str, path: Path, query: Callable[[str], pd.DataF
     """The source as DESCRIBE gives it, and what to print of the Partitions the warehouse
     lists."""
     need_warehouse_call(call, "query", query, "It reads the columns with DESCRIBE.")
-    logged_query = project_9.logged_sends(path, name, query)
+    logged_query = project.logged_sends(path, name, query)
     source = describe.describe_table(name, logged_query, call)
     if not source.columns:
         refuse(what=f"DESCRIBE {name} listed no columns.",
@@ -132,11 +134,12 @@ def source_from_warehouse(name: str, path: Path, query: Callable[[str], pd.DataF
                fix="Check the name and that query returns the columns DESCRIBE lists.",
                error=ValueError)
     # Check the Table reference before writing a file that the Project will import.
-    tables_9.Table(name, columns=source.columns, partitioned_by=source.partitioned_by,
+    saved_tables.Table(name, columns=source.columns, partitioned_by=source.partitioned_by,
                    descriptions=source.descriptions)
     lines = []
     if source.partitioned_by:
-        listed = describe.printed_answer(logged_query, f"SHOW PARTITIONS {name}", call)
+        hive = f"SHOW PARTITIONS {hive_text(table_node(name))}"
+        listed = describe.printed_answer(logged_query, hive, call)
         lines.append(f"SHOW PARTITIONS listed {counted(len(listed), 'Partition')}.")
     return source, lines
 

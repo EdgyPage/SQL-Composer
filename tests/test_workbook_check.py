@@ -226,8 +226,8 @@ def test_a_pivots_body_cells_match_and_its_totals_are_said_not_compared() -> Non
     assert found["PivotTable1"].totals_not_compared == totals > 0
     report = report_lines(check_workbook(book, "runs.xlsx", finals_of(book), "ops"))
     assert (f"pivottable1, from PivotTable \"PivotTable1\": its totals, {totals} cells, not "
-            "compared: its table holds the PivotTable's rows alone, each total left out, as "
-            "its checklist says.") in report
+            "compared: its table holds the PivotTable's rows alone, each total left out."
+            ) in report
 
 
 @pytest.mark.parametrize("name", ["05_pivot_slicer_two_pivots", "07_pivot_groups",
@@ -263,8 +263,8 @@ def test_a_pivots_hive_giving_rows_the_pivot_doesnt_show_is_named() -> None:
                       "sum_of_duration_mins FROM ops.job_runs GROUP BY job_id, dt UNION ALL "
                       "SELECT 9 AS job_id, '2026-09-23' AS dt, 1 AS sum_of_duration_mins")
     assert checked(book, [extra])["PivotTable1"].differences == [
-        "job_id 9, dt 2026-09-23: the Hive gives a row the PivotTable doesn't show: fix the "
-        "Hive, in the `# logic` cell of its table's notebook"]
+        "job_id 9, dt 2026-09-23: the Hive gives a row the PivotTable doesn't show: check "
+        "the calculation in Excel"]
 
 
 def test_a_row_the_pivot_doesnt_show_is_never_beside_every_cell_matching() -> None:

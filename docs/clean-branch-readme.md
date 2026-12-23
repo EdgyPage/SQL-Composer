@@ -1126,7 +1126,7 @@ lives in.
 - Import every name from `sqlglot_composer` itself, never from a file inside it.
 - Arithmetic isn't in it: a calculation uses Python's own `+ - * /` on columns, as in
   `job_runs.duration_mins / 60`.
-- The star import brings the 130 names listed here before the admin module.
+- The star import brings the 127 names listed here before the admin module.
 - Three parts of the Toolbox are imported by their own names, since the star import leaves them
   out: `from sqlglot_composer import admin, lineage, onboarding`. `onboarding` brings tables in,
   such as `onboarding.add_table(...)`; `lineage` draws the Project; and `admin` holds the changes

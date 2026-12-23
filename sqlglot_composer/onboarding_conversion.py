@@ -1,8 +1,8 @@
 """What a Conversion reads and plans: the scripts it is given, their Hive, each staging table
 folded or kept, and each table's columns and proposed Keys.
 
-It is outside onboarding/ only while project.py reads it, as nothing outside that folder may
-import it: ticket 28 of .scratch/toolbox-9-build/ folds it into onboarding/conversion.py.
+Only onboarding/ reads it: ticket 49 of .scratch/toolbox-9-build/ folds it into
+onboarding/conversion.py.
 """
 
 from __future__ import annotations
@@ -14,7 +14,7 @@ from typing import NoReturn
 
 import pandas as pd
 
-from . import converting, workbook_conversion
+from . import converting
 from .core import describe, keys
 from .core.clauses import Statement
 from .core.refusals import refuse
@@ -27,12 +27,11 @@ from .unchecked import UncheckedStatement
 
 def scripts_in(folder: Path) -> list[Path]:
     """Each .hql file in a folder, in name order: what convert's FILES, left [], reads beside
-    the convert notebook."""
+    the notebook."""
     return sorted(path for path in folder.glob("*.hql") if path.is_file())
 
 
-def scripts_given(call: str, files: str | list[str], *,
-                  for_batch: bool = True) -> list[tuple[str, str]]:
+def scripts_given(call: str, files: str | list[str]) -> list[tuple[str, str]]:
     """Each script `files` names, a path or a list of them from the folder you're working
     in, as (its file's name, its Hive); refused when one isn't there."""
     if isinstance(files, str):
@@ -41,16 +40,12 @@ def scripts_given(call: str, files: str | list[str], *,
     for file in files:
         path = working_folder() / Path(file)
         if not path.is_file():
-            refuse_no_file(call, path, for_batch=for_batch)
+            _refuse_no_file(call, path)
         if path.name in dict(scripts):
-            why = ("A batch keeps each script by its file's name, and names a query alone in "
-                   "it for its file.")
-            if not for_batch:
-                why = ("When you give several scripts, convert uses each file's name for "
-                       "its last standalone SELECT.")
             refuse(
                 what=f"{call}: two of its files are named {path.name}.",
-                why=why,
+                why="When you give several scripts, convert uses each file's name for its last "
+                "standalone SELECT.",
                 fix="Rename one of the two files, then run it again.",
                 error=ValueError,
             )
@@ -59,19 +54,12 @@ def scripts_given(call: str, files: str | list[str], *,
     return scripts
 
 
-def refuse_no_file(call: str, path: Path, *, for_batch: bool = True) -> NoReturn:
-    """Refuse a file files= names that isn't there, its example a workbook's for a workbook."""
-    example = 'such as files=["daily.hql", "weekly.hql"]'
-    why = ("files= names each script or workbook of the batch, from the folder you're "
-           "working in.")
-    if not for_batch:
-        why = "convert reads each path in files= from the folder you're working in."
-    elif workbook_conversion.is_workbook(path.name):
-        example = 'such as files=["runs.xlsx"], a workbook saved beside this notebook'
+def _refuse_no_file(call: str, path: Path) -> NoReturn:
+    """Refuse a file files= names that isn't there."""
     refuse(
         what=f"{call}: there is no file {path}.",
-        why=why,
-        fix=f"Check each path, {example}.",
+        why="convert reads each path in files= from the folder you're working in.",
+        fix='Check each path, such as files=["daily.hql", "weekly.hql"].',
         error=FileNotFoundError,
     )
 
@@ -80,31 +68,21 @@ def refuse_no_file(call: str, path: Path, *, for_batch: bool = True) -> NoReturn
 MOST_OPT_OUTS = 30
 
 
-def scripts_beside_the_notebook(call: str, *, for_batch: bool = True) -> list[str]:
-    """The name of each .hql file in the folder you're working in, the convert notebook's, in
-    name order: what FILES left [] reads; refused when there is none."""
+def scripts_beside_the_notebook(call: str) -> list[str]:
+    """The name of each .hql file in the folder you're working in, the notebook's, in name
+    order: what FILES left [] reads; refused when there is none."""
     folder = working_folder()
     found = [path.name for path in scripts_in(folder)]
     if not found:
-        if not for_batch:
-            refuse(what=f"{call} found no .hql files in {folder}.",
-                   why="files=[] reads all the .hql files in the folder you're working in.",
-                   fix='Save the scripts there or give a path, such as files=["jobs.hql"].',
-                   error=FileNotFoundError)
-        refuse(
-            what=f"{call}: FILES is left [] and HIVE is None, and there is no .hql file beside "
-            f"the notebook, in {folder}.",
-            why="Left [], FILES reads every .hql file in the folder you're working in, the "
-            "convert notebook's, in name order.",
-            fix='Save each script there, or name each in FILES, such as ["daily.hql"], or by a '
-            'path anywhere, such as ["C:/work/daily.hql"]; or paste one query into HIVE.',
-            error=FileNotFoundError,
-        )
+        refuse(what=f"{call} found no .hql files in {folder}.",
+               why="files=[] reads all the .hql files in the folder you're working in.",
+               fix='Save the scripts there or give a path, such as files=["jobs.hql"].',
+               error=FileNotFoundError)
     return found
 
 
 def fold_staging_tables(call: str, statements: list[converting.BatchStatement],
-                        staging: dict[str, str], database: str, *, for_batch: bool = True
+                        staging: dict[str, str], database: str
                         ) -> tuple[dict[str, str], list[str], list[str]]:
     """Each staging table of a batch, with convert's choice for it, those folded and those
     that couldn't be; then each write that keeps the newest row of each Key made a
@@ -112,7 +90,7 @@ def fold_staging_tables(call: str, statements: list[converting.BatchStatement],
     which such a write's new rows read, is proposed folded too, once the views it read through
     are (Toolbox 8.11, ticket 03)."""
     staging_found = converting.staging_tables(statements)
-    choices = _staging_choices(call, staging_found, staging, database, for_batch=for_batch)
+    choices = _staging_choices(call, staging_found, staging, database)
     folded, unfoldable = converting.fold_staging(statements, choices, database)
     for table in converting.refilled_for_newest_version(statements, staging_found, database):
         staging_found[table] = converting.FOLD
@@ -124,14 +102,11 @@ def fold_staging_tables(call: str, statements: list[converting.BatchStatement],
 
 
 def _staging_choices(call: str, found: dict[str, str], staging: dict[str, str],
-                     database: str, *, for_batch: bool) -> dict[str, str]:
+                     database: str) -> dict[str, str]:
     """The choice `staging` makes for each staging table `found`, by its name as db.table,
     refusing a choice but "fold" or "keep", or a name that isn't one."""
     if not isinstance(staging, dict):
-        fix = ("This Hive has no staging tables: leave staging= out, or give {}, as "
-               "STAGING = {} in the convert notebook's names cell.")
-        if not for_batch:
-            fix = "This Hive has no Staging tables. Leave out staging=."
+        fix = "This Hive has no Staging tables. Leave out staging=."
         if found:
             example = python_literal(list(found)[0])
             fix = (f'Give a dict, such as staging={{{example}: "fold"}}, each table named with '
@@ -151,26 +126,18 @@ def _staging_choices(call: str, found: dict[str, str], staging: dict[str, str],
         bare = name.replace("`", "").lower()
         table = bare if "." in bare else f"{database}.{bare}"
         if table not in found:
-            if not for_batch:
-                fix = "Leave out staging= because this Hive has no Staging tables."
-                if found:
-                    fix = f"Give staging= for {in_words(list(found), 'or')}."
-                refuse(what=f"{call} can't use {given}.",
-                       why=f"{table} isn't a Staging table that a later statement reads.",
-                       fix=fix, error=ValueError)
-            refuse(what=f"{call} was given {given}, but {table} isn't one of its staging "
-                   "tables.",
-                   why="A staging table is one CREATE TABLE ... AS SELECT, or a view, of the "
-                   "batch writes and a statement after it reads, or one INSERT fills that its "
-                   "script fills again for the next run.",
-                   fix=f"Its staging tables are {in_words(list(found)) or 'none'}.",
-                   error=ValueError)
+            fix = "Leave out staging= because this Hive has no Staging tables."
+            if found:
+                fix = f"Give staging= for {in_words(list(found), 'or')}."
+            refuse(what=f"{call} can't use {given}.",
+                   why=f"{table} isn't a Staging table that a later statement reads.",
+                   fix=fix, error=ValueError)
         choices[table] = choice
     return choices
 
 
 def conversion_plan(call: str, statements: list[converting.BatchStatement], dev: str,
-                    rename: dict[str, str], *, for_batch: bool = True
+                    rename: dict[str, str]
                     ) -> tuple[dict[str, str], list[converting.BatchStatement]]:
     """Each table the batch creates or writes and its name in dev, and its statements in the
     order they run; refused, before anything is written, when a rename= names a table the
@@ -185,18 +152,10 @@ def conversion_plan(call: str, statements: list[converting.BatchStatement], dev:
         return (converting.dev_names(statements, dev, rename),
                 converting.in_batch_order(statements))
     except converting.ConversionRefused as why:
-        if not for_batch:
-            refuse(what=f"{call} couldn't name the Saved tables or order their writes.",
-                   why=f"{why}.",
-                   fix="Check the names in rename= against the Hive. If two tables read each "
-                   "other, change the queries so one can run first.", error=ValueError)
-        refuse(
-            what=f"{call} can't convert the batch: {why}.",
-            why="Each table the batch writes becomes a Saved table of its own in the Dev "
-            "Database, named for it, and is written after every table it reads.",
-            fix="Change the scripts, or rename= a table, then run it again.",
-            error=ValueError,
-        )
+        refuse(what=f"{call} couldn't name the Saved tables or order their writes.",
+               why=f"{why}.",
+               fix="Check the names in rename= against the Hive. If two tables read each "
+               "other, change the queries so one can run first.", error=ValueError)
 
 
 def _described_columns(table: str, query: Callable[[str], pd.DataFrame]) -> dict[str, str]:

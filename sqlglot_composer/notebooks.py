@@ -1,13 +1,13 @@
 """The one reader and writer of a Project's notebooks: the plain JSON Jupyter reads.
 
 It isn't brought by `from sqlglot_composer import *`, and isn't for you to call: the Project
-actions use it, project.new_table to write a Table notebook from a Template, project.load
-to read its logic cell, project.build_run to read a Scheduled run's parameters cell,
+actions use it, Project.start and project.new_scheduled_run to write a notebook,
+project.build_run to read a Scheduled run's parameters cell,
 project.export_project_lineage to build a Scheduled run from its cells, and project.upgrade
-to mark a line in a cell. A notebook is read as its
-cells, each as (kind, text), kind being "code" or "markdown"; one Jupyter couldn't open either,
-as it isn't JSON or has no list of cells it can read, is refused, naming the file. An empty
-list of cells is read as no cells.
+to read an 8.x Table notebook's logic cell and to mark a line in a cell. A notebook is read as
+its cells, each as (kind, text), kind being "code" or "markdown"; one Jupyter couldn't open
+either, as it isn't JSON or has no list of cells it can read, is refused, naming the file. An
+empty list of cells is read as no cells.
 """
 
 from __future__ import annotations
@@ -18,7 +18,7 @@ from typing import NoReturn
 
 from .core.refusals import refuse
 
-# The first line of a Table notebook's logic cell, the cell project.load runs.
+# The first line of an 8.x Table notebook's logic cell, which the Upgrade reads.
 LOGIC = "# logic"
 # The first line of a Scheduled run's parameters cell (Toolbox 8.6), and the tag write_notebook
 # gives that cell: papermill's, which puts the values a scheduler passes in a cell after it.
@@ -88,8 +88,9 @@ def _kind_and_text(cell: dict[str, object]) -> tuple[str, str]:
 
 
 def logic_cell(path: Path, *, shown: str = "", call: str = "") -> str | None:
-    """The text of a Table notebook's logic cell, the code cell whose first line is # logic, or
-    None if it has none. A notebook Jupyter couldn't open is refused, as read_cells does."""
+    """The text of an 8.x Table notebook's logic cell, the code cell whose first line is
+    # logic, or None if it has none. A notebook Jupyter couldn't open is refused, as
+    read_cells does."""
     for kind, text in read_cells(path, shown=shown, call=call):
         lines = text.strip().splitlines()
         if kind == "code" and lines and lines[0].strip() == LOGIC:
@@ -115,12 +116,6 @@ def template_cells(text: str) -> list[tuple[str, str]]:
 def write_notebook(path: Path, cells: list[tuple[str, str]]) -> None:
     """Write a Jupyter notebook as the plain JSON Jupyter reads, its cells not yet run."""
     _write_json(path, _notebook_of(cells))
-
-
-def notebook_bytes(cells: list[tuple[str, str]]) -> bytes:
-    """A notebook's file as bytes, as a batch writes and hashes it: the JSON write_notebook
-    writes, its lines ending in a newline alone."""
-    return (json.dumps(_notebook_of(cells), indent=1) + "\n").encode("utf-8")
 
 
 def _notebook_of(cells: list[tuple[str, str]]) -> dict[str, object]:

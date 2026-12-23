@@ -6,11 +6,10 @@ the page's Markdown twin too. docs/agents/standards.md's "HTML pages" is the sta
 keeps.
 
 It isn't brought by `from sqlglot_composer import *`, and isn't for you to call: export_lineage
-and project.export_run_lineage build their page with lineage.py, and
-project.export_project_lineage with project_lineage.py, and project.export_lineage_difference
-with lineage_difference.py, each from here. The Workflows overview
-and the Example projects page, in the download's docs folder, are built from here too, by tools
-on dev (tickets 07 and 13).
+builds its page with graph.py, project.export_project_lineage with project_lineage.py, and
+project.export_lineage_difference with lineage_difference.py, each from here. The Workflows
+overview and the Example projects page, in the download's docs folder, are built from here
+too, by tools on dev (tickets 07 and 13).
 
 A page is `page(title, body, css, script)`: the head, the tokens, the base CSS and each kind's
 CSS come from here; `css` and `script` are the page's own pieces after them, its own and those

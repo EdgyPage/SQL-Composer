@@ -147,28 +147,22 @@ def check_no_block_imports(root: Path, name: str, call: str, *, table_files: boo
         )
 
 
-def check_block_name(name: object, call: str, *, scheduled_run_too: bool = False,
-                     table_tip: str = ' A table, such as "ops.jobs", is made with '
-                     "project.new_table(...) or project.add_references(...).") -> None:
-    """Refuse a Building block's name that Python couldn't import it by: with
-    `scheduled_run_too`, as register reads a name with no dot, a Scheduled run's too."""
-    shown = "a Building block or a Scheduled run" if scheduled_run_too else "a Building block"
-    named_too = (" A Scheduled run's folder and notebook are named by it, as "
-                 "scheduled_runs/weekly/weekly.ipynb." if scheduled_run_too else "")
+def check_block_name(name: object, call: str) -> None:
+    """Refuse a Building block's name that Python couldn't import it by."""
     if not isinstance(name, str) or not re.fullmatch(r"[A-Za-z_][A-Za-z0-9_]*", name):
         refuse(
-            what=f"{call}: {name!r} isn't a name Python can import {shown} by.",
+            what=f"{call}: {name!r} isn't a name Python can import a Building block by.",
             why="A notebook imports a Building block by its file's name, as from "
             "building_blocks.runs_per_job import runs_per_job, so the name is letters, digits "
-            f"and _, not starting with a digit.{named_too}",
-            fix=f'Write it like "runs_per_job".{table_tip}',
+            "and _, not starting with a digit.",
+            fix='Write it like "runs_per_job".',
             error=ValueError,
         )
     if keyword.iskeyword(name) or (name.startswith("__") and name.endswith("__")):
         refuse(
             what=f"{call}: {name} is a name Python keeps for itself.",
             why="A notebook imports a Building block by its name, and Python can't import "
-            f"one named so.{named_too}",
+            "one named so.",
             fix=f'Name it something else, such as "{name.strip("_")}_block".',
             error=ValueError,
         )
@@ -202,10 +196,10 @@ def _imports_block(text: str, name: str, imports: re.Pattern[str], table_files: 
     """Check Python imports in 9, including imports split over lines. Keep the text search
     for 8 and for unfinished files that don't parse yet."""
     if table_files:
-        from . import project_9  # project_9.py imports this file
+        from . import project  # project.py imports this file
 
         try:
-            return f"{BUILDING_BLOCK.folder}.{name}" in project_9.modules_imported(text)
+            return f"{BUILDING_BLOCK.folder}.{name}" in project.modules_imported(text)
         except SyntaxError:
             pass
     return bool(imports.search(text))

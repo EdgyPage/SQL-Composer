@@ -512,7 +512,7 @@ def check_of_result(workbook: bytes) -> tuple[CheckedFinal, str]:
     finals = [FinalHive("result", "mart_dev.result",
                         hive_texts(workbook_hive(book, database="ops"))["result"])]
     found = check_workbook(book, "result.xlsx", finals, "ops")
-    return found.finals[0], "\n".join(report_lines(found, for_batch=False))
+    return found.finals[0], "\n".join(report_lines(found))
 
 
 @pytest.mark.parametrize("shapes", [

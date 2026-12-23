@@ -7,7 +7,7 @@ from pathlib import Path
 
 import pandas as pd
 
-from .. import converting, project_9, project_log, tables_9
+from .. import converting, project, project_log, saved_tables
 from ..core.refusals import need_warehouse_call, refuse
 from ..core.run_values import HIVEVAR_IN_HIVE, Hivevar, filled_query, tag_value_as_hive
 from ..core.script_tags import tags_in
@@ -21,7 +21,7 @@ from ..onboarding_comparison import (
 )
 
 
-def compare(table: tables_9.SavedTable, *,
+def compare(table: saved_tables.SavedTable, *,
             query: Callable[[str], pd.DataFrame] | None = None) -> None:
     """Check a converted Saved table's rows without changing the warehouse.
 
@@ -59,7 +59,7 @@ def compare(table: tables_9.SavedTable, *,
     Open tables/mart_dev/slow.compare.md for row counts and examples of differences.
     The report keeps one result per Partition until you write the table again.
     """
-    if not isinstance(table, tables_9.SavedTable):
+    if not isinstance(table, saved_tables.SavedTable):
         refuse(what="compare needs a converted Saved table.",
                why="It checks the rows you wrote against the original.",
                fix='Pass the table as in onboarding.compare(project.table("mart_dev.slow"), '
@@ -85,9 +85,9 @@ def compare(table: tables_9.SavedTable, *,
                fix=f"Restore {original.name} or convert the original again.",
                error=FileNotFoundError)
     logged = project_log.logged_sends(file, dev, query)
-    with (tables_9.table_read_afresh(table, "onboarding.compare(...)") as table_as_saved,
+    with (saved_tables.table_read_afresh(table, "onboarding.compare(...)") as table_as_saved,
           put_back_written_files(root, "compare", dev) as files):
-        tables_9.check_columns(table_as_saved)
+        saved_tables.check_columns(table_as_saved)
         try:
             heading, result, answered = _compare_original(table_as_saved, original, logged)
         except converting.ConversionRefused as why:
@@ -96,12 +96,12 @@ def compare(table: tables_9.SavedTable, *,
                    fix=f"Check the Hive and restore {original.name} from the conversion.",
                    error=ValueError)
         files.keep(report)
-        write_compare_md(dev, report, heading, result, answered,
+        write_compare_md(report, heading, result, answered,
                          last_write=_last_logged_write(root, dev))
     print(f"{dev} {result.summary.rstrip('.')}. See {report.relative_to(root).as_posix()}.")
 
 
-def _compare_original(table: tables_9.SavedTable, file: Path,
+def _compare_original(table: saved_tables.SavedTable, file: Path,
                       query: Callable[[str], pd.DataFrame]
                       ) -> tuple[str, ComparedRows, list[str]]:
     """Use the original warehouse table when there is one. A workbook can name Dev
@@ -137,13 +137,13 @@ def _compare_original(table: tables_9.SavedTable, file: Path,
     return heading, result, []
 
 
-def _query_from_decisions(table: tables_9.SavedTable, hive: str, tags: dict[str, object]
+def _query_from_decisions(table: saved_tables.SavedTable, hive: str, tags: dict[str, object]
                           ) -> tuple[str, str]:
     """Fill a query with the original tag names in TAGS. Call each Run value once,
     on the current Run day, only when all the query's Script tags have answers."""
     needed = list(dict.fromkeys(tag.name for tag in tags_in(hive)))
     answered = answered_tags(tags)
-    missing = [project_9.decision_tag(name) for name in needed if name not in answered]
+    missing = [project.decision_tag(name) for name in needed if name not in answered]
     if missing:
         return "", _unanswered_decisions(table, missing)
     file = table._logic.file_path().name
@@ -155,9 +155,8 @@ def _query_from_decisions(table: tables_9.SavedTable, hive: str, tags: dict[str,
             hivevars = hivevars_set_by(settings()._lines)
         filled, unfilled = filled_query(hive, tags, {}, hivevars, table._name)
     except Exception as error:  # noqa: BLE001 - the user's Run value can raise anything
-        why = str(error).replace("project.compare_batch(...)", "onboarding.compare(...)")
         return "", (f"check the Run value in {file} and run onboarding.compare again. "
-                    f"{why}")
+                    f"{error}")
     if unfilled:
         unset = [match.group() for match in HIVEVAR_IN_HIVE.finditer(unfilled)]
         if unset:
@@ -165,7 +164,7 @@ def _query_from_decisions(table: tables_9.SavedTable, hive: str, tags: dict[str,
                         "session_settings() and run onboarding.compare again")
         return "", f"check the Decisions in {file}. {unfilled}"
     # A Hivevar can have a Script tag of its own on its SET line.
-    remaining = [project_9.decision_tag(tag.name) for tag in tags_in(filled)]
+    remaining = [project.decision_tag(tag.name) for tag in tags_in(filled)]
     if remaining:
         return "", _unanswered_decisions(table, list(dict.fromkeys(remaining)))
     return filled, ""
@@ -192,11 +191,11 @@ def _run_values_in_place(hive: str, tags: dict[str, object]) -> str:
     return "".join(pieces)
 
 
-def _unanswered_decisions(table: tables_9.SavedTable, missing: list[str]) -> str:
+def _unanswered_decisions(table: saved_tables.SavedTable, missing: list[str]) -> str:
     """Name the open Decision even when its Python name differs from the original tag."""
     file = table._logic.file_path()
     waiting = []
-    for line in project_9.open_decision_lines(file, file.name):
+    for line in project.open_decision_lines(file, file.name):
         if any(tag in line for tag in missing):
             waiting.append(line)
     return (f"answer {in_words(missing)} in {file.name}. "

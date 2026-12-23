@@ -153,6 +153,25 @@ def example_rows(table: str) -> pd.DataFrame:
     return pd.DataFrame(rows, columns=list(reference._columns))
 
 
+@pytest.fixture
+def add_source(tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+               ) -> Iterator[Callable[[str, Callable[[str], pd.DataFrame]], Path]]:
+    """A call that adds a source table to a new Project with onboarding.add_table, from the
+    table's name and a query, and gives its file. The Project is the folder the test is in."""
+    from sqlglot_composer import Project
+    from sqlglot_composer.onboarding import add_table
+
+    def add(name: str, query: Callable[[str], pd.DataFrame]) -> Path:
+        add_table(name, query)
+        database, table = name.split(".")
+        return tmp_path / "tables" / database / f"{table}.py"
+
+    monkeypatch.chdir(tmp_path)
+    with project_on_the_path(tmp_path, ("tables",)):
+        Project.start()
+        yield add
+
+
 @contextlib.contextmanager
 def project_on_the_path(folder: Path, top_names: tuple[str, ...]) -> Iterator[None]:
     """Import a project's scripts as a notebook started in `folder` does, by their own folder

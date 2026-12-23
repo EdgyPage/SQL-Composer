@@ -130,6 +130,9 @@ that bring a table in come from `from sqlglot_composer import onboarding`.
   doesn't import, a `.hql` older than its `.py`, a prod copy edited by hand, tables that read
   each other in a loop, and a column change left half done. `project.check(query)` also
   compares each source table with the warehouse.
+- **An older Toolbox in a newer Project warns.** Import a Toolbox older than the one that last wrote
+  the Project, and it names both versions and which `sqlglot_composer` folder to copy in.
+  `project.check()` says so too.
 - **A new column carried down.** `project.change_column(...)` shows each file and each ALTER
   between a source table and the tables that need the column. Its `run(...)` then applies
   them, and writes the past days again. It stops where only you can choose, and goes on from

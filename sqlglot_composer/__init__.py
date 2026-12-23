@@ -20,7 +20,8 @@ edited by hand or pasted from another download, only warns.
 In the examples help() shows, jobs, job_runs, run_alerts and the other ops tables are the
 Example database's Table references, made-up tables the examples were run on, and query and
 execute stand in for your Project's, connected. In your own notebook, your Table references,
-such as from references import ops, and from warehouse import query, execute take their place.
+such as from tables.ops.jobs import jobs, and from warehouse import query, execute take their
+place.
 
 TOOLBOX_VERSION is the feature number, raised only when a big feature lands. VERSION is the
 full text, which also says when this copy was exported. Both are read from the folder's
@@ -34,9 +35,7 @@ version.txt, the one place the version is written.
 
 from __future__ import annotations
 
-import importlib
 import os
-from types import ModuleType
 from typing import NoReturn
 
 # The folder this file belongs in, and the name its version.txt gives the Toolbox.
@@ -104,19 +103,12 @@ __all__ = ["TOOLBOX_VERSION", "VERSION", *_PUBLIC_NAMES]
 # The admin module, imported by name, as `from sqlglot_composer import admin`: the star import
 # leaves it out, since its functions change your own Saved tables.
 from . import admin  # noqa: E402, F401
-
-
-# The project module is imported by name too, as `from sqlglot_composer import project`: its
-# functions make and archive a Project's folders and files.
-def __getattr__(name: str) -> ModuleType:
-    """The project module, imported the first time something asks for it, so the rest of the
-    Toolbox works without it. Python calls this for a name the Toolbox doesn't have."""
-    if name == "project":
-        return importlib.import_module("sqlglot_composer.project")
-    raise AttributeError(f"module {__name__!r} has no attribute {name!r}")
-
+# The project module too: an 8.10 Project's own upgrade.ipynb imports it and runs its upgrade().
+# Everything else a Project does is a method of Project, above.
+from . import project  # noqa: E402, F401
 
 # Imported inside a Project that an older Toolbox last wrote, it warns: run project.upgrade().
-from .upgrade_driver import warn_if_behind  # noqa: E402
+# After a newer one did, it warns too: copy that one in.
+from .upgrade_driver import warn_if_another_version_wrote_it  # noqa: E402
 
-warn_if_behind()
+warn_if_another_version_wrote_it()

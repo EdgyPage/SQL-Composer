@@ -72,11 +72,6 @@ PANDAS_LABEL = "computed in pandas, not by running this Hive"
 PUBLIC = list(sqlglot_composer.__all__)
 # The admin module's functions, imported by name rather than by the star import.
 ADMIN = [f"admin.{name}" for name in sqlglot_composer.admin.__all__]
-# The modules of 8.x's shell, still in the folder: 9's user calls none, so the page leaves out
-# their examples.
-OLD_SHELL = ("project", "workflows", "decisions", "seeding")
-# What 8.x's user called as project.load: its module stays, for 9's own use.
-OLD_LOAD = "sqlglot_composer.table_logic.load"
 CONSTANTS = ["TOOLBOX_VERSION", "VERSION"]
 REFUSALS = (sqlglot_composer.GuardRefused, sqlglot_composer.LoadRefused)
 
@@ -93,10 +88,10 @@ def statement_scripts() -> list[ModuleType]:
 
 
 def toolbox_modules() -> list[ModuleType]:
-    """The Toolbox's folder, then every other Toolbox file by name, but 8.x's shell."""
+    """The Toolbox's folder, then every other Toolbox file by name."""
     stems = {path.stem for path in (ROOT / toolbox_registry.FOLDER).glob("*.py")}
     return [sqlglot_composer] + [importlib.import_module(f"sqlglot_composer.{stem}")
-                                 for stem in sorted(stems - {"__init__", *OLD_SHELL})]
+                                 for stem in sorted(stems - {"__init__"})]
 
 
 def docstrings() -> list[tuple[list[str], str]]:
@@ -113,14 +108,14 @@ def docstrings() -> list[tuple[list[str], str]]:
     for module in toolbox_modules():
         for test in doctest.DocTestFinder().find(module):
             doc = inspect.cleandoc(test.docstring or "")
-            if test.examples and doc not in seen and test.name != OLD_LOAD:
+            if test.examples and doc not in seen:
                 found.append(([_name_called(module, test.name)], doc))
                 seen.add(doc)
     return found
 
 
 def _name_called(module: ModuleType, name: str) -> str:
-    """The name a user calls: Project.start for sqlglot_composer.project_9.Project.start,
+    """The name a user calls: Project.start for sqlglot_composer.project.Project.start,
     whichever file defines Project, and admin.drop_table for the admin module's."""
     in_the_module = name.removeprefix(f"{module.__name__}.")
     if module is not sqlglot_composer and in_the_module.partition(".")[0] in PUBLIC:
@@ -425,6 +420,10 @@ def docstring_entry(names: list[str], doc: str,
     handed = []
     scope = example_scope(handed)
     with example_setting():
+        if names[0].startswith("Project.") and names != ["Project.start"]:
+            # A Project's method is called on the reader's own, as its notebooks open it.
+            sqlglot_composer.Project.start()
+            scope["project"] = sqlglot_composer.Project(".")
         steps, sources = steps_html(doctest.DocTestParser().parse(rest), scope)
         body = [f'<p class="why">{inline(first)}</p>', *steps,
                 *handed_html(handed, pandas_results), week_start_on_each_day(names)]

@@ -54,6 +54,11 @@ def enclosing_project_folder(folder: Path) -> Path | None:
     return nearest_folder_holding([LOG], folder)
 
 
+# What a Project is known by, as a refusal says when it finds none.
+KNOWN_BY = ("admin/log.csv, the file a Project is known by (before Toolbox 9, "
+            "admin/registry.csv)")
+
+
 def project_on_either_layout(folder: Path) -> Path | None:
     """The Project `folder` is in, or is, whichever Toolbox last wrote it: the nearest folder
     up holding admin/log.csv, or 8.x's admin/registry.csv, or the copy an Upgrade stopped

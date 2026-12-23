@@ -12,11 +12,11 @@ from __future__ import annotations
 from pathlib import Path
 
 import pytest
-import test_convert_9 as hive_conversion
+import test_convert as hive_conversion
 
 import example_database
-from sqlglot_composer import UncheckedStatement, onboarding, project_9, to_hive
-from sqlglot_composer.tables_9 import SavedTable
+from sqlglot_composer import Project, UncheckedStatement, onboarding, to_hive
+from sqlglot_composer.saved_tables import SavedTable
 from workflow_warehouse import Warehouse
 
 project = hive_conversion.project
@@ -26,7 +26,7 @@ def convert_write_and_compare(root: Path, hive: str, name: str = "report") -> Sa
     """Convert a script, create and write its table, and compare it with its original."""
     warehouse = Warehouse()
     onboarding.convert("report", hive, query=warehouse.query, database="ops")
-    table = project_9.Project(root).table(f"mart_dev.{name}")
+    table = Project(root).table(f"mart_dev.{name}")
     assert isinstance(table, SavedTable)
     assert not isinstance(table.logic.preview(), UncheckedStatement)
     table.create(warehouse.execute)

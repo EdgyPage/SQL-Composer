@@ -8,7 +8,6 @@ from __future__ import annotations
 import ast
 import json
 import re
-from collections.abc import Callable
 from dataclasses import dataclass
 from pathlib import Path
 
@@ -17,7 +16,6 @@ from .core.run_values import hivevar
 from .decision_types import DECISIONS_NAME, FILL_IN
 from .notebooks import cell_as_written
 from .project_files import file_text
-from .project_shared import ProjectReport
 from .project_templates import CONNECT_LINES
 from .table_logic import run_logic
 
@@ -48,12 +46,8 @@ class Input:
 
 @dataclass(frozen=True)
 class Step:
-    """One step of a Workflow: what it is, its kind, what it needs and makes, the call that
-    does it, if one does, as its notebook writes it, whether it is done (None when the
-    Project's files can't tell), and, for a file step, the function that does it. A done or run
-    function is given the Project's folder and the Workflow's inputs, by name, as its
-    notebook's names cell holds them. workflows.py gives each step its functions: the Upgrade
-    writes only its text."""
+    """One step of a Workflow: what it is, its kind, what it needs and makes, and the call that
+    does it, if one does, as its notebook writes it. The Upgrade writes only its text."""
 
     name: str
     kind: str
@@ -62,19 +56,8 @@ class Step:
     call: str = ""
     # Whether project.do_next() runs it for the user, as its cell says.
     do_next_runs: bool = False
-    done: Callable[[Path, dict[str, object]], bool] | None = None
-    run: Callable[[dict[str, object]], ProjectReport] | None = None
     # A decision step's kinds of Decision, which you answer in the decisions cell.
     decides: tuple[str, ...] = ()
-    # A step that only reads, such as a preview: it waits on nothing, and check() names it
-    # beside the step after it.
-    reads_only: bool = False
-    # Why the step is due, when its files can say, which check() gives beside it: such as
-    # which Table reference changed after the Reference sheet was last written.
-    why_due: Callable[[Path, dict[str, object]], str] | None = None
-    # A step project.run_workflow runs that calls the warehouse, or only prints: what it did,
-    # or, in a dry run, the Hive it would send.
-    send: Callable[..., list[str]] | None = None
     # Its cell's text, for the person who runs it: what it is for, what to do, and what says
     # it is done, which step_cell writes as its Goal, Action and Done when.
     goal: str = ""
@@ -95,9 +78,6 @@ class Workflow:
     about: str = ""
     # The names in admin/databases.py it reads, which check() asks for once it is started.
     databases: tuple[str, ...] = ()
-    # Its instances in a Project, each its inputs, when it has more than its notebook's
-    # names cell: each batch the convert Workflow made, from its record.
-    instances: Callable[[Path], list[dict[str, object]]] | None = None
     # What its notebook's last cell gives project.run_workflow, by name.
     run_with: tuple[str, ...] = ("query", "execute")
     # Its notebook's Self-check: what holds once its last step is done, each a line.
@@ -564,8 +544,6 @@ def is_startable(workflow: Workflow) -> bool:
     return any(each.starts for each in workflow.inputs)
 
 
-# The one file a Project held before 7.0, in warehouse.py's place: check() reports it.
-OLD_SEND = "send.py"
 # The first code cell of every admin notebook: the Project folder, one up, on Python's path.
 ADMIN_PATH_LINES = [
     "import pathlib",

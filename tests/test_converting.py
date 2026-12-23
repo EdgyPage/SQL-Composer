@@ -519,9 +519,9 @@ def test_a_hive_variable_stays_as_text_and_a_finding_says_so() -> None:
     assert 'equals(job_runs.dt, "${hivevar:day}")' in done.query
     assert found(done, "variable") == [
         "line 2: ${hivevar:day} is kept as written, and Hive fills it in from a SET line sent "
-        "first: session_settings() holds the original's, which project.run_tables sends "
-        "before the write; with none, send one with hive_settings(...), or have your query "
-        "put the value in"]
+        "first: session_settings() holds the original's, which the table's write() "
+        "sends before the write; with none, send one with hive_settings(...), or have your "
+        "query put the value in"]
 
 
 def test_a_hive_variable_in_an_unchecked_expression_is_written_as_it_is() -> None:
@@ -567,12 +567,15 @@ def test_several_set_lines_are_one_finding() -> None:
         "session_settings() gives"]
 
 
-def test_a_saved_tables_write_says_run_tables_sends_the_set_lines_first() -> None:
+def test_a_saved_tables_file_says_what_sends_its_set_lines() -> None:
     logic = convert_query("SET hive.exec.parallel=true;\nSELECT job_id FROM ops.jobs").logic()
-    written = converting.saved_table_logic(logic, "mart.t", "t", None, {})
-    assert "    project.run_tables sends session_settings() first, as the original" in written
-    assert "session_settings() first" not in converting.saved_table_logic(
-        convert_query("SELECT job_id FROM ops.jobs").logic(), "mart.t", "t", None, {})
+    written = " ".join(converting.saved_table_logic(logic, "mart.t", "t", None, {},
+                                                    definition="t = None").split())
+    assert ("A Scheduled run sends these SET lines before this table's first write. Calling "
+            "the Saved table's write(execute) sends them too.") in written
+    assert "session_settings" not in converting.saved_table_logic(
+        convert_query("SELECT job_id FROM ops.jobs").logic(), "mart.t", "t", None, {},
+        definition="t = None")
 
 
 # --- INSERT, every form -----------------------------------------------------------------------
@@ -661,27 +664,6 @@ def test_an_opt_out_already_there_or_named_by_no_refusal_is_none() -> None:
                                    "Opt-out:        FROM(r, reads_all_partitions=True)") is None
     assert converting.with_opt_out(LOGIC,
                                    "Opt-out:        none - it can't be switched off.") is None
-
-
-# A join whose closing bracket is on a line of its own: the opt-out goes on a line before it.
-LOGIC_ON_LINES = ("y = statement(\n    FROM(p),\n    JOIN(\n        j,\n"
-                  "        ON=equals(p.job_id, j.job_id),\n    ),\n)\n")
-
-
-@pytest.mark.parametrize("logic", [LOGIC, LOGIC_ON_LINES], ids=["on_its_line", "on_lines"])
-def test_a_marked_opt_out_comes_out_as_it_went_in(logic: str) -> None:
-    # Toolbox 8.4, 10: step 3 takes out the many_matches=True a Key makes needless.
-    refusal = "Opt-out:        JOIN(j, ON=..., many_matches=True)"
-    added, said = converting.with_opt_out(logic, refusal)
-    assert converting.marked_opt_outs(added, "many_matches") == [(said, logic)]
-    assert converting.marked_opt_outs(added, "reads_all_partitions") == []
-
-
-def test_a_many_matches_with_no_mark_is_no_marked_opt_out() -> None:
-    added, _ = converting.with_opt_out(LOGIC,
-                                       "Opt-out:        JOIN(j, ON=..., many_matches=True)")
-    yours = "\n".join(line for line in added.split("\n") if "# CONVERSION:" not in line)
-    assert converting.marked_opt_outs(yours, "many_matches") == []
 
 
 # --- What no Clause function writes, and why ------------------------------------------------

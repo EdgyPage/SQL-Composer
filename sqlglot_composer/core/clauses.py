@@ -1088,8 +1088,7 @@ def _version_column_name(table: Table, newest_version: object) -> str | None:
             why="A Newest-version write keeps, for each Key, the row with the highest "
             f"{name}: rows sharing a Key are versions of one row.",
             fix=f"Give {table._name}'s Table reference its key=, the columns whose values name "
-            'one row, such as key=["job_id", "dt"]; for a table a Workflow made, answer its '
-            "\"key\" in the Workflow's decisions cell.",
+            'one row, such as key=["job_id", "dt"].',
             error=ValueError,
         )
     kind = table._columns[name] or ""
@@ -1348,23 +1347,21 @@ def INSERT_INTO(
 
     only_new_rows=True makes it a New-rows write: it adds only the rows the table doesn't hold
     yet, so sending it twice adds nothing the second time (but see a NULL partition value,
-    below). A row identical to one the table
-    holds is left out, NULL matching NULL, and so is a second copy within the write; a row
-    differing in any column is new. It is the answer "new_rows" of a History table's "write"
-    in a Workflow's decisions cell, which writes it into the Table notebook's write(). Its
-    Hive reads each table once: the rows it adds, each row once, as new_rows, LEFT JOINed to
-    the rows the table holds on every column. Each row the table holds is marked TRUE AS
-    held, so a new row that matches none has held NULL, and WHERE ... held IS NULL keeps
-    those rows alone, leaving out each row the table holds already. A partition column the
-    rows fill is matched with =. Every other column is matched with two =, so NULL matches
-    NULL, as in the example below: (new_rows.status IS NULL) = (job_statuses.status IS NULL),
-    so a NULL matches only a NULL, never a real '' or 0; and COALESCE(new_rows.status, v) =
-    COALESCE(job_statuses.status, v), v a value of the column's type in place of NULL: '' for
-    text, 0 for a number, FALSE for True or False, and 1970-01-01 for a date or a timestamp.
-    Hive's <=>, an = that matches NULL with NULL, would match the same rows, but Hive 3.1 then
-    reads every Partition the table holds. A column with no type, or an array, a map or a
-    struct, has no such v, so it is refused. Below, each job's statuses of a day, a row for
-    each that the table doesn't hold:
+    below). A row identical to one the table holds is left out, NULL matching NULL, and so is a
+    second copy within the write; a row differing in any column is new. It is what WRITE =
+    "new_rows" in a History table's file says its write() does. Its Hive reads each table once:
+    the rows it adds, each row once, as new_rows, LEFT JOINed to the rows the table holds on
+    every column. Each row the table holds is marked TRUE AS held, so a new row that matches
+    none has held NULL, and WHERE ... held IS NULL keeps those rows alone, leaving out each row
+    the table holds already. A partition column the rows fill is matched with =. Every other
+    column is matched with two =, so NULL matches NULL, as in the example below:
+    (new_rows.status IS NULL) = (job_statuses.status IS NULL), so a NULL matches only a NULL,
+    never a real '' or 0; and COALESCE(new_rows.status, v) = COALESCE(job_statuses.status, v),
+    v a value of the column's type in place of NULL: '' for text, 0 for a number, FALSE for
+    True or False, and 1970-01-01 for a date or a timestamp. Hive's <=>, an = that matches NULL
+    with NULL, would match the same rows, but Hive 3.1 then reads every Partition the table
+    holds. A column with no type, or an array, a map or a struct, has no such v, so it is
+    refused. Below, each job's statuses of a day, a row for each that the table doesn't hold:
 
     >>> job_statuses = Table("mart.job_statuses", partitioned_by=["dt"],
     ...     columns={"job_id": "bigint", "status": "string", "dt": "string"},

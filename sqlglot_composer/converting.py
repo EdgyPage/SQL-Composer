@@ -18,7 +18,6 @@ from __future__ import annotations
 
 import ast
 import contextlib
-import datetime
 import io
 import keyword
 import logging
@@ -45,12 +44,11 @@ from .core.shared import (
     escaped_literal,
     in_words,
     python_literal,
-    day_written,
     singular_or_plural,
     split_table_name,
     unchecked_expression_text,
 )
-from .core.writing import NEW_ROWS, read_hive, replace_text_in_arithmetic, sql_text, typed_hive
+from .core.writing import read_hive, replace_text_in_arithmetic, sql_text, typed_hive
 from .decision_types import TableKind, TableWrite
 
 # An IN list with at least this many values becomes a named constant.
@@ -162,15 +160,15 @@ class ConvertedQuery:
                 "one, then convert again")
         self.tag_is_quoted[name] = quoted
 
-    def _bindings(self, table_file: bool) -> tuple[list[str], list[str]]:
+    def _bindings(self) -> tuple[list[str], list[str]]:
         """Assignments before the query. A CTE or constant can itself read a Run value,
-        so in a table file with Script tags build them inside rows() or converted()."""
+        so with Script tags build them inside rows() or converted()."""
         before, inside = [], []
         for pairs in (self.constants, self.assignments):
             for name, value in pairs:
                 line = f"{name} = {value}"
                 local = name != "HIVE_SETTINGS" and name not in self.source_aliases
-                if table_file and self.tag_is_quoted and local:
+                if self.tag_is_quoted and local:
                     inside.append("    " + _indented(line, 4))
                 else:
                     before.append(line)
@@ -178,14 +176,13 @@ class ConvertedQuery:
                 before.append("")
         return before, inside
 
-    def logic(self, *, table_file: bool = False) -> str:
-        """The Python of the whole Conversion, as its notebook's logic cell holds it: its
-        imports, its constants, each table and CTE it reads, and converted(), which gives the
-        Statement; when it is one SELECT, rows() too, its clauses, which converted() reads.
-        With Script tags, TAGS after the imports holds each, and each place a tag stood reads
-        it from there."""
+    def logic(self) -> str:
+        """The Python of the whole Conversion, as its table's file holds it: its imports, its
+        constants, each table and CTE it reads, and converted(), which gives the Statement;
+        when it is one SELECT, rows() too, its clauses, which converted() reads. A Script tag
+        stands in it as written: saved_table_logic makes each place read TAGS."""
         lines = []
-        query_type = "UncheckedStatement" if table_file and self.kept_whole else "Statement"
+        query_type = "UncheckedStatement" if self.kept_whole else "Statement"
         names = sorted(self.names | {query_type}
                        | ({"Clause"} if self.clauses is not None else set())
                        | ({"SessionSettings", "hive_settings"} if self.settings else set()))
@@ -194,10 +191,10 @@ class ConvertedQuery:
         lines += [f"from references import {database}" for database in sorted(self.databases)]
         lines += self.table_imports
         lines.append("")
-        before, inside = self._bindings(table_file)
+        before, inside = self._bindings()
         lines += before
         if self.settings:
-            lines += _session_settings_lines(table_file, self.settings)
+            lines += _session_settings_lines(self.settings)
         if self.clauses is not None:
             lines += ["", "def rows() -> list[Clause]:",
                       '    """The clauses of the query, which converted() and a write '
@@ -215,11 +212,6 @@ class ConvertedQuery:
                       'it."""',
                       *inside,
                       f"    return {_indented(self.query, 4)}"]
-        if not self.tag_is_quoted or table_file:
-            return "\n".join(lines) + "\n"
-        lines = _with_tags_read("\n".join(lines), self.tag_is_quoted).split("\n")
-        at = _after_imports(lines)
-        lines[at:at] = ["", *tags_block(self.tag_is_quoted)]
         return "\n".join(lines) + "\n"
 
 
@@ -230,46 +222,13 @@ def _settings_dict(settings: dict[str, str]) -> str:
         for name, value in settings.items()) + "}}"
 
 
-def _session_settings_lines(table_file: bool, settings: dict[str, str]) -> list[str]:
-    """The SET lines, sent by a Scheduled run or by the notebook's run_tables call."""
-    local = []
-    if table_file:
-        local = ["    HIVE_SETTINGS = " + _indented(_settings_dict(settings), 4)]
-        doc = ('    """A Scheduled run sends these SET lines before this table\'s first write. '
-               'Calling\n    the Saved table\'s write(execute) sends them too."""')
-    else:
-        doc = ('    """The SET lines the original sent before its query: '
-               'project.run_tables\n    sends them before the write."""')
-    return ["", "def session_settings() -> SessionSettings:", doc, *local,
+def _session_settings_lines(settings: dict[str, str]) -> list[str]:
+    """session_settings(), which gives the SET lines sent before the table's writes."""
+    return ["", "def session_settings() -> SessionSettings:",
+            '    """A Scheduled run sends these SET lines before this table\'s first write. '
+            'Calling\n    the Saved table\'s write(execute) sends them too."""',
+            "    HIVE_SETTINGS = " + _indented(_settings_dict(settings), 4),
             '    return hive_settings("converted", sets=HIVE_SETTINGS)', ""]
-
-
-# The comment above a converted query's TAGS, which saved_table_logic moves into its Table
-# reference.
-TAGS_COMMENT = ('# What each Script tag stands for, as Hive. Answer each under "tags" in the '
-                "convert notebook's decisions cell: project.write_decisions writes it here, "
-                "over what is here. A line still holding the tag itself is unanswered.")
-
-
-def tags_block(tag_is_quoted: dict[str, bool],
-               where: dict[str, str] | None = None) -> list[str]:
-    """The lines of TAGS, each Script tag of `tag_is_quoted` standing for itself, not answered
-    yet: a bare tag's answer brings its quotes, and a quoted one's doesn't. Each names where
-    it is in the scripts, `where`'s, such as "daily.hql, line 4", when given. They are written
-    as a Table reference's are, since TAGS moves into one, and decisions.TAG_LINE reads
-    them."""
-    lines = [TAGS_COMMENT, "TAGS = {"]
-    for name, quoted in tag_is_quoted.items():
-        how = "inside quotes" if quoted else "bare"
-        if where and name in where:
-            how += f", at {where[name]}"
-        what = ("Answer it with its quotes, such as \"'2026-09-24'\", or a number, such as "
-                '"5".')
-        if quoted:
-            what = 'Answer it with no quotes, such as "2026-09-24".'
-        tag = f'<PARM="{name}"/>'
-        lines.append(f"    {escaped_literal(name)}: {escaped_literal(tag)},  # {how}. {what}")
-    return [*lines, "}"]
 
 
 def _with_tags_read(source: str, tag_is_quoted: dict[str, bool]) -> str:
@@ -322,42 +281,9 @@ def _tags_read(value: str, tag_is_quoted: dict[str, bool]) -> str:
     return " + ".join(parts)
 
 
-def _tags_quoted(lines: list[str]) -> dict[str, bool]:
-    """Whether each Script tag of TAGS' lines, as tags_block writes them, stands inside
-    quotes, by its NAME, as each line's comment says."""
-    found = (re.match(r'^    "((?:[^"\\]|\\.)*)": .*?#\s*(bare|inside quotes)', line)
-             for line in lines)
-    return {match.group(1): match.group(2) == "inside quotes" for match in found if match}
-
-
-def _prepare_own_reference(lines: list[str], saved_table: str, short: str,
-                           definition: str | None) -> tuple[str, dict[str, bool]]:
-    """The table's own definition for a file, or its import for a notebook."""
-    stem = saved_table.replace(".", "__", 1)
-    own = f"from references.{stem} import {short}  # the Saved table's own Table reference"
-    tag_is_quoted: dict[str, bool] = {}
-    if TAGS_COMMENT in lines:
-        # TAGS moves into the Table reference, where the decisions cell's answers are written:
-        # its lines go, from the blank line logic() puts above its comment to its closing }.
-        blank_above = lines.index(TAGS_COMMENT) - 1
-        closing = lines.index("}", blank_above)
-        tag_is_quoted = _tags_quoted(lines[blank_above:closing])
-        del lines[blank_above:closing + 1]
-        own = (f"from references.{stem} import {short}, TAGS  "
-               "# its Table reference, and its Script tags")
-    if definition is not None:
-        # A table file holds its own Table reference and Decision lines after the imports.
-        own = "\n" + definition
-    return own, tag_is_quoted
-
-
-def _write_imports(lines: list[str], own: str, returns: list[str], table_file: bool,
-                   has_tags: bool, needs_columns: bool) -> list[str]:
-    """Add the write's imports to a table file's first block or after a notebook's."""
-    if not table_file:
-        return ["from sqlglot_composer import create_table  # for create()",
-                f"from sqlglot_composer import {', '.join(sorted(returns))}  # for write()",
-                own]
+def _write_imports(lines: list[str], returns: list[str], has_tags: bool,
+                   needs_columns: bool) -> None:
+    """Add what create() and write() import to the logic's own import, its first block."""
     end = lines.index(")")
     names = {line.strip().rstrip(",") for line in lines[1:end]}
     names.update([*returns, "SavedTable", "Statement", "create_table"])
@@ -366,17 +292,16 @@ def _write_imports(lines: list[str], own: str, returns: list[str], table_file: b
     if has_tags:
         names.add("script_tag_answers")
     lines[1:end] = [f"    {name}," for name in sorted(names)]
-    return [own]
 
 
 def saved_table_logic(logic: str, saved_table: str, short: str, write: str | None,
                       static_partition: dict[str, str], whole_hive: str | None = None,
                       only_new_rows: bool = False, newest_version: str | None = None,
-                      *, definition: str | None = None,
+                      *, definition: str,
                       script_tags: dict[str, bool] | None = None,
                       needs_columns: bool = False) -> str:
-    """A converted query's logic, `logic`, with each opt-out convert added, made a Table
-    notebook's: the Saved table's own Table reference, `short`, imported, and create(),
+    """A converted query's logic, `logic`, made its Saved table's file: `definition`, the
+    table's own SavedTable(...), `short`, and Decision lines, after the imports, then create(),
     preview() and write(), as the saved_table Template has them. write() writes `saved_table`
     as the original's INSERT did, `write` (INSERT_OVERWRITE when it had none), with its static
     partition values, or, `only_new_rows`, as a New-rows write, INSERT_INTO(...,
@@ -387,26 +312,14 @@ def saved_table_logic(logic: str, saved_table: str, short: str, write: str | Non
     whole query stayed an Unchecked statement, as `whole_hive`, the INSERT's Hive, an
     Unchecked statement too."""
     lines = logic.rstrip("\n").split("\n")
-    own, tag_is_quoted = _prepare_own_reference(lines, saved_table, short, definition)
     if only_new_rows:
         write = "INSERT_INTO"
     if newest_version is not None:
         write = "INSERT_OVERWRITE"
     returns, body = _write_body(logic, short, write, static_partition, whole_hive,
                                 only_new_rows, newest_version)
-    imports = _write_imports(lines, own, returns, definition is not None, bool(script_tags),
-                             needs_columns)
+    _write_imports(lines, returns, bool(script_tags), needs_columns)
     guard = [f"    check_columns({short})"] if needs_columns else []
-    docstring = f"Save the rows into {saved_table}, as the original's INSERT did."
-    if definition is not None:
-        docstring = f"Build the statement that saves the query's rows in {saved_table}."
-    elif whole_hive is not None:
-        docstring = (f"Save the rows into {saved_table}, as the original's INSERT did: kept "
-                     "as Hive,\n    as converted() is.")
-    preview_type = returns[0] if definition is not None else "Statement"
-    if definition is None and re.search(r"^def session_settings\(", logic, re.MULTILINE):
-        docstring += ("\n\n    project.run_tables sends session_settings() first, as the "
-                      "original sent its\n    SET lines.\n    ")
     lines += [
         "",
         "",
@@ -416,13 +329,13 @@ def saved_table_logic(logic: str, saved_table: str, short: str, write: str | Non
         f"    return create_table({short}, may_exist=True)",
         "",
         "",
-        f"def preview() -> {preview_type}:",
+        f"def preview() -> {returns[0]}:",
         '    """The rows write() would save, as a SELECT to run and check first."""',
         "    return converted()",
         "",
         "",
         f"def write() -> {returns[0]}:",
-        f'    """{docstring}"""',
+        f'    """Build the statement that saves the query\'s rows in {saved_table}."""',
         *guard,
         *body,
     ]
@@ -431,11 +344,8 @@ def saved_table_logic(logic: str, saved_table: str, short: str, write: str | Non
     if script_tags:
         lines = _with_tags_read("\n".join(lines), script_tags).split("\n")
     at = _after_imports(lines)
-    lines[at:at] = imports
-    source = "\n".join(lines)
-    if definition is None:
-        source = _with_tags_read(source, tag_is_quoted)
-    return source + "\n"
+    lines[at:at] = ["\n" + definition]
+    return "\n".join(lines) + "\n"
 
 
 def _write_body(logic: str, short: str, write: str | None, static_partition: dict[str, str],
@@ -474,7 +384,7 @@ def _write_body(logic: str, short: str, write: str | None, static_partition: dic
 
 
 def _after_imports(lines: list[str]) -> int:
-    """Where imports added to a logic cell go: after the cell's own, which open it, so the
+    """Where imports added to a table's logic go: after its own, which open it, so the
     logic still opens with them. That is after the last import line before the first line
     that is neither an import, nor inside one, nor a comment."""
     at, inside = 0, False
@@ -554,9 +464,8 @@ def _is_plain_value(node: exp.Expression) -> bool:
 
 
 # What a finding on a Script tag says after the tag.
-TAG_FINDING = ('Answer it under "tags" in the decisions cell of '
-               "admin/workflows/convert/convert.ipynb: project.write_decisions writes it into "
-               "TAGS, in the table's Table reference, and until then the table isn't created.")
+TAG_FINDING = ("Answer it on its Decision line in the table's .py file: until then the table "
+               "isn't written.")
 
 
 def _tags_found(query: exp.Expression) -> list[tuple[exp.Expression, str, bool]]:
@@ -708,7 +617,7 @@ class _Converter:
             finding = Finding(self.text.count("\n", 0, found.start()) + 1, "variable",
                               f"{found.group()} is kept as written, and Hive fills it in "
                               "from a SET line sent first: session_settings() holds the "
-                              "original's, which project.run_tables sends before the write; "
+                              "original's, which the table's write() sends before the write; "
                               "with none, send one with hive_settings(...), or have your "
                               "query put the value in")
             if finding not in self.result.findings:
@@ -1682,7 +1591,6 @@ _OPT_OUT = re.compile(r"Opt-out:\s+(?P<call>\w+)\((?P<first>[^,)\n]*)"
                       r"[^\n]*?(?P<keyword>\w+)=True\)")
 # The mark a Conversion leaves on each opt-out it adds, for you to decide.
 CONVERSION_MARK = "# CONVERSION: {keyword}=True, as the original did; check it"
-CONVERSION_MARK_LINE = re.compile(r"#\s*CONVERSION: ")
 
 
 def _closing(text: str, opening: int) -> int:
@@ -1737,36 +1645,6 @@ def with_opt_out(logic: str, refusal: str) -> tuple[str, str] | None:
         what_was_added = f"{call}({first}, {keyword_}=True)"
         return added[:line_start] + mark + added[line_start:], what_was_added
     return None
-
-
-def marked_opt_outs(logic: str, keyword: str) -> list[tuple[str, str]]:
-    """Each opt-out `keyword`=True that with_opt_out added to the logic and marked, in order:
-    what was added, as with_opt_out names it, such as JOIN(t, many_matches=True), and the
-    logic with it and its `# CONVERSION:` mark taken out. A `keyword`=True with no mark above
-    its call's line is yours, and isn't one."""
-    marks = re.finditer(rf"^[ \t]*{re.escape(CONVERSION_MARK.format(keyword=keyword))}\n",
-                        logic, re.MULTILINE)
-    found = []
-    for mark in marks:
-        line_end = logic.find("\n", mark.end())
-        if line_end == -1:
-            line_end = len(logic)
-        # The call the mark is above starts on the line after it.
-        for call in re.finditer(r"\b(\w+)\(", logic[mark.end():line_end]):
-            opening = mark.end() + call.end() - 1
-            given = logic[opening + 1:_closing(logic, opening)]
-            # Added on a line of its own, before a closing bracket on the next, or after a
-            # comma.
-            opt_out = (re.search(rf"^[ \t]*{keyword}=True,[ \t]*\n", given, re.MULTILINE)
-                       or re.search(rf",\s*{keyword}=True\b", given))
-            if opt_out is None:
-                continue
-            start, end = opening + 1 + opt_out.start(), opening + 1 + opt_out.end()
-            without = logic[:mark.start()] + logic[mark.end():start] + logic[end:]
-            first = re.match(r"\s*([^,)\n]*)", given)[1].strip()
-            found.append((f"{call[1]}({first}, {keyword}=True)", without))
-            break
-    return found
 
 
 def _partition_given(name: str, value: exp.Expression) -> str:
@@ -1844,9 +1722,6 @@ def _note_what_it_reads(converter: _Converter, whole: exp.Expression,
         converter.note_tags(insert.this)
     converter.note_tags(whole)
 
-
-# How the finding on a write's INSERT starts, which a scan of a query alone words again.
-WRITE_FINDING = "its INSERT"
 
 # Hive's FROM ... INSERT ... INSERT, which a Conversion refuses, saying what to do instead.
 _SEVERAL_INSERTS = ("it is one FROM with {count} INSERTs, into {targets}, and a Conversion "
@@ -1940,9 +1815,8 @@ def _the_one_query(text: str, result: ConvertedQuery, *, table_file: bool = Fals
         raise ConversionRefused(f"sqlglot can't read it as Hive: {error}") from error
     queries = _keep_settings(parsed, text, result, table_file)
     if len(queries) != 1:
-        raise ConversionRefused(f"it holds {len(queries)} statements, and scan_hive reads one "
-                                "query: convert them all as a batch with project.convert(name, "
-                                "HIVE, ...), or files=[...] for several scripts")
+        raise ConversionRefused(f"it holds {len(queries)} statements, where one query "
+                                "goes")
     return queries[0]
 
 
@@ -2597,16 +2471,6 @@ def writes_left_out(ordered: list[BatchStatement], table: str
     return next_run, [each for each in kept if id(each) not in pieces]
 
 
-def storage_from_create(table: str,
-                        ordered: list[BatchStatement]) -> dict[str, str]:
-    """What a table's CREATE says of where and how its files are kept: stored_as and
-    location, each when it says it."""
-    for each in ordered:
-        if each.kind in (CREATE, CREATE_AS) and each.table == table:
-            return created_storage(each)
-    return {}
-
-
 def writes_to(ordered: list[BatchStatement],
               table: str) -> list[BatchStatement]:
     """Each statement of a batch that writes `table`, in the order they run."""
@@ -2894,183 +2758,6 @@ def proposed_table_write(ordered: list[BatchStatement], table: str,
         return (TableWrite.REPLACE_PARTITION,
                 "its INSERT OVERWRITE replaces each Partition it writes, keeping the others")
     return None, "its INSERT OVERWRITE writes the whole table again, from the rows it holds"
-
-
-def proposed_write_of_hive(hive: str, table: str) -> tuple[TableWrite | None, str]:
-    """The write proposed_table_write proposes for `table`, db.table, from its write as Hive,
-    such as to_hive gives a table's write(), and why; a New-rows write as the Toolbox writes
-    it, its rows read FROM (...) AS new_rows, is one again."""
-    for tree in read_hive(hive):
-        source = tree.expression.args.get("from_") if isinstance(tree, exp.Insert) else None
-        if (source is not None and isinstance(source.this, exp.Subquery)
-                and source.this.alias == NEW_ROWS):
-            return TableWrite.NEW_ROWS, "its INSERT INTO adds only the rows it doesn't hold yet"
-    version = newest_version_of_hive(hive)
-    if version is not None:
-        return TableWrite.NEWEST_VERSION, ("its INSERT OVERWRITE keeps, for each Key, only "
-                                           f"the row with the highest {version}")
-    database = split_table_name(table)[0]
-    statements = batch_statements([("write.hql", hive)], database, table)
-    return proposed_table_write(statements, table.lower(), database)
-
-
-def newest_version_of_hive(hive: str) -> str | None:
-    """The Version column of a Newest-version write as the Toolbox writes it (Toolbox 8.11,
-    ticket 03), its rows numbered ORDER BY <column> DESC, then the new row first, as
-    version_rank; None for Hive that holds none."""
-    for tree in read_hive(hive):
-        for alias in tree.find_all(exp.Alias):
-            window = alias.this
-            order = window.args.get("order") if isinstance(window, exp.Window) else None
-            if (alias.alias.startswith("version_rank")
-                    and isinstance(window.this, exp.RowNumber) and order is not None
-                    and len(order.expressions) == 2
-                    and isinstance(order.expressions[0].this, exp.Column)):
-                return order.expressions[0].this.name
-    return None
-
-
-# What follows the import with_write_answered adds, for the write it names.
-WRITE_IMPORT_NOTE = '  # for write(), as its "write" answer says'
-
-
-def with_write_answered(logic: str, short: str, write: TableWrite,
-                        version: str | None = None) -> tuple[str, str] | None:
-    """A Table notebook's logic with the one write of `short`, its Saved table, written as the
-    answer `write` says (Toolbox 8.10, ticket 12): INSERT_INTO(...) to append; INSERT_INTO(...,
-    only_new_rows=True), a New-rows write; INSERT_OVERWRITE(...) to replace each Partition its
-    rows land in; INSERT_OVERWRITE(..., newest_version=<short>.<version>), a Newest-version
-    write by its Version column, `version` (Toolbox 8.11, ticket 03); its other arguments,
-    such as partition={...}, kept as written, and the name it calls imported where it isn't;
-    and the call as written. None where the logic doesn't call INSERT_OVERWRITE or INSERT_INTO
-    of `short` exactly once, as a write kept as Hive doesn't, or doesn't read as Python."""
-    try:
-        tree = ast.parse(logic)
-    except SyntaxError:
-        return None
-    calls = [node for node in ast.walk(tree) if _is_a_write_of(node, short)]
-    if len(calls) != 1:
-        return None
-    call = calls[0]
-    name = "INSERT_INTO"
-    if write in (TableWrite.REPLACE_PARTITION, TableWrite.NEWEST_VERSION):
-        name = "INSERT_OVERWRITE"
-    arguments = [ast.get_source_segment(logic, each) for each in call.args]
-    reads_whole_table = []
-    for each in call.keywords:
-        value = ast.get_source_segment(logic, each.value)
-        if each.arg is None:
-            arguments.append(f"**{value}")
-        elif each.arg == "reads_whole_table":
-            reads_whole_table = [f"reads_whole_table={value}"]
-        elif each.arg not in ("only_new_rows", "newest_version"):
-            arguments.append(f"{each.arg}={value}")
-    if write == TableWrite.NEW_ROWS:
-        # In INSERT_INTO's order: its opt-out, reads_whole_table=, kept, after it.
-        arguments += ["only_new_rows=True", *reads_whole_table]
-    if write == TableWrite.NEWEST_VERSION:
-        arguments.append(f"newest_version={short}.{version}")
-    start = _offset_in(logic, call.lineno, call.col_offset)
-    end = _offset_in(logic, call.end_lineno, call.end_col_offset)
-    written_call = f"{name}({', '.join(arguments)})"
-    written = logic[:start] + written_call + logic[end:]
-    return _with_imported(written, tree, name), written_call
-
-
-def _is_a_write_of(node: ast.AST, short: str) -> bool:
-    """Whether a node of a logic cell's Python is INSERT_OVERWRITE(short, ...) or
-    INSERT_INTO(short, ...)."""
-    return (isinstance(node, ast.Call) and isinstance(node.func, ast.Name)
-            and node.func.id in ("INSERT_OVERWRITE", "INSERT_INTO") and bool(node.args)
-            and isinstance(node.args[0], ast.Name) and node.args[0].id == short)
-
-
-def _offset_in(text: str, line: int, column: int) -> int:
-    """Where in `text` the place Python's ast gives is: its line, from 1, and its column, a
-    count of UTF-8 bytes, as ast counts them."""
-    lines = text.split("\n")
-    before = sum(len(each) + 1 for each in lines[:line - 1])
-    return before + len(lines[line - 1].encode("utf-8")[:column].decode("utf-8"))
-
-
-def _with_imported(logic: str, tree: ast.Module, name: str) -> str:
-    """A logic cell's Python with `name` imported from sqlglot_composer, after its last import
-    from there, where none of its imports names it already."""
-    imports = [node for node in tree.body if isinstance(node, ast.ImportFrom)
-               and node.module == "sqlglot_composer"]
-    for node in imports:
-        if name in [alias.name for alias in node.names]:
-            return logic
-    lines = logic.split("\n")
-    at = imports[-1].end_lineno if imports else 0
-    lines.insert(at, f"from sqlglot_composer import {name}{WRITE_IMPORT_NOTE}")
-    return "\n".join(lines)
-
-
-def proposed_kind_of_hive(hive: str, table: str) -> tuple[TableKind | None, str]:
-    """The kind proposed_table_kind proposes for `table`, db.table, from its write as Hive,
-    such as to_hive gives a table's write(), and why."""
-    database = split_table_name(table)[0]
-    statements = batch_statements([("write.hql", hive)], database, table)
-    return proposed_table_kind(statements, table.lower(), database)
-
-
-def day_on_column(hive: str, column: str) -> datetime.date | None:
-    """The day a write's Hive gives the column named `column`, for a Seed to tell which day a
-    run writes (Toolbox 8.10): the value of a static PARTITION (dt = ...), else of the first
-    `dt = ...` it compares, worked out where that is a date, written 2026-09-24 or 20260924, or
-    date_add or date_sub of one, as date_sub('2026-09-25', 1) gives 2026-09-24. None where it
-    holds no day it can work out."""
-    try:
-        trees = read_hive(hive)
-    except sqlglot.errors.SqlglotError:
-        return None
-    for tree in trees:
-        given = []
-        for partition in tree.find_all(exp.Partition):
-            given += [each for each in partition.expressions if isinstance(each, exp.EQ)]
-        for compared in [*given, *tree.find_all(exp.EQ)]:
-            if compared.this.name.lower() != column.lower():
-                continue
-            day = _day_given_by(compared.expression)
-            if day is not None:
-                return day
-    return None
-
-
-def _day_given_by(node: exp.Expression) -> datetime.date | None:
-    """The day a piece of Hive gives, where it is a date written as text, or date_add or
-    date_sub of one by a whole number of days; None where it is anything else."""
-    if isinstance(node, (exp.Paren, exp.Cast)):
-        return _day_given_by(node.this)
-    if isinstance(node, exp.Literal) and node.is_string:
-        return day_written(node.this)
-    if not isinstance(node, (exp.TsOrDsAdd, exp.DateAdd, exp.DateSub)):
-        return None
-    day, days = _day_given_by(node.this), _whole_number_of(node.expression)
-    if day is None or days is None:
-        return None
-    if isinstance(node, exp.DateSub):
-        days = -days
-    return day + datetime.timedelta(days=days)
-
-
-def _whole_number_of(node: exp.Expression) -> int | None:
-    """The whole number a piece of Hive gives, as 1 * -1 gives -1; None where it is anything
-    else."""
-    if isinstance(node, exp.Paren):
-        return _whole_number_of(node.this)
-    if isinstance(node, exp.Neg):
-        inner = _whole_number_of(node.this)
-        return None if inner is None else -inner
-    if isinstance(node, exp.Mul):
-        left, right = _whole_number_of(node.this), _whole_number_of(node.expression)
-        if left is None or right is None:
-            return None
-        return left * right
-    if isinstance(node, exp.Literal) and not node.is_string and node.this.isdigit():
-        return int(node.this)
-    return None
 
 
 def names_by_then(ordered: list[BatchStatement], statement: BatchStatement,

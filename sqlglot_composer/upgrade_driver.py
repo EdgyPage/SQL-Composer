@@ -11,7 +11,9 @@ from collections.abc import Callable
 from pathlib import Path
 
 from . import unchecked, upgrade_tables, upgrades
-from .core.refusals import callers_frame, refuse, warn_upgrade_needed
+from .core.refusals import (
+    callers_frame, refuse, warn_newer_toolbox_needed, warn_upgrade_needed,
+)
 from .core.shared import in_words, split_table_name
 from .notebooks import write_notebook
 from .project_databases import DATABASES, DATABASES_TEXT
@@ -179,7 +181,7 @@ def _broken_table_lines_or_refuse(step: upgrades.Upgrade,
     for is imported. Refuse if one that worked before is missing or stops now, even one that
     stops because it reads a table that was broken: only that table's reference was read. One
     that uses the warehouse as it is imported may well work, so it gets a line too."""
-    from . import project_9
+    from . import project
     from .lineage.project_lineage import table_files
 
     root = step.root
@@ -188,14 +190,14 @@ def _broken_table_lines_or_refuse(step: upgrades.Upgrade,
         closed_query = sys.modules["warehouse"].query
         found = table_files(root)
     imported = {table._name for table in found.tables}
-    made_from = {project_9.table_file_path(name): in_words(files)
+    made_from = {project.table_file_path(name): in_words(files)
                  for name, files in step.planned_tables.items()}
     lines = []
     stopped = []
     for name in step.planned_tables:
         if name in imported:
             continue
-        file = project_9.table_file_path(name)
+        file = project.table_file_path(name)
         error = found.not_imported.get(name)
         if error is None:
             stopped.append(f"{file}: no table named {name}")
@@ -228,13 +230,13 @@ def _broken_table_lines_or_refuse(step: upgrades.Upgrade,
 
 def _record_upgrade_to_9(step: upgrades.Upgrade, start_from: str) -> None:
     """Record once from the new table files. Never build the old notebooks."""
-    from . import lineage, project_9  # project_9 imports this module
+    from . import lineage, project  # project imports this module
 
     call = upgrades.RECORDED_BY.format(version=step.version)
     with warehouse_closed_for_upgrade():
         recorded = lineage.record_lineage_state(step.root, call, by_upgrade=True)
     step.changed += recorded
-    project_9.log_action(step.root, "upgrade", "", f"from {start_from} to {step.version}")
+    project.log_action(step.root, "upgrade", "", f"from {start_from} to {step.version}")
 
 
 def _checklists_line(reports: list[str]) -> str:
@@ -319,15 +321,21 @@ def put_back_unfinished_upgrade(root: Path) -> list[str]:
     return [f"{put_back} Run project.upgrade() again."]
 
 
-def _versions_behind(root: Path) -> tuple[str, str] | None:
-    """The version that last wrote the Project and this Toolbox's, when the Toolbox copied in
-    is the newer, or None when it isn't, or the Project's version can't be told."""
+def _versions_apart(root: Path) -> tuple[str, str] | None:
+    """The version that last wrote the Project and this Toolbox's, when they differ, or None
+    when they don't, or the Project's version can't be told."""
     have, toolbox = upgrades.project_version(root), this_toolbox_version()
     if have is None or not upgrades.is_version(have):
         return None
-    if upgrades.is_older(have, than=toolbox):
-        return have, toolbox
-    return None
+    if upgrades.version_numbers(have) == upgrades.version_numbers(toolbox):
+        return None
+    return have, toolbox
+
+
+def _how_to_copy_in(have: str) -> str:
+    """How a Project Toolbox `have` last wrote gets that Toolbox back, or a newer one."""
+    return (f"In place of this sqlglot_composer folder, copy in the one from the Toolbox "
+            f"{have} download, or from a newer one, and restart the kernel.")
 
 
 def _how_to_upgrade(root: Path, have: str, toolbox: str) -> str:
@@ -343,21 +351,26 @@ def _how_to_upgrade(root: Path, have: str, toolbox: str) -> str:
             f"admin/upgrade_{toolbox}.md.")
 
 
-def behind_line(root: Path) -> str | None:
-    """What check() says of a Project an older Toolbox last wrote, with the call that upgrades
-    it, or None when it isn't behind, or its version can't be told."""
-    behind = _versions_behind(root)
-    if behind is None:
+def other_version_line(root: Path) -> str | None:
+    """What check() says of a Project another version of the Toolbox last wrote: after an
+    older one, the call that upgrades it; after a newer one, which folder to copy in. None
+    when the versions match, or the Project's can't be told."""
+    apart = _versions_apart(root)
+    if apart is None:
         return None
-    have, toolbox = behind
+    have, toolbox = apart
+    if upgrades.is_older(toolbox, than=have):
+        return (f"The Project was last written by Toolbox {have}, newer than this Toolbox, "
+                f"{toolbox}. {_how_to_copy_in(have)}")
     if is_before_the_first_upgradable(have):
         return before_8_10_line(root)
     return (f"The Project was last written by Toolbox {have}, and this Toolbox is {toolbox}. "
             f"{_how_to_upgrade(root, have, toolbox)}")
 
 
-def warn_if_behind() -> None:
-    """Warn, when the Toolbox is imported inside a Project, that the Project needs an Upgrade.
+def warn_if_another_version_wrote_it() -> None:
+    """Warn, when the Toolbox is imported inside a Project, that the Project needs an Upgrade,
+    or, after a newer Toolbox last wrote it, that newer Toolbox.
 
     It only warns: a Statement run in a notebook harms nothing. The import calls it, and
     project.check() says the same.
@@ -365,8 +378,11 @@ def warn_if_behind() -> None:
     root = project_on_either_layout(working_folder())
     if root is None:
         return
-    behind = _versions_behind(root)
-    if behind is None:
+    apart = _versions_apart(root)
+    if apart is None:
         return
-    have, toolbox = behind
+    have, toolbox = apart
+    if upgrades.is_older(toolbox, than=have):
+        warn_newer_toolbox_needed(have, toolbox, _how_to_copy_in(have))
+        return
     warn_upgrade_needed(have, toolbox, _how_to_upgrade(root, have, toolbox))

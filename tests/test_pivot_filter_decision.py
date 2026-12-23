@@ -6,7 +6,7 @@ the filter, the same from a workbook's Hive as from a Copilot `.hql`. "fold" and
 refused where the filter sits in a step others read, and "tables" makes a table per value,
 counted layer by layer. The user's words: "emphasize how many different tables it would create.
 a filter with 100 conditions would make 100 tables, but the higher layer filter may have only
-3, which is manageable." tests/test_convert_workbook_9.py holds each answer's rows.
+3, which is manageable." tests/test_convert_workbook.py holds each answer's rows.
 """
 
 from __future__ import annotations
@@ -38,17 +38,15 @@ STATUSES = ("FAILED", "SUCCESS", "TEST", None)
 # --- A filter in a step others read --------------------------------------------------------
 
 
-def test_a_filter_in_a_step_others_read_refuses_fold_and_batch_saying_what_to_do() -> None:
+def test_a_filter_in_a_step_others_read_refuses_fold_and_batch_saying_why() -> None:
     slicer = ConvertedPivotFilter("t", SLICER, "status", ("FAILED",), STATUSES)
     hive = ("WITH failed AS (SELECT job_id, status, duration_mins FROM ops.job_runs WHERE "
             "status = 'FAILED' /* Pivot filter: slicer status */) SELECT job_id, "
             "SUM(duration_mins) AS minutes FROM failed GROUP BY job_id")
     for answer in ("fold", "batch"):
         assert answer_problem(hive, slicer, answer) == (
-            "this filter sits in a step, a CTE that other parts of the query read too, so "
-            "making status part of what one row is there would change their rows as well: "
-            'answer "keep" or "tables", or move the filter out of the step in the Hive and '
-            "convert it again")
+            "This calculation reads t in Excel. Grouping its rows by status would also change "
+            "the calculation")
     assert answer_problem(hive, slicer, "tables") is None
 
 

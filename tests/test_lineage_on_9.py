@@ -25,18 +25,17 @@ import example_database
 import pandas as pd
 import pytest
 from conftest import ROOT, project_on_the_path, toolbox_module
-from test_lineage import run_script
 
 import sqlglot_composer
-from sqlglot_composer import as_of, notebooks, project_9, set_admin_log
-from sqlglot_composer.project_9 import Project
+from sqlglot_composer import as_of, notebooks, project as project_module, set_admin_log
+from sqlglot_composer.project import Project
 
 # The folders and files a Project's own code is imported from, 8.x's references/ among them.
 PROJECT_MODULES = ("tables", "references", "building_blocks", "warehouse")
 FIRST_TIME = datetime.datetime(2026, 11, 20, 6, 0, 0)
 
 JOB_EVENTS_FILE = '''"""ops.job_events - one row per event of a run."""
-from sqlglot_composer.tables_9 import Table
+from sqlglot_composer.saved_tables import Table
 
 job_events = Table(
     "ops.job_events",
@@ -52,7 +51,7 @@ from sqlglot_composer import (
     AS, FROM, GROUP_BY, INSERT_OVERWRITE, SELECT, WHERE, Statement, count_rows, create_table,
     equals, statement, sum_of,
 )
-from sqlglot_composer.tables_9 import SavedTable
+from sqlglot_composer.saved_tables import SavedTable
 from tables.ops.job_events import job_events
 
 job_days = SavedTable(
@@ -94,7 +93,7 @@ JOB_TOTALS_FILE = '''"""mart_dev.job_totals - one row per job: its minutes over 
 from sqlglot_composer import (
     AS, FROM, GROUP_BY, INSERT_OVERWRITE, SELECT, Statement, create_table, statement, sum_of,
 )
-from sqlglot_composer.tables_9 import SavedTable
+from sqlglot_composer.saved_tables import SavedTable
 from tables.mart_dev.job_days import job_days
 
 job_totals = SavedTable(
@@ -449,7 +448,7 @@ def statements() -> dict[str, Statement]:
 @pytest.fixture
 def started(project: Path) -> Path:
     """The Project with all start() makes, so it can make a Scheduled run from its Template."""
-    project_9.add_what_start_makes(project)
+    project_module.add_what_start_makes(project)
     return project
 
 
@@ -496,7 +495,7 @@ def test_the_project_page_lists_each_scheduled_run_and_what_it_writes(started: P
 @pytest.mark.parametrize(("imported", "made"), [
     ("from sqlglot_composer import Project", "Project("),
     ("from sqlglot_composer import Project as Mine, SavedTable, Table", "Mine("),
-    ("from sqlglot_composer.project_9 import Project", "Project("),
+    ("from sqlglot_composer.project import Project", "Project("),
 ], ids=["the one import", "by another name", "the old import"])
 def test_a_scheduled_run_is_in_the_lineage_by_either_import_of_its_project(
         started: Path, imported: str, made: str) -> None:
@@ -661,7 +660,7 @@ def test_after_an_upgrade_every_live_scheduled_run_is_in_the_lineage(
     monkeypatch.setattr(sys, "path", list(sys.path))
     # The Upgrade as Toolbox 9.0 makes it, without raising the shipped version.
     monkeypatch.setattr(sqlglot_composer, "TOOLBOX_VERSION", "9.0")
-    monkeypatch.setattr(project_9, "TOOLBOX_VERSION", "9.0")
+    monkeypatch.setattr(project_module, "TOOLBOX_VERSION", "9.0")
     with project_on_the_path(copy, PROJECT_MODULES):
         Project(copy).upgrade()
         importlib.import_module("warehouse").connect(example_database)
@@ -726,7 +725,7 @@ def test_a_table_taken_out_with_remove_is_recorded_as_removed(
 
 
 MINUTES_BLOCK = """from sqlglot_composer import Column, equals, sum_of
-from sqlglot_composer.tables_9 import Table
+from sqlglot_composer.saved_tables import Table
 
 
 def minutes_of(events: Table) -> Column:
@@ -743,7 +742,8 @@ def _make_job_days_with_a_block(root: Path, table: str, block: str) -> None:
     module = f"building_blocks.{block.replace('/', '.')}"
     file = JOB_DAYS_FILE.replace("MINUTES", "minutes_of(job_events)").replace(
         "from tables.ops", f"from {module} import minutes_of\nfrom tables.ops")
-    _write(root, project_9.table_file_path(table), file.replace("mart_dev.job_days", table))
+    _write(root, project_module.table_file_path(table),
+           file.replace("mart_dev.job_days", table))
     _lineage().record_lineage_state(root, "promote")
 
 
@@ -791,17 +791,6 @@ def test_a_scheduled_run_built_and_sent_records_nothing(
         lambda hive: pd.DataFrame(), sent.append)
 
     assert any(hive.startswith("INSERT") for hive in sent)
-    assert not (started / "admin" / "lineage" / "lineage_state.csv").exists()
-
-
-def test_export_hive_given_a_statement_records_nothing(started: Path) -> None:
-    run_script(started, """
-        from sqlglot_composer import FROM, SELECT, export_hive, statement
-        from tables.mart_dev.job_totals import job_totals
-        files = export_hive(statement(SELECT(job_totals.job_id), FROM(job_totals)))
-    """)
-
-    assert (started / "statement.hql").is_file()
     assert not (started / "admin" / "lineage" / "lineage_state.csv").exists()
 
 

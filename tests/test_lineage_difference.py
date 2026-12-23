@@ -14,12 +14,10 @@ from __future__ import annotations
 
 import datetime
 import re
-import shutil
-import sys
 from pathlib import Path
 
 import pytest
-from conftest import ROOT, toolbox_module
+from conftest import toolbox_module
 from offline_policy import external_references
 from test_html_page import markdown_lines, text_shown
 from test_lineage_state import FIRST_TIME, chain, column, logic_of, make_the_folders
@@ -370,75 +368,3 @@ def test_nothing_to_compare_still_draws_a_page(root: Path) -> None:
 
     assert set(drawn_boxes(page).values()) == {"unchanged"}
     assert '<aside id="panel"' in page
-
-
-# --- Goes with the old shell: ticket 28 deletes from here down --------------------------------
-
-from sqlglot_composer import project  # noqa: E402  the old shell
-
-
-# What admin/sent.csv holds after its header: one write of each table, a minute apart from
-# the recordings, which are a minute apart from each other from FIRST_TIME.
-SENT_HEADER = "time,kind,tables,script\n"
-
-
-@pytest.fixture
-def intermediate(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
-    """A copy of the Intermediate Example project, its clock a minute on at each reading."""
-    shutil.copytree(ROOT / "tests" / "upgrade_from" / "8.12" / "intermediate", tmp_path,
-                    dirs_exist_ok=True)
-    for name in [name for name in sys.modules
-                 if name.split(".")[0] in ("references", "warehouse", "building_blocks")]:
-        monkeypatch.delitem(sys.modules, name)
-    times = iter(FIRST_TIME + datetime.timedelta(minutes=n) for n in range(1000))
-    monkeypatch.setattr(toolbox_module("unchecked"), "now", lambda: next(times))
-    monkeypatch.chdir(tmp_path / "admin")
-    return tmp_path
-
-
-def test_the_example_projects_building_block_change_is_written_as_a_page(
-        intermediate: Path, monkeypatch: pytest.MonkeyPatch) -> None:
-    project.record_lineage_state()
-    block = intermediate / "building_blocks" / "events_per_job.py"
-    block.write_text(block.read_text(encoding="utf-8").replace(
-        'is_in(job_events.event_type, ["start", "restart"])',
-        'is_in(job_events.event_type, ["start"])'),
-        encoding="utf-8")
-    for name in [name for name in sys.modules if name.split(".")[0] == "building_blocks"]:
-        monkeypatch.delitem(sys.modules, name)
-    project.record_lineage_state()
-    (intermediate / "admin" / "sent.csv").write_text(
-        f"{SENT_HEADER}2026-11-21 06:00:00,write,mart.job_day_facts,job_day_facts.ipynb\n",
-        encoding="utf-8")
-
-    report = project.export_lineage_difference(since="2026-11-20", tables="mart.team_days")
-
-    assert report.lines[0].startswith("Wrote admin/lineage/")
-    assert "-difference.html and its Markdown twin, " in report.lines[0]
-    # The newest page: the Example project holds the one its later change wrote (ticket 08).
-    pages = sorted((intermediate / "admin" / "lineage").glob("*-difference.md"))
-    markdown = pages[-1].read_text(encoding="utf-8")
-    assert "## `mart.job_day_facts`: own change" in markdown
-    assert "## `mart.team_days`: inherited change only" in markdown
-    assert "`mart.team_days.runs` ← `mart.job_day_facts.runs`" in markdown
-    assert "It came with a change to the Building block `events_per_job`." in markdown
-    assert "First written with this logic: 2026-11-21 06:00:00 (admin/sent.csv)." in markdown
-    # The Example project holds the recordings its tool made, before 2026-11-20 (ticket 03).
-    assert "since 2026-11-20" in markdown
-    log = (intermediate / "admin" / "admin_log.md").read_text(encoding="utf-8")
-    assert "- Call: `project.export_lineage_difference()`" in log
-    assert "- Tables named: mart.team_days" in log
-
-
-def test_two_differences_in_one_second_each_keep_their_page(
-        intermediate: Path, monkeypatch: pytest.MonkeyPatch) -> None:
-    # The beginner reader's run: two exports in one second wrote one file name.
-    monkeypatch.setattr(toolbox_module("unchecked"), "now", lambda: FIRST_TIME)
-    first = project.export_lineage_difference()
-    second = project.export_lineage_difference(tables="mart.team_days")
-    assert first.lines[0].startswith("Wrote admin/lineage/20261120-060000-difference.html ")
-    assert second.lines[0].startswith("Wrote admin/lineage/20261120-060000-difference-2.html ")
-    pages = sorted(path.name for path in (intermediate / "admin" / "lineage").glob(
-        "20261120-060000-difference*"))
-    assert pages == ["20261120-060000-difference-2.html", "20261120-060000-difference-2.md",
-                     "20261120-060000-difference.html", "20261120-060000-difference.md"]

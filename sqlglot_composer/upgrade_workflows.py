@@ -1,8 +1,7 @@
 """Each Workflow of Toolbox 8.13 as its notebook says it: its steps, each with its call and its
 cell's text, and its names cell's inputs.
 
-The Upgrade writes the notebooks from these. What runs a step, and what says it is done, is
-workflows.py's, which adds each to its step.
+The Upgrade writes the notebooks from these; no step runs in Toolbox 9.
 """
 
 from __future__ import annotations
@@ -335,7 +334,7 @@ NEW_TABLE = Workflow(
         Step("Check each table's rows with preview(), which writes nothing", PERMISSION,
              ("a dev Table folder whose logic loads",), ("its rows, checked",),
              "for table in TABLES:\n"
-             "    print(run_query(project.load(table).preview(), query))", reads_only=True,
+             "    print(run_query(project.load(table).preview(), query))",
              goal="each table's rows read and checked before anything is written",
              action="run the cell below. It prints the rows each table's `preview()` gives, "
              "read through your query. `project.check()` names this step beside step 7.",

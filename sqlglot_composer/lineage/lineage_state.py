@@ -112,16 +112,6 @@ def record(root: Path, logic: ProjectLogic, recorded_by: str, by_upgrade: bool =
     return [*_summary_lines(new_rows), *_not_built_lines(logic), *gone_lines]
 
 
-def unrecorded_changes(root: Path, logic: ProjectLogic) -> dict[tuple[str, str], str]:
-    """What changed of each column since the last recording of the Project at `root`, as
-    `logic` holds them now, by (table, column): what record(...) would add a row for, but for
-    the Building blocks, writing nothing. None before the first recording."""
-    before = columns_at(read_rows(root))
-    if not before:
-        return {}
-    return _changes_since(root, before, logic)[0]
-
-
 def _changes_since(root: Path, before: dict[tuple[str, str], dict[str, str]],
                    logic: ProjectLogic) -> tuple[dict[tuple[str, str], str], list[str]]:
     """What changed of each column since the recording `before` replays, by (table, column),

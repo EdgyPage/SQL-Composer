@@ -506,14 +506,14 @@ def hivevar(name: str, *, default: str | Callable[[], object]) -> Hivevar:
 
     A Hivevar is a ${hivevar:NAME} in the Hive, which your warehouse fills in each time the
     Hive runs, from the value it is given then. The Script tag stays as it is: you answer it
-    with hivevar(...) in place of the Hive text or the Run value's function, in the convert
-    notebook's decisions cell, as in
-    {"tags": {"PERIOD_END": hivevar("PERIOD_END", default="'2026-09-24'")}}, and
-    project.write_decisions writes it into TAGS. Which to choose: a Run value is worked out
-    when the Statement is built and written into the Hive; a Hivevar leaves ${hivevar:NAME} in
-    the Hive, filled in by the Toolbox's SET line when the Toolbox sends it, and by your
-    scheduler when it runs the write() steps of the .hql export_hive writes, never the file
-    whole. Choose a Hivevar when those steps run outside the Toolbox.
+    with hivevar(...) in place of the Hive text or the Run value's function, on the tag's
+    Decision line in the table's .py file, as in
+    PERIOD_END = hivevar("PERIOD_END", default="'2026-09-24'"), which TAGS reads.
+    Which to choose: a Run value is worked out when the Statement is built and written into the
+    Hive; a Hivevar leaves ${hivevar:NAME} in the Hive, filled in by the Toolbox's SET line
+    when the Toolbox sends it, and by your scheduler when it runs the write() steps of the .hql
+    a Saved table's export() writes, never the file whole. Choose a Hivevar when those steps
+    run outside the Toolbox.
 
     `name` is the Hivevar's NAME: a letter or _, then letters, digits and _, often the tag's
     own. `default=` is its value unless a Scheduled run's hivevars= gives another: the Hive
@@ -524,18 +524,18 @@ def hivevar(name: str, *, default: str | Callable[[], object]) -> Hivevar:
     them. A number or TRUE has none, so the Hive holds ${hivevar:DAYS} bare.
 
     The Toolbox sends the value before each Statement that holds it: run_execute(s, execute),
-    project.run_tables and a Scheduled run's built.run first send
+    a Saved table's write(execute) and a Scheduled run's built.run first send
     SET hivevar:PERIOD_END=2026-09-24 through your execute, in a call of its own, and
     show_hive prints that line above the Statement. run_query writes the value in the
     Hivevar's place, since your query gives back rows and a SET line gives none. A Scheduled
     run gives another value by NAME, such as its parameter RUN_DATE:
     project.build_run(statements, hivevars={"PERIOD_END": RUN_DATE}).
 
-    export_hive writes no SET line into its .hql file, since Hive lets a SET in the script
-    beat a value given on its command line, as in hive --hivevar PERIOD_END=... -f daily.hql:
-    it writes each value into a .hivevars file beside it, as --hivevar PERIOD_END=2026-09-24,
-    for your scheduler to pass to Hive with the .hql, or, for a Table notebook's, with its
-    write() steps, never its create() or seed().
+    A Saved table's export() writes no SET line into its .hql file, since Hive lets a SET in
+    the script beat a value given on its command line, as in
+    hive --hivevar PERIOD_END=... -f daily.hql: it writes each value into a .hivevars file
+    beside it, as --hivevar PERIOD_END=2026-09-24, for your scheduler to pass to Hive with the
+    .hql's write() steps, never its create().
 
     It refuses a NAME Hive can't read, and a default that is neither text, such as "5" for a
     number, nor a function. A text default is checked when script_tag or tag_text writes it,
@@ -728,7 +728,7 @@ def filled_query(text: str, tags: dict[str, object], given: dict[str, object],
 def tag_value_as_hive(given: object, *, quoted: bool) -> str:
     """What a Run value's function gave, written where a Script tag stood: bare, as
     script_tag writes it; inside quotes, as tag_text writes it."""
-    call = "project.compare_batch(...)"
+    call = "onboarding.compare(...)"
     if quoted:
         return _tag_text_written(given, call, "its Run value", quoted=True)
     return _tag_value(given, call, "its Run value").parts["text"]
@@ -754,7 +754,7 @@ def latest_partition(column: Column,
         import datetime
 
         from sqlglot_composer import latest_partition
-        from references.ops__job_runs import job_runs
+        from tables.ops.job_runs import job_runs
         from warehouse import query
 
         def period_end() -> datetime.date:

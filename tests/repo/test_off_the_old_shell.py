@@ -1,10 +1,11 @@
 """What isn't the Toolbox stands without the old shell (toolbox-9-build ticket 48).
 
-`tests/repo/test_toolbox_checks.py` holds the Toolbox's own modules off `project.py`,
-`workflows.py`, `decisions.py` and `seeding.py`, which ticket 28 deletes. These read everything
-beside it that runs the Toolbox or shows how to: the dev tools, the Worked examples, the docs,
-the Copilot files and the agents' files. An import is read as text, so one in a string that
-holds a file's code, in a docstring or on a page counts too.
+Ticket 28 deleted `workflows.py`, `decisions.py`, `seeding.py` and 8.x's `project.py`, whose
+name 9's own module has now. `tests/repo/test_toolbox_checks.py` holds the Toolbox's modules
+off them. These read everything beside it that runs the Toolbox or shows how to: the dev
+tools, the Worked examples, the docs, the Copilot files and the agents' files. An import is
+read as text, so one in a string that holds a file's code, in a docstring or on a page counts
+too.
 """
 
 from __future__ import annotations
@@ -27,17 +28,16 @@ TEXT_FILES = {".py", ".md", ".txt", ".html", ".json", ".js", ".ipynb"}
 NAMES_IMPORTED = re.compile(r"\bfrom sqlglot_composer import\s+(\([^)]*\)|[^\n]*)")
 # `sqlglot_composer.project`, as an import, a call or text for importlib.import_module.
 MODULE_NAMED = re.compile(rf"\bsqlglot_composer\.({'|'.join(OLD_SHELL)})\b")
-# The gallery shows the Toolbox's docstrings, four of which still start 8.x's Project:
-# export_hive's, database_settings', run_log's and BuiltRun.run's. They change with the
-# Toolbox's own files, in ticket 28 and after it, and this line goes then.
-LEFT_IN_THE_TOOLBOXS_DOCSTRINGS = {"docs/main/examples.html": ["project"] * 4}
+# The folders a user, or an agent on a user's behalf, reads: there 9's `project` is a Project,
+# project = Project(".."), and never the module, which serves 8.x's upgrade.ipynb alone.
+READ_BY_A_USER = ("worked_examples", "docs", "copilot", ".claude/agents")
 # 8.x's own way to start a Project, project.start(), or its module by name in prose: 9's user
 # calls Project.start().
 TAUGHT = re.compile(r"\bproject\.start\(|(?:`|<code>)project(?:`|</code>) module")
-# Text from files outside ticket 48's own: the docstrings above, the comment upgrades.py writes
-# in admin/project_version.txt, and two how-tos' prose with the page made from it. Each line
-# goes when its source changes.
-STILL_TAUGHT = {"docs/main/examples.html": 4, "docs/main/example_projects.html": 2,
+# For ticket 50: the comment upgrades.py writes in admin/project_version.txt, which the frozen
+# Projects of 8.13 hold too, and two how-tos' prose with the page made from it. Each line goes
+# when its source changes.
+STILL_TAUGHT = {"docs/main/example_projects.html": 2,
                 "docs/main/how_to.html": 2,
                 "worked_examples/how_to/16_check_data_quality.py": 1,
                 "worked_examples/how_to/18_look_across_rows.py": 1}
@@ -64,12 +64,12 @@ def files_beside_the_toolbox() -> list[str]:
 
 
 @pytest.mark.parametrize(("text", "named"), [
-    ("from sqlglot_composer import admin, project  # noqa", ["project"]),
+    ("from sqlglot_composer import admin, seeding  # noqa", ["seeding"]),
     ("from sqlglot_composer import (\n    admin,\n    workflows,\n)", ["workflows"]),
     ("from sqlglot_composer.decisions import FILL_IN", ["decisions"]),
     ("import_module('sqlglot_composer.seeding')", ["seeding"]),
-    ("from sqlglot_composer import Project, project_9  # a project", []),
-    ("from sqlglot_composer.project_9 import Project", []),
+    ("from sqlglot_composer import Project, project  # its decisions", []),
+    ("from sqlglot_composer.project import Project", []),
 ])
 def test_an_import_of_the_old_shell_is_read_however_it_is_written(
         text: str, named: list[str]) -> None:
@@ -85,7 +85,17 @@ def test_no_file_beside_the_toolbox_imports_the_old_shell_or_shows_it() -> None:
         named = old_shell_named(html.unescape((ROOT / path).read_text(encoding="utf-8")))
         if named:
             found[path] = named
-    assert found == LEFT_IN_THE_TOOLBOXS_DOCSTRINGS
+    assert found == {}
+
+
+def test_no_page_a_user_reads_imports_the_project_module() -> None:
+    found = []
+    for path in files_beside_the_toolbox():
+        text = html.unescape((ROOT / path).read_text(encoding="utf-8"))
+        named = re.findall(r"\w+", " ".join(NAMES_IMPORTED.findall(text)))
+        if path.startswith(READ_BY_A_USER) and "project" in named:
+            found.append(path)
+    assert found == []
 
 
 def test_no_file_beside_the_toolbox_teaches_8_xs_project_start() -> None:

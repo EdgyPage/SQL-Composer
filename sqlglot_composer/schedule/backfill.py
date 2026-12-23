@@ -8,7 +8,7 @@ from typing import TYPE_CHECKING
 
 import pandas as pd
 
-from .. import project_9, tables_9
+from .. import project, saved_tables
 from ..core import conditions, kinds
 from ..core.calculations import count_rows
 from ..core.clauses import AS, FROM, SELECT, Statement, derived, derived_tables, statement
@@ -27,7 +27,7 @@ if TYPE_CHECKING:  # column_changes imports this loop.
     from .. import column_changes
 
 
-def checked_write(table: tables_9.SavedTable,
+def checked_write(table: saved_tables.SavedTable,
                   writes: list[Statement | UncheckedStatement | PythonStep]) -> Statement:
     """The exact write that can be retried as one step without running any Admin statement."""
     if (len(writes) != 1 or not isinstance(writes[0], Statement)
@@ -44,7 +44,7 @@ def checked_write(table: tables_9.SavedTable,
     return writes[0]
 
 
-def checked_settings(table: tables_9.SavedTable) -> SessionSettings | None:
+def checked_settings(table: saved_tables.SavedTable) -> SessionSettings | None:
     """Keep a misplaced Admin statement out of a column change."""
     settings = table._logic.session_settings
     if settings is None:
@@ -91,7 +91,7 @@ def check_inputs(statement: Statement, change: column_changes.TableChange) -> No
                error=ValueError)
 
 
-def checked_logic(table: tables_9.SavedTable, change: column_changes.TableChange,
+def checked_logic(table: saved_tables.SavedTable, change: column_changes.TableChange,
                   request: column_changes.Request) -> tuple[Statement, SessionSettings | None]:
     """Check the exact write and settings to send, including this day's inputs."""
     write = checked_write(table, table._writes("change.run()"))
@@ -234,7 +234,7 @@ def _write_once(root: Path, progress: column_changes.Progress,
         write, settings = checked_logic(table, change, progress.request)
         if change.kind == "history":
             if day not in empty_days:
-                send = project_9.LoggedSend(root, change.name, query)
+                send = project.LoggedSend(root, change.name, query)
                 count = _count_rows_to_write(write, send)
                 _check_day_has_rows(change.name, day, count)
             histories = [each.name for each in progress.changes if each.kind == "history"]
@@ -242,10 +242,10 @@ def _write_once(root: Path, progress: column_changes.Progress,
             change.reads_other_days_of = sorted({*change.reads_other_days_of, *other_days})
         table._send_writes([write], settings, execute)
     except BaseException as error:
-        project_9.log_action(root, "change_column", change.name,
+        project.log_action(root, "change_column", change.name,
                              f"{day} failed with {type(error).__name__}")
         raise
-    project_9.log_action(root, "change_column", change.name, f"wrote {day}")
+    project.log_action(root, "change_column", change.name, f"wrote {day}")
     recorded = [list(each.written) for each in progress.changes]
     change.written.append(day)
     try:

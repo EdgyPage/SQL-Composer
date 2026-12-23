@@ -11,16 +11,14 @@ function and what it was given, never what it gives, and nothing reaches the war
 
 from __future__ import annotations
 
-import shutil
-import sys
 from collections.abc import Iterator
 from pathlib import Path
 
 import pytest
-from conftest import ROOT, forget_the_projects_modules, project_on_the_path
+from conftest import project_on_the_path
 
-from sqlglot_composer.lineage.effective_logic import (REFERENCE, SAVED_TABLE, SCHEDULED_RUN,
-                                                      ProjectLogic, tables_logic)
+from sqlglot_composer.lineage.effective_logic import (REFERENCE, SAVED_TABLE, ProjectLogic,
+                                                      tables_logic)
 
 # A table the Project reads and doesn't write: where every chain ends.
 JOBS = '''from sqlglot_composer import Table
@@ -259,55 +257,3 @@ def test_a_table_that_doesnt_build_is_noted_and_the_rest_worked_out(started: Pat
     assert "invalid syntax" in logic.not_built["mart.team_jobs"]
     assert ("ops.jobs", "team") in logic.columns
     assert ("mart.team_jobs", "team") not in logic.columns
-
-
-# --- Goes with the old shell: ticket 28 deletes from here down --------------------------------
-
-from sqlglot_composer.lineage.effective_logic import project_logic  # noqa: E402
-
-
-@pytest.fixture
-def intermediate(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Iterator[Path]:
-    """A copy of the Intermediate Example project, with no connection given."""
-    shutil.copytree(ROOT / "tests" / "upgrade_from" / "8.12" / "intermediate", tmp_path,
-                    dirs_exist_ok=True)
-    monkeypatch.chdir(tmp_path)
-    for name in [name for name in sys.modules
-                 if name.split(".")[0] in ("references", "warehouse", "building_blocks")]:
-        monkeypatch.delitem(sys.modules, name)
-    yield tmp_path
-    forget_the_projects_modules()  # what the copy imported, so the next test imports its own
-
-
-def test_the_example_project_is_worked_out_without_the_warehouse(intermediate: Path) -> None:
-    # No connect(...) is given, so a query or execute would refuse, and its table not build.
-    logic = project_logic(intermediate)
-    assert logic.not_built == {}
-    tables = {key[0] for key in logic.columns}
-    assert {"mart.team_days", "mart.team_failures", "weekly_team.week_totals"} <= tables
-    week = logic.columns[("weekly_team.week_totals", "events")]
-    assert week.kind == SCHEDULED_RUN
-    assert "run_value(" in week.rows_that_count
-    assert week.reads == ("mart.team_days.dt", "mart.team_days.events", "mart.team_days.team")
-    # mart.team_days reads mart.job_day_facts, whose columns feed it.
-    assert "mart.job_day_facts.events" in logic.columns[("mart.team_days", "events")].reads
-
-
-def test_each_table_names_the_building_blocks_its_logic_imports(intermediate: Path) -> None:
-    logic = project_logic(intermediate)
-    assert logic.blocks_of["mart.team_days"] == ("days_rewritten", "events_per_job",
-                                                 "owner_on_day")
-    assert logic.blocks_of["mart.team_failures"] == ()
-
-
-def test_a_building_block_changed_changes_the_tables_that_import_it(intermediate: Path) -> None:
-    before = project_logic(intermediate)
-    block = intermediate / "building_blocks" / "days_rewritten.py"
-    block.write_text(block.read_text(encoding="utf-8").replace("DAYS_REWRITTEN = 3",
-                                                               "DAYS_REWRITTEN = 4"),
-                     encoding="utf-8")
-    after = project_logic(intermediate)
-    assert hashes(before, "mart.team_days", "events")[0] != hashes(after, "mart.team_days",
-                                                                   "events")[0]
-    assert hashes(before, "mart.team_failures", "fails") == hashes(after, "mart.team_failures",
-                                                                   "fails")
