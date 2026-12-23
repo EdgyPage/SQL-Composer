@@ -1,0 +1,259 @@
+"""What a user learns Toolbox 9 from: the README tutorial and the how-tos (toolbox-9-build
+ticket 29).
+
+They teach 9's one import, its layout of one file a table, and each call of a Project, of a
+Saved table and of onboarding, and nothing of 8.x. The docs are read as a user reads them, and
+run as `test_readme.py` and `test_how_tos.py` run them, on a Project on disk. What a step prints
+isn't read here for 8.x's words: the engine's own messages still say "Table reference".
+"""
+
+from __future__ import annotations
+
+import ast
+import doctest
+import inspect
+import re
+from pathlib import Path
+
+import how_to_page
+import pytest
+from conftest import ROOT
+from markdown_sections import markdown_section
+from test_how_tos import HOW_TOS, code_and_prose
+from test_readme import python_blocks, run_the_readme
+
+from sqlglot_composer import Project, SavedTable, onboarding
+
+README = ROOT / "docs" / "clean-branch-readme.md"
+UPGRADE_HOW_TO = how_to_page.HOW_TOS / "28_upgrade_your_project_to_a_new_toolbox_version.py"
+WORKED_EXAMPLES = sorted(path for folder in ("statements", "building_blocks")
+                         for path in (ROOT / "worked_examples" / folder).glob("*.py"))
+THE_ONE_IMPORT = "from sqlglot_composer import Project, SavedTable, Table"
+
+
+def methods_of(kind: type) -> set[str]:
+    """A class's own public methods, as its help lists them."""
+    return {name for name, value in vars(kind).items()
+            if not name.startswith("_") and inspect.isroutine(value)}
+
+
+# --- Nothing of 8.x ---------------------------------------------------------------------------
+
+# A file, folder, setting or word of 8.x that 9 has no more.
+OF_8_X = re.compile(
+    r"\breferences/|\b(?:from|import) references\b|\badmin/workflows\b|\bregistry\.csv\b"
+    r"|\badmin/(?:sent\.csv|admin_log\.md)|\brun_values\.json\b|\bSTART_FROM\b|\bSEED\b"
+    r"|\b(?:Workflow|Table) notebooks?\b|\bTable folders?\b|\bTable references?\b"
+    r"|\b(?:names|decisions|logic) cell\b")
+IMPORTS_THE_OLD_MODULE = re.compile(r"\bfrom sqlglot_composer import [^\n]*\bproject\b")
+PROJECT_CALL = re.compile(r"\bproject\.(\w+)\(")
+WORKING_NAME = re.compile(r"\b(?:project|tables)_9\b")
+# A Project's calls, but start(): 9's is Project.start(), and project.start() was 8.x's.
+CALLS_OF_9 = methods_of(Project) - {"start"}
+
+
+def without_outputs(text: str) -> str:
+    """The text without what its >>> steps print."""
+    return "".join(part if isinstance(part, str) else part.source
+                   for part in doctest.DocTestParser().parse(text))
+
+
+def how_to_words(path: Path) -> str:
+    """What a how-to says itself: its prose, its code and each file as its reader leaves it.
+    What a step prints, and a file as an action wrote it, are the Toolbox's words."""
+    pieces = how_to_page.with_file_blocks(how_to_page.docstring_of(path))
+    return "\n".join(without_outputs(piece) if isinstance(piece, str) else piece.text
+                     for piece in pieces if isinstance(piece, str) or not piece.written_by)
+
+
+def readme_words() -> str:
+    """The README's own words, but its Update section, which says what moved, and its Terms'
+    entry for Table reference, the one place that may say what the engine's messages mean."""
+    text = README.read_text(encoding="utf-8")
+    text = text.replace(markdown_section(README, "Update"), "")
+    return re.sub(r"^- \*\*Table reference\*\*.*?(?=^\S|^$)", "", without_outputs(text),
+                  flags=re.DOTALL | re.MULTILINE)
+
+
+def calls_not_of_9(text: str) -> set[str]:
+    return set(PROJECT_CALL.findall(text)) - CALLS_OF_9
+
+
+def check_teaches_nothing_of_8_x(text: str) -> None:
+    flat = " ".join(text.split())  # a word of two may wrap
+    assert sorted(set(OF_8_X.findall(flat))) == []
+    assert sorted(calls_not_of_9(text)) == []
+    assert IMPORTS_THE_OLD_MODULE.findall(text) == []
+
+
+def test_the_readme_teaches_nothing_of_8_x() -> None:
+    check_teaches_nothing_of_8_x(readme_words())
+
+
+# The Upgrade's how-to says what became of 8.x's files, so it names them.
+@pytest.mark.parametrize("path", [path for path in HOW_TOS if path != UPGRADE_HOW_TO],
+                         ids=lambda path: path.stem)
+def test_a_how_to_teaches_nothing_of_8_x(path: Path) -> None:
+    check_teaches_nothing_of_8_x(how_to_words(path))
+
+
+@pytest.mark.parametrize("path", WORKED_EXAMPLES, ids=lambda path: path.stem)
+def test_a_worked_example_names_no_project_call_9_lacks(path: Path) -> None:
+    assert calls_not_of_9(path.read_text(encoding="utf-8")) == set()
+
+
+@pytest.mark.parametrize("path", [README, *HOW_TOS], ids=lambda path: path.stem)
+def test_no_doc_holds_a_module_s_working_name(path: Path) -> None:
+    assert WORKING_NAME.findall(path.read_text(encoding="utf-8")) == []
+
+
+# --- The start, and a Project's files ---------------------------------------------------------
+
+
+def test_the_readme_teaches_the_one_import() -> None:
+    assert THE_ONE_IMPORT in README.read_text(encoding="utf-8")
+
+
+def test_how_to_1_leaves_a_project_of_9(
+        tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.chdir(tmp_path)
+    failures, report = how_to_page.run_as_doctest(HOW_TOS[0])
+    assert failures == 0, report
+    assert (tmp_path / "admin" / "workbench.ipynb").is_file()
+    assert not (tmp_path / "references").exists()
+
+
+@pytest.fixture
+def new_project(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
+    monkeypatch.chdir(tmp_path)
+    Project.start()
+    return tmp_path
+
+
+def test_readme_step_1_names_every_file_start_makes(new_project: Path) -> None:
+    step = markdown_section(README, "1. Start a Project")
+    made = [path.relative_to(new_project).as_posix() for path in new_project.rglob("*")
+            if path.is_file() and "__pycache__" not in path.parts]
+    assert "admin/builder.html" in made
+    assert sorted(path for path in made if path not in step) == []
+
+
+def test_the_readme_names_each_template_a_project_starts_with(new_project: Path) -> None:
+    named = re.findall(r"^- `(\w+)`: ", markdown_section(README, "Templates"), re.MULTILINE)
+    assert sorted(named) == sorted(
+        path.stem for path in (new_project / "admin" / "templates").glob("*.py"))
+
+
+def test_the_tutorial_leaves_one_file_a_table_with_its_hive_beside_it(
+        tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.chdir(tmp_path)
+    failures, report = run_the_readme(tmp_path)
+    assert failures == 0, report
+    files = {path: path.read_text(encoding="utf-8")
+             for path in (tmp_path / "tables").glob("*/*.py")}
+    sources = [path for path, text in files.items() if re.search(r"^\w+ = Table\(", text, re.M)]
+    saved = [path for path, text in files.items()
+             if re.search(r"^\w+ = SavedTable\(", text, re.M)]
+    assert sources, "the tutorial adds no source table"
+    assert [path for path in saved if path.with_suffix(".hql").is_file()], (
+        "no Saved table of the tutorial has its .hql beside it")
+    assert [path for path in saved if path.with_suffix(".original.hql").is_file()], (
+        "the tutorial converts no Hive")
+    assert [*(tmp_path / "tables").rglob("*.ipynb")] == []
+
+
+def code_alone(text: str) -> str:
+    """A file's code, its comments and docstrings left out."""
+    tree = ast.parse(text)
+    for node in ast.walk(tree):
+        if isinstance(node, (ast.Module, ast.FunctionDef)) and ast.get_docstring(node):
+            node.body = node.body[1:]
+    return ast.unparse(tree)
+
+
+def test_the_readme_shows_the_saved_table_s_file_as_its_step_fills_it_in(
+        tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.chdir(tmp_path)
+    failures, report = run_the_readme(tmp_path)
+    assert failures == 0, report
+    [shown] = [block for block in python_blocks(README.read_text(encoding="utf-8"))
+               if "job_teams = SavedTable(" in block]
+    file = tmp_path / "tables" / "mart_dev" / "job_teams.py"
+    assert code_alone(shown) == code_alone(file.read_text(encoding="utf-8"))
+
+
+def test_the_readme_names_only_copilot_files_the_folder_holds() -> None:
+    named = set(re.findall(r"copilot/[\w/]+\.\w+", README.read_text(encoding="utf-8")))
+    assert "copilot/00_start_here.txt" in named
+    assert [path for path in sorted(named) if not (ROOT / path).is_file()] == []
+
+
+# --- Each call of 9 is shown ------------------------------------------------------------------
+
+
+def is_table_call(node: ast.AST) -> bool:
+    """Whether the code is project.table(...)."""
+    return (isinstance(node, ast.Call) and isinstance(node.func, ast.Attribute)
+            and node.func.attr == "table")
+
+
+def calls_shown(path: Path) -> set[str]:
+    """The calls of 9 a how-to's code makes, such as "SavedTable.promote": on a Project, by the
+    name `project` or as Project(...); on a table, one given by project.table(...) or imported
+    from its file; and on onboarding."""
+    trees = [ast.parse(block) for block in code_and_prose(path)[0]]
+    nodes = [node for tree in trees for node in ast.walk(tree)]
+    tables = {target.id for node in nodes if isinstance(node, ast.Assign)
+              and is_table_call(node.value)
+              for target in node.targets if isinstance(target, ast.Name)}
+    tables |= {alias.asname or alias.name for node in nodes if isinstance(node, ast.ImportFrom)
+               and (node.module or "").startswith("tables.") for alias in node.names}
+    found = set()
+    for node in nodes:
+        if not (isinstance(node, ast.Call) and isinstance(node.func, ast.Attribute)):
+            continue
+        owner, name = node.func.value, node.func.attr
+        written = ast.unparse(owner)
+        if written in ("project", "Project") or written.startswith("Project("):
+            found.add(f"Project.{name}")
+        elif written in tables or is_table_call(owner):
+            found.add(f"SavedTable.{name}")
+        elif written == "onboarding":
+            found.add(f"onboarding.{name}")
+    return found
+
+
+CALLS = sorted([*(f"Project.{name}" for name in methods_of(Project)),
+                *(f"SavedTable.{name}" for name in methods_of(SavedTable)),
+                *(f"onboarding.{name}" for name in onboarding.__all__)])
+
+
+@pytest.mark.parametrize("call", CALLS)
+def test_a_how_to_shows_each_call_of_9(call: str) -> None:
+    assert [path.stem for path in HOW_TOS if call in calls_shown(path)], (
+        f"no how-to's code calls {call}")
+
+
+def test_a_how_to_draws_a_table_in_the_builder_and_converts_its_workbook() -> None:
+    assert [path.stem for path in HOW_TOS if "admin/builder.html" in how_to_words(path)
+            and "onboarding.convert_workbook" in calls_shown(path)]
+
+
+# --- The Example project the how-tos work in, and the Upgrade ---------------------------------
+
+
+def test_the_how_tos_work_in_a_copy_of_9_s_example_project(
+        tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.chdir(tmp_path)
+    how_to_page.example_project("intermediate")
+    assert (tmp_path / "tables" / "mart_dev" / "team_days.py").is_file()
+    assert not (tmp_path / "references").exists()
+
+
+@pytest.mark.parametrize("doc", ["how-to 28", "README"])
+def test_the_upgrade_docs_say_where_8_x_s_files_went(doc: str) -> None:
+    text = (markdown_section(README, "Update") if doc == "README"
+            else how_to_page.docstring_of(UPGRADE_HOW_TO))
+    for name in ("8.10", "tables/", "admin/removed/", "admin/workbench.ipynb",
+                 "admin/onboarding.ipynb"):
+        assert name in text, f"{doc} doesn't name {name}"

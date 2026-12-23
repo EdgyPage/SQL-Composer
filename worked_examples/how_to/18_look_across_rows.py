@@ -33,8 +33,9 @@ Statements side by side with a merge.
 
 ### 1. Copy the Intermediate Example project
 
-Goal: a Project to work in, its Table references written. A Project is your folder of scripts
-at work, in the Toolbox's fixed layout; a Table reference is the file that describes one table.
+Goal: a Project to work in, its tables described. A Project is your folder of scripts
+at work, in the Toolbox's fixed layout;
+each table's file describes that table.
 
 Work in your own Project, at its top. This page works in a copy of the Intermediate Example
 project, which the download's Example projects page shows file by file:
@@ -44,7 +45,7 @@ leave it out.
 
 >>> example_project("intermediate")
 
-Done when the folder you work in holds `references/` and `warehouse.py`. Then step 2.
+Done when the folder you work in holds `tables/` and `warehouse.py`. Then step 2.
 
 ### 2. Import the Toolbox and the tables
 
@@ -53,13 +54,12 @@ Project's `ops` Database, the named group of tables whose names start `ops.`, an
 and execute:
 
 >>> from sqlglot_composer import *
->>> from sqlglot_composer import project
 >>> import pandas as pd
->>> from references import ops
+>>> from tables.ops.job_events import job_events
+>>> from tables.ops.region_costs import region_costs
 >>> from warehouse import connect, query, execute
 >>> connect(conn)
->>> job_events = ops.job_events  # -> Table
->>> region_costs = ops.region_costs  # -> Table
+>>> project = Project(".")
 
 Done when the imports run without an error. Then step 3.
 
@@ -240,17 +240,17 @@ Done when the result holds the three runs whose change is more than 0. Then step
 
 ### 9. Describe the Saved table
 
-Goal: a Table reference for the Saved table that keeps each run's change. The Saved table,
-mart.run_changes, has a Table reference of its own, written by hand as
-[Describe a table by hand](#describe_a_table_by_hand) shows, and registered:
+Goal: the file of the Saved table that keeps each run's change, mart_dev.run_changes. Here it
+describes the table alone, as [Describe a table by hand](#describe_a_table_by_hand) shows, so
+the next step can try its write in the notebook:
 
-The file `references/mart__run_changes.py`, after you write it:
+The file `tables/mart_dev/run_changes.py`, after you write it:
 
-    \"\"\"mart.run_changes - each finished run beside the job's run before.\"\"\"
-    from sqlglot_composer import Table
+    \"\"\"mart_dev.run_changes - each finished run beside the job's run before.\"\"\"
+    from sqlglot_composer import SavedTable
 
-    run_changes = Table(
-        "mart.run_changes",
+    run_changes = SavedTable(
+        "mart_dev.run_changes",
         columns={
             "event_id": "bigint",
             "job_id": "bigint",
@@ -260,15 +260,13 @@ The file `references/mart__run_changes.py`, after you write it:
         },
         partitioned_by=["dt"],
         key=["event_id", "dt"],
-        location="/data/your_team/mart.db/run_changes",
+        location="/data/your_team/dev/mart_dev.db/run_changes",
         purge=True,
     )
 
->>> _ = project.register("mart.run_changes")
->>> from references.mart__run_changes import run_changes
+>>> from tables.mart_dev.run_changes import run_changes
 
-Done when `from references.mart__run_changes import run_changes` runs without an error. Then
-step 10.
+Done when the import runs without an error. Then step 10.
 
 ### 10. Write a Partition that looks back on earlier ones
 
@@ -315,8 +313,8 @@ A loop sends one such write for each day, oldest first:
 execute: WITH week AS (
 execute: WITH week AS (
 
-In a Table notebook of its own, made with `project.new_table("mart.run_changes")`, its
-write() would give that list of writes, one per day, for `project.run_tables` to send.
+Once it is right, move `changes_on` into the table's file, with a write() that gives that list
+of writes, one per day. `run_changes.write(execute)` then sends them in that order.
 
 Done when execute shows one write per day. Then step 12.
 

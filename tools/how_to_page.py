@@ -31,9 +31,9 @@ A how-to is written to the rules in docs/agents/instruction-rules.md, for a pers
 - When you'd use it is a list of "- If ..." lines, each the case it is for, and what to do;
 - Steps are numbered from 1, each with a line "Goal: ...", its action, and "Done when ...",
   then "Then step N." or, the last, "Then check it worked, below."; after them, Steps may
-  hold, under headings not numbered, what the steps refer to, such as how-to 29's Workflows;
+  hold, under headings not numbered, what the steps refer to, such as how-to 29's list of jobs;
 - Check it worked closes with a "- " list of what you see once the job is done;
-- each word of the Toolbox's own, such as Table reference, is said what it is where it is
+- each word of the Toolbox's own, such as Saved table, is said what it is where it is
   first used, as CONTEXT.md says it.
 
 Under the headings go:
@@ -52,7 +52,7 @@ Under the headings go:
   execute;
 - a file as it is after an edit: a line such as
 
-      The file `references/ops__job_runs.py`, after you fill it in:
+      The file `tables/ops/job_runs.py`, after you fill it in:
 
   then a blank line, then the whole file, indented four more than that line. Where it stands
   among the steps, the file is written, dedented, to that path in the folder the steps run in,
@@ -61,7 +61,7 @@ Under the headings go:
   `# `), and saved as the notebook Jupyter reads. Nothing else about it runs;
 - a file as a Project action wrote it, before you fill it in: a line such as
 
-      The file `references/mart__alerts_per_severity.py`, as project.new_table wrote it:
+      The file `tables/mart_dev/job_days.py`, as onboarding.add_table wrote it:
 
   then the file, laid out as above. Nothing writes it: where it stands among the steps, the
   file at that path must hold just that, or the how-to is refused, and the page shows it in a
@@ -85,7 +85,7 @@ since main doesn't hold it (Toolbox 8.7, ticket 13). Its tables are shown instea
 how-to's title, each table of the Example database its Hive reads, sent to query or execute or
 built in a Statement it makes, with its columns, their types and its first rows.
 
-A how-to that converts an Excel workbook saves one with `example_workbook("site_hours.xlsx")`,
+A how-to that converts an Excel workbook saves one with `example_workbook("job_hours.xlsx")`,
 a copy of the Intermediate Example project's, given to the steps as `example_project` is: main
 holds no workbook to convert.
 
@@ -125,6 +125,7 @@ import sqlglot_composer  # noqa: E402
 import example_database  # noqa: E402
 from sqlglot_composer import (  # noqa: E402
     notebooks,
+    project_log,
     unchecked,
 )
 from sqlglot_composer.lineage import graph as lineage  # noqa: E402
@@ -177,7 +178,7 @@ class Group(NamedTuple):
 GROUPS = (
     Group("Getting started", "getting-started",
           "one story through one Project, a how-to for each of the README's steps: a "
-          "Project, its Table references, Statements, Building blocks, Saved tables, their "
+          "Project, its source tables, Statements, Building blocks, Saved tables, their "
           "Lineage, the Project's upkeep and a Conversion of someone else's Hive"),
     Group("Intermediate", "intermediate",
           "a menu, each starting from the Intermediate Example project: one job each, such as "
@@ -280,7 +281,7 @@ def check_numbering(how_tos: list[HowTo]) -> None:
 class FileBlock:
     """A file a how-to shows as it is after an edit, which its steps write where it stands."""
 
-    # Where it goes, from the folder the steps run in, such as references/ops__job_runs.py.
+    # Where it goes, from the folder the steps run in, such as tables/ops/job_runs.py.
     path: str
     # What you did to it, such as "fill it in": its heading says "after you fill it in". ""
     # for a file shown as a Project action wrote it.
@@ -289,7 +290,7 @@ class FileBlock:
     text: str
     # How many lines of the docstring it takes, its heading and blank line among them.
     lines: int = field(compare=False)
-    # The call that wrote it, such as project.new_table, for a file shown as that call wrote
+    # The call that wrote it, such as onboarding.add_table, for a file shown as that call wrote
     # it, which the steps check rather than write; "" for a file shown after an edit.
     written_by: str = ""
 
@@ -302,7 +303,7 @@ def with_file_blocks(text: str) -> list[str | FileBlock]:
     """`text` cut at each file it shows: its prose and steps, with each FileBlock where it
     stands.
 
-    A file is a line such as "The file `references/ops__job_runs.py`, after you fill it in:",
+    A file is a line such as "The file `tables/ops/job_runs.py`, after you fill it in:",
     a blank line, then the file, each of its lines indented four more than that line.
     """
     lines = text.splitlines(keepends=True)
@@ -328,7 +329,7 @@ def with_file_blocks(text: str) -> list[str | FileBlock]:
         path = heading["path"]
         if Path(path).is_absolute() or ".." in Path(path).parts:
             raise HowToRefused(f"The file `{path}` must be a path inside the Project, such as "
-                               "references/ops__job_runs.py.")
+                               "tables/ops/job_runs.py.")
         found += ["".join(prose), FileBlock(path, heading["what"] or "",
                                             textwrap.dedent("".join(lines[at + 2:end])),
                                             end - at, heading["written_by"] or "")]
@@ -339,7 +340,8 @@ def with_file_blocks(text: str) -> list[str | FileBlock]:
 
 def write_file(block: FileBlock, folder: Path) -> None:
     """Write a file a how-to shows as it is after an edit, into `folder`: a .ipynb file from
-    its `# %%` cells, as project.new_table writes a Template's, and any other as its text."""
+    its `# %%` cells, as Project.start() writes admin/'s notebooks, and any other as its
+    text."""
     path = folder / block.path
     path.parent.mkdir(parents=True, exist_ok=True)
     if path.suffix != ".ipynb":
@@ -389,17 +391,17 @@ def file_block_html(block: FileBlock) -> str:
 
 
 # The top folders and files of a Project a notebook imports by name.
-PROJECT_MODULES = ("references", "building_blocks", "warehouse", "tables")
+PROJECT_MODULES = ("building_blocks", "warehouse", "tables")
 
 
 @contextlib.contextmanager
 def project_on_the_path(folder: Path) -> Iterator[None]:
-    """Import a Project's own scripts as a notebook started in `folder` does: references,
+    """Import a Project's own scripts as a notebook started in `folder` does:
     building_blocks, warehouse and tables by their own names.
 
     The Worked examples have folders of the same names, so a module of those names is put away
     first, `folder` goes first on the path, and afterwards the Project's modules go and the
-    others come back: no how-to sees another's references.
+    others come back: no how-to sees another's tables.
 
     Python writes no `.pyc` meanwhile, so `folder` holds no `__pycache__` the page doesn't
     show, on any computer.
@@ -548,13 +550,8 @@ def pandas_standing_in(stand_ins: dict[str, Callable[[], pd.DataFrame]],
 
 # The connection a how-to's steps give connect(...), as `conn`: the Example database.
 CONNECTION = "conn"
-# The Example projects a how-to copies: the frozen ones of Toolbox 8.13, whose files and
-# Workflow notebooks the how-tos' steps name.
-EXAMPLE_PROJECTS = ROOT / "tests" / "upgrade_from" / "8.13"
-# The times in the names of the Lineage pages the frozen Example projects leave out: each
-# table's and Scheduled run's, and the Lineage difference's.
-PAGE_TIME = "20260925-060000"
-DIFFERENCE_TIME = "20260925-080000"
+# The Example projects a how-to copies.
+EXAMPLE_PROJECTS = ROOT / "example_projects"
 
 
 def example_project(name: str) -> None:
@@ -563,37 +560,14 @@ def example_project(name: str) -> None:
     so the page gives its steps this, as it gives them `conn`."""
     shutil.copytree(EXAMPLE_PROJECTS / name, ".", dirs_exist_ok=True,
                     ignore=shutil.ignore_patterns("__pycache__"))
-    for page in lineage_pages_left_out(EXAMPLE_PROJECTS / name):
-        page.parent.mkdir(exist_ok=True)
-        page.write_text("A Lineage page, left out of this copy.\n", encoding="utf-8")
-
-
-def lineage_pages_left_out(frozen: Path) -> list[Path]:
-    """The Lineage pages the Example project in the folder `frozen` had, which the frozen copy
-    leaves out to stay small, each by its path in the Project. A how-to lists the files its
-    first step copies, so each page is there, by its name alone."""
-    runs = [*frozen.glob("scheduled_runs/*/")]
-    pages = [folder.relative_to(frozen) / "lineage" / f"{PAGE_TIME}-{folder.name}"
-             for folder in [*frozen.glob("tables/*/"), *runs]]
-    if runs:  # the Project whose later change is recorded
-        pages.append(Path("admin") / "lineage" / f"{DIFFERENCE_TIME}-difference")
-    left_out = []
-    for page in pages:
-        left_out += [page.with_name(f"{page.name}.html"), page.with_name(f"{page.name}.md")]
-    return left_out
-
-
-# Where an Example project keeps a workbook it converts, beside its convert notebook.
-CONVERT_FOLDER = Path("admin") / "workflows" / "convert"
 
 
 def example_workbook(name: str) -> None:
     """Save a copy of the Intermediate Example project's workbook `name`, such as
-    "site_hours.xlsx", beside the convert notebook of the Project the steps run in, as a
+    "job_hours.xlsx", beside the onboarding notebook of the Project the steps run in, as a
     how-to that converts a workbook does: main holds no workbook to convert, so the page gives
     its steps this, as it gives them `example_project`."""
-    shutil.copyfile(EXAMPLE_PROJECTS / "intermediate" / CONVERT_FOLDER / name,
-                    CONVERT_FOLDER / name)
+    shutil.copyfile(EXAMPLE_PROJECTS / "intermediate" / "admin" / name, Path("admin") / name)
 
 
 @contextlib.contextmanager
@@ -883,6 +857,13 @@ def times_pinned() -> Iterator[None]:
     def pinned_now() -> datetime.datetime:
         return LINEAGE_TIME
 
+    class PinnedTime(datetime.datetime):
+        """The clock admin/log.csv's lines are stamped by."""
+
+        @classmethod
+        def now(cls, tz: datetime.tzinfo | None = None) -> datetime.datetime:
+            return LINEAGE_TIME.replace(tzinfo=tz)
+
     def pinned_commit(folder: Path) -> str:
         return LINEAGE_COMMIT
 
@@ -890,6 +871,8 @@ def times_pinned() -> Iterator[None]:
         return version
 
     with (mock.patch.object(unchecked, "now", pinned_now),
+          mock.patch.object(project_log, "datetime", types.SimpleNamespace(
+              **{**vars(datetime), "datetime": PinnedTime})),
           mock.patch.object(lineage, "scripts_commit", pinned_commit),
           mock.patch.object(lineage, "_version", pinned_version),
           mock.patch.dict(os.environ)):
@@ -994,7 +977,7 @@ def how_to_page() -> str:
 # The chain of types a Statement is built along, atop the page: each call, the type of the
 # value it gives, in the type hints' names, and what that value is.
 CHAIN = (
-    ("`ops.jobs`, a Table reference", "Table",
+    ("`ops.jobs`, from its file in tables/", "Table",
      "a table: its columns, its Partitions and its Key"),
     ("`ops.jobs.job_id`", "Column", "one of its columns"),
     ("a test, such as `equals(...)`", "Condition", "a test of each row, for WHERE or ON"),

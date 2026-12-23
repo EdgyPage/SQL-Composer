@@ -25,10 +25,10 @@ LAST_DAY = "2026-09-24"
 
 
 def create() -> Statement:
-    """Step 1, once: create the table from its Table reference.
+    """Step 1, once: create the table from its description.
 
     The warehouse refuses if the table already exists. That is on purpose: after you edit the
-    Table reference, sending this again can't quietly look like it changed the real table.
+    description, sending this again can't quietly look like it changed the real table.
     """
     return create_table(runs_to_review)
 
@@ -99,7 +99,7 @@ def rebuild() -> list[Statement]:
     """Step 5, rarely: after changing the table's columns, drop it and create it again.
 
     create_table refuses while the old table exists, so the old one has to go first.
-    admin.drop_table deletes every day of the table, since its Table reference had purge=True
+    admin.drop_table deletes every day of the table, since its description had purge=True
     when create_table made it, so write them all again with backfill(). A column only added
     after the others can instead be added in place with admin.add_columns, without dropping
     anything; on a partitioned table it writes CASCADE, so the Partitions already there get

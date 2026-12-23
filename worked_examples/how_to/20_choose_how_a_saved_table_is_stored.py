@@ -4,23 +4,23 @@ For: Intermediate
 
 ## Goal
 
-Say in a Saved table's Table reference how the warehouse keeps it: the folder of its own its
+Say in a Saved table's file how the warehouse keeps it: the folder of its own its
 files go in, whether dropping it deletes them, their format, its Partitions, and Buckets. A
-Saved table is a real table in the warehouse that your own Statements write; its Table
-reference is the file that describes it, its columns and their types, its Partitions and its
+Saved table is a real table in the warehouse that your own Statements write; its
+file describes it: its columns and their types, its Partitions and its
 Key. `create_table` writes all of it, and `check_table_reference` compares it with the table.
 Along the way, see why the Toolbox has no indexes, and what makes reads fast instead.
 
 ## When you'd use it
 
-- If you fill in a Saved table's Table reference, give it at least its folder: every Saved
+- If you fill in a Saved table's file, give it at least its folder: every Saved
   table needs one.
-- If you check a Table reference you already have, compare it with the table, as Check it
+- If you check a table's file you already have, compare it with the table, as Check it
   worked does.
 - If a table grows big, read a region at a time or joined on the same column every run, keep
   it so that reads touch fewer files, with Partitions and Buckets.
 - If you haven't made a Saved table yet, read [Save a table](#save_a_table) first, which makes
-  one with `project.new_table`.
+  one with `onboarding.add_table`.
 
 ## Steps
 
@@ -37,39 +37,37 @@ leave it out.
 
 >>> example_project("intermediate")
 
-Done when the folder you work in holds the Project's admin/, references/ and tables/. Then
+Done when the folder you work in holds the Project's admin/ and tables/ folders. Then
 step 2.
 
-### 2. Make the Saved table's Table folder
+### 2. Make the Saved table's file
 
-Goal: the files of a new Saved table. mart.job_region_costs will hold each job's cost in each
+Goal: the file of a new Saved table. mart_dev.job_region_costs will hold each job's cost in each
 region on each day, copied from ops.region_costs, which the Project reads already. Make its
-Table folder, the folder that holds everything about one Saved table, and its Table
-reference, as [Save a table](#save_a_table) shows:
+file, as [Save a table](#save_a_table) shows:
 
 >>> from sqlglot_composer import *
->>> from sqlglot_composer import project
+>>> from sqlglot_composer import onboarding
 >>> from warehouse import connect, query, execute
 >>> connect(conn)
->>> project.new_table("mart.job_region_costs")
-Made tables/mart__job_region_costs/: mart__job_region_costs.ipynb and lineage/, from
-admin/templates/saved_table.py.
-Wrote references/mart__job_region_costs.py: project.reference_from_logic writes it.
+>>> onboarding.add_table("mart_dev.job_region_costs")
+Wrote tables/mart_dev/job_region_costs.py.
+...
 
-Done when `project.new_table` says it made tables/mart__job_region_costs/. Then step 3.
+Done when it says `Wrote tables/mart_dev/job_region_costs.py.` Then step 3.
 
 ### 3. Fill in how it is stored
 
-Goal: a Table reference that says how the table is stored. Fill it in as below; steps 5 to 8
-explain its lines on storage:
+Goal: a file that says how the table is stored. Fill in its columns and storage as below, its
+functions left out for now; steps 5 to 8 explain its lines on storage:
 
-The file `references/mart__job_region_costs.py`, after you fill it in:
+The file `tables/mart_dev/job_region_costs.py`, after you fill it in:
 
-    \"\"\"mart.job_region_costs - one row per job, region and day: its cost there, in cents.\"\"\"
-    from sqlglot_composer import Table
+    \"\"\"mart_dev.job_region_costs - one row per job, region and day: its cost there, in cents.\"\"\"
+    from sqlglot_composer import SavedTable
 
-    job_region_costs = Table(
-        "mart.job_region_costs",
+    job_region_costs = SavedTable(
+        "mart_dev.job_region_costs",
         columns={
             "job_id": "bigint",
             "cost_cents": "bigint",
@@ -78,44 +76,36 @@ The file `references/mart__job_region_costs.py`, after you fill it in:
         },
         partitioned_by=["region", "dt"],
         key=["job_id", "region", "dt"],
-        location="/data/your_team/mart.db/job_region_costs",  # its own folder
+        location="/data/your_team/dev/mart_dev.db/job_region_costs",  # its own folder
         purge=True,  # dropping the table deletes its files
         compression="ZLIB",
-        properties={"made_by": "mart__job_region_costs.ipynb"},
+        properties={"made_by": "tables/mart_dev/job_region_costs.py"},
     )
 
-Done when references/mart__job_region_costs.py holds the file above. Then step 4.
+Done when tables/mart_dev/job_region_costs.py holds the file above. Then step 4.
 
-### 4. Refresh the Database module and import the tables
+### 4. Import the tables
 
-Goal: the new table, by its name. `project.refresh_reference_sheet()` writes the Database
-module references/mart.py again from the Table references, so `from references import mart`
-gives the new table:
+Goal: the new table and its source, by name:
 
->>> project.refresh_reference_sheet()
-Wrote references/reference_sheet.csv: 57 rows, 14 tables.
-Wrote references/mart.py: from references import mart gives mart.budget_overruns,
-    mart.job_day_costs, mart.job_day_facts, mart.job_events_checks, mart.job_hours,
-    mart.job_notes, mart.job_region_costs, mart.team_days and mart.team_failures.
-Restart the kernel of a notebook that imported references, to see a table added since.
->>> from references import mart, ops
->>> job_region_costs, region_costs = mart.job_region_costs, ops.region_costs  # -> Table, Table
+>>> from tables.mart_dev.job_region_costs import job_region_costs
+>>> from tables.ops.region_costs import region_costs
 
-Done when references/mart.py lists mart.job_region_costs. Then step 5.
+Done when the two imports run without an error. Then step 5.
 
 ### 5. Give it a folder of its own
 
 Goal: files no other table reads. Every Saved table is an external table: its files are yours,
 in a folder you name. You give `location=` the table's own folder, and the Toolbox writes it
 exactly as you give it, adding nothing. A folder named after the database and the table, such
-as /data/your_team/mart.db/job_region_costs, keeps each table's folder apart.
+as /data/your_team/dev/mart_dev.db/job_region_costs, keeps each table's folder apart.
 
 A folder of its own matters because the warehouse reads every file in a table's folder. Two
 tables in one folder read each other's rows, and an INSERT OVERWRITE of a Partition in one can
-delete the other's files for that Partition. The Toolbox refuses a Table reference whose folder
+delete the other's files for that Partition. The Toolbox refuses a table's file whose folder
 is another Saved table's, or sits inside it.
 
-A path you would rather not write out in every Table reference can start with a Hive
+A path you would rather not write out in every table's file can start with a Hive
 variable, such as `location="${hivevar:root}/mart.db/job_region_costs"`: the Toolbox writes
 it as it is, and Hive fills it in from a `SET hivevar:root=/data/your_team` sent first, with
 `hive_settings(..., sets=...)` as [Keep reads and joins fast](#keep_reads_and_joins_fast)
@@ -131,7 +121,7 @@ files stay in its folder, and a table created there again gets the old rows back
 `repair_partitions` lists their Partitions. Write `purge=True` for a table you rebuild from its
 sources; leave it out for one whose files you would want back.
 
-Done when the Table reference says `purge=True`, or leaves it out on purpose. Then step 7.
+Done when the table's file says `purge=True`, or leaves it out on purpose. Then step 7.
 
 ### 7. Choose its file format
 
@@ -142,7 +132,7 @@ files, `"SNAPPY"` faster ones. `properties=` takes any other table property. `cr
 writes them all:
 
 >>> text = show_hive(create_table(job_region_costs, may_exist=True))  # -> str
-CREATE EXTERNAL TABLE IF NOT EXISTS mart.job_region_costs (
+CREATE EXTERNAL TABLE IF NOT EXISTS mart_dev.job_region_costs (
   job_id BIGINT,
   cost_cents BIGINT,
   PRIMARY KEY (job_id, region, dt) DISABLE NOVALIDATE
@@ -152,11 +142,11 @@ PARTITIONED BY (
   dt STRING
 )
 STORED AS ORC
-LOCATION '/data/your_team/mart.db/job_region_costs'
+LOCATION '/data/your_team/dev/mart_dev.db/job_region_costs'
 TBLPROPERTIES (
   'external.table.purge'='true',
   'orc.compress'='ZLIB',
-  'made_by'='mart__job_region_costs.ipynb'
+  'made_by'='tables/mart_dev/job_region_costs.py'
 );
 
 Done when the Hive shows STORED AS ORC and the TBLPROPERTIES you gave. Then step 8.
@@ -164,12 +154,11 @@ Done when the Hive shows STORED AS ORC and the TBLPROPERTIES you gave. Then step
 ### 8. Choose its Partitions
 
 Goal: reads that open only the folders they need. A Partition is the rows that share one value
-of each column a table is partitioned by. `partitioned_by=["region", "dt"]` keeps each
-region's rows in a folder of their own, and each of its days in a folder inside that, as
-ops.region_costs does. A Statement that filters region reads only that region's folders, and
-one that filters dt too reads fewer still. A table's Partitions are whichever columns its reads
-filter most: a region, a day, a load, or none at all, as the Example project's mart.job_notes
-has none.
+of each column a table is partitioned by. `partitioned_by=["region", "dt"]` keeps each region's
+rows in a folder of their own, and each of its days in a folder inside that, as ops.region_costs
+does. A Statement that filters region reads only that region's folders, and one that filters dt
+too reads fewer still. A table's Partitions are whichever columns its reads filter most: a
+region, a day, a load, or none at all, as the Example project's mart_dev.job_notes has none.
 
 Done when `partitioned_by=` lists the columns your reads filter most. Then step 9.
 
@@ -178,7 +167,7 @@ Done when `partitioned_by=` lists the columns your reads filter most. Then step 
 Goal: a write that fills each Partition from its rows' own values. Its SELECT names every
 partition column, anywhere: the Toolbox puts them last, in the order `partitioned_by=` gives,
 where Hive reads them from. Here ops.region_costs writes its days like 20260924, and
-mart.job_region_costs keeps them that way, since the Toolbox writes each value exactly as it
+mart_dev.job_region_costs keeps them that way, since the Toolbox writes each value exactly as it
 is given:
 
 >>> def write_days(first_day: str, last_day: str) -> Statement:
@@ -194,7 +183,7 @@ is given:
 -- The Session setting "dynamic_partitions": this write fills region, dt from its rows.
 SET hive.exec.dynamic.partition=true;
 SET hive.exec.dynamic.partition.mode=nonstrict;
-INSERT OVERWRITE TABLE mart.job_region_costs PARTITION(region, dt)
+INSERT OVERWRITE TABLE mart_dev.job_region_costs PARTITION(region, dt)
 SELECT
   region_costs.job_id,
   SUM(region_costs.cost_cents) AS cost_cents,
@@ -220,7 +209,7 @@ Done when the Hive ends with region and dt as the SELECT's last columns. Then st
 Goal: dynamic partitioning switched on before the write. `run_execute` sends the write alone:
 send the Session setting first, with `hive_settings`, before the first such write. The
 warehouse keeps it for as long as your execute's connection lasts, and sending it again does
-no harm. `project.run_tables()` sends it for you. Here it goes to the Example database's
+no harm. The table's own write(execute) sends it for you. Here it goes to the Example database's
 execute, which prints each SET line:
 
 >>> run_execute(hive_settings("dynamic_partitions"), execute)
@@ -251,7 +240,7 @@ columns it names come first in `partitioned_by=`, and the rest are filled from t
 -- The Session setting "dynamic_partitions": this write fills dt from its rows.
 SET hive.exec.dynamic.partition=true;
 SET hive.exec.dynamic.partition.mode=nonstrict;
-INSERT OVERWRITE TABLE mart.job_region_costs PARTITION(region = 'eu', dt)
+INSERT OVERWRITE TABLE mart_dev.job_region_costs PARTITION(region = 'eu', dt)
 SELECT
   region_costs.job_id,
   SUM(region_costs.cost_cents) AS cost_cents,
@@ -265,51 +254,47 @@ GROUP BY
 
 Done when the Hive's PARTITION(...) reads region = 'eu', dt. Then step 12.
 
-### 12. Make a big table's Table folder
+### 12. Make a big table's file
 
-Goal: a table big enough for Buckets. A Bucket is one of a fixed number of files a table's
-rows are spread into by hashing some of its columns. `bucketed_by=` with `buckets=` spreads
-each Partition's rows into that many files by the values of those columns, and `sorted_by=`
-sorts the rows in each. A join on those columns can then pair file with file instead of
-reading everything. It pays off only on big tables, tens of millions of rows a Partition,
-joined on those columns; and changing it means writing the whole table again. Most Saved
-tables need none: add Buckets only to a big table. Say mart.event_facts, every event with its
-minutes, is such a table, joined on job_id every run:
+Goal: a table big enough for Buckets. A Bucket is one of a fixed number of files a table's rows
+are spread into by hashing some of its columns. `bucketed_by=` with `buckets=` spreads each
+Partition's rows into that many files by the values of those columns, and `sorted_by=` sorts the
+rows in each. A join on those columns can then pair file with file instead of reading
+everything. It pays off only on big tables, tens of millions of rows a Partition, joined on
+those columns; and changing it means writing the whole table again. Most Saved tables need none:
+add Buckets only to a big table. Say mart_dev.event_facts, every event with its minutes, is such
+a table, joined on job_id every run:
 
->>> project.new_table("mart.event_facts")
-Made tables/mart__event_facts/: mart__event_facts.ipynb and lineage/, from
-admin/templates/saved_table.py.
-Wrote references/mart__event_facts.py: project.reference_from_logic writes it.
+>>> onboarding.add_table("mart_dev.event_facts")
+Wrote tables/mart_dev/event_facts.py.
+...
 
-Done when `project.new_table` says it made tables/mart__event_facts/. Then step 13.
+Done when it says `Wrote tables/mart_dev/event_facts.py.` Then step 13.
 
 ### 13. Add its Buckets
 
-Goal: a big table kept in Buckets on the column it is joined on. Fill in its Table reference
+Goal: a big table kept in Buckets on the column it is joined on. Fill in its file
 with `bucketed_by=`, `buckets=` and `sorted_by=`:
 
-The file `references/mart__event_facts.py`, after you fill it in:
+The file `tables/mart_dev/event_facts.py`, after you fill it in:
 
-    \"\"\"mart.event_facts - one row per event of a run, with its minutes.\"\"\"
-    from sqlglot_composer import Table
+    \"\"\"mart_dev.event_facts - one row per event of a run, with its minutes.\"\"\"
+    from sqlglot_composer import SavedTable
 
-    event_facts = Table(
-        "mart.event_facts",
+    event_facts = SavedTable(
+        "mart_dev.event_facts",
         columns={"event_id": "bigint", "job_id": "bigint", "minutes": "int", "dt": "string"},
         partitioned_by=["dt"],
         key=["event_id"],
-        location="/data/your_team/mart.db/event_facts",
+        location="/data/your_team/dev/mart_dev.db/event_facts",
         bucketed_by=["job_id"],
         buckets=16,
         sorted_by=["job_id"],
     )
 
-`from references import mart` ran before this file was filled in, so `mart` doesn't have it
-until the kernel restarts; its own file gives it now:
-
->>> from references.mart__event_facts import event_facts
+>>> from tables.mart_dev.event_facts import event_facts
 >>> print(to_hive(create_table(event_facts)))
-CREATE EXTERNAL TABLE mart.event_facts (
+CREATE EXTERNAL TABLE mart_dev.event_facts (
   event_id BIGINT,
   job_id BIGINT,
   minutes INT,
@@ -320,7 +305,7 @@ PARTITIONED BY (
 )
 CLUSTERED BY (job_id) SORTED BY (job_id) INTO 16 BUCKETS
 STORED AS ORC
-LOCATION '/data/your_team/mart.db/event_facts'
+LOCATION '/data/your_team/dev/mart_dev.db/event_facts'
 
 Done when the Hive shows `CLUSTERED BY (job_id) SORTED BY (job_id) INTO 16 BUCKETS`. Then
 check it worked, below.
@@ -376,19 +361,21 @@ warehouse would describe it:
 ...         ("Table Type:", "EXTERNAL_TABLE", None),
 ...         ("Table Parameters:", None, None),
 ...         ("", "external.table.purge", "true"), ("", "orc.compress", "ZLIB"),
-...         ("", "made_by", "mart__job_region_costs.ipynb"),
+...         ("", "made_by", "job_region_costs.hql"),
 ...         ("# Storage Information", None, None),
 ...         ("InputFormat:", "org.apache.hadoop.hive.ql.io.orc.OrcInputFormat", None),
 ...     ], columns=["col_name", "data_type", "comment"])
 >>> check_table_reference(job_region_costs, query=query_at_work)
-mart.job_region_costs differs from its Table reference.
+mart_dev.job_region_costs differs from its Table reference.
 Problems:
   - it is at hdfs://namenode:8020/data/your_team/tables, not at
-    /data/your_team/mart.db/job_region_costs, the folder location= names: change the line to
-    location="hdfs://namenode:8020/data/your_team/tables", if that is the own folder of the
+    /data/your_team/dev/mart_dev.db/job_region_costs, the folder location= names: change the line
+    to location="hdfs://namenode:8020/data/your_team/tables", if that is the own folder of the
     table. A folder that isn't a table's own may hold other tables' files: two tables in one
     folder read each other's files, and an INSERT OVERWRITE of a Partition in one can delete the
     other's files for that Partition. Move it with admin.move_to_own_folder(t, query=...).
+  - its property 'made_by' is 'job_region_costs.hql' in the table: change it in
+    properties= to "made_by": "job_region_costs.hql",
 
 Everything else matches. The warehouse writes a folder in full, with `hdfs://namenode:8020`
 before it, and the Toolbox compares the folder alone. [Move a Saved table to its own
@@ -398,7 +385,7 @@ Before you go on, check that:
 
 - `costs_on_the_day` gives job 1's cost in eu and job 2's still to come, as above;
 - `show_hive(create_table(...))` shows the LOCATION, PARTITIONED BY and TBLPROPERTIES your
-  Table reference gives;
+  table's file gives;
 - at work, `check_table_reference` names no problem once the table is made.
 
 ## Common mistakes
@@ -406,20 +393,14 @@ Before you go on, check that:
 ### Giving two Saved tables one folder
 
 `location=` is the table's own folder, and no other Saved table may use it, nor a folder
-inside it. A second Table reference copied from the first, with its name changed and its
+inside it. A second table's file copied from the first, with its name changed and its
 folder not, is refused:
 
->>> Table("mart.job_region_costs_eu", columns={"job_id": "bigint", "dt": "string"},
-...       partitioned_by=["dt"], location="/data/your_team/mart.db/job_region_costs")
-Traceback (most recent call last):
-...
-ValueError:
-  What happened:  Table('mart.job_region_costs_eu') would be at
-                  /data/your_team/mart.db/job_region_costs, the same folder as
-                  mart.job_region_costs (/data/your_team/mart.db/job_region_costs).
-...
+>>> Table("mart_dev.job_region_costs_eu", columns={"job_id": "bigint", "dt": "string"},
+...       partitioned_by=["dt"], location="/data/your_team/mart_dev.db/job_region_costs")
+Table('mart_dev.job_region_costs_eu', columns: job_id, dt)
 
-Give it a folder of its own, `location="/data/your_team/mart.db/job_region_costs_eu"`.
+Give it a folder of its own, `location="/data/your_team/dev/mart_dev.db/job_region_costs_eu"`.
 
 ### Leaving a partition column out of the write
 
@@ -453,14 +434,14 @@ Traceback (most recent call last):
 ...
 ValueError:
   What happened:  INSERT_OVERWRITE(job_region_costs, partition=...) names dt, but not region,
-                  which comes before it in mart.job_region_costs's partitioned_by (region, dt).
+    which comes before it in mart_dev.job_region_costs's partitioned_by (region, dt).
 ...
 
 Name region too, or leave dt to the rows.
 
 ### Storage on a table you only read
 
-Only your own Saved tables are stored as you say. A Table reference with no `location=` is a
+Only your own Saved tables are stored as you say. A table's file with no `location=` is a
 table someone else owns, and giving it storage is refused:
 
 >>> Table("ops.other_costs", columns={"job_id": "bigint", "dt": "string"},
@@ -471,7 +452,7 @@ ValueError:
   What happened:  Table('ops.other_costs') has purge= but no location=.
 ...
 
-Give storage only in the Table reference of one of your own Saved tables, beside its
+Give storage only in the table's file of one of your own Saved tables, beside its
 `location=`.
 
 ## Next

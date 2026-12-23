@@ -26,32 +26,31 @@ block's file is made from.
 
 ### 1. Set up the Project the last how-to left
 
-Goal: a Project with the Table references, the files that describe each table, that the block
-reads. [Count, join and stay safe](#count_join_and_stay_safe) left the Project with its Table
-references filled in, as [Add your tables' references](#add_your_tables_references) fills
-them, and two more beside them. This how-to reads two of them, `ops.job_runs`, with its Aliases
-minutes and failed, and `ops.jobs`. In your own Project they are there already; here, the steps
-make them again, their comments left out:
+Goal: a Project with the files of the two tables the block reads. [Count, join and stay
+safe](#count_join_and_stay_safe) left the Project with its tables' files filled in, as [Add your
+source tables](#add_your_tables_references) fills them. This how-to reads two of them,
+`ops.job_runs`, with its Aliases minutes and failed, and `ops.jobs`. In your own Project they
+are there already; here, the steps make them again:
 
 >>> from sqlglot_composer import *
->>> from sqlglot_composer import project
->>> project.start()
-Started a Project in the folder you're working in: admin/, references/, building_blocks/,
-tables/, scheduled_runs/ and warehouse.py.
-Next: at the top of each notebook, fill in connect(...) with your connection.
->>> from warehouse import connect, query, execute
->>> connect(conn)
->>> project.add_references(["ops.jobs", "ops.job_runs", "ops.run_alerts"], query=query)
-Wrote references/ops__jobs.py, references/ops__job_runs.py and references/ops__run_alerts.py:
-    fill in their TODO lines.
+>>> from sqlglot_composer import onboarding
+>>> Project.start()
+Started a Project in the folder you're working in: admin/, tables/, building_blocks/,
+scheduled_runs/ and warehouse.py.
 ...
-Wrote references/ops.py: from references import ops gives ops.job_runs, ops.jobs and
-    ops.run_alerts.
-Restart the kernel of a notebook that imported references, to see a table added since.
+>>> from warehouse import connect, execute, query
+>>> connect(conn)
+>>> onboarding.add_table("ops.jobs", query)
+Wrote tables/ops/jobs.py.
+...
+>>> onboarding.add_table("ops.job_runs", query)
+Wrote tables/ops/job_runs.py.
+...
 
-The file `references/ops__job_runs.py`, after you fill it in:
+The file `tables/ops/job_runs.py`, after you fill it in:
 
     \"\"\"ops.job_runs - one row per run of a job, on the day it ran.\"\"\"
+
     from sqlglot_composer import Table, equals
 
     job_runs = Table(
@@ -64,20 +63,22 @@ The file `references/ops__job_runs.py`, after you fill it in:
             "avg_retry_secs": "double",
             "dt": "string",
         },
-        partitioned_by=["dt"],
-        key=["run_id"],
-        does_not_add_up=["avg_retry_secs"],
         descriptions={
             "status": "SUCCESS / FAILED / TEST, NULL while running",
         },
+        partitioned_by=["dt"],
+        key=["run_id"],
+        does_not_add_up=["avg_retry_secs"],
     )
 
+    # Aliases: this table's own names for a column or a condition
     minutes = job_runs.duration_mins
     failed = equals(job_runs.status, "FAILED")
 
-The file `references/ops__jobs.py`, after you fill it in:
+The file `tables/ops/jobs.py`, after you fill it in:
 
     \"\"\"ops.jobs - one row per job: its name, the team that owns it and its region.\"\"\"
+
     from sqlglot_composer import Table
 
     jobs = Table(
@@ -89,23 +90,21 @@ The file `references/ops__jobs.py`, after you fill it in:
             "region": "string",
         },
         key=["job_id"],
-        does_not_add_up=[],
     )
 
-The steps run in a notebook in the Project's folder. Jupyter puts that folder on Python's
-path, so `from references import ops` finds the Project's references/:
+The steps run in a notebook in the Project's folder, so Python finds the Project's `tables/`:
 
->>> from references import ops
+>>> from tables.ops.job_runs import job_runs
+>>> from tables.ops.jobs import jobs
 
-Done when `from references import ops` runs without an error. Then step 2.
+Done when the two imports run without an error. Then step 2.
 
 ### 2. Name one step with derived
 
 Goal: a Statement other Statements read like a table. `derived` gives a Statement a name, and
 gives back a Table: its columns are what its `SELECT`
-makes, checked like a Table reference's. Here, each job's minutes on 2026-09-24:
+makes, checked as any table's are. Here, each job's minutes on 2026-09-24:
 
->>> job_runs = ops.job_runs  # -> Table
 >>> job_totals = derived("job_totals", statement(  # -> Table
 ...     SELECT(job_runs.job_id, AS(sum_of(job_runs.duration_mins), "minutes")),
 ...     FROM(job_runs),
@@ -130,10 +129,10 @@ It needs no filter on the day of its own: the day is inside `job_totals`, and `o
 partitioned.
 
 >>> per_team = statement(  # -> Statement
-...     SELECT(ops.jobs.team, AS(sum_of(job_totals.minutes), "minutes")),
+...     SELECT(jobs.team, AS(sum_of(job_totals.minutes), "minutes")),
 ...     FROM(job_totals),
-...     JOIN(ops.jobs, ON=equals(ops.jobs.job_id, job_totals.job_id)),
-...     GROUP_BY(ops.jobs.team),
+...     JOIN(jobs, ON=equals(jobs.job_id, job_totals.job_id)),
+...     GROUP_BY(jobs.team),
 ... )
 >>> text = show_hive(per_team)  # -> str
 WITH job_totals AS (
@@ -172,10 +171,10 @@ Goal: a file for the piece, which any notebook imports. A Building block is a fu
 gives back the Derived table, so every Statement that
 needs it calls the function. What changes from one Statement to the next, such as the rows it
 reads, becomes its argument. `project.new_block` makes its file, building_blocks/<name>.py,
-from admin/templates/building_block.py, and registers it in the registry, the Project's list of
-what each Project action made. Run it from the admin notebook
-admin/new_block.ipynb, or any notebook of the Project:
+from admin/templates/building_block.py. Run it from the workbench, admin/workbench.ipynb, or any
+notebook of the Project:
 
+>>> project = Project(".")
 >>> project.new_block("runs_per_job")
 Wrote building_blocks/runs_per_job.py, from admin/templates/building_block.py:
 fill in its <...> and TODO lines.
@@ -205,7 +204,7 @@ The file `building_blocks/runs_per_job.py`, after you fill it in:
         AS, FROM, GROUP_BY, SELECT, WHERE, Condition, Table, count_rows, derived, statement,
         sum_of,
     )
-    from references.ops__job_runs import failed, job_runs, minutes  # failed, minutes: Aliases
+    from tables.ops.job_runs import failed, job_runs, minutes  # failed, minutes: Aliases
 
 
     def runs_per_job(reads: Condition) -> Table:
@@ -235,8 +234,8 @@ The file `building_blocks/runs_per_job.py`, after you fill it in:
 
 Three things to notice:
 
-- It imports what it reads: the Toolbox's names, and the Table reference of `ops.job_runs`
-  with its two Aliases, your own names for its columns and conditions, from references/. A
+- It imports what it reads: the Toolbox's names, and `ops.job_runs` with its two
+  Aliases, your own names for its columns and conditions, from the table's file. A
   Building block's file imports only these, never another Building block's file or a notebook:
   [Keep the Project in order](#keep_the_project_in_order) says why.
 - Its function is named as its file is, and so is its Derived table, `"runs_per_job"`: the
@@ -254,7 +253,7 @@ Goal: proof that the block gives the rows you expect. A notebook imports it by i
 name:
 
 >>> from building_blocks.runs_per_job import runs_per_job
->>> last_day = runs_per_job(equals(ops.job_runs.dt, "2026-09-24"))  # -> Table
+>>> last_day = runs_per_job(equals(job_runs.dt, "2026-09-24"))  # -> Table
 
 `run_query` runs a Statement, and a Derived table is a step inside one, so check a block alone
 in the smallest Statement that reads it: every column, with `all_columns`. Check a block like
@@ -275,12 +274,12 @@ Goal: a second Statement built on the same numbers. Any Statement that needs eac
 calls the same function. Here, each team's failed
 runs over two days: the block keeps each day apart, and the Statement adds the days up:
 
->>> two_days = runs_per_job(between(ops.job_runs.dt, "2026-09-23", "2026-09-24"))  # -> Table
+>>> two_days = runs_per_job(between(job_runs.dt, "2026-09-23", "2026-09-24"))  # -> Table
 >>> failed_per_team = statement(  # -> Statement
-...     SELECT(ops.jobs.team, AS(sum_of(two_days.failed_runs), "failed_runs")),
+...     SELECT(jobs.team, AS(sum_of(two_days.failed_runs), "failed_runs")),
 ...     FROM(two_days),
-...     JOIN(ops.jobs, ON=equals(ops.jobs.job_id, two_days.job_id)),
-...     GROUP_BY(ops.jobs.team),
+...     JOIN(jobs, ON=equals(jobs.job_id, two_days.job_id)),
+...     GROUP_BY(jobs.team),
 ... )
 >>> text = show_hive(failed_per_team)  # -> str
 WITH runs_per_job AS (
@@ -318,26 +317,26 @@ Done when the result gives finance 2 failed runs and data 0. Then step 8.
 
 ### 8. Keep one Building block to a file
 
-Goal: blocks the registry lists, each in its own file. Each Building block is a file of its own
-in building_blocks/, named as it is, made by
-`project.new_block`, so the registry lists it and `project.check()` can find it. A second
-block that reads this one, such as the busy jobs among its rows, is made the same way, with
-`project.new_block("busy_jobs")`, and takes the Derived table `runs_per_job` gives back as its
-argument, rather than importing building_blocks/runs_per_job.py: the notebook that reads both
-imports both, builds `runs_per_job` once and hands it in.
+Goal: each block in its own file. Each Building block is a file of its own in building_blocks/,
+named as it is, made by `project.new_block`. A second block that reads this one, such as the
+busy jobs among its rows, is made the same way, with `project.new_block("busy_jobs")`, and takes
+the Derived table `runs_per_job` gives back as its argument, rather than importing
+building_blocks/runs_per_job.py: the file that reads both imports both, builds `runs_per_job`
+once and hands it in.
+
+To take a block away again, `project.remove_block("runs_per_job")` moves its file to
+`admin/removed/`, once nothing imports it, as
+[Keep the Project in order](#keep_the_project_in_order) shows.
 
 Done when each block you need has its own file, made by `project.new_block`. Then check it
 worked, below.
 
 ## Check it worked
 
-The registry lists the block's file, and `project.check()` finds nothing amiss; it lists
-too, blocking nothing, each line add_references proposed that you haven't kept or changed yet:
+`project.check()` finds nothing to do:
 
 >>> project.check()
-Every Table folder, Table reference, Building block and Scheduled run is registered, and each
-    one registered is there.
-...
+Nothing to do: 2 tables checked.
 
 The block, checked alone over the two days, gives the failed runs the team Statement adds up:
 
@@ -348,7 +347,7 @@ The block, checked alone over the two days, gives the failed runs the team State
 
 Before you go on, check that:
 
-- `project.check()` says every Building block is registered;
+- `project.check()` says `Nothing to do`;
 - the block checked alone and the team Statement both count 2 failed runs;
 - the Hive of each Statement that reads the block starts with `WITH runs_per_job AS (`.
 
@@ -371,7 +370,7 @@ does.
 
 ### A column the block doesn't make
 
-A Derived table's columns are checked like a Table reference's, so a name it doesn't have
+A Derived table's columns are checked as any table's are, so a name it doesn't have
 stops at once, with the names it has:
 
 >>> last_day.failed
@@ -391,20 +390,20 @@ is the count, `"failed_runs"`.
 Traceback (most recent call last):
 ...
 FileExistsError:
-  What happened:  project.new_block("runs_per_job"): building_blocks/runs_per_job.py is already
-                  there, so nothing was made.
+  What happened:  project.new_block("runs_per_job") found building_blocks/runs_per_job.py already
+    in this Project.
 ...
 
 Open the file that is there, or give the new block a name of its own.
 
 ## Next
 
-- Save a Statement's rows in a Saved table, from a Table notebook:
+- Save a Statement's rows in a Saved table, a table of your own:
   [Save a table](#save_a_table).
 - Save this block's rows in a Saved table, and follow a column through the block and the
   Saved tables built on it: [Follow lineage](#follow_lineage).
-- Which file may import which, and the registry: [Keep the Project in
+- Which file may import which, and what waits on you: [Keep the Project in
   order](#keep_the_project_in_order).
 - The gallery's Worked example of [`derived`](examples.html#derived), and a long Statement
   built in named steps: [Worked example of a job in steps](examples.html#step_by_step).
-"""
+"""  # noqa: E501 - what a step prints or writes, shown as it is

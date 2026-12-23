@@ -9,15 +9,15 @@ again: Keys that repeat, NULLs in each column, the rows in each Partition, and t
 should agree. A Statement is one query, built with the Toolbox; a Partition is a slice of a
 table, the rows that share one value of each column it is partitioned by. Then run every check
 at once and gather what they find in one pandas DataFrame, and see where the Project keeps such
-checks: a Table notebook, the notebook that creates and writes one Saved table, made from the
-quality_checks Template, the empty shape of such a notebook.
+checks: the file of a Saved table, a table your own Statements write, that saves what they
+count.
 
 ## When you'd use it
 
 - If a table is new to you, check it before you build on it.
 - If a load looked odd, check the Partitions it wrote.
 - If the Project's Saved tables are written every morning, check their sources first, from a
-  Table notebook of checks (step 11).
+  table of checks (step 11).
 - If you want the warehouse to do the reading, write each check as a Statement: it reads every
   row of the Partitions you give it, and your notebook gets back only the few rows that matter.
 - If you haven't done the Getting started how-tos
@@ -28,8 +28,8 @@ quality_checks Template, the empty shape of such a notebook.
 
 ### 1. Copy the Intermediate Example project
 
-Goal: a Project to work in, its Table references and Table notebooks written. A Project is your
-folder of scripts at work, in the Toolbox's fixed layout.
+Goal: a Project to work in, its tables described. A Project is your
+folder at work, in the Toolbox's fixed layout.
 
 Work in your own Project, at its top. This page works in a copy of the Intermediate Example
 project, which the download's Example projects page shows file by file:
@@ -39,8 +39,8 @@ leave it out.
 
 >>> example_project("intermediate")
 
-Done when the folder you work in holds `references/`, `tables/` and `warehouse.py`. Then
-step 2.
+Done when the folder you work in holds `tables/`, `building_blocks/` and `warehouse.py`.
+Then step 2.
 
 ### 2. Import the Toolbox and the tables
 
@@ -53,20 +53,19 @@ cents, which writes its days like 20260911, not 2026-09-11, so its days are writ
 below.
 
 >>> from sqlglot_composer import *
->>> from sqlglot_composer import project
 >>> import pandas as pd
->>> from references import ops
+>>> from tables.ops.job_events import job_events
+>>> from tables.ops.job_owners import job_owners
+>>> from tables.ops.region_costs import region_costs
 >>> from warehouse import connect, query, execute
 >>> connect(conn)
->>> job_owners = ops.job_owners  # -> Table
->>> job_events = ops.job_events  # -> Table
->>> region_costs = ops.region_costs  # -> Table
+>>> project = Project(".")
 
 Done when the imports run without an error. Then step 3.
 
 ### 3. Find Keys that repeat
 
-Goal: a check that gives back each Key that names more than one row. A Table reference, the
+Goal: a check that gives back each Key that names more than one row. A table's file, the
 file that describes one table, lists its Key: the columns that pick out one row of the table.
 For `ops.job_owners` it is `job_owners.job_id` and `job_owners.dt`: one row per job per day.
 The warehouse never enforces a Key, and JOIN relies on it to warn you about repeated rows, so
@@ -106,7 +105,7 @@ Done when it says the key (job_id, dt) holds. Then step 5.
 ### 5. Count the NULLs in every column
 
 Goal: a NULL count for each column of any table.
-[`all_columns`](examples.html#all_columns) gives every column of a Table reference, in a list,
+[`all_columns`](examples.html#all_columns) gives every column of a table's file, in a list,
 so one short function writes a NULL count for each column of any table. A column's text is the
 Hive that names it, such as `job_owners.owner`, and the part after the dot is its own name,
 which names each count. Which rows to count is a condition on one of the table's partition
@@ -273,33 +272,32 @@ A check with 0 problem rows passed. For the others, `found` holds the rows to lo
 
 Done when `summary` lists the four checks with their problem rows. Then step 11.
 
-### 11. Keep a table's checks in its own Table notebook
+### 11. Keep a table's checks in a table of its own
 
-Goal: checks the Project runs every day, kept in one place. The Project keeps them in a Table
-notebook made from the
-quality_checks Template: `project.new_table("mart.job_events_checks",
-template="quality_checks")` made tables/mart__job_events_checks/mart__job_events_checks.ipynb.
-Its logic cell names the rows it checks once, as READS, the newest day of `ops.job_events`,
-and defines a check of repeated Keys and a NULL count, as above, beside a `checks_logic.write()`
-that saves each day's row count, so a day that came in short shows beside the days around it.
-`project.load` gives its functions:
+Goal: checks the Project runs every day, kept in one place. The Project keeps those of
+ops.job_events in the file of a Saved table, tables/mart_dev/job_events_checks.py. It names the
+rows it checks once, as READS, the newest day of `ops.job_events`, and defines a check of
+repeated Keys and a NULL count, as above, beside a write() that saves each day's row count, so a
+day that came in short shows beside the days around it. Import the file itself, and each
+function is at a dot after it:
 
->>> checks_logic = project.load("mart.job_events_checks")  # -> the notebook's functions
->>> checks_logic
-The logic of mart.job_events_checks: create, rows, preview, write, repeated_keys, column_name,
-    null_counts.
->>> run_query(checks_logic.repeated_keys(), query)  # -> DataFrame
+>>> from tables.mart_dev import job_events_checks as checks_file
+>>> run_query(checks_file.repeated_keys(), query)  # -> DataFrame
 Empty DataFrame
 Columns: [event_id, times_seen]
 Index: []
->>> run_query(checks_logic.null_counts(), query)  # -> DataFrame
+>>> run_query(checks_file.null_counts(), query)  # -> DataFrame
    null_event_id  null_job_id  null_event_type  null_minutes  null_dt
 0              0            0                0             0        0
 
-A check is of the rows in on the day it runs, so the notebook checks only the day its READS
+To make one for a table of yours, add a Saved table with
+onboarding.add_table("mart_dev.your_checks"), as [Save a table](#save_a_table) shows, and write
+its functions as this file's are: the Example projects page shows it in full.
+
+A check is of the rows in on the day it runs, so the file checks only the day its READS
 names: a check written again later would hide what was missing then.
 
-Done when `checks_logic.repeated_keys()` gives no rows and every `null_counts()` count is 0.
+Done when `checks_file.repeated_keys()` gives no rows and every `null_counts()` count is 0.
 Then check it worked, below.
 
 ## Check it worked
@@ -388,6 +386,6 @@ Give each check the Partitions it checks, as `null_counts` takes them in `where`
 - Put two tables' rows side by side, and find the ones that differ:
   [Reconcile two tables](#reconcile_two_tables).
 - The gallery's [`check_table_reference`](examples.html#check_table_reference) checks that a
-  Table reference still matches its table, and [`check_key`](examples.html#check_key) checks
+  table's file still matches its table, and [`check_key`](examples.html#check_key) checks
   its Key on the rows you pick.
 """

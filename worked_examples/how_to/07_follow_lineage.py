@@ -4,18 +4,13 @@ For: Getting started
 
 ## Goal
 
-See where each column of a Statement's result comes from: the table columns that feed it, the
-conditions that decide which rows count towards it, and the Hive that ran. A Statement is one
-query; its Lineage is the record of which table columns feed each of its output columns.
-`export_lineage` writes this Lineage as two files, an HTML page to explore in your browser,
-where a click on a box opens what it holds, and a Markdown file, its text alone, to read
-anywhere. You export one Statement's, then a Saved table's from its
-Table notebook, into its Table folder's lineage/, then a table that reads another Saved table,
-drawn together with it, all the way back to the tables they start from; `project.run_tables`
-writes them in that same order. A Saved table is a real table in the warehouse that your
-Statements write; its Table folder holds everything about it, and its Table notebook is the
-notebook in that folder whose cells create and write it. Last, you declare a change made in
-pandas with `python_step`, so the Lineage goes on through it.
+See where each column comes from: the table columns that feed it, the conditions that decide
+which rows count towards it, and the Hive that ran. A Statement is one query; its Lineage is the
+record of which table columns feed each of its output columns. `export_lineage` writes one
+Statement's Lineage as two files, an HTML page to explore in your browser, where a click on a
+box opens what it holds, and a Markdown file, its text alone, to read anywhere. A Saved table, a
+table of your own that your Statements write, draws its own with `lineage()`. Last, you draw the
+whole Project, every table and what reads it, and what changed since you last looked.
 
 ## When you'd use it
 
@@ -24,45 +19,54 @@ pandas with `python_step`, so the Lineage goes on through it.
 - If a number looks wrong, click its box on the HTML page, or find it in the Markdown file:
   each lists every condition that decides which rows count towards it, from every step, in
   one place.
-- If a Saved table's logic changes, export its Lineage again: each export is kept, beside the
-  ones before, to compare.
-- If a step of a table is done in pandas, declare it with `python_step`, as steps 10 to 13 do.
+- If a Saved table's logic changes, draw its Lineage again: each is kept, beside the ones
+  before, to compare.
+- If you are about to change a table, draw the Project first, as step 7 does: it shows every
+  table that reads it.
+- If a step of a table is done in pandas, [Declare a change made in
+  Python](#declare_a_change_made_in_python) keeps the Lineage going through it.
 
 ## Steps
 
 ### 1. Set up the Project the last how-to left
 
-Goal: a Project with the Table references and the Building block the steps read. A Table
-reference is the file that describes one table; a Building block is a piece of your own code
-reused across notebooks, here a Derived table, a named Statement another Statement reads from.
+Goal: a Project with the source tables and the Building block the steps read. A Building block
+is a piece of your own code reused across tables, here a Derived table, a named Statement
+another Statement reads from. [Save a table](#save_a_table) left the Project with its source
+tables, its Building block and one Saved table. The calls below make the parts this how-to reads
+again; in your own Project, leave them out:
 
-[Save a table](#save_a_table) left the Project with its Table references, its Building block
-and one Saved table. This how-to reads two of the Table references and the Building block, so
-the calls below make those again, shortened; mart.alerts_per_severity isn't read here, so it is
-left out:
-
->>> import os
->>> from pathlib import Path
 >>> from sqlglot_composer import *
->>> from sqlglot_composer import project
->>> project.start()
-Started a Project in the folder you're working in: admin/, references/, building_blocks/,
-tables/, scheduled_runs/ and warehouse.py.
-Next: at the top of each notebook, fill in connect(...) with your connection.
->>> from warehouse import connect, query, execute
->>> connect(conn)
->>> project.add_references(["ops.jobs", "ops.job_runs"], query=query)
-Wrote references/ops__jobs.py and references/ops__job_runs.py: fill in their TODO lines.
+>>> from sqlglot_composer import onboarding
+>>> Project.start()
+Started a Project in the folder you're working in: admin/, tables/, building_blocks/,
+scheduled_runs/ and warehouse.py.
 ...
-Wrote references/ops.py: from references import ops gives ops.job_runs and ops.jobs.
-Restart the kernel of a notebook that imported references, to see a table added since.
+>>> from warehouse import connect, execute, query
+>>> connect(conn)
+>>> onboarding.add_table("ops.jobs", query)
+Wrote tables/ops/jobs.py.
+...
+>>> onboarding.add_table("ops.job_runs", query)
+Wrote tables/ops/job_runs.py.
+...
+>>> project = Project(".")
 >>> project.new_block("runs_per_job")
 Wrote building_blocks/runs_per_job.py, from admin/templates/building_block.py:
 fill in its <...> and TODO lines.
 
-The file `references/ops__job_runs.py`, after you fill it in:
+The file `admin/databases.py`, after you fill it in:
+
+    \"\"\"databases - the settings of the two Databases you own: DEV, where
+    you build and check tables, and PROD, where tables other people rely on are written.\"\"\"
+
+    DEV = {"database": "mart_dev", "location_root": "/data/your_team/dev"}
+    PROD = {"database": "mart_prod", "location_root": "/data/your_team/prod"}
+
+The file `tables/ops/job_runs.py`, after you fill it in:
 
     \"\"\"ops.job_runs - one row per run of a job, on the day it ran.\"\"\"
+
     from sqlglot_composer import Table, equals
 
     job_runs = Table(
@@ -75,40 +79,63 @@ The file `references/ops__job_runs.py`, after you fill it in:
             "avg_retry_secs": "double",
             "dt": "string",
         },
+        descriptions={
+            "status": "SUCCESS / FAILED / TEST, NULL while running",
+        },
         partitioned_by=["dt"],
         key=["run_id"],
         does_not_add_up=["avg_retry_secs"],
     )
 
+    # Aliases: this table's own names for a column or a condition
     minutes = job_runs.duration_mins
     failed = equals(job_runs.status, "FAILED")
 
-The file `references/ops__jobs.py`, after you fill it in:
+The file `tables/ops/jobs.py`, after you fill it in:
 
     \"\"\"ops.jobs - one row per job: its name, the team that owns it and its region.\"\"\"
+
     from sqlglot_composer import Table
 
     jobs = Table(
         "ops.jobs",
-        columns={"job_id": "bigint", "job_name": "string", "team": "string", "region": "string"},
+        columns={
+            "job_id": "bigint",
+            "job_name": "string",
+            "team": "string",
+            "region": "string",
+        },
         key=["job_id"],
-        does_not_add_up=[],
     )
 
 The file `building_blocks/runs_per_job.py`, after you fill it in:
 
-    \"\"\"runs_per_job - each job's runs, failed runs and minutes for each dt it reads.\"\"\"
+    \"\"\"runs_per_job - each job's runs, failed runs and minutes for each dt it reads.
+
+    Why: more than one Statement needs each job's runs, failed runs and minutes, such as each
+    team's failed runs and a check of one day, and writing them once here means they can never
+    be counted two different ways.
+
+    Every run counts, TEST runs and runs still going among them, since each one takes the
+    cluster's time: a team that wants TEST runs left out says so in its own Statement.
+    \"\"\"
 
     from sqlglot_composer import (
         AS, FROM, GROUP_BY, SELECT, WHERE, Condition, Table, count_rows, derived, statement,
         sum_of,
     )
-    from references.ops__job_runs import failed, job_runs, minutes  # failed, minutes: Aliases
+    from tables.ops.job_runs import failed, job_runs, minutes  # failed, minutes: Aliases
 
 
     def runs_per_job(reads: Condition) -> Table:
         \"\"\"One row per job for each dt of the rows `reads` picks: its runs, failed runs and
-        minutes.\"\"\"
+        minutes.
+
+        `reads` is a condition on ops.job_runs, such as equals(job_runs.dt, "2026-09-24"):
+        the table is partitioned by dt, so it must filter dt. dt is kept in GROUP_BY, so the
+        counts of each dt stay apart when `reads` picks several, and in SELECT, so a Statement
+        that reads this can tell its days apart, or keep them apart in its own GROUP_BY.
+        \"\"\"
         return derived(
             "runs_per_job",
             statement(
@@ -125,11 +152,12 @@ The file `building_blocks/runs_per_job.py`, after you fill it in:
             ),
         )
 
-The calls run in a notebook in the Project's folder, which Jupyter puts on Python's path:
+Then import the two tables:
 
->>> from references import ops
+>>> from tables.ops.job_runs import job_runs
+>>> from tables.ops.jobs import jobs
 
-Done when `from references import ops` runs without an error. Then step 2.
+Done when the two imports run without an error. Then step 2.
 
 ### 2. Build a Statement to follow
 
@@ -138,14 +166,14 @@ failed runs, over two days:
 
 >>> team_runs = statement(  # -> Statement
 ...     SELECT(
-...         ops.jobs.team,
+...         jobs.team,
 ...         AS(count_rows(), "runs"),
-...         AS(count_rows(where=equals(ops.job_runs.status, "FAILED")), "failed_runs"),
+...         AS(count_rows(where=equals(job_runs.status, "FAILED")), "failed_runs"),
 ...     ),
-...     FROM(ops.job_runs),
-...     JOIN(ops.jobs, ON=equals(ops.jobs.job_id, ops.job_runs.job_id)),
-...     WHERE(between(ops.job_runs.dt, "2026-09-23", "2026-09-24")),
-...     GROUP_BY(ops.jobs.team),
+...     FROM(job_runs),
+...     JOIN(jobs, ON=equals(jobs.job_id, job_runs.job_id)),
+...     WHERE(between(job_runs.dt, "2026-09-23", "2026-09-24")),
+...     GROUP_BY(jobs.team),
 ... )
 >>> run_query(team_runs, query)  # -> DataFrame
       team  runs  failed_runs
@@ -160,23 +188,15 @@ Goal: the Statement's Lineage, as two files. `export_lineage` takes the Statemen
 Hive and its result aside. It writes the two files and gives back their paths, the HTML page
 first. Nothing is sent to the warehouse: the Lineage is worked out from the Statement alone.
 
-Where the files go, and their names, take one of two forms. Each name starts with `<time>`,
-the time it ran, such as `20260925-090000` for 09:00:00 on 2026-09-25, so each export gets a
-name of its own and the ones before stay as they were. The HTML page and the Markdown file
-share the name, ending `.html` and `.md`:
+The files go in a folder named lineage, beside the notebook you run it from. Their names are the
+same but for `.html` and `.md`: the time it ran, such as `20260925-090000` for 09:00:00 on
+2026-09-25, so each export gets a name of its own; the git commit of your scripts, here pinned
+to `1a2b3c4` (`"nogit"` outside a git repository); the notebook's name; and the name of the
+variable that holds the Statement, here `team_runs`. So put a Statement in a variable with a
+meaningful name before you export it.
 
-- a Statement exported outside a Table notebook, as here, goes in a folder named lineage
-  beside the notebook you run it from, at the Project's top for a notebook there, named
-  `<time>_<commit>_lineage_<notebook>_<variable>.md`: `<commit>` is the git commit of your
-  scripts, here pinned to `1a2b3c4` (`"nogit"` outside a git repository), `<notebook>` the
-  notebook's name (`"notebook"` where the steps don't run in a saved one), and `<variable>` the
-  name of the variable that holds the Statement, here `team_runs`. So put a Statement in a
-  variable with a meaningful name before you export it;
-- a write of a Saved table goes in its Table folder's lineage/, wherever you run it, named
-  `<time>-<database>__<table>.md`, such as `20260925-090000-mart__daily_job_runs.md`, as
-  step 6 shows.
-
-`to=`, such as `to="lineage/team_runs.html"`, names the files instead, replacing the last.
+`to=`, such as `to="lineage/team_runs.html"`, names the files instead, replacing the last ones
+of that name.
 
 >>> html_file, markdown_file = export_lineage(team_runs)  # -> tuple[Path, Path]
 >>> markdown_file.name  # -> str
@@ -202,10 +222,10 @@ column, the column first, then its Statement's section, `team_runs`:
   wrapped, with a Copy button;
 - Calculated columns: each column worked out rather than copied, here `"runs"` and
   `"failed_runs"`, with a small tree down to the table columns it reads (`"failed_runs"` reads
-  `ops.job_runs.status`), its Rows that count, every condition that decides which rows count
+  `job_runs.status`), its Rows that count, every condition that decides which rows count
   (here the two days in WHERE, and the match in JOIN's `ON=`; when a number looks wrong, look
   here first), and what one row stands for, from GROUP_BY;
-- Copied columns: `"team"`, from `ops.jobs.team`;
+- Copied columns: `"team"`, from `jobs.team`;
 - Keys: which columns tell the rows apart, here `"team"`; a table's Key is the columns whose
   values name exactly one row.
 
@@ -215,27 +235,38 @@ in a review: every line of it is on the HTML page too.
 Done when you can name the condition that decides which rows `"failed_runs"` counts. Then
 step 5.
 
-### 5. Make a Saved table's Table folder
+### 5. Add two Saved tables, one reading the other
 
-Goal: a Saved table, mart.daily_job_runs, whose Lineage step 6 exports. It saves each job's
-runs, failed runs and minutes per day, from the Building block. Make its Table folder, and fill
-in its notebook and its Table reference, as [Save a table](#save_a_table) does; here they are
-filled in, shortened from the Starter Example project's, a Project made for the Example
-database, the small made-up tables this page runs on:
+Goal: Saved tables whose Lineage the next steps draw. mart_dev.daily_job_runs saves each job's
+runs, failed runs and minutes per day, from the Building block. mart_dev.team_day adds up each
+team's day from what mart_dev.daily_job_runs saved: it imports that table from its file, as it
+imports any other. Add and fill in each as [Save a table](#save_a_table) does; here they are
+filled in, as in the Starter Example project, a Project made for the Example database:
 
->>> project.new_table("mart.daily_job_runs")
-Made tables/mart__daily_job_runs/: mart__daily_job_runs.ipynb and lineage/, from
-admin/templates/saved_table.py.
-Wrote references/mart__daily_job_runs.py: project.reference_from_logic writes it.
+>>> onboarding.add_table("mart_dev.daily_job_runs")
+Wrote tables/mart_dev/daily_job_runs.py.
+...
+>>> onboarding.add_table("mart_dev.team_day")
+Wrote tables/mart_dev/team_day.py.
+...
 
-The file `references/mart__daily_job_runs.py`, after you fill it in:
+The file `tables/mart_dev/daily_job_runs.py`, after you fill it in:
 
-    \"\"\"mart.daily_job_runs - one row per job and day: runs, failed runs and minutes.\"\"\"
+    \"\"\"mart_dev.daily_job_runs - one row per job and day: runs, failed runs and minutes.
 
-    from sqlglot_composer import Table
+    Why: it saves these numbers once a day, so mart_dev.team_day and anyone else can read them
+    without counting every run again.
+    \"\"\"
 
-    daily_job_runs = Table(
-        "mart.daily_job_runs",
+    from sqlglot_composer import (
+        FROM, INSERT_OVERWRITE, SELECT, Clause, SavedTable, Statement, create_table, equals,
+        statement,
+    )
+    from building_blocks.runs_per_job import runs_per_job
+    from tables.ops.job_runs import job_runs
+
+    daily_job_runs = SavedTable(
+        "mart_dev.daily_job_runs",
         columns={
             "job_id": "bigint",
             "runs": "bigint",
@@ -245,148 +276,71 @@ The file `references/mart__daily_job_runs.py`, after you fill it in:
         },
         partitioned_by=["dt"],
         key=["job_id", "dt"],
-        location="/data/your_team/mart.db/daily_job_runs",
+        location="/data/your_team/dev/mart_dev.db/daily_job_runs",  # its own folder
+        descriptions={
+            "runs": "every run of the job that day, TEST runs among them",
+            "failed_runs": "its runs whose status is FAILED",
+            "minutes": "the minutes of all the job's runs that day",
+            "dt": "the day of the runs, as yyyy-MM-dd",
+        },
     )
 
-The file `tables/mart__daily_job_runs/mart__daily_job_runs.ipynb`, after you fill it in:
+    KIND = "history"  # the days a write doesn't hold stay as they were
+    WRITE = "replace_partition"  # the days it holds are replaced
 
-    # %% [markdown]
-    # # mart.daily_job_runs
-    #
-    # Each job's runs, failed runs and minutes per day. Where the saved_table Template counts
-    # the rows READS picks, its rows come from the Building block runs_per_job, given READS.
-
-    # %%
-    # 1. The Project and your query
-    import pathlib
-    import sys
-    sys.path.insert(0, str(pathlib.Path.cwd().parents[1]))  # the Project folder: two up from here
-
-    from sqlglot_composer import export_hive, export_lineage, project, run_query, show_hive
-    from warehouse import connect, query
-
-    # Your connection to the warehouse. Each notebook runs on its own, so each connects here, at
-    # its top, before it calls query or execute: on the line connect(your_connection) under this
-    # comment, delete the # and the space after it, and write your connection in its brackets, as
-    # connect(your_library.connect(...)). Write each line of yours on a line of its own: a line
-    # pasted at the end of a line that starts with # is part of that comment, and never runs.
-    # A connection kept in a file outside the Project, such as team_connection.py, is imported
-    # by these three lines, written in place of the line connect(your_connection) below,
-    # each with its # deleted:
-    #sys.path.append("C:/work/connections")  # the folder team_connection.py is in
-    #from team_connection import conn
-    #connect(conn)
-    # connect(your_connection)
-
-    # %%
-    # logic
-    # 2. The logic: imports, the rows it reads, and functions only
-    from sqlglot_composer import (
-        FROM, INSERT_OVERWRITE, SELECT, Clause, Statement, create_table, equals, statement,
-    )
-    from building_blocks.runs_per_job import runs_per_job
-    from references.mart__daily_job_runs import daily_job_runs
-    from references.ops__job_runs import job_runs
 
     # The rows write() reads: change it to write others.
     READS = equals(job_runs.dt, "2026-09-24")
 
 
     def create() -> Statement:
-        \"\"\"Step 1: create mart.daily_job_runs from its Table reference, if it isn't there.\"\"\"
+        \"\"\"Create mart_dev.daily_job_runs, if it isn't there yet:
+        may_exist=True writes CREATE EXTERNAL TABLE IF NOT EXISTS, so it never changes a table
+        that is there.\"\"\"
         return create_table(daily_job_runs, may_exist=True)
 
 
     def rows() -> list[Clause]:
-        \"\"\"The clauses preview and write share: each job's numbers, from the Building block.\"\"\"
+        \"\"\"The clauses preview and write share: each job's numbers for each dt of the rows READS
+        picks, from the Building block. dt comes last in SELECT: INSERT_OVERWRITE(daily_job_runs)
+        writes the rows into the Partitions their dt names, PARTITION(dt), and replaces only
+        those. The workbench's hive() cell prints the Hive it makes.\"\"\"
         per_job = runs_per_job(READS)
         return [
-            SELECT(per_job.job_id, per_job.runs, per_job.failed_runs, per_job.minutes,
-                   per_job.dt),
+            SELECT(per_job.job_id, per_job.runs, per_job.failed_runs, per_job.minutes, per_job.dt),
             FROM(per_job),
         ]
 
 
     def preview() -> Statement:
-        \"\"\"Step 2: the rows write() would save, as a SELECT to run and check first.\"\"\"
+        \"\"\"The rows write() would save, as a SELECT to run and check first.\"\"\"
         return statement(*rows())
 
 
     def write() -> Statement:
-        \"\"\"Step 3: save the rows, replacing the Partitions they fill.\"\"\"
+        \"\"\"Save the rows, replacing whatever the Partitions they fill held, so sending it
+        twice leaves the same rows, not twice as many.\"\"\"
         return statement(INSERT_OVERWRITE(daily_job_runs), *rows())
 
-    # %%
-    # 3. Try it: the Hive of each step, then the rows
-    show_hive([create(), write()])
-    run_query(preview(), query)
+The file `tables/mart_dev/team_day.py`, after you fill it in:
 
-    # %%
-    # 4. Lineage: a new pair in lineage/, named by the time and this table
-    export_lineage(write())
+    \"\"\"mart_dev.team_day - one row per team and day: runs, failed runs and minutes.
 
-    # %%
-    # 5. Its Hive: mart__daily_job_runs.hql beside this notebook, from the logic as last saved, then the
-    #    Project's Lineage state recorded: run it after each change to the logic
-    export_hive()
+    Why: it saves each team's day, made from what mart_dev.daily_job_runs saved, so a Statement
+    about teams reads a few rows instead of every run.
+    \"\"\"
 
-    # %%
-    # 6. The Reference sheet: this table's rows, from references/mart__daily_job_runs.py
-    project.refresh_reference_sheet("mart.daily_job_runs")
+    from sqlglot_composer import (
+        AS, FROM, GROUP_BY, INSERT_OVERWRITE, JOIN, SELECT, WHERE, Clause, Condition,
+        SavedTable, Statement, create_table, equals, statement, sum_of,
+    )
+    from building_blocks.runs_per_job import runs_per_job
+    from tables.mart_dev.daily_job_runs import daily_job_runs
+    from tables.ops.job_runs import job_runs
+    from tables.ops.jobs import jobs
 
-Done when the notebook and the Table reference hold no `<...>`. Then step 6.
-
-### 6. Export its Lineage from its Table notebook
-
-Goal: the table's Lineage in its Table folder's lineage/. Cell 4 exports the table's Lineage
-into lineage/. Cell 5, the Hive, beside the notebook, writes the Hive its logic sends into
-mart__daily_job_runs.hql, in the Table folder, as [Save a table](#save_a_table) shows. The two
-keep different things: each export of cell 4 adds a new pair to lineage/, so the table's
-Lineage keeps its history, but each run of cell 5 writes mart__daily_job_runs.hql again, over
-the one before, so it shows the Hive of the logic as last saved and keeps no history. To see
-how the Hive changed, commit the file each time and compare its commits. Here, `project.load`
-gives the notebook's logic, as its cell 2 does when it runs: an object with one attribute per
-function of the logic cell, such as `daily.write`. The write goes in a variable with a
-meaningful name first:
-
->>> daily = project.load("mart.daily_job_runs")  # -> the notebook's functions
->>> write_daily_job_runs = daily.write()  # -> Statement
->>> html_file, markdown_file = export_lineage(write_daily_job_runs)  # -> tuple[Path, Path]
->>> markdown_file.relative_to(Path.cwd()).as_posix()  # -> str
-'tables/mart__daily_job_runs/lineage/20260925-090000-mart__daily_job_runs.md'
-
-The write fills a table with a Table folder, so the pair goes in that folder's lineage/, named
-by the time and the table alone, the second form above. Each export adds a pair, so lineage/
-keeps every one before: the table's history, oldest first, to compare when its logic changes.
-Its HTML page draws the Building block as a group of its own, named `"runs_per_job"` as the block
-names it: `"failed_runs"` is counted there, from `ops.job_runs.status`, and copied into the
-table.
-
-Done when the pair is in tables/mart__daily_job_runs/lineage/. Then step 7.
-
-### 7. Make a table that reads another Saved table
-
-Goal: a second Saved table, mart.team_day, that adds up each team's day from what
-mart.daily_job_runs saved. It reads the Saved table through its Table reference, like any
-other table. Its notebook below is shortened from the Starter Example project's, whose cell 3
-also runs a function of its logic, team_runs_from_job_runs, each team's day worked out from
-ops.job_runs itself, so that it runs on the Example database:
-
->>> project.new_table("mart.team_day")
-Made tables/mart__team_day/: mart__team_day.ipynb and lineage/, from
-admin/templates/saved_table.py.
-Wrote references/mart__team_day.py: project.reference_from_logic writes it.
-Wrote references/mart.py: from references import mart gives mart.daily_job_runs.
-Restart the kernel of a notebook that imported references, to see a table added since.
-
-The file `references/mart__team_day.py`, after you fill it in:
-
-    \"\"\"mart.team_day - one row per team and day: runs, failed runs and minutes.\"\"\"
-
-    from sqlglot_composer import Table
-
-    team_day = Table(
-        "mart.team_day",
+    team_day = SavedTable(
+        "mart_dev.team_day",
         columns={
             "team": "string",
             "runs": "bigint",
@@ -396,60 +350,30 @@ The file `references/mart__team_day.py`, after you fill it in:
         },
         partitioned_by=["dt"],
         key=["team", "dt"],
-        location="/data/your_team/mart.db/team_day",
+        location="/data/your_team/dev/mart_dev.db/team_day",  # its own folder
+        descriptions={
+            "team": "the team that owns the jobs",
+            "dt": "the day, as yyyy-MM-dd",
+        },
     )
 
-The file `tables/mart__team_day/mart__team_day.ipynb`, after you fill it in:
+    KIND = "history"  # the days a write doesn't hold stay as they were
+    WRITE = "replace_partition"  # the days it holds are replaced
 
-    # %% [markdown]
-    # # mart.team_day
-    #
-    # Each team's runs, failed runs and minutes per day, added up from mart.daily_job_runs.
-
-    # %%
-    # 1. The Project and your query
-    import pathlib
-    import sys
-    sys.path.insert(0, str(pathlib.Path.cwd().parents[1]))  # the Project folder: two up from here
-
-    from sqlglot_composer import export_hive, export_lineage, project, run_query, show_hive
-    from warehouse import connect, query
-
-    # Your connection to the warehouse. Each notebook runs on its own, so each connects here, at
-    # its top, before it calls query or execute: on the line connect(your_connection) under this
-    # comment, delete the # and the space after it, and write your connection in its brackets, as
-    # connect(your_library.connect(...)). Write each line of yours on a line of its own: a line
-    # pasted at the end of a line that starts with # is part of that comment, and never runs.
-    # A connection kept in a file outside the Project, such as team_connection.py, is imported
-    # by these three lines, written in place of the line connect(your_connection) below,
-    # each with its # deleted:
-    #sys.path.append("C:/work/connections")  # the folder team_connection.py is in
-    #from team_connection import conn
-    #connect(conn)
-    # connect(your_connection)
-
-    # %%
-    # logic
-    # 2. The logic: imports, the rows it reads, and functions only
-    from sqlglot_composer import (
-        AS, FROM, GROUP_BY, INSERT_OVERWRITE, JOIN, SELECT, WHERE, Clause, Statement,
-        create_table, equals, statement, sum_of,
-    )
-    from references.mart__daily_job_runs import daily_job_runs
-    from references.mart__team_day import team_day
-    from references.ops__jobs import jobs
 
     # The rows write() reads: change it to write others.
     READS = equals(daily_job_runs.dt, "2026-09-24")
 
 
     def create() -> Statement:
-        \"\"\"Step 1: create mart.team_day from its Table reference, if it isn't there yet.\"\"\"
+        \"\"\"Create mart_dev.team_day, if it isn't there yet.\"\"\"
         return create_table(team_day, may_exist=True)
 
 
     def rows() -> list[Clause]:
-        \"\"\"The clauses preview and write share: each team's numbers, from daily_job_runs.\"\"\"
+        \"\"\"The clauses preview and write share: each team's numbers for each dt of the rows READS
+        picks, from daily_job_runs, the table in FROM, whose dt comes last in SELECT:
+        INSERT_OVERWRITE writes the rows into the Partitions their dt names.\"\"\"
         return [
             SELECT(
                 jobs.team,
@@ -466,373 +390,185 @@ The file `tables/mart__team_day/mart__team_day.ipynb`, after you fill it in:
 
 
     def preview() -> Statement:
-        \"\"\"Step 2: the rows write() would save, as a SELECT to run and check first.\"\"\"
+        \"\"\"The rows write() would save, as a SELECT to run and check first.\"\"\"
         return statement(*rows())
 
 
     def write() -> Statement:
-        \"\"\"Step 3: save the rows, once mart.daily_job_runs has written them.\"\"\"
+        \"\"\"Save the rows, once mart_dev.daily_job_runs has written them.\"\"\"
         return statement(INSERT_OVERWRITE(team_day), *rows())
 
-    # %%
-    # 3. Try it: the Hive of each step. Its preview reads mart.daily_job_runs, which only
-    # your warehouse holds, so it runs at work: run_query(preview(), query)
-    show_hive([create(), write()])
 
-    # %%
-    # 4. Lineage: both tables together. project.load gives the other notebook's logic, so its
-    # write() can be drawn here too, each in a variable named for it.
-    daily = project.load("mart.daily_job_runs")
-    write_daily_job_runs = daily.write()
-    write_team_day = write()
-    export_lineage(write_daily_job_runs, write_team_day)
-
-    # %%
-    # 5. Its Hive: mart__team_day.hql beside this notebook, from the logic as last saved, then the
-    #    Project's Lineage state recorded: run it after each change to the logic
-    export_hive()
-
-    # %%
-    # 6. The Reference sheet: this table's rows, from references/mart__team_day.py
-    project.refresh_reference_sheet("mart.team_day")
-
-Done when the notebook and the Table reference hold no `<...>`. Then step 8.
-
-### 8. Draw both tables together
-
-Goal: one Lineage that reaches from mart.team_day back to ops.job_runs. Its Lineage alone
-would stop at mart.daily_job_runs, with nothing behind it. So cell 4 loads the logic of the
-table it reads, and passes both writes. One write goes in its own Table folder's lineage/
-wherever you run it, but with several writes the folder you run from decides where they go:
-the lineage/ of the Table folder you run them from, when one of them fills its table, or else
-beside your notebook. Jupyter runs a notebook in its own folder, so the calls below move there
-first, as opening the notebook would, then do what cell 4 does:
-
->>> os.chdir("tables/mart__team_day")
->>> team = project.load("mart.team_day")  # -> the notebook's functions
->>> write_team_day = team.write()  # -> Statement
->>> html_file, markdown_file = export_lineage(  # -> tuple[Path, Path]
-...     write_daily_job_runs, write_team_day)
->>> markdown_file.name  # -> str
-'20260925-090000-mart__team_day.md'
-
-The files go in this Table folder's lineage/, named for its own table. Pass the writes in any
-order: `export_lineage` puts each write before the ones that read the Saved table it fills.
-The Markdown file has a section for each write. The second's first line says it reads
-mart.daily_job_runs, written by write_daily_job_runs above, so the tree of the team's
-`"failed_runs"` goes on through the Saved table, and the Building block, back to
-`ops.job_runs.status`: the file answers "what counts as a failed run here?" in one place.
-
-Done when the Markdown file is named `20260925-090000-mart__team_day.md`. Then step 9.
-
-### 9. Write them in that order
-
-Goal: each table written after the tables it reads. `project.run_tables` writes every table in
-the order the Lineage draws them: a table before any table that reads it, found from each
-write's Hive. With your query and execute, from warehouse.py, which here hold the Example
-database's, it sends each in turn, and the Example database's execute prints the first line of
-each. It takes query= as well as execute=, since a write() may give an Admin statement, one
-that changes a Saved table's definition or deletes its data, or an Unchecked statement, Hive
-written by hand, and one that reads rows goes to your query:
-
->>> os.chdir("../..")
->>> project.run_tables(execute=execute)
-execute: SET hive.exec.dynamic.partition=true
-execute: SET hive.exec.dynamic.partition.mode=nonstrict
-execute: WITH runs_per_job AS (
-1 of 2: mart.daily_job_runs  worked
-execute: INSERT OVERWRITE TABLE mart.team_day PARTITION(dt)
-2 of 2: mart.team_day        worked
-Wrote 2 tables, in order.
-
-mart.team_day goes after mart.daily_job_runs, so it reads the rows that were just written.
-mart.daily_job_runs's write starts `WITH runs_per_job AS (`, ahead of its INSERT: its rows come
-from the Building block, a Derived table, which the Hive writes at its top, ahead of the INSERT
-OVERWRITE that reads it.
-
-Done when it says `Wrote 2 tables, in order.` Then step 10.
-
-### 10. Make a Table folder for a change made in pandas
-
-Goal: a Saved table, mart.run_speed, whose rows a pandas function works out. Some steps are
-easier in pandas than in a Statement, such as how many minutes longer each run took than its
-job's usual run, the median. The Toolbox leaves the rows where they are: you pull them with a
-Statement, change them with your own function, and save them with your work's own call.
-`python_step` declares the change, a Python step, so the Lineage shows where it lives rather
-than stopping at the gap. In a Table notebook, write() gives the Python step, and the
-notebook's cell 3 pulls, changes and saves. Make the Table folder as usual, then write over the
-logic of the Template, the saved_table notebook new_table copies:
-
->>> project.new_table("mart.run_speed")
-Made tables/mart__run_speed/: mart__run_speed.ipynb and lineage/, from
-admin/templates/saved_table.py.
-Wrote references/mart__run_speed.py: project.reference_from_logic writes it.
-Wrote references/mart.py: from references import mart gives mart.daily_job_runs and
-    mart.team_day.
-Restart the kernel of a notebook that imported references, to see a table added since.
-
-The file `references/mart__run_speed.py`, after you fill it in:
-
-    \"\"\"mart.run_speed - one row per run: its minutes, and how many over its job's usual run.\"\"\"
-
-    from sqlglot_composer import Table
-
-    run_speed = Table(
-        "mart.run_speed",
-        columns={
-            "run_id": "bigint",
-            "job_id": "bigint",
-            "duration_mins": "int",
-            "minutes_over_median": "double",
-            "dt": "string",
-        },
-        partitioned_by=["dt"],
-        key=["run_id", "dt"],
-        location="/data/your_team/mart.db/run_speed",
-    )
-
-The file `tables/mart__run_speed/mart__run_speed.ipynb`, after you fill it in:
-
-    # %% [markdown]
-    # # mart.run_speed
-    #
-    # Each run of a day, with how many minutes longer it took than its job's usual run. pandas
-    # works that out, so cell 3 pulls the runs, changes them and saves them with your own call;
-    # write() gives the Python step that declares the change.
-
-    # %%
-    # 1. The Project and your query
-    import pathlib
-    import sys
-    sys.path.insert(0, str(pathlib.Path.cwd().parents[1]))  # the Project folder: two up from here
-
-    from sqlglot_composer import export_hive, export_lineage, project, run_query, show_hive
-    from warehouse import connect, query
-
-    # Your connection to the warehouse. Each notebook runs on its own, so each connects here, at
-    # its top, before it calls query or execute: on the line connect(your_connection) under this
-    # comment, delete the # and the space after it, and write your connection in its brackets, as
-    # connect(your_library.connect(...)). Write each line of yours on a line of its own: a line
-    # pasted at the end of a line that starts with # is part of that comment, and never runs.
-    # A connection kept in a file outside the Project, such as team_connection.py, is imported
-    # by these three lines, written in place of the line connect(your_connection) below,
-    # each with its # deleted:
-    #sys.path.append("C:/work/connections")  # the folder team_connection.py is in
-    #from team_connection import conn
-    #connect(conn)
-    # connect(your_connection)
-
-    # %%
-    # logic
-    # 2. The logic: imports, the rows it reads, and functions only
-    import pandas as pd
-
-    from sqlglot_composer import (
-        FROM, SELECT, WHERE, PythonStep, Statement, create_table, equals, python_step,
-        statement,
-    )
-    from references.mart__run_speed import run_speed
-    from references.ops__job_runs import job_runs
-
-    # The rows the change reads: change it to write others.
-    READS = equals(job_runs.dt, "2026-09-24")
-
-
-    def create() -> Statement:
-        \"\"\"Step 1: create mart.run_speed from its Table reference, if it isn't there yet.\"\"\"
-        return create_table(run_speed, may_exist=True)
-
-
-    def preview() -> Statement:
-        \"\"\"Step 2: the rows the change reads, pulled with a Statement.\"\"\"
+    def team_runs_from_job_runs(reads: Condition) -> Statement:
+        \"\"\"Each team's runs, failed runs and minutes for the rows of ops.job_runs `reads` picks,
+        such as equals(job_runs.dt, "2026-09-24"), through the Building block mart_dev.daily_job_runs
+        reads: so it runs on the Example database, and at work checks a day that table hasn't
+        saved yet.\"\"\"
+        per_job = runs_per_job(reads)
         return statement(
-            SELECT(job_runs.run_id, job_runs.job_id, job_runs.duration_mins, job_runs.dt),
-            FROM(job_runs),
-            WHERE(READS),
+            SELECT(
+                jobs.team,
+                AS(sum_of(per_job.runs), "runs"),
+                AS(sum_of(per_job.failed_runs), "failed_runs"),
+                AS(sum_of(per_job.minutes), "minutes"),
+            ),
+            FROM(per_job),
+            JOIN(jobs, ON=equals(jobs.job_id, per_job.job_id)),
+            GROUP_BY(jobs.team),
         )
 
+>>> project.check()
+Nothing to do: 4 tables checked.
 
-    def add_minutes_over_median(runs: pd.DataFrame) -> pd.DataFrame:
-        \"\"\"The minutes each run took over its job's median run, its usual one.\"\"\"
-        median = runs.groupby("job_id")["duration_mins"].transform("median")
-        return runs.assign(minutes_over_median=runs["duration_mins"] - median)
+Done when `project.check()` says `Nothing to do`. Then step 6.
 
+### 6. Draw a Saved table's Lineage
 
-    def write() -> PythonStep:
-        \"\"\"Step 3: what writes mart.run_speed: the change above, which your own call saves.\"\"\"
-        return python_step(
-            add_minutes_over_median,
-            reads=[job_runs.run_id, job_runs.job_id, job_runs.duration_mins, job_runs.dt],
-            writes=run_speed,
-        )
+Goal: where each column a table saves comes from, beside its file. `lineage()` draws the table's
+write() into `tables/<db>/lineage/`, named by the time and the table, and gives back the two
+paths, the HTML page first:
 
-    # %%
-    # 3. Pull the rows, change them in pandas, and save them with your own call
-    show_hive([create(), write()])
-    runs = run_query(preview(), query)
-    changed = add_minutes_over_median(runs)
-    # at work, your own call saves them, once create() has made the table:
-    # my_api.write_table(changed, "mart.run_speed", partition_by=["dt"])
-    changed
+>>> daily_job_runs = project.table("mart_dev.daily_job_runs")
+>>> html_file, markdown_file = daily_job_runs.lineage()  # -> tuple[Path, Path]
+>>> markdown_file.name  # -> str
+'20260925-090000-daily_job_runs.md'
 
-    # %%
-    # 4. Lineage: the Python step, drawn as one box
-    export_lineage(write())
+Each call adds a pair, so the folder keeps the table's history, oldest first. The page draws the
+Building block as a group of its own, named `"runs_per_job"` as the block names it:
+`"failed_runs"` is counted there, from `job_runs.status`, and copied into the table. Below, it
+draws the table's shapes, each table it reads, each Derived table and each join, as the builder,
+admin/builder.html, draws them.
 
-    # %%
-    # 5. Its Hive: mart__run_speed.hql beside this notebook, from the logic as last saved, then the
-    #    Project's Lineage state recorded: run it after each change to the logic
-    export_hive()
+A table that reads another Saved table stops at it: team_day's Lineage says its numbers come
+from mart_dev.daily_job_runs, and that table's own Lineage says the rest. To see both in one
+page, give `export_lineage` the two writes, each in a variable named for it. logic.write() gives
+the Statement the file's write() makes:
 
-    # %%
-    # 6. The Reference sheet: this table's rows, from references/mart__run_speed.py
-    project.refresh_reference_sheet("mart.run_speed")
+>>> write_daily = daily_job_runs.logic.write()  # -> Statement
+>>> write_team = project.table("mart_dev.team_day").logic.write()  # -> Statement
+>>> html_file, markdown_file = export_lineage(write_daily, write_team)
+>>> markdown_file.name  # -> str
+'20260925-090000_1a2b3c4_lineage_notebook_write_daily__write_team.md'
 
-Done when the notebook's logic holds add_minutes_over_median and a write() that gives a
-PythonStep. Then step 11.
+Pass the writes in any order: `export_lineage` puts each write before the ones that read the
+table it fills. The team's `"failed_runs"` now goes on through the Saved table and the Building
+block, back to `job_runs.status`: the file answers "what counts as a failed run here?" in one
+place.
 
-### 11. Pull the rows and change them
+Done when the second Markdown file is named for both writes. Then step 7.
 
-Goal: the changed rows, as a DataFrame. Its function lives in the logic cell, so any notebook
-that loads the logic can call it. Cell 3 pulls the rows and changes them:
+### 7. Draw the whole Project
 
->>> speed = project.load("mart.run_speed")  # -> the notebook's functions
->>> runs = run_query(speed.preview(), query)  # -> DataFrame
->>> changed = speed.add_minutes_over_median(runs)  # -> DataFrame
->>> changed
-   run_id  job_id  duration_mins          dt  minutes_over_median
-0     101       1             10  2026-09-24                -15.0
-1     102       2             20  2026-09-24                  0.0
-2     103       3             30  2026-09-24                  0.0
-3     104       1             40  2026-09-24                 15.0
+Goal: every table, what it reads, and which Scheduled runs write it, on one page. A Scheduled
+run is a notebook a scheduler runs, which writes the tables you name. The Project's own pages
+come from the `lineage` part of the Toolbox, imported by its name, and take the Project's
+folder, `project.root`:
 
-The Toolbox has no call that saves a DataFrame: you save it the way your work does, such as
-your API's own write call, which cell 3 shows in a comment, since it reaches your warehouse.
+>>> from sqlglot_composer import lineage
+>>> for line in lineage.export_project_lineage(project.root):
+...     print(line)
+Wrote admin/lineage/20260925-090000-project.html and its Markdown twin,
+    20260925-090000-project.md: 4 tables and 0 Scheduled runs.
 
-Done when `changed` has the column minutes_over_median. Then step 12.
+Open the page before you change a table: click the table to light up everything that reads it.
 
-### 12. Declare the change
+Done when the page is in `admin/lineage/`. Then step 8.
 
-Goal: a Python step the Lineage can draw. `speed.write()` gives the Python step: your function
-itself, rather than what it gave back, the columns it read, and the table it wrote. It sends
-nothing, and `show_hive` prints what it is:
+### 8. See what changed
 
->>> speed_step = speed.write()  # -> PythonStep
->>> text = show_hive(speed_step)  # -> str
--- Python step: changed in Python by
--- tables/mart__run_speed/mart__run_speed.ipynb:add_minutes_over_median, line 30 of its cell.
--- It reads ops.job_runs.run_id, ops.job_runs.job_id, ops.job_runs.duration_mins and
--- ops.job_runs.dt, and writes mart.run_speed. Nothing is sent for it: your own call saves
--- its rows.
+Goal: which columns hold something else since the last recording. The Project keeps a Lineage
+state, admin/lineage/lineage_state.csv: what each column of each table really holds, its logic
+followed back through every table and Building block. A table's export(), and each action that
+changes a table, records it. Here the Building block starts to leave out TEST runs, the kind of
+change that reaches two tables without either file changing:
 
-Where the function lives is read from the function: a function in a Table notebook's logic
-cell is named by its notebook, and its line is a line of that cell. Its Lineage draws the step
-as one box, from the columns it read to each column of mart.run_speed: the Toolbox can't see
-inside it, and its section says where to open the function.
+>>> project.table("mart_dev.daily_job_runs").export()
+Wrote daily_job_runs.hql beside daily_job_runs.py, the Hive of 2 steps, in the order they are
+    sent: create() and write().
+Lineage state: 10 columns changed (10 added): project.export_lineage_difference() shows them.
+>>> from pathlib import Path
+>>> block = Path("building_blocks/runs_per_job.py")
+>>> code = block.read_text(encoding="utf-8")
+>>> code = code.replace("SELECT, WHERE, Condition", "SELECT, WHERE, Condition, not_equals")
+>>> character_count = block.write_text(
+...     code.replace("WHERE(reads)", 'WHERE(reads, not_equals(job_runs.status, "TEST"))'),
+...     encoding="utf-8")
+>>> project.table("mart_dev.daily_job_runs").export()
+Wrote daily_job_runs.hql beside daily_job_runs.py, the Hive of 2 steps, in the order they are
+    sent: create() and write().
+Lineage state: 10 columns changed (5 own, 5 inherited): project.export_lineage_difference() shows
+    them.
+Building blocks changed: runs_per_job.
+>>> for line in lineage.export_lineage_difference(project.root):
+...     print(line)
+Wrote admin/lineage/20260925-090000-difference.html and its Markdown twin,
+    20260925-090000-difference.md: 2 tables changed, since the recording of 2026-09-25 09:00:03,
+    to the newest, of 2026-09-25 09:00:04: 10 columns (5 own, 5 inherited).
 
-Done when `show_hive` names add_minutes_over_median and mart.run_speed. Then step 13.
+The page shows each change where it was made, and each table that takes it on because it reads
+it. [Find what changed a column](#find_what_changed_a_column) reads one in full.
 
-### 13. Put the Python step in order with the other tables
-
-Goal: the Python step's place among the writes. `project.run_tables` puts the step in order
-with the other tables, by the tables it reads and writes, and passes over it, since your own
-call saves its rows:
-
->>> project.run_tables(execute=execute)
-execute: SET hive.exec.dynamic.partition=true
-execute: SET hive.exec.dynamic.partition.mode=nonstrict
-execute: WITH runs_per_job AS (
-1 of 3: mart.daily_job_runs  worked
-execute: INSERT OVERWRITE TABLE mart.team_day PARTITION(dt)
-2 of 3: mart.team_day        worked
-3 of 3: mart.run_speed       passed over: a Python step, whose rows your own call saves
-Wrote 2 tables, in order.
-Passed over 1 Python step, of mart.run_speed: run each one's notebook, whose own call saves its
-    rows.
-
-A table whose write() reads mart.run_speed is written after it, and reads what mart.run_speed
-holds then: the rows your own call saved the last time its notebook ran. So run that notebook,
-cell 3 and its save, before `project.run_tables`, on each day its rows should change.
-
-Done when it says it passed over 1 Python step, of mart.run_speed. Then check it worked,
-below.
+Done when the difference names both tables. Then check it worked, below.
 
 ## Check it worked
 
-Each Table folder's lineage/ holds its pair, and mart.team_day's has a section for each write,
-reaching back through the Saved table to `ops.job_runs`:
+The page of both writes has a section for each, and reaches back through the Saved table to
+`ops.job_runs`:
 
->>> sorted(path.name for path in Path("tables/mart__team_day/lineage").iterdir())
-['20260925-090000-mart__team_day.html', '20260925-090000-mart__team_day.md']
 >>> text = markdown_file.read_text(encoding="utf-8")  # -> str
 >>> [line for line in text.splitlines() if line.startswith("## ")]
-['## write_daily_job_runs', '## write_team_day']
->>> "written by write_daily_job_runs above" in text, "ops.job_runs.status" in text
+['## write_daily', '## write_team']
+>>> "written by write_daily above" in text, "ops.job_runs.status" in text
 (True, True)
 
 Before you go on, check that:
 
-- tables/mart__team_day/lineage/ holds an .html and an .md file of the same name;
-- the Markdown file has a section for each write, `## write_daily_job_runs` and
-  `## write_team_day`;
-- it names `ops.job_runs.status`, so the team's `"failed_runs"` reaches back to it;
-- `project.run_tables` writes mart.daily_job_runs before mart.team_day.
+- `tables/mart_dev/lineage/` holds an .html and an .md file of the same name, for
+  daily_job_runs;
+- the page of both writes names `ops.job_runs.status`, so the team's `"failed_runs"` reaches
+  back to it;
+- `admin/lineage/` holds the Project's page and the difference.
 
 ## Common mistakes
-
-### Exporting the reading table's write on its own
-
-mart.team_day's write alone draws mart.daily_job_runs as a table like any other, with nothing
-behind it:
-
->>> alone_html, alone_markdown = export_lineage(  # -> tuple[Path, Path]
-...     write_team_day, to="lineage/team_alone.html")
->>> "ops.job_runs" in alone_markdown.read_text(encoding="utf-8")
-False
-
-Its trees stop at mart.daily_job_runs: nothing says how the job counts were made. Pass every
-write the table reads from, as cell 4 does: `export_lineage` follows a Saved table only between
-the Statements it is given.
 
 ### Passing the list of writes as one argument
 
 `show_hive` takes a list, but `export_lineage` takes each Statement as its own argument, and
 refuses a list:
 
->>> export_lineage([write_daily_job_runs, write_team_day])
+>>> export_lineage([write_daily, write_team])
 Traceback (most recent call last):
 ...
 TypeError:
-  What happened:  export_lineage was given [...], which isn't a Statement that reads a table.
+  What happened:  export_lineage was given [<Statement reading runs_per_job - print(to_hive(s))
+    shows its Hive>, <Statement reading mart_dev.daily_job_runs, ops.jobs - print(to_hive(s))
+    shows its Hive>], which isn't a Statement that reads a table.
 ...
 
-Pass each write as its own argument, each in a variable named for it, as cell 4 does:
-`export_lineage(write_daily_job_runs, write_team_day)`.
+Pass each write as its own argument: `export_lineage(write_daily, write_team)`.
 
-### Loading a table that has no Table folder
+### Asking a source table for its Lineage
 
-`project.load` runs the notebook in a table's Table folder. A table the Project only reads,
-such as `ops.job_runs`, has none, and is refused:
+A source table has no logic, so nothing in the Project says where its columns come from, and it
+has no `lineage()`:
 
->>> project.load("ops.job_runs")
+>>> job_runs.lineage()
 Traceback (most recent call last):
 ...
-FileNotFoundError:
-  What happened:  project.load("ops.job_runs"): there is no
-                  tables/ops__job_runs/ops__job_runs.ipynb.
-...
+AttributeError: job_runs has no column 'lineage'. Its columns are: run_id, job_id, status,
+    duration_mins, avg_retry_secs, dt.
 
-Give `project.load` only a table with a Table folder, such as `"mart.team_day"`. A table the
-Project only reads has no write to draw: its columns are where each tree starts.
+Its columns are where each tree starts. To see which tables read it, draw the Project, as step 7
+does.
 
 ## Next
 
-- Find a column in the Reference sheet, check each Table reference against its table, and keep
-  the Project tidy: [Keep the Project in order](#keep_the_project_in_order).
+- See what waits on you, promote a table and keep the Project tidy:
+  [Keep the Project in order](#keep_the_project_in_order).
 - Compare a table's Lineage before and after a change: [Review and test a
   change](#review_and_test_a_change).
 - More on a change made in Python: [Declare a change made in
   Python](#declare_a_change_made_in_python).
 - The gallery's [`export_lineage`](examples.html#export_lineage) and
   [`python_step`](examples.html#python_step) entries.
-"""  # noqa: E501 - the files it writes, shown byte for byte as the Project writes them
+"""  # noqa: E501 - what a step prints or writes, shown as it is

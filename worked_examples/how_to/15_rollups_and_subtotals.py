@@ -27,8 +27,8 @@ jobs, or the grand total, one over every row.
 
 ### 1. Copy the Intermediate Example project
 
-Goal: a Project to work in, its Table references and Building blocks written. A Project is your
-folder of scripts at work, in the Toolbox's fixed layout.
+Goal: a Project to work in, its tables described and its Building blocks written. A Project is
+your folder at work, in the Toolbox's fixed layout.
 
 Work in your own Project, at its top. This page works in a copy of the Intermediate Example
 project, which the download's Example projects page shows file by file:
@@ -38,24 +38,23 @@ leave it out.
 
 >>> example_project("intermediate")
 
-Done when the folder you work in holds `references/`, `building_blocks/` and `warehouse.py`.
+Done when the folder you work in holds `tables/`, `building_blocks/` and `warehouse.py`.
 Then step 2.
 
 ### 2. Import the Toolbox and the table
 
-Goal: the table the steps count. Import the Toolbox, the `project` module, the Project's `ops`
+Goal: the table the steps count. Import the Toolbox, the Project's `ops`
 Database, the named group of tables whose names start `ops.`, its Alias `ends_a_run`, a
-condition its Table reference names, and your query. `ops.job_events` holds what each job's
+condition its file names, and your query. `ops.job_events` holds what each job's
 runs did over 14 days, 2026-09-11 to 2026-09-24. Each run has one `"start"` row, so counting
 the `"start"` rows counts the runs.
 
 >>> from sqlglot_composer import *
->>> from sqlglot_composer import project
->>> from references import ops
->>> from references.ops__job_events import ends_a_run
+>>> from tables.ops.job_events import job_events
+>>> from tables.ops.job_owners import job_owners
+>>> from tables.ops.job_events import ends_a_run
 >>> from warehouse import connect, query, execute
 >>> connect(conn)
->>> job_events = ops.job_events  # -> Table
 
 Done when the imports run without an error. Then step 3.
 
@@ -179,13 +178,13 @@ Done when each week shows 3 jobs that ran. Then step 6.
 
 Goal: weeks read from days already saved. A Saved table is a real table in the warehouse that
 your own Statements write. One that holds a row per day can be rolled up the same way, reading
-its saved days rather than counting them again. mart.team_days, a Saved table of the Project,
-holds each team's day, and its notebook's logic cell defines `week_totals`, which adds its days
-up into weeks; `project.load` gives it:
+its saved days rather than counting them again. mart_dev.team_days, a Saved table of the
+Project, holds each team's day, and its file defines `week_totals`, which adds its days up into
+weeks. Import it from there:
 
->>> team_days = project.load("mart.team_days")  # -> the notebook's functions
->>> week_totals = team_days.week_totals("2026-09-14", "2026-09-20")  # -> Statement
->>> text = show_hive(week_totals)  # -> str
+>>> from tables.mart_dev.team_days import week_totals
+>>> weeks = week_totals("2026-09-14", "2026-09-20")  # -> Statement
+>>> text = show_hive(weeks)  # -> str
 SELECT
   CAST(NEXT_DAY(DATE_ADD(team_days.dt, 7 * -1), 'MO') AS STRING) AS week,
   team_days.team,
@@ -193,7 +192,7 @@ SELECT
   SUM(team_days.runs) AS runs,
   SUM(team_days.minutes) AS minutes,
   SUM(team_days.cost_cents) AS cost_cents
-FROM mart.team_days AS team_days
+FROM mart_dev.team_days AS team_days
 WHERE
   team_days.dt BETWEEN '2026-09-14' AND '2026-09-20'
 GROUP BY
@@ -203,20 +202,19 @@ GROUP BY
 Events, runs, minutes and costs add up, so a week's are its days' added together. A count of
 different values doesn't, as the first mistake shows.
 
-Done when the Hive reads `mart.team_days` and groups by its week and team. Then step 7.
+Done when the Hive reads mart_dev.team_days and groups by its week and team. Then step 7.
 
 ### 7. Count per team and job, with subtotals
 
 Goal: each team's jobs, each team's subtotal and the grand total, in one result. Which team
 owned a job changes from day to day, so the team comes from the Project's Building block
-`owner_on_day`, a piece of the Project's code reused across notebooks, which joins each event
+`owner_on_day`, a piece of the Project's code reused across tables, which joins each event
 to its job's team that day, as [Look things up as
 of a day](#look_things_up_as_of_a_day) shows. `rollup(job_owners.team, job_events.job_id)` in
 `GROUP_BY` groups by both, as `GROUP_BY(job_owners.team, job_events.job_id)` does, then adds a
 subtotal row for each team, over all its jobs, and one for every row, the grand total:
 
 >>> from building_blocks.owner_on_day import owner_on_day
->>> job_owners = ops.job_owners  # -> Table
 >>> runs_per_job = statement(  # -> Statement
 ...     SELECT(job_owners.team, job_events.job_id,
 ...            AS(count_rows(where=equals(job_events.event_type, "start")), "runs"),
@@ -517,13 +515,13 @@ Add up only the rows `is_total` says are real rows, or read the grand total's ow
 ### Writing subtotals into a Saved table
 
 A Saved table holds one row for each Key, and subtotal rows repeat the rows they total: a sum
-over the table would count each row twice. mart.job_events_checks, a Saved table of the
+over the table would count each row twice. mart_dev.job_events_checks, a Saved table of the
 Project, holds the row count of each day of `ops.job_events`; a write that adds a grand total
 row to it is refused:
 
->>> from references import mart
+>>> from tables.mart_dev.job_events_checks import job_events_checks
 >>> statement(
-...     INSERT_OVERWRITE(mart.job_events_checks),
+...     INSERT_OVERWRITE(job_events_checks),
 ...     SELECT(AS(count_rows(), "row_count"), job_events.dt),
 ...     FROM(job_events),
 ...     WHERE(between(job_events.dt, "2026-09-18", "2026-09-24")),
@@ -536,7 +534,7 @@ ValueError:
                   GROUP_BY(rollup(job_events.dt)).
 ...
 
-Write the plain `GROUP_BY(job_events.dt)`, as the table's notebook does, and add the subtotals
+Write the plain `GROUP_BY(job_events.dt)`, as the table's file does, and add the subtotals
 in the Statement that reads the Saved table.
 
 ### is_total in WHERE

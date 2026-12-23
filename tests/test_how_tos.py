@@ -41,7 +41,7 @@ PUBLIC = set(sqlglot_composer.__all__)
 # Names a how-to may use without defining them: what a notebook at work has (the query API or
 # database cursor a query or execute calls, and the Project's warehouse.py, which holds them,
 # named in prose as `warehouse.py`), the Example database's database, the Toolbox's folders,
-# and its project module, which a how-to may name in prose, such as `project.check()`.
+# and the Project a notebook opens, which a how-to may name in prose, as `project.check()`.
 OUTSIDE_NAMES = {"my_api", "cursor", "ops", FOLDER, "project", "warehouse", "query", "execute",
                  # what the page gives the steps, as main holds neither (Toolbox 8.7).
                  "conn", "example_project", "example_workbook",
@@ -196,10 +196,10 @@ def test_every_name_a_how_to_uses_exists(path: Path) -> None:
         defined |= names_of(tree)[0]
         for node in ast.walk(tree):
             if isinstance(node, ast.ImportFrom) and node.module == FOLDER:
-                # The admin and project modules are imported by name: the star
-                # import leaves them out.
+                # These modules are imported by name: the star import leaves them out.
                 imported = {alias.name for alias in node.names} - {"*"}
-                assert imported <= PUBLIC | {"admin", "project"}, ast.unparse(node)
+                modules = {"admin", "lineage", "onboarding"}
+                assert imported <= PUBLIC | modules, ast.unparse(node)
             if (isinstance(node, ast.Attribute) and isinstance(node.value, ast.Name)
                     and node.value.id == "example_database"):
                 assert hasattr(example_database, node.attr), ast.unparse(node)

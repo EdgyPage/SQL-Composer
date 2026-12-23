@@ -4,194 +4,172 @@ For: Intermediate
 
 ## Goal
 
-Carry your Project's files, its Table references, Building blocks, Table notebooks and the
-rest, to a newer Toolbox you copied in, so you never redo by hand what a Project action made
-once. A Project is your folder of scripts at work, in the Toolbox's fixed layout; a Project
-action is a one-time change to its files, such as starting it or adding a Table reference. An
-Upgrade is the Project action that carries the files from one Toolbox version to the next: it
-makes each change that needs no judgement itself, and marks each one it leaves for you at its
-line.
+Carry your Project's files to a newer Toolbox you copied in, so you never redo by hand what a
+Project action made once. A Project is your folder at work, in the Toolbox's fixed layout. An
+Upgrade changes its files from one Toolbox version's layout to the next: it makes each change
+that needs no judgement itself, marks each one it leaves for you at its line, and keeps each
+file it changed as it was in admin/removed/. It takes a Project from 8.10 or later to 9 in one
+call, your tables' logic unchanged.
 
 ## When you'd use it
 
-- If you copied in a newer `sqlglot_composer` download, upgrade the Project: after deleting the
-  old folder, copying in the new one and restarting the kernel, as the README's Update says.
-- If admin/project_version.txt records 8.10 or later, up to the version of the Toolbox
-  you installed, you can run `project.upgrade()`.
-- An Upgrade never moves, renames or deletes a file under `scheduled_runs/`, so a scheduler
-  that finds each Scheduled run by its path keeps working; it may change lines inside them,
-  each marked `# UPGRADE <version>:`.
+- If you copied in a newer `sqlglot_composer` download, upgrade the Project, as the steps below
+  do.
+- If admin/project_version.txt records 8.10 or later, `project.upgrade()` takes it to the
+  version you installed. If it records an older one, use Toolbox 8.10 to bring the Project to
+  8.10 first.
 - If you skipped versions, copy in the newest and upgrade once: `project.upgrade()` runs each
-  version's step in turn, from the Project's recorded version to the Toolbox's.
-- If you have no Project yet, do [Start a Project](#start_a_project) first, and read
-  [Keep the Project in order](#keep_the_project_in_order) for `project.check()`.
+  version's step in turn.
+- If a scheduler runs your Scheduled runs, upgrade as any other: an Upgrade never moves, renames
+  or deletes a file under `scheduled_runs/`, so each stays at its path. It rewrites lines inside
+  them.
+- If you have no Project yet, do [Start a Project](#start_a_project) instead.
 
 ## Steps
 
-### 1. Start from a Project an older Toolbox wrote
+### 1. Save your Project as it is
 
-Goal: know which version last wrote your Project. In your own Project, read
-admin/project_version.txt, leave it as it is and go straight to step 2.
+Goal: a way back. Commit the Project, or copy its folder somewhere else. The Upgrade keeps what
+it changes in admin/removed/, and puts everything back if it fails, but a copy of your own is
+yours to trust.
 
-**Practice copy only.** To practise the Upgrade from 8.12, we start with a copy of the
-Intermediate Example project at 8.13 and take out its new Run logs notebook. We save the
-8.13 Scheduled run Template in `fresh` for step 5, then add a note to the Template so the
-Upgrade will mark it for us to review. Finally we set the copy's version to 8.12.
+Done when the Project is committed or copied. Then step 2.
 
->>> from pathlib import Path
+### 2. Copy in the new Toolbox
+
+Goal: the new Toolbox in place of the old. In the Project's folder, delete the old
+`sqlglot_composer` folder, copy the new one in, whole, and restart the kernel of each open
+notebook.
+
+Done when sqlglot_composer/version.txt holds the new version. Then step 3.
+
+### 3. See that it needs an Upgrade
+
+Goal: the version the Project is at, and the one you installed. In a new notebook in the
+Project's folder, open the Project and check it. Work in your own Project, at its top. This page
+works in a copy of the Intermediate Example project, which the download's Example projects page
+shows file by file: `example_project("intermediate")` makes that copy in the folder the page
+runs in. It is a line of this page alone, not a Toolbox name, as `conn` is this page's
+connection: in your own Project leave it out.
+
 >>> example_project("intermediate")
->>> Path("admin/run_logs.ipynb").unlink()
->>> template = Path("admin/templates/scheduled_run.py")  # -> Path
->>> fresh = template.read_text(encoding="utf-8")  # -> str
->>> note = "# Check the team calendar before choosing the Run days."  # -> str
->>> _ = template.write_text(fresh + note, encoding="utf-8")
->>> version = Path("admin/project_version.txt")  # -> Path
->>> _ = version.write_text("8.12", encoding="utf-8")
+>>> from pathlib import Path
+>>> from sqlglot_composer import Project
+>>> project = Project(".")
 
-Done when you know the version that last wrote the Project, here 8.12. Then step 2.
+In a Project an older Toolbox wrote, `project.check()` starts with the version that wrote it,
+and names the call that upgrades it, `project.upgrade()`. This page's Project is at its
+Toolbox's version already, so it says nothing of one:
 
-### 2. See that it needs an Upgrade
+>>> project.check()
+Nothing to do: 16 tables checked.
 
-Goal: check whether the Project needs an Upgrade. When you restart the kernel and import
-the Toolbox, it warns you if your Project is behind. Your notebooks can still run. Here the
-Toolbox was already imported, so read the first lines of `project.check()` for the warning.
+Done when you know whether yours needs an Upgrade. Then step 4.
 
-If they name the older version and point you to `project.upgrade()`, go to step 3.
-You can upgrade even if you see "Open in a Table reference". The choices about each table's
-kind and loading its past rows (its Seed) can wait until you put the table into production.
+### 4. Upgrade it
 
->>> from sqlglot_composer import project
->>> print(project.check())
-The Project was last written by Toolbox 8.12, and this Toolbox is 8.13: run step 1's cell of
-    admin/workflows/upgrade/upgrade.ipynb, project.upgrade().
-Open in a Table reference, which only promote waits on: each table's kind, Rebuilt or
-    History, or its Seed, below. Answer each by the table's name in the decisions cell of the
-    Workflow you run next on it, or in admin/check_project.ipynb, such as
-    project.write_decisions({"mart.x": {"kind": "history"}}).
-  references/mart__budget_overruns.py: mart.budget_overruns' seed, nothing proposed
-  references/mart__job_day_costs.py: mart.job_day_costs' kind, nothing proposed
-  references/mart__job_events_checks.py: mart.job_events_checks' kind, nothing proposed
-  references/mart__team_days.py: mart.team_days' kind, nothing proposed
-  references/mart__team_failures.py: mart.team_failures' kind, nothing proposed
-Done: each convert batch below.
-...
+Goal: the Project's files in the new layout. It sends nothing to the warehouse:
 
-Done when `project.check()` names the version that last wrote the Project. Then step 3.
+>>> project.upgrade()
+The Project is at 8.13 already, as this Toolbox is: nothing to upgrade.
 
-### 3. Upgrade it
+In a Project at 8.13, a Toolbox 9 prints `Upgraded the Project from 8.13 to 9.0.` instead, then
+what it left to you, and the checklist it wrote, admin/upgrade_9.0.md.
 
-Goal: the Project's files carried to this Toolbox. Open admin/workflows/upgrade/upgrade.ipynb
-and run its step 1 cell.
+If a step fails, it puts the Project's files back as they were, and says why. If the kernel dies
+partway, run it again: it puts them back, then upgrades.
 
->>> print(project.upgrade())
-Upgraded the Project from 8.12 to 8.13.
-8.13: 1 change for you to make, each marked `# UPGRADE 8.13:`, and listed in
-    admin/upgrade_8.13.md.
-Read the step's checklist: admin/upgrade_8.13.md.
+Done when it names your Toolbox's version. Then step 5.
 
-The step to 8.13 adds admin/run_logs.ipynb and keeps each Scheduled run as it was. It
-writes the Scheduled run Template again if you left it as it was. If you changed it, as
-we did by adding the note, the Upgrade marks it so you can keep your changes.
+### 5. Read each checklist
 
-Done when the report names your Toolbox's version and its checklist. Then step 4.
+Goal: know what it did, and what it left to you. Read each file it names, oldest version first,
+such as admin/upgrade_8.12.md, then admin/upgrade_9.0.md. **Done for you** lists each file it
+wrote, moved or archived. **For you to do** has a box for each change only you can make, at a
+line marked `# UPGRADE <version>:`. Make the change, delete the mark, and tick the box.
+`project.check()` names each mark left.
 
-### 4. Read each checklist
+Done when no box is left to tick. Then step 6.
 
-Goal: know what the Upgrade did and what it left you. Read each checklist in the order the
-report names them. Under Done for you, look for the new notebook. Under For you to do,
-look for a box for each change left to you. Here is the file the Upgrade marked.
+### 6. Find your files in 9's layout
 
->>> report = Path("admin/upgrade_8.13.md")  # -> Path
->>> checklist = report.read_text(encoding="utf-8")  # -> str
->>> for line in checklist.splitlines():
-...     if line.startswith("- added admin/run_logs"):
-...         print(line)
-...     if line.startswith("- [ ]"):
-...         print(line.split(",")[0])
-- added admin/run_logs.ipynb
-- [ ] admin/templates/scheduled_run.py
+Goal: know where each thing of 8.x went. In 9 each table is one Python file, and there are no
+notebooks to fill in for each job:
 
-Done when you know which files hold a mark. Then step 5.
+- A Table reference, references/ops__jobs.py, is now the table's file, tables/ops/jobs.py, and
+  is imported as `from tables.ops.jobs import jobs`.
+- A Table notebook's logic cell, in `tables/mart__team_days/`, joined its Table reference in
+  tables/mart/team_days.py: the SavedTable(...), its Decision lines, then your functions, as you
+  wrote them. Its `.hql` is beside it.
+- The Table notebooks' other cells are admin/workbench.ipynb's: name any table there, and see
+  its Hive, its rows and its lineage.
+- The Workflow notebooks, in `admin/workflows/`, are one call each. The ones that bring a table
+  in are in admin/onboarding.ipynb: add a table, convert Hive, convert a workbook, compare. The
+  others are calls on a table or the Project, such as team_days.promote() and
+  team_days.change(...): [Follow a Workflow](#follow_a_workflow) lists them.
+- admin/sent.csv and admin/admin_log.md are one log, admin/log.csv.
+- What 9 has no use for, the Table notebooks, the Workflow notebooks, admin/registry.csv and the
+  `references/` folder, is in `admin/removed/`, in a folder named for the time and the Upgrade.
+- Each Scheduled run is where it was, its `project.load(...)` lines now imports. One made before
+  8.13 keeps its Build and Run cells, and runs as before: [Schedule a run](#schedule_a_run)
+  shows how to add the loop to it by hand.
 
-### 5. Make each change it marked
+Done when you have found one of your own tables' files. Then step 7.
 
-Goal: make each change, delete its mark and tick its box. Open admin/templates/scheduled_run.py.
-If your Template still has the Build and Run cells, replace them and the text above them
-with the Days and Loop cells and their text from the 8.13 Template. To get a clean copy,
-run `project.start()` in an empty folder. Keep your own edits. The Upgrade keeps the
-original file under admin/removed/.
+### 7. Check that each table says what it said
 
-**Practice copy only.** The `fresh` text we saved in step 1 already has the 8.13 Days and
-Loop cells. Our only edit was the note. Writing `fresh + note` keeps that edit and leaves
-out the Upgrade mark. Then we tick the box in the checklist.
+Goal: proof that your logic came through. Open admin/workbench.ipynb, fill in its connect(...),
+name a table and run its cells: its Hive is the Hive its 8.x notebook gave. This page checks
+one:
 
->>> _ = template.write_text(fresh + note, encoding="utf-8")
->>> box = "- [ ] admin/templates/scheduled_run.py"  # -> str
->>> done = checklist.replace(box, "- [x] admin/templates/scheduled_run.py")  # -> str
->>> _ = report.write_text(done, encoding="utf-8")
+>>> text = Path("tables/mart_dev/team_days.hql").read_text(encoding="utf-8")
+>>> project.table("mart_dev.team_days").export()
+Wrote team_days.hql beside team_days.py, the Hive of 2 steps, in the order they are sent:
+    create() and write().
+Lineage state: no change since the last recording.
+>>> Path("tables/mart_dev/team_days.hql").read_text(encoding="utf-8") == text
+True
 
-Done when the file holds your choice and the checklist's box is ticked. Then check it worked,
-below.
+Done when an export changes nothing in the `.hql`. Then check it worked, below.
 
 ## Check it worked
 
-`project.check()` says nothing of the version, and lists no `# UPGRADE` mark left:
-
->>> print(project.check())
-Every Table folder, Table reference, Building block and Scheduled run is registered, and each
-    one registered is there.
-Open in a Table reference, which only promote waits on: each table's kind, Rebuilt or
-    History, or its Seed, below. Answer each by the table's name in the decisions cell of the
-    Workflow you run next on it, or in admin/check_project.ipynb, such as
-    project.write_decisions({"mart.x": {"kind": "history"}}).
-  references/mart__budget_overruns.py: mart.budget_overruns' seed, nothing proposed
-  references/mart__job_day_costs.py: mart.job_day_costs' kind, nothing proposed
-  references/mart__job_events_checks.py: mart.job_events_checks' kind, nothing proposed
-  references/mart__team_days.py: mart.team_days' kind, nothing proposed
-  references/mart__team_failures.py: mart.team_failures' kind, nothing proposed
-Done: each convert batch below.
-...
-
-The Upgrade is complete even though the Example project still has the same open Decisions
-as in step 2. [Load a History table's past days](#load_a_history_tables_past_days) says
-how to answer them before you use `project.promote`.
-
-Run again, the Upgrade does nothing:
-
->>> print(project.upgrade())
-The Project is at 8.13 already, as this Toolbox is: nothing to upgrade.
+Run again, the Upgrade does nothing, as step 4's line on this page says.
 
 Before you go on, check that:
 
 - `project.check()` names no Toolbox version and no `# UPGRADE` mark;
-- `project.upgrade()` says there is nothing to upgrade;
-- each box under For you to do in each admin/upgrade_*.md checklist is ticked.
+- each box under For you to do in each admin/upgrade_*.md is ticked;
+- `project.tables` lists each of your tables;
+- each Scheduled run runs once, by hand, before your scheduler runs it.
 
 ## Common mistakes
 
 ### Pasting the new folder over the old one
 
 Delete the old `sqlglot_composer` folder first, then copy in the new one: a file a newer version
-dropped would otherwise be left behind, and the import stops on it, since the folder checks
-itself against its version.txt, as the README's Update says.
+dropped would otherwise be left behind. The import checks the folder against its version.txt. If
+a file is missing or left over, it stops and names it. If a file differs from the download's, it
+warns, naming it, and goes on.
 
-### Checking the Project's version
+### Importing from references
 
-- If admin/project_version.txt is missing, blank or holds an invalid version, restore it
-  from a backup of the Project. Guessing a version could make the Upgrade skip a step.
-- If the recorded version is older than 8.10, first use Toolbox 8.10 to bring the Project to
-  8.10.
-- If the recorded version is newer than your installed Toolbox, copy in that version of
-  the Toolbox or a newer one and restart the kernel before you upgrade.
+`from references import ops` stops in 9, in a notebook of your own the Upgrade doesn't know.
+Import each table from its file: `from tables.ops.jobs import jobs`.
 
-### Leaving the marks
+### Deleting admin/removed/ too soon
 
-Each `# UPGRADE` mark is a change only you can make: make it, then delete the mark.
-`project.check()` lists every one left.
+It holds your 8.x files as they were. Keep it until every table and Scheduled run has run on 9.
+
+### A version the Upgrade can't read
+
+If admin/project_version.txt is missing or blank, restore it from your copy of the Project: a
+guessed version could make the Upgrade skip a step. If it names a newer version than your
+Toolbox, copy in that Toolbox instead.
 
 ## Next
 
-- [Keep the Project in order](#keep_the_project_in_order): `project.check()` and the registry.
-- [Convert someone else's Hive](#convert_someone_elses_hive): what
-  admin/workflows/convert/convert.ipynb is for.
+- [Follow a Workflow](#follow_a_workflow): each job, and the call that does it in 9.
+- [Keep the Project in order](#keep_the_project_in_order): what `project.check()` names.
+- [Save a table](#save_a_table): a Saved table's file, line by line.
 """

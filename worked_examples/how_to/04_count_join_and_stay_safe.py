@@ -25,31 +25,34 @@ Load limit, and when each one's opt-out is right.
 
 ### 1. Set up the Project the last how-to left
 
-Goal: a Project with the three Table references, the files that describe each table, filled
-in. [Build and run a first statement](#build_and_run_a_first_statement) built its Statements on
-the Project as [Add your tables' references](#add_your_tables_references) left it: three Table
-references filled in, and Aliases in two of them. This page has no Project, so it makes one
-with the same three files; in your own Project, leave these calls out:
+Goal: a Project with the files of three tables filled in.
+[Build and run a first statement](#build_and_run_a_first_statement) built its Statements on the
+Project as [Add your source tables](#add_your_tables_references) left it: three tables' files
+filled in, and Aliases in two of them. This page has no Project, so it makes one with the same
+three files; in your own Project, leave these calls out:
 
 >>> from sqlglot_composer import *
->>> from sqlglot_composer import project
->>> project.start()
-Started a Project in the folder you're working in: admin/, references/, building_blocks/,
-tables/, scheduled_runs/ and warehouse.py.
-Next: at the top of each notebook, fill in connect(...) with your connection.
->>> from warehouse import connect, query, execute
->>> connect(conn)
->>> project.add_references(["ops.jobs", "ops.job_runs", "ops.run_alerts"], query=query)
-Wrote references/ops__jobs.py, references/ops__job_runs.py and references/ops__run_alerts.py:
-    fill in their TODO lines.
+>>> from sqlglot_composer import onboarding
+>>> Project.start()
+Started a Project in the folder you're working in: admin/, tables/, building_blocks/,
+scheduled_runs/ and warehouse.py.
 ...
-Wrote references/ops.py: from references import ops gives ops.job_runs, ops.jobs and
-    ops.run_alerts.
-Restart the kernel of a notebook that imported references, to see a table added since.
+>>> from warehouse import connect, execute, query
+>>> connect(conn)
+>>> onboarding.add_table("ops.jobs", query)
+Wrote tables/ops/jobs.py.
+...
+>>> onboarding.add_table("ops.job_runs", query)
+Wrote tables/ops/job_runs.py.
+...
+>>> onboarding.add_table("ops.run_alerts", query)
+Wrote tables/ops/run_alerts.py.
+...
 
-The file `references/ops__job_runs.py`, after you fill it in:
+The file `tables/ops/job_runs.py`, after you fill it in:
 
     \"\"\"ops.job_runs - one row per run of a job, on the day it ran.\"\"\"
+
     from sqlglot_composer import Table, equals
 
     job_runs = Table(
@@ -62,31 +65,22 @@ The file `references/ops__job_runs.py`, after you fill it in:
             "avg_retry_secs": "double",
             "dt": "string",
         },
-        partitioned_by=["dt"],
-        key=["run_id"],
-        does_not_add_up=["avg_retry_secs"],
         descriptions={
             "status": "SUCCESS / FAILED / TEST, NULL while running",
         },
+        partitioned_by=["dt"],
+        key=["run_id"],
+        does_not_add_up=["avg_retry_secs"],
     )
 
-    # --- Aliases ------------------------------------------------------------------------------
-    # Your own names for this table's columns and conditions, written by hand below.
-    # Import one beside the table: from references.ops__job_runs import job_runs, <alias>
-    #
-    # A column Alias is a shorter name for one column, for you: the Hive, and the DataFrame you
-    # get back, still call the column by its own name. To rename an output, use AS(...).
-    #     <alias> = job_runs.status
-    # A condition Alias names a condition on this table alone, for WHERE or
-    # count_rows(where=...). Add what it calls, such as equals, to the import at the top.
-    #     <alias> = equals(job_runs.status, <value>)
-
+    # Aliases: this table's own names for a column or a condition
     minutes = job_runs.duration_mins
     failed = equals(job_runs.status, "FAILED")
 
-The file `references/ops__jobs.py`, after you fill it in:
+The file `tables/ops/jobs.py`, after you fill it in:
 
     \"\"\"ops.jobs - one row per job: its name, the team that owns it and its region.\"\"\"
+
     from sqlglot_composer import Table
 
     jobs = Table(
@@ -98,23 +92,12 @@ The file `references/ops__jobs.py`, after you fill it in:
             "region": "string",
         },
         key=["job_id"],
-        does_not_add_up=[],
     )
 
-    # --- Aliases ------------------------------------------------------------------------------
-    # Your own names for this table's columns and conditions, written by hand below.
-    # Import one beside the table: from references.ops__jobs import jobs, <alias>
-    #
-    # A column Alias is a shorter name for one column, for you: the Hive, and the DataFrame you
-    # get back, still call the column by its own name. To rename an output, use AS(...).
-    #     <alias> = jobs.job_name
-    # A condition Alias names a condition on this table alone, for WHERE or
-    # count_rows(where=...). Add what it calls, such as equals, to the import at the top.
-    #     <alias> = equals(jobs.job_name, <value>)
-
-The file `references/ops__run_alerts.py`, after you fill it in:
+The file `tables/ops/run_alerts.py`, after you fill it in:
 
     \"\"\"ops.run_alerts - one row per alert a run raised.\"\"\"
+
     from sqlglot_composer import Table, equals
 
     run_alerts = Table(
@@ -125,52 +108,45 @@ The file `references/ops__run_alerts.py`, after you fill it in:
             "severity": "string",
             "dt": "string",
         },
-        partitioned_by=["dt"],
-        key=["alert_id"],
-        does_not_add_up=[],
         descriptions={
             "severity": "low / high",
         },
+        partitioned_by=["dt"],
+        key=["alert_id"],
     )
 
-    # --- Aliases ------------------------------------------------------------------------------
-    # Your own names for this table's columns and conditions, written by hand below.
-    # Import one beside the table: from references.ops__run_alerts import run_alerts, <alias>
-    #
-    # A column Alias is a shorter name for one column, for you: the Hive, and the DataFrame you
-    # get back, still call the column by its own name. To rename an output, use AS(...).
-    #     <alias> = run_alerts.severity
-    # A condition Alias names a condition on this table alone, for WHERE or
-    # count_rows(where=...). Add what it calls, such as equals, to the import at the top.
-    #     <alias> = equals(run_alerts.severity, <value>)
-
+    # Aliases: this table's own names for a column or a condition
     high = equals(run_alerts.severity, "high")
 
-Done when references/ holds the three files, filled in as above. Then step 2.
+Done when `tables/ops/` holds the three files, filled in as above. Then step 2.
 
 ### 2. Add the two tables this how-to also reads
 
-Goal: Table references for the two tables the safety steps read. Two more of the Example
+Goal: a file for each of the two tables the safety steps read. Two more of the Example
 database's tables, made-up tables the Toolbox's makers keep, shown under this how-to's title,
-show how the Toolbox keeps a Statement safe:
-ops.region_budgets, each job's budget for a day, in the region it is billed in, partitioned by
-that region; and ops.team_notes, the notes each team wrote about its jobs, not partitioned at
-all. Add their Table references, before any notebook imports references:
+show how the Toolbox keeps a Statement safe: ops.region_budgets, each job's budget for a day, in
+the region it is billed in, partitioned by that region; and ops.team_notes, the notes each team
+wrote about its jobs, not partitioned at all:
 
->>> project.add_references(["ops.region_budgets", "ops.team_notes"], query=query)
-Wrote references/ops__region_budgets.py and references/ops__team_notes.py: fill in their TODO
-    lines.
-...
-Wrote references/ops.py: from references import ops gives ops.job_runs, ops.jobs,
-    ops.region_budgets, ops.run_alerts and ops.team_notes.
-Restart the kernel of a notebook that imported references, to see a table added since.
+>>> onboarding.add_table("ops.region_budgets", query)
+Wrote tables/ops/region_budgets.py.
+SHOW PARTITIONS listed 2 Partitions.
+ops.region_budgets: no column looks like its Key, by its name. If you know which columns tell its
+    rows apart, add them as key=[...] in tables/ops/region_budgets.py.
+Lineage state: 3 columns changed (3 added): project.export_lineage_difference() shows them.
+>>> onboarding.add_table("ops.team_notes", query)
+Wrote tables/ops/team_notes.py.
+ops.team_notes: no column looks like its Key, by its name. If you know which columns tell its
+    rows apart, add them as key=[...] in tables/ops/team_notes.py.
+Lineage state: 3 columns changed (3 added): project.export_lineage_difference() shows them.
 
-A job has one budget in each region it is billed in, so the Key of ops.region_budgets is the
-job and the region together:
+A job has one budget in each region it is billed in, so job_id alone, which looks like the Key
+by its name, isn't it: the Key of ops.region_budgets is the job and the region together:
 
-The file `references/ops__region_budgets.py`, after you fill it in:
+The file `tables/ops/region_budgets.py`, after you fill it in:
 
     \"\"\"ops.region_budgets - one row per job and region: its budget for a day there.\"\"\"
+
     from sqlglot_composer import Table
 
     region_budgets = Table(
@@ -180,72 +156,29 @@ The file `references/ops__region_budgets.py`, after you fill it in:
             "budget_cents": "bigint",
             "region": "string",
         },
-        partitioned_by=["region"],
-        key=["job_id", "region"],
-        does_not_add_up=[],
         descriptions={
             "budget_cents": "the most a day of the job should cost there",
         },
+        partitioned_by=["region"],
+        key=["job_id", "region"],
     )
 
-    # --- Aliases ------------------------------------------------------------------------------
-    # Your own names for this table's columns and conditions, written by hand below.
-    # Import one beside the table: from references.ops__region_budgets import region_budgets, <alias>
-    #
-    # A column Alias is a shorter name for one column, for you: the Hive, and the DataFrame you
-    # get back, still call the column by its own name. To rename an output, use AS(...).
-    #     <alias> = region_budgets.job_id
-    # A condition Alias names a condition on this table alone, for WHERE or
-    # count_rows(where=...). Add what it calls, such as equals, to the import at the top.
-    #     <alias> = equals(region_budgets.job_id, <value>)
+Nothing names one note of ops.team_notes: a team may write two on one day. So it has no Key, and
+its file stays as add_table wrote it.
 
-Nothing names one note of ops.team_notes: a team may write two on one day. So it has no Key,
-and `key=None` is the right answer; only its TODO comment goes:
-
-The file `references/ops__team_notes.py`, after you fill it in:
-
-    \"\"\"ops.team_notes - one row per note a team wrote about its jobs.\"\"\"
-    from sqlglot_composer import Table
-
-    team_notes = Table(
-        "ops.team_notes",
-        columns={
-            "team": "string",
-            "note": "string",
-            "written_on": "string",
-        },
-        key=None,
-        does_not_add_up=[],
-        descriptions={
-            "written_on": "the day the note was written, as yyyy-MM-dd",
-        },
-    )
-
-    # --- Aliases ------------------------------------------------------------------------------
-    # Your own names for this table's columns and conditions, written by hand below.
-    # Import one beside the table: from references.ops__team_notes import team_notes, <alias>
-    #
-    # A column Alias is a shorter name for one column, for you: the Hive, and the DataFrame you
-    # get back, still call the column by its own name. To rename an output, use AS(...).
-    #     <alias> = team_notes.team
-    # A condition Alias names a condition on this table alone, for WHERE or
-    # count_rows(where=...). Add what it calls, such as equals, to the import at the top.
-    #     <alias> = equals(team_notes.team, <value>)
-
-Done when references/ holds ops__region_budgets.py and ops__team_notes.py, filled in as above.
-Then step 3.
+Done when tables/ops/region_budgets.py holds its `key=`. Then step 3.
 
 ### 3. Name the tables
 
-Goal: short names that keep the Statements below easy to read. `from references import ops`
-gives every table, and the Aliases `failed` and `minutes`, your own names for a condition and a
-column, come from their table's own file:
+Goal: every table, and the Aliases, ready for the Statements below. Each table is imported from
+its own file, and the Aliases `failed` and `minutes`, your own names for a condition and a
+column, from the same one:
 
->>> from references import ops
->>> from references.ops__job_runs import failed, minutes
->>> jobs = ops.jobs  # -> Table
->>> job_runs = ops.job_runs  # -> Table
->>> run_alerts = ops.run_alerts  # -> Table
+>>> from tables.ops.job_runs import failed, job_runs, minutes
+>>> from tables.ops.jobs import jobs
+>>> from tables.ops.region_budgets import region_budgets
+>>> from tables.ops.run_alerts import run_alerts
+>>> from tables.ops.team_notes import team_notes
 
 Done when the imports run without an error. Then step 4.
 
@@ -543,8 +476,8 @@ needs. ops.region_budgets is partitioned by region, so a Statement that names no
 read every Partition:
 
 >>> statement(
-...     SELECT(ops.region_budgets.job_id, ops.region_budgets.budget_cents),
-...     FROM(ops.region_budgets),
+...     SELECT(region_budgets.job_id, region_budgets.budget_cents),
+...     FROM(region_budgets),
 ... )
 Traceback (most recent call last):
 ...
@@ -557,7 +490,7 @@ The usual fix is the right one: name the regions to read, here both, with `is_in
 isn't a day: a partition column can be any column, and a Statement filters it as it filters
 any other:
 
->>> budgets = ops.region_budgets  # -> Table
+>>> budgets = region_budgets  # -> Table
 >>> every_budget = statement(  # -> Statement
 ...     SELECT(budgets.job_id, budgets.region, budgets.budget_cents),
 ...     FROM(budgets),
@@ -628,7 +561,7 @@ Goal: a join onto a table with no Key, its Warning answered. ops.team_notes has 
 Toolbox can't know how many notes a team has, and warns at any join onto it. Each job, beside
 its team's notes:
 
->>> notes = ops.team_notes  # -> Table
+>>> notes = team_notes  # -> Table
 >>> job_notes = statement(  # -> Statement
 ...     SELECT(jobs.job_name, notes.note),
 ...     FROM(jobs),
@@ -700,7 +633,7 @@ I mean it". Add one only when the message's "why it matters" doesn't apply to wh
   every Partition of.
 - `returns_all_rows=True` on `statement(...)`: when you know the result fits in your notebook.
 - `adds_up=True` on a sum: when a column the Toolbox takes for one that doesn't add up really
-  does. For a column a Table reference lists in `does_not_add_up=[...]`, fix the list instead.
+  does. For a column its table's file lists in `does_not_add_up=[...]`, fix the list instead.
 - `sorts_everything=True` on `ORDER_BY`: for a result you know is small.
 - `keeps_only_matches=True` on `LEFT_JOIN`: almost never; write `JOIN`.
 
@@ -764,7 +697,7 @@ way: name it, as in `AS(count_rows(), "runs")`.
 
 ### Adding up a column that doesn't add up
 
-`job_runs.avg_retry_secs` is listed in `does_not_add_up=` in its Table reference, so a total
+`job_runs.avg_retry_secs` is listed in `does_not_add_up=` in its table's file, so a total
 of it stops as you build it:
 
 >>> statement(
@@ -870,4 +803,4 @@ Copy the opt-out from the message as it is written.
   and the traps beside their fixes: [repeated rows](examples.html#repeated_rows),
   [a LEFT_JOIN then WHERE](examples.html#left_join_then_where) and
   [jobs that never ran](examples.html#jobs_that_never_ran).
-"""  # noqa: E501 - a file it writes, shown byte for byte as the Project writes it
+"""  # noqa: E501 - what a step prints or writes, shown as it is

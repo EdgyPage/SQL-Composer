@@ -6,7 +6,7 @@ For: Intermediate
 
 Before you change a Building block that several Statements read, see what the change does to
 each of them, and check that they give the numbers you meant. A Building block is a piece of
-your own code that several notebooks reuse, such as a filter or a Derived table; a Statement
+your own code that several tables reuse, such as a filter or a Derived table; a Statement
 is one query, built from the Toolbox's Clause functions. Export the Statements' Lineage, the
 record of which table columns feed each output column, before the change and after it, and
 compare the two Markdown files line by line. Then work the same answer out a second way, in
@@ -14,7 +14,7 @@ pandas, from the rows themselves, and compare the two with plain `assert`s.
 
 ## When you'd use it
 
-- If you are about to change a Building block or a Table reference that other Statements
+- If you are about to change a Building block or a table's file that other Statements
   rely on, follow these steps before and after the change.
 - If you review someone else's change, compare the Lineage before and after it: the lines
   that differ are what the change does, Statement by Statement, whatever the code looked like.
@@ -29,7 +29,7 @@ pandas, from the rows themselves, and compare the two with plain `assert`s.
 
 ### 1. Start from the Intermediate Example project
 
-Goal: a Project to work in, with the Building block and the notebooks that read it. An
+Goal: a Project to work in, with the Building block and the tables that read it. An
 Example project is a Project made for the Example database's tables, filled in, to read.
 
 Work in your own Project, at its top. This page works in a copy of the Intermediate Example
@@ -41,8 +41,8 @@ leave it out.
 >>> from pathlib import Path
 >>> example_project("intermediate")
 
-Done when the folder you work in holds the Project's admin/, references/, building_blocks/
-and tables/. Then step 2.
+Done when the folder you work in holds the Project's admin/, building_blocks/
+and tables/ folders. Then step 2.
 
 ### 2. Import what the steps call
 
@@ -53,11 +53,11 @@ warehouse.py, and the tables of the Database ops, a named group of tables:
 >>> import difflib
 >>> import pandas as pd
 >>> from sqlglot_composer import *
->>> from sqlglot_composer import project
 >>> from warehouse import connect, query, execute
 >>> connect(conn)
->>> from references import ops
->>> job_events, job_owners = ops.job_events, ops.job_owners  # -> Table, Table
+>>> project = Project(".")
+>>> from tables.ops.job_events import job_events
+>>> from tables.ops.job_owners import job_owners
 
 Done when the imports run without an error. Then step 3.
 
@@ -67,23 +67,28 @@ Goal: the Statements the change will reach, built by one call you can make again
 building_blocks/events_per_job.py is a Building block, as [Share Building
 blocks](#share_building_blocks) shows: a Derived table, a Statement named so another can read
 from it, of each job's events, runs and minutes per day. A run's minutes are on the event that
-ends it, finish or fail. Two notebooks read it: mart.job_day_facts saves its numbers, and
-mart.team_days checks a team's day from them.
+ends it, finish or fail. Two tables' files read it: mart_dev.job_day_facts saves its numbers,
+and mart_dev.team_days checks a team's day from them.
 
-`project.load` gives a Table notebook's logic, its functions, as `project.run_tables` reads
-them; a Table notebook is the notebook that creates and writes one Saved table. A function of
-yours builds the two Statements from them, so after you change the Building block, one call
-builds them again; `project.load` reads the files as they are at that moment:
+Each table's file holds its functions. `importlib.reload` reads a file again as it is at that
+moment, so a function of yours reloads the Building block, then the two files that read it, and
+builds the two Statements. After you change the Building block, one call builds them again:
 
+>>> import importlib
+>>> from building_blocks import events_per_job
+>>> from tables.mart_dev import job_day_facts, team_days
 >>> def build_statements(day: str) -> tuple[Statement, Statement]:
-...     facts = project.load("mart.job_day_facts")
-...     team_days = project.load("mart.team_days")
-...     return facts.write(), team_days.team_day_from_job_events(day)
+...     for file in (events_per_job, job_day_facts, team_days):
+...         importlib.reload(file)
+...     return job_day_facts.write(), team_days.team_day_from_job_events(day)
 >>> facts_write, team_day = build_statements("2026-09-18")  # -> Statement, Statement
 >>> run_query(team_day, query)  # -> DataFrame
       team  events  runs  minutes
 0     data       2     1       14
 1  finance       4     2       34
+
+A table's own calls, such as `project.table("mart_dev.job_day_facts").hive()`, read the files
+again each time by themselves.
 
 Done when `run_query(team_day, query)` gives the data and finance rows above. Then step 4.
 
@@ -154,10 +159,10 @@ gets a new name, from the time it ran:
 ...                                           to="before.html")  # -> tuple[Path, Path]
 
 The Markdown file holds, for each Statement, what it reads and writes, its Hive, then every
-calculated column with the table columns it comes from and the conditions that decide which
-rows count, then the copied columns, then the Keys, as [Follow lineage](#follow_lineage) shows. A Key is the columns whose
-values name exactly one row of a table. Open the HTML page in your browser to see the same
-drawn.
+calculated column with the table columns it comes from and the conditions that decide which rows
+count, then the copied columns, then the Keys, as [Follow lineage](#follow_lineage) shows. A Key
+is the columns whose values name exactly one row of a table. Open the HTML page in your browser
+to see the same drawn.
 
 Done when the folder holds before.html and before.md. Then step 7.
 
@@ -167,13 +172,13 @@ Goal: the new meaning, in the one file that holds it. Say only a finished run's 
 now, and a failed run's count none: the minutes line of events_per_job changes, from
 where=ends_a_run, the Alias of a finish or a fail, to
 `where=equals(job_events.event_type, "finish")`, and its docstring and imports with it. An
-Alias is a name you give by hand, in a Table reference, to a column or a condition:
+Alias is a name you give by hand, in a table's file, to a column or a condition:
 
 The file `building_blocks/events_per_job.py`, after you change it:
 
     \"\"\"events_per_job - each job's events, runs and minutes for each dt it reads.
 
-    Why: mart.job_day_facts saves these numbers, and mart.team_days' notebook checks a day from
+    Why: mart_dev.job_day_facts saves these numbers, and mart_dev.team_days' file checks a day from
     them too, and writing them once here means the two always count them the same way.
 
     A run is counted at its start, and at a restart, the event the scheduler sends from 2026-09-26
@@ -188,7 +193,7 @@ The file `building_blocks/events_per_job.py`, after you change it:
         AS, FROM, GROUP_BY, SELECT, WHERE, Table, between, count_rows, derived, equals,
         fill_null, is_in, statement, sum_of,
     )
-    from references.ops__job_events import job_events
+    from tables.ops.job_events import job_events
 
 
     def events_per_job(first_day: str, last_day: str) -> Table:
@@ -384,8 +389,8 @@ False
 
 Build the Statements again after each change, with `build_statements`, then export. A
 function you imported yourself from the Building block also stays as it was until you
-restart the notebook's kernel: `project.load` reads the files again each time, an import of
-your own reads them once.
+restart the notebook's kernel, or reload its file as `build_statements` does: Python reads an
+import once.
 
 ### Comparing two DataFrames with ==
 

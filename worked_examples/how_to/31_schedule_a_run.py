@@ -6,22 +6,22 @@ For: Intermediate
 
 Make a Scheduled run: a notebook in your Project that an outside scheduler, such as papermill or
 your team's, runs top to bottom, writing the tables it needs in order and reading back what you
-asked for. You name the Statements it is for, from your Table notebooks' logic. Its Days cell
-lists its Run days, each a day the run takes as today, and its Loop cell builds and sends the
-Statements once for each, adding the writes of each table they read, all the way up. Each Run
-day is a line of its Run log, `run_log.csv` beside the notebook: ok, or failed and why. Catch it
-up on a wide range of days first, then set it to run daily.
+asked for. You name the Statements it is for. Its Days cell lists its Run days, each a day the
+run takes as today, and its Loop cell builds and sends the Statements once for each, adding the
+write of each Saved table they read, all the way up. Each Run day is a line of its Run log,
+`run_log.csv` beside the notebook: ok, or failed and why. Catch it up on a wide range of days
+first, then set it to run daily.
 
 ## When you'd use it
 
-- If one job of your scheduler should write a few tables and read back one result, not run the
-  whole Project, make a Scheduled run for it, as the steps below do.
+- If a table should be written each day without you, make a Scheduled run for it, as the steps
+  below do.
+- If one job of your scheduler should write a few tables and read back one result, name that
+  result: the run writes every Saved table it reads first.
 - If the run should first catch up on every day a table holds, then run daily, set its Days
-  cell as step 5 does.
+  cell as step 4 does.
 - If a Run day failed, run that day again with the `days = [...]` line the run printed, as
-  step 7 says.
-- If you want the run's lineage, or its Hive in a file to commit, export them by hand, as step
-  9 does: a Scheduled run writes neither when it runs.
+  step 6 says.
 - If your Scheduled run was made before 8.13, with a Build cell and a Run cell, add the loop to
   it by hand, as "A run made before 8.13", after the steps, shows.
 
@@ -29,165 +29,107 @@ up on a wide range of days first, then set it to run daily.
 
 ### 1. Start from the Intermediate Example project
 
-Goal: a Project with Saved tables for a run to write. Work in your own Project, at its top. This
-page works in a copy of the Intermediate Example project, which the download's Example projects
-page shows file by file: `example_project("intermediate")` makes that copy in the folder the
-page runs in. It is a line of this page alone, not a Toolbox name, as `conn` is this page's
-connection: in your own Project leave it out.
+Goal: a Project with Saved tables for a run to write. A Saved table is one your own Statements
+write. Work in your own Project, at its top. This page works in a copy of the Intermediate
+Example project, which the download's Example projects page shows file by file:
+`example_project("intermediate")` makes that copy in the folder the page runs in. It is a line
+of this page alone, not a Toolbox name, as `conn` is this page's connection: in your own Project
+leave it out.
 
 >>> example_project("intermediate")
->>> from sqlglot_composer import project, statement
+>>> from sqlglot_composer import *
 >>> from warehouse import connect, execute, query
 >>> connect(conn)
+>>> project = Project(".")
 
 Done when the folder you work in holds the Project's scheduled_runs/ folder. Then step 2.
 
-### 2. See what a table's logic offers
+### 2. Make the run
 
-Goal: the functions a run can call. A Saved table's Table notebook has a logic cell, the cell
-that starts `# logic`, whose functions each give a Statement. `project.describe_logic` lists
-them, each with what it takes and the first sentence of what it does, and runs nothing:
+Goal: the run's notebook. `project.new_scheduled_run` makes it from the scheduled_run Template
+in admin/templates/, in a folder of its own under scheduled_runs/:
 
->>> print(project.describe_logic("mart.team_days"))
-# mart.team_days: project.load("mart.team_days"), from the # logic cell of tables/mart__team_days/mart__team_days.ipynb
-def create() -> Statement:
-    \"\"\"Step 1: create mart.team_days from its Table reference, if it isn't there yet.\"\"\"
-def rows(first_day: str, last_day: str) -> list[Clause]:
-    \"\"\"The clauses every step below shares: each team's numbers per day of job_day_facts, the table in FROM.\"\"\"
-def preview() -> Statement:
-    \"\"\"Step 2: the rows write() would save, as a SELECT to run and check first.\"\"\"
-def write_days(first_day: str, last_day: str) -> Statement:
-    \"\"\"Every day from first_day to last_day, in one write.\"\"\"
-def write() -> Statement:
-    \"\"\"Step 3, every run, once the two tables it reads have written the same days: the last 3 days, ending on DAY, in one write.\"\"\"
-def week_totals(first_day: str, last_day: str) -> Statement:
-    \"\"\"Each team's events, runs, minutes and cost per week, from the days this table saved.\"\"\"
-def team_day_from_job_events(day: str) -> Statement:
-    \"\"\"Each team's events, runs and minutes for a day, from ops.job_events and ops.job_owners themselves, through the Building blocks mart.job_day_facts saves: so it runs on the Example database.\"\"\"
+>>> project.new_scheduled_run("team_day")
+Made scheduled_runs/team_day/team_day.ipynb.
+Fill in your connection, Statements and Run days.
 
-This run calls two of them: write_days(first_day, last_day), which saves mart.team_days's days
-from first_day to last_day, and team_day_from_job_events(day), a SELECT of each team's numbers
-for the day you give it. Each Run day gives both its own day. write()'s DAY is a day each of
-these Table notebooks' logic cell sets, `DAY = "2026-09-24"`, the Example database's last day.
-At work a run would read back the
-table it just wrote; here the SELECT reads ops tables, since the Example database holds no mart
-table to read. Paste the same list into a Copilot chat, after Copilot file 18, and Copilot
-fills in the run for you. In your Project, the `TABLES = ["mart.team_days"]` cell of
-admin/scheduled_runs.ipynb runs `project.describe_logic` the same way.
+Done when scheduled_runs/team_day/team_day.ipynb is there. Then step 3.
 
-Done when you know the functions the run calls. Then step 3.
-
-### 3. Make the run
-
-Goal: the run's notebook. `project.new_scheduled_run` makes it from the scheduled_run
-Template in admin/templates/, in a folder of its own under scheduled_runs/, and registers it:
-
->>> print(project.new_scheduled_run("team_day"))
-Made scheduled_runs/team_day/: team_day.ipynb, from admin/templates/scheduled_run.py.
-Fill in its <...>: its parameters, its connection and the Statements it runs.
-
-In your Project, the schedule Workflow's notebook, admin/workflows/schedule/schedule.ipynb,
-makes the same call: name the run in its names cell, `NAME = "team_day"`, save the
-notebook, and run its cells down to the one under step 1, which gives that name to
-`project.new_scheduled_run`.
-
-Done when scheduled_runs/team_day/team_day.ipynb is there. Then step 4.
-
-### 4. Fill in its cells
+### 3. Fill in its cells
 
 Goal: a run that builds. Open team_day.ipynb in Jupyter. Its cells run top to bottom:
 
-- `# parameters`, tagged "parameters", papermill's tag: each value the scheduler passes in, a
-  name, its type hint and its default. A scheduler passes text, so each is read by its hint:
-  `datetime.date` from `"2026-09-24"`, `int`, `float`, `bool` from "true" or "false", and
-  `str`, each alone, in `list[...]` (its items split at commas) or with `| None`. Keep
-  `START_FROM` as `""`: a run with no loop names a table in it to start a rerun there, but in
-  the loop each Run day's build would pass over the same steps, so a failed day is run again
-  by `days = [...]` instead (step 7).
-- the setup cell: the Project on Python's path, the Toolbox, and your connection in its
+- `# parameters`: each value the scheduler passes in, a name, its type hint and its default,
+  such as `RUN_DATE: datetime.date | None = None`. A scheduler passes text, and each Run day's
+  build reads it by the hint. Leave the cell as it is if yours passes nothing.
+- `# Setup`: the Project on Python's path, the Toolbox, and your connection in its
   `connect(...)` line.
-- `# scheduled`: `statements()`, which gives the Statements the run is for, each by its name;
-  a SELECT's rows come back by it.
-- the Days cell: `first_day` and `last_day`, and `days = days_between(first_day, last_day)`,
-  each Run day from one to the other, both included.
+- `# scheduled`: `statements()`, which gives the Statements the run is for, each by its name.
+- the Days cell: `days = days_between(first_day, last_day)`, each Run day from one to the other,
+  both included.
 - the Loop cell: `log = run_log()`, this notebook's Run log, then for each day of `days`,
   `with log.day(day):`, which builds the Statements and sends them as of that day, and last
   `log.done()`, which prints the days that failed.
 
-Fill in the connection, the two Statements and the days, by these rules:
-
-- A Run value, `run_value(run_day)`, is worked out each time the Statements are built: inside
-  `log.day(day)`, `today()` gives the Run day, so `run_day()` gives each pass its own day.
-- team_day_from_job_events and write_days take their days as text, `day: str`, and a Run value
-  is written in the Hive as the date it gives, as '2026-09-23'.
-- Each Statement's name is the key of the dict: a SELECT's rows come back by it, and a write's
-  is only a label, since the build heads each write by its table.
-
-Once every `<...>` is gone, you may cut its text cell down to what the run is for, as here:
+This run writes mart_dev.team_days for each Run day, and reads the day's numbers back from the
+source tables. Both come from functions in that table's file, `write_days(first_day, last_day)`
+and `team_day_from_job_events(day)`, so its `# scheduled` cell imports them. Fill in the
+connection and that cell, as here:
 
 The file `scheduled_runs/team_day/team_day.ipynb`, after you fill it in:
 
     # %% [markdown]
-    # # Scheduled run: team_day
+    # # Scheduled run team_day
     #
-    # Each Run day: mart.team_days written for that day, with the tables it reads, then each
+    # Each Run day: mart_dev.team_days written for that day, with the tables it reads, then each
     # team's numbers for that day read back, as results[day]["team_day"].
 
     # %%
     # parameters
-    # The values a scheduler passes in, each a name, its type hint and its default. A scheduler
-    # passes text, which each Run day's build reads by the hint, and refuses a value it can't
-    # read. The hints it reads: datetime.date, int, float, bool, str, each alone, in list[...] or
-    # with | None, such as list[datetime.date] for "2026-11-01,2026-11-08".
-    import datetime  # for a datetime.date hint
-
-    START_FROM: str = ""  # a table or SELECT to start from; "" sends all
+    import datetime
 
     # %%
-    # Setup: the Project on Python's path, the Toolbox and your connection
+    # Setup
     import pathlib
     import sys
-    sys.path.insert(0, str(pathlib.Path.cwd().parents[1]))  # the Project folder: two up from here
 
-    from sqlglot_composer import (Statement, days_between, earliest_partition, project, run_log,
-                                  statement, today_in)
+    root = pathlib.Path.cwd().parents[1]  # two folders up from this notebook
+    sys.path.insert(0, str(root))
+
+    from sqlglot_composer import (
+        Project, Statement, days_between, earliest_partition, run_log, run_value, today,
+        today_in,
+    )
     from warehouse import connect, execute, query
 
     from team_connection import conn  # your team's connection
     connect(conn)
 
+    project = Project(root)
+
     # %%
     # scheduled
-    # The Statements this run sends, each by its name, which the build prints it by.
-    from sqlglot_composer import run_value, today
-    from references.ops__job_events import job_events
-
-
-    def run_day() -> datetime.date:
-        \"\"\"The Run day: inside the loop, today() gives the day it runs as of.\"\"\"
-        return today()
+    from tables.mart_dev.team_days import team_day_from_job_events, write_days
+    from tables.ops.job_events import job_events
 
 
     def statements() -> dict[str, Statement]:
-        \"\"\"What this run sends, by name: the build adds the writes of each table they read.\"\"\"
-        team_days = project.load("mart.team_days")
+        \"\"\"What each Run day sends, by name.\"\"\"
+        day = run_value(today)  # the function today, with no brackets: called for each Run day
         return {
-            "team_days": team_days.write_days(run_value(run_day), run_value(run_day)),
-            "team_day": team_days.team_day_from_job_events(run_value(run_day)),
+            "team_days": write_days(day, day),
+            "team_day": team_day_from_job_events(day),
         }
 
     # %%
-    # Days: where the loop starts and ends
-    # Each Run day from first_day to last_day, both included. Its first run catches up, from
-    # the oldest Partition of ops.job_events; once caught up, write first_day = last_day.
-    last_day = today_in("America/Chicago")  # your zone's today; or a parameter, or a date
-    first_day = earliest_partition(job_events.dt, query)  # daily, once caught up: last_day
+    # Days: every day from the oldest Partition of ops.job_events to today, both included.
+    last_day = today_in("America/Chicago")  # your time zone's today
+    first_day = earliest_partition(job_events.dt, query)  # once caught up: last_day
     days = days_between(first_day, last_day)
+    print(days)
 
     # %%
-    # Loop: each Run day built and sent
-    # Each Run day runs as of that day. A day that fails prints its error, is written in
-    # run_log.csv beside this notebook, and the next day runs.
+    # Loop: results[day]["team_day"] holds that day's rows.
     results = {}
     log = run_log()
     for day in days:
@@ -196,24 +138,27 @@ The file `scheduled_runs/team_day/team_day.ipynb`, after you fill it in:
             results[day] = built.run(query, execute)
     log.done()  # the failed days, as days = [...], to paste into the Days cell
 
-The setup cell's last two lines give your team's connection, `conn`, here from a file
-team_connection.py on Python's path, as [Start a Project](#start_a_project) shows; on the rest
-of this page `conn` is the Example database's. Done when no code cell holds a `<...>`. Then
-step 5.
+`run_value(today)` is a Run value: `today` is called each time the Statements are built, and
+inside `log.day(day)` it gives the Run day, so each pass of the loop writes its own day.
 
-### 5. Set the days
+To write a table by its own file's write(), with no function of its own to call, name a SELECT
+that reads it, or give {"team_days": team_days.logic.write()}, team_days imported from its file.
+
+Done when the `connect(...)` line holds your connection, and the `# scheduled` cell your
+Statements. Then step 4.
+
+### 4. Set the days
 
 Goal: the Run days the loop runs. Jupyter runs a notebook in its own folder, so the lines below
-move there first, as opening the notebook would, then run its cells, the setup cell's
-connection already made above. `earliest_partition` gives the oldest Partition of a table, as
-latest_partition gives its newest, and `today_in` gives today on a named zone's clock:
+move there first, as opening the notebook would, then run its cells. `earliest_partition` gives
+the oldest Partition of a table, and `today_in` today on a named zone's clock:
 
 >>> import datetime
 >>> import os
 >>> os.chdir("scheduled_runs/team_day")
->>> from sqlglot_composer import (Statement, days_between, earliest_partition, run_log,
-...                               run_value, today, today_in)
->>> from references.ops__job_events import job_events
+>>> project = Project("../..")
+>>> from tables.mart_dev.team_days import team_day_from_job_events, write_days
+>>> from tables.ops.job_events import job_events
 >>> last_day = today_in("America/Chicago")
 >>> first_day = earliest_partition(job_events.dt, query)
 >>> first_day, last_day
@@ -221,34 +166,30 @@ latest_partition gives its newest, and `today_in` gives today on a named zone's 
 >>> len(days_between(first_day, last_day))
 15
 
-The first run catches up on a wide range, every day ops.job_events holds up to today, so the run
-catches up on each of them. Once it has, change the Days cell's `first_day` line to
-`first_day = last_day`, and each run after runs today alone, daily. A day may be a date,
-digits such as 20260923, or text such as "2026-09-23", as as_day reads them. So the printout
-below stays short, this page runs two of those days alone, the 23rd and 24th, as a `days = [...]` line pasted
-into the Days cell would:
+The first run catches up: it runs every day ops.job_events holds, up to today. This is how a new
+table gets its past days too. Once it has, change the Days cell's `first_day` line to
+`first_day = last_day`, and each run after runs today alone.
+
+So the printout below stays short, this page runs two of those days alone, as a `days = [...]`
+line pasted into the Days cell would:
 
 >>> days = days_between("2026-09-23", "2026-09-24")
 
-Done when `days` lists the days to run. Then step 6.
+Done when `days` lists the days to run. Then step 5.
 
-### 6. Run the loop
+### 5. Run the loop
 
-Goal: each Run day built and sent, and its rows back. Run the `# scheduled` cell and the Loop
-cell. For each Run day, the build prints the day, each parameter as used, then each Statement
-under a heading, in the order the run sends them, and its Hive; then each is sent, each write
+Goal: each Run day built and sent, and its rows back. For each Run day, the build prints each
+Statement's Hive under a heading, in the order the run sends them; then each is sent, each write
 through your `execute` and each SELECT through your `query`, with a line as each works. The
 Example database prints the first line of each change it is given, `execute: ...`, and writes
 nothing:
 
->>> START_FROM: str = ""
->>> def run_day() -> datetime.date:
-...     return today()
 >>> def statements() -> dict[str, Statement]:
-...     team_days = project.load("mart.team_days")
+...     day = run_value(today)
 ...     return {
-...         "team_days": team_days.write_days(run_value(run_day), run_value(run_day)),
-...         "team_day": team_days.team_day_from_job_events(run_value(run_day)),
+...         "team_days": write_days(day, day),
+...         "team_day": team_day_from_job_events(day),
 ...     }
 >>> results = {}
 >>> log = run_log()
@@ -257,270 +198,22 @@ nothing:
 ...         built = project.build_run(statements, run_values={}, leave_out=[])
 ...         results[day] = built.run(query, execute)
 Run day 2026-09-23:
-Parameters, as this run uses them:
-  START_FROM = ""
+Parameters: none, as the parameters cell names none.
 -- 1 of 4: team_day
-WITH events_per_job AS (
-  SELECT
-    job_events.job_id,
-    job_events.dt,
-    COUNT(*) AS events,
-    COUNT(CASE WHEN job_events.event_type IN ('start', 'restart') THEN 1 END) AS runs,
-    COALESCE(
-      SUM(
-        CASE WHEN job_events.event_type IN ('finish', 'fail') THEN job_events.minutes END
-      ),
-      0
-    ) AS minutes
-  FROM ops.job_events AS job_events
-  WHERE
-    job_events.dt BETWEEN '2026-09-23' AND '2026-09-23'
-  GROUP BY
-    job_events.job_id,
-    job_events.dt
-)
-SELECT
-  job_owners.team,
-  SUM(events_per_job.events) AS events,
-  SUM(events_per_job.runs) AS runs,
-  SUM(events_per_job.minutes) AS minutes
-FROM events_per_job
-LEFT JOIN ops.job_owners AS job_owners
-  ON job_owners.job_id = events_per_job.job_id
-  AND job_owners.dt = events_per_job.dt
-  AND job_owners.dt BETWEEN '2026-09-23' AND '2026-09-23'
-GROUP BY
-  job_owners.team;
--- 2 of 4: mart.job_day_costs (read by mart.team_days)
--- Session settings: dynamic_partitions, sent one line at a time
-SET hive.exec.dynamic.partition=true;
-SET hive.exec.dynamic.partition.mode=nonstrict;
-WITH costs_per_job AS (
-  SELECT
-    region_costs.job_id,
-    SUM(region_costs.cost_cents) AS cost_cents,
-    CONCAT(
-      SUBSTRING(region_costs.dt, 1, 4),
-      '-',
-      SUBSTRING(region_costs.dt, 5, 2),
-      '-',
-      SUBSTRING(region_costs.dt, 7, 2)
-    ) AS dt
-  FROM ops.region_costs AS region_costs
-  WHERE
-    region_costs.dt BETWEEN '20260922' AND '20260924'
-  GROUP BY
-    region_costs.job_id,
-    CONCAT(
-      SUBSTRING(region_costs.dt, 1, 4),
-      '-',
-      SUBSTRING(region_costs.dt, 5, 2),
-      '-',
-      SUBSTRING(region_costs.dt, 7, 2)
-    )
-)
-INSERT OVERWRITE TABLE mart.job_day_costs PARTITION(dt)
-SELECT
-  costs_per_job.job_id,
-  costs_per_job.cost_cents,
-  costs_per_job.dt
-FROM costs_per_job;
--- 3 of 4: mart.job_day_facts (read by mart.team_days)
-WITH events_per_job AS (
-  SELECT
-    job_events.job_id,
-    job_events.dt,
-    COUNT(*) AS events,
-    COUNT(CASE WHEN job_events.event_type IN ('start', 'restart') THEN 1 END) AS runs,
-    COALESCE(
-      SUM(
-        CASE WHEN job_events.event_type IN ('finish', 'fail') THEN job_events.minutes END
-      ),
-      0
-    ) AS minutes
-  FROM ops.job_events AS job_events
-  WHERE
-    job_events.dt BETWEEN '2026-09-22' AND '2026-09-24'
-  GROUP BY
-    job_events.job_id,
-    job_events.dt
-)
-INSERT OVERWRITE TABLE mart.job_day_facts PARTITION(dt)
-SELECT
-  events_per_job.job_id,
-  job_owners.team,
-  events_per_job.events,
-  events_per_job.runs,
-  events_per_job.minutes,
-  events_per_job.dt
-FROM events_per_job
-LEFT JOIN ops.job_owners AS job_owners
-  ON job_owners.job_id = events_per_job.job_id
-  AND job_owners.dt = events_per_job.dt
-  AND job_owners.dt BETWEEN '2026-09-22' AND '2026-09-24';
--- 4 of 4: mart.team_days
-INSERT OVERWRITE TABLE mart.team_days PARTITION(dt)
-SELECT
-  job_day_facts.team,
-  SUM(job_day_facts.events) AS events,
-  SUM(job_day_facts.runs) AS runs,
-  SUM(job_day_facts.minutes) AS minutes,
-  SUM(job_day_costs.cost_cents) AS cost_cents,
-  job_day_facts.dt
-FROM mart.job_day_facts AS job_day_facts
-LEFT JOIN mart.job_day_costs AS job_day_costs
-  ON job_day_costs.job_id = job_day_facts.job_id
-  AND job_day_costs.dt = job_day_facts.dt
-  AND job_day_costs.dt BETWEEN '2026-09-23' AND '2026-09-23'
-WHERE
-  job_day_facts.dt BETWEEN '2026-09-23' AND '2026-09-23'
-GROUP BY
-  job_day_facts.dt,
-  job_day_facts.team;
+...
+-- 2 of 4: mart_dev.job_day_costs (read by mart_dev.team_days)
+...
+-- 3 of 4: mart_dev.job_day_facts (read by mart_dev.team_days)
+...
+-- 4 of 4: mart_dev.team_days
+...
 Built 4 Statements in order, and sent nothing: results[day] = built.run(query, execute) sends them.
-1 of 4: team_day            worked: 2 rows, in results[day]["team_day"]
-execute: SET hive.exec.dynamic.partition=true
-execute: SET hive.exec.dynamic.partition.mode=nonstrict
-execute: WITH costs_per_job AS (
-2 of 4: mart.job_day_costs  worked
-execute: WITH events_per_job AS (
-3 of 4: mart.job_day_facts  worked
-execute: INSERT OVERWRITE TABLE mart.team_days PARTITION(dt)
-4 of 4: mart.team_days      worked
-Sent 4 Statements in order. results[day] holds the rows of team_day, by name, as results[day]["team_day"].
+1 of 4: team_day                worked: 2 rows, in results[day]["team_day"]
+...
+4 of 4: mart_dev.team_days      worked
+...
 Run day 2026-09-23 ran.
-Run day 2026-09-24:
-Parameters, as this run uses them:
-  START_FROM = ""
--- 1 of 4: team_day
-WITH events_per_job AS (
-  SELECT
-    job_events.job_id,
-    job_events.dt,
-    COUNT(*) AS events,
-    COUNT(CASE WHEN job_events.event_type IN ('start', 'restart') THEN 1 END) AS runs,
-    COALESCE(
-      SUM(
-        CASE WHEN job_events.event_type IN ('finish', 'fail') THEN job_events.minutes END
-      ),
-      0
-    ) AS minutes
-  FROM ops.job_events AS job_events
-  WHERE
-    job_events.dt BETWEEN '2026-09-24' AND '2026-09-24'
-  GROUP BY
-    job_events.job_id,
-    job_events.dt
-)
-SELECT
-  job_owners.team,
-  SUM(events_per_job.events) AS events,
-  SUM(events_per_job.runs) AS runs,
-  SUM(events_per_job.minutes) AS minutes
-FROM events_per_job
-LEFT JOIN ops.job_owners AS job_owners
-  ON job_owners.job_id = events_per_job.job_id
-  AND job_owners.dt = events_per_job.dt
-  AND job_owners.dt BETWEEN '2026-09-24' AND '2026-09-24'
-GROUP BY
-  job_owners.team;
--- 2 of 4: mart.job_day_costs (read by mart.team_days)
--- Session settings: dynamic_partitions, sent one line at a time
-SET hive.exec.dynamic.partition=true;
-SET hive.exec.dynamic.partition.mode=nonstrict;
-WITH costs_per_job AS (
-  SELECT
-    region_costs.job_id,
-    SUM(region_costs.cost_cents) AS cost_cents,
-    CONCAT(
-      SUBSTRING(region_costs.dt, 1, 4),
-      '-',
-      SUBSTRING(region_costs.dt, 5, 2),
-      '-',
-      SUBSTRING(region_costs.dt, 7, 2)
-    ) AS dt
-  FROM ops.region_costs AS region_costs
-  WHERE
-    region_costs.dt BETWEEN '20260922' AND '20260924'
-  GROUP BY
-    region_costs.job_id,
-    CONCAT(
-      SUBSTRING(region_costs.dt, 1, 4),
-      '-',
-      SUBSTRING(region_costs.dt, 5, 2),
-      '-',
-      SUBSTRING(region_costs.dt, 7, 2)
-    )
-)
-INSERT OVERWRITE TABLE mart.job_day_costs PARTITION(dt)
-SELECT
-  costs_per_job.job_id,
-  costs_per_job.cost_cents,
-  costs_per_job.dt
-FROM costs_per_job;
--- 3 of 4: mart.job_day_facts (read by mart.team_days)
-WITH events_per_job AS (
-  SELECT
-    job_events.job_id,
-    job_events.dt,
-    COUNT(*) AS events,
-    COUNT(CASE WHEN job_events.event_type IN ('start', 'restart') THEN 1 END) AS runs,
-    COALESCE(
-      SUM(
-        CASE WHEN job_events.event_type IN ('finish', 'fail') THEN job_events.minutes END
-      ),
-      0
-    ) AS minutes
-  FROM ops.job_events AS job_events
-  WHERE
-    job_events.dt BETWEEN '2026-09-22' AND '2026-09-24'
-  GROUP BY
-    job_events.job_id,
-    job_events.dt
-)
-INSERT OVERWRITE TABLE mart.job_day_facts PARTITION(dt)
-SELECT
-  events_per_job.job_id,
-  job_owners.team,
-  events_per_job.events,
-  events_per_job.runs,
-  events_per_job.minutes,
-  events_per_job.dt
-FROM events_per_job
-LEFT JOIN ops.job_owners AS job_owners
-  ON job_owners.job_id = events_per_job.job_id
-  AND job_owners.dt = events_per_job.dt
-  AND job_owners.dt BETWEEN '2026-09-22' AND '2026-09-24';
--- 4 of 4: mart.team_days
-INSERT OVERWRITE TABLE mart.team_days PARTITION(dt)
-SELECT
-  job_day_facts.team,
-  SUM(job_day_facts.events) AS events,
-  SUM(job_day_facts.runs) AS runs,
-  SUM(job_day_facts.minutes) AS minutes,
-  SUM(job_day_costs.cost_cents) AS cost_cents,
-  job_day_facts.dt
-FROM mart.job_day_facts AS job_day_facts
-LEFT JOIN mart.job_day_costs AS job_day_costs
-  ON job_day_costs.job_id = job_day_facts.job_id
-  AND job_day_costs.dt = job_day_facts.dt
-  AND job_day_costs.dt BETWEEN '2026-09-24' AND '2026-09-24'
-WHERE
-  job_day_facts.dt BETWEEN '2026-09-24' AND '2026-09-24'
-GROUP BY
-  job_day_facts.dt,
-  job_day_facts.team;
-Built 4 Statements in order, and sent nothing: results[day] = built.run(query, execute) sends them.
-1 of 4: team_day            worked: 2 rows, in results[day]["team_day"]
-execute: SET hive.exec.dynamic.partition=true
-execute: SET hive.exec.dynamic.partition.mode=nonstrict
-execute: WITH costs_per_job AS (
-2 of 4: mart.job_day_costs  worked
-execute: WITH events_per_job AS (
-3 of 4: mart.job_day_facts  worked
-execute: INSERT OVERWRITE TABLE mart.team_days PARTITION(dt)
-4 of 4: mart.team_days      worked
-Sent 4 Statements in order. results[day] holds the rows of team_day, by name, as results[day]["team_day"].
+...
 Run day 2026-09-24 ran.
 >>> log.done()
 No Run day failed: 2 Run days ran.
@@ -529,92 +222,64 @@ No Run day failed: 2 Run days ran.
 0     data       2     1       10
 1  finance       1     1        0
 
-You named two Statements; the build added the writes of mart.job_day_costs and
-mart.job_day_facts, the two Saved tables mart.team_days's write reads, before it, each as its
-own Table notebook's write() writes it, on its own days: the Run day reaches only the
-Statements you built on it. Each table is written after the tables it reads. The Session
-setting "dynamic_partitions" goes once, before the first write that fills its Partitions from
-its rows. Here mart.job_day_facts and mart.job_day_costs write the same 3 days on both Run days,
-as the Common mistake below says. Each SELECT's rows are kept by day and name, as
-`results[day]["team_day"]`, its day as `days` lists it: a date from days_between, or the text
-you pasted, such as `"2026-09-24"`, as the build's own lines name them: after a pasted line,
-look a day up as `results["2026-09-24"]`.
+You named two Statements; the build added the writes of mart_dev.job_day_costs and
+mart_dev.job_day_facts, the two Saved tables team_days's write reads, each before the write that
+reads it. Each table's file is read again for each Run day, so a `today()` or a Run value in it
+gives the Run day too, and each writes the days its own file says. Each SELECT's rows are kept
+by day and name, as `results[day]["team_day"]`.
 
-Done when `log.done()` prints that no Run day failed. Then step 7.
+If another run writes one of those tables, leave it out here,
+`leave_out=["mart_dev.job_day_facts"]`: the build reads the rows already there, and adds none of
+what only that table needs.
 
-### 7. Read the Run log
+Done when `log.done()` prints that no Run day failed. Then step 6.
+
+### 6. Read the Run log
 
 Goal: what each Run day did. Each `with log.day(day):` adds a line to run_log.csv beside the
-notebook, after the lines of the runs before: when the run started, the Run day, ok or failed,
-and a failed day's error, its type and its first line. Read it with pandas, here without the
-time the run started, which differs each run, and with `keep_default_na=False`, so an ok day's
-empty error reads as "" rather than NaN:
+notebook: when the run started, the Run day, ok or failed, and a failed day's error. Here it is
+without the time the run started, which differs each run:
 
 >>> import pandas as pd
 >>> pd.read_csv("run_log.csv", keep_default_na=False).drop(columns="run_started")
       run_day result error_type error
-0  2026-09-23     ok
-1  2026-09-24     ok
+0  2026-09-23     ok                 
+1  2026-09-24     ok                 
 
-A failed day doesn't fail the notebook: your scheduler sees the run end as a success, so the
-Run log, or what `log.done()` printed, is where you find the days that failed.
+A failed day doesn't fail the notebook: the next day runs, and your scheduler sees the run end
+as a success. So the Run log, or what `log.done()` printed, is where you find the days that
+failed. To run them again:
 
-- If a day fails, it prints a line such as `Scheduled run team_day, Run day 2026-09-24,
-  failed: RuntimeError: The warehouse lost a node.` and adds it to the Run log. The rest of
-  that day is skipped, and the next day runs.
-- If any day failed, `log.done()` prints them as a line to paste, such as
-  `days = ["2026-09-24"]`. Paste it into the Days cell in place of its `days = ` line, and run
-  the Loop cell again.
-- Once those days have run, put back `days = days_between(first_day, last_day)`, so the next
-  run runs its own days.
+- first check what the failed day had written: a table whose WRITE is `"append"` adds the same
+  rows again on a second run;
+- then paste the `days = [...]` line `log.done()` prints over the `days =` line of the Days
+  cell, and run the Days and Loop cells.
 
-`project.collate_run_logs()` reads every Scheduled run's Run log and writes them into one,
-admin/run_log.csv, each line naming its Scheduled run, sorted by Run day, and prints the days
-that failed. In your Project, admin/run_logs.ipynb runs it, from the Project's top. Here only
-team_day has run, so its Run log is the only one:
+To see every run's days in one file, open admin/run_logs.ipynb, which makes this call: it writes
+admin/run_log.csv, sorted by day, and prints each failure.
 
 >>> os.chdir("../..")
+>>> project = Project(".")
 >>> project.collate_run_logs()
 Wrote admin/run_log.csv: 2 lines, from 1 Scheduled run; 0 failed.
 
-Done when admin/run_log.csv holds a line for each Run day. Then step 8.
+Done when run_log.csv holds a line for each Run day. Then step 7.
 
-### 8. Schedule it
+### 7. Schedule it
 
-Goal: the scheduler runs the notebook. Have your scheduler run team_day.ipynb top to bottom,
-from its own folder, passing each parameter as text. With papermill, which runs a notebook and
-saves a copy of it with each cell's output, that is a command such as
-"papermill team_day.ipynb runs/team_day_2026-09-25.ipynb", typed in a terminal opened in
-scheduled_runs/team_day/; "-p NAME value" passes a parameter as text. papermill finds the
-parameters cell by its tag: in JupyterLab, the cell's tags are in the right sidebar's Property
-Inspector; the Template's cell has it already. The saved copy is the run's record: what each
-Run day's build printed and each line the run printed, beside the Run log.
+Goal: the run on your scheduler. Set the Days cell to run daily, `first_day = last_day`, save
+the notebook, and commit the Project. Give your scheduler the notebook's path,
+scheduled_runs/team_day/team_day.ipynb, to run from its own folder, top to bottom. With
+papermill, from that folder: `papermill team_day.ipynb out.ipynb`.
 
-Its first run catches up, from the oldest Partition. Then change the Days cell to `first_day =
-last_day`, commit the notebook, and schedule it daily. Running a day again is safe here: each
-write is an INSERT_OVERWRITE, as each `INSERT OVERWRITE TABLE` line the build printed in step 6
-shows, which replaces the Partitions it fills. A write made with INSERT_INTO, printed as
-`INSERT INTO TABLE`, adds its rows each time it is sent, so a day holding one runs again only
-once its rows are taken out.
+Its account needs to write in that folder, for the Run log, and in `admin/`, for the Project's
+log. The path never changes: no Upgrade moves a Scheduled run.
 
-Done when your scheduler runs it daily with the parameters it needs. Then step 9.
+Keep the days in step with the day your scheduler's data arrives: a run at 01:00 that needs
+yesterday's rows sets `last_day` to yesterday,
+`today_in("America/Chicago") - datetime.timedelta(days=1)`.
 
-### 9. Export its Hive and lineage by hand
-
-Goal: the run's Hive in a file to read and commit, and its lineage. Neither is written as the
-run runs, since that would be work for nothing each time: admin/scheduled_runs.ipynb holds
-the cells that write them, by hand, from the Project's top. `project.export_run_hive` builds
-the run once, as of today, with its parameters' defaults, and writes its Hive into
-team_day.hql beside its notebook, to read, never to edit or to send:
-
->>> print(project.export_run_hive("team_day"))
-Wrote scheduled_runs/team_day/team_day.hql: the Hive of 4 Statements, in the order the run sends them, built as its project.build_run(...) call builds them, as of today, with the defaults of its # parameters cell, sending nothing. It is to read, never to edit: the notebook builds its Hive again each time it runs.
-
-`project.export_run_lineage("team_day")` writes its lineage into the run's lineage/ folder the same
-way, and `project.export_project_lineage()` draws every Saved table of the Project, with the
-Scheduled runs that write each.
-
-Done when scheduled_runs/team_day/ holds team_day.hql. Then check it worked, below.
+Done when your scheduler has run it once. Then check it worked, below.
 
 ### A run made before 8.13
 
@@ -626,8 +291,8 @@ notebook in Jupyter, then:
 
 1. In its setup cell, import `days_between`, `earliest_partition`, `run_log` and `today_in`
    from sqlglot_composer, beside what it imports. To catch up, import in its `# scheduled`
-   cell the Table reference of the table the days start from, such as
-   `from references.ops__job_events import job_events`. Then 2.
+   cell the table the days start from, such as
+   `from tables.ops.job_events import job_events`. Then 2.
 2. In place of its Build cell, write a Days cell. Then 3.
 
        # Days: where the loop starts and ends
@@ -655,44 +320,36 @@ What changes with the loop:
 - One that reads a table, such as the latest Partition of ops.job_events, gives the same on
   every Run day.
 - A failed day no longer stops the notebook, so the scheduler no longer sees it fail: read its
-  Run log, as step 7 shows.
+  Run log, as step 6 shows.
 
 Done when the notebook runs top to bottom, `log.done()` prints that no Run day failed, and
 run_log.csv beside it holds a line for each Run day.
 
 ## Check it worked
 
+The Project knows the run, and finds nothing to do in it:
+
+>>> project.check()
+Nothing to do: 16 tables checked.
+
 Before you go on, check that:
 
-- scheduled_runs/team_day/ holds team_day.ipynb, and no code cell holds a `<...>`;
-- its Days cell lists the Run days to run, and its Loop cell prints each one's Statements,
-  each sent, then that no Run day failed;
-- run_log.csv beside it holds a line for each Run day, and admin/run_log.csv collates them;
-- `project.check()` says every Scheduled run is registered.
+- the notebook's Days cell lists the Run days to run, and its Loop cell prints that no Run day
+  failed;
+- run_log.csv beside it holds a line for each Run day, and admin/run_log.csv collates them.
 
 ## Common mistakes
 
 ### A parameter with no type hint
 
-Each Run day's build reads each parameter by its hint, so one written
-`RUN_DATE = "2026-09-24"`, with no hint, is refused before anything is built, naming it. Give
-it a hint, `RUN_DATE: datetime.date = ...`.
+Each Run day's build reads each parameter by its hint, so one written `RUN_DATE = "2026-09-24"`,
+with no hint, is refused before anything is built, naming it. Give it a hint,
+`RUN_DATE: datetime.date = ...`.
 
-### A value that can't be read
+### Calling the function in run_value
 
-A scheduler that passes RUN_DATE as `"23/09/2026"` is refused, naming RUN_DATE, its hint
-and the value: a `datetime.date` is read from a day written as 2026-09-23 alone, year, month
-and day. Nothing is built or sent.
-
-### Expecting the Run day to move the tables the build adds
-
-The Run day reaches only what is built on `today()`, `today_in()` or a Run value that reads
-them. Each write the build adds is its Table notebook's write(), on the days its logic gives
-it, so here mart.job_day_facts writes its own last 3 days on every Run day. To move a write's
-days with the run, write it yourself in `statements()`, as `team_days.write_days(...)` is here;
-or, where its days are a Run value, give that Run value a value by its function's name, such
-as `run_values={"period_end": datetime.date(2026, 9, 24)}`, which reaches the write the build
-adds too.
+`run_value(today)` takes the function itself. `run_value(today())` gives it one day, worked out
+once.
 
 ### A Run value that reads a table
 
@@ -700,31 +357,21 @@ A Run value whose function reads the warehouse, such as the latest Partition of 
 the same day on every Run day, so a loop over many days builds the same Hive each time. Build
 on `today()` for what should move with the Run day.
 
-### A table another run writes
+### A table two runs write
 
-The build adds each table the Statements read, so two runs may write the same table. It is
-shown, never refused: `project.export_project_lineage()` marks a table more than one run
-writes. If another run writes it, leave it out here, `leave_out=["mart.job_day_facts"]`, and
-the build adds none of what only it reads.
+Two runs may write the same table, and nothing stops them: keeping them apart is yours to do.
+[Follow lineage](#follow_lineage) draws the Project, each table with the runs that write it.
 
-### Composing a quick Statement
+### Expecting the dev run to write prod
 
-A Statement composed in the run's own `# scheduled` cell, with `statement(...)`, is built even
-where a Guard would refuse it elsewhere, when Hive runs it as written, such as a WHERE on a
-LEFT_JOIN's table: it only warns, and the build lists each one it let through, with its line.
-Why: a run's own cell is for quick Statements you mean as written, and a Table notebook's
-logic is where a Statement others build on is checked in full. So a Statement from a Table
-notebook's logic, through `project.load`, keeps every Guard, and a Load limit, which stops a
-read of too much, still refuses anywhere.
-
-### Editing the .hql file
-
-team_day.hql is what the run built when you exported it: the run builds its Hive again each
-time it runs, and never reads the file. Edit the notebook, save it, and export again.
+A run writes the table it imports. Once you promote a table, change the run's import from
+tables.mart_dev to tables.mart_prod: promote() names the line in each run that needs it, and
+changes none.
 
 ## Next
 
-- [Declare a change made in Python](#declare_a_change_made_in_python): a Python step's table,
-  which a Scheduled run writes too, given `rows=`.
-- [Follow lineage](#follow_lineage): a Statement's Lineage, column by column.
-"""  # noqa: E501 - the lines describe_logic and export_run_hive print, shown whole
+- [Load a table's past days](#load_a_history_tables_past_days): more on the first, wide run.
+- [Declare a change made in Python](#declare_a_change_made_in_python): a table whose rows pandas
+  works out.
+- [Follow lineage](#follow_lineage): where each column comes from.
+"""  # noqa: E501 - what a step prints or writes, shown as it is

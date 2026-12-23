@@ -4,7 +4,8 @@ Convertible Hive (Toolbox 8.12, ticket 06).
 Since 8.12, convert run again stops before it writes over any file, lists every one at once,
 and ends with an `OVERWRITE = {...}` to paste: each file `"overwrite"`, the old one moved to
 admin/removed/, or `"keep"`. It writes no fresh copy, and `overwrite=True` only warns. A
-column Hive gives no name, `_c0`, is a `"columns"` Decision. These tests read the docs a user
+column Hive gives no name, `_c0`, is a Decision, since 9 the line `COLUMN_1_NAME` in the
+table's file. These tests read the docs a user
 reads for each: the convert how-to, the Workflows overview, the README, `CONTEXT.md` and
 `CHANGES.md`.
 """
@@ -49,7 +50,7 @@ def test_the_convert_how_to_says_how_a_run_again_stops_and_how_to_answer_it() ->
 
 
 def test_the_convert_how_to_shows_a_column_with_no_name_answered() -> None:
-    assert re.search(r'"columns":\s*\{\s*"[\w.]*_c\d+":\s*"\w+"', convert_how_to())
+    assert re.search(r'\bCOLUMN_\d+_NAME = "\w+"', convert_how_to())
 
 
 def test_the_workflows_overview_says_how_convert_run_again_stops() -> None:
@@ -71,13 +72,8 @@ def test_the_overview_names_no_fresh_copy_or_overwrite_true() -> None:
     assert not found, f"the convert part still names {found}"
 
 
-def test_the_readme_s_answer_each_decision_step_has_a_columns_bullet() -> None:
-    text = README.read_text(encoding="utf-8")
-    step = re.search(r"^4\. \*\*Answer each Decision\.\*\*(.*?)^5\. ", text,
-                     re.DOTALL | re.MULTILINE)
-    assert step, "the README has no step 4, Answer each Decision"
-    bullets = re.findall(r"^   - (.*?)(?=^   - |\Z)", step.group(1), re.DOTALL | re.MULTILINE)
-    assert any('"columns"' in bullet for bullet in bullets)
+def test_the_readme_names_the_decision_line_of_a_column_with_no_name() -> None:
+    assert re.search(r"\bCOLUMN_\d+_NAME\b", README.read_text(encoding="utf-8"))
 
 
 def test_the_readme_says_how_convert_run_again_stops() -> None:

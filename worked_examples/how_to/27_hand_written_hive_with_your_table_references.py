@@ -1,15 +1,15 @@
-"""Hand-written Hive with your Table references
+"""Hand-written Hive with your tables' columns
 
 For: Intermediate
 
 ## Goal
 
-Send Hive you write by hand, for what no Clause function writes, with your Table references'
-names dropped into it by an f-string: `unchecked_hive(f"SELECT {ops.jobs.job_id} FROM
-{ops.jobs}")`. A Table reference is the file that describes one table, its columns, its
+Send Hive you write by hand, for what no Clause function writes, with your tables' and
+columns' names dropped into it by an f-string: `unchecked_hive(f"SELECT {jobs.job_id} FROM
+{jobs}")`. `jobs` comes from the table's file, which describes its columns, its
 Partitions and its Key; a Clause function, such as `SELECT` or `WHERE`, writes one part of a
 Statement, a query the Toolbox checks. Hive written by hand is an Unchecked statement: each name
-in it is spelt as its Table reference spells it, `run_query` sends the text as you wrote it,
+in it is spelt as the table's file spells it, `run_query` sends the text as you wrote it,
 and Lineage, the record of which columns feed each result, shows it as one step over the tables
 it reads.
 
@@ -22,8 +22,8 @@ it reads.
   write it by hand.
 - If the Clause functions write what you need, use them: no Guard, Warning or Load limit looks
   inside hand-written Hive.
-- If you have no Project or Table references yet, do [Start a Project](#start_a_project),
-  [Add your tables' references](#add_your_tables_references) and
+- If you have no Project or tables yet, do [Start a Project](#start_a_project),
+  [Add your source tables](#add_your_tables_references) and
   [Build and run a first statement](#build_and_run_a_first_statement) first;
   [Follow lineage](#follow_lineage) shows the Lineage it is drawn in.
 
@@ -31,7 +31,7 @@ it reads.
 
 ### 1. Start from the Intermediate Example project
 
-Goal: a Project, your folder of scripts at work, to write the Hive in. Work in your own Project,
+Goal: a Project, your folder at work, to write the Hive in. Work in your own Project,
 at its top. This page works in a copy of the Intermediate Example project, which the download's
 Example projects page shows file by file: `example_project("intermediate")` makes that copy in
 the folder the page runs in. It is a line of this page alone, not a Toolbox name, as `conn` is
@@ -39,58 +39,57 @@ this page's connection: in your own Project leave it out.
 
 >>> example_project("intermediate")
 
-Done when the folder you work in holds the Project's admin/, references/ and tables/ folders.
+Done when the folder you work in holds the Project's admin/ and tables/ folders.
 Then step 2.
 
-### 2. Add the Table reference of ops.jobs
+### 2. Add ops.jobs
 
-Goal: both tables the Hive reads, readable from Python. The Project has the Table reference of
-ops.job_events already. Add the one of ops.jobs, as
-[Add your tables' references](#add_your_tables_references) shows. Its TODO lines can wait: no
+Goal: both tables the Hive reads, readable from Python. The Project has ops.job_events
+already. Add ops.jobs, as
+[Add your source tables](#add_your_tables_references) shows. Its Key can wait: no
 Key is read in Hive you write by hand.
 
 >>> from sqlglot_composer import *
->>> from sqlglot_composer import project
+>>> from sqlglot_composer import onboarding
 >>> from warehouse import connect, query, execute
 >>> connect(conn)
->>> project.add_references(["ops.jobs"], query=query)
-Wrote references/ops__jobs.py: fill in its TODO lines.
-...
-Wrote references/ops.py: from references import ops gives ops.job_events, ops.job_owners,
-    ops.jobs, ops.region_budgets, ops.region_costs and ops.team_notes.
-Restart the kernel of a notebook that imported references, to see a table added since.
->>> from references import ops
+>>> onboarding.add_table("ops.jobs", query)
+Wrote tables/ops/jobs.py.
+ops.jobs: job_id looks like its Key, by its name. If each row has its own job_id, add
+    key=["job_id"] in tables/ops/jobs.py.
+Lineage state: 4 columns changed (4 added): project.export_lineage_difference() shows them.
+>>> from tables.ops.job_events import job_events
+>>> from tables.ops.jobs import jobs
 
 `query` and `execute` come from the Project's warehouse.py, which in the Example project
 calls the Example database; yours calls your warehouse.
 
-Done when `from references import ops` runs without an error. Then step 3.
+Done when the two table imports run without an error. Then step 3.
 
 ### 3. Read a table's text and a column's text
 
-Goal: know what an f-string drops in. A Table reference turned into text, as an f-string turns
+Goal: know what an f-string drops in. A table turned into text, as an f-string turns
 it, is its name as FROM writes it, with the name Hive calls it by after AS. A column's is that
 name, a dot, and the column:
 
->>> str(ops.jobs)  # -> str
+>>> str(jobs)  # -> str
 'ops.jobs AS jobs'
->>> str(ops.jobs.job_id)  # -> str
+>>> str(jobs.job_id)  # -> str
 'jobs.job_id'
 
-A column is `jobs.job_id`, not `ops.jobs.job_id`, though you reach it in Python as
-`ops.jobs.job_id`: Hive names a column by its table's name after AS, and refuses a name of
-three parts in a SELECT. So the table's text goes after FROM or JOIN, where the AS belongs,
-and the column's anywhere a column goes.
+A column is `jobs.job_id`, as you reach it in Python, and not `ops.jobs.job_id`: Hive names a
+column by its table's name after AS, and refuses a name of three parts in a SELECT. So the
+table's text goes after FROM or JOIN, where the AS belongs, and the column's anywhere a column
+goes.
 
 Done when the table's text ends with `AS jobs` and the column's is `jobs.job_id`. Then step 4.
 
 ### 4. Write the Hive in an f-string
 
-Goal: the hand-written Hive, its names spelt by your Table references. Here is Hive handed to
+Goal: the hand-written Hive, its names spelt by your tables' files. Here is Hive handed to
 you: the jobs that had an event on 2026-09-24, found with a subquery inside WHERE, a shape the
 Toolbox writes as a `SEMI_JOIN` instead. Put f before the string, and each name in `{...}`:
 
->>> jobs, job_events = ops.jobs, ops.job_events  # -> Table, Table
 >>> busy_jobs = unchecked_hive(  # -> UncheckedStatement
 ...     f"SELECT {jobs.job_id}, {jobs.job_name} FROM {jobs} "
 ...     f"WHERE {jobs.job_id} IN (SELECT {job_events.job_id} FROM {job_events} "
@@ -105,7 +104,7 @@ SELECT jobs.job_id, jobs.job_name FROM ops.jobs AS jobs WHERE jobs.job_id IN (SE
 1       2  invoice_sync
 
 The text is sent as you wrote it: the Toolbox checks none of it. What the f-string gives you
-is the spelling: a column renamed in its Table reference is renamed here too, and a name
+is the spelling: a column renamed in its file is renamed here too, and a name
 mistyped, such as `jobs.job_idd`, stops at once with a message naming the table's columns,
 rather than reaching the warehouse.
 
@@ -121,15 +120,14 @@ created through your execute; the Example database's prints the first line it is
 changes nothing:
 
 >>> finance_jobs = unchecked_hive(  # -> UncheckedStatement
-...     f"CREATE VIEW IF NOT EXISTS mart.finance_jobs AS "
+...     f"CREATE VIEW IF NOT EXISTS mart_dev.finance_jobs AS "
 ...     f"SELECT {jobs.job_id}, {jobs.job_name} FROM {jobs} WHERE {jobs.team} = 'finance'")
 >>> run_execute(finance_jobs, execute)
-execute: CREATE VIEW IF NOT EXISTS mart.finance_jobs AS SELECT jobs.job_id, jobs.job_name FROM
-    ops.jobs AS jobs WHERE jobs.team = 'finance'
+execute: CREATE VIEW IF NOT EXISTS mart_dev.finance_jobs AS SELECT jobs.job_id, jobs.job_name
+    FROM ops.jobs AS jobs WHERE jobs.team = 'finance'
 
-Each run of an Unchecked statement adds an entry to the Admin log, admin/admin_log.md, the
-Toolbox's record of what you ran: its entries are the list of what the Toolbox should learn to
-write next.
+Each run of an Unchecked statement adds a line to the Project's log, admin/log.csv,
+with the Hive you sent, so you can find each one later.
 
 Done when your execute is given the CREATE VIEW. Then step 6.
 
@@ -185,7 +183,7 @@ Before you go on, check that:
 
 - the Hive of `busy_jobs` holds `FROM ops.jobs AS jobs`;
 - the run gives nightly_load and invoice_sync;
-- admin/admin_log.md holds an entry for each Unchecked statement you ran.
+- admin/log.csv holds a line for each Unchecked statement you ran.
 
 ## Common mistakes
 

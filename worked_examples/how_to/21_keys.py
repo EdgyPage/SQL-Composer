@@ -13,7 +13,7 @@ a join onto it warns.
 
 ## When you'd use it
 
-- If you fill in a Table reference, the file that describes one table, write its Key in it.
+- If you fill in a table's file, write its Key in it.
 - If you make a Saved table, give it a Key and let each write be checked against it. Hive
   never checks a Key: a table declared with one takes two rows with the same Key without a
   word. Then every join on that Key repeats rows, and every sum over the join comes out too
@@ -21,7 +21,7 @@ a join onto it warns.
   built, where the mistake is.
 - If a table already holds rows, count them against its Key with `check_key`, as Check it
   worked does.
-- If you haven't yet, read [Add your tables' references](#add_your_tables_references),
+- If you haven't yet, read [Add your source tables](#add_your_tables_references),
   [Count, join and stay safe](#count_join_and_stay_safe) and [Save a table](#save_a_table)
   first: this how-to needs all three.
 
@@ -40,7 +40,7 @@ leave it out.
 
 >>> example_project("intermediate")
 
-Done when the folder you work in holds the Project's admin/, references/ and tables/. Then
+Done when the folder you work in holds the Project's admin/ and tables/ folders. Then
 step 2.
 
 ### 2. Import what the steps call
@@ -50,11 +50,11 @@ Project's `query` and `execute` from warehouse.py, which here call the Example d
 the Project's `ops` Database, a named group of tables:
 
 >>> from sqlglot_composer import *
->>> from sqlglot_composer import project
 >>> from warehouse import connect, query, execute
 >>> connect(conn)
->>> from references import ops
->>> job_events, job_owners, team_notes = ops.job_events, ops.job_owners, ops.team_notes
+>>> from tables.ops.job_events import job_events
+>>> from tables.ops.job_owners import job_owners
+>>> from tables.ops.team_notes import team_notes
 
 Done when the imports run without an error. Then step 3.
 
@@ -65,8 +65,7 @@ out one row: no two rows have the same values in all of them. Which columns thos
 on what a row is, never on how the table is partitioned into Partitions, the slices of rows
 that share a value of each partition column.
 
-Each Table reference in the Project's references/ says its Key, such as
-references/ops__job_events.py:
+Each table's file in the Project's tables/ says its Key, such as tables/ops/job_events.py:
 
 - ops.job_events has a row per event, and every event has its own event_id:
   `key=["event_id"]`. It is partitioned by dt, but an event_id names a row on its own, so dt
@@ -79,56 +78,47 @@ references/ops__job_events.py:
 
 Done when you can say each table's Key from what one of its rows is. Then step 4.
 
-### 4. Make the Saved table's Table folder
+### 4. Make the Saved table's file
 
-Goal: the files of a new Saved table. mart.job_day_events will hold one row for each job on
-each day: its events and their minutes. Make its Table folder, the folder that holds
-everything about one Saved table, and its Table reference with `project.new_table`, as [Save
-a table](#save_a_table) shows:
+Goal: the file of a new Saved table. mart_dev.job_day_events will hold one row for each job on
+each day: its events and their minutes. Make its file, as [Save a table](#save_a_table) shows:
 
->>> project.new_table("mart.job_day_events")
-Made tables/mart__job_day_events/: mart__job_day_events.ipynb and lineage/, from
-admin/templates/saved_table.py.
-Wrote references/mart__job_day_events.py: project.reference_from_logic writes it.
+>>> from sqlglot_composer import onboarding
+>>> onboarding.add_table("mart_dev.job_day_events")
+Wrote tables/mart_dev/job_day_events.py.
+...
 
-Done when `project.new_table` says it made tables/mart__job_day_events/. Then step 5.
+Done when it says `Wrote tables/mart_dev/job_day_events.py.` Then step 5.
 
 ### 5. Give the Saved table a Key
 
-Goal: a Table reference that says what names one row. Fill in its Table reference. A job has
-a row on every day, so its Key is the job and the day, as ops.job_owners' is:
+Goal: a file that says what names one row. Fill in its columns and its Key, its functions left
+out for now. A job has a row on every day, so its Key is the job and the day, as ops.job_owners'
+is:
 
-The file `references/mart__job_day_events.py`, after you fill it in:
+The file `tables/mart_dev/job_day_events.py`, after you fill it in:
 
-    \"\"\"mart.job_day_events - one row per job and day: its events and their minutes.\"\"\"
-    from sqlglot_composer import Table
+    \"\"\"mart_dev.job_day_events - one row per job and day: its events and their minutes.\"\"\"
+    from sqlglot_composer import SavedTable
 
-    job_day_events = Table(
-        "mart.job_day_events",
+    job_day_events = SavedTable(
+        "mart_dev.job_day_events",
         columns={"job_id": "bigint", "events": "bigint", "minutes": "bigint", "dt": "string"},
         partitioned_by=["dt"],
         key=["job_id", "dt"],
-        location="/data/your_team/mart.db/job_day_events",
+        location="/data/your_team/dev/mart_dev.db/job_day_events",
     )
 
-Done when references/mart__job_day_events.py says `key=["job_id", "dt"]`. Then step 6.
+Done when tables/mart_dev/job_day_events.py says `key=["job_id", "dt"]`. Then step 6.
 
-### 6. Refresh the Database module
+### 6. Import it
 
-Goal: the new table, by its name. `project.refresh_reference_sheet()` writes the Database
-module references/mart.py again from the Table references, as it does once you fill one in,
-so `from references import mart` gives the new table by its name:
+Goal: the new table, by its name, beside another Saved table the last step reads:
 
->>> project.refresh_reference_sheet()
-Wrote references/reference_sheet.csv: 57 rows, 14 tables.
-Wrote references/mart.py: from references import mart gives mart.budget_overruns,
-    mart.job_day_costs, mart.job_day_events, mart.job_day_facts, mart.job_events_checks,
-    mart.job_hours, mart.job_notes, mart.team_days and mart.team_failures.
-Restart the kernel of a notebook that imported references, to see a table added since.
->>> from references import mart
->>> job_day_events = mart.job_day_events  # -> Table
+>>> from tables.mart_dev.job_day_events import job_day_events
+>>> from tables.mart_dev.job_notes import job_notes
 
-Done when references/mart.py lists mart.job_day_events. Then step 7.
+Done when the two imports run without an error. Then step 7.
 
 ### 7. Write a Statement that shows its Key
 
@@ -153,7 +143,7 @@ needs:
 -- The Session setting "dynamic_partitions": this write fills dt from its rows.
 SET hive.exec.dynamic.partition=true;
 SET hive.exec.dynamic.partition.mode=nonstrict;
-INSERT OVERWRITE TABLE mart.job_day_events PARTITION(dt)
+INSERT OVERWRITE TABLE mart_dev.job_day_events PARTITION(dt)
 SELECT
   job_events.job_id,
   COUNT(*) AS events,
@@ -245,19 +235,19 @@ lost one, and whether a write's Key holds:
 >>> for keys in markdown_file.read_text(encoding="utf-8").split("### Keys")[1:]:
 ...     print(keys.split("###")[0].strip().split("\\n\\n")[1])
 - derived('numbered', ...): Key (job_id, dt, last_first), since row_number(...) numbers the rows
-  of each job_id, dt.
+    of each job_id, dt.
 - last_events: Key (job_id, dt), since numbered's rows are told apart by job_id, dt, last_first,
-  with last_first held to one value.
+    with last_first held to one value.
 - write: Key (job_id, dt), since GROUP_BY makes one row for each job_id, dt.
-- mart.job_day_events' Key (job_id, dt) holds: each row written has its own.
+- mart_dev.job_day_events' Key (job_id, dt) holds: each row written has its own.
 
-Done when the list ends with mart.job_day_events' Key holding. Then step 11.
+Done when the list ends with mart_dev.job_day_events' Key holding. Then step 11.
 
 ### 11. Let through rows you know are one per Key
 
 Goal: a write whose rows are one per Key for a reason the Toolbox can't see. Sometimes you
 know more than the Toolbox can see: here, that a job has at most one finish event a day, a
-habit of how its runs are scheduled that no Table reference says. Then `unproven_key=True`
+habit of how its runs are scheduled that no table's file says. Then `unproven_key=True`
 on the write lets it through:
 
 >>> finishes = statement(  # -> Statement
@@ -280,7 +270,7 @@ Done when `finishes` builds without a refusal. Then step 12.
 Goal: the Key in the table's CREATE TABLE. `create_table` makes the table with its Key:
 
 >>> text = show_hive(create_table(job_day_events))
-CREATE EXTERNAL TABLE mart.job_day_events (
+CREATE EXTERNAL TABLE mart_dev.job_day_events (
   job_id BIGINT,
   events BIGINT,
   minutes BIGINT,
@@ -290,7 +280,7 @@ PARTITIONED BY (
   dt STRING
 )
 STORED AS ORC
-LOCATION '/data/your_team/mart.db/job_day_events';
+LOCATION '/data/your_team/dev/mart_dev.db/job_day_events';
 
 `DISABLE NOVALIDATE` tells Hive to keep the Key as information only: Hive never checks it,
 which is why the Toolbox does.
@@ -300,12 +290,12 @@ Done when the Hive shows `PRIMARY KEY (job_id, dt) DISABLE NOVALIDATE`. Then ste
 ### 13. Write a table with no Key
 
 Goal: a write into a table that declares no Key. Nothing is checked against a Key a table
-doesn't have. The Example project's mart.job_notes
-says `key=None`, so its notebook's write is built without a Key check, and needs no
+doesn't have. The Example project's mart_dev.job_notes
+says `key=None`, so its file's write is built without a Key check, and needs no
 `unproven_key=True`. The table has no partition column, so the write replaces the whole table:
 
 >>> notes_write = statement(  # -> Statement
-...     INSERT_OVERWRITE(mart.job_notes),
+...     INSERT_OVERWRITE(job_notes),
 ...     SELECT(job_owners.job_id, team_notes.team, team_notes.note, team_notes.written_on),
 ...     FROM(team_notes),
 ...     JOIN(job_owners, ON=all_of(equals(job_owners.team, team_notes.team),
@@ -343,8 +333,8 @@ below.
 
 The Toolbox's check sees how the rows are made; `check_key` counts the rows themselves. Run it
 on a Saved table after its first writes, and on any table you join to by its Key. The Example
-database holds no mart.job_day_events, but the write's rows come from its SELECT, which it can
-run: one row for each job and day.
+database holds no mart_dev.job_day_events, but the write's rows come from its SELECT, which it
+can run: one row for each job and day.
 
 >>> per_job_day = statement(
 ...     SELECT(job_events.job_id, job_events.dt, AS(count_rows(), "events")),
@@ -366,7 +356,7 @@ ops.job_owners: the key (job_id, dt) holds where job_owners.dt = '2026-09-24'.
 Before you go on, check that:
 
 - the write's rows show no repeated job_id and dt: the check above gives `False`;
-- the Lineage's Markdown file says mart.job_day_events' Key (job_id, dt) holds;
+- the Lineage's Markdown file says mart_dev.job_day_events' Key (job_id, dt) holds;
 - `check_key` says the key holds on each table you join to by its Key.
 
 ## Common mistakes
@@ -397,8 +387,8 @@ one per job and day, group by the job and the day alone.
 ### A join that can repeat rows
 
 A join onto a table with no Key may add several rows to one, and `many_matches=True` silences
-only the join's Warning. The write's Key check stays: mart.job_day_events' Key still says one
-row for each job and day, and these rows can repeat one:
+only the join's Warning. The write's Key check stays: mart_dev.job_day_events' Key still says
+one row for each job and day, and these rows can repeat one:
 
 >>> statement(
 ...     INSERT_OVERWRITE(job_day_events),
