@@ -12,7 +12,7 @@ import pandas as pd
 import pytest
 import test_convert_9 as hive_conversion
 from conftest import project_on_the_path
-from test_compare_step import sending, warehouse
+from standing_in import recording_query, stand_in_query
 
 import example_database
 from sqlglot_composer import onboarding, project_9
@@ -35,7 +35,7 @@ def report(root: Path, name: str) -> str:
 
 def partitioned_warehouse(partitions: dict[str, list[str]], rows: dict[str, str]
                           ) -> tuple[Callable[[str], pd.DataFrame], list[str]]:
-    read = warehouse(partitions, rows)
+    read = stand_in_query(partitions, rows)
     sent: list[str] = []
 
     def query(hive: str) -> pd.DataFrame:
@@ -62,7 +62,7 @@ def test_query_uses_original_tag_names_and_both_kinds_of_quotes(project: Path) -
     # A hyphen in the original name needs a different name for its Decision line.
     opened.write_decision("mart_dev.slow", "SCRIPT_TAG_1", "'2026-09-24'")
     opened.write_decision("mart_dev.slow", "STATE", "FAILED")
-    query, sent = sending({"mart_dev.slow": ONE_RUN})
+    query, sent = recording_query({"mart_dev.slow": ONE_RUN})
 
     with project_on_the_path(project, ("tables",)):
         onboarding.compare(opened.table("mart_dev.slow"), query=query)
@@ -105,8 +105,8 @@ def test_compare_reads_a_long_entry_where_a_c_long_holds_32_bits(
     dev = "mart_dev.failed_reports"
     project_9.log_action(project, "preview", dev, "SELECT '" + "x" * 150_000 + "'")
     days = ["dt=2026-09-24"]
-    query = warehouse({dev: days, "reports.failed": days},
-                      {dev: FAILED, "reports.failed": FAILED})
+    query = stand_in_query({dev: days, "reports.failed": days},
+                           {dev: FAILED, "reports.failed": FAILED})
     set_limit = csv.field_size_limit
 
     def limit_in_32_bits(*new: int) -> int:
@@ -125,7 +125,7 @@ def test_unanswered_tag_names_what_to_answer_and_sends_nothing(project: Path) ->
     onboarding.convert("slow", TAGGED, query=example_database.query)
     opened = project_9.Project(project)
     opened.write_decision("mart_dev.slow", "STATE", "FAILED")
-    query, sent = sending({})
+    query, sent = recording_query({})
 
     with project_on_the_path(project, ("tables",)):
         onboarding.compare(opened.table("mart_dev.slow"), query=query)
@@ -151,8 +151,8 @@ def period_end() -> datetime.date:
 
 PERIOD_END = run_value(period_end)"""
     path.write_text(code.replace("PERIOD_END = None", answer), encoding="utf-8")
-    query, sent = sending({"mart_dev.slow": "SELECT c.run_id FROM ops.job_runs c "
-                                            "WHERE c.dt = '2026-09-24'"})
+    query, sent = recording_query({"mart_dev.slow": "SELECT c.run_id FROM ops.job_runs c "
+                                                    "WHERE c.dt = '2026-09-24'"})
 
     with project_on_the_path(project, ("tables",)):
         onboarding.compare(project_9.Project(project).table("mart_dev.slow"), query=query)
@@ -173,7 +173,7 @@ def test_table_compares_warehouse_rows_and_shows_the_missing_run(
     opened.write_decision(dev, "MINIMUM", "103")
     # The original's last run used 102. Replaying the SELECT would miss run 103.
     rows = "SELECT run_id, job_id FROM ops.job_runs WHERE run_id > "
-    query, sent = sending({dev: rows + "103", "reports.late": rows + "102"})
+    query, sent = recording_query({dev: rows + "103", "reports.late": rows + "102"})
     monkeypatch.chdir(project)
 
     with project_on_the_path(project, ("tables",)):
@@ -216,7 +216,7 @@ def test_compare_reads_the_latest_partition_both_tables_hold(project: Path) -> N
 def test_no_partition_in_common_names_the_last_of_each_table(project: Path) -> None:
     onboarding.convert("days", DAILY, query=example_database.query)
     dev = "mart_dev.failed_reports"
-    query = warehouse({dev: ["dt=2026-09-23"], "reports.failed": ["dt=2026-09-24"]}, {})
+    query = stand_in_query({dev: ["dt=2026-09-23"], "reports.failed": ["dt=2026-09-24"]}, {})
 
     onboarding.compare(project_9.Project(project).table(dev), query=query)
 
@@ -293,7 +293,7 @@ def test_a_missing_original_names_the_file_before_any_read(project: Path) -> Non
     onboarding.convert("slow", ONE_RUN, query=example_database.query)
     original = project / "tables/mart_dev/slow.original.hql"
     original.rename(original.with_suffix(".bak"))
-    query, sent = sending({})
+    query, sent = recording_query({})
 
     with pytest.raises((ValueError, FileNotFoundError)) as caught:
         onboarding.compare(project_9.Project(project).table("mart_dev.slow"), query=query)
@@ -307,8 +307,8 @@ def test_remove_archives_the_optional_report_with_the_table(project: Path) -> No
     path = project / "tables/mart_dev/slow.compare.md"
     assert not path.exists()
     slow = project_9.Project(project).table("mart_dev.slow")
-    query, _ = sending({"mart_dev.slow": "SELECT r.run_id, r.job_id FROM ops.job_runs r "
-                                         "WHERE r.run_id = 102"})
+    query, _ = recording_query({"mart_dev.slow": "SELECT r.run_id, r.job_id "
+                                                 "FROM ops.job_runs r WHERE r.run_id = 102"})
     onboarding.compare(slow, query=query)
     compared = path.read_bytes()
 
@@ -323,7 +323,7 @@ def test_compare_uses_the_database_chosen_for_an_unqualified_source(project: Pat
     hive = ("WITH late AS (SELECT run_id, job_id FROM job_runs WHERE run_id = 102) "
             "SELECT run_id, job_id FROM late")
     onboarding.convert("slow", hive, query=example_database.query, database="ops")
-    query, sent = sending({"mart_dev.slow": ONE_RUN})
+    query, sent = recording_query({"mart_dev.slow": ONE_RUN})
 
     onboarding.compare(project_9.Project(project).table("mart_dev.slow"), query=query)
 
@@ -348,7 +348,7 @@ def test_an_ambiguous_or_unsafe_original_sends_nothing(project: Path, original: 
     onboarding.convert("slow", ONE_RUN, query=example_database.query)
     path = project / "tables/mart_dev/slow.original.hql"
     path.write_text(original, encoding="utf-8")
-    query, sent = sending({})
+    query, sent = recording_query({})
 
     with pytest.raises(ValueError) as caught:
         onboarding.compare(project_9.Project(project).table("mart_dev.slow"), query=query)
@@ -363,7 +363,7 @@ def test_a_tag_in_a_setting_used_by_the_query_waits_for_its_decision(project: Pa
             'SELECT run_id, job_id FROM ops.job_runs WHERE run_id = ${hivevar:which}')
     onboarding.convert("slow", hive, query=example_database.query)
     opened = project_9.Project(project)
-    query, sent = sending({"mart_dev.slow": ONE_RUN})
+    query, sent = recording_query({"mart_dev.slow": ONE_RUN})
 
     onboarding.compare(opened.table("mart_dev.slow"), query=query)
     assert not sent
@@ -387,7 +387,7 @@ def test_a_join_cannot_read_dev_even_when_it_only_tests_for_a_match(
     hive = (f"SELECT r.run_id, r.job_id FROM ops.job_runs r {join} JOIN mart_dev.slow s "
             "ON r.run_id = s.run_id")
     path.write_text(hive, encoding="utf-8")
-    query, sent = sending({})
+    query, sent = recording_query({})
 
     with pytest.raises(ValueError, match="reads mart_dev.slow itself"):
         onboarding.compare(project_9.Project(project).table("mart_dev.slow"), query=query)
@@ -400,7 +400,7 @@ def test_a_semi_join_uses_the_chosen_database_only_for_warehouse_sources(project
             "SELECT r.run_id FROM ops.job_runs r LEFT SEMI JOIN job_events e "
             "ON e.job_id = r.job_id LEFT SEMI JOIN matching m ON m.job_id = r.job_id")
     onboarding.convert("slow", hive, query=example_database.query, database="ops")
-    query, sent = sending({"mart_dev.slow": ONE_RUN})
+    query, sent = recording_query({"mart_dev.slow": ONE_RUN})
 
     onboarding.compare(project_9.Project(project).table("mart_dev.slow"), query=query)
 
@@ -427,7 +427,7 @@ INSERT OVERWRITE TABLE reports.passed SELECT r.run_id WHERE r.status = 'SUCCESS'
         assert "FROM runs" in original and status in original
         assert ('<PARM="RUN_DAY"/>' in original) == (name == "passed")
         rows = f"SELECT run_id FROM ops.job_runs WHERE status = '{status}'"
-        query, sent = sending({dev: rows, f"reports.{name}": rows})
+        query, sent = recording_query({dev: rows, f"reports.{name}": rows})
 
         onboarding.compare(opened.table(dev), query=query)
 
@@ -447,8 +447,8 @@ def test_the_compare_pairs_an_unnamed_column_with_its_answer(
     opened = project_9.Project(project)
     dev = f"mart_dev.{name}"
     opened.write_decision(dev, "COLUMN_1_NAME", "runs")
-    query, sent = sending({dev: counts.format(alias="AS runs"),
-                           "reports.counts": counts.format(alias="AS _c1")})
+    query, sent = recording_query({dev: counts.format(alias="AS runs"),
+                                   "reports.counts": counts.format(alias="AS _c1")})
 
     with project_on_the_path(project, ("tables",)):
         onboarding.compare(opened.table(dev), query=query)
@@ -472,7 +472,7 @@ def test_partition_results_last_until_replaced_or_the_table_is_written(project: 
     days = ["dt=2026-09-23"]
     partitions = {dev: days, "reports.failed": days}
     rows = {dev: FAILED, "reports.failed": FAILED}
-    query = warehouse(partitions, rows)
+    query = stand_in_query(partitions, rows)
     first = "## dt = '2026-09-23'"
     second = "## dt = '2026-09-24'"
     onboarding.compare(table, query=query)
@@ -505,8 +505,8 @@ def test_a_failed_write_keeps_the_partition_results_compared_before_it(project: 
     dev = "mart_dev.failed_reports"
     table = project_9.Project(project).table(dev)
     days = ["dt=2026-09-23"]
-    query = warehouse({dev: days, "reports.failed": days},
-                      {dev: FAILED, "reports.failed": FAILED})
+    query = stand_in_query({dev: days, "reports.failed": days},
+                           {dev: FAILED, "reports.failed": FAILED})
     onboarding.compare(table, query=query)
 
     def failing(hive: str) -> None:
@@ -541,7 +541,7 @@ LOW = run_value(limit(101))"""
     code = path.read_text(encoding="utf-8").replace("LOW = None", answer)
     code = code.replace("HIGH = None", "HIGH = run_value(limit(103))")
     path.write_text(code, encoding="utf-8")
-    query, sent = sending({"mart_dev.slow": ONE_RUN})
+    query, sent = recording_query({"mart_dev.slow": ONE_RUN})
 
     with project_on_the_path(project, ("tables",)):
         onboarding.compare(project_9.Project(project).table("mart_dev.slow"), query=query)
@@ -554,7 +554,7 @@ LOW = run_value(limit(101))"""
 def test_an_unanswered_tag_names_its_escaped_decision_line(project: Path) -> None:
     hive = 'SELECT run_id FROM ops.job_runs WHERE run_id = <PARM="número"/>'
     onboarding.convert("slow", hive, query=example_database.query)
-    query, sent = sending({})
+    query, sent = recording_query({})
 
     onboarding.compare(project_9.Project(project).table("mart_dev.slow"), query=query)
 
@@ -581,7 +581,7 @@ def test_a_missing_value_names_the_table_file_and_how_to_retry(
 RUN_NUMBER = run_value(run_number)"""
         code = path.read_text(encoding="utf-8")
         path.write_text(code.replace("RUN_NUMBER = None", answer), encoding="utf-8")
-    query, sent = sending({})
+    query, sent = recording_query({})
 
     with project_on_the_path(project, ("tables",)):
         onboarding.compare(project_9.Project(project).table("mart_dev.slow"), query=query)
@@ -600,8 +600,8 @@ def test_a_compare_stopped_halfway_keeps_its_report_and_the_log_of_what_it_sent(
         project: Path) -> None:
     onboarding.convert("slow", ONE_RUN, query=example_database.query)
     slow = project_9.Project(project).table("mart_dev.slow")
-    query, _ = sending({"mart_dev.slow": "SELECT r.run_id, r.job_id FROM ops.job_runs r "
-                                         "WHERE r.run_id = 102"})
+    query, _ = recording_query({"mart_dev.slow": "SELECT r.run_id, r.job_id "
+                                                 "FROM ops.job_runs r WHERE r.run_id = 102"})
     onboarding.compare(slow, query=query)
     before = report(project, "slow")
     logged = hive_conversion.log_rows(project)
@@ -633,7 +633,7 @@ def _said_of_the_compare(project: Path, capsys: pytest.CaptureFixture[str],
     opened = project_9.Project(project)
     with project_on_the_path(project, ("tables",)):
         if stored is not None:
-            query, _ = sending({"mart_dev.slow": stored})
+            query, _ = recording_query({"mart_dev.slow": stored})
             onboarding.compare(opened.table("mart_dev.slow"), query=query)
         capsys.readouterr()
         opened.table("mart_dev.slow").promote()
@@ -670,3 +670,67 @@ def test_promote_says_a_compare_with_a_result_not_compared_checked_only_some_row
     [line] = [line for line in capsys.readouterr().out.splitlines() if "compare" in line]
     assert "No compare has checked" not in line
     assert "tables/mart_dev/slow.compare.md" in line
+
+
+@pytest.mark.parametrize("run_ids, expected_message", [
+    ("run_id", "the key (run_id) holds"), ("7", "its Key (run_id) repeats")],
+    ids=["a Key that holds", "a Key that repeats"])
+def test_a_compare_checks_the_tables_key_on_the_rows(
+        project: Path, run_ids: str, expected_message: str) -> None:
+    onboarding.convert("days", DAILY, query=example_database.query)
+    path = project / "tables/mart_dev/failed_reports.py"
+    code = path.read_text(encoding="utf-8")
+    keyed = re.sub(r"\n    key=\[[^\n]*", "", code).replace(
+        '    partitioned_by=["dt"],', '    partitioned_by=["dt"],\n    key=["run_id"],')
+    assert 'key=["run_id"]' in keyed
+    path.write_text(keyed, encoding="utf-8")
+    dev = "mart_dev.failed_reports"
+    days = ["dt=2026-09-24"]
+    # The rows are the original's either way: every run of the day, or each given one run_id.
+    rows = f"SELECT {run_ids} AS run_id, job_id, dt FROM ops.job_runs"
+    query = stand_in_query({dev: days, "reports.failed": days},
+                           {dev: rows, "reports.failed": rows})
+
+    with project_on_the_path(project, ("tables",)):
+        onboarding.compare(project_9.Project(project).table(dev), query=query)
+
+    text = report(project, "failed_reports")
+    assert expected_message in text
+    assert ("Failed:" in text) == (run_ids == "7")
+
+
+@pytest.mark.parametrize("day, state", [
+    ("'2026-09-24'", "FAILED"), ("ending", "failed_state")], ids=["text", "a function"])
+def test_a_compare_writes_each_hivevars_default_in_the_originals_tag(
+        project: Path, day: str, state: str) -> None:
+    onboarding.convert("slow", TAGGED, query=example_database.query)
+    path = project / "tables/mart_dev/slow.py"
+    functions = """import datetime
+
+from sqlglot_composer import hivevar
+
+
+def ending() -> datetime.date:
+    return datetime.date(2026, 9, 24)
+
+
+def failed_state() -> str:
+    return "FAILED"
+
+
+"""
+    given = [f'"{day}"' if "'" in day else day, state if "_" in state else f'"{state}"']
+    code = path.read_text(encoding="utf-8")
+    code = code.replace("SCRIPT_TAG_1 = None",
+                        f'{functions}SCRIPT_TAG_1 = hivevar("END_DAY", default={given[0]})')
+    code = code.replace("STATE = None", f'STATE = hivevar("STATE", default={given[1]})')
+    path.write_text(code, encoding="utf-8")
+    query, sent = recording_query({"mart_dev.slow": ONE_RUN})
+
+    with project_on_the_path(project, ("tables",)):
+        onboarding.compare(project_9.Project(project).table("mart_dev.slow"), query=query)
+
+    [comparison] = sent
+    assert "r.dt = '2026-09-24'" in comparison and "r.status = 'FAILED'" in comparison
+    assert "hivevar" not in comparison and "<PARM=" not in comparison
+    assert "Passed:" in report(project, "slow")

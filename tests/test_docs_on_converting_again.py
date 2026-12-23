@@ -120,6 +120,6 @@ def test_no_copilot_file_example_project_or_page_names_overwrite_true(path: Path
 
 
 def test_converts_docstring_names_no_overwrite_true() -> None:
-    from sqlglot_composer import project
+    from sqlglot_composer import onboarding
 
-    assert "overwrite=True" not in (project.convert.__doc__ or "")
+    assert "overwrite=True" not in (onboarding.convert.__doc__ or "")

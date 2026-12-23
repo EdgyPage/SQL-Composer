@@ -19,12 +19,13 @@ from __future__ import annotations
 import datetime
 import json
 import sys
-from collections.abc import Callable, Iterator
+from collections.abc import Iterator
 from pathlib import Path
 
 import pandas as pd
 import pytest
 from conftest import run_admin_notebook, toolbox_module
+from standing_in import recording_query, stand_in_query
 
 import example_database
 from sqlglot_composer import (
@@ -68,29 +69,14 @@ def started(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Iterator[Path]:
         del sys.modules[name]
 
 
-def warehouse(partitions: dict[str, list[str]],
-              rows: dict[str, str]) -> Callable[[str], pd.DataFrame]:
-    """A query reading the Example database, with each table `rows` names read as the Hive
-    given for it, and SHOW PARTITIONS of each table `partitions` names answered from its
-    list."""
-    def query(hive: str) -> pd.DataFrame:
-        words = hive.split()
-        if words[:2] == ["SHOW", "PARTITIONS"]:
-            return pd.DataFrame({"partition": partitions[words[2]]})
-        for table, stands_for in rows.items():
-            hive = hive.replace(table, f"({stands_for})")
-        return example_database.query(hive)
-    return query
-
-
 def compared(root: Path) -> str:
     path = root / "tables" / "mart_dev__failed_ops_reports" / "conversion" / "compare.md"
     return path.read_text(encoding="utf-8")
 
 
 BOTH_DAYS = ["dt=2026-09-23", "dt=2026-09-24"]
-SAME = warehouse({DEV: BOTH_DAYS, ORIGINAL: ["dt=2026-09-22", *BOTH_DAYS]},
-                 {DEV: FAILED_ROWS, ORIGINAL: FAILED_ROWS})
+SAME = stand_in_query({DEV: BOTH_DAYS, ORIGINAL: ["dt=2026-09-22", *BOTH_DAYS]},
+                      {DEV: FAILED_ROWS, ORIGINAL: FAILED_ROWS})
 
 
 def test_a_table_is_compared_on_the_latest_partition_both_hold(started: Path) -> None:
@@ -125,8 +111,9 @@ def test_rows_that_differ_fail_and_are_named_and_the_batch_finishes_all_the_same
         started: Path) -> None:
     # Toolbox 8.10, ticket 03: no compare result stops the user; promotion is their call.
     left_out = example_database.query(f"{FAILED_ROWS} AND dt = '2026-09-24'")["run_id"][0]
-    fewer = warehouse({DEV: BOTH_DAYS, ORIGINAL: BOTH_DAYS},
-                      {DEV: f"{FAILED_ROWS} AND run_id <> {left_out}", ORIGINAL: FAILED_ROWS})
+    fewer = stand_in_query({DEV: BOTH_DAYS, ORIGINAL: BOTH_DAYS},
+                           {DEV: f"{FAILED_ROWS} AND run_id <> {left_out}",
+                            ORIGINAL: FAILED_ROWS})
     report = repr(project.compare_batch("failed", query=fewer))
     assert f"{DEV}: failed, on dt = '2026-09-24'" in report
     assert (f"The batch is finished, though not every table passed: {DEV} failed its "
@@ -227,8 +214,9 @@ def test_a_compare_of_another_partition_keeps_the_first_result_beside_it(started
 
 def test_a_compare_of_the_same_partition_replaces_its_result(started: Path) -> None:
     left_out = example_database.query(f"{FAILED_ROWS} AND dt = '2026-09-23'")["run_id"][0]
-    fewer = warehouse({DEV: BOTH_DAYS, ORIGINAL: BOTH_DAYS},
-                      {DEV: f"{FAILED_ROWS} AND run_id <> {left_out}", ORIGINAL: FAILED_ROWS})
+    fewer = stand_in_query({DEV: BOTH_DAYS, ORIGINAL: BOTH_DAYS},
+                           {DEV: f"{FAILED_ROWS} AND run_id <> {left_out}",
+                            ORIGINAL: FAILED_ROWS})
     project.compare_batch("failed", query=SAME)
     project.compare_batch("failed", query=fewer, partitions=[{"dt": "2026-09-23"}])
     workflows = toolbox_module("workflows")
@@ -242,8 +230,9 @@ def test_a_compare_of_the_same_partition_replaces_its_result(started: Path) -> N
 
 def test_a_partition_that_failed_fails_the_table_beside_one_that_passed(started: Path) -> None:
     left_out = example_database.query(f"{FAILED_ROWS} AND dt = '2026-09-23'")["run_id"][0]
-    fewer = warehouse({DEV: BOTH_DAYS, ORIGINAL: BOTH_DAYS},
-                      {DEV: f"{FAILED_ROWS} AND run_id <> {left_out}", ORIGINAL: FAILED_ROWS})
+    fewer = stand_in_query({DEV: BOTH_DAYS, ORIGINAL: BOTH_DAYS},
+                           {DEV: f"{FAILED_ROWS} AND run_id <> {left_out}",
+                            ORIGINAL: FAILED_ROWS})
     project.compare_batch("failed", query=fewer, partitions=[{"dt": "2026-09-23"}])
     project.compare_batch("failed", query=SAME)
     text = compared(started)
@@ -252,8 +241,9 @@ def test_a_partition_that_failed_fails_the_table_beside_one_that_passed(started:
     assert not toolbox_module("workflows").compare_passed(started, DEV)
     # A result that failed is listed before one that passed (Toolbox 8.10, ticket 03).
     late = example_database.query(f"{FAILED_ROWS} AND dt = '2026-09-24'")["run_id"][0]
-    fewer_late = warehouse({DEV: BOTH_DAYS, ORIGINAL: BOTH_DAYS},
-                           {DEV: f"{FAILED_ROWS} AND run_id <> {late}", ORIGINAL: FAILED_ROWS})
+    fewer_late = stand_in_query({DEV: BOTH_DAYS, ORIGINAL: BOTH_DAYS},
+                                {DEV: f"{FAILED_ROWS} AND run_id <> {late}",
+                                 ORIGINAL: FAILED_ROWS})
     project.compare_batch("failed", query=fewer_late, partitions=[{"dt": "2026-09-23"}])
     text = compared(started)
     assert text.index("## dt = '2026-09-24'\n\nFailed: ") < text.index(
@@ -287,8 +277,9 @@ def test_a_result_from_before_the_table_was_written_again_is_dropped(
 
 
 def test_no_partition_in_common_fails_naming_the_latest_of_each(started: Path) -> None:
-    apart = warehouse({DEV: ["dt=2026-09-24"], ORIGINAL: ["dt=2026-09-22", "dt=2026-09-23"]},
-                      {DEV: FAILED_ROWS, ORIGINAL: FAILED_ROWS})
+    apart = stand_in_query({DEV: ["dt=2026-09-24"],
+                            ORIGINAL: ["dt=2026-09-22", "dt=2026-09-23"]},
+                           {DEV: FAILED_ROWS, ORIGINAL: FAILED_ROWS})
     report = repr(project.compare_batch("failed", query=apart))
     assert f"{DEV}: failed, no Partition in common" in report
     text = compared(started)
@@ -302,7 +293,7 @@ def test_a_table_with_no_partitions_is_compared_whole(started: Path) -> None:
     # The same rows, read by an alias of their own, as the Example database's executor can't
     # read one table twice by one alias.
     copy = "SELECT c.run_id, c.status FROM ops.job_runs c WHERE c.dt = '2026-09-24'"
-    alone = warehouse({}, {"mart_dev.spare": copy})
+    alone = stand_in_query({}, {"mart_dev.spare": copy})
     report = repr(project.compare_batch("spare", query=alone))
     assert "mart_dev.spare: passed, every row" in report
     text = (started / "tables" / "mart_dev__spare" / "conversion" / "compare.md").read_text(
@@ -445,8 +436,8 @@ def test_compare_md_says_what_the_statement_is(started: Path) -> None:
 def test_a_key_the_rows_break_fails_the_compare_naming_the_rows(started: Path) -> None:
     # Each run of the day, one run_id given them all: the two sides match, and run_id repeats.
     repeated = "SELECT 7 AS run_id, job_id, dt FROM ops.job_runs"
-    query = warehouse({DEV: BOTH_DAYS, ORIGINAL: BOTH_DAYS},
-                      {DEV: repeated, ORIGINAL: repeated})
+    query = stand_in_query({DEV: BOTH_DAYS, ORIGINAL: BOTH_DAYS},
+                           {DEV: repeated, ORIGINAL: repeated})
     project.write_decisions({DEV: {"key": ["run_id"]}})
     report = repr(project.compare_batch("failed", query=query))
     assert f"{DEV}: failed, on dt = '2026-09-24'" in report
@@ -489,18 +480,6 @@ def skipped_status() -> str:
 '''
 
 
-def sending(rows: dict[str, str]) -> tuple[Callable[[str], pd.DataFrame], list[str]]:
-    """A query reading the Example database, each table `rows` names read as its Hive, and
-    the list it keeps of each Hive it is sent."""
-    sent: list[str] = []
-    read = warehouse({}, rows)
-
-    def query(hive: str) -> pd.DataFrame:
-        sent.append(hive)
-        return read(hive)
-    return query, sent
-
-
 def alone_compared(root: Path) -> str:
     return (root / "tables" / "mart_dev__alone" / "conversion" / "compare.md").read_text(
         encoding="utf-8")
@@ -532,7 +511,7 @@ def test_a_query_alones_tags_and_hivevar_are_filled_and_its_run_value_is_as_writ
     # The Run value gives another day now: the compare reads the one the write used.
     values = alone / "building_blocks" / "run_values.py"
     values.write_text(RUN_VALUES.replace("2026, 9, 24", "2026, 9, 23"), encoding="utf-8")
-    query, sent = sending({ALONE: ALONE_ROWS})
+    query, sent = recording_query({ALONE: ALONE_ROWS})
     report = repr(project.compare_batch("alone", query=query))
     assert f"{ALONE}: passed, every row: it has no Partitions" in report
     assert "Every table the batch wrote passed, so it is finished" in report
@@ -550,13 +529,13 @@ def test_a_bare_tags_hivevar_and_a_quoted_tags_run_value_are_filled(alone: Path)
 
     answered_and_written({"RUN_DAY": hivevar("RUN_DAY", default="'2026-09-24'"),
                           "SKIP": skipped_status})
-    query, sent = sending({ALONE: ALONE_ROWS})
+    query, sent = recording_query({ALONE: ALONE_ROWS})
     assert f"{ALONE}: passed, every row" in repr(project.compare_batch("alone", query=query))
     assert "r.dt = '2026-09-24'" in sent[0] and "r.status <> 'FAILED'" in sent[0]
 
 
 def test_a_tag_no_answer_fills_skips_the_compare_saying_why(alone: Path) -> None:
-    query, sent = sending({ALONE: ALONE_ROWS})
+    query, sent = recording_query({ALONE: ALONE_ROWS})
     report = repr(project.compare_batch("alone", query=query))
     said = ('not compared: it holds <PARM="RUN_DAY"/> and <PARM="SKIP"/>, which only your '
             "program fills")
@@ -577,7 +556,7 @@ def test_a_hivevar_no_set_line_gives_skips_the_compare(started: Path) -> None:
     project.convert("teams", "SELECT r.run_id FROM ops.job_runs r WHERE r.dt = '2026-09-24' "
                     "AND r.status <> '${hivevar:skip}'", query=example_database.query,
                     database="ops")
-    query, sent = sending({})
+    query, sent = recording_query({})
     report = repr(project.compare_batch("teams", query=query))
     assert ("mart_dev.teams: not compared: it holds ${hivevar:skip}, which only your program "
             "fills: no SET line in its notebook's session_settings() gives it") in report
@@ -589,7 +568,7 @@ def test_a_run_value_with_no_value_recorded_skips_the_compare(alone: Path) -> No
 
     # Answered, and never written since: no value of run_day() is recorded.
     project.write_decisions({ALONE: {"tags": {"RUN_DAY": run_day, "SKIP": "FAILED"}}})
-    query, sent = sending({ALONE: ALONE_ROWS})
+    query, sent = recording_query({ALONE: ALONE_ROWS})
     report = repr(project.compare_batch("alone", query=query))
     assert (f'{ALONE}: not compared: its <PARM="RUN_DAY"/> is answered by run_day(), whose '
             f"value when {ALONE} was written isn't recorded: write {ALONE} again, then compare "
@@ -621,7 +600,7 @@ def test_a_date_an_earlier_write_recorded_is_kept_by_a_write_that_doesnt_give_it
     assert kept["building_blocks.run_values.skipped_status"] == "FAILED"
     # A compare after it fills from both.
     project.write_decisions({ALONE: {"tags": {"RUN_DAY": run_day, "SKIP": skipped_status}}})
-    query, sent = sending({ALONE: ALONE_ROWS})
+    query, sent = recording_query({ALONE: ALONE_ROWS})
     assert f"{ALONE}: passed, every row" in repr(project.compare_batch("alone", query=query))
     assert "r.dt = '2026-09-24'" in sent[0] and "r.status <> 'FAILED'" in sent[0]
 
@@ -659,9 +638,9 @@ def test_a_failed_compare_of_a_table_whose_tags_were_answered_says_why_it_may_di
     dev = "mart_dev.tagged_ops_reports"
     project.write_decisions({dev: {"tags": {"RUN_DAY": "'2026-09-24'"}}})
     left_out = example_database.query(f"{FAILED_ROWS} AND dt = '2026-09-24'")["run_id"][0]
-    fewer = warehouse({dev: BOTH_DAYS, "ops_reports.tagged": BOTH_DAYS},
-                      {dev: f"{FAILED_ROWS} AND run_id <> {left_out}",
-                       "ops_reports.tagged": FAILED_ROWS})
+    fewer = stand_in_query({dev: BOTH_DAYS, "ops_reports.tagged": BOTH_DAYS},
+                           {dev: f"{FAILED_ROWS} AND run_id <> {left_out}",
+                            "ops_reports.tagged": FAILED_ROWS})
     project.compare_batch("tagged", query=fewer)
     text = (started / "tables" / "mart_dev__tagged_ops_reports" / "conversion"
             / "compare.md").read_text(encoding="utf-8")

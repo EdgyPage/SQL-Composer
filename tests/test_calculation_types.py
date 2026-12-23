@@ -9,18 +9,17 @@ from __future__ import annotations
 
 import datetime
 import re
-from collections.abc import Iterator
 from pathlib import Path
 
 import pytest
-from conftest import forget_the_projects_modules
+import test_convert_9 as hive_conversion
 
 import example_database
 from sqlglot_composer import (
-    equals, fill_null, first_match, hive_function, if_else, mapped, max_of,
-    min_of, project,
+    equals, fill_null, first_match, hive_function, if_else, mapped, max_of, min_of, onboarding,
 )
 
+project = hive_conversion.project
 job_runs = example_database.job_runs
 
 CALCULATED = """SELECT r.job_id,
@@ -47,31 +46,20 @@ TYPED = {"job_id": "bigint", "runs": "bigint", "statuses": "bigint", "minutes": 
 
 
 @pytest.fixture
-def reference(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Iterator[str]:
-    """The Table reference a Conversion of CALCULATED writes, in a started Project."""
-    monkeypatch.chdir(tmp_path)
-    project.start()
-    databases = tmp_path / "admin" / "databases.py"
-    databases.write_text(databases.read_text(encoding="utf-8").replace(
-        '"<DEV_DATABASE>"', '"mart_dev"'), encoding="utf-8")
-    project.add_references(["ops.job_runs"], query=example_database.query)
-    project.convert("calculated", CALCULATED, query=example_database.query)
-    yield (tmp_path / "references" / "mart_dev__calculated.py").read_text(encoding="utf-8")
-    forget_the_projects_modules()
+def code(project: Path) -> str:
+    """The table file a Conversion of CALCULATED writes, in a started Project."""
+    onboarding.convert("calculated", CALCULATED, query=example_database.query)
+    return (project / "tables/mart_dev/calculated.py").read_text(encoding="utf-8")
 
 
-@pytest.mark.parametrize(("column", "kind"), sorted(TYPED.items()))
-def test_each_calculation_gets_the_type_hive_gives_it(reference: str, column: str,
-                                                      kind: str) -> None:
-    line = re.search(rf'^\s*"{column}": "([a-z]+)",(.*)$', reference, re.MULTILINE)
-    assert line is not None, f"no line for {column}"
-    assert line.group(1) == kind
-    assert "guessed" not in line.group(2)
+def test_each_calculation_gets_the_type_hive_gives_it(code: str) -> None:
+    given = dict(re.findall(r'^\s*"(\w+)": "([a-z]+)",', code, re.MULTILINE))
+    assert {column: given.get(column) for column in TYPED} == TYPED
 
 
-def test_a_calculation_whose_type_nothing_tells_stays_a_decision(reference: str) -> None:
-    line = re.search(r'^\s*"untold": "string",(.*)$', reference, re.MULTILINE)
-    assert line is not None and "guessed" in line.group(1)
+def test_a_calculation_whose_type_nothing_tells_stays_a_decision(code: str) -> None:
+    [decision] = re.findall(r"^COLUMN_\d+_TYPE = .*$", code, re.MULTILINE)
+    assert decision.startswith(f"COLUMN_{len(TYPED) + 1}_TYPE") and "untold" in decision
 
 
 FAILED = equals(job_runs.status, "FAILED")
