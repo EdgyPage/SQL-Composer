@@ -620,3 +620,53 @@ def test_a_compare_stopped_halfway_keeps_its_report_and_the_log_of_what_it_sent(
     assert rows[:len(logged)] == logged
     assert [row["what"] for row in rows[len(logged):] if row["kind"] == "sent"] == sent
     assert hive_conversion.says_it_failed(rows[-1], "compare")
+
+
+# --- What promote() says of the compare (ticket 44) -------------------------------------------
+
+
+def _said_of_the_compare(project: Path, capsys: pytest.CaptureFixture[str],
+                         stored: str | None) -> list[str]:
+    """The lines promote() prints that name the compare of mart_dev.slow, converted from
+    FAILED and compared on the rows `stored` reads; None compares nothing."""
+    onboarding.convert("slow", FAILED, query=example_database.query)
+    opened = project_9.Project(project)
+    with project_on_the_path(project, ("tables",)):
+        if stored is not None:
+            query, _ = sending({"mart_dev.slow": stored})
+            onboarding.compare(opened.table("mart_dev.slow"), query=query)
+        capsys.readouterr()
+        opened.table("mart_dev.slow").promote()
+    assert (project / "tables/mart_prod/slow.py").is_file()
+    return [line for line in capsys.readouterr().out.splitlines() if "compare" in line]
+
+
+def test_promote_names_a_failed_compare_in_one_line(
+        project: Path, capsys: pytest.CaptureFixture[str]) -> None:
+    [line] = _said_of_the_compare(project, capsys, FAILED + " AND dt = '2026-09-24'")
+
+    assert "Failed:" in report(project, "slow")
+    assert "failed" in line and "tables/mart_dev/slow.compare.md" in line
+
+
+def test_promote_names_a_converted_table_not_compared_yet_in_one_line(
+        project: Path, capsys: pytest.CaptureFixture[str]) -> None:
+    [line] = _said_of_the_compare(project, capsys, None)
+
+    assert "mart_dev.slow" in line and "failed" not in line
+
+
+def test_promote_says_a_compare_with_a_result_not_compared_checked_only_some_rows(
+        project: Path, capsys: pytest.CaptureFixture[str]) -> None:
+    onboarding.convert("slow", FAILED, query=example_database.query)
+    (project / "tables/mart_dev/slow.compare.md").write_text(
+        "# mart_dev.slow against its query\n\n## dt = '2026-09-23'\n\nNot compared: no value.\n"
+        "\n## dt = '2026-09-24'\n\nPassed: compared.\n", encoding="utf-8")
+    capsys.readouterr()
+
+    with project_on_the_path(project, ("tables",)):
+        project_9.Project(project).table("mart_dev.slow").promote()
+
+    [line] = [line for line in capsys.readouterr().out.splitlines() if "compare" in line]
+    assert "No compare has checked" not in line
+    assert "tables/mart_dev/slow.compare.md" in line

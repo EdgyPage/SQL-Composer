@@ -26,7 +26,8 @@ import pytest
 from sqlglot_composer import to_hive
 from sqlglot_composer.project_9 import Project
 from sqlglot_composer.project_log import log_action
-from sqlglot_composer.tables_9 import SavedTable
+from sqlglot_composer.project_shared import NOT_RECORDED
+from sqlglot_composer.tables_9 import SavedTable, forget_written_modules
 
 DATABASES_FILE = '''"""databases - the settings of the two Databases you own."""
 
@@ -203,6 +204,10 @@ def project(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Iterator[Path]:
     _write(tmp_path, "admin/databases.py", DATABASES_FILE)
     _write(tmp_path, "tables/ops/job_events.py", JOB_EVENTS_FILE)
     yield tmp_path
+    _forget_the_modules()
+
+
+def _forget_the_modules() -> None:
     for name in [each for each in sys.modules
                  if each.split(".")[0] in ("tables", "building_blocks")]:
         del sys.modules[name]
@@ -652,3 +657,150 @@ def test_a_promote_that_fails_keeps_what_another_run_logged_meanwhile(
 
     assert "from another run" in (project / "admin" / "log.csv").read_text(encoding="utf-8")
     assert not (project / PROD_FILE).exists()
+
+
+# --- Never a dev folder or a dev Building block (ticket 44, A2 and A3) -----------------------
+
+SHARED_ROOT = DATABASES_FILE.replace("/data/team/dev", "/data/team").replace(
+    "/data/team/prod", "/data/team")
+
+
+@pytest.mark.parametrize(("databases", "location"), [
+    pytest.param('DEV = "mart_dev"\nPROD = "mart_prod"\n', "/data/x/job_days",
+                 id="no_location_root"),
+    pytest.param(DATABASES_FILE.replace("/data/team/prod", "<PROD_LOCATION_ROOT>"),
+                 "/data/team/dev/mart_dev.db/job_days", id="left_to_fill_in"),
+    pytest.param(DATABASES_FILE.replace("/data/team/prod", ""),
+                 "/data/team/dev/mart_dev.db/job_days", id="empty"),
+    pytest.param(SHARED_ROOT, "/data/team/job_days", id="the_dev_tables_own_folder"),
+])
+def test_a_prod_location_root_that_gives_no_folder_of_prods_is_refused_and_nothing_written(
+        project: Path, databases: str, location: str) -> None:
+    _write(project, "admin/databases.py", databases)
+    _write(project, "tables/mart_dev/job_days.py",
+           JOB_DAYS_FILE.replace("/data/team/dev/mart_dev.db/job_days", location))
+    job_days = _table("mart_dev.job_days")
+    before = _files(project)
+
+    with pytest.raises(ValueError, match="location_root") as refused:
+        job_days.promote()
+
+    assert "admin/databases.py" in str(refused.value)
+    assert _files(project) == before
+
+
+@pytest.mark.parametrize("root", ["/elsewhere", "/data/team/dev"])
+def test_a_location_built_from_a_name_gives_the_prod_copy_a_folder_of_prods(
+        project: Path, root: str) -> None:
+    _write(project, "tables/mart_dev/job_days.py", JOB_DAYS_FILE.replace(
+        '"/data/team/dev/mart_dev.db/job_days"', 'ROOT + "/mart_dev.db/job_days"').replace(
+        "job_days = SavedTable(", f'ROOT = "{root}"\njob_days = SavedTable('))
+
+    _table("mart_dev.job_days").promote()
+
+    assert _table("mart_prod.job_days")._location == "/data/team/prod/mart_prod.db/job_days"
+
+
+def test_a_prod_root_inside_devs_is_written_into_the_location_once(project: Path) -> None:
+    _write(project, "admin/databases.py",
+           DATABASES_FILE.replace("/data/team/dev", "/data/team"))
+    _write(project, "tables/mart_dev/job_days.py", JOB_DAYS_FILE.replace(
+        '"/data/team/dev/mart_dev.db/job_days"', '"/elsewhere/job_days"'))
+
+    _table("mart_dev.job_days").promote()
+
+    assert _table("mart_prod.job_days")._location == "/data/team/prod/mart_prod.db/job_days"
+
+
+def test_a_location_outside_the_tables_call_is_refused_and_nothing_written(
+        project: Path) -> None:
+    _write(project, "tables/mart_dev/job_days.py", JOB_DAYS_FILE.replace(
+        'location="/data/team/dev/mart_dev.db/job_days"', "**OPTIONS").replace(
+        "job_days = SavedTable(",
+        'OPTIONS = {"location": "/elsewhere/job_days"}\njob_days = SavedTable('))
+    job_days = _table("mart_dev.job_days")
+    before = _files(project)
+
+    with pytest.raises(ValueError, match="tables/mart_dev/job_days.py"):
+        job_days.promote()
+
+    assert _files(project) == before
+
+
+def _prod_hive_after_the_dev_day_changes(project: Path) -> str:
+    """The prod table's write, its files read afresh, once dev's the_day.py gives another
+    day."""
+    _write(project, "building_blocks/the_day.py", THE_DAY_FILE.replace("09-24", "09-01"))
+    forget_written_modules(project.rglob("*.py"))
+    # The package too: it holds each block Python read before, as `from building_blocks import
+    # the_day` finds it.
+    _forget_the_modules()
+    _table("mart_prod.job_minutes")
+    return _write_hive("mart_prod.job_minutes")
+
+
+@pytest.mark.parametrize(("line", "day"), [
+    ("from building_blocks import the_day", "the_day.THE_DAY"),
+    ("from building_blocks import the_day as day", "day.THE_DAY"),
+    ("from building_blocks import (\n    minutes_per_job, the_day,\n)", "the_day.THE_DAY"),
+], ids=["module", "module_as", "two_on_two_lines"])
+def test_a_prod_table_keeps_its_own_block_however_the_file_imports_it(
+        project: Path, line: str, day: str) -> None:
+    _write(project, "building_blocks/the_day.py", THE_DAY_FILE)
+    _write(project, "building_blocks/minutes_per_job.py", MINUTES_PER_JOB_FILE)
+    text = JOB_DAYS_FILE.replace("job_days", "job_minutes").replace(
+        "from tables.ops", f"{line}\nfrom tables.ops").replace(
+        'DAY = "2026-09-24"', f"DAY = {day}")
+    _write(project, "tables/mart_dev/job_minutes.py", text)
+
+    _table("mart_dev.job_minutes").promote()
+
+    assert "2026-09-24" in _prod_hive_after_the_dev_day_changes(project)
+
+
+@pytest.mark.parametrize(("line", "day"), [
+    ("from building_blocks import the_day", "the_day.THE_DAY"),
+    ("from .the_day import THE_DAY", "THE_DAY"),
+    ("from . import the_day", "the_day.THE_DAY"),
+], ids=["module", "relative_name", "relative_module"])
+def test_a_prod_block_keeps_its_own_block_however_the_block_imports_it(
+        project: Path, line: str, day: str) -> None:
+    _write(project, "building_blocks/the_day.py", THE_DAY_FILE)
+    _write(project, "building_blocks/minutes_per_job.py", MINUTES_PER_JOB_FILE.replace(
+        "from building_blocks.the_day import THE_DAY", line).replace(
+        "job_events.dt, THE_DAY", f"job_events.dt, {day}"))
+    _write(project, "tables/mart_dev/job_minutes.py", JOB_MINUTES_FILE)
+
+    _table("mart_dev.job_minutes").promote()
+
+    assert "2026-09-24" in _prod_hive_after_the_dev_day_changes(project)
+
+
+def test_promote_names_an_open_decision_line_and_promotes(
+        project: Path, capsys: pytest.CaptureFixture[str]) -> None:
+    _write(project, "tables/mart_dev/job_days.py", JOB_DAYS_FILE.replace(
+        'KIND = "rebuilt"', "KIND = None  # Decision: rebuilt or history"))
+    job_days = _table("mart_dev.job_days")
+    capsys.readouterr()
+
+    job_days.promote()
+
+    said = capsys.readouterr().out
+    assert (project / PROD_FILE).is_file()
+    [line] = [line for line in said.splitlines() if "KIND" in line]
+    assert "job_days.py" in line
+
+
+def test_promote_with_the_state_locked_never_says_to_export_the_table(
+        project: Path, capsys: pytest.CaptureFixture[str]) -> None:
+    job_days = _job_days(project)
+    # A folder of its name can't be written as a file, whoever runs the test.
+    (project / "admin/lineage/lineage_state.csv").mkdir(parents=True)
+    capsys.readouterr()
+
+    job_days.promote()
+
+    said = capsys.readouterr().out
+    assert (project / PROD_FILE).is_file()
+    assert NOT_RECORDED in said
+    assert "Export the table again" not in said

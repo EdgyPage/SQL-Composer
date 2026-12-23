@@ -5,6 +5,8 @@ says when, its kind, the table and what. The kind "sent" is a Statement sent to 
 its Hive in `what`. The kind "action" is a Project action, or says that the Statement sent
 before it failed: "send: failed, with " and its error, so writes_that_reached_a_table leaves
 that Statement out.
+
+It also writes a day in place of Hive's own today, for a Statement sent as of a Run day.
 """
 
 from __future__ import annotations
@@ -78,12 +80,15 @@ def logged_sends(table_file: Path, table: str, send: Callable[[str], object]
 
 class LoggedSend:
     """A query or execute in a started Project. Log each send before it reaches Hive, and one
-    that fails again after it, as "send: failed, with RuntimeError: the reason"."""
+    that fails again after it, as "send: failed, with RuntimeError: the reason". Given a
+    `run_day`, send and log that day in place of Hive's own today."""
 
-    def __init__(self, root: Path, table: str, send: Callable[[str], object]) -> None:
+    def __init__(self, root: Path, table: str, send: Callable[[str], object],
+                 run_day: datetime.date | None = None) -> None:
         self.root = root
         self.table = table
         self.send = send
+        self.run_day = run_day
 
     def __call__(self, hive: str) -> object:
         if not (self.root / LOG).is_file():
@@ -94,6 +99,8 @@ class LoggedSend:
                 "to append to it. Then retry the call.",
                 error=FileNotFoundError,
             )
+        if self.run_day is not None:
+            hive = with_today(hive, self.run_day)
         _log_line(self.root, SENT, self.table, hive)
         try:
             return self.send(hive)
@@ -104,6 +111,43 @@ class LoggedSend:
             with contextlib.suppress(OSError):
                 _log_line(self.root, ACTION, self.table, f"{FAILED}{why}")
             raise
+
+
+# Hive's own today, by either name, with or without its brackets, and not the end of another
+# name, as in t.current_date. Quoted text and comments are matched first, to be kept.
+_HIVES_TODAY = re.compile(
+    rf"{SAID.pattern}|(?<![\w.:])current_(?P<gives>date|timestamp)\b(?:\s*\(\s*\))?",
+    re.IGNORECASE)
+
+
+def with_today(hive: str, day: datetime.date) -> str:
+    """Hive with each CURRENT_DATE in it written as DATE '2026-09-25', for `day`, and each
+    CURRENT_TIMESTAMP as TIMESTAMP '2026-09-25 00:00:00', the start of that day. Each keeps its
+    type, so Hive compares it as it did. Quoted text and comments stay as they were."""
+    def in_place(piece: re.Match[str]) -> str:
+        if piece["gives"] is None:
+            return piece.group()
+        if piece["gives"].lower() == "date":
+            return f"DATE '{day.isoformat()}'"
+        return f"TIMESTAMP '{day.isoformat()} 00:00:00'"
+
+    return _HIVES_TODAY.sub(in_place, hive)
+
+
+def sends_as_of(day: datetime.date | None, send: Callable[[str], object]
+                ) -> Callable[[str], object]:
+    """Give back your query or execute, `send`, sending each Statement with `day` in place of
+    Hive's own today; as it is when `day` is None, outside a Scheduled run's Loop."""
+    if day is None:
+        return send
+    if isinstance(send, LoggedSend):
+        # Still a LoggedSend, which is how a send says the Project's log has its line already.
+        return LoggedSend(send.root, send.table, send.send, day)
+
+    def send_as_of_day(hive: str) -> object:
+        return send(with_today(hive, day))
+
+    return send_as_of_day
 
 
 def _log_line(root: Path, kind: str, table: str, what: str) -> None:
