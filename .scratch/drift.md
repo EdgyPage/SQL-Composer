@@ -547,6 +547,7 @@ any item is open.
 - [x] D536 | 6e557f2 | standing-docs | CLAUDE.md's "A Project's admin folder" section, last paragraph (lines 201-203), says 8.x's admin folder, with promoted.json among its files, "is kept as each version left it in `tests/upgrade_from/`" and that `Project.upgrade()` turns it into 9's: no snapshot there holds a promoted.json (nor do those before 8.6 hold a scheduled_runs.ipynb, or before 8.8 a lineage.ipynb), and Toolbox 9's upgrade() refuses a Project from before 8.10 (upgrades.FIRST_UPGRADABLE). Say that upgrade() carries an 8.10 or later admin folder into 9's, and drop or qualify the list. - fixed by d2dc37a
 - [x] D537 | cb1c816 | glossary | CONTEXT.md's **Decision line** says to avoid "setting", yet the README template's Terms call a Decision line "a setting in capital letters in a table's file" (docs/clean-branch-readme.md, line 52), as do how-tos 06 (line 262), 08 (line 290), 29 (line 10) and 33 (line 167), so their docs/main/how_to.html too. Say "a line" with a name in capital letters in each, and in the notebook text of sqlglot_composer/project_templates.py that says "the settings in capital letters" (lines 878 and 911). - fixed by 4e4e297
 - [x] D538 | a290c97 | glossary | CONTEXT.md's **Database settings** says they are kept "under the same names in both", carried dev to prod name by name, "so a value missing from one of them is refused". `"stored_as"` (ticket 51) may now be in DEV or PROD alone (project_databases._check_the_same_names_in_both leaves it out) and is never swapped, as a promoted table keeps its file format. Add that exception to the entry. - fixed by 4e4e297
+- [x] D539 | b800874 | change-notes | CHANGES.md's 9.0 table "What each call is now" (lines 95 and 96) says 8.13's `project.export_project_lineage()` and `project.export_lineage_difference(...)` are now `lineage.export_project_lineage(project.root)` and `lineage.export_lineage_difference(project.root)`, but b800874 made both methods of the Project again, as its own "What's new" bullet, the README and the workbench say. Say in the table that both are called as before (or drop the two rows and add them to the sentence below the table that lists the calls called as before). - fixed by 6c0ca35
 
 ## Reviewed commits
 
@@ -1429,3 +1430,7 @@ any item is open.
 - a290c97: D538
 - 161d268: clean
 - 4e4e297: clean
+- b800874: D539
+- 2cc5036: clean
+- c0b5c1c: clean
+- 6c0ca35: clean
