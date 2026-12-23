@@ -223,6 +223,10 @@ Tickets that share a file wait on each other through `Blocked by:`; a wave's tic
 - 36: the Upgrade keeps a copy of the Project until it ends and puts it back after a kill, imports every planned table before it records 9.0, and marks what 9 lacks with what takes its place; `tables/__init__.py` (8fb35aa1).
 - 37: the builder's script runs in the suite under node; its own values are never taken for Excel's, and names, booleans, IDs and tabs each save the right Hive or are refused (0fa660f1).
 
+- 38: a column change can be given up with `project.cancel_column_change()`, reads an edited file again on resuming, writes no empty day unless it is in `empty_days=`, and refuses to take a column out of an ORC table (ed69d35a).
+- 39: the Project lineage page and the Lineage state read each Scheduled run, built as of today with the warehouse refused; each `build_run` reads the table files afresh (6933c36b).
+- 40: a stopped onboarding action undoes only its own files, a table with an unanswered Script tag is never sent, and `SavedTable.create(execute)` makes the table and logs it (a95ca809).
+
 ## Resumed (2026-12-22)
 
 The user: "Examine the commits you were not responsible for and assess whether or not you need
