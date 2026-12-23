@@ -1,22 +1,23 @@
 """owner_on_day - the team that owned each job on each day, joined as of that day.
 
-Why: mart.job_day_facts saves each job's day beside its team then, and mart.team_days'
-notebook checks a day the same way, so both look the team up alike.
+Why: mart_dev.job_day_facts saves each job's day beside its team then, and a check in
+mart_dev.team_days counts a day the same way, so both look the team up alike.
 
 ops.job_owners holds a snapshot a day: each job's team and owner that day. A job can change
 teams, so a row is joined to the snapshot of its own day, not the newest.
 """
 
 from sqlglot_composer import LEFT_JOIN, Clause, Column, all_of, between, equals
-from references.ops__job_owners import job_owners
+from tables.ops.job_owners import job_owners
 
 
-def owner_on_day(job_id_column: Column, day_column: Column, first_day: str,
-                 last_day: str) -> Clause:
+def owner_on_day(job_id_column: Column, day_column: Column, first_day: str | Column,
+                 last_day: str | Column) -> Clause:
     """LEFT_JOIN ops.job_owners on the job and the day, so job_owners.team is the team then.
 
     job_id_column and day_column are the reading Statement's columns, such as events.job_id
-    and events.dt; first_day and last_day are the days it reads, written like "2026-09-24".
+    and events.dt; first_day and last_day are the days it reads, written like "2026-09-24",
+    or Run values, run_value(...).
     Every read of a partitioned table must filter one of its partition columns, a joined
     table's too, so they filter job_owners' dt here, in ON=, and the match on the day keeps
     each row to its own day's snapshot.

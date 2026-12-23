@@ -547,16 +547,39 @@ def pandas_standing_in(stand_ins: dict[str, Callable[[], pd.DataFrame]],
 
 # The connection a how-to's steps give connect(...), as `conn`: the Example database.
 CONNECTION = "conn"
-# Dev's Example projects, which main shows as a page, not as folders.
-EXAMPLE_PROJECTS = ROOT / toolbox_registry.EXAMPLE_PROJECTS
+# The Example projects a how-to copies: the frozen ones of Toolbox 8.13, whose files and
+# Workflow notebooks the how-tos' steps name.
+EXAMPLE_PROJECTS = ROOT / "tests" / "upgrade_from" / "8.13"
+# The times in the names of the Lineage pages the frozen Example projects leave out: each
+# table's and Scheduled run's, and the Lineage difference's.
+PAGE_TIME = "20260925-060000"
+DIFFERENCE_TIME = "20260925-080000"
 
 
 def example_project(name: str) -> None:
-    """Copy dev's Example project `name`, such as "intermediate", into the folder the steps
+    """Copy the Example project `name`, such as "intermediate", into the folder the steps
     run in, as an Intermediate how-to's first step does: main holds no Example project to copy,
     so the page gives its steps this, as it gives them `conn`."""
     shutil.copytree(EXAMPLE_PROJECTS / name, ".", dirs_exist_ok=True,
                     ignore=shutil.ignore_patterns("__pycache__"))
+    for page in lineage_pages_left_out(EXAMPLE_PROJECTS / name):
+        page.parent.mkdir(exist_ok=True)
+        page.write_text("A Lineage page, left out of this copy.\n", encoding="utf-8")
+
+
+def lineage_pages_left_out(frozen: Path) -> list[Path]:
+    """The Lineage pages the Example project in the folder `frozen` had, which the frozen copy
+    leaves out to stay small, each by its path in the Project. A how-to lists the files its
+    first step copies, so each page is there, by its name alone."""
+    runs = [*frozen.glob("scheduled_runs/*/")]
+    pages = [folder.relative_to(frozen) / "lineage" / f"{PAGE_TIME}-{folder.name}"
+             for folder in [*frozen.glob("tables/*/"), *runs]]
+    if runs:  # the Project whose later change is recorded
+        pages.append(Path("admin") / "lineage" / f"{DIFFERENCE_TIME}-difference")
+    left_out = []
+    for page in pages:
+        left_out += [page.with_name(f"{page.name}.html"), page.with_name(f"{page.name}.md")]
+    return left_out
 
 
 # Where an Example project keeps a workbook it converts, beside its convert notebook.

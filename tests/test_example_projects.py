@@ -1,17 +1,17 @@
-"""The Example projects in `example_projects/`: Projects that are current, whose Table
-notebooks' logic loads and writes each table, into the Partitions its rows fill, a Partition it
-names, or whole, and whose rows give the numbers pandas gives for the same rows.
+"""The Example projects in `example_projects/`, on Toolbox 9's layout: each table one file in
+its Database's folder, `tables/ops/`, `tables/mart_dev/` and `tables/mart_prod/`, nothing left
+for the user to do, and each Scheduled run a loop over its Run days.
 
 Each project is written again by `tools/example_project.py` into a temporary folder and
-compared with the committed one, file by file, line endings aside. The rest runs on a copy of
-each project, as a notebook in it runs: `project.load` reads each Table notebook's logic cell,
-and `project.run_tables` orders and prints the writes. A preview that reads a Saved table,
-which only a warehouse holds, runs with the Saved table stood in for by the rows the notebook
-that writes it gives for the day.
+compared with the committed one, file by file, line endings aside. The rest opens a copy of the
+committed project, as a notebook in it does. The Example database keeps no write, so the
+warehouse stand-in, which holds the same ops tables, takes what each Saved table and each
+Scheduled run sends; the rows it then holds are the ones pandas gives for the same days.
 """
 
 from __future__ import annotations
 
+import ast
 import csv
 import datetime
 import re
@@ -21,38 +21,40 @@ import sys
 from collections.abc import Callable, Iterator
 from pathlib import Path
 
-import pandas as pd
-import pytest
-
+import example_database
 import example_project
 import generated_memo
-from conftest import (
-    ROOT,
-    example_rows,
-    previewed_days,
-    run_admin_notebook,
-    rows_of_days,
-    standing_in,
-    without_the_write,
-)
-import example_database
-from sqlglot_composer import (
-    all_of,
-    between,
-    equals,
-    notebooks,
-    project,
-    project_files,
-    run_query,
-    set_admin_log,
-    statement,
-    to_hive,
-)
-from sqlglot_composer.project import TableLogic
+import notebook_runner
+import pandas as pd
+import pytest
+from conftest import ROOT, TODAY, example_rows, project_on_the_path
+from workflow_warehouse import Warehouse
 
-DAY = "2026-09-24"
-DAYS = ("2026-09-23", "2026-09-24")
-I_DAYS = ("2026-09-14", "2026-09-18", "2026-09-24")
+from sqlglot_composer import notebooks, project_9, set_admin_log
+from sqlglot_composer.project_9 import Project
+from sqlglot_composer.tables_9 import SavedTable
+
+DEV, PROD = "mart_dev", "mart_prod"
+# Each project's Saved tables, in mart_dev, each after the ones it reads.
+SAVED = {
+    "starter": ["alerts_per_severity", "daily_job_runs", "alerts_per_job", "team_day"],
+    "intermediate": ["job_day_costs", "job_day_facts", "team_days", "job_events_checks",
+                     "budget_overruns", "job_notes", "team_failures", "job_hours"],
+}
+# The ops tables each project reads.
+SOURCES = {
+    "starter": ["job_runs", "jobs", "run_alerts"],
+    "intermediate": ["job_events", "job_owners", "region_budgets", "region_costs",
+                     "team_notes"],
+}
+SCHEDULED_RUNS = ["daily_team", "weekly_team"]
+# The Example database's first day, and the Run day the tests' clock gives.
+FIRST_DAY = datetime.date(2026, 9, 11)
+RUN_DAY = TODAY
+# What 9 dropped: nothing the project's own files say names it.
+DROPPED = [r"project\.load\(", r"\bSTART_FROM\b", r"run_values\.json", r"(?m)^SEED\b",
+           r"\b(?:from|import) references\b", r"\breferences/", r"\bmart\.", r"\bmart__",
+           r"admin/workflows/", r"\bregistry\.csv", r"\bsent\.csv", r"\badmin_log\.md"]
 
 
 def write_project(into: Path, name: str) -> subprocess.CompletedProcess[str]:
@@ -61,55 +63,31 @@ def write_project(into: Path, name: str) -> subprocess.CompletedProcess[str]:
          "--into", str(into)], capture_output=True, text=True, check=False)
 
 
-@pytest.fixture(scope="module")
-def projects(tmp_path_factory: pytest.TempPathFactory) -> Iterator[dict[str, Path]]:
-    """A copy of each Example project, so loading its notebooks writes nothing in the repo. The
-    tests using it run on one worker (tests/workers.py), and the copy is removed once the last
-    of them is done."""
-    folder = tmp_path_factory.mktemp("example_projects")
-    for name in example_project.PROJECTS:
-        shutil.copytree(ROOT / "example_projects" / name, folder / name)
-    yield {name: folder / name for name in example_project.PROJECTS}
-    shutil.rmtree(folder)
-
-
 @pytest.fixture
-def inside(projects: dict[str, Path], monkeypatch: pytest.MonkeyPatch) -> Callable[..., Path]:
-    """Work in a project's admin/ folder, as its admin notebooks do."""
+def open_copy(tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+           ) -> Iterator[Callable[[str], Project]]:
+    """Open a copy of an Example project, working in its admin/ folder as its notebooks do, so
+    nothing a test does is written in the repo."""
     set_admin_log()
+    root = tmp_path / "project"
+    with project_on_the_path(root, ("tables", "warehouse", "building_blocks")):
+        def copy_and_open(name: str) -> Project:
+            shutil.copytree(ROOT / "example_projects" / name, root)
+            monkeypatch.chdir(root / "admin")
+            return Project(root)
 
-    def go(name: str) -> Path:
-        monkeypatch.chdir(projects[name] / "admin")
-        return projects[name]
-
-    return go
-
-
-def logic(inside: Callable[..., Path], name: str, table: str) -> TableLogic:
-    inside(name)
-    return project.load(table)
+        yield copy_and_open
 
 
-def reading_the_day(inside: Callable[..., Path], table: str, day: str) -> TableLogic:
-    """The logic of a starter notebook, its READS changed to read `day`, as a user changes it
-    to write another day."""
-    logic_of = logic(inside, "starter", table)
-    jobs_runs, alerts = example_database.job_runs, example_database.run_alerts
-    before = (datetime.date.fromisoformat(day) - datetime.timedelta(days=1)).isoformat()
-    reads = {"mart.alerts_per_severity": equals(alerts.dt, day),
-             "mart.daily_job_runs": equals(jobs_runs.dt, day),
-             "mart.alerts_per_job": all_of(equals(alerts.dt, day),
-                                           between(jobs_runs.dt, before, day))}
-    logic_of.rows.__globals__["READS"] = reads[table]
-    return logic_of
+def kept_files(name: str) -> list[str]:
+    """The project's files, leaving out admin/removed/, which keeps files as they once were."""
+    return [path for path in example_project.project_files(ROOT / "example_projects" / name)
+            if not path.startswith("admin/removed/")]
 
 
-def day_rows(logic_of: TableLogic, day: str) -> pd.DataFrame:
-    """The rows the table's write would save for the day, on the Example database, without
-    their day, dt, the column each selects last, which holds the day alone."""
-    rows = run_query(rows_of_days(logic_of, day, day), example_database.query)
-    assert set(rows.pop("dt")) <= {day, day.replace("-", "")}
-    return rows
+def saved_tables(project: Project, database: str) -> list[SavedTable]:
+    return [table for table in project.tables
+            if isinstance(table, SavedTable) and str(table._name).startswith(f"{database}.")]
 
 
 # --- The committed projects -------------------------------------------------------------------
@@ -156,207 +134,179 @@ def test_filling_in_refuses_a_table_reference_without_its_todo_line() -> None:
         example_project.filled_in('"""ops.jobs - mine."""\n', "ops.jobs", filling)
 
 
-@pytest.mark.parametrize("name", example_project.PROJECTS)
-def test_a_project_has_no_todo_left_and_nothing_unregistered(
-        inside: Callable[..., Path], name: str) -> None:
-    root = inside(name)
-    for path in (root / "references").glob("ops__*.py"):
-        assert "# TODO" not in path.read_text(encoding="utf-8"), path.name
-    checked = repr(project.check())
-    assert checked.split("\n")[0] == ("Every Table folder, Table reference, Building block and "
-                                      "Scheduled run is registered, and each one registered is "
-                                      "there.")
-    # Since 8.2 (ticket 23), a batch the convert Workflow finished is named done below it.
-    finished = (root / "admin" / "workflows" / "convert" / "finished").glob("*")
-    done = [f"  admin/workflows/convert/convert.ipynb, {folder.name}: every table the batch "
-            "wrote passed its compare, and its folder is admin/workflows/convert/finished/"
-            f"{folder.name}/." for folder in sorted(finished)]
-    if done:
-        done.insert(0, "Done: each convert batch below.")
-    # Since 8.10, each kind and Seed the project leaves open, as project.upgrade() leaves a
-    # write that fills dt from its rows' own values, is named above them, under its heading:
-    # promote waits on them, and nothing else does.
-    rest = checked.split("\n")[1:]
-    if rest and rest[0].startswith("Open in a Table reference"):
-        rest = rest[1:]
-        while rest and rest[0].startswith("  references/"):
-            assert rest[0].endswith((" kind, nothing proposed", " seed, nothing proposed"))
-            rest = rest[1:]
-    assert rest == done
+# --- 9's layout -------------------------------------------------------------------------------
 
 
-@pytest.mark.parametrize("name", example_project.PROJECTS)
-def test_each_building_block_was_made_by_new_block(name: str) -> None:
-    """The Admin log shows new_block making each one, and the registry lists it."""
+@pytest.mark.parametrize("name", SAVED)
+def test_each_table_is_one_file_in_its_databases_folder(name: str) -> None:
+    files = {path for path in kept_files(name)
+             if re.fullmatch(r"tables/\w+/\w+\.py", path) and not path.endswith("__init__.py")}
+    in_prod = {path for path in files if path.startswith(f"tables/{PROD}/")}
+    assert files - in_prod == {*(f"tables/ops/{table}.py" for table in SOURCES[name]),
+                               *(f"tables/{DEV}/{table}.py" for table in SAVED[name])}
+    # The Prod Database holds the tables promoted so far: some of the Dev ones.
+    assert in_prod
+    assert in_prod <= {f"tables/{PROD}/{table}.py" for table in SAVED[name]}
+
+
+@pytest.mark.parametrize("name", SAVED)
+def test_the_project_holds_each_file_start_makes(
+        tmp_path: Path, monkeypatch: pytest.MonkeyPatch, name: str) -> None:
+    monkeypatch.chdir(tmp_path)
+    project_9.start()
+    assert set(example_project.project_files(tmp_path)) <= set(kept_files(name))
+
+
+@pytest.mark.parametrize("name", SAVED)
+def test_only_the_admin_notebooks_and_the_scheduled_runs_are_notebooks(name: str) -> None:
+    runs = {f"scheduled_runs/{run}/{run}.ipynb" for run in SCHEDULED_RUNS
+            if name == "intermediate"}
+    assert {path for path in kept_files(name) if path.endswith(".ipynb")} == {
+        "admin/onboarding.ipynb", "admin/run_logs.ipynb", "admin/workbench.ipynb", *runs}
+
+
+@pytest.mark.parametrize("name", SAVED)
+def test_nothing_the_project_wrote_names_what_9_dropped(name: str) -> None:
+    """warehouse.py and the Templates aside, which are start()'s own text."""
     root = ROOT / "example_projects" / name
-    blocks = sorted(path.stem for path in (root / "building_blocks").glob("*.py"))
-    assert blocks
-    log = (root / "admin" / "admin_log.md").read_text(encoding="utf-8")
-    for block in blocks:
-        assert (f'- Call: `project.new_block("{block}")`\n'
-                f"- Files: created building_blocks/{block}.py\n") in log
-    registry = project_files.Registry(root)
-    assert sorted(registry.in_force(project_files.BUILDING_BLOCK)) == blocks
-    readme = " ".join((root / "README.md").read_text(encoding="utf-8").split())
-    assert "project.new_block(" in readme
-    assert "written by hand: no Project action" not in readme
+    found = []
+    for path in kept_files(name):
+        if path == "warehouse.py" or path.startswith("admin/templates/"):
+            continue
+        if path.endswith(".ipynb"):
+            text = "\n".join(source for _, source in notebooks.read_cells(root / path))
+        elif path.endswith((".py", "README.md", ".hql")):
+            text = (root / path).read_text(encoding="utf-8")
+        else:
+            continue
+        found += [f"{path}: {pattern}" for pattern in DROPPED if re.search(pattern, text)]
+    assert not found
 
 
-@pytest.mark.parametrize("name", example_project.PROJECTS)
-def test_the_check_references_notebook_checks_each_table(
-        projects: dict[str, Path], capsys: pytest.CaptureFixture[str], name: str) -> None:
-    """Each ops table matches its Table reference, and the Saved tables, which only a warehouse
-    holds, are reported as not found, as the starter README says."""
-    set_admin_log()
-    root = projects[name]
-    capsys.readouterr()
-    said = run_admin_notebook(root / "admin" / "check_references.ipynb", capsys=capsys)
-    for table in example_project.FILLED_IN[name]:
-        assert f"{table} matches its Table reference.\n" in said
-    for table, _ in example_project.SAVED_TABLES[name]:
-        assert f"{table}: DESCRIBE failed, so nothing was compared." in said
-    if name == "starter":
-        assert "ops.jobs: the key (job_id) holds.\n" in said
-    else:
-        assert "ops.team_notes has no Key, so there is no Key to check.\n" in said
-        assert "ops.region_costs is partitioned by region and dt, so its Key" in said
+@pytest.mark.parametrize("name", SAVED)
+def test_the_database_settings_name_mart_dev_and_mart_prod(
+        open_copy: Callable[[str], Project], name: str) -> None:
+    project = open_copy(name)
+    assert project.dev["database"] == DEV
+    assert project.prod["database"] == PROD
+    assert project.dev["location_root"] != project.prod["location_root"]
 
 
-def test_the_check_references_notebooks_last_cell_checks_a_partitioned_tables_key(
-        projects: dict[str, Path], capsys: pytest.CaptureFixture[str]) -> None:
-    set_admin_log()
-    notebook = projects["starter"] / "admin" / "check_references.ipynb"
-    code = [text for kind, text in notebooks.read_cells(notebook) if kind == "code"]
-    last = "\n".join(line.removeprefix("# ") for line in code[-1].splitlines()
-                     if line.startswith("# from") or line.startswith("# print"))
-    capsys.readouterr()
-    said = run_admin_notebook(notebook, [code[0], code[1].split("\n# The Reference")[0], last],
-                              capsys=capsys)
-    assert said == ("ops.job_runs matches its Table reference.\n"
-                    "ops.job_runs: the key (run_id) holds where job_runs.dt = '2026-09-24'.\n")
+@pytest.mark.parametrize("name", SAVED)
+def test_the_check_finds_nothing_to_do_and_each_source_as_the_warehouse_has_it(
+        open_copy: Callable[[str], Project], name: str) -> None:
+    project = open_copy(name)
+    verdict = project.check(example_database.query)
+    assert verdict.ok, repr(verdict)
+    # The ops tables, the mart_dev ones, and at least one in mart_prod.
+    checked = len(project.tables)
+    assert checked > len(SOURCES[name]) + len(SAVED[name])
+    assert f"Nothing to do: {checked} tables checked." in repr(verdict)
 
 
-@pytest.mark.parametrize("name", example_project.PROJECTS)
-def test_each_table_has_its_lineage_named_by_the_time(name: str) -> None:
-    for table, _ in example_project.SAVED_TABLES[name]:
-        stem = table.replace(".", "__")
-        folder = ROOT / "example_projects" / name / "tables" / stem / "lineage"
-        assert sorted(path.name for path in folder.iterdir()) == [
-            f"20260925-060000-{stem}.html", f"20260925-060000-{stem}.md"]
+# --- What the user's own calls left there -----------------------------------------------------
 
 
-@pytest.mark.parametrize("name", example_project.PROJECTS)
-def test_each_table_has_its_hive_beside_its_notebook(name: str) -> None:
-    """Toolbox 8.2, ticket 01: each Table notebook's Hive cell wrote <db>__<table>.hql."""
-    for table in example_project.saved_and_converted_tables(name):
-        stem = table.replace(".", "__")
-        hive = (ROOT / "example_projects" / name / "tables" / stem / f"{stem}.hql").read_text(
-            encoding="utf-8")
-        assert hive.startswith(f"-- The Hive of {table}, generated by export_hive()"), table
-        assert f"INSERT OVERWRITE TABLE {table}" in hive, table
+@pytest.mark.parametrize("name", SAVED)
+def test_each_saved_tables_hive_beside_it_is_what_export_writes(
+        open_copy: Callable[[str], Project], name: str) -> None:
+    tables = saved_tables(open_copy(name), DEV)
+    assert len(tables) == len(SAVED[name])
+    for table in tables:
+        path = table.logic.file_path().with_suffix(".hql")
+        committed = path.read_text(encoding="utf-8")
+        assert f"INSERT OVERWRITE TABLE {table._name}" in committed
+        SavedTable.export(table)
+        assert path.read_text(encoding="utf-8") == committed, path.name
 
 
-def test_a_tables_lineage_across_tables_draws_the_tables_it_reads() -> None:
-    lineage = (ROOT / "example_projects" / "starter" / "tables" / "mart__team_day" / "lineage" /
-               "20260925-060000-mart__team_day.md").read_text(encoding="utf-8")
-    assert "ops.job_runs" in lineage and "mart.daily_job_runs" in lineage
+@pytest.mark.parametrize("name", SAVED)
+def test_each_saved_table_has_its_lineage_page_beside_it(name: str) -> None:
+    lineage = ROOT / "example_projects" / name / "tables" / DEV / "lineage"
+    for table in SAVED[name]:
+        for suffix in ("html", "md"):
+            assert list(lineage.glob(f"*-{table}.{suffix}")), f"{table}.{suffix}"
 
 
-def test_the_reference_sheet_lists_every_column_and_its_aliases() -> None:
-    path = ROOT / "example_projects" / "starter" / "references" / "reference_sheet.csv"
+@pytest.mark.parametrize("name", SAVED)
+def test_each_prod_table_is_the_copy_promote_writes(
+        open_copy: Callable[[str], Project], name: str) -> None:
+    project = open_copy(name)
+    files = [path for path in (project.root / "tables" / PROD).glob("*.py")
+             if path.name != "__init__.py"]
+    committed = {path.name: path.read_text(encoding="utf-8") for path in files}
+    assert committed
+    for path in files:
+        path.unlink()
+    for path in files:
+        SavedTable.promote(project.table(f"{DEV}.{path.stem}"))
+    assert {path.name: path.read_text(encoding="utf-8") for path in files} == committed
+
+
+@pytest.mark.parametrize("name", SAVED)
+def test_the_log_shows_each_promoted_table(name: str) -> None:
+    root = ROOT / "example_projects" / name
+    with open(root / "admin" / "log.csv", encoding="utf-8", newline="") as log:
+        promoted = {row["table"] for row in csv.DictReader(log)
+                    if row["kind"] == "action" and row["what"].startswith("promote")}
+    in_prod = {f"{PROD}.{path.stem}" for path in (root / "tables" / PROD).glob("*.py")
+               if path.name != "__init__.py"}
+    assert in_prod and promoted == in_prod
+
+
+@pytest.mark.parametrize("name", SAVED)
+def test_the_reference_sheet_lists_every_table_of_the_project(name: str) -> None:
+    path = ROOT / "example_projects" / name / "tables" / "reference_sheet.csv"
     with open(path, encoding="utf-8", newline="") as sheet:
-        rows = list(csv.DictReader(sheet))
-    assert sorted({row["table"] for row in rows}) == [
-        "mart.alerts_per_job", "mart.alerts_per_severity", "mart.daily_job_runs",
-        "mart.team_day", "ops.job_runs", "ops.jobs", "ops.run_alerts"]
-    # Each Saved table is partitioned by its day, dt, and nothing else.
-    assert {(row["table"], row["column"]) for row in rows if row["partition"] == "yes"
-            and row["table"].startswith("mart.")} == {
-        ("mart.alerts_per_job", "dt"), ("mart.alerts_per_severity", "dt"),
-        ("mart.daily_job_runs", "dt"), ("mart.team_day", "dt")}
-    aliases = {(row["table"], row["column"]): row["aliases"] for row in rows if row["aliases"]}
-    assert aliases == {("ops.job_runs", "duration_mins"): "minutes",
-                       ("ops.job_runs", "status"): "failed (a condition)",
-                       ("ops.run_alerts", "severity"): "high (a condition)"}
+        listed = {row["table"] for row in csv.DictReader(sheet)}
+    files = [path for path in kept_files(name)
+             if re.fullmatch(r"tables/\w+/\w+\.py", path) and not path.endswith("__init__.py")]
+    assert listed == {path.removeprefix("tables/").removesuffix(".py").replace("/", ".")
+                      for path in files}
 
 
-# --- Each Table notebook's logic ------------------------------------------------------------
+def test_the_later_change_is_shown_in_a_lineage_difference() -> None:
+    """Toolbox 8.8's example, kept: a Building block changed an hour later reaches
+    mart_dev.job_day_facts."""
+    folder = ROOT / "example_projects" / "intermediate" / "admin" / "lineage"
+    pages = sorted(folder.glob("*-difference.md"))
+    assert pages
+    assert f"{DEV}.job_day_facts" in pages[-1].read_text(encoding="utf-8")
 
 
-# How each Saved table is written: the Partitions its rows fill, a Partition named, or whole.
-WRITTEN = {"mart.budget_overruns": " PARTITION(region = 'eu')", "mart.job_notes": ""}
+# --- The rows each Saved table writes, against pandas -----------------------------------------
 
 
-@pytest.mark.parametrize(("name", "table"), [
-    (name, table) for name in example_project.PROJECTS
-    for table, _ in example_project.SAVED_TABLES[name]])
-def test_each_notebooks_logic_writes_its_table(
-        inside: Callable[..., Path], name: str, table: str) -> None:
-    logic_of = logic(inside, name, table)
-    writes = logic_of.write()
-    # A write() may give a list, a write per region: the first is the one preview() shows.
-    written = to_hive(writes[0] if isinstance(writes, list) else writes)
-    # Most fill dt from their rows; mart.budget_overruns names its region, and mart.job_notes,
-    # which isn't partitioned, is written whole.
-    partition = WRITTEN.get(table, " PARTITION(dt)")
-    assert f"INSERT OVERWRITE TABLE {table}{partition}\n" in written
-    # The preview is the SELECT the write sends.
-    assert without_the_write(written) == to_hive(logic_of.preview())
+@pytest.fixture
+def write_and_read_rows(open_copy: Callable[[str], Project]) -> Callable[..., pd.DataFrame]:
+    """The rows a mart_dev table holds once it, and the tables it reads, were created and
+    written in the stand-in warehouse, as the workbench's calls do."""
+    def rows_written(name: str, table: str, reads: tuple[str, ...] = ()) -> pd.DataFrame:
+        project = open_copy(name)
+        warehouse = Warehouse(database="ops")
+        for each in (*reads, table):
+            saved = project.table(f"{DEV}.{each}")
+            SavedTable.create(saved, warehouse.execute)
+            SavedTable.write(saved, warehouse.execute)
+        rows = warehouse.rows_of(f"{DEV}.{table}")
+        assert not rows.empty, f"{DEV}.{table} was written with no row"
+        return rows
+
+    return rows_written
 
 
-def test_an_incremental_table_writes_its_last_3_days(inside: Callable[..., Path]) -> None:
-    hive = to_hive(logic(inside, "intermediate", "mart.job_day_costs").write())
-    # One write, its rows the last 3 days, each written into its own partition.
-    assert hive.count("INSERT OVERWRITE TABLE") == 1
-    assert re.search(r"BETWEEN '2026-?09-?22' AND '2026-?09-?24'", hive), hive
+def same(got: pd.DataFrame, expected: pd.DataFrame, key: list[str]) -> None:
+    """The same rows whatever their order: each frame sorted by its key."""
+    frames = [frame[list(expected.columns)].sort_values(key).reset_index(drop=True)
+              .astype("int64", errors="ignore") for frame in (got, expected)]
+    pd.testing.assert_frame_equal(*frames, check_dtype=False)
 
 
-def test_a_write_of_several_days_writes_each_day_what_a_write_of_the_day_writes(
-        inside: Callable[..., Path]) -> None:
-    """A write of several days is one write: the rows a write of each day alone saves, put
-    together, which the Example database shows."""
-    logic_of = logic(inside, "intermediate", "mart.job_day_facts")
-    days = ["2026-09-22", "2026-09-23", DAY]
-    write = to_hive(logic_of.write_days(days[0], days[-1]))
-    assert "INSERT OVERWRITE TABLE mart.job_day_facts PARTITION(dt)\n" in write
-    order = ["dt", "job_id"]
-    same(example_database.query(without_the_write(write)).sort_values(order),
-         previewed_days(logic_of, days).sort_values(order))
-
-
-def test_a_write_per_region_names_each_regions_partition(inside: Callable[..., Path]) -> None:
-    writes = logic(inside, "intermediate", "mart.budget_overruns").write()
-    assert [to_hive(write).split("\n")[0] for write in writes] == [
-        "INSERT OVERWRITE TABLE mart.budget_overruns PARTITION(region = 'eu')",
-        "INSERT OVERWRITE TABLE mart.budget_overruns PARTITION(region = 'us')"]
-
-
-@pytest.mark.parametrize(("name", "reader", "read"), [
-    ("starter", "mart.team_day", ["mart.daily_job_runs"]),
-    ("intermediate", "mart.team_days", ["mart.job_day_costs", "mart.job_day_facts"]),
-])
-def test_run_tables_prints_each_write_writers_first(
-        inside: Callable[..., Path], capsys: pytest.CaptureFixture[str], name: str, reader: str,
-        read: list[str]) -> None:
-    inside(name)
-    report = project.run_tables()
-    headings = [line.split(": ", 1)[1] for line in capsys.readouterr().out.splitlines()
-                if re.match(r"-- \d+ of \d+: ", line)]
-    tables = example_project.saved_and_converted_tables(name)
-    assert sorted(set(headings)) == sorted(tables)
-    assert headings.index(reader) > max(len(headings) - 1 - headings[::-1].index(table)
-                                        for table in read)
-    assert "sent nothing" in repr(report)
-
-
-# --- The numbers each preview gives, against pandas ------------------------------------------
-
-
-def same(got: pd.DataFrame, expected: pd.DataFrame) -> None:
-    pd.testing.assert_frame_equal(got.reset_index(drop=True).astype("int64", errors="ignore"),
-                                  expected.reset_index(drop=True).astype("int64",
-                                                                          errors="ignore"),
-                                  check_dtype=False)
+def same_each_day(rows: pd.DataFrame, on_day: Callable[[str], pd.DataFrame],
+                  key: str) -> None:
+    """Each day the table holds has the rows pandas gives for that day."""
+    for day, of_the_day in rows.groupby("dt"):
+        same(of_the_day.drop(columns="dt"), on_day(day), [key])
 
 
 def runs_on(day: str) -> pd.DataFrame:
@@ -380,6 +330,13 @@ def alerts_on(day: str) -> pd.DataFrame:
     joined = joined.assign(high=lambda rows: rows.severity == "high")
     return (joined.groupby("job_id")
             .agg(alerts=("alert_id", "size"), high_alerts=("high", "sum"))
+            .reset_index())
+
+
+def severities_on(day: str) -> pd.DataFrame:
+    """How many alerts of each severity were raised on the day, in pandas."""
+    alerts = example_rows("run_alerts")
+    return (alerts[alerts.dt == day].groupby("severity").agg(alerts=("alert_id", "size"))
             .reset_index())
 
 
@@ -427,115 +384,176 @@ def team_day_on(day: str, with_costs: bool = True) -> pd.DataFrame:
             .agg(lambda numbers: numbers.sum(min_count=1)).reset_index())
 
 
-@pytest.mark.parametrize("day", DAYS)
-def test_daily_job_runs_previews_each_jobs_runs(inside: Callable[..., Path], day: str) -> None:
-    same(day_rows(reading_the_day(inside, "mart.daily_job_runs", day), day),
-         runs_on(day))
+@pytest.mark.parametrize(("name", "table", "reads", "on_day", "key"), [
+    ("starter", "daily_job_runs", (), runs_on, "job_id"),
+    ("starter", "alerts_per_job", (), alerts_on, "job_id"),
+    ("starter", "alerts_per_severity", (), severities_on, "severity"),
+    ("starter", "team_day", ("daily_job_runs",), team_runs_on, "team"),
+    ("intermediate", "job_day_costs", (), costs_on, "job_id"),
+    ("intermediate", "job_day_facts", (), facts_on, "job_id"),
+    ("intermediate", "team_days", ("job_day_costs", "job_day_facts"), team_day_on, "team"),
+])
+def test_each_day_a_table_writes_holds_the_rows_pandas_gives(
+        write_and_read_rows: Callable[..., pd.DataFrame], name: str, table: str,
+        reads: tuple[str, ...], on_day: Callable[[str], pd.DataFrame], key: str) -> None:
+    same_each_day(write_and_read_rows(name, table, reads), on_day, key)
 
 
-@pytest.mark.parametrize("day", DAYS)
-def test_alerts_per_job_previews_each_jobs_alerts(
-        inside: Callable[..., Path], day: str) -> None:
-    same(day_rows(reading_the_day(inside, "mart.alerts_per_job", day), day),
-         alerts_on(day))
-
-
-@pytest.mark.parametrize("day", DAYS)
-def test_alerts_per_severity_previews_each_severitys_alerts(
-        inside: Callable[..., Path], day: str) -> None:
-    alerts = example_rows("run_alerts")
-    expected = (alerts[alerts.dt == day].groupby("severity")
-                .agg(alerts=("alert_id", "size")).reset_index())
-    same(day_rows(reading_the_day(inside, "mart.alerts_per_severity", day), day), expected)
-
-
-@pytest.mark.parametrize("day", DAYS)
-def test_team_day_groups_each_teams_runs_from_job_runs(
-        inside: Callable[..., Path], day: str) -> None:
-    check = logic(inside, "starter", "mart.team_day").team_runs_from_job_runs(
-        equals(example_database.job_runs.dt, day))
-    same(run_query(check, example_database.query), team_runs_on(day))
-
-
-@pytest.mark.parametrize("day", I_DAYS)
-def test_job_day_costs_previews_each_jobs_cost(inside: Callable[..., Path], day: str) -> None:
-    same(day_rows(logic(inside, "intermediate", "mart.job_day_costs"), day), costs_on(day))
-
-
-@pytest.mark.parametrize("day", I_DAYS)
-def test_job_day_facts_previews_each_jobs_day_with_its_team_then(
-        inside: Callable[..., Path], day: str) -> None:
-    same(day_rows(logic(inside, "intermediate", "mart.job_day_facts"), day), facts_on(day))
-
-
-def test_job_day_facts_counts_a_job_for_the_team_it_had_then(
-        inside: Callable[..., Path]) -> None:
-    logic_of = logic(inside, "intermediate", "mart.job_day_facts")
-    teams = {day: day_rows(logic_of, day).set_index("job_id").team.get(3)
-             for day in ("2026-09-14", "2026-09-18")}
-    assert teams == {"2026-09-14": "data", "2026-09-18": "finance"}
-
-
-@pytest.mark.parametrize("day", I_DAYS)
-def test_team_days_groups_each_teams_day_from_job_events(
-        inside: Callable[..., Path], day: str) -> None:
-    check = logic(inside, "intermediate", "mart.team_days").team_day_from_job_events(day)
-    same(run_query(check, example_database.query), team_day_on(day, with_costs=False))
-
-
-@pytest.mark.parametrize("day", I_DAYS)
-def test_team_days_previews_each_teams_day_from_both_saved_tables(
-        inside: Callable[..., Path], day: str) -> None:
-    """The Saved tables only a warehouse holds are stood in for by the rows their notebooks
-    give for the day."""
-    saved = {"job_day_facts": previewed_days(logic(inside, "intermediate",
-                                                   "mart.job_day_facts"), [day]),
-             "job_day_costs": previewed_days(logic(inside, "intermediate",
-                                                   "mart.job_day_costs"), [day])}
-    rows = rows_of_days(logic(inside, "intermediate", "mart.team_days"), day, day)
-    got = example_database.query(standing_in(to_hive(rows), saved))
-    assert set(got.pop("dt")) == {day}
-    same(got, team_day_on(day))
-
-
-def test_the_quality_checks_find_no_repeated_event(inside: Callable[..., Path]) -> None:
-    checks = logic(inside, "intermediate", "mart.job_events_checks")
-    assert len(run_query(checks.repeated_keys(), example_database.query)) == 0
+def test_the_quality_checks_save_each_days_row_count(
+        write_and_read_rows: Callable[..., pd.DataFrame]) -> None:
     events = example_rows("job_events")
-    counted = run_query(checks.preview(), example_database.query)
-    assert list(counted.row_count) == [len(events[events.dt == DAY])]
+    rows = write_and_read_rows("intermediate", "job_events_checks")
+    assert dict(zip(rows.dt, rows.row_count)) == {
+        day: len(events[events.dt == day]) for day in rows.dt}
 
 
-def overruns_in(region: str) -> pd.DataFrame:
-    """Each job's budget in the region, its days of costs and the days over budget, over the
-    Example database's 14 days, in pandas: a NULL cost is never over."""
-    costs = example_rows("region_costs")
-    budgets = example_rows("region_budgets")
-    joined = costs[costs.region == region].merge(budgets[budgets.region == region][
-        ["job_id", "budget_cents"]], on="job_id")
+def test_budget_overruns_counts_each_jobs_days_over_budget_in_each_region(
+        write_and_read_rows: Callable[..., pd.DataFrame]) -> None:
+    # A NULL cost is never over.
+    joined = example_rows("region_costs").merge(
+        example_rows("region_budgets")[["job_id", "region", "budget_cents"]],
+        on=["job_id", "region"])
     joined = joined.assign(over=joined.cost_cents > joined.budget_cents)
-    return (joined.groupby(["job_id", "budget_cents"])
-            .agg(days=("dt", "size"), days_over=("over", "sum")).reset_index())
-
-
-@pytest.mark.parametrize("region", ["eu", "us"])
-def test_budget_overruns_counts_each_jobs_days_over_budget(
-        inside: Callable[..., Path], region: str) -> None:
-    logic_of = logic(inside, "intermediate", "mart.budget_overruns")
-    same(run_query(statement(*logic_of.rows(region)), example_database.query),
-         overruns_in(region))
+    expected = (joined.groupby(["job_id", "region", "budget_cents"])
+                .agg(days=("dt", "size"), days_over=("over", "sum")).reset_index())
+    same(write_and_read_rows("intermediate", "budget_overruns"), expected, ["job_id", "region"])
 
 
 def test_job_notes_puts_each_note_beside_each_job_its_team_owned_that_day(
-        inside: Callable[..., Path]) -> None:
-    got = run_query(logic(inside, "intermediate", "mart.job_notes").preview(),
-                          example_database.query)
-    owners = example_rows("job_owners")
+        write_and_read_rows: Callable[..., pd.DataFrame]) -> None:
     expected = example_rows("team_notes").merge(
-        owners, left_on=["team", "written_on"], right_on=["team", "dt"])
-    expected = expected[["job_id", "team", "note", "written_on"]]
-    order = ["job_id", "written_on", "note"]
-    same(got.sort_values(order), expected.sort_values(order))
-    # A note is about every job its team owned that day: report_build was data's until
-    # 2026-09-18, so the note of 2026-09-15 names it beside nightly_load.
-    assert sorted(got[got.written_on == "2026-09-15"].job_id) == [1, 3]
+        example_rows("job_owners"), left_on=["team", "written_on"], right_on=["team", "dt"])
+    same(write_and_read_rows("intermediate", "job_notes"),
+         expected[["job_id", "team", "note", "written_on"]], ["job_id", "written_on", "note"])
+
+
+# --- The Scheduled runs, each a loop, run as a scheduler runs them ----------------------------
+
+
+@pytest.fixture
+def run_scheduled(open_copy: Callable[[str], Project], monkeypatch: pytest.MonkeyPatch
+              ) -> Callable[..., tuple[dict[str, object], Warehouse, list[dict[str, str]]]]:
+    """Run a Scheduled run of the intermediate project top to bottom from its own folder, its
+    Saved tables created in the stand-in warehouse and none written: what its cells left, the
+    warehouse, and its Run log."""
+    def run(name: str, **parameters: str
+            ) -> tuple[dict[str, object], Warehouse, list[dict[str, str]]]:
+        project = open_copy("intermediate")
+        warehouse = Warehouse(database="ops")
+        for table in [*saved_tables(project, DEV), *saved_tables(project, PROD)]:
+            SavedTable.create(table, warehouse.execute)
+        warehouse.executed.clear()
+        # The notebook connects to the Example database, which keeps no write.
+        monkeypatch.setattr(example_database, "query", warehouse.query)
+        monkeypatch.setattr(example_database, "execute", warehouse.execute)
+        notebook = project.root / "scheduled_runs" / name / f"{name}.ipynb"
+        monkeypatch.chdir(notebook.parent)
+        tagged = notebook_runner.parameters_cell(notebook)
+        cell_namespace: dict[str, object] = {"__name__": "__main__"}
+        for number, cell in enumerate(notebook_runner.code_cells(notebook), start=1):
+            notebook_runner.run_cell(cell, cell_namespace)
+            if parameters and number == tagged:
+                notebook_runner.run_cell(notebook_runner.parameters_text(parameters),
+                                         cell_namespace)
+        with open(notebook.parent / "run_log.csv", encoding="utf-8", newline="") as log:
+            return cell_namespace, warehouse, list(csv.DictReader(log))
+
+    return run
+
+
+@pytest.mark.parametrize("run", SCHEDULED_RUNS)
+def test_each_scheduled_run_loops_over_its_run_days(run: str) -> None:
+    notebook = (ROOT / "example_projects" / "intermediate" / "scheduled_runs" / run
+                / f"{run}.ipynb")
+    trees = [ast.parse(cell) for cell in notebook_runner.code_cells(notebook)]
+    loops = [ast.unparse(node) for tree in trees for node in tree.body
+             if isinstance(node, ast.For)]
+    assert len(loops) == 1
+    assert loops[0].startswith("for day in days:")
+    assert "log.day(day)" in loops[0] and "project.build_run(statements" in loops[0]
+    imported = [node.module for tree in trees for node in ast.walk(tree)
+                if isinstance(node, ast.ImportFrom) and node.module]
+    assert any(module.startswith("tables.") for module in imported)
+
+
+def test_the_daily_run_catches_up_from_the_oldest_partition(
+        run_scheduled: Callable[..., tuple]) -> None:
+    cell_namespace, _, log = run_scheduled("daily_team")
+    days = [FIRST_DAY + datetime.timedelta(days=n)
+            for n in range((RUN_DAY - FIRST_DAY).days + 1)]
+    assert [(row["run_day"], row["result"]) for row in log] == [
+        (day.isoformat(), "ok") for day in days]
+    # The Example database holds nothing for the Run day itself, 2026-09-25.
+    for day in days[:-1]:
+        same(cell_namespace["results"][day]["team_day"],
+             team_day_on(day.isoformat(), with_costs=False), ["team"])
+
+
+def test_the_weekly_run_writes_what_it_reads_and_totals_the_week(
+        run_scheduled: Callable[..., tuple]) -> None:
+    cell_namespace, warehouse, log = run_scheduled("weekly_team", WEEK="2026-09-23")
+    # The last 7 Run days, up to the Run day, as the week isn't over.
+    assert [(row["run_day"], row["result"]) for row in log] == [
+        (f"2026-09-{day}", "ok") for day in range(19, 26)]
+    writes = re.findall(r"INSERT OVERWRITE TABLE (mart_\w+)\.(\w+)",
+                        "\n".join(warehouse.executed))
+    assert sorted({table for _, table in writes}) == [
+        "job_day_costs", "job_day_facts", "team_days"]
+    assert writes[-1][1] == "team_days"
+    saved = warehouse.rows_of(".".join(writes[-1]))
+    same_each_day(saved, team_day_on, "team")
+    week = saved[saved.dt.between("2026-09-21", "2026-09-27")]
+    expected = (week.groupby("team")[["events", "runs", "minutes", "cost_cents"]]
+                .agg(lambda numbers: numbers.sum(min_count=1)).reset_index())
+    assert not expected.empty
+    totals = cell_namespace["results"][RUN_DAY]["week_totals"]
+    assert set(totals["week"]) == {"2026-09-21"}
+    same(totals, expected, ["team"])
+
+
+@pytest.mark.parametrize("week", [None, "2026-09-23", "2026-09-14", "2026-09-20"])
+def test_the_weekly_run_leaves_no_day_of_its_total_unwritten(
+        run_scheduled: Callable[..., tuple], week: str | None) -> None:
+    cell_namespace, warehouse, _ = run_scheduled(
+        "weekly_team", **({} if week is None else {"WEEK": week}))
+    first_day = cell_namespace["week_first_day"]()
+    days = [(first_day + datetime.timedelta(days=n)).isoformat() for n in range(7)]
+    held = {day for day in days if not team_day_on(day).empty}
+    assert held and held <= set(warehouse.rows_of(f"{PROD}.team_days").dt)
+    same_week = sum(team_day_on(day)["events"].sum() for day in held)
+    totals = cell_namespace["results"][cell_namespace["days"][-1]]["week_totals"]
+    assert totals["events"].sum() == same_week
+
+
+def test_the_weekly_runs_tables_catch_up_over_a_range_of_run_days(
+        run_scheduled: Callable[..., tuple]) -> None:
+    cell_namespace, warehouse, _ = run_scheduled("weekly_team")
+    # The Run days are 2026-09-19 to 25, and the Example database's last day is 2026-09-24.
+    newest = {f"2026-09-{day}" for day in range(17, 25)}
+    assert set(warehouse.rows_of(f"{PROD}.team_days").dt) == newest
+    notebook = (ROOT / "example_projects" / "intermediate" / "scheduled_runs" / "weekly_team"
+                / "weekly_team.ipynb")
+    [loop] = [cell for cell in notebook_runner.code_cells(notebook)
+              if "for day in days:" in cell]
+    cell_namespace["days"] = [datetime.date(2026, 9, 13), datetime.date(2026, 9, 16)]
+    notebook_runner.run_cell(loop, cell_namespace)
+    saved = warehouse.rows_of(f"{PROD}.team_days")
+    # Each Run day writes its own day and the 2 before it.
+    assert set(saved.dt) == newest | {f"2026-09-{day}" for day in range(11, 17)}
+    same_each_day(saved, team_day_on, "team")
+
+
+# --- Each README, read beside its project -----------------------------------------------------
+
+
+@pytest.mark.parametrize("name", SAVED)
+def test_each_path_the_readme_names_is_in_the_project(name: str) -> None:
+    root = ROOT / "example_projects" / name
+    readme = (root / "README.md").read_text(encoding="utf-8")
+    assert f"tables/{DEV}/" in readme and f"tables/{PROD}/" in readme
+    named = set(re.findall(
+        r"`((?:admin|tables|building_blocks|scheduled_runs)/[\w./]*)`", readme))
+    # Made as the project is used: the files a removal moves out, and each Run log.
+    missing = [path for path in sorted(named) if not (root / path).exists()
+               and path != "admin/removed/" and not path.endswith("run_log.csv")]
+    assert named and not missing

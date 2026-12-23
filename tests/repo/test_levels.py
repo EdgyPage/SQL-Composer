@@ -3,21 +3,22 @@ and on each Example project in `example_projects/`.
 
 A script imports only from lower Levels and from the Toolbox, never from a higher or equal
 Level. Level 0 is `references/`, Level 1 `building_blocks/` and Level 2 `statements/`, the
-Worked examples' scripts, which play a Table notebook's logic cell. Each Example project is a
-Project, whose Levels are its own: Level 0 is `references/`, with `warehouse.py` beside it,
-Level 1
-`building_blocks/`, and Level 2 each Table notebook's logic cell, the code cell that starts
-`# logic`. A Database module, such as `references/ops.py`, is Level 0 too, and the one Level 0
-script that imports Level 0 scripts: its Database's Table references, each by its own file.
+Worked examples' scripts, which play a Saved table's file. Each Example project is a Project,
+whose Levels are its own: Level 0 is each source table's file, such as `tables/ops/jobs.py`,
+with `warehouse.py`; Level 1 `building_blocks/`; and Level 2 each Saved table's file, in
+`tables/mart_dev/` and `tables/mart_prod/`. A Saved table's file may also import another table's
+file, the table it reads.
+
 Most Worked examples read the Example database's Table references, beside the Toolbox and dev's
-alone since 8.7, which are Level 0 as `references/` is;
-`references/` holds the Table reference of the Saved table they write. Besides the Levels,
-a script may import the standard library, what the Toolbox may import (pandas and numpy, from
+alone since 8.7, which are Level 0 as `references/` is; `references/` holds the Table reference
+of the Saved table they write. Besides the Levels, a script may import the standard library,
+what the Toolbox may import (pandas and numpy, from
 `tools/toolbox_registry.py`), and the Toolbox only from its top level, as
 `from sqlglot_composer import ...`.
 
 Each Statement script's module docstring gives a title and one sentence on why, which the
-Example gallery shows, and so does every script of an Example project.
+Example gallery shows, and so does every script of an Example project, but a converted table's,
+which names what it was converted from.
 """
 
 from __future__ import annotations
@@ -28,8 +29,6 @@ from pathlib import Path
 
 import pytest
 
-from sqlglot_composer.notebooks import logic_cell
-from sqlglot_composer.project import DATABASE_TITLE
 from toolbox_registry import SHARED_IMPORTS
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -41,10 +40,14 @@ ABOVE_THE_LEVELS = 3
 # Each name a script imports its Level's scripts by, with that Level.
 # The Example database's Table references are Level 0, as references/ is.
 IMPORTED_LEVELS = {**LEVELS, "example_database": 0}
-# A Project's Levels, by the name each is imported by: warehouse.py is Level 0, beside
-# references/.
-PROJECT_LEVELS = {"references": 0, "warehouse": 0, "building_blocks": 1}
-LOGIC_LEVEL = 2
+# A Project's Levels, by the name each is imported by. A Saved table's file is imported from
+# tables/ too: whatever reads the table does.
+PROJECT_LEVELS = {"tables": 0, "warehouse": 0, "building_blocks": 1}
+SAVED_TABLE_LEVEL = 2
+# The Example projects' Dev and Prod Databases, whose folders in tables/ hold Saved tables.
+SAVED_IN = ("mart_dev", "mart_prod")
+# Where a script imports the Toolbox from: its top level or, for a table's file, its classes.
+TOOLBOX_IMPORTS = ("sqlglot_composer", "sqlglot_composer.tables_9")
 # The seven demonstrations decided in "What does the Example database demonstrate?".
 DEMONSTRATIONS = [
     "repeated_rows", "regrouping", "left_join_then_where", "none_in_equals", "nan_in_a_list",
@@ -66,25 +69,16 @@ def projects() -> list[Path]:
 
 
 def project_scripts() -> list[tuple[Path, int]]:
-    """Every script of every Example project, its Table references, its Building blocks and
-    its warehouse.py, with its Level. admin/templates/ holds Templates, not scripts."""
+    """Every script of every Example project, its tables' files, its Building blocks, prod's
+    copies among them, and its warehouse.py, with its Level. admin/templates/ holds Templates,
+    not scripts, and tables/__init__.py nothing but a note."""
     found = []
     for project in projects():
-        for folder in ("references", "building_blocks"):
-            found += [(path, PROJECT_LEVELS[folder])
-                      for path in sorted((project / folder).glob("*.py"))]
+        found += [(path, SAVED_TABLE_LEVEL if path.parent.name in SAVED_IN else 0)
+                  for path in sorted((project / "tables").glob("*/*.py"))]
+        found += [(path, PROJECT_LEVELS["building_blocks"])
+                  for path in sorted((project / "building_blocks").rglob("*.py"))]
         found.append((project / "warehouse.py", 0))
-    return found
-
-
-def logic_cells() -> list[tuple[Path, str]]:
-    """Each Example project Table notebook's logic cell, the code cell that starts # logic."""
-    found = []
-    for project in projects():
-        for notebook in sorted((project / "tables").glob("*/*.ipynb")):
-            logic = logic_cell(notebook)
-            if logic is not None:
-                found.append((notebook, logic))
     return found
 
 
@@ -101,22 +95,12 @@ def _imported(node: ast.AST) -> list[str] | None:
     return None
 
 
-def is_database_module(path: Path) -> bool:
-    """Whether a file in references/ is a Database module, which the Project actions write."""
-    first = path.read_text(encoding="utf-8").splitlines()[0]
-    return first.startswith('"""') and first.endswith(DATABASE_TITLE)
-
-
-def _problem(name: str, level: int, levels: dict[str, int] = IMPORTED_LEVELS,
-             database_module: bool = False) -> str | None:
+def _problem(name: str, level: int, levels: dict[str, int] = IMPORTED_LEVELS) -> str | None:
     top = name.split(".")[0]
-    # A Database module imports its Table references, each by its file, such as ops__jobs.
-    if database_module and top == "references" and "__" in name.partition(".")[2]:
-        return None
     if name.startswith("."):
         return f"{name} is a relative import; name the Level folder instead"
     if top == "sqlglot_composer":
-        return None if name == "sqlglot_composer" else f"{name} reaches inside the Toolbox"
+        return None if name in TOOLBOX_IMPORTS else f"{name} reaches inside the Toolbox"
     if top == "composer_core":
         return f"{name} is the Toolbox's folder from before 6.0: import from sqlglot_composer"
     return _problem_outside_the_toolbox(name, top, level, levels)
@@ -134,14 +118,13 @@ def _problem_outside_the_toolbox(name: str, top: str, level: int,
     return f"{name} is neither a lower Level, the Toolbox, nor something the Toolbox may import"
 
 
-def level_problems(source: str, level: int, levels: dict[str, int] = IMPORTED_LEVELS,
-                   database_module: bool = False) -> list[str]:
-    """Every import in a Level `level` script that breaks the Levels rule. A Database module
-    may import Table references, though they are Level 0 as it is."""
+def level_problems(source: str, level: int,
+                   levels: dict[str, int] = IMPORTED_LEVELS) -> list[str]:
+    """Every import in a Level `level` script that breaks the Levels rule."""
     problems = []
     for node in ast.walk(ast.parse(source)):
         for name in _imported(node) or []:
-            problem = _problem(name, level, levels, database_module)
+            problem = _problem(name, level, levels)
             if problem:
                 problems.append(f"line {node.lineno}: {problem}")
     return problems
@@ -186,13 +169,17 @@ def test_the_levels_check_lets_the_usual_imports_through() -> None:
     assert level_problems(source, 2) == []
 
 
-def check_title_and_why(path: Path, source: str | None = None) -> None:
-    source = path.read_text(encoding="utf-8") if source is None else source
+def check_title_and_why(path: Path, longest: int = 80) -> None:
+    """Check that a script's docstring starts with a title, at most `longest` characters, and
+    gives one sentence on why, or what it was converted from."""
+    source = path.read_text(encoding="utf-8")
     doc = ast.get_docstring(ast.parse(source)) or ""
     lines = doc.splitlines()
     assert lines, f"{path.name} has no module docstring"
     title = lines[0]
-    assert len(title) <= 80 and title.endswith("."), f"{path.name}: title {title!r}"
+    assert len(title) <= longest and title.endswith("."), f"{path.name}: title {title!r}"
+    if "\n\nConverted from " in doc:
+        return
     why = [line for line in doc.split("\n\n") if line.startswith("Why: ")]
     assert len(why) == 1, f"{path.name} needs one paragraph starting 'Why: '"
     sentence = " ".join(why[0].split())
@@ -209,59 +196,56 @@ def test_a_statement_script_gives_a_title_and_why(path: Path) -> None:
 def test_there_are_both_example_projects_with_every_level() -> None:
     assert [project.name for project in projects()] == ["intermediate", "starter"]
     for project in projects():
-        assert list((project / "references").glob("*.py")), project.name
+        levels = {level for path, level in project_scripts() if project in path.parents}
+        assert levels == {0, 1, SAVED_TABLE_LEVEL}, project.name
+        for database in ("ops", *SAVED_IN):
+            assert list((project / "tables" / database).glob("*.py")), (project.name, database)
         assert list((project / "building_blocks").glob("*.py")), project.name
-        assert [cell for notebook, cell in logic_cells() if project in notebook.parents]
 
 
 @pytest.mark.parametrize("script", project_scripts(), ids=_project_id)
 def test_an_example_projects_imports_point_only_downward(script: tuple[Path, int]) -> None:
     path, level = script
-    assert level_problems(path.read_text(encoding="utf-8"), level, PROJECT_LEVELS,
-                          is_database_module(path)) == []
+    assert level_problems(path.read_text(encoding="utf-8"), level, PROJECT_LEVELS) == []
 
 
-def test_each_example_project_has_its_database_modules() -> None:
-    for name in ("starter", "intermediate"):
-        modules = [path.name for path in (EXAMPLE_PROJECTS / name / "references").glob("*.py")
-                   if is_database_module(path)]
-        assert sorted(modules) == ["mart.py", "ops.py"], name
-
-
-def test_a_database_module_may_import_only_table_references() -> None:
-    """A Database module is Level 0, and may import the Table references, Level 0 too, but no
-    other Level 0 script, and nothing above."""
-    allowed = ("import difflib\n"
-               "from references.ops__jobs import jobs\n"
-               "from references.ops__job_runs import job_runs\n")
-    assert level_problems(allowed, 0, PROJECT_LEVELS, database_module=True) == []
-    for wrong, problem in [("from references import mart\n", "Level 0, not below Level 0"),
-                           ("from warehouse import query\n", "Level 0, not below Level 0"),
-                           ("from building_blocks.runs import runs\n", "Level 1")]:
-        (found,) = level_problems(wrong, 0, PROJECT_LEVELS, database_module=True)
-        assert problem in found
-    # A Table reference is no Database module: it may import no Table reference.
-    (found,) = level_problems("from references.ops__jobs import jobs\n", 0, PROJECT_LEVELS)
-    assert "Level 0, not below Level 0" in found
-    # A notebook's logic imports a Database module as it imports a Table reference.
-    assert level_problems("from references import ops\n", LOGIC_LEVEL, PROJECT_LEVELS) == []
-
-
-@pytest.mark.parametrize("cell", logic_cells(), ids=lambda cell: _project_id((cell[0], 0)))
-def test_a_table_notebooks_logic_imports_only_lower_levels(cell: tuple[Path, str]) -> None:
-    assert level_problems(cell[1], LOGIC_LEVEL, PROJECT_LEVELS) == []
+@pytest.mark.parametrize(
+    ("source", "level", "problem"),
+    [
+        # A source table's file reads no other table, no Building block and no connection.
+        ("from tables.ops.jobs import jobs", 0, "Level 0, not below Level 0"),
+        ("from building_blocks.runs import runs", 0, "Level 1, not below Level 0"),
+        ("from warehouse import query", 0, "Level 0, not below Level 0"),
+        # A Building block reads tables, and no other Building block.
+        ("from tables.ops.jobs import jobs", 1, None),
+        ("from building_blocks.runs import runs", 1, "Level 1, not below Level 1"),
+        # A Saved table's file reads tables, Saved ones too, and Building blocks.
+        ("from tables.mart_dev.daily_job_runs import daily_job_runs", SAVED_TABLE_LEVEL, None),
+        ("from building_blocks.runs import runs", SAVED_TABLE_LEVEL, None),
+        ("from sqlglot_composer.tables_9 import SavedTable", SAVED_TABLE_LEVEL, None),
+        ("from references.ops__jobs import jobs", SAVED_TABLE_LEVEL, "neither a lower Level"),
+    ],
+)
+def test_a_projects_levels_let_through_only_what_is_below(
+        source: str, level: int, problem: str | None) -> None:
+    found = level_problems(source, level, PROJECT_LEVELS)
+    if problem is None:
+        assert found == []
+    else:
+        assert len(found) == 1 and problem in found[0]
 
 
 @pytest.mark.parametrize("script", project_scripts(), ids=_project_id)
 def test_an_example_projects_script_gives_a_title_and_why(script: tuple[Path, int]) -> None:
-    check_title_and_why(script[0])
+    # A table's title starts with its full name, such as mart_prod.daily_job_runs.
+    check_title_and_why(script[0], longest=90)
 
 
 def test_a_projects_warehouse_sits_at_level_0() -> None:
     """warehouse.py is Level 0, so any notebook may import it, and it may import no Level."""
     assert (EXAMPLE_PROJECTS / "starter" / "warehouse.py", 0) in project_scripts()
     assert level_problems("from warehouse import query, execute\n", 1, PROJECT_LEVELS) == []
-    (found,) = level_problems("from references.ops__jobs import jobs\n", 0, PROJECT_LEVELS)
+    (found,) = level_problems("from tables.ops.jobs import jobs\n", 0, PROJECT_LEVELS)
     assert "Level 0, not below Level 0" in found
 
 

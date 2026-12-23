@@ -220,7 +220,8 @@ def test_check_names_no_registered_conversion_folder(started: Path) -> None:
 @pytest.mark.parametrize("name", ["starter", "intermediate"])
 def test_check_names_no_stray_in_the_example_projects(
         name: str, tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
-    shutil.copytree(ROOT / "example_projects" / name, tmp_path, dirs_exist_ok=True)
+    shutil.copytree(ROOT / "tests" / "upgrade_from" / "8.12" / name, tmp_path,
+                    dirs_exist_ok=True)
     forget_the_projects_modules()
     monkeypatch.setattr(sys, "path", list(sys.path))
     monkeypatch.chdir(tmp_path / "admin")

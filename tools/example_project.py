@@ -1,7 +1,8 @@
 """Write an Example project: a Project made for the Example database, as a user makes one.
 
 An Example project, such as `example_projects/starter/` or `example_projects/intermediate/`, is
-a Project: admin/, references/, building_blocks/, a Table folder per Saved table it builds, and
+a Project on Toolbox 9's layout: admin/, a file for each table in its Database's folder,
+tables/ops/, tables/mart_dev/ and tables/mart_prod/, building_blocks/, scheduled_runs/ and
 warehouse.py. Every file of it is written by this tool, the way a user makes their own:
 
     python tools/example_project.py --project intermediate
@@ -14,44 +15,35 @@ writes.
 
 For each project, in a Python of its own, started in an empty folder, it:
 
-- runs project.start(), and project.add_references(...) on the Example database, then fills in
-  each Table reference's TODO lines, and any Aliases, from FILLED_IN, as a user fills them in;
-- runs project.new_block(...) for each Building block the project shares, then fills it in
-  from the hand-written sources in `tools/example_project_sources/<project>/building_blocks/`;
-- runs project.new_table(...) for each Saved table the project builds, then fills in its Table
-  reference and its notebook from the same sources: `references/`, and
-  `tables/<db>__<table>.py`, a notebook as its Template is written, in `# %%` cells;
-- fills in DEV, its Dev Database, in admin/databases.py, then runs project.convert(...) on
-  each Conversion's Hive, in `conversions/`, renaming the table it writes to the Saved table's
-  name, deletes its `# CONVERSION:` marks, keeping the opt-outs, as a user who decided
-  them, makes its Decisions by filling in its Table reference from `references/`, writes its
-  checklist again with project.write_decisions, and compares it with its original, which
-  finishes the batch, its folder moved to `admin/workflows/convert/finished/`;
-- saves each Conversion of an Excel workbook beside the convert notebook, the workbook built
-  by dev's Formula workbook tool (`job_hours_workbook`), runs project.convert(...) on it,
-  answers its Decisions with project.write_decisions(...), as the convert notebook's
-  decisions cell gives them, deletes its `# CONVERSION:` marks, fills in its Table
-  reference's TODO lines and compares it with its query, which finishes the batch;
-- names each Scheduled run in the schedule Workflow's names cell, `NAME`, and runs it with
-  project.run_workflow("schedule"), which calls project.new_scheduled_run(...), then fills in
-  the cells its Template left from `scheduled_runs/<name>.py`, each code cell written over the
-  notebook's with the same first line, such as # parameters;
-- copies the source's README.md, refreshes the Reference sheet, and exports each table's
-  lineage from its Table folder, as the notebook's lineage cell does, from each notebook's
-  write(), then its Hive, beside its notebook, as the notebook's Hive cell does;
-- exports each Scheduled run's Hive and lineage into its folder, as the cells of
-  admin/scheduled_runs.ipynb do, connected to the Example database;
+- runs start(), and fills in DEV and PROD, its Dev and Prod Database, in admin/databases.py;
+- runs onboarding.add_table(...) on the Example database for each ops table, then fills in
+  what the warehouse doesn't say, and any Aliases, from FILLED_IN, as a user does by hand;
+- runs project.new_block(...) for each Building block and onboarding.add_table(...) for each
+  Saved table, then fills each in from the hand-written sources in
+  `tools/example_project_sources/<project>/`, its `building_blocks/` and `tables/`;
+- runs onboarding.convert(...) on each Conversion's Hive, in `conversions/`, and
+  onboarding.convert_workbook(...) on the Formula workbook built by dev's own tool
+  (`job_hours_workbook`), saved beside the onboarding notebook; answers their Decision lines,
+  deletes their `# CONVERSION:` marks, keeping the opt-outs, as a user who decided them, then
+  creates each table, writes it and compares it, in a stand-in for a Dev Database, as the
+  Example database keeps no write;
+- promotes the tables PROMOTED names, each after the ones it reads;
+- runs project.new_scheduled_run(...), then fills in the cells its Template left from
+  `scheduled_runs/<name>.py`, each code cell written over the notebook's of the same heading,
+  such as # parameters;
+- connects each notebook to the Example database, copies the source's README.md, refreshes the
+  Reference sheet, writes each Saved table's lineage and Hive beside it, as the workbench's
+  cells do, and the Project's own lineage into admin/lineage/;
 - for a project LATER_CHANGES names, an hour later, changes one Building block to its source in
-  `changed/building_blocks/`, runs the Table notebook's cell 5 that records the change, writes
-  that table once, and runs admin/lineage.ipynb's cells, which write the Lineage difference.
+  `changed/building_blocks/`, exports the table it changes, which records the change, writes
+  that table once, and writes the Lineage difference.
 
 The time, the commit and the calling script are pinned, as if a notebook ran everything on
 PINNED_TIME, and the later change at CHANGED_TIME, in a folder that isn't in git, so the files
 are the same on every computer. The version is the Toolbox's own, so raising TOOLBOX_VERSION
-makes the committed lineage stale until this is run again. It reads only what add_references
-sends through the Example database's query: DESCRIBE, SHOW PARTITIONS, and the count and
-check_key that propose each Key; the SHOW PARTITIONS a Scheduled run's Run value sends as it
-is built; and the later change's one write.
+makes the committed lineage stale until this is run again. It reads only what add_table sends
+through the Example database's query, DESCRIBE and SHOW PARTITIONS, and what a comparison
+reads from the stand-in.
 """
 
 from __future__ import annotations
@@ -66,12 +58,13 @@ import subprocess
 import sys
 import textwrap
 import zipfile
-from collections.abc import Callable, Iterable
+from collections.abc import Iterable
 from pathlib import Path
-from unittest import mock
-from types import FrameType, ModuleType
+from types import FrameType, ModuleType, SimpleNamespace
+from typing import TYPE_CHECKING
 
-import pandas as pd
+if TYPE_CHECKING:
+    from sqlglot_composer.project_9 import Project
 
 ROOT = Path(__file__).resolve().parent.parent
 EXAMPLE_PROJECTS = ROOT / "example_projects"
@@ -84,11 +77,11 @@ PINNED_COMMIT = "nogit"  # what scripts_commit gives for a folder that isn't in 
 CHANGED_TIME = PINNED_TIME + datetime.timedelta(hours=1)
 WRITTEN_TIME = CHANGED_TIME + datetime.timedelta(hours=1)
 # For each Example project made with one, the Building block changed an hour later, from
-# `changed/building_blocks/` in its sources, and the Saved table whose notebook's cell 5
-# records it and which is written once after (Toolbox 8.8, ticket 08).
-LATER_CHANGES = {"intermediate": ("events_per_job", "mart.job_day_facts")}
+# `changed/building_blocks/` in its sources, and the Saved table whose export() records it and
+# which is written once after (Toolbox 8.8, ticket 08).
+LATER_CHANGES = {"intermediate": ("events_per_job", "mart_dev.job_day_facts")}
 
-# What a user fills in by hand after add_references: each table's one-line description, its
+# What a user fills in by hand after add_table: each table's one-line description, its
 # key, or None for a table with none, the columns that don't add up, with what each is, and
 # the Aliases written below it, with what they call, for each Example project.
 FILLED_IN = {
@@ -146,94 +139,85 @@ FILLED_IN = {
 }
 # The Example projects, by the name of their folder in example_projects/.
 PROJECTS = tuple(FILLED_IN)
-# Each project's Saved tables, in the order a user makes them, each with its Template.
-SAVED_TABLES = {
-    "starter": [("mart.alerts_per_severity", "saved_table"),
-                ("mart.daily_job_runs", "saved_table"), ("mart.alerts_per_job", "saved_table"),
-                ("mart.team_day", "saved_table")],
-    "intermediate": [("mart.job_day_costs", "saved_table"),
-                     ("mart.job_day_facts", "saved_table"),
-                     ("mart.team_days", "saved_table"),
-                     ("mart.job_events_checks", "quality_checks"),
-                     ("mart.budget_overruns", "saved_table"),
-                     ("mart.job_notes", "saved_table")],
+# The Dev and Prod Databases every project's admin/databases.py names: each placeholder start()
+# leaves there, and what fills it in.
+DATABASES = {
+    "<DEV_DATABASE>": "mart_dev",
+    "<DEV_LOCATION_ROOT>": "/data/your_team/dev",
+    "<PROD_DATABASE>": "mart_prod",
+    "<PROD_LOCATION_ROOT>": "/data/your_team/prod",
 }
-# Each project's Dev Database, which its admin/databases.py names: mart, where its tables are.
-DEV_DATABASE = "mart"
-# Each project's finished Conversions: the batch's name, the table its Hive writes, and the
-# Saved table it became in DEV_DATABASE, made from the Hive in `conversions/<name>.hql` of its
-# sources, as a user makes one from Hive someone else wrote, its Decisions made in its Table
-# reference, filled in from `references/`.
+# Each project's Saved tables a user writes, in the order they are made: each is added as
+# mart_dev.<name>, then filled in from `tables/<name>.py` of its sources.
+SAVED_TABLES = {
+    "starter": ["alerts_per_severity", "daily_job_runs", "alerts_per_job", "team_day"],
+    "intermediate": ["job_day_costs", "job_day_facts", "team_days", "job_events_checks",
+                     "budget_overruns", "job_notes"],
+}
+# Each project's Conversions of Hive someone else wrote: the Saved table it became, the table
+# its Hive writes, that Hive being `conversions/<name>.hql` of its sources, what one row is,
+# and the answers to its open Decision lines.
 CONVERSIONS = {
     "starter": [],
-    "intermediate": [("team_failures", "ops_reports.team_failures", "mart.team_failures")],
+    "intermediate": [("team_failures", "ops_reports.team_failures",
+                      "one row per team and day: its events and its fails.",
+                      {"KIND": "history"})],
 }
-# Each project's finished Conversions of an Excel workbook (Toolbox 8.9), as how-to "Convert an
-# Excel workbook" makes one: the batch's name, the workbook, which `job_hours_workbook` builds
-# and which is saved beside the convert notebook as a user saves one, the Saved table it
-# became, and the answers a user gives in the convert notebook's decisions cell, by the name
-# convert proposed for the table; then the table's one-line description, filled in by hand.
+# Each project's Conversions of a Formula workbook, which `job_hours_workbook` builds and which
+# is saved beside the onboarding notebook: the Saved table it became, the workbook, what
+# convert_workbook is told of it, what one row is, and the answers to its open Decision lines.
 WORKBOOK_CONVERSIONS = {
     "starter": [],
-    "intermediate": [("job_hours", "job_hours.xlsx", "mart.job_hours", {
-        "mart.teams_pivot": {"name": "job_hours", "location": "/data/mart.db/job_hours",
-                             "sources": {"ops.job_events": "proposed",
-                                         "ops.job_owners": "proposed"},
-                             "pivot_filters": {"team": "fold"}, "kind": "proposed"}},
-        "one row per job and team: the hours its runs took.")],
+    "intermediate": [("job_hours", "job_hours.xlsx",
+                      {"rename": {"PivotTable1": "job_hours"},
+                       "filters": {"PivotTable1": {"team": "fold"}}},
+                      "one row per job and team: the hours its runs took.",
+                      {"SOURCE_1": "keep", "SOURCE_2": "keep"})],
 }
-# Each project's Scheduled runs (Toolbox 8.6), each made with the schedule Workflow (8.7), then
-# its cells filled in from `scheduled_runs/<name>.py` of its sources: each of its code cells
-# written over the notebook's cell with the same first line, such as # parameters, as a user
-# fills in the cells the Template left for them.
+# The tables of each project copied to the Prod Database, each after the ones it reads.
+PROMOTED = {
+    "starter": ["daily_job_runs", "team_day"],
+    "intermediate": ["job_day_costs", "job_day_facts", "team_days"],
+}
+# Each project's Scheduled runs, and the name its one SELECT's rows come back under. Its cells
+# are filled in from `scheduled_runs/<name>.py` of its sources.
 SCHEDULED_RUNS = {
-    "starter": [],
-    "intermediate": ["weekly_team", "daily_team"],
+    "starter": {},
+    "intermediate": {"weekly_team": "week_totals", "daily_team": "team_day"},
 }
-# The tables whose lineage cell draws other tables too, through their notebooks' logic: each
-# table's lineage reads these tables' writes, then its own.
-LINEAGE_ACROSS = {
-    "mart.team_day": ["mart.daily_job_runs"],
-    "mart.team_days": ["mart.job_day_costs", "mart.job_day_facts"],
-}
+# The Scheduled runs whose last Run day gives the whole answer, not each day its own.
+LAST_DAY_IS_THE_TOTAL = ("weekly_team",)
+# The table each project's workbench names: one whose preview() reads only ops tables, all the
+# Example database holds.
+WORKBENCH_TABLE = {"starter": "mart_dev.daily_job_runs",
+                   "intermediate": "mart_dev.job_day_facts"}
 
-# The docstring every generated Table reference is given, after its first line.
+# The docstring of every ops table's file, after its first line.
 WHY = (
-    "Why: the project's notebooks read the table through this file, so each column they name, "
-    "and the key each join and count relies on, where it has one, is checked as the Statement "
-    "is built."
+    "Why: every other file reads the table through this one, so each column they name, and the "
+    "key each join and count relies on, where it has one, is checked as the Statement is built."
 )
 HOW = (
-    "project.add_references wrote this file from the table's DESCRIBE, its partition columns, "
-    "if any, among it. Its three TODO lines were then filled in by hand: this docstring's "
-    "first line, the key, and does_not_add_up."
+    "onboarding.add_table wrote this file from the table's DESCRIBE. What the warehouse "
+    "doesn't say was then filled in by hand: this docstring, the key and does_not_add_up."
 )
-# How a workbook's converted table's Table reference was written, as its docstring says.
-CONVERTED_HOW = (
-    "project.convert wrote this file from the workbook's PivotTable, its columns from the "
-    "Hive the workbook gave; the convert Workflow's decisions cell then answered its name, its "
-    "location and its Pivot filter, and accepted its proposed kind and Key. Its two TODO lines "
-    "were then filled in by hand: this docstring's first line and does_not_add_up."
-)
-# The comment on each line filled in where write_table_reference left a TODO.
+# The comment on each line a user fills in that add_table leaves out.
 BY_HAND = "# filled in by hand"
 # Each notebook's line connect(...), as the Example projects fill it in: the Example database
 # is their connection (Toolbox 8.6), imported from beside the Toolbox, dev's alone (8.7).
 EXAMPLE_CONNECTION = "import example_database\nconnect(example_database)"
 
 
-def saved_and_converted_tables(name: str) -> list[str]:
-    """Each Saved table of the project `name` that has a Table folder: its SAVED_TABLES, in
-    the order a user makes them, then the tables its CONVERSIONS and WORKBOOK_CONVERSIONS
-    became."""
-    tables = [table for table, _ in SAVED_TABLES[name]]
-    return (tables + [table for _, _, table in CONVERSIONS[name]]
-            + [table for _, _, table, _, _ in WORKBOOK_CONVERSIONS[name]])
+def dev_tables(name: str) -> list[str]:
+    """Each Saved table of the project `name` in the Dev Database, in the order it is made."""
+    made = [*SAVED_TABLES[name], *(entry[0] for entry in CONVERSIONS[name]),
+            *(entry[0] for entry in WORKBOOK_CONVERSIONS[name])]
+    return [f"mart_dev.{table}" for table in made]
 
 
 class TodoMissing(RuntimeError):
-    """A TODO line FILLED_IN fills in isn't in the file add_references wrote, or a cell a
-    Scheduled run's source fills in isn't in the notebook new_scheduled_run wrote."""
+    """A line this tool fills in isn't in the file the Toolbox wrote, or a cell a Scheduled
+    run's source fills in isn't in the notebook new_scheduled_run wrote."""
 
 
 def project_files(folder: Path) -> list[str]:
@@ -244,32 +228,33 @@ def project_files(folder: Path) -> list[str]:
 
 def filled_in(text: str, table: str,
               filling: dict[str, str | list[str] | dict[str, str] | None]) -> str:
-    """A Table reference with its TODO lines replaced by what a user writes there, and the
-    Aliases a user adds below it."""
-    # Each line add_references left a TODO, or proposed (Toolbox 8.5), by how it starts.
+    """The file add_table wrote for an ops table, with what a user fills in: its docstring, its
+    key, the columns that don't add up, and its Aliases below it."""
+    # Each line a user writes over, by how it starts.
     replacements = [
-        (f'"""{table} - ',
+        (f'"""{table}"""',
          f'"""{table} - {filling["one_row"]}\n\n{_wrapped(WHY)}\n\n{_wrapped(HOW)}\n"""'),
-        ("    key=None,  # TODO: ", _key_line(filling["key"])),
-        ("    does_not_add_up=", _does_not_add_up_line(filling["does_not_add_up"])),
+        (")", "\n".join([_key_line(filling["key"]),
+                         _does_not_add_up_line(filling["does_not_add_up"]), ")"])),
     ]
     if filling.get("calls"):
+        imported = "from sqlglot_composer.tables_9 import Table"
         calls = ", ".join(filling["calls"])
-        replacements.append(("from sqlglot_composer import Table",
-                             f"from sqlglot_composer import Table, {calls}"))
+        replacements.append((imported, f"from sqlglot_composer import {calls}\n{imported}"))
     lines = text.split("\n")
-    for todo, written in replacements:
-        found = [index for index, line in enumerate(lines) if line.startswith(todo)]
+    for start, written in replacements:
+        found = [index for index, line in enumerate(lines) if line.startswith(start)]
         if len(found) != 1:
             raise TodoMissing(
-                f"The Table reference of {table} has {len(found)} lines starting {todo!r}, "
-                "where FILLED_IN fills in one. write_table_reference must have changed what it "
-                "writes: change FILLED_IN's replacements in tools/example_project.py to match."
+                f"The file of {table} has {len(found)} lines starting {start!r}, where "
+                "FILLED_IN fills in one. add_table must have changed what it writes: change "
+                "filled_in's replacements in tools/example_project.py to match."
             )
         lines[found[0]] = written
     text = "\n".join(lines)
     if filling.get("aliases"):
-        text += "\n" + "\n".join(filling["aliases"]) + "\n"
+        text += "\n# Aliases: this table's own names for a column or a condition\n"
+        text += "\n".join(filling["aliases"]) + "\n"
     return text
 
 
@@ -308,8 +293,8 @@ BINARY_SUFFIXES = (".xlsx",)
 def pin(sqlglot_composer: ModuleType) -> None:
     """Pin what would differ between computers: the time, today, the commit, the calling
     script (a notebook, as a user runs it) and the version the lineage names."""
-    from sqlglot_composer import unchecked
-    from sqlglot_composer.lineage import graph as lineage
+    from sqlglot_composer import project_log, tables_9, unchecked
+    from sqlglot_composer.lineage import graph as lineage, project_lineage
     from sqlglot_composer.core import conditions
 
     def pinned_now() -> datetime.datetime:
@@ -328,9 +313,17 @@ def pin(sqlglot_composer: ModuleType) -> None:
     def pinned_version() -> str:
         return f"sqlglot Composer {sqlglot_composer.TOOLBOX_VERSION}"
 
+    def now_as_pinned() -> datetime.datetime:
+        # Asked each time, as _change_later pins a later time.
+        return unchecked.now()
+
     unchecked.now = pinned_now
+    # The Admin log reads the clock through its own import of datetime.
+    project_log.datetime = SimpleNamespace(datetime=SimpleNamespace(now=now_as_pinned))
     conditions.utc_now = pinned_utc_now
-    lineage.scripts_commit = pinned_commit
+    # tables_9 and project_lineage hold names of their own for it.
+    for module in (lineage, project_lineage, tables_9):
+        module.scripts_commit = pinned_commit
     lineage.calling_file = no_calling_file
     lineage._version = pinned_version
 
@@ -340,33 +333,58 @@ def write_here(name: str) -> None:
     folder = Path.cwd()
     sys.path[:0] = [str(folder), str(ROOT)]
     import sqlglot_composer
-    from sqlglot_composer import project
+    from sqlglot_composer import project_9
 
     pin(sqlglot_composer)
-    project.start()
-    _add_references(name, folder)
+    project_9.start()
+    _fill_in(folder / "admin" / "databases.py", DATABASES)
+    _add_sources(name, folder)
     _add_building_blocks(name, folder)
     _add_saved_tables(name, folder)
     _add_conversions(name, folder)
-    _add_workbook_conversions(name, folder)
+    # promote() logs a hash of each copy, so what it copies ends its lines as committed.
+    _tidy(folder)
+    for table in PROMOTED[name]:
+        _fresh_project(folder).table(f"mart_dev.{table}").promote()
     _add_scheduled_runs(name, folder)
-    _connect_each_notebook(folder)
-    project.refresh_reference_sheet()
-    _export_lineage(name, folder)
-    _export_hive(name, folder)
-    _export_scheduled_runs(name)
+    _set_up_each_notebook(name, folder)
+    shutil.copyfile(SOURCES / name / "README.md", folder / "README.md")
+    _export(name, folder)
     _change_later(name, folder)
     _tidy(folder)
 
 
-def _add_references(name: str, folder: Path) -> None:
-    """Write the Example database's Table references, then fill in their TODO lines."""
-    import example_database
-    from sqlglot_composer import project
+def _fresh_project(folder: Path) -> Project:
+    """The Project, its tables and Building blocks read from their files as they are now, as
+    after a restart of the notebook's kernel."""
+    from sqlglot_composer.project_9 import Project
 
-    project.add_references(list(FILLED_IN[name]), query=example_database.query)
+    for module in list(sys.modules):
+        if module.split(".")[0] in ("tables", "building_blocks"):
+            del sys.modules[module]
+    return Project(folder)
+
+
+def _fill_in(path: Path, answers: dict[str, str]) -> None:
+    """Write each answer over the text it replaces, which the file holds exactly once."""
+    text = path.read_text(encoding="utf-8")
+    for old, new in answers.items():
+        if text.count(old) != 1:
+            raise TodoMissing(f"{path.name} holds {old!r} {text.count(old)} times, where this "
+                              "tool fills in one. The Toolbox must have changed what it "
+                              "writes: change tools/example_project.py to match.")
+        text = text.replace(old, new)
+    path.write_text(text, encoding="utf-8")
+
+
+def _add_sources(name: str, folder: Path) -> None:
+    """Add each ops table from the Example database, then fill in what a user does by hand."""
+    import example_database
+    from sqlglot_composer import onboarding
+
     for table, filling in FILLED_IN[name].items():
-        path = folder / "references" / f"{project.table_stem(table)}.py"
+        onboarding.add_table(table, example_database.query)
+        path = folder / "tables" / f"{table.replace('.', '/')}.py"
         path.write_text(filled_in(path.read_text(encoding="utf-8"), table, filling),
                         encoding="utf-8")
 
@@ -374,77 +392,91 @@ def _add_references(name: str, folder: Path) -> None:
 def _add_building_blocks(name: str, folder: Path) -> None:
     """Make each Building block with new_block, then fill it in from the project's hand-written
     source, as a user fills in the file new_block wrote."""
-    from sqlglot_composer import project
-
     for block in sorted((SOURCES / name / "building_blocks").glob("*.py")):
-        project.new_block(block.stem)
+        _fresh_project(folder).new_block(block.stem)
         shutil.copyfile(block, folder / "building_blocks" / block.name)
 
 
 def _add_saved_tables(name: str, folder: Path) -> None:
-    """Make each Saved table's Table folder, then fill in its Table reference and its notebook
-    from the project's hand-written sources."""
-    # The notebook reader and writer, which isn't for a user, since a user fills a notebook in
-    # by hand in Jupyter, where this tool writes the source's cells over the Template's in one
-    # go.
-    from sqlglot_composer import notebooks, project
+    """Add each Saved table's file from the Template, then fill it in from the project's
+    hand-written source."""
+    from sqlglot_composer import onboarding
 
-    source = SOURCES / name
-    for table, template in SAVED_TABLES[name]:
-        project.new_table(table, template=template)
-        stem = project.table_stem(table)
-        shutil.copyfile(source / "references" / f"{stem}.py",
-                        folder / "references" / f"{stem}.py")
-        notebook = (source / "tables" / f"{stem}.py").read_text(encoding="utf-8")
-        notebooks.write_notebook(folder / "tables" / stem / f"{stem}.ipynb",
-                                 notebooks.template_cells(notebook))
-    shutil.copyfile(source / "README.md", folder / "README.md")
+    for table in SAVED_TABLES[name]:
+        onboarding.add_table(f"mart_dev.{table}")
+        shutil.copyfile(SOURCES / name / "tables" / f"{table}.py",
+                        folder / "tables" / "mart_dev" / f"{table}.py")
 
 
 def _add_conversions(name: str, folder: Path) -> None:
-    """Convert each Conversion's Hive and finish it: its marks decided by keeping each
-    opt-out, its Table reference filled in from the project's hand-written source, which makes
-    each Decision."""
+    """Convert each Conversion's Hive and each Formula workbook, as the onboarding notebook's
+    cells do, and finish each."""
     import example_database
-    from sqlglot_composer import project
+    from sqlglot_composer import onboarding
 
-    source = SOURCES / name
-    databases = folder / "admin" / "databases.py"
-    databases.write_text(databases.read_text(encoding="utf-8").replace(
-        '"<DEV_DATABASE>"', f'"{DEV_DATABASE}"'), encoding="utf-8")
-    for conversion, original, table in CONVERSIONS[name]:
-        # Saved beside the convert notebook, as a user saves a script, so batch.md names it
-        # by its place in the Project, which reads it where it is (Toolbox 8.5).
-        script = folder / "admin" / "workflows" / "convert" / f"{conversion}.hql"
-        shutil.copyfile(source / "conversions" / f"{conversion}.hql", script)
-        project.convert(conversion, file=str(script), query=example_database.query,
-                        database="ops", rename={original: table.split(".")[1]})
-        stem = project.table_stem(table)
-        _delete_conversion_marks(folder / "tables" / stem / f"{stem}.ipynb")
-        shutil.copyfile(source / "references" / f"{stem}.py",
-                        folder / "references" / f"{stem}.py")
-        # Its Decisions are made in the file now, its proposed Key accepted as a user accepts
-        # it: its checklist, a view of them, says so.
-        project.write_decisions({table: {"key": "proposed"}})
-        # Compared with its original, which at work is the table it copies, the batch is
-        # finished, so the Project's check names no step of it. The Example database holds no
-        # Dev Database: both are read as the rows the converted query gives.
-        report = project.compare_batch(conversion, query=_same_rows(table, original))
-        if "finished" not in repr(report):
-            raise SystemExit(f"{conversion} didn't pass its compare:\n{report!r}")
+    for table, original, one_row, answers in CONVERSIONS[name]:
+        hive = (SOURCES / name / "conversions" / f"{table}.hql").read_text(encoding="utf-8")
+        onboarding.convert(table, hive, query=example_database.query, database="ops",
+                           rename={original: table})
+        _finish_conversion(folder, table, one_row, answers, original, hive)
+    for table, workbook, told, one_row, answers in WORKBOOK_CONVERSIONS[name]:
+        (folder / "admin" / workbook).write_bytes(job_hours_workbook())
+        os.chdir(folder / "admin")
+        onboarding.convert_workbook(workbook, database="ops", **told)
+        os.chdir(folder)
+        _finish_conversion(folder, table, one_row, answers)
 
 
-def _delete_conversion_marks(notebook: Path) -> None:
-    """Delete each `# CONVERSION:` mark line of a converted table's notebook, keeping the
-    opt-out each marks, as a user who decided each does."""
-    from sqlglot_composer import converting, notebooks
+def _finish_conversion(folder: Path, table: str, one_row: str, answers: dict[str, str],
+                       original: str = "", hive: str = "") -> None:
+    """Finish a converted table as a user does: say what one row is, delete each `# CONVERSION:`
+    mark, keeping the opt-out it marks, answer its open Decision lines, then create it, write
+    it and compare it with its original: the table `original`, which its own Hive, `hive`,
+    wrote at work, or with none, as for a workbook, the workbook's query. The warehouse is the
+    stand-in, which keeps what is written."""
+    from sqlglot_composer import converting, hive_settings, onboarding, run_execute, to_hive
+    from sqlglot_composer.core.shared import split_table_name
+    from workflow_warehouse import Warehouse
 
-    cells = []
-    for kind, text in notebooks.read_cells(notebook):
-        kept = [line for line in text.split("\n")
-                if not converting.CONVERSION_MARK_LINE.search(line)]
-        cells.append((kind, "\n".join(kept)))
-    notebooks.write_notebook(notebook, cells)
+    dev_name = f"mart_dev.{table}"
+    path = folder / "tables" / "mart_dev" / f"{table}.py"
+    lines = path.read_text(encoding="utf-8").split("\n")
+    if not lines[0].startswith(f'"{dev_name}, converted from '):
+        raise TodoMissing(f"{path.name} starts {lines[0]!r}, not with the line convert writes: "
+                          "change _finish_conversion in tools/example_project.py to match.")
+    converted_from = lines[0].strip('"').removeprefix(f"{dev_name}, ")
+    sentence = converted_from.replace("converted", "Converted", 1)
+    lines[0] = f'"""{dev_name} - {one_row}\n\n{sentence}\n"""'
+    kept = [line for line in lines if not converting.CONVERSION_MARK_LINE.search(line)]
+    path.write_text("\n".join(kept), encoding="utf-8")
+    for decision, answer in answers.items():
+        _fresh_project(folder).write_decision(dev_name, decision, answer)
+
+    converted = _fresh_project(folder).table(dev_name)
+    warehouse = Warehouse(database="ops")
+    if original:
+        # The original has the same columns, in its own Database and folder.
+        create = to_hive(converted.logic.create())
+        original_database, _ = split_table_name(original)
+        warehouse.execute(create.replace("mart_dev", original_database))
+        run_execute(hive_settings("dynamic_partitions"), warehouse.execute)
+        warehouse.execute(hive)
+    converted.create(warehouse.execute)
+    converted.write(warehouse.execute)
+    onboarding.compare(converted, query=warehouse.query)
+
+
+def _export(name: str, folder: Path) -> None:
+    """Refresh the Reference sheet, write each Saved table's lineage and Hive beside it, as the
+    workbench's cells do, and the Project's lineage into admin/lineage/."""
+    from sqlglot_composer import lineage
+
+    project = _fresh_project(folder)
+    project.refresh_reference_sheet()
+    for table in dev_tables(name):
+        project.table(table).lineage()
+        project.table(table).export()
+    lineage.export_project_lineage(folder)
 
 
 def job_hours_workbook() -> bytes:
@@ -518,62 +550,26 @@ def pinned_workbook(workbook: bytes) -> bytes:
     return held.getvalue()
 
 
-def _add_workbook_conversions(name: str, folder: Path) -> None:
-    """Convert each Conversion of a workbook and finish it, as a user does with the convert
-    Workflow: the workbook saved beside the convert notebook, converted, its Decisions answered
-    in the decisions cell, its proposed Key accepted, its marks decided by keeping each
-    opt-out, its Table reference's TODO lines filled in by hand, and its table compared with
-    its query, which finishes the batch."""
-    import example_database
-    from sqlglot_composer import project
-
-    convert = folder / "admin" / "workflows" / "convert"
-    for conversion, workbook, table, answers, one_row in WORKBOOK_CONVERSIONS[name]:
-        (convert / workbook).write_bytes(job_hours_workbook())
-        os.chdir(convert)
-        project.convert(conversion, files=[workbook], query=example_database.query,
-                        database="ops")
-        os.chdir(folder)
-        project.write_decisions(answers, tables=project.batch_tables(conversion))
-        project.write_decisions({table: {"key": "proposed"}})
-        stem = project.table_stem(table)
-        _delete_conversion_marks(folder / "tables" / stem / f"{stem}.ipynb")
-        reference = folder / "references" / f"{stem}.py"
-        text = reference.read_text(encoding="utf-8")
-        text = text.replace(f'"""{table} - TODO: say in one line what one row is."""',
-                            f'"""{table} - {one_row}\n\n{_wrapped(WHY)}\n\n'
-                            f'{_wrapped(CONVERTED_HOW)}\n"""', 1)
-        text = text.replace(
-            "    does_not_add_up=[],  # TODO: columns that are averages, ratios or distinct "
-            "counts", _does_not_add_up_line({}), 1)
-        reference.write_text(text, encoding="utf-8")
-        report = project.compare_batch(conversion, query=_same_rows(table, None))
-        if "finished" not in repr(report):
-            raise SystemExit(f"{conversion} didn't pass its compare:\n{report!r}")
-
-
 def _add_scheduled_runs(name: str, folder: Path) -> None:
-    """Make each Scheduled run with the schedule Workflow, named in its notebook's names cell
-    and run as its last cell runs it, then fill in its cells from the project's hand-written
-    source, as a user fills in the cells its Template left them."""
-    from sqlglot_composer import notebooks, project
+    """Make each Scheduled run with new_scheduled_run, then fill in its cells from the
+    project's hand-written source, as a user fills in the cells its Template left them, and
+    name its SELECT in the Loop cell's comments."""
+    from sqlglot_composer import notebooks
 
-    runs = SCHEDULED_RUNS[name]
-    if not runs:
-        return
-    schedule = folder / "admin" / "workflows" / "schedule" / "schedule.ipynb"
-    named = runs[0] if len(runs) == 1 else runs
-    notebooks.write_notebook(schedule, [
-        (kind, text.replace("NAME = ''", f"NAME = {named!r}", 1))
-        for kind, text in notebooks.read_cells(schedule)])
-    report = repr(project.run_workflow("schedule"))
-    if "every step is done" not in report:
-        raise SystemExit(f"The schedule Workflow didn't make {runs}:\n{report}")
-    for run in runs:
+    for run, result in SCHEDULED_RUNS[name].items():
+        _fresh_project(folder).new_scheduled_run(run)
         notebook = folder / "scheduled_runs" / run / f"{run}.ipynb"
         cells = notebooks.read_cells(notebook)
+        source = (SOURCES / name / "scheduled_runs" / f"{run}.py").read_text(encoding="utf-8")
+        cells[0] = notebooks.template_cells(source)[0]  # what the run is for
         for first_line, text in scheduled_run_cells(name, run).items():
             cells[cell_starting(cells, first_line)] = ("code", text)
+        loop = cell_starting(cells, "# Loop")
+        text = cells[loop][1].replace('["runs"]', f'["{result}"]')
+        if run in LAST_DAY_IS_THE_TOTAL:
+            text = text.replace("If the first day", "If the last day").replace(
+                "results[days[0]]", "results[days[-1]]")
+        cells[loop] = ("code", text)
         notebooks.write_notebook(notebook, cells)
 
 
@@ -588,33 +584,40 @@ def scheduled_run_cells(name: str, run: str) -> dict[str, str]:
 
 
 def cell_starting(cells: list[tuple[str, str]], first_line: str) -> int:
-    """The index of the one code cell of `cells` whose first line is `first_line`."""
+    """The index of the one code cell of `cells` with the heading of `first_line`, what comes
+    before any colon: "# Days: today alone" finds the cell "# Days: include both dates"."""
     from sqlglot_composer import notebooks
 
+    def heading(line: str) -> str:
+        return line.split(":")[0]
+
     found = [index for index, (kind, text) in enumerate(cells)
-             if kind == "code" and notebooks.first_line(text) == first_line]
+             if kind == "code" and heading(notebooks.first_line(text)) == heading(first_line)]
     if len(found) != 1:
         raise TodoMissing(
-            f"The Scheduled run's notebook has {len(found)} code cells starting "
-            f"{first_line!r}, where its source fills in one. The scheduled_run Template must "
-            "have changed its cells: change the source in tools/example_project_sources/ to "
-            "match.")
+            f"The Scheduled run's notebook has {len(found)} code cells headed "
+            f"{heading(first_line)!r}, where its source fills in one. The scheduled_run "
+            "Template must have changed its cells: change the source in "
+            "tools/example_project_sources/ to match.")
     return found[0]
 
 
-def _connect_each_notebook(folder: Path) -> None:
+def _set_up_each_notebook(name: str, folder: Path) -> None:
     """Fill in the line connect(...) of each notebook that has one with the Example database,
-    as a user fills in theirs with their connection, so each notebook of the Example project
-    connects at its top. The Templates are left as start() writes them, so an Upgrade finds
-    them unchanged."""
+    as a user fills in theirs with their connection, and name a table of the project in the
+    workbench. The Templates are left as start() writes them."""
     from sqlglot_composer import notebooks
     from sqlglot_composer.project_templates import CONNECT_PLACEHOLDER
 
     for notebook in sorted(folder.rglob("*.ipynb")):
         cells = notebooks.read_cells(notebook)
-        connected = [(kind, connected_text(text, CONNECT_PLACEHOLDER)) for kind, text in cells]
-        if connected != cells:
-            notebooks.write_notebook(notebook, connected)
+        filled = [(kind, connected_text(text, CONNECT_PLACEHOLDER)) for kind, text in cells]
+        if notebook.name == "workbench.ipynb":
+            filled = [(kind, re.sub(r'(?m)^table = project\.table\(".*"\)$',
+                                    f'table = project.table("{WORKBENCH_TABLE[name]}")', text))
+                      for kind, text in filled]
+        if filled != cells:
+            notebooks.write_notebook(notebook, filled)
 
 
 def connected_text(text: str, placeholder: str) -> str:
@@ -624,91 +627,15 @@ def connected_text(text: str, placeholder: str) -> str:
     return "\n".join(filled)
 
 
-def _same_rows(table: str, original: str | None) -> Callable[[str], pd.DataFrame]:
-    """A query reading the Example database, a converted table and its original, if it has
-    one, each read as the rows its converted query gives, and SHOW PARTITIONS answered with
-    the day it writes."""
-    import example_database
-    from sqlglot_composer import project, to_hive
-
-    rows = to_hive(project.load(table).preview())
-
-    def query(hive: str) -> pd.DataFrame:
-        if hive.startswith("SHOW PARTITIONS"):
-            return pd.DataFrame({"partition": ["dt=2026-09-24"]})
-        for name in (table, original):
-            if name:
-                hive = hive.replace(name, f"({rows})")
-        return example_database.query(hive)
-    return query
-
-
-def _export_lineage(name: str, folder: Path) -> None:
-    """Export each Saved table's lineage from its Table folder, as its notebook's lineage cell
-    does, from each notebook's write(), drawing the tables in LINEAGE_ACROSS first.
-
-    Each write is named as a Table notebook's cell 4 names it, in a variable of its own:
-    write_ and the table's name, such as write_team_day, and a number after it for each of a
-    write() that gives several, such as write_budget_overruns_1."""
-    from sqlglot_composer import export_lineage, project
-    from sqlglot_composer.lineage import graph as lineage
-
-    for table in saved_and_converted_tables(name):
-        os.chdir(folder / "tables" / project.table_stem(table))
-        writes, names = [], []
-        for drawn in [*LINEAGE_ACROSS.get(table, []), table]:
-            written = project.load(drawn).write()
-            several = written if isinstance(written, list) else [written]
-            writes += several
-            named = f"write_{drawn.split('.', 1)[1]}"
-            if len(several) == 1:
-                names.append(named)
-            else:
-                names += [f"{named}_{number}" for number in range(1, len(several) + 1)]
-        # This tool holds no variable per write, so the names a notebook's would give are
-        # pinned for this export, as pin() pins the time.
-        with mock.patch.object(lineage, "statement_names", return_value=names):
-            export_lineage(*writes)
-        os.chdir(folder)
-
-
-def _export_hive(name: str, folder: Path) -> None:
-    """Write each Saved table's Hive beside its notebook, <db>__<table>.hql, as its notebook's
-    Hive cell does, export_hive() run in its Table folder."""
-    from sqlglot_composer import export_hive, project
-
-    for table in saved_and_converted_tables(name):
-        os.chdir(folder / "tables" / project.table_stem(table))
-        export_hive()
-        os.chdir(folder)
-
-
-def _export_scheduled_runs(name: str) -> None:
-    """Write each Scheduled run's built Hive, <name>.hql, and its lineage into its folder, as
-    admin/scheduled_runs.ipynb's cells do, by hand: connected first, as its cell under the
-    Project's path connects, since a Run value of the run reads the warehouse to build."""
-    import example_database
-    from sqlglot_composer import project
-    from warehouse import connect
-
-    runs = SCHEDULED_RUNS[name]
-    if not runs:
-        return
-    connect(example_database)
-    project.export_run_hive(runs)
-    project.export_run_lineage(runs)
-
-
 def _change_later(name: str, folder: Path) -> None:
-    """An hour later, change the Building block LATER_CHANGES names to its changed source, run
-    its table's cell 5, export_hive(), which records the change in the Lineage state, write
-    that table once, and run admin/lineage.ipynb's cells, as a user runs them, so the Lineage
-    difference shows the change, what it reached and when it was written."""
+    """An hour later, change the Building block LATER_CHANGES names to its changed source,
+    export its table, which records the change in the Lineage state, write that table once,
+    and write the Lineage difference, so it shows the change, what it reached and when it was
+    written."""
     if name not in LATER_CHANGES:
         return
     import example_database
-    from sqlglot_composer import export_hive, project, run_execute, unchecked
-    from warehouse import connect, execute
+    from sqlglot_composer import lineage, unchecked
 
     def changed_now() -> datetime.datetime:
         return CHANGED_TIME
@@ -720,23 +647,17 @@ def _change_later(name: str, folder: Path) -> None:
     unchecked.now = changed_now
     shutil.copyfile(SOURCES / name / "changed" / "building_blocks" / f"{block}.py",
                     folder / "building_blocks" / f"{block}.py")
-    # The Building block was imported as it was: a new kernel imports it as it is now.
-    for module in [module for module in sys.modules if module.startswith("building_blocks")]:
-        del sys.modules[module]
-    os.chdir(folder / "tables" / project.table_stem(table))
-    export_hive()
+    changed = _fresh_project(folder).table(table)
+    changed.export()
     unchecked.now = written_now
-    connect(example_database)
-    run_execute(project.load(table).write(), execute)
-    os.chdir(folder / "admin")
-    project.record_lineage_state()
-    project.export_lineage_difference(since=None, tables=None)
-    os.chdir(folder)
+    changed.write(example_database.execute)
+    lineage.export_lineage_difference(folder)
 
 
 def _tidy(folder: Path) -> None:
-    """Give every file of text \\n line endings, and remove Python's caches."""
-    for path in folder.rglob("*"):
+    """Give every file of text \\n line endings, and remove Python's caches. Each .hql is
+    written last, as project.check() names one older than its table's file."""
+    for path in sorted(folder.rglob("*"), key=lambda path: path.suffix == ".hql"):
         if (path.is_file() and "__pycache__" not in path.parts
                 and path.suffix not in BINARY_SUFFIXES):
             _write_with_unix_endings(path)

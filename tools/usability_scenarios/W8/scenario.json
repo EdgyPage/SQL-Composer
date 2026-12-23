@@ -11,5 +11,5 @@
  "hive_ran": [
   "tables_made.hql"
  ],
- "project": "example_projects/intermediate"
+ "project": "tests/upgrade_from/8.13/intermediate"
 }

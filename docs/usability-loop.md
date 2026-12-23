@@ -216,8 +216,8 @@ Two things are cached, in `%TEMP%\usability-loop\cache\`, so a round builds each
   Hive, and any Project its user starts from (for W5, the end of W2), set up once per dev
   commit and scenario, then copied into each run. The hash is that of what the set-up is made
   from: the scenario's own files, the folder of dev's its Project is copied from (such as
-  `example_projects/intermediate` for W8), and the files of the scenario it starts from (W2's,
-  for W5), so an edit to any of them, committed or not, sets it up again.
+  `tests/upgrade_from/8.13/intermediate` for W8), and the files of the scenario it starts from
+  (W2's, for W5), so an edit to any of them, committed or not, sets it up again.
 
 Building a new commit's tree removes every other commit's cache. To clear it all, delete the
 folder: `rmdir /s /q %TEMP%\usability-loop\cache`. Nothing in it is ever edited: a run works

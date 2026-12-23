@@ -342,6 +342,18 @@ def output_html(cell: Ran) -> str:
     return "\n".join(shown) or '<p class="muted">It shows nothing.</p>'
 
 
+# A link a text cell writes to a file beside its notebook, such as
+# [the workbench](workbench.ipynb).
+FILE_LINK = re.compile(r"\[([^\]]+)\]\(([\w./-]+)\)")
+
+
+def linked_on_the_page(shown: str, notebook: Path) -> str:
+    """A text cell's HTML, each link to a file beside its notebook made one to that file's
+    place on the page, since the download holds the Project as this page."""
+    folder = notebook.parent.relative_to(EXAMPLE_PROJECTS).as_posix()
+    return FILE_LINK.sub(rf'<a href="#{folder}/\2">\1</a>', shown)
+
+
 def notebook_html(notebook: Path, ran: list[Ran], not_run: str = NOT_RUN) -> str:
     """A notebook's cells: each text cell as its Markdown, each code cell with what it gave,
     or, after a cell that stopped, `not_run`, a line saying it didn't run."""
@@ -350,7 +362,8 @@ def notebook_html(notebook: Path, ran: list[Ran], not_run: str = NOT_RUN) -> str
     for cell in cells:
         source = shown_as_yours("".join(cell["source"]))
         if cell["cell_type"] != "code":
-            shown.append(f'<div class="md">{markdown_html(source)}</div>')
+            text = linked_on_the_page(markdown_html(source), notebook)
+            shown.append(f'<div class="md">{text}</div>')
             continue
         number += 1
         shown.append(f'<p class="label">Code cell {number}</p><pre>{escape(source)}</pre>')
@@ -458,10 +471,11 @@ database holds.</p>
 Jupyter's Run All runs it, in a fresh copy of its Project, and each code cell shows what it
 gave. A notebook connects at its top with <code>connect(conn)</code>, your team's connection;
 here, it was the Example database's, which can be read but not written, so a write shows its
-Hive and changes nothing. A Workflow's notebook starts with its names cell empty, so it stops
-at the first step that needs a name: the how-tos run each one with names filled in, and the
-<a href="workflows.html">Workflows overview</a> draws them. Each table's Lineage page is
-linked, to open in your browser.</p>
+Hive and changes nothing, and a cell that reads a table such a write would fill stops: it has
+no such table. The onboarding notebook holds an example of each action, to run one cell at a
+time, so run top to bottom it stops at the first cell that would write over a file, or that
+names a workbook the Project doesn't have. Each table's Lineage page is linked,
+to open in your browser.</p>
 <p>Jump to {contents}.</p>
 </header>"""
 

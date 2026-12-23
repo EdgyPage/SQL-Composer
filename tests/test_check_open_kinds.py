@@ -28,7 +28,8 @@ OPEN_HEADING = "Open in a Table reference"
 def intermediate(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Iterator[Path]:
     """A copy of the Intermediate Example project, its modules put away after, so the next
     test imports its own."""
-    shutil.copytree(ROOT / "example_projects" / "intermediate", tmp_path, dirs_exist_ok=True)
+    shutil.copytree(ROOT / "tests" / "upgrade_from" / "8.12" / "intermediate", tmp_path,
+                    dirs_exist_ok=True)
     forget_the_projects_modules()
     monkeypatch.chdir(tmp_path / "admin")
     yield tmp_path

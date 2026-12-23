@@ -27,7 +27,8 @@ NONE_YET = ("No Lineage state yet: record the first with project.record_lineage_
 def intermediate(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Iterator[Path]:
     """A copy of the Intermediate Example project, its clock a minute on at each reading,
     with no Lineage state; its modules put away after, so the next test imports its own."""
-    shutil.copytree(ROOT / "example_projects" / "intermediate", tmp_path, dirs_exist_ok=True)
+    shutil.copytree(ROOT / "tests" / "upgrade_from" / "8.12" / "intermediate", tmp_path,
+                    dirs_exist_ok=True)
     (tmp_path / STATE_FILE).unlink(missing_ok=True)
     forget_the_projects_modules()
     times = iter(FIRST_TIME + datetime.timedelta(minutes=n) for n in range(1000))

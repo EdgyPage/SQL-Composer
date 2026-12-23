@@ -1,101 +1,69 @@
 # %% [markdown]
-# # Scheduled run: <NAME>
+# # Scheduled run for <NAME>
 #
-# Fill in every `<...>` in the code cells below, brackets and all: the notebook won't run with
-# one left. They are:
-#   - `<RESULT_NAME>`: the name a Statement goes by in the build, in quotes, such as
-#     `"week_totals"`;
-#   - `<SAVED_TABLE>`: a Saved table whose Table notebook's logic it uses, such as
-#     `mart.team_days`;
-#   - `<LOGIC_FUNCTION>`: the function of that logic it calls, with what it takes, such as
-#     `week_totals(FIRST_DAY, LAST_DAY)`, two parameters, or `write()`.
+# Run this notebook from its own folder. A scheduler runs the cells from top to bottom.
+# The Loop treats each date in `days` as today. Each such Run day gets its own results
+# and a line in the Run log, `run_log.csv`, beside this notebook.
+# The scheduler's account needs permission to write here and append to `admin/log.csv`,
+# where the Project records each send to the warehouse.
 #
-# Follow the steps in order, as written.
+# ## Set up the run
 #
-# ## Terms
+# 1. If the scheduler passes values, name each one in **parameters** with its type and
+#    default, for example `RUN_DATE: datetime.date | None = None`. Otherwise leave the
+#    cell as it is. Run **parameters** to set the defaults.
+# 2. Fill in `connect(...)` and run **Setup**. Check that the connection opens.
+# 3. In **scheduled**, replace the import and the SELECT with yours. For example, import
+#    `job_runs` from `tables.ops.job_runs` to read `tables/ops/job_runs.py`. Name each
+#    SELECT so you can find its rows in `results[day]`. Run **scheduled** to check the
+#    imports and define `statements()`.
+# 4. For a daily run, set `last_day = today_in("America/Chicago")` with your time zone,
+#    then `first_day = last_day`. To catch up instead, try `last_day = "2026-09-24"`
+#    and `first_day = "2026-09-23"`. Run **Days** and check the printed list.
+# 5. Check which Saved tables your Statements read. The Loop adds their writes and
+#    the writes those depend on. If another run supplies a table, use, for example,
+#    `leave_out=["mart.daily_job_runs"]` in **Loop**. The Loop reads the rows already
+#    there. It skips that table's write and any writes needed only for it. It keeps
+#    writes a second table still needs. Otherwise keep `leave_out=[]`.
+# 6. Run **Loop** to send the Statements. Check `log.done()` even if the scheduler
+#    reports success. If one day fails, the Loop still runs the next day.
 #
-# - **Scheduled run**: this notebook, which an outside scheduler runs top to bottom: the Days
-#   cell says which days it runs, and the Loop cell builds and sends its Statements once for
-#   each of them.
-# - **Run day**: one day the loop runs, as of that day: `today()`, `today_in(...)` and each
-#   Run value built on them give it, so a Statement built on them writes that day's
-#   Partitions. A Run value that reads a table, such as its latest Partition, gives the same
-#   on every Run day.
-# - **Run log**: `run_log.csv`, beside this notebook: a line for each Run day each run ran,
-#   ok or failed, and the error of a day that failed. `admin/run_logs.ipynb` collates every
-#   Scheduled run's Run log into one.
-# - **Parameter**: a value the scheduler passes in, one of the names in the `# parameters`
-#   cell, read by its type hint: `"2026-11-01"` given for a `datetime.date` is that date.
-# - **Run value**: what a Python function gives each time a Statement is built, such as the
-#   latest Partition of a table; `run_values=` gives one a value of yours for this run.
+# ## If a day fails
 #
-# ## Steps
+# 1. Read the error in **Loop**. To check earlier attempts, open `admin/run_logs.ipynb`.
+#    It prints every failure, even after a successful retry. In `admin/run_log.csv`,
+#    check the latest `run_started` for that Scheduled run and Run day.
+# 2. **Check what was written before retrying.** A retry runs the whole day. An
+#    `append` write (`INSERT INTO`) can add the same rows again. If the table already
+#    holds those rows, stop and check the write before sending it again.
+# 3. Once safe to retry, replace the `days =` line in **Days** with the `days = [...]`
+#    line from `log.done()`. Run **Days**, check the list, then run **Loop** again.
 #
-# 1. **Name the parameters.** Goal: each value the scheduler passes in. Action: write each in
-#    the `# parameters` cell as a name, its type hint and its default, such as
-#    `RUN_DATE: datetime.date | None = None`; keep `START_FROM`. Done when each has a hint;
-#    then step 2.
-# 2. **Connect.** Goal: this run's account. Action: in the setup cell, write your connection
-#    in the `connect(...)` line and delete its `#`. Done when the setup cell runs; then step 3.
-# 3. **Name the Statements.** Goal: what this run sends. Action: write each in the dict
-#    `statements()` gives, in the `# scheduled` cell, by name. If it is a Table notebook's
-#    logic, load it: `project.load("mart.team_days").week_totals(FIRST_DAY, LAST_DAY)`. If
-#    it is your own, compose it there, with `statement(...)`. Done when each is named; then
-#    step 4.
-# 4. **Set the days.** Goal: the Run days the loop runs. Action: in the Days cell, write
-#    where they start and end. If this is the first run, catch up: give a wide range, write
-#    `first_day = earliest_partition(job_events.dt, query)`, the oldest Partition of the
-#    table the days start from, with its Table reference imported in the `# scheduled` cell,
-#    such as `from references.ops__job_events import job_events`; `last_day` stays today. Once
-#    caught up, run daily: keep `first_day = last_day`, as written, so each run runs today
-#    alone. Done when `days` lists the days to run; then step 5.
-# 5. **Run.** Goal: each Run day built and sent. Action: run the Loop cell, or have the
-#    scheduler run the notebook. If a table it would write is written elsewhere, name it in
-#    `leave_out=`. Done when `log.done()` prints that no Run day failed. If one failed, it
-#    prints `days = [...]`, such as `days = ["2026-09-24"]`: paste that line into the Days
-#    cell in place of its `days = ` line, and run the Loop cell again. Once it has run, put
-#    back `days = days_between(first_day, last_day)`, so the next run runs its own days. A
-#    failed day doesn't fail the notebook, so the scheduler shows the run as a success: read
-#    `log.done()`'s printout, or `admin/run_logs.ipynb`, for the days that failed.
-#
-# ## What the loop prints
-#
-# For each Run day, first its day, then each parameter as used, then each Statement in the
-# order it is sent, headed like `-- 3 of 7: mart.team_days (read by week_totals)`, and its
-# Hive, then a line as each is sent. The writes of each table of this Project the Statements
-# read are added, all the way up, before what reads them. A day that fails prints its error,
-# and the next day runs. Each SELECT's rows are kept in `results[day]`, by its name. Last,
-# `log.done()` prints the days that failed. To read the Hive before anything is sent, run
-# `project.export_run_hive("<NAME>")` in `admin/scheduled_runs.ipynb`.
-#
-# Made by `project.new_scheduled_run("<NAME>")` from `admin/templates/scheduled_run.py`.
-#
-# ## Self-check
-#
-# - No code cell holds a `<...>`.
-# - Each parameter in the `# parameters` cell has a type hint.
-# - The Days cell's `days` lists each Run day to run, and `log.done()` prints that none
-#   failed.
+# Before scheduling daily, restore `last_day = today_in("America/Chicago")` with
+# your time zone, `first_day = last_day` and
+# `days = days_between(first_day, last_day)`. Run **Days** and check that it lists
+# today alone. Check that the connection and imports worked and each SELECT gave
+# the rows you expected.
 
 # %%
 # parameters
-# The values a scheduler passes in, each a name, its type hint and its default. A scheduler
-# passes text, which each Run day's build reads by the hint, and refuses a value it can't
-# read. The hints it reads: datetime.date, int, float, bool, str, each alone, in list[...] or
-# with | None, such as list[datetime.date] for "2026-11-01,2026-11-08".
-import datetime  # for a datetime.date hint
+import datetime
 
-START_FROM: str = ""  # a table or SELECT to start from; "" sends all
-# RUN_DATE: datetime.date | None = None  # such as "2026-11-01", passed in as text
+# RUN_DATE: datetime.date | None = None
+# A scheduler can pass "2026-09-24" as text. build_run reads it as a date in the Loop.
+# To use it in Days too, set last_day = RUN_DATE or today_in("America/Chicago") there.
 
 # %%
-# Setup: the Project on Python's path, the Toolbox and your connection
+# Setup
 import pathlib
 import sys
-sys.path.insert(0, str(pathlib.Path.cwd().parents[1]))  # the Project folder: two up from here
 
-from sqlglot_composer import (Statement, days_between, earliest_partition, project, run_log,
-                              statement, today_in)
+root = pathlib.Path.cwd().parents[1]  # two folders up from this notebook
+sys.path.insert(0, str(root))
+
+from sqlglot_composer import FROM, SELECT, Statement, days_between, earliest_partition, run_log
+from sqlglot_composer import WHERE, equals, run_value, statement, today, today_in
+from sqlglot_composer.project_9 import Project
 from warehouse import connect, execute, query
 
 # Your connection to the warehouse. Each notebook runs on its own, so each connects here, at
@@ -111,42 +79,30 @@ from warehouse import connect, execute, query
 #connect(conn)
 # connect(your_connection)
 
+project = Project(root)
+
 # %%
 # scheduled
-# The Statements this run sends, each by its name, which the build prints it by. A Table
-# notebook's logic gives them through project.load, such as
-#     "week_totals": project.load("mart.team_days").week_totals(FIRST_DAY, LAST_DAY),
-# and a Statement of your own is composed here with statement(...). A value worked out each
-# time the run is built goes in as run_value(function), a function of this cell, such as
-# week_totals(run_value(week_start), ...): import run_value from sqlglot_composer here.
+from tables.ops.job_runs import job_runs
 
 
 def statements() -> dict[str, Statement]:
-    """What this run sends, by name: the build adds the writes of each table they read."""
-    return {
-        "<RESULT_NAME>": project.load("<SAVED_TABLE>").<LOGIC_FUNCTION>,
-    }
+    # Pass the function today to run_value. It calls today() for each Run day and
+    # puts that date into the Hive as it builds the Statement.
+    return {"runs": statement(SELECT(job_runs.run_id), FROM(job_runs),
+                              WHERE(equals(job_runs.dt, run_value(today))))}
 
 # %%
-# Days: where the loop starts and ends
-# Each Run day from first_day to last_day, both included. Each may be a date, digits such as
-# 20260923, or text such as "2026-09-23". As written, the run runs today alone, daily. To
-# catch up, give a wide range: write first_day = earliest_partition(job_events.dt, query),
-# the oldest Partition of the table the days start from, its Table reference imported in
-# the # scheduled cell, such as from references.ops__job_events import job_events. Once
-# caught up, put back first_day = last_day.
-last_day = today_in("America/Chicago")  # your zone's today; or a parameter, or a date
-first_day = last_day  # daily; to catch up: earliest_partition(job_events.dt, query)
+# Days: include both dates. To start at the oldest Partition of job_runs, set
+# first_day = earliest_partition(job_runs.dt, query) below.
+last_day = today_in("America/Chicago")
+first_day = last_day
 days = days_between(first_day, last_day)
+print(days)
 
 # %%
-# Loop: each Run day built and sent
-# Each Run day runs as of that day. A day that fails prints its error, is written in
-# run_log.csv beside this notebook, and the next day runs. run_values={"period_end":
-# RUN_DATE} gives a parameter of yours, RUN_DATE, to each Run value whose function is named
-# period_end, in the writes added too; leave_out=["mart.daily_job_runs"] leaves out that
-# table's write, and what only it reads. Each SELECT's rows are kept by day and name, such
-# as results[day]["week_totals"], day as days lists it: a date, or text you pasted.
+# Loop: results[day]["runs"] holds that day's rows. If the first day succeeded,
+# read its rows with results[days[0]]["runs"].
 results = {}
 log = run_log()
 for day in days:

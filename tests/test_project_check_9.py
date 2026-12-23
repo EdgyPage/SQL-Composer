@@ -158,6 +158,17 @@ def test_a_hql_older_than_its_py_is_named_with_the_call_that_writes_it_again(
     assert any("export()" in line for line in found)
 
 
+@pytest.mark.parametrize(("older_by", "named"), [(50, False), (70, True)])
+def test_a_hql_is_named_only_when_its_py_is_over_a_minute_newer(
+        root: Path, older_by: int, named: bool) -> None:
+    # Git keeps no file's time: a clone writes the two files moments apart, in any order.
+    project = _project(root)
+    hql = _write(root, "tables/mart_dev/team_days.hql", "-- exported\n")
+    py_time = (root / TEAM_DAYS).stat().st_mtime
+    os.utime(hql, (py_time - older_by, py_time - older_by))
+    assert bool(_lines_naming(project.check(), "team_days.hql")) is named
+
+
 def test_a_hql_newer_than_its_py_is_not_named(root: Path) -> None:
     project = _project(root)
     hql = _write(root, "tables/mart_dev/team_days.hql", "-- exported since\n")
