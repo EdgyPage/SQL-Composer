@@ -11,10 +11,11 @@ import pandas as pd
 import pytest
 import test_builder_page as builder
 import test_convert_9 as hive_conversion
+import test_workbook_check as workbook_check
 from conftest import project_on_the_path, tree_state
 
 import example_database
-from excel_eval_tasks import runs_table
+from excel_eval_tasks import JOBS, RUNS, rows, runs_table
 from formula_workbook import ExcelTable, FormulaWorkbook, saved
 from formula_workbook_examples import EXAMPLES, EXAMPLES_FOLDER
 from pivot_tables import Pivot, Slicer, Top, Value
@@ -30,6 +31,7 @@ from sqlglot_composer import (
 from sqlglot_composer.core.describe import StandIn
 from sqlglot_composer.onboarding.conversion import save_conversion
 from sqlglot_composer.tables_9 import SavedTable, Table
+from workflow_warehouse import Warehouse
 
 # Start the same Project as for Hive, in its onboarding notebook's folder.
 project = hive_conversion.project
@@ -464,9 +466,9 @@ def test_a_source_the_warehouse_lacks_takes_its_columns_from_the_workbook(
                                           "avg_retry_secs": "bigint", "dt": "string"})
     assert check_table_reference(source, query=StandIn(expected)).ok
     assert "FROM ops.runs" in load_and_check_export(project, "pivot").hive()
-    said = [line for line in capsys.readouterr().out.splitlines()
+    source_lines = [line for line in capsys.readouterr().out.splitlines()
             if "ops.runs" in line and "warehouse" in line]
-    assert any("sources=" in line for line in said)
+    assert any("sources=" in line for line in source_lines)
 
 
 def test_a_query_that_fails_for_another_reason_guesses_no_types(project: Path) -> None:
@@ -629,3 +631,297 @@ def test_a_source_given_in_capitals_is_saved_in_small_letters(project: Path) -> 
                                 sources={"ops.job_runs": "RAW.Runs"})
 
     assert "FROM raw.runs" in load_and_check_export(project, "job_runs_report").hive()
+
+
+# --- Refused with nothing written (P2, P6) ---------------------------------------------------
+
+FORMULAS = (EXAMPLES_FOLDER / "01_formulas.xlsx").read_bytes()
+POWER_QUERY = (EXAMPLES_FOLDER / "03_power_query.xlsx").read_bytes()
+# A column named as no database names one: its Hive holds <hours_run>, to fill in.
+UNNAMED = ExcelTable("run_hours", (*RUNS, "Hours Run"), rows("job_runs", RUNS),
+                     {"Hours Run": "=[@duration_mins]/60"})
+
+REFUSED = {
+    "a name with capitals and spaces": (
+        "runs.xlsx", FORMULAS, {"rename": {"job_runs": "Runs By Job"}}, "Runs By Job"),
+    "a name with a hyphen": (
+        "runs.xlsx", FORMULAS, {"rename": {"job_runs": "runs-by-job"}}, "runs-by-job"),
+    "another final's name": (
+        "runs.xlsx", POWER_QUERY, {"rename": {"ok_runs": "ok_by_job"}}, "mart_dev.ok_by_job"),
+    "a source with no Database": (
+        "runs.xlsx", FORMULAS, {"sources": {"ops.job_runs": "x"}}, "names no Database"),
+    "an .xls": ("runs.xls", b"old", {}, "Excel's older kind of workbook"),
+    "text named .xlsx": ("runs.xlsx", b"SELECT 1", {}, "isn't a workbook Excel saved"),
+    "every final holding a name to fill in": (
+        "runs.xlsx", saved(FormulaWorkbook((UNNAMED,))), {}, "<hours_run>"),
+}
+
+
+@pytest.mark.parametrize("case", list(REFUSED))
+def test_a_workbook_or_an_answer_convert_cant_use_is_refused_with_nothing_written(
+        project: Path, case: str) -> None:
+    file, workbook, given, expected_message = REFUSED[case]
+    Path(file).write_bytes(workbook)
+    before = tree_state(project)
+
+    with pytest.raises(ValueError) as refused:
+        onboarding.convert_workbook(file, database="ops", **given)
+
+    assert expected_message in str(refused.value)
+    assert tree_state(project) == before
+
+
+def test_a_workbook_that_isnt_there_is_refused_naming_it(project: Path) -> None:
+    with pytest.raises(FileNotFoundError, match=r"nope\.xlsx"):
+        onboarding.convert_workbook("nope.xlsx", database="ops")
+
+
+def test_a_final_holding_a_name_to_fill_in_is_named_and_the_one_beside_it_converts(
+        project: Path, capsys: pytest.CaptureFixture[str]) -> None:
+    hours = runs_table(formulas={"hours": "=[@duration_mins]/60"})
+    Path("runs.xlsx").write_bytes(saved(FormulaWorkbook((hours, UNNAMED))))
+
+    onboarding.convert_workbook("runs.xlsx", database="ops")
+
+    assert {path.stem for path in (project / DEV).glob("*.py")} == {"job_runs_report"}
+    assert any("run_hours" in line and "<hours_run>" in line
+               for line in capsys.readouterr().out.splitlines())
+
+
+# --- What convert_workbook says it left out, changed or refused (P1) -------------------------
+
+
+def lines_with(text: str, *words: str) -> list[str]:
+    return [line for line in text.splitlines() if all(word in line for word in words)]
+
+
+def test_each_total_a_pivot_shows_is_named_with_the_query_that_gives_it(
+        project: Path, capsys: pytest.CaptureFixture[str]) -> None:
+    Path("runs.xlsx").write_bytes((FIXTURES / "04_pivot_rows_columns.xlsx").read_bytes())
+
+    onboarding.convert_workbook("runs.xlsx", database="ops", rename={"PivotTable1": "minutes"})
+
+    left_out_lines = lines_with(capsys.readouterr().out, "left alone", "left out of its table")
+    for total, query in (("grand total", "SELECT SUM(sum_of_duration_mins)"),
+                         ("total by job_id", "SELECT job_id, "),
+                         ("total by dt", "SELECT dt, ")):
+        [line] = [line for line in left_out_lines if total in line]
+        # The query reads the table by the name it was given.
+        assert query in line and "FROM mart_dev.minutes" in line
+
+
+def test_each_mark_refused_formula_and_chart_is_said_with_what_to_do(
+        project: Path, capsys: pytest.CaptureFixture[str]) -> None:
+    table = runs_table(formulas={"hours": "=[@duration_mins]/60",
+                                 "next_month": "=EDATE([@dt],1)", "found": '=INDIRECT("A1")'})
+    Path("runs.xlsx").write_bytes(saved(FormulaWorkbook((table,), chart=True)))
+
+    onboarding.convert_workbook("runs.xlsx", database="ops")
+
+    printed = capsys.readouterr().out
+    for words in (("marked", "job_runs[next_month]", "EDATE"),
+                  ("refused", "job_runs[found]", "NULL in its place"),
+                  ("left alone", "a bar chart")):
+        [line] = lines_with(printed, *words)
+        assert "Next: " in line
+    assert "NULL" in (project / DEV / "job_runs_report.hql").read_text(encoding="utf-8")
+
+
+def test_a_partitioned_source_is_read_whole_and_the_opt_out_marked(project: Path) -> None:
+    Path("runs.xlsx").write_bytes((FIXTURES / "04_pivot_rows_columns.xlsx").read_bytes())
+
+    onboarding.convert_workbook("runs.xlsx", database="ops", query=example_database.query)
+
+    lines = [line.strip() for line in
+             (project / DEV / "pivot.py").read_text(encoding="utf-8").splitlines()]
+    [place] = [place for place, line in enumerate(lines)
+               if line.startswith("FROM(") and "reads_all_partitions=True" in line]
+    assert lines[place - 1].startswith("# CONVERSION:")
+
+
+# --- Two sources in two Databases (P3) -------------------------------------------------------
+
+
+def test_two_sources_pointed_at_two_databases_give_the_workbooks_rows(project: Path) -> None:
+    # Tables named as Excel names them, Table1 and Table2, not as the warehouse names them.
+    runs = ExcelTable("Table1", (*RUNS, "hours", "team"), rows("job_runs", RUNS),
+                      {"hours": "=[@duration_mins]/60",
+                       "team": "=XLOOKUP([@job_id],Table2[job_id],Table2[team])"})
+    jobs = ExcelTable("Table2", JOBS, rows("jobs", JOBS))
+    Path("runs.xlsx").write_bytes(saved(FormulaWorkbook((runs, jobs))))
+
+    def query(hive: str) -> pd.DataFrame:
+        """The warehouse, its jobs in crm."""
+        return example_database.query(hive.replace("crm.", "ops."))
+
+    onboarding.convert_workbook("runs.xlsx", database="ops", query=query, sources={
+        "ops.table1": "ops.job_runs", "ops.table2": "crm.jobs"})
+
+    [name] = [path.stem for path in (project / DEV).glob("*.py")]
+    table = load_and_check_export(project, name)
+    preview = to_hive(table.logic.preview())
+    assert "FROM ops.job_runs" in preview and "crm.jobs" in preview
+    found = query(preview)[["run_id", "hours", "team"]]
+    expected = example_database.query(
+        "SELECT r.run_id, r.duration_mins / 60 AS hours, j.team FROM ops.job_runs r "
+        "LEFT JOIN ops.jobs j ON r.job_id = j.job_id")
+    pd.testing.assert_frame_equal(rows_sorted_by_all_columns(found),
+                                  rows_sorted_by_all_columns(expected), check_dtype=False)
+
+
+# --- Each answer to a Pivot filter (P7, P8) --------------------------------------------------
+
+MINUTES = "SUM(duration_mins) AS sum_of_duration_mins FROM ops.job_runs"
+
+
+def two_layers() -> bytes:
+    """A PivotTable filtered by a slicer on status and one on dt."""
+    return saved(FormulaWorkbook(
+        (runs_table(),), pivots=(Pivot("job_runs", ("job_id",), (Value("duration_mins"),)),),
+        slicers=(Slicer("status", ("PivotTable1",), ("SUCCESS",)),
+                 Slicer("dt", ("PivotTable1",), ("2026-09-24",)))))
+
+
+def test_convert_says_how_many_tables_each_layer_of_filters_would_make(
+        project: Path, capsys: pytest.CaptureFixture[str]) -> None:
+    """The user: "emphasize how many different tables it would create. a filter with 100
+    conditions would make 100 tables, but the higher layer filter may have only 3"."""
+    Path("runs.xlsx").write_bytes(two_layers())
+
+    onboarding.convert_workbook("runs.xlsx", database="ops")
+
+    counts = ("status: at least 4 tables", "dt: at least 2 tables",
+              "status and dt together: at least 8 tables")
+    code = (project / DEV / "pivot.py").read_text(encoding="utf-8")
+    assert all(count in code for count in counts)
+    printed = capsys.readouterr().out
+    assert all(count in printed for count in counts)
+
+
+def test_tables_gives_each_value_and_the_blank_its_rows_key_and_location(
+        project: Path) -> None:
+    Path("runs.xlsx").write_bytes((FIXTURES / "05_pivot_slicer_two_pivots.xlsx").read_bytes())
+
+    onboarding.convert_workbook("runs.xlsx", database="ops", rename={"PivotTable1": "minutes"},
+                                filters={"PivotTable1": {"status": "tables"}})
+
+    values = {"failed": "= 'FAILED'", "success": "= 'SUCCESS'", "test": "= 'TEST'",
+              "blank": "IS NULL"}
+    made = {path.stem for path in (project / DEV).glob("minutes*.py")}
+    assert made == {f"minutes_{value}" for value in values}
+    for value, condition in values.items():
+        table = load_and_check_export(project, f"minutes_{value}")
+        check_preview(table, f"SELECT job_id, {MINUTES} WHERE status {condition} "
+                             "GROUP BY job_id")
+        assert table._location == f"/data/team/dev/mart_dev.db/minutes_{value}"
+        assert list(table._key) == ["job_id"]
+
+
+def test_batch_writes_each_status_into_its_own_partition(project: Path) -> None:
+    Path("runs.xlsx").write_bytes((FIXTURES / "05_pivot_slicer_two_pivots.xlsx").read_bytes())
+    onboarding.convert_workbook("runs.xlsx", database="ops", rename={"PivotTable1": "minutes"},
+                                filters={"PivotTable1": {"status": "batch"}})
+    opened = project_9.Project(project)
+    warehouse = Warehouse()
+
+    for status in ("FAILED", "SUCCESS"):
+        opened.write_decision("mart_dev.minutes", "STATUS", status)
+        with project_on_the_path(project, ("tables",)):
+            table = opened.table("mart_dev.minutes")
+            assert list(table._key) == ["job_id", "status"]
+            table.create(warehouse.execute)
+            table.write(warehouse.execute)
+
+    expected = example_database.query(
+        "SELECT job_id, SUM(duration_mins) AS sum_of_duration_mins, status FROM ops.job_runs "
+        "WHERE status IN ('FAILED', 'SUCCESS') GROUP BY job_id, status")
+    rows_written = warehouse.rows_of("mart_dev.minutes")
+    pd.testing.assert_frame_equal(
+        rows_sorted_by_all_columns(rows_written[list(expected.columns)]),
+        rows_sorted_by_all_columns(expected), check_dtype=False)
+
+
+def test_two_filters_are_each_answered_their_own_way(project: Path) -> None:
+    Path("runs.xlsx").write_bytes(two_layers())
+
+    onboarding.convert_workbook("runs.xlsx", database="ops", filters={
+        "PivotTable1": {"status": "fold", "dt": "tables"}})
+
+    assert {path.stem for path in (project / DEV).glob("*.py")} == {
+        "pivot_2026_09_23", "pivot_2026_09_24"}
+    for day in ("2026-09-23", "2026-09-24"):
+        check_preview(load_and_check_export(project, f"pivot_{day.replace('-', '_')}"),
+                      f"SELECT job_id, status, {MINUTES} WHERE dt = '{day}' "
+                      "GROUP BY job_id, status")
+
+
+@pytest.mark.parametrize("answer, where", [("keep", " WHERE job_id IN (1, 3)"), ("fold", "")])
+def test_a_value_filter_keeps_its_top_jobs_or_folds_to_every_job(
+        project: Path, answer: str, where: str) -> None:
+    pivot = Pivot("job_runs", ("job_id",), (Value("duration_mins"),), top=Top("job_id", 2))
+    Path("runs.xlsx").write_bytes(saved(FormulaWorkbook((runs_table(),), pivots=(pivot,))))
+
+    onboarding.convert_workbook("runs.xlsx", database="ops",
+                                filters={"PivotTable1": {"job_id": answer}})
+
+    # Job 1's runs take 67 minutes in all, job 3's 60 and job 2's 53.
+    check_preview(load_and_check_export(project, "pivot"),
+                  f"SELECT job_id, {MINUTES}{where} GROUP BY job_id")
+
+
+# --- The Workbook check, as convert_workbook prints it (P12) ---------------------------------
+
+
+@pytest.mark.parametrize("answer, now_holds", [
+    ("keep", None), ("fold", "every status"), ("batch", "a Partition per status"),
+    ("tables", "status FAILED alone")])
+def test_the_workbook_check_compares_a_pivot_as_converted_whatever_its_filters_answer(
+        project: Path, capsys: pytest.CaptureFixture[str], answer: str, now_holds: str | None
+) -> None:
+    Path("runs.xlsx").write_bytes((FIXTURES / "05_pivot_slicer_two_pivots.xlsx").read_bytes())
+
+    onboarding.convert_workbook("runs.xlsx", database="ops",
+                                filters={"PivotTable1": {"status": answer}})
+
+    printed = capsys.readouterr().out
+    [matches] = lines_with(printed, '"PivotTable1"', "every cell matches the workbook")
+    assert "3 cells compared" in matches
+    assert lines_with(printed, '"PivotTable1"', "its totals, 1 cell, not compared")
+    filter_lines = lines_with(printed, "checked as converted")
+    if now_holds is None:
+        assert filter_lines == []
+    else:
+        [line] = filter_lines
+        assert f'"{answer}"' in line and now_holds in line
+    # The workbook shows no PivotTable of one value's rows to check each other table with.
+    beside = lines_with(printed, "not checked", "a table per value")
+    assert len(beside) == (answer == "tables")
+    assert all(f"mart_dev.pivot_{value}" in line for line in beside
+               for value in ("success", "test", "blank"))
+
+
+def test_a_cell_that_differs_is_listed_and_the_table_is_still_written(
+        project: Path, capsys: pytest.CaptureFixture[str]) -> None:
+    hours = saved(FormulaWorkbook((runs_table(formulas={"hours": "=[@duration_mins]/60"}),)))
+    Path("runs.xlsx").write_bytes(workbook_check.with_results(hours, {"G2": "99"}))
+
+    onboarding.convert_workbook("runs.xlsx", database="ops")
+
+    [line] = lines_with(capsys.readouterr().out, "Excel 99")
+    assert "hours" in line and "Hive" in line
+    load_and_check_export(project, "job_runs_report")
+
+
+def test_converting_a_workbook_asks_the_warehouse_only_for_its_columns_and_partitions(
+        project: Path) -> None:
+    Path("runs.xlsx").write_bytes(FORMULAS)
+    sent: list[str] = []
+
+    def query(hive: str) -> pd.DataFrame:
+        sent.append(hive)
+        return example_database.query(hive)
+
+    onboarding.convert_workbook("runs.xlsx", database="ops", query=query)
+
+    assert sent
+    assert all(hive.startswith(("DESCRIBE ", "SHOW PARTITIONS ")) for hive in sent)

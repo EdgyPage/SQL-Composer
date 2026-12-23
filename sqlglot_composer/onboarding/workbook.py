@@ -194,6 +194,7 @@ class _WorkbookPlan:
             self.decisions[table] = _workbook_decisions(
                 final, table, renamed, self.call_keywords, keyed, filters, values_by_filter)
             self.notes += workbook_conversion.notes_retargeted_to(final, table)
+        self.notes += _tables_choice_note(final, keyed, filters)
         first, *beside = slices
         changed = pivot_filters.answered_since_converted(keyed, filters, slices[first])
         self.checks.append(workbook_check.FinalHive(final.final, first, final.hive,
@@ -339,13 +340,27 @@ def _workbook_decisions(final: WorkbookFinal, name: str, renamed: bool,
     for number, (field_name, written) in enumerate(keyed.items(), start=1):
         lines.append(_filter_line(final, call_keywords, f"PIVOT_FILTER_{number}", field_name,
                                   written, filters.get(field_name)))
-    layers = pivot_filters.layers_in_words(keyed)
-    if layers:
-        lines.append("# With the \"tables\" choice, " + " ".join(layers.splitlines()))
+    if pivot_filters.layer_counts(keyed):
+        lines.append(f"# {_tables_choice_in_words(keyed)}")
     for key, value in values_by_filter.items():
         shown = pivot_filters.value_shown(value)
         lines.append(f"{_HOLDS_ONE_VALUE} {escaped_literal(key)} = {escaped_literal(shown)}")
     return "".join(f"\n{line}" for line in lines)
+
+
+def _tables_choice_in_words(keyed: dict[str, ConvertedPivotFilter]) -> str:
+    """How many tables a table per value makes, on one line though a value may break its own."""
+    layers = " ".join(pivot_filters.layers_in_words(keyed).splitlines())
+    return f'With the "tables" choice, {layers}'
+
+
+def _tables_choice_note(final: WorkbookFinal, keyed: dict[str, ConvertedPivotFilter],
+                        filters: dict[str, str]) -> list[str]:
+    """The count to print while a filter that can take "tables" has no answer in filters=."""
+    if any(key not in filters and PivotFilterAnswer.TABLES in _filter_choices(final, written)
+           for key, written in keyed.items()):
+        return [f"{final.final}: {_tables_choice_in_words(keyed)}."]
+    return []
 
 
 def _source_line(final: WorkbookFinal, call_keywords: dict[str, object], decision: str,

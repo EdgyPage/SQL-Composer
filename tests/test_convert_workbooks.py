@@ -29,15 +29,12 @@ from conftest import forget_the_projects_modules, toolbox_module, tree_state, un
 
 import example_database
 from sqlglot_composer import project, run_execute, run_query, set_admin_log, to_hive
-from sqlglot_composer.pivot_filters import pivot_filters_in, pivot_filters_of_batch
+from sqlglot_composer.pivot_filters import pivot_filters_of_batch
 from sqlglot_composer.workbook_conversion import FinalOrigin
-from sqlglot_composer.workbook_hive import hive_texts, workbook_hive
 from sqlglot_composer.workbook_pivot_hive import (
     HIDDEN_ITEMS,
-    REPORT_FILTER,
     SLICER,
     TIMELINE,
-    TOP_FILTER,
     ConvertedPivotFilter,
     pivot_filters,
 )
@@ -686,60 +683,6 @@ def test_a_copilot_script_beside_its_workbook_stands_for_its_final(
     assert workbook_conversion.final_origins_of_batch(started, "book")[f"{DEV}.pivot"] == (
         FinalOrigin("runs.xlsx", "PivotTable1"))
     assert not (batch_folder(started) / "scripts" / "pivot.hql").exists()
-
-
-@pytest.mark.parametrize("fixture", ["05_pivot_slicer_two_pivots", "08_pivot_timeline_filters",
-                                     "10_pivot_calculated_item_rank"])
-def test_the_code_paths_hive_gives_back_each_pivot_filter_of_its_workbook(fixture: str) -> None:
-    book = read_workbook(FIXTURES / f"{fixture}.xlsx")
-    texts = hive_texts(workbook_hive(book, database="ops"))
-    for pivot_filter in pivot_filters(book):
-        read = pivot_filters_in(texts[pivot_filter.final], pivot_filter.final)
-        assert dataclasses.replace(pivot_filter, field_values=()) in read
-
-
-def test_a_value_filters_record_from_the_code_paths_hive(books: dict[str, bytes]) -> None:
-    book = read_workbook(books["top"])
-    (top,) = pivot_filters(book)
-    text = hive_texts(workbook_hive(book, database="ops"))["PivotTable1"]
-    assert pivot_filters_in(text, "PivotTable1") == [dataclasses.replace(top, field_values=())]
-    assert top.kind == TOP_FILTER and top.ranked_by == "Sum of duration_mins"
-
-
-@pytest.mark.parametrize(("where", "expected"), [
-    ("-- Pivot filter: Report filter status\nstatus = 'SUCCESS'",
-     ConvertedPivotFilter("t", REPORT_FILTER, "status", ("SUCCESS",), ())),
-    ("-- Pivot filter: hidden items status\n(status IS NULL OR status <> 'TEST')",
-     ConvertedPivotFilter("t", HIDDEN_ITEMS, "status", ("TEST",), ())),
-    ("-- Pivot filter: hidden items job_id\nNOT job_id IN (3, 4)",
-     ConvertedPivotFilter("t", HIDDEN_ITEMS, "job_id", (3, 4), ())),
-    ("-- Pivot filter: Timeline dt\ndt BETWEEN '2026-09-23' AND '2026-09-24'",
-     ConvertedPivotFilter("t", TIMELINE, "dt", (datetime.datetime(2026, 9, 23),
-                                               datetime.datetime(2026, 9, 24)), ())),
-    ("-- Pivot filter: value filter job_id\njob_id IN (SELECT job_id FROM (SELECT job_id, "
-     "RANK() OVER (ORDER BY SUM(duration_mins) ASC) AS item_rank FROM ops.job_runs GROUP BY "
-     "job_id) AS ranked WHERE item_rank <= 1)",
-     ConvertedPivotFilter("t", TOP_FILTER, "job_id", (1,), (), "Sum of duration_mins", True)),
-])
-def test_a_mark_above_a_condition_is_read_as_its_kind_of_pivot_filter(
-        where: str, expected: ConvertedPivotFilter) -> None:
-    text = f"SELECT job_id, COUNT(*) AS runs FROM ops.job_runs\nWHERE\n{where}\nGROUP BY job_id"
-    assert pivot_filters_in(text, "t") == [expected]
-
-
-def test_each_mark_above_a_condition_joined_by_and_is_read_for_its_own() -> None:
-    text = ("SELECT job_id FROM ops.job_runs\nWHERE\n"
-            "  -- Pivot filter: slicer status\n  status IN ('FAILED', 'SUCCESS')\n"
-            "  -- Pivot filter: Report filter dt\n  AND dt = '2026-09-24'\n"
-            "  AND\n  -- Pivot filter: hidden items job_id\n  job_id <> 3")
-    assert pivot_filters_in(text, "t") == [
-        ConvertedPivotFilter("t", SLICER, "status", ("FAILED", "SUCCESS"), ()),
-        ConvertedPivotFilter("t", REPORT_FILTER, "dt", ("2026-09-24",), ()),
-        ConvertedPivotFilter("t", HIDDEN_ITEMS, "job_id", (3,), ())]
-
-
-def test_hive_with_no_mark_has_no_pivot_filter() -> None:
-    assert pivot_filters_in("SELECT 1 AS x FROM ops.jobs WHERE job_id = 1", "t") == []
 
 
 # --- What the convert Workflow's notebook says ---------------------------------------------

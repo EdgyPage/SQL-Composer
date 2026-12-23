@@ -12,8 +12,8 @@ import pytest
 import test_builder_page as builder
 from conftest import project_on_the_path, run_admin_notebook
 from formula_workbook import saved
+from standing_in import stand_in_query
 from test_compare_9 import ONE_RUN, report
-from test_compare_step import warehouse
 from test_project_9 import DATABASES_FILE
 
 from sqlglot_composer import onboarding, project_9
@@ -29,8 +29,8 @@ def notebook(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
     (admin / "databases.py").write_text(DATABASES_FILE, encoding="utf-8")
     # The Example database with one converted table already filled for comparison.
     connection = ModuleType("team_connection")
-    connection.query = warehouse({"ops.job_events": ["dt=2026-09-24"]},
-                                 {"mart_dev.checked_run": ONE_RUN})
+    connection.query = stand_in_query({"ops.job_events": ["dt=2026-09-24"]},
+                                      {"mart_dev.checked_run": ONE_RUN})
     connection.execute = pytest.fail
     monkeypatch.setitem(sys.modules, "team_connection", connection)
     return admin / "onboarding.ipynb"

@@ -11,10 +11,11 @@ from pathlib import Path
 import pandas as pd
 import pytest
 
-from conftest import project_on_the_path
+from conftest import example_rows, project_on_the_path, unconnected_query
 from sqlglot_composer import check_table_reference, project_9
 from sqlglot_composer.core.describe import StandIn
 from sqlglot_composer.tables_9 import SavedTable, Table
+from workflow_warehouse import Warehouse
 
 SOURCE_FILE = "tables/ops/job_events.py"
 SAVED_FILE = "tables/mart_dev/x.py"
@@ -278,3 +279,64 @@ def test_a_source_says_in_one_line_which_column_looks_like_the_key(
     [line] = [line for line in capsys.readouterr().out.splitlines()
               if "ops.run_alerts" in line and "Key" in line]
     assert said in line.lower()
+
+
+def test_a_name_python_keeps_for_itself_is_refused_before_writing(project: Path) -> None:
+    from sqlglot_composer.onboarding import add_table
+
+    with pytest.raises(ValueError, match="class"):
+        add_table("class.jobs", _warehouse())
+
+    assert list((project / "tables").rglob("*.py")) == [project / "tables/__init__.py"]
+
+
+def test_outside_a_project_it_is_refused_saying_so_and_writes_nothing(
+        tmp_path_factory: pytest.TempPathFactory, monkeypatch: pytest.MonkeyPatch) -> None:
+    from sqlglot_composer.onboarding import add_table
+
+    outside = tmp_path_factory.mktemp("outside")
+    monkeypatch.chdir(outside)
+
+    with pytest.raises((FileNotFoundError, ValueError), match="Project"):
+        add_table("ops.job_events", _warehouse())
+
+    assert list(outside.iterdir()) == []
+
+
+def test_a_project_not_connected_is_told_to_connect_and_no_file_is_left(project: Path) -> None:
+    from sqlglot_composer.onboarding import add_table
+
+    with pytest.raises(Exception, match="connect"):
+        add_table("ops.job_events", unconnected_query(project))
+
+    assert not (project / SOURCE_FILE).exists()
+
+
+def test_the_template_filled_in_for_a_table_with_no_partitions_writes_and_previews(
+        project: Path) -> None:
+    from sqlglot_composer.onboarding import add_table
+
+    (project / "admin/databases.py").write_text(
+        'DEV = {"database": "mart_dev", "location_root": "/data/team/dev"}\n'
+        'PROD = {"database": "mart_prod", "location_root": "/data/team/prod"}\n',
+        encoding="utf-8")
+    warehouse = Warehouse()
+    add_table("ops.jobs", warehouse.query)
+    add_table("mart_dev.x")
+    path = project / SAVED_FILE
+    code = path.read_text(encoding="utf-8")
+    for blank, value in (("<SOURCE_DB>", "ops"), ("<SOURCE_TABLE>", "jobs"),
+                         ("<COLUMN>", "job_name"), ("<TYPE>", "string"),
+                         ("<rebuilt or history>", "rebuilt")):
+        code = code.replace(blank, value)
+    path.write_text(code, encoding="utf-8")
+
+    x = project_9.Project(project).table("mart_dev.x")
+    assert isinstance(x, SavedTable)
+    x.create(warehouse.execute)
+    x.write(warehouse.execute)
+
+    names = {"job_name": sorted(example_rows("jobs")["job_name"])}
+    assert warehouse.rows_of("mart_dev.x").sort_values("job_name").to_dict("list") == names
+    assert x.preview(warehouse.query).sort_values("job_name").to_dict("list") == names
+    assert not any("x.py" in line for line in project_9.Project(project).check().lines)
