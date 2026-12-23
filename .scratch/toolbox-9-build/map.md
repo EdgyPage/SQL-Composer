@@ -257,6 +257,9 @@ Tickets that share a file wait on each other through `Blocked by:`; a wave's tic
 - 32: the Excel Copilot files list the functions the conversion takes from its own tables; the Copilot evaluation's tasks are 9's; its rounds wait for 52 (c60e5336).
 - 51: `"stored_as"` in DEV or PROD, ORC or PARQUET, is each new Saved table's format; each table's file says its own (1aa56955).
 
+- 48: no dev tool, page, Copilot file or worked example reads the old shell; every usability scenario asks for what a user does in 9 (1e02d03f).
+- 52: whatever 9 does with a table's file, it reads the file as it is on disk; a restart is asked for only when it is needed; `project.export_project_lineage()` and `project.export_lineage_difference()` (837de21f).
+
 ## Resumed (2026-12-22)
 
 The user: "Examine the commits you were not responsible for and assess whether or not you need
