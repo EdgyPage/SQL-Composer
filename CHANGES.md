@@ -91,9 +91,9 @@ that bring a table in come from `from sqlglot_composer import onboarding`.
 | `project.remove_scheduled_run(...)` | gone: delete the run's folder, once your scheduler no longer runs it |
 | `export_hive()` | `table.export()` |
 | `project.export_run_hive(...)` | gone: `project.build_run(...)` prints a run's Hive |
-| `project.export_run_lineage(...)` | gone: `lineage.export_project_lineage(project.root)` draws each run beside the tables it writes |
-| `project.export_project_lineage()` | `lineage.export_project_lineage(project.root)` |
-| `project.export_lineage_difference(...)` | `lineage.export_lineage_difference(project.root)` |
+| `project.export_run_lineage(...)` | gone: `project.export_project_lineage()` draws each run beside the tables it writes |
+| `project.export_project_lineage()` | the same call, on your Project |
+| `project.export_lineage_difference(...)` | the same call, on your Project |
 | `project.record_lineage_state()` | `table.export()` records it, or `lineage.record_lineage_state(project.root, "by hand")` |
 | `project.describe_logic(...)` | gone: give Copilot the table's file |
 
