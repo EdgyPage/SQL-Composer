@@ -545,6 +545,8 @@ any item is open.
 - [x] D534 | 812bf2e | change-notes | The public project.upgrade() now requires a recorded version from 8.10 on (project.py, _version_of_or_refuse). Add the new limit to CHANGES.md under 8.13. Tell readers to restore a missing, blank or invalid admin/project_version.txt from a backup and to use Toolbox 8.10 first for earlier versions, as the README's Update does. - fixed in d36d86cf
 - [x] D535 | 92de7bd | standing-docs | CLAUDE.md's "A Project's admin folder" section (lines 189-201) says that, as `example_projects/intermediate/admin/` shows, the admin folder keeps each Workflow's notebook in workflows/<workflow>/, convert batches, promoted.json, and check_project.ipynb, remove.ipynb, lineage.ipynb and scheduled_runs.ipynb, and that Table notebooks' `export_hive()` adds to the Lineage state; since this commit (ticket 26) the Example projects are 9's, whose admin/ holds databases.py, workbench.ipynb, onboarding.ipynb, run_logs.ipynb, builder.html, log.csv, lineage/, templates/ and removed/, with none of those. Rewrite the section for 9's layout, or mark it as 8.x's. - fixed by 6e557f2
 - [x] D536 | 6e557f2 | standing-docs | CLAUDE.md's "A Project's admin folder" section, last paragraph (lines 201-203), says 8.x's admin folder, with promoted.json among its files, "is kept as each version left it in `tests/upgrade_from/`" and that `Project.upgrade()` turns it into 9's: no snapshot there holds a promoted.json (nor do those before 8.6 hold a scheduled_runs.ipynb, or before 8.8 a lineage.ipynb), and Toolbox 9's upgrade() refuses a Project from before 8.10 (upgrades.FIRST_UPGRADABLE). Say that upgrade() carries an 8.10 or later admin folder into 9's, and drop or qualify the list. - fixed by d2dc37a
+- [x] D537 | cb1c816 | glossary | CONTEXT.md's **Decision line** says to avoid "setting", yet the README template's Terms call a Decision line "a setting in capital letters in a table's file" (docs/clean-branch-readme.md, line 52), as do how-tos 06 (line 262), 08 (line 290), 29 (line 10) and 33 (line 167), so their docs/main/how_to.html too. Say "a line" with a name in capital letters in each, and in the notebook text of sqlglot_composer/project_templates.py that says "the settings in capital letters" (lines 878 and 911). - fixed by 4e4e297
+- [x] D538 | a290c97 | glossary | CONTEXT.md's **Database settings** says they are kept "under the same names in both", carried dev to prod name by name, "so a value missing from one of them is refused". `"stored_as"` (ticket 51) may now be in DEV or PROD alone (project_databases._check_the_same_names_in_both leaves it out) and is never swapped, as a promoted table keeps its file format. Add that exception to the entry. - fixed by 4e4e297
 
 ## Reviewed commits
 
@@ -1416,3 +1418,14 @@ any item is open.
 - 06eaa57: clean
 - 6e557f2: D536
 - d2dc37a: clean
+- 84be0af: clean
+- 7083f8a: clean
+- e845b61: clean
+- cf4dd79: clean
+- 6d72130: clean
+- cb1c816: D537
+- 250dcdc: clean
+- d14e832: clean
+- a290c97: D538
+- 161d268: clean
+- 4e4e297: clean
