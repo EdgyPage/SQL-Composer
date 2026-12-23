@@ -27,16 +27,26 @@ import re
 import zipfile
 from collections.abc import Callable, Iterator
 from pathlib import Path
-from typing import TYPE_CHECKING, NamedTuple
+from typing import NamedTuple
 
 from .notebooks import (read_cells, read_cells_if_readable,
                         write_cell_text, write_notebook)
 from .project_templates import CONNECT_LINES, CONNECT_PLACEHOLDER
 from .core.refusals import refuse
 from .core.shared import counted
-
-if TYPE_CHECKING:  # workflows.py imports this file, so its name is for the hints alone
-    from .workflows import Workflow
+from .conversion_batches import BATCHES, BATCH_RECORD, FINISHED
+from .project_files import PROJECT_PARTS, REFERENCE, UNFINISHED, FilesBefore, project_log
+from .project_shared import record_after_a_change
+from .table_files import REFERENCE_SHEET
+from .upgrade_files import (
+    FRESH, PROMOTED, content_hash, dev_code_hash, promoted_record, reference_hash,
+)
+from .upgrade_notebooks import (
+    DECISIONS, DECISIONS_CELL, WORKFLOW_PATH_LINES, Workflow, admin_notebook_cells,
+    given_inputs, input_line, inputs_cell, notebook_cells, notebook_path, step_name_of,
+)
+from .upgrade_tables import WRITE_COMMENT, WRITE_START
+from .upgrade_workflows import WORKFLOWS
 
 PROJECT_VERSION = Path("admin") / "project_version.txt"
 FIRST_UPGRADABLE = "8.10"
@@ -49,8 +59,6 @@ PROJECT_VERSION_TEXT = (
 # A mark a step leaves for you, such as "# UPGRADE 8.13: change this Template".
 MARK = "# UPGRADE {version}: {what}"
 MARK_LINE = re.compile(r"#\s*UPGRADE (?P<version>\d+\.\d+): (?P<what>.+)")
-# The Project as it was before the Upgrade to 9 began, there only until that Upgrade ends.
-UNFINISHED = Path("admin") / "upgrade_unfinished.zip"
 # What isn't yours to mark or search: the Toolbox copied in, and what was archived.
 NOT_SEARCHED = ("sqlglot_composer", "admin/removed")
 
@@ -354,8 +362,6 @@ def _searched_files(root: Path) -> list[Path]:
 
 def upgrade_parts(root: Path) -> tuple[str, ...]:
     """Also restore marks 8.12 or 8.13 left on scripts outside the usual Project folders."""
-    from .project_files import PROJECT_PARTS
-
     others = []
     for path in _searched_files(root):
         relative = path.relative_to(root)
@@ -369,8 +375,6 @@ def put_back_unless_finished(root: Path) -> Iterator[None]:
     """Run the Upgrade to 9 in the block. If it raises, put the Project back as it was, as
     put_back_if_refused does. If the process is killed, UNFINISHED stays, and
     put_back_unfinished puts the Project back from it."""
-    from .project_files import FilesBefore
-
     before = FilesBefore(root, upgrade_parts(root))
     kept = root / UNFINISHED
     try:
@@ -429,7 +433,6 @@ def put_back_unfinished(root: Path) -> str | None:
     in admin/removed/. A Scheduled run's file never leaves its path, and what was logged since
     stays logged. Killed itself, it starts again at the next call: UNFINISHED goes last."""
     from . import project_9, upgrade_admin  # they import what imports this file
-    from .project_files import PROJECT_PARTS, FilesBefore
 
     if not (root / UNFINISHED).is_file():
         return None
@@ -474,11 +477,11 @@ def _is_kept_since(relative: Path, before: bytes | None, now: bytes) -> bool:
     """Whether a file stays as it is now when a killed Upgrade is put back. In scheduled_runs/
     an Upgrade only rewrites the notebooks and .py files it found, so any other, such as a
     run_log.csv, is a Scheduled run's own. An 8.x log that only grew has later lines."""
-    from . import project, unchecked  # they import what imports this file
+    from . import unchecked  # it imports what imports this file
 
     if relative.parts[0] == "scheduled_runs":
         return before is None or relative.suffix not in (".ipynb", ".py")
-    if relative in (unchecked.SENT, project.project_log(Path())):
+    if relative in (unchecked.SENT, project_log(Path())):
         return before is not None and now.startswith(before)
     return False
 
@@ -605,21 +608,19 @@ def _workflow_cells_with_yours(root: Path, workflow: Workflow,
                                path_lines: list[str]) -> list[tuple[str, str]]:
     """A Workflow notebook's cells as this version writes them, with each name its names cell
     gave, and each step cell the user writes in, one whose call holds a ... to fill in."""
-    from . import workflows  # it imports this file
-
-    given = workflows.given_inputs(root, workflow)
-    path = workflows.notebook_path(root, workflow)
+    given = given_inputs(root, workflow)
+    path = notebook_path(root, workflow)
     written = _step_cells_written(path)
     marks = _marks_above(path, workflow)
     answered = _decisions_cell_answered(path)
     cells = []
     step = None
-    for kind, text in workflows.notebook_cells(workflow, path_lines):
+    for kind, text in notebook_cells(workflow, path_lines):
         if kind == "markdown":
-            step = workflows.step_name_of(text) or step
-        elif text == workflows.inputs_cell(workflow):
+            step = step_name_of(text) or step
+        elif text == inputs_cell(workflow):
             text = _names_cell_with_given(workflow, given, marks)
-        elif text == workflows.DECISIONS_CELL and answered is not None:
+        elif text == DECISIONS_CELL and answered is not None:
             text = answered
         elif step in written and "..." in text and _written_in(written[step], text):
             text = written[step]
@@ -648,14 +649,12 @@ def _decisions_cell_answered(path: Path) -> str | None:
     """A Workflow notebook's decisions cell as you wrote it, to keep once the notebook is
     written again: one you answered in, or that imports a Run value's function; None when it
     is as the Toolbox writes it, DECISIONS = {} with its comment."""
-    from . import workflows  # it imports this file
-
     cells = read_cells_if_readable(path) if path.is_file() else None
     for kind, text in cells or []:
         lines = text.split("\n")
-        decisions = f"{workflows.DECISIONS} ="
+        decisions = f"{DECISIONS} ="
         if kind == "code" and any(line.startswith(decisions) for line in lines):
-            if lines[0].startswith(f"{workflows.DECISIONS} = {{}}  #"):
+            if lines[0].startswith(f"{DECISIONS} = {{}}  #"):
                 return None
             return text
     return None
@@ -688,13 +687,11 @@ def _written_in(kept: str, fresh: str) -> bool:
 def _step_cells_written(path: Path) -> dict[str, str]:
     """Each step's code cell in a Workflow notebook, by the step's name as this version names
     it."""
-    from . import workflows  # it imports this file
-
     written = {}
     step = None
     for kind, text in read_cells(path):
         if kind == "markdown":
-            step = workflows.step_name_of(text) or step
+            step = step_name_of(text) or step
             if step is not None:
                 step = STEPS_RENAMED.get(step, step)
         elif step is not None and step not in written:
@@ -726,12 +723,10 @@ def _names_cell_with_given(workflow: Workflow, given: dict[str, object],
                            marks: dict[str, list[str]]) -> str:
     """A Workflow notebook's names cell, each input holding what the user gave, under each
     UPGRADE mark an earlier step left above it."""
-    from . import workflows  # it imports this file
-
     lines = []
     for each in workflow.inputs:
         lines += marks.get(each.name, [])
-        lines.append(workflows.input_line(each, given.get(each.name, each.empty)))
+        lines.append(input_line(each, given.get(each.name, each.empty)))
     return "\n".join(lines)
 
 
@@ -740,9 +735,7 @@ def _write_workflow_notebooks_again(upgrade: Upgrade, why: str = "") -> None:
     first, each name its names cell gave and each step cell you wrote in kept, and the
     connection its setup cell gives in place of its line to fill in; the checklist says
     "rewrote <its path>", followed by ": <why>" where `why` is given."""
-    from . import workflows  # workflows.py imports this file, so it is read here
-
-    for workflow in workflows.WORKFLOWS:
+    for workflow in WORKFLOWS:
         written = _workflow_notebook_now(upgrade, workflow)
         if written is not None:
             relative, cells = written
@@ -756,11 +749,7 @@ def _workflow_notebook_now(upgrade: Upgrade, workflow: Workflow
     version writes them, each name its names cell gave and each step cell you wrote in kept,
     and the connection its setup cell gives in place of its line to fill in; None where the
     Project has no such notebook."""
-    # project.py and workflows.py import this file, so their names are read here, when it runs.
-    from . import workflows
-    from .project import WORKFLOW_PATH_LINES
-
-    path = workflows.notebook_path(upgrade.root, workflow)
+    path = notebook_path(upgrade.root, workflow)
     if not path.is_file():
         return None
     connection = _connection_given(path)
@@ -816,8 +805,6 @@ def _records(root: Path) -> list[_Record]:
     """Each record of the files promote or convert wrote, with their hashes: promoted.json, a
     list for each prod copy, and each open batch's written.json; one that isn't JSON is passed
     over."""
-    from .workflows import BATCH_RECORD, BATCHES, PROMOTED  # workflows.py imports this file
-
     records = []
     for path in [root / PROMOTED, *sorted((root / BATCHES).glob(f"*/{BATCH_RECORD}"))]:
         try:
@@ -837,14 +824,12 @@ def _records(root: Path) -> list[_Record]:
 def _recorded_files(root: Path) -> dict[str, str]:
     """The hash of each file a record names that is still as promote or convert wrote it, by
     the file."""
-    from .project import _hash  # project.py imports this file
-
     unchanged = {}
     for record in _records(root):
         for files in record.file_lists:
             for relative, recorded in files.items():
                 path = root / relative
-                if path.is_file() and _hash(path.read_bytes()) == recorded:
+                if path.is_file() and content_hash(path.read_bytes()) == recorded:
                     unchanged[relative] = recorded
     return unchanged
 
@@ -852,15 +837,13 @@ def _recorded_files(root: Path) -> dict[str, str]:
 def _rehash_records(upgrade: Upgrade, before: dict[str, str]) -> None:
     """Write each record again with the new hash of each file this step changed that was, before
     it, still as promote or convert wrote it, so check() and convert read the file as theirs."""
-    from .project import _hash  # project.py imports this file
-
     for record in _records(upgrade.root):
         changed = False
         for files in record.file_lists:
             for relative, recorded in files.items():
                 path = upgrade.root / relative
                 if before.get(relative) == recorded and path.is_file():
-                    files[relative] = _hash(path.read_bytes())
+                    files[relative] = content_hash(path.read_bytes())
                     changed = changed or files[relative] != recorded
         if changed:
             # As promote and convert write a record.
@@ -875,8 +858,6 @@ def _write_admin_notebook_text(upgrade: Upgrade, relative: str, said: str) -> No
     """Write the text cell of the admin notebook at `relative`, such as
     admin/check_references.ipynb, as this version writes it, its code cells as they are; the
     checklist says `said` after "wrote the text of <relative> again: "."""
-    from .project import admin_notebook_cells  # project.py imports this file
-
     path = upgrade.root / relative
     cells = read_cells_if_readable(path) if path.is_file() else None
     if not cells or cells[0][0] != "markdown":
@@ -893,8 +874,6 @@ def _record_the_lineage_state(upgrade: Upgrade) -> None:
     recording, every column first, where the Project has none, as an 8.7 Project has; where it
     has one, each change it finds marked the Toolbox's, never yours (ADR 0015). A recording
     that fails leaves the rest of the step done, and says which call records."""
-    from .project import record_after_a_change  # project.py imports this file
-
     if upgrade.target == "9.0":
         # One recording after conversion, from the tables alone. The 8.x recording
         # would run the old Scheduled run cells to find the Statements they build.
@@ -907,8 +886,6 @@ def _record_the_lineage_state(upgrade: Upgrade) -> None:
 def _saved_tables_with_references(root: Path) -> list[str]:
     """Each Saved table of the Project that has its Table folder and its Table reference, by
     its name, such as mart.team_day, dev tables and prod copies alike."""
-    from .project_files import REFERENCE  # project_files is read where it is needed
-
     names = []
     for folder in sorted((root / "tables").glob("*__*/")):
         if REFERENCE.path(root, folder.name).is_file():
@@ -922,17 +899,13 @@ CHECK_PROJECT = "admin/check_project.ipynb"
 def _promoted_code_hashes(root: Path) -> dict[str, tuple[str, str]]:
     """Each prod copy's hashes of its Table reference and of its dev copy's code as they are
     now, by the prod copy, for a step that changes Table references, so its record follows."""
-    # project.py imports this file, so its names are read here, when the step runs.
-    from .project import _dev_code_hash, _reference_hash
-    from .project_files import REFERENCE
-    from .workflows import promoted_record
 
     hashes = {}
     for prod, entry in promoted_record(root).items():
         reference = REFERENCE.path(root, prod.replace(".", "__", 1))
         if reference.is_file() and isinstance(entry, dict) and "dev" in entry:
-            hashes[prod] = (_reference_hash(reference.read_text(encoding="utf-8")),
-                            _dev_code_hash(root, str(entry["dev"])))
+            hashes[prod] = (reference_hash(reference.read_text(encoding="utf-8")),
+                            dev_code_hash(root, str(entry["dev"])))
     return hashes
 
 
@@ -940,10 +913,6 @@ def _rehash_promoted_code(upgrade: Upgrade, before: dict[str, tuple[str, str]]) 
     """Write promote's record again with each prod copy's new hash of its Table reference, and
     of its dev copy's code, where this step changed one that was, before it, still as promote
     recorded it, so check() reads neither as changed since the promote."""
-    # project.py imports this file, so its names are read here, when the step runs.
-    from .project import _dev_code_hash, _reference_hash
-    from .project_files import REFERENCE
-    from .workflows import PROMOTED, promoted_record
 
     record = promoted_record(upgrade.root)
     changed = False
@@ -951,8 +920,8 @@ def _rehash_promoted_code(upgrade: Upgrade, before: dict[str, tuple[str, str]]) 
         entry = record[prod]
         text = REFERENCE.path(upgrade.root, prod.replace(".", "__", 1)).read_text(
             encoding="utf-8")
-        now = {"reference": _reference_hash(text),
-               "dev_code": _dev_code_hash(upgrade.root, str(entry["dev"]))}
+        now = {"reference": reference_hash(text),
+               "dev_code": dev_code_hash(upgrade.root, str(entry["dev"]))}
         for key, hash_before in (("reference", reference_before), ("dev_code", code_before)):
             if entry.get(key) == hash_before and now[key] != hash_before:
                 entry[key] = now[key]
@@ -1024,8 +993,6 @@ REMOVE_COMMENTS_8_10 = {
 def _write_remove_as_8_11(upgrade: Upgrade) -> None:
     """Write admin/remove.ipynb's text cell as 8.11 does, and each comment of its names cell
     still as 8.10 wrote it, each list you gave, a comment you wrote and each other cell kept."""
-    from .project import admin_notebook_cells  # project.py imports this file
-
     path = upgrade.root / REMOVE
     cells = read_cells_if_readable(path) if path.is_file() else None
     if not cells:
@@ -1068,17 +1035,14 @@ WRITE_COMMENT_8_10 = (
 def _write_comment_above_write_line(upgrade: Upgrade, name: str) -> None:
     """Write the comment above a Saved table's WRITE line as this version writes it, where it
     is as 8.10 wrote it, each other line of its Table reference kept."""
-    # Each of these imports this file, or what imports it, so each is read here.
-    from . import decisions
-    from .project_files import REFERENCE
 
     path = REFERENCE.path(upgrade.root, name.replace(".", "__", 1))
     text = path.read_text(encoding="utf-8")
-    before = "\n".join([*WRITE_COMMENT_8_10, decisions.WRITE_START])
+    before = "\n".join([*WRITE_COMMENT_8_10, WRITE_START])
     if before not in text:
         return
     relative = path.relative_to(upgrade.root).as_posix()
-    now = "\n".join([*decisions.WRITE_COMMENT, decisions.WRITE_START])
+    now = "\n".join([*WRITE_COMMENT, WRITE_START])
     upgrade.rewrite(relative, text.replace(before, now, 1),
                     f"wrote the comment above {name}'s WRITE line in {relative} again: it "
                     'names "newest_version", the Newest-version write')
@@ -1173,9 +1137,6 @@ def _archive_fresh_copies(upgrade: Upgrade, why: str, *, finished_only: bool = F
     Upgrade's folder in admin/removed/ with `why` on the checklist: every batch's, open or
     finished, or only each finished batch's."""
     # Each of these imports this file, or what imports it, so each is read here.
-    from .project import FRESH
-    from .workflows import BATCHES, FINISHED
-
     folder = upgrade.root / BATCHES
     found = [*folder.glob(f"{FINISHED}/*/{FRESH}")]
     if not finished_only:
@@ -1323,7 +1284,7 @@ class _TablesFor9(NamedTuple):
 
 def _tables_for_9(root: Path) -> _TablesFor9:
     """Plan each new table and collect only the outputs of its own old folder."""
-    from . import project_9, project_files, upgrade_admin, upgrade_tables, workflows
+    from . import project_9, project_files, upgrade_admin, upgrade_tables
 
     names = upgrade_tables.reference_names(root)
     tables: dict[str, str] = {}
@@ -1350,8 +1311,8 @@ def _tables_for_9(root: Path) -> _TablesFor9:
         made_from[name] = [reference]
         if logic:
             made_from[name].append(notebook.relative_to(root).as_posix())
-    if (root / workflows.REFERENCE_SHEET).is_file():
-        exports[project_9.REFERENCE_SHEET.as_posix()] = workflows.REFERENCE_SHEET.as_posix()
+    if (root / REFERENCE_SHEET).is_file():
+        exports[project_9.REFERENCE_SHEET.as_posix()] = REFERENCE_SHEET.as_posix()
     originals += exports.values()
     blocks = _upgraded_building_blocks(root, names, tables)
     return _TablesFor9(names, tables, blocks, exports, originals, made_from)

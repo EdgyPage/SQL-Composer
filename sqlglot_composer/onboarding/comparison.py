@@ -7,7 +7,7 @@ from pathlib import Path
 
 import pandas as pd
 
-from .. import converting, project, project_9, project_log, tables_9
+from .. import converting, project_9, project_log, tables_9
 from ..core.refusals import need_warehouse_call, refuse
 from ..core.run_values import HIVEVAR_IN_HIVE, Hivevar, filled_query, tag_value_as_hive
 from ..core.script_tags import tags_in
@@ -15,6 +15,10 @@ from ..core.shared import in_words
 from ..core.tables import TABLE_NAME
 from .conversion import DATABASE_WORD, ORIGINAL_DATABASE
 from .files import project_file, project_folder, put_back_written_files, table_path
+from ..onboarding_comparison import (
+    ComparedRows, answered_tags, compare_table_rows, hivevars_set_by, original_query_heading,
+    original_table_heading_and_query, write_compare_md,
+)
 
 
 def compare(table: tables_9.SavedTable, *,
@@ -88,14 +92,14 @@ def compare(table: tables_9.SavedTable, *,
                    fix=f"Check the Hive and restore {original.name} from the conversion.",
                    error=ValueError)
         files.keep(report)
-        project.write_compare_md(dev, report, heading, result, answered,
-                                 last_write=_last_logged_write(root, dev))
+        write_compare_md(dev, report, heading, result, answered,
+                         last_write=_last_logged_write(root, dev))
     print(f"{dev} {result.summary.rstrip('.')}. See {report.relative_to(root).as_posix()}.")
 
 
 def _compare_original(table: tables_9.SavedTable, file: Path,
                       query: Callable[[str], pd.DataFrame]
-                      ) -> tuple[str, project.ComparedRows, list[str]]:
+                      ) -> tuple[str, ComparedRows, list[str]]:
     """Use the original warehouse table when there is one. A workbook can name Dev
     itself as its INSERT target. In that case only the query can serve as the original."""
     dev = table._name
@@ -113,9 +117,9 @@ def _compare_original(table: tables_9.SavedTable, file: Path,
         named = {}
         if text:
             named = converting.columns_named(text, target=list(table._columns)).renamed
-        heading, hive = project.original_table_heading_and_query(table, target, named)
-        result = project.compare_table_rows(table, query, target, hive, "", None)
-        return heading, result, project.answered_tags(tags)
+        heading, hive = original_table_heading_and_query(table, target, named)
+        result = compare_table_rows(table, query, target, hive, "", None)
+        return heading, result, answered_tags(tags)
     named = {}
     hive, unfilled = _query_from_decisions(table, text, tags)
     partition = None
@@ -124,8 +128,8 @@ def _compare_original(table: tables_9.SavedTable, file: Path,
                                                       table._partitioned_by)
         columns = converting.columns_named(hive, target=list(table._columns))
         hive, named = columns.hive, columns.renamed
-    heading = project.original_query_heading(dev, file.name, named)
-    result = project.compare_table_rows(table, query, None, hive, unfilled, partition)
+    heading = original_query_heading(dev, file.name, named)
+    result = compare_table_rows(table, query, None, hive, unfilled, partition)
     return heading, result, []
 
 
@@ -134,7 +138,7 @@ def _query_from_decisions(table: tables_9.SavedTable, hive: str, tags: dict[str,
     """Fill a query with the original tag names in TAGS. Call each Run value once,
     on the current Run day, only when all the query's Script tags have answers."""
     needed = list(dict.fromkeys(tag.name for tag in tags_in(hive)))
-    answered = project.answered_tags(tags)
+    answered = answered_tags(tags)
     missing = [project_9.decision_tag(name) for name in needed if name not in answered]
     if missing:
         return "", _unanswered_decisions(table, missing)
@@ -144,7 +148,7 @@ def _query_from_decisions(table: tables_9.SavedTable, hive: str, tags: dict[str,
         settings = table._logic.session_settings
         hivevars = {}
         if settings is not None and HIVEVAR_IN_HIVE.search(hive) is not None:
-            hivevars = project.hivevars_set_by(settings()._lines)
+            hivevars = hivevars_set_by(settings()._lines)
         filled, unfilled = filled_query(hive, tags, {}, hivevars, table._name)
     except Exception as error:  # noqa: BLE001 - the user's Run value can raise anything
         why = str(error).replace("project.compare_batch(...)", "onboarding.compare(...)")

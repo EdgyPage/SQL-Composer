@@ -37,20 +37,11 @@ from .core.conditions import Condition, equals
 from .core.refusals import refuse
 from .core.run_values import Hivevar, latest_partition
 from .core.shared import counted, in_words, python_literal, split_table_name
-from .core.tables import (
-    PURGE, Column, column_definition, need_saved_table, python_text, table_node,
-)
+from .core.tables import PURGE, Column, python_text
 from .core.tables import Table as TableReference
-from .core.trees import Node
-from .core.writing import hive_text
-from .decisions import location_under
 from .lineage import record_lineage_state
 from .lineage.graph import in_order, lineage_footer, scripts_commit, write_lineage
 from .notebooks import read_cells_if_readable
-from .project import (
-    NOT_RECORDED, PROD_BLOCKS_PACKAGE, _column_constants, answered_tags, one_line_message,
-    table_name_from_file, writes_of,
-)
 from . import project_9
 from .project_files import TABLE_FILE_ENDS, new_archive_path, put_back_if_refused
 from .python_steps import PythonStep
@@ -60,6 +51,12 @@ from .running import (
     to_hive, write_hivevars_file,
 )
 from .unchecked import SessionSettings, UncheckedStatement, hive_settings
+from .decision_types import location_under
+from .onboarding_comparison import answered_tags
+from .project_making import PROD_BLOCKS_PACKAGE
+from .project_shared import NOT_RECORDED, one_line_message, table_name_from_file
+from .table_files import column_constants
+from .table_logic import writes_of
 
 
 # A prod copy in the log's line of the promote() or change() that wrote it, as _with_git_hash
@@ -892,12 +889,8 @@ def _columns_changed(t: Table, rename: dict[str, str], retype: dict[str, str],
     admin.change_column checks it."""
     changed = {}
     for column in dict.fromkeys([*rename, *retype]):
-        admin._check_column_to_change(t, column, call)
-        new_name = rename.get(column, column)
-        new_type = retype.get(column, t._columns[column])
-        admin._check_new_name(t, column, rename.get(column), retype.get(column), call)
-        admin._check_new_type(t, column, new_name, new_type, call)
-        changed[column] = (new_name, new_type)
+        admin.check_column_change(t, column, rename.get(column), retype.get(column), call)
+        changed[column] = (rename.get(column, column), retype.get(column, t._columns[column]))
     return changed
 
 
@@ -919,7 +912,7 @@ def _change_steps(t: Table, shown: str, added: dict[str, str],
     """Each Admin statement change() sends, in order, with its edit to the table's file,
     `shown`."""
     if drop_table:
-        purge, drop = _drop_steps(t, call)
+        purge, drop = admin.purging_drop_statements(t, call)
         return [_ChangeStep(purge, {}, {}, f"set {PURGE} true on {t._name}"),
                 _ChangeStep(drop, {}, {}, f"drop {t._name}")]
     steps = []
@@ -929,8 +922,8 @@ def _change_steps(t: Table, shown: str, added: dict[str, str],
     for column, name_and_type in changed.items():
         one = {column: name_and_type}
         said = _edits_in_a_line(_column_edits(t, shown, {}, one)) or f"keep {column} as it is"
-        steps.append(_ChangeStep(_change_column_step(t, column, name_and_type, call), {}, one,
-                                 said))
+        alter = admin.change_column_statement(t, column, *name_and_type, call)
+        steps.append(_ChangeStep(alter, {}, one, said))
     if add_partitions is not None:
         steps.append(_ChangeStep(admin.add_partitions(t, where=add_partitions), {}, {},
                                  f"add_partitions={python_text(add_partitions)}"))
@@ -1007,20 +1000,6 @@ def _columns_after(t: Table, added: dict[str, str], changed: dict[str, tuple[str
     return {**data, **added, **partitions}
 
 
-def _change_column_step(t: Table, column: str, name_and_type: tuple[str, str], call: str
-                        ) -> Statement:
-    """ALTER TABLE ... CHANGE COLUMN for `column`, given its new name and type, with CASCADE in
-    a table with partitioned_by=."""
-    name, column_type = name_and_type
-    definition = hive_text(column_definition(_with_columns(t, {name: column_type}), name, call))
-    hive = (f"ALTER TABLE {admin._hive_table_name(t)} CHANGE COLUMN "
-            f"{hive_text(Node('Column', name=column))} {definition}")
-    if t._partitioned_by:
-        hive += " CASCADE"
-    about = admin._change_notes(t, call, column, name, column_type)
-    return admin._admin_statement(call, about, table_node(t._name), hive)
-
-
 def _add_columns_step(t: Table, added: dict[str, str], call: str) -> Statement:
     """ALTER TABLE ... ADD COLUMNS for `added`, refused for a column the table has already or
     one given no type."""
@@ -1037,17 +1016,12 @@ def _add_columns_step(t: Table, added: dict[str, str], call: str) -> Statement:
                    why="Hive needs each new column's type to add it.",
                    fix=f'Give its Hive type, as {{{python_literal(column)}: "string"}}.',
                    error=ValueError)
-    with_new = _with_columns(t, added)
-    definitions = [hive_text(column_definition(with_new, column, call)) for column in added]
-    hive = (f"ALTER TABLE {admin._hive_table_name(t)} ADD COLUMNS "
-            f"{admin._bracketed_lines(definitions)}")
     about = [f"{call} adds {in_words(list(added))} to {t._name}, after its other columns. "
              "The rows already there read NULL in them until they are written again."]
     if t._partitioned_by:
-        hive += " CASCADE"
         about.append("CASCADE adds them to each Partition already in the table too, so a "
                      "Partition written again keeps their values.")
-    return admin._admin_statement(call, about, table_node(t._name), hive)
+    return admin.add_columns_statement(_with_columns(t, added), list(added), call, about)
 
 
 def column_alter(t: Table, column: str, column_type: str | None) -> Statement:
@@ -1064,13 +1038,8 @@ def column_alter(t: Table, column: str, column_type: str | None) -> Statement:
                why="REPLACE COLUMNS lists every data column the table keeps, with its type.",
                fix="Keep at least one data column and give each its Hive type.",
                error=ValueError)
-    definitions = [hive_text(column_definition(t, name, call)) for name in remaining]
-    hive = (f"ALTER TABLE {admin._hive_table_name(t)} REPLACE COLUMNS "
-            f"{admin._bracketed_lines(definitions)}")
-    if t._partitioned_by:
-        hive += " CASCADE"
-    return admin._admin_statement(call, [f"Remove {column} from {t._name}."],
-                                  table_node(t._name), hive)
+    return admin.replace_columns_statement(t, remaining, call,
+                                           [f"Remove {column} from {t._name}."])
 
 
 def _with_columns(t: Table, columns: dict[str, str]) -> Table:
@@ -1079,21 +1048,6 @@ def _with_columns(t: Table, columns: dict[str, str]) -> Table:
     with_new = copy.copy(t)
     with_new._columns = {**t._columns, **columns}
     return with_new
-
-
-def _drop_steps(t: Table, call: str) -> list[Statement]:
-    """The Admin statements that drop `t` and purge its data with it: external.table.purge set
-    true first, so the warehouse deletes the table's files too, then the DROP TABLE."""
-    t = need_saved_table(t, call)
-    purge_hive = admin._set_tblproperties(t, [(PURGE, "true")])
-    purge_about = [f"{call} sets {PURGE} true on {t._name} first, so dropping it deletes its "
-                   "files too."]
-    drop_hive = f"DROP TABLE IF EXISTS {admin._hive_table_name(t)} PURGE"
-    drop_about = [f"{call} drops {t._name}, its data and its definition in the warehouse. "
-                  "It can't be undone: create the table again and write its rows again.",
-                  admin._purge_check_first(t)]
-    return [admin._admin_statement(call, purge_about, table_node(t._name), purge_hive),
-            admin._admin_statement(call, drop_about, table_node(t._name), drop_hive)]
 
 
 def _column_edits(t: Table, shown: str, added: dict[str, str],
@@ -1140,7 +1094,7 @@ def file_with_columns_changed(text: str, t: Table, added: dict[str, str],
     edits = []
     for column, (name, column_type) in changed.items():
         for keyword in call.keywords:
-            for constant, written in _column_constants(keyword, column, name, column_type):
+            for constant, written in column_constants(keyword, column, name, column_type):
                 edits.append((starts[constant.lineno - 1] + constant.col_offset,
                               starts[constant.end_lineno - 1] + constant.end_col_offset,
                               written))

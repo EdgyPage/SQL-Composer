@@ -23,7 +23,7 @@ from typing import NoReturn
 
 import pandas as pd
 
-from . import lineage, project, project_9, scheduled_runs, tables_9, unchecked
+from . import lineage, project_9, scheduled_runs, tables_9, unchecked
 from .core import conditions, describe, kinds
 from .core.clauses import Statement, derived_tables
 from .core.refusals import refuse
@@ -38,6 +38,7 @@ from .python_steps import PythonStep
 from .running import statements_within, to_hive
 from .schedule import backfill
 from .unchecked import UncheckedStatement
+from .project_shared import ProjectReport, one_line_message
 
 _ACTION = "change_column"
 _PENDING = Path("admin/change_column/pending.json")
@@ -275,7 +276,7 @@ def pending_lines(root: Path) -> list[str]:
         return pending.instructions(root)
     except (OSError, ValueError, TypeError, KeyError, AttributeError) as error:
         return [f"Check {_PENDING.as_posix()} before resuming the column change. "
-                f"{project.one_line_message(error)}"]
+                f"{one_line_message(error)}"]
 
 
 def tables_waiting(root: Path) -> list[str]:
@@ -1191,7 +1192,7 @@ def preview_change(root: Path, column: str, column_type: str | None, first: str,
     return preview
 
 
-def cancel_change(root: Path) -> project.ProjectReport:
+def cancel_change(root: Path) -> ProjectReport:
     """Put back each file whose ALTER wasn't sent, and archive the change that waited."""
     pending = _read_progress(root)
     if pending is None:
@@ -1222,7 +1223,7 @@ def cancel_change(root: Path) -> project.ProjectReport:
     lines += tables_9.record_the_tables_lineage_state(root, _CANCEL)
     # Last, so a cancel that stops partway can run again.
     (root / _PENDING).replace(archive / _PENDING.name)
-    return project.ProjectReport([
+    return ProjectReport([
         f"Cancelled the change to {request.column}: {sent}.", *lines,
         f"Its record is in {REMOVED}/{archive.name}/."])
 

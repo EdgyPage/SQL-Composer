@@ -29,7 +29,6 @@ import sqlglot
 from sqlglot import exp
 from sqlglot.optimizer.scope import Scope, traverse_scope
 
-from .decisions import TableKind, TableWrite
 from .core.engine import sort_array_class
 from .core.script_tags import (
     TAG,
@@ -50,6 +49,7 @@ from .core.shared import (
     unchecked_expression_text,
 )
 from .core.writing import NEW_ROWS, read_hive, replace_text_in_arithmetic, sql_text, typed_hive
+from .decision_types import TableKind, TableWrite
 
 # An IN list with at least this many values becomes a named constant.
 LONG_LIST = 4

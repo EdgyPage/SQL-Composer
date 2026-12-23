@@ -27,7 +27,6 @@ import pandas as pd
 
 from .. import _FOLDER
 from . import describe, kinds
-from ..decisions import GUESSED, PROPOSED, ROW_TODO
 from .hive_types import STRING_TYPES, hive_type_name, is_ordered
 from .shared import (
     escaped_literal,
@@ -74,6 +73,16 @@ ROWS_WITH_NO_VALUE = "__HIVE_DEFAULT_PARTITION__"
 
 NUMBER_TYPES = ("tinyint", "smallint", "int", "integer", "bigint", "float", "double", "decimal",
                 "numeric", "real")
+
+# What a Conversion writes after a column whose type nothing told it.
+GUESSED = "  # TODO: guessed: nothing told its type"
+# What a Conversion writes after the Key it worked out of a table's query: a Decision made,
+# which an answer in the decisions cell may still change while the line keeps this mark.
+PROPOSED = ('  # proposed from its query; if it is wrong, answer "key" in the decisions '
+            "cell")
+# A Table reference's first line, what one row is, as write_table_reference leaves it to
+# fill in.
+ROW_TODO = "TODO: say in one line what one row is."
 
 
 # --- The call that made a calculation or condition, for the lineage -------------------------

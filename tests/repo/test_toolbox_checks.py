@@ -317,6 +317,124 @@ def test_a_module_reaches_the_log_through_the_low_module_at_its_top(file: str) -
     assert through_project_9 == []
 
 
+# The old shell (toolbox-9-build ticket 41): the modules ticket 28 deletes. seeding.py is 8.x's
+# Seed action, which 9 drops (the map's B5) and only project.py imports.
+OLD_SHELL = ("project", "workflows", "decisions", "seeding")
+KEPT_BY_9 = [path for path in toolbox_registry.PATHS
+             if path.endswith(".py") and path.removesuffix(".py") not in OLD_SHELL]
+# The one import left: __init__.py's __getattr__ gives sqlglot_composer.project when something
+# asks for it. Ticket 28, which puts project_9.py's module in its place, changes that line too.
+IMPORTED_WHEN_ASKED_FOR = {"__init__.py": ["project when asked for"]}
+
+
+def _old_shell_imports(path: Path, folder: Path) -> list[str]:
+    """Each old shell module a file of the Toolbox at `folder` imports, at its top, inside a
+    function or for its type hints alone, with its line, as "project at line 12", or, through
+    importlib.import_module, as "project when asked for"."""
+    found = []
+    package = [folder.name, *path.relative_to(folder).parent.parts]
+    for node in ast.walk(ast.parse(path.read_text(encoding="utf-8"))):
+        if isinstance(node, ast.Import):
+            modules = [alias.name for alias in node.names]
+        elif isinstance(node, ast.ImportFrom):
+            above = package[:len(package) - node.level + 1] if node.level else []
+            source = ".".join([*above, *([node.module] if node.module else [])])
+            modules = [source, *(f"{source}.{alias.name}" for alias in node.names)]
+        elif (isinstance(node, ast.Call) and node.args
+              and ast.unparse(node.func) == "importlib.import_module"
+              and isinstance(node.args[0], ast.Constant)):
+            found += [f"{old} when asked for" for old in OLD_SHELL
+                      if node.args[0].value == f"{folder.name}.{old}"]
+            continue
+        else:
+            continue
+        for old in OLD_SHELL:
+            if f"{folder.name}.{old}" in modules:
+                found.append(f"{old} at line {node.lineno}")
+    return found
+
+
+def test_an_import_of_the_old_shell_is_found_however_it_is_written(tmp_path: Path) -> None:
+    folder = tmp_path / toolbox_registry.FOLDER
+    (folder / "lineage").mkdir(parents=True)
+    path = folder / "lineage" / "graph.py"
+    path.write_text(
+        "from . import project\n"  # lineage's own, not the old shell's
+        "from .. import project_9, project_log\n"
+        "from ..project_files import project\n"
+        "from .. import workflows\n"
+        "def late():\n"
+        "    from ..project import load\n"
+        "import sqlglot_composer.decisions\n"
+        "from sqlglot_composer import project\n"
+        "importlib.import_module('sqlglot_composer.seeding')\n", encoding="utf-8")
+    assert sorted(_old_shell_imports(path, folder)) == [
+        "decisions at line 7", "project at line 6", "project at line 8",
+        "seeding when asked for", "workflows at line 4"]
+
+
+@pytest.mark.parametrize("file", KEPT_BY_9)
+def test_no_module_9_keeps_imports_the_old_shell(file: str) -> None:
+    assert _old_shell_imports(FOLDER / file, FOLDER) == IMPORTED_WHEN_ASKED_FOR.get(file, [])
+
+
+def test_the_project_module_is_there_after_a_plain_import(
+        monkeypatch: pytest.MonkeyPatch) -> None:
+    from sqlglot_composer import project
+
+    # As before anything imported it by name.
+    monkeypatch.delattr(sqlglot_composer, "project")
+    assert sqlglot_composer.project is project
+    with pytest.raises(AttributeError, match="no attribute 'projects'"):
+        sqlglot_composer.projects
+
+
+def _defined_at_the_top(path: Path) -> set[str]:
+    """Each function, class and constant a file defines at its top level."""
+    names = set()
+    for node in ast.parse(path.read_text(encoding="utf-8")).body:
+        if isinstance(node, (ast.FunctionDef, ast.ClassDef)):
+            names.add(node.name)
+        elif isinstance(node, (ast.Assign, ast.AnnAssign)):
+            targets = node.targets if isinstance(node, ast.Assign) else [node.target]
+            names |= {target.id for target in targets if isinstance(target, ast.Name)}
+    return names
+
+
+def _homes_of(name: str) -> list[str]:
+    """The Toolbox files that define `name`, such as ["core/tables.py"]."""
+    return [path for path in toolbox_registry.PATHS
+            if path.endswith(".py") and name in _defined_at_the_top(FOLDER / path)]
+
+
+# What 9 uses of the old shell, each with the start of the path of the one file it moves to,
+# "" for any file 9 keeps.
+MOVED_OUT = {
+    # The Decision texts the engine writes.
+    "GUESSED": "core/", "PROPOSED": "core/", "ROW_TODO": "core/",
+    # The Decision types.
+    "TableKind": "", "PivotFilterAnswer": "", "location_under": "",
+    # What the Project, its tables, its runs and its lineage share.
+    "writes_of": "", "one_line_message": "", "ProjectReport": "", "table_name_from_file": "",
+    "read_database_settings": "", "warn_if_behind": "",
+    # Conversion and comparison.
+    "conversion_plan": "", "conversion_columns": "", "fold_staging_tables": "",
+    "scripts_given": "", "compare_table_rows": "", "write_compare_md": "",
+    # What only the Upgrade needs of 8.x: its driver and the notebook writers.
+    "upgrade_in": "upgrade", "admin_notebook_cells": "upgrade",
+    "WORKFLOW_PATH_LINES": "upgrade",
+}
+
+
+@pytest.mark.parametrize(("name", "home"), MOVED_OUT.items(), ids=MOVED_OUT)
+def test_each_thing_moved_out_of_the_old_shell_has_one_home(name: str, home: str) -> None:
+    """The old shell imports it back until ticket 28, so a second definition is a copy."""
+    homes = _homes_of(name)
+    assert len(homes) == 1, homes
+    assert homes[0] in KEPT_BY_9
+    assert homes[0].startswith(home)
+
+
 def test_a_core_file_is_held_to_what_it_may_import(tmp_path: Path) -> None:
     """A file in core/ is read as one at the top is: sqlglot in writing.py, not in
     clauses.py."""

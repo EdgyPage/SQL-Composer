@@ -71,40 +71,29 @@ import datetime
 import re
 from collections.abc import Callable
 from dataclasses import dataclass, field, replace
-from enum import StrEnum
 
-from .core.shared import escaped_literal, in_words, split_table_name
+from .core.shared import escaped_literal, in_words
 from .core.writing import tag_value_problem
+from .core.tables import GUESSED, PROPOSED, ROW_TODO
+from .decision_types import (
+    ANSWERS, COLUMNS, COLUMN_NAME, DECISIONS_NAME, FILL_IN, GUESSED_TYPE, KEY, LOCATION, NAME,
+    PIVOT_FILTER, PLACEHOLDER_WORD, SEED_LIMIT, SOURCE, TABLE_KIND, TABLE_VERSION, TABLE_WRITE,
+    TAG, PivotFilterAnswer, TableKind, TableWrite, code_of,
+)
+from .upgrade_files import RUN_VALUE_MARK
+from .upgrade_tables import (
+    COLUMN_NAMES_COMMENT, KIND_COMMENT, NAME_COMMENT, PIVOT_FILTERS_COMMENT, SEED_COMMENT,
+    SOURCES_COMMENT, VERSION_COMMENT, WRITE_COMMENT, WRITE_START,
+)
+# Tests and tools still read these from here, until ticket 28 of
+# .scratch/toolbox-9-build/ deletes this file.
+from .decision_types import location_under  # noqa: F401
 
-LOCATION = "location"
-KEY = "key"
-GUESSED_TYPE = "guessed type"
-COLUMN_NAME = "column name"
-TAG = "tag"
-NAME = "name"
-SOURCE = "source"
-PIVOT_FILTER = "Pivot filter"
-TABLE_KIND = "table kind"
-TABLE_WRITE = "table write"
-TABLE_VERSION = "version column"
-SEED_LIMIT = "seed limit"
 PLACEHOLDER = "placeholder"
 # Every kind that waits for you, in the order check() names them.
 KINDS = (LOCATION, KEY, GUESSED_TYPE, COLUMN_NAME, TAG, NAME, SOURCE, PIVOT_FILTER, TABLE_KIND,
          TABLE_WRITE, TABLE_VERSION, SEED_LIMIT,
          PLACEHOLDER)
-# What check() and step 1's report write for each answer still to give, in the DECISIONS
-# they print to paste: an answer left so is no answer.
-FILL_IN = "<FILL IN>"
-# The decisions cell's name, as a Workflow's notebook holds it.
-DECISIONS_NAME = "DECISIONS"
-# The kinds the decisions cell answers, each by its name there; a placeholder is filled in by
-# hand.
-ANSWERS = {LOCATION: "location", KEY: "key", GUESSED_TYPE: "types", COLUMN_NAME: "columns",
-           TAG: "tags", NAME: "name",
-           SOURCE: "sources", PIVOT_FILTER: "pivot_filters", TABLE_KIND: "kind",
-           TABLE_WRITE: "write", TABLE_VERSION: "version", SEED_LIMIT: "seed"}
-ANSWERED_KINDS = tuple(ANSWERS)
 # Each column a table's Hive gives no name, a line each in COLUMN_NAMES, by its key, with the
 # name proposed for it, open while it holds TODO: (Toolbox 8.12, ticket 02), such as
 #     "_c1": "sum_duration_mins",  # TODO: proposed for SUM(r.duration_mins)
@@ -113,26 +102,11 @@ ANSWERED_KINDS = tuple(ANSWERS)
 COLUMN_NAMES_START = "COLUMN_NAMES = {"
 COLUMN_NAME_LINE = re.compile(r'^    "(?P<key>(?:\w+\.)?_c\d+)": "(?P<name>\w+)",  '
                               r"# (?P<todo>TODO: proposed )?for (?P<what>.+)$")
-COLUMN_NAMES_COMMENT = (
-    "# Each column this table's Hive gives no name of its own, a Decision, keyed by the name",
-    "# Hive gives it: _c0, _c1 and so on by its place in its SELECT, counted from 0, for a",
-    "# calculation with no AS, such as SUM(r.duration_mins), or the _c name of the column it",
-    '# reads, such as _c1 for c._c1. "_c1" is one its query gives, and "run_counts._c1" one',
-    "# its CTE or sub-query run_counts gives, a name read only inside this table's Hive, which",
-    '# may be the same as another CTE\'s. Answer "columns" in the decisions cell, such as',
-    '# {"_c1": "total_mins"}, or {"_c1": "proposed"} to keep the name proposed. Once each is',
-    "# answered, its name is written everywhere the table's logic gives or reads the column.",
-)
 # A table's name proposed for a workbook's final, as a Conversion writes it in the table's
 # Table reference above its Aliases, open while it holds TODO: (Toolbox 8.9), such as
 #     NAME = "pivot"  # TODO: proposed for PivotTable1 of runs.xlsx
 NAME_LINE = re.compile(r'^NAME = "(?P<name>[a-z0-9_]*)"  # (?P<todo>TODO: )?(?:proposed )?'
                        r"(?P<what>.*)$")
-NAME_COMMENT = (
-    "# The name of this table, proposed for its final in the workbook. Answer \"name\" in the",
-    '# decisions cell: "proposed" keeps it; a name of your own renames this table, and its',
-    "# Total Row's table, if it has one, with it.",
-)
 # The database table each source a workbook's final reads samples, a Table of typed rows or a
 # plain range, proposed from its name, a line each in SOURCES, open while it holds TODO:
 # (Toolbox 8.9, tickets 07 and 20), such as
@@ -143,24 +117,6 @@ SOURCES_START = "SOURCES = {"
 SOURCE_LINE = re.compile(r'^    "(?P<proposed>[\w.]+)": "(?P<table>[\w.]+)",  '
                          r"# (?P<todo>TODO: proposed: )?the database table (?P<what>.+) "
                          r"samples$")
-SOURCES_COMMENT = (
-    "# The database table each Table or range of the workbook it reads samples, proposed from",
-    "# its name, which needn't be the one your warehouse gives it. Answer \"sources\" in the",
-    '# decisions cell with the table it samples, in any database, such as {"ops.table1":',
-    '# "ops.job_runs"}, or {"ops.table1": "proposed"} to keep it.',
-)
-
-
-class PivotFilterAnswer(StrEnum):
-    """Each answer a Pivot filter's Decision takes (Toolbox 8.9): keep the filter as
-    converted, the selection alone; or keep every value, by folding its column into what one
-    row is, by writing one batch per value, each run its value, into a Partition of its own,
-    or by making a table per value. "proposed" answers KEEP."""
-
-    KEEP = "keep"
-    FOLD = "fold"
-    BATCH = "batch"
-    TABLES = "tables"
 
 
 # Each Pivot filter of the PivotTable a table was made from, by its field, a line each in
@@ -170,34 +126,6 @@ PIVOT_FILTERS_START = "PIVOT_FILTERS = {"
 PIVOT_FILTER_LINE = re.compile(r'^    (?P<field>"(?:[^"\\]|\\.)*"): '
                                rf'"(?P<answer>{"|".join(PivotFilterAnswer)})",  '
                                r"# (?P<todo>TODO: proposed: )?(?P<what>.+)$")
-PIVOT_FILTERS_COMMENT = (
-    "# What the PivotTable this table was made from leaves out: each Pivot filter, by its",
-    '# field, a Decision. Answer "pivot_filters" in the decisions cell: "keep" keeps the',
-    '# selection as converted; "fold", "batch" or "tables" keeps every value instead, as its',
-    "# checklist says.",
-)
-
-
-class TableKind(StrEnum):
-    """Each kind a Saved table is (Toolbox 8.10), by what each write does to the rows already
-    there: a Rebuilt table is replaced whole by each write; a History table keeps them, each
-    write adding rows or replacing some, such as one day's Partition, so it needs a Seed."""
-
-    REBUILT = "rebuilt"
-    HISTORY = "history"
-
-
-class TableWrite(StrEnum):
-    """How each write of a History table adds its rows (Toolbox 8.10, ticket 12): it appends
-    every row it gives; it replaces each Partition its rows land in; it is a New-rows write,
-    adding only the rows the table doesn't hold yet, INSERT_INTO(..., only_new_rows=True); or
-    it is a Newest-version write, keeping per Key and Partition only the row with the highest
-    Version column, INSERT_OVERWRITE(..., newest_version=...) (Toolbox 8.11, ticket 03)."""
-
-    APPEND = "append"
-    REPLACE_PARTITION = "replace_partition"
-    NEW_ROWS = "new_rows"
-    NEWEST_VERSION = "newest_version"
 
 
 # A Saved table's kind, Rebuilt or History, a line of its Table reference above its Aliases,
@@ -223,12 +151,6 @@ KIND_LINE = re.compile(rf'^KIND = (?P<value>"(?:{_EACH_KIND})"|None)  '
                        rf"# (?:(?P<todo>TODO: )|{_ANSWERED})"
                        rf"(?P<what>(?:proposed (?P<proposal>{_EACH_KIND})|{NOTHING_PROPOSED}): "
                        r"(?P<why>.+))$")
-KIND_COMMENT = (
-    '# Rebuilt or History: "rebuilt" if each write replaces the whole table; "history" if',
-    "# each write keeps the rows already there, adding rows or replacing some, such as one",
-    "# day's Partition, so the table needs its past rows loaded first, its Seed. Answer",
-    '# "kind" in the decisions cell: "proposed" accepts the kind proposed below.',
-)
 # The decisions cell's answer for every table its Workflow's notebook names, beside each
 # table's own (Toolbox 8.4), and the kinds it answers, each by its name there: "proposed" for
 # the Key, accepting each table's proposed one (8.5), the limits of the seed's copy, Script
@@ -244,20 +166,10 @@ KIND_COMMENT = (
 # check() never lists it as a line marked # proposed. A Rebuilt table has none. This line is
 # the one place a table's write is stored; table_write reads it.
 _EACH_WRITE = "|".join(TableWrite)
-WRITE_START = "WRITE = "
 WRITE_LINE = re.compile(rf'^WRITE = (?P<value>"(?:{_EACH_WRITE})"|None)  '
                         rf"# (?:(?P<todo>TODO: )|{_ANSWERED})?"
                         rf"(?P<what>(?:proposed (?P<proposal>{_EACH_WRITE})|"
                         rf"{NOTHING_PROPOSED}): (?P<why>.+))$")
-WRITE_COMMENT = (
-    '# How each write adds its rows: "append" adds every row it gives; "replace_partition"',
-    '# replaces each Partition its rows land in; "new_rows" adds only the rows the table',
-    "# doesn't hold yet, leaving out a row identical to one it holds; \"newest_version\"",
-    "# keeps, for each Key, only the row with the highest Version column, which a VERSION line",
-    '# names under it. The one proposed below is kept unless you answer "write" in the',
-    "# decisions cell, which writes it into the Table notebook's write() too. A Rebuilt table",
-    "# has none.",
-)
 # The Version column of a Newest-version write, a line of its Table reference after its
 # WRITE (Toolbox 8.11, ticket 03): the column proposed and why, made and marked # proposed, as
 # convert writes it beside the write it proposes; or, answered, marked ANSWERED_KIND as a
@@ -271,17 +183,8 @@ VERSION_LINE = re.compile(rf'^VERSION = (?P<value>"\w+"|None)  '
                           rf"# (?:(?P<todo>TODO: )|{_ANSWERED})?"
                           rf"(?P<what>(?:proposed (?P<proposal>\w+)|{NOTHING_PROPOSED}): "
                           r"(?P<why>.+))$")
-VERSION_COMMENT = (
-    "# The Version column of its Newest-version write: for each Key, each write keeps only the",
-    '# row where this column is highest. To use another column, answer "version" in the',
-    "# decisions cell.",
-)
 ALL_TABLES = "all_tables"
 SEED = "seed"
-# The decisions cell's answer that leaves out the table of a script's Final query, its last
-# query, or keeps it (Toolbox 8.10, ticket 11): False leaves it out, True keeps it. Never open,
-# as a table no answer leaves out is kept, it is written into the batch's record, not a line.
-KEEP = "keep"
 # The decisions cell's answer that names the Original of a Final query's table, the table its
 # rows are stored in outside its script, such as "ops.job_history" (Toolbox 8.10, ticket 13),
 # or None for none. Never open, and none is proposed: it is written into the batch's record,
@@ -302,7 +205,6 @@ ALL_TABLES_ANSWERS = (ANSWERS[KEY], SEED, ANSWERS[TAG], ANSWERS[TABLE_KIND],
                       ANSWERS[TABLE_WRITE])
 # What a line still to decide holds.
 OPEN = re.compile(r"TODO:|<[A-Z][A-Z_]*>")
-PLACEHOLDER_WORD = re.compile(r"<[A-Z][A-Z_]*>")
 # A column's line in columns={...}, such as         "team": "string",
 COLUMN_LINE = re.compile(r'^        "(?P<column>[^"]+)": "(?P<type>[^"]*)",')
 # A Script tag's line in TAGS = {...}, as converting.tags_block writes it, such as
@@ -322,11 +224,6 @@ TAG_PROPOSAL = re.compile(rf"{re.escape(TAG_PROPOSED)}(?P<proposal>.+?)"
                           r"(?:, from (?P<set_up>project\.new_run_value\(.*\)))?$")
 # The line a pasted DECISIONS needs above it for a Hivevar it proposes.
 PROPOSED_HIVEVAR_IMPORT = "from sqlglot_composer import hivevar  # for a Hivevar proposed below"
-# What a Conversion writes after a column whose type nothing told it.
-GUESSED = "  # TODO: guessed: nothing told its type"
-# What new_table's Table reference holds for a Saved table's columns, until
-# project.reference_from_logic writes them from its logic.
-COLUMNS = "<COLUMNS>"
 # The line TAGS starts on in a Table reference, and the mark on the line above TAGS or SEED
 # that imports a Run value's function for them (Toolbox 8.4).
 TAGS_START = "TAGS = {"
@@ -344,17 +241,8 @@ SEED_LINE = re.compile(r"^SEED = (?P<value>\{.*\})(?:  # (?:TODO: )?(?P<what>(?:
 # from the newest Partition its source holds, both ends included, on the partition column
 # whose every value is a date.
 MONTHS = "months"
-SEED_COMMENT = (
-    "# The Seed: if this is a History table, the past rows loaded once, before its first",
-    '# write. Answer "seed" in the decisions cell: {"months": 1} loads one month back from',
-    "# the newest Partition, by the partition column whose every value is a date; or, by",
-    "# partition column, a date: that day or later; any other value: that value alone; a range",
-    '# {"from": ..., "to": ...}; or a list, those values alone; {} loads every Partition. A',
-    "# Rebuilt table has no Seed.",
-)
 # The answer seed_block proposes where a partition column holds dates alone: one month.
 PROPOSED_MONTHS = {MONTHS: 1}
-RUN_VALUE_MARK = "  # a Run value, for TAGS or SEED"
 # The import above TAGS while it holds a Hivevar (Toolbox 8.7), and how each one's value
 # starts in TAGS.
 HIVEVAR_IMPORT = "from sqlglot_composer import hivevar  # for a Hivevar in TAGS"
@@ -363,10 +251,6 @@ RUN_VALUE_IMPORT = re.compile(
     rf"from [\w.]+ import (?P<function>\w+){re.escape(RUN_VALUE_MARK)}")
 # A location= line no one has filled in, its TODO taken off or not.
 NO_LOCATION = "location=None,"
-# What a Conversion writes after the Key it worked out of a table's query: a Decision made,
-# which an answer in the decisions cell may still change while the line keeps this mark.
-PROPOSED = ('  # proposed from its query; if it is wrong, answer "key" in the decisions '
-            "cell")
 # The same, after the Key project.reference_from_logic worked out of a table's logic, for a
 # table new_table made with no query.
 PROPOSED_FROM_LOGIC = ('  # proposed from its logic; if it is wrong, answer "key" in the '
@@ -393,9 +277,6 @@ PROPOSED_MARK = re.compile(r"#\s*proposed\b")
 # The answer, under "all_tables" or a table's own name, that accepts each table's proposed
 # Key as it is, written as if typed.
 ACCEPT_PROPOSED = "proposed"
-# A Table reference's first line, what one row is, as write_table_reference leaves it to
-# fill in, and the mark after it once project.add_references proposed it from the Key.
-ROW_TODO = "TODO: say in one line what one row is."
 PROPOSED_ROW = "  # proposed from its Key"
 
 
@@ -565,34 +446,6 @@ class Answered:
     unwritten: list[str] = field(default_factory=list)
     # A line for each tag answered before whose answer this one changed.
     changed: list[str] = field(default_factory=list)
-
-
-def has_columns_written(text: str) -> bool:
-    """Whether a Table reference's code lists its columns: not new_table's <COLUMNS>, nor an
-    older Template's <COLUMN> and <COLUMN_TYPE>, left for its logic to write."""
-    return COLUMNS[:-2] not in code_of(text)
-
-
-def code_of(text: str) -> str:
-    """A Python file's text but its module docstring, which may name a <...> or a TODO of its
-    own; read by its quotes when the file doesn't parse yet, as a <...> left stops Python."""
-    try:
-        tree = ast.parse(text)
-    except SyntaxError:
-        return _after_docstring(text)
-    if ast.get_docstring(tree, clean=False) is None:
-        return text
-    return "\n".join(text.split("\n")[tree.body[0].end_lineno:])
-
-
-def _after_docstring(text: str) -> str:
-    """A file's text after a module docstring that opens it, read by its quotes."""
-    if not text.startswith('"""'):
-        return text
-    closing = text.find('"""', 3)
-    if closing < 0:
-        return text
-    return text[closing + 3:]
 
 
 def kind_of(line: str) -> str:
@@ -1441,13 +1294,6 @@ def proposed_does_not_add_up(columns: dict[str, str]) -> list[str]:
                 or ("_per_" in name and str(kind).lower() == "double")):
             proposed.append(column)
     return proposed
-
-
-def location_under(root: str, table: str) -> str:
-    """A table's own folder under its Database's location_root, <root>/<db>.db/<table>:
-    "/data/team" gives mart_dev.weekly_ops "/data/team/mart_dev.db/weekly_ops"."""
-    database, short = split_table_name(table)
-    return f"{root.rstrip('/')}/{database}.db/{short}"
 
 
 def answered_text(text: str, answer: dict[str, object], reference: str) -> Answered:

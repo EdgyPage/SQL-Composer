@@ -10,7 +10,7 @@ from pathlib import Path
 
 import pandas as pd
 
-from .. import converting, decisions, project, project_9, tables_9, workflows
+from .. import converting, project_9, tables_9
 from ..converting import BatchStatement
 from ..core.describe import Description
 from ..core.refusals import GuardRefused, LoadRefused, refuse
@@ -25,6 +25,12 @@ from .files import (
     WrittenFiles, archive_replaced, files_answered_overwrite, files_to_write, project_file,
     project_folder, put_back_written_files, record_lineage, table_path, write_file,
 )
+from ..decision_types import TableKind, TableWrite, location_under
+from ..onboarding_conversion import (
+    MOST_OPT_OUTS, conversion_columns, conversion_plan, fold_staging_tables, hive_given,
+    proposed_keys_of_write, scripts_beside_the_notebook, scripts_given, target_columns,
+)
+from ..project_databases import database_name, dev_database, location_root
 
 # Files convert never asks about, each with the files it belongs to. It moves to
 # admin/removed/ when one of those is written again: compare's report is about the logic and the
@@ -113,14 +119,14 @@ def convert(name: str, hive: str | None = None, *, file: str | None = None,
     name, database = in_small_letters(name), in_small_letters(database)
     call = f"convert({python_literal(name)}, ...)"
     root = project_folder(call)
-    dev = in_small_letters(project.dev_database(root, call))
+    dev = in_small_letters(dev_database(root, call))
     table_path(f"{dev}.{name}")
     scripts = _conversion_scripts(call, hive, file, files)
     try:
         target = f"{database}.{name}"
         statements = converting.batch_statements(scripts, database, target)
         choices = {in_small_letters(table): choice for table, choice in (staging or {}).items()}
-        project.fold_staging_tables(call, statements, choices, database, for_batch=False)
+        fold_staging_tables(call, statements, choices, database, for_batch=False)
         queries = [each for each in statements if each.kind != converting.SETTING]
         if len(queries) == 1 and queries[0].note.startswith(converting.UNREAD):
             first = queries[0]
@@ -129,8 +135,8 @@ def convert(name: str, hive: str | None = None, *, file: str | None = None,
         check_conversion_statements(statements)
         new_names = {in_small_letters(table): in_small_letters(new)
                      for table, new in (rename or {}).items()}
-        names, ordered = project.conversion_plan(call, statements, dev, new_names,
-                                                 for_batch=False)
+        names, ordered = conversion_plan(call, statements, dev, new_names,
+                                         for_batch=False)
         save_conversion(root, ordered, names, database, query, overwrite, call)
     except converting.ConversionRefused as why:
         refuse(what=f"{call} couldn't read the Hive as a table's query or write.",
@@ -143,15 +149,15 @@ def _conversion_scripts(call: str, hive: str | None, file: str | None,
                         files: str | list[str] | None) -> list[tuple[str, str]]:
     """The scripts as (name, Hive), read in the notebook's folder."""
     if files is None or files == [] and (hive is not None or file is not None):
-        text = project.hive_given(call, hive, file)
+        text = hive_given(call, hive, file)
         return [(Path(file).name if file else "given.hql", text)]
     if hive is not None or file is not None:
         refuse(what=f"{call} got files= as well as another script.",
                why="files= already names every script to read.",
                fix="Give Hive text, file= or files= on its own.", error=ValueError)
     if files == []:
-        files = project.scripts_beside_the_notebook(call, for_batch=False)
-    return project.scripts_given(call, files, for_batch=False)
+        files = scripts_beside_the_notebook(call, for_batch=False)
+    return scripts_given(call, files, for_batch=False)
 
 
 def check_conversion_statements(statements: list[BatchStatement]) -> None:
@@ -468,13 +474,13 @@ class _ConversionTable:
             return tables_9.exported_hive(opened.table(self.name))
         hive = converting.write_of_pieces(self.original, pieces, order, self.names,
                                           self.database)
-        columns, partitions = project.conversion_columns(
+        columns, partitions = conversion_columns(
             root, self.original, order, first, None, None, types)
         known = {name: list(fields) for name, fields in types.items()}
         known[self.name] = list(columns)
         target = None
         if converting.create_of(order, self.original) is not None:
-            target = project.target_columns(columns, partitions)
+            target = target_columns(columns, partitions)
         self.converted = converting.convert_query(
             settings + hive, known.get, self.database, saved_table=self.name, target=target,
             earlier=self.earlier)
@@ -490,7 +496,7 @@ class _ConversionTable:
         definition = self.definition(root, columns, partitions, ()) + decisions_text
         whole = hive if self.converted.kept_whole else None
         version = first.newest.version if first.newest else None
-        text = self.table_file(definition, whole, write == decisions.TableWrite.NEW_ROWS,
+        text = self.table_file(definition, whole, write == TableWrite.NEW_ROWS,
                                version, origin, needs_columns=not columns)
         write_file(self.files, relative, text)
         return self.finish_export(opened, text, definition, decisions_text, first, types, query)
@@ -535,7 +541,7 @@ class _ConversionTable:
         path = root / table_path(self.name)
         write, _ = converting.proposed_write_of(self.ordered, first, self.database)
         checked_columns = False
-        for _ in range(project.MOST_OPT_OUTS):
+        for _ in range(MOST_OPT_OUTS):
             try:
                 with warnings.catch_warnings():
                     warnings.simplefilter("error", UserWarning)
@@ -544,10 +550,10 @@ class _ConversionTable:
                         return tables_9.exported_hive(table)
                     preview = table._logic.preview()
                     to_hive(preview)
-                    columns, partitions = project.conversion_columns(
+                    columns, partitions = conversion_columns(
                         root, self.original, self.ordered, first, preview, query, types)
                     columns = self.columns_in_order(columns, partitions)
-                    keys = project.proposed_keys_of_write(
+                    keys = proposed_keys_of_write(
                         preview, partitions, list(columns), write, first.newest)
                     final = self.definition(root, columns, partitions, keys) + decisions_text
                     checked_columns = True
@@ -562,7 +568,7 @@ class _ConversionTable:
             path.write_text(text, encoding="utf-8", newline="\n")
             tables_9.forget_written_modules([path])
         refuse(what=f"convert couldn't build the write of {self.name}.",
-               why=f"Its query needed more than {project.MOST_OPT_OUTS} opt-outs.",
+               why=f"Its query needed more than {MOST_OPT_OUTS} opt-outs.",
                fix=f"Split the query at {first.where()} into steps and convert again.",
                error=ValueError)
 
@@ -571,7 +577,7 @@ class _ConversionTable:
         """The Saved table in Dev's own folder, even if the original gave a LOCATION."""
         _, short = split_table_name(self.name)
         # DEV's name as admin/databases.py writes it, capitals and all.
-        folder = workflows.location_root(root, workflows.database_name(root, "DEV"))
+        folder = location_root(root, database_name(root, "DEV"))
         if not folder:
             refuse(what=f"convert couldn't choose a location for {self.name}.",
                    why="An external table needs a folder in the Dev Database for its data.",
@@ -582,7 +588,7 @@ class _ConversionTable:
                    why="The Saved table needs a name for each column it writes.",
                    fix="List the columns in CREATE TABLE or name each SELECT item with AS.",
                    error=ValueError)
-        location = decisions.location_under(folder, self.name)
+        location = location_under(folder, self.name)
         storage = converting.storage_from_create(self.original, self.ordered)
         decisions_text, fields = _conversion_fields(columns, self.converted)
         lines = [*decisions_text, f"{short} = SavedTable(",
@@ -648,8 +654,8 @@ def _conversion_fields(columns: dict[str, str], converted: converting.ConvertedQ
     return pending, [*fields, "    },"]
 
 
-def _kind_and_write(kind: decisions.TableKind | None, reason: str,
-                    write: decisions.TableWrite | None, why: str) -> str:
+def _kind_and_write(kind: TableKind | None, reason: str,
+                    write: TableWrite | None, why: str) -> str:
     """The proposals for the table's Decision lines."""
     reason = " ".join(reason.splitlines())
     why = " ".join(why.splitlines())
@@ -657,8 +663,8 @@ def _kind_and_write(kind: decisions.TableKind | None, reason: str,
     if kind is None:
         kind_note = f'{project_9.OPEN_DECISION} Choose "rebuilt" or "history" because {reason}.'
     write_note = ""
-    if kind == decisions.TableKind.HISTORY and write is None:
-        choices = in_words([python_literal(choice) for choice in decisions.TableWrite], "or")
+    if kind == TableKind.HISTORY and write is None:
+        choices = in_words([python_literal(choice) for choice in TableWrite], "or")
         write_note = (f"  {project_9.OPEN_DECISION} Choose {choices}. "
                       "Changing WRITE leaves write() unchanged. Edit write() to match.")
     elif why:

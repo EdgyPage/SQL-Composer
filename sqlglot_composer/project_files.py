@@ -2,7 +2,7 @@
 a Scheduled run, a Building block's prod copy, and a Conversion folder.
 
 It isn't brought by `from sqlglot_composer import *`, and isn't for you to call: the Project
-actions in project.py use it. Each kind is one FileKind below, holding where it lives in the
+actions use it. Each kind is one FileKind below, holding where it lives in the
 Project, what a message calls it, the Project action that archives it, and how its name maps to
 its file or folder: a table's are named for the table, mart__daily_job_runs for
 mart.daily_job_runs, and a Building block's for its own name, such as runs_per_job. A new kind
@@ -26,6 +26,8 @@ from collections.abc import Iterator
 from pathlib import Path
 from typing import NamedTuple, TextIO
 
+from .core.refusals import refuse
+
 # A time as the logs and a Project's files show it, such as 2026-10-22 09:30:00, and as a
 # file's name holds it, such as 20261022-093000.
 TIME_SHOWN = "%Y-%m-%d %H:%M:%S"
@@ -40,6 +42,8 @@ REGISTRY = Path("admin") / "registry.csv"
 # own name, such as runs_per_job), when it was made, and when it was archived, empty while it
 # is in use.
 REGISTRY_COLUMNS = ["kind", "table", "created_at", "removed_at"]
+# The Project as it was before the Upgrade to 9 began, there only until that Upgrade ends.
+UNFINISHED = Path("admin") / "upgrade_unfinished.zip"
 # Where an archived Table folder, Table reference, Building block or Scheduled run goes, named
 # by the time.
 REMOVED = "admin/removed"
@@ -334,3 +338,62 @@ def put_back_if_refused(root: Path, parts: tuple[str, ...] = PROJECT_PARTS) -> I
     except BaseException:
         before.put_back()
         raise
+
+
+def file_text(path: Path) -> str:
+    """A file's text, or nothing when it isn't there."""
+    if not path.is_file():
+        return ""
+    return path.read_text(encoding="utf-8")
+
+
+# What load names the module a logic cell runs as, before the table's name: a function the
+# cell defines says it is from "logic of mart.daily_job_runs".
+LOGIC_OF = "logic of "
+
+
+def logic_notebook(module: str) -> str | None:
+    """The Table notebook, from the Project's folder, whose logic cell load ran as `module`,
+    such as tables/mart__daily_job_runs/mart__daily_job_runs.ipynb; None for any other module,
+    and for the logic convert runs before its notebook is written."""
+    if not module.startswith(LOGIC_OF):
+        return None
+    name = module.removeprefix(LOGIC_OF)
+    if "." not in name:
+        return None  # a Conversion's Statement, built before its notebook is written
+    return table_notebook(table_stem(name))
+
+
+def project_folder(folder: Path) -> Path | None:
+    """The Project `folder` is in, or is: the nearest folder up holding admin/registry.csv,
+    or the copy an Upgrade stopped partway left to put the Project back from."""
+    for place in [folder, *folder.parents]:
+        if (place / REGISTRY).is_file() or (place / UNFINISHED).is_file():
+            return place
+    return None
+
+
+def project_log(project: Path) -> Path:
+    """A Project's Admin log, where its Project actions and Admin statements are logged."""
+    return project / "admin" / "admin_log.md"
+
+
+def working_folder() -> Path:
+    """The folder you're working in, Python's own: a notebook's is the notebook's folder."""
+    return Path.cwd()
+
+
+def project_root(call: str) -> Path:
+    """The Project the caller works in; refused when it isn't in one."""
+    root = project_folder(working_folder())
+    if root is None:
+        refuse(
+            what=f"{call} was run outside a Project: neither the folder you're working in "
+            "nor one above it holds admin/registry.csv.",
+            why="A Project action changes a Project's folders and logs it in the Project's "
+            "admin/.",
+            fix="Run it from a notebook in the Project, such as admin/check_project.ipynb. If "
+            "you have no Project yet, make one with project.start().",
+            error=FileNotFoundError,
+        )
+    return root

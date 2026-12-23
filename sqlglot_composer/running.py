@@ -38,7 +38,7 @@ from .core.refusals import (
     refuse_removed_arguments,
     refuse_what_isnt_a_dataframe,
 )
-from .project_files import BUILDING_BLOCK, TABLE_FOLDER
+from .project_files import BUILDING_BLOCK, TABLE_FOLDER, project_folder
 from .core.run_values import HIVEVAR_IN_HIVE, note_read, refuse_failed_run_values
 from .core.shared import counted, in_words
 from .core.stacking import STACK_HOW
@@ -65,11 +65,12 @@ from .unchecked import (
     unchecked_call,
     unchecked_text,
 )
+from .project_shared import ProjectReport, record_after_a_change
+from .table_logic import TableLogic, load, writes_of
 
 if TYPE_CHECKING:
-    # Both project.py and tables_9.py import this file.
+    # tables_9.py imports this file.
     from . import tables_9
-    from .project import ProjectReport, TableLogic
 
 # The seam that ships switched off. set_load_limits(...) switches it on.
 _limits = {"rows": None}
@@ -930,8 +931,6 @@ def export_hive(s: Statement | SessionSettings | UncheckedStatement | PythonStep
            f"hive --hivevar {first}=... -f {path.name}. {_CHANGE_A_VALUE}")
     hivevars_said = write_hivevars_file(path, values, f"export_hive({name or '...'})", use=use,
                                         said="for your scheduler to pass to Hive.")
-    from .project import ProjectReport  # project.py imports this file
-
     if name is None:
         return ProjectReport([f"Wrote {path.name}, beside your notebook or script: the Hive "
                               "you passed, as show_hive shows it. It is in no variable, so "
@@ -944,9 +943,6 @@ def export_hive(s: Statement | SessionSettings | UncheckedStatement | PythonStep
 def _export_table_hive(here: Path, frame: FrameType) -> ProjectReport:
     """export_hive() in a Table notebook: the table's Hive, step by step, into
     <db>__<table>.hql beside the notebook, `here` the notebook's folder, if it can be told."""
-    # project.py imports this file
-    from .project import ProjectReport, load, project_folder, record_after_a_change
-
     folder = _notebooks_table_folder(here)
     name = TABLE_FOLDER.name_of(folder.name)
     steps = _steps_sent(name, load(name))
@@ -1045,8 +1041,6 @@ def _notebooks_table_folder(here: Path) -> Path:
     """The Table folder of the notebook export_hive() runs in: the calling notebook's folder,
     or else the folder you're working in, where Jupyter starts a notebook. Refused when
     neither is a Project's Table folder holding its notebook."""
-    from .project import project_folder  # project.py imports this file
-
     for folder in dict.fromkeys([here.resolve(), Path.cwd().resolve()]):
         root = project_folder(folder)
         is_in_tables_folder = root is not None and folder.parent == root / TABLE_FOLDER.folder
@@ -1076,8 +1070,6 @@ def _steps_sent(name: str, logic: TableLogic | tables_9.Logic
     and what is sent. create(), the Session setting a seed() needs and the seed() a Workflow
     sends, then the Session settings and write() project.run_tables sends, each of several
     writes named by its place, such as write()[0]."""
-    from .project import writes_of  # project.py imports this file
-
     steps = []
     if hasattr(logic, "create"):
         steps.append(("create()", "create()", logic.create()))

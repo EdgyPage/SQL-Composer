@@ -486,8 +486,8 @@ def test_a_later_mark_above_an_earlier_one_moves_it_down_in_the_checklist(
 
 def test_the_import_warns_in_a_project_behind_it(started: Path,
                                                 monkeypatch: pytest.MonkeyPatch) -> None:
-    """__init__.py calls warn_if_behind() once the project module is imported."""
-    assert "\nproject.warn_if_behind()\n" in (toolbox_folder() / "__init__.py").read_text(
+    """__init__.py calls warn_if_behind() once it has imported it."""
+    assert "\nwarn_if_behind()\n" in (toolbox_folder() / "__init__.py").read_text(
         encoding="utf-8")
     upgrades.write_project_version(started, "8.10")
     monkeypatch.chdir(started / "tables")
@@ -698,21 +698,21 @@ def test_8_11_records_the_lineage_state_and_keeps_a_prod_copys_record_as_promote
     # A prod copy, mart.budget_overruns, promoted from mart.job_day_facts, as far as its
     # record reads: 8.11 writes the WRITE comment of both Table references again, and the
     # record follows each hash still as promote wrote it, so check() calls neither changed.
-    project_module = toolbox_module("project")
+    upgrade_files = toolbox_module("upgrade_files")
     copy = _copy_of_8_10(tmp_path, "intermediate")
     monkeypatch.chdir(copy)
     reference = copy / "references" / "mart__budget_overruns.py"
     record = copy / "admin" / "workflows" / "promote" / "promoted.json"
     record.write_text(json.dumps({"mart.budget_overruns": {
         "dev": "mart.job_day_facts", "seeded": False, "files": {},
-        "reference": project_module._reference_hash(reference.read_text(encoding="utf-8")),
-        "dev_code": project_module._dev_code_hash(copy, "mart.job_day_facts")}}),
+        "reference": upgrade_files.reference_hash(reference.read_text(encoding="utf-8")),
+        "dev_code": upgrade_files.dev_code_hash(copy, "mart.job_day_facts")}}),
         encoding="utf-8")
     _upgraded(copy, monkeypatch)
     entry = json.loads(record.read_text(encoding="utf-8"))["mart.budget_overruns"]
-    assert entry["reference"] == project_module._reference_hash(
+    assert entry["reference"] == upgrade_files.reference_hash(
         reference.read_text(encoding="utf-8"))
-    assert entry["dev_code"] == project_module._dev_code_hash(copy, "mart.job_day_facts")
+    assert entry["dev_code"] == upgrade_files.dev_code_hash(copy, "mart.job_day_facts")
     assert "- recorded the Lineage state: " in _checklist(copy, STEP_8_11)
     monkeypatch.chdir(copy)
     try:

@@ -39,17 +39,21 @@ from .core import kinds
 from .core.clauses import Statement
 from .lineage.graph import in_order, tables_read, tables_written
 from .notebooks import PARAMETERS, PARAMETERS_TAG, parameters_cell
-from .project import (LOGIC_FUNCTION, TableLogic, load, logic_functions_marked,
-                      marking_what_it_gives, writes_of)
 from .project_files import TABLE_FOLDER, Registry
 from .schedule import logs
 from .python_steps import PythonStep, changed_rows, is_partitioned, saving_hive, step_rows
-from .core.refusals import GuardLetThrough, guards_warn_in, need_warehouse_call, refuse
+from .core.refusals import (
+    GuardLetThrough, callers_frame, guards_warn_in, need_warehouse_call, refuse,
+)
 from .core.run_values import hivevars_given, values_given
 from .running import hive_to_show, run_execute, run_query, settings_needed, statement_text
 from .core.shared import (counted, in_words, items_of, python_literal, singular_or_plural,
                           with_article)
 from .unchecked import SessionSettings, UncheckedStatement, hive_settings
+from .table_logic import (
+    LOGIC_FUNCTION, TableLogic, arguments_needed, load, logic_functions_marked,
+    marking_what_it_gives, writes_of,
+)
 
 # How a list is passed: its items split at commas, or as a JSON list.
 LIST_PASSED_AS = 'its items split by commas, as "2026-11-01,2026-11-08", or a JSON list'
@@ -1290,3 +1294,34 @@ def _run_end_line(built: BuiltRun, results: dict[str, pd.DataFrame]) -> str:
         line += (f" {kept_in} holds the rows of {in_words(names)}, by name, as "
                  f"{kept_in}[{python_literal(names[0])}].")
     return line
+
+
+def build_run_in(project: project_9.Project | None, statements: Callable[[], object],
+                 run_values: dict[str, object] | None, leave_out: list[str] | None,
+                 hivevars: dict[str, object] | None) -> BuiltRun:
+    """Check the call before building in a Project, or from the registry in 8.13."""
+    call = _build_run_call(statements, run_values, leave_out, hivevars)
+    if not callable(statements) or arguments_needed(statements):
+        refuse(
+            what=f"{call} was given {statements!r}, where the function statements goes.",
+            why="build_run takes the function itself, and calls it once it has read the "
+            "parameters, so the Statements are built with the values read.",
+            fix="Pass statements with no brackets after it, as project.build_run(statements), "
+            "and define it in the # scheduled cell, taking nothing.",
+            error=TypeError,
+        )
+    return build_scheduled_run(statements, run_values or {}, hivevars or {}, leave_out or [],
+                               callers_frame(), call, project)
+
+
+def _build_run_call(statements: object, run_values: dict[str, object] | None,
+                    leave_out: list[str] | None, hivevars: dict[str, object] | None) -> str:
+    """build_run's call as the Loop cell writes it, its keywords shown when given."""
+    shown = getattr(statements, "__name__", "statements")
+    if run_values:
+        shown += ", run_values={...}"
+    if leave_out:
+        shown += f", leave_out={leave_out!r}"
+    if hivevars:
+        shown += ", hivevars={...}"
+    return f"project.build_run({shown})"

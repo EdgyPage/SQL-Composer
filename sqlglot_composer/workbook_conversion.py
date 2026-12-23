@@ -78,7 +78,7 @@ from .workbook_reader import (
     Workbook,
     read_workbook,
 )
-from .workflows import batch_record
+from .conversion_batches import batch_record
 
 # The files a Conversion reads as a workbook, by their ending; an .xls, Excel's older kind, it
 # can't read.

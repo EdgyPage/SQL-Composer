@@ -69,7 +69,6 @@ from .core.conditions import (
     today,
 )
 from .lineage.graph import export_lineage
-from .project import database_settings
 from .python_steps import PythonStep, python_step
 from .core.refusals import GuardRefused, LoadRefused
 from .running import export_hive, run_execute, run_query, set_load_limits, show_hive, to_hive
@@ -128,6 +127,7 @@ from .core.windows import (
     row_number,
     window,
 )
+from .project_databases import database_settings
 
 # Every public name, grouped by the file it lives in.
 __all__ = [
@@ -259,7 +259,7 @@ __all__ = [
     "as_day",
     "run_value",
     "tag_text",
-    # project.py
+    # project_databases.py
     "database_settings",
     # comparisons.py
     "compare_hive",

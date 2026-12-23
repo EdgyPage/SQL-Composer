@@ -44,6 +44,7 @@ from ..unchecked import (SessionSettings, UncheckedStatement, hive_settings, inl
                          tables_read_and_written)
 from ..core.windows import call_of
 from ..core.writing import hive_text
+from ..project_files import project_folder, table_stem
 
 
 # --- What a box shows ------------------------------------------------------------------------
@@ -1663,8 +1664,6 @@ def _table_folder_path(statements: list[Statement | UncheckedStatement | PythonS
     """Inside a Project, the Table folder's lineage/{time}-{db}__{table}.html for the
     Statements, or None: the folder of the one Saved table they all write, or else of the
     table of the Table folder you're working in, when one of them writes it."""
-    from ..project import project_folder, table_stem  # it imports what imports this
-
     here = caller_folder(caller)
     project = project_folder(here) or project_folder(Path.cwd())
     if project is None:
