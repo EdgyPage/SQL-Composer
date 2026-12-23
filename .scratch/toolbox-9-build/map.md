@@ -229,6 +229,8 @@ Tickets that share a file wait on each other through `Blocked by:`; a wave's tic
 
 - 41: what 9 uses of `project.py`, `workflows.py`, `decisions.py` and `seeding.py` lives in modules of its own, which the old shell imports back until 28; a test holds that nothing 9 keeps imports it (d2f61fbf).
 
+- 26: the Example projects are 9's own, a mart_dev and a mart_prod, with Scheduled runs as loops that write every day they add up; 8.13's are frozen in `tests/upgrade_from/8.13/`, which the old shell's tests and how-tos read until 28 and 29 (09c02932).
+
 ## Resumed (2026-12-22)
 
 The user: "Examine the commits you were not responsible for and assess whether or not you need
