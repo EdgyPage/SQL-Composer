@@ -211,6 +211,8 @@ async function suiteUntilGreen(t, scope, sqlglotAt) {
   let result = await runSuite(t, scope, sqlglotAt, phase)
   for (;;) {
     if (result?.snapshotWritten) stateOf(t).snapshotWritten = true
+    // A text the snapshot doesn't know yet is written by the whole-suite phase: no fixer is needed.
+    if (scope === 'nearby' && result?.snapshotOnly) return { ...result, passed: true }
     if (!result || result.passed || stateOf(t).blocked || stateOf(t).fixRounds >= MAX_FIX_ROUNDS) return result
     stateOf(t).fixRounds += 1
     const round = stateOf(t).fixRounds
