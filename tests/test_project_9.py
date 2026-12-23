@@ -386,7 +386,8 @@ def test_new_block_says_how_to_restore_the_missing_template(root: Path) -> None:
     (root / "admin/templates/building_block.py").unlink()
     with pytest.raises(FileNotFoundError, match="admin/templates/building_block.py") as refusal:
         Project(root).new_block("events_per_job")
-    assert "project_9.start()" in str(refusal.value)
+    assert "`from sqlglot_composer import Project`" in str(refusal.value)
+    assert "`Project.start()`" in str(refusal.value)
     assert not (root / "building_blocks/events_per_job.py").exists()
 
 

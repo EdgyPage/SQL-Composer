@@ -8,12 +8,13 @@ inside one of your functions is yours, not a Decision line. `admin/databases.py`
 and Prod Database settings, read as the Workflows read them. `check()` names what waits on
 you in the Project, a line for each, naming its file.
 
-`start()` makes a Project in the folder you're working in, and `admin/log.csv` is its one log:
-a line for each Project action, written by `log_action(...)`, and a line for each Statement a
-table sends.
+`Project.start()` makes a Project in the folder you're working in, and `admin/log.csv` is its
+one log: a line for each Project action, written by `log_action(...)`, and a line for each
+Statement a table sends.
 
-Use it as `Project(".").table("mart_dev.job_days")`, from `sqlglot_composer.project_9`. That
-module's name is a working one, which a later step of Toolbox 9 changes.
+Use it as `Project(".").table("mart_dev.job_days")`, with
+`from sqlglot_composer import Project`. This file's name is a working one, which a later step of
+Toolbox 9 changes, so a file of yours never imports from it.
 """
 
 from __future__ import annotations
@@ -94,7 +95,7 @@ FOLDERS = ("admin", TABLES, BLOCKS, "scheduled_runs")
 ADMIN_FOLDERS = ("removed", "lineage", "templates")
 START_FOLDERS = [*FOLDERS, *(f"admin/{name}" for name in ADMIN_FOLDERS)]
 _RESTORE_TEMPLATE = ("From the Project's top folder, run "
-                     "`from sqlglot_composer import project_9` and then `project_9.start()`. "
+                     "`from sqlglot_composer import Project` and then `Project.start()`. "
                      "It adds only what the Project is missing and writes over nothing.")
 # With a file of this name, tables/ is the Project's own package. Without it, Python would
 # import an installed package named tables, such as PyTables, in its place.
@@ -121,16 +122,68 @@ RUN_LOGS_SETUP = """import pathlib
 import sys
 
 sys.path.insert(0, str(pathlib.Path.cwd().parent))
-from sqlglot_composer.project_9 import Project
+from sqlglot_composer import Project
 
 project = Project("..")"""
 
 
 class Project:
-    """A Project on disk, at `root`: the folder that holds `tables/` and `admin/`."""
+    """A Project on disk: its tables, and the actions that change its files.
+
+    `root` is the Project's folder, the one that holds tables/ and admin/. Start a Project once,
+    from a notebook in a folder that holds only sqlglot_composer and that notebook:
+
+    >>> Project.start()
+    Started a Project in the folder you're working in: admin/, tables/, building_blocks/,
+    ...
+
+    Then open it from any notebook, by the path to its folder: Project(".") from the folder
+    itself, or Project("..") from a notebook in admin/. A new Project has no tables yet:
+
+    >>> project = Project(".")
+    >>> project.tables
+    []
+
+    Once tables/mart_dev/job_days.py is there, project.table("mart_dev.job_days") gives its
+    table. project.new_block("runs_per_job") makes a Building block, code your tables share.
+    project.check() names what waits on you, and help(Project.check), or the help of any other
+    method below, says what that method does.
+    """
 
     def __init__(self, root: str | Path) -> None:
         self.root = Path(root).resolve()
+
+    @staticmethod
+    def start() -> ProjectReport:
+        """Make a Project in the folder you're working in, from a notebook there.
+
+        >>> from sqlglot_composer import Project
+        >>> Project.start()
+        Started a Project in the folder you're working in: admin/, tables/, building_blocks/,
+        scheduled_runs/ and warehouse.py.
+        Open admin/onboarding.ipynb to add a source table. In the add_table cell,
+        fill in connect(...) and the table name, then run that cell.
+        Open admin/builder.html in your browser without a warehouse connection.
+        To preview rows, fill in connect(...) in admin/workbench.ipynb.
+
+        In admin/onboarding.ipynb, choose one cell to add a table, convert Hive or a
+        Formula workbook, or compare a converted table. Before converting, fill in DEV
+        in admin/databases.py. You can leave PROD unchanged.
+
+        In admin/, open workbench.ipynb to see a table's Hive, rows and lineage. Each
+        notebook needs its own connection to read the warehouse. Open run_logs.ipynb to see
+        how each Scheduled run went. Open builder.html to draw the steps of a Formula workbook
+        or see a table's drawing beside its code.
+
+        admin/ also gets project_version.txt, removed/, lineage/ and templates/ with the
+        Templates you can edit for a Saved table, a Building block and a Scheduled run.
+        The Project records this first action in log.csv.
+
+        Run again in a Project's own folder, it adds only what the Project lacks and writes over
+        nothing. It refuses a folder that isn't a Project but holds any of these already, and a
+        folder inside a Project.
+        """
+        return start()
 
     def upgrade(self) -> ProjectReport:
         """Bring this Project from Toolbox 8.10 or later to the new Toolbox version.
@@ -560,34 +613,7 @@ class Project:
 
 
 def start() -> ProjectReport:
-    """Make a Project in the folder you're working in, from a notebook there.
-
-    >>> from sqlglot_composer import project_9
-    >>> project_9.start()
-    Started a Project in the folder you're working in: admin/, tables/, building_blocks/,
-    scheduled_runs/ and warehouse.py.
-    Open admin/onboarding.ipynb to add a source table. In the add_table cell,
-    fill in connect(...) and the table name, then run that cell.
-    Open admin/builder.html in your browser without a warehouse connection.
-    To preview rows, fill in connect(...) in admin/workbench.ipynb.
-
-    In admin/onboarding.ipynb, choose one cell to add a table, convert Hive or a
-    Formula workbook, or compare a converted table. Before converting, fill in DEV
-    in admin/databases.py. You can leave PROD unchanged.
-
-    In admin/, open workbench.ipynb to see a table's Hive, rows and lineage. Each
-    notebook needs its own connection to read the warehouse. Open run_logs.ipynb to see
-    how each Scheduled run went. Open builder.html to draw the steps of a Formula workbook
-    or see a table's drawing beside its code.
-
-    admin/ also gets project_version.txt, removed/, lineage/ and templates/ with the
-    Templates you can edit for a Saved table, a Building block and a Scheduled run.
-    The Project records this first action in log.csv.
-
-    Run again in a Project's own folder, it adds only what the Project lacks and writes over
-    nothing. It refuses a folder that isn't a Project but holds any of these already, and a
-    folder inside a Project.
-    """
+    """What Project.start() does: help(Project.start) says it."""
     here = Path.cwd()
     enclosing_project = enclosing_project_folder(here)
     if enclosing_project == here:
@@ -599,12 +625,12 @@ def start() -> ProjectReport:
         return ProjectReport(["This folder is a Project already, and lacks nothing start() "
                               "makes."])
     if enclosing_project is not None:
-        refuse(what=f"project_9.start() was run inside a Project: the folder "
+        refuse(what=f"Project.start() was run inside a Project: the folder "
                f"{str(enclosing_project)!r} is one.",
                why="A Project is made once, and one inside another would split its tables "
                "and its log in two.",
-               fix="Use the Project there is. To start another, run start() from a notebook "
-               "in a folder of its own.",
+               fix="Use the Project there is. To start another, run Project.start() from a "
+               "notebook in a folder of its own.",
                error=FileExistsError)
     names_already_in_folder = [f"{name}/" for name in FOLDERS if (here / name).exists()]
     if (here / WAREHOUSE).exists():
@@ -612,10 +638,10 @@ def start() -> ProjectReport:
     if names_already_in_folder:
         found = in_words(names_already_in_folder)
         verb = singular_or_plural(len(names_already_in_folder), "is", "are")
-        refuse(what=f"project_9.start(): {found} {verb} already in the folder you're "
+        refuse(what=f"Project.start(): {found} {verb} already in the folder you're "
                "working in, so nothing was made.",
-               why="start() makes each of them new, and never writes over a file or folder of "
-               "yours.",
+               why="Project.start() makes each of them new, and never writes over a file or "
+               "folder of yours.",
                fix="Run it from a folder holding only sqlglot_composer and this notebook, or "
                "move those out first.",
                error=FileExistsError)

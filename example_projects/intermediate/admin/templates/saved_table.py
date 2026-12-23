@@ -7,8 +7,9 @@ lines in UPPER_CASE at the top level, KIND and WRITE, are its Decision lines, wh
 action rewrites; every other line is yours.
 """
 
-from sqlglot_composer import FROM, INSERT_OVERWRITE, SELECT, Statement, create_table, statement
-from sqlglot_composer.tables_9 import SavedTable
+from sqlglot_composer import (
+    FROM, INSERT_OVERWRITE, SELECT, SavedTable, Statement, create_table, statement,
+)
 # each table it reads, such as: from tables.ops.job_events import job_events
 from tables.<SOURCE_DB>.<SOURCE_TABLE> import <SOURCE_TABLE>
 

@@ -4,6 +4,13 @@ Import everything from here, never from a file inside the folder:
 
     from sqlglot_composer import statement, SELECT, AS, FROM, WHERE, GROUP_BY, to_hive, run_query
 
+A Project keeps each table in a file of its own. Its files and notebooks import three more:
+
+    from sqlglot_composer import Project, SavedTable, Table
+
+Project.start() starts a Project in the folder you're working in, and help(Project) says how to
+open one. Table(...) describes a table you read, and SavedTable(...) one you write.
+
 The Toolbox is this one folder. To update, delete it, copy it in again from the download and
 restart the kernel. It checks itself when imported. If a file is missing or extra, if its
 version.txt is missing or unreadable, or if this Python can't run the Toolbox, it stops and

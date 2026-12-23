@@ -11,6 +11,7 @@ from sqlglot_composer import (
     INSERT_OVERWRITE,
     JOIN,
     SELECT,
+    SavedTable,
     Statement,
     WHERE,
     all_of,
@@ -27,7 +28,6 @@ from sqlglot_composer import (
 )
 from tables.ops.job_events import job_events as e
 from tables.ops.job_owners import job_owners as o
-from sqlglot_composer.tables_9 import SavedTable
 
 team_failures = SavedTable(
     "mart_dev.team_failures",

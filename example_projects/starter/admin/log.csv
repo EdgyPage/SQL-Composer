@@ -13,6 +13,6 @@ when,kind,table,what
 2026-09-25T06:00:00,action,mart_dev.daily_job_runs,add_table: Wrote tables/mart_dev/daily_job_runs.py.
 2026-09-25T06:00:00,action,mart_dev.alerts_per_job,add_table: Wrote tables/mart_dev/alerts_per_job.py.
 2026-09-25T06:00:00,action,mart_dev.team_day,add_table: Wrote tables/mart_dev/team_day.py.
-2026-09-25T06:00:00,action,mart_prod.daily_job_runs,promote: wrote tables/mart_prod/daily_job_runs.py (git hash dfd3524955b9) and building_blocks/prod/runs_per_job.py (git hash 8974cbfea154)
-2026-09-25T06:00:00,action,mart_prod.team_day,promote: wrote tables/mart_prod/team_day.py (git hash 8ab3a76fc8c0) and building_blocks/prod/runs_per_job.py (git hash 8974cbfea154)
+2026-09-25T06:00:00,action,mart_prod.daily_job_runs,promote: wrote tables/mart_prod/daily_job_runs.py (git hash c4f0b3d3057a) and building_blocks/prod/runs_per_job.py (git hash 8974cbfea154)
+2026-09-25T06:00:00,action,mart_prod.team_day,promote: wrote tables/mart_prod/team_day.py (git hash eaef548cd200) and building_blocks/prod/runs_per_job.py (git hash 8974cbfea154)
 2026-09-25T06:00:00,action,,"refresh_reference_sheet: Wrote tables/reference_sheet.csv: 41 rows, 9 tables."

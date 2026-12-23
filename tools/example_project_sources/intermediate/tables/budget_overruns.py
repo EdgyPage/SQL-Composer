@@ -11,10 +11,9 @@ one region alone, with REGIONS naming only it, leaves the others' rows as they w
 """
 
 from sqlglot_composer import (
-    AS, FROM, GROUP_BY, INSERT_OVERWRITE, JOIN, SELECT, WHERE, Clause, Statement, all_of,
-    between, count_rows, create_table, equals, more_than, statement,
+    AS, FROM, GROUP_BY, INSERT_OVERWRITE, JOIN, SELECT, WHERE, Clause, SavedTable,
+    Statement, all_of, between, count_rows, create_table, equals, more_than, statement,
 )
-from sqlglot_composer.tables_9 import SavedTable
 from building_blocks.costs_per_job import as_written_here
 from tables.ops.region_budgets import region_budgets
 from tables.ops.region_costs import region_costs

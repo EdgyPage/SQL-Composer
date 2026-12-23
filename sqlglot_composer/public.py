@@ -85,7 +85,6 @@ from .core.stacking import (
 )
 from .core.tables import (
     Column,
-    Table,
     Verdict,
     all_columns,
     check_key,
@@ -128,11 +127,22 @@ from .core.windows import (
     window,
 )
 from .project_databases import database_settings
+from .project_9 import Project
+from .scheduled_runs import with_result_names
+from .tables_9 import (SavedTable, Table, check_columns, script_tag_answers,
+                       script_tag_function)
 
 # Every public name, grouped by the file it lives in.
 __all__ = [
-    # tables.py
+    # project_9.py
+    "Project",
+    # tables_9.py
     "Table",
+    "SavedTable",
+    "check_columns",
+    "script_tag_answers",
+    "script_tag_function",
+    # tables.py
     "Column",
     "write_table_reference",
     "first_look",
@@ -266,6 +276,8 @@ __all__ = [
     "compare_with_original",
     # schedule/
     "run_log",
+    # scheduled_runs.py
+    "with_result_names",
     # upkeep.py
     "repair_partitions",
     "compute_statistics",

@@ -5,10 +5,9 @@ day rather than every alert.
 """
 
 from sqlglot_composer import (
-    AS, FROM, GROUP_BY, INSERT_OVERWRITE, SELECT, WHERE, Clause, Statement, count_rows,
-    create_table, equals, statement,
+    AS, FROM, GROUP_BY, INSERT_OVERWRITE, SELECT, WHERE, Clause, SavedTable, Statement,
+    count_rows, create_table, equals, statement,
 )
-from sqlglot_composer.tables_9 import SavedTable
 from tables.ops.run_alerts import run_alerts
 
 alerts_per_severity = SavedTable(

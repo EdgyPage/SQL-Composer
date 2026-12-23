@@ -10,9 +10,8 @@ Each table has methods for what it does. Any table reads what is there:
 `hive()`, `preview(query)`, `write(execute)`, `lineage()`, `export()` and `promote()`; and
 the methods that change or remove the table itself: `change(execute, ...)` and `remove()`.
 
-Import them as `from sqlglot_composer.tables_9 import SavedTable, Table`: this Table, not
-sqlglot_composer's, is the one with these methods. Both names are working ones, and a later
-version of the Toolbox renames them.
+Import them as `from sqlglot_composer import SavedTable, Table`. This file's name is a working
+one, which a later step of Toolbox 9 changes, so a file of yours never imports from it.
 """
 
 from __future__ import annotations
@@ -73,7 +72,17 @@ def needs_columns(table: SavedTable) -> bool:
 
 
 def check_columns(table: SavedTable) -> None:
-    """Stop a converted table with no known columns before its create or write."""
+    """Stop a converted table's create() and write() until you fill in its columns.
+
+    onboarding.convert(...) puts this call in a table's file when it can't tell which columns
+    the Hive gives. While the file still says COLUMNS = None, create() and write() stop here
+    and say so. Once you fill in COLUMNS, the check passes and gives nothing back, as it does
+    for this table, whose columns are filled in:
+
+    >>> slow = SavedTable("mart_dev.slow", columns={"job_id": "bigint"},
+    ...     location="/data/your_team/dev/slow")
+    >>> check_columns(slow)
+    """
     if needs_columns(table):
         refuse(what=f"{table._name} still needs its columns before you create or write it.",
                why="The Unchecked statement gave no column list for this table.",
@@ -82,38 +91,146 @@ def check_columns(table: SavedTable) -> None:
 
 
 def script_tag_function(function: Callable[[], object]) -> Callable[[], object]:
-    """In a table file's Decision line, run_value(period_end) keeps the function itself.
-    script_tag and tag_text call it when they build each Statement, on its Run day."""
+    """Keep a function as a Script tag's answer, to be called on each Run day.
+
+    A Script tag is a place in someone else's Hive, such as <PARM="END_DATE"/>, that a value
+    fills. A converted table's file imports this function under the name run_value, for its
+    Decision lines, where you answer each tag. Below those lines the file imports the Toolbox's
+    own run_value (help(run_value)), so from there on the name means that one. Give this
+    function your function's name, with no () after it:
+
+    >>> def period_end() -> str:
+    ...     return "2026-09-24"
+    >>> END_DATE = script_tag_function(period_end)
+    >>> END_DATE()
+    '2026-09-24'
+
+    The Toolbox calls period_end() each time it builds a Statement, so a function that uses
+    today() gives that Run day's value.
+    """
     return function
 
 
 def script_tag_answers(answers: dict[str, str | Callable[[], object] | Hivevar | None]
                        ) -> dict[str, str | Callable[[], object] | Hivevar]:
-    """Keep each unanswered Script tag visible in the Hive until its Decision is made."""
+    """Give each Script tag its answer, or the tag itself while it has none.
+
+    A Script tag is a place in someone else's Hive, such as <PARM="REGION"/>, that a value
+    fills. A converted table's file answers each on a Decision line, then collects the answers
+    in TAGS with this function. A tag still at None stays in the Hive as it was written, so you
+    can see what waits for an answer:
+
+    >>> script_tag_answers({"REGION": "EU", "END_DATE": None})
+    {'REGION': 'EU', 'END_DATE': '<PARM="END_DATE"/>'}
+    """
     return {name: f'<PARM="{name}"/>' if value is None else value
             for name, value in answers.items()}
 
 
 class Table(TableReference):
-    """A table in its own file, `tables/<db>/<table>.py`: a Table reference that also reads
-    what is in the table.
+    """A Table reference: a table's columns, its partition columns and its key.
 
-    It takes the same arguments as sqlglot_composer's Table(...) (see
-    help(sqlglot_composer.Table)). Its columns are reached as `job_runs.status`, as today, and
-    it adds two methods, each sending through your query:
+    >>> run_alerts = Table("ops.run_alerts", partitioned_by=["dt"], key=["alert_id"],
+    ...     columns={"alert_id": "bigint", "severity": "string", "dt": "string"})
+    >>> run_alerts
+    Table('ops.run_alerts', columns: alert_id, severity, dt)
 
-    - `job_runs.latest_partition(query)`, the newest value of its first partition column, as
-      the function latest_partition(job_runs.dt, query) gives it, such as
-      datetime.date(2026, 9, 24);
-    - `job_runs.rows(query)`, every column of the rows whose first partition column holds
-      that newest value (for partitioned_by=["dt", "region"], the newest dt, every region),
-      or of all its rows when it has no partition column, as run_query gives them.
+    Its columns become attributes, so `job_runs.status` is checked when your script runs:
+    a typo stops with the list of real columns. Write one per table, in the
+    table's own file, tables/ops/run_alerts.py. The onboarding notebook,
+    admin/onboarding.ipynb, has a cell that writes it for you from DESCRIBE; then it is yours
+    to edit.
+
+    - `columns` maps each column to its Hive type as DESCRIBE, the command that lists a
+      table's columns, prints it ("bigint",
+      "decimal(10,2)"), or None when you don't know it. A typed column gets its values checked.
+    - `partitioned_by` lists the columns the table is partitioned by, in the order Hive
+      partitions it, such as ["dt"] or ["region", "load_id"], each a column in `columns`
+      too; leave it out for a table that isn't partitioned. Each value of them is a folder
+      of the table's files, a Partition, and a Statement reading the table must filter at
+      least one of them (help(FROM)). A write fills the Partitions its rows hold, or the ones
+      it names (help(INSERT_OVERWRITE)).
+    - `key` lists the columns that pick out one row, the table's Key, for a table that has
+      one; leave it out for one that hasn't. JOIN warns when a join doesn't use all of them;
+      a write into a Saved table with a Key is refused unless the Toolbox can see each row it
+      writes has a Key of its own (help(INSERT_OVERWRITE) says how); and create_table writes
+      it into the table (help(create_table)). Hive never checks it.
+    - `does_not_add_up` lists columns that are averages, ratios or distinct counts, which
+      sum_of(...) and average_of(...) refuse to add up.
+    - `descriptions` says in words what a column holds, such as {"status": "SUCCESS or
+      FAILED"}, for the columns you want to describe. That cell fills it from the comments
+      DESCRIBE prints; it never changes the Hive.
+
+    A Saved table, one your Statements write into, also says how it is stored, which
+    create_table writes and check_table_reference compares with the table. Of these, a Saved
+    table needs only `location`; a table someone else owns has none of them:
+
+    - `location` is the table's own folder, exactly as create_table writes it, such as
+      "/data/your_team/mart.db/daily_runs": the Toolbox adds nothing to it. Every Saved table
+      is an external table: its files are yours, in that folder, and the warehouse only keeps
+      a record of where. Two tables in one folder would read each other's files, so a Saved
+      table whose folder is another's, or inside another's, is refused. A location such as
+      "${hivevar:root}/mart.db/daily_runs" holds a Hive variable: send its SET first, with
+      run_execute(hive_settings("root", sets={"root": {"hivevar:root": "/data/your_team"}}),
+      execute), and check_table_reference then notes the table's folder rather than
+      comparing it.
+    - `purge=True` makes dropping the table delete its files too. purge=False keeps them in
+      its folder, where a table created again reads them back: at once, or, for a
+      partitioned table, its Partitions once repair_partitions(t) lists them; left out, the
+      warehouse's own choice, which keeps them, is neither written nor checked.
+    - `properties` holds any other table properties, the notes on a table the warehouse
+      keeps by name, such as {"made_by": "daily_pipeline"}.
+    - `stored_as` is the file format, "ORC" (the usual one) or "PARQUET", and `compression`
+      how its files are packed: "SNAPPY", or ORC's "ZLIB" or Parquet's "GZIP", among others.
+    - `bucketed_by` with `buckets` spreads each Partition's rows into that many files by the
+      values of those columns, and `sorted_by` sorts the rows in each, so a join on them can
+      pair file with file. Leave them out unless the table is big and joined on those
+      columns: changing them means writing the table again.
+
+    Any table also reads what is in the warehouse, through your query:
+
+    - `run_alerts.latest_partition(query)` gives the newest value of its first partition column,
+      such as datetime.date(2026, 9, 24);
+    - `run_alerts.rows(query)` gives every column of the rows whose first partition column holds
+      that newest value (for partitioned_by=["dt", "region"], the newest dt, every region), or
+      all its rows when it has no partition column.
+
+    >>> run_alerts.latest_partition(query)
+    datetime.date(2026, 9, 24)
 
     A column named as one of these methods, such as `rows`, is still reached as `t.rows`, a
-    Column; the method is then reached through the class, with the table first:
-    `Table.rows(t, query)`, or `SavedTable.rows(t, query)` for a Saved table. Called as
-    `t.rows(query)`, it is refused, saying so.
-    """
+    Column. The method is then reached through the class, with the table first:
+    `Table.rows(t, query)`, or `SavedTable.rows(t, query)` for a Saved table.
+
+    A column whose name is a Python word, such as `from`, is reached with getattr(t, "from").
+    You never type backticks: the Hive puts a name in them where it needs them, such
+    as `from`, `any` or `two words`, and leaves a plain name, such as dt, as it is.
+
+    A table's text, in an f-string or from str(...), is the table as FROM writes it, ops.jobs
+    AS jobs, for after FROM or JOIN in Hive you write by hand; DESCRIBE and SHOW PARTITIONS
+    take the name alone, ops.jobs, which you write yourself. A column's text is the column as
+    SELECT writes it, jobs.job_id, not ops.jobs.job_id, even where you reach it as
+    ops.jobs.job_id: Hive names a column by its table's name after AS, and refuses a
+    three-part name in a SELECT. help(unchecked_hive) shows them in use. A format spec works
+    on them as on a str:
+
+    >>> f"SELECT {jobs.job_id} FROM {jobs}"
+    'SELECT jobs.job_id FROM ops.jobs AS jobs'
+    >>> f"[{jobs.team:>12}]"
+    '[   jobs.team]'
+
+    A table alone on a cell's last line shows its repr, its name and its columns, and a column
+    its text:
+
+    >>> job_runs
+    Table('ops.job_runs', columns: run_id, job_id, status, duration_mins, avg_retry_secs, dt)
+    >>> job_runs.status
+    job_runs.status
+    >>> job_runs.stauts
+    Traceback (most recent call last):
+    ...
+    AttributeError: job_runs has no column 'stauts'. Did you mean 'status'? Its columns are: run_id, job_id, status, duration_mins, avg_retry_secs, dt.
+    """  # noqa: E501 - its example's refusal is one line, as Python prints it
 
     def __getattribute__(self, attribute: str) -> Any:  # noqa: ANN401 - any attribute
         """A column named as one of the table's calls, such as `rows` or `logic`, before the
@@ -183,16 +300,33 @@ class _ColumnNamedAsACall(Column):
 class SavedTable(Table):
     """A Saved table: a Table whose own file holds the logic that writes it.
 
-    Write it in the table's file, `tables/<db>/<table>.py`, with the same arguments as
-    Table(...), then its Decision lines, then `create`, `preview` and `write` below it. The
-    whole of `tables/mart_dev/job_days.py`, reading the source table `tables/ops/job_events.py`:
+    >>> jobs_seen = SavedTable("mart_dev.jobs_seen", columns={"job_id": "bigint"},
+    ...     location="/data/your_team/dev/jobs_seen")
+    >>> def write() -> Statement:
+    ...     return statement(INSERT_OVERWRITE(jobs_seen), SELECT_DISTINCT(job_runs.job_id),
+    ...                      FROM(job_runs), WHERE(equals(job_runs.dt, "2026-09-24")))
+    >>> text = jobs_seen.hive()
+    INSERT OVERWRITE TABLE mart_dev.jobs_seen
+    SELECT DISTINCT
+      job_runs.job_id
+    FROM ops.job_runs AS job_runs
+    WHERE
+      job_runs.dt = '2026-09-24';
+
+    jobs_seen finds write() by its name, in the file that calls SavedTable(...). hive() prints
+    the Hive and returns the same text, kept here in `text`. To only see it, end a
+    notebook cell with `jobs_seen.hive();`: the ; stops the notebook from showing it twice.
+
+    Write the table in its own file, `tables/<db>/<table>.py`, with the same arguments as
+    Table(...), then its Decision lines, `KIND` and `WRITE`, then `create`, `preview` and
+    `write` below it. The whole of `tables/mart_dev/job_days.py`, reading the source table
+    `tables/ops/job_events.py`:
 
         '''mart_dev.job_days - one row per job and day: its events and minutes.'''
         from sqlglot_composer import (
-            AS, FROM, GROUP_BY, INSERT_OVERWRITE, SELECT, WHERE, Statement, count_rows,
-            create_table, equals, statement, sum_of,
+            AS, FROM, GROUP_BY, INSERT_OVERWRITE, SELECT, WHERE, SavedTable, Statement,
+            count_rows, create_table, equals, statement, sum_of,
         )
-        from sqlglot_composer.tables_9 import SavedTable
         from tables.ops.job_events import job_events
 
         job_days = SavedTable(
@@ -204,8 +338,8 @@ class SavedTable(Table):
             location="/data/your_team/mart_dev.db/job_days",
         )
 
-        KIND = "rebuilt"
-        WRITE = None
+        KIND = "history"  # the days a write doesn't hold stay as they were
+        WRITE = "replace_partition"  # the days it holds are replaced
 
         DAY = "2026-09-24"
 
@@ -239,7 +373,7 @@ class SavedTable(Table):
     the Project's folder:
 
     - `job_days.hive()` prints the Hive of create() and each write, as
-      show_hive([create(), *write()]) does, and returns it;
+      show_hive([create(), write()]) does here, and returns it;
     - `job_days.preview(query)` gives the rows preview() reads, as run_query does;
     - `job_days.create(execute)` sends create() through your execute, to make the table in
       the warehouse before its first write;

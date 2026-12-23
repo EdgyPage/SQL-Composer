@@ -119,6 +119,9 @@ def docstrings() -> list[tuple[list[str], str]]:
 def _name_called(module: ModuleType, name: str) -> str:
     """The name a user calls: project.load for sqlglot_composer.table_logic.load, as project
     gives that same function whichever file defines it."""
+    in_the_module = name.removeprefix(f"{module.__name__}.")
+    if module is not sqlglot_composer and in_the_module.partition(".")[0] in PUBLIC:
+        return in_the_module  # Project.start, whichever file defines Project
     short = name.rpartition(".")[2]
     function = getattr(module, short, None)
     if (f"project.{short}" in ADMIN and function is not None

@@ -7,10 +7,9 @@ A job whose runs raised no alert that day has no row.
 """
 
 from sqlglot_composer import (
-    AS, FROM, GROUP_BY, INSERT_OVERWRITE, JOIN, SELECT, WHERE, Clause, Statement, all_of,
-    between, count_rows, create_table, equals, statement,
+    AS, FROM, GROUP_BY, INSERT_OVERWRITE, JOIN, SELECT, WHERE, Clause, SavedTable,
+    Statement, all_of, between, count_rows, create_table, equals, statement,
 )
-from sqlglot_composer.tables_9 import SavedTable
 from tables.ops.job_runs import job_runs
 from tables.ops.run_alerts import high, run_alerts  # high: an Alias, severity is "high"
 

@@ -629,8 +629,9 @@ lines in UPPER_CASE at the top level, KIND and WRITE, are its Decision lines, wh
 action rewrites; every other line is yours.
 """
 
-from sqlglot_composer import FROM, INSERT_OVERWRITE, SELECT, Statement, create_table, statement
-from sqlglot_composer.tables_9 import SavedTable
+from sqlglot_composer import (
+    FROM, INSERT_OVERWRITE, SELECT, SavedTable, Statement, create_table, statement,
+)
 # each table it reads, such as: from tables.ops.job_events import job_events
 from tables.<SOURCE_DB>.<SOURCE_TABLE> import <SOURCE_TABLE>
 
@@ -701,7 +702,7 @@ BUILDING_BLOCK_9 = (
     + _BLOCK_FUNCTION
 )
 
-# Each of 9's Templates by its name, as project_9.start() writes it into admin/templates/.
+# Each of 9's Templates by its name, as Project.start() writes it into admin/templates/.
 TEMPLATES_9 = {
     "saved_table": SAVED_TABLE_9,
     "building_block": BUILDING_BLOCK_9,
@@ -722,7 +723,7 @@ WORKBENCH_CELLS = [
 import sys
 sys.path.insert(0, str(pathlib.Path.cwd().parent))  # the Project: one up from admin/
 
-from sqlglot_composer.project_9 import Project
+from sqlglot_composer import Project
 from warehouse import connect, query
 {CONNECT_LINES}
 
@@ -867,10 +868,10 @@ comparison can read the original Hive.
 Connect in the cell below, name your table and run it.
 Check the row counts and any differences in `tables/mart_dev/slow.compare.md`."""),
     ("code", f'''{_ONBOARDING_SETUP}
-from sqlglot_composer import project_9
+from sqlglot_composer import Project
 {_ONBOARDING_CONNECTION}
 
-project = project_9.Project("..")
+project = Project("..")
 table = project.table("mart_dev.slow")
 onboarding.compare(table, query=query)'''),
     ("markdown", """## Check your new files

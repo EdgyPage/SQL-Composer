@@ -342,7 +342,7 @@ def _prepare_own_reference(lines: list[str], saved_table: str, short: str,
                "# its Table reference, and its Script tags")
     if definition is not None:
         # A table file holds its own Table reference and Decision lines after the imports.
-        own = "from sqlglot_composer.tables_9 import SavedTable\n\n" + definition
+        own = "\n" + definition
     return own, tag_is_quoted
 
 
@@ -355,14 +355,13 @@ def _write_imports(lines: list[str], own: str, returns: list[str], table_file: b
                 own]
     end = lines.index(")")
     names = {line.strip().rstrip(",") for line in lines[1:end]}
-    names.update([*returns, "create_table", "Statement"])
-    lines[1:end] = [f"    {name}," for name in sorted(names)]
-    imports = []
+    names.update([*returns, "SavedTable", "Statement", "create_table"])
     if needs_columns:
-        imports.append("from sqlglot_composer.tables_9 import check_columns")
+        names.add("check_columns")
     if has_tags:
-        imports.append("from sqlglot_composer.tables_9 import script_tag_answers")
-    return [*imports, own]
+        names.add("script_tag_answers")
+    lines[1:end] = [f"    {name}," for name in sorted(names)]
+    return [own]
 
 
 def saved_table_logic(logic: str, saved_table: str, short: str, write: str | None,

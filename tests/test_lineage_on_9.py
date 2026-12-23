@@ -16,6 +16,7 @@ from __future__ import annotations
 import csv
 import datetime
 import importlib
+import re
 import shutil
 import sys
 from collections.abc import Iterator
@@ -490,6 +491,28 @@ def test_the_project_page_lists_each_scheduled_run_and_what_it_writes(started: P
     for written in ("mart_dev.job_days", "mart_dev.job_totals"):
         assert "- Written by Scheduled runs: weekly\n" in _table_section(markdown, written)
     assert "- Written by Scheduled runs: none\n" in _table_section(markdown, "ops.job_events")
+
+
+@pytest.mark.parametrize(("imported", "made"), [
+    ("from sqlglot_composer import Project", "Project("),
+    ("from sqlglot_composer import Project as Mine, SavedTable, Table", "Mine("),
+    ("from sqlglot_composer.project_9 import Project", "Project("),
+], ids=["the one import", "by another name", "the old import"])
+def test_a_scheduled_run_is_in_the_lineage_by_either_import_of_its_project(
+        started: Path, imported: str, made: str) -> None:
+    notebook = _make_run(started)
+    [(number, setup)] = [(number, cell) for number, (kind, cell) in
+                         enumerate(notebooks.read_cells(notebook), start=1)
+                         if kind == "code" and re.search(r"^from sqlglot_composer.* Project$",
+                                                         cell, re.MULTILINE)]
+    setup = re.sub(r"^from sqlglot_composer.* Project$", imported, setup, flags=re.MULTILINE)
+    assert setup.count("= Project(") == 1
+    notebooks.write_cell_text(notebook, number, setup.replace("= Project(", f"= {made}"))
+
+    lines = _lineage().export_project_lineage(started)
+
+    assert "3 tables and 1 Scheduled run." in lines[0]
+    assert "3 of 3: totals" in _one_file(started, "*-project.md").split("### weekly\n")[1]
 
 
 def test_the_project_page_draws_a_table_only_a_scheduled_run_writes(started: Path) -> None:

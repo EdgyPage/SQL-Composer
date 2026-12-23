@@ -5,9 +5,9 @@ without counting every run again.
 """
 
 from sqlglot_composer import (
-    FROM, INSERT_OVERWRITE, SELECT, Clause, Statement, create_table, equals, statement,
+    FROM, INSERT_OVERWRITE, SELECT, Clause, SavedTable, Statement, create_table, equals,
+    statement,
 )
-from sqlglot_composer.tables_9 import SavedTable
 from building_blocks.prod.runs_per_job import runs_per_job
 from tables.ops.job_runs import job_runs
 

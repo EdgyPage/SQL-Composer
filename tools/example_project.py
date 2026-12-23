@@ -64,7 +64,7 @@ from types import FrameType, ModuleType, SimpleNamespace
 from typing import TYPE_CHECKING
 
 if TYPE_CHECKING:
-    from sqlglot_composer.project_9 import Project
+    from sqlglot_composer import Project
 
 ROOT = Path(__file__).resolve().parent.parent
 EXAMPLE_PROJECTS = ROOT / "example_projects"
@@ -238,9 +238,9 @@ def filled_in(text: str, table: str,
                          _does_not_add_up_line(filling["does_not_add_up"]), ")"])),
     ]
     if filling.get("calls"):
-        imported = "from sqlglot_composer.tables_9 import Table"
-        calls = ", ".join(filling["calls"])
-        replacements.append((imported, f"from sqlglot_composer import {calls}\n{imported}"))
+        names = ", ".join(["Table", *filling["calls"]])
+        replacements.append(("from sqlglot_composer import Table",
+                             f"from sqlglot_composer import {names}"))
     lines = text.split("\n")
     for start, written in replacements:
         found = [index for index, line in enumerate(lines) if line.startswith(start)]
@@ -333,10 +333,9 @@ def write_here(name: str) -> None:
     folder = Path.cwd()
     sys.path[:0] = [str(folder), str(ROOT)]
     import sqlglot_composer
-    from sqlglot_composer import project_9
 
     pin(sqlglot_composer)
-    project_9.start()
+    sqlglot_composer.Project.start()
     _fill_in(folder / "admin" / "databases.py", DATABASES)
     _add_sources(name, folder)
     _add_building_blocks(name, folder)
@@ -357,7 +356,7 @@ def write_here(name: str) -> None:
 def _fresh_project(folder: Path) -> Project:
     """The Project, its tables and Building blocks read from their files as they are now, as
     after a restart of the notebook's kernel."""
-    from sqlglot_composer.project_9 import Project
+    from sqlglot_composer import Project
 
     for module in list(sys.modules):
         if module.split(".")[0] in ("tables", "building_blocks"):

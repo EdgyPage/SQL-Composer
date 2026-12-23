@@ -77,7 +77,7 @@ def _saved_table_text(root: Path, name: str) -> str:
     if not template.is_file():
         refuse(what="The Project has no admin/templates/saved_table.py.",
                why="This Template gives each new Saved table its file.",
-               fix="Run project_9.start() in the Project's top folder to add what's missing.",
+               fix="Run Project.start() in the Project's top folder to add what's missing.",
                error=FileNotFoundError)
     database, table = split_table_name(name)
     text = template.read_text(encoding="utf-8")
@@ -114,7 +114,7 @@ def source_from_warehouse(name: str, path: Path, query: Callable[[str], pd.DataF
 def source_text(source: describe.Description) -> str:
     """A source is just its Table reference. Keep the warehouse's column order and comments."""
     _, table = split_table_name(source.name)
-    lines = [f'"""{source.name}"""', "", "from sqlglot_composer.tables_9 import Table", "",
+    lines = [f'"""{source.name}"""', "", "from sqlglot_composer import Table", "",
              f"{table} = Table(", f"    {escaped_literal(source.name)},"]
     fields = (("columns", source.columns), ("descriptions", source.descriptions))
     for argument, values in fields:

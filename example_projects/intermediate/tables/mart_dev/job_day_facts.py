@@ -5,9 +5,8 @@ counts each team's day from a few saved rows.
 """
 
 from sqlglot_composer import (
-    FROM, INSERT_OVERWRITE, SELECT, Clause, Statement, create_table, statement,
+    FROM, INSERT_OVERWRITE, SELECT, Clause, SavedTable, Statement, create_table, statement,
 )
-from sqlglot_composer.tables_9 import SavedTable
 from building_blocks.days_rewritten import first_day_written, last_day_written
 from building_blocks.events_per_job import events_per_job
 from building_blocks.owner_on_day import owner_on_day

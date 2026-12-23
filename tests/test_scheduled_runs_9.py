@@ -96,7 +96,7 @@ def test_missing_template_tells_the_user_how_to_restore_it(project: Project) -> 
     (project.root / "admin" / "templates" / "scheduled_run.py").unlink()
     with pytest.raises(FileNotFoundError) as missing:
         project.new_scheduled_run("weekly")
-    assert "project_9.start()" in str(missing.value)
+    assert "`Project.start()`" in str(missing.value)
     assert "project.start()" not in str(missing.value)
 
 

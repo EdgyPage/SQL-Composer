@@ -46,8 +46,8 @@ PROJECT_LEVELS = {"tables": 0, "warehouse": 0, "building_blocks": 1}
 SAVED_TABLE_LEVEL = 2
 # The Example projects' Dev and Prod Databases, whose folders in tables/ hold Saved tables.
 SAVED_IN = ("mart_dev", "mart_prod")
-# Where a script imports the Toolbox from: its top level or, for a table's file, its classes.
-TOOLBOX_IMPORTS = ("sqlglot_composer", "sqlglot_composer.tables_9")
+# Where a script imports the Toolbox from: its top level alone, a table's file too.
+TOOLBOX_IMPORTS = ("sqlglot_composer",)
 # The seven demonstrations decided in "What does the Example database demonstrate?".
 DEMONSTRATIONS = [
     "repeated_rows", "regrouping", "left_join_then_where", "none_in_equals", "nan_in_a_list",
@@ -222,7 +222,9 @@ def test_an_example_projects_imports_point_only_downward(script: tuple[Path, int
         # A Saved table's file reads tables, Saved ones too, and Building blocks.
         ("from tables.mart_dev.daily_job_runs import daily_job_runs", SAVED_TABLE_LEVEL, None),
         ("from building_blocks.runs import runs", SAVED_TABLE_LEVEL, None),
-        ("from sqlglot_composer.tables_9 import SavedTable", SAVED_TABLE_LEVEL, None),
+        ("from sqlglot_composer import SavedTable", SAVED_TABLE_LEVEL, None),
+        ("from sqlglot_composer.tables_9 import SavedTable", SAVED_TABLE_LEVEL,
+         "reaches inside the Toolbox"),
         ("from references.ops__jobs import jobs", SAVED_TABLE_LEVEL, "neither a lower Level"),
     ],
 )

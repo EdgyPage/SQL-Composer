@@ -116,7 +116,7 @@ class _RunImports:
     def _add_project_setup(self, local: str) -> list[str]:
         """Keep the old module's local name for the Project in the run's folder."""
         self.project_names.add(local)
-        line = "from sqlglot_composer.project_9 import Project"
+        line = "from sqlglot_composer import Project"
         if self.constructor != "Project":
             line += f" as {self.constructor}"
         return [line, f'{local} = {self.constructor}("../..")']
@@ -247,7 +247,7 @@ class _RunImports:
 
     def _add_table_import(self, table: str, lines: list[str]) -> None:
         if not self.modules:
-            helper = "from sqlglot_composer.scheduled_runs import with_result_names"
+            helper = "from sqlglot_composer import with_result_names"
             if self.result_helper != "with_result_names":
                 helper += f" as {self.result_helper}"
             lines.append(helper)

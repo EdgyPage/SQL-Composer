@@ -383,9 +383,9 @@ GROUP BY
 HAVING
   COUNT(*) > 1
 LIMIT 20"
-2026-09-25T06:00:00,action,mart_prod.job_day_costs,"promote: wrote tables/mart_prod/job_day_costs.py (git hash 746968104973), building_blocks/prod/costs_per_job.py (git hash ec44073035b5) and building_blocks/prod/days_rewritten.py (git hash da0e49447aee)"
-2026-09-25T06:00:00,action,mart_prod.job_day_facts,"promote: wrote tables/mart_prod/job_day_facts.py (git hash 45e9958abb67), building_blocks/prod/days_rewritten.py (git hash da0e49447aee), building_blocks/prod/events_per_job.py (git hash 5eb089ee8ba2) and building_blocks/prod/owner_on_day.py (git hash 1671775b473f)"
-2026-09-25T06:00:00,action,mart_prod.team_days,"promote: wrote tables/mart_prod/team_days.py (git hash 57df021b50ee), building_blocks/prod/days_rewritten.py (git hash da0e49447aee), building_blocks/prod/events_per_job.py (git hash 5eb089ee8ba2) and building_blocks/prod/owner_on_day.py (git hash 1671775b473f)"
+2026-09-25T06:00:00,action,mart_prod.job_day_costs,"promote: wrote tables/mart_prod/job_day_costs.py (git hash 64c42ed61a21), building_blocks/prod/costs_per_job.py (git hash ec44073035b5) and building_blocks/prod/days_rewritten.py (git hash da0e49447aee)"
+2026-09-25T06:00:00,action,mart_prod.job_day_facts,"promote: wrote tables/mart_prod/job_day_facts.py (git hash 76e05e5f44ec), building_blocks/prod/days_rewritten.py (git hash da0e49447aee), building_blocks/prod/events_per_job.py (git hash 5eb089ee8ba2) and building_blocks/prod/owner_on_day.py (git hash 1671775b473f)"
+2026-09-25T06:00:00,action,mart_prod.team_days,"promote: wrote tables/mart_prod/team_days.py (git hash 0b2f6ae77a7e), building_blocks/prod/days_rewritten.py (git hash da0e49447aee), building_blocks/prod/events_per_job.py (git hash 5eb089ee8ba2) and building_blocks/prod/owner_on_day.py (git hash 1671775b473f)"
 2026-09-25T06:00:00,action,,new_scheduled_run: made scheduled_runs/weekly_team/weekly_team.ipynb
 2026-09-25T06:00:00,action,,new_scheduled_run: made scheduled_runs/daily_team/daily_team.ipynb
 2026-09-25T06:00:00,action,,"refresh_reference_sheet: Wrote tables/reference_sheet.csv: 68 rows, 16 tables."
