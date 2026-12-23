@@ -2101,6 +2101,8 @@ NOTHING = "nothing"  # DROP, TRUNCATE, ADD PARTITION, MSCK REPAIR: the Saved tab
 OTHER = "other"  # anything else, or what sqlglot can't read: an Unchecked statement
 # The note of a statement sqlglot can't read, before what sqlglot found.
 UNREAD = "sqlglot can't read it: "
+# The note of a SELECT on its own that isn't its script's last statement.
+SELECT_ALONE = "a SELECT on its own, before the script's end"
 QUERY = "query"  # a query alone, or a Final query: a Saved table named for the batch or script
 WRITES = (CREATE_AS, INSERT, QUERY)
 # The kinds that make a table of the batch, and those that name one.
@@ -2246,6 +2248,7 @@ def batch_statements(scripts: list[tuple[str, str]], database: str,
             each.final_query = each.table is not None
         if each.table is None:
             each.kind = OTHER
+            each.note = SELECT_ALONE
         else:
             each.reads = _tables_it_reads(each.tree, None, database)
     return statements

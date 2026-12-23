@@ -234,6 +234,15 @@ def check_conversion_statements(statements: list[BatchStatement]) -> None:
                    why=f"{each.note}.",
                    fix="Correct that statement in a copy of the script, or leave it out, then "
                    "convert the copy.", error=ValueError)
+        if each.note == converting.SELECT_ALONE:
+            refuse(what=f"{each.where()} is a SELECT on its own, and isn't the script's last "
+                   "statement.",
+                   why="convert makes a table of a script's last SELECT, named for the script. "
+                   "It can't tell what to name an earlier one, or whether it was only a look "
+                   "at the rows.",
+                   fix="To keep it, save it in a .hql file of its own, named for the table you "
+                   "want, and give every file in files=[...]. If it was only a look, leave it "
+                   "out of a copy of the script.", error=ValueError)
         if each.kind == converting.OTHER:
             refuse(what=f"convert couldn't save {each.where()}.",
                    why=f"This statement has no table to write. {each.note or each.text[:80]}",

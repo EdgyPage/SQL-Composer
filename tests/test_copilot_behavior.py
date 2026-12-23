@@ -38,6 +38,14 @@ def issues(hive: str) -> list[str]:
         return copilot_eval.convertible_issues(hive, Path.cwd() / "convertible")
 
 
+def test_a_replys_queries_are_converted_a_file_each_as_the_files_say_to_save_them() -> None:
+    two = ["SELECT job_id, team FROM ops.jobs", "SELECT run_id, dt FROM ops.job_runs"]
+    with example_setting(), times_pinned():
+        assert copilot_eval.convertible_issues(two, Path.cwd() / "apart") == []
+        [refused] = copilot_eval.convertible_issues(";\n".join(two), Path.cwd() / "together")
+    assert "SELECT on its own" in refused
+
+
 def one(task_id: str, reply: str) -> copilot_eval.Score:
     [result] = copilot_eval.scored_pairs([(task_id, reply)])
     return result

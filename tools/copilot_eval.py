@@ -1251,22 +1251,28 @@ def score_hive(task: Task, reply: str) -> Score:
 UNNAMED_COLUMN = re.compile(r"\bCOLUMN_\d+_NAME = None\b")
 
 
-def convertible_issues(hive: str, folder: Path, *,
+def convertible_issues(hive: str | list[str], folder: Path, *,
                        query: Callable[[str], pd.DataFrame] = example_database.query,
                        database: str = "ops") -> list[str]:
     """What keeps Hive from being Convertible Hive (map Q15), found by converting it as the user
-    would, in a Project of its own in `folder`, a new folder outside any Project: convert
-    refusing it; a column with no name, which convert leaves a Decision line, as
-    project.check() says it; and each converted table whose Hive is refused, as the Toolbox
-    says it. `query` answers DESCRIBE of the tables it reads, the Example database's by
-    default. Run it in the Example database's setting, `example_setting()`, as scoring
-    does."""
+    would, a list of queries as a .hql file each, in a Project of its own in `folder`, a new
+    folder outside any Project: convert refusing it; a column with no name, which convert
+    leaves a Decision line, as project.check() says it; and each converted table whose Hive is
+    refused, as the Toolbox says it. `query` answers DESCRIBE of the tables it reads, the
+    Example database's by default. Run it in the Example database's setting,
+    `example_setting()`, as scoring does."""
     folder.mkdir(parents=True)
     with (contextlib.chdir(folder), project_on_the_path(folder), _quiet(),
           contextlib.redirect_stdout(io.StringIO())):
         _start_project(folder, (), {})
         try:
-            onboarding.convert("convertible", hive, query=query, database=database)
+            if isinstance(hive, str):
+                onboarding.convert("convertible", hive, query=query, database=database)
+            else:
+                files = [f"query_{number}.hql" for number in range(1, len(hive) + 1)]
+                for file, one_query in zip(files, hive):
+                    Path(file).write_text(one_query, encoding="utf-8")
+                onboarding.convert("convertible", files=files, query=query, database=database)
         except Exception as error:  # a refusal, or Hive the Toolbox can't read
             return [f"convert refuses it: {_error_note(error)}"]
         opened = Project(folder)
