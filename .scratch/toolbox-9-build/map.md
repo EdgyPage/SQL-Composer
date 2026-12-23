@@ -284,6 +284,11 @@ upgrades or changes one.
 and its drift review; `main` stays the user's to push. The planning research is in
 `.scratch/toolbox-9/research/`.
 
+**F1 closed (the user, 2026-12-23: "I'm not testing any orc at work. can this be panned around?").** 9
+never takes a column out of an ORC table and asks nobody to test it: the refusal gives the code that keeps the
+column and writes NULL in it. A Parquet table can lose a column. To lose one from an ORC table for good,
+make the table again without it, or as PARQUET, where its write can give every row again.
+
 ## Hand-off (2026-12-21)
 
 Wave 14 passed at both sqlglots. The user stopped the build here, requested an
@@ -302,9 +307,7 @@ The beginner reports and the tickets' Comments keep the choices left for the use
 - 09 and 10 also record the History table's WRITE question. Ticket 09 provides 9's own
   Scheduled run Template and keeps the engine's older examples untouched.
 
-- The review of 2026-12-22: F1, whether a scratch ORC table in the user's warehouse takes
-  REPLACE COLUMNS with fewer columns once `hive.exec.schema.evolution` is off (38 refuses until
-  then); B21-10, whether an Upgrade rewrites `admin/builder.html`; U11, whether to fold the steps
+- The review of 2026-12-22: B21-10, whether an Upgrade rewrites `admin/builder.html`; U11, whether to fold the steps
   to 8.11 to 8.13 into `to_9`.
 
 ## Out of scope
