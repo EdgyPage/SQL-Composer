@@ -583,8 +583,8 @@ def _check_makes_the_external_table(name: str, shown: str, made: Statement | Unc
                        rf"{re.escape(name.upper())}(?![\w.])")
     if not makes.match(project_log.what_it_does(to_hive(made))):
         refuse(what=f"create() in {shown} doesn't give CREATE EXTERNAL TABLE for {name}.",
-               why="Dropping a table that isn't external deletes its rows with it. "
-               "create(execute) makes only an external table, and only this file's.",
+               why="Every table of the Project is external, with its files in its own "
+               "location=. create(execute) makes only such a table, and only this file's.",
                fix=f"In {shown}, have create() return "
                f"create_table({split_table_name(name)[1]}, may_exist=True), and give the table "
                "its location=. Then restart the notebook's kernel and try again.",
@@ -1283,8 +1283,8 @@ class Logic:
                    "reads the file again.")
         refuse(what=f"The Hive of {self._table_name} can't be sent to the warehouse: "
                f"{self._file_path()} {still}, for the Script tag {in_words(waiting)}.",
-               why="Hive would read the tag as text. A WHERE could then match no row, and the "
-               "write would replace the rows the table has with none.",
+               why="Hive would read the tag as text. A WHERE could then match no row, and a "
+               "write that replaces rows would leave the table with none.",
                fix=fix, error=ValueError)
 
     def _function(self, name: str) -> Callable[[], Any]:
