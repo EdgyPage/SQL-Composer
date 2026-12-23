@@ -133,6 +133,7 @@ To replace each .hql with the Hive from its edited .py, run the matching call be
 project.table("mart_dev.teams_pivot").export()
 From the workbook, marked (rule PF3, in Copilot file 24): PivotTable1: Pivot filter: slicer team,
     data kept: a Decision of its table. Next: check the values in the table's .py file.
+PivotTable1: With the "tables" choice, team: at least 2 tables (data and finance).
 The Workbook check of job_hours.xlsx ran the Hive of each table the workbook gave, on this
     computer, over the workbook's own Tables, and compared its rows with the values the workbook
     shows, as last saved. A difference means the Hive doesn't give what the workbook's formula,
