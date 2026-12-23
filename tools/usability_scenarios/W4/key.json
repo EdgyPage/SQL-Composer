@@ -1,13 +1,13 @@
 {
  "files": [
   {
-   "path": "references/ops__jobs.py",
+   "path": "tables/ops/jobs.py",
    "holds": [
     "key=[\"job_id\"]"
    ]
   },
   {
-   "path": "references/ops__run_alerts.py",
+   "path": "tables/ops/run_alerts.py",
    "holds": [
     "key=[\"alert_id\"]"
    ]

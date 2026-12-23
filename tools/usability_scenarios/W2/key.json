@@ -42,7 +42,7 @@
  },
  "files": [
   {
-   "path": "references/mart_dev__runs_per_day.py",
+   "path": "tables/mart_dev/runs_per_day.py",
    "holds": [
     "/data/team/mart_dev.db/runs_per_day"
    ]

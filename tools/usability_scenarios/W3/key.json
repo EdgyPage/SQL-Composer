@@ -19,9 +19,21 @@
  },
  "files": [
   {
-   "path": "tables/mart_dev__failed_runs/conversion/compare.md",
+   "path": "tables/mart_dev/failed_runs.compare.md",
    "holds": [
     "Passed"
+   ]
+  },
+  {
+   "path": "tables/mart_dev/failed_runs.py",
+   "holds": [
+    "stored_as=\"PARQUET\""
+   ]
+  },
+  {
+   "path": "admin/log.csv",
+   "holds": [
+    "STORED AS PARQUET"
    ]
   }
  ]

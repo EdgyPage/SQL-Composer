@@ -665,7 +665,7 @@ def tables_html(tables: list[str]) -> str:
 # A written file longer than this, in lines, is folded on the page, such as a Lineage file of
 # several Statements.
 FOLD_AFTER = 120
-# A step that writes more files than this, such as project.start(), names them all in one list
+# A step that writes more files than this, such as Project.start(), names them all in one list
 # and shows none: later steps print the ones they need.
 LIST_AFTER = 8
 

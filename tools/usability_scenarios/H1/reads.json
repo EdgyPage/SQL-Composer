@@ -2,14 +2,17 @@
  "readme": [
   "sqlglot Composer",
   "1. Start a Project",
+  "6. Save a table",
   "9. Convert someone else's Hive",
-  "The Workflows"
+  "The Workflows",
+  "8. Keep the Project in order"
  ],
  "how_tos": [
   "start_a_project",
   "convert_someone_elses_hive",
   "follow_a_workflow",
-  "set_your_database_settings"
+  "set_your_database_settings",
+  "keep_the_project_in_order"
  ],
  "copilot": [
   "00_start_here.txt",

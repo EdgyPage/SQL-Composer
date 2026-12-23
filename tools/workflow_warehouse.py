@@ -6,10 +6,10 @@ The Example database never keeps a write, so a journey couldn't read its end goa
 stand-in keeps each table's rows, runs each query on the Example database's own engine, and
 answers the Hive a Workflow sends: CREATE TABLE (with its columns, or AS a query), INSERT
 OVERWRITE and INSERT INTO (a Partition given or filled from the rows, a FROM with several
-INSERTs, and Hive's WITH ... INSERT), DROP TABLE, TRUNCATE and ALTER TABLE ... DROP PARTITION;
-SET keeps a Session setting for the session's later statements, and each ${hivevar:name} a
-SET hivevar:name line set is filled in, as Hive fills it; MSCK REPAIR or ANALYZE changes
-nothing here. A table named without its database is in `database`.
+INSERTs, and Hive's WITH ... INSERT), DROP TABLE, TRUNCATE and ALTER TABLE ... DROP PARTITION,
+ADD COLUMNS and CHANGE COLUMN; SET keeps a Session setting for the session's later statements,
+and each ${hivevar:name} a SET hivevar:name line set is filled in, as Hive fills it; MSCK REPAIR
+or ANALYZE changes nothing here. A table named without its database is in `database`.
 
 As Hive does, it refuses an INSERT that fills every Partition column from its rows unless
 hive.exec.dynamic.partition.mode=nonstrict was SET first, a CREATE TABLE of a table it holds
@@ -207,9 +207,9 @@ class Warehouse:
             columns.update(partitioned)
             partitioned_by += list(partitioned)
         location = tree.find(exp.LocationProperty)
-        self.tables[name] = Stored(Table(
-            name, columns, partitioned_by=partitioned_by,
-            location=location.this.name if location is not None else None))
+        self.tables[name] = Stored(_stored_table(
+            name, columns, partitioned_by,
+            location.this.name if location is not None else None, _file_format(tree)))
 
     def _insert(self, tree: exp.Insert) -> None:
         name = self._name_of(tree.this)
@@ -241,12 +241,15 @@ class Warehouse:
     def _alter(self, tree: exp.Alter) -> None:
         stored = self.tables[self._name_of(tree.this)]
         for action in tree.args.get("actions") or []:
-            if not isinstance(action, exp.DropPartition):
-                continue
-            for partition in action.expressions:
-                values = _static_partition(partition)
-                stored.rows = [row for row in stored.rows
-                               if not _is_in_partition(row, stored.columns, values)]
+            if isinstance(action, exp.DropPartition):
+                for partition in action.expressions:
+                    values = _static_partition(partition)
+                    stored.rows = [row for row in stored.rows
+                                   if not _is_in_partition(row, stored.columns, values)]
+            elif isinstance(action, exp.Schema):
+                _add_columns(stored, _column_types(action))
+            elif isinstance(action, exp.AlterColumn):
+                _change_column(stored, action)
 
     # --- names and the engine -----------------------------------------------------------------
 
@@ -275,6 +278,11 @@ class Warehouse:
             engine_name = self._name_of(table).replace(".", "__")
             tables_read[engine_name] = (stored.table, stored.rows)
             table.replace(exp.to_table(f"ops.{engine_name}").as_(table.alias or table.name))
+        for cast in list(renamed.find_all(exp.Cast)):
+            # DATE '2026-09-24', as a Scheduled run's Loop writes current_date: the engine has
+            # no DATE, and its date functions read the day as text, as Hive's do.
+            if cast.is_type("date") and cast.this.is_string:
+                cast.replace(cast.this.copy())
         try:
             return executor.run_query(renamed.sql(dialect="hive"), tables_read)
         # The engine is the Example database's, but the warehouse is the team's to its user.
@@ -292,6 +300,61 @@ def _column_types(schema: exp.Schema) -> dict[str, str]:
     return columns
 
 
+def _file_format(create: exp.Create) -> str | None:
+    """The format a CREATE's STORED AS names, when it is one a Table reference can hold: ORC
+    or PARQUET. None for any other, or for none."""
+    stored_as = create.find(exp.FileFormatProperty)
+    named = stored_as.this.name.upper() if stored_as is not None else ""
+    return named if named in describe.INPUT_FORMATS else None
+
+
+def _stored_table(name: str, columns: dict[str, str], partitioned_by: list[str],
+                  location: str | None, stored_as: str | None) -> Table:
+    """The Table reference of a table held here. A Table reference takes a format only beside
+    a location, so a table with no location is described as ORC, whatever its format."""
+    return Table(name, columns, partitioned_by=partitioned_by, location=location,
+                 stored_as=stored_as if location is not None else None)
+
+
+def _with_columns(stored: Stored, columns: dict[str, str]) -> Table:
+    """The stored table's Table reference with these columns in place of its own."""
+    table = stored.table
+    return _stored_table(table._name, columns, stored.partitioned_by, table._location,
+                         table._stored_as)
+
+
+def _add_columns(stored: Stored, added: dict[str, str]) -> None:
+    """Add columns after a table's others and before its Partition's, as Hive does: each row it
+    holds reads NULL in them."""
+    old_columns = dict(stored.table._columns)
+    already = [column for column in added if column.lower() in map(str.lower, old_columns)]
+    if already:
+        raise ValueError(f"Duplicate column name: {already[0]}")
+    end = len(old_columns) - len(stored.partitioned_by)
+    columns = list(old_columns.items())
+    stored.table = _with_columns(stored, dict([*columns[:end], *added.items(),
+                                               *columns[end:]]))
+    stored.rows = [(*row[:end], *[None] * len(added), *row[end:]) for row in stored.rows]
+
+
+def _change_column(stored: Stored, change: exp.AlterColumn) -> None:
+    """Give a column the name and the type a CHANGE COLUMN names, in its place. Its values stay,
+    as text once its type is string."""
+    names = [column.lower() for column in stored.columns]
+    changed = change.this.name.lower()
+    if changed not in names or changed in map(str.lower, stored.partitioned_by):
+        raise ValueError(f"Invalid column reference {change.this.name}")
+    position = names.index(changed)
+    columns = list(stored.table._columns.items())
+    new_type = change.args["dtype"].sql(dialect="hive").lower()
+    new_name = change.args.get("rename_to") or change.this
+    columns[position] = (new_name.name, new_type)
+    stored.table = _with_columns(stored, dict(columns))
+    if new_type == "string":
+        stored.rows = [(*row[:position], None if row[position] is None else str(row[position]),
+                        *row[position + 1:]) for row in stored.rows]
+
+
 def _static_partition(partition: exp.Expression | None) -> dict[str, object]:
     """The columns a PARTITION (...) gives a value, and each value: none for dt alone."""
     if partition is None:
@@ -306,17 +369,17 @@ def _static_partition(partition: exp.Expression | None) -> dict[str, object]:
 class SavedWarehouse(Warehouse):
     """The stand-in, its tables kept in a JSON file between Python processes, as a warehouse
     keeps them between sessions: each table but the Example database's, with its columns,
-    partitions and rows, saved after each execute. A Session setting holds for one process,
-    as for one session. The usability loop's agents run each notebook and script in a process
-    of its own, so their warehouse is this one."""
+    partitions, location, format and rows, saved after each execute. A Session setting holds
+    for one process, as for one session. The usability loop's agents run each notebook and
+    script in a process of its own, so their warehouse is this one."""
 
     def __init__(self, path: Path, database: str = "default") -> None:
         super().__init__(database)
         self.path = Path(path)
         if self.path.is_file():
             for name, kept in json.loads(self.path.read_text(encoding="utf-8")).items():
-                table = Table(name, kept["columns"], partitioned_by=kept["partitioned_by"],
-                              location=kept.get("location"))
+                table = _stored_table(name, kept["columns"], kept["partitioned_by"],
+                                      kept.get("location"), kept.get("stored_as"))
                 self.tables[name] = Stored(table, [tuple(row) for row in kept["rows"]])
 
     def execute(self, hive: str) -> None:
@@ -336,7 +399,8 @@ class SavedWarehouse(Warehouse):
                 rows.append([_json_value(value) for value in row])
             kept[name] = {"columns": dict(stored.table._columns),
                           "partitioned_by": stored.partitioned_by,
-                          "location": stored.table._location, "rows": rows}
+                          "location": stored.table._location,
+                          "stored_as": stored.table._stored_as, "rows": rows}
         self.path.write_text(json.dumps(kept, indent=1), encoding="utf-8")
 
 

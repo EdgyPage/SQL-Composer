@@ -23,6 +23,28 @@ prints, and record its usage.
 An agent line is `<agent type> | <model> | <prompt>`: spawn that agent type, on that model,
 with that prompt, exactly.
 
+## The scenarios
+
+`tools/usability_scenario_files.py` writes each scenario's folder, in `tools/usability_scenarios/`,
+and each is a job a user does in Toolbox 9:
+
+- source tables added to a Project, each with its Key (W4);
+- a table of the user's own: from its Template (W2), and from a query, stored as Parquet (W3);
+- a column added to a Saved table that holds rows (W5);
+- someone else's Hive converted, each script of another shape (W1, W6, W7, W9, W12, W13);
+- a converted table's past days loaded by a Scheduled run (W11), and a week added up by one (W8);
+- what changed a column, found in the Lineage difference (W10);
+- converted tables given up, dropped and archived (W14);
+- a workbook turned into tables (E1, E2, E3).
+
+Three are held out: a long script converted, then promoted (H1), a Project that 8.10 left
+upgraded to 9 (H2), and a workbook with two results (E4). H2's key asks for a Project at 9.0 or
+later, so run it only once `sqlglot_composer/version.txt` says so.
+
+A run fails if it added a code cell to `admin/onboarding.ipynb`, which has a cell for each of its
+actions. A cell added to `admin/workbench.ipynb` fails no run: the README has the user run calls
+it has no cell for, such as `promote()`.
+
 ## Once: the agents' Python
 
 The agents run Python from a virtual environment outside the repo, holding what a user
@@ -63,8 +85,8 @@ the memo, so its scenario isn't run again, run this once; running it again chang
 
    It copies in main's tree as dev's last commit builds it, the scenario's files, the team's
    connection to a warehouse that keeps each write, and, for a scenario that starts from a
-   Project (W5, W8, H2), that Project as `my_project/`; writes each phase's message to
-   `_loop/phase_<n>.md`, and what the run is given to `_loop/inputs.json`. It refuses a
+   Project (W5, W8, W10, W14, H2), that Project as `my_project/`; writes each phase's message
+   to `_loop/phase_<n>.md`, and what the run is given to `_loop/inputs.json`. It refuses a
    memoized scenario, or a slot whose run passed, naming the runs: add `--fresh` to run it
    again anyway. It prints `Run folder: <path>`, then one agent line per phase:
 
@@ -213,10 +235,11 @@ Two things are cached, in `%TEMP%\usability-loop\cache\`, so a round builds each
 - `main\<commit>\`: main's tree, built once per dev commit by the export's own builder, then
   copied into each run;
 - `scenarios\<commit>\<scenario>-<hash>\`: each scenario's files, its warehouse having run its
-  Hive, and any Project its user starts from (for W5, the end of W2), set up once per dev
+  Hive, and any Project its user starts from (for W5, the end of W2, and for W14, the end of
+  W13), set up once per dev
   commit and scenario, then copied into each run. The hash is that of what the set-up is made
   from: the scenario's own files, the folder of dev's its Project is copied from (such as
-  `tests/upgrade_from/8.13/intermediate` for W8), and the files of the scenario it starts from
+  `example_projects/intermediate` for W8 and W10), and the files of the scenario it starts from
   (W2's, for W5), so an edit to any of them, committed or not, sets it up again.
 
 Building a new commit's tree removes every other commit's cache. To clear it all, delete the

@@ -10,7 +10,6 @@
   "set_your_database_settings"
  ],
  "copilot": [
-  "00_start_here.txt",
-  "06_save_a_table.txt"
+  "00_start_here.txt"
  ]
 }

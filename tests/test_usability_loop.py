@@ -9,6 +9,7 @@ key, failing on the check meant to catch each wrong end.
 from __future__ import annotations
 
 import ast
+import contextlib
 import dataclasses
 import json
 import re
@@ -25,11 +26,11 @@ import pytest
 import eval_runs
 import eval_sources
 import usability_loop
-from conftest import forget_the_projects_modules, toolbox_module
+from conftest import forget_the_projects_modules
 from openpyxl.worksheet.table import Table
 from workflow_warehouse import SavedWarehouse
 
-from sqlglot_composer import notebooks, project
+from sqlglot_composer import Project, notebooks
 
 HIVE_RAN = """CREATE TABLE IF NOT EXISTS mart.daily_fails (job_id BIGINT, fails BIGINT)
 PARTITIONED BY (dt STRING);
@@ -142,8 +143,9 @@ def _prepared(chosen: usability_loop.Scenario, main_tree: Path, tmp_path: Path) 
 def _finish(run: Path, end: str = END, dev: str = "mart_dev") -> None:
     """The end a run's agents reach: `end` sent, and a Project whose DEV is `dev`."""
     SavedWarehouse(run / "_loop" / "warehouse.json").execute(end)
-    (run / "my_project" / "admin").mkdir(parents=True)
-    (run / "my_project" / "admin" / "registry.csv").write_text("", encoding="utf-8")
+    (run / "my_project").mkdir()
+    with contextlib.chdir(run / "my_project"):
+        Project.start()
     (run / "my_project" / "admin" / "databases.py").write_text(f'DEV = "{dev}"\n',
                                                                 encoding="utf-8")
 
@@ -222,17 +224,22 @@ def test_a_project_brought_in_reaches_the_team_connection_through_each_connect_l
     root = tmp_path / "my_project"
     root.mkdir()
     monkeypatch.chdir(root)
-    project.start()
+    Project.start()
     warehouse = (root / "warehouse.py").read_text(encoding="utf-8")
     usability_loop.connect_the_team(root)
     assert (root / "warehouse.py").read_text(encoding="utf-8") == warehouse
-    notebook = root / "admin" / "workflows" / "references" / "references.ipynb"
-    setup = notebooks.read_cells(notebook)[1][1]
-    assert f"sys.path.append({str(tmp_path)!r})" in setup
-    assert "from team_connection import conn\nconnect(conn)" in setup
-    assert "# connect(your_connection)" not in setup
-    ast.parse(setup)
-    template = (root / "admin" / "templates" / "saved_table.py").read_text(encoding="utf-8")
+    # The workbench connects once, at its top; each onboarding cell that reads the warehouse
+    # connects on its own: add_table, convert and compare.
+    for name, connecting in (("workbench", 1), ("onboarding", 3)):
+        cells = [text for _, text in notebooks.read_cells(root / "admin" / f"{name}.ipynb")]
+        connected = [text for text in cells
+                     if "from team_connection import conn\nconnect(conn)" in text]
+        assert len(connected) == connecting, name
+        for text in connected:
+            assert f"sys.path.append({str(tmp_path)!r})" in text
+            assert "\n# connect(your_connection)" not in text
+            ast.parse(text)
+    template = (root / "admin" / "templates" / "scheduled_run.py").read_text(encoding="utf-8")
     assert "from team_connection import conn\nconnect(conn)" in template
 
 
@@ -547,14 +554,14 @@ def test_a_project_brought_in_is_recorded_file_by_file_without_the_toolbox(
     (folder / "T2" / "scenario.json").write_text(json.dumps({
         "id": "T2", "split": "dev", "title": "a Project brought in",
         "phases": [{"role": "technical", "job": "Change my_project."}],
-        "project": "tests/upgrade_from/8.13/starter"}), encoding="utf-8")
+        "project": "example_projects/starter"}), encoding="utf-8")
     (folder / "T2" / "key.json").write_text("{}", encoding="utf-8")
     (folder / "T2" / "reads.json").write_text(json.dumps(T1_READS), encoding="utf-8")
     chosen = usability_loop.read_scenario("T2", folder)
     run = usability_loop.prepare(chosen, tmp_path / "run", main=main_tree,
                                  python=Path(sys.executable))
     recorded = _inputs(run)["project"]
-    assert "admin/registry.csv" in recorded and "warehouse.py" in recorded
+    assert "admin/project_version.txt" in recorded and "warehouse.py" in recorded
     assert not [path for path in recorded if path.startswith("sqlglot_composer/")]
     assert (run / "my_project" / "sqlglot_composer").is_dir()
 
@@ -1028,54 +1035,121 @@ def test_the_saved_warehouse_answers_a_select_of_values_and_keeps_a_location(
     assert ["Location:", "/data/kept"] in described.iloc[:, :2].values.tolist()
 
 
-def test_a_run_that_adds_a_cell_to_a_workflow_notebook_is_scored_with_it(
-        tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
-    # Toolbox 8.4, ticket 14: on the intended path a user makes no cell of their own.
-    monkeypatch.chdir(tmp_path)
-    project = toolbox_module().project
-    notebooks = toolbox_module("notebooks")
-    project.start()
-    result = usability_loop.RunScore("W7", project=tmp_path)
+@pytest.mark.parametrize(("hive", "columns"), [
+    pytest.param("ALTER TABLE mart.daily_fails ADD COLUMNS (note STRING) CASCADE",
+                 {"job_id": "bigint", "fails": "bigint", "note": "string", "dt": "string"},
+                 id="added"),
+    pytest.param("ALTER TABLE mart.daily_fails CHANGE COLUMN fails failed_runs BIGINT CASCADE",
+                 {"job_id": "bigint", "failed_runs": "bigint", "dt": "string"}, id="renamed"),
+    pytest.param("ALTER TABLE mart.daily_fails CHANGE COLUMN fails fails STRING CASCADE",
+                 {"job_id": "bigint", "fails": "string", "dt": "string"}, id="retyped"),
+])
+def test_the_saved_warehouse_keeps_a_changed_column(tmp_path: Path, hive: str,
+                                                    columns: dict[str, str]) -> None:
+    # As Hive does it: a new column goes before the Partition's, and each row held already
+    # reads NULL for it.
+    path = tmp_path / "warehouse.json"
+    SavedWarehouse(path).execute(HIVE_RAN)
+    before = SavedWarehouse(path).rows_of("mart.daily_fails")
+    SavedWarehouse(path).execute(hive)
+    after = SavedWarehouse(path)
+    assert after.tables["mart.daily_fails"].table._columns == columns
+    rows = after.rows_of("mart.daily_fails")
+    assert list(rows.columns) == list(columns)
+    assert len(rows) == len(before) > 0
+    assert rows["job_id"].tolist() == before["job_id"].tolist()
+    assert rows["dt"].tolist() == before["dt"].tolist()
+    if "note" in columns:
+        assert rows["note"].isna().all()
+
+
+@pytest.mark.parametrize("stored_as", ["ORC", "PARQUET"])
+def test_the_saved_warehouse_keeps_the_format_a_table_is_stored_in(tmp_path: Path,
+                                                                   stored_as: str) -> None:
+    # project.check(query) compares it with the format in the table's file.
+    path = tmp_path / "warehouse.json"
+    SavedWarehouse(path).execute(
+        f"CREATE EXTERNAL TABLE mart_dev.kept (a BIGINT) STORED AS {stored_as} "
+        "LOCATION '/data/kept'")
+    described = SavedWarehouse(path).query("DESCRIBE FORMATTED mart_dev.kept")
+    details = {str(row[0]).strip(): str(row[1]) for row in described.values.tolist()}
+    assert stored_as.lower() in details["InputFormat:"].lower()
+
+
+@pytest.fixture
+def started_run(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Iterator[Path]:
+    """A run's folder holding a Project just started in my_project/, and nothing else."""
+    root = tmp_path / "run" / "my_project"
+    root.mkdir(parents=True)
+    monkeypatch.chdir(root)
+    Project.start()
+    yield root.parent
+    forget_the_projects_modules()
+
+
+def _code_cells_edited(notebook: Path, edits: dict[str, tuple[str, str]]) -> None:
+    """Edit the code cell holding each call: its text `old` becomes `new`."""
+    cells = notebooks.read_cells(notebook)
+    for call, (old, new) in edits.items():
+        [number] = [number for number, (kind, text) in enumerate(cells)
+                    if kind == "code" and call in text]
+        assert old in cells[number][1]
+        cells[number] = ("code", cells[number][1].replace(old, new, 1))
+    notebooks.write_notebook(notebook, cells)
+
+
+def test_a_project_of_9_is_found_in_a_run(started_run: Path) -> None:
+    assert usability_loop.find_the_project(started_run) == started_run / "my_project"
+
+
+def test_a_run_that_adds_a_cell_to_the_onboarding_notebook_is_scored_with_it(
+        started_run: Path) -> None:
+    # Toolbox 8.4, ticket 14: on the intended path a user makes no cell of their own. In 9
+    # that is the onboarding notebook, which has a cell for each of its actions.
+    result = usability_loop.RunScore("W7", project=started_run / "my_project")
     usability_loop.check_cells(result)
     assert result.added_cells == []
-    notebook = tmp_path / "admin" / "workflows" / "convert" / "convert.ipynb"
+    notebook = started_run / "my_project" / "admin" / "onboarding.ipynb"
     notebooks.write_notebook(notebook, [*notebooks.read_cells(notebook),
-                                        ("code", "print(project.check())")])
+                                        ("code", "print(1)")])
     usability_loop.check_cells(result)
-    assert result.added_cells == ["convert (1)"]
+    assert result.added_cells == ["onboarding (1)"]
     assert not result.passed
-    forget_the_projects_modules()
+
+
+def test_a_cell_added_to_the_workbench_fails_no_run(started_run: Path) -> None:
+    # The README has the user run promote(), change(...) and remove(), and the workbench has
+    # no cell for them.
+    notebook = started_run / "my_project" / "admin" / "workbench.ipynb"
+    notebooks.write_notebook(notebook, [*notebooks.read_cells(notebook),
+                                        ("code", "table.promote()")])
+    result = usability_loop.RunScore("W7", project=started_run / "my_project")
+    usability_loop.check_cells(result)
+    assert result.added_cells == []
+    assert result.passed
 
 
 def test_a_runs_actions_are_counted_cells_edited_and_files_of_its_own(
-        tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
-    # Toolbox 8.5, ticket 12: what a run did by hand, counted, failing nothing.
-    run = tmp_path / "run"
-    work = run / "my_work"
-    work.mkdir(parents=True)
-    monkeypatch.chdir(work)
-    project = toolbox_module().project
-    notebooks = toolbox_module("notebooks")
-    project.start()
-    result = usability_loop.RunScore("W7", project=work)
-    usability_loop.count_actions(result, run)
+        started_run: Path) -> None:
+    # Toolbox 8.5, ticket 12: what a run did by hand, counted, failing nothing. The first
+    # code cell of the onboarding notebook is an action of its own, so its edit counts too.
+    root = started_run / "my_project"
+    result = usability_loop.RunScore("W7", project=root)
+    usability_loop.count_actions(result, started_run)
     assert result.actions == 0
-    notebook = work / "admin" / "workflows" / "convert" / "convert.ipynb"
-    cells = notebooks.read_cells(notebook)
-    names = next(number for number, (kind, text) in enumerate(cells)
-                 if kind == "code" and text.startswith("NAME ="))
-    cells[names] = ("code", cells[names][1].replace("NAME = ''", "NAME = 'weekly'", 1))
-    notebooks.write_notebook(notebook, cells)
-    (work / "admin" / "workflows" / "convert" / "weekly.hql").write_text("SELECT 1\n",
-                                                                       encoding="utf-8")
-    (run / "set_cell.py").write_text("print('mine')\n", encoding="utf-8")
-    usability_loop.count_actions(result, run)
-    assert result.edited_cells == {"convert": 1}
-    assert result.own_files == ["my_work/admin/workflows/convert/weekly.hql", "set_cell.py"]
-    assert result.actions == 3
-    assert "actions: 3, cells edited (convert 1), 2 files of its own" in (
-        usability_loop.report_text(result, run))
-    forget_the_projects_modules()
+    _code_cells_edited(root / "admin" / "onboarding.ipynb", {
+        "onboarding.add_table(": ("ops.job_events", "ops.job_runs"),
+        "onboarding.convert(": ('"slow"', '"weekly"')})
+    _code_cells_edited(root / "admin" / "workbench.ipynb", {
+        "project.table(": ("mart_dev.team_days", "mart_dev.weekly")})
+    (root / "admin" / "weekly.hql").write_text("SELECT 1\n", encoding="utf-8")
+    (started_run / "set_cell.py").write_text("print('mine')\n", encoding="utf-8")
+    usability_loop.count_actions(result, started_run)
+    assert result.edited_cells == {"onboarding": 2, "workbench": 1}
+    assert sorted(result.own_files) == ["my_project/admin/weekly.hql", "set_cell.py"]
+    assert result.actions == 5
+    said = usability_loop.report_text(result, started_run)
+    assert "actions: 5, cells edited (" in said and "2 files of its own" in said
 
 
 # --- Sources: a run's Read lines (evaluation system, ticket 06) -------------------------------

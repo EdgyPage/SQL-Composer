@@ -3,7 +3,7 @@
   {
    "path": "admin/project_version.txt",
    "holds": [
-    "8.13"
+    "9.0"
    ]
   },
   {
@@ -11,6 +11,26 @@
    "holds": [
     "\"mart_dev\""
    ]
+  },
+  {
+   "path": "admin/workbench.ipynb"
+  },
+  {
+   "path": "admin/log.csv"
+  },
+  {
+   "path": "tables/mart/daily_job_runs.py"
+  },
+  {
+   "path": "tables/ops/job_runs.py"
   }
- ]
+ ],
+ "gone": {
+  "paths": [
+   "references",
+   "admin/workflows",
+   "admin/registry.csv",
+   "admin/sent.csv"
+  ]
+ }
 }

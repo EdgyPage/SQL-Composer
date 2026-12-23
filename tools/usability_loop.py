@@ -110,11 +110,12 @@ sys.path[:0] = [str(ROOT)]
 import eval_runs  # noqa: E402
 import eval_sources  # noqa: E402
 import export_clean  # noqa: E402
+import notebook_runner  # noqa: E402
 import openpyxl  # noqa: E402
 from formula_workbook import row_label  # noqa: E402
 from workflow_warehouse import SavedWarehouse  # noqa: E402
 
-from sqlglot_composer import notebooks, workflows  # noqa: E402
+from sqlglot_composer import notebooks, project_templates  # noqa: E402
 from sqlglot_composer.core.shared import counted, in_words  # noqa: E402
 
 SCENARIOS = TOOLS / "usability_scenarios"
@@ -563,13 +564,13 @@ def what_you_have(phase: Phase, run: Path, python: Path, given: bool = True,
         f"`{python} {run / 'run_notebook.py'} path/to/notebook.ipynb`; to run only some of "
         "its code cells, in order, add `--cells 1-3,5` (code cells counted from 1, text cells "
         "not counted). Each run starts with nothing defined, as a kernel just restarted does, "
-        "so name with each step the cells it needs: the imports cell and the names cell, and "
-        "from the decisions on the decisions cell too, such as `--cells 1-3,6`. `--list` "
+        "so name with each cell the ones it needs before it, such as `--cells 1,3-4`: in "
+        "`workbench.ipynb`, the first cell and the one naming the table. `--list` "
         "prints each code cell's number and first line: those are the numbers `--cells` "
-        "takes, and a step's own number may differ. To fill in a cell without Jupyter, change "
+        "takes. To fill in a cell without Jupyter, change "
         "its lines in the notebook's file, which is JSON: each code cell's lines are its "
         "\"source\" list, each line a JSON string with its quotes escaped, such as "
-        "`\"DECISIONS = {\\\"mart_dev.t\\\": {\\\"location\\\": \\\"/data/t\\\"}}\\n\"`.",
+        "`\"table = project.table(\\\"mart_dev.t\\\")\\n\"`.",
     ]
     return lines
 
@@ -1202,8 +1203,9 @@ def answer(run: Path, number: int, copilot_files: list[str],
 
 @dataclass
 class RunScore:
-    """How a run's end compares with its scenario's answer key, and each Workflow notebook it
-    added code cells to, which fails it too: on the intended path no step asks for a cell."""
+    """How a run's end compares with its scenario's answer key, and whether it added code cells
+    to the onboarding notebook, which fails it too: that notebook has a cell for each of its
+    actions, so on the intended path no step asks for one."""
 
     scenario: str
     missing_tables: list[str] = field(default_factory=list)
@@ -1213,11 +1215,11 @@ class RunScore:
     # Each table and path the key says is gone (Toolbox 8.11, ticket 09), which the run's end
     # still holds, as a fresh start leaves none of what it took out.
     left_behind: list[str] = field(default_factory=list)
-    # Each Workflow notebook the run added code cells to, and how many (Toolbox 8.4, ticket
-    # 14): on the intended path a user makes no cell of their own.
+    # The onboarding notebook, when the run added code cells to it, and how many (Toolbox 8.4,
+    # ticket 14).
     added_cells: list[str] = field(default_factory=list)
-    # The run's actions (Toolbox 8.5, ticket 12), which fail nothing: each Workflow notebook's
-    # code cells edited from as the Toolbox writes them, by the Workflow, and each file the run
+    # The run's actions (Toolbox 8.5, ticket 12), which fail nothing: each notebook's code
+    # cells edited from as the Toolbox writes them, by the notebook, and each file the run
     # wrote of its own, outside its Project or a script saved into it.
     edited_cells: dict[str, int] = field(default_factory=dict)
     own_files: list[str] = field(default_factory=list)
@@ -1266,11 +1268,12 @@ def compared_rows(columns: list[str], rows: list[list[object]],
 
 
 def find_the_project(run: Path) -> Path | None:
-    """The Project the agents made in a run's folder: the folder holding admin/registry.csv,
-    outside main/ and _loop/."""
-    for registry in sorted(run.rglob("admin/registry.csv")):
-        if registry.relative_to(run).parts[0] not in ("main", "_loop"):
-            return registry.parent.parent
+    """The Project the agents made in a run's folder: the folder holding
+    admin/project_version.txt, which every Toolbox since 8.10 writes, outside main/ and
+    _loop/."""
+    for version in sorted(run.rglob("admin/project_version.txt")):
+        if version.relative_to(run).parts[0] not in ("main", "_loop"):
+            return version.parent.parent
     return None
 
 
@@ -1325,7 +1328,7 @@ def check_gone(result: RunScore, key: dict[str, dict], run: Path) -> None:
 def score(chosen: Scenario, run: Path) -> RunScore:
     """A run's end against its scenario's answer key: each table the key holds, in the run's
     warehouse with its columns and rows, and each file it holds, in the Project's folder; and
-    each Workflow notebook of the Project the run added code cells to."""
+    the cells the run added to the Project's onboarding notebook."""
     key = read_answer_key(chosen)
     result = RunScore(chosen.id, questions=len(read_questions(run)),
                       project=find_the_project(run))
@@ -1345,49 +1348,69 @@ def long_question_replies(run: Path) -> list[str]:
             if len(path.read_text(encoding="utf-8").strip()) > cap]
 
 
+# The two notebooks a user of 9 works in, by name, each with its cells as start() writes them:
+# onboarding.ipynb adds, converts and compares tables, and workbench.ipynb works on one table.
+NOTEBOOKS = {"onboarding": project_templates.ONBOARDING_CELLS,
+             "workbench": project_templates.WORKBENCH_CELLS}
+# The one notebook with a cell for each of its actions, so a run adds none. The README has the
+# user run calls the workbench has no cell for, such as promote() and change(...).
+NOTEBOOK_WITH_EVERY_CELL = "onboarding"
+
+
+def shipped_code_cells(name: str) -> list[str]:
+    """The text of each code cell start() writes in admin/<name>.ipynb, as its file holds it."""
+    written = [notebooks.cell_as_written(kind, text) for kind, text in NOTEBOOKS[name]]
+    return [text for kind, text in written if kind == "code"]
+
+
 def count_actions(result: RunScore, run: Path) -> None:
-    """Note on `result` each Workflow notebook's code cells the run edited from as the Toolbox
-    writes them, and each file it wrote of its own: one in its folder outside the Project,
-    main/ and _loop/, such as a script of its own, and each .hql in the Project's
-    admin/workflows/, a script saved for a Workflow to read."""
+    """Note on `result` how many code cells of each notebook in NOTEBOOKS the run edited from
+    as the Toolbox writes them, and each file it wrote of its own: one in its folder outside
+    the Project, main/ and _loop/, such as a script of its own, and each .hql it saved in the
+    Project for a conversion to read. A cell whose only edit is the team's connection, as
+    connect_the_team fills it in, isn't counted: the loop itself gives it to a Project the user
+    has already."""
     if result.project is None:
         return
-    for workflow in workflows.WORKFLOWS:
-        path = workflows.notebook_path(result.project, workflow)
-        if not path.is_file():
+    teams = TEAMS_CONNECT.format(run=str(result.project.parent))
+    for name in NOTEBOOKS:
+        notebook = result.project / "admin" / f"{name}.ipynb"
+        if not notebook.is_file():
             continue
-        shipped = {text for kind, text in workflows.notebook_cells(workflow, ["paths"])
-                   if kind == "code"}
-        cells = [text for kind, text in notebooks.read_cells(path) if kind == "code"]
-        # The first cell finds the Project, written for its folder: never the user's.
-        edited = len([text for text in cells[1:] if text not in shipped])
+        cells = notebook_runner.code_cells(notebook)
+        shipped = shipped_code_cells(name)
+        shipped += [_with_the_teams_connection(text, teams) for text in shipped]
+        edited = len([text for text in cells if text not in shipped])
         if edited:
-            result.edited_cells[workflow.name] = edited
-    project = result.project.relative_to(run)
+            result.edited_cells[name] = edited
     for path in sorted(run.rglob("*")):
         relative = path.relative_to(run)
         if not path.is_file() or relative.parts[0] in ("main", "_loop", "__pycache__"):
             continue
-        if not relative.is_relative_to(project) or (
-                path.suffix == ".hql"
-                and path.relative_to(result.project).parts[:2] == ("admin", "workflows")):
+        if not path.is_relative_to(result.project) or is_a_script_saved(
+                path.relative_to(result.project)):
             result.own_files.append(relative.as_posix())
 
 
+def is_a_script_saved(path: Path) -> bool:
+    """Whether a file of a Project, by its path from there, is a .hql the user saved for a
+    conversion to read: one at its top or in admin/, not one the Toolbox wrote in tables/ or
+    moved to admin/removed/."""
+    return path.suffix == ".hql" and path.parent.as_posix() in (".", "admin")
+
+
 def check_cells(result: RunScore) -> None:
-    """Note on `result` each Workflow notebook of the run's Project holding more code cells
-    than the Toolbox writes in it: cells the run made of its own."""
+    """Note on `result` the run's onboarding notebook when it holds more code cells than
+    start() writes in it: cells the run made of its own."""
     if result.project is None:
         return
-    for workflow in workflows.WORKFLOWS:
-        path = workflows.notebook_path(result.project, workflow)
-        if not path.is_file():
-            continue
-        shipped = workflows.notebook_cells(workflow, ["paths"])
-        added = (len([kind for kind, _ in notebooks.read_cells(path) if kind == "code"])
-                 - len([kind for kind, _ in shipped if kind == "code"]))
-        if added > 0:
-            result.added_cells.append(f"{workflow.name} ({added})")
+    notebook = result.project / "admin" / f"{NOTEBOOK_WITH_EVERY_CELL}.ipynb"
+    if not notebook.is_file():
+        return
+    added = (len(notebook_runner.code_cells(notebook))
+             - len(shipped_code_cells(NOTEBOOK_WITH_EVERY_CELL)))
+    if added > 0:
+        result.added_cells.append(f"{NOTEBOOK_WITH_EVERY_CELL} ({added})")
 
 
 def report_text(result: RunScore, run: Path) -> str:

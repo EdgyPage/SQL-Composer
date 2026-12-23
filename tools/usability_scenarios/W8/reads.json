@@ -8,7 +8,8 @@
  "how_tos": [
   "save_a_table",
   "follow_a_workflow",
-  "schedule_a_run"
+  "schedule_a_run",
+  "load_a_history_tables_past_days"
  ],
  "copilot": [
   "00_start_here.txt",
