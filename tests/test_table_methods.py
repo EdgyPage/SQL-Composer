@@ -25,8 +25,8 @@ import pytest
 
 from conftest import example_database as _example_database
 from sqlglot_composer import (
-    FROM, SELECT, WHERE, Column, equals, latest_partition, run_execute, run_query, show_hive,
-    statement, to_hive,
+    FROM, INSERT_OVERWRITE, SELECT, WHERE, Column, equals, latest_partition, run_execute,
+    run_query, show_hive, statement, to_hive,
 )
 from sqlglot_composer.project_9 import Project
 from sqlglot_composer.tables_9 import SavedTable, Table
@@ -583,3 +583,21 @@ def test_export_of_a_write_giving_a_select_is_refused_as_export(project: Path) -
 
     assert "export()" in str(refused.value)
     assert "export_hive" not in str(refused.value)
+
+
+def test_a_table_made_in_a_notebook_cell_shows_its_hive_and_says_it_has_no_file_to_write(
+        monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]) -> None:
+    # A cell's names hold no __file__, unlike this file's.
+    monkeypatch.delitem(globals(), "__file__")
+    made = SavedTable("mart_dev.jobs_seen", columns={"job_id": "bigint"},
+                      location="/data/your_team/mart_dev.db/jobs_seen")
+    source = Table("ops.jobs", columns={"job_id": "bigint"})
+    monkeypatch.setitem(globals(), "write",
+                        lambda: statement(INSERT_OVERWRITE(made), SELECT(source.job_id),
+                                          FROM(source)))
+    assert "INSERT OVERWRITE TABLE mart_dev.jobs_seen" in made.hive()
+    capsys.readouterr()
+    sent: list[str] = []
+    with pytest.raises(ValueError, match="made in a notebook cell, so it has no file"):
+        made.write(sent.append)
+    assert not sent

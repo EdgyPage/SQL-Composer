@@ -734,10 +734,13 @@ def _read_afresh(table: SavedTable, call: str) -> Iterator[SavedTable]:
     tables it imports. What the notebook has imported stays as it was. Work inside the block: a
     function of the file that imports as it runs reads the files again too. Refused, with its
     error, when the file no longer imports."""
+    if "__file__" not in table._logic._file_names:
+        yield table  # A SavedTable made in a notebook cell, which has no file to read.
+        return
     file = table._logic.file_path()
     name = table_name_from_file(file)
     if table._logic._file_names.get("__name__") != f"{project_9.TABLES}.{name}":
-        yield table  # Not a table's own file, such as a SavedTable made in a notebook cell.
+        yield table  # Made in a file that isn't a table's own.
         return
     root = file.parents[2]  # tables/<db>/<table>.py is in the Project's folder
     with project_9.files_read_afresh():
@@ -1637,7 +1640,15 @@ class Logic:
         return self._function("session_settings")
 
     def file_path(self) -> Path:
-        """The table's own file, the one that called SavedTable(...)."""
+        """The table's own file, the one that called SavedTable(...); refused for a table made
+        in a notebook cell, which has none."""
+        if "__file__" not in self._file_names:
+            refuse(what=f"{self._table_name} was made in a notebook cell, so it has no file.",
+                   why="What you called logs in the table's Project or writes beside the "
+                   "table's file.",
+                   fix="Move SavedTable(...) and its functions into the table's own file, "
+                   "tables/<db>/<table>.py, and import the table from there.",
+                   error=ValueError)
         return Path(self._file_names["__file__"]).resolve()
 
     def check_tags_answered(self) -> None:

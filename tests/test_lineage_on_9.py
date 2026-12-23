@@ -16,7 +16,6 @@ from __future__ import annotations
 import csv
 import datetime
 import importlib
-import re
 import shutil
 import sys
 from collections.abc import Iterator
@@ -503,9 +502,10 @@ def test_a_scheduled_run_is_in_the_lineage_by_either_import_of_its_project(
     notebook = _make_run(started)
     [(number, setup)] = [(number, cell) for number, (kind, cell) in
                          enumerate(notebooks.read_cells(notebook), start=1)
-                         if kind == "code" and re.search(r"^from sqlglot_composer.* Project$",
-                                                         cell, re.MULTILINE)]
-    setup = re.sub(r"^from sqlglot_composer.* Project$", imported, setup, flags=re.MULTILINE)
+                         if kind == "code" and "= Project(" in cell]
+    assert " Project," in setup
+    setup = setup.replace(" Project,", "").replace("from sqlglot_composer",
+                                                   f"{imported}\nfrom sqlglot_composer", 1)
     assert setup.count("= Project(") == 1
     notebooks.write_cell_text(notebook, number, setup.replace("= Project(", f"= {made}"))
 
