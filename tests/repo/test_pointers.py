@@ -24,8 +24,8 @@ STANDING_DOCS = sorted([
     *(ROOT / "docs" / "agents").glob("*.md"),
 ])
 
-# Folders that git ignores and `tools/eval_runs.py` makes on first use, so a clone lacks them.
-LOCAL_FOLDERS = {".eval-local/"}
+# Folders that git ignores and a tool or a test run makes on first use, so a clone lacks them.
+LOCAL_FOLDERS = {".eval-local/", ".pytest_cache/memo/"}
 
 IN_BACKTICKS = re.compile(r"`([^`\n]+)`")
 LINK_TARGET = re.compile(r"\]\(([^)\s]+)\)")

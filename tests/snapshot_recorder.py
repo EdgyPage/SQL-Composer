@@ -20,10 +20,11 @@ each keeps its own (Toolbox 8.10; the user: "test for both"): `tests/snapshot/kn
 the pin, and `tests/snapshot/known-<version>.txt`, such as `known-30.34.0.txt`, for the newest
 tested. A run on any other sqlglot checks no snapshot, and says why in one line at its end.
 
-Before a text is hashed, the run's temp folders are written as `<tmp>` everywhere; in a
-message, printed text or report, its times and memory addresses are written as `<time>` and
-`<address>` too, but never in Hive or rows, where a changed time would be a real change. A test
-that makes a text the snapshot doesn't know fails, showing it. A run of the whole suite also
+Before a text is hashed, the run's temp folders are written as `<tmp>` everywhere. In a
+message, printed text or report, its times, its memory addresses, a file error's words and a
+temp folder's number are written as `<time>`, `<address>`, `<file error>` and `<number>` too,
+but never in Hive or rows, where a changed time would be a real change. A test that makes a
+text the snapshot doesn't know fails, showing it. A run of the whole suite also
 fails on a hash no test made: something a user saw is gone.
 
 Writing a snapshot again is a deliberate act, which its commit message says, never part of a
@@ -60,6 +61,12 @@ ADDRESS = re.compile(r"\b0x[0-9a-fA-F]{6,}\b")
 # A temp folder's placeholder and the path after it, whose separators are written as / so a
 # path reads the same on Windows as on Linux, where CI runs.
 TEMP_PATH = re.compile(r"<tmp>[^\s'\"<>,;:)]*")
+# A file error as Python says it, which differs by computer: writing to a folder is a
+# PermissionError on Windows and an IsADirectoryError on Linux.
+FILE_ERROR = re.compile(r"\b\w+Error: \[(Errno|WinError) \d+\] [^:'\n]+")
+# A test's own temp folder, named alone: pytest ends its name in how many of that name it has
+# made, which depends on the tests' order.
+TEMP_FOLDER_NAME = re.compile(r"(?<=')(test_\w*?)\d+(?=')")
 # The kinds of text that are prose a user reads, where a time or an address can change run to
 # run; Hive and rows are kept exactly.
 PROSE = frozenset({"message", "printed", "report"})
@@ -79,6 +86,7 @@ def text_as_kept(kind: str, text: str) -> str:
                          text)
     if kind in PROSE:
         text = ADDRESS.sub("<address>", TIME.sub("<time>", text))
+        text = TEMP_FOLDER_NAME.sub(r"\1<number>", FILE_ERROR.sub("<file error>", text))
     return text
 
 
