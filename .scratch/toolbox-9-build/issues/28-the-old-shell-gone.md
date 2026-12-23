@@ -55,3 +55,21 @@ The rest of the first version of this ticket is tickets 42 to 50. Steps 28f and 
   the first CREATE. Use the table file's create(), check the external table
   and target, log the send and action and record Lineage under B14. Show when to
   use it in the notebook. Keep the onboarding cells free of warehouse writes.
+
+- Coordinator, 2026-12-23. Everything this needed is in: 29 to 32, 42 to 48, 51 and 52. Which old test file may go whole is in
+  the Comments of [46](46-conversion-tests-ported.md) and [47](47-project-run-and-lineage-tests-ported.md);
+  tests of the old shell in a file that stays sit below a line saying this ticket deletes them, and the five
+  files ending `_old_shell.py` go. Move out first what the [audit](../reports/audit-of-the-old-shell/checked.md)
+  says to move or keep ("Before deleting files"), but the Seed's own tests go with `seed_copy`.
+  `tests/repo/test_off_the_old_shell.py` counts the texts in `sqlglot_composer/` that still name 8.x: its counts reach nothing here,
+  or the rest is named for ticket 50.
+- Do it in two commits' worth of work, in this order, each leaving the nearby tests passing: the deletion (28f), then
+  the rename (28g), a move alone, with `git mv`, so its diff reads as moves. The inventory's call graph is old by ten
+  tickets: take it again, and grep each name before deleting it. The Upgrade from 8.10 and later keeps working:
+  `tests/test_to_9_accepted.py`, `test_upgrades.py`, `test_in_use_project.py` and `test_upgrade_checks_itself.py` are its proof,
+  and what the Upgrade needs of a deleted module moves into the upgrade modules, unchanged.
+- An 8.10 Project's own `upgrade.ipynb` runs `from sqlglot_composer import admin, hive_settings, project, run_execute,
+  run_query, show_hive`, then `project.upgrade()`: the final `project.py` serves it.
+- No alias is kept for `project_9` or `tables_9`: nothing with those names was ever exported to main. A Project's file that
+  8.13's dev build or an early 9 wrote with one is not supported.
+- `run_logic`'s entry in the offline list, and each other listed path, follows its file; none is added.
