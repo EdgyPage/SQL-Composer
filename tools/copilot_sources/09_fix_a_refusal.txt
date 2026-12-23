@@ -68,7 +68,8 @@ TypeError, RepeatedRowsWarning).
   row per Key by GROUP_BY over the Key, SELECT_DISTINCT, or a row_number kept at 1.
 - **R17** Paste it above the call, `"keep"` for each file to leave, and pass
   `overwrite=OVERWRITE`.
-- **R18** Fix the import or `<...>` it names, save, restart the kernel.
+- **R18** Fix the import or `<...>` it names, save, retry: it is read as
+  last saved.
 - **R19** `connect(your_connection)` first in each notebook; DEV in admin/databases.py.
 
 {always}

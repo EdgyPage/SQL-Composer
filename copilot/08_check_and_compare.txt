@@ -19,7 +19,7 @@ left, where a column comes from, or to promote.
 | P6 | "does its file match the table?" | `check_table_reference(t, query=query)` | R5 |
 | P7 | "what is left to do?" | `project.check()` | R6 |
 | P8 | "where does this column come from?" | `job_days.lineage()` | R7 |
-| P9 | "the Project's lineage" | `lineage.export_project_lineage(project.root)` | R7 |
+| P9 | "the Project's lineage" | `project.export_project_lineage()` | R7 |
 | P10 | "Hive's plan", "show me the Hive" | `explain(s)`; `print(to_hive(s))` | R8 |
 | P11 | "the Hive in a file" | `job_days.export()` | R8 |
 | P12 | "promote to prod" | `job_days.promote()` | W3 |
@@ -48,7 +48,7 @@ left, where a column comes from, or to promote.
   row apart there; `check_table_reference(t, query=query)` lists what differs from the table.
 - **R6** `project.check()` lists what waits, each with its file, such as a Decision line.
 - **R7** `job_days.lineage()` draws a page into lineage/ beside the table's file, HTML and
-  Markdown. The Project's, `from sqlglot_composer import lineage`, goes in admin/lineage/.
+  Markdown. The Project's, `project.export_project_lineage()`, goes in admin/lineage/.
 - **R8** `run_query(explain(s), query)` gives Hive's plan;
   `job_days.hive()` shows a table's Hive; `job_days.export()` writes its .hql.
 - **R9** `job_days.promote()` copies the dev file to tables/<PROD's database>/, the names and

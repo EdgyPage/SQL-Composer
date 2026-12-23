@@ -88,8 +88,7 @@ tables/mart_dev/minutes_by_job.py: its Decision line RUN_DAY waits on you (RUN_D
     Decision: Script tag <PARM="RUN_DAY"/>. Use "5" for a number. For a date, keep the single
     quotes in "'2026-09-24'". For a Run value, write run_value(your_function) here in the .py.).
     Edit that line. Use project.write_decision(...) only for fixed values.
-Save your answers and start a fresh session in admin/workbench.ipynb. Run its first code cell,
-    then print(project.check()).
+Save your answers, then run print(project.check()), as admin/workbench.ipynb does.
 To replace each .hql with the Hive from its edited .py, run the matching call below.
 project.table("mart_dev.minutes_by_job").export()
 
@@ -245,8 +244,8 @@ Goal: no line left at `None`. Type each answer over its `None` in the file, and 
 >>> project.check()
 Nothing to do: 10 tables checked.
 
-The next two steps need no restart, whatever the printout in step 3 said: a table's own calls,
-such as hive() and write(execute), read its file as you last saved it. Step 8's compare does.
+No step here needs a restart: a table's own calls, such as hive() and write(execute),
+`project.check()` and step 8's compare each read its file as you last saved it.
 
 Done when `project.check()` names no Decision line of the table. Then step 6.
 
@@ -308,16 +307,12 @@ Done when both run with no error. Then step 8.
 Goal: proof that your table holds what the script's does. `onboarding.compare` runs the original
 query, its tags filled in from your Decision lines, and compares its rows with your table's as
 they are stored. If the script writes a table of its own, it compares with that table instead,
-on the last Partition both have. At work, pass your `query`. The Example database kept nothing
-of step 7, so this page's `query_in_dev` answers with the rows that would be there:
+on the last Partition both have. It reads the table's file as you last saved it, your answers in
+it.
 
-compare uses the table as this notebook first imported it, which convert did before your
-answers. So restart the kernel first, or run compare from a notebook you open now, such as
-admin/workbench.ipynb. This page can't restart, so it drops the old import instead:
+At work, pass your `query`. The Example database kept nothing of step 7, so this page's
+`query_in_dev` answers with the rows that would be there:
 
->>> import sys
->>> del sys.modules["tables.mart_dev.minutes_by_job"]
->>> minutes_by_job = project.table("mart_dev.minutes_by_job")
 >>> stored = ("(SELECT job_id, SUM(duration_mins) AS minutes FROM ops.job_runs "
 ...           "WHERE dt = '2026-09-24' GROUP BY job_id)")
 >>> def query_in_dev(hive: str) -> object:
@@ -330,7 +325,7 @@ mart_dev.minutes_by_job passed, every row: it has no Partitions. See
 The Statement and the original give the same rows: 3 rows each.
 
 If they differ, the report shows rows only one side has. Fix the logic in the `.py`, write the
-table, restart the kernel and compare again.
+table and compare again.
 
 Comparing is yours to skip: nothing waits on it.
 
@@ -473,8 +468,7 @@ tables/mart_dev/fail_history.py: its Decision line REVIEWED waits on you (REVIEW
     converted() and write(). If needed, fix both copies or correct the input and convert again.
     Then set REVIEWED = True.). Edit that line. Use project.write_decision(...) only for fixed
     values.
-Save your answers and start a fresh session in admin/workbench.ipynb. Run its first code cell,
-    then print(project.check()).
+Save your answers, then run print(project.check()), as admin/workbench.ipynb does.
 To replace each .hql with the Hive from its edited .py, run the matching call below.
 project.table("mart_dev.alerts_by_severity_ops_reports").export()
 project.table("mart_dev.alerted_runs_ops_reports").export()

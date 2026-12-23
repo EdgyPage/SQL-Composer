@@ -37,7 +37,7 @@ makes that copy in the folder the page runs in. It is a line of this page alone,
 name, as `conn` is this page's connection: in your own Project leave it out.
 
 >>> example_project("intermediate")
->>> from sqlglot_composer import Project, lineage
+>>> from sqlglot_composer import Project
 >>> from warehouse import connect, execute, query
 >>> connect(conn)
 >>> project = Project(".")
@@ -129,8 +129,7 @@ Goal: where and when mart_dev.team_days changed. `tables=` keeps the page to tha
 every chain that reaches it. It compares the newest recording with the one before; give `since=`
 a time or a commit to see every change since:
 
->>> for line in lineage.export_lineage_difference(project.root, tables="mart_dev.team_days"):
-...     print(line)
+>>> project.export_lineage_difference(tables="mart_dev.team_days")
 Wrote admin/lineage/20260925-090000-difference.html and its Markdown twin,
     20260925-090000-difference.md: 2 tables changed, since the recording of 2026-09-25 07:00:00,
     to the newest, of 2026-09-25 09:00:00: 2 columns (1 own, 1 inherited).

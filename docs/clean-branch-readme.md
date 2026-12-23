@@ -615,15 +615,14 @@ Wrote job_teams.hql beside job_teams.py, the Hive of 2 steps, in the order they 
 Lineage state: no change since the last recording.
 ```
 
-**After an edit, save the file and go on: a table's own calls need no restart.** `hive()`,
-`preview(query)`, `create(execute)`, `write(execute)`, `lineage()` and `export()` each read the
-table's file, and the files it imports, as you last saved them. Restart the kernel only:
+**After an edit, save the file and go on, with no restart.** Whatever the Toolbox does with a
+table's file, it reads the file, and the files it imports, as you last saved them: the table's
+own calls, such as `hive()` and `write(execute)`, `project.check()` and
+`onboarding.compare(...)` alike. Restart the kernel only:
 
-- to use, in a cell, a name you imported before the edit, such as a Building block or a new
-  column;
-- before `project.check(query)` or `onboarding.compare(...)`, if the notebook had imported the
-  file before you edited it: these two use it as it was then;
-- after an Upgrade.
+- to use, in a cell, a name you imported before the edit, such as a Building block;
+- to use, in a cell, a new column you typed into the file yourself;
+- after an Upgrade, or any other change to the Toolbox's own files.
 
 How-to: [Save a table](../docs/how_to.html#save_a_table), with a table that keeps its days.
 
@@ -651,20 +650,18 @@ conditions pick its rows.
 ```
 
 2. **Draw the Project.** Goal: every table, and what reads it. Action: run
-   `lineage.export_project_lineage`, given the Project's folder, before you change a table others may
-   read. Done when the page is in `admin/lineage/`; then go on to section 8, "Keep the Project in
-   order".
+   `project.export_project_lineage()` before you change a table others may read. Done when the
+   page is in `admin/lineage/`; then go on to section 8, "Keep the Project in order".
 
 ```python
->>> from sqlglot_composer import lineage
->>> lines_on_what_it_wrote = lineage.export_project_lineage(project.root)  # -> list[str]
+>>> report = project.export_project_lineage()  # -> ProjectReport
 ```
 
-It prints nothing: the list it gives back says what it wrote.
+`report` says what it wrote: type `report` in a cell to read it.
 
 `export_lineage(s)` draws any one Statement `s`, held in a variable, and
-`lineage.export_lineage_difference(project.root)` shows which columns changed since the last
-recording, and through which table.
+`project.export_lineage_difference()` shows which columns changed since the last recording,
+and through which table.
 
 How-to: [Follow lineage](../docs/how_to.html#follow_lineage).
 
@@ -772,7 +769,7 @@ mart_dev.minutes_by_job: job_id looks like its Key, from the query, so convert w
 Lineage state: 2 columns changed (2 added): project.export_lineage_difference() shows them.
 tables/mart_dev/minutes_by_job.py: its Decision line COLUMN_1_NAME waits on you (COLUMN_1_NAME = None  # Decision: Name the column for "SUM(r.duration_mins)". Replace None with "sum_duration_mins" or your own name.). Edit that line. Use project.write_decision(...) only for fixed values.
 tables/mart_dev/minutes_by_job.py: its Decision line RUN_DAY waits on you (RUN_DAY = None  # Decision: Script tag <PARM="RUN_DAY"/>. Use "5" for a number. For a date, keep the single quotes in "'2026-09-24'". For a Run value, write run_value(your_function) here in the .py.). Edit that line. Use project.write_decision(...) only for fixed values.
-Save your answers and start a fresh session in admin/workbench.ipynb. Run its first code cell, then print(project.check()).
+Save your answers, then run print(project.check()), as admin/workbench.ipynb does.
 To replace each .hql with the Hive from its edited .py, run the matching call below.
 project.table("mart_dev.minutes_by_job").export()
 ```
@@ -786,9 +783,6 @@ project.table("mart_dev.minutes_by_job").export()
      in the file, naming a function of yours; the comment above the line has one ready.
    - A type it had to guess, `COLUMN_3_TYPE`: give the column's Hive type.
    - `REVIEWED`: read the Hive it kept as it was, then write `True`.
-
-   Of what follows, only `onboarding.compare`, step 6, needs the fresh session the printout asks
-   for.
 
 ```python
 >>> project.write_decision("mart_dev.minutes_by_job", "COLUMN_1_NAME", "minutes")
@@ -813,9 +807,8 @@ Nothing to do: 5 tables checked.
    `create(execute)`, once. Done when it says `Sent create()`; then step 5.
 5. **Write its rows.** Goal: the rows you looked at, in the table. Action: run its `write(execute)`.
    Done when it returns with no error; then step 6.
-6. **Compare it.** Goal: proof that your table holds what the original does. Action: in a
-   notebook opened or restarted since you typed your answers, such as `admin/workbench.ipynb`,
-   run `onboarding.compare(minutes_by_job, query=query)`, which writes what it found in
+6. **Compare it.** Goal: proof that your table holds what the original does. Action: run
+   `onboarding.compare(minutes_by_job, query=query)`, which writes what it found in
    minutes_by_job.compare.md beside the file. You may skip this step. Done when it says
    `passed`; then step 7.
 7. **Make it yours.** Goal: code you change as your own. Action: from now on edit the Python

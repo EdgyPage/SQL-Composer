@@ -376,13 +376,9 @@ The file `tables/ops/jobs.py`, after you fill it in:
         key=["job_id"],
     )
 
-Then restart the kernel, open the Project and check again. `project.check(query)` compares each
-source table as Python first imported it, so without a restart it repeats the lines above. A
-table's own calls, such as hive(), need none: they read each file as you last saved it. This
-page can't restart, so it drops the old import instead:
+Then check again, with no restart: `project.check` reads each file as you last saved it, as a
+table's own calls, such as hive(), do:
 
->>> import sys
->>> del sys.modules["tables.ops.jobs"]
 >>> project.check(query)
 ops.job_runs matches its Table reference.
 ops.jobs matches its Table reference.

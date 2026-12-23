@@ -9,7 +9,7 @@ which rows count towards it, and the Hive that ran. A Statement is one query; it
 record of which table columns feed each of its output columns. `export_lineage` writes one
 Statement's Lineage as two files, an HTML page to explore in your browser, where a click on a
 box opens what it holds, and a Markdown file, its text alone, to read anywhere. A Saved table, a
-table of your own that your Statements write, draws its own with `lineage()`. Last, you draw the
+table of your own that your Statements write, draws its own with its lineage(). Last, you draw the
 whole Project, every table and what reads it, and what changed since you last looked.
 
 ## When you'd use it
@@ -426,7 +426,7 @@ Done when `project.check()` says `Nothing to do`. Then step 6.
 
 ### 6. Draw a Saved table's Lineage
 
-Goal: where each column a table saves comes from, beside its file. `lineage()` draws the table's
+Goal: where each column a table saves comes from, beside its file. A table's lineage() draws its
 write() into `tables/<db>/lineage/`, named by the time and the table, and gives back the two
 paths, the HTML page first:
 
@@ -462,13 +462,9 @@ Done when the second Markdown file is named for both writes. Then step 7.
 ### 7. Draw the whole Project
 
 Goal: every table, what it reads, and which Scheduled runs write it, on one page. A Scheduled
-run is a notebook a scheduler runs, which writes the tables you name. The Project's own pages
-come from the `lineage` part of the Toolbox, imported by its name, and take the Project's
-folder, `project.root`:
+run is a notebook a scheduler runs, which writes the tables you name:
 
->>> from sqlglot_composer import lineage
->>> for line in lineage.export_project_lineage(project.root):
-...     print(line)
+>>> project.export_project_lineage()
 Wrote admin/lineage/20260925-090000-project.html and its Markdown twin,
     20260925-090000-project.md: 4 tables and 0 Scheduled runs.
 
@@ -501,8 +497,7 @@ Wrote daily_job_runs.hql beside daily_job_runs.py, the Hive of 2 steps, in the o
 Lineage state: 10 columns changed (5 own, 5 inherited): project.export_lineage_difference() shows
     them.
 Building blocks changed: runs_per_job.
->>> for line in lineage.export_lineage_difference(project.root):
-...     print(line)
+>>> project.export_lineage_difference()
 Wrote admin/lineage/20260925-090000-difference.html and its Markdown twin,
     20260925-090000-difference.md: 2 tables changed, since the recording of 2026-09-25 09:00:03,
     to the newest, of 2026-09-25 09:00:04: 10 columns (5 own, 5 inherited).
@@ -552,7 +547,7 @@ Pass each write as its own argument: `export_lineage(write_daily, write_team)`.
 ### Asking a source table for its Lineage
 
 A source table has no logic, so nothing in the Project says where its columns come from, and it
-has no `lineage()`:
+has no lineage() of its own:
 
 >>> job_runs.lineage()
 Traceback (most recent call last):

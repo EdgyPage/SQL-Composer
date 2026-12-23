@@ -11,7 +11,7 @@ from .. import converting, project_9, project_log, tables_9
 from ..core.refusals import need_warehouse_call, refuse
 from ..core.run_values import HIVEVAR_IN_HIVE, Hivevar, filled_query, tag_value_as_hive
 from ..core.script_tags import tags_in
-from ..core.shared import in_words
+from ..core.shared import in_words, python_literal
 from ..core.tables import TABLE_NAME
 from .conversion import DATABASE_WORD, ORIGINAL_DATABASE
 from .files import project_file, project_folder, put_back_written_files, table_path
@@ -53,7 +53,8 @@ def compare(table: tables_9.SavedTable, *,
     An INSERT into the Dev table that specifies a Partition selects it for comparison.
     For a workbook that writes one team at a time, set the Decision in the table's
     .py file to the team you want to check, for example TEAM = "ops". After an edit,
-    restart Python and load the table again.
+    save the file: compare reads it, and the Building blocks it imports, as you last
+    saved them.
 
     Open tables/mart_dev/slow.compare.md for row counts and examples of differences.
     The report keeps one result per Partition until you write the table again.
@@ -61,7 +62,8 @@ def compare(table: tables_9.SavedTable, *,
     if not isinstance(table, tables_9.SavedTable):
         refuse(what="compare needs a converted Saved table.",
                why="It checks the rows you wrote against the original.",
-               fix='Pass the table as in compare(project.table("mart_dev.slow"), query=query).',
+               fix='Pass the table as in onboarding.compare(project.table("mart_dev.slow"), '
+               "query=query).",
                error=TypeError)
     need_warehouse_call("compare", "query", query,
                         "Your query function takes Hive text and returns a DataFrame.")
@@ -72,7 +74,8 @@ def compare(table: tables_9.SavedTable, *,
     if file != table._logic.file_path():
         refuse(what=f"{dev} came from another file.",
                why="compare reads the original beside the Saved table in this Project.",
-               fix=f"Restart Python in this Project and load {dev} with project.table.",
+               fix="Open this Project and pass its own table, as in "
+               f"onboarding.compare(project.table({python_literal(dev)}), query=query).",
                error=ValueError)
     original = project_file(root, relative.with_suffix(".original.hql").as_posix())
     report = project_file(root, relative.with_suffix(".compare.md").as_posix())
@@ -81,11 +84,12 @@ def compare(table: tables_9.SavedTable, *,
                why="compare needs the original Hive saved by convert.",
                fix=f"Restore {original.name} or convert the original again.",
                error=FileNotFoundError)
-    tables_9.check_columns(table)
     logged = project_log.logged_sends(file, dev, query)
-    with put_back_written_files(root, "compare", dev) as files:
+    with (tables_9.table_read_afresh(table, "onboarding.compare(...)") as table_as_saved,
+          put_back_written_files(root, "compare", dev) as files):
+        tables_9.check_columns(table_as_saved)
         try:
-            heading, result, answered = _compare_original(table, original, logged)
+            heading, result, answered = _compare_original(table_as_saved, original, logged)
         except converting.ConversionRefused as why:
             refuse(what=f"compare couldn't read {original.name}.",
                    why=f"{why}.",
@@ -152,13 +156,13 @@ def _query_from_decisions(table: tables_9.SavedTable, hive: str, tags: dict[str,
         filled, unfilled = filled_query(hive, tags, {}, hivevars, table._name)
     except Exception as error:  # noqa: BLE001 - the user's Run value can raise anything
         why = str(error).replace("project.compare_batch(...)", "onboarding.compare(...)")
-        return "", (f"check the Run value in {file}, reload the table and run "
-                    f"onboarding.compare again. {why}")
+        return "", (f"check the Run value in {file} and run onboarding.compare again. "
+                    f"{why}")
     if unfilled:
         unset = [match.group() for match in HIVEVAR_IN_HIVE.finditer(unfilled)]
         if unset:
             return "", (f"no SET line gives {in_words(unset)}. In {file}, set the value in "
-                        "session_settings(), reload the table and run onboarding.compare again")
+                        "session_settings() and run onboarding.compare again")
         return "", f"check the Decisions in {file}. {unfilled}"
     # A Hivevar can have a Script tag of its own on its SET line.
     remaining = [project_9.decision_tag(tag.name) for tag in tags_in(filled)]
@@ -195,7 +199,7 @@ def _unanswered_decisions(table: tables_9.SavedTable, missing: list[str]) -> str
     for line in project_9.open_decision_lines(file, file.name):
         if any(tag in line for tag in missing):
             waiting.append(line)
-    return (f"answer {in_words(missing)} in {file.name} and reload the table. "
+    return (f"answer {in_words(missing)} in {file.name}. "
             + " ".join(waiting)).rstrip(". ")
 
 

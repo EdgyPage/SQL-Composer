@@ -101,8 +101,8 @@ def check_columns(table: SavedTable) -> None:
     if needs_columns(table):
         refuse(what=f"{table._name} still needs its columns before you create or write it.",
                why="The Unchecked statement gave no column list for this table.",
-               fix=f"In {table._logic.file_path().name}, fill in COLUMNS and check the Hive. "
-               "Start a fresh session before you run it.", error=ValueError)
+               fix=f"In {table._logic.file_path().name}, fill in COLUMNS and save the file. "
+               "Check its Hive, then try again.", error=ValueError)
 
 
 def script_tag_function(function: Callable[[], object]) -> Callable[[], object]:
@@ -442,9 +442,9 @@ class SavedTable(Table):
       and drop_table=True;
     - `job_days.remove()` moves the table's files into admin/removed/, deleting nothing.
 
-    hive(), preview(query), create(execute), write(execute), lineage() and export() each read
-    the table's file, and the Building blocks it imports, as you last saved them, so an edit
-    needs no restart for these. A file that no longer imports is refused, with its error.
+    Each of these calls reads the table's file, and the Building blocks it imports, as you
+    last saved them, so an edit needs no restart. A file that no longer imports is refused,
+    with its error.
 
     The method `job_days.write(execute)` sends to the warehouse; the file's `write()`, which
     `job_days.logic.write()` calls, only gives its steps, and `job_days.hive()` shows
@@ -502,7 +502,7 @@ class SavedTable(Table):
         names it, as "-- 2 of 3: write()[0]". A write that fills Partitions from its rows shows
         the Session setting "dynamic_partitions" in its own step, so the Hive can be run step
         by step; write(execute) sends it once, before the first write."""
-        with _read_afresh(self, "hive()") as table:
+        with table_read_afresh(self, "hive()") as table:
             # No variable here holds a Statement, so show_hive heads each by its number alone,
             # as the Table notebook's show_hive([create(), write()]) did.
             return show_hive([step[2] for step in _steps(table, "hive()")])
@@ -512,7 +512,7 @@ class SavedTable(Table):
         Script tag's answer that would match no row, or a Hivevar nothing sets, stops it before
         anything is sent. A Script tag you have yet to answer doesn't stop it: the tag, such as
         <PARM="DAY"/>, is sent as the text it is."""
-        with _read_afresh(self, "preview(query)") as table:
+        with table_read_afresh(self, "preview(query)") as table:
             logic = table._logic
             logic.check_answers()
             read = logic.preview()
@@ -542,7 +542,7 @@ class SavedTable(Table):
         file = self._logic.file_path()
         root = file.parents[2]  # tables/<db>/<table>.py is in the Project's folder
         shown = file.relative_to(root).as_posix()
-        with _read_afresh(self, "create(execute)") as table:
+        with table_read_afresh(self, "create(execute)") as table:
             _check_dev_or_prod(table._name, project_9.Project(root))
             check_columns(table)
             _check_location_filled_in(table, shown)
@@ -577,7 +577,7 @@ class SavedTable(Table):
         it yourself to save its rows. A Script tag still to answer stops it before anything is
         sent. In a Scheduled run's Loop, a CURRENT_DATE or CURRENT_TIMESTAMP in the Hive is
         sent as the Run day."""
-        with _read_afresh(self, "write(execute)") as table:
+        with table_read_afresh(self, "write(execute)") as table:
             writes = table._writes("write(execute)")
             settings = table._logic.session_settings
             table._send_writes(writes, settings() if settings is not None else None, execute)
@@ -614,7 +614,7 @@ class SavedTable(Table):
                      / f"{when.strftime(unchecked.TIME_IN_A_NAME)}-{file.stem}.html")
         made_by = f"{file.stem}.lineage()"
         footer = lineage_footer(when, scripts_commit(file.parent), [], made_by=made_by)
-        with _read_afresh(self, "lineage()") as table:
+        with table_read_afresh(self, "lineage()") as table:
             writes = table._writes("lineage()")
             ordered = in_order(list(zip(writes, _write_names(len(writes)))))
             session_settings = table._logic.session_settings
@@ -640,7 +640,7 @@ class SavedTable(Table):
         listed as not recorded, and its rows from the last recording stay as they were."""
         file = self._logic.file_path()
         path = file.with_suffix(_HIVE_FILE_END)
-        with _read_afresh(self, "export()") as table:
+        with table_read_afresh(self, "export()") as table:
             text, hivevar_values, steps_in_words = exported_hive(table)
         # \n line endings on every computer, so a file written again matches the one committed.
         path.write_text(text, encoding="utf-8", newline="\n")
@@ -687,7 +687,7 @@ class SavedTable(Table):
         _check_promoted_from_dev(self._name, dev, prod)
         short = split_table_name(self._name)[1]
         prod_name = f"{prod['database']}.{short}"
-        with _read_afresh(self, "promote()") as table:
+        with table_read_afresh(self, "promote()") as table:
             location = table._location
         prod_location = _location_in_prod(self._name, location, dev, prod, prod_name)
         prod_file = root / project_9.table_file_path(prod_name)
@@ -703,7 +703,7 @@ class SavedTable(Table):
                                            file.relative_to(root).as_posix())
         copies = {prod_file: prod_text}
         blocks = root / project_9.BLOCKS
-        for block in _blocks_read(root, file):
+        for block in blocks_read(root, file):
             copies[blocks / PROD_BLOCKS_PACKAGE / block.relative_to(blocks)] = (
                 _prod_copy_text(root, block, dev, prod, None, None))
         lines_printed = _write_prod_copies(root, prod_name, copies) + location_lines
@@ -745,8 +745,8 @@ class SavedTable(Table):
         columns into the table's file and a line into admin/log.csv. It leaves the file's
         Decision lines (KIND = and WRITE =), create(), preview() and write() as they were, so
         add a new column to write() yourself. Last, it records the Project's Lineage state and
-        says what it did. To use the new columns in the notebook, such as job_days.fails,
-        restart its kernel and import the table again.
+        says what it did. The notebook's own table has the new columns too, such as
+        job_days.fails, with no restart.
 
         If a Statement fails, the file and the log hold the changes made before it, and
         change() prints the ones left. Call change() again with only those.
@@ -758,6 +758,17 @@ class SavedTable(Table):
         adds, renames, retypes = add_columns or {}, rename or {}, retype or {}
         call = _change_call(self, adds, renames, retypes, add_partitions, drop_table)
         _check_a_change_given(call, [adds, renames, retypes], add_partitions, drop_table)
+        with table_read_afresh(self, call) as table:
+            try:
+                table._change(execute, call, adds, renames, retypes, add_partitions,
+                              drop_table)
+            finally:
+                self._columns = dict(table._columns)  # what the notebook holds, as its file
+
+    def _change(self, execute: Callable[[str], None], call: str, adds: dict[str, str],
+                renames: dict[str, str], retypes: dict[str, str],
+                add_partitions: Condition | list[Condition] | None, drop_table: bool) -> None:
+        """Make the changes `call` gives, to the table as its file is on disk now."""
         file = self._logic.file_path()
         root = file.parents[2]  # tables/<db>/<table>.py is in the Project's folder
         shown = file.relative_to(root).as_posix()
@@ -809,7 +820,7 @@ class SavedTable(Table):
 
 
 @contextlib.contextmanager
-def _read_afresh(table: SavedTable, call: str) -> Iterator[SavedTable]:
+def table_read_afresh(table: SavedTable, call: str) -> Iterator[SavedTable]:
     """While the block runs, the table as its file is on disk now, with the Building blocks and
     tables it imports. What the notebook has imported stays as it was. Work inside the block: a
     function of the file that imports as it runs reads the files again too. Refused, with its
@@ -823,13 +834,8 @@ def _read_afresh(table: SavedTable, call: str) -> Iterator[SavedTable]:
         yield table  # Made in a file that isn't a table's own.
         return
     root = file.parents[2]  # tables/<db>/<table>.py is in the Project's folder
-    with project_9.files_read_afresh():
-        # First on the path, so `tables` is this Project's folder and no other's.
-        sys.path.insert(0, str(root))
-        try:
-            yield _table_in_its_file(root, name, call)
-        finally:
-            sys.path.remove(str(root))
+    with project_9.files_read_afresh(root):
+        yield _table_in_its_file(root, name, call)
 
 
 def _table_in_its_file(root: Path, name: str, call: str) -> SavedTable:
@@ -1224,15 +1230,14 @@ def _line_starts(data: bytes) -> list[int]:
     return starts
 
 
-def _blocks_read(root: Path, file: Path) -> list[Path]:
+def blocks_read(root: Path, file: Path) -> list[Path]:
     """Each Building block file `file` imports, and each one that block imports, in the order
     found: the dev files below building_blocks/, not their prod copies."""
     found: list[Path] = []
     to_read = [file]
     while to_read:
         reading = to_read.pop(0)
-        for module in project_9.modules_imported(reading.read_text(encoding="utf-8"),
-                                                 _package_of(root, reading)):
+        for module in _modules_imported_in(root, reading):
             parts = module.split(".")
             path = root.joinpath(*parts[:-1], f"{parts[-1]}.py")
             if (parts[0] == project_9.BLOCKS and parts[1:2] != [PROD_BLOCKS_PACKAGE]
@@ -1523,8 +1528,6 @@ def _make_each_change(t: Table, steps: list[_ChangeStep], execute: Callable[[str
             # edited by hand before keeps its old hash, and check() still names it.
             if _prod_copy_hashes(root).get(shown) == _short_hash(before):
                 said += f"; wrote {_with_git_hash(shown, written)}"
-            # The notebook's own table too, so calling change() again there refuses a column
-            # added already.
             t._columns = _columns_after(t, step.added, step.changed)
         _log_action(root, "change", t._name, said)
 
@@ -1637,8 +1640,9 @@ def _change_report(t: Table, shown: str, sent: int, edits: list[str], drop_table
                      "the table's create(execute) to make it again, then write it.")
     elif edits:
         lines += [f"Wrote {shown}:", *edits,
-                  "To use its new columns in the notebook, restart its kernel and import the "
-                  "table again; change any column write() names by its old name yourself."]
+                  f"This notebook's {t._alias} has this change too. Edit preview() and "
+                  "write() yourself: give a column you added a value in their SELECT, and a "
+                  "renamed one its new name."]
     return lines
 
 
@@ -1816,9 +1820,10 @@ class Logic:
             return
         names = project_9.unanswered_tag_decisions(self.file_path(), waiting)
         lines = [f"{name} = None" for name in names]
-        # With no such line, the file was answered after Python read it.
-        still = f"has the line {in_words(lines)}" if lines else "was read before its answers"
-        fix = "Restart the notebook's kernel, so Python reads the file again."
+        # With no such line, an answer in the file works out to None.
+        still = f"has the line {in_words(lines)}" if lines else "gives None"
+        fix = (f"In {self._file_path()}, give each a value that isn't None, and save it. Then "
+               "try again.")
         if lines:
             fix = (f"In {self._file_path()}, replace each None with the tag's value, as its "
                    "comment shows, and save it. Then try again.")
@@ -1898,8 +1903,8 @@ class Logic:
                f"{self._file_path()} gives it. {'. '.join(problems)}.",
                why="A WHERE could then match no row, and a write that replaces rows would "
                "leave the table with none.",
-               fix=f"Change that value in {self._file_path()} and save it. Then restart the "
-               "notebook's kernel, so Python reads the file again.", error=ValueError)
+               fix=f"Change that value in {self._file_path()} and save it. Then try "
+               "again.", error=ValueError)
 
     def _checked_write(self, write: Callable[[], Any]) -> Callable[[], Any]:
         """The file's write for a Scheduled run, whose Hivevars are checked once it is built."""

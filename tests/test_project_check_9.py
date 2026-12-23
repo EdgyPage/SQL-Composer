@@ -17,6 +17,7 @@ from collections.abc import Iterator
 from pathlib import Path
 
 import pytest
+from conftest import project_on_the_path
 
 from sqlglot_composer import Table as TableReference
 from sqlglot_composer.checks import git_hash
@@ -77,16 +78,42 @@ broken_days = SavedTable("mart_dev.broken_days", columns={"job_id": "bigint"})
 
 TEAM_DAYS = "tables/mart_dev/team_days.py"
 
+BLOCK = "building_blocks/minutes_per_job.py"
+# Its docstring keeps the Template's own words, and "<BR>" is the user's text: neither is a
+# blank.
+FILLED_BLOCK = '''"""minutes_per_job - one row per job: its minutes.
+
+    <NUMBER_COLUMN> names the column to add up, such as duration_mins.
+"""
+from sqlglot_composer import (
+    AS, FROM, GROUP_BY, SELECT, WHERE, Condition, Table, derived, statement, sum_of,
+)
+from tables.ops.job_events import job_events
+
+LINE_BREAK = "<BR>"
+
+
+def minutes_per_job(reads: Condition) -> Table:
+    return derived(
+        "minutes_per_job",
+        statement(
+            SELECT(job_events.job_id, AS(sum_of(job_events.minutes), "minutes")),
+            FROM(job_events),
+            WHERE(reads),
+            GROUP_BY(job_events.job_id),
+        ),
+    )
+'''
+
 
 @pytest.fixture
 def root(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Iterator[Path]:
     """A Project folder, worked in and on Python's path, as a notebook in it has it; its
-    `tables` package forgotten afterwards, so each test imports its own."""
-    monkeypatch.syspath_prepend(str(tmp_path))
+    `tables` and `building_blocks` packages forgotten afterwards, so each test imports its
+    own."""
     monkeypatch.chdir(tmp_path)
-    yield tmp_path
-    for name in [each for each in sys.modules if each.split(".")[0] == "tables"]:
-        del sys.modules[name]
+    with project_on_the_path(tmp_path, ("tables", "building_blocks")):
+        yield tmp_path
 
 
 def _write(root: Path, relative: str, text: str) -> Path:
@@ -103,6 +130,18 @@ def _project(root: Path, decisions: str = ANSWERED) -> Project:
     _write(root, "tables/ops/job_events.py", JOB_EVENTS_FILE)
     _write(root, TEAM_DAYS, TEAM_DAYS_FILE.replace("{decisions}", decisions))
     return Project(root)
+
+
+def _project_with_a_block(root: Path, block: str) -> Project:
+    """The Project of `_project`, its Saved table importing the Building block `block`."""
+    project = _project(root)
+    text = (root / TEAM_DAYS).read_text(encoding="utf-8")
+    first_import = "from tables.ops.job_events import job_events\n"
+    _write(root, TEAM_DAYS, text.replace(
+        first_import,
+        f"from building_blocks.minutes_per_job import minutes_per_job\n{first_import}"))
+    _write(root, BLOCK, block)
+    return project
 
 
 def _lines(report: object) -> list[str]:
@@ -435,3 +474,120 @@ def test_a_table_whose_write_cannot_be_called_is_named_with_why(
 
     assert not report.ok
     assert _lines_naming(report, TEAM_DAYS, said)
+
+
+# Each file as it is on disk now, in the session that imported it (ticket 52)
+
+
+def test_an_error_saved_after_the_import_is_named_until_it_is_mended(root: Path) -> None:
+    project = _project(root)
+    project.table("mart_dev.team_days")
+    as_it_was = (root / TEAM_DAYS).read_text(encoding="utf-8")
+    _write(root, TEAM_DAYS, as_it_was + "\nfrom tables.ops.gone import gone\n")
+
+    broken = project.check()
+
+    assert not broken.ok
+    assert _lines_naming(broken, TEAM_DAYS, "doesn't import", "tables.ops.gone")
+    _write(root, TEAM_DAYS, as_it_was)
+    assert project.check().ok
+
+
+def test_an_error_saved_in_a_building_block_after_the_import_is_named_until_it_is_mended(
+        root: Path) -> None:
+    project = _project_with_a_block(root, FILLED_BLOCK)
+    project.table("mart_dev.team_days")
+    _write(root, BLOCK, FILLED_BLOCK + "\nfrom tables.ops.gone import gone\n")
+
+    broken = project.check()
+
+    assert not broken.ok
+    assert _lines_naming(broken, "tables.ops.gone")
+    _write(root, BLOCK, FILLED_BLOCK)
+    assert project.check().ok
+
+
+def test_a_source_column_mended_after_the_import_is_compared_as_saved(root: Path) -> None:
+    project = _project(root)
+    warehouse = _warehouse("bigint")
+    assert "minutes is bigint in the table" in str(project.check(warehouse))
+    _write(root, "tables/ops/job_events.py",
+           JOB_EVENTS_FILE.replace('"minutes": "int"', '"minutes": "bigint"'))
+
+    assert "minutes is bigint in the table" not in str(project.check(warehouse))
+
+
+def test_a_source_column_made_wrong_after_the_import_is_named(root: Path) -> None:
+    project = _project(root)
+    warehouse = _warehouse()
+    assert "ops.job_events matches" in str(project.check(warehouse))
+    _write(root, "tables/ops/job_events.py",
+           JOB_EVENTS_FILE.replace('"minutes": "int"', '"minutes": "bigint"'))
+
+    report = project.check(warehouse)
+
+    assert not report.ok
+    assert "minutes is int in the table" in str(report)
+
+
+# A blank left in a Building block a table imports (ticket 52)
+
+
+@pytest.mark.parametrize(("filled", "left", "blank"), [
+    ('"minutes")', "<TOTAL_NAME>)", "<TOTAL_NAME>"),
+    ('"minutes")', '"<TOTAL_NAME>")', "<TOTAL_NAME>"),
+    ("sum_of(job_events.minutes)", "sum_of(job_events.<NUMBER_COLUMN>)", "<NUMBER_COLUMN>"),
+    ("sum_of(job_events.minutes)", "sum_of(<the minutes>)", "<the minutes>"),
+], ids=["bare", "in quotes", "a column", "in small letters"])
+def test_a_blank_left_in_a_building_block_a_table_imports_is_named_until_it_is_filled_in(
+        root: Path, filled: str, left: str, blank: str) -> None:
+    assert FILLED_BLOCK.count(filled) == 1
+    unfinished = FILLED_BLOCK.replace(filled, left)
+    line = 1 + unfinished[:unfinished.index(left)].count("\n")
+    project = _project_with_a_block(root, unfinished)
+
+    report = project.check()
+
+    assert not report.ok
+    assert _lines_naming(report, BLOCK, blank, f"line {line} ")
+    assert "<BR>" not in str(report)
+    _write(root, BLOCK, FILLED_BLOCK)
+    assert project.check().ok
+
+
+def test_an_f_string_or_a_comparison_in_a_building_block_is_no_blank(root: Path) -> None:
+    project = _project_with_a_block(root, FILLED_BLOCK.replace(
+        'LINE_BREAK = "<BR>"',
+        'TAG = "br"\nLINE_BREAK = f"<{TAG}>"\n'
+        'IS_BETWEEN = f"{TAG}" < "c" and "c" > TAG'))
+
+    assert project.check().ok
+
+
+def test_a_blank_in_a_building_block_another_block_imports_is_named(root: Path) -> None:
+    project = _project_with_a_block(root, FILLED_BLOCK.replace(
+        "from tables.ops", "from building_blocks.day_read import DAY_READ\nfrom tables.ops"))
+    _write(root, "building_blocks/day_read.py", '"""The day read."""\nDAY_READ = <RUN_DAY>\n')
+
+    assert _lines_naming(project.check(), "building_blocks/day_read.py", "<RUN_DAY>")
+
+
+def test_a_check_of_a_second_project_leaves_pythons_path_as_it_was(
+        root: Path, tmp_path_factory: pytest.TempPathFactory) -> None:
+    second = _project(tmp_path_factory.mktemp("second"))
+    path_before = list(sys.path)
+
+    second.check()
+
+    assert sys.path == path_before
+
+
+def test_the_check_reads_its_own_project_while_another_is_open(
+        root: Path, tmp_path_factory: pytest.TempPathFactory) -> None:
+    _project(root).table("mart_dev.team_days")
+    other = tmp_path_factory.mktemp("other")
+    broken = _project(other)
+    _write(other, TEAM_DAYS, "from tables.ops.gone import gone\n")
+
+    assert _lines_naming(broken.check(), TEAM_DAYS, "doesn't import", "tables.ops.gone")
+    assert Project(root).check().ok
