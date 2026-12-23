@@ -1837,8 +1837,8 @@ and one for a notebook of its own:
 `copilot/`, in the download's top folder beside `sqlglot_composer`, holds the Copilot files:
 plain text that teaches Microsoft Copilot the Toolbox, so you can ask it in plain words for a
 Statement, a Table reference, a Table notebook's logic cell or a Conversion, or for a whole
-job's steps: `copilot/13_workflows.txt` and `copilot/16_workflows_promote.txt` list convert's
-and promote's, and file 14 the other Workflows', from the steps each notebook runs.
+job's steps: `copilot/07_convert_hive.txt` lists convert's and
+`copilot/08_check_and_compare.txt` compare's and promote's.
 `copilot/18_scheduled_runs.txt` fills in a Scheduled run's cells from what
 `project.describe_logic([...])` prints. Files 15, 11 and 12 write an Excel workbook's Hive,
 as below, with 23 for its totals, 20 for a PivotTable and 24 for a PivotTable's filters; file

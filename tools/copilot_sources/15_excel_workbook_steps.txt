@@ -92,7 +92,7 @@ Reply with these parts, in this order, and nothing else:
    typed over a formula, mark, refusal, thing left alone and `<...>` to fill in.
 2. **Hive**: a heading and one ```sql block per final, Total Rows included, nothing between.
 3. **Next**: "Take out what you don't want, fill in each `<...>`, save each query as a .hql
-   file named for its final, and run the convert Workflow on them as one batch (file 13)."
+   file named for its final, and run `onboarding.convert` on them in one call (file 07)."
 
 ## Worked patterns
 

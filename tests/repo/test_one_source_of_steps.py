@@ -1,11 +1,12 @@
 """One source of steps: each Workflow's steps, as `sqlglot_composer/workflows.py` lists them,
-are the steps every page, Copilot file and notebook lists, in the same order.
+are the steps every page and notebook lists, in the same order.
 
 Toolbox 8.1's ticket 01. The user (2026-10-31): "be sure the documentation on the copilot files
 including listed steps is cohesive and correct". docs/workflows.md, the README's charts and
-lists, how-to 29 and Copilot file 13 are each written from workflows.py, and the tests of each
-tool hold the page to what it writes; this test holds them to one another, and holds a
-Project's Workflow notebooks, and the Copilot files written by hand, to the same steps.
+lists and how-to 29 are each written from workflows.py, and the tests of each tool hold the
+page to what it writes; this test holds them to one another, and holds a Project's Workflow
+notebooks to the same steps. Toolbox 9 (ticket 31) cut the Copilot files that listed them:
+what the others call is checked in tests/test_copilot_files_teach_9.py.
 """
 
 from __future__ import annotations
@@ -26,18 +27,9 @@ PAGES = (
     "docs/clean-branch-readme.md",
     "worked_examples/how_to/29_follow_a_workflow.py",
 )
-# The Copilot file that lists each Workflow's steps: 13 convert's, 16 promote's, 18 schedule's,
-# 14 the rest.
-COPILOT_FILE_OF = {"convert": "copilot/13_workflows.txt",
-                   "promote": "copilot/16_workflows_promote.txt",
-                   "schedule": "copilot/18_scheduled_runs.txt"}
-
-
-def copilot_file_of(workflow: workflows.Workflow) -> str:
-    return COPILOT_FILE_OF.get(workflow.name, "copilot/14_workflows_new_tables_and_upkeep.txt")
 # A Workflow's step heading in its notebook, such as "## 3. Create each table in dev".
 STEP_HEADING = re.compile(r"^## (\d+)\. (.+)$")
-# A call of the project module a Copilot file quotes, such as project.convert(.
+# A call of the project module a how-to quotes, such as project.convert(.
 PROJECT_CALL = re.compile(r"\bproject\.(\w+)\(")
 # The same call with its arguments, when they hold no bracket of their own.
 QUOTED_CALL = re.compile(r"\bproject\.(\w+)\(([^()\n]*)\)")
@@ -53,12 +45,6 @@ def _flat(text: str) -> str:
 def test_each_page_lists_each_workflows_steps_in_order(page: str,
                                                        workflow: workflows.Workflow) -> None:
     _lists_its_steps_in_order(page, workflow)
-
-
-@pytest.mark.parametrize("workflow", workflows.WORKFLOWS, ids=lambda workflow: workflow.name)
-def test_its_copilot_file_lists_each_workflows_steps_in_order(
-        workflow: workflows.Workflow) -> None:
-    _lists_its_steps_in_order(copilot_file_of(workflow), workflow)
 
 
 def _lists_its_steps_in_order(page: str, workflow: workflows.Workflow) -> None:
@@ -91,22 +77,11 @@ def test_each_example_projects_workflow_notebook_runs_its_steps_in_order(
                         for number, step in enumerate(workflow.steps, 1)]
 
 
-@pytest.mark.parametrize("workflow", workflows.WORKFLOWS, ids=lambda workflow: workflow.name)
-def test_its_copilot_file_quotes_each_steps_call(workflow: workflows.Workflow) -> None:
-    page = copilot_file_of(workflow)
-    text = _flat((ROOT / page).read_text(encoding="utf-8"))
-    for step in workflow.steps:
-        if step.call:
-            assert _flat(step.call) in text, f"{page} doesn't quote {step.name}'s call"
-
-
-QUOTING = sorted([*(ROOT / "tools" / "copilot_sources").glob("*.txt"),
-                  *(ROOT / "worked_examples" / "how_to").glob("*.py")])
+QUOTING = sorted((ROOT / "worked_examples" / "how_to").glob("*.py"))
 
 
 @pytest.mark.parametrize("path", QUOTING, ids=lambda path: path.name)
-def test_every_project_call_a_copilot_file_or_how_to_quotes_is_one_that_runs(
-        path: Path) -> None:
+def test_every_project_call_a_how_to_quotes_is_one_that_runs(path: Path) -> None:
     text = path.read_text(encoding="utf-8")
     called = set(PROJECT_CALL.findall(text))
     assert called <= set(project.__all__), sorted(called - set(project.__all__))

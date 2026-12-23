@@ -3,7 +3,8 @@
 The shared block `tools/copilot_sources/_convertible.txt` is placed in each file that writes
 Hive (10, 11, 12, 15, 20, 23 and 24), as `_off_the_workflow.txt` is placed; file 19's Metric
 request asks the user's chatbot for it in its own words; file 00 says when the rules are off.
-And the eval tasks and file 17 quote convert's step 1 as its notebook runs it since ticket 01.
+And the eval tasks quote 8.x's convert step 1 with its overwrite answers, and file 07 quotes 9's
+convert with the same.
 """
 
 from __future__ import annotations
@@ -102,11 +103,9 @@ def test_every_eval_task_quotes_converts_step_1_with_its_overwrite_answers() -> 
     assert len(set(quoting)) >= 5
 
 
-@pytest.mark.parametrize("name", ["13_workflows.txt", "17_run_values_and_seed_limits.txt"])
-def test_a_copilot_file_quotes_converts_step_1_with_its_overwrite_answers(name: str) -> None:
-    text = one_line((copilot_files.SOURCES / name).read_text(encoding="utf-8"))
-    calls = STEP_1.findall(text)
-    assert calls
-    for call in calls:
-        assert "overwrite=OVERWRITE" in call
-    assert "OVERWRITE = {}" in text
+def test_file_07_quotes_convert_with_its_overwrite_answers() -> None:
+    text = (COPILOT / "07_convert_hive.txt").read_text(encoding="utf-8")
+    [cell] = [code for code in re.findall(r"```python\n(.*?)```", text, re.DOTALL)
+              if "onboarding.convert(" in code]
+    assert "OVERWRITE = {}" in cell
+    assert "overwrite=OVERWRITE" in cell

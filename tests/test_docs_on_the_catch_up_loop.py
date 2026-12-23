@@ -29,7 +29,6 @@ README = ROOT / "docs" / "clean-branch-readme.md"
 CHANGES = ROOT / "CHANGES.md"
 WORKFLOWS = ROOT / "docs" / "workflows.md"
 ADR_0017 = ROOT / "docs" / "adr" / "0017-the-catch-up-loop-is-the-users-cell.md"
-FILE_18_SOURCE = ROOT / "tools" / "copilot_sources" / "18_scheduled_runs.txt"
 FILE_18 = ROOT / "copilot" / "18_scheduled_runs.txt"
 SOURCES = ROOT / "tools" / "example_project_sources"
 PROJECTS = ROOT / "example_projects"
@@ -151,13 +150,11 @@ def test_changes_8_13_names_the_loop_its_helpers_and_the_run_log() -> None:
 # --- Copilot file 18 --------------------------------------------------------------------------
 
 
-def test_file_18_names_the_day_helpers_and_the_run_log_through_its_names_list() -> None:
-    found = re.search(r"^\{names: ([^}]*)\}$", text(FILE_18_SOURCE), re.MULTILINE)
-    assert found, "file 18's source has no {names: ...} list"
-    names = {name.strip() for name in found.group(1).split(",")}
-    missing = {"days_between", "today_in", "earliest_partition", "run_log",
-               "project.collate_run_logs"} - names
-    assert not missing, f"file 18's names list leaves out {sorted(missing)}"
+def test_file_18_names_the_day_helpers_and_the_run_log_among_its_names() -> None:
+    names = markdown_section(FILE_18, "Names for this objective, with their arguments")
+    for name in ("days_between", "today_in", "earliest_partition", "run_log",
+                 "collate_run_logs"):
+        assert re.search(rf"^- (?:[Pp]roject\.)?{name}\(", names, re.MULTILINE), name
 
 
 def test_file_18_teaches_the_days_and_loop_cells() -> None:

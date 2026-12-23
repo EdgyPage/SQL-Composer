@@ -28,7 +28,7 @@ Load this file when asked for rows, counts, totals or lists from the user's tabl
 
 - **Statement**: one Hive query, `statement(...)` of Clauses such as `SELECT(...)`;
   a **Condition** tests rows: `equals(...)`.
-- `t`: a table, by its Table reference: `job_runs`.
+- `t`: a table, imported from its file: `job_runs`.
 - **Derived table**: a named Statement, `derived(...)`, read like a table.
 
 ## Rules
@@ -50,7 +50,7 @@ Load this file when asked for rows, counts, totals or lists from the user's tabl
 - **R8** NULL: `is_null(t.owner)`, never `equals(t.owner, None)`; NULL as a value:
   `fill_null(t.status, "running")`. Labels: `if_else(c, then, otherwise)`. Text: P13.
 - **R9** `d = derived("d", statement(...))`, then `FROM(d)`, `d.runs`; no LIMIT in it. One
-  used in many notebooks is a function in building_blocks/<name>.py.
+  used in many tables is a function in building_blocks/<name>.py (file 06's R9).
 
 {always}
 - **A11** Read each Derived table once; SELECT in it only what is read after; filter and
@@ -68,7 +68,7 @@ Load this file when asked for rows, counts, totals or lists from the user's tabl
 ```python
 from sqlglot_composer import (AS, FROM, GROUP_BY, HAVING, SELECT, WHERE, between,
                               count_rows, more_than, run_query, statement, sum_of)
-from references.ops__job_runs import job_runs
+from tables.ops.job_runs import job_runs
 from warehouse import query
 
 s = statement(
@@ -87,7 +87,7 @@ rows = run_query(s, query)
 ```python
 from sqlglot_composer import (AS, FROM, GROUP_BY, SELECT, WHERE, count_rows, derived,
                               equals, statement)
-from references.ops__job_events import job_events
+from tables.ops.job_events import job_events
 
 ends = derived("ends", statement(
     SELECT(job_events.event_type),

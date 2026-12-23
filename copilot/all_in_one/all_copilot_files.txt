@@ -17,72 +17,68 @@ files teach Copilot to write that Python.
 
 | ID | You would type | Load |
 |---|---|---|
-| P1 | "start a Project", "import everything", "using my Database module", "and run it with my query" | 01 |
-| P2 | "a Table reference for", "its Key is", "writing ...'s Table reference" | 02 |
+| P1 | "start a Project", "import everything", "and run it with my query", "upgrade" | 01 |
+| P2 | "add a table to read", "its Key is", "a source table's file" | 02 |
 | P3 | "count", "total", "average", "filter", "from day A to day B" | 03 |
 | P4 | "with its name from", "every job, 0 for none", "no match in" | 04 |
 | P5 | "rank", "the latest of each", "the run before", "a total row" | 05 |
-| P6 | "write into my Saved table", "add to it", "the logic cell" | 06 |
+| P6 | "a new Saved table", "write into my Saved table", "add to it" | 06 |
 | P7 | "show me this Hive as Toolbox code", "piece by piece" | 07 |
-| P8 | "the same rows as my team's Hive", "compare", "check the Key holds" with no Table reference named, "lineage" | 08 |
-| P9 | a Toolbox message: GuardRefused, LoadRefused, a TypeError | 09 |
-| P10 | "a label for", "else", "in capitals", "by hand" | 10 |
-| P11 | "convert these scripts into my Dev Database", "batch", "staging" | 13 |
-| P12 | "a new Saved table", "from my query", "add Table references" | 14 |
-| P13 | "promote to prod" | 16 |
-| P14 | "worked out each run", "the latest day it holds", "seed only" | 17 |
-| P15 | "a notebook my scheduler runs", "papermill", "parameters" | 18 |
-| P16 | "a new metric", "what should this column count?" | 19 |
-| P17 | an Excel workbook attached, "its formulas", "Power Query" | 15, 11, 12 |
-| P18 | a workbook with a PivotTable | 15, 11, 12, 20 |
-| P19 | a table made from a PivotTable, "add % of total" | 21, 03, 05, 06 |
-| P20 | its Pivot filter, "how many tables?" | 22, 06, 17 |
-| P21 | a workbook with a Total Row or "SUM(t[v])" | 15, 11, 12, 23 |
-| P22 | a PivotTable with a slicer, Filter or Top 10 | 15, 11, 12, 20, 24 |
-| P23 | "drop a day", "rename a column", "ALTER", "start over" | 25 |
+| P8 | "convert these scripts", "a table from this Hive", "staging", a Script tag | 07 |
+| P9 | "the same rows as my team's Hive", "compare", "check the Key holds", "lineage" | 08 |
+| P10 | "promote to prod" | 08 |
+| P11 | a Toolbox message: GuardRefused, LoadRefused, a TypeError | 09 |
+| P12 | "a label for", "else", "in capitals", "by hand" | 10 |
+| P13 | "a notebook my scheduler runs", "papermill", "parameters", "every day" | 18 |
+| P14 | "a new metric", "what should this column count?" | 19 |
+| P15 | an Excel workbook attached, "its formulas", "Power Query" | 15, 11, 12 |
+| P16 | a workbook with a PivotTable | 15, 11, 12, 20 |
+| P17 | a table made from a PivotTable, "add % of total" | 21, 03, 05, 06 |
+| P18 | its Pivot filter, "how many tables?" | 22, 06 |
+| P19 | a workbook with a Total Row or "SUM(t[v])" | 15, 11, 12, 23 |
+| P20 | a PivotTable with a slicer, Filter or Top 10 | 15, 11, 12, 20, 24 |
+| P21 | "drop a day", "rename a column", "ALTER", "start over" | 25 |
 
 ## Rules: when two lines seem to fit
 
 - **R1** The Toolbox refused your code: 09, whatever the code does.
-- **R2** Someone else's Hive: as Toolbox code to read, 07; made into Saved tables in your
-  Project, end to end, or a step after its compare, 13; carried from dev to prod once compared, 16.
-- **R3** A Script tag's day worked out at each run, such as the latest Partition a table
-  holds, one answer for every table, or a seed of only some Partitions: 17, even in the
-  middle of a convert. A tag's value given once, for this run: in a convert, 13; as Toolbox
-  code to read, 07 (R2).
-- **R4** A Script tag left as a Hivevar, `${hivevar:NAME}` for your scheduler: 17; a
+- **R2** Someone else's Hive: 07, as Toolbox code to read or as Saved tables in your Project;
+  a converted table compared, then carried from dev to prod: 08.
+- **R3** A Script tag's value, given once or worked out at each run, such as the latest
+  Partition a table holds: 07.
+- **R4** A Script tag left as a Hivevar, `${hivevar:NAME}` for your scheduler: 07; a
   Scheduled run's own value of it: 18.
-- **R5** Your chatbot's Hive (file 19's end): as Toolbox code, 07; as a Saved table, saved
-  as a .hql file, 14.
+- **R5** Your chatbot's Hive (file 19's end), as Toolbox code or as a Saved table: 07.
 - **R6** A workbook is the one task with several files in a chat: attach files 15, 11 and
   12; 23 if it has a total; 20 if a PivotTable, 24 if one is filtered (or paste each as a
   message), then the workbook.
 - **R7** Two tasks: a new chat for each, with each task's file.
-- **R8** One file each: a request that ends "and run it with my query", or reads "using my
-  Database module", is 01, whatever it reads; checking a Key holds on the warehouse, even
-  "with my query", is 08; but a request that names a Table reference you are writing is 02,
-  even when it asks to check the Key first.
-- **R9** A Pivot filter's Decision (a slicer or Report filter), even in a convert: 22.
-  Days dropped on a schedule ("every day", "keep only the last N days"): 14; once: 25.
-- **R10** Hive is Convertible Hive unless the user says "plain Hive". Hive for the
-  convert Workflow, written or changed, even refused there: 13.
+- **R8** One file each: a request that ends "and run it with my query" is 01, whatever it
+  reads; checking a Key holds on the warehouse, even "with my query", is 08; but writing a
+  source table's file is 02, even when it asks to check the Key first.
+- **R9** A Pivot filter's answer (a slicer or Report filter), even in a convert: 22.
+  Days dropped once: 25.
+- **R10** Hive is Convertible Hive unless the user says "plain Hive".
+- **R11** The Toolbox converts a workbook too, in code, with no Copilot:
+  `onboarding.convert_workbook("costs.xlsx", database="ops")`, equal to 15, 11 and 12.
 
 ## Terms
 
 - **Copilot file**: a file in this folder, each teaching Copilot one objective.
 - **Statement**: one query, built in Python with `statement(...)`, that becomes Hive.
 - **Project**: your folder at work holding the Toolbox and your own code.
-- **Table reference**: the file in your Project's references/ folder that describes one
-  table: its columns and their types, its partitions and its Key.
-- **Saved table**: a table in the warehouse that your own Statements write.
-- **Workflow**: the steps to one end goal, such as converting Hive, each a cell of its
-  notebook in admin/workflows/.
+- **Source table**: a table you read. Its file, tables/<database>/<table>.py, lists its
+  columns and their types, its partitions and its Key.
+- **Saved table**: a table in the warehouse that your own Statements write, its file holding
+  that logic too.
+- **Decision line**: a line in capitals in a table's file that only you answer, such as
+  `KIND = "history"`; `project.check()` lists each one left.
 - **Convertible Hive**: Hive that convert takes without a guess, each column named, the
   final SELECT its table's columns in order.
 - **Run value**: the value a function of yours works out each time a table is written.
 - **Your chatbot**: the chatbot at your work that knows your databases; not Copilot.
 - **Marks**: [Toolbox], a Toolbox call you run; [by hand], what you decide or do;
-  [Copilot's own, off the Workflow], a step no Workflow has.
+  [Copilot's own, off the Workflow], a step no Toolbox call does.
 
 ## Steps
 
@@ -90,43 +86,38 @@ files teach Copilot to write that Python.
    you have each file its row names. Then step 2.
 2. **Load.** Open a new chat in Copilot; paste the file as your first message, or attach
    it if a paste is cut short. Then step 3.
-3. **Ask.** Name each table to read: paste its Table reference, or say its import line and
-   columns, such as: `from references.ops__job_runs import job_runs` gives ops.job_runs:
-   run_id bigint, dt string; partitioned by dt; Key run_id.
+3. **Ask.** Name each table to read: paste its file, or say its import line and columns,
+   such as: `from tables.ops.job_runs import job_runs` gives ops.job_runs: run_id bigint, dt
+   string; partitioned by dt; Key run_id.
    For file 19, paste your column definitions and say the metric; for a workbook, attach
    it. Then step 4.
 4. **Run.** Run what Copilot gives, in its Marks' order. After "Off the Workflow:" it
    asks: say yes, or take the supported way. Refused: file 09, new chat, the code and its
-   message. A workbook's Hive: save each query as a .hql file and run the convert Workflow
-   (file 13).
+   message. A workbook's Hive: save each query as a .hql file and convert them with
+   `onboarding.convert` (file 07).
    File 19: answer each question, then paste the Metric request into your chatbot.
 
 ## Which file
 
-- `01_imports_and_project.txt`: start a Project, import the Toolbox, Table
-  references, query and execute; run a Statement.
-- `02_table_references.txt`: a table's Table reference, added, or a Saved table's by hand.
+- `01_imports_and_project.txt`: start or upgrade a Project, import the Toolbox, tables,
+  query and execute; run a Statement.
+- `02_table_references.txt`: a source table's file, added or by hand, and its checks.
 - `03_build_a_statement.txt`: read rows: filter, count, add up, group, sort, in steps.
 - `04_joins.txt`: combine tables with JOIN, LEFT_JOIN and the others.
 - `05_windows_and_subtotals.txt`: a rank in each group, the latest or top N of each, the
   row before, running totals, subtotals, stacking.
-- `06_save_a_table.txt`: write a Saved table: its Table notebook's logic cell, with
-  create(), rows(), preview() and write().
-- `07_convert_hive.txt`: turn one query of Hive someone else wrote into Toolbox code.
+- `06_save_a_table.txt`: a Saved table's file: its columns, Decision lines and logic, then
+  hive(), preview(), create() and write().
+- `07_convert_hive.txt`: Hive someone else wrote, as Toolbox code or as Saved tables; its
+  Script tags.
 - `08_check_and_compare.txt`: compare with the Hive it replaces, check a Key, what is left
-  to do, lineage.
+  to do, lineage, promote to prod.
 - `09_fix_a_refusal.txt`: fix code the Toolbox refused.
 - `10_hand_written_hive_and_functions.txt`: labels, if/else, Hive functions the Toolbox
   lacks, Hive by hand.
 - `11_excel_formula_workbooks.txt`: a Formula workbook's formulas as Hive.
 - `12_excel_power_query.txt`: the same workbook's Power Query as Hive.
-- `13_workflows.txt`: converting Hive into Saved tables in dev, step by step.
-- `14_workflows_new_tables_and_upkeep.txt`: a new Saved table, Table references, an
-  upgrade, a change to a Saved table, step by step.
 - `15_excel_workbook_steps.txt`: a Formula workbook into Hive, step by step.
-- `16_workflows_promote.txt`: promoting dev tables to prod, step by step.
-- `17_run_values_and_seed_limits.txt`: a Run value, such as a Script tag's day, or a
-  Hivevar; answers for every table; seed limits.
 - `18_scheduled_runs.txt`: a Scheduled run, the notebook your scheduler runs.
 - `19_metric_request.txt`: a new metric, a question at a time, ending in a Metric
   request.
@@ -137,8 +128,8 @@ files teach Copilot to write that Python.
   of two pivots.
 - `23_excel_totals.txt`: its Total Rows and whole-column totals as Hive.
 - `24_excel_pivot_filters.txt`: its PivotTables' Pivot filters as Hive.
-- `25_change_and_clean_up_a_saved_table.txt`: change, drop or rename a Saved table, its
-  columns or Partitions; remove one, or a Conversion.
+- `25_change_and_clean_up_a_saved_table.txt`: change or drop a Saved table, its
+  columns or Partitions; remove one.
 
 ## Fitting Copilot
 
@@ -160,55 +151,55 @@ files teach Copilot to write that Python.
 columns and values, then tick the Self-check. Add nothing the user didn't ask for.**
 
 Objective: set up a Project, import what Toolbox code needs, and run a Statement.
-Load this file when asked to start a Project, import names, or run something.
+Load this file when asked to start or upgrade a Project, import names, or run something.
 
 ## Patterns: when the user says X, do Y
 
 | ID | The user says | Do | Copy |
 |---|---|---|---|
-| P1 | "start a Project" | `project.start()` in the Project's folder | R1 |
-| P2 | "read ... from ops.jobs" | `from references.ops__jobs import jobs` | W1 |
-| P3 | "my Database module" | `from references import ops`, `ops.job_runs.dt` | W2 |
-| P4 | "run it", "with my query" | `rows = run_query(s, query)` | W1 |
-| P5 | "count ... for each X" | AS a count, GROUP_BY X | W3 |
-| P6 | "send this write", a CREATE or SET | `run_execute(s, execute)` | A7 |
-| P7 | "show me the Hive" | `print(to_hive(s))`, or `show_hive(s)` | W1 |
-| P8 | "add a table to read" | the references Workflow | R3 |
-| P9 | "a new Saved table" | the new_table Workflow | R4 |
-| P10 | "what next?" | `project.check()`, `project.do_next()` | R5 |
-| P11 | code passing `send=` | `query` or `execute` in its place | R6 |
-| P12 | a notebook in a subfolder | the Project's folder on `sys.path` | R7 |
+| P1 | "start a Project" | `Project.start()` in the Project's folder | W2 |
+| P2 | "read ... from ops.jobs" | `from tables.ops.jobs import jobs` | W1 |
+| P3 | "run it", "with my query" | `rows = run_query(s, query)` | W1 |
+| P4 | "count ... for each X" | AS a count, GROUP_BY X | W1 |
+| P5 | "send this write", a CREATE or SET | `run_execute(s, execute)` | A7 |
+| P6 | "show me the Hive" | `print(to_hive(s))`, or `show_hive(s)` | W1 |
+| P7 | "my table's Hive, its rows" | `project.table("mart_dev.job_days")` | W3 |
+| P8 | "add a table to read" | `onboarding.add_table(...)` | R4 |
+| P9 | "what next?" | `project.check()` | W3 |
+| P10 | "list every table's columns" | `project.refresh_reference_sheet()` | R6 |
+| P11 | "a new Toolbox copied in" | `project.upgrade()` | R7 |
+| P12 | code passing `send=` | `query` or `execute` in its place | R8 |
+| P13 | a notebook in a subfolder | the Project's folder on `sys.path` | W3 |
 
 ## Terms
 
 - **Toolbox**: sqlglot Composer 8.13, which writes Hive from Python.
-- **Project**: a folder holding `sqlglot_composer/` and the user's notebooks.
+- **Project**: a folder holding `sqlglot_composer/` and the user's tables.
 - **Statement**: one Hive query, from `statement(...)`.
-- **Table reference**: a file in references/ describing one table: columns, types,
-  partitions and Key, the columns that tell one row from another.
-- **Saved table**: a table the user's notebook writes; a **Workflow**, a job's steps, run
-  from its notebook in admin/workflows/.
+- **A table's file**: tables/<database>/<table>.py. A source table's holds its `Table(...)`; a
+  **Saved table**'s, a table the user writes, its `SavedTable(...)`, Decision lines and logic.
+- **Decision line**: a line of that file in capitals, such as `KIND = "history"`, which only
+  the user answers.
 
 ## Rules
 
 - **R1** The Project is any folder of the user's with `sqlglot_composer/` copied in whole.
-  There, `from sqlglot_composer import project`, then `project.start()`, writes admin/,
-  references/, building_blocks/, tables/ and warehouse.py.
-- **R2** warehouse.py holds `connect(connection)`, which each notebook's setup cell calls
-  first; `query(hive)`, giving a pandas DataFrame; and `execute(hive)`, which changes
-  something. Import the Toolbox, then Table references, then warehouse.
-- **R3** A table to read: the references Workflow runs
-  `project.add_references(["ops.job_runs"], query=query)`, writing references/ops__job_runs.py
-  with its Key proposed.
-- **R4** A Saved table: the new_table Workflow runs `project.new_table("mart.job_day_runs")`,
-  writing its notebook and Table reference (file 06).
-- **R5** `project.check()` names each Workflow notebook's next step; `project.do_next()` runs
-  those it can. A Table reference's `# TODO` blocks nothing.
-- **R6** `send=` went in 7.0: `run_query(s, query)` reads, `run_execute(s, execute)` writes;
+  There, `Project.start()` writes admin/, tables/, building_blocks/, scheduled_runs/ and
+  warehouse.py.
+- **R2** warehouse.py holds `connect(connection)`, which each notebook calls first;
+  `query(hive)`, giving a pandas DataFrame; and `execute(hive)`, which changes something.
+- **R3** One import per table, from its file: `from tables.ops.job_runs import job_runs`.
+- **R4** A table to read has a file first: `onboarding.add_table("ops.job_runs", query)`
+  writes it (file 02). A Saved table: file 06.
+- **R5** `project.check()` lists what waits on the user, each with its file and line: they
+  edit that line, save, restart the kernel and check again.
+- **R6** `project.refresh_reference_sheet()` writes tables/reference_sheet.csv, a row per
+  column of every table.
+- **R7** A new Toolbox: copy its `sqlglot_composer/` in place of the old, restart the kernel,
+  run `project.upgrade()` once, then `project.check()`. It sends nothing.
+- **R8** `send=` went in 7.0: `run_query(s, query)` reads, `run_execute(s, execute)` writes;
   never `query(s)`.
-- **R7** In a subfolder, such as tables/mart__job_day_runs/: `import pathlib`, `import sys`,
-  then `sys.path.insert(0, str(pathlib.Path.cwd().parents[1]))`.
-- **R8** Type a Windows path with forward slashes, `"C:/work/my_project"`.
+- **R9** Type a Windows path with forward slashes, `"C:/work/my_project"`.
 
 ## Always: A1 to A10, named rules, A11, A12
 
@@ -229,12 +220,12 @@ Load this file when asked to start a Project, import names, or run something.
 - **A7** After `from warehouse import query, execute`, never call those two: run a read with
   `run_query(s, query)`, a write with `run_execute(s, execute)`.
 - **A8** Opt out (`reads_all_partitions=True`) only if the user asks for what it allows; comment why.
-- **A9** Reach a column from the user's Table reference:
-  `from references.ops__job_runs import job_runs`, then `job_runs.dt`.
-- **A10** Not here: in a new chat load 01 Projects, 02 Table references, 03 Statements, 04
-  joins, 05 windows/subtotals, 06 saving tables, 07 converting Hive, 08 checks, 09 refusals, 10
-  labels/Hive by hand, 13 convert, 14 new tables, 16 promote, 17 Run values/seeds, 18 Scheduled
-  runs, 19 Metric requests, 25 ALTER and removing; Excel to Hive: 15+11+12; in no file, A12.
+- **A9** Reach a column from its table, imported from the table's file:
+  `from tables.ops.job_runs import job_runs`, then `job_runs.dt`.
+- **A10** Not here: in a new chat load 01 Projects, 02 source tables, 03 Statements, 04
+  joins, 05 windows/subtotals, 06 Saved tables, 07 converting Hive, 08 checks, compare and
+  promote, 09 refusals, 10 labels/Hive by hand, 18 Scheduled runs, 19 Metric requests, 25
+  ALTER and removing; Excel to Hive: 15+11+12; in no file, A12.
 - **Only what's asked**: give back each touched cell or script whole, other lines unchanged; rename or reorder nothing.
 - **Brief**: any A12 part, then a file's Output, else code and at most 3 sentences besides steps.
 - **Keeps what worked**: on a refusal or correction, change only what's named; recheck each Self-check line your last reply met.
@@ -250,11 +241,6 @@ Load this file when asked to start a Project, import names, or run something.
 
 ## Names for this objective, with their arguments
 
-- project.start()
-- project.add_references(names, *, query=None)
-- project.new_table(name, template='saved_table', queries=None, *, query=None)
-- project.check(*, query=None)
-- project.do_next(workflow=None)
 - statement(*clauses, returns_all_rows=False)
 - SELECT(*columns)
 - FROM(table, reads_all_partitions=False)
@@ -267,44 +253,21 @@ Load this file when asked to start a Project, import names, or run something.
 - run_execute(s, execute=None)
 - to_hive(s)
 - show_hive(*statements)
+- Project(root)
+- Project.start()
+- project.check(query=None)
+- project.table(name)
+- project.refresh_reference_sheet(name=None)
+- project.upgrade()
 
 ## Worked patterns
 
-### W1: one day's rows, the Hive shown, then run
-
-```python
-from sqlglot_composer import FROM, SELECT, WHERE, equals, run_query, statement, to_hive
-from references.ops__job_runs import job_runs
-from warehouse import query
-
-s = statement(
-    SELECT(job_runs.run_id, job_runs.job_id, job_runs.status),
-    FROM(job_runs),
-    WHERE(equals(job_runs.dt, "2026-09-24"), equals(job_runs.status, "FAILED")),
-)
-print(to_hive(s))
-rows = run_query(s, query)
-```
-
-### W2: through `from references import ops`
-
-```python
-from sqlglot_composer import FROM, SELECT, WHERE, equals, statement
-from references import ops
-
-s = statement(
-    SELECT(ops.job_runs.run_id, ops.job_runs.status),
-    FROM(ops.job_runs),
-    WHERE(equals(ops.job_runs.dt, "2026-09-24")),
-)
-```
-
-### W3: a count for each value, run
+### W1: a count for each value of one day, the Hive shown, then run
 
 ```python
 from sqlglot_composer import (AS, FROM, GROUP_BY, SELECT, WHERE, count_rows, equals,
-                              run_query, statement)
-from references.ops__job_runs import job_runs
+                              run_query, statement, to_hive)
+from tables.ops.job_runs import job_runs
 from warehouse import query
 
 s = statement(
@@ -313,7 +276,33 @@ s = statement(
     WHERE(equals(job_runs.dt, "2026-09-24")),
     GROUP_BY(job_runs.status),
 )
+print(to_hive(s))
 rows = run_query(s, query)
+```
+
+### W2: start a Project, in a notebook in its folder
+
+```python
+from sqlglot_composer import Project
+
+Project.start()
+```
+
+### W3: a notebook in admin/: what waits, then one table's Hive and rows
+
+```python
+import pathlib
+import sys
+
+sys.path.insert(0, str(pathlib.Path.cwd().parent))  # the Project's folder
+from sqlglot_composer import Project
+from warehouse import query
+
+project = Project("..")
+print(project.check())
+table = project.table("mart_dev.job_day_facts")
+table.hive()
+table.preview(query)
 ```
 
 ## Steps
@@ -331,75 +320,77 @@ rows = run_query(s, query)
 ## Self-check
 
 - [ ] **C1** Every name is imported and is this file's or the user's.
-- [ ] **C2** Each table is a Table reference's name, such as `job_runs`, never text.
+- [ ] **C2** Each table is a name imported from its file, such as `job_runs`, never text.
 - [ ] **C3** Each partitioned table read is bounded on its partition (A5).
 - [ ] **C4** Each calculation has AS; other SELECT columns are in GROUP_BY, if any.
 - [ ] **C5** Asked to run it: `rows = run_query(s, query)`.
 
 ===== 02_table_references.txt =====
 
-# Copilot file 02: Table references (sqlglot Composer 8.13)
+# Copilot file 02: source tables (sqlglot Composer 8.13)
 
 **Find the request in Patterns, copy the worked pattern it names, change only the tables,
 columns and values, then tick the Self-check. Add nothing the user didn't ask for.**
 
-Objective: describe a table with a Table reference, and check it.
-Load this file when asked to add a table to read, write a new Saved table's Table
-reference, or answer about a table's columns, partitions or Key.
+Objective: give each table the user reads its file, and check it.
+Load this file when asked to add a table to read, write its file by hand, or answer about a
+table's columns, partitions or Key.
 
 ## Patterns: when the user says X, do Y
 
 | ID | The user says | Do | Copy |
 |---|---|---|---|
-| P1 | "Table reference for a new Saved table" | `Table(...)`, every argument given | W1 |
-| P2 | "columns a bigint, b string" | `columns={...}`, every column | R2 |
-| P3 | "partitioned by dt" | `partitioned_by=["dt"]`, dt in columns, last | R3 |
-| P4 | "its Key is a and b" | `key=["a", "b"]` | R4 |
-| P5 | "never added up", a share, an average | `does_not_add_up=["share"]` | R5 |
-| P6 | "stored at /data/..." | `location="/data/..."` | R6 |
+| P1 | "add a table I read" | `onboarding.add_table("ops.jobs", query)` | R1 |
+| P2 | "write its file by hand" | `Table(...)`, every argument given | W1 |
+| P3 | "columns a bigint, b string" | `columns={...}`, every column | R3 |
+| P4 | "partitioned by dt" | `partitioned_by=["dt"]`, dt in columns, last | R4 |
+| P5 | "its Key is a and b" | `key=["a", "b"]` | R5 |
+| P6 | "never added up", a share, an average | `does_not_add_up=["share"]` | R6 |
 | P7 | "what a column means" | `descriptions={"status": "..."}` | R7 |
 | P8 | "check the Key holds on D" | `check_key(t, query=query, where=...)` | W2 |
 | P9 | "... from day A to day B" | `where=between(t.dt, A, B)` | W2 |
-| P10 | "does my reference still match?" | `check_table_reference(t, query=query)` | R9 |
+| P10 | "does its file still match?" | `check_table_reference(t, query=query)` | R9 |
 | P11 | "a first look at a table" | `run_query(first_look(t), query)` | R9 |
-| P12 | "add a table I read" | the references Workflow | R10 |
-| P13 | `# TODO` or `# proposed` line | fill in or accept | R11 |
+| P12 | "its newest day" | `t.latest_partition(query)` | R9 |
+| P13 | "the warehouse added a column" | `project.check(query)` | R10 |
+| P14 | "a file for a table I write" | file 06 | R2 |
 
 ## Terms
 
 - **Toolbox**: sqlglot Composer 8.13, which writes Hive from Python.
-- **Table reference**: the file references/<database>__<table>.py, such as
-  references/ops__job_runs.py, defining one Table.
+- **Source table**: a table the user reads and doesn't write. Its file,
+  tables/<database>/<table>.py such as tables/ops/job_runs.py, holds one `Table(...)`.
 - **Key**: the columns that tell one row from another.
-- **Saved table**: a table the user's notebook writes.
-- **Decision**: what only the user answers, in a Workflow's decisions cell.
+- **Saved table**: a table the user's own logic writes.
 - **Verdict**: what a check gives back: `print(v)` says what it found; `if v:` is true if
   it holds.
 
 ## Rules
 
-- **R1** Name the variable and file after the table: `job_day_runs` in
-  references/mart__job_day_runs.py; the Table's name is "database.table".
-- **R2** `columns=`: each column with its Hive type: string, int, bigint, double, boolean,
+- **R1** The table is in the warehouse: `onboarding.add_table("ops.job_runs", query)`, with
+  `from sqlglot_composer import onboarding`, run in the Project's folder or admin/. It writes
+  tables/ops/job_runs.py with the columns, types and partitions, and prints what looks like
+  the Key, which the user adds as `key=`. A file there already stops it: `overwrite=OVERWRITE`
+  with the dictionary it prints.
+- **R2** By hand, name the file and variable after the table: `job_runs` in
+  tables/ops/job_runs.py; the Table's name is "database.table". A Saved table's file holds
+  `SavedTable(...)` with its logic: file 06.
+- **R3** `columns=`: each column with its Hive type: string, int, bigint, double, boolean,
   date, timestamp, decimal(10,2), array<string>, map<string,int>; never a Python type.
-- **R3** `partitioned_by=["dt"]` names the partition columns, each in `columns` too, last.
+- **R4** `partitioned_by=["dt"]` names the partition columns, each in `columns` too, last.
   No partitions: leave it out.
-- **R4** If the user names a Key, write `key=`; if not, leave it out or ask.
-- **R5** `does_not_add_up=["share"]`: columns the Toolbox won't add up, such as a share or
+- **R5** If the user names a Key, write `key=`; if not, ask.
+- **R6** `does_not_add_up=["share"]`: columns the Toolbox won't add up, such as a share or
   an average. `does_not_add_up=[]` refuses none.
-- **R6** A Saved table gets `location=`; a table only read, none.
 - **R7** `descriptions={"status": "FAILED, SUCCESS or NULL while running"}` says what a
   column means, for Lineage and the Reference sheet.
-- **R8** A Condition used often may sit beside its Table: `finished = is_in(...)`.
+- **R8** A Condition used often may sit below its Table: `finished = is_in(...)`.
 - **R9** `check_key(t, query=query, where=...)` counts whether the Key tells rows apart on
   the Partitions `where=` names; `check_table_reference(t, query=query)` lists what differs
-  from the table now; `first_look(t)` is a Statement of 20 rows.
-- **R10** A table that exists: the references Workflow runs
-  `project.add_references(["ops.job_runs"], query=query)`, writing its Table reference. Its
-  proposed Key is a Decision: `{"ops.job_runs": {"key": "proposed"}}` accepts it,
-  `["run_id"]` gives one. A new Saved table's Key: `project.reference_from_logic(TABLES)` (14).
-- **R11** A `# TODO` line waits on nothing: fill it in when the user can. A `# proposed`
-  line is a guess the user accepts or changes; if they doubt a Key, run `check_key` (W2).
+  from the table now; `first_look(t)` is a Statement of 20 rows; `t.latest_partition(query)`
+  gives its newest Partition's value.
+- **R10** `project.check(query)` names each new source column and prints the two cells that
+  carry it into Saved tables: leave the source's file as it is, and see file 25.
 
 ## Always: A1 to A10, named rules, A11, A12
 
@@ -420,12 +411,12 @@ reference, or answer about a table's columns, partitions or Key.
 - **A7** After `from warehouse import query, execute`, never call those two: run a read with
   `run_query(s, query)`, a write with `run_execute(s, execute)`.
 - **A8** Opt out (`reads_all_partitions=True`) only if the user asks for what it allows; comment why.
-- **A9** Reach a column from the user's Table reference:
-  `from references.ops__job_runs import job_runs`, then `job_runs.dt`.
-- **A10** Not here: in a new chat load 01 Projects, 02 Table references, 03 Statements, 04
-  joins, 05 windows/subtotals, 06 saving tables, 07 converting Hive, 08 checks, 09 refusals, 10
-  labels/Hive by hand, 13 convert, 14 new tables, 16 promote, 17 Run values/seeds, 18 Scheduled
-  runs, 19 Metric requests, 25 ALTER and removing; Excel to Hive: 15+11+12; in no file, A12.
+- **A9** Reach a column from its table, imported from the table's file:
+  `from tables.ops.job_runs import job_runs`, then `job_runs.dt`.
+- **A10** Not here: in a new chat load 01 Projects, 02 source tables, 03 Statements, 04
+  joins, 05 windows/subtotals, 06 Saved tables, 07 converting Hive, 08 checks, compare and
+  promote, 09 refusals, 10 labels/Hive by hand, 18 Scheduled runs, 19 Metric requests, 25
+  ALTER and removing; Excel to Hive: 15+11+12; in no file, A12.
 - **Only what's asked**: give back each touched cell or script whole, other lines unchanged; rename or reorder nothing.
 - **Brief**: any A12 part, then a file's Output, else code and at most 3 sentences besides steps.
 - **Keeps what worked**: on a refusal or correction, change only what's named; recheck each Self-check line your last reply met.
@@ -441,8 +432,6 @@ reference, or answer about a table's columns, partitions or Key.
 
 ## Names for this objective, with their arguments
 
-- project.add_references(names, *, query=None)
-- project.reference_from_logic(name, *, query=None)
 - Table(name, columns, *, partitioned_by=None, key=None, does_not_add_up=(), location=None, purge=None, properties=None, stored_as=None, compression=None, bucketed_by=None, buckets=None, sorted_by=None, descriptions=None)
 - check_key(t, *, query=None, where=None, reads_all_partitions=False)
 - check_table_reference(t, *, query=None)
@@ -450,22 +439,23 @@ reference, or answer about a table's columns, partitions or Key.
 - run_query(s, query=None)
 - equals(column, value)
 - between(column, low, high)
-- is_in(column, values)
+- onboarding.add_table(name, query=None, *, overwrite=None)
+- project.check(query=None)
 
 ## Worked patterns
 
-### W1: a new Saved table's Table reference, references/mart__job_day_runs.py
+### W1: a source table's file, tables/ops/team_costs.py
 
 ```python
 from sqlglot_composer import Table
 
-job_day_runs = Table(
-    "mart.job_day_runs",
-    columns={"job_id": "bigint", "runs": "bigint", "minutes": "bigint", "dt": "string"},
+team_costs = Table(
+    "ops.team_costs",
+    columns={"team": "string", "cost_cents": "bigint", "share": "double", "dt": "string"},
     partitioned_by=["dt"],
-    key=["job_id", "dt"],
-    location="/data/your_team/mart.db/job_day_runs",
-    descriptions={"runs": "the job's runs that day"},
+    key=["team", "dt"],
+    does_not_add_up=["share"],
+    descriptions={"share": "the team's part of the day's cost, 0 to 1"},
 )
 ```
 
@@ -473,7 +463,7 @@ job_day_runs = Table(
 
 ```python
 from sqlglot_composer import check_key, equals
-from references.ops__job_runs import job_runs
+from tables.ops.job_runs import job_runs
 from warehouse import query
 
 v = check_key(job_runs, query=query, where=equals(job_runs.dt, "2026-09-24"))
@@ -489,7 +479,7 @@ print(v)
 
 ## Output
 
-1. **Code**: one ```python block for a notebook cell or a file.
+1. **Code**: one ```python block for a notebook cell, or a file with its path.
 2. **Notes**: a few plain sentences.
 
 ## Self-check
@@ -497,7 +487,7 @@ print(v)
 - [ ] **C1** The Table's name is "database.table"; file and variable are named for it.
 - [ ] **C2** Each column has a Hive type; partition columns are in both `columns` and
   `partitioned_by`.
-- [ ] **C3** Every argument the user gave is there: `key=`, `does_not_add_up=`, `location=`.
+- [ ] **C3** Every argument the user gave is there: `key=`, `does_not_add_up=`.
 - [ ] **C4** A check passes `query=query`, bounds a partitioned table with `where=`, and
   prints its Verdict `v`.
 
@@ -533,7 +523,7 @@ Load this file when asked for rows, counts, totals or lists from the user's tabl
 
 - **Statement**: one Hive query, `statement(...)` of Clauses such as `SELECT(...)`;
   a **Condition** tests rows: `equals(...)`.
-- `t`: a table, by its Table reference: `job_runs`.
+- `t`: a table, imported from its file: `job_runs`.
 - **Derived table**: a named Statement, `derived(...)`, read like a table.
 
 ## Rules
@@ -555,7 +545,7 @@ Load this file when asked for rows, counts, totals or lists from the user's tabl
 - **R8** NULL: `is_null(t.owner)`, never `equals(t.owner, None)`; NULL as a value:
   `fill_null(t.status, "running")`. Labels: `if_else(c, then, otherwise)`. Text: P13.
 - **R9** `d = derived("d", statement(...))`, then `FROM(d)`, `d.runs`; no LIMIT in it. One
-  used in many notebooks is a function in building_blocks/<name>.py.
+  used in many tables is a function in building_blocks/<name>.py (file 06's R9).
 
 ## Always: A1 to A10, named rules, A11, A12
 
@@ -576,12 +566,12 @@ Load this file when asked for rows, counts, totals or lists from the user's tabl
 - **A7** After `from warehouse import query, execute`, never call those two: run a read with
   `run_query(s, query)`, a write with `run_execute(s, execute)`.
 - **A8** Opt out (`reads_all_partitions=True`) only if the user asks for what it allows; comment why.
-- **A9** Reach a column from the user's Table reference:
-  `from references.ops__job_runs import job_runs`, then `job_runs.dt`.
-- **A10** Not here: in a new chat load 01 Projects, 02 Table references, 03 Statements, 04
-  joins, 05 windows/subtotals, 06 saving tables, 07 converting Hive, 08 checks, 09 refusals, 10
-  labels/Hive by hand, 13 convert, 14 new tables, 16 promote, 17 Run values/seeds, 18 Scheduled
-  runs, 19 Metric requests, 25 ALTER and removing; Excel to Hive: 15+11+12; in no file, A12.
+- **A9** Reach a column from its table, imported from the table's file:
+  `from tables.ops.job_runs import job_runs`, then `job_runs.dt`.
+- **A10** Not here: in a new chat load 01 Projects, 02 source tables, 03 Statements, 04
+  joins, 05 windows/subtotals, 06 Saved tables, 07 converting Hive, 08 checks, compare and
+  promote, 09 refusals, 10 labels/Hive by hand, 18 Scheduled runs, 19 Metric requests, 25
+  ALTER and removing; Excel to Hive: 15+11+12; in no file, A12.
 - **Only what's asked**: give back each touched cell or script whole, other lines unchanged; rename or reorder nothing.
 - **Brief**: any A12 part, then a file's Output, else code and at most 3 sentences besides steps.
 - **Keeps what worked**: on a refusal or correction, change only what's named; recheck each Self-check line your last reply met.
@@ -637,7 +627,7 @@ Load this file when asked for rows, counts, totals or lists from the user's tabl
 ```python
 from sqlglot_composer import (AS, FROM, GROUP_BY, HAVING, SELECT, WHERE, between,
                               count_rows, more_than, run_query, statement, sum_of)
-from references.ops__job_runs import job_runs
+from tables.ops.job_runs import job_runs
 from warehouse import query
 
 s = statement(
@@ -656,7 +646,7 @@ rows = run_query(s, query)
 ```python
 from sqlglot_composer import (AS, FROM, GROUP_BY, SELECT, WHERE, count_rows, derived,
                               equals, statement)
-from references.ops__job_events import job_events
+from tables.ops.job_events import job_events
 
 ends = derived("ends", statement(
     SELECT(job_events.event_type),
@@ -723,7 +713,7 @@ another table, or a count of matches.
 
 - **Statement**: one Hive query, `statement(...)`; **Condition**: a test on rows,
   `equals(...)`; `t`, `other`: two tables, as `job_runs`, `jobs`.
-- **Key**: the columns that tell one row from another (the Table reference).
+- **Key**: the columns that tell one row from another (`key=` in the table's file).
 - **Derived table**: a named Statement, `derived(...)`, read as a table.
 
 ## Rules
@@ -765,12 +755,12 @@ another table, or a count of matches.
 - **A7** After `from warehouse import query, execute`, never call those two: run a read with
   `run_query(s, query)`, a write with `run_execute(s, execute)`.
 - **A8** Opt out (`reads_all_partitions=True`) only if the user asks for what it allows; comment why.
-- **A9** Reach a column from the user's Table reference:
-  `from references.ops__job_runs import job_runs`, then `job_runs.dt`.
-- **A10** Not here: in a new chat load 01 Projects, 02 Table references, 03 Statements, 04
-  joins, 05 windows/subtotals, 06 saving tables, 07 converting Hive, 08 checks, 09 refusals, 10
-  labels/Hive by hand, 13 convert, 14 new tables, 16 promote, 17 Run values/seeds, 18 Scheduled
-  runs, 19 Metric requests, 25 ALTER and removing; Excel to Hive: 15+11+12; in no file, A12.
+- **A9** Reach a column from its table, imported from the table's file:
+  `from tables.ops.job_runs import job_runs`, then `job_runs.dt`.
+- **A10** Not here: in a new chat load 01 Projects, 02 source tables, 03 Statements, 04
+  joins, 05 windows/subtotals, 06 Saved tables, 07 converting Hive, 08 checks, compare and
+  promote, 09 refusals, 10 labels/Hive by hand, 18 Scheduled runs, 19 Metric requests, 25
+  ALTER and removing; Excel to Hive: 15+11+12; in no file, A12.
 - **Only what's asked**: give back each touched cell or script whole, other lines unchanged; rename or reorder nothing.
 - **Brief**: any A12 part, then a file's Output, else code and at most 3 sentences besides steps.
 - **Keeps what worked**: on a refusal or correction, change only what's named; recheck each Self-check line your last reply met.
@@ -804,8 +794,8 @@ another table, or a count of matches.
 
 ```python
 from sqlglot_composer import FROM, JOIN, SELECT, WHERE, equals, statement
-from references.ops__job_runs import job_runs
-from references.ops__jobs import jobs
+from tables.ops.job_runs import job_runs
+from tables.ops.jobs import jobs
 
 s = statement(
     SELECT(job_runs.run_id, jobs.job_name),
@@ -820,8 +810,8 @@ s = statement(
 ```python
 from sqlglot_composer import (AS, FROM, GROUP_BY, LEFT_JOIN, SELECT, all_of, count_distinct,
                               equals, statement)
-from references.ops__jobs import jobs
-from references.ops__scheduler_runs import scheduler_runs
+from tables.ops.jobs import jobs
+from tables.ops.scheduler_runs import scheduler_runs
 
 s = statement(
     SELECT(jobs.job_id, AS(count_distinct(scheduler_runs.run_id), "runs")),
@@ -837,8 +827,8 @@ s = statement(
 ```python
 from sqlglot_composer import (AS, FROM, GROUP_BY, JOIN, SELECT, WHERE, derived, equals,
                               statement, sum_of)
-from references.ops__job_runs import job_runs
-from references.ops__jobs import jobs
+from tables.ops.job_runs import job_runs
+from tables.ops.jobs import jobs
 
 per_job = derived("per_job", statement(
     SELECT(job_runs.job_id, AS(sum_of(job_runs.duration_mins), "minutes")),
@@ -944,12 +934,12 @@ running total, subtotals, or stacking.
 - **A7** After `from warehouse import query, execute`, never call those two: run a read with
   `run_query(s, query)`, a write with `run_execute(s, execute)`.
 - **A8** Opt out (`reads_all_partitions=True`) only if the user asks for what it allows; comment why.
-- **A9** Reach a column from the user's Table reference:
-  `from references.ops__job_runs import job_runs`, then `job_runs.dt`.
-- **A10** Not here: in a new chat load 01 Projects, 02 Table references, 03 Statements, 04
-  joins, 05 windows/subtotals, 06 saving tables, 07 converting Hive, 08 checks, 09 refusals, 10
-  labels/Hive by hand, 13 convert, 14 new tables, 16 promote, 17 Run values/seeds, 18 Scheduled
-  runs, 19 Metric requests, 25 ALTER and removing; Excel to Hive: 15+11+12; in no file, A12.
+- **A9** Reach a column from its table, imported from the table's file:
+  `from tables.ops.job_runs import job_runs`, then `job_runs.dt`.
+- **A10** Not here: in a new chat load 01 Projects, 02 source tables, 03 Statements, 04
+  joins, 05 windows/subtotals, 06 Saved tables, 07 converting Hive, 08 checks, compare and
+  promote, 09 refusals, 10 labels/Hive by hand, 18 Scheduled runs, 19 Metric requests, 25
+  ALTER and removing; Excel to Hive: 15+11+12; in no file, A12.
 - **Only what's asked**: give back each touched cell or script whole, other lines unchanged; rename or reorder nothing.
 - **Brief**: any A12 part, then a file's Output, else code and at most 3 sentences besides steps.
 - **Keeps what worked**: on a refusal or correction, change only what's named; recheck each Self-check line your last reply met.
@@ -990,7 +980,7 @@ running total, subtotals, or stacking.
 ```python
 from sqlglot_composer import (AS, FROM, SELECT, WHERE, between, derived, descending, equals,
                               row_number, statement)
-from references.ops__job_runs import job_runs
+from tables.ops.job_runs import job_runs
 
 numbered = derived("numbered", statement(
     SELECT(job_runs.job_id, job_runs.run_id,
@@ -1010,7 +1000,7 @@ s = statement(
 
 ```python
 from sqlglot_composer import AS, FROM, SELECT, WHERE, equals, statement, sum_of, window
-from references.ops__job_runs import job_runs
+from tables.ops.job_runs import job_runs
 
 each_job = window(PARTITION_BY=job_runs.job_id, ORDER_BY=job_runs.run_id, rows=(None, 0))
 s = statement(
@@ -1026,7 +1016,7 @@ s = statement(
 ```python
 from sqlglot_composer import (AS, FROM, GROUP_BY, SELECT, WHERE, between, count_rows,
                               rollup, statement)
-from references.ops__job_runs import job_runs
+from tables.ops.job_runs import job_runs
 
 s = statement(
     SELECT(job_runs.job_id, job_runs.dt, AS(count_rows(), "runs")),
@@ -1056,65 +1046,65 @@ s = statement(
 
 ===== 06_save_a_table.txt =====
 
-# Copilot file 06: saving a table (sqlglot Composer 8.13)
+# Copilot file 06: a Saved table's file (sqlglot Composer 8.13)
 
 **Find the request in Patterns, copy the worked pattern it names with the user's names
-and values, then tick the Self-check. Add nothing the user didn't ask for.**
+and values, then tick the Self-check. Add nothing else.**
 
-Objective: write a Saved table from a Statement. Load this file when asked to save rows
-into the user's table or write a logic cell.
+Objective: write a Saved table's file and save its rows. Load this file when asked to save
+rows into a table of the user's, or make or change its logic.
 
 ## Patterns: when the user says X, do Y
 
 | ID | The user says | Do | Copy |
 |---|---|---|---|
-| P1 | "write ... into my Saved table, replacing that day" | `INSERT_OVERWRITE(t)` first | W1 |
-| P2 | "add ... to it, keeping what it holds" | `INSERT_INTO(t)` first | R2 |
-| P3 | "write the Partition dt = D" | `INSERT_OVERWRITE(t, partition=...)` | R3 |
-| P4 | a table with a Key | one row per Key | R4 |
-| P5 | "the logic cell", create(), write() | the logic cell's shape | W2 |
-| P6 | "rows(day)", "for DAY" | rows takes the day; DAY a constant | R6 |
+| P1 | "a new Saved table", "save this query" | its whole file | W1 |
+| P2 | "write into my Saved table, replacing that day" | `INSERT_OVERWRITE(t)` first | R2 |
+| P3 | "add to it, keeping its rows" | `INSERT_INTO(t)` first | R2 |
+| P4 | "write the Partition dt = D" | `INSERT_OVERWRITE(t, partition=...)` | R3 |
+| P5 | a table with a Key | one row per Key | R4 |
+| P6 | "today's day each run" | `DAY = run_value(today)` | R6 |
 | P7 | "several days a run", "the run's period" | `write_days(first, last)` | R7 |
-| P8 | "send it myself, now" | create, Session setting, write | R8 |
-| P9 | "show me first", "preview" | show it, then preview it | R9 |
-| P10 | "make its notebook", "the Hive in a file" | file 14; `export_hive()` | R10 |
+| P8 | "make it and write it", "show me first" | hive, preview, create, write | W2 |
+| P9 | "use this in many tables" | a Building block | R9 |
+| P10 | "an empty file" | `onboarding.add_table("mart_dev.x")` | R8 |
 
 ## Terms
 
-- **Saved table**: a table of the user's that a Statement writes; its Table reference (file
-  02) lists its columns, Partitions and Key.
-- **Partition**: the rows sharing one value of each partition column. **Key**: the columns
-  whose values name one row.
-- **Table notebook**: tables/<db>__<table>/<db>__<table>.ipynb; its **logic cell** (first
-  line `# logic`) holds only imports, constants and functions.
-- **Session setting**: a Hive SET a write may need first: `hive_settings(...)`.
+- **Saved table**: a table the user's Statements write. Its file,
+  tables/<database>/<table>.py, holds its `SavedTable(...)`, its Decision lines, then create(),
+  preview() and write().
+- **Decision line**: a line in capitals only the user answers: `KIND`, `WRITE`.
+- **Partition**: rows sharing one value of each partition column. **Key**: the columns naming
+  one row.
 
 ## Rules
 
-- **R1** A write's SELECT gives exactly the table's columns, in order, the partition column
+- **R1** A write's SELECT gives the table's exact columns, in order, the partition column
   last; name each calculation for its column (A3).
 - **R2** Replace each Partition the rows hold: INSERT_OVERWRITE. Add to what is there:
-  INSERT_INTO (rerun adds twice).
+  INSERT_INTO (a rerun adds twice).
 - **R3** One named Partition: `INSERT_OVERWRITE(t, partition={"dt": day})`, its column out
   of SELECT.
 - **R4** A table with a Key gets one row per Key, by GROUP_BY over it or SELECT_DISTINCT, or
-  is refused. `unproven_key=True` only if the user says why.
-- **R5** The logic cell has W2's shape, `PARTITIONED_BY = []` for none, and no run_query
-  or run_execute.
-- **R6** `rows(day)`: rows takes `day`, bounds its read with `equals(t.dt, day)`; a constant
-  `DAY = "2026-09-24"` sits above; `preview()` and `write()` call `rows(DAY)`.
-- **R7** Several days a run, or a Scheduled run's period (file 18): `rows(first_day,
-  last_day)` bounds its read with `between(...)`; `write_days(first_day, last_day)` is
-  `statement(INSERT_OVERWRITE(t), *rows(first_day, last_day))`; `write()` calls it with its
-  days.
-- **R8** By hand: `run_execute(create(), execute)` once, then
-  `run_execute(hive_settings("dynamic_partitions"), execute)`, then `run_execute(write(),
-  execute)`.
-- **R9** Else the next cell runs `show_hive([create(), write()])` and
-  `run_query(preview(), query)`; `project.run_tables(execute=execute)` sends the writes.
-- **R10** `project.new_table(...)` (file 14) makes the notebook; `export_hive()` writes the
-  .hql.
-- **R11** Kind (file 14): `"history"` if a write keeps the rows there, else `"rebuilt"`.
+  is refused; `unproven_key=True` only if the user says why.
+- **R5** `KIND = "rebuilt"`, `WRITE = None`: each write replaces the whole table.
+  `KIND = "history"`: it keeps the rows before, and WRITE says how, write() matching:
+  `"replace_partition"`, INSERT_OVERWRITE; `"append"`, INSERT_INTO; `"new_rows"`,
+  `INSERT_INTO(t, only_new_rows=True)`; `"newest_version"`,
+  `INSERT_OVERWRITE(t, newest_version=s.version_n)`. Not said: ask.
+- **R6** A fixed day is a constant, `DAY = "2026-09-24"`. The day of each run is
+  `DAY = run_value(today)`, both imported: today, or, in a notebook a scheduler runs (file 18),
+  the day it is run for.
+- **R7** Several days a run: `rows(first_day, last_day)` bounds its read with
+  `between(...)`; `write_days(first_day, last_day)` is `statement(INSERT_OVERWRITE(t),
+  *rows(first_day, last_day))`; write() calls it with its days.
+- **R8** `onboarding.add_table("mart_dev.x")`, no query, writes the file from a Template,
+  each `<...>` to fill in. `location=` is the table's own folder.
+- **R9** A Building block is code several tables import: `project.new_block("runs_per_job")` makes
+  building_blocks/runs_per_job.py, a function giving a named subquery.
+- **R10** The file calls no run_query or run_execute: W2 sends. `.export()` writes its .hql,
+  to read, never edit; run it after each edit.
 
 ## Always: A1 to A10, named rules, A11, A12
 
@@ -1135,12 +1125,12 @@ into the user's table or write a logic cell.
 - **A7** After `from warehouse import query, execute`, never call those two: run a read with
   `run_query(s, query)`, a write with `run_execute(s, execute)`.
 - **A8** Opt out (`reads_all_partitions=True`) only if the user asks for what it allows; comment why.
-- **A9** Reach a column from the user's Table reference:
-  `from references.ops__job_runs import job_runs`, then `job_runs.dt`.
-- **A10** Not here: in a new chat load 01 Projects, 02 Table references, 03 Statements, 04
-  joins, 05 windows/subtotals, 06 saving tables, 07 converting Hive, 08 checks, 09 refusals, 10
-  labels/Hive by hand, 13 convert, 14 new tables, 16 promote, 17 Run values/seeds, 18 Scheduled
-  runs, 19 Metric requests, 25 ALTER and removing; Excel to Hive: 15+11+12; in no file, A12.
+- **A9** Reach a column from its table, imported from the table's file:
+  `from tables.ops.job_runs import job_runs`, then `job_runs.dt`.
+- **A10** Not here: in a new chat load 01 Projects, 02 source tables, 03 Statements, 04
+  joins, 05 windows/subtotals, 06 Saved tables, 07 converting Hive, 08 checks, compare and
+  promote, 09 refusals, 10 labels/Hive by hand, 18 Scheduled runs, 19 Metric requests, 25
+  ALTER and removing; Excel to Hive: 15+11+12; in no file, A12.
 - **Only what's asked**: give back each touched cell or script whole, other lines unchanged; rename or reorder nothing.
 - **Brief**: any A12 part, then a file's Output, else code and at most 3 sentences besides steps.
 - **Keeps what worked**: on a refusal or correction, change only what's named; recheck each Self-check line your last reply met.
@@ -1156,45 +1146,38 @@ into the user's table or write a logic cell.
 
 ## Names for this objective, with their arguments
 
-- project.new_table(name, template='saved_table', queries=None, *, query=None)
-- project.load(name)
-- project.run_tables(*, execute=None, tables=None)
+- SavedTable(name, columns, **arguments)
 - create_table(t, may_exist=False)
 - INSERT_OVERWRITE(table, unproven_key=False, partition=None, newest_version=None)
 - INSERT_INTO(table, unproven_key=False, partition=None, only_new_rows=False, reads_whole_table=False)
-- hive_settings(*names, sets=None)
-- show_hive(*statements)
+- run_value(function, *arguments, **keywords)
+- today(utc_offset_hours=0)
+- project.table(name)
+- project.new_block(name)
+- onboarding.add_table(name, query=None, *, overwrite=None)
 
 ## Worked patterns
 
-### W1: one day's rows into a Saved table
+### W1: tables/mart_dev/job_day_events.py, a day a write (Key job_id, dt)
 
 ```python
-from sqlglot_composer import (AS, FROM, GROUP_BY, INSERT_OVERWRITE, SELECT, WHERE,
-                              count_rows, equals, statement)
-from references.mart__job_day_events import job_day_events
-from references.ops__job_events import job_events
-
-s = statement(
-    INSERT_OVERWRITE(job_day_events),
-    SELECT(job_events.job_id, AS(count_rows(), "events"), job_events.dt),
-    FROM(job_events),
-    WHERE(equals(job_events.dt, "2026-09-24")),
-    GROUP_BY(job_events.job_id, job_events.dt),
-)
-```
-
-### W2: job_day_events's logic cell (Key job_id, dt)
-
-```python
-# logic
 from sqlglot_composer import (AS, FROM, GROUP_BY, INSERT_OVERWRITE, SELECT, WHERE, Clause,
-                              Statement, count_rows, create_table, equals, statement)
-from references.mart__job_day_events import job_day_events
-from references.ops__job_events import job_events
+                              SavedTable, Statement, count_rows, create_table, equals,
+                              statement)
+from tables.ops.job_events import job_events
 
-READS = equals(job_events.dt, "2026-09-24")
-PARTITIONED_BY = ["dt"]
+job_day_events = SavedTable(
+    "mart_dev.job_day_events",
+    columns={"job_id": "bigint", "events": "bigint", "dt": "string"},
+    partitioned_by=["dt"],
+    key=["job_id", "dt"],
+    location="/data/your_team/dev/mart_dev.db/job_day_events",
+)
+
+KIND = "history"
+WRITE = "replace_partition"
+
+DAY = "2026-09-24"
 
 
 def create() -> Statement:
@@ -1205,7 +1188,7 @@ def rows() -> list[Clause]:
     return [
         SELECT(job_events.job_id, AS(count_rows(), "events"), job_events.dt),
         FROM(job_events),
-        WHERE(READS),
+        WHERE(equals(job_events.dt, DAY)),
         GROUP_BY(job_events.job_id, job_events.dt),
     ]
 
@@ -1218,32 +1201,43 @@ def write() -> Statement:
     return statement(INSERT_OVERWRITE(job_day_events), *rows())
 ```
 
+### W2: admin/workbench.ipynb, after its first cell
+
+```python
+from warehouse import execute, query
+
+job_day_events = project.table("mart_dev.job_day_events")
+job_day_events.hive()
+job_day_events.preview(query)
+job_day_events.create(execute)  # once
+job_day_events.write(execute)
+job_day_events.export()
+```
+
 ## Steps
 
-1. **Find.** Match the request to Patterns rows.
-2. **Copy.** Copy its pattern or rule with the user's names; import every name.
-3. **Check.** Tick the Self-check, fix failures, reply as Output says.
+1. **Copy** the pattern or rule Patterns names, with the user's names. Then step 2.
+2. **Check.** Tick the Self-check, fix failures, reply as Output says.
 
 ## Output
 
-One ```python block for a notebook cell, then a few sentences.
+One ```python block, its file's path above it; then a few sentences.
 
 ## Self-check
 
 - [ ] **C1** The write clause comes first; SELECT gives the table's columns, in order.
-- [ ] **C2** Replacing is INSERT_OVERWRITE; adding, INSERT_INTO.
+- [ ] **C2** KIND and WRITE match write().
 - [ ] **C3** A Key is proved by GROUP_BY over it; each read is bounded.
-- [ ] **C4** A logic cell calls no run_query or run_execute.
+- [ ] **C4** The table's file calls no run_query or run_execute.
 
 ===== 07_convert_hive.txt =====
 
 # Copilot file 07: converting Hive (sqlglot Composer 8.13)
 
-**Find each Hive part in Patterns, write the code it names, then tick the Self-check. Add
-nothing the Hive doesn't hold.**
+**Find each part in Patterns, write what it names, then tick the Self-check. Add nothing.**
 
 Objective: turn Hive someone else wrote into Toolbox code that gives the same rows.
-Load this file when the user pastes Hive to turn into Toolbox code.
+Load this file when the user pastes Hive or has scripts to convert.
 
 ## Patterns: when the Hive says X, write Y
 
@@ -1255,7 +1249,7 @@ Load this file when the user pastes Hive to turn into Toolbox code.
 | P4 | `OR`, `IS NULL`, `<>`, `BETWEEN` | `any_of`, `is_null`, `not_equals`, `between` |
 | P5 | `IN ('a', 'b', 'c', 'd')` | `STATUS_VALUES = [...]`, `is_in(t.status, STATUS_VALUES)` |
 | P6 | `COUNT(*)`, `COUNT(DISTINCT x)` | `count_rows()`, `count_distinct(t.x)`, with AS |
-| P7 | `SUM`, `AVG`, `MIN`, `MAX` | `sum_of`, `average_of`, `min_of`, `max_of`, with AS |
+| P7 | `SUM`, `AVG`, `MIN`, `MAX` | `sum_of`, `average_of`, `min_of`, `max_of` |
 | P8 | `SUM(CASE WHEN c THEN 1 ELSE 0 END)` | `sum_of(if_else(c, 1, 0))` |
 | P9 | `COALESCE(x, 0)` | `fill_null(t.x, 0)` |
 | P10 | `CASE x WHEN 'a' THEN 'A' ... ELSE 'O' END` | `mapped(t.x, {"a": "A"}, otherwise="O")` |
@@ -1263,38 +1257,40 @@ Load this file when the user pastes Hive to turn into Toolbox code.
 | P12 | `LEFT JOIN t ON ... AND t.dt = 'd'` | `equals(t.dt, "d")` kept in ON=, `all_of` |
 | P13 | `UPPER(x)`, a function not wrapped | `hive_function("upper", t.x)` |
 | P14 | anything else | `unchecked_column("{m} DIV 60", m=t.minutes)` |
-| P15 | `ROW_NUMBER() OVER (PARTITION BY a ORDER BY b DESC)` | `row_number(...)`, file 05 |
-| P16 | `SET k=v;` | `hive_settings("converted", sets={"converted": {"k": "v"}})` |
-| P17 | `INSERT OVERWRITE TABLE ... SELECT` | the SELECT; the write is file 06's |
-| P18 | `<PARM="NAME"/>` | R6 to R8 |
+| P15 | `ROW_NUMBER() OVER (...)` | `row_number(...)`, file 05 |
+| P16 | "convert these scripts" | W2 |
+| P17 | `<PARM="NAME"/>` | R6 to R8 |
 
 ## Terms
 
-- **Saved table**: a table of the user's own, which their code writes.
+- **Saved table**: a table of the user's own, its logic in tables/<database>/<table>.py.
 - **Script tag**: `<PARM="NAME"/>` in the Hive, which the old scheduler filled in.
+- **Decision line**: a line in capitals in the table's file, only the user answers.
 
 ## Rules
 
-- **R1** Asked for Toolbox code: write one Statement `s` by hand, as W1. Asked for tables in
-  their Project: file 13's convert Workflow, which makes a Saved table per written table, in
-  the Dev Database: `project.convert("weekly_events", HIVE, query=query)`.
-- **R2** Keep the Hive's columns, names and order; each short table name (with AS); a CTE's
-  or subquery's name.
-- **R3** Hive reading a partitioned table whole: say so; `reads_all_partitions=True` only if
-  every day is wanted.
-- **R4** Once written, compare on one day with `compare_with_original` (file 08).
-- **R5** `project.load("mart_dev.weekly_events").preview()` gives a
-  converted table's Statement; `project.check()` notes each `# CONVERSION:` mark.
-- **R6** A Script tag whose value the user gives: `TAGS = {"NAME": "'2026-09-24'"}` above
-  the Statement, not imported. A bare tag keeps the value's quotes: `script_tag(TAGS["NAME"])`;
-  a tag inside quotes has none, `"FAILED"`: `tag_text(TAGS["NAME"])`. No value: ask.
-- **R7** A value worked out each time the Hive is built, such as a table's latest Partition:
-  a Run value, from a function of theirs (file 17).
-- **R8** Only if asked for a Hivevar, `${hivevar:NAME}` left for their scheduler:
-  `hivevar("NAME", default="'2026-09-24'")`, imported.
-- **R9** A table's kind is a Decision, what only the user decides (file 13):
-  `"kind": "history"` if each write keeps the rows there (PARTITION (dt = ...) or INSERT
-  INTO), `"rebuilt"` if it replaces them, `"proposed"` accepts it.
+- **R1** Asked for Toolbox code: one Statement `s` as W1. Asked for tables: W2 writes a
+  file per table the Hive writes, in the user's Dev Database (DEV in admin/databases.py), and sends nothing.
+- **R2** By hand, keep the Hive's columns, names and order; each short table name (with AS);
+  a CTE's or subquery's name.
+- **R3** Hive reading a partitioned table whole: say so; `reads_all_partitions=True` only
+  if every day is wanted.
+- **R4** convert's other arguments, as asked: `files=["daily.hql"]` in place of HIVE;
+  `database="ops"`, that of a table named bare; `rename={"ops.jobs": "my_jobs"}`;
+  `staging={"ops.stage": "keep"}`, a file of its own.
+- **R5** Stopped by a file already there: paste the OVERWRITE it prints over
+  `OVERWRITE = {}`, `"keep"` for each file to leave.
+- **R6** After convert, the user answers each Decision line it prints, in the file, such as
+  `KIND` and `WRITE` (file 06) or `COLUMN_1_NAME = "runs"`; then `project.check()`, then
+  file 08. A tag's value: `PERIOD_END = "'2026-09-24'"`, with the quotes; a tag inside
+  quotes, `"2026-09-24"`. No value given: ask.
+- **R7** A tag worked out each run, a Run value: above its line, a function of no arguments,
+  then `PERIOD_END = run_value(period_end)`. It returns `today()` (in a scheduler's
+  notebook, the day run for), or `latest_partition(job_events.dt, query)`; import what it uses.
+- **R8** Only if asked for a Hivevar, `${hivevar:NAME}`, which the scheduler fills in:
+  `PERIOD_END = hivevar("PERIOD_END", default="'2026-09-24'")`, imported.
+- **R9** By hand, a tag the user gives is `TAGS = {"NAME": "'2026-09-24'"}` above the
+  Statement: bare, `script_tag(TAGS["NAME"])`; in quotes, `tag_text(TAGS["NAME"])`.
 
 ## Always: A1 to A10, named rules, A11, A12
 
@@ -1315,12 +1311,12 @@ Load this file when the user pastes Hive to turn into Toolbox code.
 - **A7** After `from warehouse import query, execute`, never call those two: run a read with
   `run_query(s, query)`, a write with `run_execute(s, execute)`.
 - **A8** Opt out (`reads_all_partitions=True`) only if the user asks for what it allows; comment why.
-- **A9** Reach a column from the user's Table reference:
-  `from references.ops__job_runs import job_runs`, then `job_runs.dt`.
-- **A10** Not here: in a new chat load 01 Projects, 02 Table references, 03 Statements, 04
-  joins, 05 windows/subtotals, 06 saving tables, 07 converting Hive, 08 checks, 09 refusals, 10
-  labels/Hive by hand, 13 convert, 14 new tables, 16 promote, 17 Run values/seeds, 18 Scheduled
-  runs, 19 Metric requests, 25 ALTER and removing; Excel to Hive: 15+11+12; in no file, A12.
+- **A9** Reach a column from its table, imported from the table's file:
+  `from tables.ops.job_runs import job_runs`, then `job_runs.dt`.
+- **A10** Not here: in a new chat load 01 Projects, 02 source tables, 03 Statements, 04
+  joins, 05 windows/subtotals, 06 Saved tables, 07 converting Hive, 08 checks, compare and
+  promote, 09 refusals, 10 labels/Hive by hand, 18 Scheduled runs, 19 Metric requests, 25
+  ALTER and removing; Excel to Hive: 15+11+12; in no file, A12.
 - **Only what's asked**: give back each touched cell or script whole, other lines unchanged; rename or reorder nothing.
 - **Brief**: any A12 part, then a file's Output, else code and at most 3 sentences besides steps.
 - **Keeps what worked**: on a refusal or correction, change only what's named; recheck each Self-check line your last reply met.
@@ -1336,30 +1332,24 @@ Load this file when the user pastes Hive to turn into Toolbox code.
 
 ## Names for this objective, with their arguments
 
-- project.convert(name, hive=None, *, file=None, files=None, query=None, database='default', rename=None, overwrite=None, staging=None)
-- project.load(name)
-- project.check(*, query=None)
-- compare_with_original(statement, original, *, query=None, partition=None, reads_all_partitions=False)
 - derived(name, statement)
 - AS(expression, name)
 - mapped(column, values, otherwise=None)
 - first_match(cases, otherwise=None)
 - if_else(condition, then, otherwise)
-- is_in(column, values)
-- count_rows(where=None, over=None)
-- count_distinct(column, where=None)
-- sum_of(column, where=None, adds_up=False, over=None)
-- fill_null(column, value)
 - hive_function(name, *args)
 - unchecked_column(text, **columns)
-- hive_settings(*names, sets=None)
 - script_tag(text)
 - tag_text(value, *, quoted=True)
+- run_value(function, *arguments, **keywords)
+- today(utc_offset_hours=0)
+- latest_partition(column, query=None)
 - hivevar(name, *, default)
+- onboarding.convert(name, hive=None, *, file=None, files=None, query=None, database='default', rename=None, overwrite=None, staging=None)
 
 ## Worked patterns
 
-### W1: a short name, an IN list and a count
+### W1: Hive as Toolbox code
 
 `SELECT e.job_id, COUNT(*) AS events FROM ops.job_events e WHERE e.dt = '2026-09-24' AND
 e.event_type IN ('start', 'finish', 'retry', 'fail') GROUP BY e.job_id`
@@ -1367,7 +1357,7 @@ e.event_type IN ('start', 'finish', 'retry', 'fail') GROUP BY e.job_id`
 ```python
 from sqlglot_composer import (AS, FROM, GROUP_BY, SELECT, WHERE, count_rows, equals, is_in,
                               statement)
-from references.ops__job_events import job_events
+from tables.ops.job_events import job_events
 
 EVENT_TYPE_VALUES = ["start", "finish", "retry", "fail"]
 
@@ -1380,86 +1370,97 @@ s = statement(
 )
 ```
 
+### W2: Hive as a Saved table
+
+```python
+from sqlglot_composer import onboarding
+from warehouse import query
+
+OVERWRITE = {}
+HIVE = """SELECT job_id, COUNT(*) AS events FROM ops.job_events
+WHERE dt = '2026-09-24' GROUP BY job_id"""
+onboarding.convert("day_events", HIVE, query=query, overwrite=OVERWRITE)
+```
+
 ## Steps
 
-1. **Find.** Match each Hive part to a Patterns row. Then step 2.
-2. **Write.** Write each part's code in the Hive's order, with every name imported. Then
-   step 3.
-3. **Check.** Tick each Self-check line; fix any that fails, then reply as Output says.
+1. **Find.** Match each part to a Patterns row. Then step 2.
+2. **Write.** Code by hand in the Hive's order, or W2 with the user's names. Then step 3.
+3. **Check.** Tick each Self-check line; fix failures, reply as Output says.
 
 ## Output
 
-One ```python block building the Statement `s`, then a line naming each part kept as Hive.
+One ```python block, then a line naming each part kept as Hive, or each step left, as
+R6 lists them.
 
 ## Self-check
 
 - [ ] **C1** Columns are the Hive's, same names and order; short names kept.
-- [ ] **C2** Each Hive condition is there, none added; reads bounded as before.
+- [ ] **C2** Each Hive condition is there, none added.
 - [ ] **C3** No COUNT, CASE or COALESCE is a Toolbox name.
-- [ ] **C4** Each Script tag given is in TAGS above the Statement, quotes kept.
-- [ ] **C5** Each part kept as Hive is named after the code.
+- [ ] **C4** Each Script tag given is answered, quotes kept.
 
 ===== 08_check_and_compare.txt =====
 
-# Copilot file 08: checking and comparing (sqlglot Composer 8.13)
+# Copilot file 08: check, compare and promote (sqlglot Composer 8.13)
 
 **Find the request in Patterns, copy the worked pattern it names, change only the tables,
 columns and values, then tick the Self-check. Add nothing else.**
 
-Objective: check that a Statement gives what it should and the Project is in order.
-Load this file when the user asks if a Statement matches the Hive it replaces, a Key holds,
-what is left in the Project, or where a column comes from.
+Objective: check that a Statement or Saved table gives what it should, then carry it to prod.
+Load this file when the user asks if one matches the Hive it replaces, a Key holds, what is
+left, where a column comes from, or to promote.
 
 ## Patterns: when the user says X, do Y
 
 | ID | The user says | Do | Copy |
 |---|---|---|---|
-| P1 | "the same rows as my team's Hive" | `compare_with_original(...)` on one day | W1 |
-| P2 | "the same query", "without running" | `compare_hive(s, HIVE)` | W1 |
-| P3 | "compare every day" | `reads_all_partitions=True` for `partition=` | R3 |
-| P4 | "does the Key hold" | `check_key(t, query=query, where=...)` | W2 |
-| P5 | "does my Table reference match?" | `check_table_reference(t, query=query)` | R5 |
-| P6 | "what is left to do?" | `project.check()` | R6 |
-| P7 | "compare the batch on another day" | `project.compare_batch(...)` | R7 |
-| P8 | "where does this column come from?" | `export_lineage(write())` | R8 |
-| P9 | "the whole Project's lineage" | `project.export_project_lineage()` | R8 |
-| P10 | "Hive's plan", "show me the Hive" | `explain(s)`; `print(to_hive(s))` | R9 |
-| P11 | "the Hive in a file" | the `export_hive()` cell, or `export_hive(s)` | R10 |
+| P1 | "compare the table I converted" | `onboarding.compare(table, query=query)` | W1 |
+| P2 | "my Statement, the same rows as this Hive" | `compare_with_original(...)`, a day | W2 |
+| P3 | "the same query", "without running" | `compare_hive(s, HIVE)` | W2 |
+| P4 | "compare every day" | `reads_all_partitions=True` for `partition=` | R4 |
+| P5 | "does the Key hold" | `check_key(t, query=query, where=...)` | R5 |
+| P6 | "does its file match the table?" | `check_table_reference(t, query=query)` | R5 |
+| P7 | "what is left to do?" | `project.check()` | R6 |
+| P8 | "where does this column come from?" | `job_days.lineage()` | R7 |
+| P9 | "the Project's lineage" | `lineage.export_project_lineage(project.root)` | R7 |
+| P10 | "Hive's plan", "show me the Hive" | `explain(s)`; `print(to_hive(s))` | R8 |
+| P11 | "the Hive in a file" | `job_days.export()` | R8 |
+| P12 | "promote to prod" | `job_days.promote()` | W3 |
 
 ## Terms
 
-- **Statement**: one Hive query, built with `statement(...)`.
+- **Saved table**: a table the user writes, its logic in tables/<database>/<table>.py.
 - **Verdict**: what a check gives back: `print(v)` says what it found; `if v:` is true when
   it holds.
 - **Partition**: rows sharing one value of each partition column. **Key**: columns whose
-  values tell each row apart.
-- **Table reference**: the user's file for one table: its columns, Partitions and Key.
-- **Lineage**: which table columns feed each output column.
+  values tell each row apart. **Lineage**: which columns feed each output column.
+- **DEV**, **PROD**: the user's Dev and Prod Databases, in admin/databases.py.
 
 ## Rules
 
-- **R1** `compare_hive(s, original)` compares the Statement's Hive with the string
-  `original` by text, running nothing. Spacing, case, comments and short table names don't
-  count; a different condition does, even one giving the same rows.
-- **R2** `compare_with_original(s, original, query=query, partition={"dt": day})` reads both
-  through the user's query on one Partition and counts rows in one only. The original's
-  columns must match the Statement's names and order. No day given: ask.
-- **R3** Every Partition: `reads_all_partitions=True` in place of `partition=`.
-- **R4** `check_key(t, query=query, where=...)` says whether the Key tells each row apart
-  on `where=`'s Partitions.
-- **R5** `check_table_reference(t, query=query)` lists what differs from the table.
-- **R6** `project.check()` lists what is left: a Decision to answer, a Workflow's next step;
-  it notes each `# CONVERSION:` mark, which blocks nothing.
-- **R7** A batch again, on another Partition, even once finished:
-  `project.compare_batch("ops_reports", query=query, partitions=[{"dt": "2026-09-23"}])`.
-- **R8** `export_lineage(write())` writes the Lineage page beside the notebook, as HTML, a
-  clicked box's Hive in a side panel, and as Markdown.
-  `project.export_project_lineage()` draws every Saved table into admin/lineage/.
-- **R9** `run_query(explain(s), query)` gives Hive's plan without running;
-  `print(to_hive(s))` or `show_hive(s)` shows the Hive.
-- **R10** A Table notebook's Hive: save it, then run its `export_hive()` cell, after the
-  lineage cell; it writes <db>__<table>.hql beside it, to read, never edit. A Statement's:
-  `export_hive(weekly)` writes weekly.hql.
+- **R1** `onboarding.compare` reads the rows the converted table holds in dev, so it is
+  created and written first (file 06), and compares them with its .original.hql on one
+  Partition, writing tables/mart_dev/<table>.compare.md. It changes nothing.
+- **R2** `compare_hive(s, original)` compares by text, running nothing. Case and
+  comments don't count; a different condition does.
+- **R3** `compare_with_original(s, original, query=query, partition={"dt": day})` reads both
+  on one Partition and counts rows in one only. The columns must match, names and order. No
+  day given: ask.
+- **R4** Every Partition: `reads_all_partitions=True` in place of `partition=`.
+- **R5** `check_key(t, query=query, where=equals(t.dt, day))` says whether the Key tells each
+  row apart there; `check_table_reference(t, query=query)` lists what differs from the table.
+- **R6** `project.check()` lists what waits, each with its file, such as a Decision line.
+- **R7** `job_days.lineage()` draws a page into lineage/ beside the table's file, HTML and
+  Markdown. The Project's, `from sqlglot_composer import lineage`, goes in admin/lineage/.
+- **R8** `run_query(explain(s), query)` gives Hive's plan;
+  `job_days.hive()` shows a table's Hive; `job_days.export()` writes its .hql.
+- **R9** `job_days.promote()` copies the dev file to tables/<PROD's database>/, the names and
+  location made prod's, and sends nothing. Promote each dev table it reads first. It goes
+  ahead even if the table's compare failed or wasn't run: tell the user which, before they
+  write to prod.
+- **R10** Then create and write the prod table (W3). In each notebook a scheduler runs, the
+  user changes the import line promote prints.
 
 ## Always: A1 to A10, named rules, A11, A12
 
@@ -1480,12 +1481,12 @@ what is left in the Project, or where a column comes from.
 - **A7** After `from warehouse import query, execute`, never call those two: run a read with
   `run_query(s, query)`, a write with `run_execute(s, execute)`.
 - **A8** Opt out (`reads_all_partitions=True`) only if the user asks for what it allows; comment why.
-- **A9** Reach a column from the user's Table reference:
-  `from references.ops__job_runs import job_runs`, then `job_runs.dt`.
-- **A10** Not here: in a new chat load 01 Projects, 02 Table references, 03 Statements, 04
-  joins, 05 windows/subtotals, 06 saving tables, 07 converting Hive, 08 checks, 09 refusals, 10
-  labels/Hive by hand, 13 convert, 14 new tables, 16 promote, 17 Run values/seeds, 18 Scheduled
-  runs, 19 Metric requests, 25 ALTER and removing; Excel to Hive: 15+11+12; in no file, A12.
+- **A9** Reach a column from its table, imported from the table's file:
+  `from tables.ops.job_runs import job_runs`, then `job_runs.dt`.
+- **A10** Not here: in a new chat load 01 Projects, 02 source tables, 03 Statements, 04
+  joins, 05 windows/subtotals, 06 Saved tables, 07 converting Hive, 08 checks, compare and
+  promote, 09 refusals, 10 labels/Hive by hand, 18 Scheduled runs, 19 Metric requests, 25
+  ALTER and removing; Excel to Hive: 15+11+12; in no file, A12.
 - **Only what's asked**: give back each touched cell or script whole, other lines unchanged; rename or reorder nothing.
 - **Brief**: any A12 part, then a file's Output, else code and at most 3 sentences besides steps.
 - **Keeps what worked**: on a refusal or correction, change only what's named; recheck each Self-check line your last reply met.
@@ -1505,26 +1506,32 @@ what is left in the Project, or where a column comes from.
 - compare_with_original(statement, original, *, query=None, partition=None, reads_all_partitions=False)
 - check_key(t, *, query=None, where=None, reads_all_partitions=False)
 - check_table_reference(t, *, query=None)
-- project.check(*, query=None)
-- project.compare_batch(name, *, query=None, tables=None, partitions=None)
-- project.export_project_lineage()
-- export_lineage(*statements, to=None)
-- export_hive(s=None)
 - explain(s)
 - to_hive(s)
-- show_hive(*statements)
 - run_query(s, query=None)
 - equals(column, value)
-- between(column, low, high)
+- onboarding.compare(table, *, query=None)
+- project.check(query=None)
+- project.table(name)
 
 ## Worked patterns
 
-### W1: the team's Hive compared by rows on one day, then by text
+### W1: a converted table's rows against its original Hive
+
+```python
+from sqlglot_composer import onboarding
+from warehouse import query
+
+table = project.table("mart_dev.weekly_events")
+onboarding.compare(table, query=query)
+```
+
+### W2: a Statement and the team's Hive
 
 ```python
 from sqlglot_composer import (FROM, SELECT, WHERE, compare_hive, compare_with_original,
                               equals, statement)
-from references.ops__job_runs import job_runs
+from tables.ops.job_runs import job_runs
 from warehouse import query
 
 HIVE = "SELECT run_id, status FROM ops.job_runs WHERE dt = '2026-09-23'"
@@ -1539,36 +1546,36 @@ print(v)
 print(compare_hive(s, HIVE))
 ```
 
-### W2: a Key on one day
+### W3: to prod, then made and written there
 
 ```python
-from sqlglot_composer import check_key, equals
-from references.ops__region_costs import region_costs
-from warehouse import query
+from warehouse import execute
 
-v = check_key(region_costs, query=query, where=equals(region_costs.dt, "20260921"))
-print(v)
+project.table("mart_dev.weekly_events").promote()
+prod = project.table("mart_prod.weekly_events")
+prod.create(execute)
+prod.write(execute)
 ```
 
 ## Steps
 
 1. **Find.** Match each request part to a Patterns row. Then step 2.
-2. **Copy.** Copy the worked pattern or rule it names, with the user's tables, Hive and
-   days; name and print each Verdict as `v`. Then step 3.
-3. **Check.** Tick each Self-check line; fix any that fails, then reply as Output says.
+2. **Copy.** Copy the worked pattern or rule it names, with the user's names and days; name
+   and print each Verdict as `v`. Then step 3.
+3. **Check.** Tick each Self-check line; fix failures, reply as Output says.
 
 ## Output
 
-One ```python block for a cell, then plain sentences on what each Verdict means,
-held or not.
+One ```python block for a cell of admin/workbench.ipynb, which has `project`, then plain
+sentences on what each result means.
 
 ## Self-check
 
 - [ ] **C1** Each check reads through `query`, never `execute`.
-- [ ] **C2** Each partitioned table has `partition=` or `where=`, or every
-  Partition was asked for.
-- [ ] **C3** The original Hive is a string as the user gave it, never `to_hive(s)`.
-- [ ] **C4** Each Verdict is assigned and printed; the answer says what it means.
+- [ ] **C2** Each partitioned table has `partition=` or `where=`, or every Partition was
+  asked for.
+- [ ] **C3** The original Hive is as the user gave it.
+- [ ] **C4** Each Verdict is assigned and printed.
 
 ===== 09_fix_a_refusal.txt =====
 
@@ -1577,7 +1584,7 @@ held or not.
 **Find the message's What happened in Patterns, write the fix its rule gives, then tick the
 Self-check. Keep the user's columns, tables and days; add nothing else.**
 
-Objective: fix code the Toolbox refused, keeping what the user asked for.
+Objective: fix code the Toolbox refused.
 Load this file when the user pastes code and a Toolbox message (GuardRefused, LoadRefused,
 TypeError, RepeatedRowsWarning).
 
@@ -1592,7 +1599,7 @@ TypeError, RepeatedRowsWarning).
 | P5 | "a calculation with no name" | `AS(..., "name")` | R5 |
 | P6 | "which GROUP_BY leaves out" | the column added to GROUP_BY | R6 |
 | P7 | "counts or adds up rows and has no GROUP_BY" | `GROUP_BY(...)` added | R7 |
-| P8 | "the logic cell ... calls run_query" | the call moved to the next cell | R8 |
+| P8 | "still to fill in", "for the Script tag" | the line it names answered | R8 |
 | P9 | "compares with None" | `is_null(...)`, `is_not_null(...)` | R9 |
 | P10 | "clauses out of SQL order" | the clauses in order | R10 |
 | P11 | "has no ON=" | ON=, or `CROSS_JOIN(t)` | R11 |
@@ -1601,7 +1608,10 @@ TypeError, RepeatedRowsWarning).
 | P14 | "adds up ..., which is an average" | the parts added up, then divided | R14 |
 | P15 | RepeatedRowsWarning, "told apart only by its Key" | join on the whole Key | R15 |
 | P16 | a write refused for its columns or Key | the table's columns; one row per Key | R16 |
-| P17 | "was given send=" | `run_query(s, query)`, `run_execute(s, execute)` | R17 |
+| P17 | "was given send=" | `run_query(s, query)`, `run_execute(s, execute)` | A7 |
+| P18 | "would write over" | the OVERWRITE it prints | R17 |
+| P19 | "it no longer imports" | the table's file fixed | R18 |
+| P20 | "No connection", "neither your Dev nor" | connect; DEV | R19 |
 
 ## Terms
 
@@ -1612,33 +1622,35 @@ TypeError, RepeatedRowsWarning).
   refuses.
 - **Condition**: a test on rows, such as `equals(...)`. **Partition**: the rows sharing one
   value of each partition column. **Key**: the columns whose values name one row.
-- **Derived table**: a Statement named with `derived(...)`, read like a table.
 
 ## Rules
 
 - **R1** `equals(t.status, "FAILED")`, `more_than(...)`, `all_of(...)`, `any_of(...)`.
 - **R2** Add A5's bound, such as `WHERE(equals(job_runs.dt, "2026-09-24"))`, on the
   user's day. Every day wanted: `reads_all_partitions=True`.
-- **R3** A top n: `LIMIT(n)` after the ORDER_BY. A whole result: no ORDER_BY; sort the
-  DataFrame with `.sort_values(...)`.
+- **R3** `LIMIT(n)` after it, or no ORDER_BY and the DataFrame's `.sort_values(...)`.
 - **R4** Move it into `LEFT_JOIN(job_owners, ON=all_of(..., ...))`, beside the join's own
   Condition.
 - **R5** `AS(count_rows(), "runs")`.
 - **R6** Add it to GROUP_BY, or count or add it up.
 - **R7** `GROUP_BY(job_runs.job_id)`; for each group's whole latest row, `row_number(...)`
   in a Derived table, kept at 1 (file 05).
-- **R8** The logic cell builds Statements; run_query and run_execute go in the next cell.
+- **R8** In the table's file, write the user's value on the line it names, such as
+  `PERIOD_END = "'2026-09-24'"` (file 07's R6) or `location=`: ask for it.
 - **R9** `is_null(t.status)`, never `equals(t.status, None)`.
-- **R10** The clauses in A2's order.
+- **R10** A2's order.
 - **R11** `JOIN(t, ON=equals(...))`, or `CROSS_JOIN(t)` for every row with every row.
-- **R12** There is no RIGHT_JOIN: swap the tables, use LEFT_JOIN.
+- **R12** Swap the tables, use LEFT_JOIN.
 - **R13** `j2 = AS(jobs, "j2")`, then `j2.job_id`.
 - **R14** Add up a sum and a count and divide; `adds_up=True` only when it truly adds up.
 - **R15** Join on the joined table's whole Key, or a Derived table grouped to one row per
   value; `many_matches=True` only if repeats are wanted.
 - **R16** SELECT exactly the Saved table's columns, the partition column last; one
   row per Key by GROUP_BY over the Key, SELECT_DISTINCT, or a row_number kept at 1.
-- **R17** `send=` went in 7.0: `run_query(s, query)` reads, `run_execute(s, execute)` writes.
+- **R17** Paste it above the call, `"keep"` for each file to leave, and pass
+  `overwrite=OVERWRITE`.
+- **R18** Fix the import or `<...>` it names, save, restart the kernel.
+- **R19** `connect(your_connection)` first in each notebook; DEV in admin/databases.py.
 
 ## Always: A1 to A10, named rules, A11, A12
 
@@ -1659,12 +1671,12 @@ TypeError, RepeatedRowsWarning).
 - **A7** After `from warehouse import query, execute`, never call those two: run a read with
   `run_query(s, query)`, a write with `run_execute(s, execute)`.
 - **A8** Opt out (`reads_all_partitions=True`) only if the user asks for what it allows; comment why.
-- **A9** Reach a column from the user's Table reference:
-  `from references.ops__job_runs import job_runs`, then `job_runs.dt`.
-- **A10** Not here: in a new chat load 01 Projects, 02 Table references, 03 Statements, 04
-  joins, 05 windows/subtotals, 06 saving tables, 07 converting Hive, 08 checks, 09 refusals, 10
-  labels/Hive by hand, 13 convert, 14 new tables, 16 promote, 17 Run values/seeds, 18 Scheduled
-  runs, 19 Metric requests, 25 ALTER and removing; Excel to Hive: 15+11+12; in no file, A12.
+- **A9** Reach a column from its table, imported from the table's file:
+  `from tables.ops.job_runs import job_runs`, then `job_runs.dt`.
+- **A10** Not here: in a new chat load 01 Projects, 02 source tables, 03 Statements, 04
+  joins, 05 windows/subtotals, 06 Saved tables, 07 converting Hive, 08 checks, compare and
+  promote, 09 refusals, 10 labels/Hive by hand, 18 Scheduled runs, 19 Metric requests, 25
+  ALTER and removing; Excel to Hive: 15+11+12; in no file, A12.
 - **Only what's asked**: give back each touched cell or script whole, other lines unchanged; rename or reorder nothing.
 - **Brief**: any A12 part, then a file's Output, else code and at most 3 sentences besides steps.
 - **Keeps what worked**: on a refusal or correction, change only what's named; recheck each Self-check line your last reply met.
@@ -1683,19 +1695,13 @@ TypeError, RepeatedRowsWarning).
 - equals(column, value)
 - more_than(column, value)
 - between(column, low, high)
-- last_n_days(column, n)
-- is_in(column, values)
 - is_null(column)
-- is_not_null(column)
 - all_of(*conditions)
 - any_of(*conditions)
 - AS(expression, name)
 - count_rows(where=None, over=None)
 - GROUP_BY(*columns)
-- LIMIT(n)
 - LEFT_JOIN(table, ON=None, keeps_only_matches=False, many_matches=False, reads_all_partitions=False, broadcast=False)
-- CROSS_JOIN(table, reads_all_partitions=False)
-- SELECT_DISTINCT(*columns)
 - derived(name, statement)
 - row_number(*, PARTITION_BY=None, ORDER_BY=None, over=None)
 - run_query(s, query=None)
@@ -1703,11 +1709,11 @@ TypeError, RepeatedRowsWarning).
 
 ## Worked patterns
 
-### W1: refused with "A column was used with Python's ==."
+### W1: refused for Python's ==
 
 ```python
 from sqlglot_composer import FROM, SELECT, WHERE, equals, statement
-from references.ops__job_runs import job_runs
+from tables.ops.job_runs import job_runs
 
 s = statement(
     SELECT(job_runs.run_id),
@@ -1722,7 +1728,7 @@ s = statement(
 2. **Fix.** Write the rule's fix, keeping the user's code. Then step 3.
 3. **Read again.** Read the code against A1 to A11; fix each other refusal it would
    meet. Then step 4.
-4. **Check.** Tick each Self-check line; fix any that fails, then reply as Output says.
+4. **Check.** Tick each Self-check line; fix failures, reply as Output says.
 
 ## Output
 
@@ -1785,7 +1791,7 @@ removing a Saved table: file 25.
   s=t.status)`; `unchecked_derived("parts", "SELECT ...", columns={"job_id": "bigint"})`,
   read as a table; `unchecked_hive("...")`, sent with run_query or run_execute.
 - **R7** `${hivevar:x}` is Hive as written, never a placeholder; a Script tag's answers,
-  `hivevar(...)` and Run values, are files 07 and 17's.
+  `hivevar(...)` and Run values, are file 07's.
 - **R8** **No admin function does it: `unchecked_hive`**, sent with `run_execute(...,
   execute)`, such as a Partition's CONCATENATE, a view, or another team's table. Where a
   file 25 admin function does it, such as `set_properties`, say so and name file 25.
@@ -1809,12 +1815,12 @@ removing a Saved table: file 25.
 - **A7** After `from warehouse import query, execute`, never call those two: run a read with
   `run_query(s, query)`, a write with `run_execute(s, execute)`.
 - **A8** Opt out (`reads_all_partitions=True`) only if the user asks for what it allows; comment why.
-- **A9** Reach a column from the user's Table reference:
-  `from references.ops__job_runs import job_runs`, then `job_runs.dt`.
-- **A10** Not here: in a new chat load 01 Projects, 02 Table references, 03 Statements, 04
-  joins, 05 windows/subtotals, 06 saving tables, 07 converting Hive, 08 checks, 09 refusals, 10
-  labels/Hive by hand, 13 convert, 14 new tables, 16 promote, 17 Run values/seeds, 18 Scheduled
-  runs, 19 Metric requests, 25 ALTER and removing; Excel to Hive: 15+11+12; in no file, A12.
+- **A9** Reach a column from its table, imported from the table's file:
+  `from tables.ops.job_runs import job_runs`, then `job_runs.dt`.
+- **A10** Not here: in a new chat load 01 Projects, 02 source tables, 03 Statements, 04
+  joins, 05 windows/subtotals, 06 Saved tables, 07 converting Hive, 08 checks, compare and
+  promote, 09 refusals, 10 labels/Hive by hand, 18 Scheduled runs, 19 Metric requests, 25
+  ALTER and removing; Excel to Hive: 15+11+12; in no file, A12.
 - **Only what's asked**: give back each touched cell or script whole, other lines unchanged; rename or reorder nothing.
 - **Brief**: any A12 part, then a file's Output, else code and at most 3 sentences besides steps.
 - **Keeps what worked**: on a refusal or correction, change only what's named; recheck each Self-check line your last reply met.
@@ -1848,7 +1854,7 @@ removing a Saved table: file 25.
 
 ```python
 from sqlglot_composer import AS, FROM, SELECT, hive_function, mapped, statement
-from references.ops__jobs import jobs
+from tables.ops.jobs import jobs
 
 CITY_BY_REGION = {"LON": "London", "PAR": "Paris"}
 
@@ -1864,7 +1870,7 @@ s = statement(
 
 ```python
 from sqlglot_composer import AS, FROM, SELECT, WHERE, equals, first_match, is_in, statement
-from references.ops__job_events import job_events
+from tables.ops.job_events import job_events
 
 s = statement(
     SELECT(job_events.event_id,
@@ -2207,388 +2213,6 @@ Self-check: Every column has a name; the final SELECT is the target's columns in
 - [ ] **C3** A query named in another query's M is a CTE, never `<database>.<query>`.
 - [ ] **C4** A query and the Table it loads, even of one name, each have a role.
 
-===== 13_workflows.txt =====
-
-# Copilot file 13: the convert Workflow, Hive into dev (sqlglot Composer 8.13)
-
-**Find the request in Patterns, copy the cells it names, with the user's names,
-then tick the Self-check.**
-
-Objective: convert the user's Hive into Saved tables in their Dev Database.
-Load this file when asked to turn Hive into tables, or for Hive to convert.
-
-## Patterns: when the user says X, do Y
-
-| ID | The user says | Do | Copy |
-|---|---|---|---|
-| P1 | "convert a.hql as batch N: names cell, first step" | names cell, step 1 | W1 |
-| P2 | Hive pasted as text | the text in HIVE | R3 |
-| P3 | "fold the staging table" / "keep it" | `STAGING = {"db.t": "fold"}` or "keep" | R6 |
-| P4 | "its tables are in the ops database" | `DATABASE = "ops"` | R4 |
-| P5 | "name it mart_dev.x_mart" | `RENAME = {}` | R5 |
-| P6 | "call the dev copy x" | `RENAME = {"mart.x": "x"}` | R5 |
-| P7 | "only the decisions cell and the one writing them" | DECISIONS, step 3 | W2 |
-| P8 | "dt is a string", "its folder is /data/..." | "types" and "location" answers | R8 |
-| P9 | a Script tag's value given | `"tags": {"RUN_DAY": "'2026-09-24'"}` | R9 |
-| P10 | "all the way through the compare", "every step" | names cell, steps 1 to 6 | R2 |
-| P11 | "accept the proposed Keys" | `"all_tables": {"key": "proposed"}` | R10 |
-| P12 | "compare another day too" | `PARTITIONS = [{"dt": ...}]` | R11 |
-| P13 | a day worked out each run; a seed of some days | file 17 | R9 |
-| P14 | "promote to prod" | file 16, once compared | R12 |
-| P15 | a script ending in a SELECT | "keep", "original", "partition", "write" | R13 |
-| P16 | "keep each key's highest version_n" | `"write": "newest_version"` | R14 |
-| P17 | "skip the decisions", "compare it now" | A12's line, then the skipped steps' cells | A12 |
-| P18 | "write the Hive I'll convert" | Convertible Hive | R15 |
-
-## Terms
-
-- **Workflow**: ordered steps, each a cell of its notebook. Its **names cell** holds its inputs
-  in capitals.
-- **Decision**: one thing about one table only the user decides, such as its Key, in the
-  **decisions cell**, DECISIONS.
-- **Saved table**: a table the user's code writes; its **Table reference** describes it.
-- **DEV**: the Dev Database; **query**, **execute**: the user's warehouse calls.
-
-## Rules
-
-- **R1** **The names cell comes first, filled in, every time.**
-- **R2** Every step's cell, in the order P10 lists.
-- **R3** FILES: .hql files by name beside the notebook, `["daily.hql"]`, else by full path;
-  `HIVE = None`. Hive as text: `FILES = []`, `HIVE = """..."""`.
-- **R4** DATABASE: that of a table the Hive names bare; else `"default"`.
-- **R5** `RENAME = {}`: each dev copy keeps convert's name, `<table>_<its database>` in
-  DEV. Another name only if asked (P6), by the full name, no database on the right.
-- **R6** STAGING: a table one statement makes and a later one reads. Folded, its query goes
-  in each reader; kept, a Saved table; else `STAGING = {}`.
-- **R7** `EACH_SCRIPT_ITS_OWN_BATCH = True`: each file its own batch.
-- **R8** DECISIONS holds each answer by the table's name, as W2. Write each answer given;
-  name each other: a Decision is the user's. None open: `DECISIONS = {}`.
-- **R9** A Script tag, `<PARM="NAME"/>`, is a Decision under "tags", answered with the
-  user's value: a bare one with its own quotes, `"'2026-10-31'"`, one inside quotes with
-  none, `"failed"`. No value given: ask.
-- **R10** A proposed Key accepted (P11) after the batch: step 3's call (W2).
-- **R11** `PARTITIONS = []` unless the user names a Partition for step 6. In finished/, step
-  6's call with `partitions=[{"dt": ...}]`.
-- **R12** "Run up to your Decisions", then "Run the rest": `project.run_workflow(...)` stops
-  at each step only the user does; `dry_run=True` sends nothing.
-- **R13** A script's last SELECT, its Final query, is a Saved table named for the batch
-  (its file, of several). `"keep": False` leaves it out; `"original": "ops.x"` names its
-  outside table; `"partition": "dt"`, before it is created, partitions it.
-- **R14** A History table's `"write"`, only as the user says: `"append"`,
-  `"replace_partition"`, `"new_rows"` (rows it lacks), or `"newest_version"` with
-  `"version": "version_n"`, its Version column (each Key's highest kept); staging, view fold.
-- **R15** Hive for convert, new or changed, given whole: alias every column; the final
-  SELECT is the target's columns in order; no `SELECT *` from a staging table; each written
-  once, before it's read.
-- **A12** Before a step this file lacks (raw Hive an admin call does, a file deleted, a
-  step skipped), write "Off the Workflow: <what>, because <no step / Toolbox refuses>. The
-  supported way: <call or file>, or: there is none." Then, before any code, list every step
-  in order, each marked: [Toolbox], its call; [by hand], what only the user does; [Copilot's
-  own, off the Workflow], the line's step, never refused, naming its package or commands.
-  Give the supported way's code. End "Shall I write it?"
-- **Only what's asked**: give back each touched cell or script whole, other lines unchanged; rename or reorder nothing.
-- **Brief**: any A12 part, then a file's Output, else code and at most 3 sentences besides steps.
-- **Keeps what worked**: on a refusal or correction, change only what's named; recheck each Self-check line your last reply met.
-
-## Names for this objective, with their arguments
-
-- project.run_workflow(workflow, *, query=None, execute=None, dry_run=False, change=None)
-- project.convert(name, hive=None, *, file=None, files=None, query=None, database='default', rename=None, overwrite=None, staging=None)
-- project.compare_batch(name, *, query=None, tables=None, partitions=None)
-- project.write_decisions(answers, tables=None, *, query=None)
-- project.batch_tables(name, seeded=False)
-
-## The steps of convert
-
-1. Convert the scripts into a Table folder per table they write (it is a call to the warehouse,
-   yours to run).
-
-       project.convert(NAME, HIVE, files=FILES, query=query, database=DATABASE,
-                       rename=RENAME, staging=STAGING, overwrite=OVERWRITE)
-
-2. Answer each table's open Decisions in the decisions cell (it is a decision, yours to make).
-3. Write each answer into its table's Table reference (it changes only files, so
-   project.do_next() runs it for you).
-
-       project.write_decisions(DECISIONS, tables=project.batch_tables(NAME),
-                               query=query)
-
-4. Create each table in dev (it is a call to the warehouse, yours to run).
-
-       for table in project.batch_tables(NAME):
-           run_execute(project.load(table).create(), execute)
-
-5. Write each table in dev (it is a call to the warehouse, yours to run).
-
-       print(project.seed_tables(project.batch_tables(NAME), query=query,
-                                 execute=execute))
-       project.run_tables(tables=project.batch_tables(NAME), execute=execute)
-
-6. Compare each table with its original (it is a call to the warehouse, yours to run).
-
-       project.compare_batch(NAME, query=query, partitions=PARTITIONS)
-
-
-## Worked patterns
-
-### W1: "daily.hql and weekly.hql": the names cell, then step 1
-
-```python
-NAME = "ops_reports"
-FILES = ["daily.hql", "weekly.hql"]
-HIVE = None
-EACH_SCRIPT_ITS_OWN_BATCH = False
-DATABASE = "default"
-RENAME = {}
-STAGING = {}
-OVERWRITE = {}
-PARTITIONS = []
-
-project.convert(NAME, HIVE, files=FILES, query=query, database=DATABASE,
-                rename=RENAME, staging=STAGING, overwrite=OVERWRITE)
-```
-
-### W2: the decisions cell, then step 3
-
-```python
-NAME = "ops_reports"
-DECISIONS = {"mart_dev.weekly_mart": {"types": {"dt": "string"},
-                                      "location": "/data/team/mart_dev.db/weekly"}}
-
-project.write_decisions(DECISIONS, tables=project.batch_tables(NAME))
-```
-
-## Steps
-
-1. **Place.** Name the Workflow and the user's step. Then step 2.
-2. **Find.** Match each part of the request to a Patterns row. Then step 3.
-3. **Copy.** Write the names cell, then each cell asked, with the user's names. Then step 4.
-4. **Name every step**, marked as A12 says: each open Decision [by hand],
-   each Workflow step [Toolbox]. Then step 5.
-5. **Check.** Tick each Self-check line; fix any that fails, then reply as Output says.
-
-## Output
-
-1. The Workflow and the user's step, in one line.
-2. Each cell asked for in a ```python block, the names cell first.
-3. Every step, in order, as step 4 marks it.
-
-## Self-check
-
-- [ ] **C1** The names cell is first, filled in; `RENAME = {}` unless asked.
-- [ ] **C2** Each cell is one the steps list, with the user's names.
-- [ ] **C3** Each Decision answered is in DECISIONS by the table's name; each other is named.
-- [ ] **C4** Each Script tag the user gave a value is answered with it.
-- [ ] **C5** Each later step is named and marked; a step the file lacks or the user skips has
-  A12's line first.
-
-===== 14_workflows_new_tables_and_upkeep.txt =====
-
-# Copilot file 14: the Workflows, new tables and upkeep (sqlglot Composer 8.13)
-
-**Find the request in Patterns, copy the cells it names, with the user's names,
-then tick the Self-check.**
-
-Objective: take the user through a job on their Project.
-Load this file when asked for a new Saved table, Table references, an upgrade or a table
-change.
-
-## Patterns: when the user says X, do Y
-
-| ID | The user says | Do | Copy |
-|---|---|---|---|
-| P1 | "Table references for ops.a and ops.b" | references: `TABLES`, step 1 | W1 |
-| P2 | "a new Saved table, logic I'll write" | new_table: `QUERIES = {}`, step 1 | W2 |
-| P3 | "a new table from my query in x.hql" | `QUERIES = {"x": "x.hql"}` | R3 |
-| P4 | "I doubt the proposed Key" | `check_key(...)` on one day first | R6 |
-| P5 | a `# TODO` line | no Decision | R7 |
-| P6 | "a new Toolbox copied in" | upgrade | R8 |
-| P7 | "drop a day", "change my Saved table" | change_a_saved_table | R9 |
-| P8 | "run it all", "run to my Decisions" | `project.run_workflow(...)` | R10 |
-| P9 | "every day", "automatically" | a Scheduled run, file 18; the rest yours | A12 |
-
-## Terms
-
-- **Workflow**: ordered steps, each a cell of admin/workflows/<name>/<name>.ipynb;
-  its **names cell** holds its inputs in capitals.
-- **Decision**: one thing about one table only the user decides, like its Key, in
-  the **decisions cell**, DECISIONS.
-- **Saved table**: a table the user's code writes, from its **Table notebook**'s logic; its
-  **Table reference** describes it.
-- **DEV**: the Dev Database, in admin/databases.py.
-- **UPGRADE mark**: a comment an upgrade leaves the user.
-
-## Rules
-
-- **R1** The names cell comes first, filled in: TABLES by full name, as `["mart_dev.a"]`.
-- **R2** Every step asked: each cell, in order.
-- **R3** QUERIES gives a new table's .hql file by the table's name without its database;
-  no query, `QUERIES = {}`.
-- **R4** **A new table's Table reference is written from its logic, never by hand.**
-- **R5** DECISIONS holds each answer by table, as W2 shows. Write each answer given;
-  name each other: a Decision is the user's.
-- **R6** references' step 1 proposes each Key; `"all_tables": {"key": "proposed"}` accepts
-  all. A doubted Key: `check_key(t, query=query, where=equals(t.dt, day))` first.
-- **R7** A `# TODO` line, like the first line or `does_not_add_up=`, is no Decision.
-- **R8** At an upgrade, naming DEV and PROD renames nothing: each Saved table keeps its name
-  and folder.
-- **R9** A change to a Saved table: file 25 writes its call; show its Hive, then send it.
-- **R10** "Run up to your Decisions" and "Run the rest" (new_table, references): one call
-  each side of the answers, to the user's next step; `dry_run=True` sends nothing.
-- **A12** Before a step this file lacks (raw Hive an admin call does, a file deleted, a
-  step skipped), write "Off the Workflow: <what>, because <no step / Toolbox refuses>. The
-  supported way: <call or file>, or: there is none." Then, before any code, list every step
-  in order, each marked: [Toolbox], its call; [by hand], what only the user does; [Copilot's
-  own, off the Workflow], the line's step, never refused, naming its package or commands.
-  Give the supported way's code. End "Shall I write it?"
-- **Only what's asked**: give back each touched cell or script whole, other lines unchanged; rename or reorder nothing.
-- **Brief**: any A12 part, then a file's Output, else code and at most 3 sentences besides steps.
-- **Keeps what worked**: on a refusal or correction, change only what's named; recheck each Self-check line your last reply met.
-
-## Names for this objective, with their arguments
-
-- project.run_workflow(workflow, *, query=None, execute=None, dry_run=False, change=None)
-- project.new_table(name, template='saved_table', queries=None, *, query=None)
-- project.reference_from_logic(name, *, query=None)
-- project.add_references(names, *, query=None)
-- check_key(t, *, query=None, where=None, reads_all_partitions=False)
-
-## The steps of new_table
-
-1. Make each Table folder, converting each table's query QUERIES gives (it changes only files,
-   so project.do_next() runs it for you).
-
-       project.new_table(TABLES, queries=QUERIES, query=query)
-
-2. Write each table's logic in its Table notebook, and save it (it is a decision, yours to
-   make).
-
-       for table in TABLES:
-           project.load(table).preview()  # says what stops it, if anything does
-
-3. Write each Table reference from its logic (it changes only files, so project.do_next() runs
-   it for you).
-
-       project.reference_from_logic(TABLES, query=query)
-
-4. Answer each table's open Decisions in the decisions cell (it is a decision, yours to make).
-5. Write each answer into its table's Table reference (it changes only files, so
-   project.do_next() runs it for you).
-
-       project.write_decisions(DECISIONS, tables=TABLES)
-
-6. Check each table's rows with preview(), which writes nothing (it is a call to the warehouse,
-   yours to run).
-
-       for table in TABLES:
-           print(run_query(project.load(table).preview(), query))
-
-7. Create and write each in dev (it is a call to the warehouse, yours to run).
-
-       for table in TABLES:
-           run_execute(project.load(table).create(), execute)
-       print(project.seed_tables(TABLES, query=query, execute=execute))
-       project.run_tables(tables=TABLES, execute=execute)
-
-8. Compare each table made from a query with its query (it is a call to the warehouse, yours to
-   run).
-
-       for name in QUERIES:
-           print(project.compare_batch(name, query=query))
-
-
-## The steps of references
-
-1. Write the Table references from DESCRIBE (it is a call to the warehouse, yours to run).
-
-       project.add_references(TABLES, query=query)
-
-2. Answer each table's open Decisions in the decisions cell (it is a decision, yours to make).
-3. Write each answer into its table's Table reference (it changes only files, so
-   project.do_next() runs it for you).
-
-       project.write_decisions(DECISIONS, tables=TABLES)
-
-4. Refresh the Reference sheet and the Database modules (it changes only files, so
-   project.do_next() runs it for you).
-
-       project.refresh_reference_sheet(TABLES)
-
-
-## The steps of upgrade
-
-1. Upgrade the Project's files (it changes only files, or only prints: run its cell).
-
-       project.upgrade()
-
-2. Make each change an UPGRADE mark asks for, and delete the mark (it is a decision, yours to
-   make).
-
-## The steps of change_a_saved_table
-
-1. Write the change (it is a decision, yours to make).
-
-       from sqlglot_composer import between, equals, unchecked_hive  # where= takes a Condition
-       table = project.table_reference(TABLE)
-       # such as where=equals(table.dt, "2026-09-24"), or a range of days,
-       # where=between(table.dt, "2026-09-01", "2026-09-30"), dt its partition column
-       change = admin.drop_partitions(table, where=...)  # or another, or unchecked_hive(...)
-
-2. Print its Hive, and run the check its Check first line names (it is a call to the warehouse,
-   yours to run).
-
-       show_hive(change)
-       print(query("SHOW PARTITIONS " + TABLE))
-
-3. Send it, then any check after it, such as admin.check_the_copy (it is a call to the
-   warehouse, yours to run).
-
-       for each in change if isinstance(change, list) else [change]:
-           run_execute(each, execute)
-       project.record_lineage_state()
-
-
-## Worked patterns
-
-### W1: references, names cell and step 1
-
-```python
-TABLES = ["ops.job_runs"]
-
-project.add_references(TABLES, query=query)
-```
-
-### W2: new_table from a query: names and decisions cells, then "Run the rest"
-
-```python
-TABLES = ["mart_dev.failed_per_job"]
-QUERIES = {"failed_per_job": "failed_per_job.hql"}
-DECISIONS = {"mart_dev.failed_per_job": {"key": ["job_id"]}}
-project.run_workflow("new_table", query=query, execute=execute)
-```
-
-## Steps
-
-1. **Place.** Name the Workflow and the user's step. Then step 2.
-2. **Find.** Match the request to Patterns rows. Then step 3.
-3. **Copy.** Write the names cell, then each cell asked. Then step 4.
-4. **Name the rest** as A12 says: Decisions [by hand], steps [Toolbox], yours. Then step 5.
-5. **Check.** Tick each Self-check line; fix any that fails, then reply as Output says.
-
-## Output
-
-1. The Workflow, the user's step.
-2. Each cell asked, in a ```python block, the names cell first.
-3. Each step left, in order, as step 4 marks it, even if you ask first.
-
-## Self-check
-
-- [ ] **C1** The names cell is first, filled in.
-- [ ] **C2** Each cell is one the steps list, with the user's names.
-- [ ] **C3** A new table with a query is in QUERIES; no Table reference is by hand.
-- [ ] **C4** Each Decision answered is in DECISIONS by the table's name; each other is named.
-- [ ] **C5** Each step is named and marked; any step the file lacks has A12's line first.
-
 ===== 15_excel_workbook_steps.txt =====
 
 # Copilot file 15: an Excel workbook into Hive, step by step (sqlglot Composer 8.13)
@@ -2687,7 +2311,7 @@ Reply with these parts, in this order, and nothing else:
    typed over a formula, mark, refusal, thing left alone and `<...>` to fill in.
 2. **Hive**: a heading and one ```sql block per final, Total Rows included, nothing between.
 3. **Next**: "Take out what you don't want, fill in each `<...>`, save each query as a .hql
-   file named for its final, and run the convert Workflow on them as one batch (file 13)."
+   file named for its final, and run `onboarding.convert` on them in one call (file 07)."
 
 ## Worked patterns
 
@@ -2756,365 +2380,33 @@ Self-check: Every column has a name; the final SELECT is the target's columns in
 - [ ] **C9** Each mark, refusal, thing left alone and `<...>` is named in the map.
 - [ ] **C10** Each CTE is read once in its block, its columns each read after it (H1, H2).
 
-===== 16_workflows_promote.txt =====
-
-# Copilot file 16: the promote Workflow, dev tables to prod (sqlglot Composer 8.13)
-
-**Find the request in Patterns, copy the cells it names, filled in with the user's names,
-then tick the Self-check. Add no step or call the user didn't ask for.**
-
-Objective: take the user through promoting tables from their Dev Database to their Prod
-Database with sqlglot Composer 8.13, each step a cell of the promote Workflow's notebook, in order.
-Load this file when the user asks how to carry dev tables to prod. File 13 converts Hive into
-dev first; file 14 covers new tables, Table references, upgrades and changes to a Saved
-table.
-
-## Patterns: when the user says X, do Y
-
-| ID | The user says | Do | Copy |
-|---|---|---|---|
-| P1 | "promote X: names cell and first step" | `TABLES = [...]`, `project.promote(TABLES)` | W1 |
-| P2 | "every step's cell", "and write it there" | every step as listed, in order | R3 |
-| P3 | "only the cells that make and write it" | names cell, then steps 4 to 6 | R3 |
-| P4 | "no Decision is open" | `DECISIONS = {}` | R5 |
-| P5 | "put it at /data/...", "seed from D" | "location", "seed" answers | W2 |
-| P6 | "call the prod copy x" | `project.promote(TABLES, rename={...})` | R6 |
-| P7 | the compare failed or wasn't run | say what promote does, then the cells | R1 |
-| P8 | "the same answer for every prod copy" | "all_tables", file 17 | R7 |
-| P9 | "refreshing the Reference sheet" | its step's cell, the last | R3 |
-| P10 | "and then ..." that no step does | A12's line, then a step of your own | A12 |
-
-## Terms
-
-- **Workflow**: ordered steps to one end goal; each step is a cell of its notebook,
-  admin/workflows/<name>/<name>.ipynb. Its **names cell** holds its inputs in capitals.
-- **Decision**: one thing about one table only the user decides, such as its location, Key
-  or a column type, answered in the **decisions cell**, DECISIONS.
-- **Saved table**: a table the user's own code writes; its **Table reference** is the file
-  of its columns, partitions, Key and location.
-- **DEV**, **PROD**: the Dev and Prod Databases, dicts in admin/databases.py, each a
-  "database" and a "location_root", which places each new table's location.
-- **prod copy**: the Saved table promote makes in PROD from a dev table, named for the dev
-  table with PROD for its database.
-- **query**, **execute**: the user's warehouse calls, imported with the Toolbox's names.
-
-## Rules
-
-- **R1** **A table is promoted once its compare has run** in the convert Workflow, or once
-  the new_table Workflow (file 14) wrote it. A compare that failed, or wasn't compared, stops
-  nothing: promote promotes it, its report naming it first, "Warning: promoting ...". Promoting
-  is the user's call: say to read that table's conversion/compare.md first.
-- **R2** The names cell comes first, filled in: TABLES, the dev tables by full name, such as
-  `["mart_dev.daily_job_runs"]`. Left `[]`, the run cells promote every finished table not
-  promoted yet, or changed since; `project.promote([])` itself is refused.
-- **R3** Then only the cells asked, each as the steps list it; every step's cell when asked
-  for every step, in order. A step's cell runs once the steps before it are done.
-- **R4** A prod copy's location is the one an earlier promote gave it; else
-  `<root>/<database>.db/<table>` under PROD's "location_root"; else a Decision left open,
-  which `project.check()` names. The dev location is never carried over.
-- **R5** DECISIONS holds each answer by the prod copy's name:
-  `{"team_prod.daily_fails": {"location": "/data/team/prod/daily_fails"}}`. Write each
-  answer the user gives; none open: `DECISIONS = {}`. A Decision is the user's.
-- **R6** Another name for the prod copy: `project.promote(TABLES,
-  rename={"mart_dev.daily_fails": "fails"})`.
-- **R7** A History prod copy is seeded once, at step 5, before its write: it copies its dev
-  copy's original, or the dev copy where it has none, within the dev table's SEED, which
-  promote keeps; its own "seed" answer changes it: `{"seed": {"months": 3}}`. "all_tables"
-  answers every prod copy at once (file 17).
-- **R8** A prod copy keeps its dev table's TAGS, a Run value or a Hivevar among them; each
-  Building block it imports is copied into building_blocks/prod/.
-- **R9** "Run up to your Decisions", then "Run the rest", run each to the first step only the
-  user can do; `dry_run=True` sends nothing. With none open, the first runs to the end.
-- **A12** Before a step this file lacks (raw Hive an admin call does, a file deleted, a
-  step skipped), write "Off the Workflow: <what>, because <no step / Toolbox refuses>. The
-  supported way: <call or file>, or: there is none." Then, before any code, list every step
-  in order, each marked: [Toolbox], its call; [by hand], what only the user does; [Copilot's
-  own, off the Workflow], the line's step, never refused, naming its package or commands.
-  Give the supported way's code. End "Shall I write it?"
-- **Only what's asked**: give back each touched cell or script whole, other lines unchanged; rename or reorder nothing.
-- **Brief**: any A12 part, then a file's Output, else code and at most 3 sentences besides steps.
-- **Keeps what worked**: on a refusal or correction, change only what's named; recheck each Self-check line your last reply met.
-
-## Names for this objective, with their arguments
-
-- project.check(*, query=None)
-- project.run_workflow(workflow, *, query=None, execute=None, dry_run=False, change=None)
-- project.promote(tables, *, rename=None)
-- project.promoted_tables(tables, seeded=False)
-- project.write_decisions(answers, tables=None, *, query=None)
-
-## The steps of promote
-
-1. Promote each table: a prod copy of its folder and Table reference (it changes only files, so
-   project.do_next() runs it for you).
-
-       project.promote(TABLES)
-
-2. Answer each prod table's open Decisions in the decisions cell (it is a decision, yours to
-   make).
-3. Write each answer into its prod table's Table reference (it changes only files, so
-   project.do_next() runs it for you).
-
-       project.write_decisions(DECISIONS, tables=project.promoted_tables(TABLES))
-
-4. Create each table in prod (it is a call to the warehouse, yours to run).
-
-       for table in project.promoted_tables(TABLES):
-           run_execute(project.load(table).create(), execute)
-
-5. Write each table in prod (it is a call to the warehouse, yours to run).
-
-       print(project.seed_tables(project.promoted_tables(TABLES), query=query,
-                                 execute=execute))
-       project.run_tables(tables=project.promoted_tables(TABLES), execute=execute)
-
-6. Refresh the Reference sheet and the Database modules (it changes only files, so
-   project.do_next() runs it for you).
-
-       project.refresh_reference_sheet(project.promoted_tables(TABLES))
-
-
-## Worked patterns
-
-### W1: "mart_dev.daily_fails passed its compare: names cell and step 1"
-
-```python
-TABLES = ["mart_dev.daily_fails"]
-
-project.promote(TABLES)
-```
-
-### W2: after step 1, a location and a seed answered, then step 3
-
-```python
-DECISIONS = {"team_prod.daily_fails": {"location": "/data/team/prod/daily_fails",
-                                       "seed": {"dt": {"from": "2026-09-01"}}}}
-
-project.write_decisions(DECISIONS, tables=project.promoted_tables(TABLES))
-```
-
-## Steps
-
-1. **Place.** Name the Workflow and the user's step. Then step 2.
-2. **Find.** Match each part of the request to a Patterns row. Then step 3.
-3. **Copy.** Write the names cell, then each cell asked, with the user's names. Then step 4.
-4. **Name the rest** end to end, marked as A12 says: each open Decision [by hand], each
-   later step [Toolbox], and any step of your own. Then step 5.
-5. **Check.** Tick each Self-check line; fix any that fails, then reply as Output says.
-
-## Output
-
-1. The Workflow and the user's step, in one line.
-2. Each cell asked for in a ```python block, the names cell first.
-3. Each step left, end to end, in order, each marked as A12 says; a step no Workflow has
-   is proposed as [Copilot's own, off the Workflow], never left out.
-
-## Self-check
-
-- [ ] **C1** The names cell is first, TABLES by full name.
-- [ ] **C2** Each cell is one the steps list, with the user's names, as asked.
-- [ ] **C3** Each table whose compare failed, or didn't run, is named, with its compare.md.
-- [ ] **C4** Each Decision answered is in DECISIONS by the prod copy's name.
-- [ ] **C5** Each later step is named and marked, unless every cell was asked; any step
-  the file lacks has A12's line first.
-
-===== 17_run_values_and_seed_limits.txt =====
-
-# Copilot file 17: Run values, answers for every table, and seed limits (sqlglot Composer 8.13)
-
-**Find the request in Patterns, copy the cells it names with the user's names, then tick
-the Self-check.**
-
-Objective: the user's function giving a Run value at each write, and the decisions
-cell answers using it: a Script tag's, a Hivevar, all tables', a seed's limits.
-Load this file when the user asks for one, or convert's cells.
-
-## Patterns: when the user says X, do Y
-
-| ID | The user says | Do | Copy |
-|---|---|---|---|
-| P1 | "the latest day ops.t holds", no function yet | `project.new_run_value(...)` | W2 |
-| P2 | "period_end() in my run_values.py gives it" | import it; answer by its name | W2 |
-| P3 | a day no Partition names | a function running a Statement | W1 |
-| P4 | "today", "yesterday" | `today()`, minus `datetime.timedelta(days=1)` | R4 |
-| P5 | one fixed day for a tag | text, `"'2026-09-24'"` | R1 |
-| P6 | "keep it a Hivevar" | `hivevar("NAME", default=...)` | R2 |
-| P7 | the same answer for every table | `"all_tables": {...}` | R6 |
-| P8 | "no columns name one row" | `"key": None` | R7 |
-| P9 | "every table's folder goes under /data/team" | `<folder>/<database>.db/<table>` | R8 |
-| P10 | "copy only its Partitions from D on" | `"seed": {"dt": {"from": D}}` | R9 |
-| P15 | "only its last N months" | `"seed": {"months": N}` | R9 |
-| P16 | "dt is a string" | `"types": {"dt": "string"}`, under the table | R6 |
-| P17 | "I accept its proposed kind" | `"kind": "proposed"` | R6 |
-| P11 | "name it mart_dev.x_mart" | `RENAME = {}` | R11 |
-| P12 | "convert it ... through the compare", every step | names cell, steps 1 to 6 | R11 |
-| P13 | "I converted it ...", decisions and later cells | DECISIONS, step 3, those asked | W2 |
-| P14 | a Run value in a Statement | `run_value(...)`; `hive_date(day)` | R10 |
-
-## Terms
-
-- **Script tag**: a `<PARM="NAME"/>` in Hive someone else wrote, which the program that ran
-  it filled in; a Conversion leaves each as a Decision of its table, under "tags".
-- **Decision**: one thing about one table only the user decides, answered in a Workflow
-  notebook's **decisions cell**, DECISIONS; step 3 writes each into its **Table reference**.
-- **Run value**: what a function gives each time a Statement is built, written into the Hive
-  as plain text: a `datetime.date` as '2026-09-24', a number as it is.
-- **Partition**: a table's rows sharing one value of each partition column.
-- **Seed**: a History table's past rows, which each write keeps, copied from its original
-  once by step 5, before its write.
-
-## Rules
-
-- **R1** A tag for a day that changes each run is answered with a Run value; one fixed day
-  the user gives, with text.
-- **R2** Only if the user asks for a Hivevar: `hivevar("PERIOD_END", default=period_end)`
-  under "tags", `hivevar` imported.
-- **R3** Answer with the function's name, no brackets: `{"tags": {"PERIOD_END":
-  period_end}}`. It lives in a Project file, imported at the top of the cell; one made in a
-  cell, a lambda or a nested one is left unwritten.
-- **R4** The newest Partition of a table: `project.new_run_value("period_end",
-  latest_partition="ops.job_runs.dt", query=query)` writes the function in
-  building_blocks/run_values.py and registers it, adding the table's Table reference if it has
-  none. Today: `today()` in UTC, `today(utc_offset_hours=-6)` six hours behind.
-- **R5** No Partition names it: the function runs a Statement of its own with run_query,
-  each partitioned read bounded, and takes no argument (W1).
-- **R6** "all_tables" holds only "tags", "seed", "kind" and `"key": "proposed"`; a table's
-  own answer overwrites it, answer by answer. Any other Key, "types" (never "type")
-  and "location" go under each table.
-- **R7** Answer what the user gives, no more: `"key": None` if no columns name one row;
-  `"key": "proposed"` only if they accept the proposed Keys.
-- **R8** A folder for every table: each table's own location under it,
-  `<folder>/<database>.db/<table>`.
-- **R9** "seed": `{"months": N}`, N months back from the newest Partition, `{"months": 1}`
-  proposed; or, by partition column, a date, that day or later, any other value alone;
-  `{"from": ..., "to": ...}`, either end left out; a list, those values alone;
-  numbers as numbers; a Run value's function. A column left out is copied whole. A Rebuilt table has none.
-- **R10** A Run value in a Statement the user writes: `run_value(function, *arguments)`. In
-  Hive written by hand (file 10): `hive_date(day)`, '2026-09-24' in quotes.
-- **R11** Give only the cells asked, never a step the user has run, such as convert. Asked for
-  convert's other cells, give each in order: the names cell (`NAME`, `FILES = ["daily.hql"]` by
-  name, `HIVE = None`, `DATABASE = "default"`, `RENAME = {}`, `STAGING = {}`, `OVERWRITE = {}`,
-  `PARTITIONS = []`); step 1, `project.convert(NAME, HIVE, files=FILES, query=query,
-  database=DATABASE, rename=RENAME, staging=STAGING, overwrite=OVERWRITE)`; the decisions cell
-  and step 3; steps 4 to 6 (W3). No import cell: the notebook has one.
-
-- **Only what's asked**: give back each touched cell or script whole, other lines unchanged; rename or reorder nothing.
-- **Brief**: any A12 part, then a file's Output, else code and at most 3 sentences besides steps.
-- **Keeps what worked**: on a refusal or correction, change only what's named; recheck each Self-check line your last reply met.
-
-## Names for this objective, with their arguments
-
-- project.new_run_value(name, *, latest_partition, query=None)
-- latest_partition(column, query=None)
-- today(utc_offset_hours=0)
-- hive_date(day)
-- run_value(function, *arguments, **keywords)
-- hivevar(name, *, default)
-- project.write_decisions(answers, tables=None, *, query=None)
-- project.batch_tables(name, seeded=False)
-- project.seed_tables(tables, *, query=None, execute=None)
-- project.register(name)
-
-## Worked patterns
-
-### W1: building_blocks/run_values.py, a day no Partition names
-
-```python
-import datetime
-
-from sqlglot_composer import (AS, FROM, SELECT, WHERE, at_least, equals, latest_partition,
-                              max_of, run_query, statement)
-from references.ops__job_runs import job_runs
-from warehouse import query
-
-
-def last_good_day() -> datetime.date:
-    """The latest day a run succeeded, in the last 30 days ops.job_runs holds."""
-    first = str(latest_partition(job_runs.dt, query) - datetime.timedelta(days=30))
-    rows = run_query(statement(SELECT(AS(max_of(job_runs.dt), "day")), FROM(job_runs),
-                               WHERE(at_least(job_runs.dt, first),
-                                     equals(job_runs.status, "SUCCESS"))), query)
-    return datetime.date.fromisoformat(rows["day"][0])
-```
-
-### W2: the decisions cell and step 3: PERIOD_END by period_end, Keys accepted, a seed
-
-```python
-project.new_run_value("period_end", latest_partition="ops.job_runs.dt", query=query)
-from building_blocks.run_values import period_end
-
-DECISIONS = {
-    "all_tables": {"key": "proposed", "tags": {"PERIOD_END": period_end}},
-    "mart_dev.team_log_mart": {"key": None,
-                               "seed": {"dt": {"from": "2026-09-01"}, "team": ["US", "CA"]}},
-}
-
-project.write_decisions(DECISIONS, tables=project.batch_tables(NAME))
-```
-
-### W3: convert's steps 4 to 6, a cell each: create, write (its Seed first), compare
-
-```python
-for table in project.batch_tables(NAME):
-    run_execute(project.load(table).create(), execute)
-
-print(project.seed_tables(project.batch_tables(NAME), query=query, execute=execute))
-project.run_tables(tables=project.batch_tables(NAME), execute=execute)
-
-project.compare_batch(NAME, query=query, partitions=PARTITIONS)
-```
-
-## Steps
-
-1. **Find.** Match each part of the request to a Patterns row. Then step 2.
-2. **Function.** Write the function only if one is asked for and the user hasn't one (W1, or
-   W2's first line). Then step 3.
-3. **Copy.** Write the cells asked, in order, with the user's names. Then step 4.
-4. **Name the rest** in words: each later step through step 6's compare. Then step 5.
-5. **Check.** Tick each Self-check line; fix any that fails, then reply as Output says.
-
-## Output
-
-1. building_blocks/run_values.py in a ```python block, if step 2 wrote it.
-2. The cells asked, in order, in ```python blocks.
-3. In words: each later step, and `project.register("run_values")` for a file by hand.
-
-## Self-check
-
-- [ ] **C1** Each Run value is answered by the function's name, imported at the cell's top.
-- [ ] **C2** "all_tables" holds only tags, seed, kind and `"key": "proposed"`.
-- [ ] **C3** Each answer is one the user gave, by its key's name; each location is under
-  their folder.
-- [ ] **C4** `RENAME = {}` unless the user asked for another name.
-- [ ] **C5** Only the cells asked are there, in order, none the user has run.
-
 ===== 18_scheduled_runs.txt =====
 
 # Copilot file 18: Scheduled runs (sqlglot Composer 8.13)
 
 **Find the request in Patterns, copy the cells it names, filled in with the user's names,
-then tick the Self-check. Call only the logic functions the paste lists.**
+then tick the Self-check. Call only functions the user pasted from their tables' files.**
 
-Objective: fill in a Scheduled run's notebook, made from its Template: its parameters cell, its
-connect(...) line, its # scheduled cell and its Days cell. Load this file when the user wants
-a notebook an outside scheduler, such as papermill, runs top to bottom, and pastes what
-`project.describe_logic([...])` printed. File 17 writes a Run value's function in
-building_blocks/.
+Objective: fill in a Scheduled run's notebook: its parameters cell, its connect(...) line, its
+# scheduled cell and its Days cell.
+Load this file when the user wants a notebook an outside scheduler, such as papermill, runs
+top to bottom, with the `def` lines of the table functions it calls.
 
 ## Patterns: when the user says X, do Y
 
 | ID | The user says | Do | Copy |
 |---|---|---|---|
-| P1 | "the week of WEEK, or the Run day's" | a parameter, `None` worked out | W1 |
-| P2 | "the day the scheduler passes" | `RUN_DATE: datetime.date = ...`, a default | R2 |
-| P3 | a value as given | `str(WEEK)` in the call | R3 |
-| P4 | a day that moves with each Run day | a function of the cell reading `today()`, `run_value(f)` | R4 |
+| P1 | "make a notebook my scheduler runs" | `project.new_scheduled_run("weekly")` | R1 |
+| P2 | "the day it's given, or yesterday", "the week of WEEK" | a parameter, `None` worked out | W1 |
+| P3 | "the day the scheduler passes" | `RUN_DATE: datetime.date = ...`, a default | R3 |
+| P4 | a day that moves with each Run day | a function reading `today()`, `run_value(f)` | R5 |
 | P5 | "catch up from the first day ops.t holds" | `earliest_partition` in the Days cell | W2 |
-| P6 | "write the table for the run's period" | its `write_days(first, last)` in statements() | R6 |
-| P7 | "another job writes that table" | `leave_out=["mart.t"]` | R5 |
-| P8 | a Hivevar's value for this run | `hivevars={"NAME": RUN_DATE}` | R7 |
+| P6 | "write my table every day" | its `write_days(first, last)`, or a read of it | R7 |
+| P7 | "another job writes that table" | `leave_out=["mart.t"]` | R6 |
+| P8 | a Hivevar's value for this run | `hivevars={"NAME": RUN_DATE}` | R8 |
 | P9 | a Run value inside a write the build adds | `run_values={"period_end": RUN_DATE}` | R8 |
 | P10 | "a day failed" | the `days = [...]` line `log.done()` printed | R10 |
+| P11 | "how did every run go?" | `project.collate_run_logs()` | R11 |
 
 ## Terms
 
@@ -3124,42 +2416,45 @@ building_blocks/.
   built on them give it.
 - **Run log**: run_log.csv beside the notebook, a line per Run day, ok or failed and why.
 - **Parameter**: a value the scheduler passes in, in the `# parameters` cell.
-- **Logic function**: a Table notebook's `# logic` cell's, through `project.load(...)`.
-- **Run value**: what a function gives each time the run is built, through
-  `run_value(function)`.
+- **Saved table**: a table the user writes, its functions in tables/<database>/<table>.py.
+- **Run value**: what a function gives each time the run is built, `run_value(function)`.
 
 ## Rules
 
-- **R1** Each parameter is a name, a hint and a default: `RUN_DATE: datetime.date | None =
+- **R1** `project.new_scheduled_run("weekly")` makes scheduled_runs/weekly/weekly.ipynb, each
+  cell in place; fill in the cells below. Its Setup cell stays as written, but its
+  `connect(...)` line.
+- **R2** Each parameter is a name, a hint and a default: `RUN_DATE: datetime.date | None =
   None`. Hints: `datetime.date`, `int`, `float`, `bool`, `str`, alone, in `list[...]` or with
-  `| None`; no other. Keep `START_FROM: str = ""`, which a rerun passes
-  to start at a table; never write a value into it.
-- **R2** `| None = None` only if the cell works out a value for None; else a real default.
-- **R3** A logic function's arguments are given in the call, `team_days.week_totals(first,
-  last)`; a date parameter where the signature says `str` is `str(RUN_DATE)`.
-- **R4** A day worked out at each Run day is a function of the cell, taking nothing, reading
-  `today()` or the parameters, passed as `run_value(week_first_day)`; one reading a table,
+  `| None`; no other.
+- **R3** `| None = None` only if the cell works out a value for None; else a real default.
+- **R4** A table's function is imported from its file, `from tables.mart_dev.team_days import
+  week_totals`, its arguments given in the call; a date where it takes `str` is
+  `str(RUN_DATE)`.
+- **R5** A day worked out at each Run day is a function of the cell, taking nothing, reading
+  `today()` or the parameters, passed as `run_value(week_first_day)`: a week's Monday is
+  `day - datetime.timedelta(days=day.weekday())`. One reading a table,
   such as `latest_partition(t.dt, query)`, gives the same every Run day.
-- **R5** `statements()` returns a dict of each Statement by name: a SELECT by what its rows
+- **R6** `statements()` returns a dict of each Statement by name: a SELECT by what its rows
   are, read back as `results[day]["week_totals"]`; a write by its table's short name. The
-  build adds the write of each Project table they read, all the way up, on its own days: never
-  list those. Another run or job writes a table: `leave_out=["mart.job_day_facts"]`.
-- **R6** A table written for the run's period: its logic function taking days, such as
-  `team_days.write_days(first, last)`, in `statements()`.
-- **R7** A Hivevar's value for this run: `hivevars={"PERIOD_END": RUN_DATE}` in the Loop
-  cell's `project.build_run`; left out, its default is sent.
-- **R8** A write the build adds is its table's `write()`, which takes nothing; its Run value
-  given the user's value: `run_values={"period_end": RUN_DATE}`, by the function's name.
+  build adds the write of each Saved table they read, all the way up: never list those.
+  Another run or job writes a table: `leave_out=["mart.job_day_facts"]`.
+- **R7** A table written for the run's period: its function taking days, such as
+  `write_days(first, last)`, in `statements()`. A write the build adds is its table's
+  `write()`, its file read again each Run day.
+- **R8** In the Loop cell's `project.build_run(...)`: a Hivevar's value,
+  `hivevars={"PERIOD_END": RUN_DATE}`; a Run value's, by its function's name,
+  `run_values={"period_end": RUN_DATE}`. The rest of that cell stays as written.
 - **R9** The Days cell: `last_day = today_in("America/Chicago")`, the user's zone; a first run
-  catches up, `first_day = earliest_partition(job_events.dt, query)`, its Table reference
-  imported in the # scheduled cell; daily, `first_day = last_day`. The Loop cell stays as
-  written, but its `run_values=`, `leave_out=` and `hivevars=`.
+  catches up, `first_day = earliest_partition(job_events.dt, query)`; daily,
+  `first_day = last_day`.
 - **R10** A failed day is printed and logged, and the next day runs: the notebook ends a
-  success for the scheduler. `log.done()` prints `days = ["2026-09-24"]`: paste it in place
-  of the Days cell's `days =` line, run the Loop cell, then put back
-  `days = days_between(first_day, last_day)`. `project.collate_run_logs()` lists them all.
-- **R11** The setup cell stays as written, but its `connect(...)` line. A Statement of the
-  user's own: file 03; a Guard it trips only warns.
+  success for the scheduler. Check what it wrote: an `"append"` write run again adds its rows
+  twice. `log.done()` prints `days = ["2026-09-24"]`: paste it in place of the Days cell's
+  `days =` line, run the Loop cell, then put back `days = days_between(first_day, last_day)`.
+- **R11** `project.collate_run_logs()` writes every run's lines to admin/run_log.csv and
+  prints each failed one.
+- **R12** A Statement of the user's own: file 03; a Guard it trips only warns.
 
 - **Only what's asked**: give back each touched cell or script whole, other lines unchanged; rename or reorder nothing.
 - **Brief**: any A12 part, then a file's Output, else code and at most 3 sentences besides steps.
@@ -3167,70 +2462,54 @@ building_blocks/.
 
 ## Names for this objective, with their arguments
 
-- project.load(name)
-- project.build_run(statements, *, run_values=None, leave_out=None, hivevars=None)
-- project.describe_logic(names)
 - run_value(function, *arguments, **keywords)
+- today(utc_offset_hours=0)
 - earliest_partition(column, query=None)
+- latest_partition(column, query=None)
 - today_in(zone)
 - days_between(first_day, last_day)
 - run_log()
+- project.new_scheduled_run(name)
+- project.build_run(statements, *, run_values=None, leave_out=None, hivevars=None)
 - project.collate_run_logs()
-
-## Background, not a step of yours: how the notebook was made
-
-The user ran the schedule Workflow, admin/workflows/schedule/schedule.ipynb, its names cell
-such as `NAME = "weekly"`:
-
-1. Make the Scheduled run's notebook (it changes only files, so project.do_next() runs it for
-   you).
-
-       project.new_scheduled_run(NAME)
-
 
 ## Worked patterns
 
-The paste:
+The paste, from tables/mart_dev/team_days.py:
 
 ```text
-# mart.team_days: project.load("mart.team_days"), from the # logic cell of tables/mart__team_days/mart__team_days.ipynb
-def week_totals(first_day: str, last_day: str) -> Statement:
-    """Each team's events, runs, minutes and cost per week, from the days this table saved."""
+def team_day_from_job_events(day: str | Column) -> Statement:
+    """Each team's events, runs and minutes for a day, from ops.job_events."""
 ```
 
-### W1: each team's week, of WEEK or of the Run day
+### W1: each team's day, REPORT_DAY's or the one before the Run day
 
 ```python
 # parameters
 import datetime
 
-START_FROM: str = ""
-WEEK: datetime.date | None = None  # a day of the week, such as "2026-09-23"; None: the Run day
+REPORT_DAY: datetime.date | None = None  # such as "2026-09-23"; None: the day before
 ```
 
 ```python
 # scheduled
-from sqlglot_composer import Statement, project, run_log, run_value, today
+from tables.mart_dev.team_days import team_day_from_job_events
 
 
-def week_first_day() -> datetime.date:
-    """The Monday of WEEK's week, or of the Run day's."""
-    day = WEEK if WEEK is not None else today()
-    return day - datetime.timedelta(days=day.weekday())
-
-
-def week_last_day() -> datetime.date:
-    """The Sunday after week_first_day."""
-    return week_first_day() + datetime.timedelta(days=6)
+def report_day() -> datetime.date:
+    """REPORT_DAY, or the day before the Run day."""
+    if REPORT_DAY is not None:
+        return REPORT_DAY
+    return today() - datetime.timedelta(days=1)
 
 
 def statements() -> dict[str, Statement]:
-    """By name: the build adds the writes of each table they read."""
-    team_days = project.load("mart.team_days")
-    return {"week_totals": team_days.week_totals(run_value(week_first_day),
-                                                 run_value(week_last_day))}
+    """What each Run day sends, by name: the build adds the writes of each table they read."""
+    return {"team_day": team_day_from_job_events(run_value(report_day))}
+```
 
-# Loop: as the Template writes it
+```python
+# Loop: as the notebook has it
 results = {}
 log = run_log()
 for day in days:
@@ -3240,15 +2519,14 @@ for day in days:
 log.done()
 ```
 
-The setup cell's line: `connect(my_api.connect())`.
+The Setup cell's line: `connect(my_api.connect())`. Its imports give `run_value`, `today`,
+`Statement`, `project` and `query`.
 
 ### W2: catch up from the first day ops.job_events holds, then daily
 
 ```python
 # Days: where the loop starts and ends
-from sqlglot_composer import days_between, earliest_partition, today_in
-from references.ops__job_events import job_events
-from warehouse import query
+from tables.ops.job_events import job_events
 
 last_day = today_in("America/Chicago")
 first_day = earliest_partition(job_events.dt, query)  # once caught up: last_day
@@ -3257,7 +2535,7 @@ days = days_between(first_day, last_day)
 
 ## Steps
 
-1. **Read the paste**: each logic function asked for. Then step 2.
+1. **Read the paste**: each function asked for. Then step 2.
 2. **Find.** Match each part of the request to a Patterns row. Then step 3.
 3. **Copy.** Write the parameters cell, the # scheduled cell and the Days cell. Then step 4.
 4. **Check.** Tick each Self-check line; fix any that fails, then reply as Output says.
@@ -3271,11 +2549,11 @@ days = days_between(first_day, last_day)
 
 ## Self-check
 
-- [ ] **C1** Each parameter has a hint the build reads and a default; `START_FROM` is kept.
-- [ ] **C2** Each logic function called is in the paste, with its arguments.
+- [ ] **C1** Each parameter has a hint the build reads and a default.
+- [ ] **C2** Each table function called is in the paste, with its arguments, and imported.
 - [ ] **C3** No write the build adds is listed in `statements()`.
 - [ ] **C4** The Days cell catches up from `earliest_partition` on a first run, else
-  `first_day = last_day`; the Loop cell is the Template's.
+  `first_day = last_day`; the Loop cell is as the notebook has it.
 
 ===== 19_metric_request.txt =====
 
@@ -3377,8 +2655,8 @@ While asking, each message holds, in order: a line on what you understood; "Form
 one question with its Recommended line.
 
 At the end, the Metric request, Brief's code, in a text block: its title, the Hive line, a
-section per column, then one line: "Paste this into your chatbot. For the Hive it gives back
-as Toolbox code, load file 07 in a new chat; to save it as a table of yours, file 14."
+section per column, then one line: "Paste this into your chatbot. For the Hive it gives
+back, load file 07 in a new chat: as Toolbox code, its W1; as a table of yours, its W2."
 
 ```text
 # Metric request: <the metric's name>
@@ -3463,7 +2741,7 @@ for a total 23, and for a Pivot filter 24.
   **Show Values As**: a Value shown against others, its **base field** (and item) what it is
   shown against.
 - **Pivot filter**: a Report filter, hidden items, a slicer, a Timeline or a value filter
-  (file 24). **A Decision in convert**: a question convert's notebook asks you.
+  (file 24). **A Decision in convert**: a line you answer in the table's file.
 
 ## Rules: source, name and rows
 
@@ -3598,7 +2876,7 @@ Self-check: Every column has a name; the final SELECT is the target's columns in
 **Find the request in Patterns, copy the rule or worked pattern it names, change only the
 tables, columns and values, then tick the Self-check. Add nothing the user didn't ask for.**
 
-Objective: add to a table convert made from a PivotTable, in its Table notebook: Show
+Objective: add to a table convert made from a PivotTable, in its file: Show
 Values As, a Calculated Field, a grouping, the wide shape, every total in one Statement.
 Load this file when a user's table came from a PivotTable and they want more from it, with
 files 03 (Statements), 05 (windows and subtotals) and 06 (saving a table), whose functions
@@ -3620,20 +2898,21 @@ and rules A1 to A10 it uses. Its Pivot filters and one table of two pivots: file
 
 ## Terms
 
-- **Converted pivot**: a Saved table convert made from a PivotTable. Its **Table
-  notebook**'s logic cell has rows(), the clauses convert wrote, which create(), preview()
-  and write() read. Its **Table reference** lists its columns, partitions and Key.
+- **Converted pivot**: a Saved table convert made from a PivotTable. Its file,
+  tables/<database>/<table>.py, lists its columns, partitions and Key in `SavedTable(...)`,
+  then has rows(), the clauses convert wrote, which preview() and write() read.
 - **Total**: each grand total or subtotal the PivotTable showed, left out of its table.
 - `d`: a Derived table; `t`: a table.
 
 ## Rules: where an add-on goes
 
-- **R1** Change rows(), and the Derived tables above it, in the logic cell; create(),
+- **R1** Change rows(), and the Derived tables above it, in that file; create(),
   preview() and write() stay as convert wrote them. **Never a change to the workbook**, nor
   a convert again: the workbook is a one-time way in.
-- **R2** Each column added or renamed goes in the Table reference's columns, in SELECT's
+- **R2** Each column added or renamed goes in `SavedTable(...)`'s columns, in SELECT's
   order, the partition column last; a share, an average or a rank in does_not_add_up. A
-  table created in dev already: file 14's change to a Saved table first.
+  table created in dev already: file 25's `t.change(execute, ...)` first, which writes
+  the columns for you.
 
 ## Rules: each add-on
 
@@ -3649,7 +2928,7 @@ and rules A1 to A10 it uses. Its Pivot filters and one table of two pivots: file
 - **R7** By month: `AS(month_start(t.dt), "month")` in SELECT, `"month"` in GROUP_BY; by
   week, `week_start(t.dt)`. It gives a day, 2026-09-01, where convert's Months grouping
   gave a label, Sep, adding up every year's September: so `month` is a new column, in
-  place of the label's, in SELECT and the Table reference.
+  place of the label's, in SELECT and `SavedTable(...)`.
 - **R8** Wide, a column per value: `AS(sum_of(t.x, where=equals(t.status, "FAILED")),
   "failed_x")`, the field out of GROUP_BY. A new value has no column, and its rows are
   left out: convert wrote a Column field as rows for that.
@@ -3687,10 +2966,9 @@ and rules A1 to A10 it uses. Its Pivot filters and one table of two pivots: file
 ### W1: rows() with each job's share of its day and its rank in the day
 
 ```python
-# logic
 from sqlglot_composer import (AS, FROM, GROUP_BY, SELECT, Clause, derived, descending, rank,
                               statement, sum_of, window)
-from references.ops__job_runs import job_runs
+from tables.ops.job_runs import job_runs
 
 by_day = derived("by_day", statement(
     SELECT(job_runs.job_id, job_runs.dt, AS(sum_of(job_runs.duration_mins), "mins")),
@@ -3713,9 +2991,8 @@ def rows() -> list[Clause]:
 ### W2: rows() grouped by month, in place of Months' label
 
 ```python
-# logic
 from sqlglot_composer import AS, FROM, GROUP_BY, SELECT, Clause, month_start, sum_of
-from references.ops__job_events import job_events
+from tables.ops.job_events import job_events
 
 
 def rows() -> list[Clause]:
@@ -3736,14 +3013,14 @@ def rows() -> list[Clause]:
 
 ## Output
 
-1. **Code**: one ```python block: the logic cell, whole if the user asks for it.
-2. **Notes**: a few plain sentences: each column the Table reference gains or loses.
+1. **Code**: one ```python block: the file's part that changes, or it whole if asked.
+2. **Notes**: a few plain sentences: each column `SavedTable(...)` gains or loses.
 
 ## Self-check
 
-- [ ] **C1** The change is in the logic cell's rows() and Derived tables, not the workbook.
+- [ ] **C1** The change is in the file's rows() and Derived tables, not the workbook.
 - [ ] **C2** Each Window over sums reads a Derived table; no sum_of holds a sum_of.
-- [ ] **C3** Each new column has AS and is in the Table reference, the partition last.
+- [ ] **C3** Each new column has AS and is in `SavedTable(...)`, the partition last.
 
 ===== 22_pivot_filters_at_scale.txt =====
 
@@ -3755,8 +3032,8 @@ tables, columns and values, then tick the Self-check. Add nothing the user didn'
 Objective: answer the Pivot filters of a table convert made from a PivotTable, each answer's
 table count said first, and make pivots that differ only in their filter one table.
 Load this file when a user asks what to do with a Pivot filter, how many tables it makes,
-or for one table of several pivots, with files 06 (saving a table) and 17 (Run values and
-the decisions cell), whose functions and rules it uses. Other add-ons: file 21.
+or for one table of several pivots, with file 06 (a Saved table's file), whose rules it uses.
+Other add-ons: file 21.
 
 ## Patterns: when the user says X, do Y
 
@@ -3767,39 +3044,35 @@ the decisions cell), whose functions and rules it uses. Other add-ons: file 21.
 | P3 | "a table for each region" | "tables", its count first | F5 |
 | P4 | "how many tables would that make?" | each layer's count, and the product | F5 |
 | P5 | "only what the PivotTable showed" | "keep" | F2 |
-| P6 | check() says a Key or a tag is proposed | accept it, or answer another | D2 |
+| P6 | check() names a tag or a filter | its line, in the table's file | D2 |
 | P7 | two pivots the same but their filter | one table, a Partition each | B1 |
 | P8 | "write one region a run" | one Partition a write | B2 |
 
 ## Terms
 
 - **Pivot filter**: what a PivotTable left out: a Report filter, hidden items, a slicer, a
-  Timeline (dates) or a value filter (Top 10). Each is a **Decision** of its table, answered
-  by its field under "pivot_filters" in the convert notebook's **decisions cell**,
-  DECISIONS, then `project.write_decisions(DECISIONS, tables=project.batch_tables(NAME))`.
+  Timeline (dates) or a value filter (Top 10). Each is answered in `convert_workbook`'s
+  `filters=`, by its PivotTable's name, then its field.
 - **Layer**: each field a table is filtered on. **Partition**: the rows sharing one value of
-  a partition column. **Script tag**: a value a run fills in, answered under "tags".
+  a partition column. **Script tag**: a value a run fills in.
+- **Decision line**: a line in capitals in the table's file, tables/<database>/<table>.py,
+  only the user's to answer, such as `PIVOT_FILTER_1`.
 
 ## Rules: the four answers
 
-- **F1** Say each answer's table count before giving it; check() and the table's checklist
-  give each layer's, from the values the PivotTable's cache held, "at least".
+- **F1** Say each answer's table count before giving it. The comment under the table's
+  `PIVOT_FILTER_1` line gives each layer's, from the values the PivotTable's cache held, "at
+  least".
 - **F2** "keep", proposed: 1 table, the selection as last saved. Pick it when that one
   selection is all anyone needs.
 - **F3** "fold", like dragging the field from Filters to Rows: 1 table, every value, the
   field a column and part of what one row is. Pick it to slice later, as with a slicer.
 - **F4** "batch": 1 table partitioned on the field, a Partition per value, each run writing
-  one value's rows, its value a Script tag whose answer is proposed. Pick it for a value a
-  run. **Answer "batch" alone, with no tag**: its tag is a Decision only once "batch" is
-  written, and write_decisions refuses a tag answered before it. **Reply with that cell
-  alone, no tag in any cell**: once it runs, check() prints a DECISIONS with the tag's
-  proposal, to paste over the cell's DECISIONS and run again, the proposal kept to accept
-  it. The proposal:
-  - if the field is a partition column of a table it reads, as a Timeline's day: a Run
-    value, `project.new_run_value("latest_dt", latest_partition="ops.job_runs.dt")`, then
-    `"DT": latest_dt` under "tags"; accept it for a day each run works out;
-  - else a Hivevar, `"STATUS": hivevar("STATUS", default="FAILED")`, the first value kept;
-    accept it when your scheduler gives each run its value.
+  one value's rows, its value a Script tag. Pick it for a value a run. The tag is a new
+  Decision line in the table's file, answered there after the call, never in `filters=`:
+  - if one value: `TEAM = "finance"`, no quotes of its own;
+  - if a day each run works out: a function above the line, `DT = run_value(run_day)`;
+  - if your scheduler gives it: `TEAM = hivevar("TEAM", default="finance")`, imported.
 - **F5** "tables", like Show Report Filter Pages: a table per value, `<table>_<value>` in
   snake case (a blank `_blank`, a day `_2026_09_23`, a clash `_2`), at least one per value
   the cache held. Two layers answered "tables" make one per pair, their counts multiplied:
@@ -3809,28 +3082,29 @@ the decisions cell), whose functions and rules it uses. Other add-ons: file 21.
   them first.
 - **F6** A value filter (Top 10) has only "keep" or "fold", as its ranks change with the
   rows.
-- **F7** A filter of a Copilot .hql converted without its workbook has no count, so not
-  "tables": answer "fold" or "batch", or convert the .hql beside its workbook.
+- **F7** A filter in a .hql Copilot wrote takes only "keep", on its line: for other rows, edit
+  its condition in the file first, or convert the workbook itself (W1).
 
 ## Rules: answering
 
-- **D1** "fold" and "batch" are refused for a filter in a step, a CTE other parts of the
-  query read: answer "keep" or "tables", or move the filter out of the step.
-- **D2** A Key you answered is kept while it still fits; else a Key is proposed again,
-  open: `"key": "proposed"` accepts it.
-- **D3** Once the table is created in dev, another answer is refused.
-- **D4** Answering again with another answer undoes "tables": its other tables go, and the
-  first is renamed back.
+- **D1** A pivot a formula reads takes only "keep" or "tables" for its slicer.
+- **D2** To accept "keep", write `PIVOT_FILTER_1 = "keep"`. Any other answer is the call again
+  with `filters=`: **editing the line changes no rows**. Then `project.check()`.
+- **D3** The call stops at files already there: paste the OVERWRITE it prints, "overwrite" for
+  both the table's .py and .hql, or the old logic stays. Edits made in the .py go.
+- **D4** After "tables", the one table's files stay: the user removes it, `t.remove()`
+  (file 25).
 
-## Rules: what no Decision does
+## Rules: what no answer does
 
-- **B1** **Pivots the same but for their filter's values are one table**, its Table
-  reference partitioned on the field (`PARTITIONED_BY`); rows() keeps each pivot's values
-  with `is_in`, the field last in SELECT and in GROUP_BY. One write fills each Partition,
-  a pivot's rows each; a reader of one pivot reads its Partition, `equals(t.region, "us")`.
-- **B2** A Partition a write: rows(region) bounded by `equals(t.region, region)`, write()
-  `statement(INSERT_OVERWRITE(t, partition={"region": REGION}), *rows(REGION))`, the field
-  out of SELECT, REGION a constant or a Run value (file 17).
+- **B1** **Pivots the same but for their filter's values are one table**, partitioned on the
+  field, `partitioned_by=["region"]`; rows() keeps each pivot's values with `is_in`, the field
+  last in SELECT and in GROUP_BY. One write fills each Partition, a pivot's rows each; a
+  reader of one pivot reads its Partition, `equals(t.region, "us")`.
+- **B2** A Partition a write: REGION a constant or a Run value; rows() bounded by
+  `equals(region_costs.region, REGION)`, the field out of SELECT; write()
+  `statement(INSERT_OVERWRITE(t, partition={"region": REGION}), *rows())`; `KIND = "history"`,
+  `WRITE = "replace_partition"`.
 
 ## Always
 
@@ -3844,34 +3118,47 @@ the decisions cell), whose functions and rules it uses. Other add-ons: file 21.
 
 ## Names for this objective, with their arguments
 
-- project.write_decisions(answers, tables=None, *, query=None)
-- project.batch_tables(name, seeded=False)
-- project.new_run_value(name, *, latest_partition, query=None)
-- hivevar(name, *, default)
+- SavedTable(name, columns, **arguments)
 - INSERT_OVERWRITE(table, unproven_key=False, partition=None, newest_version=None)
 - is_in(column, values)
+- run_value(function, *arguments, **keywords)
+- hivevar(name, *, default)
+- onboarding.convert_workbook(file, *, database='default', query=None, rename=None, sources=None, filters=None, overwrite=None)
 
 ## Worked patterns
 
-### W1: the decisions cell: status folded, a table per region
+### W1: status folded, a table per region, in admin/onboarding.ipynb
 
 ```python
-DECISIONS = {
-    "mart_dev.runs_pivot": {"pivot_filters": {"status": "fold"}},
-    "mart_dev.costs_pivot": {"pivot_filters": {"region": "tables"}},
-}
+from sqlglot_composer import onboarding
 
-project.write_decisions(DECISIONS, tables=project.batch_tables(NAME))
+OVERWRITE = {}
+onboarding.convert_workbook("costs.xlsx", database="ops", overwrite=OVERWRITE,
+                            filters={"PivotTable1": {"status": "fold"},
+                                     "PivotTable2": {"region": "tables"}})
 ```
 
-### W2: two pivots, eu and us costs, one table partitioned by region
+### W2: two pivots, eu and us costs, one table: tables/mart_dev/costs_pivot.py
 
 ```python
-# logic
-from sqlglot_composer import AS, FROM, GROUP_BY, SELECT, WHERE, Clause, is_in, sum_of
-from references.ops__region_costs import region_costs
+from sqlglot_composer import (AS, FROM, GROUP_BY, INSERT_OVERWRITE, SELECT, WHERE, Clause,
+                              SavedTable, Statement, create_table, is_in, statement, sum_of)
+from tables.ops.region_costs import region_costs
 
-PARTITIONED_BY = ["region"]
+costs_pivot = SavedTable(
+    "mart_dev.costs_pivot",
+    columns={"job_id": "bigint", "cents": "bigint", "region": "string"},
+    partitioned_by=["region"],
+    key=["job_id", "region"],
+    location="/data/your_team/dev/mart_dev.db/costs_pivot",
+)
+
+KIND = "history"
+WRITE = "replace_partition"
+
+
+def create() -> Statement:
+    return create_table(costs_pivot, may_exist=True)
 
 
 def rows() -> list[Clause]:
@@ -3882,6 +3169,14 @@ def rows() -> list[Clause]:
         WHERE(is_in(region_costs.region, ["eu", "us"])),
         GROUP_BY(region_costs.job_id, region_costs.region),
     ]
+
+
+def preview() -> Statement:
+    return statement(*rows())
+
+
+def write() -> Statement:
+    return statement(INSERT_OVERWRITE(costs_pivot), *rows())
 ```
 
 ## Steps
@@ -3894,9 +3189,9 @@ def rows() -> list[Clause]:
 
 ## Output
 
-1. **Code**: one ```python block: the decisions cell and its write, or the logic cell.
-2. **Notes**: a few plain sentences: how many tables each answer makes, what check() asks
-   next, such as a proposed tag.
+1. **Code**: one ```python block: the call, or the table's file.
+2. **Notes**: a few plain sentences: how many tables each answer makes, the line to answer
+   next, such as a tag's.
 
 ## Self-check
 
@@ -4017,7 +3312,7 @@ file 11 (formulas), file 12 (Power Query) and file 20 (PivotTables).
   **slicer** (a box of a field's items, on each pivot connected to it), a **Timeline** (the
   same of dates), a value filter (Top or Bottom).
 - **Blank item**: the pivot's `(blank)`, the rows where f is NULL.
-- **A Decision in convert**: a question convert's notebook asks you, here whether to keep
+- **A Decision in convert**: a line in the table's file which you answer, here whether to keep
   the filter, fold it into the grain or write a table or batch per value (file 22).
 
 ## Rules: Pivot filters
@@ -4075,64 +3370,65 @@ Self-check: Every column has a name; the final SELECT is the target's columns in
 
 ===== 25_change_and_clean_up_a_saved_table.txt =====
 
-# Copilot file 25: change and clean up a Saved table, maintenance and ALTER (sqlglot Composer 8.13)
+# Copilot file 25: change and clean up a Saved table (sqlglot Composer 8.13)
 
 **Find the request in Patterns, copy the call it names, with the user's table, columns and
-values, then tick the Self-check. Add nothing the user didn't ask for.**
+values, then tick the Self-check. Add nothing else.**
 
-Objective: change one of the user's Saved tables, or remove what they no longer need from
-their Project.
-Load this file when asked to drop, alter, rename, move, repair or remove a table, a column,
-a Partition or a Conversion.
+Objective: change one of the user's Saved tables, or remove what they no longer need.
+Load this file when asked to drop, alter, rename, move, repair or remove a table, a column
+or a Partition.
 
 ## Patterns: when the user says X, do Y
 
 | ID | The user says | Do | Copy |
 |---|---|---|---|
-| P1 | "drop this day", "drop the table" | `admin.drop_partitions`, `admin.drop_table` | W1 |
-| P2 | "rename column a to b", "make x bigint" | `admin.change_column` | W2 |
-| P3 | "add the new columns" | `admin.add_columns` | R3 |
-| P4 | "add this day's Partition" | `admin.add_partitions` | R3 |
-| P5 | "set its properties", "point it at its folder" | `admin.set_properties`, `admin.set_location` | R3 |
-| P6 | "move it to its own folder" | `admin.move_to_own_folder`, then `admin.check_the_copy` | R4 |
-| P7 | "rename the table" | `project.rename_table` | R5 |
-| P8 | "repair", "count its rows again" | `repair_partitions`, `compute_statistics` | R3 |
-| P9 | CONCATENATE, a view, another team's table | `unchecked_hive` | R6 |
-| P10 | "remove this table", "start over", "give up the batch" | a remover | R7 |
+| P1 | "rename column a to b", "make x bigint" | `t.change(execute, rename=...)`, `retype=` | W1 |
+| P2 | "add a column to my table" | `t.change(execute, add_columns=...)` | R2 |
+| P3 | "carry the new column to every table" | `project.change_column(...)` | W2 |
+| P4 | "add this day's Partition" | `t.change(execute, add_partitions=...)` | R2 |
+| P5 | "drop this day" | `admin.drop_partitions` | W3 |
+| P6 | "drop the table" | `t.change(execute, drop_table=True)` | R4 |
+| P7 | "remove this table", "start over" | `t.remove()` | R5 |
+| P8 | "set its properties", "point it at its folder" | `admin.set_properties`, `admin.set_location` | R6 |
+| P9 | "move it to its own folder" | `admin.move_to_own_folder`, then `admin.check_the_copy` | R7 |
+| P10 | "repair", "count its rows again" | `repair_partitions`, `compute_statistics` | R6 |
+| P11 | CONCATENATE, a view, another team's table | `unchecked_hive` | R8 |
+| P12 | "rename the table" | A12's line | R9 |
 
 ## Terms
 
-- **Saved table**: a table of the user's, its **Table reference** holding `location=`; a
-  **Partition**, the rows sharing one value of a partition column.
+- **Saved table**: a table the user writes; its file, tables/<database>/<table>.py, holds its
+  columns, `location=` and logic. A **Partition**: the rows sharing one value of a partition
+  column.
 - **Admin statement**: a Statement, from an `admin` function, changing a Saved table's
   definition or deleting its data.
-- **Unchecked statement**: Hive by hand, `unchecked_hive("...")`, sent as written.
-- **Conversion**: a batch of someone else's Hive made into the user's Saved tables.
 
 ## Rules
 
-- **R1** Build the change, show it with `show_hive(change)`, then send it with
-  `run_execute(change, execute)`; a list, each in turn. A drop only when asked.
-- **R2** An admin function takes only a table whose Table reference has `location=`.
-- **R3** One table, one call: `admin.change_column(t, "old", name="new", type="bigint")`, a
-  type holding every old value, then each logic naming the old column changed by hand;
-  `admin.add_columns(t, query=query)` adds the lines added by hand to its Table reference;
-  `admin.set_properties(t)`, from its reference; `admin.set_location(t)`, no Partitions;
-  `admin.add_partitions(t, where=...)`; `compute_statistics(t, partition={"dt": day})`.
-- **R4** Moving a table to its own folder is two lists, sent in turn:
-  `admin.move_to_own_folder(t, query=query)`, then `admin.check_the_copy(t, query=query)`;
-  never a DROP first.
-- **R5** `project.rename_table("mart.a", "mart.b")` renames the files, then gives back the
-  ALTER TABLE ... RENAME TO: send it at once.
-- **R6** **No admin function does it: `unchecked_hive("...")`**, such as `ALTER TABLE t
-  CONCATENATE`, or a table that isn't the user's. Hive refuses
-  TRUNCATE on a Saved table: drop its Partitions instead.
-- **R7** Removing, from admin/remove.ipynb, archives in admin/removed/ and sends nothing:
-  `project.remove_table("mart_dev.a")` takes its Table reference too;
-  `project.remove_conversion("batch")` takes all the batch made; both print each
-  dev table's DROP, yours to send. `project.remove_reference`, `project.remove_block`,
-  `project.remove_scheduled_run`. Never delete files by hand.
-- **R8** A step at a time: file 14's change_a_saved_table Workflow.
+- **R1** `t.change(execute, ...)` shows the Hive, sends each ALTER and writes the columns in
+  the table's file. The user edits preview() and write() by hand, then restarts the kernel.
+- **R2** Its changes, one or several in a call: `add_columns={"fails": "bigint"}`,
+  `rename={"events": "event_count"}`, `retype={"minutes": "bigint"}` (no undo) and
+  `add_partitions=equals(t.dt, "2026-09-25")`. Rows already written read NULL in a new column.
+- **R3** `project.change_column("status", "string", from_table="ops.job_runs",
+  to="mart_dev.all_runs")` shows the change in each table on the way, sending nothing;
+  `change.run(query, execute, days=[...])` does it and writes those days again. Stopped at a
+  Decision line: the user edits the SELECTs it names, answers True and runs both cells again.
+  `project.cancel_column_change()` gives up.
+- **R4** A drop only when asked. `drop_table=True` goes alone and keeps the file.
+- **R5** `t.remove()` moves the table's files to admin/removed/ and sends nothing, refused
+  while another file imports it. Drop it first (R4) if its rows go too. Converting again: file
+  07. A Building block: `project.remove_block("name")`. Never delete files by hand.
+- **R6** An admin function gives a Statement: show it with `show_hive(change)`, then send it
+  with `run_execute(change, execute)`. `admin.set_properties(t)`, from its file;
+  `admin.set_location(t)`, no Partitions; `repair_partitions(t)`;
+  `compute_statistics(t, partition={"dt": day})`.
+- **R7** Moving is two lists, each sent in turn: `admin.move_to_own_folder(t, query=query)`,
+  then `admin.check_the_copy(t, query=query)`; never a DROP first.
+- **R8** **Nothing above does it: `unchecked_hive("...")`**, such as `ALTER TABLE t
+  CONCATENATE`, or a table that isn't the user's. For TRUNCATE, drop its Partitions.
+- **R9** No call renames a table: make one of the new name (file 06), then R4 and R5.
 
 ## Always: A1 to A10, named rules, A11, A12
 
@@ -4153,12 +3449,12 @@ a Partition or a Conversion.
 - **A7** After `from warehouse import query, execute`, never call those two: run a read with
   `run_query(s, query)`, a write with `run_execute(s, execute)`.
 - **A8** Opt out (`reads_all_partitions=True`) only if the user asks for what it allows; comment why.
-- **A9** Reach a column from the user's Table reference:
-  `from references.ops__job_runs import job_runs`, then `job_runs.dt`.
-- **A10** Not here: in a new chat load 01 Projects, 02 Table references, 03 Statements, 04
-  joins, 05 windows/subtotals, 06 saving tables, 07 converting Hive, 08 checks, 09 refusals, 10
-  labels/Hive by hand, 13 convert, 14 new tables, 16 promote, 17 Run values/seeds, 18 Scheduled
-  runs, 19 Metric requests, 25 ALTER and removing; Excel to Hive: 15+11+12; in no file, A12.
+- **A9** Reach a column from its table, imported from the table's file:
+  `from tables.ops.job_runs import job_runs`, then `job_runs.dt`.
+- **A10** Not here: in a new chat load 01 Projects, 02 source tables, 03 Statements, 04
+  joins, 05 windows/subtotals, 06 Saved tables, 07 converting Hive, 08 checks, compare and
+  promote, 09 refusals, 10 labels/Hive by hand, 18 Scheduled runs, 19 Metric requests, 25
+  ALTER and removing; Excel to Hive: 15+11+12; in no file, A12.
 - **Only what's asked**: give back each touched cell or script whole, other lines unchanged; rename or reorder nothing.
 - **Brief**: any A12 part, then a file's Output, else code and at most 3 sentences besides steps.
 - **Keeps what worked**: on a refusal or correction, change only what's named; recheck each Self-check line your last reply met.
@@ -4174,32 +3470,45 @@ a Partition or a Conversion.
 
 ## Names for this objective, with their arguments
 
-- admin.drop_table(t)
 - admin.drop_partitions(t, *, where)
-- admin.add_partitions(t, *, where, location=None)
-- admin.add_columns(t, *, query=None)
-- admin.change_column(t, column, *, name=None, type=None)
-- admin.set_properties(t)
-- admin.set_location(t)
-- admin.move_to_own_folder(t, *, query=None)
-- admin.check_the_copy(t, *, query=None)
-- project.rename_table(old, new)
-- project.remove_table(name)
-- project.remove_conversion(name)
 - unchecked_hive(text)
-- repair_partitions(t)
-- compute_statistics(t, partition=None, columns=False)
 - run_execute(s, execute=None)
 - show_hive(*statements)
+- t.change(execute, *, add_columns=None, rename=None, retype=None, add_partitions=None, drop_table=False)
+- t.remove()
+- project.change_column(column, column_type=None, *, from_table, to, remove=False, leave_out=None)
 
 ## Worked patterns
 
-### W1: drop the first three days of September
+### W1: rename column events to event_count
+
+```python
+from tables.mart_dev.job_day_events import job_day_events
+from warehouse import execute
+
+job_day_events.change(execute, rename={"events": "event_count"})
+# then rename it in preview() and write()
+```
+
+### W2: a source's new column, two cells
+
+```python
+change = project.change_column("status", "string", from_table="ops.job_runs",
+                               to="mart_dev.all_runs")
+
+# In the next cell, once read:
+from sqlglot_composer import days_between
+from warehouse import execute, query
+
+change.run(query, execute, days=days_between("2026-09-23", "2026-09-24"))
+```
+
+### W3: drop three days
 
 ```python
 from sqlglot_composer import admin, between, run_execute, show_hive
+from tables.mart_dev.job_day_events import job_day_events
 from warehouse import execute
-from references.mart__job_day_events import job_day_events
 
 change = admin.drop_partitions(job_day_events,
                                where=between(job_day_events.dt, "2026-09-01", "2026-09-03"))
@@ -4208,33 +3517,21 @@ show_hive(change)
 run_execute(change, execute)
 ```
 
-### W2: rename column events to event_count
-
-```python
-from sqlglot_composer import admin, run_execute, show_hive
-from warehouse import execute
-from references.mart__job_day_events import job_day_events
-
-change = admin.change_column(job_day_events, "events", name="event_count")
-show_hive(change)  # names each logic reading events: change it by hand
-run_execute(change, execute)
-```
-
 ## Steps
 
 1. **Find** each part of the request in Patterns. Then step 2.
 2. **Copy** the call it names, with the user's table and values. Then step 3.
 3. **List** each step end to end, marked as A12 says. Then step 4.
-4. **Check.** Tick each Self-check line; fix any that fails, then reply as Output says.
+4. **Check.** Tick the Self-check, fix failures, reply as Output says.
 
 ## Output
 
-One ```python block to paste into a cell, then every step, in order, marked as A12 says (a
-DROP a remover prints too), what can't be undone and the check to run first.
+One ```python block for a cell, then every step, in order, marked as A12 says, and what can't
+be undone.
 
 ## Self-check
 
-- [ ] **C1** Each change is an admin function's where one does it; else unchecked_hive.
-- [ ] **C2** Each is shown, then sent with run_execute; a drop if asked.
-- [ ] **C3** Removing is a remover's call, never files deleted by hand.
-- [ ] **C4** Each step is marked; Hive by hand an admin function does has A12's line first.
+- [ ] **C1** Each change is `t.change`'s or an admin function's if one does it.
+- [ ] **C2** An Admin statement is shown, then sent with run_execute; a drop if asked.
+- [ ] **C3** Removing is `t.remove()`, never files deleted by hand.
+- [ ] **C4** Each step is marked; Hive by hand has A12's line first.

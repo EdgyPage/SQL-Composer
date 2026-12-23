@@ -94,8 +94,8 @@ While asking, each message holds, in order: a line on what you understood; "Form
 one question with its Recommended line.
 
 At the end, the Metric request, Brief's code, in a text block: its title, the Hive line, a
-section per column, then one line: "Paste this into your chatbot. For the Hive it gives back
-as Toolbox code, load file 07 in a new chat; to save it as a table of yours, file 14."
+section per column, then one line: "Paste this into your chatbot. For the Hive it gives
+back, load file 07 in a new chat: as Toolbox code, its W1; as a table of yours, its W2."
 
 ```text
 # Metric request: <the metric's name>

@@ -29,7 +29,7 @@ another table, or a count of matches.
 
 - **Statement**: one Hive query, `statement(...)`; **Condition**: a test on rows,
   `equals(...)`; `t`, `other`: two tables, as `job_runs`, `jobs`.
-- **Key**: the columns that tell one row from another (the Table reference).
+- **Key**: the columns that tell one row from another (`key=` in the table's file).
 - **Derived table**: a named Statement, `derived(...)`, read as a table.
 
 ## Rules
@@ -66,8 +66,8 @@ another table, or a count of matches.
 
 ```python
 from sqlglot_composer import FROM, JOIN, SELECT, WHERE, equals, statement
-from references.ops__job_runs import job_runs
-from references.ops__jobs import jobs
+from tables.ops.job_runs import job_runs
+from tables.ops.jobs import jobs
 
 s = statement(
     SELECT(job_runs.run_id, jobs.job_name),
@@ -82,8 +82,8 @@ s = statement(
 ```python
 from sqlglot_composer import (AS, FROM, GROUP_BY, LEFT_JOIN, SELECT, all_of, count_distinct,
                               equals, statement)
-from references.ops__jobs import jobs
-from references.ops__scheduler_runs import scheduler_runs
+from tables.ops.jobs import jobs
+from tables.ops.scheduler_runs import scheduler_runs
 
 s = statement(
     SELECT(jobs.job_id, AS(count_distinct(scheduler_runs.run_id), "runs")),
@@ -99,8 +99,8 @@ s = statement(
 ```python
 from sqlglot_composer import (AS, FROM, GROUP_BY, JOIN, SELECT, WHERE, derived, equals,
                               statement, sum_of)
-from references.ops__job_runs import job_runs
-from references.ops__jobs import jobs
+from tables.ops.job_runs import job_runs
+from tables.ops.jobs import jobs
 
 per_job = derived("per_job", statement(
     SELECT(job_runs.job_id, AS(sum_of(job_runs.duration_mins), "minutes")),

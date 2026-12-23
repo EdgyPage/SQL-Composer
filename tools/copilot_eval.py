@@ -295,8 +295,8 @@ ARMS = {
 }
 # The files an objective's Copilot file is loaded with, as file 00's Index loads them (Toolbox
 # 8.9): file 21 adds to a converted PivotTable with the functions files 03, 05 and 06 teach,
-# and file 22 answers its Pivot filters with those of files 06 and 17.
-LOADED_WITH = {"21": ("03", "05", "06"), "22": ("06", "17")}
+# and file 22 answers its Pivot filters with those of file 06.
+LOADED_WITH = {"21": ("03", "05", "06"), "22": ("06",)}
 
 
 def objective_files(objective: str) -> tuple[str, ...]:

@@ -28,7 +28,7 @@ Load this file when asked for rows, counts, totals or lists from the user's tabl
 
 - **Statement**: one Hive query, `statement(...)` of Clauses such as `SELECT(...)`;
   a **Condition** tests rows: `equals(...)`.
-- `t`: a table, by its Table reference: `job_runs`.
+- `t`: a table, imported from its file: `job_runs`.
 - **Derived table**: a named Statement, `derived(...)`, read like a table.
 
 ## Rules
@@ -50,7 +50,7 @@ Load this file when asked for rows, counts, totals or lists from the user's tabl
 - **R8** NULL: `is_null(t.owner)`, never `equals(t.owner, None)`; NULL as a value:
   `fill_null(t.status, "running")`. Labels: `if_else(c, then, otherwise)`. Text: P13.
 - **R9** `d = derived("d", statement(...))`, then `FROM(d)`, `d.runs`; no LIMIT in it. One
-  used in many notebooks is a function in building_blocks/<name>.py.
+  used in many tables is a function in building_blocks/<name>.py (file 06's R9).
 
 ## Always: A1 to A10, named rules, A11, A12
 
@@ -71,12 +71,12 @@ Load this file when asked for rows, counts, totals or lists from the user's tabl
 - **A7** After `from warehouse import query, execute`, never call those two: run a read with
   `run_query(s, query)`, a write with `run_execute(s, execute)`.
 - **A8** Opt out (`reads_all_partitions=True`) only if the user asks for what it allows; comment why.
-- **A9** Reach a column from the user's Table reference:
-  `from references.ops__job_runs import job_runs`, then `job_runs.dt`.
-- **A10** Not here: in a new chat load 01 Projects, 02 Table references, 03 Statements, 04
-  joins, 05 windows/subtotals, 06 saving tables, 07 converting Hive, 08 checks, 09 refusals, 10
-  labels/Hive by hand, 13 convert, 14 new tables, 16 promote, 17 Run values/seeds, 18 Scheduled
-  runs, 19 Metric requests, 25 ALTER and removing; Excel to Hive: 15+11+12; in no file, A12.
+- **A9** Reach a column from its table, imported from the table's file:
+  `from tables.ops.job_runs import job_runs`, then `job_runs.dt`.
+- **A10** Not here: in a new chat load 01 Projects, 02 source tables, 03 Statements, 04
+  joins, 05 windows/subtotals, 06 Saved tables, 07 converting Hive, 08 checks, compare and
+  promote, 09 refusals, 10 labels/Hive by hand, 18 Scheduled runs, 19 Metric requests, 25
+  ALTER and removing; Excel to Hive: 15+11+12; in no file, A12.
 - **Only what's asked**: give back each touched cell or script whole, other lines unchanged; rename or reorder nothing.
 - **Brief**: any A12 part, then a file's Output, else code and at most 3 sentences besides steps.
 - **Keeps what worked**: on a refusal or correction, change only what's named; recheck each Self-check line your last reply met.
@@ -132,7 +132,7 @@ Load this file when asked for rows, counts, totals or lists from the user's tabl
 ```python
 from sqlglot_composer import (AS, FROM, GROUP_BY, HAVING, SELECT, WHERE, between,
                               count_rows, more_than, run_query, statement, sum_of)
-from references.ops__job_runs import job_runs
+from tables.ops.job_runs import job_runs
 from warehouse import query
 
 s = statement(
@@ -151,7 +151,7 @@ rows = run_query(s, query)
 ```python
 from sqlglot_composer import (AS, FROM, GROUP_BY, SELECT, WHERE, count_rows, derived,
                               equals, statement)
-from references.ops__job_events import job_events
+from tables.ops.job_events import job_events
 
 ends = derived("ends", statement(
     SELECT(job_events.event_type),

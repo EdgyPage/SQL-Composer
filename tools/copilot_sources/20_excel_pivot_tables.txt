@@ -27,7 +27,7 @@ for a total 23, and for a Pivot filter 24.
   **Show Values As**: a Value shown against others, its **base field** (and item) what it is
   shown against.
 - **Pivot filter**: a Report filter, hidden items, a slicer, a Timeline or a value filter
-  (file 24). **A Decision in convert**: a question convert's notebook asks you.
+  (file 24). **A Decision in convert**: a line you answer in the table's file.
 
 ## Rules: source, name and rows
 

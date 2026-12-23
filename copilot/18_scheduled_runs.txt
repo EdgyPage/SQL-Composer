@@ -1,28 +1,28 @@
 # Copilot file 18: Scheduled runs (sqlglot Composer 8.13)
 
 **Find the request in Patterns, copy the cells it names, filled in with the user's names,
-then tick the Self-check. Call only the logic functions the paste lists.**
+then tick the Self-check. Call only functions the user pasted from their tables' files.**
 
-Objective: fill in a Scheduled run's notebook, made from its Template: its parameters cell, its
-connect(...) line, its # scheduled cell and its Days cell. Load this file when the user wants
-a notebook an outside scheduler, such as papermill, runs top to bottom, and pastes what
-`project.describe_logic([...])` printed. File 17 writes a Run value's function in
-building_blocks/.
+Objective: fill in a Scheduled run's notebook: its parameters cell, its connect(...) line, its
+# scheduled cell and its Days cell.
+Load this file when the user wants a notebook an outside scheduler, such as papermill, runs
+top to bottom, with the `def` lines of the table functions it calls.
 
 ## Patterns: when the user says X, do Y
 
 | ID | The user says | Do | Copy |
 |---|---|---|---|
-| P1 | "the week of WEEK, or the Run day's" | a parameter, `None` worked out | W1 |
-| P2 | "the day the scheduler passes" | `RUN_DATE: datetime.date = ...`, a default | R2 |
-| P3 | a value as given | `str(WEEK)` in the call | R3 |
-| P4 | a day that moves with each Run day | a function of the cell reading `today()`, `run_value(f)` | R4 |
+| P1 | "make a notebook my scheduler runs" | `project.new_scheduled_run("weekly")` | R1 |
+| P2 | "the day it's given, or yesterday", "the week of WEEK" | a parameter, `None` worked out | W1 |
+| P3 | "the day the scheduler passes" | `RUN_DATE: datetime.date = ...`, a default | R3 |
+| P4 | a day that moves with each Run day | a function reading `today()`, `run_value(f)` | R5 |
 | P5 | "catch up from the first day ops.t holds" | `earliest_partition` in the Days cell | W2 |
-| P6 | "write the table for the run's period" | its `write_days(first, last)` in statements() | R6 |
-| P7 | "another job writes that table" | `leave_out=["mart.t"]` | R5 |
-| P8 | a Hivevar's value for this run | `hivevars={"NAME": RUN_DATE}` | R7 |
+| P6 | "write my table every day" | its `write_days(first, last)`, or a read of it | R7 |
+| P7 | "another job writes that table" | `leave_out=["mart.t"]` | R6 |
+| P8 | a Hivevar's value for this run | `hivevars={"NAME": RUN_DATE}` | R8 |
 | P9 | a Run value inside a write the build adds | `run_values={"period_end": RUN_DATE}` | R8 |
 | P10 | "a day failed" | the `days = [...]` line `log.done()` printed | R10 |
+| P11 | "how did every run go?" | `project.collate_run_logs()` | R11 |
 
 ## Terms
 
@@ -32,42 +32,45 @@ building_blocks/.
   built on them give it.
 - **Run log**: run_log.csv beside the notebook, a line per Run day, ok or failed and why.
 - **Parameter**: a value the scheduler passes in, in the `# parameters` cell.
-- **Logic function**: a Table notebook's `# logic` cell's, through `project.load(...)`.
-- **Run value**: what a function gives each time the run is built, through
-  `run_value(function)`.
+- **Saved table**: a table the user writes, its functions in tables/<database>/<table>.py.
+- **Run value**: what a function gives each time the run is built, `run_value(function)`.
 
 ## Rules
 
-- **R1** Each parameter is a name, a hint and a default: `RUN_DATE: datetime.date | None =
+- **R1** `project.new_scheduled_run("weekly")` makes scheduled_runs/weekly/weekly.ipynb, each
+  cell in place; fill in the cells below. Its Setup cell stays as written, but its
+  `connect(...)` line.
+- **R2** Each parameter is a name, a hint and a default: `RUN_DATE: datetime.date | None =
   None`. Hints: `datetime.date`, `int`, `float`, `bool`, `str`, alone, in `list[...]` or with
-  `| None`; no other. Keep `START_FROM: str = ""`, which a rerun passes
-  to start at a table; never write a value into it.
-- **R2** `| None = None` only if the cell works out a value for None; else a real default.
-- **R3** A logic function's arguments are given in the call, `team_days.week_totals(first,
-  last)`; a date parameter where the signature says `str` is `str(RUN_DATE)`.
-- **R4** A day worked out at each Run day is a function of the cell, taking nothing, reading
-  `today()` or the parameters, passed as `run_value(week_first_day)`; one reading a table,
+  `| None`; no other.
+- **R3** `| None = None` only if the cell works out a value for None; else a real default.
+- **R4** A table's function is imported from its file, `from tables.mart_dev.team_days import
+  week_totals`, its arguments given in the call; a date where it takes `str` is
+  `str(RUN_DATE)`.
+- **R5** A day worked out at each Run day is a function of the cell, taking nothing, reading
+  `today()` or the parameters, passed as `run_value(week_first_day)`: a week's Monday is
+  `day - datetime.timedelta(days=day.weekday())`. One reading a table,
   such as `latest_partition(t.dt, query)`, gives the same every Run day.
-- **R5** `statements()` returns a dict of each Statement by name: a SELECT by what its rows
+- **R6** `statements()` returns a dict of each Statement by name: a SELECT by what its rows
   are, read back as `results[day]["week_totals"]`; a write by its table's short name. The
-  build adds the write of each Project table they read, all the way up, on its own days: never
-  list those. Another run or job writes a table: `leave_out=["mart.job_day_facts"]`.
-- **R6** A table written for the run's period: its logic function taking days, such as
-  `team_days.write_days(first, last)`, in `statements()`.
-- **R7** A Hivevar's value for this run: `hivevars={"PERIOD_END": RUN_DATE}` in the Loop
-  cell's `project.build_run`; left out, its default is sent.
-- **R8** A write the build adds is its table's `write()`, which takes nothing; its Run value
-  given the user's value: `run_values={"period_end": RUN_DATE}`, by the function's name.
+  build adds the write of each Saved table they read, all the way up: never list those.
+  Another run or job writes a table: `leave_out=["mart.job_day_facts"]`.
+- **R7** A table written for the run's period: its function taking days, such as
+  `write_days(first, last)`, in `statements()`. A write the build adds is its table's
+  `write()`, its file read again each Run day.
+- **R8** In the Loop cell's `project.build_run(...)`: a Hivevar's value,
+  `hivevars={"PERIOD_END": RUN_DATE}`; a Run value's, by its function's name,
+  `run_values={"period_end": RUN_DATE}`. The rest of that cell stays as written.
 - **R9** The Days cell: `last_day = today_in("America/Chicago")`, the user's zone; a first run
-  catches up, `first_day = earliest_partition(job_events.dt, query)`, its Table reference
-  imported in the # scheduled cell; daily, `first_day = last_day`. The Loop cell stays as
-  written, but its `run_values=`, `leave_out=` and `hivevars=`.
+  catches up, `first_day = earliest_partition(job_events.dt, query)`; daily,
+  `first_day = last_day`.
 - **R10** A failed day is printed and logged, and the next day runs: the notebook ends a
-  success for the scheduler. `log.done()` prints `days = ["2026-09-24"]`: paste it in place
-  of the Days cell's `days =` line, run the Loop cell, then put back
-  `days = days_between(first_day, last_day)`. `project.collate_run_logs()` lists them all.
-- **R11** The setup cell stays as written, but its `connect(...)` line. A Statement of the
-  user's own: file 03; a Guard it trips only warns.
+  success for the scheduler. Check what it wrote: an `"append"` write run again adds its rows
+  twice. `log.done()` prints `days = ["2026-09-24"]`: paste it in place of the Days cell's
+  `days =` line, run the Loop cell, then put back `days = days_between(first_day, last_day)`.
+- **R11** `project.collate_run_logs()` writes every run's lines to admin/run_log.csv and
+  prints each failed one.
+- **R12** A Statement of the user's own: file 03; a Guard it trips only warns.
 
 - **Only what's asked**: give back each touched cell or script whole, other lines unchanged; rename or reorder nothing.
 - **Brief**: any A12 part, then a file's Output, else code and at most 3 sentences besides steps.
@@ -75,70 +78,54 @@ building_blocks/.
 
 ## Names for this objective, with their arguments
 
-- project.load(name)
-- project.build_run(statements, *, run_values=None, leave_out=None, hivevars=None)
-- project.describe_logic(names)
 - run_value(function, *arguments, **keywords)
+- today(utc_offset_hours=0)
 - earliest_partition(column, query=None)
+- latest_partition(column, query=None)
 - today_in(zone)
 - days_between(first_day, last_day)
 - run_log()
+- project.new_scheduled_run(name)
+- project.build_run(statements, *, run_values=None, leave_out=None, hivevars=None)
 - project.collate_run_logs()
-
-## Background, not a step of yours: how the notebook was made
-
-The user ran the schedule Workflow, admin/workflows/schedule/schedule.ipynb, its names cell
-such as `NAME = "weekly"`:
-
-1. Make the Scheduled run's notebook (it changes only files, so project.do_next() runs it for
-   you).
-
-       project.new_scheduled_run(NAME)
-
 
 ## Worked patterns
 
-The paste:
+The paste, from tables/mart_dev/team_days.py:
 
 ```text
-# mart.team_days: project.load("mart.team_days"), from the # logic cell of tables/mart__team_days/mart__team_days.ipynb
-def week_totals(first_day: str, last_day: str) -> Statement:
-    """Each team's events, runs, minutes and cost per week, from the days this table saved."""
+def team_day_from_job_events(day: str | Column) -> Statement:
+    """Each team's events, runs and minutes for a day, from ops.job_events."""
 ```
 
-### W1: each team's week, of WEEK or of the Run day
+### W1: each team's day, REPORT_DAY's or the one before the Run day
 
 ```python
 # parameters
 import datetime
 
-START_FROM: str = ""
-WEEK: datetime.date | None = None  # a day of the week, such as "2026-09-23"; None: the Run day
+REPORT_DAY: datetime.date | None = None  # such as "2026-09-23"; None: the day before
 ```
 
 ```python
 # scheduled
-from sqlglot_composer import Statement, project, run_log, run_value, today
+from tables.mart_dev.team_days import team_day_from_job_events
 
 
-def week_first_day() -> datetime.date:
-    """The Monday of WEEK's week, or of the Run day's."""
-    day = WEEK if WEEK is not None else today()
-    return day - datetime.timedelta(days=day.weekday())
-
-
-def week_last_day() -> datetime.date:
-    """The Sunday after week_first_day."""
-    return week_first_day() + datetime.timedelta(days=6)
+def report_day() -> datetime.date:
+    """REPORT_DAY, or the day before the Run day."""
+    if REPORT_DAY is not None:
+        return REPORT_DAY
+    return today() - datetime.timedelta(days=1)
 
 
 def statements() -> dict[str, Statement]:
-    """By name: the build adds the writes of each table they read."""
-    team_days = project.load("mart.team_days")
-    return {"week_totals": team_days.week_totals(run_value(week_first_day),
-                                                 run_value(week_last_day))}
+    """What each Run day sends, by name: the build adds the writes of each table they read."""
+    return {"team_day": team_day_from_job_events(run_value(report_day))}
+```
 
-# Loop: as the Template writes it
+```python
+# Loop: as the notebook has it
 results = {}
 log = run_log()
 for day in days:
@@ -148,15 +135,14 @@ for day in days:
 log.done()
 ```
 
-The setup cell's line: `connect(my_api.connect())`.
+The Setup cell's line: `connect(my_api.connect())`. Its imports give `run_value`, `today`,
+`Statement`, `project` and `query`.
 
 ### W2: catch up from the first day ops.job_events holds, then daily
 
 ```python
 # Days: where the loop starts and ends
-from sqlglot_composer import days_between, earliest_partition, today_in
-from references.ops__job_events import job_events
-from warehouse import query
+from tables.ops.job_events import job_events
 
 last_day = today_in("America/Chicago")
 first_day = earliest_partition(job_events.dt, query)  # once caught up: last_day
@@ -165,7 +151,7 @@ days = days_between(first_day, last_day)
 
 ## Steps
 
-1. **Read the paste**: each logic function asked for. Then step 2.
+1. **Read the paste**: each function asked for. Then step 2.
 2. **Find.** Match each part of the request to a Patterns row. Then step 3.
 3. **Copy.** Write the parameters cell, the # scheduled cell and the Days cell. Then step 4.
 4. **Check.** Tick each Self-check line; fix any that fails, then reply as Output says.
@@ -179,8 +165,8 @@ days = days_between(first_day, last_day)
 
 ## Self-check
 
-- [ ] **C1** Each parameter has a hint the build reads and a default; `START_FROM` is kept.
-- [ ] **C2** Each logic function called is in the paste, with its arguments.
+- [ ] **C1** Each parameter has a hint the build reads and a default.
+- [ ] **C2** Each table function called is in the paste, with its arguments, and imported.
 - [ ] **C3** No write the build adds is listed in `statements()`.
 - [ ] **C4** The Days cell catches up from `earliest_partition` on a first run, else
-  `first_day = last_day`; the Loop cell is the Template's.
+  `first_day = last_day`; the Loop cell is as the notebook has it.

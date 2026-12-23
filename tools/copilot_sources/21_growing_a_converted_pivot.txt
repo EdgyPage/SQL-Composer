@@ -3,7 +3,7 @@
 **Find the request in Patterns, copy the rule or worked pattern it names, change only the
 tables, columns and values, then tick the Self-check. Add nothing the user didn't ask for.**
 
-Objective: add to a table convert made from a PivotTable, in its Table notebook: Show
+Objective: add to a table convert made from a PivotTable, in its file: Show
 Values As, a Calculated Field, a grouping, the wide shape, every total in one Statement.
 Load this file when a user's table came from a PivotTable and they want more from it, with
 files 03 (Statements), 05 (windows and subtotals) and 06 (saving a table), whose functions
@@ -25,20 +25,21 @@ and rules A1 to A10 it uses. Its Pivot filters and one table of two pivots: file
 
 ## Terms
 
-- **Converted pivot**: a Saved table convert made from a PivotTable. Its **Table
-  notebook**'s logic cell has rows(), the clauses convert wrote, which create(), preview()
-  and write() read. Its **Table reference** lists its columns, partitions and Key.
+- **Converted pivot**: a Saved table convert made from a PivotTable. Its file,
+  tables/<database>/<table>.py, lists its columns, partitions and Key in `SavedTable(...)`,
+  then has rows(), the clauses convert wrote, which preview() and write() read.
 - **Total**: each grand total or subtotal the PivotTable showed, left out of its table.
 - `d`: a Derived table; `t`: a table.
 
 ## Rules: where an add-on goes
 
-- **R1** Change rows(), and the Derived tables above it, in the logic cell; create(),
+- **R1** Change rows(), and the Derived tables above it, in that file; create(),
   preview() and write() stay as convert wrote them. **Never a change to the workbook**, nor
   a convert again: the workbook is a one-time way in.
-- **R2** Each column added or renamed goes in the Table reference's columns, in SELECT's
+- **R2** Each column added or renamed goes in `SavedTable(...)`'s columns, in SELECT's
   order, the partition column last; a share, an average or a rank in does_not_add_up. A
-  table created in dev already: file 14's change to a Saved table first.
+  table created in dev already: file 25's `t.change(execute, ...)` first, which writes
+  the columns for you.
 
 ## Rules: each add-on
 
@@ -54,7 +55,7 @@ and rules A1 to A10 it uses. Its Pivot filters and one table of two pivots: file
 - **R7** By month: `AS(month_start(t.dt), "month")` in SELECT, `"month"` in GROUP_BY; by
   week, `week_start(t.dt)`. It gives a day, 2026-09-01, where convert's Months grouping
   gave a label, Sep, adding up every year's September: so `month` is a new column, in
-  place of the label's, in SELECT and the Table reference.
+  place of the label's, in SELECT and `SavedTable(...)`.
 - **R8** Wide, a column per value: `AS(sum_of(t.x, where=equals(t.status, "FAILED")),
   "failed_x")`, the field out of GROUP_BY. A new value has no column, and its rows are
   left out: convert wrote a Column field as rows for that.
@@ -82,10 +83,9 @@ and rules A1 to A10 it uses. Its Pivot filters and one table of two pivots: file
 ### W1: rows() with each job's share of its day and its rank in the day
 
 ```python
-# logic
 from sqlglot_composer import (AS, FROM, GROUP_BY, SELECT, Clause, derived, descending, rank,
                               statement, sum_of, window)
-from references.ops__job_runs import job_runs
+from tables.ops.job_runs import job_runs
 
 by_day = derived("by_day", statement(
     SELECT(job_runs.job_id, job_runs.dt, AS(sum_of(job_runs.duration_mins), "mins")),
@@ -108,9 +108,8 @@ def rows() -> list[Clause]:
 ### W2: rows() grouped by month, in place of Months' label
 
 ```python
-# logic
 from sqlglot_composer import AS, FROM, GROUP_BY, SELECT, Clause, month_start, sum_of
-from references.ops__job_events import job_events
+from tables.ops.job_events import job_events
 
 
 def rows() -> list[Clause]:
@@ -131,11 +130,11 @@ def rows() -> list[Clause]:
 
 ## Output
 
-1. **Code**: one ```python block: the logic cell, whole if the user asks for it.
-2. **Notes**: a few plain sentences: each column the Table reference gains or loses.
+1. **Code**: one ```python block: the file's part that changes, or it whole if asked.
+2. **Notes**: a few plain sentences: each column `SavedTable(...)` gains or loses.
 
 ## Self-check
 
-- [ ] **C1** The change is in the logic cell's rows() and Derived tables, not the workbook.
+- [ ] **C1** The change is in the file's rows() and Derived tables, not the workbook.
 - [ ] **C2** Each Window over sums reads a Derived table; no sum_of holds a sum_of.
-- [ ] **C3** Each new column has AS and is in the Table reference, the partition last.
+- [ ] **C3** Each new column has AS and is in `SavedTable(...)`, the partition last.
