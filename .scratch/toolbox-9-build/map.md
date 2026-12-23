@@ -227,6 +227,8 @@ Tickets that share a file wait on each other through `Blocked by:`; a wave's tic
 - 39: the Project lineage page and the Lineage state read each Scheduled run, built as of today with the warehouse refused; each `build_run` reads the table files afresh (6933c36b).
 - 40: a stopped onboarding action undoes only its own files, a table with an unanswered Script tag is never sent, and `SavedTable.create(execute)` makes the table and logs it (a95ca809).
 
+- 41: what 9 uses of `project.py`, `workflows.py`, `decisions.py` and `seeding.py` lives in modules of its own, which the old shell imports back until 28; a test holds that nothing 9 keeps imports it (d2f61fbf).
+
 ## Resumed (2026-12-22)
 
 The user: "Examine the commits you were not responsible for and assess whether or not you need
