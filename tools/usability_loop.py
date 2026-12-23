@@ -351,7 +351,8 @@ def hold_the_cache(cache: Path) -> Iterator[None]:
         try:
             lock.mkdir()
             break
-        except FileExistsError:
+        # Windows refuses the name too while the last holder's folder is still being deleted.
+        except (FileExistsError, PermissionError):
             if time.monotonic() >= give_up_at:
                 raise TimeoutError(
                     f"Another prepare has held the usability loop's cache for {LOCK_WAIT:g} "
