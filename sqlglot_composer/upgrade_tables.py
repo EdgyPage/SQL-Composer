@@ -310,8 +310,8 @@ def _script_tag_decisions(tags: ast.expr, text: str, taken: set[str], file: str)
         "# Answer each Script tag on its line above TAGS. Replace None with a fixed value",
         "# or a Run value such as run_value(period_end). Here run_value keeps the function",
         "# so the Toolbox can call it on each Run day when it builds the Statement.",
-        "from sqlglot_composer.tables_9 import script_tag_answers",
-        "from sqlglot_composer.tables_9 import script_tag_function as run_value",
+        "from sqlglot_composer import script_tag_answers",
+        "from sqlglot_composer import script_tag_function as run_value",
         "",
     ]
     entries = []
@@ -334,7 +334,7 @@ def _script_tag_decisions(tags: ast.expr, text: str, taken: set[str], file: str)
                       "from sqlglot_composer import run_value"])
 
 
-def edited_python(text: str, edits: dict[ast.stmt | ast.expr, str],
+def edited_python(text: str, edits: dict[ast.stmt | ast.expr | ast.alias, str],
                   before: dict[int, list[str]] | None = None) -> str:
     """Replace only the named pieces. Python gives line offsets in UTF-8 bytes."""
     data = text.encode("utf-8")
@@ -557,21 +557,21 @@ def _current_comments(text: str, name: str) -> str:
 
 
 def _table_edits(tree: ast.Module, text: str, saved: bool, taken: set[str],
-                 name: str) -> dict[ast.stmt | ast.expr, str]:
+                 name: str) -> dict[ast.stmt | ast.expr | ast.alias, str]:
     """Change the table's class, remove SEED and expose the Script tag Decisions."""
-    edits: dict[ast.stmt | ast.expr, str] = {}
+    edits: dict[ast.stmt | ast.expr | ast.alias, str] = {}
     constructor = "SavedTable" if saved else "Table"
     tags = False
     changed_import = False
     for node in tree.body:
-        if (not changed_import and isinstance(node, ast.ImportFrom)
-                and node.module == "sqlglot_composer"
-                and any(alias.name == "Table" for alias in node.names)):
-            changed_import = True
-            kept = [ast.unparse(alias) for alias in node.names if alias.name != "Table"]
-            edits[node] = f"from sqlglot_composer.tables_9 import {constructor}"
-            if kept:
-                edits[node] += f"\nfrom sqlglot_composer import {', '.join(kept)}"
+        if (saved and not changed_import and isinstance(node, ast.ImportFrom)
+                and node.module == "sqlglot_composer"):
+            for alias in node.names:
+                if alias.name == "Table":
+                    local_name = f" as {alias.asname}" if alias.asname else ""
+                    edits[alias] = f"SavedTable{local_name}"
+                    # A later import of Table is the user's own logic's, such as for a hint.
+                    changed_import = True
         assignment = one_assignment(node)
         if not assignment:
             continue
@@ -944,7 +944,6 @@ _ON_THE_TABLE = "Import the table from its file in tables/ and call its {} in it
 _LINEAGE = ("Write `from sqlglot_composer import lineage`, then `lineage.{}`, where root is "
             "the path to your Project's folder")
 _REPLACEMENT_FOR_ACTION = {
-    "start": "Write project_9.start() with `from sqlglot_composer import project_9`",
     "new_table": _ONBOARD,
     "add_references": _ONBOARD,
     "convert": _ONBOARD,
@@ -970,7 +969,7 @@ def missing_action_mark(action: str) -> str:
     """What to do about a call Toolbox 9's Project has no method for."""
     in_its_place = _REPLACEMENT_FOR_ACTION.get(
         action, "Nothing takes its place by that name. To see what a Project can do, run "
-        "`from sqlglot_composer.project_9 import Project`, then help(Project)")
+        "`from sqlglot_composer import Project`, then help(Project)")
     return f"Toolbox 9's Project has no {action}. {in_its_place}."
 
 
@@ -985,9 +984,12 @@ def _project_action_mark(action: str, call: ast.Call | None) -> str:
         return ("Toolbox 9 has no project.load. Import the table's own file in its place, "
                 f"{'as in' if named else 'for example'} "
                 f"`import tables.{example} as {example.split('.')[1]}`.")
+    if action == "start":
+        return ("In Toolbox 9, start is called on Project itself. Write "
+                "`from sqlglot_composer import Project`, then `Project.start()`.")
     if hasattr(project_9.Project, action):
         return (f"In Toolbox 9, {action} is a method of a Project. Write "
-                "`from sqlglot_composer.project_9 import Project`, then "
+                "`from sqlglot_composer import Project`, then "
                 f"`Project(\".\").{action}(...)`, with the path to your Project's folder in "
                 "place of the dot.")
     return missing_action_mark(action)

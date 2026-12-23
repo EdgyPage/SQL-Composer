@@ -657,13 +657,34 @@ def _path_in_project(notebook: Path, root: Path) -> str:
 
 
 def with_result_names(module: ModuleType) -> ModuleType:
-    """Keep the result names a Scheduled run used before the Upgrade.
+    """Keep the result names a Scheduled run used before the Upgrade to Toolbox 9.
 
-    When statements() returns a list, the function that built each SELECT
-    gives its result key. For example, the rows from week_totals() are in
-    results["week_totals"] after results = built.run(query, execute).
-    Wrap only the run's copies of those functions. The table file itself and
-    other code importing it keep the original functions.
+    A run you write yourself doesn't need it: give a dict, such as
+    {"week_totals": job_days.logic.preview()}, where job_days is the Saved table, and each key
+    is the result's name.
+
+    The Upgrade writes this call into a Scheduled run whose statements() gives a list, around
+    each table's file it reads:
+
+        import tables.mart_dev.job_days as mart_dev_job_days
+
+        def statements() -> list[Statement]:
+            return [with_result_names(mart_dev_job_days).week_totals()]
+
+    Here week_totals() is a function in that file, and built is what build_run(...) gave. After
+    results = built.run(query, execute), the rows from week_totals() are then in
+    results["week_totals"], as before.
+
+    What it gives back holds everything the file does, by the same names. Here a module made
+    by hand stands in for the table's file:
+
+    >>> from types import ModuleType
+    >>> table_file = ModuleType("tables.mart_dev.job_days")
+    >>> table_file.DAY = "2026-09-24"
+    >>> with_result_names(table_file).DAY
+    '2026-09-24'
+
+    The table's file, and any other code that imports it, keeps its own functions unchanged.
     """
     named = ModuleType(module.__name__)
     vars(named).update(vars(module))

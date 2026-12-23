@@ -8,10 +8,9 @@ one row, since a team can write the same note twice on one day.
 """
 
 from sqlglot_composer import (
-    FROM, INSERT_OVERWRITE, JOIN, SELECT, Clause, Statement, all_of, between, create_table,
-    equals, statement,
+    FROM, INSERT_OVERWRITE, JOIN, SELECT, Clause, SavedTable, Statement, all_of, between,
+    create_table, equals, statement,
 )
-from sqlglot_composer.tables_9 import SavedTable
 from tables.ops.job_owners import job_owners
 from tables.ops.team_notes import team_notes
 

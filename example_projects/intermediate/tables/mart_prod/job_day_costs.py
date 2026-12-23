@@ -5,9 +5,8 @@ on the day to the project's other tables; ops.region_costs writes its days like 
 """
 
 from sqlglot_composer import (
-    FROM, INSERT_OVERWRITE, SELECT, Clause, Statement, create_table, statement,
+    FROM, INSERT_OVERWRITE, SELECT, Clause, SavedTable, Statement, create_table, statement,
 )
-from sqlglot_composer.tables_9 import SavedTable
 from building_blocks.prod.costs_per_job import costs_per_job
 from building_blocks.prod.days_rewritten import first_day_written, last_day_written
 

@@ -253,7 +253,7 @@ def statements_in(result: object) -> list[Statement]:
     for value in values:
         if isinstance(value, statement_type):
             found.append(value)
-        elif isinstance(value, toolbox.Table) and value._statement is not None:
+        elif isinstance(value, toolbox_module("tables").Table) and value._statement is not None:
             found.append(toolbox.statement(toolbox.SELECT(toolbox.all_columns(value)),
                                            toolbox.FROM(value)))
     return found

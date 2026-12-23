@@ -198,8 +198,10 @@ class _ProjectNames(NamedTuple):
 
 
 def _project_classes(node: ast.Import | ast.ImportFrom) -> list[str]:
-    """What an import line names the class Project, or [] when it doesn't import it."""
-    if not isinstance(node, ast.ImportFrom) or node.module != "sqlglot_composer.project_9":
+    """What an import line names the class Project, or [] when it doesn't import it. A run made
+    before Project was public imports it from project_9.py."""
+    if (not isinstance(node, ast.ImportFrom)
+            or node.module not in ("sqlglot_composer", "sqlglot_composer.project_9")):
         return []
     return [alias.asname or alias.name for alias in node.names if alias.name == "Project"]
 

@@ -5,10 +5,9 @@ days around it.
 """
 
 from sqlglot_composer import (
-    AS, FROM, GROUP_BY, HAVING, INSERT_OVERWRITE, SELECT, WHERE, Clause, Column,
+    AS, FROM, GROUP_BY, HAVING, INSERT_OVERWRITE, SELECT, WHERE, Clause, Column, SavedTable,
     Statement, all_columns, count_rows, create_table, equals, is_null, more_than, statement,
 )
-from sqlglot_composer.tables_9 import SavedTable
 from tables.ops.job_events import job_events
 
 job_events_checks = SavedTable(

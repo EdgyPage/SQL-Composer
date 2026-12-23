@@ -704,92 +704,11 @@ def _descriptions(name: str, value: object) -> dict[str, str]:
 
 
 class Table:
-    """A Table reference: a table's columns, its partition columns and its key.
+    """A Table reference as the Toolbox's own code builds and checks it.
 
-    >>> run_alerts = Table("ops.run_alerts", partitioned_by=["dt"], key=["alert_id"],
-    ...     columns={"alert_id": "bigint", "severity": "string", "dt": "string"})
-    >>> run_alerts
-    Table('ops.run_alerts', columns: alert_id, severity, dt)
-
-    Its columns become attributes, so `job_runs.status` is checked when your script runs:
-    a typo stops with the list of real columns. Write one per table, generated once by
-    write_table_reference(...) and then yours to edit.
-
-    - `columns` maps each column to its Hive type as DESCRIBE, the command that lists a
-      table's columns, prints it ("bigint",
-      "decimal(10,2)"), or None when you don't know it. A typed column gets its values checked.
-    - `partitioned_by` lists the columns the table is partitioned by, in the order Hive
-      partitions it, such as ["dt"] or ["region", "load_id"], each a column in `columns`
-      too; leave it out for a table that isn't partitioned. Each value of them is a folder
-      of the table's files, a Partition, and a Statement reading the table must filter at
-      least one of them (help(FROM)). A write fills the Partitions its rows hold, or the ones
-      it names (help(INSERT_OVERWRITE)).
-    - `key` lists the columns that pick out one row, the table's Key, for a table that has
-      one; leave it out for one that hasn't. JOIN warns when a join doesn't use all of them;
-      a write into a Saved table with a Key is refused unless the Toolbox can see each row it
-      writes has a Key of its own (help(INSERT_OVERWRITE) says how); and create_table writes
-      it into the table (help(create_table)). Hive never checks it.
-    - `does_not_add_up` lists columns that are averages, ratios or distinct counts, which
-      sum_of(...) and average_of(...) refuse to add up.
-    - `descriptions` says in words what a column holds, such as {"status": "SUCCESS or
-      FAILED"}, for the columns you want to describe. write_table_reference fills it from the
-      comments DESCRIBE prints; it never changes the Hive.
-
-    A Saved table, one your Statements write into, also says how it is stored, which
-    create_table writes and check_table_reference compares with the table. Of these, a Saved
-    table needs only `location`; a table someone else owns has none of them:
-
-    - `location` is the table's own folder, exactly as create_table writes it, such as
-      "/data/your_team/mart.db/daily_runs": the Toolbox adds nothing to it. Every Saved table
-      is an external table: its files are yours, in that folder, and the warehouse only keeps
-      a record of where. Two tables in one folder would read each other's files, so a Saved
-      table whose folder is another's, or inside another's, is refused. A location such as
-      "${hivevar:root}/mart.db/daily_runs" holds a Hive variable: send its SET first, with
-      run_execute(hive_settings("root", sets={"root": {"hivevar:root": "/data/your_team"}}),
-      execute), and check_table_reference then notes the table's folder rather than
-      comparing it.
-    - `purge=True` makes dropping the table delete its files too. purge=False keeps them in
-      its folder, where a table created again reads them back: at once, or, for a
-      partitioned table, its Partitions once repair_partitions(t) lists them; left out, the
-      warehouse's own choice, which keeps them, is neither written nor checked.
-    - `properties` holds any other table properties, the notes on a table the warehouse
-      keeps by name, such as {"made_by": "daily_pipeline"}.
-    - `stored_as` is the file format, "ORC" (the usual one) or "PARQUET", and `compression`
-      how its files are packed: "SNAPPY", or ORC's "ZLIB" or Parquet's "GZIP", among others.
-    - `bucketed_by` with `buckets` spreads each Partition's rows into that many files by the
-      values of those columns, and `sorted_by` sorts the rows in each, so a join on them can
-      pair file with file. Leave them out unless the table is big and joined on those
-      columns: changing them means writing the table again.
-
-    A column whose name is a Python word, such as `from`, is reached with getattr(t, "from").
-    You never type backticks: the Hive puts a name in them where it needs them, such
-    as `from`, `any` or `two words`, and leaves a plain name, such as dt, as it is.
-
-    A table's text, in an f-string or from str(...), is the table as FROM writes it, ops.jobs
-    AS jobs, for after FROM or JOIN in Hive you write by hand; DESCRIBE and SHOW PARTITIONS
-    take the name alone, ops.jobs, which you write yourself. A column's text is the column as
-    SELECT writes it, jobs.job_id, not ops.jobs.job_id, even where you reach it as
-    ops.jobs.job_id: Hive names a column by its table's name after AS, and refuses a
-    three-part name in a SELECT. help(unchecked_hive) shows them in use. A format spec works
-    on them as on a str:
-
-    >>> f"SELECT {jobs.job_id} FROM {jobs}"
-    'SELECT jobs.job_id FROM ops.jobs AS jobs'
-    >>> f"[{jobs.team:>12}]"
-    '[   jobs.team]'
-
-    A table alone on a cell's last line shows its repr, its name and its columns, and a column
-    its text:
-
-    >>> job_runs
-    Table('ops.job_runs', columns: run_id, job_id, status, duration_mins, avg_retry_secs, dt)
-    >>> job_runs.status
-    job_runs.status
-    >>> job_runs.stauts
-    Traceback (most recent call last):
-    ...
-    AttributeError: job_runs has no column 'stauts'. Did you mean 'status'? Its columns are: run_id, job_id, status, duration_mins, avg_retry_secs, dt.
-    """  # noqa: E501 - its example's refusal is one line, as Python prints it
+    The Table you import from sqlglot_composer is tables_9.py's, which is this one with
+    latest_partition(query) and rows(query) added. Its help says what each argument means.
+    """
 
     def __init__(self, name: str, columns: dict[str, str | None], *,
                  partitioned_by: list[str] | None = None, key: list[str] | None = None,

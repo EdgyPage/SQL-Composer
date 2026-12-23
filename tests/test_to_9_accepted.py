@@ -39,6 +39,7 @@ import in_use_project
 import notebook_runner
 import pandas as pd
 import pytest
+import test_one_import
 import test_upgrades
 from conftest import ROOT, project_on_the_path, toolbox_module
 from workflow_warehouse import Warehouse
@@ -154,6 +155,12 @@ def test_every_table_exports_the_same_create_and_writes(name: str, copy: Path) -
     after = {table: hive_of((copy / carried_to(table, ".hql")).read_bytes())
              for table in before}
     assert after == before
+
+
+def test_every_file_the_upgrade_leaves_imports_from_the_toolbox_itself(
+        upgraded: tuple[str, Path]) -> None:
+    """No file holds a working name of 9's or imports from a file inside the Toolbox."""
+    assert test_one_import.wrong_imports(upgraded[1]) == []
 
 
 # --- Every Scheduled run ----------------------------------------------------------------------

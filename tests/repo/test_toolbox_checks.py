@@ -102,6 +102,10 @@ PUBLIC_NAMES = [
     "earliest_partition", "as_day", "today_in", "days_between", "as_of",
     # Toolbox 8.13, ticket 02: a Scheduled run's Run log, each Run day's line written.
     "run_log",
+    # Toolbox 9, ticket 42: the one import a user learns, and what a table's file or a
+    # Scheduled run 9 writes imports beside it. Table, above, is 9's.
+    "Project", "SavedTable", "check_columns", "script_tag_answers", "script_tag_function",
+    "with_result_names",
 ]
 # The admin module's names, `from sqlglot_composer import admin`, as decided in Toolbox 5.0's
 # ticket 04: drop_table moved here from the names above. Toolbox 7.0, ticket 03: tables have no
@@ -171,8 +175,8 @@ def test_the_folder_holds_exactly_its_files() -> None:
 
 
 def test_the_public_names_are_the_decided_ones() -> None:
-    assert len(PUBLIC_NAMES) == 124
-    assert len(set(PUBLIC_NAMES)) == 124
+    assert len(PUBLIC_NAMES) == 130
+    assert len(set(PUBLIC_NAMES)) == 130
     assert sorted(sqlglot_composer.__all__) == sorted(PUBLIC_NAMES)
     for name in sqlglot_composer.__all__:
         assert hasattr(sqlglot_composer, name), name

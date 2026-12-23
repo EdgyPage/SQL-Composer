@@ -7,7 +7,7 @@ onboarding.add_table wrote this file from the table's DESCRIBE. What the warehou
 was then filled in by hand: this docstring, the key and does_not_add_up.
 """
 
-from sqlglot_composer.tables_9 import Table
+from sqlglot_composer import Table
 
 team_notes = Table(
     "ops.team_notes",

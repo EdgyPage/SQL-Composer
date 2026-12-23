@@ -6,9 +6,9 @@ mart_prod.job_day_facts saved, and week_totals adds its days up into weeks.
 
 from sqlglot_composer import (
     AS, FROM, GROUP_BY, INSERT_OVERWRITE, LEFT_JOIN, SELECT, WHERE, Clause, Column,
-    Statement, all_of, between, create_table, equals, statement, sum_of, week_start,
+    SavedTable, Statement, all_of, between, create_table, equals, statement, sum_of,
+    week_start,
 )
-from sqlglot_composer.tables_9 import SavedTable
 from building_blocks.prod.days_rewritten import first_day_written, last_day_written
 from building_blocks.prod.events_per_job import events_per_job
 from building_blocks.prod.owner_on_day import owner_on_day

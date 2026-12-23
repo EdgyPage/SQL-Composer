@@ -339,7 +339,7 @@ def _script_tag_lines(converted: converting.ConvertedQuery, short: str) -> list[
         entries.append((name, decision))
     return ["", "# Keep Script tag Decisions between the two run_value imports.",
             "# Here run_value saves your function. Each Statement calls it with no arguments.",
-            "from sqlglot_composer.tables_9 import script_tag_function as run_value",
+            "from sqlglot_composer import script_tag_function as run_value",
             "", "# To use the Run day, uncomment the example and replace None on the",
             "# tag's line below with run_value(period_end) in this file.",
             "# import datetime",
@@ -610,8 +610,7 @@ class _ConversionTable:
         columns, partitions = converting.created_columns(create)
         short = split_table_name(self.name)[1]
         return (f'"""{self.name}, created empty."""\n\n'
-                "from sqlglot_composer import Statement, create_table\n"
-                "from sqlglot_composer.tables_9 import SavedTable\n\n"
+                "from sqlglot_composer import SavedTable, Statement, create_table\n\n"
                 + self.definition(root, columns, partitions, ())
                 + 'KIND = "rebuilt"\nWRITE = None\n\n\n'
                 "def write() -> Statement:\n"

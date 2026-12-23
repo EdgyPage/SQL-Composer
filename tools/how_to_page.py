@@ -130,6 +130,7 @@ from sqlglot_composer import (  # noqa: E402
 from sqlglot_composer.lineage import graph as lineage  # noqa: E402
 from sqlglot_composer.core.clauses import Statement  # noqa: E402
 from sqlglot_composer.core.shared import items_of  # noqa: E402
+from sqlglot_composer.core.tables import Table  # noqa: E402
 from example_gallery import (  # noqa: E402
     FILTER_SCRIPT,
     PANDAS_LABEL,
@@ -612,7 +613,7 @@ def given_names() -> dict[str, object]:
             "example_workbook": example_workbook}
 # Each table of the Example database, by its full name, such as ops.job_runs.
 EXAMPLE_TABLES = tuple(f"ops.{name}" for name, value in example_database.doctest_names().items()
-                       if isinstance(value, sqlglot_composer.Table))
+                       if isinstance(value, Table))
 # A table named in Hive, such as ops.job_runs, or `ops`.`job_runs`.
 TABLE_IN_HIVE = re.compile(r"\bops`?\.`?(\w+)")
 # How many of a table's rows its preview shows.

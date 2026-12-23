@@ -61,9 +61,10 @@ import sys
 root = pathlib.Path.cwd().parents[1]  # two folders up from this notebook
 sys.path.insert(0, str(root))
 
-from sqlglot_composer import FROM, SELECT, Statement, days_between, earliest_partition, run_log
-from sqlglot_composer import WHERE, equals, run_value, statement, today, today_in
-from sqlglot_composer.project_9 import Project
+from sqlglot_composer import (
+    FROM, SELECT, WHERE, Project, Statement, days_between, earliest_partition, equals,
+    run_log, run_value, statement, today, today_in,
+)
 from warehouse import connect, execute, query
 
 # Your connection to the warehouse. Each notebook runs on its own, so each connects here, at

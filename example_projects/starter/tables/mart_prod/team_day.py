@@ -5,10 +5,9 @@ about teams reads a few rows instead of every run.
 """
 
 from sqlglot_composer import (
-    AS, FROM, GROUP_BY, INSERT_OVERWRITE, JOIN, SELECT, WHERE, Clause, Condition, Statement,
-    create_table, equals, statement, sum_of,
+    AS, FROM, GROUP_BY, INSERT_OVERWRITE, JOIN, SELECT, WHERE, Clause, Condition,
+    SavedTable, Statement, create_table, equals, statement, sum_of,
 )
-from sqlglot_composer.tables_9 import SavedTable
 from building_blocks.prod.runs_per_job import runs_per_job
 from tables.mart_prod.daily_job_runs import daily_job_runs
 from tables.ops.job_runs import job_runs

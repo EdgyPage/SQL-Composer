@@ -3047,8 +3047,8 @@ PROD = {&quot;database&quot;: &quot;mart_prod&quot;, &quot;location_root&quot;: 
 2026-09-25T06:00:00,action,mart_dev.daily_job_runs,add_table: Wrote tables/mart_dev/daily_job_runs.py.
 2026-09-25T06:00:00,action,mart_dev.alerts_per_job,add_table: Wrote tables/mart_dev/alerts_per_job.py.
 2026-09-25T06:00:00,action,mart_dev.team_day,add_table: Wrote tables/mart_dev/team_day.py.
-2026-09-25T06:00:00,action,mart_prod.daily_job_runs,promote: wrote tables/mart_prod/daily_job_runs.py (git hash dfd3524955b9) and building_blocks/prod/runs_per_job.py (git hash 8974cbfea154)
-2026-09-25T06:00:00,action,mart_prod.team_day,promote: wrote tables/mart_prod/team_day.py (git hash 8ab3a76fc8c0) and building_blocks/prod/runs_per_job.py (git hash 8974cbfea154)
+2026-09-25T06:00:00,action,mart_prod.daily_job_runs,promote: wrote tables/mart_prod/daily_job_runs.py (git hash c4f0b3d3057a) and building_blocks/prod/runs_per_job.py (git hash 8974cbfea154)
+2026-09-25T06:00:00,action,mart_prod.team_day,promote: wrote tables/mart_prod/team_day.py (git hash eaef548cd200) and building_blocks/prod/runs_per_job.py (git hash 8974cbfea154)
 2026-09-25T06:00:00,action,,&quot;refresh_reference_sheet: Wrote tables/reference_sheet.csv: 41 rows, 9 tables.&quot;
 </pre></details></section>
 <section class="file"><h3 id="starter/admin/onboarding.ipynb"><code>admin/onboarding.ipynb</code></h3>
@@ -3123,12 +3123,12 @@ import sys
 
 sys.path.insert(0, str(pathlib.Path.cwd().parent))  # the Project folder above admin/
 from sqlglot_composer import onboarding
-from sqlglot_composer import project_9
+from sqlglot_composer import Project
 from warehouse import connect, query
 
 connect(conn)  # conn: your team&#x27;s connection; here, the Example database&#x27;s
 
-project = project_9.Project(&quot;..&quot;)
+project = Project(&quot;..&quot;)
 table = project.table(&quot;mart_dev.slow&quot;)
 onboarding.compare(table, query=query)
 </pre>
@@ -3148,7 +3148,7 @@ onboarding.compare(table, query=query)
 import sys
 
 sys.path.insert(0, str(pathlib.Path.cwd().parent))
-from sqlglot_composer.project_9 import Project
+from sqlglot_composer import Project
 
 project = Project(&quot;..&quot;)</pre>
 <p class="muted">It shows nothing.</p>
@@ -3219,7 +3219,7 @@ def &lt;BLOCK&gt;(reads: Condition) -&gt; Table:  # named as its file is
     )
 </pre></details></section>
 <section class="file"><h3 id="starter/admin/templates/saved_table.py"><code>admin/templates/saved_table.py</code></h3>
-<details><summary>Show its 40 lines</summary><pre>&quot;&quot;&quot;&lt;DB&gt;.&lt;TABLE&gt; - TODO: say in one line what one row is.
+<details><summary>Show its 41 lines</summary><pre>&quot;&quot;&quot;&lt;DB&gt;.&lt;TABLE&gt; - TODO: say in one line what one row is.
 
 Why: TODO: who reads this table, and why it is saved rather than worked out each time.
 
@@ -3228,8 +3228,9 @@ lines in UPPER_CASE at the top level, KIND and WRITE, are its Decision lines, wh
 action rewrites; every other line is yours.
 &quot;&quot;&quot;
 
-from sqlglot_composer import FROM, INSERT_OVERWRITE, SELECT, Statement, create_table, statement
-from sqlglot_composer.tables_9 import SavedTable
+from sqlglot_composer import (
+    FROM, INSERT_OVERWRITE, SELECT, SavedTable, Statement, create_table, statement,
+)
 # each table it reads, such as: from tables.ops.job_events import job_events
 from tables.&lt;SOURCE_DB&gt;.&lt;SOURCE_TABLE&gt; import &lt;SOURCE_TABLE&gt;
 
@@ -3261,7 +3262,7 @@ def write() -&gt; Statement:
                      FROM(&lt;SOURCE_TABLE&gt;))
 </pre></details></section>
 <section class="file"><h3 id="starter/admin/templates/scheduled_run.py"><code>admin/templates/scheduled_run.py</code></h3>
-<details><summary>Show its 112 lines</summary><pre># %% [markdown]
+<details><summary>Show its 113 lines</summary><pre># %% [markdown]
 # # Scheduled run for &lt;NAME&gt;
 #
 # Run this notebook from its own folder. A scheduler runs the cells from top to bottom.
@@ -3324,9 +3325,10 @@ import sys
 root = pathlib.Path.cwd().parents[1]  # two folders up from this notebook
 sys.path.insert(0, str(root))
 
-from sqlglot_composer import FROM, SELECT, Statement, days_between, earliest_partition, run_log
-from sqlglot_composer import WHERE, equals, run_value, statement, today, today_in
-from sqlglot_composer.project_9 import Project
+from sqlglot_composer import (
+    FROM, SELECT, WHERE, Project, Statement, days_between, earliest_partition, equals,
+    run_log, run_value, statement, today, today_in,
+)
 from warehouse import connect, execute, query
 
 # Your connection to the warehouse. Each notebook runs on its own, so each connects here, at
@@ -3382,7 +3384,7 @@ log.done()  # the failed days, as days = [...], to paste into the Days cell
 import sys
 sys.path.insert(0, str(pathlib.Path.cwd().parent))  # the Project: one up from admin/
 
-from sqlglot_composer.project_9 import Project
+from sqlglot_composer import Project
 from warehouse import connect, query
 
 # Your connection to the warehouse. Each notebook runs on its own, so each connects here, at
@@ -3601,7 +3603,7 @@ GROUP BY
   run_alerts.dt;
 </pre></details></section>
 <section class="file"><h3 id="starter/tables/mart_dev/alerts_per_job.py"><code>tables/mart_dev/alerts_per_job.py</code></h3>
-<details><summary>Show its 72 lines</summary><pre>&quot;&quot;&quot;mart_dev.alerts_per_job - one row per job and day with alerts: alerts, high alerts.
+<details><summary>Show its 71 lines</summary><pre>&quot;&quot;&quot;mart_dev.alerts_per_job - one row per job and day with alerts: alerts, high alerts.
 
 Why: it saves these numbers once a day, so anyone can read them without joining every alert to
 its run again.
@@ -3610,10 +3612,9 @@ A job whose runs raised no alert that day has no row.
 &quot;&quot;&quot;
 
 from sqlglot_composer import (
-    AS, FROM, GROUP_BY, INSERT_OVERWRITE, JOIN, SELECT, WHERE, Clause, Statement, all_of,
-    between, count_rows, create_table, equals, statement,
+    AS, FROM, GROUP_BY, INSERT_OVERWRITE, JOIN, SELECT, WHERE, Clause, SavedTable,
+    Statement, all_of, between, count_rows, create_table, equals, statement,
 )
-from sqlglot_composer.tables_9 import SavedTable
 from tables.ops.job_runs import job_runs
 from tables.ops.run_alerts import high, run_alerts  # high: an Alias, severity is &quot;high&quot;
 
@@ -3709,17 +3710,16 @@ GROUP BY
   run_alerts.dt;
 </pre></details></section>
 <section class="file"><h3 id="starter/tables/mart_dev/alerts_per_severity.py"><code>tables/mart_dev/alerts_per_severity.py</code></h3>
-<details><summary>Show its 77 lines</summary><pre>&quot;&quot;&quot;mart_dev.alerts_per_severity - one row per severity and day: the alerts raised.
+<details><summary>Show its 76 lines</summary><pre>&quot;&quot;&quot;mart_dev.alerts_per_severity - one row per severity and day: the alerts raised.
 
 Why: it saves the day&#x27;s count of low and high alerts, so a dashboard of alerts reads two rows a
 day rather than every alert.
 &quot;&quot;&quot;
 
 from sqlglot_composer import (
-    AS, FROM, GROUP_BY, INSERT_OVERWRITE, SELECT, WHERE, Clause, Statement, count_rows,
-    create_table, equals, statement,
+    AS, FROM, GROUP_BY, INSERT_OVERWRITE, SELECT, WHERE, Clause, SavedTable, Statement,
+    count_rows, create_table, equals, statement,
 )
-from sqlglot_composer.tables_9 import SavedTable
 from tables.ops.run_alerts import run_alerts
 
 alerts_per_severity = SavedTable(
@@ -3841,9 +3841,9 @@ without counting every run again.
 &quot;&quot;&quot;
 
 from sqlglot_composer import (
-    FROM, INSERT_OVERWRITE, SELECT, Clause, Statement, create_table, equals, statement,
+    FROM, INSERT_OVERWRITE, SELECT, Clause, SavedTable, Statement, create_table, equals,
+    statement,
 )
-from sqlglot_composer.tables_9 import SavedTable
 from building_blocks.runs_per_job import runs_per_job
 from tables.ops.job_runs import job_runs
 
@@ -3960,17 +3960,16 @@ GROUP BY
   daily_job_runs.dt;
 </pre></details></section>
 <section class="file"><h3 id="starter/tables/mart_dev/team_day.py"><code>tables/mart_dev/team_day.py</code></h3>
-<details><summary>Show its 93 lines</summary><pre>&quot;&quot;&quot;mart_dev.team_day - one row per team and day: runs, failed runs and minutes.
+<details><summary>Show its 92 lines</summary><pre>&quot;&quot;&quot;mart_dev.team_day - one row per team and day: runs, failed runs and minutes.
 
 Why: it saves each team&#x27;s day, made from what mart_dev.daily_job_runs saved, so a Statement
 about teams reads a few rows instead of every run.
 &quot;&quot;&quot;
 
 from sqlglot_composer import (
-    AS, FROM, GROUP_BY, INSERT_OVERWRITE, JOIN, SELECT, WHERE, Clause, Condition, Statement,
-    create_table, equals, statement, sum_of,
+    AS, FROM, GROUP_BY, INSERT_OVERWRITE, JOIN, SELECT, WHERE, Clause, Condition,
+    SavedTable, Statement, create_table, equals, statement, sum_of,
 )
-from sqlglot_composer.tables_9 import SavedTable
 from building_blocks.runs_per_job import runs_per_job
 from tables.mart_dev.daily_job_runs import daily_job_runs
 from tables.ops.job_runs import job_runs
@@ -4062,9 +4061,9 @@ without counting every run again.
 &quot;&quot;&quot;
 
 from sqlglot_composer import (
-    FROM, INSERT_OVERWRITE, SELECT, Clause, Statement, create_table, equals, statement,
+    FROM, INSERT_OVERWRITE, SELECT, Clause, SavedTable, Statement, create_table, equals,
+    statement,
 )
-from sqlglot_composer.tables_9 import SavedTable
 from building_blocks.prod.runs_per_job import runs_per_job
 from tables.ops.job_runs import job_runs
 
@@ -4126,17 +4125,16 @@ def write() -&gt; Statement:
     return statement(INSERT_OVERWRITE(daily_job_runs), *rows())
 </pre></details></section>
 <section class="file"><h3 id="starter/tables/mart_prod/team_day.py"><code>tables/mart_prod/team_day.py</code></h3>
-<details><summary>Show its 93 lines</summary><pre>&quot;&quot;&quot;mart_prod.team_day - one row per team and day: runs, failed runs and minutes.
+<details><summary>Show its 92 lines</summary><pre>&quot;&quot;&quot;mart_prod.team_day - one row per team and day: runs, failed runs and minutes.
 
 Why: it saves each team&#x27;s day, made from what mart_prod.daily_job_runs saved, so a Statement
 about teams reads a few rows instead of every run.
 &quot;&quot;&quot;
 
 from sqlglot_composer import (
-    AS, FROM, GROUP_BY, INSERT_OVERWRITE, JOIN, SELECT, WHERE, Clause, Condition, Statement,
-    create_table, equals, statement, sum_of,
+    AS, FROM, GROUP_BY, INSERT_OVERWRITE, JOIN, SELECT, WHERE, Clause, Condition,
+    SavedTable, Statement, create_table, equals, statement, sum_of,
 )
-from sqlglot_composer.tables_9 import SavedTable
 from building_blocks.prod.runs_per_job import runs_per_job
 from tables.mart_prod.daily_job_runs import daily_job_runs
 from tables.ops.job_runs import job_runs
@@ -4221,7 +4219,7 @@ def team_runs_from_job_runs(reads: Condition) -&gt; Statement:
     )
 </pre></details></section>
 <section class="file"><h3 id="starter/tables/ops/job_runs.py"><code>tables/ops/job_runs.py</code></h3>
-<details><summary>Show its 34 lines</summary><pre>&quot;&quot;&quot;ops.job_runs - one row per run of a job, on the day it ran.
+<details><summary>Show its 33 lines</summary><pre>&quot;&quot;&quot;ops.job_runs - one row per run of a job, on the day it ran.
 
 Why: every other file reads the table through this one, so each column they name, and the key
 each join and count relies on, where it has one, is checked as the Statement is built.
@@ -4230,8 +4228,7 @@ onboarding.add_table wrote this file from the table&#x27;s DESCRIBE. What the wa
 was then filled in by hand: this docstring, the key and does_not_add_up.
 &quot;&quot;&quot;
 
-from sqlglot_composer import equals
-from sqlglot_composer.tables_9 import Table
+from sqlglot_composer import Table, equals
 
 job_runs = Table(
     &quot;ops.job_runs&quot;,
@@ -4266,7 +4263,7 @@ onboarding.add_table wrote this file from the table&#x27;s DESCRIBE. What the wa
 was then filled in by hand: this docstring, the key and does_not_add_up.
 &quot;&quot;&quot;
 
-from sqlglot_composer.tables_9 import Table
+from sqlglot_composer import Table
 
 jobs = Table(
     &quot;ops.jobs&quot;,
@@ -4282,7 +4279,7 @@ jobs = Table(
 )
 </pre></details></section>
 <section class="file"><h3 id="starter/tables/ops/run_alerts.py"><code>tables/ops/run_alerts.py</code></h3>
-<details><summary>Show its 31 lines</summary><pre>&quot;&quot;&quot;ops.run_alerts - one row per alert a run raised.
+<details><summary>Show its 30 lines</summary><pre>&quot;&quot;&quot;ops.run_alerts - one row per alert a run raised.
 
 Why: every other file reads the table through this one, so each column they name, and the key
 each join and count relies on, where it has one, is checked as the Statement is built.
@@ -4291,8 +4288,7 @@ onboarding.add_table wrote this file from the table&#x27;s DESCRIBE. What the wa
 was then filled in by hand: this docstring, the key and does_not_add_up.
 &quot;&quot;&quot;
 
-from sqlglot_composer import equals
-from sqlglot_composer.tables_9 import Table
+from sqlglot_composer import Table, equals
 
 run_alerts = Table(
     &quot;ops.run_alerts&quot;,
@@ -8054,9 +8050,9 @@ GROUP BY
 HAVING
   COUNT(*) &gt; 1
 LIMIT 20&quot;
-2026-09-25T06:00:00,action,mart_prod.job_day_costs,&quot;promote: wrote tables/mart_prod/job_day_costs.py (git hash 746968104973), building_blocks/prod/costs_per_job.py (git hash ec44073035b5) and building_blocks/prod/days_rewritten.py (git hash da0e49447aee)&quot;
-2026-09-25T06:00:00,action,mart_prod.job_day_facts,&quot;promote: wrote tables/mart_prod/job_day_facts.py (git hash 45e9958abb67), building_blocks/prod/days_rewritten.py (git hash da0e49447aee), building_blocks/prod/events_per_job.py (git hash 5eb089ee8ba2) and building_blocks/prod/owner_on_day.py (git hash 1671775b473f)&quot;
-2026-09-25T06:00:00,action,mart_prod.team_days,&quot;promote: wrote tables/mart_prod/team_days.py (git hash 57df021b50ee), building_blocks/prod/days_rewritten.py (git hash da0e49447aee), building_blocks/prod/events_per_job.py (git hash 5eb089ee8ba2) and building_blocks/prod/owner_on_day.py (git hash 1671775b473f)&quot;
+2026-09-25T06:00:00,action,mart_prod.job_day_costs,&quot;promote: wrote tables/mart_prod/job_day_costs.py (git hash 64c42ed61a21), building_blocks/prod/costs_per_job.py (git hash ec44073035b5) and building_blocks/prod/days_rewritten.py (git hash da0e49447aee)&quot;
+2026-09-25T06:00:00,action,mart_prod.job_day_facts,&quot;promote: wrote tables/mart_prod/job_day_facts.py (git hash 76e05e5f44ec), building_blocks/prod/days_rewritten.py (git hash da0e49447aee), building_blocks/prod/events_per_job.py (git hash 5eb089ee8ba2) and building_blocks/prod/owner_on_day.py (git hash 1671775b473f)&quot;
+2026-09-25T06:00:00,action,mart_prod.team_days,&quot;promote: wrote tables/mart_prod/team_days.py (git hash 0b2f6ae77a7e), building_blocks/prod/days_rewritten.py (git hash da0e49447aee), building_blocks/prod/events_per_job.py (git hash 5eb089ee8ba2) and building_blocks/prod/owner_on_day.py (git hash 1671775b473f)&quot;
 2026-09-25T06:00:00,action,,new_scheduled_run: made scheduled_runs/weekly_team/weekly_team.ipynb
 2026-09-25T06:00:00,action,,new_scheduled_run: made scheduled_runs/daily_team/daily_team.ipynb
 2026-09-25T06:00:00,action,,&quot;refresh_reference_sheet: Wrote tables/reference_sheet.csv: 68 rows, 16 tables.&quot;
@@ -8165,12 +8161,12 @@ import sys
 
 sys.path.insert(0, str(pathlib.Path.cwd().parent))  # the Project folder above admin/
 from sqlglot_composer import onboarding
-from sqlglot_composer import project_9
+from sqlglot_composer import Project
 from warehouse import connect, query
 
 connect(conn)  # conn: your team&#x27;s connection; here, the Example database&#x27;s
 
-project = project_9.Project(&quot;..&quot;)
+project = Project(&quot;..&quot;)
 table = project.table(&quot;mart_dev.slow&quot;)
 onboarding.compare(table, query=query)
 </pre>
@@ -8190,7 +8186,7 @@ onboarding.compare(table, query=query)
 import sys
 
 sys.path.insert(0, str(pathlib.Path.cwd().parent))
-from sqlglot_composer.project_9 import Project
+from sqlglot_composer import Project
 
 project = Project(&quot;..&quot;)</pre>
 <p class="muted">It shows nothing.</p>
@@ -8261,7 +8257,7 @@ def &lt;BLOCK&gt;(reads: Condition) -&gt; Table:  # named as its file is
     )
 </pre></details></section>
 <section class="file"><h3 id="intermediate/admin/templates/saved_table.py"><code>admin/templates/saved_table.py</code></h3>
-<details><summary>Show its 40 lines</summary><pre>&quot;&quot;&quot;&lt;DB&gt;.&lt;TABLE&gt; - TODO: say in one line what one row is.
+<details><summary>Show its 41 lines</summary><pre>&quot;&quot;&quot;&lt;DB&gt;.&lt;TABLE&gt; - TODO: say in one line what one row is.
 
 Why: TODO: who reads this table, and why it is saved rather than worked out each time.
 
@@ -8270,8 +8266,9 @@ lines in UPPER_CASE at the top level, KIND and WRITE, are its Decision lines, wh
 action rewrites; every other line is yours.
 &quot;&quot;&quot;
 
-from sqlglot_composer import FROM, INSERT_OVERWRITE, SELECT, Statement, create_table, statement
-from sqlglot_composer.tables_9 import SavedTable
+from sqlglot_composer import (
+    FROM, INSERT_OVERWRITE, SELECT, SavedTable, Statement, create_table, statement,
+)
 # each table it reads, such as: from tables.ops.job_events import job_events
 from tables.&lt;SOURCE_DB&gt;.&lt;SOURCE_TABLE&gt; import &lt;SOURCE_TABLE&gt;
 
@@ -8303,7 +8300,7 @@ def write() -&gt; Statement:
                      FROM(&lt;SOURCE_TABLE&gt;))
 </pre></details></section>
 <section class="file"><h3 id="intermediate/admin/templates/scheduled_run.py"><code>admin/templates/scheduled_run.py</code></h3>
-<details><summary>Show its 112 lines</summary><pre># %% [markdown]
+<details><summary>Show its 113 lines</summary><pre># %% [markdown]
 # # Scheduled run for &lt;NAME&gt;
 #
 # Run this notebook from its own folder. A scheduler runs the cells from top to bottom.
@@ -8366,9 +8363,10 @@ import sys
 root = pathlib.Path.cwd().parents[1]  # two folders up from this notebook
 sys.path.insert(0, str(root))
 
-from sqlglot_composer import FROM, SELECT, Statement, days_between, earliest_partition, run_log
-from sqlglot_composer import WHERE, equals, run_value, statement, today, today_in
-from sqlglot_composer.project_9 import Project
+from sqlglot_composer import (
+    FROM, SELECT, WHERE, Project, Statement, days_between, earliest_partition, equals,
+    run_log, run_value, statement, today, today_in,
+)
 from warehouse import connect, execute, query
 
 # Your connection to the warehouse. Each notebook runs on its own, so each connects here, at
@@ -8424,7 +8422,7 @@ log.done()  # the failed days, as days = [...], to paste into the Days cell
 import sys
 sys.path.insert(0, str(pathlib.Path.cwd().parent))  # the Project: one up from admin/
 
-from sqlglot_composer.project_9 import Project
+from sqlglot_composer import Project
 from warehouse import connect, query
 
 # Your connection to the warehouse. Each notebook runs on its own, so each connects here, at
@@ -8890,9 +8888,10 @@ import sys
 root = pathlib.Path.cwd().parents[1]  # two folders up from this notebook
 sys.path.insert(0, str(root))
 
-from sqlglot_composer import FROM, SELECT, Statement, days_between, earliest_partition, run_log
-from sqlglot_composer import WHERE, equals, run_value, statement, today, today_in
-from sqlglot_composer.project_9 import Project
+from sqlglot_composer import (
+    FROM, SELECT, WHERE, Project, Statement, days_between, earliest_partition, equals,
+    run_log, run_value, statement, today, today_in,
+)
 from warehouse import connect, execute, query
 
 # Your connection to the warehouse. Each notebook runs on its own, so each connects here, at
@@ -9532,9 +9531,10 @@ import sys
 root = pathlib.Path.cwd().parents[1]  # two folders up from this notebook
 sys.path.insert(0, str(root))
 
-from sqlglot_composer import FROM, SELECT, Statement, days_between, earliest_partition, run_log
-from sqlglot_composer import WHERE, equals, run_value, statement, today, today_in
-from sqlglot_composer.project_9 import Project
+from sqlglot_composer import (
+    FROM, SELECT, WHERE, Project, Statement, days_between, earliest_partition, equals,
+    run_log, run_value, statement, today, today_in,
+)
 from warehouse import connect, execute, query
 
 # Your connection to the warehouse. Each notebook runs on its own, so each connects here, at
@@ -10475,7 +10475,7 @@ GROUP BY
   region_budgets.budget_cents;
 </pre></details></section>
 <section class="file"><h3 id="intermediate/tables/mart_dev/budget_overruns.py"><code>tables/mart_dev/budget_overruns.py</code></h3>
-<details><summary>Show its 87 lines</summary><pre>&quot;&quot;&quot;mart_dev.budget_overruns - one row per job and region: its budget and days over it.
+<details><summary>Show its 86 lines</summary><pre>&quot;&quot;&quot;mart_dev.budget_overruns - one row per job and region: its budget and days over it.
 
 Why: it saves, for each region, how often each job&#x27;s daily cost went over its budget there, so
 whoever pays for a region reads its own Partition without adding up every bill again.
@@ -10488,10 +10488,9 @@ one region alone, with REGIONS naming only it, leaves the others&#x27; rows as t
 &quot;&quot;&quot;
 
 from sqlglot_composer import (
-    AS, FROM, GROUP_BY, INSERT_OVERWRITE, JOIN, SELECT, WHERE, Clause, Statement, all_of,
-    between, count_rows, create_table, equals, more_than, statement,
+    AS, FROM, GROUP_BY, INSERT_OVERWRITE, JOIN, SELECT, WHERE, Clause, SavedTable,
+    Statement, all_of, between, count_rows, create_table, equals, more_than, statement,
 )
-from sqlglot_composer.tables_9 import SavedTable
 from building_blocks.costs_per_job import as_written_here
 from tables.ops.region_budgets import region_budgets
 from tables.ops.region_costs import region_costs
@@ -10616,16 +10615,15 @@ SELECT
 FROM costs_per_job;
 </pre></details></section>
 <section class="file"><h3 id="intermediate/tables/mart_dev/job_day_costs.py"><code>tables/mart_dev/job_day_costs.py</code></h3>
-<details><summary>Show its 65 lines</summary><pre>&quot;&quot;&quot;mart_dev.job_day_costs - one row per job and day it was billed: its cost in cents.
+<details><summary>Show its 64 lines</summary><pre>&quot;&quot;&quot;mart_dev.job_day_costs - one row per job and day it was billed: its cost in cents.
 
 Why: it saves each job&#x27;s cost per day, written like 2026-09-24, so mart_dev.team_days can join it
 on the day to the project&#x27;s other tables; ops.region_costs writes its days like 20260924.
 &quot;&quot;&quot;
 
 from sqlglot_composer import (
-    FROM, INSERT_OVERWRITE, SELECT, Clause, Statement, create_table, statement,
+    FROM, INSERT_OVERWRITE, SELECT, Clause, SavedTable, Statement, create_table, statement,
 )
-from sqlglot_composer.tables_9 import SavedTable
 from building_blocks.costs_per_job import costs_per_job
 from building_blocks.days_rewritten import first_day_written, last_day_written
 
@@ -10740,16 +10738,15 @@ LEFT JOIN ops.job_owners AS job_owners
   AND job_owners.dt BETWEEN &#x27;2026-09-22&#x27; AND &#x27;2026-09-24&#x27;;
 </pre></details></section>
 <section class="file"><h3 id="intermediate/tables/mart_dev/job_day_facts.py"><code>tables/mart_dev/job_day_facts.py</code></h3>
-<details><summary>Show its 75 lines</summary><pre>&quot;&quot;&quot;mart_dev.job_day_facts - one row per job and day: events, runs, minutes and team.
+<details><summary>Show its 74 lines</summary><pre>&quot;&quot;&quot;mart_dev.job_day_facts - one row per job and day: events, runs, minutes and team.
 
 Why: it saves each job&#x27;s day beside the team that owned the job that day, so mart_dev.team_days
 counts each team&#x27;s day from a few saved rows.
 &quot;&quot;&quot;
 
 from sqlglot_composer import (
-    FROM, INSERT_OVERWRITE, SELECT, Clause, Statement, create_table, statement,
+    FROM, INSERT_OVERWRITE, SELECT, Clause, SavedTable, Statement, create_table, statement,
 )
-from sqlglot_composer.tables_9 import SavedTable
 from building_blocks.days_rewritten import first_day_written, last_day_written
 from building_blocks.events_per_job import events_per_job
 from building_blocks.owner_on_day import owner_on_day
@@ -10848,17 +10845,16 @@ GROUP BY
   job_events.dt;
 </pre></details></section>
 <section class="file"><h3 id="intermediate/tables/mart_dev/job_events_checks.py"><code>tables/mart_dev/job_events_checks.py</code></h3>
-<details><summary>Show its 90 lines</summary><pre>&quot;&quot;&quot;mart_dev.job_events_checks - one row per day: ops.job_events&#x27; row count that day.
+<details><summary>Show its 89 lines</summary><pre>&quot;&quot;&quot;mart_dev.job_events_checks - one row per day: ops.job_events&#x27; row count that day.
 
 Why: it saves each day&#x27;s count, so a day of ops.job_events that came in short shows beside the
 days around it.
 &quot;&quot;&quot;
 
 from sqlglot_composer import (
-    AS, FROM, GROUP_BY, HAVING, INSERT_OVERWRITE, SELECT, WHERE, Clause, Column,
+    AS, FROM, GROUP_BY, HAVING, INSERT_OVERWRITE, SELECT, WHERE, Clause, Column, SavedTable,
     Statement, all_columns, count_rows, create_table, equals, is_null, more_than, statement,
 )
-from sqlglot_composer.tables_9 import SavedTable
 from tables.ops.job_events import job_events
 
 job_events_checks = SavedTable(
@@ -11105,6 +11101,7 @@ from sqlglot_composer import (
     INSERT_OVERWRITE,
     LEFT_JOIN,
     SELECT,
+    SavedTable,
     Statement,
     WHERE,
     all_of,
@@ -11116,7 +11113,6 @@ from sqlglot_composer import (
 )
 from tables.ops.job_events import job_events as job_events_2
 from tables.ops.job_owners import job_owners as o
-from sqlglot_composer.tables_9 import SavedTable
 
 job_hours = SavedTable(
     &quot;mart_dev.job_hours&quot;,
@@ -11223,7 +11219,7 @@ JOIN ops.job_owners AS job_owners
   AND job_owners.dt BETWEEN &#x27;2026-09-11&#x27; AND &#x27;2026-09-24&#x27;;
 </pre></details></section>
 <section class="file"><h3 id="intermediate/tables/mart_dev/job_notes.py"><code>tables/mart_dev/job_notes.py</code></h3>
-<details><summary>Show its 70 lines</summary><pre>&quot;&quot;&quot;mart_dev.job_notes - one row per note and each job its team owned that day.
+<details><summary>Show its 69 lines</summary><pre>&quot;&quot;&quot;mart_dev.job_notes - one row per note and each job its team owned that day.
 
 Why: a note in ops.team_notes names only a team, so finding the jobs it is about means looking
 up which jobs the team owned that day; this does it once and saves it.
@@ -11233,10 +11229,9 @@ one row, since a team can write the same note twice on one day.
 &quot;&quot;&quot;
 
 from sqlglot_composer import (
-    FROM, INSERT_OVERWRITE, JOIN, SELECT, Clause, Statement, all_of, between, create_table,
-    equals, statement,
+    FROM, INSERT_OVERWRITE, JOIN, SELECT, Clause, SavedTable, Statement, all_of, between,
+    create_table, equals, statement,
 )
-from sqlglot_composer.tables_9 import SavedTable
 from tables.ops.job_owners import job_owners
 from tables.ops.team_notes import team_notes
 
@@ -11378,9 +11373,9 @@ mart_dev.job_day_facts saved, and week_totals adds its days up into weeks.
 
 from sqlglot_composer import (
     AS, FROM, GROUP_BY, INSERT_OVERWRITE, LEFT_JOIN, SELECT, WHERE, Clause, Column,
-    Statement, all_of, between, create_table, equals, statement, sum_of, week_start,
+    SavedTable, Statement, all_of, between, create_table, equals, statement, sum_of,
+    week_start,
 )
-from sqlglot_composer.tables_9 import SavedTable
 from building_blocks.days_rewritten import first_day_written, last_day_written
 from building_blocks.events_per_job import events_per_job
 from building_blocks.owner_on_day import owner_on_day
@@ -11673,6 +11668,7 @@ from sqlglot_composer import (
     INSERT_OVERWRITE,
     JOIN,
     SELECT,
+    SavedTable,
     Statement,
     WHERE,
     all_of,
@@ -11689,7 +11685,6 @@ from sqlglot_composer import (
 )
 from tables.ops.job_events import job_events as e
 from tables.ops.job_owners import job_owners as o
-from sqlglot_composer.tables_9 import SavedTable
 
 team_failures = SavedTable(
     &quot;mart_dev.team_failures&quot;,
@@ -11779,16 +11774,15 @@ def write() -&gt; Statement:
     return statement(INSERT_OVERWRITE(team_failures), *rows())
 </pre></details></section>
 <section class="file"><h3 id="intermediate/tables/mart_prod/job_day_costs.py"><code>tables/mart_prod/job_day_costs.py</code></h3>
-<details><summary>Show its 65 lines</summary><pre>&quot;&quot;&quot;mart_prod.job_day_costs - one row per job and day it was billed: its cost in cents.
+<details><summary>Show its 64 lines</summary><pre>&quot;&quot;&quot;mart_prod.job_day_costs - one row per job and day it was billed: its cost in cents.
 
 Why: it saves each job&#x27;s cost per day, written like 2026-09-24, so mart_prod.team_days can join it
 on the day to the project&#x27;s other tables; ops.region_costs writes its days like 20260924.
 &quot;&quot;&quot;
 
 from sqlglot_composer import (
-    FROM, INSERT_OVERWRITE, SELECT, Clause, Statement, create_table, statement,
+    FROM, INSERT_OVERWRITE, SELECT, Clause, SavedTable, Statement, create_table, statement,
 )
-from sqlglot_composer.tables_9 import SavedTable
 from building_blocks.prod.costs_per_job import costs_per_job
 from building_blocks.prod.days_rewritten import first_day_written, last_day_written
 
@@ -11846,16 +11840,15 @@ def write() -&gt; Statement:
     return write_days(first_day_written(DAY), DAY)
 </pre></details></section>
 <section class="file"><h3 id="intermediate/tables/mart_prod/job_day_facts.py"><code>tables/mart_prod/job_day_facts.py</code></h3>
-<details><summary>Show its 75 lines</summary><pre>&quot;&quot;&quot;mart_prod.job_day_facts - one row per job and day: events, runs, minutes and team.
+<details><summary>Show its 74 lines</summary><pre>&quot;&quot;&quot;mart_prod.job_day_facts - one row per job and day: events, runs, minutes and team.
 
 Why: it saves each job&#x27;s day beside the team that owned the job that day, so mart_prod.team_days
 counts each team&#x27;s day from a few saved rows.
 &quot;&quot;&quot;
 
 from sqlglot_composer import (
-    FROM, INSERT_OVERWRITE, SELECT, Clause, Statement, create_table, statement,
+    FROM, INSERT_OVERWRITE, SELECT, Clause, SavedTable, Statement, create_table, statement,
 )
-from sqlglot_composer.tables_9 import SavedTable
 from building_blocks.prod.days_rewritten import first_day_written, last_day_written
 from building_blocks.prod.events_per_job import events_per_job
 from building_blocks.prod.owner_on_day import owner_on_day
@@ -11931,9 +11924,9 @@ mart_prod.job_day_facts saved, and week_totals adds its days up into weeks.
 
 from sqlglot_composer import (
     AS, FROM, GROUP_BY, INSERT_OVERWRITE, LEFT_JOIN, SELECT, WHERE, Clause, Column,
-    Statement, all_of, between, create_table, equals, statement, sum_of, week_start,
+    SavedTable, Statement, all_of, between, create_table, equals, statement, sum_of,
+    week_start,
 )
-from sqlglot_composer.tables_9 import SavedTable
 from building_blocks.prod.days_rewritten import first_day_written, last_day_written
 from building_blocks.prod.events_per_job import events_per_job
 from building_blocks.prod.owner_on_day import owner_on_day
@@ -12057,7 +12050,7 @@ def team_day_from_job_events(day: str | Column) -&gt; Statement:
     )
 </pre></details></section>
 <section class="file"><h3 id="intermediate/tables/ops/job_events.py"><code>tables/ops/job_events.py</code></h3>
-<details><summary>Show its 33 lines</summary><pre>&quot;&quot;&quot;ops.job_events - one row per event of a run: start, retry, finish or fail.
+<details><summary>Show its 32 lines</summary><pre>&quot;&quot;&quot;ops.job_events - one row per event of a run: start, retry, finish or fail.
 
 Why: every other file reads the table through this one, so each column they name, and the key
 each join and count relies on, where it has one, is checked as the Statement is built.
@@ -12066,8 +12059,7 @@ onboarding.add_table wrote this file from the table&#x27;s DESCRIBE. What the wa
 was then filled in by hand: this docstring, the key and does_not_add_up.
 &quot;&quot;&quot;
 
-from sqlglot_composer import is_in
-from sqlglot_composer.tables_9 import Table
+from sqlglot_composer import Table, is_in
 
 job_events = Table(
     &quot;ops.job_events&quot;,
@@ -12101,7 +12093,7 @@ onboarding.add_table wrote this file from the table&#x27;s DESCRIBE. What the wa
 was then filled in by hand: this docstring, the key and does_not_add_up.
 &quot;&quot;&quot;
 
-from sqlglot_composer.tables_9 import Table
+from sqlglot_composer import Table
 
 job_owners = Table(
     &quot;ops.job_owners&quot;,
@@ -12130,7 +12122,7 @@ onboarding.add_table wrote this file from the table&#x27;s DESCRIBE. What the wa
 was then filled in by hand: this docstring, the key and does_not_add_up.
 &quot;&quot;&quot;
 
-from sqlglot_composer.tables_9 import Table
+from sqlglot_composer import Table
 
 region_budgets = Table(
     &quot;ops.region_budgets&quot;,
@@ -12158,7 +12150,7 @@ onboarding.add_table wrote this file from the table&#x27;s DESCRIBE. What the wa
 was then filled in by hand: this docstring, the key and does_not_add_up.
 &quot;&quot;&quot;
 
-from sqlglot_composer.tables_9 import Table
+from sqlglot_composer import Table
 
 region_costs = Table(
     &quot;ops.region_costs&quot;,
@@ -12187,7 +12179,7 @@ onboarding.add_table wrote this file from the table&#x27;s DESCRIBE. What the wa
 was then filled in by hand: this docstring, the key and does_not_add_up.
 &quot;&quot;&quot;
 
-from sqlglot_composer.tables_9 import Table
+from sqlglot_composer import Table
 
 team_notes = Table(
     &quot;ops.team_notes&quot;,
