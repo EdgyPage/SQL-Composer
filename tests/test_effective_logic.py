@@ -2,7 +2,7 @@
 
 "It often happens that changes in one upstream table in some calculated column affects the
 effective logic of a downstream table ... the sql remains the same but the table columns
-upstream may have changed" (the map). effective_logic.project_logic works out each column of a
+upstream may have changed" (the map). effective_logic.tables_logic works out each column of a
 Project: its own logic and the rows that count for it, the columns it reads, an own hash and an
 effective hash, which a change anywhere upstream changes alone. Run values count as their
 function and what it was given, never what it gives, and nothing reaches the warehouse
@@ -17,31 +17,29 @@ from collections.abc import Iterator
 from pathlib import Path
 
 import pytest
-from conftest import ROOT, forget_the_projects_modules
+from conftest import ROOT, forget_the_projects_modules, project_on_the_path
 
-from sqlglot_composer import notebooks, project, set_admin_log
 from sqlglot_composer.lineage.effective_logic import (REFERENCE, SAVED_TABLE, SCHEDULED_RUN,
-                                                      ProjectLogic, project_logic)
+                                                      ProjectLogic, tables_logic)
 
 # A table the Project reads and doesn't write: where every chain ends.
 JOBS = '''from sqlglot_composer import Table
 
 jobs = Table("ops.jobs", columns={"job_id": "bigint", "team": "string", "status": "{STATUS}"})
 '''
-TABLES = '''
-from sqlglot_composer import (AS, FROM, GROUP_BY, INSERT_OVERWRITE, SELECT, WHERE, Table,
+IMPORTS = '''
+from sqlglot_composer import (AS, FROM, GROUP_BY, INSERT_OVERWRITE, SELECT, WHERE, SavedTable,
                               all_of, at_least, count_rows, equals, python_step, run_value,
                               statement, unchecked_hive)
-from references.ops__jobs import jobs
+'''
+TEAM_JOBS_TABLE = IMPORTS + '''from tables.ops.jobs import jobs
 
-team_jobs = Table("mart.team_jobs", columns={"job_id": "bigint", "team": "string"},
-                  location="/data/your_team/mart.db/team_jobs")
-teams = Table("mart.teams", columns={"team": "string", "jobs": "bigint"},
-              location="/data/your_team/mart.db/teams")
+team_jobs = SavedTable("mart.team_jobs", columns={"job_id": "bigint", "team": "string"},
+                       location="/data/your_team/mart.db/team_jobs")
 '''
 # mart.team_jobs reads ops.jobs, its filter and its Run value's argument filled in by each
 # test; its Run value's function raises, so a test fails if it is ever called.
-TEAM_JOBS = TABLES + '''
+TEAM_JOBS = TEAM_JOBS_TABLE + '''
 
 def first_job(offset: int) -> int:
     raise RuntimeError("a Run value's function is never called")
@@ -54,7 +52,11 @@ def write():
                                   at_least(j.job_id, run_value(first_job, {OFFSET})))))
 '''
 # mart.teams reads mart.team_jobs: its Statement never changes in these tests.
-TEAMS = TABLES + '''
+TEAMS = IMPORTS + '''from tables.mart.team_jobs import team_jobs
+
+teams = SavedTable("mart.teams", columns={"team": "string", "jobs": "bigint"},
+                   location="/data/your_team/mart.db/teams")
+
 
 def write():
     return statement(INSERT_OVERWRITE(teams), SELECT(team_jobs.team, AS(count_rows(), "jobs")),
@@ -64,7 +66,7 @@ DEFAULTS = {"ALIAS": "j", "STATUS": "FAILED", "OFFSET": "1"}
 
 
 def team_jobs_logic(**changed: str) -> str:
-    """mart.team_jobs's logic cell, each of DEFAULTS as given or as it is by default."""
+    """mart.team_jobs's file, each of DEFAULTS as given or as it is by default."""
     logic = TEAM_JOBS
     for name, value in {**DEFAULTS, **changed}.items():
         logic = logic.replace("{" + name + "}", value)
@@ -72,45 +74,27 @@ def team_jobs_logic(**changed: str) -> str:
 
 
 def write_logic(root: Path, table: str, logic: str) -> None:
-    """Write a Table notebook's logic cell, as you do in Jupyter."""
-    stem = table.replace(".", "__")
-    notebooks.write_notebook(root / "tables" / stem / f"{stem}.ipynb",
-                             [("code", f"# logic\n{logic}")])
+    """Write a table's file, as you do in your editor."""
+    file = root / "tables" / f"{table.replace('.', '/')}.py"
+    file.parent.mkdir(parents=True, exist_ok=True)
+    file.write_text(logic, encoding="utf-8")
 
 
-def write_jobs_reference(root: Path, status_type: str = "string") -> None:
-    """The Table reference of ops.jobs, its status column of `status_type`."""
-    (root / "references" / "ops__jobs.py").write_text(JOBS.replace("{STATUS}", status_type),
-                                                     encoding="utf-8")
+def write_jobs_source(root: Path, status_type: str = "string") -> None:
+    """ops.jobs, which the Project only reads, its status column of `status_type`."""
+    write_logic(root, "ops.jobs", JOBS.replace("{STATUS}", status_type))
 
 
 @pytest.fixture
-def started(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
-    """A Project of two Table folders, mart.teams reading mart.team_jobs, which reads ops.jobs,
+def started(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Iterator[Path]:
+    """A Project of two Saved tables, mart.teams reading mart.team_jobs, which reads ops.jobs,
     a table it doesn't write."""
-    set_admin_log()
+    write_jobs_source(tmp_path)
+    write_logic(tmp_path, "mart.team_jobs", team_jobs_logic())
+    write_logic(tmp_path, "mart.teams", TEAMS)
     monkeypatch.chdir(tmp_path)
-    project.start()
-    write_jobs_reference(tmp_path)
-    for table, logic in (("mart.team_jobs", team_jobs_logic()), ("mart.teams", TEAMS)):
-        template = table.replace(".", "_")
-        (tmp_path / "admin" / "templates" / f"{template}.py").write_text(
-            f"# %%\n# logic\n{logic}", encoding="utf-8")
-        project.new_table(table, template=template)
-    return tmp_path
-
-
-@pytest.fixture
-def intermediate(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Iterator[Path]:
-    """A copy of the Intermediate Example project, with no connection given."""
-    shutil.copytree(ROOT / "tests" / "upgrade_from" / "8.12" / "intermediate", tmp_path,
-                    dirs_exist_ok=True)
-    monkeypatch.chdir(tmp_path)
-    for name in [name for name in sys.modules
-                 if name.split(".")[0] in ("references", "warehouse", "building_blocks")]:
-        monkeypatch.delitem(sys.modules, name)
-    yield tmp_path
-    forget_the_projects_modules()  # what the copy imported, so the next test imports its own
+    with project_on_the_path(tmp_path, ("tables", "building_blocks", "warehouse")):
+        yield tmp_path
 
 
 def hashes(logic: ProjectLogic, table: str, column: str) -> tuple[str, str]:
@@ -124,9 +108,9 @@ def hashes(logic: ProjectLogic, table: str, column: str) -> tuple[str, str]:
 
 def test_a_filter_changed_upstream_changes_only_the_effective_hash_downstream(
         started: Path) -> None:
-    before = project_logic(started)
+    before = tables_logic(started)
     write_logic(started, "mart.team_jobs", team_jobs_logic(STATUS="LOST"))
-    after = project_logic(started)
+    after = tables_logic(started)
     # mart.team_jobs's own WHERE changed: an own change of each of its columns.
     assert hashes(before, "mart.team_jobs", "team")[0] != hashes(after, "mart.team_jobs",
                                                                  "team")[0]
@@ -139,36 +123,36 @@ def test_a_filter_changed_upstream_changes_only_the_effective_hash_downstream(
 
 
 def test_a_table_alias_renamed_changes_neither_hash(started: Path) -> None:
-    before = project_logic(started)
+    before = tables_logic(started)
     write_logic(started, "mart.team_jobs", team_jobs_logic(ALIAS="failed_jobs"))
-    after = project_logic(started)
+    after = tables_logic(started)
     assert before.columns == after.columns
 
 
 def test_a_run_values_function_is_never_called_and_its_argument_counts(started: Path) -> None:
-    before = project_logic(started)  # first_job raises if called: it isn't
+    before = tables_logic(started)  # first_job raises if called: it isn't
     team = before.columns[("mart.team_jobs", "team")]
     assert "run_value(" in team.rows_that_count
     assert "first_job(1)" in team.rows_that_count
     write_logic(started, "mart.team_jobs", team_jobs_logic(OFFSET="2"))
-    after = project_logic(started)
+    after = tables_logic(started)
     assert hashes(before, "mart.team_jobs", "team") != hashes(after, "mart.team_jobs", "team")
 
 
 def test_a_run_value_giving_a_new_value_changes_neither_hash(started: Path) -> None:
-    before = project_logic(started)
+    before = tables_logic(started)
     # first_job now gives a value where it raised: what it gives is never in its own logic.
     giving = team_jobs_logic().replace(
         'raise RuntimeError("a Run value\'s function is never called")', "return offset + 7")
     write_logic(started, "mart.team_jobs", giving)
-    assert project_logic(started).columns == before.columns
+    assert tables_logic(started).columns == before.columns
 
 
 def test_a_retyped_reference_column_changes_the_effective_hash_of_each_reading_it(
         started: Path) -> None:
-    before = project_logic(started)
-    write_jobs_reference(started, status_type="varchar(10)")
-    after = project_logic(started)
+    before = tables_logic(started)
+    write_jobs_source(started, status_type="varchar(10)")
+    after = tables_logic(started)
     assert after.columns[("ops.jobs", "status")].type == "varchar(10)"
     assert hashes(before, "ops.jobs", "status")[0] != hashes(after, "ops.jobs", "status")[0]
     for table, column in (("mart.team_jobs", "team"), ("mart.teams", "jobs")):
@@ -184,7 +168,7 @@ def test_a_retyped_reference_column_changes_the_effective_hash_of_each_reading_i
 
 
 def test_each_column_names_its_tables_by_name_and_the_columns_it_reads(started: Path) -> None:
-    logic = project_logic(started)
+    logic = tables_logic(started)
     team = logic.columns[("mart.team_jobs", "team")]
     assert (team.kind, team.type, team.own_logic) == (SAVED_TABLE, "string", "ops.jobs.team")
     assert team.reads == ("ops.jobs.job_id", "ops.jobs.status", "ops.jobs.team")
@@ -195,21 +179,21 @@ def test_each_column_names_its_tables_by_name_and_the_columns_it_reads(started: 
     status = logic.columns[("ops.jobs", "status")]
     assert (status.kind, status.type, status.own_logic, status.reads) == (REFERENCE, "string",
                                                                           "", ())
-    # The tables the Project writes aren't recorded as Table references too.
+    # The tables the Project writes aren't recorded as only read too.
     assert {key[0] for key in logic.columns} == {"mart.team_jobs", "mart.teams", "ops.jobs"}
 
 
 def test_an_unchecked_statement_and_a_python_step_are_each_one_opaque_step(
         started: Path) -> None:
-    (started / "references" / "mart__copied.py").write_text(
-        'from sqlglot_composer import Table\n\ncopied = Table("mart.copied", columns='
-        '{"job_id": "bigint"}, location="/data/your_team/mart.db/copied")\n', encoding="utf-8")
-    unchecked = TABLES + '''
+    unchecked = IMPORTS + '''
+copied = SavedTable("mart.copied", columns={"job_id": "bigint"},
+                    location="/data/your_team/mart.db/copied")
+
 
 def write():
     return unchecked_hive("INSERT OVERWRITE TABLE mart.copied SELECT job_id FROM ops.jobs")
 '''
-    stepped = TABLES + '''
+    stepped = TEAM_JOBS_TABLE + '''
 
 def add_one(rows):
     return rows.assign(job_id=rows.job_id + 1)
@@ -218,10 +202,9 @@ def add_one(rows):
 def write():
     return python_step(add_one, reads=[jobs.job_id], writes=team_jobs)
 '''
-    project.new_table("mart.copied")
     write_logic(started, "mart.copied", unchecked)
     write_logic(started, "mart.team_jobs", stepped)
-    logic = project_logic(started)
+    logic = tables_logic(started)
     copied = logic.columns[("mart.copied", "job_id")]
     assert copied.opaque and copied.own_logic.startswith("INSERT OVERWRITE TABLE mart.copied")
     assert copied.reads == ("ops.jobs.*",)
@@ -230,12 +213,12 @@ def write():
     assert team.opaque and team.reads == ("ops.jobs.job_id",)
     assert team.own_hash == job_id.own_hash  # one fingerprint for the whole step
     # Every column of ops.jobs feeds mart.copied, as its text names the table.
-    write_jobs_reference(started, status_type="varchar(10)")
-    assert (project_logic(started).columns[("mart.copied", "job_id")].effective_hash
+    write_jobs_source(started, status_type="varchar(10)")
+    assert (tables_logic(started).columns[("mart.copied", "job_id")].effective_hash
             != copied.effective_hash)
 
 
-STACKED = TABLES + '''
+STACKED = TEAM_JOBS_TABLE + '''
 from sqlglot_composer import UNION_ALL, derived, unchecked_column
 
 
@@ -256,7 +239,7 @@ def write():
 def test_derived_tables_a_stack_and_an_unchecked_expression_are_written_out(
         started: Path) -> None:
     write_logic(started, "mart.team_jobs", STACKED.replace("{NAME}", "failed"))
-    logic = project_logic(started)
+    logic = tables_logic(started)
     job_id = logic.columns[("mart.team_jobs", "job_id")]
     assert job_id.own_logic == "(UNION_ALL(ops.jobs.job_id, ops.jobs.job_id)) + 0"
     assert "WHERE: ops.jobs.status = 'FAILED'" in job_id.rows_that_count
@@ -264,19 +247,36 @@ def test_derived_tables_a_stack_and_an_unchecked_expression_are_written_out(
     assert job_id.reads == ("ops.jobs.job_id", "ops.jobs.status")
     # A Derived table's name is the user's own: renamed, nothing changes.
     write_logic(started, "mart.team_jobs", STACKED.replace("{NAME}", "failed_jobs"))
-    assert project_logic(started).columns == logic.columns
+    assert tables_logic(started).columns == logic.columns
 
 
 def test_a_table_that_doesnt_build_is_noted_and_the_rest_worked_out(started: Path) -> None:
-    write_logic(started, "mart.team_jobs", TABLES + "\n\ndef write():\n    return <WRITE>\n")
-    logic = project_logic(started)
-    assert list(logic.not_built) == ["mart.team_jobs"]
-    assert "isn't Python yet" in logic.not_built["mart.team_jobs"]
-    assert ("mart.teams", "jobs") in logic.columns
+    write_logic(started, "mart.team_jobs",
+                TEAM_JOBS_TABLE + "\n\ndef write():\n    return <WRITE>\n")
+    logic = tables_logic(started)
+    # mart.teams imports it, so it can't be built either.
+    assert list(logic.not_built) == ["mart.team_jobs", "mart.teams"]
+    assert "invalid syntax" in logic.not_built["mart.team_jobs"]
+    assert ("ops.jobs", "team") in logic.columns
     assert ("mart.team_jobs", "team") not in logic.columns
 
 
-# --- The Intermediate Example project ---------------------------------------------------------
+# --- Goes with the old shell: ticket 28 deletes from here down --------------------------------
+
+from sqlglot_composer.lineage.effective_logic import project_logic  # noqa: E402
+
+
+@pytest.fixture
+def intermediate(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Iterator[Path]:
+    """A copy of the Intermediate Example project, with no connection given."""
+    shutil.copytree(ROOT / "tests" / "upgrade_from" / "8.12" / "intermediate", tmp_path,
+                    dirs_exist_ok=True)
+    monkeypatch.chdir(tmp_path)
+    for name in [name for name in sys.modules
+                 if name.split(".")[0] in ("references", "warehouse", "building_blocks")]:
+        monkeypatch.delitem(sys.modules, name)
+    yield tmp_path
+    forget_the_projects_modules()  # what the copy imported, so the next test imports its own
 
 
 def test_the_example_project_is_worked_out_without_the_warehouse(intermediate: Path) -> None:

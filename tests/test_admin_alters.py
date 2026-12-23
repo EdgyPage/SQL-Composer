@@ -27,8 +27,6 @@ from sqlglot_composer import (
     is_in,
     less_than,
     notebooks,
-    project,
-    project_files,
     run_execute,
     set_admin_log,
     show_hive,
@@ -64,11 +62,10 @@ def refusal(error: pytest.ExceptionInfo[BaseException]) -> str:
 # --- Where they are ---------------------------------------------------------------------------
 
 
-def test_the_new_functions_are_in_the_admin_module_and_rename_in_project() -> None:
+def test_the_new_functions_are_in_the_admin_module() -> None:
     for name in ("change_column", "set_location", "add_partitions"):
         assert name in admin.__all__
         assert name in (admin.__doc__ or "")
-    assert callable(project.rename_table)
 
 
 # --- A table that isn't one of the user's Saved tables ----------------------------------------
@@ -310,7 +307,24 @@ def test_a_partitions_own_alter_by_hand_names_no_function(text: str) -> None:
     assert "no admin function does that job yet" in str(noted[0].message)
 
 
-# --- In a Project: rename_table, and change_column's Table reference --------------------------
+# --- Outside a Project ------------------------------------------------------------------------
+
+
+def test_change_column_outside_a_project_says_which_line_to_change(
+        tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.chdir(tmp_path)
+    said = notes(admin.change_column(saved(), "runs", name="run_count", type="bigint"))
+    assert 'its line as "run_count": "bigint"' in said
+
+
+# --- Goes with the old shell: ticket 28 deletes from here down --------------------------------
+
+from sqlglot_composer import project, project_files  # noqa: E402  the old shell
+
+
+def test_rename_table_is_a_project_action() -> None:
+    assert callable(project.rename_table)
+
 
 OPS_JOB_RUNS = '''from sqlglot_composer import Table
 
@@ -528,10 +542,3 @@ def test_change_column_writes_the_table_reference_and_names_the_notebooks_naming
     # Made again from the same Table reference, it finds its line written already.
     again = admin.change_column(t, "runs", name="run_count")
     assert "already" in notes(again)
-
-
-def test_change_column_outside_a_project_says_which_line_to_change(
-        tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
-    monkeypatch.chdir(tmp_path)
-    said = notes(admin.change_column(saved(), "runs", name="run_count", type="bigint"))
-    assert 'its line as "run_count": "bigint"' in said

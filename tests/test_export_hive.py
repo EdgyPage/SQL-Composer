@@ -1,11 +1,9 @@
-"""export_hive: a Table notebook's Hive in a file beside it, to read at a glance.
+"""export_hive: a Statement's Hive in a file, to read at a glance.
 
-Toolbox 8.2, ticket 01. Called with nothing in a Table notebook's cell, export_hive() writes
-<db>__<table>.hql beside the notebook: create(), any seed(), the table's Session settings,
-then write(), each as show_hive shows it, in the order they are sent, under a header saying
-the file is generated from the notebook's logic and is edited there. Given a Statement, it
-writes that Statement's Hive, as show_hive shows it. Run twice with no change, it writes the
-same text; outside a Table notebook, it is refused in four parts.
+Toolbox 8.2, ticket 01. Given a Statement, export_hive writes its Hive, as show_hive shows it,
+beside your notebook or script; a list is refused in four parts. In a Table notebook, called
+with nothing, it writes the table's Hive: those tests go with the old shell, below, as in 9 a
+Saved table's export() does it (tests/test_table_methods.py).
 """
 
 from __future__ import annotations
@@ -26,7 +24,6 @@ from sqlglot_composer import (
     export_hive,
     hive_settings,
     notebooks,
-    project,
     set_admin_log,
     show_hive,
     statement,
@@ -36,6 +33,96 @@ job_runs = example_database.job_runs
 # The four parts every refusal has.
 FOUR_PARTS = ("What happened:", "Why it matters:", "Usual fix:",
               "Opt-out:        none - this one can't be switched off.")
+
+
+def shown(thing: object, capsys: pytest.CaptureFixture[str]) -> str:
+    """What show_hive shows for one thing, without printing it here."""
+    text = show_hive(thing)
+    capsys.readouterr()
+    return str(text)
+
+
+# --- Given a Statement ------------------------------------------------------------------------
+
+
+@pytest.fixture
+def beside_the_notebook(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
+    """The folder you're working in, standing in for a notebook's: a test's own file isn't a
+    notebook, so the calling file is told as none, as in a notebook Python can't name."""
+    monkeypatch.setattr(toolbox_module("graph"), "calling_file", lambda frame: None)
+    monkeypatch.chdir(tmp_path)
+    return tmp_path
+
+
+def test_given_a_statement_it_writes_its_hive_as_show_hive_shows_it(
+        beside_the_notebook: Path, capsys: pytest.CaptureFixture[str]) -> None:
+    failed_runs = statement(SELECT(job_runs.run_id), FROM(job_runs),
+                            WHERE(equals(job_runs.dt, "2026-09-24"),
+                                  equals(job_runs.status, "FAILED")))
+    report = repr(export_hive(failed_runs))
+    assert report == ("Wrote failed_runs.hql, beside your notebook or script: the Hive of "
+                      "failed_runs, as show_hive shows it.")
+    text = (beside_the_notebook / "failed_runs.hql").read_text(encoding="utf-8")
+    assert text == shown(failed_runs, capsys) + "\n"
+
+
+def test_a_statement_in_no_variable_is_written_as_statement_hql(
+        beside_the_notebook: Path, capsys: pytest.CaptureFixture[str]) -> None:
+    report = repr(export_hive(hive_settings("dynamic_partitions")))
+    # It has no name to give it, so the report says what was passed, and that the next one in
+    # no variable goes in the same file.
+    assert report == ("Wrote statement.hql, beside your notebook or script: the Hive you "
+                      "passed, as show_hive shows it. It is in no variable, so the next one in "
+                      "no variable is written over it.")
+    text = (beside_the_notebook / "statement.hql").read_text(encoding="utf-8")
+    assert text == shown(hive_settings("dynamic_partitions"), capsys) + "\n"
+
+
+def test_its_files_have_unix_line_endings_on_every_computer(
+        beside_the_notebook: Path) -> None:
+    failed_runs = statement(SELECT(job_runs.run_id), FROM(job_runs),
+                            WHERE(equals(job_runs.dt, "2026-09-24")))
+    export_hive(failed_runs)
+    assert b"\r\n" not in (beside_the_notebook / "failed_runs.hql").read_bytes()
+
+
+def test_given_a_list_it_is_refused_in_four_parts(beside_the_notebook: Path) -> None:
+    days = [statement(SELECT(job_runs.run_id), FROM(job_runs),
+                      WHERE(equals(job_runs.dt, day))) for day in ("2026-09-23", "2026-09-24")]
+    with pytest.raises(TypeError) as refused:
+        export_hive(days)
+    message = str(refused.value)
+    for part in FOUR_PARTS:
+        assert part in message
+    said = " ".join(message.split())
+    assert "export_hive was given [" in said
+    # Each file is named for the variable passed, so the fix is a call per variable: a loop's
+    # one variable would write every Statement to the same file, each over the one before.
+    assert "export_hive(daily) then export_hive(weekly)" in said
+    assert "Don't pass them with a loop" in said
+    assert list(beside_the_notebook.iterdir()) == []
+
+
+def test_the_list_refusals_fix_writes_a_file_per_statement(
+        beside_the_notebook: Path, capsys: pytest.CaptureFixture[str]) -> None:
+    daily = statement(SELECT(job_runs.run_id), FROM(job_runs),
+                      WHERE(equals(job_runs.dt, "2026-09-24")))
+    weekly = statement(SELECT(job_runs.run_id), FROM(job_runs),
+                       WHERE(equals(job_runs.dt, "2026-09-25")))
+    export_hive(daily)
+    export_hive(weekly)
+    assert sorted(path.name for path in beside_the_notebook.iterdir()) == ["daily.hql",
+                                                                         "weekly.hql"]
+    assert (beside_the_notebook / "daily.hql").read_text(encoding="utf-8") == (
+        shown(daily, capsys) + "\n")
+    assert (beside_the_notebook / "weekly.hql").read_text(encoding="utf-8") == (
+        shown(weekly, capsys) + "\n")
+
+
+# --- Goes with the old shell: ticket 28 deletes from here down --------------------------------
+
+from sqlglot_composer import project  # noqa: E402  the old shell
+
 
 # A Template whose logic defines every step a Table notebook may send, so the file shows the
 # order they are sent in: create(), seed(), session_settings(), write().
@@ -69,6 +156,8 @@ def write() -> Statement:
     return statement(INSERT_OVERWRITE(runs), SELECT(job_runs.run_id, job_runs.dt),
                      FROM(job_runs), WHERE(equals(job_runs.dt, "2026-09-24")))
 '''
+
+
 # The same, its write() giving two writes, one a day, and no other step.
 TWO_WRITES = '''\
 # %%
@@ -86,6 +175,8 @@ def write() -> list[Statement]:
                       FROM(job_runs), WHERE(equals(job_runs.dt, day)))
             for day in ("2026-09-23", "2026-09-24")]
 '''
+
+
 # The same, its write() giving a write and then a Python step, which sends nothing.
 WITH_A_PYTHON_STEP = '''\
 # %%
@@ -111,6 +202,8 @@ def write() -> list[Statement | PythonStep]:
                       WHERE(equals(job_runs.dt, "2026-09-24"))),
             python_step(add_margin, reads=[job_runs.run_id], writes=runs)]
 '''
+
+
 # A write() that gives a read, which run_tables refuses before anything is sent.
 A_READ = '''\
 # %%
@@ -169,16 +262,6 @@ def saved_table_made(root: Path) -> Path:
         filled.append((kind, text))
     notebooks.write_notebook(path, filled)
     return path.parent
-
-
-def shown(thing: object, capsys: pytest.CaptureFixture[str]) -> str:
-    """What show_hive shows for one thing, without printing it here."""
-    text = show_hive(thing)
-    capsys.readouterr()
-    return str(text)
-
-
-# --- In a Table notebook ----------------------------------------------------------------------
 
 
 def test_a_table_notebooks_hive_goes_beside_it_create_then_write(
@@ -321,9 +404,6 @@ def test_a_converted_tables_notebook_has_the_cell_and_its_hive_holds_the_set_lin
     assert text.index("SET hive.exec.parallel=true;") < text.index("INSERT OVERWRITE TABLE")
 
 
-# --- Outside a Table notebook -----------------------------------------------------------------
-
-
 @pytest.mark.parametrize("where", ["", "admin", "tables"])
 def test_outside_a_table_notebook_it_is_refused_in_four_parts(
         started: Path, monkeypatch: pytest.MonkeyPatch, where: str) -> None:
@@ -350,80 +430,3 @@ def test_outside_a_project_it_is_refused_in_four_parts(
     for part in FOUR_PARTS:
         assert part in str(refused.value)
     assert list(tmp_path.iterdir()) == []
-
-
-# --- Given a Statement ------------------------------------------------------------------------
-
-
-@pytest.fixture
-def beside_the_notebook(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
-    """The folder you're working in, standing in for a notebook's: a test's own file isn't a
-    notebook, so the calling file is told as none, as in a notebook Python can't name."""
-    monkeypatch.setattr(toolbox_module("graph"), "calling_file", lambda frame: None)
-    monkeypatch.chdir(tmp_path)
-    return tmp_path
-
-
-def test_given_a_statement_it_writes_its_hive_as_show_hive_shows_it(
-        beside_the_notebook: Path, capsys: pytest.CaptureFixture[str]) -> None:
-    failed_runs = statement(SELECT(job_runs.run_id), FROM(job_runs),
-                            WHERE(equals(job_runs.dt, "2026-09-24"),
-                                  equals(job_runs.status, "FAILED")))
-    report = repr(export_hive(failed_runs))
-    assert report == ("Wrote failed_runs.hql, beside your notebook or script: the Hive of "
-                      "failed_runs, as show_hive shows it.")
-    text = (beside_the_notebook / "failed_runs.hql").read_text(encoding="utf-8")
-    assert text == shown(failed_runs, capsys) + "\n"
-
-
-def test_a_statement_in_no_variable_is_written_as_statement_hql(
-        beside_the_notebook: Path, capsys: pytest.CaptureFixture[str]) -> None:
-    report = repr(export_hive(hive_settings("dynamic_partitions")))
-    # It has no name to give it, so the report says what was passed, and that the next one in
-    # no variable goes in the same file.
-    assert report == ("Wrote statement.hql, beside your notebook or script: the Hive you "
-                      "passed, as show_hive shows it. It is in no variable, so the next one in "
-                      "no variable is written over it.")
-    text = (beside_the_notebook / "statement.hql").read_text(encoding="utf-8")
-    assert text == shown(hive_settings("dynamic_partitions"), capsys) + "\n"
-
-
-def test_its_files_have_unix_line_endings_on_every_computer(
-        beside_the_notebook: Path) -> None:
-    failed_runs = statement(SELECT(job_runs.run_id), FROM(job_runs),
-                            WHERE(equals(job_runs.dt, "2026-09-24")))
-    export_hive(failed_runs)
-    assert b"\r\n" not in (beside_the_notebook / "failed_runs.hql").read_bytes()
-
-
-def test_given_a_list_it_is_refused_in_four_parts(beside_the_notebook: Path) -> None:
-    days = [statement(SELECT(job_runs.run_id), FROM(job_runs),
-                      WHERE(equals(job_runs.dt, day))) for day in ("2026-09-23", "2026-09-24")]
-    with pytest.raises(TypeError) as refused:
-        export_hive(days)
-    message = str(refused.value)
-    for part in FOUR_PARTS:
-        assert part in message
-    said = " ".join(message.split())
-    assert "export_hive was given [" in said
-    # Each file is named for the variable passed, so the fix is a call per variable: a loop's
-    # one variable would write every Statement to the same file, each over the one before.
-    assert "export_hive(daily) then export_hive(weekly)" in said
-    assert "Don't pass them with a loop" in said
-    assert list(beside_the_notebook.iterdir()) == []
-
-
-def test_the_list_refusals_fix_writes_a_file_per_statement(
-        beside_the_notebook: Path, capsys: pytest.CaptureFixture[str]) -> None:
-    daily = statement(SELECT(job_runs.run_id), FROM(job_runs),
-                      WHERE(equals(job_runs.dt, "2026-09-24")))
-    weekly = statement(SELECT(job_runs.run_id), FROM(job_runs),
-                       WHERE(equals(job_runs.dt, "2026-09-25")))
-    export_hive(daily)
-    export_hive(weekly)
-    assert sorted(path.name for path in beside_the_notebook.iterdir()) == ["daily.hql",
-                                                                         "weekly.hql"]
-    assert (beside_the_notebook / "daily.hql").read_text(encoding="utf-8") == (
-        shown(daily, capsys) + "\n")
-    assert (beside_the_notebook / "weekly.hql").read_text(encoding="utf-8") == (
-        shown(weekly, capsys) + "\n")

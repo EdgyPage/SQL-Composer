@@ -1,8 +1,7 @@
 """Run values: a function of the user's that gives what a Script tag stands for each time a
 table's write is built, written into its Hive as plain text. Toolbox 8.4, ticket 05.
 
-A Table reference's TAGS holds the function, which the decisions cell imports from the Project
-and answers with; script_tag calls it for a bare tag, tag_text for one inside quotes. A
+script_tag calls it for a bare tag, tag_text for one inside quotes. A
 function that fails leaves its name in the Hive, with a Warning, so a dry run still shows the
 rest; run_query and run_execute refuse to send it.
 """
@@ -37,7 +36,6 @@ from sqlglot_composer import (
     hive_date,
     hive_function,
     latest_partition,
-    project,
     run_query,
     run_value,
     script_tag,
@@ -47,7 +45,6 @@ from sqlglot_composer import (
     today,
 )
 
-decisions = toolbox_module("decisions")
 runs = example_database.job_runs
 
 
@@ -130,90 +127,6 @@ def test_tag_text_calls_a_run_value_for_a_tag_inside_quotes() -> None:
     assert tag_text("2026-09") == "2026-09"
     with pytest.raises(ValueError, match="no_connection"):
         tag_text(no_connection)
-
-
-# --- Answered in the decisions cell -----------------------------------------------------------
-
-BARE = ("INSERT OVERWRITE TABLE mart.daily_close PARTITION (dt)\n"
-        "SELECT r.job_id, COUNT(*) AS runs, r.dt FROM ops.job_runs r\n"
-        'WHERE r.dt BETWEEN date_sub(<PARM="PERIOD_END"/>, 1) AND <PARM="PERIOD_END"/>\n'
-        "GROUP BY r.job_id, r.dt;\n")
-QUOTED = ("INSERT OVERWRITE TABLE mart.daily_close PARTITION (dt)\n"
-          "SELECT r.job_id, COUNT(*) AS runs, r.dt FROM ops.job_runs r\n"
-          """WHERE r.dt <= '<PARM="PERIOD_END"/>' GROUP BY r.job_id, r.dt;\n""")
-RUN_VALUES = '''import datetime
-
-
-def period_end() -> datetime.date:
-    """The Example database's last day."""
-    return datetime.date(2026, 9, 24)
-'''
-TABLE = "mart_dev.daily_close_mart"
-REFERENCE = Path("references") / "mart_dev__daily_close_mart.py"
-
-
-@pytest.fixture
-def started(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Iterator[Path]:
-    """A started Project, its DEV filled in, holding building_blocks/run_values.py."""
-    monkeypatch.setattr(sys, "path", [str(tmp_path), *sys.path])
-    monkeypatch.chdir(tmp_path)
-    project.start()
-    databases = tmp_path / "admin" / "databases.py"
-    databases.write_text(databases.read_text(encoding="utf-8")
-                         .replace('"<DEV_DATABASE>"', '"mart_dev"'), encoding="utf-8")
-    (tmp_path / "building_blocks" / "run_values.py").write_text(RUN_VALUES, encoding="utf-8")
-    yield tmp_path
-    forget_the_projects_modules()
-    sys.modules.pop("building_blocks.run_values", None)
-
-
-def _users_period_end() -> object:
-    from building_blocks.run_values import period_end as imported
-    return imported
-
-
-@pytest.mark.parametrize(("script", "written"), [
-    (BARE, "BETWEEN DATE_ADD('2026-09-24', 1 * -1) AND '2026-09-24'"),
-    (QUOTED, "r.dt <= '2026-09-24'"),
-], ids=["bare", "quoted"])
-def test_a_tag_answered_with_a_function_is_written_into_its_reference(
-        started: Path, script: str, written: str) -> None:
-    (started / "close.hql").write_text(script, encoding="utf-8")
-    project.convert("closing", files=["close.hql"], query=example_database.query,
-                    database="ops")
-    said = repr(project.write_decisions({TABLE: {
-        "location": "/data/team/mart_dev.db/daily_close", "kind": "history", "seed": {},
-        "tags": {"PERIOD_END": _users_period_end()}}}))
-    assert f"Each Decision of {TABLE} is made." in said
-    reference = REFERENCE.read_text(encoding="utf-8")
-    assert ("from building_blocks.run_values import period_end  # a Run value, for TAGS or SEED"
-            in reference)
-    assert '    "PERIOD_END": period_end,  #' in reference
-    assert written in to_hive(project.load(TABLE).write())
-
-
-def test_a_function_answered_again_with_text_drops_its_import(started: Path) -> None:
-    (started / "close.hql").write_text(BARE, encoding="utf-8")
-    project.convert("closing", files=["close.hql"], query=example_database.query,
-                    database="ops")
-    project.write_decisions({TABLE: {"location": "/data/team/mart_dev.db/daily_close",
-                                     "tags": {"PERIOD_END": _users_period_end()}}})
-    said = repr(project.write_decisions({TABLE: {"tags": {"PERIOD_END": "'2026-09-23'"}}}))
-    assert "tags: PERIOD_END is '2026-09-23' now, in place of period_end" in said
-    reference = REFERENCE.read_text(encoding="utf-8")
-    assert "import period_end" not in reference
-    assert "BETWEEN DATE_ADD('2026-09-23', 1 * -1)" in to_hive(project.load(TABLE).write())
-
-
-def test_a_function_made_in_the_notebook_is_left_unwritten(started: Path) -> None:
-    (started / "close.hql").write_text(BARE, encoding="utf-8")
-    project.convert("closing", files=["close.hql"], query=example_database.query,
-                    database="ops")
-    said = repr(project.write_decisions({TABLE: {"tags": {
-        "PERIOD_END": lambda: datetime.date(2026, 9, 24)}}}))
-    assert "a function a Table reference can't import: write it in a file of the Project's" \
-        in said
-    assert "import" not in REFERENCE.read_text(encoding="utf-8").split("TAGS = {")[0][-200:]
 
 
 # --- today, latest_partition and hive_date (ticket 06) ----------------------------------------
@@ -386,3 +299,101 @@ def test_run_value_refuses_what_isnt_a_function_or_gives_none() -> None:
         run_value(period_end())
     with pytest.raises(TypeError, match="gave None"):
         run_value(lambda: None)
+
+
+# --- Goes with the old shell: ticket 28 deletes from here down --------------------------------
+
+from sqlglot_composer import project  # noqa: E402  the old shell
+
+
+decisions = toolbox_module("decisions")
+
+
+BARE = ("INSERT OVERWRITE TABLE mart.daily_close PARTITION (dt)\n"
+        "SELECT r.job_id, COUNT(*) AS runs, r.dt FROM ops.job_runs r\n"
+        'WHERE r.dt BETWEEN date_sub(<PARM="PERIOD_END"/>, 1) AND <PARM="PERIOD_END"/>\n'
+        "GROUP BY r.job_id, r.dt;\n")
+
+
+QUOTED = ("INSERT OVERWRITE TABLE mart.daily_close PARTITION (dt)\n"
+          "SELECT r.job_id, COUNT(*) AS runs, r.dt FROM ops.job_runs r\n"
+          """WHERE r.dt <= '<PARM="PERIOD_END"/>' GROUP BY r.job_id, r.dt;\n""")
+
+
+RUN_VALUES = '''import datetime
+
+
+def period_end() -> datetime.date:
+    """The Example database's last day."""
+    return datetime.date(2026, 9, 24)
+'''
+
+
+TABLE = "mart_dev.daily_close_mart"
+
+
+REFERENCE = Path("references") / "mart_dev__daily_close_mart.py"
+
+
+@pytest.fixture
+def started(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Iterator[Path]:
+    """A started Project, its DEV filled in, holding building_blocks/run_values.py."""
+    monkeypatch.setattr(sys, "path", [str(tmp_path), *sys.path])
+    monkeypatch.chdir(tmp_path)
+    project.start()
+    databases = tmp_path / "admin" / "databases.py"
+    databases.write_text(databases.read_text(encoding="utf-8")
+                         .replace('"<DEV_DATABASE>"', '"mart_dev"'), encoding="utf-8")
+    (tmp_path / "building_blocks" / "run_values.py").write_text(RUN_VALUES, encoding="utf-8")
+    yield tmp_path
+    forget_the_projects_modules()
+    sys.modules.pop("building_blocks.run_values", None)
+
+
+def _users_period_end() -> object:
+    from building_blocks.run_values import period_end as imported
+    return imported
+
+
+@pytest.mark.parametrize(("script", "written"), [
+    (BARE, "BETWEEN DATE_ADD('2026-09-24', 1 * -1) AND '2026-09-24'"),
+    (QUOTED, "r.dt <= '2026-09-24'"),
+], ids=["bare", "quoted"])
+def test_a_tag_answered_with_a_function_is_written_into_its_reference(
+        started: Path, script: str, written: str) -> None:
+    (started / "close.hql").write_text(script, encoding="utf-8")
+    project.convert("closing", files=["close.hql"], query=example_database.query,
+                    database="ops")
+    said = repr(project.write_decisions({TABLE: {
+        "location": "/data/team/mart_dev.db/daily_close", "kind": "history", "seed": {},
+        "tags": {"PERIOD_END": _users_period_end()}}}))
+    assert f"Each Decision of {TABLE} is made." in said
+    reference = REFERENCE.read_text(encoding="utf-8")
+    assert ("from building_blocks.run_values import period_end  # a Run value, for TAGS or SEED"
+            in reference)
+    assert '    "PERIOD_END": period_end,  #' in reference
+    assert written in to_hive(project.load(TABLE).write())
+
+
+def test_a_function_answered_again_with_text_drops_its_import(started: Path) -> None:
+    (started / "close.hql").write_text(BARE, encoding="utf-8")
+    project.convert("closing", files=["close.hql"], query=example_database.query,
+                    database="ops")
+    project.write_decisions({TABLE: {"location": "/data/team/mart_dev.db/daily_close",
+                                     "tags": {"PERIOD_END": _users_period_end()}}})
+    said = repr(project.write_decisions({TABLE: {"tags": {"PERIOD_END": "'2026-09-23'"}}}))
+    assert "tags: PERIOD_END is '2026-09-23' now, in place of period_end" in said
+    reference = REFERENCE.read_text(encoding="utf-8")
+    assert "import period_end" not in reference
+    assert "BETWEEN DATE_ADD('2026-09-23', 1 * -1)" in to_hive(project.load(TABLE).write())
+
+
+def test_a_function_made_in_the_notebook_is_left_unwritten(started: Path) -> None:
+    (started / "close.hql").write_text(BARE, encoding="utf-8")
+    project.convert("closing", files=["close.hql"], query=example_database.query,
+                    database="ops")
+    said = repr(project.write_decisions({TABLE: {"tags": {
+        "PERIOD_END": lambda: datetime.date(2026, 9, 24)}}}))
+    assert "a function a Table reference can't import: write it in a file of the Project's" \
+        in said
+    assert "import" not in REFERENCE.read_text(encoding="utf-8").split("TAGS = {")[0][-200:]

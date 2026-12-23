@@ -1537,7 +1537,7 @@ AttributeError: job_runs has no column &#x27;stauts&#x27;. Did you mean &#x27;st
     return statement(INSERT_OVERWRITE(jobs_seen), SELECT_DISTINCT(job_runs.job_id),
                      FROM(job_runs), WHERE(equals(job_runs.dt, &quot;2026-09-24&quot;)))</pre>
 <pre class="python">text = jobs_seen.hive()</pre>
-<p class="label">Python stops with an error</p>
+<p class="label">Python shows</p>
 <pre class="output">INSERT OVERWRITE TABLE mart_dev.jobs_seen
 SELECT DISTINCT
   job_runs.job_id

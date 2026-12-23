@@ -804,3 +804,50 @@ def test_promote_with_the_state_locked_never_says_to_export_the_table(
     assert (project / PROD_FILE).is_file()
     assert NOT_RECORDED in said
     assert "Export the table again" not in said
+
+
+# --- Promoting more than once, and in what order (ticket 47) ---------------------------------
+
+
+def test_promoting_a_table_before_the_dev_table_it_reads_writes_it_and_says_so(
+        project: Path, capsys: pytest.CaptureFixture[str]) -> None:
+    _job_days(project)
+    _write(project, "tables/mart_dev/job_totals.py", JOB_TOTALS_FILE)
+    job_totals = _table("mart_dev.job_totals")
+    capsys.readouterr()
+
+    job_totals.promote()
+
+    assert (project / "tables/mart_prod/job_totals.py").is_file()
+    assert not (project / PROD_FILE).exists()
+    said = " ".join(capsys.readouterr().out.split())
+    assert "mart_prod.job_days" in said and "promote that table's dev file first" in said
+
+
+def test_check_never_says_a_prod_copy_taken_out_with_remove_was_edited_by_hand(
+        project: Path) -> None:
+    _start_the_log(project)
+    _job_days(project).promote()
+
+    _table("mart_prod.job_days").remove()
+
+    assert not (project / PROD_FILE).exists()
+    assert _lines_by_hand(project) == []
+
+
+def test_a_building_block_changed_in_dev_reaches_prod_only_when_promoted_again(
+        project: Path) -> None:
+    _start_the_log(project)
+    _job_minutes(project).promote()
+    prod_block = project / "building_blocks/prod/the_day.py"
+
+    assert "2026-09-24" in _prod_hive_after_the_dev_day_changes(project)
+    assert prod_block.read_text(encoding="utf-8") == THE_DAY_FILE
+    _forget_the_modules()
+    _table("mart_dev.job_minutes").promote()
+
+    _forget_the_modules()
+    _table("mart_prod.job_minutes")
+    assert "2026-09-01" in _write_hive("mart_prod.job_minutes")
+    [kept] = _removed(project)
+    assert kept.read_text(encoding="utf-8") == THE_DAY_FILE

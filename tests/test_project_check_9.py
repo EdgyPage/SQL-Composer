@@ -419,3 +419,19 @@ def test_check_of_a_folder_that_is_no_project_does_not_say_nothing_to_do(root: P
     assert not report.ok
     assert "Nothing to do" not in str(report)
     assert "tables/" in str(report)
+
+
+@pytest.mark.parametrize(("write", "said"), [
+    ("", "write"), ("def write(day: str) -> Statement:", "'day'")],
+    ids=["no write()", "a write() needing a value"])
+def test_a_table_whose_write_cannot_be_called_is_named_with_why(
+        root: Path, write: str, said: str) -> None:
+    project = _project(root)
+    before, body = TEAM_DAYS_FILE.replace("{decisions}", ANSWERED).split(
+        "def write() -> Statement:")
+    _write(root, TEAM_DAYS, before + (write + body if write else ""))
+
+    report = project.check()
+
+    assert not report.ok
+    assert _lines_naming(report, TEAM_DAYS, said)

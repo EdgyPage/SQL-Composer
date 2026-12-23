@@ -3,8 +3,8 @@
 Toolbox 7.0's ticket 08. A Python step is declared only: the user pulls rows with a Statement,
 changes them in pandas, and saves them with their own call; the Toolbox moves none of it. Where
 the function lives is read from the function itself. run refuses one, show_hive prints a line
-saying what it is, export_lineage draws it as one opaque box with a section of the report, and
-project.run_tables passes over one in a write() list, though it still puts it in order.
+saying what it is, and export_lineage draws it as one opaque box with a section of the report.
+tests/test_table_methods.py holds how a Saved table's write(execute) passes over one.
 
 A function "living" in a file is made here by giving its code that file's name, as Python
 does when it imports one, so no file is imported or run.
@@ -36,7 +36,6 @@ from sqlglot_composer import (
     derived,
     equals,
     export_lineage,
-    project,
     project_9,
     python_step,
     run_execute,
@@ -72,7 +71,7 @@ def a_project(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
     monkeypatch.chdir(tmp_path)
     monkeypatch.delenv("JPY_SESSION_NAME", raising=False)
     set_admin_log()
-    project.start()
+    project_9.start()
     return tmp_path
 
 
@@ -103,11 +102,11 @@ def test_outside_a_project_its_file_is_named_with_the_folder_it_is_in(
 
 def test_in_a_notebook_it_is_named_by_the_notebook_and_a_line_of_its_cell(
         a_project: Path, monkeypatch: pytest.MonkeyPatch) -> None:
-    notebook = a_project / "tables" / "mart__run_margins" / "mart__run_margins.ipynb"
+    notebook = a_project / "scheduled_runs" / "weekly" / "weekly.ipynb"
     monkeypatch.setenv("JPY_SESSION_NAME", str(notebook))
     add_margin = living_in("/tmp/ipykernel_4242/2718281828.py", 2)
     step = python_step(add_margin, reads=[job_runs.run_id], writes=margins)
-    assert repr(step) == ("<Python step: tables/mart__run_margins/mart__run_margins.ipynb:"
+    assert repr(step) == ("<Python step: scheduled_runs/weekly/weekly.ipynb:"
                           "add_margin, line 2 of its cell; writes mart.run_margins>")
 
 
@@ -314,14 +313,27 @@ def test_one_reading_the_table_it_writes_is_no_loop(a_project: Path) -> None:
     assert "## again\n" in markdown_file.read_text(encoding="utf-8")
 
 
-def test_inside_a_project_its_lineage_goes_in_its_tables_folder(a_project: Path) -> None:
+def test_in_a_project_of_9_a_step_is_named_by_its_path_from_the_projects_top(
+        tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.chdir(tmp_path)
+    project_9.start()
+    file = tmp_path / "tables" / "mart_dev" / "lens.py"
+    step = python_step(living_in(str(file), 12), reads=[job_runs], writes=margins)
+    assert "tables/mart_dev/lens.py" in show_hive(step)
+
+
+# --- Goes with the old shell: ticket 28 deletes from here down --------------------------------
+
+from sqlglot_composer import project  # noqa: E402  the old shell
+
+
+def test_inside_a_project_its_lineage_goes_in_its_tables_folder(
+        an_old_project: Path) -> None:
     project.new_table("mart.run_margins")
-    margin = margin_step(a_project)
+    margin = margin_step(an_old_project)
     html_file, _ = export_lineage(margin)
-    assert html_file.parent == a_project / "tables" / "mart__run_margins" / "lineage"
-
-
-# --- project.run_tables passes over it --------------------------------------------------------
+    folder = an_old_project / "tables" / "mart__run_margins"
+    assert html_file.parent == folder / "lineage"
 
 
 MARGINS_REFERENCE = """from sqlglot_composer import Table
@@ -333,6 +345,8 @@ run_margins = Table(
     location="/data/your_team/mart.db/run_margins",
 )
 """
+
+
 SLOW_REFERENCE = """from sqlglot_composer import Table
 
 slow_runs = Table(
@@ -342,6 +356,8 @@ slow_runs = Table(
     location="/data/your_team/mart.db/slow_runs",
 )
 """
+
+
 # mart.run_margins is written in Python: its write() declares the step. mart.slow_runs reads it.
 MARGINS_LOGIC = """# %%
 # logic
@@ -360,6 +376,8 @@ def write() -> PythonStep:
     return python_step(add_margin, reads=[job_runs.run_id, job_runs.duration_mins, job_runs.dt],
                        writes=<TABLE>)
 """
+
+
 SLOW_LOGIC = """# %%
 # logic
 from sqlglot_composer import (
@@ -380,22 +398,32 @@ def write() -> Statement:
 
 
 @pytest.fixture
-def python_table(a_project: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
+def an_old_project(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
+    """A Project of 8.x, worked in from its top folder."""
+    monkeypatch.chdir(tmp_path)
+    monkeypatch.delenv("JPY_SESSION_NAME", raising=False)
+    set_admin_log()
+    project.start()
+    return tmp_path
+
+
+@pytest.fixture
+def python_table(an_old_project: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
     """A Project with mart.run_margins, written in Python, and mart.slow_runs, which reads
     it."""
     monkeypatch.setattr(toolbox_module("unchecked"), "now",
                         lambda: datetime.datetime(2026, 10, 21, 9, 30))
-    templates = a_project / "admin" / "templates"
+    templates = an_old_project / "admin" / "templates"
     (templates / "margins.py").write_text(MARGINS_LOGIC, encoding="utf-8")
     (templates / "slow.py").write_text(SLOW_LOGIC, encoding="utf-8")
     project.add_references(["ops.job_runs"], query=example_database.query)
     project.new_table("mart.slow_runs", template="slow")
     project.new_table("mart.run_margins", template="margins")
-    (a_project / "references" / "mart__run_margins.py").write_text(MARGINS_REFERENCE,
-                                                                   encoding="utf-8")
-    (a_project / "references" / "mart__slow_runs.py").write_text(SLOW_REFERENCE,
-                                                                 encoding="utf-8")
-    return a_project
+    (an_old_project / "references" / "mart__run_margins.py").write_text(MARGINS_REFERENCE,
+                                                                        encoding="utf-8")
+    (an_old_project / "references" / "mart__slow_runs.py").write_text(SLOW_REFERENCE,
+                                                                      encoding="utf-8")
+    return an_old_project
 
 
 def test_a_dry_run_prints_it_in_order_as_comment_lines(
@@ -426,12 +454,3 @@ def test_run_tables_passes_over_it_and_sends_the_rest_in_order(
     assert repr(report) == (
         "Wrote 1 table, in order.\nPassed over 1 Python step, of mart.run_margins: run each "
         "one's notebook, whose own call saves its rows.")
-
-
-def test_in_a_project_of_9_a_step_is_named_by_its_path_from_the_projects_top(
-        tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
-    monkeypatch.chdir(tmp_path)
-    project_9.start()
-    file = tmp_path / "tables" / "mart_dev" / "lens.py"
-    step = python_step(living_in(str(file), 12), reads=[job_runs], writes=margins)
-    assert "tables/mart_dev/lens.py" in show_hive(step)

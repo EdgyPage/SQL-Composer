@@ -17,8 +17,11 @@ from collections.abc import Iterator
 from pathlib import Path
 
 import pytest
+from conftest import project_on_the_path
 
-from sqlglot_composer import database_settings, lineage, notebooks, project_9, unchecked
+from sqlglot_composer import (
+    database_settings, equals, lineage, notebooks, project_9, unchecked,
+)
 from sqlglot_composer.project_9 import Project
 
 JOB_EVENTS_FILE = '''"""ops.job_events - one row per event of a run."""
@@ -610,3 +613,117 @@ def test_write_decision_on_a_table_with_no_file_is_refused_naming_where_it_looke
         Project(root).write_decision("mart_dev.slo", "KIND", "history")
 
     assert "tables/mart_dev/slo.py" in str(refused.value)
+
+
+def test_a_database_with_no_name_is_refused_naming_it(root: Path) -> None:
+    _write(root, "admin/databases.py", DATABASES_FILE.replace('"database": "mart_dev", ', ""))
+
+    with pytest.raises(ValueError, match="DEV") as refused:
+        Project(root).dev
+
+    assert 'has no "database"' in str(refused.value)
+
+
+def test_a_setting_that_isnt_text_is_refused_naming_it(root: Path) -> None:
+    _write(root, "admin/databases.py", DATABASES_FILE.replace('"svc_team_dev"', "5"))
+
+    with pytest.raises(ValueError, match="isn't text") as refused:
+        Project(root).dev
+
+    assert 'DEV["run_as"] is 5' in str(refused.value)
+
+
+# A list of names, stopped or refused
+
+
+def test_a_name_refused_in_a_list_keeps_those_before_it_and_says_how_to_run_the_rest(
+        root: Path) -> None:
+    project_9.start()
+
+    with pytest.raises(ValueError, match="class") as refused:
+        Project(root).new_block(["a_block", "class", "b_block"])
+
+    note = " ".join(refused.value.__notes__)
+    assert "a_block" in note.split("Run the rest:")[0]
+    assert 'project.new_block(["class", "b_block"])' in note.split("Run the rest:")[1]
+    made = sorted(path.name for path in (root / "building_blocks").glob("*_block.py"))
+    assert made == ["a_block.py"]
+
+
+@pytest.mark.parametrize("names", [[], ["a_block", 5]], ids=["empty", "a number in it"])
+def test_a_list_that_isnt_names_is_refused_and_makes_nothing(root: Path, names: list[object]
+                                                             ) -> None:
+    project_9.start()
+
+    with pytest.raises((TypeError, ValueError), match="What happened"):
+        Project(root).new_block(names)  # type: ignore[arg-type]
+
+    assert not (root / "building_blocks" / "a_block.py").exists()
+
+
+# What the Reference sheet reads
+
+
+def test_a_condition_on_two_columns_is_the_alias_of_neither(root: Path) -> None:
+    project_9.start()
+    _write(root, "tables/ops/job_events.py", JOB_EVENTS_FILE +
+           "same_id = equals(job_events.event_id, job_events.job_id)\n")
+
+    Project(root).refresh_reference_sheet()
+
+    assert [row["aliases"] for row in _read_sheet(root)] == ["", "", "", ""]
+
+
+def test_a_type_written_with_angle_brackets_is_no_blank_and_is_in_the_sheet(
+        root: Path) -> None:
+    project_9.start()
+    _write(root, "tables/ops/job_events.py",
+           JOB_EVENTS_FILE.replace('"minutes": "int"', '"minutes": "array<string>"'))
+
+    Project(root).refresh_reference_sheet()
+
+    assert [row["type"] for row in _read_sheet(root)] == [
+        "bigint", "bigint", "array<string>", "string"]
+
+
+def test_refreshing_a_table_with_no_file_is_refused_naming_where_it_looked(root: Path) -> None:
+    project_9.start()
+
+    with pytest.raises(FileNotFoundError, match="tables/ops/jobs.py"):
+        Project(root).refresh_reference_sheet("ops.jobs")
+
+    assert not (root / "tables" / "reference_sheet.csv").exists()
+
+
+# Building blocks
+
+
+def test_remove_block_passes_over_a_notebook_jupyter_cant_read(root: Path) -> None:
+    project_9.start()
+    project = Project(root)
+    project.new_block("events_per_job")
+    _write(root, "scheduled_runs/daily/daily.ipynb", "{ half a notebook")
+
+    project.remove_block("events_per_job")
+
+    assert not (root / "building_blocks/events_per_job.py").exists()
+
+
+def test_a_new_block_filled_in_is_a_derived_table_a_tables_file_can_import(root: Path) -> None:
+    project_9.start()
+    _write(root, "tables/ops/job_events.py", JOB_EVENTS_FILE)
+    Project(root).new_block("minutes_per_job")
+    block = root / "building_blocks" / "minutes_per_job.py"
+    text = block.read_text(encoding="utf-8")
+    for blank, value in {"<SOURCE_DB>": "ops", "<SOURCE_TABLE>": "job_events",
+                         "<GROUP_COLUMN>": "job_id", "<NUMBER_COLUMN>": "minutes",
+                         "<TOTAL_NAME>": '"minutes"'}.items():
+        text = text.replace(blank, value)
+    block.write_text(text, encoding="utf-8")
+
+    with project_on_the_path(root, ("tables", "building_blocks")):
+        minutes_per_job = importlib.import_module("building_blocks.minutes_per_job")
+        job_events = Project(root).table("ops.job_events")
+        per_job = minutes_per_job.minutes_per_job(equals(job_events.dt, "2026-09-24"))
+
+    assert repr(per_job) == "derived('minutes_per_job', columns: job_id, row_count, minutes)"

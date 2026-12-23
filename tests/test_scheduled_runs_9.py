@@ -15,12 +15,13 @@ import notebook_runner
 import pandas as pd
 import pytest
 from conftest import ROOT, project_on_the_path, run_admin_notebook
+from test_lineage_on_9 import make_table_reading
 
 import sqlglot_composer
 from sqlglot_composer import (
     AS, FROM, INSERT_INTO, SELECT, WHERE, PythonStep, Statement, UncheckedStatement, admin,
-    equals, hivevar, notebooks, project_9, python_step, run_log, script_tag, set_admin_log,
-    statement, unchecked_column, unchecked_hive,
+    days_between, equals, hivevar, notebooks, project_9, python_step, run_log, script_tag,
+    set_admin_log, statement, today, today_in, unchecked_column, unchecked_hive,
 )
 from sqlglot_composer.project_9 import Project
 from sqlglot_composer.project_templates import CONNECT_PLACEHOLDER
@@ -840,3 +841,235 @@ def test_the_build_shows_the_run_day_it_sends_in_place_of_hives_own_today(
     [write] = re.findall(r"INSERT INTO [a-zA-Z].*?'current_date'", printed, re.DOTALL)
     assert "2026-09-22" in write
     assert "CURRENT_DATE" not in write
+
+
+# --- Making a Scheduled run (ticket 47) ------------------------------------------------------
+
+
+def test_a_scheduled_run_name_taken_is_refused_and_its_notebook_kept(project: Project) -> None:
+    notebook = _new_run(project)
+    notebook.write_text("mine", encoding="utf-8")
+    with pytest.raises(FileExistsError, match="scheduled_runs/daily"):
+        project.new_scheduled_run("daily")
+    assert notebook.read_text(encoding="utf-8") == "mine"
+
+
+@pytest.mark.parametrize("name", ["weekly-totals", "2weeks", "mart.weekly", "", 7, "class",
+                                  "__init__"])
+def test_a_scheduled_run_name_python_cant_import_is_refused_and_makes_no_folder(
+        project: Project, name: object) -> None:
+    with pytest.raises(ValueError, match="What happened"):
+        project.new_scheduled_run(name)  # type: ignore[arg-type]
+    assert list((project.root / "scheduled_runs").iterdir()) == []
+
+
+def test_a_list_of_names_makes_each_scheduled_run(project: Project) -> None:
+    project.new_scheduled_run(["daily", "weekly"])
+    assert sorted(path.name for path in project.root.glob("scheduled_runs/*/*.ipynb")) == [
+        "daily.ipynb", "weekly.ipynb"]
+
+
+# --- The Days cell and the Run log (ticket 47) -----------------------------------------------
+
+
+def _run_cells(notebook: Path, *, connection: object = example_database) -> dict[str, object]:
+    """Run a filled-in notebook's cells top to bottom, as a scheduler does, its warehouse
+    `connection`; the names it leaves."""
+    names: dict[str, object] = {"__name__": "__main__"}
+    for cell in notebook_runner.code_cells(notebook):
+        notebook_runner.run_cell(cell, names)
+        if cell.startswith("# Setup"):
+            names["connect"](connection)
+    return names
+
+
+def test_the_days_cell_as_made_gives_today_in_the_zone_alone(project: Project) -> None:
+    [days_cell] = [cell for cell in notebook_runner.code_cells(_new_run(project))
+                   if cell.startswith("# Days")]
+    zone = re.search(r'today_in\("([^"]+)"\)', days_cell)
+    assert zone is not None
+    names: dict[str, object] = {"today_in": today_in, "days_between": days_between}
+    notebook_runner.run_cell(days_cell, names)
+    assert list(names["days"]) == [today_in(zone[1])]
+
+
+def test_a_second_run_adds_its_lines_to_the_run_log_under_the_one_header(
+        project: Project, monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.chdir(_new_run(project).parent)
+    for days in [["2026-09-22", "2026-09-23"], ["2026-09-24"]]:
+        log = run_log()
+        for day in days:
+            with log.day(day):
+                pass
+    assert [row["run_day"] for row in _read_log(Path.cwd())] == [
+        "2026-09-22", "2026-09-23", "2026-09-24"]
+
+
+def test_done_says_no_day_failed_and_gives_no_line_to_paste(
+        project: Project, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    monkeypatch.chdir(_new_run(project).parent)
+    log = run_log()
+    with log.day("2026-09-24"):
+        pass
+    capsys.readouterr()
+    log.done()
+    assert capsys.readouterr().out == "No Run day failed: 1 Run day ran.\n"
+
+
+def test_the_run_log_says_when_the_run_started_in_utc(
+        project: Project, monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.chdir(_new_run(project).parent)
+    # conftest pins the clock today() reads at noon, UTC.
+    with run_log().day("2026-09-23"):
+        pass
+    assert _read_log(Path.cwd())[0]["run_started"] == f"{today().isoformat()} 12:00:00"
+
+
+def test_a_run_log_outside_a_scheduled_run_is_refused_and_makes_no_file(
+        project: Project) -> None:
+    with pytest.raises(FileNotFoundError, match="outside a Scheduled run"):
+        run_log()
+    assert not list(project.root.rglob("run_log.csv"))
+
+
+def test_collating_prints_the_failed_days_alone_and_passes_over_a_run_with_no_log(
+        project: Project, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    _new_run(project, "weekly")
+    monkeypatch.chdir(_new_run(project).parent)
+    log = run_log()
+    with log.day("2026-09-23"):
+        pass
+    with log.day("2026-09-24"):
+        raise RuntimeError("The source was late.")
+    capsys.readouterr()
+    project.collate_run_logs()
+    printed = capsys.readouterr().out
+    assert "2026-09-24" in printed and "The source was late." in printed
+    assert "2026-09-23" not in printed and "weekly" not in printed
+    assert {row["scheduled_run"] for row in _read_log(project.root / "admin")} == {"daily"}
+
+
+READS_HISTORY = '''# scheduled
+from sqlglot_composer import FROM, SELECT, WHERE, Statement, equals, run_value, statement, today
+from tables.mart_dev.run_history import run_history
+
+
+def statements() -> dict[str, Statement]:
+    return {"saved": statement(SELECT(run_history.run_id), FROM(run_history),
+                               WHERE(equals(run_history.dt, run_value(today))))}
+'''
+
+
+class _FailingOneDay:
+    """A warehouse that refuses the write of one day, and keeps what it is sent."""
+
+    def __init__(self, refused_day: str = "") -> None:
+        self.refused_day = refused_day
+        self.sent: list[str] = []
+
+    def query(self, hive: str) -> pd.DataFrame:
+        self.sent.append(hive)
+        return pd.DataFrame({"run_id": [1]})
+
+    def execute(self, hive: str) -> None:
+        if self.refused_day and hive.startswith("INSERT") and self.refused_day in hive:
+            raise RuntimeError("The warehouse lost a node.")
+        self.sent.append(hive)
+
+
+def test_the_days_line_printed_after_a_failure_pasted_in_sends_that_day_alone_again(
+        project: Project, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    _make_run_history_file(project)
+    notebook = _new_run(project)
+    _fill_in(notebook, READS_HISTORY)
+    monkeypatch.chdir(notebook.parent)
+    _run_cells(notebook, connection=_FailingOneDay("2026-09-23"))
+    [pasted] = [line for line in capsys.readouterr().out.splitlines()
+                if line.startswith("days = [")]
+    for number, (_, text) in enumerate(notebooks.read_cells(notebook), start=1):
+        if text.startswith("# Days"):
+            notebooks.write_cell_text(notebook, number,
+                                      re.sub(r"(?m)^days = .*", lambda _: pasted, text))
+
+    warehouse = _FailingOneDay()
+    names = _run_cells(notebook, connection=warehouse)
+
+    of_the_day = [hive for hive in warehouse.sent if not hive.startswith("SET ")]
+    assert [hive.split()[0] for hive in of_the_day] == ["INSERT", "SELECT"]
+    assert all("2026-09-23" in hive for hive in of_the_day)
+    assert list(names["results"]) == ["2026-09-23"]  # as days lists it
+    assert [(row["run_day"], row["result"]) for row in _read_log(notebook.parent)] == [
+        ("2026-09-22", "ok"), ("2026-09-23", "failed"), ("2026-09-24", "ok"),
+        ("2026-09-23", "ok")]
+
+
+def test_inside_a_run_day_the_printed_line_names_the_rows_results_day_keeps(
+        project: Project, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    notebook = _new_run(project)
+    _fill_in(notebook)
+    monkeypatch.chdir(notebook.parent)
+    _run_cells(notebook)
+    assert 'in results[day]["runs"]' in capsys.readouterr().out
+
+
+# --- What the build refuses, and a Self-read (ticket 47) -------------------------------------
+
+
+@pytest.mark.parametrize(("hivevars", "said"), [
+    ({"PERIOD_START": "2026-09-23"}, "PERIOD_END"),  # the one its Statements hold
+    ({"PERIOD_END": ["2026-09-23"]}, "PERIOD_END"),
+], ids=["a name no Statement holds", "a list where one value goes"])
+def test_a_hivevar_given_a_wrong_name_or_value_is_refused_naming_the_one_it_has(
+        project: Project, monkeypatch: pytest.MonkeyPatch, hivevars: dict[str, object],
+        said: str) -> None:
+    job_runs = project.table("ops.job_runs")
+    monkeypatch.chdir(_new_run(project).parent)
+
+    def statements() -> dict[str, Statement]:
+        end = hivevar("PERIOD_END", default="'2026-09-24'")
+        return {"runs": statement(SELECT(job_runs.run_id), FROM(job_runs),
+                                  WHERE(equals(job_runs.dt, script_tag(end))))}
+
+    with pytest.raises((TypeError, ValueError), match="hivevars= ") as refused:
+        project.build_run(statements, hivevars=hivevars)
+    assert said in str(refused.value)
+
+
+@pytest.mark.parametrize("named", ["readers", "balances"])
+def test_a_table_reading_itself_is_built_once_before_what_reads_it(
+        project: Project, monkeypatch: pytest.MonkeyPatch, named: str) -> None:
+    make_table_reading(project.root, "balances", reads="balances")
+    make_table_reading(project.root, "readers", reads="balances")
+    table = project.table(f"mart_dev.{named}")
+    monkeypatch.chdir(_new_run(project).parent)
+
+    def statements() -> dict[str, Statement]:
+        return {"save": table.logic.write()}
+
+    built = project.build_run(statements)
+
+    assert [step.table for step in built.steps] == {
+        "readers": ["mart_dev.balances", "mart_dev.readers"],
+        "balances": ["mart_dev.balances"]}[named]
+
+
+def test_two_tables_that_read_each_other_are_refused_naming_them_alone(
+        project: Project, monkeypatch: pytest.MonkeyPatch) -> None:
+    for name, reads in {"ping": "pong", "pong": "ping", "readers": "ping",
+                        "balances": "balances"}.items():
+        make_table_reading(project.root, name, reads)
+    readers, balances = (project.table(f"mart_dev.{name}") for name in ("readers", "balances"))
+    monkeypatch.chdir(_new_run(project).parent)
+
+    def statements() -> dict[str, Statement]:
+        return {"save": readers.logic.write(), "keep": balances.logic.write()}
+
+    with pytest.raises(ValueError, match="loop") as refused:
+        project.build_run(statements)
+    message = str(refused.value)
+    assert "mart_dev.ping" in message and "mart_dev.pong" in message
+    assert "mart_dev.balances" not in message and "mart_dev.readers" not in message
