@@ -75,3 +75,15 @@ Planning 09 Q1, Q2; the spec, `.scratch/toolbox-9-build/spec.md`.
 ## Answer
 
 Files 11, 12, 15 and 20 to 24 list the functions the conversion takes from its own tables, through {functions}. The Copilot evaluation's tasks, scorer and docs/copilot-eval.md are 9's: the tasks of the cut files are gone and T89 to T110 ask for what 9 has, one held out for each file. The evaluations themselves are run by the session, on what changed.
+
+## The rounds (2026-12-23, haiku, arm C, dev)
+
+- **Copilot, `2026-12-23-t9-c01`:** 49 of 55. Four misses were gaps in files 06, 07 and 25, now said there; one was the scorer's
+  (T68, git's steps); T107 leaves the GRANT to the user, accepted.
+- **Copilot, `2026-12-23-t9-c02`,** the 19 tasks whose files changed: 53 of 55 in all. T52 gave `"admin/job_hours.xlsx"` from a
+  notebook in `admin/`: 9 will look from the Project's top too (after 28).
+- **Excel, `2026-12-23-t9-x01`:** 61 of 62, each reply's Hive right, once the scorer converts each query in a file of its own, as
+  file 07 says. X92 doesn't say that Excel's Grand Total counts the Calculated Item twice.
+- **Metric request:** not asked. File 19 changed only in the line naming the next file to load, after the request; its last
+  round, `2026-12-19-m812b`, was 15 of 15.
+- The held-out tasks are asked once, after the last change to the files (ticket 50).
