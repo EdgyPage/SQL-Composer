@@ -12,7 +12,7 @@ from sqlglot_composer import (
     AS, FROM, GROUP_BY, SELECT, WHERE, Condition, Table, count_rows, derived, statement,
     sum_of,
 )
-from references.ops__job_runs import failed, job_runs, minutes  # failed, minutes: Aliases
+from tables.ops.job_runs import failed, job_runs, minutes  # failed, minutes: Aliases
 
 
 def runs_per_job(reads: Condition) -> Table:

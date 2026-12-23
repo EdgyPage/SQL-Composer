@@ -1,0 +1,18 @@
+when,kind,table,what
+2026-09-25T06:00:00,action,,"start: made admin/, tables/, building_blocks/, scheduled_runs/, admin/removed/, admin/lineage/, admin/templates/, tables/__init__.py, admin/databases.py, warehouse.py, admin/project_version.txt, admin/templates/saved_table.py, admin/templates/building_block.py, admin/templates/scheduled_run.py, admin/builder.html, admin/workbench.ipynb, admin/onboarding.ipynb, admin/run_logs.ipynb and admin/log.csv"
+2026-09-25T06:00:00,sent,ops.jobs,DESCRIBE ops.jobs
+2026-09-25T06:00:00,action,ops.jobs,add_table: Wrote tables/ops/jobs.py.
+2026-09-25T06:00:00,sent,ops.job_runs,DESCRIBE ops.job_runs
+2026-09-25T06:00:00,sent,ops.job_runs,SHOW PARTITIONS ops.job_runs
+2026-09-25T06:00:00,action,ops.job_runs,add_table: Wrote tables/ops/job_runs.py.
+2026-09-25T06:00:00,sent,ops.run_alerts,DESCRIBE ops.run_alerts
+2026-09-25T06:00:00,sent,ops.run_alerts,SHOW PARTITIONS ops.run_alerts
+2026-09-25T06:00:00,action,ops.run_alerts,add_table: Wrote tables/ops/run_alerts.py.
+2026-09-25T06:00:00,action,,new_block: made building_blocks/runs_per_job.py
+2026-09-25T06:00:00,action,mart_dev.alerts_per_severity,add_table: Wrote tables/mart_dev/alerts_per_severity.py.
+2026-09-25T06:00:00,action,mart_dev.daily_job_runs,add_table: Wrote tables/mart_dev/daily_job_runs.py.
+2026-09-25T06:00:00,action,mart_dev.alerts_per_job,add_table: Wrote tables/mart_dev/alerts_per_job.py.
+2026-09-25T06:00:00,action,mart_dev.team_day,add_table: Wrote tables/mart_dev/team_day.py.
+2026-09-25T06:00:00,action,mart_prod.daily_job_runs,promote: wrote tables/mart_prod/daily_job_runs.py (git hash dfd3524955b9) and building_blocks/prod/runs_per_job.py (git hash 8974cbfea154)
+2026-09-25T06:00:00,action,mart_prod.team_day,promote: wrote tables/mart_prod/team_day.py (git hash 8ab3a76fc8c0) and building_blocks/prod/runs_per_job.py (git hash 8974cbfea154)
+2026-09-25T06:00:00,action,,"refresh_reference_sheet: Wrote tables/reference_sheet.csv: 41 rows, 9 tables."

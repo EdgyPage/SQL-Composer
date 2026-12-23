@@ -20,7 +20,7 @@ import pytest
 import example_database
 from sqlglot_composer import compare_with_original, project
 
-INTERMEDIATE = Path(__file__).parents[1] / "example_projects" / "intermediate"
+INTERMEDIATE = Path(__file__).parents[1] / "tests" / "upgrade_from" / "8.12" / "intermediate"
 
 # name: (the Hive as someone else wrote it, the Partition its rows are compared on)
 CHART = {

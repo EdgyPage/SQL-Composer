@@ -353,7 +353,8 @@ def test_a_whole_table_read_names_each_column_it_could_come_from(root: Path) -> 
 @pytest.fixture
 def intermediate(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Iterator[Path]:
     """A copy of the Intermediate Example project, its clock a minute on at each reading."""
-    shutil.copytree(ROOT / "example_projects" / "intermediate", tmp_path, dirs_exist_ok=True)
+    shutil.copytree(ROOT / "tests" / "upgrade_from" / "8.12" / "intermediate", tmp_path,
+                    dirs_exist_ok=True)
     for name in [name for name in sys.modules
                  if name.split(".")[0] in ("references", "warehouse", "building_blocks")]:
         monkeypatch.delitem(sys.modules, name)

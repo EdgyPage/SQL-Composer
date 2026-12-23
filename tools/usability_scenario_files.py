@@ -1079,7 +1079,7 @@ def scheduled_run_scenarios() -> dict[str, Built]:
                 "gives back week_totals for that week. Build it and read its Hive, then run "
                 "it top to bottom as the scheduler does, which passes WEEK as text: run its "
                 f"notebook with run_notebook.py, adding `-p WEEK {TEAM_WEEK}`.")],
-            "hive_ran": ["tables_made.hql"], "project": "example_projects/intermediate"},
+            "hive_ran": ["tables_made.hql"], "project": "tests/upgrade_from/8.13/intermediate"},
             {"tables_made.hql": TEAM_TABLES_MADE},
             key=lambda: {"tables": {"mart.team_days": table_key([], TEAM_WEEK_DAYS)},
                          "files": [{"path": f"scheduled_runs/{run}/{run}.ipynb",
@@ -1114,7 +1114,7 @@ def lineage_scenarios() -> dict[str, Built]:
                 "from: which file of the Project changed, which table's own logic that "
                 "changed, and when that table was first written with its new logic. Write "
                 f"the three in a file of your own, my_project/{W10_ANSWER}.")],
-            "project": "example_projects/intermediate"},
+            "project": "tests/upgrade_from/8.13/intermediate"},
             key=lambda: {"files": [{"path": W10_ANSWER, "holds": W10_NAMES}]},
             reads=path_reads(["7. Follow lineage"],
                              ["find_what_changed_a_column", "follow_lineage"], [])),

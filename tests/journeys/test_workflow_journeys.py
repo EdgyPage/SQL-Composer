@@ -61,6 +61,9 @@ CONNECT_PLACEHOLDER = toolbox_module("project_templates").CONNECT_PLACEHOLDER
 CONNECTED = "from journey_conn import conn\nconnect(conn)"
 
 ROOT = Path(__file__).resolve().parents[2]
+# The intermediate Example project of Toolbox 8.13, whose Workflow notebooks the Scheduled run's
+# and the Lineage difference's journeys work in.
+INTERMEDIATE = ROOT / "tests" / "upgrade_from" / "8.13" / "intermediate"
 notebooks = toolbox_module("notebooks")
 # Each edit made by hand that a Workflow's journey needs today, other than typing its names:
 # what Toolbox 8.1 removes, one ticket at a time. A journey may make no other, and must make
@@ -2610,14 +2613,14 @@ def intermediate(tmp_path: Path, monkeypatch: pytest.MonkeyPatch,
     forget_the_projects_modules()
     monkeypatch.setattr(sys, "path", [*sys.path])
     root = tmp_path / "intermediate"
-    shutil.copytree(ROOT / "example_projects" / "intermediate", root)
+    shutil.copytree(INTERMEDIATE, root)
     sys.path.insert(0, str(root))
     monkeypatch.chdir(root)
     project.remove_scheduled_run(WEEKLY)
     # Removing takes its name out of the schedule notebook (8.11, ticket 06): the notebook is
     # put back as committed, naming it, as the journey makes the same run again.
     schedule = Path("admin") / "workflows" / "schedule" / "schedule.ipynb"
-    shutil.copyfile(ROOT / "example_projects" / "intermediate" / schedule, root / schedule)
+    shutil.copyfile(INTERMEDIATE / schedule, root / schedule)
     warehouse = Warehouse(database="ops")
     conn = types.ModuleType("journey_conn")
     conn.conn = warehouse
@@ -2648,6 +2651,10 @@ def _week_totals_given_back(names: dict[str, object],
     return results[day][WEEK_TOTALS].sort_values("team").values.tolist()
 
 
+# The first line of each cell of a Scheduled run the journey fills in as the Example project's.
+FILLED_IN_CELLS = ("# parameters", "# scheduled")
+
+
 def test_a_scheduled_run_made_filled_in_run_by_a_scheduler_and_rerun_from_a_failure(
         intermediate: Started) -> None:
     # Toolbox 8.6, ticket 09: the intermediate Example project's weekly_team, made and filled
@@ -2660,9 +2667,11 @@ def test_a_scheduled_run_made_filled_in_run_by_a_scheduler_and_rerun_from_a_fail
     run.took("typed", "the setup cell's connect(...)")
     _edit_notebook(run.notebook, lambda text: text.replace(CONNECT_PLACEHOLDER, CONNECTED),
                    CONNECT_PLACEHOLDER)
-    for first_line, text in example_project.scheduled_run_cells("intermediate", WEEKLY).items():
-        run.type_cell(first_line, text, f"the {first_line} cell")
-    example = ROOT / "example_projects" / "intermediate" / "scheduled_runs" / WEEKLY
+    example = INTERMEDIATE / "scheduled_runs" / WEEKLY
+    for text in notebook_runner.code_cells(example / f"{WEEKLY}.ipynb"):
+        first_line = notebooks.first_line(text)
+        if first_line in FILLED_IN_CELLS:
+            run.type_cell(first_line, text, f"the {first_line} cell")
     connected = [(kind, text.replace(CONNECTED, example_project.EXAMPLE_CONNECTION))
                  for kind, text in notebooks.read_cells(run.notebook)]
     assert connected == notebooks.read_cells(example / f"{WEEKLY}.ipynb")
@@ -2719,7 +2728,13 @@ def test_a_scheduled_run_made_filled_in_run_by_a_scheduler_and_rerun_from_a_fail
 
 # The intermediate Example project's later change (Toolbox 8.8, ticket 08): its Building block,
 # changed an hour after the Project was made, and the Saved table whose cell 5 records it.
-LATER_BLOCK, LATER_TABLE = example_project.LATER_CHANGES["intermediate"]
+LATER_BLOCK, LATER_TABLE = "events_per_job", "mart.job_day_facts"
+# The change, as each text the Building block holds after it and the text it held before.
+LATER_CHANGE = (
+    ("fill_null,\n    is_in, statement,", "equals,\n    fill_null, statement,"),
+    ('is_in(job_events.event_type, ["start", "restart"])',
+     'equals(job_events.event_type, "start")'),
+)
 # The code cells of a Table notebook its journey runs: the Project and the connection, and
 # cell 5, export_hive(), which records the Lineage state.
 TABLE_SETUP_CELL, TABLE_HIVE_CELL = 1, 5
@@ -2736,11 +2751,14 @@ def the_day_before(tmp_path: Path, monkeypatch: pytest.MonkeyPatch,
     forget_the_projects_modules()
     monkeypatch.setattr(sys, "path", [*sys.path])
     root = tmp_path / "intermediate"
-    shutil.copytree(ROOT / "example_projects" / "intermediate", root)
+    shutil.copytree(INTERMEDIATE, root)
     sys.path.insert(0, str(root))
-    shutil.copyfile(
-        example_project.SOURCES / "intermediate" / "building_blocks" / f"{LATER_BLOCK}.py",
-        root / "building_blocks" / f"{LATER_BLOCK}.py")
+    block = root / "building_blocks" / f"{LATER_BLOCK}.py"
+    source = block.read_text(encoding="utf-8")
+    for after, earlier in LATER_CHANGE:
+        assert after in source, after
+        source = source.replace(after, earlier)
+    block.write_text(source, encoding="utf-8")
     lineage_state = toolbox_module("lineage_state")
     changed_at = example_project.CHANGED_TIME.strftime("%Y-%m-%d %H:%M:%S")
     before = [row for row in lineage_state.read_rows(root) if row["recorded_at"] < changed_at]
@@ -2802,9 +2820,8 @@ def test_a_building_block_changed_then_found_in_the_lineage_difference(
     # run daily_team reads the Building block too: a second Own change.
     root = the_day_before.root
     the_day_before.actions.append(("lineage", "file", f"building_blocks/{LATER_BLOCK}.py"))
-    shutil.copyfile(
-        example_project.SOURCES / "intermediate" / "changed" / "building_blocks"
-        / f"{LATER_BLOCK}.py", root / "building_blocks" / f"{LATER_BLOCK}.py")
+    shutil.copyfile(INTERMEDIATE / "building_blocks" / f"{LATER_BLOCK}.py",
+                    root / "building_blocks" / f"{LATER_BLOCK}.py")
     printed = _run_cells(the_day_before, _notebook(root, LATER_TABLE),
                          [TABLE_SETUP_CELL, TABLE_HIVE_CELL])
     assert "Lineage state: 4 columns changed (2 own, 2 inherited)" in printed, printed
@@ -2829,4 +2846,4 @@ def test_a_building_block_changed_then_found_in_the_lineage_difference(
     # The same change the Example project records, at its CHANGED_TIME.
     changed_at = example_project.CHANGED_TIME.strftime("%Y-%m-%d %H:%M:%S")
     assert _state_changes_of(root, changed_at) == _state_changes_of(
-        ROOT / "example_projects" / "intermediate", changed_at)
+        INTERMEDIATE, changed_at)

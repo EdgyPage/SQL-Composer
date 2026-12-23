@@ -1,0 +1,638 @@
+<!doctype html>
+<html><head><meta charset="utf-8"><title>Lineage: the Project</title><style>
+:root{--ink:#222;--page:#fff;--muted:#777;--rule:#ddd;--faint-rule:#eee;--menu-edge:#ccc;--shadow:#0002;--code:#f7f7f7;--box:#fff;--box-edge:#888;--box-text:#000;--arrow:#aaa;--rows-arrow:#c9c9c9;--filters-arrow:#b5b5b5;--filters-label:#999;--lit:#000;--group:#fafafa;--group-edge:#c8c8c8;--group-label:#555;--table-group:#eef7fd;--derived-group:#fefcec;--output-group:#e6f5f1;--condition-group:#fbfbfb;--table:#56b4e9;--derived:#f0e442;--output:#009e73;--condition:#bbb;--unchecked:#e69f00;--unchecked-edge:#000;--python:#cc79a7;--python-edge:#000;--join:#c3b1e1;--stack:#f7b6a8;--folder:#56b4e9;--saved:#009e73;--read:#bbb;--shared:#f0e442;--shared-edge:#000;--loop:#d33;--loop-text:#a11;--workflow:#56b4e9;--workflow-edge:#000;--excel:#009e73;--excel-edge:#000;--own-change:#e69f00;--inherited-change:#56b4e9;--unchanged:#fff}
+body{margin:0;font:14px system-ui,sans-serif;color:var(--ink);background:var(--page)}
+header{padding:12px 16px;border-bottom:1px solid var(--rule)} h1{font-size:18px;margin:0 0 6px}
+.key span{display:inline-block;margin-right:14px}
+.sw{display:inline-block;width:12px;height:12px;border:1px solid var(--box-edge);vertical-align:-1px;margin-right:4px}
+main{padding:8px 16px 40px} .wrap{overflow-x:auto;border:1px solid var(--faint-rule)}
+svg{width:100%;height:auto;display:block}
+.n rect{fill:var(--box);stroke:var(--box-edge)}
+.n text{font-size:11px;fill:var(--box-text);font-family:ui-monospace,monospace} .n text.l{font:600 13px system-ui,sans-serif;fill:var(--ink)}
+.e{fill:none;stroke:var(--arrow);stroke-width:1.3}
+pre{background:var(--code);padding:8px;overflow:auto} .muted{color:var(--muted)}
+table{border-collapse:collapse} td,th{border:1px solid var(--rule);padding:4px 8px;text-align:left}
+footer{padding:8px 16px 24px;color:var(--muted);font-size:12px}
+.table rect{fill:var(--table)} .sw.table{background:var(--table)}
+.derived rect{fill:var(--derived)} .sw.derived{background:var(--derived)}
+.output rect{fill:var(--output)} .sw.output{background:var(--output)}
+.condition rect{fill:var(--condition);stroke-dasharray:4 3} .sw.condition{background:var(--condition);border-style:dashed}
+.unchecked rect{fill:var(--unchecked);stroke:var(--unchecked-edge);stroke-width:2} .sw.unchecked{background:var(--unchecked);border-color:var(--unchecked-edge)}
+.python rect{fill:var(--python);stroke:var(--python-edge);stroke-width:2} .sw.python{background:var(--python);border-color:var(--python-edge)}
+.join rect{fill:var(--join)} .sw.join{background:var(--join)}
+.stack rect{fill:var(--stack)} .sw.stack{background:var(--stack)}
+.folder rect{fill:var(--folder)} .sw.folder{background:var(--folder)}
+.saved rect{fill:var(--saved)} .sw.saved{background:var(--saved)}
+.read rect{fill:var(--read);stroke-dasharray:4 3} .sw.read{background:var(--read);border-style:dashed}
+.shared rect{fill:var(--shared);stroke:var(--shared-edge);stroke-width:2} .sw.shared{background:var(--shared);border-color:var(--shared-edge)}
+.loop rect{stroke:var(--loop);stroke-width:2} .sw.loop{border-color:var(--loop);border-width:2px}
+.workflow rect{fill:var(--workflow);stroke:var(--workflow-edge);stroke-width:2} .sw.workflow{background:var(--workflow);border-color:var(--workflow-edge)}
+.excel rect{fill:var(--excel);stroke:var(--excel-edge);stroke-width:2} .sw.excel{background:var(--excel);border-color:var(--excel-edge)}
+.own-change rect{fill:var(--own-change)} .sw.own-change{background:var(--own-change)}
+.inherited-change rect{fill:var(--inherited-change)} .sw.inherited-change{background:var(--inherited-change)}
+.unchanged rect{fill:var(--unchanged)} .sw.unchanged{background:var(--unchanged)}
+header p{margin:0 0 8px;max-width:72em}
+.runs{margin-top:8px} .runs summary{cursor:pointer}
+.loopnote{margin:8px 16px;padding:8px 12px;border:2px solid var(--loop);color:var(--loop-text);font-weight:600}
+.e.loop{stroke:var(--loop);stroke-width:2}
+pre{white-space:pre-wrap}
+.wrap svg{min-width:728px;aspect-ratio:930/536}
+svg{cursor:grab} .n{cursor:pointer}
+.dim{opacity:.15} .hit rect{stroke:var(--lit);stroke-width:2} .e.hit{stroke:var(--lit);stroke-width:2;opacity:1}
+body.panel-open main{display:flex;gap:12px;align-items:flex-start}
+body.panel-open .wrap{flex:1 1 0;min-width:0}
+#panel{border-top:1px solid var(--rule);margin-top:12px;background:var(--page)}
+body.panel-open #panel{flex:0 0 40%;max-width:640px;margin-top:0;position:sticky;top:8px;max-height:calc(100vh - 16px);overflow:auto;border:1px solid var(--faint-rule);padding:0 12px}
+#panel .close{float:right;margin-top:10px}
+#panel pre{white-space:pre-wrap;overflow-wrap:anywhere}
+.hive{position:relative} .hive .copy{position:absolute;top:4px;right:4px}
+#panel-box:not(:empty){border-bottom:1px solid var(--rule);margin-bottom:8px}
+.n:focus{outline:none} .n:focus-visible rect{stroke:var(--ink);stroke-width:3}
+@media (max-width:800px){body.panel-open main{display:block} body.panel-open #panel{position:static;max-height:none;max-width:none;margin-top:12px}}
+</style></head><body>
+<header><h1>Lineage: the Project</h1><p>Made by <code>project.export_project_lineage()</code>, run by hand. Each box is a table: one with a Table folder, a Saved table with none, or one read but not written here. An arrow runs from a table to each table whose write reads it. Each box names the Scheduled runs that write its table, and one more than one writes is marked ⚠; that is shown, never refused. A loop, tables each waiting on another, is drawn red.</p><p>Making this page reads nothing from the warehouse, so no Run value is worked out: the Hive shows a stand-in for each, such as 1970-01-01 for a date.</p><p>Written as two files side by side, named alike: an HTML page, which draws the lineage, and a Markdown twin, the same sections as text, with no drawing. On the page, click a box, or press Tab until it is outlined and press Enter, to light up every box that feeds it and every box it feeds, and to open a panel on the right: the table&#x27;s section, with the Hive that writes it. Escape, or a click on empty space, closes it.</p><div class="key">
+<span><i class="sw folder"></i>table with a Table folder</span>
+<span><i class="sw saved"></i>Saved table with no Table folder</span>
+<span><i class="sw read"></i>read, not written here</span>
+<span><i class="sw shared"></i>⚠ written by more than one Scheduled run</span>
+<span><i class="sw loop"></i>in a loop</span>
+<span>arrow: from a table to each table that reads it · click a box, or Tab to it and press Enter, to light up what feeds it and what it feeds and open its panel · Escape closes it · scroll zooms, drag pans</span>
+</div><details class="runs"><summary>What each Scheduled run sends</summary><div class="part" id="runs"><h2>Scheduled runs</h2><div class="part" id="run-0"><h3>daily_team</h3><p>What it sends, in order:</p><ul><li>1 of 1: team_day</li></ul></div><div class="part" id="run-1"><h3>weekly_team</h3><p>What it sends, in order:</p><ul><li>1 of 4: mart_prod.job_day_costs (read by mart_prod.team_days)</li><li>2 of 4: mart_prod.job_day_facts (read by mart_prod.team_days)</li><li>3 of 4: mart_prod.team_days (read by week_totals)</li><li>4 of 4: week_totals</li></ul></div></div></details></header>
+
+<main>
+<div class="wrap"><svg viewBox="-10 -10 930 536"><path class="e" data-a="box-table-13" data-b="box-table-0" d="M250,128 C290,128 290,20 330,20"/><path class="e" data-a="box-table-14" data-b="box-table-0" d="M250,182 C290,182 290,20 330,20"/><path class="e" data-a="box-table-14" data-b="box-table-1" d="M250,182 C290,182 290,74 330,74"/><path class="e" data-a="box-table-11" data-b="box-table-2" d="M250,20 C290,20 290,128 330,128"/><path class="e" data-a="box-table-12" data-b="box-table-2" d="M250,74 C290,74 290,128 330,128"/><path class="e" data-a="box-table-11" data-b="box-table-3" d="M250,20 C290,20 290,182 330,182"/><path class="e" data-a="box-table-11" data-b="box-table-4" d="M250,20 C290,20 290,236 330,236"/><path class="e" data-a="box-table-12" data-b="box-table-4" d="M250,74 C290,74 290,236 330,236"/><path class="e" data-a="box-table-12" data-b="box-table-5" d="M250,74 C290,74 290,290 330,290"/><path class="e" data-a="box-table-15" data-b="box-table-5" d="M250,236 C290,236 290,290 330,290"/><path class="e" data-a="box-table-1" data-b="box-table-6" d="M580,74 C620,74 620,20 660,20"/><path class="e" data-a="box-table-2" data-b="box-table-6" d="M580,128 C620,128 620,20 660,20"/><path class="e" data-a="box-table-11" data-b="box-table-7" d="M250,20 C290,20 290,344 330,344"/><path class="e" data-a="box-table-12" data-b="box-table-7" d="M250,74 C290,74 290,344 330,344"/><path class="e" data-a="box-table-14" data-b="box-table-8" d="M250,182 C290,182 290,405 330,405"/><path class="e" data-a="box-table-11" data-b="box-table-9" d="M250,20 C290,20 290,474 330,474"/><path class="e" data-a="box-table-12" data-b="box-table-9" d="M250,74 C290,74 290,474 330,474"/><path class="e" data-a="box-table-8" data-b="box-table-10" d="M580,405 C620,405 620,81 660,81"/><path class="e" data-a="box-table-9" data-b="box-table-10" d="M580,474 C620,474 620,81 660,81"/><g class="n folder" id="box-table-0" tabindex="0" role="button" data-parts="table-0" transform="translate(330,0)"><rect width="250" height="40" rx="4"/><text x="8" y="17" class="l">mart_dev.budget_overruns</text><text x="8" y="32">table file</text><title>mart_dev.budget_overruns
+table file</title></g><g class="n folder" id="box-table-1" tabindex="0" role="button" data-parts="table-1" transform="translate(330,54)"><rect width="250" height="40" rx="4"/><text x="8" y="17" class="l">mart_dev.job_day_costs</text><text x="8" y="32">table file</text><title>mart_dev.job_day_costs
+table file</title></g><g class="n folder" id="box-table-2" tabindex="0" role="button" data-parts="table-2" transform="translate(330,108)"><rect width="250" height="40" rx="4"/><text x="8" y="17" class="l">mart_dev.job_day_facts</text><text x="8" y="32">table file</text><title>mart_dev.job_day_facts
+table file</title></g><g class="n folder" id="box-table-3" tabindex="0" role="button" data-parts="table-3" transform="translate(330,162)"><rect width="250" height="40" rx="4"/><text x="8" y="17" class="l">mart_dev.job_events_checks</text><text x="8" y="32">table file</text><title>mart_dev.job_events_checks
+table file</title></g><g class="n folder" id="box-table-4" tabindex="0" role="button" data-parts="table-4" transform="translate(330,216)"><rect width="250" height="40" rx="4"/><text x="8" y="17" class="l">mart_dev.job_hours</text><text x="8" y="32">table file</text><title>mart_dev.job_hours
+table file</title></g><g class="n folder" id="box-table-5" tabindex="0" role="button" data-parts="table-5" transform="translate(330,270)"><rect width="250" height="40" rx="4"/><text x="8" y="17" class="l">mart_dev.job_notes</text><text x="8" y="32">table file</text><title>mart_dev.job_notes
+table file</title></g><g class="n folder" id="box-table-6" tabindex="0" role="button" data-parts="table-6" transform="translate(660,0)"><rect width="250" height="40" rx="4"/><text x="8" y="17" class="l">mart_dev.team_days</text><text x="8" y="32">table file</text><title>mart_dev.team_days
+table file</title></g><g class="n folder" id="box-table-7" tabindex="0" role="button" data-parts="table-7" transform="translate(330,324)"><rect width="250" height="40" rx="4"/><text x="8" y="17" class="l">mart_dev.team_failures</text><text x="8" y="32">table file</text><title>mart_dev.team_failures
+table file</title></g><g class="n folder" id="box-table-8" tabindex="0" role="button" data-parts="table-8" transform="translate(330,378)"><rect width="250" height="55" rx="4"/><text x="8" y="17" class="l">mart_prod.job_day_costs</text><text x="8" y="32">table file</text><text x="8" y="47">written by weekly_team</text><title>mart_prod.job_day_costs
+table file
+written by weekly_team</title></g><g class="n folder" id="box-table-9" tabindex="0" role="button" data-parts="table-9" transform="translate(330,447)"><rect width="250" height="55" rx="4"/><text x="8" y="17" class="l">mart_prod.job_day_facts</text><text x="8" y="32">table file</text><text x="8" y="47">written by weekly_team</text><title>mart_prod.job_day_facts
+table file
+written by weekly_team</title></g><g class="n folder" id="box-table-10" tabindex="0" role="button" data-parts="table-10" transform="translate(660,54)"><rect width="250" height="55" rx="4"/><text x="8" y="17" class="l">mart_prod.team_days</text><text x="8" y="32">table file</text><text x="8" y="47">written by weekly_team</text><title>mart_prod.team_days
+table file
+written by weekly_team</title></g><g class="n read" id="box-table-11" tabindex="0" role="button" data-parts="table-11" transform="translate(0,0)"><rect width="250" height="40" rx="4"/><text x="8" y="17" class="l">ops.job_events</text><text x="8" y="32">read, not written here</text><title>ops.job_events
+read, not written here</title></g><g class="n read" id="box-table-12" tabindex="0" role="button" data-parts="table-12" transform="translate(0,54)"><rect width="250" height="40" rx="4"/><text x="8" y="17" class="l">ops.job_owners</text><text x="8" y="32">read, not written here</text><title>ops.job_owners
+read, not written here</title></g><g class="n read" id="box-table-13" tabindex="0" role="button" data-parts="table-13" transform="translate(0,108)"><rect width="250" height="40" rx="4"/><text x="8" y="17" class="l">ops.region_budgets</text><text x="8" y="32">read, not written here</text><title>ops.region_budgets
+read, not written here</title></g><g class="n read" id="box-table-14" tabindex="0" role="button" data-parts="table-14" transform="translate(0,162)"><rect width="250" height="40" rx="4"/><text x="8" y="17" class="l">ops.region_costs</text><text x="8" y="32">read, not written here</text><title>ops.region_costs
+read, not written here</title></g><g class="n read" id="box-table-15" tabindex="0" role="button" data-parts="table-15" transform="translate(0,216)"><rect width="250" height="40" rx="4"/><text x="8" y="17" class="l">ops.team_notes</text><text x="8" y="32">read, not written here</text><title>ops.team_notes
+read, not written here</title></g></svg></div>
+<aside id="panel" aria-label="What the box you clicked holds"><button type="button" class="close" hidden>Close</button><div id="panel-box"></div>
+<div class="part" id="table-0"><h2><code>mart_dev.budget_overruns</code></h2><ul><li>What it is: table file</li><li>Reads: ops.region_budgets, ops.region_costs</li><li>Read by: no table</li><li>Written by Scheduled runs: none</li></ul><h3>Hive as submitted by its table file</h3><div class="hive"><button type="button" class="copy">Copy</button><pre>INSERT OVERWRITE TABLE mart_dev.budget_overruns PARTITION(region = &#x27;eu&#x27;)
+SELECT
+  region_costs.job_id,
+  region_budgets.budget_cents,
+  COUNT(*) AS days,
+  COUNT(CASE WHEN region_costs.cost_cents &gt; region_budgets.budget_cents THEN 1 END) AS days_over
+FROM ops.region_costs AS region_costs
+JOIN ops.region_budgets AS region_budgets
+  ON region_budgets.job_id = region_costs.job_id AND region_budgets.region = &#x27;eu&#x27;
+WHERE
+  region_costs.region = &#x27;eu&#x27; AND region_costs.dt BETWEEN &#x27;20260911&#x27; AND &#x27;20260924&#x27;
+GROUP BY
+  region_costs.job_id,
+  region_budgets.budget_cents</pre></div><h3>Hive as submitted by its table file</h3><div class="hive"><button type="button" class="copy">Copy</button><pre>INSERT OVERWRITE TABLE mart_dev.budget_overruns PARTITION(region = &#x27;us&#x27;)
+SELECT
+  region_costs.job_id,
+  region_budgets.budget_cents,
+  COUNT(*) AS days,
+  COUNT(CASE WHEN region_costs.cost_cents &gt; region_budgets.budget_cents THEN 1 END) AS days_over
+FROM ops.region_costs AS region_costs
+JOIN ops.region_budgets AS region_budgets
+  ON region_budgets.job_id = region_costs.job_id AND region_budgets.region = &#x27;us&#x27;
+WHERE
+  region_costs.region = &#x27;us&#x27; AND region_costs.dt BETWEEN &#x27;20260911&#x27; AND &#x27;20260924&#x27;
+GROUP BY
+  region_costs.job_id,
+  region_budgets.budget_cents</pre></div></div>
+<div class="part" id="table-1"><h2><code>mart_dev.job_day_costs</code></h2><ul><li>What it is: table file</li><li>Reads: ops.region_costs</li><li>Read by: mart_dev.team_days</li><li>Written by Scheduled runs: none</li></ul><h3>Hive as submitted by its table file</h3><ul><li>Session settings dynamic_partitions, sent before it: SET hive.exec.dynamic.partition=true; SET hive.exec.dynamic.partition.mode=nonstrict</li></ul><div class="hive"><button type="button" class="copy">Copy</button><pre>WITH costs_per_job AS (
+  SELECT
+    region_costs.job_id,
+    SUM(region_costs.cost_cents) AS cost_cents,
+    CONCAT(
+      SUBSTRING(region_costs.dt, 1, 4),
+      &#x27;-&#x27;,
+      SUBSTRING(region_costs.dt, 5, 2),
+      &#x27;-&#x27;,
+      SUBSTRING(region_costs.dt, 7, 2)
+    ) AS dt
+  FROM ops.region_costs AS region_costs
+  WHERE
+    region_costs.dt BETWEEN &#x27;20260922&#x27; AND &#x27;20260924&#x27;
+  GROUP BY
+    region_costs.job_id,
+    CONCAT(
+      SUBSTRING(region_costs.dt, 1, 4),
+      &#x27;-&#x27;,
+      SUBSTRING(region_costs.dt, 5, 2),
+      &#x27;-&#x27;,
+      SUBSTRING(region_costs.dt, 7, 2)
+    )
+)
+INSERT OVERWRITE TABLE mart_dev.job_day_costs PARTITION(dt)
+SELECT
+  costs_per_job.job_id,
+  costs_per_job.cost_cents,
+  costs_per_job.dt
+FROM costs_per_job</pre></div></div>
+<div class="part" id="table-2"><h2><code>mart_dev.job_day_facts</code></h2><ul><li>What it is: table file</li><li>Reads: ops.job_events, ops.job_owners</li><li>Read by: mart_dev.team_days</li><li>Written by Scheduled runs: none</li></ul><h3>Hive as submitted by its table file</h3><ul><li>Session settings dynamic_partitions, sent before it: SET hive.exec.dynamic.partition=true; SET hive.exec.dynamic.partition.mode=nonstrict</li></ul><div class="hive"><button type="button" class="copy">Copy</button><pre>WITH events_per_job AS (
+  SELECT
+    job_events.job_id,
+    job_events.dt,
+    COUNT(*) AS events,
+    COUNT(CASE WHEN job_events.event_type = &#x27;start&#x27; THEN 1 END) AS runs,
+    COALESCE(
+      SUM(
+        CASE WHEN job_events.event_type IN (&#x27;finish&#x27;, &#x27;fail&#x27;) THEN job_events.minutes END
+      ),
+      0
+    ) AS minutes
+  FROM ops.job_events AS job_events
+  WHERE
+    job_events.dt BETWEEN &#x27;2026-09-22&#x27; AND &#x27;2026-09-24&#x27;
+  GROUP BY
+    job_events.job_id,
+    job_events.dt
+)
+INSERT OVERWRITE TABLE mart_dev.job_day_facts PARTITION(dt)
+SELECT
+  events_per_job.job_id,
+  job_owners.team,
+  events_per_job.events,
+  events_per_job.runs,
+  events_per_job.minutes,
+  events_per_job.dt
+FROM events_per_job
+LEFT JOIN ops.job_owners AS job_owners
+  ON job_owners.job_id = events_per_job.job_id
+  AND job_owners.dt = events_per_job.dt
+  AND job_owners.dt BETWEEN &#x27;2026-09-22&#x27; AND &#x27;2026-09-24&#x27;</pre></div></div>
+<div class="part" id="table-3"><h2><code>mart_dev.job_events_checks</code></h2><ul><li>What it is: table file</li><li>Reads: ops.job_events</li><li>Read by: no table</li><li>Written by Scheduled runs: none</li></ul><h3>Hive as submitted by its table file</h3><ul><li>Session settings dynamic_partitions, sent before it: SET hive.exec.dynamic.partition=true; SET hive.exec.dynamic.partition.mode=nonstrict</li></ul><div class="hive"><button type="button" class="copy">Copy</button><pre>INSERT OVERWRITE TABLE mart_dev.job_events_checks PARTITION(dt)
+SELECT
+  COUNT(*) AS row_count,
+  job_events.dt
+FROM ops.job_events AS job_events
+WHERE
+  job_events.dt = &#x27;2026-09-24&#x27;
+GROUP BY
+  job_events.dt</pre></div></div>
+<div class="part" id="table-4"><h2><code>mart_dev.job_hours</code></h2><ul><li>What it is: table file</li><li>Reads: ops.job_events, ops.job_owners</li><li>Read by: no table</li><li>Written by Scheduled runs: none</li></ul><h3>Hive as submitted by its table file</h3><div class="hive"><button type="button" class="copy">Copy</button><pre>WITH job_events AS (
+  SELECT
+    job_events.job_id,
+    job_events.event_type,
+    job_events.dt,
+    job_events.minutes / 60 AS hours
+  FROM ops.job_events AS job_events
+), run_hours AS (
+  SELECT
+    e.job_id,
+    o.team,
+    e.hours
+  FROM job_events AS e
+  LEFT JOIN ops.job_owners AS o
+    ON e.job_id = o.job_id AND e.dt = o.dt
+  WHERE
+    e.event_type = &#x27;finish&#x27;
+)
+INSERT OVERWRITE TABLE mart_dev.job_hours
+SELECT
+  run_hours.job_id,
+  run_hours.team,
+  SUM(run_hours.hours) AS sum_of_hours
+FROM run_hours
+GROUP BY
+  run_hours.job_id,
+  run_hours.team</pre></div></div>
+<div class="part" id="table-5"><h2><code>mart_dev.job_notes</code></h2><ul><li>What it is: table file</li><li>Reads: ops.job_owners, ops.team_notes</li><li>Read by: no table</li><li>Written by Scheduled runs: none</li></ul><h3>Hive as submitted by its table file</h3><div class="hive"><button type="button" class="copy">Copy</button><pre>INSERT OVERWRITE TABLE mart_dev.job_notes
+SELECT
+  job_owners.job_id,
+  team_notes.team,
+  team_notes.note,
+  team_notes.written_on
+FROM ops.team_notes AS team_notes
+JOIN ops.job_owners AS job_owners
+  ON job_owners.team = team_notes.team
+  AND job_owners.dt = team_notes.written_on
+  AND job_owners.dt BETWEEN &#x27;2026-09-11&#x27; AND &#x27;2026-09-24&#x27;</pre></div></div>
+<div class="part" id="table-6"><h2><code>mart_dev.team_days</code></h2><ul><li>What it is: table file</li><li>Reads: mart_dev.job_day_costs, mart_dev.job_day_facts</li><li>Read by: no table</li><li>Written by Scheduled runs: none</li></ul><h3>Hive as submitted by its table file</h3><ul><li>Session settings dynamic_partitions, sent before it: SET hive.exec.dynamic.partition=true; SET hive.exec.dynamic.partition.mode=nonstrict</li></ul><div class="hive"><button type="button" class="copy">Copy</button><pre>INSERT OVERWRITE TABLE mart_dev.team_days PARTITION(dt)
+SELECT
+  job_day_facts.team,
+  SUM(job_day_facts.events) AS events,
+  SUM(job_day_facts.runs) AS runs,
+  SUM(job_day_facts.minutes) AS minutes,
+  SUM(job_day_costs.cost_cents) AS cost_cents,
+  job_day_facts.dt
+FROM mart_dev.job_day_facts AS job_day_facts
+LEFT JOIN mart_dev.job_day_costs AS job_day_costs
+  ON job_day_costs.job_id = job_day_facts.job_id
+  AND job_day_costs.dt = job_day_facts.dt
+  AND job_day_costs.dt BETWEEN &#x27;2026-09-22&#x27; AND &#x27;2026-09-24&#x27;
+WHERE
+  job_day_facts.dt BETWEEN &#x27;2026-09-22&#x27; AND &#x27;2026-09-24&#x27;
+GROUP BY
+  job_day_facts.dt,
+  job_day_facts.team</pre></div></div>
+<div class="part" id="table-7"><h2><code>mart_dev.team_failures</code></h2><ul><li>What it is: table file</li><li>Reads: ops.job_events, ops.job_owners</li><li>Read by: no table</li><li>Written by Scheduled runs: none</li></ul><h3>Hive as submitted by its table file</h3><ul><li>Session settings dynamic_partitions, sent before it: SET hive.exec.dynamic.partition=true; SET hive.exec.dynamic.partition.mode=nonstrict</li></ul><div class="hive"><button type="button" class="copy">Copy</button><pre>WITH ev AS (
+  SELECT
+    e.job_id,
+    e.dt,
+    e.event_type
+  FROM ops.job_events AS e
+  WHERE
+    e.dt BETWEEN &#x27;2026-09-20&#x27; AND &#x27;2026-09-24&#x27;
+    AND e.event_type IN (&#x27;start&#x27;, &#x27;retry&#x27;, &#x27;fail&#x27;, &#x27;finish&#x27;)
+), per_team AS (
+  SELECT
+    o.team,
+    ev.dt,
+    COUNT(*) AS events,
+    SUM(CASE WHEN ev.event_type = &#x27;fail&#x27; THEN 1 ELSE 0 END) AS fails
+  FROM ev
+  JOIN ops.job_owners AS o
+    ON o.job_id = ev.job_id AND o.dt = ev.dt
+  GROUP BY
+    o.team,
+    ev.dt
+)
+INSERT OVERWRITE TABLE mart_dev.team_failures PARTITION(dt)
+SELECT
+  p.team,
+  CASE p.team WHEN &#x27;data&#x27; THEN &#x27;Data platform&#x27; WHEN &#x27;web&#x27; THEN &#x27;Web&#x27; ELSE &#x27;Other&#x27; END AS team_name,
+  p.events,
+  p.fails,
+  p.dt
+FROM per_team AS p</pre></div></div>
+<div class="part" id="table-8"><h2><code>mart_prod.job_day_costs</code></h2><ul><li>What it is: table file</li><li>Reads: ops.region_costs</li><li>Read by: mart_prod.team_days</li><li>Written by Scheduled runs: weekly_team</li></ul><h3>Hive as submitted by its table file and the Scheduled run weekly_team</h3><ul><li>Session settings dynamic_partitions, sent before it: SET hive.exec.dynamic.partition=true; SET hive.exec.dynamic.partition.mode=nonstrict</li></ul><div class="hive"><button type="button" class="copy">Copy</button><pre>WITH costs_per_job AS (
+  SELECT
+    region_costs.job_id,
+    SUM(region_costs.cost_cents) AS cost_cents,
+    CONCAT(
+      SUBSTRING(region_costs.dt, 1, 4),
+      &#x27;-&#x27;,
+      SUBSTRING(region_costs.dt, 5, 2),
+      &#x27;-&#x27;,
+      SUBSTRING(region_costs.dt, 7, 2)
+    ) AS dt
+  FROM ops.region_costs AS region_costs
+  WHERE
+    region_costs.dt BETWEEN &#x27;20260922&#x27; AND &#x27;20260924&#x27;
+  GROUP BY
+    region_costs.job_id,
+    CONCAT(
+      SUBSTRING(region_costs.dt, 1, 4),
+      &#x27;-&#x27;,
+      SUBSTRING(region_costs.dt, 5, 2),
+      &#x27;-&#x27;,
+      SUBSTRING(region_costs.dt, 7, 2)
+    )
+)
+INSERT OVERWRITE TABLE mart_prod.job_day_costs PARTITION(dt)
+SELECT
+  costs_per_job.job_id,
+  costs_per_job.cost_cents,
+  costs_per_job.dt
+FROM costs_per_job</pre></div></div>
+<div class="part" id="table-9"><h2><code>mart_prod.job_day_facts</code></h2><ul><li>What it is: table file</li><li>Reads: ops.job_events, ops.job_owners</li><li>Read by: mart_prod.team_days</li><li>Written by Scheduled runs: weekly_team</li></ul><h3>Hive as submitted by its table file and the Scheduled run weekly_team</h3><ul><li>Session settings dynamic_partitions, sent before it: SET hive.exec.dynamic.partition=true; SET hive.exec.dynamic.partition.mode=nonstrict</li></ul><div class="hive"><button type="button" class="copy">Copy</button><pre>WITH events_per_job AS (
+  SELECT
+    job_events.job_id,
+    job_events.dt,
+    COUNT(*) AS events,
+    COUNT(CASE WHEN job_events.event_type = &#x27;start&#x27; THEN 1 END) AS runs,
+    COALESCE(
+      SUM(
+        CASE WHEN job_events.event_type IN (&#x27;finish&#x27;, &#x27;fail&#x27;) THEN job_events.minutes END
+      ),
+      0
+    ) AS minutes
+  FROM ops.job_events AS job_events
+  WHERE
+    job_events.dt BETWEEN &#x27;2026-09-22&#x27; AND &#x27;2026-09-24&#x27;
+  GROUP BY
+    job_events.job_id,
+    job_events.dt
+)
+INSERT OVERWRITE TABLE mart_prod.job_day_facts PARTITION(dt)
+SELECT
+  events_per_job.job_id,
+  job_owners.team,
+  events_per_job.events,
+  events_per_job.runs,
+  events_per_job.minutes,
+  events_per_job.dt
+FROM events_per_job
+LEFT JOIN ops.job_owners AS job_owners
+  ON job_owners.job_id = events_per_job.job_id
+  AND job_owners.dt = events_per_job.dt
+  AND job_owners.dt BETWEEN &#x27;2026-09-22&#x27; AND &#x27;2026-09-24&#x27;</pre></div></div>
+<div class="part" id="table-10"><h2><code>mart_prod.team_days</code></h2><ul><li>What it is: table file</li><li>Reads: mart_prod.job_day_costs, mart_prod.job_day_facts</li><li>Read by: no table</li><li>Written by Scheduled runs: weekly_team</li></ul><h3>Hive as submitted by its table file and the Scheduled run weekly_team</h3><ul><li>Session settings dynamic_partitions, sent before it: SET hive.exec.dynamic.partition=true; SET hive.exec.dynamic.partition.mode=nonstrict</li></ul><div class="hive"><button type="button" class="copy">Copy</button><pre>INSERT OVERWRITE TABLE mart_prod.team_days PARTITION(dt)
+SELECT
+  job_day_facts.team,
+  SUM(job_day_facts.events) AS events,
+  SUM(job_day_facts.runs) AS runs,
+  SUM(job_day_facts.minutes) AS minutes,
+  SUM(job_day_costs.cost_cents) AS cost_cents,
+  job_day_facts.dt
+FROM mart_prod.job_day_facts AS job_day_facts
+LEFT JOIN mart_prod.job_day_costs AS job_day_costs
+  ON job_day_costs.job_id = job_day_facts.job_id
+  AND job_day_costs.dt = job_day_facts.dt
+  AND job_day_costs.dt BETWEEN &#x27;2026-09-22&#x27; AND &#x27;2026-09-24&#x27;
+WHERE
+  job_day_facts.dt BETWEEN &#x27;2026-09-22&#x27; AND &#x27;2026-09-24&#x27;
+GROUP BY
+  job_day_facts.dt,
+  job_day_facts.team</pre></div></div>
+<div class="part" id="table-11"><h2><code>ops.job_events</code></h2><ul><li>What it is: read, not written here</li><li>Reads: no table</li><li>Read by: mart_dev.job_day_facts, mart_dev.job_events_checks, mart_dev.job_hours, mart_dev.team_failures, mart_prod.job_day_facts</li><li>Written by Scheduled runs: none</li></ul></div>
+<div class="part" id="table-12"><h2><code>ops.job_owners</code></h2><ul><li>What it is: read, not written here</li><li>Reads: no table</li><li>Read by: mart_dev.job_day_facts, mart_dev.job_hours, mart_dev.job_notes, mart_dev.team_failures, mart_prod.job_day_facts</li><li>Written by Scheduled runs: none</li></ul></div>
+<div class="part" id="table-13"><h2><code>ops.region_budgets</code></h2><ul><li>What it is: read, not written here</li><li>Reads: no table</li><li>Read by: mart_dev.budget_overruns</li><li>Written by Scheduled runs: none</li></ul></div>
+<div class="part" id="table-14"><h2><code>ops.region_costs</code></h2><ul><li>What it is: read, not written here</li><li>Reads: no table</li><li>Read by: mart_dev.budget_overruns, mart_dev.job_day_costs, mart_prod.job_day_costs</li><li>Written by Scheduled runs: none</li></ul></div>
+<div class="part" id="table-15"><h2><code>ops.team_notes</code></h2><ul><li>What it is: read, not written here</li><li>Reads: no table</li><li>Read by: mart_dev.job_notes</li><li>Written by Scheduled runs: none</li></ul></div>
+</aside>
+</main>
+<footer>Made by export_project_lineage() on 2026-09-25 06:00, from your scripts at commit nogit, with sqlglot Composer 8.13, not exported (dev).</footer>
+<script>
+// The drawing's script, shared by every page that draws boxes and arrows: it makes the
+// picture zoom, pan and light up a path. It is plain JavaScript that any browser runs, with
+// nothing to install or download.
+
+// An object holding each item under the key that keyFor(item) gives, to look items up by key.
+function indexBy(items, keyFor) {
+  const index = {};
+  items.forEach(item => {
+    index[keyFor(item)] = item;
+  });
+  return index;
+}
+
+// Text made safe to put inside the page's markup: & < > and " become their HTML codes.
+function escapeHtml(text) {
+  const codes = {'&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;'};
+  return text.replace(/[&<>"]/g, character => codes[character]);
+}
+
+// Text cut to at most maxLength characters, ending in an ellipsis when it was cut, so it fits
+// in a box.
+function shortened(text, maxLength) {
+  if (text.length <= maxLength) {
+    return text;
+  }
+  // The ellipsis character. Its backslash is written twice only in the Python file.
+  return text.slice(0, maxLength - 1) + '\u2026';
+}
+
+// For each drawn box, the ids of the boxes with an arrow into it (its sources) and the ids of
+// the boxes it has an arrow into (its targets).
+function neighboursOf(visible) {
+  const sources = {};
+  const targets = {};
+  visible.boxes.forEach(box => {
+    sources[box.id] = [];
+    targets[box.id] = [];
+  });
+  visible.arrows.forEach(([source, target]) => {
+    sources[target].push(source);
+    targets[source].push(target);
+  });
+  return {sources: sources, targets: targets};
+}
+
+// Every box reachable from box `id` by following `next` (sources, or targets) again and
+// again. Each is added to the set `found`, which is returned.
+function collectReachable(id, next, found) {
+  (next[id] || []).forEach(other => {
+    if (!found.has(other)) {
+      found.add(other);
+      collectReachable(other, next, found);
+    }
+  });
+  return found;
+}
+
+// Make the picture answer the mouse: the wheel zooms, dragging pans, and clicking a box
+// lights up its path (everything that feeds it and everything it feeds) and dims the rest.
+// `visible` holds the boxes drawn, each with its id and group, and the arrows between them.
+function addMouseHandlers(svg, visible) {
+  const neighbours = neighboursOf(visible);
+  const boxIdsByGroup = {};
+  visible.boxes.forEach(box => {
+    if (!boxIdsByGroup[box.group]) {
+      boxIdsByGroup[box.group] = [];
+    }
+    boxIdsByGroup[box.group].push(box.id);
+  });
+
+  // The part of the picture in sight, as [left, top, width, height]. Zooming and panning
+  // change it.
+  let viewBox = svg.getAttribute('viewBox').split(' ').map(Number);
+  // Where a drag started, kept from the mouse button going down until just after it comes up.
+  let drag = null;
+
+  function showViewBox() {
+    svg.setAttribute('viewBox', viewBox.join(' '));
+  }
+
+  // Zoom in or out, keeping the point under the mouse where it is.
+  function zoom(event) {
+    event.preventDefault();  // stop the page itself from scrolling
+    const bounds = svg.getBoundingClientRect();
+    const factor = event.deltaY > 0 ? 1.15 : 1 / 1.15;
+    const pointX = viewBox[0] + (event.clientX - bounds.left) / bounds.width * viewBox[2];
+    const pointY = viewBox[1] + (event.clientY - bounds.top) / bounds.height * viewBox[3];
+    viewBox = [
+      pointX - (pointX - viewBox[0]) * factor,
+      pointY - (pointY - viewBox[1]) * factor,
+      viewBox[2] * factor,
+      viewBox[3] * factor,
+    ];
+    showViewBox();
+  }
+
+  function startDrag(event) {
+    drag = {x: event.clientX, y: event.clientY, viewBox: viewBox.slice(), moved: false};
+  }
+
+  // Pan the picture with the mouse, while the button is down.
+  function moveDrag(event) {
+    if (!drag) {
+      return;
+    }
+    const bounds = svg.getBoundingClientRect();
+    const moveX = (event.clientX - drag.x) / bounds.width * viewBox[2];
+    const moveY = (event.clientY - drag.y) / bounds.height * viewBox[3];
+    if (Math.abs(moveX) + Math.abs(moveY) > 1) {
+      drag.moved = true;
+    }
+    viewBox = [drag.viewBox[0] - moveX, drag.viewBox[1] - moveY, viewBox[2], viewBox[3]];
+    showViewBox();
+  }
+
+  // Forget the drag only after the click that the browser sends when the button comes up,
+  // so that click can tell it ended a drag.
+  function endDrag() {
+    setTimeout(() => {
+      drag = null;
+    });
+  }
+
+  // Light up the clicked box's path and dim everything else. A click off every box clears
+  // the lighting; the click that ends a drag does nothing.
+  function lightUpPath(event) {
+    if (drag && drag.moved) {
+      return;
+    }
+    svg.querySelectorAll('.n,.e').forEach(element => element.classList.remove('dim', 'hit'));
+    const clicked = event.target.closest('.n');
+    // Say which box was chosen, or null for none, so the side panel can show or close.
+    svg.dispatchEvent(new CustomEvent('boxchosen', {bubbles: true, detail: clicked}));
+    if (!clicked) {
+      return;
+    }
+    const onPath = collectReachable(clicked.id, neighbours.sources, new Set([clicked.id]));
+    collectReachable(clicked.id, neighbours.targets, onPath);
+    svg.querySelectorAll('.n').forEach(box => {
+      box.classList.add(onPath.has(box.id) ? 'hit' : 'dim');
+    });
+    svg.querySelectorAll('.e').forEach(arrow => {
+      // A filters arrow ends at a group (data-g), so it is on the path if any box in the
+      // group is.
+      const ends = arrow.dataset.g ? boxIdsByGroup[arrow.dataset.g] : [arrow.dataset.b];
+      const lit = onPath.has(arrow.dataset.a) && ends.some(id => onPath.has(id));
+      arrow.classList.add(lit ? 'hit' : 'dim');
+    });
+  }
+
+  // passive: false lets zoom() stop the page from scrolling.
+  svg.addEventListener('wheel', zoom, {passive: false});
+  svg.addEventListener('pointerdown', startDrag);
+  svg.addEventListener('pointermove', moveDrag);
+  svg.addEventListener('pointerup', endDrag);
+  svg.addEventListener('click', lightUpPath);
+}
+
+// The side panel's script, shared by every page whose boxes open a panel: a click on a box,
+// or Enter on a box reached with Tab, shows what the box holds beside the drawing; a click
+// off every box, Escape or the Close button closes it. It is plain JavaScript that any
+// browser runs, with nothing to install or download.
+
+// Copy the Hive beside a Copy button. Where the browser won't let a page copy, the Hive is
+// selected instead, for Ctrl+C.
+function copyHive(button) {
+  const hive = button.parentElement.querySelector('pre');
+  function say(words) {
+    button.textContent = words;
+    setTimeout(() => {
+      button.textContent = 'Copy';
+    }, 2000);
+  }
+  function selectIt() {
+    const range = document.createRange();
+    range.selectNodeContents(hive);
+    getSelection().removeAllRanges();
+    getSelection().addRange(range);
+    say(document.execCommand('copy') ? 'Copied' : 'Selected: press Ctrl+C');
+  }
+  if (navigator.clipboard && window.isSecureContext) {
+    navigator.clipboard.writeText(hive.textContent).then(() => say('Copied'), selectIt);
+  } else {
+    selectIt();
+  }
+}
+
+// Make the boxes in `drawing` open the panel. The drawing's script says which box was chosen;
+// Enter on a box clicks it, as the mouse would, and Escape clicks off every box.
+function addPanelHandlers(drawing) {
+  const panel = document.getElementById('panel');
+  const parts = panel.querySelectorAll(':scope > .part');
+  const entryPlace = document.getElementById('panel-box');
+  const closeButton = panel.querySelector('.close');
+  let openedFrom = null;  // the box whose panel is open
+
+  function closePanel() {
+    panel.hidden = true;
+    document.body.classList.remove('panel-open');
+    entryPlace.innerHTML = '';
+  }
+
+  function openPanel(box) {
+    const shown = new Set((box.dataset.parts || '').split(' '));
+    parts.forEach(part => {
+      part.hidden = !shown.has(part.id);
+    });
+    entryPlace.innerHTML = '';
+    const entry = box.dataset.entry ? document.getElementById(box.dataset.entry) : null;
+    if (entry) {
+      const copy = entry.cloneNode(true);
+      copy.removeAttribute('id');
+      entryPlace.appendChild(copy);
+    }
+    panel.hidden = false;
+    document.body.classList.add('panel-open');
+    panel.scrollTop = 0;
+    openedFrom = box;
+  }
+
+  // Close the panel and clear the lit path, as a click on the drawing off every box does.
+  function closeAll() {
+    const svg = drawing.querySelector('svg');
+    if (svg) {
+      svg.dispatchEvent(new MouseEvent('click'));
+    }
+    closePanel();
+  }
+
+  // Close it all, then give the keyboard back to the box.
+  function closeAndReturn() {
+    closeAll();
+    if (openedFrom && openedFrom.isConnected) {
+      openedFrom.focus();
+    }
+  }
+
+  drawing.addEventListener('boxchosen', event => {
+    if (event.detail) {
+      openPanel(event.detail);
+    } else {
+      closePanel();
+    }
+  });
+  drawing.addEventListener('keydown', event => {
+    const box = event.target.closest('.n');
+    if (box && (event.key === 'Enter' || event.key === ' ')) {
+      event.preventDefault();  // a space would scroll the page
+      box.dispatchEvent(new MouseEvent('click', {bubbles: true}));
+    }
+  });
+  document.addEventListener('keydown', event => {
+    if (event.key === 'Escape' && !panel.hidden) {
+      closeAndReturn();
+    }
+  });
+  // A click on the page off the drawing, the panel and the controls closes it too.
+  document.addEventListener('click', event => {
+    const kept = event.target.closest(
+      '#panel, #controls, .wrap, a, button, select, input, summary');
+    if (!kept && !panel.hidden) {
+      closeAll();
+    }
+  });
+  closeButton.addEventListener('click', closeAndReturn);
+  panel.addEventListener('click', event => {
+    const button = event.target.closest('.copy');
+    if (button) {
+      copyHive(button);
+    }
+  });
+  closeButton.hidden = false;
+  closePanel();
+}
+
+// The Project page's own script: the picture is in the page already, so this only makes it
+// zoom, pan and light up a path, and its boxes open the panel. It is plain JavaScript that
+// any browser runs, with nothing to install or download.
+const drawing = document.querySelector('.wrap');
+addMouseHandlers(drawing.querySelector('svg'), {"boxes": [{"id": "box-table-0", "group": "table-0"}, {"id": "box-table-1", "group": "table-1"}, {"id": "box-table-2", "group": "table-2"}, {"id": "box-table-3", "group": "table-3"}, {"id": "box-table-4", "group": "table-4"}, {"id": "box-table-5", "group": "table-5"}, {"id": "box-table-6", "group": "table-6"}, {"id": "box-table-7", "group": "table-7"}, {"id": "box-table-8", "group": "table-8"}, {"id": "box-table-9", "group": "table-9"}, {"id": "box-table-10", "group": "table-10"}, {"id": "box-table-11", "group": "table-11"}, {"id": "box-table-12", "group": "table-12"}, {"id": "box-table-13", "group": "table-13"}, {"id": "box-table-14", "group": "table-14"}, {"id": "box-table-15", "group": "table-15"}], "arrows": [["box-table-13", "box-table-0", "value"], ["box-table-14", "box-table-0", "value"], ["box-table-14", "box-table-1", "value"], ["box-table-11", "box-table-2", "value"], ["box-table-12", "box-table-2", "value"], ["box-table-11", "box-table-3", "value"], ["box-table-11", "box-table-4", "value"], ["box-table-12", "box-table-4", "value"], ["box-table-12", "box-table-5", "value"], ["box-table-15", "box-table-5", "value"], ["box-table-1", "box-table-6", "value"], ["box-table-2", "box-table-6", "value"], ["box-table-11", "box-table-7", "value"], ["box-table-12", "box-table-7", "value"], ["box-table-14", "box-table-8", "value"], ["box-table-11", "box-table-9", "value"], ["box-table-12", "box-table-9", "value"], ["box-table-8", "box-table-10", "value"], ["box-table-9", "box-table-10", "value"]]});
+addPanelHandlers(drawing);
+</script></body></html>

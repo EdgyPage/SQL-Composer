@@ -131,9 +131,15 @@ def test_this_version_has_an_upgrade_step() -> None:
                for version in upgrades.STEPS)
 
 
-def test_the_example_projects_of_the_version_before_are_kept_frozen() -> None:
-    assert (sorted(path.name for path in (UPGRADE_FROM / previous_version()).iterdir())
-            == sorted(path.name for path in (ROOT / "example_projects").iterdir()))
+@pytest.mark.parametrize("version", [previous_version(), VERSION])
+def test_the_example_projects_of_this_version_and_the_one_before_are_kept_frozen(
+        version: str) -> None:
+    """The version before this one is what this version's Upgrade starts from. This version's
+    own are what it must make: example_projects/ is already on Toolbox 9's layout."""
+    frozen = UPGRADE_FROM / version
+    names = sorted(path.name for path in frozen.iterdir())
+    assert names == sorted(path.name for path in (ROOT / "example_projects").iterdir())
+    assert {upgrades.project_version(frozen / name) for name in names} == {version}
 
 
 def files_of(folder: Path, left_out: tuple[str, ...] = ()) -> dict[str, bytes]:
@@ -172,7 +178,7 @@ def upgraded_to_this_one() -> list[tuple[str, str]]:
         if (not upgrades.is_older(folder.name, than=CHAINS_START_AT)
                 and upgrades.is_older(folder.name, than=VERSION)):
             versions.add(folder.name)
-    names = sorted(path.name for path in (ROOT / "example_projects").iterdir())
+    names = sorted(path.name for path in (UPGRADE_FROM / VERSION).iterdir())
     pairs = []
     for version in sorted(versions, key=upgrades.version_numbers):
         pairs += [(version, name) for name in names]
@@ -190,14 +196,15 @@ def test_the_example_projects_of_each_version_since_8_10_upgrade_straight_into_t
     """A Project may skip versions: one any version from 8.10 on wrote upgrades straight to this
     one, each step in turn. So an Upgrade step may not assume the Project was written by the
     version just before it, only that each earlier step ran: it reads the files as the steps
-    before it left them, never as one version's start() wrote them."""
+    before it left them, never as one version's start() wrote them. Each is compared with this
+    version's own frozen Example project."""
     copy = tmp_path / name
     shutil.copytree(UPGRADE_FROM / start_from / name, copy)
     monkeypatch.chdir(copy)
     said = repr(project.upgrade()).splitlines()
     left_out = left_out_since(start_from, name)
     upgraded = files_of(copy, left_out)
-    current = files_of(ROOT / "example_projects" / name, left_out)
+    current = files_of(UPGRADE_FROM / VERSION / name, left_out)
     assert sorted(upgraded) == sorted(current)
     assert [path for path in upgraded if upgraded[path] != current[path]] == []
     steps = upgrades.steps_between(start_from, VERSION)

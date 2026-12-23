@@ -103,7 +103,8 @@ def started(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
 @pytest.fixture
 def intermediate(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Iterator[Path]:
     """A copy of the Intermediate Example project, with no connection given."""
-    shutil.copytree(ROOT / "example_projects" / "intermediate", tmp_path, dirs_exist_ok=True)
+    shutil.copytree(ROOT / "tests" / "upgrade_from" / "8.12" / "intermediate", tmp_path,
+                    dirs_exist_ok=True)
     monkeypatch.chdir(tmp_path)
     for name in [name for name in sys.modules
                  if name.split(".")[0] in ("references", "warehouse", "building_blocks")]:

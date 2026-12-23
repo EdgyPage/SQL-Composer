@@ -5,12 +5,24 @@ the project that counts or adds up rows writes its last 3 days on each run, and 
 once here keeps them alike.
 
 A day written again replaces itself, so writing a day twice does no harm.
-mart.job_events_checks writes only its day, since a check is of what was in on the day it ran.
+mart_dev.job_events_checks writes only its day, since a check is of what was in on the day it
+ran.
 """
 
 import datetime
 
+from sqlglot_composer import today
+
 DAYS_REWRITTEN = 3  # each run writes its own day and the 2 days before it
+EXAMPLE_LAST_DAY = "2026-09-24"  # the last day the Example database holds
+
+
+def last_day_written() -> str:
+    """The last day a write holds, such as "2026-09-24": the day today() gives, which is the
+    Run day inside a Scheduled run's Loop. The Example database holds nothing after
+    EXAMPLE_LAST_DAY, so a later day gives that one. In a Project of yours, return
+    today().isoformat() alone."""
+    return min(today().isoformat(), EXAMPLE_LAST_DAY)  # the earlier; yours: today().isoformat()
 
 
 def first_day_written(day: str) -> str:

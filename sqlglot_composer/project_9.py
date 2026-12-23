@@ -76,6 +76,9 @@ _TODO = re.compile(r"TODO:")
 _PLACEHOLDER = re.compile(r"<[^<>\n]+>")
 # The Toolbox's folder, when you pasted a copy of it into the Project.
 _TOOLBOX_FOLDER = "sqlglot_composer"
+# How many seconds a .hql may be older than its .py before check() names it. Git keeps no
+# file's time: a clone or a checkout writes both files moments apart, in any order.
+_HQL_MAY_BE_OLDER_BY = 60
 # The four folders start() makes, admin/ first.
 FOLDERS = ("admin", TABLES, BLOCKS, "scheduled_runs")
 # The folders start() makes in admin/: what 9 drops goes in removed/, the Project's lineage
@@ -410,7 +413,7 @@ class Project:
         An unfinished column change comes next, then any `# UPGRADE` comments left
         in your files. The check skips the copies in `admin/removed/`. It also lists
         open Decision lines, a Decision line you changed after its workbook was converted,
-        a `.hql` older than its table's `.py`, a prod copy edited by hand since
+        a `.hql` over a minute older than its table's `.py`, a prod copy edited by hand since
         `promote()` wrote it, and a pasted Toolbox folder that differs from its
         download. It names each table file that doesn't import, or whose `write()`
         stops with an error before it gives its Hive, and shows the error.
@@ -1048,12 +1051,15 @@ def _answers_literal(answers: object) -> str:
 
 
 def _older_hql_lines(path: Path, relative: str, hql_relative: Path) -> list[str]:
-    """A line naming the `.hql` beside the table file at `path` when it is older than the
-    file, so it isn't the table's Hive as the file has it now; none when it is newer, or
-    there is none yet. `relative` and `hql_relative` are the two files' paths in the
-    Project."""
+    """A line naming the `.hql` beside the table file at `path` when the file was saved more
+    than a minute after it, so it isn't the table's Hive as the file has it now; none when
+    it wasn't, or there is none yet. Git keeps no file's time, so a new copy of the Project
+    gives both files the time it was made, moments apart. `relative` and `hql_relative` are
+    the two files' paths in the Project."""
     hql = path.with_suffix(".hql")
-    if not hql.is_file() or hql.stat().st_mtime >= path.stat().st_mtime:
+    if not hql.is_file():
+        return []
+    if path.stat().st_mtime - hql.stat().st_mtime <= _HQL_MAY_BE_OLDER_BY:
         return []
     return [f"{hql_relative.as_posix()} is older than {relative}, so it "
             f"may not be the table's Hive now: run {path.stem}.export() to write it again."]

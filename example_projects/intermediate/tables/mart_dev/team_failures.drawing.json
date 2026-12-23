@@ -1,0 +1,63 @@
+{
+ "table": "mart_dev.team_failures",
+ "shapes": [
+  {
+   "id": "s0",
+   "kind": "output",
+   "name": "mart_dev.team_failures",
+   "code": "WITH ev AS (\n  SELECT\n    e.job_id,\n    e.dt,\n    e.event_type\n  FROM ops.job_events AS e\n  WHERE\n    e.dt BETWEEN '2026-09-20' AND '2026-09-24'\n    AND e.event_type IN ('start', 'retry', 'fail', 'finish')\n), per_team AS (\n  SELECT\n    o.team,\n    ev.dt,\n    COUNT(*) AS events,\n    SUM(CASE WHEN ev.event_type = 'fail' THEN 1 ELSE 0 END) AS fails\n  FROM ev\n  JOIN ops.job_owners AS o\n    ON o.job_id = ev.job_id AND o.dt = ev.dt\n  GROUP BY\n    o.team,\n    ev.dt\n)\nINSERT OVERWRITE TABLE mart_dev.team_failures PARTITION(dt)\nSELECT\n  p.team,\n  CASE p.team WHEN 'data' THEN 'Data platform' WHEN 'web' THEN 'Web' ELSE 'Other' END AS team_name,\n  p.events,\n  p.fails,\n  p.dt\nFROM per_team AS p"
+  },
+  {
+   "id": "s1",
+   "kind": "derived",
+   "name": "per_team",
+   "code": "WITH ev AS (\n  SELECT\n    e.job_id,\n    e.dt,\n    e.event_type\n  FROM ops.job_events AS e\n  WHERE\n    e.dt BETWEEN '2026-09-20' AND '2026-09-24'\n    AND e.event_type IN ('start', 'retry', 'fail', 'finish')\n)\nSELECT\n  o.team,\n  ev.dt,\n  COUNT(*) AS events,\n  SUM(CASE WHEN ev.event_type = 'fail' THEN 1 ELSE 0 END) AS fails\nFROM ev\nJOIN ops.job_owners AS o\n  ON o.job_id = ev.job_id AND o.dt = ev.dt\nGROUP BY\n  o.team,\n  ev.dt"
+  },
+  {
+   "id": "s2",
+   "kind": "derived",
+   "name": "ev",
+   "code": "SELECT\n  e.job_id,\n  e.dt,\n  e.event_type\nFROM ops.job_events AS e\nWHERE\n  e.dt BETWEEN '2026-09-20' AND '2026-09-24'\n  AND e.event_type IN ('start', 'retry', 'fail', 'finish')"
+  },
+  {
+   "id": "s3",
+   "kind": "table",
+   "name": "ops.job_events",
+   "code": ""
+  },
+  {
+   "id": "s4",
+   "kind": "join",
+   "name": "JOIN ops.job_owners",
+   "code": "JOIN ops.job_owners AS o ON o.job_id = ev.job_id AND o.dt = ev.dt"
+  },
+  {
+   "id": "s5",
+   "kind": "table",
+   "name": "ops.job_owners",
+   "code": ""
+  }
+ ],
+ "arrows": [
+  {
+   "from": "s3",
+   "to": "s2"
+  },
+  {
+   "from": "s2",
+   "to": "s4"
+  },
+  {
+   "from": "s5",
+   "to": "s4"
+  },
+  {
+   "from": "s4",
+   "to": "s1"
+  },
+  {
+   "from": "s1",
+   "to": "s0"
+  }
+ ]
+}

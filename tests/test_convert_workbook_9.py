@@ -207,7 +207,7 @@ def test_an_unconvertible_workbook_leaves_the_project_untouched(
 
 def test_excel_formula_then_power_query_join_then_filtered_pivot(
         project: Path, capsys: pytest.CaptureFixture[str]) -> None:
-    example = ROOT / "example_projects/intermediate/admin/workflows/convert/job_hours.xlsx"
+    example = ROOT / "example_projects/intermediate/admin/job_hours.xlsx"
     Path("job_hours.xlsx").write_bytes(example.read_bytes())
 
     onboarding.convert_workbook("job_hours.xlsx", database="ops")
@@ -284,7 +284,7 @@ def test_rename_gives_a_final_its_own_name_without_renaming_its_source(project: 
 
 
 def test_fold_adds_each_team_to_the_grouping(project: Path) -> None:
-    workbook = ROOT / "example_projects/intermediate/admin/workflows/convert/job_hours.xlsx"
+    workbook = ROOT / "example_projects/intermediate/admin/job_hours.xlsx"
     onboarding.convert_workbook(workbook, database="ops",
                                 filters={"PivotTable1": {"team": "fold"}})
 
@@ -299,7 +299,7 @@ def test_fold_adds_each_team_to_the_grouping(project: Path) -> None:
 
 def test_a_batch_writes_only_the_team_selected_by_its_script_tag(
         project: Path, capsys: pytest.CaptureFixture[str]) -> None:
-    workbook = ROOT / "example_projects/intermediate/admin/workflows/convert/job_hours.xlsx"
+    workbook = ROOT / "example_projects/intermediate/admin/job_hours.xlsx"
     onboarding.convert_workbook(workbook, database="ops",
                                 filters={"PivotTable1": {"team": "batch"}})
     opened = project_9.Project(project)
@@ -323,7 +323,7 @@ def test_a_batch_writes_only_the_team_selected_by_its_script_tag(
 
 
 def test_batch_uses_the_same_team_for_the_partition_and_the_filter(project: Path) -> None:
-    workbook = ROOT / "example_projects/intermediate/admin/workflows/convert/job_hours.xlsx"
+    workbook = ROOT / "example_projects/intermediate/admin/job_hours.xlsx"
     onboarding.convert_workbook(workbook, database="ops")
     # Keep the existing logic and inspect the new original before answering its Script tag.
     name = f"{DEV}/teams_pivot"
@@ -340,7 +340,7 @@ def test_batch_uses_the_same_team_for_the_partition_and_the_filter(project: Path
 
 
 def test_tables_makes_a_table_per_team_using_the_values_in_the_workbook(project: Path) -> None:
-    workbook = ROOT / "example_projects/intermediate/admin/workflows/convert/job_hours.xlsx"
+    workbook = ROOT / "example_projects/intermediate/admin/job_hours.xlsx"
     onboarding.convert_workbook(workbook, database="ops",
                                 filters={"PivotTable1": {"team": "tables"}})
 
@@ -401,7 +401,7 @@ def test_a_pivot_read_by_a_formula_offers_only_choices_each_filter_can_take(
 
 def test_changing_a_source_keeps_the_local_query_of_the_same_name(
         project: Path, capsys: pytest.CaptureFixture[str]) -> None:
-    workbook = ROOT / "example_projects/intermediate/admin/workflows/convert/job_hours.xlsx"
+    workbook = ROOT / "example_projects/intermediate/admin/job_hours.xlsx"
     onboarding.convert_workbook(workbook, database="ops",
                                 sources={"ops.job_events": "raw.runs"})
 
