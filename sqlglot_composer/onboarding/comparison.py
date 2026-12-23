@@ -14,7 +14,7 @@ from ..core.script_tags import tags_in
 from ..core.shared import in_words
 from ..core.tables import TABLE_NAME
 from .conversion import DATABASE_WORD, ORIGINAL_DATABASE
-from .files import project_file, project_folder, table_path
+from .files import project_file, project_folder, put_back_written_files, table_path
 
 
 def compare(table: tables_9.SavedTable, *,
@@ -79,15 +79,17 @@ def compare(table: tables_9.SavedTable, *,
                error=FileNotFoundError)
     tables_9.check_columns(table)
     logged = project_log.logged_sends(file, dev, query)
-    try:
-        heading, result, answered = _compare_original(table, original, logged)
-    except converting.ConversionRefused as why:
-        refuse(what=f"compare couldn't read {original.name}.",
-               why=f"{why}.",
-               fix=f"Check the Hive and restore {original.name} from the conversion.",
-               error=ValueError)
-    project.write_compare_md(dev, report, heading, result, answered,
-                             last_write=_last_logged_write(root, dev))
+    with put_back_written_files(root, "compare", dev) as files:
+        try:
+            heading, result, answered = _compare_original(table, original, logged)
+        except converting.ConversionRefused as why:
+            refuse(what=f"compare couldn't read {original.name}.",
+                   why=f"{why}.",
+                   fix=f"Check the Hive and restore {original.name} from the conversion.",
+                   error=ValueError)
+        files.keep(report)
+        project.write_compare_md(dev, report, heading, result, answered,
+                                 last_write=_last_logged_write(root, dev))
     print(f"{dev} {result.summary.rstrip('.')}. See {report.relative_to(root).as_posix()}.")
 
 

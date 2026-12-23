@@ -109,3 +109,13 @@ def test_the_compare_cell_opens_a_table_converted_earlier(
 
     run_alone(notebook, cell.replace("mart_dev.slow", "mart_dev.checked_run"))
     assert "give the same rows: 1 row each" in report(tmp_path, "checked_run")
+
+
+def test_the_notebook_says_when_to_create_the_table_and_no_cell_writes_to_the_warehouse(
+        notebook: Path) -> None:
+    cells = read_cells(notebook)
+    text = "\n".join(text for kind, text in cells if kind == "markdown")
+    assert "table.create(execute)" in text
+    assert "no action to create it" not in " ".join(text.split())
+    code = "\n".join(text for kind, text in cells if kind == "code")
+    assert "execute" not in code and ".create(" not in code

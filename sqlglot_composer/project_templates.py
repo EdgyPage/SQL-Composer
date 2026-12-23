@@ -715,7 +715,9 @@ WORKBENCH_CELLS = [
      "Fill in connect(...) in the first cell and run it. Then name any table of the Project "
      "and run the cells below it: its Hive, the rows its preview() reads, its lineage, and "
      "its export, which writes its `.hql` beside its file "
-     "and records the Project's Lineage state. Name another table and run them again."),
+     "and records the Project's Lineage state. Name another table and run them again.\n\n"
+     "For a new table, also run the cell just above Optional Project actions once. It creates "
+     "the table in the warehouse. Run it before you first call `table.write(execute)`."),
     ("code", f'''import pathlib
 import sys
 sys.path.insert(0, str(pathlib.Path.cwd().parent))  # the Project: one up from admin/
@@ -736,6 +738,10 @@ table.preview(query)'''),
 table.lineage()'''),
     ("code", '''# Its Hive into <table>.hql beside its file, and the Lineage state recorded.
 table.export()'''),
+    ("code", '''# For a new table: make it in the warehouse, once, before its first write.
+# It must be in your Dev or Prod Database. To run this, take the # off the last two lines.
+# from warehouse import execute
+# table.create(execute)'''),
     ("markdown", "## Optional Project actions\n\n"
      "Run the first cell to open the Project. For the action you want, remove the `#` "
      "before its call, run that cell, then put the `#` back.\n\n"
@@ -791,7 +797,9 @@ If you want to define the rows of a Saved table yourself, leave the `#` before
 `connect`. Replace the last line with
 `onboarding.add_table("mart_dev.totals", overwrite=OVERWRITE)`.
 Run the cell to make the Python file from a Template. Fill in every `<...>` in
-`tables/mart_dev/totals.py`. The warehouse table still needs to be created."""),
+`tables/mart_dev/totals.py`. To make the table in the warehouse before its first write,
+open [the workbench](workbench.ipynb), set `table = project.table("mart_dev.totals")`
+and run the cell that holds `table.create(execute)`, as its comment says."""),
     ("code", f'''{_ONBOARDING_SETUP}
 {_ONBOARDING_CONNECTION}
 
@@ -842,8 +850,9 @@ If the Dev table already holds the rows you want to check, skip to **Run the com
    its rows. This only displays the Hive.
 5. Run `table.preview(query)` to check the rows without saving them.
 
-- If your Dev table doesn't exist yet, stop after the preview. These notebooks
-  have no action to create it in the warehouse.
+- If your Dev table doesn't exist yet, create it once the preview looks right. In a new
+  workbench cell, run `from warehouse import execute` and then `table.create(execute)`.
+  The new table is empty until you write its rows.
 - If the Dev table exists, write only if you intend to add or replace rows as
   shown in the Hive you reviewed. **The example write replaces every row in
   `mart_dev.slow`.** To write, run `from warehouse import execute` and then

@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import copy
 from collections.abc import Callable, Mapping
 from dataclasses import dataclass, field
 from pathlib import Path
@@ -13,6 +14,7 @@ from .. import workbook_conversion
 from ..core.refusals import refuse
 from ..core.shared import escaped_literal, in_words, python_literal, split_table_name
 from ..decisions import PivotFilterAnswer
+from ..project_9 import in_small_letters
 from ..workbook_conversion import WorkbookFinal
 from ..workbook_pivot_hive import ConvertedPivotFilter
 from .conversion import check_conversion_statements, save_conversion
@@ -44,8 +46,9 @@ def convert_workbook(file: str | Path, *, database: str = "default",
     and check the types yourself.
 
     To accept a proposed name, source or Pivot filter, replace None with "keep" on its
-    Decision line in the .py file. Editing that line only records your acceptance.
-    To change a proposal, run convert_workbook again. For example, pass
+    Decision line in the .py file. Editing that line changes no rows. To change a
+    proposal, run convert_workbook again. To get the call to run, write the value you want
+    on that line, then run print(project.check()). For example, pass
     rename={"PivotTable1": "hours_by_job"} to name the result hours_by_job, or
     sources={"ops.job_events": "raw.runs"} to read raw.runs instead of ops.job_events.
 
@@ -67,7 +70,7 @@ def convert_workbook(file: str | Path, *, database: str = "default",
     path = Path(file)
     call = f"convert_workbook({python_literal(path.name)}, ...)"
     root = project_folder(call)
-    dev = project.dev_database(root, call)
+    dev = in_small_letters(project.dev_database(root, call))
     _check_workbook_file(call, path)
     if not isinstance(database, str) or not database.isidentifier() or not database.isascii():
         refuse(what=f"{database!r} isn't a Database name.",
@@ -78,7 +81,11 @@ def convert_workbook(file: str | Path, *, database: str = "default",
     converted = workbook_conversion.workbook_finals(call, path, database, {}, book,
                                                      for_batch=False)
     try:
-        plan = _workbook_plan(converted, dev, database, rename or {}, sources or {},
+        actual_sources = sources
+        if isinstance(sources, dict):
+            actual_sources = {table: in_small_letters(actual)
+                              for table, actual in sources.items()}
+        plan = _workbook_plan(converted, dev, database, rename or {}, actual_sources or {},
                               filters or {})
         # Even a batch INSERT already has its final Dev name.
         table_names = {table: split_table_name(table)[1] for table in plan.decisions}
@@ -136,6 +143,8 @@ class _WorkbookPlan:
     decisions: dict[str, str] = field(default_factory=dict)
     checks: list[workbook_check.FinalHive] = field(default_factory=list)
     notes: list[str] = field(default_factory=list)
+    # What this conversion was called with, to show the call for another choice.
+    call_keywords: dict[str, object] = field(default_factory=dict)
 
     def add_final(self, final: WorkbookFinal, name: str, database: str, renamed: bool,
                   sources: dict[str, str], filters: dict[str, str]) -> None:
@@ -155,8 +164,8 @@ class _WorkbookPlan:
                 answer = PivotFilterAnswer(filters.get(key, "keep"))
                 answers.append((written, answer, values_by_filter.get(key)))
             self.statements += _workbook_query(final, table, answers, database, sources)
-            self.decisions[table] = _workbook_decisions(final, table, renamed, sources,
-                                                        keyed, filters, values_by_filter)
+            self.decisions[table] = _workbook_decisions(
+                final, table, renamed, self.call_keywords, keyed, filters, values_by_filter)
             self.notes += workbook_conversion.notes_retargeted_to(final, table)
         first, *beside = slices
         changed = pivot_filters.answered_since_converted(keyed, filters, slices[first])
@@ -168,7 +177,9 @@ def _workbook_plan(workbook: workbook_conversion.ConvertedWorkbook, dev: str, da
                    rename: dict[str, str], sources: dict[str, str],
                    filters: dict[str, dict[str, str]]) -> _WorkbookPlan:
     """Collect every final before checking any existing files, even for a single workbook."""
-    plan = _WorkbookPlan(notes=list(workbook.notes))
+    call_keywords = {"database": database, "rename": rename, "sources": sources,
+                     "filters": filters}
+    plan = _WorkbookPlan(notes=list(workbook.notes), call_keywords=call_keywords)
     finals = [final for final in workbook.finals if not final.to_fill_in]
     names = [final.final for final in finals]
     _check_workbook_keys("rename=", rename, names)
@@ -263,42 +274,39 @@ def _choices_in_words(choices: list[str]) -> str:
     return in_words([escaped_literal(choice) for choice in choices], last="or")
 
 
-def _workbook_decisions(final: WorkbookFinal, name: str, renamed: bool, sources: dict[str, str],
+def _convert_again_call(final: WorkbookFinal, call_keywords: dict[str, object], argument: str,
+                        keys: list[str], choice: str) -> str:
+    """The convert_workbook call that makes this conversion again with one choice changed. That
+    choice comes last, where check() reads which one the Decision line is about."""
+    keywords = copy.deepcopy(call_keywords)
+    answers = keywords.pop(argument)
+    keywords[argument] = answers
+    *outer_keys, last_key = keys
+    for key in outer_keys:
+        inner_answers = answers.pop(key, {})
+        answers[key] = inner_answers
+        answers = inner_answers
+    answers.pop(last_key, None)
+    answers[last_key] = choice
+    return project_9.convert_workbook_call(final.workbook, keywords)
+
+
+def _workbook_decisions(final: WorkbookFinal, name: str, renamed: bool,
+                        call_keywords: dict[str, object],
                         keyed: dict[str, ConvertedPivotFilter], filters: dict[str, str],
                         values_by_filter: dict[str, object]) -> str:
     """Each proposal is in use until the user confirms it or converts with another choice."""
     lines = []
-    key = escaped_literal(final.final)
     if final.proposed and not renamed:
+        again = _convert_again_call(final, call_keywords, "rename", [final.final], "my_report")
         lines.append(_proposal_line("NAME", f"{name} is proposed because {final.proposed}. "
-                                    f'To change it, convert again with rename={{{key}: '
-                                    '"my_report"}.'))
+                                    f"To change it, run {again}"))
     for number, source in enumerate(final.sources, start=1):
-        decision = f"SOURCE_{number}"
-        if source.table in sources:
-            lines.append(f"{decision} = {escaped_literal(sources[source.table])}  "
-                         f"# {escaped_literal(source.where)}")
-        else:
-            table = escaped_literal(source.table)
-            lines.append(_proposal_line(decision, f"{source.where} stands for {source.table}. "
-                                        f'To change it, convert again with sources={{{table}: '
-                                        '"ops.my_table"}.'))
+        lines.append(_source_line(final, call_keywords, f"SOURCE_{number}", source.table,
+                                  source.where))
     for number, (field_name, written) in enumerate(keyed.items(), start=1):
-        decision = f"PIVOT_FILTER_{number}"
-        if field_name in filters:
-            lines.append(f"{decision} = {escaped_literal(filters[field_name])}  "
-                         f"# {escaped_literal(field_name)}. To change the rows, convert again "
-                         "with filters= and overwrite both .py and .hql.")
-        else:
-            field_key = escaped_literal(field_name)
-            note = pivot_filters.pivot_filter_in_words(written)
-            choices = _filter_choices(final, written)
-            change = "Editing this line leaves the rows unchanged."
-            if len(choices) > 1:
-                example = f'filters={{{key}: {{{field_key}: "{choices[1]}"}}}}'
-                change += (f" In filters=, choose {_choices_in_words(choices)}. For example, "
-                           f"convert again with {example} and overwrite both .py and .hql.")
-            lines.append(_proposal_line(decision, f"With this Pivot filter, {note}. {change}"))
+        lines.append(_filter_line(final, call_keywords, f"PIVOT_FILTER_{number}", field_name,
+                                  written, filters.get(field_name)))
     layers = pivot_filters.layers_in_words(keyed)
     if layers:
         lines.append("# With the \"tables\" choice, " + " ".join(layers.splitlines()))
@@ -308,7 +316,41 @@ def _workbook_decisions(final: WorkbookFinal, name: str, renamed: bool, sources:
     return "".join(f"\n{line}" for line in lines)
 
 
+def _source_line(final: WorkbookFinal, call_keywords: dict[str, object], decision: str,
+                 table: str, where: str) -> str:
+    """The Decision line for the table one Table of the workbook samples."""
+    again = _convert_again_call(final, call_keywords, "sources", [table], "ops.my_table")
+    change = f"To change it, run {again}"
+    if table in call_keywords["sources"]:
+        return _converted_line(decision, call_keywords["sources"][table], where, change)
+    return _proposal_line(decision, f"{where} stands for {table}. {change}")
+
+
+def _filter_line(final: WorkbookFinal, call_keywords: dict[str, object], decision: str,
+                 field_name: str, written: ConvertedPivotFilter, answer: str | None) -> str:
+    """The Decision line for one Pivot filter. `answer` is what filters= gave for it."""
+    change = "Editing this line leaves the rows unchanged."
+    choices = _filter_choices(final, written)
+    others = [choice for choice in choices if choice != (answer or "keep")]
+    if others:
+        again = _convert_again_call(final, call_keywords, "filters", [final.final, field_name],
+                                   others[0])
+        change += (f" In filters=, choose {_choices_in_words(choices)} and overwrite both .py "
+                   f"and .hql. For example, run {again}")
+    if answer is not None:
+        return _converted_line(decision, answer, escaped_literal(field_name), change)
+    note = pivot_filters.pivot_filter_in_words(written)
+    return _proposal_line(decision, f"With this Pivot filter, {note}. {change}")
+
+
+def _converted_line(decision: str, value: str, about: str, change: str) -> str:
+    """A Decision the user already made in the call."""
+    text = escaped_literal(value)
+    return (f"{decision} = {text}  # {' '.join(about.splitlines())}. "
+            f"{project_9.CONVERTED_WITH}{text}. {change}")
+
+
 def _proposal_line(decision: str, note: str) -> str:
     """Even a field or value containing a line break stays in its comment."""
     return (f"{decision} = None  {project_9.OPEN_DECISION} "
-            f'Replace None with "keep" to accept this proposal. {" ".join(note.splitlines())}')
+            f'{project_9.ACCEPT_PROPOSAL} {" ".join(note.splitlines())}')

@@ -11,10 +11,9 @@ from .. import project_9, tables_9
 from ..core import describe
 from ..core.refusals import need_warehouse_call, refuse
 from ..core.shared import counted, escaped_literal, python_literal, split_table_name
-from ..lineage import record_lineage_state
-from ..project_files import put_back_if_refused
 from .files import (
-    archive_replaced, files_to_write, project_file, project_folder, table_path, write_file,
+    archive_replaced, files_answered_overwrite, files_to_write, project_file, project_folder,
+    put_back_written_files, record_lineage, table_path, write_file,
 )
 
 
@@ -37,6 +36,7 @@ def add_table(name: str, query: Callable[[str], pd.DataFrame] | None = None, *,
     which moves the old file to admin/removed/ and writes a new one. To leave the file alone,
     change "overwrite" to "keep" before you run the call again with overwrite=OVERWRITE.
     """
+    name = project_9.in_small_letters(name)
     arguments = python_literal(name)
     if query is not None:
         arguments += ", query"
@@ -49,7 +49,7 @@ def add_table(name: str, query: Callable[[str], pd.DataFrame] | None = None, *,
         decisions = project_9.open_decision_lines(path, relative)
         print("\n".join([f"Kept {relative}.", *decisions]))
         return
-    with put_back_if_refused(root):
+    with put_back_written_files(root, "add_table", name) as files:
         if query is None:
             text = _saved_table_text(root, name)
             lines = [
@@ -63,11 +63,11 @@ def add_table(name: str, query: Callable[[str], pd.DataFrame] | None = None, *,
             ]
         else:
             text, lines = source_from_warehouse(name, path, query, call)
-        written = archive_replaced(root, choices)
-        written.append(write_file(root, relative, text))
-        project_9.log_action(root, "add_table", name, " ".join(written))
+        written = archive_replaced(files, files_answered_overwrite(choices))
+        written.append(write_file(files, relative, text))
+        files.log_lines.append((name, " ".join(written)))
         decisions = project_9.open_decision_lines(path, relative)
-        lineage = record_lineage_state(root, f"{relative} add_table()")
+        lineage = record_lineage(files, f"{relative} add_table()")
     print("\n".join([*written, *lines, *decisions, *lineage]))
 
 

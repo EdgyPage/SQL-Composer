@@ -2963,7 +2963,8 @@ def scripts_given(call: str, files: str | list[str], *,
                 fix="Rename one of the two files, then run it again.",
                 error=ValueError,
             )
-        scripts.append((path.name, path.read_text(encoding="utf-8")))
+        # utf-8-sig: some Windows editors start a file with a byte-order mark.
+        scripts.append((path.name, path.read_text(encoding="utf-8-sig")))
     return scripts
 
 
