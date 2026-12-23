@@ -1,40 +1,54 @@
-"""The Workflows overview, `workflows.html`: one drawing of every Workflow and the Excel path,
-an arrow for each hand-off, and, for each, its steps and its common tripping points (Toolbox
-8.7, ticket 07).
+"""The Workflows overview, `workflows.html`: one drawing of each Workflow of Toolbox 9, an arrow
+for each hand-off, and, for each, the one call that does it and its common tripping points
+(Toolbox 8.7, ticket 07; toolbox-9-build ticket 30).
 
-`tools/workflows_page.py` writes the page, from `tools/workflow_graph.py`'s steps and its own
-hand-written hand-offs and tripping points, built with the page module,
-`sqlglot_composer/html_page.py`. The page is committed and ships beside the how-to page, so
-these tests read the committed copy, and one fails if writing it again would change it.
+In 9 a Workflow is one action the user calls, so the page draws the actions the README's
+"The Workflows" lists, and the builder, which draws a table for one of them. The page is
+written by `tools/workflows_page.py`, built with the page module,
+`sqlglot_composer/html_page.py`. It is committed and ships beside the how-to page, so these
+tests read the committed copy, and one fails if writing it again would change it.
 """
 
 from __future__ import annotations
 
-import html
+import ast
 import re
 from pathlib import Path
 
 import pytest
 import toolbox_registry
 import workflows_page
-from conftest import docs_folder, toolbox_module
+from conftest import docs_folder, page_text, toolbox_module
+from markdown_sections import markdown_section
 from offline_policy import external_references
 from test_example_gallery import TagCounter
 from test_html_page import COLOUR_FUNCTION, HEX, STYLE_ATTRIBUTE, TOKEN_BLOCK, TOKEN_USE
+from words_of_8_x import check_teaches_nothing_of_8_x
+
+from sqlglot_composer import SavedTable, onboarding
 
 ROOT = Path(__file__).resolve().parent.parent
-workflows = toolbox_module("workflows")
 PAGE = docs_folder() / "workflows.html"
-# Every Workflow the page draws, as the ticket names them, and the Excel path. The schedule
-# Workflow is ticket 08's, built alongside this one.
-EXPECTED = ("references", "new_table", "convert", "promote", "change_a_saved_table", "upgrade",
-            "schedule", "excel")
-# A box of the drawing: an SVG group of class "n", its id "box_" and the Workflow's name.
+README = ROOT / "docs" / "clean-branch-readme.md"
+# Each box the page draws, with what its part gives to call, or to open.
+ACTIONS = {
+    "add_table": "onboarding.add_table(",
+    "builder": "admin/builder.html",
+    "convert": "onboarding.convert(",
+    "convert_workbook": "onboarding.convert_workbook(",
+    "compare": "onboarding.compare(",
+    "promote": ".promote()",
+    "change": ".change(execute",
+    "change_column": "project.change_column(",
+    "new_scheduled_run": "project.new_scheduled_run(",
+    "upgrade": "project.upgrade()",
+}
+# A box of the drawing: an SVG group of class "n", its id "box_" and the action's name.
 BOX = re.compile(r'<g class="n [^"]*" id="box_(\w+)"')
 # An arrow of the drawing, by the boxes at its two ends.
 ARROW = re.compile(r'<path class="e" data-a="box_(\w+)" data-b="box_(\w+)"')
-# A Workflow's step heading in its notebook, such as "## 3. Create each table in dev".
-STEP_HEADING = re.compile(r"^## \d+\. (.+)$")
+# A call of a table's own, such as table.promote() or team_days.change(execute, ...).
+TABLE_CALL = re.compile(r"\b(?:table|team_days)\.(\w+)\(")
 
 
 def page() -> str:
@@ -42,19 +56,10 @@ def page() -> str:
 
 
 def part(name: str) -> str:
-    """The part of the side panel about `name`: a Workflow, "excel" or "every"."""
+    """The part of the side panel about `name`: an action, "builder" or "every"."""
     found = re.search(rf'<section id="{name}">(.*?)</section>', page(), re.DOTALL)
     assert found, f"the panel has no part for {name}"
     return found.group(1)
-
-
-def steps_shown(name: str) -> list[str]:
-    """The steps a part lists, in order, each its words without its tag."""
-    found = re.search(r"<h3>Its steps</h3><ol[^>]*>(.*?)</ol>", part(name), re.DOTALL)
-    assert found, f"{name}'s part lists no steps"
-    items = re.findall(r"<li>(.*?)</li>", found.group(1), re.DOTALL)
-    return [html.unescape(re.sub(r'<span class="tag[^"]*">.*?</span>|<[^>]+>', "", item))
-            for item in items]
 
 
 def test_the_committed_page_is_what_the_tool_writes() -> None:
@@ -64,73 +69,85 @@ def test_the_committed_page_is_what_the_tool_writes() -> None:
         "tools/workflows_page.py")
 
 
-def test_every_workflow_and_the_excel_path_is_a_box_of_the_drawing() -> None:
-    assert sorted(BOX.findall(page())) == sorted(EXPECTED)
+def test_each_action_and_the_builder_is_a_box_of_the_drawing() -> None:
+    assert sorted(BOX.findall(page())) == sorted(ACTIONS)
 
 
-def test_every_workflow_workflows_py_holds_is_on_the_page() -> None:
-    names = {workflow.name for workflow in workflows.WORKFLOWS}
-    assert names <= set(BOX.findall(page()))
+@pytest.mark.parametrize("name", ACTIONS)
+def test_each_part_gives_the_call_to_make(name: str) -> None:
+    assert ACTIONS[name] in page_text(part(name))
 
 
-@pytest.mark.parametrize("notebook", sorted(
-    (ROOT / "example_projects").glob("*/admin/workflows/*/*.ipynb")),
-    ids=lambda path: path.relative_to(ROOT).as_posix())
-def test_each_workflows_steps_are_its_notebooks_step_headings_in_order(notebook: Path) -> None:
-    headings = []
-    for kind, text in toolbox_module("notebooks").read_cells(notebook):
-        found = STEP_HEADING.match(text.split("\n")[0]) if kind == "markdown" else None
-        if found:
-            headings.append(found.group(1))
-    assert steps_shown(notebook.stem) == headings
+def test_the_page_draws_each_action_the_readme_lists() -> None:
+    rows = re.findall(r"^\| [^|]+ \| `([^`]+)` \|", markdown_section(README, "The Workflows"),
+                      re.MULTILINE)
+    assert len(rows) >= 10
+    shown = page_text(page())
+    assert [row for row in rows if row.split("(")[0] + "(" not in shown] == []
 
 
-def test_each_workflows_steps_are_its_steps_in_workflows_py() -> None:
-    for workflow in workflows.WORKFLOWS:
-        assert steps_shown(workflow.name) == [step.name for step in workflow.steps]
+def test_the_page_teaches_nothing_of_8_x() -> None:
+    check_teaches_nothing_of_8_x(page_text(page()))
 
 
-def test_the_excel_paths_steps_are_workflow_graphs() -> None:
-    assert steps_shown("excel") == [
-        "Take your workbook as it is",
-        "Save it in admin/workflows/convert/, beside the convert notebook, and give it to "
-        "convert in FILES",
-        "Or give Copilot files 15, 11 and 12 with the workbook's text, and 23 for a total, 20 "
-        "for a PivotTable and 24 for its filter, as copilot/00_start_here.txt's Index says",
-        "Read the Workbook check, in convert's report and the batch's batch.md",
-        "Answer each table's Decisions, a PivotTable's name, the warehouse table each Table "
-        "stands for, proposed from its name, and each Pivot filter among them, then create and "
-        "write each in dev, as the Workflow's steps say",
-        "Compare each with its query, the Hive it was converted from",
-        "Promote them, and create and write each in prod, through the promote Workflow"]
+def test_the_page_names_only_calls_9_has() -> None:
+    shown = page_text(page())
+    named = set(re.findall(r"\bonboarding\.(\w+)\(", shown))
+    assert named == set(onboarding.__all__)
+    calls = set(TABLE_CALL.findall(shown))
+    assert calls and sorted(name for name in calls if not hasattr(SavedTable, name)) == []
+
+
+def test_the_page_is_written_without_the_old_workflows() -> None:
+    """The tool reads neither the old drawing's tool nor 8.x's list of steps, and that tool and
+    the page it wrote are gone."""
+    names = {name for node in ast.walk(ast.parse(Path(workflows_page.__file__).read_text(
+                 encoding="utf-8")))
+             if isinstance(node, (ast.Import, ast.ImportFrom))
+             for name in [getattr(node, "module", None) or "",
+                          *(alias.name for alias in node.names)]}
+    assert sorted(name for name in names
+                  if name.split(".")[-1] in ("workflow_graph", "workflows")) == []
+    assert [path for path in ("tools/workflow_graph.py", "docs/workflows.md")
+            if (ROOT / path).exists()] == []
 
 
 def test_each_hand_off_is_an_arrow_between_two_boxes_and_said_on_both_parts() -> None:
     arrows = set(ARROW.findall(page()))
-    assert len(workflows_page.HAND_OFFS) >= 6
-    for hand_off in workflows_page.HAND_OFFS:
-        assert (hand_off.source, hand_off.target) in arrows
-        assert f'On to <a class="go" href="#{hand_off.target}">' in part(hand_off.source)
-        assert f'From <a class="go" href="#{hand_off.source}">' in part(hand_off.target)
-    assert ("convert", "promote") in arrows and ("excel", "convert") in arrows
+    assert arrows == {(hand_off.source, hand_off.target)
+                      for hand_off in workflows_page.HAND_OFFS}
+    for source, target in arrows:
+        assert f'On to <a class="go" href="#{target}">' in part(source)
+        assert f'From <a class="go" href="#{source}">' in part(target)
 
 
-@pytest.mark.parametrize("name", EXPECTED)
+def test_the_arrows_lead_from_a_table_to_its_scheduled_run() -> None:
+    assert {("add_table", "convert"), ("builder", "convert_workbook"), ("convert", "compare"),
+            ("convert_workbook", "compare"), ("compare", "promote"),
+            ("promote", "new_scheduled_run")} <= set(ARROW.findall(page()))
+
+
+@pytest.mark.parametrize("name", ACTIONS)
 def test_each_box_has_its_tripping_points(name: str) -> None:
     found = re.search(r"<h3>Common tripping points</h3><ul>(.*?)</ul>", part(name), re.DOTALL)
     assert found and found.group(1).count("<li>") >= 2
 
 
 def test_every_tripping_point_is_for_a_box_or_for_every_workflow() -> None:
-    assert set(workflows_page.TRIPPING_POINTS) == {*EXPECTED, "every"}
-    assert "Run All" in part("every")
+    assert set(workflows_page.TRIPPING_POINTS) == {*ACTIONS, "every"}
+
+
+def test_the_part_for_every_workflow_says_where_a_decision_waits() -> None:
+    words = page_text(part("every"))
+    assert "Decision line" in words and "project.check()" in words
 
 
 def test_each_part_links_a_how_to_that_is_there() -> None:
     slugs = {path.stem[3:] for path in (ROOT / "worked_examples" / "how_to").glob("*.py")}
-    linked = re.findall(r'href="how_to\.html#(\w+)"', page())
-    assert len(linked) >= len(EXPECTED)
-    assert [slug for slug in linked if slug not in slugs] == []
+    for name in ACTIONS:
+        linked = re.findall(r'href="how_to\.html#(\w+)"', part(name))
+        assert linked, f"{name}'s part links no how-to"
+        assert [slug for slug in linked if slug not in slugs] == []
 
 
 def test_each_link_inside_the_page_lands_on_a_part() -> None:
@@ -164,9 +181,8 @@ def test_every_tag_on_the_page_is_closed() -> None:
 
 
 def test_the_readme_links_the_page_from_the_workflows() -> None:
-    readme = (ROOT / "docs" / "clean-branch-readme.md").read_text(encoding="utf-8")
-    workflows_section = readme.split("\n## The Workflows\n", 1)[1].split("\n## ", 1)[0]
-    assert f"](../{toolbox_registry.DOCS}/workflows.html)" in workflows_section
+    assert f"](../{toolbox_registry.DOCS}/workflows.html)" in markdown_section(
+        README, "The Workflows")
 
 
 def test_the_page_ships_in_mains_docs() -> None:

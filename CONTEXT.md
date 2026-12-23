@@ -62,29 +62,29 @@ name, so a value missing from one of them is refused.
 _Avoid_: config, environment, profile, Session settings (a Hive SET)
 
 **Promotion**:
-The user's choice to carry one or more Saved tables from the Dev Database to the Prod
-Database: a prod copy of each table's code and of each Building block it uses, each prod copy
-reading the prod copies of the others promoted with it and the Prod Database's settings. The
-dev table stays the source: a change is made in dev and promoted again, never in the prod
-copy, so dev's Building blocks may change freely while prod's change only when promoted. A
-table is promoted only once each of its Decisions is made, and with each dev table it reads.
-A Conversion's table whose compare failed, or that wasn't compared, is promoted all the same,
-named as such first, since the choice is the user's (Toolbox 8.10).
+The user's choice to carry one or more Saved tables from the Dev Database to the Prod Database:
+a prod copy of each table's code and of each Building block it uses, each prod copy reading the
+prod copies of the others promoted with it and the Prod Database's settings. The dev table
+stays the source: a change is made in dev and promoted again, never in the prod copy, so dev's
+Building blocks may change freely while prod's change only when promoted. A table with a
+Decision still open, or a Conversion's table whose compare failed or wasn't run, is promoted
+all the same, named as such, since the choice is the user's.
 _Avoid_: deploy, release, convert to prod, publish
 
 ### The user's own scripts
 
 **Project**:
-The user's folder at work holding the Toolbox and their own scripts in one fixed layout: an
-admin folder, which holds a folder per Workflow, a flat folder of Table references, Building
-blocks, a Table folder for each Saved table they build, and a folder for each Scheduled run.
-It records, in its admin folder, the Toolbox version that last wrote it.
+The user's folder at work holding the Toolbox and their own files in one fixed layout: an admin
+folder, a tables folder with a folder for each Database and a file for each table, Building
+blocks, and a folder for each Scheduled run. It records, in its admin folder, the Toolbox version
+that last wrote it. In Python, `Project(".")` opens one, and its methods are the Project's own
+actions, such as `project.check()`, which names what waits on the user.
 _Avoid_: workspace, repo, codebase
 
 **Scheduled run**:
 A notebook in a Project that an outside scheduler runs top to bottom: it takes the values the
-scheduler passes in, builds the Statements it names from the Table notebooks' logic and its own,
-with the writes of each Project table they read, in Lineage order, and only then sends them,
+scheduler passes in, builds the Statements it names from the tables' files and its own cells,
+with the writes of each Saved table they read, in Lineage order, and only then sends them,
 giving back what each read returns. It runs what it names, in whichever Database that is; two
 Scheduled runs may write the same table, and keeping them from stepping over each other is the
 user's design. Within its own cell a Guard Hive runs past as written only warns. Since 8.13 its
@@ -92,12 +92,13 @@ Days cell lists its Run days, and its Loop cell builds and sends its Statements 
 _Avoid_: job, DAG, pipeline, schedule
 
 **Run day**:
-One day a Scheduled run's loop takes as today, one of the days its Days cell lists: while it runs,
-`today()`, `today_in(...)` and each Run value built on them give that day, so a Statement built
-on them writes that day's Partitions. A Run value that reads a table, such as its latest
+One day a Scheduled run's loop takes as today, one of the days its Days cell lists: while it
+runs, `today()`, `today_in(...)` and each Run value built on them give that day, so a Statement
+built on them writes that day's Partitions. A Run value that reads a table, such as its latest
 Partition, gives the same on every Run day. A Run day that fails is printed and logged, and the
 next one runs, so the notebook still ends as a success for the scheduler. It isn't a Partition,
-nor a Seed's day: a Seed loads a History table's past days once, and a Run day is the run's.
+though each Run day's write most often fills one. A long list of them loads a History table's
+past days.
 _Avoid_: batch date, as-of date, business date
 
 **Run log**:
@@ -116,105 +117,113 @@ run only, by the Run value's name; it is neither a Run value, a Script tag nor a
 setting.
 _Avoid_: argument, variable, input, setting
 
-**Table folder**:
-The folder in a Project that holds everything about one Saved table the user builds: the
-notebook whose Statements create and write it, its past Lineage, and the Hive the notebook's
-logic sends, which the notebook's `export_hive()` writes beside it to read, never to edit. Only
-a Project action creates or removes one.
-_Avoid_: table directory, table project, model folder
+**Source table**:
+A table the user reads and doesn't write. Its file, `tables/<database>/<table>.py`, such as
+`tables/ops/jobs.py`, holds one `Table(...)`, which describes it: `onboarding.add_table` writes
+it from what the Warehouse says of the table.
+_Avoid_: input table, raw table, upstream table, Table reference
 
-**Table notebook**:
-The notebook in a Table folder whose cells create, preview and write its Saved table, made from
-a Template when the Table folder is made. Its logic cell, the one whose first line is
-`# logic`, holds the table's logic alone, its imports and its functions, so other notebooks
-can load and use that logic without running the rest.
-_Avoid_: table script, pipeline notebook, job
+**Table's file**:
+The one Python file that holds everything about one table, `tables/<database>/<table>.py`, which
+other files import it from: `from tables.ops.jobs import jobs`. A Source table's holds its
+description alone, its columns and their types, its Partitions and its Key; a Saved table's holds
+that, its Decision lines and the logic that writes it. A Saved table's exported Hive, a `.hql`,
+is beside it, to read, never to edit. A message of the Toolbox may still call the description
+in it by its old name, a reference.
+_Avoid_: Table reference, Table notebook, Table folder, table config, schema file, model
 
-**Registry**:
-The Project's list of every Table folder, Table reference, Building block, Scheduled run and
-Conversion folder a Project action made, and when each was removed. What is in the Project but not in the Registry was made by hand, or left behind by a Project action stopped partway before 8.11; what is in
-the Registry but not in the Project was moved or deleted by hand.
-_Avoid_: manifest, inventory, index
+**Onboarding**:
+Bringing a table into a Project, once: adding a Source table or a new Saved table, a Conversion
+of Hive or of a Formula workbook, and comparing a converted table with its Original. Its calls
+are in `sqlglot_composer.onboarding`, and `admin/onboarding.ipynb` has a cell for each. Nothing
+that runs each day, a table's file or a Scheduled run, imports it.
+_Avoid_: setup, import, ingestion, Workflow notebook
+
+**Builder**:
+The page in a Project where the user draws a table's logic as shapes joined by lines,
+`admin/builder.html`, over rows they paste in, seeing the rows as they stand after each shape. It
+opens from disk and reaches nothing. It writes no Hive: it saves a Formula workbook, which a
+Conversion turns into the table's file. It opens a Formula workbook, such as one Copilot drafted,
+to change, and a converted table's drawing to read.
+_Avoid_: designer, query editor, canvas, diagram tool
+
+**Workbench**:
+The notebook the user works on any table from, `admin/workbench.ipynb`: they name a table, and
+see its Hive, its rows and its Lineage, write it and export it. One serves every table, and it
+holds no logic: that is in each table's file.
+_Avoid_: Table notebook, console, dashboard, scratch notebook
 
 **Project action**:
-A one-time change to a Project's files - starting a Project, creating or removing a Table
-folder, a Building block or a Scheduled run, adding Table references, renaming a Saved table,
-upgrading the Project, converting Hive,
-comparing a Conversion's tables, promoting tables and removing a Conversion - run from
-the admin folder or a Workflow's notebook, and recorded in the Admin log. One that takes a name
-takes a list of names too, each done in turn. Removing archives, never deletes: a Saved table
-goes with its Table reference, and a Conversion with what it made, each kept while something
-else reads it, and the name leaves every Workflow notebook. One that refuses writes nothing,
-putting back each file it wrote before it stopped. Where an Admin statement changes the
-warehouse, a Project action changes only files: removing a table created in the Dev Database
-prints its Admin statement's Hive, for the user to send. The user makes only the Project's folder and the copy of the
-Toolbox in it; a Project action makes every other file, for the user to fill in. Renaming a
-Saved table is the one that gives back an Admin statement too: it renames the files, then the
-user sends the ALTER TABLE ... RENAME TO it gives.
+A one-time change to a Project's files, each a call the user makes: starting a Project, adding,
+converting, promoting, changing or removing a table, making or removing a Building block, making
+a Scheduled run, carrying a column down several tables, or upgrading the Project. Each is a line
+of the Admin log. One that would write over the user's file stops first, and asks for an answer
+file by file, in `OVERWRITE`. Removing archives in admin/removed/, never deletes, and refuses a
+table something else imports. One that refuses writes nothing, putting back each file it wrote
+before it stopped. Only two reach the Warehouse to change it, through the user's `execute`: a
+table's `change(...)` and the run of a column change. The user makes only the Project's folder
+and the copy of the Toolbox in it; a Project action makes every other file, for the user to fill
+in.
 _Avoid_: admin statement, migration, setup step
 
 **Workflow**:
-An ordered list of steps that takes a Project from its start materials, what the user brings,
-to one end goal, such as converting scripts or promoting tables. The user names its inputs,
-the start materials it works on, such as the tables, once, in its notebook's names cell, and
-answers each Decision a step waits on in its decisions cell.
-Each step touches only files
-(or only prints), makes a call to the Warehouse the user makes on purpose, asks a decision only
-the user can make, or is fiddling: a step done by hand though the code already knows the
-answer, which the Toolbox works to remove.
-_Avoid_: wizard, menu, pipeline, recipe, playbook
+The steps that take a Project from what the user has to one end goal, such as converting scripts
+or promoting tables. Each is one Project action, called in a notebook: it writes or changes the
+Project's files and prints what is left to the user, most often a Decision line to answer.
+`project.check()` lists whatever still waits, from any of them.
+_Avoid_: wizard, menu, pipeline, recipe, playbook, Workflow notebook
 
 **Decision**:
-One thing about one table that only the user decides, which the table's files show made or
-not: its location, its Key, a column type the Toolbox could only guess, the value a Script
-tag stands for, the Partitions its Seed copies, the name proposed for a table made from a
-Formula workbook, the database table proposed for cells a PivotTable reads, each Pivot
-filter kept or its every slice kept instead, whether it is a Rebuilt table or a History table,
-how a History table's write adds its rows, the name of a column the table's Hive gives
-no name (which Hive calls `_c0`, `_c1` and so on, by the column's place in the SELECT), or a
-`<...>` left to fill in.
-The user answers each in a Workflow's decisions cell, and a step writes each answer into the
-table's Table reference. An answer may be given once for every table of a batch, and a
-table's own answer overrides it; an answer may also be a Run value's function, called each
-time the table is written. A `<...>` is filled in by hand. A new Saved table's
-`<COLUMNS>` is the one a step writes, from its logic. A Workflow's step that waits on Decisions
-is done once each is made. A Decision is never ticked by hand: the files say whether it is made.
+One thing about one table that only the user decides: whether it is a Rebuilt table or a History
+table, how a History table's write adds its rows, a column type the Toolbox could only guess,
+the value a Script tag stands for, the name of a column the table's Hive gives no name (which
+Hive calls `_c0`, `_c1` and so on, by the column's place in the SELECT), a piece of Hive kept as
+it was, to read and approve, and, from a Formula workbook, the name proposed for a table, the
+warehouse table proposed for cells it reads, and each Pivot filter. The user answers each on its
+Decision line. A Script tag's answer may be a Run value's function, called each time the table is
+written. The files say whether a Decision is made: nothing is ticked by hand.
 _Avoid_: box, checklist item, TODO
+
+**Decision line**:
+A line of a table's file that holds one Decision, a name in capital letters and its answer, such
+as `KIND = "history"`, or `COLUMN_1_NAME = None` while it waits. The user types the answer over
+the `None`, and `project.write_decision(...)` types in a fixed value, such as `"history"`, not a
+Run value's function. It is the only kind of line of the user's own file a Project action
+rewrites, but for a column that `change(...)` or a column change adds, renames or retypes.
+_Avoid_: setting, config line, flag, decisions cell
 
 **Upgrade**:
 A Project action that carries a Project's files from the Toolbox version that last wrote them
 to the one copied in, one version at a time. It makes the changes that need no judgement,
 archiving each file first, and marks every one it leaves for the user with an
 `# UPGRADE` comment at the line and a box on a checklist. It never changes the warehouse. Every
-Toolbox version ships the step from the one before.
+Toolbox version ships the step from the one before. A Project before 8.10 is brought to 8.10 with
+that Toolbox first.
 _Avoid_: migration, port, conversion, update script
 
 **Conversion**:
 A Project action that reads Hive someone else wrote, one query or one or more scripts, or a
-Formula workbook, and writes the user's own code for it. Each table the scripts write becomes a Saved table in the
-user's Dev Database, named <table>_<its database>, and what reads it after its write reads
-that copy; a Staging table may instead be folded into the tables that read it. One query
-alone becomes a Saved table named for the batch, and in a batch of several scripts, each
-script that holds one query alone a Saved table named for its file. A script's Final query is
-named as a query alone is: for the batch when the batch is that one script, for its file
-otherwise. Each final of a Formula workbook is a query alone, a Saved table named for its
-Table or its PivotTable.
-Each gets its Table folder, whose notebook's Statement gives the same rows, its Table
-reference, and a checklist of what only the user can decide. What no Toolbox function writes yet is left as Unchecked
-pieces, and each risk the original took is marked `# CONVERSION:` for the user to decide.
-A table the scripts write, then read, then write again keeps as its logic the write its
-readers saw; each write after it is noted as the state the next run reads. Removing a
-Conversion archives its Conversion folder with each Table folder and Table reference it made,
-for a fresh start.
-_Avoid_: migration, port, translation, import, upgrade
+Formula workbook, and writes the user's own code for it. Each table the scripts write becomes a
+Saved table in the user's Dev Database, named <table>_<its database> unless the user renames it,
+and what reads it after its write reads that copy; a Staging table may instead be folded into
+the tables that read it. A query alone, and a script's Final query, each become a Saved table
+too: named as the user names the Conversion, or, with several scripts, for its script's file.
+Each final of a Formula workbook, a result nothing else in the workbook reads, counts as a query
+alone: a Saved table named for its Table or its PivotTable.
+Each gets its table's file, whose Statement gives the same rows, with a Decision line for each
+thing only the user can decide, and beside it the Hive it was made from and its drawing, for the
+Builder. What no Toolbox function writes yet is left as Unchecked pieces, and each risk the
+original took is marked `# CONVERSION:` for the user to check. A table the scripts write, then
+read, then write again keeps as its logic the write its readers saw; each write after it is
+noted as the state the next run reads. Scripts that read each other's tables are converted
+together, in one call, ordered by what reads what.
+_Avoid_: migration, port, translation, import, upgrade, batch
 
 **Original**:
-The table a converted script writes, in the warehouse already, which its Saved table copies:
-a History table is seeded once with the original's rows, and each Saved table is compared
-with it. A Final query's original is the table its rows are stored in outside the script,
-which the user may name, since no statement of the script does. A prod copy's original is its dev copy's original, not the dev copy; a prod copy of a
-table with no original is seeded from its dev copy.
-_Avoid_: source table, old table
+The table a converted script writes, in the warehouse already, which its Saved table copies, and
+which the Saved table is compared with. A query alone has none: the query itself, kept beside
+the table's file as `<table>.original.hql`, is run in its place.
+_Avoid_: old table
 
 **Final query**:
 A script's last query, after the statements that write the tables it reads, which no statement
@@ -223,28 +232,12 @@ script, often adding each run's rows to a table that grows with time. A Conversi
 Saved table named for its script, unless the user leaves it out.
 _Avoid_: final select, trailing select, result query, final (a Formula workbook's word)
 
-**Batch**:
-One or more scripts of Hive converted together by one Conversion, with every statement in
-them ordered by what reads what; a Formula workbook in it gives a script for each of its
-finals. Where each script is, and the list of what each statement became, are kept in the
-convert Workflow's folder, under the batch's name: a script read from a file, or a workbook,
-is read where it is, never copied, and only Hive given as text, or a workbook's finals' Hive,
-is kept there.
-_Avoid_: job, bundle, script set
-
 **Convertible Hive**:
 Hive written to be converted: a Conversion takes it without a guess. Every column it outputs,
 in each Staging table and in the final SELECT, has a name of its own, and a write selects its
 table's columns in their order. Copilot writes Convertible Hive unless the user asks for
 "plain Hive", and a Metric request asks the user's chatbot for it.
 _Avoid_: composer Hive, Toolbox-ready Hive
-
-**Conversion folder**:
-A batch's index, in the convert Workflow's folder: where each script is (Hive given as text,
-and each workbook final's Hive, kept in its scripts/), their order, what each statement became and the tables that came from
-them. What belongs to one table, the statements it came from, the scan and its checklist, is
-in that table's own Table folder.
-_Avoid_: staging folder, draft, scratch folder
 
 **Script tag**:
 A `<PARM="NAME"/>` in Hive someone else wrote, NAME being whatever variable name that program
@@ -256,12 +249,11 @@ _Avoid_: parameter (a Scheduled run's), PARM, variable, placeholder
 
 **Run value**:
 The value a Python function gives each time a Statement is built, any function, the
-user's own or a library's, filled in where a value goes, where a Script tag stood or where a
-seed's limit goes, such as the latest Partition the warehouse holds. The Toolbox writes it
-into the Hive as plain text, so the Hive it sends, and the Hive a dry run shows, hold the
-value itself, and the Statement's lineage traces each one standing as a value: the
-function, what it was given, the value it gave, and each table the Toolbox read for it while it
-ran.
+user's own or a library's, filled in where a value goes or where a Script tag stood, such as
+the latest Partition the warehouse holds. The Toolbox writes it into the Hive as plain text,
+so the Hive it sends, and the Hive a dry run shows, hold the value itself, and the
+Statement's lineage traces each one standing as a value: the function, what it was given, the
+value it gave, and each table the Toolbox read for it while it ran.
 _Avoid_: parameter (a Scheduled run's), variable, runtime param, Hive variable
 
 **Hivevar**:
@@ -274,45 +266,37 @@ Toolbox runs the Hive, it sends the value as `SET hivevar:NAME=value` before eac
 holding it: the default, Hive text or a Run value's function, unless a Scheduled run gives
 another by its NAME. An export writes the default into a `.hivevars` file beside the `.hql`
 instead, since Hive lets a SET in a script beat a value given on the command line: a
-scheduler passes it when it runs one Statement's `.hql`, or a Table notebook's write() steps,
-never its create() or seed(); a Scheduled run's is only to read, as the run sends its own.
+scheduler passes it when it runs the `.hql`'s write, never its create(). A Scheduled run sends
+its own.
 _Avoid_: placeholder, runtime param
 
 **Reference sheet**:
-One table listing every column of every table the Project has a Table reference for, with its
-type, its aliases and what it holds, to read and search outside Python.
+One table listing every column of every table in the Project, with its type, its aliases and what
+it holds, to read and search outside Python: `tables/reference_sheet.csv`.
 _Avoid_: data dictionary, catalog, master sheet
 
 **Alias**:
-A name the user gives by hand, in a Table reference, to one of its table's columns or to a
+A name the user gives by hand, in a table's file, to one of its table's columns or to a
 condition on that table alone, so Statements can say it shorter or plainer.
 _Avoid_: nickname, shortcut, synonym
 
 **Level**:
-One of three tiers of the user's own scripts. A script imports only from lower Levels and
-from the Toolbox, never from a higher or equal Level. In a Project, the Table references and
-the warehouse calls are Level 0, as is each Database module, the one Level 0 script that
-imports Level 0 scripts (its Database's Table references), the Building blocks Level 1, and
-each Table notebook's logic Level 2. What runs the Statements of many Table notebooks in order
-sits above the three Levels, so it may read all of them.
+One of three tiers of the user's own scripts, each importing only from lower Levels and from the
+Toolbox. In a Project, each Source table's file and the warehouse calls are Level 0, the Building
+blocks Level 1, and each Saved table's file Level 2. A Saved table's file may import another
+Saved table's, to read the table, as long as no two read each other in a loop. A Scheduled run,
+which runs the Statements of many tables in order, sits above the three.
 _Avoid_: layer, tier, stage
-
-**Table reference**:
-A Level 0 script describing one table: its columns and their types, its Partitions and its Key,
-where it has them, and the filters that concern that table alone.
-_Avoid_: table config, schema file, declaration, model, standard query
 
 **Database**:
 A named group of tables in the warehouse, the first part of a table's name (`ops` in
-`ops.jobs`). In a Project, each Database the Table references name is one Python object whose
-attributes are its tables, so a column is reached as `ops.jobs.job_id`: its Database module,
-`references/ops.py`, which the Project actions and refresh_reference_sheet write, never by
-hand, and `from references import ops` imports.
+`ops.jobs`). In a Project, each Database whose tables it holds is a folder of `tables/`, such as
+`tables/ops/`, with a file for each table.
 _Avoid_: schema, namespace
 
 **Key**:
-The columns whose values name exactly one row of a table: the table's primary key, declared on
-its Table reference. Not every table has one, and nothing is checked against a Key a table
+The columns whose values name exactly one row of a table: the table's primary key, declared in
+its file as `key=[...]`. Not every table has one, and nothing is checked against a Key a table
 doesn't have. The warehouse never checks it; the Toolbox does, before writing a Saved table
 that has one and when joining, and Lineage shows where an output keeps or loses it. A Derived
 table's Key is worked out from how its Statement makes its rows, and so a Conversion
@@ -323,15 +307,15 @@ whether the check found nothing wrong.
 _Avoid_: unique key, id, partition key
 
 **Building block**:
-A Level 1 piece of the user's own code reused across notebooks: most often a piece of a
-Statement - a filter, a join or a sub-query - and sometimes what a Statement needs beside it,
-such as the function a Python step names or a named set of Session settings. In a Project, each
-is a file of its own in the building_blocks folder, named as it is, which a Project action makes
-from a Template.
+A Level 1 piece of the user's own code reused across tables: most often a piece of a Statement
+- a filter, a join or a sub-query - and sometimes what a Statement needs beside it, such as the
+function a Python step names or a named set of Session settings. In a Project, each is a file
+of its own in the building_blocks folder, named as it is, which a Project action makes from a
+Template.
 _Avoid_: fragment, component, snippet, helper
 
 **Statement**:
-A Level 2 query, assembled from Table references and Building blocks, or written by the Toolbox
+A Level 2 query, assembled from tables and Building blocks, or written by the Toolbox
 for one of the user's Saved tables, that becomes one Hive SQL string. A Session setting's `SET`
 lines and an Unchecked statement aren't Statements, but are run, shown and listed in a pipeline
 the same way. In Python it is a `Statement`, what `statement(...)` gives back, and the name a
@@ -344,10 +328,10 @@ _Avoid_: report, case, output script
 A Toolbox function named after one SQL clause - `SELECT`, `FROM`, `WHERE`, `GROUP_BY` - and
 written in SQL order. A Statement is made of them, given in that order. Each gives back a
 `Clause`, the name a type hint uses.
-_Avoid_: builder, chain, method
+_Avoid_: builder (the page a table is drawn in), chain, method
 
 **Column**:
-One column of a table, as a Table reference's attribute (`job_runs.status`), or a calculation
+One column of a table, as an attribute of the table (`job_runs.status`), or a calculation
 made from columns, as `job_runs.duration_mins / 60` and `sum_of(...)` give back. `Column` is the
 name a type hint uses. `AS(...)` gives back a `Named`: a column with the name it gets in the
 result. `descending(...)` gives back an `Ordering`: a column to sort by from largest to smallest.
@@ -376,7 +360,7 @@ _Avoid_: soft guard, lint, notice, advisory
 
 **Derived table**:
 A Statement given a name so another Statement can read from it, with its output columns checked
-like a Table reference's. It lives only inside the Statement that reads it, and is never stored.
+like any table's. It lives only inside the Statement that reads it, and is never stored.
 In Python, `derived(...)` gives back a `Table`, read like any other, so a Building block that
 gives one back says `-> Table`.
 _Avoid_: view, temp table, CTE (the CTE is how it lands in the string, not what it is)
@@ -436,28 +420,29 @@ no cache, that answer waits until the script is converted beside its workbook.
 _Avoid_: slicer filter, page filter, applied filter, sliced view
 
 **Saved table**:
-A real table in the warehouse that a Statement writes into, which other Statements then read through
-its own Table reference, like any other table. It is what Hive calls an external table: its
-files are in a folder of its own, which its Table reference names along with how it is
-stored; the user's own Statements are the only ones
-that write it. Hive's other kind, a managed table, keeps its files where the warehouse chooses:
-create_table made those before 5.0, and admin.move_to_own_folder moves one to a folder of its
-own.
+A real table in the warehouse that the user's own Statements write, which other Statements then
+read like any other table. Its file, `tables/<database>/<table>.py`, holds one
+`SavedTable(...)`, its Decision lines and its logic, and its methods do the work:
+`preview(query)`, `create(execute)`, `write(execute)`, `promote()` and the rest. It is what
+Hive calls an external table: its files are in a folder of its own in the warehouse, which its
+`SavedTable(...)` names, with how they are stored, as ORC or PARQUET. Hive's other kind, a
+managed table, keeps its files where the warehouse chooses: create_table made those before 5.0,
+and admin.move_to_own_folder moves one to a folder of its own.
 _Avoid_: materialized view, cache, temp table, output table
 
 **Rebuilt table**:
-A Saved table each write replaces whole, so its first write leaves it complete and it needs
-no Seed. Which kind a table is, Rebuilt or History, is one of its Decisions. What its query
-computes doesn't decide it: a summary rebuilt every run is a Rebuilt table.
+A Saved table each write replaces whole, so its first write leaves it complete. Which kind a
+table is, Rebuilt or History, is one of its Decisions. What its query computes doesn't decide
+it: a summary rebuilt every run is a Rebuilt table.
 _Avoid_: aggregate table, full refresh
 
 **History table**:
-A Saved table each write adds rows to, or replaces some of, such as one Partition for the
-run's date, keeping the rest: what reads it expects its past rows to be there. A new copy
-holds only what its writes have added since, so it needs a Seed to be usable from its first
-day. A daily summary that keeps every day's Partition is a History table. How each write adds
-its rows is one of its Decisions: it appends them, replaces the Partitions they land in, or
-is a New-rows write or a Newest-version write.
+A Saved table each write adds rows to, or replaces some of, such as one Partition for the run's
+date, keeping the rest: what reads it expects its past rows to be there. A new copy holds only
+what its writes have added since, so its past days are loaded once, by a Scheduled run given
+every past day in its Days cell. A daily summary that keeps every day's Partition is a History
+table. How each write adds its rows is one of its Decisions: it appends them, replaces the
+Partitions they land in, or is a New-rows write or a Newest-version write.
 _Avoid_: historical table, incremental table, aggregate table
 
 **New-rows write**:
@@ -495,15 +480,6 @@ A table's write reading the table's own rows, such as a History table's write ke
 rows a newer one doesn't replace. It reads the rows held before this write, so the table
 never waits on itself and a Self-read is never a loop, however its Statement reads them.
 _Avoid_: circular reference, cycle, recursive table
-
-**Seed**:
-The one-time load of a History table's past rows, in dev or in prod, before its first write,
-so the table is usable from that first day: copied from its Original when a Conversion made
-it, and otherwise written by its own write for each past Partition. It runs once; a write
-runs every time. Its limit, one of the table's Decisions, picks which of the past Partitions
-it loads, so years of rows the table doesn't need are left behind. In Python, `seed()` in its
-Table notebook.
-_Avoid_: backfill, preload, bootstrap, initial load
 
 **Unchecked statement**:
 Hive text the user writes by hand and runs through the Toolbox, as a Statement is run, when no
@@ -555,18 +531,16 @@ changing its type, setting its properties or its location, adding Partitions or 
 it to a folder of its own. It runs like any Statement, shows what it will change and what can't
 be undone before its Hive, and is refused for any table that isn't one of the user's Saved
 tables, the refusal naming `unchecked_hive` as the way to send the change anyway. Renaming a
-column or changing its type writes the column's line in its Table reference too, in a Project,
-when the Statement is made. The admin module is imported by name, apart from the everyday
-names.
+column or changing its type writes the column's line in the table's file too, in a Project. A
+table's own `change(...)` makes, shows and sends the everyday ones. The admin module is imported
+by name, apart from the everyday names.
 _Avoid_: one-time action, migration, maintenance
 
 **Admin log**:
-The text record the Toolbox keeps of every Admin statement, Unchecked statement, Statement
-holding an Unchecked expression or Unchecked derived table, and Project action the user has
-run: when, on which table, the Hive sent or the files changed, from which script, and whether it
-worked. Newest last;
-the Toolbox only ever adds to it.
-_Avoid_: audit trail, history
+A Project's record of what was done, `admin/log.csv`: a line for each Project action and for each
+Statement sent, with when, the table and what was done or sent. Newest last; the Toolbox only
+ever adds to it. It is not a Run log, which is a Scheduled run's own record of its days.
+_Avoid_: audit trail, history, sent log
 
 ### Reading and loading
 
@@ -580,7 +554,8 @@ _Avoid_: provenance, trace, data flow
 The drawing of every Saved table of a Project, the tables each one's write reads, and the
 Scheduled runs that write it, a table more than one run writes marked and a loop among them
 drawn red: table by table, with no columns. Written by hand, by
-`project.export_project_lineage()` into `admin/lineage/`, never by a Scheduled run (2026-11-09).
+`lineage.export_project_lineage(project.root)` into `admin/lineage/`, never by a Scheduled run
+(2026-11-09).
 _Avoid_: dependency graph, DAG, data map
 
 **Effective logic**:
@@ -593,10 +568,10 @@ statement, Unchecked derived table or Python step counts as a whole (2026-11-17)
 _Avoid_: full lineage, resolved logic, deep lineage
 
 **Lineage state**:
-The Project's record of each column's own logic and Effective logic, each Table reference's
+The Project's record of each column's own logic and Effective logic, each Source table's
 columns and types among them, to which a row is added each time one changes, saying when, at
-which commit and from which call. Recorded by the Project actions that change a table or
-Table reference, a Table notebook's Hive export, an Upgrade, or by hand, never by a Scheduled
+which commit and from which call. Recorded by the Project actions that change a table's
+file, a table's `export()`, an Upgrade, or by hand, never by a Scheduled
 run, and never reaching the warehouse. It is a record, not a drawing: neither a Statement's
 Lineage nor the Project lineage (2026-11-17).
 _Avoid_: snapshot, lineage table, lineage history
@@ -610,7 +585,7 @@ _Avoid_: diff, diff file, changelog
 
 **Own change**:
 A change to a column's own logic, or the rows that count for it, in its own Statement, or to a
-Table reference's column: added, removed or retyped. A change to a Building block the
+Source table's column: added, removed or retyped. A change to a Building block the
 Statement uses is an Own change of each column it changes, named as coming from that block.
 _Avoid_: direct change
 
@@ -662,12 +637,12 @@ _Avoid_: guard, quota, throttle, safety check
 ### Learning the Toolbox
 
 **Example database**:
-A small set of made-up tables, with their Table references and a query and execute over them, on
-which Worked examples run and each Guard and Warning is shown catching a wrong number. It is the
-Dev branch's alone, beside the Toolbox and never in it (Toolbox 8.7): the Toolbox holds nothing
-runnable for examples, so on the Clean branch the Example database is read as pages, each
-example showing what it gave, never run. A docstring's example names its tables, `query` and
-`execute` alone, in the place of the user's own.
+A small set of made-up tables, each described as a Project's are, and a query and execute over
+them, on which Worked examples run and each Guard and Warning is shown catching a wrong number.
+It is the Dev branch's alone, beside the Toolbox and never in it (Toolbox 8.7): the Toolbox
+holds nothing runnable for examples, so on the Clean branch the Example database is read as
+pages, each example showing what it gave, never run. A docstring's example names its tables,
+`query` and `execute` alone, in the place of the user's own.
 _Avoid_: fixture, sample data, demo database, test tables
 
 **Worked example**:
@@ -676,8 +651,8 @@ with the Python that builds it and the Hive it emits. It sits either in a Toolbo
 _Avoid_: case, sample, recipe, demo
 
 **Example project**:
-A Project made for the Example database's tables, as the user makes their own - its Table
-references, Building blocks and a Table notebook per Saved table, filled in - to read and copy
+A Project made for the Example database's tables, as the user makes their own - a file for
+each table, Building blocks and Scheduled runs, filled in - to read and copy
 from. Where a Worked example shows one Statement and its Hive, an Example project shows the files
 around many; a Template is the empty shape to fill in. Its notebooks connect to the Example
 database, so it runs on the Dev branch alone, and the Clean branch reads it as pages (Toolbox
@@ -689,7 +664,7 @@ The shape of one of the user's own scripts, with its specifics left out - the ta
 values and names - each marked as a placeholder, to copy into a project and fill in; a Template
 with a placeholder left in doesn't run. Where an Example project shows scripts filled in for the
 Example database, a Template is the empty shape of such a script, or of one a project keeps
-beside them, such as a Table notebook. The Toolbox ships its Templates inside it, and a
+beside them, such as a Scheduled run's notebook. The Toolbox ships its Templates inside it, and a
 Project keeps its own copies in its admin folder, to edit and add to.
 _Avoid_: skeleton, boilerplate, stub, scaffold, example
 
@@ -777,8 +752,9 @@ download's docs folder beside the Example gallery.
 _Avoid_: tutorial, guide, lesson, recipe
 
 **Workflows overview**:
-The page in the download's docs folder that shows every Workflow, and the Excel path, as one
-drawing: which leads into which, each one's steps in a few words, and the places people trip.
+The page in the download's docs folder that shows every Workflow, and the Builder, as one
+drawing: which leads into which, the call that does each, its steps in a few words, and the
+places people trip.
 Each Workflow's full walkthrough is its How-to.
 _Avoid_: workflow map, flowchart, dashboard
 
@@ -788,9 +764,9 @@ branch: its folders, each notebook's cells with what they printed, and its linea
 _Avoid_: project gallery, sample projects page
 
 **Excel path**:
-The way from a Formula workbook to Saved tables: a person fills in the workbook, Copilot
-turns it into Hive or the convert Workflow reads the workbook itself, and the convert Workflow
-makes the result the Toolbox's own.
+The way from a Formula workbook to Saved tables: a person fills one in, Copilot drafts
+one, or they draw it in the Builder, and a Conversion reads the workbook itself, or Hive
+Copilot wrote from it, and makes the result the user's own code.
 _Avoid_: Excel workflow, spreadsheet import
 
 **Workbook check**:

@@ -23,11 +23,11 @@ import pytest
 
 from conftest import ROOT
 from markdown_sections import context_entry, markdown_section
+from test_workflows_page import part
 
 HOW_TO_31 = ROOT / "worked_examples" / "how_to" / "31_schedule_a_run.py"
 README = ROOT / "docs" / "clean-branch-readme.md"
 CHANGES = ROOT / "CHANGES.md"
-WORKFLOWS = ROOT / "docs" / "workflows.md"
 ADR_0017 = ROOT / "docs" / "adr" / "0017-the-catch-up-loop-is-the-users-cell.md"
 FILE_18 = ROOT / "copilot" / "18_scheduled_runs.txt"
 SOURCES = ROOT / "tools" / "example_project_sources"
@@ -96,14 +96,15 @@ def test_the_readme_s_scheduled_runs_say_a_failed_day_leaves_the_run_a_success()
     check_says_a_failed_day_leaves_the_run_a_success(markdown_section(README, "Scheduled runs"))
 
 
-@pytest.mark.parametrize("path", [README, WORKFLOWS], ids=lambda path: path.name)
-def test_no_doc_but_how_to_31_teaches_the_build_and_run_cells(path: Path) -> None:
-    found = OLD_CELLS.findall(text(path))
-    assert not found, f"{path.name} still teaches {sorted(set(found))}"
+@pytest.mark.parametrize("name", ["the README", "the overview"])
+def test_no_doc_but_how_to_31_teaches_the_build_and_run_cells(name: str) -> None:
+    found = OLD_CELLS.findall(text(README) if name == "the README"
+                              else part("new_scheduled_run"))
+    assert not found, f"{name} still teaches {sorted(set(found))}"
 
 
 def test_the_workflows_overview_names_the_loop_cell_and_its_run_log() -> None:
-    words = text(WORKFLOWS)
+    words = part("new_scheduled_run")
     assert "Loop cell" in words
     assert "run_log" in words
 

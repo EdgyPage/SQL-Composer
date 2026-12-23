@@ -156,20 +156,20 @@ def test_a_saved_tables_logic_gives_the_hive_of_the_source_it_imports(project: P
 
 
 WORKED_EXAMPLE = ROOT / "worked_examples" / "statements" / "saved_table.py"
-WORKED_REFERENCE = ROOT / "worked_examples" / "references" / "mart__runs_to_review.py"
+WORKED_REFERENCE = ROOT / "worked_examples" / "tables" / "mart" / "runs_to_review.py"
 # The worked example's logic starts at its first line naming the Example database's tables.
 LOGIC_STARTS = "job_runs = example_database.job_runs\n"
 
 
 def _saved_table_file_of_the_worked_example() -> str:
     """mart.runs_to_review's file in 9: its docstring and imports, its SavedTable(...) with the
-    arguments its Table reference gives Table(...), a Decision line, then the Worked example's
+    arguments its own file gives it, a Decision line, then the Worked example's
     logic copied in byte for byte, and its write named."""
     example = WORKED_EXAMPLE.read_text(encoding="utf-8")
     logic = example[example.index(LOGIC_STARTS):]
     reference = WORKED_REFERENCE.read_text(encoding="utf-8")
-    arguments = reference[reference.index('runs_to_review = Table(\n'):]
-    saved_table = arguments.replace("= Table(", "= SavedTable(", 1)
+    arguments = reference[reference.index('runs_to_review = SavedTable(\n'):]
+    saved_table = arguments
     return (
         '"""mart.runs_to_review - the runs someone should look at each day."""\n\n'
         "import example_database\n"

@@ -38,10 +38,7 @@ A source is the file's text, with eight kinds of placeholder, each on a line of 
   Always section of every other file but 00;
 - `{names: SELECT, FROM, project.convert, ...}`: a list of those names, each with its
   signature as the Toolbox defines it, so a file never names a function that isn't there or
-  calls one with arguments it doesn't take;
-- `{workflow: convert}`: a Workflow's steps as a numbered list, each its kind and its call,
-  as `tools/workflow_graph.py` lists them from `sqlglot_composer/workflows.py`, so a file's
-  steps are always the ones its notebook runs.
+  calls one with arguments it doesn't take.
 """
 
 from __future__ import annotations
@@ -59,7 +56,6 @@ import formula_workbook  # noqa: E402
 import formula_workbook_examples  # noqa: E402
 import merge_copilot_files  # noqa: E402
 import toolbox_registry  # noqa: E402
-import workflow_graph  # noqa: E402
 
 import sqlglot_composer  # noqa: E402
 from sqlglot_composer import admin, project  # noqa: E402
@@ -72,7 +68,6 @@ OFF_THE_WORKFLOW = SOURCES / "_off_the_workflow.txt"
 CONVERTIBLE = SOURCES / "_convertible.txt"
 STEERING = SOURCES / "_steering.txt"
 NAMES = re.compile(r"^\{names: ([^}]*)\}$", re.MULTILINE)
-WORKFLOW = re.compile(r"^\{workflow: (\w+)\}$", re.MULTILINE)
 # What rule_ids reads: a rule's line, a Patterns table's row and the header of a table whose
 # rows point at rules; and a Worked pattern's heading.
 RULE_LINE = re.compile(r"^- \*\*([A-Z]+\d+)\*\* ", re.MULTILINE)
@@ -158,15 +153,7 @@ def rendered(source: str) -> str:
     text = text.replace("{off_the_workflow}", block(OFF_THE_WORKFLOW))
     text = text.replace("{convertible}", block(CONVERTIBLE))
     text = _with_steering(text)
-    text = WORKFLOW.sub(_steps_of, text)
     return NAMES.sub(_names_block_of, text)
-
-
-def _steps_of(placeholder: re.Match[str]) -> str:
-    """The lines a {workflow: NAME} placeholder, as WORKFLOW finds it, becomes."""
-    workflow = next(each for each in workflow_graph.workflows.WORKFLOWS
-                    if each.name == placeholder.group(1))
-    return "\n".join(workflow_graph.steps_listed(workflow))
 
 
 def _names_block_of(placeholder: re.Match[str]) -> str:

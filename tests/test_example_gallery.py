@@ -22,6 +22,7 @@ import generated_memo
 import sqlglot_composer
 from offline_policy import external_references
 from conftest import docs_folder, gallery_entries, page_text, toolbox_folder, toolbox_module
+from words_of_8_x import check_teaches_nothing_of_8_x
 
 ROOT = Path(__file__).resolve().parent.parent
 GALLERY = docs_folder() / "examples.html"
@@ -43,16 +44,25 @@ def test_the_committed_gallery_is_what_the_generator_writes() -> None:
     memo.keep()
 
 
+def is_of_the_old_shell(name: str) -> bool:
+    """Whether a docstring, by its full name, is of a call only 8.x's user made:
+    project.load's function is in a module 9 keeps."""
+    module = f"{name}.".split(".")[1]
+    return module in example_gallery.OLD_SHELL or name == example_gallery.OLD_LOAD
+
+
 def toolbox_docstrings() -> list[doctest.DocTest]:
-    """Every docstring in the Toolbox that holds a >>> example."""
+    """Every docstring in the Toolbox that holds a >>> example, but the old shell's."""
     finder = doctest.DocTestFinder()
     stems = {path.stem for path in toolbox_folder().rglob("*.py")}
     modules = [toolbox_module()] + [toolbox_module(stem) for stem in sorted(stems)
                                     if stem != "__init__"]
-    return [test for module in modules for test in finder.find(module) if test.examples]
+    return [test for module in modules for test in finder.find(module)
+            if test.examples and not is_of_the_old_shell(test.name)]
 
 
-@pytest.mark.parametrize("name", sqlglot_composer.__all__ + example_gallery.ADMIN)
+@pytest.mark.parametrize("name", sqlglot_composer.__all__ + [
+    f"admin.{name}" for name in sqlglot_composer.admin.__all__])
 def test_every_public_name_has_an_entry_named_after_it(name: str) -> None:
     titled = [title for title, _ in gallery_entries().values()
               if re.search(rf"(?<![\w.]){name}(?![\w.])", title)]
@@ -151,12 +161,34 @@ def test_a_common_job_shows_each_step_with_its_hive_and_no_careless_side() -> No
     section = entry_section("saved_table")
     assert '<div class="pair">' not in section
     text = page_text(section)
-    assert "The Table reference it imports, references/mart__runs_to_review.py" in text
+    assert "it imports, tables/mart/runs_to_review.py" in text
+    assert "from tables.mart.runs_to_review import runs_to_review" in text
     steps = ["create()", "create_if_missing()", "failed_runs()", "alerted_runs()",
              "backfill()", "rebuild()"]
     assert [text.index(step) for step in steps] == sorted(text.index(step) for step in steps)
     assert "Hive of Statement 1 of 2 DROP TABLE IF EXISTS mart.runs_to_review" in text
     assert "INSERT INTO mart.runs_to_review PARTITION(dt = '2026-09-24')" in text
+
+
+@pytest.mark.parametrize("path", STATEMENT_SCRIPTS, ids=lambda path: path.stem)
+def test_a_worked_example_is_shown_in_9_s_layout(path: Path) -> None:
+    check_teaches_nothing_of_8_x(page_text(entry_section(path.stem)))
+
+
+def test_a_worked_example_imports_each_ops_table_from_its_file() -> None:
+    text = page_text(entry_section("latest_and_top_n"))
+    assert "from tables.ops.job_runs import job_runs" in text
+
+
+def test_the_header_says_where_a_worked_example_goes_in_a_project_of_9() -> None:
+    header = page_text(GALLERY.read_text(encoding="utf-8").split("</header>", 1)[0])
+    check_teaches_nothing_of_8_x(header)
+    assert "tables/" in header and "from tables.ops.jobs import jobs" in header
+
+
+def test_no_entry_is_for_a_call_of_8_x_s_project_module() -> None:
+    assert sorted(entry_id for entry_id in gallery_entries()
+                  if entry_id.startswith("project.")) == []
 
 
 def test_common_jobs_come_before_the_wrong_numbers() -> None:

@@ -8,9 +8,9 @@ the warehouse, not one in your Project, written exactly as the Hive should name 
 makes dropping it delete its files too.
 """
 
-from sqlglot_composer import Table
+from sqlglot_composer import SavedTable
 
-runs_to_review = Table(
+runs_to_review = SavedTable(
     "mart.runs_to_review",
     columns={
         "run_id": "bigint",

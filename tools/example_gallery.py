@@ -72,8 +72,11 @@ PANDAS_LABEL = "computed in pandas, not by running this Hive"
 PUBLIC = list(sqlglot_composer.__all__)
 # The admin module's functions, imported by name rather than by the star import.
 ADMIN = [f"admin.{name}" for name in sqlglot_composer.admin.__all__]
-# The project module's functions, imported by name too.
-ADMIN += [f"project.{name}" for name in sqlglot_composer.project.__all__]
+# The modules of 8.x's shell, still in the folder: 9's user calls none, so the page leaves out
+# their examples.
+OLD_SHELL = ("project", "workflows", "decisions", "seeding")
+# What 8.x's user called as project.load: its module stays, for 9's own use.
+OLD_LOAD = "sqlglot_composer.table_logic.load"
 CONSTANTS = ["TOOLBOX_VERSION", "VERSION"]
 REFUSALS = (sqlglot_composer.GuardRefused, sqlglot_composer.LoadRefused)
 
@@ -90,10 +93,10 @@ def statement_scripts() -> list[ModuleType]:
 
 
 def toolbox_modules() -> list[ModuleType]:
-    """The Toolbox's folder, then every other Toolbox file by name."""
+    """The Toolbox's folder, then every other Toolbox file by name, but 8.x's shell."""
     stems = {path.stem for path in (ROOT / toolbox_registry.FOLDER).glob("*.py")}
     return [sqlglot_composer] + [importlib.import_module(f"sqlglot_composer.{stem}")
-                                 for stem in sorted(stems) if stem != "__init__"]
+                                 for stem in sorted(stems - {"__init__", *OLD_SHELL})]
 
 
 def docstrings() -> list[tuple[list[str], str]]:
@@ -110,23 +113,18 @@ def docstrings() -> list[tuple[list[str], str]]:
     for module in toolbox_modules():
         for test in doctest.DocTestFinder().find(module):
             doc = inspect.cleandoc(test.docstring or "")
-            if test.examples and doc not in seen:
+            if test.examples and doc not in seen and test.name != OLD_LOAD:
                 found.append(([_name_called(module, test.name)], doc))
                 seen.add(doc)
     return found
 
 
 def _name_called(module: ModuleType, name: str) -> str:
-    """The name a user calls: project.load for sqlglot_composer.table_logic.load, as project
-    gives that same function whichever file defines it."""
+    """The name a user calls: Project.start for sqlglot_composer.project_9.Project.start,
+    whichever file defines Project, and admin.drop_table for the admin module's."""
     in_the_module = name.removeprefix(f"{module.__name__}.")
     if module is not sqlglot_composer and in_the_module.partition(".")[0] in PUBLIC:
-        return in_the_module  # Project.start, whichever file defines Project
-    short = name.rpartition(".")[2]
-    function = getattr(module, short, None)
-    if (f"project.{short}" in ADMIN and function is not None
-            and function is getattr(sqlglot_composer.project, short)):
-        return f"project.{short}"
+        return in_the_module
     return name.removeprefix(f"{toolbox_registry.FOLDER}.")
 
 
@@ -137,7 +135,7 @@ def names_in(code: str) -> list[str]:
     used = {node.id for node in ast.walk(tree) if isinstance(node, ast.Name)}
     used |= {f"{node.value.id}.{node.attr}" for node in ast.walk(tree)
              if isinstance(node, ast.Attribute) and isinstance(node.value, ast.Name)
-             and node.value.id in ("admin", "project")}
+             and node.value.id == "admin"}
     return [name for name in PUBLIC + ADMIN if name in used]
 
 
@@ -480,7 +478,7 @@ def script_parts(module: ModuleType) -> tuple[str, str, list[str]]:
 
 def script_top(module: ModuleType) -> str:
     """The top of a script: its imports and settings, between its docstring and first
-    function, as a Table notebook's logic cell in a Project holds them (`in_a_project`)."""
+    function, as a table's file in a Project holds them (`in_a_project`)."""
     source = Path(module.__file__).read_text(encoding="utf-8")
     tree = ast.parse(source)
     start = tree.body[0].end_lineno
@@ -494,20 +492,19 @@ FROM_THE_EXAMPLE_DATABASE = re.compile(r"^(\w+) = example_database\.\1$", re.MUL
 
 
 def in_a_project(top: str) -> str:
-    """A script's top as a Project's logic cell holds it: each table from its Table reference
-    in references/, such as `from references.ops__jobs import jobs`, where the script, run on
-    dev, takes it from the Example database, which main doesn't hold (Toolbox 8.7, ticket
-    13)."""
+    """A script's top as a table's file in a Project holds it: each source table from its own
+    file, such as `from tables.ops.jobs import jobs`, where the script, run on dev, takes it
+    from the Example database, which main doesn't hold (Toolbox 8.7, ticket 13)."""
     top = top.replace("import example_database\n", "")
-    return FROM_THE_EXAMPLE_DATABASE.sub(r"from references.ops__\1 import \1", top)
+    return FROM_THE_EXAMPLE_DATABASE.sub(r"from tables.ops.\1 import \1", top)
 
 
 # The lower Levels a Statement script may import, and how the page names each one.
-LOWER_LEVELS = {"references": "The Table reference", "building_blocks": "The Building block"}
+LOWER_LEVELS = {"tables": "The table's file", "building_blocks": "The Building block"}
 
 
 def lower_levels_of(module: ModuleType) -> list[tuple[str, Path]]:
-    """The Table references and Building blocks a script imports: how each is named, its
+    """The tables' files and Building blocks a script imports: how each is named, its
     file."""
     tree = ast.parse(Path(module.__file__).read_text(encoding="utf-8"))
     found = []
@@ -641,7 +638,8 @@ def script_entry(module: ModuleType) -> tuple[str, str, list[str], str]:
     title, why, notes = script_parts(module)
     entry_id = module.__name__.split(".")[-1]
     top = script_top(module)
-    lower = [(kind, path.name, path.parent.name, in_a_project(path.read_text(encoding="utf-8")))
+    lower = [(kind, path.relative_to(WORKED_EXAMPLES).as_posix(),
+              in_a_project(path.read_text(encoding="utf-8")))
              for kind, path in lower_levels_of(module)]
     others = other_statements(module)
     with example_setting():
@@ -660,11 +658,11 @@ def script_entry(module: ModuleType) -> tuple[str, str, list[str], str]:
     names = names_in("\n".join([top] + [text for *_, text in lower]
                                + [inspect.getsource(function) for function in functions]))
     body = [f'<p class="why">{inline(why)}</p>', *(f"<p>{inline(note)}</p>" for note in notes),
-            label(f"The top of its script, {entry_id}.py, a Table notebook's logic cell in a "
-                  "Project"),
+            label(f"The top of its script, {entry_id}.py, written as the top of a table's "
+                  "file is in a Project"),
             source_html(top)]
-    for kind, name, folder, text in lower:
-        body += [label(f"{kind} it imports, {folder}/{name}"), source_html(text)]
+    for kind, path, text in lower:
+        body += [label(f"{kind} it imports, {path}"), source_html(text)]
     body += [steps, names_html(names)]
     return entry_id, title, names, entry_html(entry_id, inline(title), "\n".join(body))
 
@@ -794,15 +792,15 @@ and its <code>query</code> and <code>execute</code>, standing in for your own: t
 first run <code>from {folder} import *</code>, then name your own tables, and your Project's
 query and execute, in their place. The Worked examples on their own are scripts the Toolbox's
 makers keep, which the download doesn't hold, so each entry shows the Python that builds its
-Statements{but_not_pandas}. A script plays a Table
-notebook's logic cell: in a Project, its lines would go in a Table notebook, the Table reference
-it imports in <code>references/</code> and the Building block in <code>building_blocks/</code>,
-and its
-<code>from references ...</code> or <code>from building_blocks ...</code> line then imports it
-from there. To try one in a plain notebook, paste the top of its script, with the whole file
-that line imports pasted in place of the line, then the functions. The ops tables it reads,
-such as <code>from references.ops__jobs import jobs</code>, are the Example database's, which
-the download doesn't hold: name your own in their place.</p>
+Statements{but_not_pandas}. Each script is written as if it were a table's file: in a
+Project, its lines would go in <code>tables/&lt;database&gt;/&lt;table&gt;.py</code>,
+and the Building block it imports in <code>building_blocks/</code>. Its
+<code>from tables ...</code> or <code>from building_blocks ...</code> line then imports a table
+or a Building block from its own file. To try one in a plain notebook, paste the top of its
+script, then the functions, and change its import lines. Where the entry shows the file a line
+imports, paste that whole file in place of the line. A line that imports an ops table, such as
+<code>from tables.ops.jobs import jobs</code>, reads the Example database, which the download
+doesn't hold: name your own table in its place.</p>
 </header>
 <p id="filter" hidden><label>Show only the entries holding every word:
 <input type="search" placeholder="for example: row_number or LEFT_JOIN"></label>

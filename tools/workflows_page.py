@@ -1,28 +1,27 @@
-"""Write the Workflows overview, `docs/main/workflows.html`: every Workflow and the Excel
-path in one drawing, an arrow for each hand-off, and, for the one you click, its steps and its
-common tripping points (Toolbox 8.7, ticket 07).
+"""Write the Workflows overview, `docs/main/workflows.html`: every Workflow in one drawing, an
+arrow for each hand-off, and, for the one you click, its call, its steps and its common
+tripping points (Toolbox 8.7, ticket 07; toolbox-9-build ticket 30).
 
-Run it on `dev` after changing a Workflow's steps, a hand-off or a tripping point:
+Run it on `dev` after changing a Workflow's call or steps, a hand-off or a tripping point:
 
-    python tools/workflows_page.py
+    .venv/Scripts/python tools/workflows_page.py
 
 A test fails while the committed page differs from what this writes.
 
 The page is high level by the user's words: "Don't include all documentation, that's what the
-search documents for Copilot are for. High level to bullet points." So each Workflow shows what
-it does, what it starts from and ends with, its steps by name, as its notebook's headings name
-them, and a few tripping points; each links its how-to for the rest.
+search documents for Copilot are for. High level to bullet points." So each Workflow shows the
+one call that does it, what it starts from and ends with, a few steps and a few tripping
+points; each links its how-to for the rest.
 
-- **Each Workflow's steps** come from `sqlglot_composer/workflows.py`, as
-  `tools/workflow_graph.py` draws them and each notebook's step headings name them; the Excel
-  path's from workflow_graph's `EXCEL_FLOW`, each its sentence up to its first colon.
-- **The hand-offs** (`HAND_OFFS`) and **the tripping points** (`TRIPPING_POINTS`) are written
-  here by hand, the tripping points drawn from the usability rounds' findings in
+- **The boxes** (`BOXES`) are the actions the README's "The Workflows" lists, and the builder,
+  the page a table can be drawn in. **What each says** (`PART_TEXTS`), **the hand-offs**
+  (`HAND_OFFS`) and **the tripping points** (`TRIPPING_POINTS`) are written here by hand, the
+  tripping points drawn from the usability rounds' findings in
   `.eval-local/usability/results.md`: what tripped a run, said as what to do.
 - **The page** is built with the page module, `sqlglot_composer/html_page.py`: its tokens, base
   CSS, legend and drawing script, which lights up a box's path when it is clicked. Its own
-  script shows the clicked Workflow's part of the side panel. With scripts off, every part
-  shows, one under another.
+  script shows the clicked box's part of the side panel. With scripts off, every part shows,
+  one under another.
 """
 
 from __future__ import annotations
@@ -37,19 +36,18 @@ from typing import NamedTuple
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
 import toolbox_registry  # noqa: E402
-from workflow_graph import EXCEL_FLOW  # noqa: E402
 
-from sqlglot_composer import html_page, workflows  # noqa: E402
-from sqlglot_composer.workflows import Workflow  # noqa: E402
+from sqlglot_composer import html_page  # noqa: E402
 
 ROOT = Path(__file__).resolve().parent.parent
 PAGE_PATH = ROOT / toolbox_registry.DOCS_ON_DEV / "workflows.html"
 HOW_TOS = ROOT / "worked_examples" / "how_to"
 
+
 class Box(NamedTuple):
-    """One box of the drawing: a Workflow's name, or "excel"; its title and the line under it;
-    its column and row, a row's half a step apart; its kind, as html_page.KINDS names it; and
-    the how-to that walks through it in full, by its link, or "" for none."""
+    """One box of the drawing: its name, its title and the line under it; its column and row, a
+    row's half a step apart; its kind, as html_page.KINDS names it; and the how-to that walks
+    through it in full, by its link."""
 
     name: str
     title: str
@@ -61,27 +59,182 @@ class Box(NamedTuple):
 
 
 BOXES = (
-    Box("references", "references", "Table references from DESCRIBE", 0, 0.6, "workflow",
+    Box("add_table", "add_table", "a source table, or one of your own", 0, 0, "workflow",
         "add_your_tables_references"),
-    Box("excel", "the Excel path", "a workbook, in code or by Copilot", 0, 1.9, "excel",
+    Box("builder", "the builder", "a page to draw a table's logic in", 0, 2, "excel",
         "convert_an_excel_workbook"),
-    Box("new_table", "new_table", "a new Saved table, in dev", 1, 0, "workflow",
-        "save_a_table"),
-    Box("convert", "convert", "someone else's Hive, into dev", 1, 1.3, "workflow",
+    Box("convert", "convert", "someone else's Hive, into dev", 1, 1, "workflow",
         "convert_someone_elses_hive"),
-    Box("promote", "promote", "dev tables carried to prod", 2, 0.65, "workflow",
-        "follow_a_workflow"),
-    Box("schedule", "schedule", "a run for your scheduler", 3, 0, "workflow",
-        "schedule_a_run"),
-    Box("change_a_saved_table", "change_a_saved_table", "a change sent to one table", 3, 1.3,
-        "workflow", "keep_the_project_in_order"),
-    Box("upgrade", "upgrade", "after a new Toolbox comes", 3, 2.4, "workflow",
+    Box("convert_workbook", "convert_workbook", "an Excel workbook, into dev", 1, 2, "workflow",
+        "convert_an_excel_workbook"),
+    Box("compare", "compare", "your rows beside the original's", 2, 1.5, "workflow",
+        "convert_someone_elses_hive"),
+    Box("change", "change", "a table's columns, or a drop", 2, 2.6, "workflow",
+        "change_and_clean_up_a_saved_table"),
+    Box("change_column", "change_column", "one column, down several tables", 2, 3.6, "workflow",
+        "change_and_clean_up_a_saved_table"),
+    Box("promote", "promote", "a dev table, copied to prod", 3, 0.6, "workflow",
+        "keep_the_project_in_order"),
+    Box("new_scheduled_run", "new_scheduled_run", "a notebook your scheduler runs", 4, 0.6,
+        "workflow", "schedule_a_run"),
+    Box("upgrade", "upgrade", "after a new Toolbox comes", 4, 2.6, "workflow",
         "upgrade_your_project_to_a_new_toolbox_version"),
 )
 
 
+class PartText(NamedTuple):
+    """What a box's part of the panel says: what it does, the calls to make, or the page to
+    open, what it starts from, what it ends with, and its steps in a few words."""
+
+    about: str
+    calls: tuple[str, ...]
+    starts_from: tuple[str, ...]
+    ends_with: tuple[str, ...]
+    steps: tuple[str, ...]
+
+
+# In every call below, `table` is one of your tables, as the panel's first part says.
+PART_TEXTS: dict[str, PartText] = {
+    "add_table": PartText(
+        "Writes one table's file. With your `query`, it describes a **source table**, one you "
+        "read; without it, it makes the file of a **Saved table**, one you write.",
+        ('onboarding.add_table("ops.jobs", query)',
+         'onboarding.add_table("mart_dev.job_teams")'),
+        ("A table's name, and for a source table your connection.",),
+        ("`tables/ops/jobs.py`: its columns, Partitions and Key.",
+         "Or `tables/mart_dev/job_teams.py`, for you to fill in.",),
+        ("Run the call, such as in `admin/onboarding.ipynb`.",
+         "A source table: check the Key it proposes.",
+         "A table of your own: fill in each `<...>` and answer `KIND`, then look at its rows "
+         "with `table.preview(query)`.",
+         "Make it once with `table.create(execute)`, then write its rows with "
+         "`table.write(execute)`."),
+    ),
+    "builder": PartText(
+        "A page in your Project to draw a table's logic in, as shapes joined by lines. You see "
+        "the rows after each step. It works from disk and reaches nothing off your computer.",
+        ("admin/builder.html",),
+        ("A few rows of each table you read, to paste in.",
+         "Or a workbook Copilot drafted, to check by eye."),
+        ("A Formula workbook, which convert_workbook turns into a table.",),
+        ("Open the page in your browser, and paste a few rows of each table.",
+         "Add a shape for each step: filter, join, group and total, a new column.",
+         "Click a shape to see the rows as they stand there.",
+         "Save the workbook in your Project's `admin/` folder."),
+    ),
+    "convert": PartText(
+        "Turns Hive someone else wrote into your own code: one file for each table it writes. "
+        "It writes files only, and sends nothing that changes the warehouse.",
+        ('onboarding.convert("slow", file="slow.hql", query=query)',
+         'onboarding.convert("nightly", files=["daily.hql", "weekly.hql"], query=query)'),
+        ("One query, or one or more scripts of Hive.",
+         "Your Dev Database, named in `admin/databases.py`.",
+         "The tables the Hive reads: with `query=`, it adds a file for each one your Project "
+         "lacks."),
+        ("`tables/mart_dev/slow.py`, with its Hive, the Hive you gave and its drawing beside "
+         "it.",
+         "From several scripts, a file for each table they write, named after that table. A "
+         "SELECT that writes no table takes its script's name. `nightly` names the call "
+         "alone."),
+        ("Run the call. Read what it says it left out or changed.",
+         "Answer each Decision line in the table's file, until `project.check()` names none.",
+         "Look at the rows with `table.preview(query)`.",
+         "Make the table with `table.create(execute)`, and write it with "
+         "`table.write(execute)`."),
+    ),
+    "convert_workbook": PartText(
+        "Turns a workbook's formulas, Power Query and PivotTables into your own code: one file "
+        "for each result nothing else in the workbook reads. It then checks the Hive against "
+        "the workbook's own values, on your computer.",
+        ('onboarding.convert_workbook("costs.xlsx", database="ops", query=query)',),
+        ("A workbook whose data and formulas are in Excel Tables: your team's, the "
+         "builder's or "
+         "Copilot's.",
+         "The Database its rows came from, as `database=`."),
+        ("A Saved table's file for each result, and the Workbook check's report.",),
+        ("Run the call, and read the Workbook check at the end of what it prints. Without "
+         "`query=`, the columns' types come from the workbook's cells: check them.",
+         "To accept a proposal, type `\"keep\"` on its Decision line. To change one, convert "
+         "again with the change in the call.",
+         "Then preview, create and write the table, as after convert."),
+    ),
+    "compare": PartText(
+        "Checks a converted table's rows against the original's. It only reads the warehouse, "
+        "and you may skip it.",
+        ("onboarding.compare(table, query=query)",),
+        ("A converted table, written in your Dev Database.",),
+        ("`tables/mart_dev/slow.compare.md`: passed, or the rows only one side has.",),
+        ("Write the table first, with `table.write(execute)`.",
+         "Restart the kernel if you edited the table's file, then run the call.",
+         "If it differs, mend the table's file, write it and compare again."),
+    ),
+    "change": PartText(
+        "Adds, renames or retypes a table's columns, adds Partitions, or drops the table. It "
+        "shows the Hive, sends it, and writes the same change into the table's file.",
+        ('table.change(execute, add_columns={"region": "string"})',
+         "table.change(execute, drop_table=True)"),
+        ("A Saved table that is in the warehouse.",),
+        ("The warehouse's table and its file, saying the same.",),
+        ("Run the call with the change you want.",
+         "For a new column, add it to the SELECT of `preview()` and `write()` in the file.",
+         "Write the table again, so its rows fill the column.",
+         "For a table you dropped, archive its files with `table.remove()`."),
+    ),
+    "change_column": PartText(
+        "Carries one column from the table that gained it, through each table between, to the "
+        "ones that need it, and writes their past days again.",
+        ('change = project.change_column("priority", "string", from_table="ops.job_events", '
+         'to="mart_dev.team_days")',
+         'change.run(query, execute, days=days_between("2026-09-23", "2026-09-24"))'),
+        ("A new column in a table your tables read.",),
+        ("The column in every table on the way, in the warehouse and in the files.",),
+        ("The first call shows each edit and each ALTER, and changes nothing.",
+         "The second writes the edits and stops where only you can choose.",
+         "Answer the Decision line it names, then run both calls again: the change goes on "
+         "from where it stopped."),
+    ),
+    "promote": PartText(
+        "Copies a finished table's file from your Dev Database's folder to your Prod "
+        "Database's, with each Building block it uses. It sends nothing.",
+        ("table.promote()",),
+        ("A table written and checked in dev.",
+         "Your Prod Database, named in `admin/databases.py`."),
+        ("`tables/mart_prod/job_teams.py`, which writes the prod table.",),
+        ("Promote the tables it reads first, then run the call.",
+         "Name the prod copy, `prod = project.table(\"mart_prod.job_teams\")`, and make and "
+         "write it as you did the dev one.",
+         "Change the import it names in each Scheduled run that should write prod."),
+    ),
+    "new_scheduled_run": PartText(
+        "Makes a notebook your scheduler runs top to bottom. It writes the tables it needs, in "
+        "order, once for each day you list.",
+        ('project.new_scheduled_run("daily")',),
+        ("Saved tables, or a query of your own to run on a timetable.",),
+        ("`scheduled_runs/daily/daily.ipynb`, and its Run log, `run_log.csv`, beside it.",),
+        ("Fill in your connection, and give `statements()` the Statements the run is for.",
+         "In the Days cell, set `first_day` and `last_day` to the first and last of the past "
+         "days, and run the notebook once to catch up.",
+         "Then set `first_day = last_day` there, and have your scheduler run it.",
+         "Its Loop cell runs each day in turn; read `run_log.csv` for the days that failed."),
+    ),
+    "upgrade": PartText(
+        "Carries your Project's files to the newer Toolbox you copied in, from 8.10 on. It "
+        "sends nothing, and keeps each file it changes in `admin/removed/`.",
+        ("project.upgrade()",),
+        ("A Project an older Toolbox wrote, saved somewhere first.",
+         "The new `sqlglot_composer` folder, copied in whole."),
+        ("The Project in the new version's layout, and a checklist, "
+         "`admin/upgrade_<version>.md`.",),
+        ("Delete the old `sqlglot_composer` folder, copy in the new one, and restart the "
+         "kernel.",
+         "Run the call, and read each checklist it names.",
+         "Make each change marked `# UPGRADE`, until `project.check()` names none."),
+    ),
+}
+
+
 class HandOff(NamedTuple):
-    """An arrow: what one Workflow, or the Excel path, makes that the next starts from."""
+    """An arrow: what one box makes that the next starts from."""
 
     source: str
     target: str
@@ -89,171 +242,122 @@ class HandOff(NamedTuple):
 
 
 HAND_OFFS = (
-    HandOff("references", "new_table", "a Table reference for each table its logic reads"),
-    HandOff("references", "convert", "a Table reference for each table its scripts read"),
-    HandOff("excel", "convert", "the workbook itself, or its Hive from Copilot saved as .hql "
-            "files beside it, as one batch"),
-    HandOff("new_table", "promote", "tables in dev, each Decision made"),
-    HandOff("convert", "promote", "tables in dev, each Decision made and each compared"),
-    HandOff("promote", "schedule", "Saved tables, for a run to write on your scheduler's "
-            "timetable"),
-    HandOff("promote", "change_a_saved_table", "a Saved table in the warehouse, to change "
-            "with an Admin statement or your own Hive"),
+    HandOff("add_table", "convert", "a file for each table the Hive reads"),
+    HandOff("add_table", "promote", "a table of your own, written in dev"),
+    HandOff("builder", "convert_workbook", "the workbook you saved in it"),
+    HandOff("convert", "compare", "a converted table, written in dev"),
+    HandOff("convert_workbook", "compare", "a converted table, written in dev"),
+    HandOff("compare", "promote", "a table whose rows match the original's"),
+    HandOff("change", "promote", "a table changed in dev, to promote again"),
+    HandOff("change_column", "promote", "each table that gained the column, to promote again"),
+    HandOff("promote", "new_scheduled_run", "prod tables, for a run to write"),
 )
 
 # What tripped people up in the usability rounds, said as what to do: for every Workflow
 # ("every"), then for each box. `code` is written in backticks.
 TRIPPING_POINTS: dict[str, tuple[str, ...]] = {
     "every": (
-        "Run a notebook's cells one at a time, never Run All: a step after a decision would "
-        "write before you make it.",
-        "Fill in `connect(...)` in each notebook's setup cell, its first code cell: until you "
-        "do, `query` and `execute` refuse.",
-        "\"Run up to your Decisions\" runs to the end when nothing waits on you, writing and "
-        "comparing each table: to see what it would send first, add `dry_run=True` to its "
-        "`project.run_workflow(...)` call.",
-        "Paste what it prints over the decisions cell, fill in each `\"<FILL IN>\"` and save "
-        "the notebook before you run on.",
-        "Lost your place? `project.check()` names the next step of each Workflow you have "
-        "started.",
-        "In a script of your own, not a notebook, print a Project action's report, such as "
-        "`print(project.check())`: a script shows nothing on its own.",
-        "Edited a logic cell, a Table reference or a Building block yourself? Run "
-        "`project.record_lineage_state()` in `admin/lineage.ipynb`, or any Table notebook's "
-        "cell 5, which records the whole Project: until you do, `project.check()` says the "
-        "Lineage state is behind.",
+        "Something waits on you? It is a **Decision line** in a table's file, such as "
+        "`KIND = \"history\"`. `project.check()` names each one, and what to do next.",
+        "Fill in `connect(...)` in each notebook's first cell: until you do, `query` and "
+        "`execute` refuse.",
+        "A table's own calls, such as `table.write(execute)`, read its file as you last saved "
+        "it. Restart the kernel before a cell that uses a new column, and before compare.",
+        "Edit the table's `.py`, never its `.hql`: `table.export()` writes the `.hql` again.",
+        "In a script of your own, not a notebook, print what a call gives back, such as "
+        "`print(project.check())`.",
     ),
-    "references": (
-        "Run it before convert or new_table: the tables they read need their Table "
-        "references first.",
-        "A Key is the columns whose values name exactly one row: check yours with "
-        "`check_key` before you answer it, giving a partitioned table `where=`, one "
-        "Partition.",
+    "add_table": (
+        "For a source table, pass `query` itself, without brackets: `query()` would call it.",
+        "Check the Key it proposes, the columns whose values name one row: it goes by their "
+        "names alone.",
+        "Import the table, not its file: `from tables.ops.jobs import jobs` names jobs twice.",
+        "The file is there already? The call stops, so your edits are safe. Edit the file.",
     ),
-    "new_table": (
-        "The tables its logic reads need their Table references first: run references for "
-        "them.",
-        "Have a query already? Give it in `QUERIES`, and its logic is written for you, by a "
-        "convert batch run for you; else you write the logic in its Table notebook, where "
-        "step 2 waits on you.",
-        "Step 2 waits on you even with no Decision open: its cell's `preview()` says what "
-        "stops a table's logic, if anything does. Mend it, save the Table notebook, and run "
-        "\"Run up to your Decisions\" again: it goes on from step 2.",
-        "A Table notebook's TODO lines are yours: fill each in, or delete it.",
+    "builder": (
+        "It writes no Hive. Save the workbook, then convert it with convert_workbook.",
+        "Paste each table's column names first, then its rows: the types are read from them.",
+        "It doesn't open a workbook with a PivotTable: check one of those by the "
+        "Workbook check.",
+        "A converted table's drawing opens to read, not to change.",
     ),
     "convert": (
-        "The tables its scripts read need their Table references first: run references for "
-        "them.",
-        "A table's copy in dev is named for the table and its database: `mart.team_fails` "
-        "becomes `mart_dev.team_fails_mart`. Give `RENAME` in the names cell for a name of "
-        "your own.",
-        "One query, not a whole script? convert takes it, or new_table's `QUERIES`, which "
-        "runs a convert batch for you.",
-        "The compare checks only the latest Partition both tables hold: name others in "
-        "`PARTITIONS`.",
-        "Run again, it stops before writing over any file that holds something else, writing "
-        "nothing, and prints an `OVERWRITE` to paste into the names cell: `\"overwrite\"` "
-        "moves the old file to admin/removed/, `\"keep\"` leaves it. Change a file you "
-        "edited to `\"keep\"`.",
-        "A column the Hive gives no name, `_c0`, `_c1`, is a Decision: answer a name of your "
-        "own under `\"columns\"`, such as `{\"_c1\": \"total_mins\"}`, or "
-        "`\"proposed\"`.",
-        "A Script tag, `<PARM=\"NAME\"/>`, is a Decision: answer it under `\"tags\"`, as Hive "
-        "text or a Run value's function.",
-        "A History table is seeded once from its original, before its first write: a "
-        "`\"seed\"` answer, such as `{\"months\": 1}`, limits the Partitions it copies.",
+        "Run again, it stops before it writes over any file, and prints an `OVERWRITE` "
+        "to paste "
+        "before the call: `\"overwrite\"` moves the old file to `admin/removed/`, `\"keep\"` "
+        "leaves it. Answer `\"keep\"` for a file you edited.",
+        "A column the Hive gives no name is a Decision line, `COLUMN_1_NAME`: take the name it "
+        "proposes, or give your own.",
+        "A Script tag, `<PARM=\"RUN_DAY\"/>`, is a Decision line too. A date needs its own "
+        "quotes, `\"'2026-09-24'\"`; for a day that moves, give `run_value(period_end)`, "
+        "naming a function of yours.",
+        "What the Toolbox can't write stays Hive. Read it, then answer `REVIEWED = True`.",
+        "Scripts that read each other's tables go in one call, as `files=[...]`.",
+    ),
+    "convert_workbook": (
+        "Put each formula in an Excel Table: one in loose cells is refused.",
+        "The Workbook check reads the workbook's own rows, never the warehouse: a difference "
+        "means the Hive and the workbook disagree, so look at each.",
+        "Editing a Pivot filter's Decision line changes no rows: convert again with "
+        "`filters=`, and answer `\"overwrite\"` for the `.py` and the `.hql`.",
+        "Once converted, change the table's Python, not the workbook.",
+    ),
+    "compare": (
+        "It reads the rows your table holds, so write the table first.",
+        "It uses the file as the notebook first imported it: restart the kernel after an edit.",
+        "A table with Partitions is compared on the last one both tables hold.",
+    ),
+    "change": (
+        "A column typed into the file alone isn't in the warehouse, and the next write fails: "
+        "use the call, which does both.",
+        "It leaves `preview()` and `write()` alone: add a new column there yourself, or change "
+        "a renamed one.",
+        "A type can only grow, as from int to bigint, or become text.",
+        "`drop_table=True` deletes the table's rows for good. Only its file stays.",
+    ),
+    "change_column": (
+        "Wait for the second call to pause before you edit a file it names.",
+        "Leave a source table's file as it is: the first call shows the line it will add.",
+        "Changed your mind? `project.cancel_column_change()` puts back each file whose ALTER "
+        "wasn't sent.",
     ),
     "promote": (
-        "Fill in `PROD` in `admin/databases.py` first: each prod table's location is placed "
-        "under its `location_root`.",
-        "It takes finished tables in dev, each Decision made: `TABLES` left `[]` promotes "
-        "every one not promoted yet.",
-        "Its decisions step may have nothing to answer, each location placed for you: run on.",
+        "Fill in `PROD` in `admin/databases.py` first.",
+        "Edit the dev file, never the prod copy, then promote again.",
+        "It writes a file, not a table: run the prod copy's `create(execute)` and "
+        "`write(execute)`.",
+        "A Scheduled run goes on writing the dev table until you change its import.",
     ),
-    "schedule": (
-        "The run's notebook has a Days cell, which lists the days to run, and a Loop cell, "
-        "which runs each day in turn: a failed day is logged and the next one run, and "
-        "log.done() prints the days to run again.",
-        "Give each value the scheduler passes in a type hint and a default: one left empty "
-        "whose hint has no `| None` is refused.",
-        "A value the scheduler passes in reaches only the Statements the run hands it to: "
-        "work out its days in `statements()` and pass them plain, such as "
-        "`write_days(str(monday), str(sunday))`, or give a write the build adds its value "
-        "with `run_values=` in the Loop cell.",
-    ),
-    "change_a_saved_table": (
-        "An Admin statement is a change to a Saved table itself, such as dropping some of "
-        "its Partitions: write yours in step 1's cell.",
-        "Read the Hive step 2 prints, and what its check shows, such as the table's "
-        "Partitions, before step 3 sends it.",
-        "A `where=` takes a Condition, such as `equals(table.dt, \"2026-09-24\")`: step 1's "
-        "cell imports `equals` and `between`.",
+    "new_scheduled_run": (
+        "A day that fails is logged and the next one runs, so your scheduler sees a success: "
+        "read `run_log.csv` for the days that failed.",
+        "To run failed days again, paste the `days = [...]` line `log.done()` printed into the "
+        "Days cell. A table whose `WRITE` is `\"append\"` would get its rows twice.",
+        "Give `run_value(today)` the function without brackets, or the day never moves.",
+        "Give each value your scheduler passes in a type hint, such as "
+        "`RUN_DATE: datetime.date | None = None`.",
     ),
     "upgrade": (
-        "Copy in the new `sqlglot_composer` folder whole, then restart the kernel before step "
-        "1: until you do, it still holds the old code.",
-        "Each `UPGRADE` mark names a change only you can make: make it, then delete the mark.",
-    ),
-    "excel": (
-        "Name the workbook in `FILES`, such as `FILES = [\"costs.xlsx\"]`: `FILES` left `[]` "
-        "reads only the .hql files beside the notebook.",
-        "Read the Workbook check at the end of convert's report: it runs each table's Hive "
-        "over the workbook's own Tables, never the warehouse, and lists each cell that "
-        "differs.",
-        "A PivotTable's slicer or filter is a Decision: `\"keep\"` keeps its selection; to tab "
-        "through each value later, as with the slicer, `\"fold\"` keeps every value in one "
-        "table.",
-        "Give Copilot files 15, 11 and 12 from the `copilot/` folder with the workbook, and "
-        "23 for a total, 20 for a PivotTable and 24 for its filter, as `00_start_here.txt`'s "
-        "Index says; to grow a converted PivotTable later, file 21 with 03, 05 and 06, and "
-        "file 22 with 06 and 17 for its Pivot filters at scale.",
-        "A Table needn't be named as the warehouse names its table: the table each Table "
-        "stands for is a Decision, proposed from its name, `Table1` as `ops.table1`; answer "
-        "`\"sources\"` with the table its rows came from, in any database.",
-        "A PivotTable becomes one table of its rows, each Row and Column field a column: its "
-        "Grand Totals and subtotals are left out, each named in the table's checklist.",
-        "Check each name Copilot leaves in angle brackets, such as `<database>`, against your "
-        "sheet's notes before you fill it in.",
-        "A Table's Total Row, its sums under its last row, becomes a query of its own: a "
-        "Saved table refuses subtotal rows.",
-        "A list typed into the workbook, such as its teams, and each value on its Parameters "
-        "sheet are written into the Hive as they are: a team added later, or a changed rate, "
-        "doesn't reach the table until you change the Hive.",
+        "Delete the old folder before you copy in the new one, then restart the kernel: until "
+        "you do, it still holds the old code.",
+        "A Project from before 8.10 goes to 8.10 first, with that Toolbox.",
+        "Each `# UPGRADE` mark names a change only you can make: make it, then delete "
+        "the mark.",
     ),
 }
-
-# What the Excel path is, as its part of the panel says it.
-EXCEL_ABOUT = ("Turns a Formula workbook into Saved tables through the convert Workflow, "
-               "which reads the workbook itself, or the Hive Copilot writes from it, then on "
-               "to prod through promote.")
-
-# How a Workflow notebook's four cells run, as the README's "The Workflows" says it, for the
-# panel's first part.
-FOUR_CELLS = (
-    "**Name what it works on**: fill in the names cell, the code cell under the setup cell, "
-    "and save the notebook.",
-    "**Run up to your Decisions**: run the cell under it; it runs every step up to the first "
-    "only you can do, and prints the `DECISIONS` to paste.",
-    "**Make the decisions**: paste it over the decisions cell, fill it in, and save.",
-    "**Run the rest**: run the cell under the decisions cell; it goes on from where it "
-    "stopped.",
-)
 
 # The words the parts use most, as CONTEXT.md says them, shortened, for the panel's first
 # part.
 WORDS = (
-    "**Saved table**: a real table in the warehouse that your code writes.",
-    "**Table reference**: a file describing one table: its columns, Partitions and Key.",
-    "**Decision**: one thing about one table that only you decide, such as its Key.",
+    "**Source table**: a table you read and don't write.",
+    "**Saved table**: a table in the warehouse that your code writes.",
+    "**Decision line**: a line of a table's file, such as `KIND = None`, that only you can "
+    "answer.",
     "**Key**: the columns whose values name exactly one row.",
     "**Partition**: a slice of a table, such as one day's rows.",
     "**Dev and Prod Database**: where your tables are built and checked first, and where "
     "others read them once promoted.",
 )
-
-# A step's kind, as its tag on the panel says it.
-KIND_TAG = {workflows.FILE_STEP: "files only", workflows.PERMISSION: "calls the warehouse",
-            workflows.DECISION: "your decision", workflows.FIDDLING: "by hand"}
 
 # The drawing's sizes, in pixels: a box, the gap between two columns, a row's height, and
 # where each of a box's two lines of text sits.
@@ -275,14 +379,12 @@ align-items:start}
 .scripted .panel section:not(.shown){display:none}
 .panel h2{font-size:17px;margin:10px 0 6px} .panel h3{font-size:14px;margin:14px 0 4px}
 .panel ul,.panel ol{margin:4px 0;padding-left:22px} .panel li{margin:3px 0}
-.tag{font-size:11px;color:var(--muted);border:1px solid var(--rule);border-radius:8px;\
-padding:0 6px;margin-left:6px;white-space:nowrap}
-.tag.yours{color:var(--ink);border-color:var(--box-edge)}
+.call{margin:3px 0;overflow-wrap:anywhere}
 code{font-family:ui-monospace,monospace;font-size:12.5px}"""
 
 SCRIPT = """\
-// The overview's own script: clicking a Workflow's box, or a link to one in the panel, shows
-// that Workflow's part of the panel in place of the one shown, and lights up its path.
+// The overview's own script: clicking a box, or a link to one in the panel, shows that
+// box's part of the panel in place of the one shown, and lights up its path.
 
 // Show the part of the panel whose id is `name`, and hide the rest.
 function showPart(name) {
@@ -291,12 +393,12 @@ function showPart(name) {
   });
 }
 
-// The name of the Workflow, or "excel", whose box is `box`: its id after box_.
+// The name of `box`: its id after box_.
 function nameOfBox(box) {
   return box.id.slice('box_'.length);
 }
 
-// Click the box of the Workflow `name`, as the mouse would, so its path lights up too.
+// Click the box `name`, as the mouse would, so its path lights up too.
 function clickBox(name) {
   const box = document.getElementById('box_' + name);
   if (box) {
@@ -336,20 +438,6 @@ if (opened && document.getElementById(opened)) {
 } else {
   showPart('every');
 }"""
-
-
-def workflow_of(name: str) -> Workflow:
-    """The Workflow named `name`, as workflows.py holds it."""
-    for workflow in workflows.WORKFLOWS:
-        if workflow.name == name:
-            return workflow
-    raise KeyError(f"No Workflow is named {name!r}.")
-
-
-def excel_steps() -> list[str]:
-    """The Excel path's steps, as workflow_graph's EXCEL_FLOW lists them, each its sentence up
-    to its first colon."""
-    return [said.split(": ")[0] for said, _ in EXCEL_FLOW[1]]
 
 
 def how_to_title(slug: str) -> str:
@@ -404,7 +492,7 @@ def drawing() -> str:
                      f'<rect width="{BOX_WIDTH}" height="{BOX_HEIGHT}" rx="4"/>'
                      f'<text x="10" y="{TITLE_Y}" class="l">{html.escape(box.title)}</text>'
                      f'<text x="10" y="{SAYS_Y}">{html.escape(box.says)}</text>'
-                     f"<title>{html.escape(box.title)}: click for its steps and tripping "
+                     f"<title>{html.escape(box.title)}: click for its call and tripping "
                      "points</title></g>")
     width, height = drawing_size()
     # A 10-pixel margin all round, as size_css says too.
@@ -437,101 +525,69 @@ def hand_offs_html(name: str) -> str:
     return "<ul>" + "".join(f"<li>{item}</li>" for item in items) + "</ul>"
 
 
-def in_full(box: Box) -> str:
+def how_to_link(slug: str) -> str:
     """The line under a part that links the how-to walking through it in full."""
-    if not box.how_to:
-        return ("<p>In full: the README's \"Have Copilot write it\", and the Copilot files' "
-                "own words.</p>")
-    return (f'<p>In full: the how-to <a href="how_to.html#{box.how_to}">'
-            f"{html.escape(how_to_title(box.how_to))}</a>.</p>")
+    return (f'<p>In full: the how-to <a href="how_to.html#{slug}">'
+            f"{html.escape(how_to_title(slug))}</a>.</p>")
 
 
-def workflow_part(box: Box) -> str:
-    """A Workflow's part of the panel: what it does, its notebook and names cell, what it
-    starts from and ends with, its steps, its tripping points and its hand-offs."""
-    workflow = workflow_of(box.name)
-    notebook = f"admin/workflows/{workflow.name}/{workflow.name}.ipynb"
-    if workflow.inputs:
-        names = [f"<code>{html.escape(given.name)}</code>" for given in workflow.inputs]
-        names_said = f"Its names cell: {', '.join(names)}."
-    else:
-        names_said = "It has no names cell."
-    steps = "".join(
-        f'<li>{html.escape(step.name)}<span class="tag'
-        f'{" yours" if step.kind == workflows.DECISION else ""}">'
-        f"{KIND_TAG[step.kind]}</span></li>" for step in workflow.steps)
+def box_part(box: Box) -> str:
+    """A box's part of the panel: what it does, its call, what it starts from and ends with,
+    its steps, its tripping points and its hand-offs."""
+    part_text = PART_TEXTS[box.name]
+    calls = "".join(f'<p class="call"><code>{html.escape(call, quote=False)}</code></p>'
+                    for call in part_text.calls)
+    heading = "Open it" if box.name == "builder" else "The call"
     return (f'<section id="{box.name}"><h2>{html.escape(box.title)}</h2>'
-            f"<p>{inline(workflow.about)}</p>"
-            f'<p class="muted">Its notebook: <code>{notebook}</code>. {names_said}</p>'
-            f"<h3>Starts from</h3>{bullets(workflow.start_materials)}"
-            f"<h3>Ends with</h3>{bullets(workflow.end_artifacts)}"
-            f'<h3>Its steps</h3><ol class="steps">{steps}</ol>'
+            f"<p>{inline(part_text.about)}</p>"
+            f"<h3>{heading}</h3>{calls}"
+            f"<h3>Starts from</h3>{bullets(part_text.starts_from)}"
+            f"<h3>Ends with</h3>{bullets(part_text.ends_with)}"
+            f'<h3>Its steps</h3>{bullets(part_text.steps, "ol")}'
             f"{tripping_points_html(box.name)}"
-            f"<h3>Hand-offs</h3>{hand_offs_html(box.name)}{in_full(box)}</section>")
-
-
-def excel_part(box: Box) -> str:
-    """The Excel path's part of the panel: what it does, its steps, its tripping points and its
-    hand-offs."""
-    return (f'<section id="{box.name}"><h2>{html.escape(box.title)}</h2>'
-            f"<p>{inline(EXCEL_ABOUT)}</p>"
-            f'<h3>Its steps</h3>{bullets(excel_steps(), "ol")}'
-            f"{tripping_points_html(box.name)}"
-            f"<h3>Hand-offs</h3>{hand_offs_html(box.name)}{in_full(box)}</section>")
+            f"<h3>Hand-offs</h3>{hand_offs_html(box.name)}{how_to_link(box.how_to)}</section>")
 
 
 def every_part() -> str:
-    """The panel's first part, shown until you click a box: how a Workflow notebook runs,
-    which Workflow is for which job, and what trips people up in every one."""
+    """The panel's first part, shown until a box is clicked: what a Workflow is, which is for
+    which job, where to run one, and what trips people up in every one."""
     choices = "".join(
         f'<li><a class="go" href="#{box.name}">{html.escape(box.title)}</a>: '
         f"{html.escape(box.says)}.</li>" for box in BOXES)
     return ('<section id="every"><h2>Every Workflow</h2>'
-            "<p>A Workflow is a notebook in <code>admin/workflows/</code> whose steps take you "
-            "from what you start with to one end goal. Click a box for its steps.</p>"
+            "<p>A Workflow is the steps from what you have to one end goal. Each is one call, "
+            "which writes or changes your Project's files and prints what is left to you. "
+            "Click a box for its call.</p>"
             f"<h3>Which one</h3><ul>{choices}</ul>"
-            "<h3>How its notebook runs</h3>"
-            f"<p>The convert, promote, new_table and references notebooks read top to bottom, "
-            f"in four cells:</p>{bullets(FOUR_CELLS, 'ol')}"
-            "<p>In upgrade, change_a_saved_table and schedule, run each step's cell in turn."
-            "</p>"
-            "<p>Each step's tag says what it is: <i>files only</i> changes only files, or only "
-            "prints; <i>calls the warehouse</i> sends to the warehouse, when you run it; "
-            "<i>your decision</i> waits on you.</p>"
+            "<h3>Where to run it</h3>"
+            "<p>Two notebooks in your Project have a cell ready: "
+            "<code>admin/onboarding.ipynb</code> brings a table in, and "
+            "<code>admin/workbench.ipynb</code> shows any table's Hive, rows and lineage. Any "
+            "other notebook in the Project's folder works too.</p>"
             f"<h3>Words</h3>{bullets(WORDS)}"
-            "<h3>Beside the Workflows</h3>"
-            "<p>Of the notebooks in <code>admin/</code> that belong to no one Workflow, two "
-            "watch the Project as a whole: "
-            "<code>admin/check_project.ipynb</code>, which checks the Project and names the "
-            "next step of each Workflow you have started, and "
-            "<code>admin/lineage.ipynb</code>, which records the Lineage state and exports "
-            "the Lineage difference: what changed a column, and where up its chain.</p>"
-            f"{tripping_points_html('every')}"
-            f'<p>In full: the how-to <a href="how_to.html#follow_a_workflow">'
-            f'{html.escape(how_to_title("follow_a_workflow"))}</a>.</p></section>')
+            "<p>In each call, <code>table</code> is one of your tables: "
+            "<code>table = project.table(\"mart_dev.job_teams\")</code>. "
+            "<code>project</code> is your Project: <code>project = Project(\".\")</code>.</p>"
+            f"{tripping_points_html('every')}{how_to_link('follow_a_workflow')}</section>")
 
 
 def page_text() -> str:
     """workflows.html, as this writes it."""
-    parts = [every_part()]
-    for box in BOXES:
-        parts.append(excel_part(box) if box.kind == "excel" else workflow_part(box))
+    parts = [every_part(), *(box_part(box) for box in BOXES)]
     visible = {"boxes": [{"id": f"box_{box.name}", "group": box.kind} for box in BOXES],
                "arrows": [[f"box_{hand_off.source}", f"box_{hand_off.target}", "e"]
                           for hand_off in HAND_OFFS]}
     legend = html_page.legend([
-        ("workflow", "a Workflow: a notebook in admin/workflows/"),
-        ("excel", "the Excel path: a workbook to Hive, through Copilot"),
+        ("workflow", "a Workflow: one call you make"),
+        ("excel", "the builder: a page in your Project"),
         (None, "an arrow: a hand-off, what one makes and the next starts from"),
-        (None, "click a box for its steps and tripping points")])
+        (None, "click a box for its call and tripping points")])
     body = ("<header><h1>The Workflows</h1>"
-            "<p>Every job a Project goes through, and how one hands off to the next. High "
-            "level only: each part links its how-to for the rest.</p>"
+            "<p>Every job a Project goes through, the call that does it, and how one hands off "
+            "to the next. High level only: each part links its how-to for the rest.</p>"
             f"{legend}</header>\n"
             f'<main class="overview"><div class="wrap">{drawing()}</div>\n'
-            f'<aside class="panel">\n' + "\n".join(parts) + "\n</aside></main>\n"
-            "<footer>Each Workflow's steps are the steps its notebook runs, by the same names."
-            "</footer>")
+            f'<aside class="panel">\n' + "\n".join(parts) + "\n</aside></main>")
     script = f"const VISIBLE = {html_page.script_json(visible)};\n{SCRIPT}"
     return html_page.page("The Workflows", body, [CSS, size_css(), html_page.DRAWING_CSS],
                           [html_page.DRAWING_SCRIPT, script])

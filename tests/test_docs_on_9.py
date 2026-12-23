@@ -11,7 +11,6 @@ from __future__ import annotations
 
 import ast
 import doctest
-import inspect
 import re
 from pathlib import Path
 
@@ -21,6 +20,7 @@ from conftest import ROOT
 from markdown_sections import markdown_section
 from test_how_tos import HOW_TOS, code_and_prose
 from test_readme import python_blocks, run_the_readme
+from words_of_8_x import calls_not_of_9, check_teaches_nothing_of_8_x, methods_of
 
 from sqlglot_composer import Project, SavedTable, onboarding
 
@@ -31,25 +31,9 @@ WORKED_EXAMPLES = sorted(path for folder in ("statements", "building_blocks")
 THE_ONE_IMPORT = "from sqlglot_composer import Project, SavedTable, Table"
 
 
-def methods_of(kind: type) -> set[str]:
-    """A class's own public methods, as its help lists them."""
-    return {name for name, value in vars(kind).items()
-            if not name.startswith("_") and inspect.isroutine(value)}
-
-
 # --- Nothing of 8.x ---------------------------------------------------------------------------
 
-# A file, folder, setting or word of 8.x that 9 has no more.
-OF_8_X = re.compile(
-    r"\breferences/|\b(?:from|import) references\b|\badmin/workflows\b|\bregistry\.csv\b"
-    r"|\badmin/(?:sent\.csv|admin_log\.md)|\brun_values\.json\b|\bSTART_FROM\b|\bSEED\b"
-    r"|\b(?:Workflow|Table) notebooks?\b|\bTable folders?\b|\bTable references?\b"
-    r"|\b(?:names|decisions|logic) cell\b")
-IMPORTS_THE_OLD_MODULE = re.compile(r"\bfrom sqlglot_composer import [^\n]*\bproject\b")
-PROJECT_CALL = re.compile(r"\bproject\.(\w+)\(")
 WORKING_NAME = re.compile(r"\b(?:project|tables)_9\b")
-# A Project's calls, but start(): 9's is Project.start(), and project.start() was 8.x's.
-CALLS_OF_9 = methods_of(Project) - {"start"}
 
 
 def without_outputs(text: str) -> str:
@@ -73,17 +57,6 @@ def readme_words() -> str:
     text = text.replace(markdown_section(README, "Update"), "")
     return re.sub(r"^- \*\*Table reference\*\*.*?(?=^\S|^$)", "", without_outputs(text),
                   flags=re.DOTALL | re.MULTILINE)
-
-
-def calls_not_of_9(text: str) -> set[str]:
-    return set(PROJECT_CALL.findall(text)) - CALLS_OF_9
-
-
-def check_teaches_nothing_of_8_x(text: str) -> None:
-    flat = " ".join(text.split())  # a word of two may wrap
-    assert sorted(set(OF_8_X.findall(flat))) == []
-    assert sorted(calls_not_of_9(text)) == []
-    assert IMPORTS_THE_OLD_MODULE.findall(text) == []
 
 
 def test_the_readme_teaches_nothing_of_8_x() -> None:

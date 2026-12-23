@@ -5,9 +5,11 @@ a day and save than to work out again every time someone reads it.
 
 runs_to_review is partitioned by dt, and each write below fills one day's Partition, named
 with partition={"dt": day}. Each function below is one step. The Example database can't be
-written to, so the steps show their Hive but no result. At work, send each one with
-run_execute(step(), execute), execute being your own function from your Project's
-warehouse.py, and loop over the ones that return a list.
+written to, so the steps show their Hive but no result. In a Project, a table's own file holds
+its create() and write(), and runs_to_review.create(execute) and runs_to_review.write(execute)
+send them. For a step of another kind, such as a backfill, use run_execute(step(), execute),
+and loop over the ones that return a list. execute is your own function from your Project's
+warehouse.py.
 """
 
 import example_database
@@ -15,7 +17,7 @@ from sqlglot_composer import (
     FROM, INSERT_INTO, INSERT_OVERWRITE, JOIN, SELECT, SELECT_DISTINCT, WHERE, Statement, admin,
     create_table, equals, statement,
 )
-from references.mart__runs_to_review import runs_to_review
+from tables.mart.runs_to_review import runs_to_review
 
 job_runs = example_database.job_runs
 run_alerts = example_database.run_alerts

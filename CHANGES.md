@@ -2,6 +2,161 @@
 
 What changed in each Toolbox version, in plain words. The newest version comes first.
 
+## 9.0
+
+9.0 has fewer parts. Each table is one Python file, each Workflow is one call you make, and
+two notebooks take the place of all the others. A new page, `admin/builder.html`, draws a
+table's logic from rows you paste. The code of your tables' logic, its `statement(...)`,
+`SELECT(...)` and `WHERE(...)`, stays as you wrote it.
+
+### To update from 8.10, 8.11, 8.12 or 8.13
+
+- **Save your Project first**: commit it, or copy its folder.
+- **Delete the old `sqlglot_composer` folder, copy in 9.0's**, as the README's Update says, and
+  **restart your notebook's kernel**.
+- **Run `project.upgrade()` once**, in a new notebook in the Project's folder:
+
+  ```python
+  from sqlglot_composer import Project
+
+  project = Project(".")
+  project.upgrade()
+  ```
+
+  It runs each step from your version to 9.0. A Project older than 8.10 goes to 8.10 first, with
+  Toolbox 8.10.
+- **Read `admin/upgrade_9.0.md`**: what it did, and a box for each change left to you, at a line
+  marked `# UPGRADE 9.0:`. `project.check()` lists the marks left.
+- **What the Upgrade does**: it moves each table into its one file, its Hive unchanged, and
+  writes the two notebooks and the builder. What 9.0 has no use for goes to `admin/removed/`, in
+  a folder named for the Upgrade: nothing is deleted. It sends nothing to the warehouse. If a
+  step fails, it puts your files back as they were.
+- **Your Scheduled runs stay at their paths**, in `scheduled_runs/`, so your scheduler keeps
+  running them. Only lines inside them change: each `project.load(...)` becomes an import.
+- **Copy in the new Copilot files**, the `copilot/` folder, so Copilot writes 9.0's code.
+
+### Where each file went
+
+| In 8.13 | In 9.0 |
+|---|---|
+| `references/ops__jobs.py`, a table you read | `tables/ops/jobs.py` |
+| `references/mart_dev__team_days.py`, a table you write | `tables/mart_dev/team_days.py`, with its logic |
+| `references/ops.py`, and `from references import ops` | gone: import each table, `from tables.ops.jobs import jobs` |
+| A Table notebook's logic cell | the same functions, in the table's file, `tables/mart_dev/team_days.py` |
+| A Table notebook's other cells | `admin/workbench.ipynb`: name any table, and see its Hive, rows and lineage |
+| A Table notebook's `.hql` | beside the table's file, `tables/mart_dev/team_days.hql` |
+| The Workflow notebooks in `admin/workflows/` that brought tables in | `admin/onboarding.ipynb`, a cell for each |
+| The other Workflow notebooks in `admin/workflows/` | one call each, in the next table |
+| `DECISIONS`, the answers in a Workflow notebook | a Decision line in the table's file, such as `KIND = "history"` |
+| `admin/sent.csv` | `admin/log.csv` |
+| `admin/admin_log.md` | `admin/log.csv` |
+| `admin/registry.csv` | gone, the old one kept in `admin/removed/`: the files in `tables/` are the list |
+| `run_values.json`, in a converted table's folder | gone: a Run value is named in the table's file, `run_value(period_end)` |
+| `references/reference_sheet.csv` | `tables/reference_sheet.csv` |
+
+### What each call is now
+
+`from sqlglot_composer import project` is now
+`from sqlglot_composer import Project, SavedTable, Table`. Then `project = Project(".")` opens
+your Project, and `table = project.table("mart_dev.team_days")` one of its tables. The calls
+that bring a table in come from `from sqlglot_composer import onboarding`.
+
+| In 8.13 | In 9.0 |
+|---|---|
+| `from sqlglot_composer import project` | `from sqlglot_composer import Project, SavedTable, Table` |
+| `project.start()` | `Project.start()` |
+| `project.load("mart_dev.team_days")` | `from tables.mart_dev.team_days import team_days` |
+| `project.table_reference("ops.jobs")` | `from tables.ops.jobs import jobs`, or `project.table("ops.jobs")` |
+| `project.add_references(...)` | `onboarding.add_table("ops.jobs", query)` |
+| `write_table_reference(...)` | `onboarding.add_table("ops.jobs", query)` |
+| `project.new_table(...)` | `onboarding.add_table("mart_dev.team_days")` |
+| `project.reference_from_logic(...)` | gone: you write the table's columns in its file, above its logic |
+| `project.convert(...)` | `onboarding.convert(...)`, or `onboarding.convert_workbook(...)` for a workbook |
+| `project.scan_hive(...)` | gone: `onboarding.convert(...)` sends no change, and says what it made and left out |
+| `project.compare_batch(...)` | `onboarding.compare(table, query=query)`, a table at a time |
+| `project.batch_tables(...)` | gone: convert keeps no batch, and names each file it wrote |
+| `project.remove_conversion(...)` | `table.remove()`, for each table it made |
+| `project.write_decisions(...)` | type the answer on its Decision line, or `project.write_decision(...)` for a fixed value, such as `"history"` |
+| `project.do_next(...)` | `project.check()`, which names what waits on you |
+| `project.run_workflow(...)` | gone: each Workflow is one call |
+| `project.promote(...)` | `table.promote()` |
+| `project.promoted_tables(...)` | gone: the files in `tables/mart_prod/` are the list |
+| `project.run_tables(...)` | `table.write(execute)`, or a Scheduled run for several in order |
+| `project.seed_tables(...)` | a Scheduled run, given every past day in its Days cell |
+| `seed_copy(...)` | gone: a Scheduled run writes a table's past days |
+| `project.remove_table(...)`, `project.remove_reference(...)` | `table.remove()`; for a source table, move its file to `admin/removed/` yourself |
+| `project.rename_table(...)` | gone: add a table with the new name, and move the logic into its file |
+| `project.new_run_value(...)` | write a function in the table's file, and name it: `run_value(period_end)` |
+| `project.register(...)` | gone: a file you put in `tables/`, `building_blocks/` or `scheduled_runs/` is found |
+| `project.remove_scheduled_run(...)` | gone: delete the run's folder, once your scheduler no longer runs it |
+| `export_hive()` | `table.export()` |
+| `project.export_run_hive(...)` | gone: `project.build_run(...)` prints a run's Hive |
+| `project.export_run_lineage(...)` | gone: `lineage.export_project_lineage(project.root)` draws each run beside the tables it writes |
+| `project.export_project_lineage()` | `lineage.export_project_lineage(project.root)` |
+| `project.export_lineage_difference(...)` | `lineage.export_lineage_difference(project.root)` |
+| `project.record_lineage_state()` | `table.export()` records it, or `lineage.record_lineage_state(project.root, "by hand")` |
+| `project.describe_logic(...)` | gone: give Copilot the table's file |
+
+`lineage` is `from sqlglot_composer import lineage`. `project.new_block(...)`,
+`project.remove_block(...)`, `project.new_scheduled_run(...)`, `project.build_run(...)`,
+`project.collate_run_logs()` and `project.refresh_reference_sheet()` are called as before, on the `project` you opened.
+
+### What's new
+
+- **A table is one file.** `tables/mart_dev/team_days.py` holds the table's columns, its Decision
+  lines and its logic, and its `.hql` is beside it. Another table imports it in one line.
+- **What you do with a table is on the table**: `table.hive()`, `table.preview(query)`,
+  `table.create(execute)`, `table.write(execute)`, `table.lineage()`, `table.export()`,
+  `table.change(execute, ...)`, `table.promote()` and `table.remove()`. Each reads the file as
+  you last saved it, with no restart.
+- **Two notebooks.** `admin/onboarding.ipynb` adds, converts and compares tables, and
+  `admin/workbench.ipynb` works on any table.
+- **Decision lines.** What only you can decide waits in the table's file, as
+  `COLUMN_1_NAME = None`. Type your answer over the `None`. `project.check()` names each one
+  that waits, and the file it is in.
+- **The builder, `admin/builder.html`.** Open it in your browser, paste a few rows of each table,
+  and draw the logic as shapes: each shows its rows. Save the workbook, then
+  `onboarding.convert_workbook("drawing.xlsx", database="ops", query=query)` turns it into a
+  table. It also
+  opens a workbook Copilot drafted, and a converted table's drawing. It reaches nothing off
+  your computer.
+- **Each table drawn on its lineage page.** The page `table.lineage()` writes also shows the
+  table's logic as shapes, each table it reads, join and stack a box, with arrows to the table
+  it makes. Click a box to read its part.
+- **`project.check()` finds more**: an open Decision line, a blank left in a file, a file that
+  doesn't import, a `.hql` older than its `.py`, a prod copy edited by hand, tables that read
+  each other in a loop, and a column change left half done. `project.check(query)` also
+  compares each source table with the warehouse.
+- **A new column carried down.** `project.change_column(...)` shows each file and each ALTER
+  between a source table and the tables that need the column. Its `run(...)` then applies
+  them, and writes the past days again. It stops where only you can choose, and goes on from
+  there. `project.cancel_column_change()` gives the change up.
+- **A table changed in one call.** `table.change(execute, add_columns={"region": "string"})`
+  sends the ALTER and writes the column into the table's file. So do `rename=` and `retype=`.
+- **Making a table is a call of its own**, `table.create(execute)`, logged as every send is.
+- **Every Scheduled run is a loop.** 8.13's Days cell and Loop cell are now how a table's past
+  days are loaded too: list them all the first time. `START_FROM` is gone: run a failed day again
+  whole, with the `days = [...]` line `log.done()` prints. The build warns when the table's
+  write is an `"append"`, which would add that day's rows twice.
+- **`CURRENT_DATE` follows the Run day.** In a Loop cell, `CURRENT_DATE` and
+  `CURRENT_TIMESTAMP` in a table's Hive give the day being run, as `today()` does.
+- **Conversions say what they did.** Each names every write it left out, every calculation that
+  may give other rows, and the columns that look like the Key. Hive the Toolbox can't write is
+  kept as it was, for you to read and answer `REVIEWED = True`, and the tables beside it convert.
+- **An unanswered Script tag is never sent.** `table.create(execute)`, `table.write(execute)` and
+  a Scheduled run refuse it, and name its line.
+- **ORC or PARQUET, as you choose.** `stored_as="ORC"` or `stored_as="PARQUET"` in a table's file
+  says how it is stored, and a script's own choice is kept when you convert it.
+- **One log.** `admin/log.csv` has a line for each action and each Statement sent, those that
+  failed too.
+
+### Gone, with nothing to do
+
+- Batches, their index and `finished/`: a converted table stands on its own.
+- The Seed, and the `SEED` line in a table's description. The Upgrade keeps each old line in
+  `admin/removed/`.
+- A Scheduled run's own lineage page and its `.hql`.
+
 ## 8.13
 
 8.13 gives each new Scheduled run a catch-up loop: its Days cell says which days it runs, such

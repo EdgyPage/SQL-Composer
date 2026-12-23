@@ -59,7 +59,7 @@ def test_the_workflows_overview_says_how_convert_run_again_stops() -> None:
 
 @pytest.mark.parametrize(
     "path",
-    [README, ROOT / "docs" / "workflows.md",
+    [README,
      *sorted(path for path in HOW_TOS.glob("*.py") if path != TELLS_THE_UPGRADES)],
     ids=lambda path: path.name)
 def test_no_doc_names_a_fresh_copy_or_overwrite_true(path: Path) -> None:
