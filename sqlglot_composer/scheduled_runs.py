@@ -30,7 +30,7 @@ from typing import NamedTuple, NoReturn
 
 import pandas as pd
 
-from . import project_9, tables_9, unchecked
+from . import project_9, project_log, tables_9, unchecked
 from .core import kinds
 from .core.clauses import Statement
 from .lineage.graph import in_order, tables_read, tables_written
@@ -1143,8 +1143,9 @@ def run_built(built: BuiltRun, query: Callable[[str], pd.DataFrame],
         shown = f"{position} of {count}: {step.name:<{width}}"
         logged_query, logged_execute = query, execute
         if built.project_root is not None:
-            logged_query = project_9.LoggedSend(built.project_root, step.table or "", query)
-            logged_execute = project_9.LoggedSend(built.project_root, step.table or "", execute)
+            root, table = built.project_root, step.table or ""
+            logged_query = project_log.LoggedSend(root, table, query)
+            logged_execute = project_log.LoggedSend(root, table, execute)
         try:
             if index == first_filling:
                 run_execute(hive_settings("dynamic_partitions"), logged_execute)

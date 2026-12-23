@@ -16,6 +16,7 @@ with an execute that keeps what it is sent, and read back the files and what is 
 
 from __future__ import annotations
 
+import contextlib
 import csv
 import importlib
 import sys
@@ -312,6 +313,126 @@ def test_change_says_what_it_did(project: Path, capsys: pytest.CaptureFixture[st
     said = capsys.readouterr().out
     assert FILE in said
     assert "fails" in said
+
+
+# --- A change that stops halfway (F8, B14) ----------------------------------------------------
+
+
+def _refusing(sent: list[str], words: str) -> Callable[[str], None]:
+    """An execute that keeps each Hive that worked, and fails the ones holding `words`."""
+    def execute(hive: str) -> None:
+        if words in hive:
+            raise RuntimeError("the warehouse is down")
+        sent.append(hive)
+    return execute
+
+
+def _start_the_log(project: Path) -> None:
+    _write(project, "admin/log.csv", "when,kind,table,what\n")
+
+
+def _log_rows(project: Path) -> list[dict[str, str]]:
+    with (project / "admin" / "log.csv").open(encoding="utf-8", newline="") as file:
+        return list(csv.DictReader(file))
+
+
+def _stopped_at_the_rename(sent: list[str]) -> SavedTable:
+    """job_days as the notebook still holds it, once its column was added and its rename
+    failed."""
+    job_days = _job_days()
+    with pytest.raises(RuntimeError, match="the warehouse is down"):
+        job_days.change(_refusing(sent, "CHANGE COLUMN"), add_columns={"fails": "bigint"},
+                        rename={"events": "event_count"})
+    assert any("ADD COLUMNS" in hive for hive in sent)
+    return job_days
+
+
+def test_a_change_stopped_halfway_leaves_the_file_with_what_the_warehouse_holds(
+        project: Path) -> None:
+    _start_the_log(project)
+
+    _stopped_at_the_rename([])
+
+    hive = _create_hive()
+    assert "fails BIGINT" in hive
+    assert "events BIGINT" in hive and "event_count" not in hive
+
+
+def test_of_two_columns_renamed_only_the_one_that_worked_is_in_the_file(project: Path) -> None:
+    _start_the_log(project)
+
+    with pytest.raises(RuntimeError, match="the warehouse is down"):
+        _job_days().change(_refusing([], "CHANGE COLUMN minutes"),
+                           rename={"events": "event_count", "minutes": "run_minutes"})
+
+    hive = _create_hive()
+    assert "event_count BIGINT" in hive
+    assert "minutes INT" in hive and "run_minutes" not in hive
+
+
+def test_a_partition_that_fails_leaves_the_column_added_before_it_in_the_file(
+        project: Path) -> None:
+    _start_the_log(project)
+    job_days = _job_days()
+
+    with pytest.raises(RuntimeError, match="the warehouse is down"):
+        job_days.change(_refusing([], "PARTITION"), add_columns={"fails": "bigint"},
+                        add_partitions=equals(job_days.dt, "2026-09-25"))
+
+    assert "fails BIGINT" in _create_hive()
+
+
+def test_a_change_stopped_halfway_logs_the_alter_that_worked(project: Path) -> None:
+    _start_the_log(project)
+
+    _stopped_at_the_rename([])
+
+    [action] = [row for row in _log_rows(project) if row["what"].startswith("change: ")]
+    assert (action["kind"], action["table"]) == ("action", "mart_dev.job_days")
+    assert "fails" in action["what"]
+    assert "event_count" not in action["what"]
+
+
+def test_each_alter_is_logged_as_done_before_the_next_is_sent(project: Path) -> None:
+    _start_the_log(project)
+
+    _job_days().change(_keeping([]), add_columns={"fails": "bigint"},
+                       rename={"events": "event_count"})
+
+    kinds = [row["kind"] for row in _log_rows(project)
+             if row["kind"] == "action" or row["what"].startswith("ALTER")]
+    assert kinds == ["sent", "action", "sent", "action"]
+
+
+@pytest.mark.parametrize("restarted", [True, False])
+def test_running_a_stopped_change_again_never_adds_the_column_again(
+        project: Path, restarted: bool) -> None:
+    """In the same notebook, whose job_days was imported before the change, and in a kernel
+    restarted since. Refusing the column the table has now is as good as going on."""
+    _start_the_log(project)
+    job_days = _stopped_at_the_rename([])
+    if restarted:
+        job_days = _job_days()
+    again: list[str] = []
+
+    with contextlib.suppress(ValueError):
+        job_days.change(_keeping(again), add_columns={"fails": "bigint"},
+                        rename={"events": "event_count"})
+
+    assert not any("ADD COLUMNS" in hive for hive in again)
+
+
+def test_the_rest_of_a_stopped_change_finishes_it(project: Path) -> None:
+    _start_the_log(project)
+    _stopped_at_the_rename([])
+    rest: list[str] = []
+
+    _job_days().change(_keeping(rest), rename={"events": "event_count"})
+
+    [alter] = [hive for hive in rest if "ALTER TABLE" in hive]
+    assert "CHANGE COLUMN events event_count BIGINT" in alter
+    hive = _create_hive()
+    assert "fails BIGINT" in hive and "event_count BIGINT" in hive
 
 
 def test_change_given_no_change_is_refused_and_nothing_sent(project: Path) -> None:

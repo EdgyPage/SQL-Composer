@@ -1,0 +1,185 @@
+"""The Admin log, admin/log.csv: where it is, what adds a line to it, and what reads it back.
+
+It isn't for you to call: the Project actions and each table's methods write the log. A line
+says when, its kind, the table and what. The kind "sent" is a Statement sent to the warehouse,
+its Hive in `what`. The kind "action" is a Project action, or says that the Statement sent
+before it failed: "send: failed, with " and its error, so writes_that_reached_a_table leaves
+that Statement out.
+"""
+
+from __future__ import annotations
+
+import contextlib
+import csv
+import datetime
+import re
+from collections.abc import Callable
+from pathlib import Path
+from typing import NamedTuple
+
+from .core.refusals import refuse
+from .project_files import open_csv_log
+
+# The one log of a Project (B11), and the file a folder is a Project by.
+LOG = Path("admin") / "log.csv"
+LOG_COLUMNS = ["when", "kind", "table", "what"]
+# What a line's kind is: a Project action, or a Statement sent to the warehouse.
+ACTION = "action"
+SENT = "sent"
+# How the "action" line a failed send adds starts.
+FAILED = "send: failed, with "
+# A send an Upgrade brought from 8.13's admin/sent.csv, as "write: daily.ipynb": its kind and
+# its script, with no Hive. 8.13 counted these kinds as writes of a table's rows; the others,
+# such as "create" and "admin", wrote none.
+_WRITE_FROM_SENT_CSV = re.compile(r"(?:write|unchecked|seed): ")
+# A string in quotes, a name in backticks, or a comment: what Hive text says, as opposed to
+# what it does. Whichever starts first wins, as when Hive reads it.
+SAID = re.compile(r"""'(?:[^'\\]|\\.)*'|"(?:[^"\\]|\\.)*"|`(?:[^`]|``)*`|--[^\n]*""")
+# The words before a table whose rows a Statement writes, in what_it_does's capitals: INSERT,
+# MERGE, LOAD DATA and CREATE TABLE ... AS SELECT. An ALTER or a CREATE alone writes no row.
+_WRITES_ROWS = re.compile(
+    r"\b(?:INSERT\s+(?:OVERWRITE|INTO)|MERGE\s+INTO|INPATH\s+''\s+(?:OVERWRITE\s+)?INTO)"
+    r"(?:\s+TABLE)?\s+(?P<table>[\w.]+)"
+    r"|\bCREATE\s+(?:\w+\s+)*?TABLE\s+(?:IF\s+NOT\s+EXISTS\s+)?(?P<created>[\w.]+)"
+    r"(?=.*\bAS\s+\(?\s*(?:SELECT|WITH)\b)", re.DOTALL)
+
+
+# --- Writing the log --------------------------------------------------------------------------
+
+
+def enclosing_project_folder(folder: Path) -> Path | None:
+    """The Project `folder` is in, or is: the nearest folder up holding admin/log.csv."""
+    for place in [folder, *folder.parents]:
+        if (place / LOG).is_file():
+            return place
+    return None
+
+
+def log_action(root: str | Path, action: str, table: str, detail: str) -> None:
+    """Add a line to the Project's admin/log.csv for a Project action: when, the kind
+    "action", the table it was on ("" for the whole Project), and what it did, as
+    "<action>: <detail>". log_action(".", "change", "mart_dev.job_totals", "added the column
+    minutes") writes "change: added the column minutes" in the line's what."""
+    _log_line(Path(root), ACTION, table, f"{action}: {detail}")
+
+
+def logged_sends(table_file: Path, table: str, send: Callable[[str], object]
+                 ) -> Callable[[str], object]:
+    """Give back your query or execute, `send`, adding a "sent" line to admin/log.csv for each
+    Statement it sends for `table`, whose file is `table_file`, then giving back what `send`
+    gives. A table outside a started Project, with no admin/log.csv in any folder above its
+    file, logs nothing."""
+    root = enclosing_project_folder(table_file.resolve().parent)
+    if root is None:
+        return send
+
+    return LoggedSend(root, table, send)
+
+
+class LoggedSend:
+    """A query or execute in a started Project. Log each send before it reaches Hive, and one
+    that fails again after it, as "send: failed, with RuntimeError: the reason"."""
+
+    def __init__(self, root: Path, table: str, send: Callable[[str], object]) -> None:
+        self.root = root
+        self.table = table
+        self.send = send
+
+    def __call__(self, hive: str) -> object:
+        if not (self.root / LOG).is_file():
+            refuse(
+                what="The Project's admin/log.csv is missing or unreadable.",
+                why="Each send to the warehouse must have a line in admin/log.csv.",
+                fix="Restore admin/log.csv and give the account running this code permission "
+                "to append to it. Then retry the call.",
+                error=FileNotFoundError,
+            )
+        _log_line(self.root, SENT, self.table, hive)
+        try:
+            return self.send(hive)
+        # A KeyboardInterrupt too: nothing says the Statement finished.
+        except BaseException as error:
+            why = " ".join(f"{type(error).__name__}: {error}".split())
+            # The warehouse's error is the one to show, even if the log can't take the line.
+            with contextlib.suppress(OSError):
+                _log_line(self.root, ACTION, self.table, f"{FAILED}{why}")
+            raise
+
+
+def _log_line(root: Path, kind: str, table: str, what: str) -> None:
+    """Append one line to the log of the Project at `root`, stamped with the time now."""
+    when = datetime.datetime.now().isoformat(timespec="seconds")
+    with open(root / LOG, "a", encoding="utf-8", newline="") as log:
+        csv.writer(log).writerow([when, kind, table, what])
+
+
+# --- Reading it back --------------------------------------------------------------------------
+
+
+class LoggedWrite(NamedTuple):
+    """One write that reached a table: the number of its line in the log, which tells apart two
+    in the same second, its time as the log gives it, and the table."""
+
+    number: int
+    when: str
+    table: str
+
+
+def logged_rows(root: Path) -> list[dict[str, str]]:
+    """Every line of the log of the Project at `root`, oldest first, or none without the
+    file."""
+    if not (root / LOG).is_file():
+        return []
+    with open_csv_log(root / LOG) as log:
+        return list(csv.DictReader(log))
+
+
+def writes_that_reached_a_table(root: Path) -> list[LoggedWrite]:
+    """Each write of a table's rows the log of the Project at `root` holds, oldest first, a
+    line for each table written. A read such as a preview, a SET line, an ALTER and a Statement
+    that failed are none of them."""
+    # Each send's "table" column, with the writes its Hive made.
+    sends: list[tuple[str, list[LoggedWrite]]] = []
+    for number, row in enumerate(logged_rows(root), start=1):
+        if row["kind"] == SENT:
+            writes = [LoggedWrite(number, row["when"], table) for table in _tables_written(row)]
+            sends.append((row["table"], writes))
+        elif row["what"].startswith(FAILED):
+            _drop_the_last_send(sends, row["table"])
+    found = []
+    for _, writes in sends:
+        found += writes
+    return found
+
+
+def _drop_the_last_send(sends: list[tuple[str, list[LoggedWrite]]], table: str) -> None:
+    """Take out the newest send logged for `table`, the one a failed line is about."""
+    for index in reversed(range(len(sends))):
+        if sends[index][0] == table:
+            del sends[index]
+            return
+
+
+def _tables_written(row: dict[str, str]) -> list[str]:
+    """The tables whose rows a "sent" line wrote: its own as the line spells it, any other in
+    small letters."""
+    if _WRITE_FROM_SENT_CSV.match(row["what"]):
+        return [table for table in row["table"].split(";") if table]
+    written = []
+    for match in _WRITES_ROWS.finditer(what_it_does(row["what"])):
+        table = (match["table"] or match["created"]).lower()
+        written.append(row["table"] if table == row["table"].lower() else table)
+    return list(dict.fromkeys(written))
+
+
+def what_it_does(text: str) -> str:
+    """The text in capitals with its strings and comments blanked out, and names in backticks
+    kept without them, so a keyword is found only where it is one."""
+    def blank(found: re.Match[str]) -> str:
+        piece = found.group()
+        if piece.startswith("`"):
+            return piece[1:-1].replace("``", "`")
+        if piece.startswith("--"):
+            return ""
+        return "''"
+    return SAID.sub(blank, text).upper()

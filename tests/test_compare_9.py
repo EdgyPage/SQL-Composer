@@ -98,6 +98,29 @@ def test_compare_reads_the_admin_log_after_a_long_entry(project: Path) -> None:
     assert "Passed:" in report(project, "failed_reports")
 
 
+def test_compare_reads_a_long_entry_where_a_c_long_holds_32_bits(
+        project: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    """Python 3.11 on Windows refuses a field limit over 2**31 - 1."""
+    onboarding.convert("days", DAILY, query=example_database.query)
+    dev = "mart_dev.failed_reports"
+    project_9.log_action(project, "preview", dev, "SELECT '" + "x" * 150_000 + "'")
+    days = ["dt=2026-09-24"]
+    query = warehouse({dev: days, "reports.failed": days},
+                      {dev: FAILED, "reports.failed": FAILED})
+    set_limit = csv.field_size_limit
+
+    def limit_in_32_bits(*new: int) -> int:
+        if new and new[0] > 2**31 - 1:
+            raise OverflowError("Python int too large to convert to C long")
+        return set_limit(*new)
+
+    monkeypatch.setattr(csv, "field_size_limit", limit_in_32_bits)
+
+    onboarding.compare(project_9.Project(project).table(dev), query=query)
+
+    assert "Passed:" in report(project, "failed_reports")
+
+
 def test_unanswered_tag_names_what_to_answer_and_sends_nothing(project: Path) -> None:
     onboarding.convert("slow", TAGGED, query=example_database.query)
     opened = project_9.Project(project)
@@ -474,6 +497,30 @@ def test_partition_results_last_until_replaced_or_the_table_is_written(project: 
     onboarding.compare(table, query=query)
     current = report(project, "failed_reports")
     assert second in current and first not in current
+
+
+def test_a_failed_write_keeps_the_partition_results_compared_before_it(project: Path) -> None:
+    """No row reached the table, so what compare found of its other Partition still holds."""
+    onboarding.convert("days", DAILY, query=example_database.query)
+    dev = "mart_dev.failed_reports"
+    table = project_9.Project(project).table(dev)
+    days = ["dt=2026-09-23"]
+    query = warehouse({dev: days, "reports.failed": days},
+                      {dev: FAILED, "reports.failed": FAILED})
+    onboarding.compare(table, query=query)
+
+    def failing(hive: str) -> None:
+        if "INSERT" in hive:
+            raise RuntimeError("the warehouse is down")
+
+    with pytest.raises(RuntimeError, match="the warehouse is down"):
+        table.write(failing)
+    days.append("dt=2026-09-24")
+    onboarding.compare(table, query=query)
+
+    current = report(project, "failed_reports")
+    assert "## dt = '2026-09-24'" in current
+    assert "## dt = '2026-09-23'" in current
 
 
 def test_two_run_values_from_one_function_use_their_own_answers(project: Path) -> None:

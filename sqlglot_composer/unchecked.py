@@ -41,11 +41,8 @@ from .core.writing import (
     read_unchecked_select,
     with_placeholders,
 )
-
-# A time as the logs and a Project's files show it, such as 2026-10-22 09:30:00, and as a
-# file's name holds it, such as 20261022-093000.
-TIME_SHOWN = "%Y-%m-%d %H:%M:%S"
-TIME_IN_A_NAME = "%Y%m%d-%H%M%S"
+from .project_files import TIME_IN_A_NAME, TIME_SHOWN  # noqa: F401 - read from here too
+from .project_log import SAID, LoggedSend, what_it_does
 
 
 # --- Session settings ------------------------------------------------------------------------
@@ -549,24 +546,6 @@ UNCHECKED_MARK = ("-- Unchecked statement, written by hand: no Guard, Warning or
                   "looked inside")
 
 
-# A string in quotes, a name in backticks, or a comment: what Hive text says, as opposed to
-# what it does. Whichever starts first wins, as when Hive reads it.
-SAID = re.compile(r"""'(?:[^'\\]|\\.)*'|"(?:[^"\\]|\\.)*"|`(?:[^`]|``)*`|--[^\n]*""")
-
-
-def _what_it_does(text: str) -> str:
-    """The text in capitals with its strings and comments blanked out, and names in backticks
-    kept without them, so a keyword is found only where it is one."""
-    def blank(found: re.Match[str]) -> str:
-        piece = found.group()
-        if piece.startswith("`"):
-            return piece[1:-1].replace("``", "`")
-        if piece.startswith("--"):
-            return ""
-        return "''"
-    return SAID.sub(blank, text).upper()
-
-
 # The admin function, or the Project action, that does each job, as the note writes its call,
 # and what the text that does it by hand holds after ALTER TABLE <name>. Renaming a Partition,
 # RENAME TO PARTITION, has none (Toolbox 8.11, ticket 04).
@@ -589,14 +568,14 @@ _A_PARTITIONS_OWN = r"\bPARTITION\s*\(.*\b(SET\s+LOCATION|CHANGE)\b"
 def _note_a_change(text: str) -> None:
     """Note, at the user's line, text that drops, alters or truncates, naming the admin
     function that does that job checked, where one does."""
-    note = _change_note(_what_it_does(text))
+    note = _change_note(what_it_does(text))
     if note is not None:
         warn_at_callers_line(note, UncheckedNote)
 
 
 def _change_note(does: str) -> str | None:
     """The note for text that drops, alters or truncates, None for any other. `does` is the
-    text as _what_it_does gives it."""
+    text as what_it_does gives it."""
     words = re.findall(r"[A-Z_]+", does) + ["", ""]
     command, then = words[0], words[1]
     if command == "TRUNCATE":
@@ -1242,10 +1221,8 @@ def logged_run(kind: str, call: str, hive: str,
     which is raised again once the entry is written. `kind` is "Unchecked statement",
     "Admin statement", or a Statement with an Unchecked expression or derived table, as
     "Statement with an Unchecked expression"."""
-    # project_9 imports this module. Its sends already write to the Project's one log.
-    from . import project_9
-
-    if isinstance(warehouse_call, project_9.LoggedSend):
+    # In a Project of 9 the send writes to the Project's one log itself.
+    if isinstance(warehouse_call, LoggedSend):
         return warehouse_call(hive)
     frame = callers_frame()
     try:
@@ -1422,7 +1399,7 @@ _WRITES = re.compile(r"\b(?:INSERT\s+(?P<insert>OVERWRITE|INTO)(?:\s+TABLE)?"
 
 def tables_appended_to(hive: str) -> list[str]:
     """The tables an Unchecked statement's INSERT INTO adds rows to, in order."""
-    return [match["table"].lower() for match in _WRITES.finditer(_what_it_does(hive))
+    return [match["table"].lower() for match in _WRITES.finditer(what_it_does(hive))
             if match["insert"] == "INTO"]
 
 
@@ -1435,7 +1412,7 @@ def tables_read_and_written(hive: str) -> list[tuple[str, str]]:
     """Each table Hive text names, as (name, "reads" or "writes"), in order, found by the
     words before it, in small letters, as Hive keeps a table's name. A name given to a
     Derived table by WITH name AS (...) is left out, since it isn't a table."""
-    does = _what_it_does(hive)
+    does = what_it_does(hive)
     derived = set(re.findall(r"(?:\bWITH|,)\s*(\w+)\s+AS\s*\(", does))
     found = [(match.start(), match.group(1), "reads") for match in _READS.finditer(does)]
     found += [(match.start(), match["table"], "writes") for match in _WRITES.finditer(does)]

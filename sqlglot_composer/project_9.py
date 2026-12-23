@@ -20,7 +20,6 @@ from __future__ import annotations
 
 import ast
 import csv
-import datetime
 import importlib
 import re
 import sys
@@ -39,6 +38,10 @@ from .notebooks import cell_as_written, write_notebook
 from .project import (DATABASES, DATABASES_TEXT, WAREHOUSE, WAREHOUSE_TEXT, ProjectReport,
                       one_line_message, table_name_from_file)
 from .project_files import BUILDING_BLOCK, SCHEDULED_RUN
+from .project_log import (  # noqa: F401 - other files read the log's names from here too
+    ACTION, LOG, LOG_COLUMNS, SENT, LoggedSend, enclosing_project_folder, log_action,
+    logged_sends,
+)
 from .project_templates import ONBOARDING_CELLS, TEMPLATES_9, WORKBENCH_CELLS
 from .schedule import logs
 from . import column_changes, tables_9, upgrades
@@ -68,9 +71,6 @@ START_FOLDERS = [*FOLDERS, *(f"admin/{name}" for name in ADMIN_FOLDERS)]
 _RESTORE_TEMPLATE = ("From the Project's top folder, run "
                      "`from sqlglot_composer import project_9` and then `project_9.start()`. "
                      "It adds only what the Project is missing and writes over nothing.")
-# admin/log.csv, the one log (B11): a line for each Project action and each Statement sent.
-LOG = Path("admin") / "log.csv"
-LOG_COLUMNS = ["when", "kind", "table", "what"]
 # admin/workbench.ipynb, the one daily notebook (B9).
 WORKBENCH = Path("admin") / "workbench.ipynb"
 ONBOARDING = Path("admin") / "onboarding.ipynb"
@@ -93,9 +93,6 @@ sys.path.insert(0, str(pathlib.Path.cwd().parent))
 from sqlglot_composer.project_9 import Project
 
 project = Project("..")"""
-# What a log line's kind is: a Project action, or a Statement a table sent.
-ACTION = "action"
-SENT = "sent"
 
 
 class Project:
@@ -356,9 +353,9 @@ class Project:
 
         An unfinished column change comes first, then any `# UPGRADE` comments left
         in your files. The check skips the copies in `admin/removed/`. It also lists
-        open Decision lines, a `.hql` older than its table's `.py`, a table file that
-        doesn't import, with its error, and a pasted Toolbox folder that differs from
-        its download.
+        open Decision lines, a `.hql` older than its table's `.py`, a prod copy edited
+        by hand since `promote()` wrote it, a table file that doesn't import, with its
+        error, and a pasted Toolbox folder that differs from its download.
 
         >>> project.check()
         Nothing to do: 2 tables checked.
@@ -391,7 +388,8 @@ class Project:
         # What is left half done comes first.
         lines = (column_changes.pending_lines(self.root)
                  + upgrades.marks_in(self.root, upgrades.MARK_LINE)
-                 + decision_lines + hql_lines + import_lines
+                 + decision_lines + hql_lines + tables_9.edited_prod_copy_lines(self.root)
+                 + import_lines
                  + _pasted_toolbox_lines(self.root / _TOOLBOX_FOLDER))
         ok = not lines
         if query is not None:
@@ -533,14 +531,6 @@ def start() -> ProjectReport:
     ])
 
 
-def enclosing_project_folder(folder: Path) -> Path | None:
-    """The Project `folder` is in, or is: the nearest folder up holding admin/log.csv."""
-    for place in [folder, *folder.parents]:
-        if (place / LOG).is_file():
-            return place
-    return None
-
-
 def _start_texts() -> dict[str, str]:
     return {DATABASES.as_posix(): DATABASES_TEXT, WAREHOUSE: WAREHOUSE_TEXT,
             upgrades.PROJECT_VERSION.as_posix():
@@ -588,55 +578,6 @@ def add_what_start_makes(root: Path, log_rows: Iterable[list[str]] = ()) -> list
             writer.writerows(log_rows)
         added.append(LOG.as_posix())
     return added
-
-
-def log_action(root: str | Path, action: str, table: str, detail: str) -> None:
-    """Add a line to the Project's admin/log.csv for a Project action: when, the kind
-    "action", the table it was on ("" for the whole Project), and what it did, as
-    "<action>: <detail>". log_action(".", "change", "mart_dev.job_totals", "added the column
-    minutes") writes "change: added the column minutes" in the line's what."""
-    _log_line(Path(root), ACTION, table, f"{action}: {detail}")
-
-
-def logged_sends(table_file: Path, table: str, send: Callable[[str], object]
-                 ) -> Callable[[str], object]:
-    """Give back your query or execute, `send`, adding a "sent" line to admin/log.csv for each
-    Statement it sends for `table`, whose file is `table_file`, then giving back what `send`
-    gives. A table outside a started Project, with no admin/log.csv in any folder above its
-    file, logs nothing."""
-    root = enclosing_project_folder(table_file.resolve().parent)
-    if root is None:
-        return send
-
-    return LoggedSend(root, table, send)
-
-
-class LoggedSend:
-    """A query or execute in a started Project. Log each send before it reaches Hive."""
-
-    def __init__(self, root: Path, table: str, send: Callable[[str], object]) -> None:
-        self.root = root
-        self.table = table
-        self.send = send
-
-    def __call__(self, hive: str) -> object:
-        if not (self.root / LOG).is_file():
-            refuse(
-                what="The Project's admin/log.csv is missing or unreadable.",
-                why="Each send to the warehouse must have a line in admin/log.csv.",
-                fix="Restore admin/log.csv and give the account running this code permission "
-                "to append to it. Then retry the call.",
-                error=FileNotFoundError,
-            )
-        _log_line(self.root, SENT, self.table, hive)
-        return self.send(hive)
-
-
-def _log_line(root: Path, kind: str, table: str, what: str) -> None:
-    """Append one line to the log of the Project at `root`, stamped with the time now."""
-    when = datetime.datetime.now().isoformat(timespec="seconds")
-    with open(root / LOG, "a", encoding="utf-8", newline="") as log:
-        csv.writer(log).writerow([when, kind, table, what])
 
 
 def table_names_in(project: Project) -> list[str]:

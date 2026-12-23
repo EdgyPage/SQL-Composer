@@ -21,7 +21,7 @@ import re
 from dataclasses import dataclass
 from pathlib import Path
 
-from .. import html_page, project_files, unchecked
+from .. import html_page, unchecked
 from . import project_lineage
 from .effective_logic import (REFERENCE, SAVED_TABLE, SCHEDULED_RUN, WHOLE_TABLE, column_key,
                               each_column)
@@ -30,14 +30,11 @@ from .lineage_state import (ADDED, BLOCK, INHERITED, OPAQUE, OWN, REMOVED, RETYP
                             ROOT_CHANGES, STATE_FILE, TOOLBOX, columns_at, read_rows)
 from ..core.refusals import refuse
 from ..core.shared import counted, in_words, items_of
+from ..project_log import LOG, writes_that_reached_a_table
 from ..unchecked import SENT
 
 # How `since=` may give a time: a day, a minute or a second, as the state's recorded_at says.
 TIMES_GIVEN = ("%Y-%m-%d %H:%M:%S", "%Y-%m-%d %H:%M", "%Y-%m-%d")
-# Toolbox 9's one log (toolbox-9-build B11): when, what kind of line, `action` or `sent`, the
-# table and what; a `sent` line says a Statement writing its table was sent.
-LOG = Path("admin") / "log.csv"
-SENT_KIND = "sent"
 # A commit, as git shows it, short or whole.
 COMMIT = re.compile(r"[0-9a-f]{4,40}")
 # What changed of a table, in the words the pages use, and the kind its box is drawn as.
@@ -843,15 +840,10 @@ def read_sent(root: Path) -> SentRows:
 
 
 def read_log_sent(root: Path) -> SentRows:
-    """Each `sent` line of the Project's admin/log.csv (Toolbox 9), oldest first, in
-    admin/sent.csv's shape, its time and its table; none without the file."""
-    path = root / LOG
-    if not path.is_file():
-        return SentRows([], LOG.as_posix())
-    with project_files.open_csv_log(path) as log:
-        rows = [{"time": row["when"], "tables": row["table"]} for row in csv.DictReader(log)
-                if row["kind"] == SENT_KIND]
-    return SentRows(rows, LOG.as_posix())
+    """Each write that reached a table, by the Project's admin/log.csv (Toolbox 9), oldest
+    first, in admin/sent.csv's shape, its time and its table; none without the file."""
+    return SentRows([{"time": write.when, "tables": write.table}
+                     for write in writes_that_reached_a_table(root)], LOG.as_posix())
 
 
 def write_difference(root: Path, call: str, since: str | None,

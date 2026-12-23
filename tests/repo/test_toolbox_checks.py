@@ -24,6 +24,7 @@ import re
 import subprocess
 import sys
 from collections import Counter
+from collections.abc import Iterable
 from pathlib import Path
 from types import ModuleType
 
@@ -275,6 +276,45 @@ def test_each_public_name_of_the_engine_comes_from_core() -> None:
         if module.startswith(toolbox_registry.FOLDER) and (stem in engine) != in_core:
             wrong.append(f"{name} from {module}")
     assert wrong == []
+
+
+# The Admin log (toolbox-9-build ticket 35, O3): what the one low module holds, and the
+# modules that reach the log through it.
+LOG_NAMES = ("LOG", "LOG_COLUMNS", "LoggedSend", "log_action", "logged_sends",
+             "enclosing_project_folder", "open_csv_log")
+READ_THE_LOG = ("unchecked.py", "schedule/logs.py", "scheduled_runs.py", "tables_9.py")
+
+
+def test_the_admin_log_is_one_low_module() -> None:
+    path = FOLDER / "project_log.py"
+    assert path.is_file()
+    assert "project_log.py" in toolbox_registry.PYTHON_FILES
+    log = toolbox_module("project_log")
+    assert [name for name in LOG_NAMES if not hasattr(log, name)] == []
+    above = [name for name in toolbox_registry._imported_relatively(path)
+             if name.lstrip(".").split(".")[0] not in ("core", "project_files")]
+    assert above == []
+
+
+@pytest.mark.parametrize("file", READ_THE_LOG)
+def test_a_module_reaches_the_log_through_the_low_module_at_its_top(file: str) -> None:
+    tree = ast.parse((FOLDER / file).read_text(encoding="utf-8"))
+
+    def imported(nodes: Iterable[ast.AST]) -> set[str]:
+        """The modules imported. project.py has a function called project_log too."""
+        return {name for node in nodes if isinstance(node, ast.ImportFrom)
+                for name in ([node.module] if node.module
+                             else [alias.name for alias in node.names])}
+
+    inside = imported(node for function in ast.walk(tree)
+                      if isinstance(function, (ast.FunctionDef, ast.AsyncFunctionDef))
+                      for node in ast.walk(function))
+    through_project_9 = [node.attr for node in ast.walk(tree)
+                         if isinstance(node, ast.Attribute) and node.attr in LOG_NAMES
+                         and isinstance(node.value, ast.Name) and node.value.id == "project_9"]
+    assert "project_log" in imported(tree.body)
+    assert inside & {"project_log", "project_9"} == set()
+    assert through_project_9 == []
 
 
 def test_a_core_file_is_held_to_what_it_may_import(tmp_path: Path) -> None:

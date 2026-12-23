@@ -17,8 +17,11 @@ import sys
 from collections.abc import Iterator
 from pathlib import Path
 
+import pandas as pd
 import pytest
 from conftest import ROOT, toolbox_module
+
+from sqlglot_composer.project_9 import Project
 
 FIRST_TIME = datetime.datetime(2026, 11, 20, 6, 0, 0)
 
@@ -272,6 +275,10 @@ def test_the_difference_page_shows_an_own_change_and_the_change_it_makes_downstr
     assert lines[0].startswith("Wrote admin/lineage/")
 
 
+# A write of job_days as the log keeps it, the Hive sent, with no comma to quote.
+INSERT_JOB_DAYS = "INSERT OVERWRITE TABLE mart_dev.job_days SELECT * FROM ops.job_events"
+
+
 def test_the_difference_says_when_a_changed_table_was_next_written_from_the_log(
         project: Path) -> None:
     _lineage().record_lineage_state(project, "promote")
@@ -279,9 +286,9 @@ def test_the_difference_says_when_a_changed_table_was_next_written_from_the_log(
     _lineage().record_lineage_state(project, "change")
     (project / "admin" / "log.csv").write_text(
         "when,kind,table,what\n"
-        "2026-11-20 05:00:00,sent,mart_dev.job_days,write()\n"
+        f"2026-11-20 05:00:00,sent,mart_dev.job_days,{INSERT_JOB_DAYS}\n"
         "2026-11-20 07:00:00,action,mart_dev.job_days,change\n"
-        "2026-11-20 08:00:00,sent,mart_dev.job_days,write()\n",
+        f"2026-11-20 08:00:00,sent,mart_dev.job_days,{INSERT_JOB_DAYS}\n",
         encoding="utf-8")
 
     _lineage().export_lineage_difference(project)
@@ -289,6 +296,103 @@ def test_the_difference_says_when_a_changed_table_was_next_written_from_the_log(
     markdown = _one_file(project, "*-difference.md")
     assert "First written with this logic: 2026-11-20 08:00:00 (admin/log.csv)." in markdown
     assert "Not written since the change (admin/log.csv)." in markdown
+
+
+@pytest.mark.parametrize("kind, counts", [
+    ("write", True), ("unchecked", True), ("seed", True),
+    ("create", False), ("admin", False), ("upkeep", False)])
+def test_the_difference_counts_only_the_writes_an_upgrade_carried_from_sent_csv(
+        project: Path, kind: str, counts: bool) -> None:
+    _lineage().record_lineage_state(project, "promote")
+    _edit_job_days_minutes(project)
+    _lineage().record_lineage_state(project, "change")
+    (project / "admin" / "log.csv").write_text(
+        "when,kind,table,what\n"
+        f"2026-11-20 08:00:00,sent,mart_dev.job_days,{kind}: daily.ipynb\n", encoding="utf-8")
+
+    assert ("First written with this logic" in _newest_difference(project)) == counts
+
+
+# job_days's preview() as a read of its own, sent when the user looks at the rows.
+READING_PREVIEW = """def preview() -> Statement:
+    return statement(SELECT(job_events.job_id, job_events.minutes), FROM(job_events),
+                     WHERE(equals(job_events.dt, "2026-09-24")))
+"""
+
+
+def _job_days_changed_and_recorded(project: Path) -> object:
+    """job_days, its minutes changed since the first recording and recorded again, in a
+    Project with a log nothing is in yet."""
+    (project / "admin" / "log.csv").write_text("when,kind,table,what\n", encoding="utf-8")
+    _lineage().record_lineage_state(project, "promote")
+    changed = JOB_DAYS_FILE.replace("MINUTES", RUN_MINUTES).replace(
+        "def preview() -> Statement:\n    return write()\n", READING_PREVIEW)
+    assert READING_PREVIEW in changed
+    _write(project, "tables/mart_dev/job_days.py", changed)
+    _lineage().record_lineage_state(project, "change")
+    _forget_the_tables()
+    return Project(project).table("mart_dev.job_days")
+
+
+def _log_rows(project: Path) -> list[dict[str, str]]:
+    with open(project / "admin" / "log.csv", encoding="utf-8", newline="") as log:
+        return list(csv.DictReader(log))
+
+
+def _newest_difference(project: Path) -> str:
+    _lineage().export_lineage_difference(project)
+    return max((project / "admin" / "lineage").glob("*-difference.md")).read_text(
+        encoding="utf-8")
+
+
+def test_the_difference_does_not_count_a_preview_as_a_write(project: Path) -> None:
+    job_days = _job_days_changed_and_recorded(project)
+    read: list[str] = []
+
+    def query(hive: str) -> pd.DataFrame:
+        read.append(hive)
+        return pd.DataFrame({"job_id": [1], "minutes": [5]})
+
+    job_days.preview(query)
+
+    assert any("SELECT" in hive for hive in read)
+    assert "First written with this logic" not in _newest_difference(project)
+
+
+@pytest.mark.parametrize("refused", ["SET", "INSERT"])
+def test_the_difference_counts_a_write_only_once_one_reaches_the_table(
+        project: Path, refused: str) -> None:
+    job_days = _job_days_changed_and_recorded(project)
+
+    def failing(hive: str) -> None:
+        if hive.startswith(refused):
+            raise RuntimeError("the warehouse is down")
+
+    with pytest.raises(RuntimeError, match="the warehouse is down"):
+        job_days.write(failing)
+    after_the_failure = _newest_difference(project)
+    job_days.write(lambda hive: None)
+    after_the_retry = _newest_difference(project)
+
+    assert "First written with this logic" not in after_the_failure
+    assert "First written with this logic" in after_the_retry
+
+
+def test_a_send_that_fails_leaves_a_line_saying_so_after_the_line_of_the_send(
+        project: Path) -> None:
+    job_days = _job_days_changed_and_recorded(project)
+
+    def failing(hive: str) -> None:
+        if hive.startswith("INSERT"):
+            raise RuntimeError("the warehouse is down")
+
+    with pytest.raises(RuntimeError, match="the warehouse is down"):
+        job_days.write(failing)
+
+    sent, failed = _log_rows(project)[-2:]
+    assert sent["kind"] == "sent" and sent["what"].startswith("INSERT")
+    assert failed["table"] == "mart_dev.job_days"
+    assert "failed" in failed["what"] and "the warehouse is down" in failed["what"]
 
 
 # --- The Project lineage page -----------------------------------------------------------------

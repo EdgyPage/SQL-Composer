@@ -25,11 +25,11 @@ import re
 import sys
 from collections.abc import Callable, Iterable
 from pathlib import Path
-from typing import Any, NoReturn
+from typing import Any, NamedTuple, NoReturn
 
 import pandas as pd
 
-from . import admin, unchecked
+from . import admin, checks, project_log, unchecked
 from .core import kinds
 from .core.clauses import FROM, SELECT, WHERE, Statement, statement
 from .core.conditions import Condition, equals
@@ -51,6 +51,7 @@ from .project import (
     table_name_from_file, writes_of,
 )
 from . import project_9
+from .project_files import new_archive_path, put_back_if_refused
 from .python_steps import PythonStep
 from .running import (
     _HIVE_FILE_END, _steps_held, _steps_sent, _values_worked_out, hive_file_header,
@@ -60,6 +61,11 @@ from .running import (
 from .unchecked import SessionSettings, UncheckedStatement, hive_settings
 
 
+# A prod copy in the log's line of the promote() or change() that wrote it, as _with_git_hash
+# gives it, such as tables/mart_prod/job_days.py (git hash 0123456789ab): what it held then.
+_PROD_COPY_LOGGED = re.compile(r"(\S+\.py) \(git hash ([0-9a-f]{12})\)")
+# A file in the log's line of a project.change_column() that edited it, which gives no hash.
+_COLUMN_CHANGE_LOGGED = re.compile(r"change_column: edited (\S+\.py)")
 PENDING_COLUMN = "<fill in COLUMNS>"
 
 
@@ -317,7 +323,7 @@ class SavedTable(Table):
 
     def preview(self, query: Callable[[str], pd.DataFrame]) -> pd.DataFrame:
         """The rows the file's preview() reads, through your query, as run_query gives them."""
-        sent = project_9.logged_sends(self._logic.file_path(), self._name, query)
+        sent = project_log.logged_sends(self._logic.file_path(), self._name, query)
         return run_query(self._logic.preview(), sent)
 
     def write(self, execute: Callable[[str], None]) -> None:
@@ -331,7 +337,7 @@ class SavedTable(Table):
     def _send_writes(self, writes: list[Statement | UncheckedStatement | PythonStep],
                      settings: SessionSettings | None, execute: Callable[[str], None]) -> None:
         """Send exactly the writes built and checked for this table and Run day."""
-        execute = project_9.logged_sends(self._logic.file_path(), self._name, execute)
+        execute = project_log.logged_sends(self._logic.file_path(), self._name, execute)
         if settings is not None:
             run_execute(settings, execute)
         if any(kinds.kind(each) == kinds.WRITE and settings_needed(each) for each in writes):
@@ -401,7 +407,9 @@ class SavedTable(Table):
         PROD's, as <PROD's location_root>/mart_prod.db/job_days. Each Building block the file
         imports, and each one that block imports, gets a prod copy in building_blocks/prod/,
         and the prod copies import those in place of the dev blocks. The dev files are kept as
-        they were, and a prod copy promoted before is written over.
+        they were. If a prod copy is there already and differs from the new one, because you
+        edited it by hand or changed the dev file since, promote() moves it to admin/removed/
+        first and says where. promote() adds a line to admin/log.csv.
 
         A Scheduled run that imports the dev file still writes the dev table: promote() names
         each one and the import line to change in it, and edits none."""
@@ -422,11 +430,7 @@ class SavedTable(Table):
         for block in _blocks_read(root, file):
             copies[blocks / PROD_BLOCKS_PACKAGE / block.relative_to(blocks)] = (
                 _prod_copy_text(block, dev, prod, None, None))
-        for path, text in copies.items():
-            path.parent.mkdir(parents=True, exist_ok=True)
-            # Bytes, so the copy keeps the dev file's line endings.
-            path.write_bytes(text.encode("utf-8"))
-        lines_printed = [f"Wrote {path.relative_to(root).as_posix()}." for path in copies]
+        lines_printed = _write_prod_copies(root, prod_name, copies)
         lines_printed += _scheduled_runs_to_change(root, self._name, prod_name)
         print("\n".join([*lines_printed,
                          *_record_the_prod_copys_lineage_state(project, prod_name, copies)]))
@@ -458,11 +462,16 @@ class SavedTable(Table):
         file. drop_table=True drops the table, purging its data and its definition in the
         warehouse, and keeps its file; give it alone. The other changes may go together.
 
-        It shows each edit to the table's file and the Hive first, then sends the Hive through
-        your execute, writes the columns into the table's file, leaving its Decision lines
-        (KIND = and WRITE =), create(), preview() and write() as they were, records the
-        Project's Lineage state and says what it did. To use the new columns, restart the
-        notebook's kernel and import the table again.
+        It shows each edit to the table's file and the Hive first. Then it sends one Statement
+        at a time through your execute. After each one that works, it writes that change's
+        columns into the table's file and a line into admin/log.csv. It leaves the file's
+        Decision lines (KIND = and WRITE =), create(), preview() and write() as they were, so
+        add a new column to write() yourself. Last, it records the Project's Lineage state and
+        says what it did. To use the new columns, restart the notebook's kernel and import the
+        table again.
+
+        If a Statement fails, the file and the log hold the changes made before it, and
+        change() prints the ones left. Call change() again with only those.
 
         It refuses a call that gives no change, drop_table=True with another change, a column
         the table hasn't got, a partition column, a new name another column has, a type Hive 3
@@ -476,24 +485,15 @@ class SavedTable(Table):
         shown = file.relative_to(root).as_posix()
         text = file.read_bytes().decode("utf-8")
         changed = _columns_changed(self, renames, retypes, call)
-        if drop_table:
-            steps, written = _drop_steps(self, call), text
-        else:
-            steps = _column_steps(self, adds, changed, call)
-            if add_partitions is not None:
-                steps.append(admin.add_partitions(self, where=add_partitions))
-            written = file_with_columns_changed(text, self, adds, changed, shown)
+        if adds or changed:
+            # Refuses a file it couldn't edit before anything is sent.
+            file_with_columns_changed(text, self, adds, changed, shown)
+        steps = _change_steps(self, shown, adds, changed, add_partitions, drop_table, call)
         edits = _column_edits(self, shown, adds, changed)
         print("\n".join([f"{call} will:", *edits,
                          f"- send {counted(len(steps), 'statement')} through your execute:"]))
-        show_hive(*steps)
-        sent = project_9.logged_sends(file, self._name, execute)
-        for each in steps:
-            run_execute(each, sent)
-        if written != text:
-            # Bytes, so the file keeps its own line endings.
-            file.write_bytes(written.encode("utf-8"))
-        _log_action(root, "change", self._name, "; ".join(edits) or call)
+        show_hive(*[step.alter for step in steps])
+        _make_each_change(self, steps, execute, f"{shown} {call}")
         print("\n".join([*_change_report(self, shown, len(steps), edits, drop_table),
                          *record_the_tables_lineage_state(root, f"{shown} {call}")]))
 
@@ -507,8 +507,7 @@ class SavedTable(Table):
         root = file.parents[2]  # tables/<db>/<table>.py is in the Project's folder
         shown = file.relative_to(root).as_posix()
         _check_no_table_imports(root, file, self._name)
-        moved_into = (root / "admin" / "removed"
-                      / f"{unchecked.now().strftime(unchecked.TIME_IN_A_NAME)}-{self._name}")
+        moved_into = new_archive_path(root, self._name, unchecked.now())
         moved_into.mkdir(parents=True)
         lines_printed = []
         for suffix in (".py", _HIVE_FILE_END, ".hivevars", ".original.hql",
@@ -552,10 +551,10 @@ def exported_hive(table: SavedTable) -> tuple[str, dict[str, str], str]:
 
 
 def _log_action(root: Path, action: str, table: str, detail: str) -> None:
-    """Log a Project action in the Project's admin/log.csv, as project_9.log_action does, when
-    the Project has one: a Project not made by start() has none, and logs nothing."""
-    if (root / project_9.LOG).is_file():
-        project_9.log_action(root, action, table, detail)
+    """Log a Project action in the Project's admin/log.csv, as project_log.log_action does,
+    when the Project has one: a Project not made by start() has none, and logs nothing."""
+    if (root / project_log.LOG).is_file():
+        project_log.log_action(root, action, table, detail)
 
 
 def _write_names(count: int) -> list[str]:
@@ -643,6 +642,77 @@ def _blocks_read(root: Path, file: Path) -> list[Path]:
                 found.append(path)
                 to_read.append(path)
     return found
+
+
+def _write_prod_copies(root: Path, prod_name: str, copies: dict[Path, str]) -> list[str]:
+    """Write each prod copy in `copies`, its path and its text, and log it, after moving each
+    one there already that differs into admin/removed/, at its own path below a new folder.
+    Gives a line for each file moved and written. If anything fails, every file goes back to
+    how it was, but never admin/log.csv, which another run may have added to since."""
+    archive = new_archive_path(root, prod_name, unchecked.now())
+    archive_shown = archive.relative_to(root).as_posix()
+    database = split_table_name(prod_name)[0]
+    changed_folders = (f"{project_9.TABLES}/{database}",
+                       f"{project_9.BLOCKS}/{PROD_BLOCKS_PACKAGE}", archive_shown)
+    moved, written, logged = [], [], []
+    with put_back_if_refused(root, changed_folders):
+        for path, text in copies.items():
+            shown = path.relative_to(root).as_posix()
+            # Bytes, so the copy keeps the dev file's line endings.
+            data = text.encode("utf-8")
+            if path.is_file() and path.read_bytes() != data:
+                (archive / shown).parent.mkdir(parents=True, exist_ok=True)
+                path.replace(archive / shown)
+                moved.append(f"Moved {shown}, which differed from the new copy, "
+                             f"to {archive_shown}/{shown}.")
+            path.parent.mkdir(parents=True, exist_ok=True)
+            path.write_bytes(data)
+            written.append(f"Wrote {shown}.")
+            logged.append(_with_git_hash(shown, data))
+        detail = f"wrote {in_words(logged)}"
+        if moved:
+            detail += f"; moved the copies that differed to {archive_shown}/"
+        _log_action(root, "promote", prod_name, detail)
+    return moved + written
+
+
+def _with_git_hash(shown: str, data: bytes) -> str:
+    """A prod copy's path with the start of the git hash of `data`, its bytes, for the log."""
+    return f"{shown} (git hash {_short_hash(data)})"
+
+
+def _short_hash(data: bytes) -> str:
+    return checks.git_hash(data)[:12]
+
+
+def _prod_copy_hashes(root: Path) -> dict[str, str]:
+    """The git hash of each prod copy, by its path, as promote() or change() last wrote it. One
+    project.change_column() edited since has none: the log doesn't say what it held then."""
+    hashes: dict[str, str] = {}
+    for row in project_log.logged_rows(root):
+        if row["kind"] != project_log.ACTION:
+            continue
+        if row["what"].startswith(("promote: ", "change: ")):
+            hashes.update(_PROD_COPY_LOGGED.findall(row["what"]))
+            continue
+        edited = _COLUMN_CHANGE_LOGGED.match(row["what"])
+        if edited:
+            hashes.pop(edited[1], None)
+    return hashes
+
+
+def edited_prod_copy_lines(root: Path) -> list[str]:
+    """A line naming each prod copy, a table's file or a Building block, edited by hand since
+    a Project action last wrote it, by the git hash its line of admin/log.csv gives. A copy
+    since moved away or deleted has none."""
+    lines = []
+    for shown, logged_hash in _prod_copy_hashes(root).items():
+        path = root / shown
+        if path.is_file() and _short_hash(path.read_bytes()) != logged_hash:
+            lines.append(f"{shown} was edited by hand after promote() wrote it. To keep the "
+                         "edit, make it in its dev file too. Then promote again: that moves "
+                         "this copy to admin/removed/ and writes a new one.")
+    return lines
 
 
 def _scheduled_runs_to_change(root: Path, dev_name: str, prod_name: str) -> list[str]:
@@ -760,23 +830,124 @@ def _columns_changed(t: Table, rename: dict[str, str], retype: dict[str, str],
     return changed
 
 
-def _column_steps(t: Table, added: dict[str, str], changed: dict[str, tuple[str, str]],
-                  call: str) -> list[Statement]:
-    """The Admin statements that add `added` and change each column of `changed`, each with
-    CASCADE in a table with partitioned_by=."""
+class _ChangeStep(NamedTuple):
+    """One Admin statement of a change(), with what to write once it works."""
+
+    alter: Statement
+    # The columns it adds, and each one it changes with its new name and type, for the file.
+    added: dict[str, str]
+    changed: dict[str, tuple[str, str]]
+    # What it does, as the log says it and as change() says what is left to do.
+    said: str
+
+
+def _change_steps(t: Table, shown: str, added: dict[str, str],
+                  changed: dict[str, tuple[str, str]],
+                  add_partitions: Condition | list[Condition] | None,
+                  drop_table: bool, call: str) -> list[_ChangeStep]:
+    """Each Admin statement change() sends, in order, with its edit to the table's file,
+    `shown`."""
+    if drop_table:
+        purge, drop = _drop_steps(t, call)
+        return [_ChangeStep(purge, {}, {}, f"set {PURGE} true on {t._name}"),
+                _ChangeStep(drop, {}, {}, f"drop {t._name}")]
     steps = []
     if added:
-        steps.append(_add_columns_step(t, added, call))
-    for column, (name, column_type) in changed.items():
-        definition = hive_text(column_definition(_with_columns(t, {name: column_type}), name,
-                                                 call))
-        hive = (f"ALTER TABLE {admin._hive_table_name(t)} CHANGE COLUMN "
-                f"{hive_text(Node('Column', name=column))} {definition}")
-        if t._partitioned_by:
-            hive += " CASCADE"
-        about = admin._change_notes(t, call, column, name, column_type)
-        steps.append(admin._admin_statement(call, about, table_node(t._name), hive))
+        said = _edits_in_a_line(_column_edits(t, shown, added, {}))
+        steps.append(_ChangeStep(_add_columns_step(t, added, call), added, {}, said))
+    for column, name_and_type in changed.items():
+        one = {column: name_and_type}
+        said = _edits_in_a_line(_column_edits(t, shown, {}, one)) or f"keep {column} as it is"
+        steps.append(_ChangeStep(_change_column_step(t, column, name_and_type, call), {}, one,
+                                 said))
+    if add_partitions is not None:
+        steps.append(_ChangeStep(admin.add_partitions(t, where=add_partitions), {}, {},
+                                 f"add_partitions={python_text(add_partitions)}"))
     return steps
+
+
+def _edits_in_a_line(edits: list[str]) -> str:
+    """The lines _column_edits gives as one, without their bullets, as the log says them."""
+    return "; ".join(edit.removeprefix("- ") for edit in edits)
+
+
+def _make_each_change(t: Table, steps: list[_ChangeStep], execute: Callable[[str], None],
+                      recorded_by: str) -> None:
+    """Send each step, and once it works write its columns into the table's file and `t`, then
+    its line in the log, so what fails later never leaves the file behind the warehouse."""
+    file = t._logic.file_path()
+    root = file.parents[2]  # tables/<db>/<table>.py is in the Project's folder
+    shown = file.relative_to(root).as_posix()
+    send = project_log.logged_sends(file, t._name, execute)
+    for done, step in enumerate(steps):
+        try:
+            run_execute(step.alter, send)
+        except BaseException:
+            print("\n".join(_stopped_lines(t, steps, done)))
+            if done:
+                print("\n".join(record_the_tables_lineage_state(root, recorded_by)))
+            raise
+        said = step.said
+        if step.added or step.changed:
+            before = file.read_bytes()
+            written = file_with_columns_changed(before.decode("utf-8"), t, step.added,
+                                                step.changed, shown).encode("utf-8")
+            # Bytes, so the file keeps its own line endings.
+            file.write_bytes(written)
+            # A prod copy gets its new hash, so check() doesn't call this an edit by hand. One
+            # edited by hand before keeps its old hash, and check() still names it.
+            if _prod_copy_hashes(root).get(shown) == _short_hash(before):
+                said += f"; wrote {_with_git_hash(shown, written)}"
+            # The notebook's own table too, so calling change() again there refuses a column
+            # added already.
+            t._columns = _columns_after(t, step.added, step.changed)
+        _log_action(root, "change", t._name, said)
+
+
+def _stopped_lines(t: Table, steps: list[_ChangeStep], done: int) -> list[str]:
+    """What change() prints when the statement after the first `done` fails: what worked, what
+    is left, and what to do."""
+    if not done:
+        return ["Stopped at the first statement: nothing was changed. Check the error below, "
+                "then run this call again."]
+    lines = [f"Stopped: {done} of {counted(len(steps), 'statement')} worked. Done:",
+             *[f"- {step.said}" for step in steps[:done]],
+             "Still to do:",
+             *[f"- {step.said}" for step in steps[done:]]]
+    if steps[0].said.startswith(f"set {PURGE}"):
+        return [*lines, f"{t._name} is still there, but any drop of it now deletes its data "
+                "too. Check the error below, then run this call again."]
+    return [*lines, "Check the error below, then call change() again with only what is still "
+            "to do; it edits the table's file itself."]
+
+
+def _columns_after(t: Table, added: dict[str, str], changed: dict[str, tuple[str, str]]
+                   ) -> dict[str, str | None]:
+    """The columns of `t` once `changed` have their new names and types and `added` come after
+    the others, before the partition columns."""
+    data: dict[str, str | None] = {}
+    partitions: dict[str, str | None] = {}
+    for column, column_type in t._columns.items():
+        name, new_type = changed.get(column, (column, column_type))
+        if column in t._partitioned_by:
+            partitions[name] = new_type
+        else:
+            data[name] = new_type
+    return {**data, **added, **partitions}
+
+
+def _change_column_step(t: Table, column: str, name_and_type: tuple[str, str], call: str
+                        ) -> Statement:
+    """ALTER TABLE ... CHANGE COLUMN for `column`, given its new name and type, with CASCADE in
+    a table with partitioned_by=."""
+    name, column_type = name_and_type
+    definition = hive_text(column_definition(_with_columns(t, {name: column_type}), name, call))
+    hive = (f"ALTER TABLE {admin._hive_table_name(t)} CHANGE COLUMN "
+            f"{hive_text(Node('Column', name=column))} {definition}")
+    if t._partitioned_by:
+        hive += " CASCADE"
+    about = admin._change_notes(t, call, column, name, column_type)
+    return admin._admin_statement(call, about, table_node(t._name), hive)
 
 
 def _add_columns_step(t: Table, added: dict[str, str], call: str) -> Statement:
@@ -787,7 +958,8 @@ def _add_columns_step(t: Table, added: dict[str, str], call: str) -> Statement:
             refuse(what=f"{call}: {t._name} has a column {column} already.",
                    why="add_columns= adds columns the table hasn't got.",
                    fix=f"Give the new column a name no other column has, or change {column} "
-                   "with rename= or retype=.",
+                   "with rename= or retype=. If a change() that stopped added it, leave it "
+                   "out of this call.",
                    error=ValueError)
         if not isinstance(column_type, str) or not column_type:
             refuse(what=f"{call}: {column} has no type.",

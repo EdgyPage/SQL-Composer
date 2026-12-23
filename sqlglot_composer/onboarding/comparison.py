@@ -2,13 +2,12 @@
 
 from __future__ import annotations
 
-import csv
 from collections.abc import Callable
 from pathlib import Path
 
 import pandas as pd
 
-from .. import converting, project, project_9, project_files, tables_9, unchecked
+from .. import converting, project, project_9, project_log, tables_9
 from ..core.refusals import need_warehouse_call, refuse
 from ..core.run_values import HIVEVAR_IN_HIVE, Hivevar, filled_query, tag_value_as_hive
 from ..core.script_tags import tags_in
@@ -79,7 +78,7 @@ def compare(table: tables_9.SavedTable, *,
                fix=f"Restore {original.name} or convert the original again.",
                error=FileNotFoundError)
     tables_9.check_columns(table)
-    logged = project_9.logged_sends(file, dev, query)
+    logged = project_log.logged_sends(file, dev, query)
     try:
         heading, result, answered = _compare_original(table, original, logged)
     except converting.ConversionRefused as why:
@@ -195,13 +194,10 @@ def _unanswered_decisions(table: tables_9.SavedTable, missing: list[str]) -> str
 
 
 def _last_logged_write(root: Path, dev: str) -> str:
-    """The last write of this table, ignoring reads and SET lines sent for it.
-    The entry number tells apart two writes made in the same second."""
+    """The last write that reached this table. The entry number tells apart two writes made
+    in the same second."""
     last = ""
-    with project_files.open_csv_log(root / project_9.LOG) as log:
-        for number, row in enumerate(csv.DictReader(log), start=1):
-            if row["kind"] != project_9.SENT or row["table"] != dev:
-                continue
-            if (dev.lower(), "writes") in unchecked.tables_read_and_written(row["what"]):
-                last = f"write {number} at {row['when']}"
+    for write in project_log.writes_that_reached_a_table(root):
+        if write.table == dev:
+            last = f"write {write.number} at {write.when}"
     return last

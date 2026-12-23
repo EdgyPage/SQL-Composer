@@ -25,6 +25,7 @@ import pytest
 
 from sqlglot_composer import to_hive
 from sqlglot_composer.project_9 import Project
+from sqlglot_composer.project_log import log_action
 from sqlglot_composer.tables_9 import SavedTable
 
 DATABASES_FILE = '''"""databases - the settings of the two Databases you own."""
@@ -487,3 +488,163 @@ def test_a_prod_database_unfilled_or_devs_is_refused_and_nothing_written(
         job_days.promote()
 
     assert _files(project) == before
+
+
+# --- The log, and a prod copy that is there already (B14, H2) --------------------------------
+
+PROD_FILE = "tables/mart_prod/job_days.py"
+BY_HAND = "\n# changed by hand\n"
+
+
+def _start_the_log(project: Path) -> None:
+    _write(project, "admin/log.csv", "when,kind,table,what\n")
+
+
+def _edit_by_hand(project: Path, relative: str) -> str:
+    """Add a line to a prod copy, as its owner might, and give its text back."""
+    edited = (project / relative).read_text(encoding="utf-8") + BY_HAND
+    _write(project, relative, edited)
+    return edited
+
+
+def _removed(project: Path) -> list[Path]:
+    return sorted(path for path in (project / "admin" / "removed").rglob("*") if path.is_file())
+
+
+def _lines_by_hand(project: Path) -> list[str]:
+    return [line for line in Project(project).check().lines if "by hand" in line.lower()]
+
+
+def test_promote_logs_its_action_naming_each_file_it_wrote(project: Path) -> None:
+    _start_the_log(project)
+
+    _job_minutes(project).promote()
+
+    with (project / "admin" / "log.csv").open(encoding="utf-8", newline="") as log:
+        [row] = list(csv.DictReader(log))
+    assert (row["kind"], row["table"]) == ("action", "mart_prod.job_minutes")
+    assert row["what"].startswith("promote: ")
+    assert "tables/mart_prod/job_minutes.py" in row["what"]
+    assert "building_blocks/prod/minutes_per_job.py" in row["what"]
+
+
+def test_promoting_again_keeps_the_prod_copy_edited_by_hand_in_admin_removed(
+        project: Path) -> None:
+    _start_the_log(project)
+    job_days = _job_days(project)
+    job_days.promote()
+    edited = _edit_by_hand(project, PROD_FILE)
+
+    job_days.promote()
+
+    [kept] = _removed(project)
+    assert kept.read_text(encoding="utf-8") == edited
+    assert (project / PROD_FILE).read_text(encoding="utf-8") == _to_prod(JOB_DAYS_FILE)
+
+
+def test_promoting_again_moves_only_the_building_block_that_differs(project: Path) -> None:
+    _start_the_log(project)
+    job_minutes = _job_minutes(project)
+    job_minutes.promote()
+    edited = _edit_by_hand(project, "building_blocks/prod/the_day.py")
+
+    job_minutes.promote()
+
+    [kept] = _removed(project)
+    assert kept.read_text(encoding="utf-8") == edited
+    prod_block = project / "building_blocks" / "prod" / "the_day.py"
+    assert prod_block.read_text(encoding="utf-8") == THE_DAY_FILE
+
+
+def test_promote_says_which_prod_copy_it_moved_and_where(
+        project: Path, capsys: pytest.CaptureFixture[str]) -> None:
+    _start_the_log(project)
+    job_days = _job_days(project)
+    job_days.promote()
+    _edit_by_hand(project, PROD_FILE)
+    capsys.readouterr()
+
+    job_days.promote()
+
+    assert any(PROD_FILE in line and "admin/removed/" in line
+               for line in capsys.readouterr().out.splitlines())
+
+
+def test_check_names_a_prod_copy_edited_by_hand(project: Path) -> None:
+    _start_the_log(project)
+    _job_days(project).promote()
+    before = _lines_by_hand(project)
+    _edit_by_hand(project, PROD_FILE)
+
+    [line] = _lines_by_hand(project)
+
+    assert before == []
+    assert PROD_FILE in line
+
+
+def test_check_names_the_prod_building_block_edited_and_no_copy_only_behind_its_dev_file(
+        project: Path) -> None:
+    _start_the_log(project)
+    _job_minutes(project).promote()
+    _write(project, "tables/mart_dev/job_minutes.py", JOB_MINUTES_FILE + "\n# a later idea\n")
+    _edit_by_hand(project, "building_blocks/prod/minutes_per_job.py")
+
+    [line] = _lines_by_hand(project)
+
+    assert "building_blocks/prod/minutes_per_job.py" in line
+    assert "tables/mart_prod/job_minutes.py" not in line
+
+
+def _add_fails_to_prod(project: Path) -> None:
+    """Add a column to the prod table with its change()."""
+    importlib.invalidate_caches()
+    Project(project).table("mart_prod.job_days").change(lambda hive: None,
+                                                        add_columns={"fails": "bigint"})
+
+
+def test_check_does_not_call_a_change_of_the_prod_table_an_edit_by_hand(project: Path) -> None:
+    _start_the_log(project)
+    _job_days(project).promote()
+
+    _add_fails_to_prod(project)
+
+    assert "fails" in (project / PROD_FILE).read_text(encoding="utf-8")
+    assert _lines_by_hand(project) == []
+
+
+def test_check_still_names_a_prod_copy_edited_by_hand_before_its_change(project: Path) -> None:
+    _start_the_log(project)
+    _job_days(project).promote()
+    _edit_by_hand(project, PROD_FILE)
+
+    _add_fails_to_prod(project)
+
+    [line] = _lines_by_hand(project)
+    assert PROD_FILE in line
+
+
+def test_check_does_not_call_a_change_column_an_edit_by_hand(project: Path) -> None:
+    _start_the_log(project)
+    _job_days(project).promote()
+    _edit_by_hand(project, PROD_FILE)
+
+    log_action(project, "change_column", PROD_FILE, f"edited {PROD_FILE}")
+
+    assert _lines_by_hand(project) == []
+
+
+def test_a_promote_that_fails_keeps_what_another_run_logged_meanwhile(
+        project: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    _start_the_log(project)
+    job_days = _job_days(project)
+
+    def fail_after_another_run(root: Path, *line: str) -> None:
+        log_action(root, "refresh", "", "from another run")
+        raise OSError("the disk is full")
+
+    monkeypatch.setattr("sqlglot_composer.tables_9._log_action", fail_after_another_run)
+    with pytest.raises(OSError, match="the disk is full"):
+        job_days.promote()
+
+    assert "from another run" in (project / "admin" / "log.csv").read_text(encoding="utf-8")
+    assert not (project / PROD_FILE).exists()

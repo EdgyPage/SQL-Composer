@@ -22,13 +22,17 @@ import contextlib
 import csv
 import datetime
 import shutil
-import sys
 from collections.abc import Iterator
 from pathlib import Path
 from typing import NamedTuple, TextIO
 
-from .unchecked import TIME_IN_A_NAME, TIME_SHOWN
-
+# A time as the logs and a Project's files show it, such as 2026-10-22 09:30:00, and as a
+# file's name holds it, such as 20261022-093000.
+TIME_SHOWN = "%Y-%m-%d %H:%M:%S"
+TIME_IN_A_NAME = "%Y%m%d-%H%M%S"
+# The longest field csv is told to read, for a log's Hive: Python 3.11 on Windows keeps it in
+# 32 bits, and refuses sys.maxsize.
+LONGEST_FIELD = 2**31 - 1
 # The registry: the file a folder is a Project by, as start() writes it.
 REGISTRY = Path("admin") / "registry.csv"
 # The registry's columns: what a Project action made (a Table folder, a Table reference, a
@@ -102,17 +106,24 @@ class FileKind(NamedTuple):
         """Move it into admin/removed/, named by `when`, such as
         admin/removed/20261021-093000-ops__jobs.py, and give that path, as messages show it.
         Number a second move of the same name in the same second to keep both copies."""
-        removed = root / REMOVED
-        removed.mkdir(exist_ok=True)
         source = self.path(root, stem)
-        stamp = when.strftime(TIME_IN_A_NAME)
-        target = removed / f"{stamp}-{source.name}"
-        number = 2
-        while target.exists():
-            target = removed / f"{stamp}-{number}-{source.name}"
-            number += 1
+        target = new_archive_path(root, source.name, when)
+        target.parent.mkdir(exist_ok=True)
         shutil.move(str(source), str(target))
         return f"{REMOVED}/{target.name}{'/' if self.is_folder else ''}"
+
+
+def new_archive_path(root: Path, name: str, when: datetime.datetime) -> Path:
+    """The path in admin/removed/ to move the file or folder `name` to, not made yet, named by
+    `when`, such as admin/removed/20260925-143000-mart_dev.job_days. A second one in the same
+    second gets a number, so it never mixes with the first."""
+    stamp = when.strftime(TIME_IN_A_NAME)
+    path = root / REMOVED / f"{stamp}-{name}"
+    number = 2
+    while path.exists():
+        path = root / REMOVED / f"{stamp}-{number}-{name}"
+        number += 1
+    return path
 
 
 # How a table's files are named, as a refusal says when there is none to archive.
@@ -193,9 +204,9 @@ def table_references(root: Path) -> list[Path]:
 
 @contextlib.contextmanager
 def open_csv_log(path: Path) -> Iterator[TextIO]:
-    """Read a Project log whose Hive can exceed the CSV reader's limit for one field."""
+    """Read a CSV log whose Hive can exceed the CSV reader's limit for one field."""
     with path.open(encoding="utf-8-sig", newline="") as log:
-        previous = csv.field_size_limit(sys.maxsize)
+        previous = csv.field_size_limit(LONGEST_FIELD)
         try:
             yield log
         finally:

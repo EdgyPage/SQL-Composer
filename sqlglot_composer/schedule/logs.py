@@ -17,6 +17,7 @@ from ..core.run_values import as_day
 from ..core.shared import counted, python_literal, singular_or_plural
 from ..lineage.graph import caller_folder, calling_file
 from ..project_files import REGISTRY, SCHEDULED_RUN
+from ..project_log import LOG
 from ..unchecked import TIME_SHOWN
 
 # A Scheduled run's Run log, beside its notebook, as run_log() writes it (Toolbox 8.13): a line
@@ -26,13 +27,6 @@ from ..unchecked import TIME_SHOWN
 RUN_LOG = "run_log.csv"
 RUN_LOG_COLUMNS = ["run_started", "run_day", "result", "error_type", "error"]
 COLLATED_RUN_LOG = "admin/run_log.csv"
-
-
-def _has_project_log(root: Path) -> bool:
-    """A Project of 9 has admin/log.csv. A Project of 8.13 has a registry."""
-    from .. import project_9
-
-    return (root / project_9.LOG).is_file()
 
 
 def scheduled_run_notebook(frame: FrameType, call: str, why: str,
@@ -46,7 +40,7 @@ def scheduled_run_notebook(frame: FrameType, call: str, why: str,
         root = folder.parent.parent
         if project_root is not None and root != project_root:
             continue
-        if not _has_project_log(root) and not (root / REGISTRY).is_file():
+        if not (root / LOG).is_file() and not (root / REGISTRY).is_file():
             continue
         is_a_run_folder = folder.parent == root / SCHEDULED_RUN.folder
         notebook = folder / f"{folder.name}.ipynb"
@@ -240,4 +234,4 @@ def run_log() -> RunLog:
         "The Run log is written beside the Scheduled run's own notebook, as run_log.csv, so "
         "it runs in that notebook.")
     return RunLog(notebook.parent / RUN_LOG, conditions.utc_now().strftime(TIME_SHOWN),
-                  show_fixes=_has_project_log(root))
+                  show_fixes=(root / LOG).is_file())
