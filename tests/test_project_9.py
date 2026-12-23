@@ -727,3 +727,30 @@ def test_a_new_block_filled_in_is_a_derived_table_a_tables_file_can_import(root:
         per_job = minutes_per_job.minutes_per_job(equals(job_events.dt, "2026-09-24"))
 
     assert repr(per_job) == "derived('minutes_per_job', columns: job_id, row_count, minutes)"
+
+
+@pytest.mark.parametrize("is_a_package", [True, False])
+def test_two_projects_open_in_one_notebook_each_give_their_own_tables(
+        tmp_path: Path, monkeypatch: pytest.MonkeyPatch, is_a_package: bool) -> None:
+    monkeypatch.setattr(sys, "path", list(sys.path))
+    projects = []
+    for name, column in (("first", "job_id"), ("second", "team")):
+        _write(tmp_path / name, f"tables/mart_dev/{name}_table.py",
+               "from sqlglot_composer import Table\n\n"
+               f'{name}_table = Table("mart_dev.{name}_table", '
+               f'columns={{"{column}": "string"}})\n')
+        _write(tmp_path / name, "tables/ops/shared.py",
+               "from sqlglot_composer import Table\n\n"
+               f'shared = Table("ops.shared", columns={{"{column}": "string"}})\n')
+        if is_a_package:
+            _write(tmp_path / name, "tables/__init__.py", "")
+        projects.append(project_9.Project(tmp_path / name))
+    first, second = projects
+
+    held = first.table("mart_dev.first_table")
+    assert repr(second.table("mart_dev.second_table")).endswith("columns: team)")
+    assert repr(second.table("ops.shared")).endswith("columns: team)")
+    assert repr(first.table("ops.shared")).endswith("columns: job_id)")
+    assert repr(held.job_id)
+    assert first.table("ops.shared") is first.table("ops.shared")
+    _forget_tables()

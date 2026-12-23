@@ -226,6 +226,7 @@ class Project:
         # The table's own file, imported by its name: tools/offline_policy.py's ALLOWED lists
         # this site (the user's OK, 2026-12-20). The Project's folder goes first on the path,
         # so `tables` is its own tables/ folder.
+        _forget_another_projects_modules(self.root)
         if str(self.root) not in sys.path:
             sys.path.insert(0, str(self.root))
         database, table = split_table_name(name)
@@ -773,6 +774,20 @@ def files_read_afresh() -> Iterator[dict[str, ModuleType]]:
         for name in _own_modules():
             del sys.modules[name]
         sys.modules.update(before)
+
+
+def _forget_another_projects_modules(root: Path) -> None:
+    """When Python has imported `tables` from another Project's folder, as with two Projects
+    open in one notebook, forget what it imported there, and put `root` first on its path. The
+    tables the notebook holds from that Project still work."""
+    imported = sys.modules.get(TABLES)
+    folders = [Path(folder).resolve() for folder in getattr(imported, "__path__", [])]
+    if imported is None or folders[:1] == [root / TABLES]:
+        return
+    for name in _own_modules():
+        del sys.modules[name]
+    importlib.invalidate_caches()
+    sys.path[:] = [str(root), *(folder for folder in sys.path if folder != str(root))]
 
 
 def _own_modules() -> list[str]:
