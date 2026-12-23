@@ -1,8 +1,9 @@
 """The builder (Toolbox 9, tickets 20 and 21, planning 02, 05, 09 and 10, ADR 0019):
-one HTML page, opened from disk, where you paste a few rows of each source table as CSV and draw
-your logic as shapes joined by lines. Clicking a shape shows the rows as they stand there. The
-page saves a Formula workbook, which the Toolbox's Excel conversion turns into Hive, as it does
-any Formula workbook (ADR 0016): the Hive is the Toolbox's, never the page's.
+one HTML page, opened from disk, where you paste a few rows of each source table, as CSV or as
+copied from Excel, and draw your logic as shapes joined by lines. Clicking a shape shows the
+rows as they stand there: a preview, where ? is a value the page can't work out. The page saves
+a Formula workbook, which the Toolbox's Excel conversion turns into Hive, as it does any Formula
+workbook (ADR 0016): the Hive is the Toolbox's, never the page's.
 
 It isn't brought by `from sqlglot_composer import *`, and isn't for you to call: each Project
 holds the page as admin/builder.html. The script in builder_open reads a Formula workbook
@@ -26,7 +27,14 @@ from __future__ import annotations
 
 from typing import NamedTuple
 
-from . import builder_open, html_page, workbook_formulas, workbook_power_query, workbook_reader
+from . import (
+    builder_open,
+    html_page,
+    workbook_check,
+    workbook_formulas,
+    workbook_power_query,
+    workbook_reader,
+)
 
 # What a step writes into the workbook.
 QUERY = "query"  # an M step of a Power Query, which loads its result into a Table
@@ -127,12 +135,16 @@ SAMPLES = (
 
 HELP = html_page.Part("builder-help", 2, "How the builder works", [
     html_page.Piece(html_page.ITEMS, [
-        "Paste a few rows of each source table as CSV, its column names on the first line. "
-        "Each column's type is read from its rows.",
+        "Paste a few rows of each source table, as CSV or as copied from Excel, its column "
+        "names on the first line. Each column's type is read from its rows: one text cell "
+        "makes the whole column text. Digits with a leading zero, in quotes or too long for a "
+        "number stay text.",
         "Add a shape for each step: pick and rename, a new column, filter, group and total, "
         "join, or stack. The drawing starts from one of your tables; another comes in only "
         "when a Join or Stack picks it, from below, on a dashed arrow.",
-        "Click a shape to change it and to see the rows as they stand there.",
+        "Click a shape to change it and to see the rows as they stand there. They are a "
+        "preview: ? is a value this page can't work out, though the Hive may. After a filter, "
+        "a row of ? alone is one the filter may or may not keep.",
         "Save the Formula workbook, then use the Toolbox to convert it to Hive.",
         "You can use this page offline without a warehouse connection.",
     ]),
@@ -161,6 +173,7 @@ def builder_data() -> dict[str, object]:
         "date_letters": [excel for excel, _ in workbook_formulas.DATE_LETTERS],
         "date_formats": sorted(workbook_reader.DATE_FORMATS),
         "plain_name": workbook_formulas.PLAIN_NAME.pattern,
+        "page_rows_label": workbook_check.PAGE_ROWS_LABEL,
         "box_kinds": list(html_page.KINDS),
         "samples": [{"name": name, "csv": rows} for name, rows in SAMPLES],
     }
@@ -264,52 +277,104 @@ const LINE_HEIGHT = 14;
 const GAP = 56;
 // How many rows a shape's panel shows.
 const ROWS_SHOWN = 50;
-// What a cell shows when the preview can't work its value out; the Hive does.
-const UNWORKED = '?';
+// A value the preview can't work out, shown as ?; the Hive does. It is no text, so a ? you
+// paste is never taken for one.
+const UNWORKED = Object.freeze({toString: () => '?'});
+
+// --- Names, which Excel and Hive compare without case ----------------------------------
+
+function sameName(a, b) {
+  return a.toLowerCase() === b.toLowerCase();
+}
+
+// The one of `names` that is `name`, whatever its case, or undefined.
+function nameAmong(names, name) {
+  return names.find(each => sameName(each, name));
+}
+
+function isPlainName(name) {
+  return new RegExp('^(' + BUILDER.plain_name + ')$').test(name);
+}
+
+// A line for each of a table's columns named as one before it.
+function repeatedNameProblems(columns) {
+  const problems = [];
+  columns.forEach((column, at) => {
+    const first = nameAmong(columns.slice(0, at), column);
+    if (first !== undefined) {
+      problems.push('choose another name for ' + column + ': there is a column ' + first
+        + ' already' + (first === column ? '' : ' (upper and lower case count as the same)'));
+    }
+  });
+  return problems;
+}
 
 // --- The rows you paste ----------------------------------------------------------------
 
-// The cells of CSV text, a list for each line: a cell in double quotes may hold a comma, a
-// line break or a doubled quote.
-function csvCells(text) {
+// The cells of pasted text, a list for each line, each cell its text and whether it was in
+// double quotes: one in quotes may hold the separator, a line break or a doubled quote.
+function separatedCells(text, separator) {
   const lines = [];
   let cells = [];
-  let cell = '';
-  let quoted = false;
+  let cell = {text: '', quoted: false};
+  let inQuotes = false;
+  const endCell = () => {
+    cells.push(cell);
+    cell = {text: '', quoted: false};
+  };
   for (let at = 0; at < text.length; at++) {
     const character = text[at];
-    if (quoted && character === '"' && text[at + 1] === '"') {
-      cell += '"';
+    if (inQuotes && character === '"' && text[at + 1] === '"') {
+      cell.text += '"';
       at++;
-    } else if (character === '"') {
-      quoted = !quoted;
-    } else if (!quoted && character === ',') {
-      cells.push(cell);
-      cell = '';
-    } else if (!quoted && (character === '\n' || character === '\r')) {
+    } else if (inQuotes && character === '"') {
+      inQuotes = false;
+    } else if (character === '"' && !cell.quoted && cell.text.trim() === '') {
+      cell = {text: '', quoted: true};
+      inQuotes = true;
+    } else if (!inQuotes && character === separator) {
+      endCell();
+    } else if (!inQuotes && (character === '\n' || character === '\r')) {
       if (character === '\r' && text[at + 1] === '\n') {
         at++;
       }
-      cells.push(cell);
+      endCell();
       lines.push(cells);
       cells = [];
-      cell = '';
     } else {
-      cell += character;
+      cell.text += character;
     }
   }
-  cells.push(cell);
+  endCell();
   lines.push(cells);
-  return lines.filter(line => line.some(value => value.trim() !== ''));
+  return lines.filter(line => line.some(each => each.text.trim() !== ''));
+}
+
+// The cells of the rows you paste. Rows copied from Excel have tabs between their column
+// names; CSV has commas.
+function pastedCells(text) {
+  const byTabs = separatedCells(text, '\t');
+  return byTabs.length && byTabs[0].length > 1 ? byTabs : separatedCells(text, ',');
+}
+
+// Whether a number holds every digit of `digits`, such as 0.25: it rounds one that is too long.
+function isHeldByANumber(digits) {
+  const number = Number(digits);
+  const [whole, decimals = ''] = digits.replace('-', '').split('.');
+  // Zeros at the end add nothing, and toFixed writes at most 100 decimals.
+  const written = decimals.replace(/0+$/, '');
+  return Number.isSafeInteger(Math.trunc(number)) && written.length <= 100
+    && Math.abs(number).toFixed(written.length) === (written ? whole + '.' + written : whole);
 }
 
 // A cell's value: nothing for an empty cell, a number for a number, true or false, or text.
+// Digits with a leading zero, or too many for a number to hold, are text, such as an ID.
 function cellValue(text) {
   const trimmed = text.trim();
   if (trimmed === '') {
     return null;
   }
-  if (/^-?\d+(\.\d+)?$/.test(trimmed)) {
+  if (/^-?(0|[1-9]\d*)(\.\d+)?$/.test(trimmed) && isHeldByANumber(trimmed)) {
     return Number(trimmed);
   }
   if (/^(true|false)$/i.test(trimmed)) {
@@ -318,32 +383,59 @@ function cellValue(text) {
   return trimmed;
 }
 
-// A table read from pasted CSV: its columns, from the first line, and its rows, each an
-// object holding each column's value.
-function tableOfCsv(text, original) {
-  const lines = csvCells(text);
+// A pasted cell's value: text in quotes stays text.
+function pastedValue(cell) {
+  return cell.quoted ? cell.text.trim() || null : cellValue(cell.text);
+}
+
+// Whether a pasted cell still holds `value`, from the workbook opened. sourceOf puts text
+// that looks like a number in quotes, so taking them off changes the cell.
+function isUnchanged(cell, value) {
+  if (cell.text !== String(value ?? '')) {
+    return false;
+  }
+  if (typeof value !== 'string') {
+    return !cell.quoted;
+  }
+  return value === '' || typeof pastedValue(cell) === 'string';
+}
+
+// A table read from the rows you paste: its columns, from the first line, and its rows, each
+// an object holding each column's value. `original` is the workbook's Table they came from,
+// if any, whose unchanged cells keep their values.
+function tableOfRows(text, original) {
+  const lines = pastedCells(text);
   if (!lines.length) {
     return {columns: [], rows: []};
   }
-  const columns = lines[0].map(name => name.trim());
-  const rows = lines.slice(1).map((line, at) => {
-    const row = Object.create(null);
-    columns.forEach((column, number) => {
-      const text = line[number] || '';
-      const value = original?.rows[at]?.[column] ?? null;
-      // A text ID such as 001 stays text when a different cell changes.
-      row[column] = text === String(value ?? '') ? value : cellValue(text);
+  const columns = lines[0].map(cell => cell.text.trim());
+  const rows = lines.slice(1).map(() => Object.create(null));
+  columns.forEach((column, number) => {
+    const cells = lines.slice(1).map(line => line[number] || {text: '', quoted: false});
+    const before = cells.map((_, at) => original?.rows[at]?.[column] ?? null);
+    const values = cells.map((cell, at) => (isUnchanged(cell, before[at]) ? before[at]
+      : pastedValue(cell)));
+    // A column holds one type: one text ID, such as 001, makes each cell pasted text.
+    const types = new Set(values.filter(value => value !== null).map(value => typeof value));
+    cells.forEach((cell, at) => {
+      const isText = types.size > 1 && values[at] !== null && !isUnchanged(cell, before[at]);
+      rows[at][column] = isText ? cell.text.trim() : values[at];
     });
-    return row;
   });
   return {columns: columns, rows: rows};
 }
 
-// A column's type, read from its values: whole number, decimal, true or false, date, or text.
+// A column's values that are known: neither blank nor UNWORKED.
+function knownValues(rows, column) {
+  return rows.map(row => row[column]).filter(value => value !== null && value !== UNWORKED);
+}
+
+// A column's type, read from its values: whole number, decimal, true or false, date, text,
+// or not known when the preview can't work out any of them.
 function columnType(rows, column) {
-  const values = rows.map(row => row[column]).filter(value => value !== null);
+  const values = knownValues(rows, column);
   if (!values.length) {
-    return 'text';
+    return rows.some(row => row[column] === UNWORKED) ? 'not known' : 'text';
   }
   if (values.every(value => typeof value === 'number')) {
     return values.every(Number.isInteger) ? 'whole number' : 'decimal';
@@ -361,12 +453,36 @@ function sourceTable(source) {
   if (source.table && !source.edited) {
     return source.table;
   }
-  return tableOfCsv(source.csv, source.table);
+  return tableOfRows(source.csv, source.table);
+}
+
+// What a table's first line still needs: each column its own name, which Hive can write
+// plainly. A workbook you open may have other names, which its conversion names.
+function headerProblems(source) {
+  const columns = sourceTable(source).columns;
+  const opened = source.table ? source.table.columns : [];
+  const unnamed = columns.indexOf('') < 0 ? []
+    : ['name each column: column ' + (columns.indexOf('') + 1) + ' has no name'];
+  const notPlain = columns.filter(column => column !== '' && !isPlainName(column)
+    && !opened.includes(column));
+  return unnamed.concat(notPlain.map(column => 'rename ' + column
+    + ' in the first line with only letters, digits and _, such as ' + plainNameFor(column)),
+  repeatedNameProblems(columns.filter(column => column !== '')));
+}
+
+// A plain name close to `name`: run_id for run-id, and duree for its French spelling.
+function plainNameFor(name) {
+  return name.normalize('NFD').replace(/[\u0300-\u036f]/g, '')
+    .replace(/[^A-Za-z0-9_]+/g, '_');
+}
+
+function sourceNamed(name) {
+  return state.sources.find(each => sameName(each.name, name));
 }
 
 // The pasted table named `name`, or null.
 function pastedTable(name) {
-  const source = state.sources.find(each => each.name === name);
+  const source = sourceNamed(name);
   return source ? sourceTable(source) : null;
 }
 
@@ -413,21 +529,28 @@ function formulaTables(tokens) {
       return;
     }
     const name = token.split('[')[0];
-    const source = state.sources.find(each => each.name.toLowerCase() === name.toLowerCase());
+    const source = sourceNamed(name);
     names.push(source ? source.name : name);
   });
   return names;
 }
 
 // The functions the preview works out, as Excel does, each given its arguments' values.
-const PREVIEWED = {
+// These read numbers alone.
+const PREVIEWED_NUMBERS = {
   ABS: args => Math.abs(args[0]),
-  ROUND: args => Math.round(args[0] * 10 ** (args[1] || 0)) / 10 ** (args[1] || 0),
+  // Excel rounds a half away from zero, and Math.round rounds it up.
+  ROUND: args => Math.sign(args[0]) * Math.round(Math.abs(args[0]) * 10 ** (args[1] || 0))
+    / 10 ** (args[1] || 0),
   INT: args => Math.floor(args[0]),
   MOD: args => args[0] - args[1] * Math.floor(args[0] / args[1]),
   POWER: args => args[0] ** args[1],
   SQRT: args => Math.sqrt(args[0]),
-  IF: args => (args[0] ? args[1] : (args.length > 2 ? args[2] : false)),
+  MIN: args => Math.min(...args),
+  MAX: args => Math.max(...args),
+};
+// These read any value. functionValue works IF out itself.
+const PREVIEWED = {
   AND: args => args.every(Boolean),
   OR: args => args.some(Boolean),
   NOT: args => !args[0],
@@ -441,8 +564,6 @@ const PREVIEWED = {
   MID: args => String(args[0]).substr(args[1] - 1, args[2]),
   CONCAT: args => args.map(joinedText).join(''),
   CONCATENATE: args => args.map(joinedText).join(''),
-  MIN: args => Math.min(...args),
-  MAX: args => Math.max(...args),
 };
 
 // A value as text, as & joins it.
@@ -450,12 +571,31 @@ function joinedText(value) {
   return value === null ? '' : String(value);
 }
 
+// `work` done on a list of values, or UNWORKED when any of them is.
+function resultOfKnown(values, work) {
+  return values.includes(UNWORKED) ? UNWORKED : work(values);
+}
+
+// `work` done on a list of numbers, a blank being 0 as in Excel. It is UNWORKED on text, a
+// date or true or false, and where the result is no number, as after a division by zero.
+function resultOfNumbers(values, work) {
+  const numbers = values.map(value => value ?? 0);
+  if (numbers.some(value => typeof value !== 'number')) {
+    return UNWORKED;
+  }
+  const result = work(numbers);
+  return Number.isFinite(result) ? result : UNWORKED;
+}
+
 // Two values compared by one of the conversion's comparisons, text by its case as Hive
-// compares it.
+// compares it. Which of a number and a text comes first is UNWORKED.
 function compared(a, comparison, b) {
-  const results = {'=': a === b, '<>': a !== b, '<': a < b, '>': a > b, '<=': a <= b,
-    '>=': a >= b};
-  return results[comparison];
+  const ordered = !['=', '<>'].includes(comparison);
+  if (ordered && a !== null && b !== null && typeof a !== typeof b) {
+    return UNWORKED;
+  }
+  return resultOfKnown([a, b], () => ({'=': a === b, '<>': a !== b, '<': a < b, '>': a > b,
+    '<=': a <= b, '>=': a >= b})[comparison]);
 }
 
 // The value of a formula on one row, or UNWORKED when the preview can't work it out.
@@ -485,7 +625,8 @@ function joinedValue(reader, row) {
   let value = sumValue(reader, row);
   while (reader.tokens[reader.at] === '&') {
     reader.at++;
-    value = joinedText(value) + joinedText(sumValue(reader, row));
+    value = resultOfKnown([value, sumValue(reader, row)],
+      ([before, after]) => joinedText(before) + joinedText(after));
   }
   return value;
 }
@@ -496,39 +637,48 @@ function sumValue(reader, row) {
   while (['+', '-'].includes(reader.tokens[reader.at])) {
     const operator = reader.tokens[reader.at++];
     const other = productValue(reader, row);
-    value = operator === '+' ? value + other : value - other;
+    value = resultOfNumbers([value, other], ([a, b]) => (operator === '+' ? a + b : a - b));
   }
   return value;
 }
 
-// A product or quotient, or one value.
+// A product or quotient, or one power.
 function productValue(reader, row) {
-  let value = signedValue(reader, row);
-  while (['*', '/', '^'].includes(reader.tokens[reader.at])) {
+  let value = powerValue(reader, row);
+  while (['*', '/'].includes(reader.tokens[reader.at])) {
     const operator = reader.tokens[reader.at++];
-    const other = signedValue(reader, row);
-    const results = {'*': value * other, '/': value / other, '^': value ** other};
-    value = results[operator];
+    const other = powerValue(reader, row);
+    value = resultOfNumbers([value, other], ([a, b]) => (operator === '*' ? a * b : a / b));
   }
   return value;
 }
 
-// A value, a minus before it or a % after it.
+// A power, or one value. Excel works 2^3^2 out from the left.
+function powerValue(reader, row) {
+  let value = signedValue(reader, row);
+  while (reader.tokens[reader.at] === '^') {
+    reader.at++;
+    value = resultOfNumbers([value, signedValue(reader, row)], ([a, b]) => a ** b);
+  }
+  return value;
+}
+
+// A value, a minus before it or a % after it. Excel takes both before a power.
 function signedValue(reader, row) {
   if (reader.tokens[reader.at] === '-') {
     reader.at++;
-    return -signedValue(reader, row);
+    return resultOfNumbers([signedValue(reader, row)], ([number]) => -number);
   }
   const value = oneValue(reader, row);
   if (reader.tokens[reader.at] === '%') {
     reader.at++;
-    return value / 100;
+    return resultOfNumbers([value], ([percent]) => percent / 100);
   }
   return value;
 }
 
 // A number, text in quotes, a column of the same row, TRUE or FALSE, a function's value, or
-// a formula in brackets. A function the preview doesn't work out ends the preview.
+// a formula in brackets.
 function oneValue(reader, row) {
   const token = reader.tokens[reader.at++];
   if (token === undefined) {
@@ -546,10 +696,11 @@ function oneValue(reader, row) {
     return token.slice(1, -1).replace(/""/g, '"');
   }
   if (rowColumn(token) !== null) {
-    if (!(rowColumn(token) in row)) {
+    const column = nameAmong(Object.keys(row), rowColumn(token));
+    if (column === undefined) {
       throw new Error('no column ' + rowColumn(token));
     }
-    return row[rowColumn(token)];
+    return row[column];
   }
   if (reader.tokens[reader.at] !== '(') {
     if (/^(true|false)$/i.test(token)) {
@@ -560,7 +711,8 @@ function oneValue(reader, row) {
   return functionValue(token.toUpperCase(), reader, row);
 }
 
-// A function's value, its name read, its arguments next.
+// A function's value, its name read, its arguments next: UNWORKED for a function the preview
+// doesn't work out. IF needs only the argument it gives.
 function functionValue(name, reader, row) {
   reader.at++;  // the (
   const args = [];
@@ -573,31 +725,68 @@ function functionValue(name, reader, row) {
     }
   }
   reader.at++;  // the )
-  if (!PREVIEWED[name] || args.includes(UNWORKED)) {
-    throw new Error(name + ' isn\'t previewed');
+  if (name === 'IF') {
+    const [condition, whenTrue, whenFalse = false] = args;
+    if (condition === UNWORKED || typeof condition === 'string') {
+      return UNWORKED;
+    }
+    return condition ? whenTrue : whenFalse;
   }
-  return PREVIEWED[name](args);
+  if (PREVIEWED_NUMBERS[name]) {
+    return resultOfNumbers(args, PREVIEWED_NUMBERS[name]);
+  }
+  if (!PREVIEWED[name]) {
+    return UNWORKED;
+  }
+  return resultOfKnown(args, PREVIEWED[name]);
 }
 
 // --- Each step, on the rows before it --------------------------------------------------
 
-// The total of a column's values, by each aggregate the conversion reads; one not here shows
-// as UNWORKED.
-const TOTALS = {
-  'List.Sum': values => values.reduce((sum, value) => sum + value, 0),
-  'List.Max': values => (values.length ? Math.max(...values) : null),
-  'List.Min': values => (values.length ? Math.min(...values) : null),
-  'List.Average': values => (values.length
-    ? values.reduce((sum, value) => sum + value, 0) / values.length : null),
+function sumOf(values) {
+  return values.reduce((sum, value) => sum + value, 0);
+}
+
+// The total of a column's numbers, by each aggregate of numbers the conversion reads.
+const NUMBER_TOTALS = {
+  'List.Sum': sumOf,
+  'List.Average': values => sumOf(values) / values.length,
   'List.StandardDeviation': values => {
-    if (values.length < 2) {
-      return null;
-    }
-    const mean = values.reduce((sum, value) => sum + value, 0) / values.length;
-    const squares = values.reduce((sum, value) => sum + (value - mean) ** 2, 0);
-    return Math.sqrt(squares / (values.length - 1));
+    const mean = sumOf(values) / values.length;
+    return Math.sqrt(sumOf(values.map(value => (value - mean) ** 2)) / (values.length - 1));
   },
 };
+
+// The total of a column's values, its blanks left out: UNWORKED when any value is, or when
+// the preview can't work the aggregate out on them. Max and Min read dates and text too.
+function totalOf(aggregate, column) {
+  const values = column.filter(value => value !== null);
+  if (values.includes(UNWORKED)) {
+    return UNWORKED;
+  }
+  if (!values.length || (aggregate === 'List.StandardDeviation' && values.length < 2)) {
+    return null;
+  }
+  if (NUMBER_TOTALS[aggregate]) {
+    return resultOfNumbers(values, NUMBER_TOTALS[aggregate]);
+  }
+  if (!['List.Max', 'List.Min'].includes(aggregate)
+      || values.some(value => typeof value !== typeof values[0])) {
+    return UNWORKED;
+  }
+  const isBetter = aggregate === 'List.Max' ? (a, b) => a > b : (a, b) => a < b;
+  return values.reduce((best, value) => (isBetter(value, best) ? value : best));
+}
+
+// A row the preview can't tell is there, or can't tell the values of: each value unknown.
+function unknownRow(columns) {
+  return Object.fromEntries(columns.map(column => [column, UNWORKED]));
+}
+
+// Whether the preview doesn't know a row's value in any of `columns`.
+function hasUnknown(row, columns) {
+  return columns.some(column => row[column] === UNWORKED);
+}
 
 // The rows a shape's step gives from the rows before it, `table`.
 function rowsAfterStep(shape, table) {
@@ -625,11 +814,19 @@ function rowsAfterStep(shape, table) {
     return {columns: columns.concat([answers.name]), rows: rows};
   }
   if (shape.kind === 'filter') {
-    const value = cellValue(answers.value);
+    const value = comparedValue(shape, table);
     // As M compares, a row with no value is kept by <> alone.
-    const rows = table.rows.filter(row => (row[answers.column] === null
-      ? answers.comparison === '<>'
-      : compared(row[answers.column], answers.comparison, value)));
+    const comparisonResult = row => (row[answers.column] === null ? answers.comparison === '<>'
+      : compared(row[answers.column], answers.comparison, value));
+    const rows = [];
+    table.rows.forEach(row => {
+      const result = comparisonResult(row);
+      if (result === UNWORKED) {
+        rows.push(unknownRow(table.columns));
+      } else if (result) {
+        rows.push(row);
+      }
+    });
     return {columns: table.columns, rows: rows};
   }
   if (shape.kind === 'group') {
@@ -659,7 +856,8 @@ function renamesOfChosenColumns(answers) {
   return kept;
 }
 
-// The rows of a Group and total: a row for each value of its keys, with its total.
+// The rows of a Group and total: a row for each value of its keys, with its total. A row whose
+// key is unknown could be in any group, so then no total is known.
 function groupedRows(answers, table) {
   const groups = new Map();
   table.rows.forEach(row => {
@@ -669,15 +867,14 @@ function groupedRows(answers, table) {
     }
     groups.get(key).push(row);
   });
-  const total = TOTALS[answers.aggregate];
+  const keysKnown = !table.rows.some(row => hasUnknown(row, answers.keys));
   const rows = [...groups.values()].map(rowsOfGroup => {
     const row = {};
     answers.keys.forEach(column => {
       row[column] = rowsOfGroup[0][column];
     });
-    const values = rowsOfGroup.map(each => each[answers.column])
-      .filter(value => typeof value === 'number');
-    row[answers.name] = total ? total(values) : UNWORKED;
+    row[answers.name] = keysKnown
+      ? totalOf(answers.aggregate, rowsOfGroup.map(each => each[answers.column])) : UNWORKED;
     return row;
   });
   return {columns: answers.keys.concat([answers.name]), rows: rows};
@@ -689,21 +886,29 @@ function rowsMatch(answers, row, otherRow) {
     && row[column] === otherRow[answers.other_keys[number]]);
 }
 
-// The rows of a Join, by its kind: the rows before, with the other's columns it brings.
+// The rows of a Join, by its kind: the rows before, with the other's columns it brings. A row
+// before whose key is unknown could match any of the other's.
 function joinedRows(answers, table, other) {
   const brought = answers.columns;
   const columns = table.columns.concat(brought);
   const kind = answers.kind;
   const anti = kind === 'LeftAnti' || kind === 'RightAnti';
+  const keysKnown = !table.rows.some(row => hasUnknown(row, answers.keys));
+  const rowOfUnmatched = otherRow => (keysKnown ? joinedRow(table, brought, null, otherRow)
+    : unknownRow(columns));
   if (kind === 'RightAnti') {
     const unmatched = other.rows.filter(otherRow => !table.rows.some(
       row => rowsMatch(answers, row, otherRow)));
-    return {columns: columns,
-      rows: unmatched.map(otherRow => joinedRow(table, brought, null, otherRow))};
+    return {columns: columns, rows: unmatched.map(rowOfUnmatched)};
   }
   const rows = [];
   const otherMatched = new Set();
   table.rows.forEach(row => {
+    if (hasUnknown(row, answers.keys)) {
+      rows.push(['LeftOuter', 'FullOuter'].includes(kind)
+        ? joinedRow(table, brought, row, unknownRow(brought)) : unknownRow(columns));
+      return;
+    }
     const matches = other.rows.filter(otherRow => rowsMatch(answers, row, otherRow));
     matches.forEach(otherRow => otherMatched.add(otherRow));
     if (!anti) {
@@ -716,7 +921,7 @@ function joinedRows(answers, table, other) {
   });
   if (kind === 'RightOuter' || kind === 'FullOuter') {
     other.rows.filter(otherRow => !otherMatched.has(otherRow))
-      .forEach(otherRow => rows.push(joinedRow(table, brought, null, otherRow)));
+      .forEach(otherRow => rows.push(rowOfUnmatched(otherRow)));
   }
   return {columns: columns, rows: rows};
 }
@@ -735,9 +940,11 @@ function joinedRow(table, brought, row, otherRow) {
 }
 
 // The rows at each place of the drawing: the table the shapes start from, then after each
-// shape, a table each; null after a shape that can't be worked out yet.
+// shape, a table each; null for a table whose names need a change, and after a shape that
+// can't be worked out yet.
 function rowsAlong() {
-  const tables = [pastedTable(state.start)];
+  const start = sourceNamed(state.start);
+  const tables = [start && !headerProblems(start).length ? sourceTable(start) : null];
   state.shapes.forEach((shape, number) => {
     const before = tables[inputNumber(number)];
     let after = null;
@@ -764,23 +971,23 @@ function inputNumber(number) {
 function shapeProblems(shape, before) {
   const answers = shape.answers;
   const problems = [];
-  const plainName = new RegExp('^(' + BUILDER.plain_name + ')$');
   const missing = columns => (columns || []).filter(column => !before.columns.includes(column));
   const other = answers.other ? pastedTable(answers.other) : null;
   if (shape.kind === 'pick' && !(answers.columns || []).length) {
     problems.push('choose a column to keep');
   }
   if (shape.kind === 'pick') {
-    Object.values(renamesOfChosenColumns(answers)).filter(name => !plainName.test(name))
+    const renames = renamesOfChosenColumns(answers);
+    Object.values(renames).filter(name => !isPlainName(name))
       .forEach(name => problems.push('a new name is letters, digits and _: ' + name));
+    problems.push(...repeatedNameProblems((answers.columns || []).map(
+      column => renames[column] || column)));
   }
-  if (['new_column', 'group'].includes(shape.kind) && !plainName.test(answers.name || '')) {
+  if (['new_column', 'group'].includes(shape.kind) && !isPlainName(answers.name || '')) {
     problems.push('give it a name of letters, digits and _');
   }
   if (shape.kind === 'new_column') {
-    if (before.columns.includes(answers.name)) {
-      problems.push('choose a name the rows before do not have');
-    }
+    problems.push(...repeatedNameProblems(before.columns.concat(answers.name || [])));
     problems.push(...formulaProblems(answers.formula || '', before));
   }
   if (['filter', 'group'].includes(shape.kind) && !answers.column) {
@@ -792,8 +999,14 @@ function shapeProblems(shape, before) {
   if (shape.kind === 'group' && !(answers.keys || []).length) {
     problems.push('choose a column to group by');
   }
+  if (shape.kind === 'group') {
+    problems.push(...repeatedNameProblems((answers.keys || []).concat(answers.name || [])));
+  }
   if (['join', 'stack'].includes(shape.kind) && !other) {
     problems.push('choose the table to ' + shape.kind);
+  }
+  if (other) {
+    problems.push(...columnNameProblems([answers.other]));
   }
   if (shape.kind === 'join' && other) {
     problems.push(...joinProblems(answers, before, other));
@@ -806,6 +1019,13 @@ function shapeProblems(shape, before) {
     .filter(column => column && shape.kind !== 'join'))
     .forEach(column => problems.push('the rows before have no column ' + column));
   return problems;
+}
+
+// A line for each of these pasted tables whose names need a change first.
+function columnNameProblems(tables) {
+  return tables.filter(name => headerProblems(sourceNamed(name)).length)
+    .map(name => 'change the column names of ' + name
+      + ': the line under the box you paste its rows into says which');
 }
 
 // What a New column's formula still needs: a function the conversion doesn't read, or a
@@ -825,9 +1045,12 @@ function formulaProblems(formula, before) {
   if (tokens.some((token, at) => /^[A-Z]{1,3}\d+$/i.test(token) && tokens[at + 1] !== '(')) {
     problems.push('write each cell on this row by its column name, such as [@minutes]');
   }
-  formulaTables(tokens).filter(name => !pastedTable(name))
+  const tables = formulaTables(tokens);
+  tables.filter(name => !sourceNamed(name))
     .forEach(name => problems.push('there is no source Table called ' + name));
-  tokens.map(rowColumn).filter(column => column !== null && !before.columns.includes(column))
+  problems.push(...columnNameProblems(tables.filter(sourceNamed)));
+  tokens.map(rowColumn)
+    .filter(column => column !== null && nameAmong(before.columns, column) === undefined)
     .forEach(column => problems.push('the rows before have no column ' + column));
   return problems;
 }
@@ -845,7 +1068,7 @@ function joinProblems(answers, before, other) {
     .forEach(column => problems.push('the rows before have no column ' + column));
   otherKeys.concat(answers.columns || []).filter(column => !other.columns.includes(column))
     .forEach(column => problems.push(answers.other + ' has no column ' + column));
-  (answers.columns || []).filter(column => before.columns.includes(column))
+  (answers.columns || []).filter(column => nameAmong(before.columns, column) !== undefined)
     .forEach(column => problems.push(column + ' is a column already: leave it out'));
   return problems;
 }
@@ -857,9 +1080,20 @@ function mTextLiteral(name) {
   return '"' + String(name).replace(/"/g, '""') + '"';
 }
 
+// The value a Filter compares its column with, read as the column's values are: a number for a
+// column of numbers, true or false for one of those, and text for any other. A column with no
+// value known takes any of them, but text a query you open has in quotes stays text.
+function comparedValue(shape, before) {
+  const {column, value: answer} = shape.answers;
+  const value = cellValue(answer || '');
+  const known = before ? knownValues(before.rows, column) : [];
+  const isColumnType = known.length ? known.every(each => typeof each === typeof value)
+    : shape.quotedValue !== answer;
+  return isColumnType ? value : (answer || '').trim();
+}
+
 // The text a slot's answer is written as in its step's template, by how the slot is asked.
-// `stepBefore` is the M step before this one, and `before` its rows: a value compared with a
-// column of numbers is written as a number, and any other in quotes.
+// `stepBefore` is the M step before this one, and `before` its rows.
 function slotText(asked, answer, stepBefore, before, shape) {
   if (asked === 'rows before') {
     return stepBefore;
@@ -873,13 +1107,11 @@ function slotText(asked, answer, stepBefore, before, shape) {
     return '{' + pairs.join(', ') + '}';
   }
   if (asked === 'value') {
-    const value = cellValue(answer || '');
-    const numbers = !before || ['whole number', 'decimal'].includes(
-      columnType(before.rows, shape.answers.column));
-    if (typeof value === 'number' && numbers) {
-      return String(value);
-    }
-    return mTextLiteral((answer || '').trim());
+    const value = comparedValue(shape, before);
+    return typeof value === 'string' ? mTextLiteral(value) : String(value);
+  }
+  if (asked === 'column' && !/^[A-Za-z_]\w*$/.test(answer || '')) {
+    return '#' + mTextLiteral(answer || '');
   }
   return String(answer || '');
 }
@@ -904,10 +1136,7 @@ function shapeWritten(shape, stepBefore, before) {
 function stepName(shape, used) {
   const names = {pick: 'Picked', filter: 'Filtered', group: 'Grouped', join: 'Joined',
     stack: 'Stacked'};
-  let name = names[shape.kind];
-  for (let number = 2; used.has(name); number++) {
-    name = names[shape.kind] + '_' + number;
-  }
+  const name = unusedName(names[shape.kind], used);
   used.add(name);
   return name;
 }
@@ -922,7 +1151,7 @@ function formulaWithThisRowColumns(formula, table) {
 // Keep the name a query already has where possible. Never give two Tables the same name.
 function unusedName(base, taken) {
   let name = base;
-  for (let n = 2; taken.has(name); n++) {
+  for (let n = 2; nameAmong([...taken], name) !== undefined; n++) {
     name = base + '_' + n;
   }
   return name;
@@ -935,10 +1164,10 @@ function workbookTable(name, table) {
 
 // The Tables the drawing needs, including those read only in formulas.
 function sourceTables() {
-  const reads = new Set([state.start]);
+  const reads = new Set([sourceNamed(state.start).name]);
   for (const shape of state.shapes) {
     if (shape.answers.other) {
-      reads.add(shape.answers.other);
+      reads.add(sourceNamed(shape.answers.other).name);
     }
     if (shape.kind === 'new_column') {
       formulaTables(formulaTokens(shape.answers.formula)).forEach(name => reads.add(name));
@@ -988,7 +1217,10 @@ function workbookPieces(finalName) {
     pending = [];
   });
   keepExcelSettings(tables);
-  return {tables, queries};
+  // The page worked these Tables' rows out, so the Workbook check never takes them for Excel's.
+  const pageRowsLines = tables.filter(table => queries.some(query => query.name === table.name))
+    .map(table => BUILDER.page_rows_label + table.name);
+  return {tables, queries, pageRowsLines};
 }
 
 // A Table reference reads the loaded rows and their formulas. A query reference reads
@@ -996,12 +1228,12 @@ function workbookPieces(finalName) {
 function queryOf(from, numbers, name, along) {
   const shapes = numbers.map(number => state.shapes[number]);
   const lines = [];
+  const others = [...new Set(shapes.map(shape => shape.answers.other).filter(Boolean))];
   let before = from;
   if (!shapes[0].readsQuery) {
-    lines.push('    Source = ' + currentWorkbook(from));
-    before = 'Source';
+    before = unusedName('Source', new Set(others));
+    lines.push('    ' + before + ' = ' + currentWorkbook(from));
   }
-  const others = [...new Set(shapes.map(shape => shape.answers.other).filter(Boolean))];
   others.forEach(other => lines.push('    ' + other + ' = ' + currentWorkbook(other)));
   const used = new Set([before].concat(others));
   shapes.forEach((shape, at) => {
@@ -1042,12 +1274,14 @@ function columnLetters(number) {
   return letters;
 }
 
-// One cell's XML: a formula, a number, true or false, text, or nothing.
+// One cell's XML: a formula, a number, true or false, text, or nothing, as for a value the
+// preview can't work out.
 function cellXml(where, value, formula) {
   if (formula) {
     return '<c r="' + where + '"><f>' + xmlText(formula) + '</f></c>';
   }
-  if (value === null || value === undefined) {
+  if (value === null || value === undefined || value === UNWORKED
+      || (typeof value === 'number' && !Number.isFinite(value))) {
     return '';
   }
   if (typeof value === 'number') {
@@ -1129,7 +1363,8 @@ function linksXml(links) {
 
 // Each part of the workbook's file, by its path in the zip: a sheet with a Table for each
 // table, and, when there is a Power Query, a Power Query sheet holding each one's M below
-// "Query <its name>:", which the conversion reads as Excel's own queries.
+// "Query <its name>:", which the conversion reads as Excel's own queries, and a line for each
+// Table whose rows the page worked out, which the Workbook check reads.
 function workbookFiles(pieces) {
   const files = {};
   const sheets = [];
@@ -1149,6 +1384,7 @@ function workbookFiles(pieces) {
     pieces.queries.forEach(query => {
       cells.push([['Query ' + query.name + ':', null]], [[query.m, null]], []);
     });
+    pieces.pageRowsLines.forEach(line => cells.push([[line, null]]));
     files['xl/worksheets/sheet' + (sheets.length + 1) + '.xml'] = sheetXml(cells, false);
     sheets.push('Power Query');
   }
@@ -1266,20 +1502,24 @@ function rowsShown(table) {
     rows)];
 }
 
-// The tables you've pasted: each one's name, its CSV, and its columns' types.
+// The tables you've pasted: each one's name, its rows, its columns' types, and what its first
+// line still needs.
 function showSources() {
   const place = document.getElementById('sources');
   place.replaceChildren();
   state.sources.forEach(source => {
     const name = element('input', {value: source.name, size: 20,
       'aria-label': 'The table\'s name'});
-    const csv = element('textarea', {'aria-label': 'Its rows, as CSV'});
+    const csv = element('textarea', {'aria-label': 'Its rows, as CSV or copied from Excel'});
     csv.value = source.csv;
     const types = element('div', {class: 'types'});
+    const needs = element('div', {class: 'types'});
     const showTypes = () => {
       const table = sourceTable(source);
       types.textContent = table.columns.map(column => column + ': '
         + columnType(table.rows, column)).join(', ');
+      needs.replaceChildren(...headerProblems(source).map(problem => element('p',
+        {class: 'problem'}, 'Still needs: ' + problem)));
     };
     name.addEventListener('change', () => renameSource(source, name.value.trim()));
     csv.addEventListener('input', () => {
@@ -1289,7 +1529,7 @@ function showSources() {
       redraw();
     });
     showTypes();
-    place.append(element('div', {class: 'source'}, name, csv, types));
+    place.append(element('div', {class: 'source'}, name, csv, types, needs));
   });
   const start = document.getElementById('start');
   start.replaceChildren(...state.sources.map(source => element('option', {}, source.name)));
@@ -1301,8 +1541,8 @@ function renameSource(source, name) {
   if (name === source.name) {
     return;
   }
-  const plainName = new RegExp('^(' + BUILDER.plain_name + ')$');
-  if (!plainName.test(name) || state.sources.some(each => each.name === name)) {
+  if (!isPlainName(name)
+      || state.sources.some(each => each !== source && sameName(each.name, name))) {
     say('A table\'s name must be letters, digits and _, and not another table\'s name.');
     showSources();
     return;
@@ -1353,7 +1593,8 @@ function drawingSvg(along) {
       || (below.has(number) && !below.has(number + 1));
     const input = inputNumber(number);
     const before = along[input];
-    const problems = before ? shapeProblems(shape, before) : ['the rows before'];
+    const problems = before ? shapeProblems(shape, before)
+      : ['what comes before it put right first'];
     let counted = rowCount(along[number + 1]);
     if (problems.length) {
       counted = 'still needs: ' + problems[0];
@@ -1650,10 +1891,14 @@ function addShape(kind) {
 function saveWorkbook() {
   const along = rowsAlong();
   const finalName = document.getElementById('final-name').value.trim();
-  const plainName = new RegExp('^(' + BUILDER.plain_name + ')$');
   const incomplete = state.shapes.findIndex((shape, number) => !along[number + 1]);
   if (!state.shapes.length) {
     say('Add a shape first: there is nothing to save yet.');
+    return;
+  }
+  if (!along[0]) {
+    say('The table ' + state.start + ' still needs a change to its column names: the line '
+      + 'under the box you paste its rows into says which.');
     return;
   }
   if (incomplete >= 0) {
@@ -1661,7 +1906,7 @@ function saveWorkbook() {
       + ', still needs something: click it to see what.');
     return;
   }
-  if (!plainName.test(finalName) || state.sources.some(source => source.name === finalName)) {
+  if (!isPlainName(finalName) || sourceNamed(finalName)) {
     say('The name of the table you save must be letters, digits and _, and not a pasted '
       + 'table\'s name.');
     return;
@@ -1691,7 +1936,7 @@ function startBuilder() {
   showSources();
   document.getElementById('add-source').addEventListener('click', () => {
     let number = state.sources.length + 1;
-    while (state.sources.some(source => source.name === 'table_' + number)) {
+    while (sourceNamed('table_' + number)) {
       number++;
     }
     state.sources.push({name: 'table_' + number, csv: 'column_a,column_b\n'});
