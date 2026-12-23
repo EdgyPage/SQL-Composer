@@ -40,37 +40,42 @@ leave it out.
 
 >>> example_project("intermediate")
 
-Done when the folder you work in holds the Project's admin/, references/ and tables/. Then
+Done when the folder you work in holds the Project's admin/ and tables/ folders. Then
 step 2.
 
-### 2. Add the two records' Table references
+### 2. Add the two records' tables
 
-Goal: Table references, the files that describe one table each, for the two records the full
-join compares. The Project reads ops.job_events and ops.job_owners already. The full join
-compares `ops.job_runs` with `ops.scheduler_runs`, the scheduler's own record of the runs it
-started, which should match it run for run but doesn't quite. Add their Table references, as
-[Add your tables' references](#add_your_tables_references) shows:
+Goal: a file for each of the two records the full join compares. The Project reads
+ops.job_events and ops.job_owners already. The full join compares `ops.job_runs` with
+`ops.scheduler_runs`, the scheduler's own record of the runs it started, which should match it
+run for run but doesn't quite. Add both, as [Add your source
+tables](#add_your_tables_references) shows:
 
 >>> from sqlglot_composer import *
->>> from sqlglot_composer import project
+>>> from sqlglot_composer import onboarding
 >>> from warehouse import connect, query, execute
 >>> connect(conn)
->>> project.add_references(["ops.job_runs", "ops.scheduler_runs"], query=query)
-Wrote references/ops__job_runs.py and references/ops__scheduler_runs.py: fill in their TODO
-    lines.
-...
-Wrote references/ops.py: from references import ops gives ops.job_events, ops.job_owners,
-    ops.job_runs, ops.region_budgets, ops.region_costs, ops.scheduler_runs and ops.team_notes.
-Restart the kernel of a notebook that imported references, to see a table added since.
+>>> onboarding.add_table("ops.job_runs", query)
+Wrote tables/ops/job_runs.py.
+SHOW PARTITIONS listed 2 Partitions.
+ops.job_runs: run_id looks like its Key, by its name. If each row has its own run_id, add
+    key=["run_id"] in tables/ops/job_runs.py.
+Lineage state: 6 columns changed (6 added): project.export_lineage_difference() shows them.
+>>> onboarding.add_table("ops.scheduler_runs", query)
+Wrote tables/ops/scheduler_runs.py.
+SHOW PARTITIONS listed 2 Partitions.
+ops.scheduler_runs: run_id looks like its Key, by its name. If each row has its own run_id, add
+    key=["run_id"] in tables/ops/scheduler_runs.py.
+Lineage state: 3 columns changed (3 added): project.export_lineage_difference() shows them.
 
-Done when references/ holds ops__job_runs.py and ops__scheduler_runs.py. Then step 3.
+Done when `tables/ops/` holds job_runs.py and scheduler_runs.py. Then step 3.
 
-### 3. Fill in their TODO lines
+### 3. Add their Keys
 
 Goal: each table's Key, the columns that name one of its rows. Each has a row per run, named
 by its run_id:
 
-The file `references/ops__job_runs.py`, after you fill it in:
+The file `tables/ops/job_runs.py`, after you fill it in:
 
     \"\"\"ops.job_runs - one row per run of a job.\"\"\"
     from sqlglot_composer import Table
@@ -90,7 +95,7 @@ The file `references/ops__job_runs.py`, after you fill it in:
         does_not_add_up=["avg_retry_secs"],
     )
 
-The file `references/ops__scheduler_runs.py`, after you fill it in:
+The file `tables/ops/scheduler_runs.py`, after you fill it in:
 
     \"\"\"ops.scheduler_runs - one row per run the scheduler started.\"\"\"
     from sqlglot_composer import Table
@@ -108,9 +113,10 @@ Done when both files say `key=["run_id"]`. Then step 4.
 
 Goal: the four tables, by name, from the Database ops, a named group of tables:
 
->>> from references import ops
->>> job_events, job_owners = ops.job_events, ops.job_owners  # -> Table, Table
->>> job_runs, scheduler_runs = ops.job_runs, ops.scheduler_runs  # -> Table, Table
+>>> from tables.ops.job_events import job_events
+>>> from tables.ops.job_owners import job_owners
+>>> from tables.ops.job_runs import job_runs
+>>> from tables.ops.scheduler_runs import scheduler_runs
 
 Done when the imports run without an error. Then step 5.
 

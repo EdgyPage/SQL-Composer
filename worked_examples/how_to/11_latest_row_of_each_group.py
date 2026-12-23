@@ -28,7 +28,7 @@ functions. The Statement that reads the Derived table keeps number 1, or numbers
 
 ### 1. Copy the Intermediate Example project
 
-Goal: a Project to work in. A Project is your folder of scripts at work, in the Toolbox's fixed
+Goal: a Project to work in. A Project is your folder at work, in the Toolbox's fixed
 layout, and an Example project is one made for the Example database's tables, to read. Work in
 your own Project, at its top. This page works in a copy of the Intermediate Example project,
 which the download's Example projects page shows file by file: `example_project("intermediate")`
@@ -44,16 +44,15 @@ Done when the folder holds the Intermediate Example project's files. Then step 2
 Goal: the table and the Condition the steps read. Import the Toolbox, the Project's `ops`
 Database and your query. `ops.job_events` holds what each job's runs did: a `"start"` row when
 a run starts, then `"retry"`, `"finish"` or `"fail"`, with the minutes since the run started.
-Its Table reference, the file that describes the table, ends with an Alias, a name you give by
+Its file ends with an Alias, a name you give by
 hand to a condition on that table alone: `ends_a_run`, the events that end a run, imported
 beside the table it is about:
 
 >>> from sqlglot_composer import *
->>> from references import ops
->>> from references.ops__job_events import ends_a_run
+>>> from tables.ops.job_events import job_events
+>>> from tables.ops.job_events import ends_a_run
 >>> from warehouse import connect, query, execute
 >>> connect(conn)
->>> job_events = ops.job_events  # -> Table
 >>> ends_a_run  # -> Condition
 job_events.event_type IN ('finish', 'fail')
 

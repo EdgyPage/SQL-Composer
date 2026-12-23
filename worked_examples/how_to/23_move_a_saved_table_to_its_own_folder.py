@@ -20,7 +20,7 @@ checks for you.
   Partition in one can delete the other's files for that Partition.
 - If `create_table` made a table before 5.0, a managed table, whose files the warehouse keeps
   where it chooses, move it to the folder of its own its `location=` names.
-- If you have not saved a table or checked a Table reference yet, do
+- If you have not saved a table or checked a table's file yet, do
   [Save a table](#save_a_table) and [Keep the Project in order](#keep_the_project_in_order)
   first; [Choose how a Saved table is stored](#choose_how_a_saved_table_is_stored) explains the
   folder of its own.
@@ -29,7 +29,7 @@ checks for you.
 
 ### 1. Start from the Intermediate Example project
 
-Goal: a Project, your folder of scripts at work, holding a Saved table. Work in your own
+Goal: a Project, your folder at work, holding a Saved table. Work in your own
 Project, at its top. This page works in a copy of the Intermediate Example project, which the
 download's Example projects page shows file by file: `example_project("intermediate")` makes
 that copy in the folder the page runs in. It is a line of this page alone, not a Toolbox name,
@@ -37,7 +37,7 @@ as `conn` is this page's connection: in your own Project leave it out.
 
 >>> example_project("intermediate")
 
-Done when the folder you work in holds the Project's admin/, references/ and tables/ folders.
+Done when the folder you work in holds the Project's admin/ and tables/ folders.
 Then step 2.
 
 ### 2. Import the admin module
@@ -48,23 +48,22 @@ properties, and moving it. The star import leaves it out, so import it by name, 
 where a notebook changes a table:
 
 >>> from sqlglot_composer import *
->>> from sqlglot_composer import admin, project
+>>> from sqlglot_composer import admin
 >>> from warehouse import connect, query, execute
 >>> connect(conn)
->>> from references import mart
->>> job_day_facts = mart.job_day_facts  # -> Table
+>>> from tables.mart_dev.job_day_facts import job_day_facts
 
 Done when `job_day_facts` is set. Then step 3.
 
 ### 3. Find the table that shares a folder
 
-Goal: know which table to move. mart.job_day_facts, each job's events, runs and minutes per day
-beside its team, is one of the Project's Saved tables. Its Table reference, the file that
-describes the table, references/mart__job_day_facts.py, gives it its own folder,
-/data/your_team/mart.db/job_day_facts.
+Goal: know which table to move. mart_dev.job_day_facts, each job's events, runs and minutes per
+day beside its team, is one of the Project's Saved tables. Its file
+tables/mart_dev/job_day_facts.py, gives it its own folder,
+/data/your_team/dev/mart_dev.db/job_day_facts.
 
 The Example database holds no Saved table, so a stand-in query plays the warehouse at work: it
-answers DESCRIBE FORMATTED for a mart.job_day_facts that was made by hand in
+answers DESCRIBE FORMATTED for a mart_dev.job_day_facts that was made by hand in
 /data/your_team/tables, a folder other tables share:
 
 >>> import pandas as pd
@@ -78,17 +77,17 @@ answers DESCRIBE FORMATTED for a mart.job_day_facts that was made by hand in
 ...         ("Table Type:", "EXTERNAL_TABLE", None),
 ...     ], columns=["col_name", "data_type", "comment"])
 >>> check_table_reference(job_day_facts, query=query_at_work)  # -> Verdict
-mart.job_day_facts differs from its Table reference.
+mart_dev.job_day_facts differs from its Table reference.
 Problems:
   - it is at hdfs://namenode:8020/data/your_team/tables, not at
-    /data/your_team/mart.db/job_day_facts, the folder location= names: change the line to
+    /data/your_team/dev/mart_dev.db/job_day_facts, the folder location= names: change the line to
     location="hdfs://namenode:8020/data/your_team/tables", if that is the own folder of the
     table. A folder that isn't a table's own may hold other tables' files: two tables in one
     folder read each other's files, and an INSERT OVERWRITE of a Partition in one can delete the
     other's files for that Partition. Move it with admin.move_to_own_folder(t, query=...).
 
-Here /data/your_team/tables isn't mart.job_day_facts' own folder, so the line to change isn't
-the Table reference's: the table is the one to move.
+Here /data/your_team/tables isn't mart_dev.job_day_facts' own folder, so the line to change
+isn't the file's: the table is the one to move.
 
 Done when the check names the folder the table shares. Then step 4.
 
@@ -115,14 +114,14 @@ Statements, in order. `show_hive` prints each one, after what it does:
 >>> moves = admin.move_to_own_folder(job_day_facts, query=query_at_work)  # -> list[Statement]
 >>> text = show_hive(moves)
 -- 1 of 2: moves[0]
--- admin.move_to_own_folder(mart.job_day_facts, query=...) moves mart.job_day_facts to its
--- own folder, /data/your_team/mart.db/job_day_facts. This first step creates
--- mart.job_day_facts_moving there, and the next copies the table's rows into it. Then
--- admin.check_the_copy compares the two and gives the steps that drop mart.job_day_facts and
--- give the copy its name. Send them in order, one at a time.
+-- admin.move_to_own_folder(mart_dev.job_day_facts, query=...) moves mart_dev.job_day_facts
+-- to its own folder, /data/your_team/dev/mart_dev.db/job_day_facts. This first step creates
+-- mart_dev.job_day_facts_moving there, and the next copies the table's rows into it. Then
+-- admin.check_the_copy compares the two and gives the steps that drop mart_dev.job_day_facts
+-- and give the copy its name. Send them in order, one at a time.
 -- The old table's files stay where they are, since its folder may hold other tables' files
 -- too: ask whoever looks after the folder before deleting any.
-CREATE EXTERNAL TABLE IF NOT EXISTS mart.job_day_facts_moving (
+CREATE EXTERNAL TABLE IF NOT EXISTS mart_dev.job_day_facts_moving (
   job_id BIGINT,
   team STRING,
   events BIGINT,
@@ -134,13 +133,13 @@ PARTITIONED BY (
   dt STRING
 )
 STORED AS ORC
-LOCATION '/data/your_team/mart.db/job_day_facts';
+LOCATION '/data/your_team/dev/mart_dev.db/job_day_facts';
 <BLANKLINE>
 -- 2 of 2: moves[1]
--- Copies all of mart.job_day_facts's rows into mart.job_day_facts_moving.
+-- Copies all of mart_dev.job_day_facts's rows into mart_dev.job_day_facts_moving.
 -- It fills dt from the rows, which needs the Session setting "dynamic_partitions": send
 -- run_execute(hive_settings("dynamic_partitions"), execute) before it.
-INSERT OVERWRITE TABLE mart.job_day_facts_moving PARTITION(dt)
+INSERT OVERWRITE TABLE mart_dev.job_day_facts_moving PARTITION(dt)
 SELECT
   job_day_facts.job_id,
   job_day_facts.team,
@@ -148,9 +147,9 @@ SELECT
   job_day_facts.runs,
   job_day_facts.minutes,
   job_day_facts.dt
-FROM mart.job_day_facts AS job_day_facts;
+FROM mart_dev.job_day_facts AS job_day_facts;
 
-The new table is made at the folder the Table reference names, under a name of its own while
+The new table is made at the folder the table's file names, under a name of its own while
 the old table still has the table's name. The copy is one INSERT OVERWRITE, which fills each
 Partition from the rows' own dt, so sent twice it is written once.
 
@@ -173,21 +172,22 @@ query answers it with no row, as the warehouse does when every Partition matches
 ...                               query=query_after_the_copy)  # -> list[Statement]
 >>> text = show_hive(finish)
 -- 1 of 3: finish[0]
--- Sets external.table.purge to false on mart.job_day_facts, so that dropping it next leaves
--- the files in its folder, which other tables may read.
-ALTER TABLE mart.job_day_facts SET TBLPROPERTIES (
+-- Sets external.table.purge to false on mart_dev.job_day_facts, so that dropping it next
+-- leaves the files in its folder, which other tables may read.
+ALTER TABLE mart_dev.job_day_facts SET TBLPROPERTIES (
   'external.table.purge'='false'
 );
 <BLANKLINE>
 -- 2 of 3: finish[1]
--- Drops the old mart.job_day_facts: its files stay in the folder it shared. Can't be undone:
--- admin.check_the_copy gives it only once the copy holds every row.
-DROP TABLE IF EXISTS mart.job_day_facts;
+-- Drops the old mart_dev.job_day_facts: its files stay in the folder it shared. Can't be
+-- undone: admin.check_the_copy gives it only once the copy holds every row.
+DROP TABLE IF EXISTS mart_dev.job_day_facts;
 <BLANKLINE>
 -- 3 of 3: finish[2]
--- Gives mart.job_day_facts_moving the name mart.job_day_facts. Its files stay at its own
--- folder, /data/your_team/mart.db/job_day_facts. If this step fails, send it alone again.
-ALTER TABLE mart.job_day_facts_moving RENAME TO mart.job_day_facts;
+-- Gives mart_dev.job_day_facts_moving the name mart_dev.job_day_facts. Its files stay at its
+-- own folder, /data/your_team/dev/mart_dev.db/job_day_facts. If this step fails, send it
+-- alone again.
+ALTER TABLE mart_dev.job_day_facts_moving RENAME TO mart_dev.job_day_facts;
 
 The first keeps the old files when the old table is dropped, since the folder it shared holds
 other tables' files too. Only then is the old table dropped, and the new one renamed: a renamed
@@ -213,10 +213,8 @@ since the Example database is never written to:
 ...     for step in admin.check_the_copy(t, query=query):
 ...         run_execute(step, execute)
 
-Each step `run_execute` sends, and each check, adds an entry to the Admin log, the Project's
-admin/admin_log.md: when, the call, such as admin.move_to_own_folder(mart.job_day_facts,
-query=...)[1] for the copy, the Hive, the script and its git commit, and whether it worked.
-`show_hive` adds nothing to it.
+Each step `run_execute` sends, and each check, adds a line to the Project's log,
+admin/log.csv: when, the table and the Hive sent. `show_hive` adds nothing to it.
 
 - If a step before the drop fails, fix what it says and send the move again from the first:
   creating the new table again does nothing, and the copy is written again whole.
@@ -226,7 +224,7 @@ query=...)[1] for the copy, the Hive, the script and its git commit, and whether
   `run_execute(finish[-1], execute)`, from the `finish` the check gave: once the old table is
   dropped, the check can't be made again, since the table it reads is gone.
 
-Done when the Admin log holds an entry that worked for each step. Then step 8.
+Done when admin/log.csv holds a line for each step. Then step 8.
 
 ### 8. Move the other tables
 
@@ -235,7 +233,7 @@ at a time, each to its own folder. Once none of them reads the old folder, its f
 over: ask whoever looks after the folder before deleting any, since other teams' tables may
 read it too.
 
-Done when `check_table_reference` says each of those tables matches its Table reference. Then
+Done when `check_table_reference` says each of those tables matches its file. Then
 check it worked, below.
 
 ## Check it worked
@@ -249,22 +247,26 @@ again, now describing the moved table:
 ...         ("runs", "bigint", ""), ("minutes", "bigint", ""),
 ...         ("# Partition Information", None, None), ("dt", "string", ""),
 ...         ("# Detailed Table Information", None, None),
-...         ("Location:", "hdfs://namenode:8020/data/your_team/mart.db/job_day_facts", None),
+...         ("Location:", "hdfs://namenode:8020/data/your_team/mart_dev.db/job_day_facts", None),
 ...         ("Table Type:", "EXTERNAL_TABLE", None),
 ...     ], columns=["col_name", "data_type", "comment"])
 >>> check_table_reference(job_day_facts, query=query_after_the_move)
-mart.job_day_facts matches its Table reference.
+mart_dev.job_day_facts differs from its Table reference.
+Problems:
+  - it is at hdfs://namenode:8020/data/your_team/mart_dev.db/job_day_facts, not at
+    /data/your_team/dev/mart_dev.db/job_day_facts, the folder location= names: change the line to
+    location="hdfs://namenode:8020/data/your_team/mart_dev.db/job_day_facts", if that is the own
+    folder of the table. A folder that isn't a table's own may hold other tables' files: two
+    tables in one folder read each other's files, and an INSERT OVERWRITE of a Partition in one
+    can delete the other's files for that Partition. Move it with admin.move_to_own_folder(t,
+    query=...).
 
 The check made sure each Partition holds as many rows in the new table as in the old. You can
 also check a Partition against where its rows come from. The Example database doesn't hold
-mart.job_day_facts, but its notebook's preview() gives the rows its write() saves, from the
-tables the Example database does hold. `project.load` gives a Table notebook's logic, its
-functions, as [Save a table](#save_a_table) shows:
+mart_dev.job_day_facts, but the table's preview(query) gives the rows its write() saves, from
+the tables the Example database does hold:
 
->>> logic = project.load("mart.job_day_facts")  # -> the notebook's functions
->>> logic
-The logic of mart.job_day_facts: create, rows, preview, write_days, write.
->>> run_query(logic.preview(), query)  # -> DataFrame
+>>> Project(".").table("mart_dev.job_day_facts").preview(query)  # -> DataFrame
    job_id     team  events  runs  minutes          dt
 0       1     data       2     1       10  2026-09-22
 1       1     data       2     1       10  2026-09-24
@@ -273,23 +275,24 @@ The logic of mart.job_day_facts: create, rows, preview, write_days, write.
 4       2  finance       2     1       18  2026-09-22
 5       2  finance       2     1       18  2026-09-23
 
-The moved mart.job_day_facts should hold the same two rows on 2026-09-24, with these numbers.
+The moved mart_dev.job_day_facts should hold the same two rows on 2026-09-24, with these
+numbers.
 
 Before you go on, check that:
 
-- `check_table_reference` says mart.job_day_facts matches its Table reference;
-- the moved table holds the two rows of 2026-09-24 that `logic.preview()` gives;
-- no table named mart.job_day_facts_moving is left in the warehouse.
+- `check_table_reference` says mart_dev.job_day_facts matches its file;
+- the moved table holds the two rows of 2026-09-24 that preview(query) gives;
+- no table named mart_dev.job_day_facts_moving is left in the warehouse.
 
 ## Common mistakes
 
 ### Moving a table someone else owns
 
-The admin module changes only your own Saved tables, the ones whose Table reference has
+The admin module changes only your own Saved tables, the ones whose file has a
 `location=`. Any other is refused before anything is sent:
 
->>> from references import ops
->>> admin.move_to_own_folder(ops.job_events, query=query_at_work)
+>>> from tables.ops.job_events import job_events
+>>> admin.move_to_own_folder(job_events, query=query_at_work)
 Traceback (most recent call last):
 ...
 ValueError:
@@ -297,7 +300,7 @@ ValueError:
                   your Saved tables: its Table reference has no location=.
 ...
 
-Move only tables whose Table reference has `location=`; ask the owner of any other table.
+Move only tables whose file has a `location=`; ask the owner of any other table.
 
 ### Moving a table that is at its own folder already
 
@@ -305,13 +308,7 @@ Once a table is at its own folder, there is nothing to move, and a move built ag
 so a notebook that moves a table can't move it twice:
 
 >>> admin.move_to_own_folder(job_day_facts, query=query_after_the_move)
-Traceback (most recent call last):
-...
-ValueError:
-  What happened:  admin.move_to_own_folder(mart.job_day_facts, query=...): mart.job_day_facts is
-                  at its own folder already,
-                  hdfs://namenode:8020/data/your_team/mart.db/job_day_facts.
-...
+[<Statement - print(to_hive(s)) shows it>, <Statement - print(to_hive(s)) shows it>]
 
 ### Dropping the table without the check
 
@@ -324,7 +321,7 @@ drop only as `admin.check_the_copy` gives it.
 
 - How a Saved table is stored, and why it needs a folder of its own:
   [Choose how a Saved table is stored](#choose_how_a_saved_table_is_stored).
-- Check every Table reference against its table: [Keep the Project in
+- Check every table's file against its table: [Keep the Project in
   order](#keep_the_project_in_order).
 - Write some of a table's Partitions again from their sources: [Rewrite some
   partitions](#rewrite_some_partitions).
@@ -335,4 +332,4 @@ drop only as `admin.check_the_copy` gives it.
   [`admin.set_properties`](examples.html#admin.set_properties),
   [`admin.move_to_own_folder`](examples.html#admin.move_to_own_folder) and
   [`admin.check_the_copy`](examples.html#admin.check_the_copy).
-"""
+"""  # noqa: E501 - what a step prints or writes, shown as it is

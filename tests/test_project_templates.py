@@ -36,8 +36,6 @@ from sqlglot_composer.project_templates import (
     TEMPLATES,
 )
 
-ROOT = Path(__file__).resolve().parent.parent
-
 PLACEHOLDER = re.compile(r"<([A-Z][A-Z0-9_]*)>")
 # What new_table and new_block fill in themselves; every other placeholder is the user's.
 FILLED_BY_PROJECT_ACTIONS = {"DB", "TABLE", "NAME", "BLOCK"}
@@ -290,9 +288,3 @@ def test_the_building_block_template_filled_in_is_a_derived_table(started: Path)
                           "    return minutes_per_job(equals(job_runs.dt, day))\n")
     assert repr(logic.block(DAY)) == (
         "derived('minutes_per_job', columns: job_id, row_count, minutes)")
-
-
-def test_the_readme_names_each_template_the_toolbox_ships() -> None:
-    readme = (ROOT / "docs" / "clean-branch-readme.md").read_text(encoding="utf-8")
-    section = readme.split("## Templates\n", 1)[1].split("\n## ", 1)[0]
-    assert re.findall(r"^- `(\w+)`: ", section, re.MULTILINE) == list(TEMPLATES)

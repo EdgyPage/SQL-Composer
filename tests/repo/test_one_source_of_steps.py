@@ -1,18 +1,13 @@
 """One source of steps: each Workflow's steps, as `sqlglot_composer/workflows.py` lists them,
-are the steps every page and notebook lists, in the same order.
+are the steps docs/workflows.md lists, in the same order (Toolbox 8.1, ticket 01).
 
-Toolbox 8.1's ticket 01. The user (2026-10-31): "be sure the documentation on the copilot files
-including listed steps is cohesive and correct". docs/workflows.md, the README's charts and
-lists and how-to 29 are each written from workflows.py, and the tests of each tool hold the
-page to what it writes; this test holds them to one another, and holds a Project's Workflow
-notebooks to the same steps. Toolbox 9 (ticket 31) cut the Copilot files that listed them:
-what the others call is checked in tests/test_copilot_files_teach_9.py.
+Toolbox 9 has no Workflows: the README, the how-tos and the Copilot files no longer list their
+steps (tickets 29 and 31), and tests/test_docs_on_9.py and tests/test_copilot_files_teach_9.py
+hold what those call. This file goes with docs/workflows.md, in ticket 30.
 """
 
 from __future__ import annotations
 
-import inspect
-import re
 from pathlib import Path
 
 import pytest
@@ -20,19 +15,8 @@ from conftest import toolbox_module
 
 ROOT = Path(__file__).resolve().parents[2]
 workflows = toolbox_module("workflows")
-project = toolbox_module("project")
 # Each page that lists every Workflow's steps, written from workflows.py.
-PAGES = (
-    "docs/workflows.md",
-    "docs/clean-branch-readme.md",
-    "worked_examples/how_to/29_follow_a_workflow.py",
-)
-# A Workflow's step heading in its notebook, such as "## 3. Create each table in dev".
-STEP_HEADING = re.compile(r"^## (\d+)\. (.+)$")
-# A call of the project module a how-to quotes, such as project.convert(.
-PROJECT_CALL = re.compile(r"\bproject\.(\w+)\(")
-# The same call with its arguments, when they hold no bracket of their own.
-QUOTED_CALL = re.compile(r"\bproject\.(\w+)\(([^()\n]*)\)")
+PAGES = ("docs/workflows.md",)
 
 
 def _flat(text: str) -> str:
@@ -56,36 +40,3 @@ def _lists_its_steps_in_order(page: str, workflow: workflows.Workflow) -> None:
         assert found >= 0, (f"{page} doesn't list {workflow.name}'s step {number}, "
                             f"{step.name}, after the step before it")
         start = found
-
-
-def _notebooks() -> list[Path]:
-    return sorted((ROOT / "example_projects").glob("*/admin/workflows/*/*.ipynb"))
-
-
-@pytest.mark.parametrize("notebook", _notebooks(),
-                         ids=lambda path: path.relative_to(ROOT).as_posix())
-def test_each_example_projects_workflow_notebook_runs_its_steps_in_order(
-        notebook: Path) -> None:
-    workflow = next(each for each in workflows.WORKFLOWS if each.name == notebook.stem)
-    notebooks = toolbox_module("notebooks")
-    headings = []
-    for kind, text in notebooks.read_cells(notebook):
-        found = STEP_HEADING.match(text.split("\n")[0]) if kind == "markdown" else None
-        if found:
-            headings.append((int(found.group(1)), found.group(2)))
-    assert headings == [(number, step.name)
-                        for number, step in enumerate(workflow.steps, 1)]
-
-
-QUOTING = sorted((ROOT / "worked_examples" / "how_to").glob("*.py"))
-
-
-@pytest.mark.parametrize("path", QUOTING, ids=lambda path: path.name)
-def test_every_project_call_a_how_to_quotes_is_one_that_runs(path: Path) -> None:
-    text = path.read_text(encoding="utf-8")
-    called = set(PROJECT_CALL.findall(text))
-    assert called <= set(project.__all__), sorted(called - set(project.__all__))
-    for name, arguments in QUOTED_CALL.findall(text):
-        taken = inspect.signature(getattr(project, name)).parameters
-        keywords = set(re.findall(r"\b(\w+)=", arguments))
-        assert keywords <= set(taken), f"project.{name}({arguments}): {keywords - set(taken)}"

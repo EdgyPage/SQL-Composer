@@ -465,15 +465,16 @@ def test_every_path_the_readme_names_is_on_main(clean: Path) -> None:
     a name inside a folder it has just named, such as `run_pipeline.py`, somewhere on main,
     or, for a file of an Example project, such as `building_blocks/runs_per_job.py`, on the
     Example projects page, which shows each by its path (Toolbox 8.7, ticket 13). A path inside
-    a Project its steps make, such as `references/ops.py`, is one 8.13's Example projects hold,
-    made by the same calls, until ticket 29 writes the README for 9."""
+    a Project its steps make, such as `tables/ops/jobs.py`, is one the Example projects hold,
+    made by the same calls. No Example project holds the folder remove() makes, nor 8.x's log,
+    which the Update section names."""
     held = export_clean.files_in(clean)
-    frozen = ROOT / "tests" / "upgrade_from" / "8.13"
-    started = [path.relative_to(frozen).as_posix() for path in frozen.rglob("*")
+    examples = ROOT / "example_projects"
+    started = [path.relative_to(examples).as_posix() for path in examples.rglob("*")
                if path.is_file()]
     shown = re.findall(r'<h3 id="\w+/([^"]+)">',
                        (clean / "docs" / "example_projects.html").read_text(encoding="utf-8"))
-    on_main = [*held, *shown, *started]
+    on_main = [*held, *shown, *started, "admin/removed/", "admin/admin_log.md"]
     folders = {f"{folder}/" for path in on_main for folder in
                ("/".join(path.split("/")[:end]) for end in range(1, path.count("/") + 1))}
     # The README is .github/README.md: a path going up one folder starts at main's top.

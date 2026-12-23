@@ -1,4 +1,4 @@
-"""Generate Statements and Table references in a loop
+"""Generate Statements and tables in a loop
 
 For: Intermediate
 
@@ -7,8 +7,8 @@ For: Intermediate
 Build many Statements from one function and a loop, in place of copying the same lines and
 changing a word in each: one Statement per team, one per table of a Database, and one per
 entry of a dict of settings. A Statement is one query, made of the Toolbox's Clause functions.
-Then, for tables you only check, generate their Table references from settings too, run a
-Statement for each, and export one Lineage for the lot. A Table reference describes one table:
+Then, for tables you only check, make each `Table` from settings too, run a
+Statement for each, and export one Lineage for the lot. A `Table` describes one table:
 its columns and their types, its Partitions and its Key; Lineage is the record of which table
 columns feed each column a Statement gives.
 
@@ -20,12 +20,12 @@ columns feed each column a Statement gives.
   tables, as steps 8 to 11 do.
 - If you keep a set of checks, make each one a line of settings, so adding a check is one more
   line, not one more Statement to write, as steps 12 to 14 do.
-- If you check many tables but never read them in a Statement, make their Table references in
+- If you check many tables but never read them in a Statement, make each `Table` in
   the notebook, from settings, as steps 15 to 18 do.
 - If only a value changes and one result is enough, write one Statement with `GROUP_BY`: it
   answers for every value at once, as step 3 shows.
 - If you have not yet done the Getting started how-tos, do
-  [Add your tables' references](#add_your_tables_references),
+  [Add your source tables](#add_your_tables_references),
   [Build and run a first statement](#build_and_run_a_first_statement) and
   [Count, join and stay safe](#count_join_and_stay_safe) first.
 
@@ -36,7 +36,7 @@ builds anything else.
 
 ### 1. Copy the Intermediate Example project
 
-Goal: a Project to work in. A Project is your folder of scripts at work, in the Toolbox's fixed
+Goal: a Project to work in. A Project is your folder at work, in the Toolbox's fixed
 layout, and an Example project is one made for the Example database's tables, to read. Work in
 your own Project, at its top. This page works in a copy of the Intermediate Example project,
 which the download's Example projects page shows file by file: `example_project("intermediate")`
@@ -49,13 +49,16 @@ Done when the folder holds the Intermediate Example project's files. Then step 2
 
 ### 2. Import the Toolbox, pandas and your query
 
-Goal: every name the steps call. Import the Toolbox, pandas, the Project's `ops` Database and
-your query. A Database is a named group of tables, the first part of a table's name, `ops` in
-`ops.jobs`:
+Goal: every name the steps call. Import the Toolbox, pandas, each source table of the
+Project from its file, and your query:
 
 >>> from sqlglot_composer import *
 >>> import pandas as pd
->>> from references import ops
+>>> from tables.ops.job_events import job_events
+>>> from tables.ops.job_owners import job_owners
+>>> from tables.ops.region_budgets import region_budgets
+>>> from tables.ops.region_costs import region_costs
+>>> from tables.ops.team_notes import team_notes
 >>> from warehouse import connect, query, execute
 >>> connect(conn)
 
@@ -68,7 +71,6 @@ about its jobs. It isn't partitioned, so a Statement may read all of it. How man
 each team written? One Statement, grouped by team, answers for every team at once, in one
 query:
 
->>> team_notes = ops.team_notes  # -> Table
 >>> notes_per_team = statement(  # -> Statement
 ...     SELECT(team_notes.team, AS(count_rows(), "notes")),
 ...     FROM(team_notes),
@@ -163,38 +165,38 @@ The three differ only in their last line, the team.
 
 Done when the three Statements' Hive differs only in the team. Then step 8.
 
-### 8. List the tables of a Database
+### 8. List the tables to count
 
-Goal: the names to loop over. How many rows does each table of `ops` hold? `dir(ops)` lists its
-tables, the list tab completion shows, and `getattr(ops, name)` gives the table named `name`:
+Goal: the tables to loop over. How many rows does each of the Project's ops tables hold? Put
+them in a list; `project.tables`, on `project = Project(".")`, lists every table of the Project
+when you want them all:
 
->>> dir(ops)  # -> list[str]
-['job_events', 'job_owners', 'region_budgets', 'region_costs', 'team_notes']
+>>> source_tables = [job_events, job_owners, region_budgets, region_costs, team_notes]
 
-Done when `dir(ops)` lists the five tables. Then step 9.
+Done when `source_tables` holds the five tables. Then step 9.
 
 ### 9. Say which rows to count in each table
 
 Goal: a filter for each table. The tables are partitioned in different ways, and a read of a
 partitioned table must filter one of its partition columns. A Partition is a slice of a table:
-the rows that share one value of each column it is partitioned by. So say for each table which
-rows to count: a condition on one of its partition columns, or None for `ops.team_notes`,
-which has none:
+the rows that share one value of each column it is partitioned by. So say for each table, in the
+same order, which rows to count: a condition on one of its partition columns, or None for
+`ops.team_notes`, which has none:
 
->>> reads = {
-...     "job_events": equals(ops.job_events.dt, "2026-09-24"),
-...     "job_owners": equals(ops.job_owners.dt, "2026-09-24"),
-...     "region_budgets": equals(ops.region_budgets.region, "eu"),
-...     "region_costs": equals(ops.region_costs.region, "eu"),
-...     "team_notes": None,
-... }
+>>> reads = [
+...     equals(job_events.dt, "2026-09-24"),
+...     equals(job_owners.dt, "2026-09-24"),
+...     equals(region_budgets.region, "eu"),
+...     equals(region_costs.region, "eu"),
+...     None,
+... ]
 
-Done when `reads` holds an entry for each name `dir(ops)` lists. Then step 10.
+Done when `reads` holds an entry for each table. Then step 10.
 
 ### 10. Write the counting function
 
-Goal: one function that counts any table's rows. The function takes the table itself, a Table
-reference, as an argument, and adds a WHERE only where there is a condition:
+Goal: one function that counts any table's rows. The function takes the table itself, a
+`Table`, as an argument, and adds a WHERE only where there is a condition:
 
 >>> def row_count(table: Table, where: Condition | None) -> Statement:
 ...     clauses = [SELECT(AS(count_rows(), "row_count")), FROM(table)]
@@ -206,19 +208,20 @@ Done when `row_count` is defined. Then step 11.
 
 ### 11. Count each table's rows in a loop
 
-Goal: one row per table. Loop over the tables, by name, and gather one row per table:
+Goal: one row per table. Loop over the tables and their filters together, and gather one row per
+table. `repr(table).split("'")[1]` is only the table's name, such as `ops.job_events`:
 
 >>> counted = []
->>> for name in dir(ops):
-...     result = run_query(row_count(getattr(ops, name), reads[name]), query)
-...     counted.append({"table": name, "row_count": result["row_count"][0]})
+>>> for table, where in zip(source_tables, reads):
+...     result = run_query(row_count(table, where), query)
+...     counted.append({"table": repr(table).split("'")[1], "row_count": result["row_count"][0]})
 >>> pd.DataFrame(counted)  # -> DataFrame
-            table  row_count
-0      job_events          3
-1      job_owners          4
-2  region_budgets          3
-3    region_costs         24
-4      team_notes          5
+                table  row_count
+0      ops.job_events          3
+1      ops.job_owners          4
+2  ops.region_budgets          3
+3    ops.region_costs         24
+4      ops.team_notes          5
 
 Done when the DataFrame holds a row count for each of the five tables. Then step 12.
 
@@ -229,9 +232,9 @@ whose column holds a given value. Each check is a few settings, so each is an en
 its name, then its table, its column and its value.
 
 >>> CHECKS = {
-...     "failed_runs": {"table": ops.job_events, "column": "event_type", "value": "fail"},
-...     "retries": {"table": ops.job_events, "column": "event_type", "value": "retry"},
-...     "web_jobs": {"table": ops.job_owners, "column": "team", "value": "web"},
+...     "failed_runs": {"table": job_events, "column": "event_type", "value": "fail"},
+...     "retries": {"table": job_events, "column": "event_type", "value": "retry"},
+...     "web_jobs": {"table": job_owners, "column": "team", "value": "web"},
 ... }
 
 Done when `CHECKS` holds the three checks. Then step 13.
@@ -239,8 +242,8 @@ Done when `CHECKS` holds the three checks. Then step 13.
 ### 13. Write the check function
 
 Goal: one function that builds any check's Statement. The function names the column as text,
-so it reads it from the Table reference with Python's `getattr`:
-`getattr(ops.job_events, "event_type")` is `ops.job_events.event_type`. Both tables are
+so it reads it from the table with Python's `getattr`:
+`getattr(job_events, "event_type")` is `job_events.event_type`. Both tables are
 partitioned by their day, dt:
 
 >>> def matching_rows(table: Table, column: str, value: str, day: str) -> Statement:
@@ -274,10 +277,10 @@ Done when the DataFrame holds a count for each of the three checks. Then step 15
 
 ### 15. Write a setting per table to check
 
-Goal: what each generated Table reference needs, a line each. Your Statements read the tables
-of `ops` through their Table references in references/, which `project.add_references` wrote
-from each table's DESCRIBE. A weekly check over many tables you never read in a Statement
-needs less: a Table reference made in the notebook, from a line of settings each. Here, three
+Goal: what each generated `Table` needs, a line each. Your Statements read a source table
+through its file in `tables/`, which onboarding.add_table wrote from the table's DESCRIBE. A
+weekly check over many tables you never read in a Statement needs less: a `Table` made in the
+notebook, from a line of settings each. Here, three
 tables of the Example database this Project doesn't read: the table's name, its partition
 columns, its Key, the columns whose values name one row, under `"add_up"` the columns a daily
 total adds up, and under `"does_not_add_up"` any that must never be added up, such as
@@ -296,7 +299,7 @@ Done when `settings` holds a line for each of the three tables. Then step 16.
 
 ### 16. Read a table's DESCRIBE
 
-Goal: see what your query gives for each column. A Table reference needs each column and its
+Goal: see what your query gives for each column. A `Table` needs each column and its
 type. Rather than type them, ask the table: your query runs DESCRIBE, which lists the columns,
 one per row, each with its name in `"col_name"` and its type in `"data_type"`. After them it
 lists the partition columns again, under a heading row starting with `#`, often after an empty
@@ -315,9 +318,9 @@ row, so stop at the first such row:
 Done when you see where the columns end: the first empty row or row starting with `#`. Then
 step 17.
 
-### 17. Build a Table reference from each setting
+### 17. Build a Table from each setting
 
-Goal: a Table reference per table, in the notebook. `table_reference` builds a Table reference
+Goal: a `Table` for each, in the notebook. `table_reference` builds one
 from a setting and what DESCRIBE gives:
 
 >>> from collections.abc import Callable
@@ -341,8 +344,8 @@ Done when `tables["ops.job_runs"]` shows its six columns. Then step 18.
 
 ### 18. Check what you generated
 
-Goal: proof each generated Table reference is right. Check it as you would a Table reference
-you wrote: each still matches its table, and each Key holds on the newest day:
+Goal: proof each generated `Table` is right. Check it as you would one in a file: each still
+matches the warehouse's table, and each Key holds on the newest day:
 
 >>> for t in tables.values():
 ...     print(check_table_reference(t, query=query))
@@ -354,12 +357,12 @@ ops.run_alerts: the key (alert_id) holds where run_alerts.dt = '2026-09-24'.
 ops.scheduler_runs matches its Table reference.
 ops.scheduler_runs: the key (run_id) holds where scheduler_runs.dt = '2026-09-24'.
 
-A Table reference generated like this lasts as long as the notebook. For a table you build on,
-keep its Table reference in references/, with `project.add_references`, as [Add your tables'
-references](#add_your_tables_references) shows, so a change to the table shows up as a
-difference when you check it, rather than slipping into your Statements.
+A `Table` made like this lasts as long as the notebook. For a table you build on, keep its file
+in `tables/`, with onboarding.add_table, as [Add your source
+tables](#add_your_tables_references) shows, so a change to the table shows up as a difference
+when you check it, rather than slipping into your Statements.
 
-Done when each table matches its Table reference and each Key holds. Then step 19.
+Done when each `Table` matches and each Key holds. Then step 19.
 
 ### 19. Generate a Statement for each table
 
@@ -474,7 +477,7 @@ Before you go on, check that:
 A typo in a setting is caught when the Statement is built, with the column's likely name and
 the table's columns:
 
->>> matching_rows(ops.job_events, "event_typ", "fail", "2026-09-18")
+>>> matching_rows(job_events, "event_typ", "fail", "2026-09-18")
 Traceback (most recent call last):
 ...
 AttributeError: job_events has no column 'event_typ'. Did you mean 'event_type'? Its columns
@@ -488,7 +491,7 @@ Give a partitioned table None in `reads`, and its Statement reads every Partitio
 The Load limit, the check that refuses a Statement that would read too much, stops it, and with
 it the loop, naming the partition columns to filter:
 
->>> row_count(ops.region_costs, None)
+>>> row_count(region_costs, None)
 Traceback (most recent call last):
 ...
 sqlglot_composer.core.refusals.LoadRefused:
@@ -504,7 +507,7 @@ A check for jobs with no owner can't use `equals` with None: in SQL nothing equa
 value, so it would always count 0. A Guard, a check that refuses a Statement that would give a
 wrong result, stops it, and with it the loop:
 
->>> matching_rows(ops.job_owners, "owner", None, "2026-09-24")
+>>> matching_rows(job_owners, "owner", None, "2026-09-24")
 Traceback (most recent call last):
 ...
 sqlglot_composer.core.refusals.GuardRefused:
@@ -517,7 +520,7 @@ condition to build.
 ### Adding up an average
 
 A setting can list under `"add_up"` a column that must not be added up, such as
-"avg_retry_secs", an average per run. Because the Table reference was generated with
+"avg_retry_secs", an average per run. Because the `Table` was made with
 `"does_not_add_up"` from the setting, the Toolbox refuses it:
 
 >>> averages = {"table": "ops.job_runs", "key": ["run_id"], "add_up": ["avg_retry_secs"]}
@@ -540,7 +543,7 @@ would come out, and be wrong.
   [Rewrite some partitions](#rewrite_some_partitions).
 - Compare a Lineage before and after you change the function that writes your Statements:
   [Review and test a change](#review_and_test_a_change).
-- The gallery's [`all_columns`](examples.html#all_columns) entry, which gives a Table
-  reference's columns as a list to loop over, and [`Table`](examples.html#Table), which says
-  what each part of a Table reference does.
-"""
+- The gallery's [`all_columns`](examples.html#all_columns) entry, which gives a table's
+  columns as a list to loop over, and [`Table`](examples.html#Table), which says
+  what each part of a `Table` does.
+"""  # noqa: E501 - what a step prints or writes, shown as it is

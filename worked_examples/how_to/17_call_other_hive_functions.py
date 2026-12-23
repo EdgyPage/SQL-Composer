@@ -23,8 +23,9 @@ function written by another name.
 
 ### 1. Copy the Intermediate Example project
 
-Goal: a Project to work in, its Table references written. A Project is your folder of scripts
-at work, in the Toolbox's fixed layout; a Table reference is the file that describes one table.
+Goal: a Project to work in, its tables described. A Project is your folder of scripts
+at work, in the Toolbox's fixed layout;
+each table's file describes that table.
 
 Work in your own Project, at its top. This page works in a copy of the Intermediate Example
 project, which the download's Example projects page shows file by file:
@@ -34,7 +35,7 @@ leave it out.
 
 >>> example_project("intermediate")
 
-Done when the folder you work in holds `references/` and `warehouse.py`. Then step 2.
+Done when the folder you work in holds `tables/` and `warehouse.py`. Then step 2.
 
 ### 2. Import the Toolbox and the tables
 
@@ -42,11 +43,10 @@ Goal: the two tables the steps read. Import the Toolbox, the Project's `ops` Dat
 named group of tables whose names start `ops.`, and your query:
 
 >>> from sqlglot_composer import *
->>> from references import ops
+>>> from tables.ops.job_events import job_events
+>>> from tables.ops.job_owners import job_owners
 >>> from warehouse import connect, query, execute
 >>> connect(conn)
->>> job_owners = ops.job_owners  # -> Table
->>> job_events = ops.job_events  # -> Table
 
 Done when the imports run without an error. Then step 3.
 
@@ -315,9 +315,9 @@ Toolbox writes.
 ## Next
 
 - lag, rank and a rolling sum, each over a Window: [Look across rows](#look_across_rows).
-- Hive written by hand, beside your Table references, where no Toolbox function fits:
-  [Hand-written Hive with your Table
-  references](#hand_written_hive_with_your_table_references).
+- Hive written by hand, with your tables' columns in it, where no Toolbox function fits:
+  [Hand-written Hive with your tables'
+  columns](#hand_written_hive_with_your_table_references).
 - The gallery's [`hive_function`](examples.html#hive_function) entry, and
   [`fill_null`](examples.html#fill_null) for putting a value in where a column is NULL.
 """

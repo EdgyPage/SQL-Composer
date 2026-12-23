@@ -42,7 +42,7 @@ def labelled_runs() -> Statement:
     than 10 minutes too.
 
     Before, as Hive written by hand, the lookup and the chain read as below, with the list
-    pasted in where WATCHED_JOBS goes; project.convert(...) writes them as this function does:
+    pasted in where WATCHED_JOBS goes; onboarding.convert(...) writes them as here:
 
         CASE status WHEN 'SUCCESS' THEN 'passed' WHEN 'FAILED' THEN 'failed'
                     WHEN 'TEST' THEN 'test run' ELSE 'still running' END AS outcome,

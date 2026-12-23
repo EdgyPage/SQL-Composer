@@ -31,7 +31,7 @@ table's Partitions. Along the way, let the warehouse find a Saved table's Partit
 
 ### 1. Start from the Intermediate Example project
 
-Goal: a Project, your folder of scripts at work, holding a Saved table. Work in your own
+Goal: a Project, your folder at work, holding a Saved table. Work in your own
 Project, at its top. This page works in a copy of the Intermediate Example project, which the
 download's Example projects page shows file by file: `example_project("intermediate")` makes
 that copy in the folder the page runs in. It is a line of this page alone, not a Toolbox name,
@@ -39,20 +39,20 @@ as `conn` is this page's connection: in your own Project leave it out.
 
 >>> example_project("intermediate")
 
-Done when the folder you work in holds the Project's admin/, references/ and tables/ folders.
+Done when the folder you work in holds the Project's admin/ and tables/ folders.
 Then step 2.
 
 ### 2. Name the tables
 
-Goal: the tables the steps read, by short names. mart.job_day_facts, each job's events, runs
+Goal: the tables the steps read, by short names. mart_dev.job_day_facts, each job's events, runs
 and minutes per day beside its team, is one of the Project's Saved tables, partitioned by dt:
 
 >>> from sqlglot_composer import *
 >>> from warehouse import connect, query, execute
 >>> connect(conn)
->>> from references import mart, ops
->>> job_day_facts = mart.job_day_facts  # -> Table
->>> job_events, job_owners = ops.job_events, ops.job_owners  # -> Table, Table
+>>> from tables.mart_dev.job_day_facts import job_day_facts
+>>> from tables.ops.job_events import job_events
+>>> from tables.ops.job_owners import job_owners
 
 Done when `job_day_facts`, `job_events` and `job_owners` are set. Then step 3.
 
@@ -193,10 +193,10 @@ reads to order several joins:
 >>> count_day = compute_statistics(job_day_facts,
 ...                                partition={"dt": "2026-09-24"})  # -> Statement
 >>> print(to_hive(count_day))
-ANALYZE TABLE mart.job_day_facts PARTITION(dt = '2026-09-24') COMPUTE STATISTICS
+ANALYZE TABLE mart_dev.job_day_facts PARTITION(dt = '2026-09-24') COMPUTE STATISTICS
 >>> print(to_hive(compute_statistics(job_day_facts, partition={"dt": "2026-09-24"},
 ...                                  columns=True)))
-ANALYZE TABLE mart.job_day_facts PARTITION(dt = '2026-09-24') COMPUTE STATISTICS FOR COLUMNS
+ANALYZE TABLE mart_dev.job_day_facts PARTITION(dt = '2026-09-24') COMPUTE STATISTICS FOR COLUMNS
     job_id, team, events, runs, minutes
 
 `columns=[job_day_facts.job_id, job_day_facts.team]` counts only the columns you name, such as
@@ -204,7 +204,7 @@ those you join or filter on, which reads less. `partition=` names the Partition 
 out, it counts every Partition the table holds, which reads the whole table:
 
 >>> print(to_hive(compute_statistics(job_day_facts)))
-ANALYZE TABLE mart.job_day_facts PARTITION(dt) COMPUTE STATISTICS
+ANALYZE TABLE mart_dev.job_day_facts PARTITION(dt) COMPUTE STATISTICS
 
 At work, a function counts the Partitions you wrote before, one by one, through your own
 execute; sending one again counts it again, which does no harm:
@@ -311,15 +311,15 @@ folder, their Partitions are missing from the list until `repair_partitions` fin
 
 >>> repair = repair_partitions(job_day_facts)  # -> Statement
 >>> print(to_hive(repair))
-MSCK REPAIR TABLE mart.job_day_facts
+MSCK REPAIR TABLE mart_dev.job_day_facts
 >>> run_execute(repair, execute)
-execute: MSCK REPAIR TABLE mart.job_day_facts
+execute: MSCK REPAIR TABLE mart_dev.job_day_facts
 
 It only adds Partitions; it deletes no file, so it is safe to send again. Like
 `compute_statistics`, it goes to your execute; the Example database's execute only prints its
 first line, since its tables are made up and fixed.
 
-Done when your execute has been given `MSCK REPAIR TABLE mart.job_day_facts`. Then check it
+Done when your execute has been given `MSCK REPAIR TABLE mart_dev.job_day_facts`. Then check it
 worked, below.
 
 ## Check it worked
@@ -352,7 +352,7 @@ Before you go on, check that:
 ### Counting a table you only read
 
 `compute_statistics` and `repair_partitions` change what the warehouse keeps about a table, so
-they take only your own Saved tables, Table references with `location=`. A table another team
+they take only your own Saved tables, the ones with a `location=`. A table another team
 owns is refused:
 
 >>> compute_statistics(job_events, partition={"dt": "2026-09-24"})

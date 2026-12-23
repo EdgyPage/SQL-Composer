@@ -23,7 +23,7 @@ tables agree.
 
 ### 1. Start from the Intermediate Example project
 
-Goal: a Project, your folder of scripts at work, holding the tables to compare. Work in your own
+Goal: a Project, your folder at work, holding the tables to compare. Work in your own
 Project, at its top. This page works in a copy of the Intermediate Example project, which the
 download's Example projects page shows file by file: `example_project("intermediate")` makes
 that copy in the folder the page runs in. It is a line of this page alone, not a Toolbox name,
@@ -31,29 +31,28 @@ as `conn` is this page's connection: in your own Project leave it out.
 
 >>> example_project("intermediate")
 
-Done when the folder you work in holds the Project's admin/, references/ and tables/ folders.
+Done when the folder you work in holds the Project's admin/ and tables/ folders.
 Then step 2.
 
-### 2. Add the second table's Table reference
+### 2. Add the second table's file
 
-Goal: both tables readable from Python. A Table reference is the file that describes one
-table: its columns, its Partitions and its Key. `ops.job_owners`, which the Project reads
+Goal: both tables readable from Python. A table's file describes it: its columns, its
+Partitions and its Key. `ops.job_owners`, which the Project reads
 already, keeps each job's team on each day. `ops.jobs` holds each job's team as it is today:
-add its Table reference, as [Add your tables' references](#add_your_tables_references) shows.
-Its TODO lines can wait, since `EXCEPT` compares whole rows and reads no Key:
+add its file, as [Add your source tables](#add_your_tables_references) shows.
+Its Key can wait, since `EXCEPT` compares whole rows and reads no Key:
 
 >>> from sqlglot_composer import *
->>> from sqlglot_composer import project
+>>> from sqlglot_composer import onboarding
 >>> from warehouse import connect, query, execute
 >>> connect(conn)
->>> project.add_references(["ops.jobs"], query=query)
-Wrote references/ops__jobs.py: fill in its TODO lines.
-...
-Wrote references/ops.py: from references import ops gives ops.job_events, ops.job_owners,
-    ops.jobs, ops.region_budgets, ops.region_costs and ops.team_notes.
-Restart the kernel of a notebook that imported references, to see a table added since.
->>> from references import ops
->>> jobs, job_owners = ops.jobs, ops.job_owners  # -> Table, Table
+>>> onboarding.add_table("ops.jobs", query)
+Wrote tables/ops/jobs.py.
+ops.jobs: job_id looks like its Key, by its name. If each row has its own job_id, add
+    key=["job_id"] in tables/ops/jobs.py.
+Lineage state: 4 columns changed (4 added): project.export_lineage_difference() shows them.
+>>> from tables.ops.job_owners import job_owners
+>>> from tables.ops.jobs import jobs
 
 On a day when no job has changed teams since, the two should agree.
 
@@ -177,7 +176,7 @@ Traceback (most recent call last):
 ...
 ValueError:
   What happened:  EXCEPT(...)'s 2nd Statement doesn't return team, which the 1st returns, and
-                  returns owner_team, which the 1st doesn't.
+    returns owner_team, which the 1st doesn't.
 ...
 
 Name the column alike in both with `AS`, as its fix says. A column of a different kind in

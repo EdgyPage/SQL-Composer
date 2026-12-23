@@ -15,10 +15,8 @@ It also writes the charts a user reads on `main`, each a Mermaid chart, which Gi
 Code draw and an LLM reads as text, beside the same steps as a numbered list: each Workflow's,
 the program flow, the Toolbox's own path, and the Excel flow, from a workbook to prod. They go
 between `<!-- chart: NAME -->` and `<!-- /chart -->` in the README template,
-`docs/clean-branch-readme.md`, and in how-to 29,
-`worked_examples/how_to/29_follow_a_workflow.py`, which this writes whole. `steps_listed`
-gives a Workflow's numbered list alone, for a page with no room for its chart. A test holds
-every copy to what this writes: never edit one by hand.
+`docs/clean-branch-readme.md`, wherever it has those lines: never edit one by hand.
+`steps_listed` gives a Workflow's numbered list alone, for a page with no room for its chart.
 """
 
 from __future__ import annotations
@@ -32,10 +30,9 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parent.parent
 PAGE = ROOT / "docs" / "workflows.md"
 README = ROOT / "docs" / "clean-branch-readme.md"
-HOW_TO = ROOT / "worked_examples" / "how_to" / "29_follow_a_workflow.py"
 sys.path.insert(0, str(ROOT))
 
-from sqlglot_composer import project, workflows  # noqa: E402
+from sqlglot_composer import workflows  # noqa: E402
 from sqlglot_composer.workflows import KINDS, Workflow  # noqa: E402
 
 # How a step of each kind is drawn: its node's brackets, its class's name, and the class's
@@ -46,15 +43,6 @@ DRAWN = {
     workflows.DECISION: ("{", "}", "your_decision", "fill:#fbf1d6,stroke:#a8842a"),
     workflows.FIDDLING: (">", "]", "by_hand", "fill:#f8d7d5,stroke:#b03a30"),
 }
-# What a Workflow notebook's first cell holds under its imports, since Toolbox 8.6.
-CONNECT_SAID = ("Under the imports, the same cell has a line connect(...), for your connection "
-                "to the warehouse: each notebook runs on its own, so each connects at its top. "
-                "Write yours in it, such as connect(your_library.connect(...)), and delete its "
-                "#; until you do, query and execute refuse.")
-# What each shape of a chart is, as a page says it under its charts.
-LEGEND = ("In each chart, a plain box is a step that changes only files, or only prints; a "
-          "box with double edges a call to the warehouse, yours to run; a diamond a decision, "
-          "yours to make; and a box with round corners something a step needs or makes.")
 THING_STYLE = "    classDef thing fill:#ffffff,stroke:#888888"
 HEADING = """# Workflows
 
@@ -216,215 +204,6 @@ def with_charts(text: str) -> str:
     return "".join(pieces) + text[at:]
 
 
-def how_to_text() -> str:
-    """How-to 29, which this writes whole: its numbered steps, then each Workflow's chart,
-    names cell and steps, as the Workflow notebook it starts from runs them."""
-    lines = [*_how_to_head(), *_how_to_steps()]
-    for workflow in workflows.WORKFLOWS:
-        lines += _how_to_section(workflow)
-    lines += [
-        "## Check it worked", "",
-        "Before you go on, check that:", "",
-        *_wrapped("- `project.check()` names the next step of each Workflow you have started, "
-                  "or says that every step is done;", "  "),
-        *_wrapped("- `project.check()` names no open Decision for the tables of the Workflow "
-                  "you ran.", "  "), "",
-        "## Common mistakes", "",
-        "### A step named again after you ran it", "",
-        *_wrapped("`project.check()` names a step no file tells of, such as "
-                  "change_a_saved_table's \"Print its Hive\", until a later step is done, and "
-                  "says so: once you have run it, go on to the next step. A step that only "
-                  "reads, such as new_table's preview, is never named on its own: check() "
-                  "names it beside the step after it."), "",
-        "## Next", "",
-        *_wrapped("- Walk the convert Workflow through a batch of scripts: "
-                  "[Convert someone else's Hive](#convert_someone_elses_hive).", "  ")]
-    # A docstring holds no three quotes of its own: the page reads each escaped one as one.
-    body = "\n".join(lines[1:]).replace('"""', '\\"\\"\\"')
-    return f"{lines[0]}\n{body}\n" + '"""\n'
-
-
-def _wrapped(text: str, indent: str = "") -> list[str]:
-    """A paragraph, or a list item continued at `indent`, wrapped as a how-to's prose is."""
-    return textwrap.wrap(text, width=96, subsequent_indent=indent, break_long_words=False,
-                         break_on_hyphens=False)
-
-
-def _how_to_head() -> list[str]:
-    """How-to 29's title, group, Goal and When you'd use it."""
-    return [
-        '"""Follow a Workflow', "", "For: Intermediate", "", "## Goal", "",
-        *_wrapped("Do a whole job from its Workflow notebook, step by step, with nothing "
-                  "typed twice. A Workflow is an ordered list of steps that takes a Project, "
-                  "your folder of scripts at work, from what you bring to one end goal, such "
-                  "as converting scripts or promoting tables. Each Workflow has a notebook in "
-                  "admin/workflows/, a folder for each, and each Workflow below is drawn and "
-                  "listed from the steps its notebook runs. A Decision is one thing about one "
-                  "table that only you decide, such as its location or its Key, the columns "
-                  "whose values name exactly one row."), "",
-        "## When you'd use it", "",
-        *_wrapped("- If you start one of the jobs below, follow its Workflow's notebook, as "
-                  "the steps below do.", "  "),
-        *_wrapped("- If you don't know which step of a Workflow comes next, run "
-                  "`project.check()`: it names the next step of each Workflow you have "
-                  "started.", "  "),
-        *_wrapped("- If you want every step left run for you, run `project.run_workflow(...)` "
-                  "in place of the steps' cells: in convert, promote, new_table and "
-                  "references, the two cells under the names cell, \"Run up to your "
-                  "Decisions\" and then, under the decisions cell, \"Run the rest\": one "
-                  "call, run before you answer and again after; in the "
-                  "others, the notebook's last cell. It runs every step left, the calls to "
-                  "the warehouse too, up to the first only you can do: a Decision, a check "
-                  "of what a step printed, or a refusal to mend. Run after you answer, it "
-                  "goes on and can stop again the same way.", "  "),
-        *_wrapped("- If you haven't sent anything yet, run `project.run_workflow(...)` with "
-                  "`dry_run=True` first: it sends nothing through your execute and says the "
-                  "Hive each step would send. It runs for real convert and the references "
-                  "Workflow's first step, which read DESCRIBE, and each step that changes "
-                  "only files up to the first that would send; after that it names each such "
-                  "step, \"would run: ...\", and runs none.", "  "),
-        *_wrapped("- If you want only the steps that change files run, run "
-                  "`project.do_next()`.", "  "),
-        *_wrapped("- If you have no Project yet, do [Start a Project](#start_a_project) "
-                  "first.", "  "), ""]
-
-
-def _workflow_choices() -> list[str]:
-    """One "- If ..." line for each Workflow: what it does, and its notebook."""
-    lines = []
-    for workflow in workflows.WORKFLOWS:
-        lines += _wrapped(f"- If you want a Workflow that {_about_first_clause(workflow)}, "
-                          f"choose {workflow.name}: "
-                          f"admin/workflows/{workflow.name}/{workflow.name}.ipynb.", "  ")
-    return lines
-
-
-def _how_to_steps() -> list[str]:
-    """How-to 29's numbered steps, the first of which starts a Project and the third shows the
-    imports each Workflow notebook starts with."""
-    return [
-        "## Steps", "",
-        "### 1. Start a Project", "",
-        *_wrapped("Goal: a Project whose admin/workflows/ folder holds a notebook for each "
-                  "Workflow, each waiting for its names cell:"), "",
-        ">>> from sqlglot_composer import project",
-        ">>> project.start()",
-        "Started a Project in the folder you're working in: admin/, references/, "
-        "building_blocks/,",
-        "tables/, scheduled_runs/ and warehouse.py.",
-        "Next: at the top of each notebook, fill in connect(...) with your connection.", "",
-        "Done when `project.start()` says it started a Project. Then step 2.", "",
-        "### 2. Choose the Workflow for your job", "",
-        *_wrapped("Goal: the one Workflow whose end goal is yours. Each Workflow is described "
-                  "after these steps, with its chart, its names cell and its steps."), "",
-        *_workflow_choices(), "",
-        *textwrap.wrap(LEGEND, width=96), "",
-        "Done when you know the notebook to open. Then step 3.", "",
-        "### 3. Open its notebook", "",
-        *_wrapped("Goal: the notebook whose cells run your job's steps. Each Workflow "
-                  "notebook starts by finding the Project, then imports what its steps "
-                  "call:"), "",
-        *[f"    {line}" for line in _imports_wrapped()], "",
-        *_wrapped(CONNECT_SAID), "",
-        "Done when its first cells run without an error. Then step 4.", "",
-        "### 4. Fill in its names cell, and save it", "",
-        *_wrapped("Goal: the start materials the Workflow works on, named once. Write each "
-                  "name its names cell asks for, as its Workflow's section below shows, and "
-                  "save the notebook."), "",
-        "Done when each name the cell asks for is filled in and saved. Then step 5.", "",
-        "### 5. Run its steps in order", "",
-        *_wrapped("Goal: the Workflow's end goal reached. Run its run cells, as its "
-                  "Workflow's section below shows them, or each step's cell in turn in their "
-                  "place. At a step that is a decision, yours to make, make it: write your "
-                  "answer to each open Decision in the decisions cell and save it, or read "
-                  "what the step before printed. Then run on."), "",
-        *_wrapped("An answer is what its kind takes, as the decisions cell's comment shows: a "
-                  "folder as text, a Key as a list, a Script tag's day as Hive text. A tag may "
-                  "be answered by a Run value's function instead, one of your Project's, "
-                  "imported at the top of the decisions cell and given by its name, which the "
-                  "Toolbox calls each time the table is written. \"all_tables\" answers once "
-                  "for every table the notebook names, and "
-                  "a table's own answer overwrites it. \"kind\" is Rebuilt or History, and a "
-                  "History table's \"seed\" limits its Seed. [Convert someone else's Hive]"
-                  "(#convert_someone_elses_hive) shows each one, and [Load a History table's "
-                  "past days](#load_a_history_tables_past_days) the kind and the Seed."), "",
-        *_wrapped("Done when `project.check()` says every step of the Workflow is done. Then "
-                  "check it worked, below."), "",
-        "The Workflows, for steps 2 to 5:", ""]
-
-
-def _about_first_clause(workflow: Workflow) -> str:
-    """What a Workflow does, up to its first colon, as words that follow "a Workflow that"."""
-    first_clause = workflow.about.split(":")[0].rstrip(".")
-    return first_clause[0].lower() + first_clause[1:]
-
-
-def _how_to_section(workflow: Workflow) -> list[str]:
-    """One Workflow's part of how-to 29: what it does, its chart, its names cell, and its
-    steps, numbered, each its kind in words and its call."""
-    lines = [f"### The {workflow.name} Workflow", "",
-             *_wrapped(workflow.about), "",
-             *_wrapped("Its chart, drawn from the steps of its notebook, "
-                       f"admin/workflows/{workflow.name}/{workflow.name}.ipynb:"), "",
-             *diagram(workflow, with_calls=False)]
-    if workflow.inputs:
-        lines += ["", "Its names cell, which you fill in and save first:", ""]
-        for given in workflow.inputs:
-            lines += textwrap.wrap(given.about, width=88, initial_indent="    # ",
-                                   subsequent_indent="    # ", break_long_words=False,
-                                   break_on_hyphens=False)
-            lines.append(f"    {given.name} = {given.empty!r}")
-    if workflows.reads_straight_down(workflow):
-        lines += _intended_path_lines(workflow)
-    elif any(step.decides for step in workflow.steps):
-        lines += ["", "Its decisions cell, beside it, where you answer each open Decision:",
-                  "", *[f"    {line}" for line in workflows.DECISIONS_CELL.split("\n")]]
-    lines += ["", "Its steps' own cells, in order:", ""]
-    for number, step in enumerate(workflow.steps, 1):
-        lines += _wrapped(f"{number}. {step.name} (it {workflows.step_said(workflow, step)}).",
-                          "   ")
-        if step.call:
-            lines += ["", *[f"    {line}" for line in step.call.split("\n")], ""]
-    if not workflows.reads_straight_down(workflow):
-        lines += ["", "Its last cell runs every step left, in place of their cells:", "",
-                  *[f"    {line}" for line in workflows.run_cell_text(workflow).split("\n")]]
-    return [*lines, ""]
-
-
-def _intended_path_lines(workflow: Workflow) -> list[str]:
-    """A notebook's intended path, under its names cell, as how-to 29 shows it: its run of
-    every step up to the Decisions, its decisions cell, and its run of the rest (8.5)."""
-    up_to = workflows.run_cell_text(workflow, workflows.RUN_UP_TO_DECISIONS)
-    the_rest = workflows.run_cell_text(workflow, workflows.RUN_THE_REST)
-    return ["", *_wrapped(f'Under it, "{workflows.RUN_UP_TO_DECISIONS}", which runs every step '
-                          "left up to the first only you can do, and prints the DECISIONS to "
-                          "paste:"), "",
-            *[f"    {line}" for line in up_to.split("\n")], "",
-            "Its decisions cell, under that, where you answer each open Decision:", "",
-            *[f"    {line}" for line in workflows.DECISIONS_CELL.split("\n")], "",
-            *_wrapped(f'And "{workflows.RUN_THE_REST}", the same call as '
-                      f'"{workflows.RUN_UP_TO_DECISIONS}", run again once you have answered: '
-                      "it goes on from where the first stopped, and it too stops at the first "
-                      "step only you can do, so it can stop again, at a refusal or a Decision "
-                      "left open; a compare that failed stops nothing. Mend what it names and "
-                      "run it again. Each step's own cell follows, under Step by step:"), "",
-            *[f"    {line}" for line in the_rest.split("\n")]]
-
-
-def _imports_wrapped() -> list[str]:
-    """The imports of a Workflow notebook, each wrapped in brackets when it runs long."""
-    lines = []
-    for line in project.WORKFLOW_PATH_LINES:
-        if not line.startswith("from "):
-            continue
-        if len(line) <= 88:
-            lines.append(line)
-            continue
-        module, names = line.split(" import ", 1)
-        lines += [f"{module} import (", *[f"    {name}," for name in names.split(", ")], ")"]
-    return lines
-
-
 def label(text: str) -> str:
     """Text as a Mermaid label holds it: in double quotes, its own quotes and hashes written as
     Mermaid's codes for them."""
@@ -515,8 +294,7 @@ def main() -> int:
     if gap_lines:
         return 1
     readme = README.read_text(encoding="utf-8")
-    for path, text in ((PAGE, page_text()), (README, with_charts(readme)),
-                       (HOW_TO, how_to_text())):
+    for path, text in ((PAGE, page_text()), (README, with_charts(readme))):
         if not path.exists() or path.read_text(encoding="utf-8") != text:
             path.write_text(text, encoding="utf-8", newline="\n")
             print(f"Wrote {path.relative_to(ROOT).as_posix()}.")

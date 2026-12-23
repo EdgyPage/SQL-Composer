@@ -4,33 +4,32 @@ For: Intermediate
 
 ## Goal
 
-Write a Table reference yourself, one argument at a time, for a table
-`project.add_references` can't ask about, and keep it in the Project's references/ folder. A
-Table reference is the file that describes one table: its columns and their types, its
-Partitions and its Key. Here the table is mart.job_day, a table that doesn't exist yet, with one
-row per job per day. Along the way you see what each argument of `Table` is for: the columns
-and their types, `partitioned_by=`, `key=`, `does_not_add_up=` and `location=`, and how to
-describe a table partitioned by two columns, whose days are written another way.
+Write a table's file yourself, one argument at a time, for a table onboarding.add_table can't
+ask about. A table's file, `tables/<db>/<table>.py`, describes one table: its columns and their
+types, its Partitions and its Key. Here the table is mart_dev.job_day, a table that doesn't
+exist yet, with one row per job per day. Along the way you see what each argument of `Table` is
+for: the columns and their types, `partitioned_by=`, `key=`, `does_not_add_up=` and `location=`,
+and how to describe a table partitioned by two columns, whose days are written another way.
 
 ## When you'd use it
 
 - If a table doesn't exist yet, such as one your own Python will write, or one another team is
-  about to make, write its Table reference by hand: there is nothing to DESCRIBE, so you write
+  about to make, write its file by hand: there is nothing to DESCRIBE, so you write
   what it will hold.
-- If you fill in the Table reference `project.new_table` writes for a Saved table, write it by
-  hand in the same way, as [Save a table](#save_a_table) shows.
+- If you fill in the file onboarding.add_table makes for a Saved table, describe it in the same
+  way, as [Save a table](#save_a_table) shows.
 - If you know a table better than the warehouse does, fill in what DESCRIBE never holds, its
-  Key and the columns that don't add up, even in a Table reference `project.add_references`
-  writes, as [Add your tables' references](#add_your_tables_references) shows.
+  Key and the columns that don't add up, even in a file
+  onboarding.add_table wrote, as [Add your source tables](#add_your_tables_references) shows.
 - If you have not yet done the Getting started how-tos, do
   [Start a Project](#start_a_project) and
-  [Add your tables' references](#add_your_tables_references) first.
+  [Add your source tables](#add_your_tables_references) first.
 
 ## Steps
 
 ### 1. Copy the Intermediate Example project
 
-Goal: a Project to work in. A Project is your folder of scripts at work, in the Toolbox's fixed
+Goal: a Project to work in. A Project is your folder at work, in the Toolbox's fixed
 layout, and an Example project is one made for the Example database's tables, to read. Work in
 your own Project, at its top. This page works in a copy of the Intermediate Example project,
 which the download's Example projects page shows file by file: `example_project("intermediate")`
@@ -43,41 +42,40 @@ Done when the folder holds the Intermediate Example project's files. Then step 2
 
 ### 2. Import the Toolbox and your query
 
-Goal: every name the steps call. Import the Toolbox, the `project` module, the Project's `ops`
-Database and your query. A Database is a named group of tables, the first part of a table's
-name, `ops` in `ops.jobs`:
+Goal: every name the steps call. Import the Toolbox, a source table from
+its file and your query:
 
 >>> from sqlglot_composer import *
->>> from sqlglot_composer import project
->>> from references import ops
+>>> from tables.ops.region_costs import region_costs
 >>> from warehouse import connect, query, execute
 >>> connect(conn)
+>>> project = Project(".")
 
-Done when the four imports run without an error. Then step 3.
+Done when the three imports run without an error. Then step 3.
 
 ### 3. Decide what one row is
 
 Goal: the sentence that decides the columns and the Key. Before you write anything, say in one
-sentence what one row of the table is. For mart.job_day it is "one job on one day": how many
+sentence what one row of the table is. For mart_dev.job_day it is "one job on one day": how many
 times the job ran that day, how many of those runs failed, their minutes in all, and the
 average minutes of a run. Each of those becomes a column, and the sentence decides the Key, the
 columns whose values name exactly one row.
 
 Done when you have the sentence, and the columns it names. Then step 4.
 
-### 4. Write the Table reference in a file
+### 4. Write its file
 
-Goal: one Table reference every notebook of the Project imports. A Table reference is one call
-to `Table`, kept in the Project's references/ folder, in a file named after its database and
-table joined by two underscores:
+Goal: one file every other file and notebook of the Project imports. It holds one call to
+`Table`, in a folder named for the table's Database, the group of tables mart_dev in
+mart_dev.job_day names, and is named for the table:
 
-The file `references/mart__job_day.py`, after you write it:
+The file `tables/mart_dev/job_day.py`, after you write it:
 
-    \"\"\"mart.job_day - one row per job and day: runs, failed runs, minutes and the average.\"\"\"
+    \"\"\"mart_dev.job_day - one row per job and day: runs, failed runs, minutes and the average.\"\"\"
     from sqlglot_composer import Table
 
     job_day = Table(
-        "mart.job_day",
+        "mart_dev.job_day",
         columns={
             "job_id": "bigint",
             "runs": "bigint",
@@ -94,8 +92,8 @@ The file `references/mart__job_day.py`, after you write it:
 
 What each argument says:
 
-- `"mart.job_day"` is the table's name as the warehouse knows it: the database, a dot, then the
-  table.
+- `"mart_dev.job_day"` is the table's name as the warehouse knows it: the database, a dot, then
+  the table.
 - `columns=` maps each column's name to its Hive type, spelled as DESCRIBE prints it:
   `"bigint"` for whole numbers, `"string"` for text, `"double"` for numbers with a decimal
   point, `"decimal(10,2)"` for exact amounts such as money. The Toolbox checks the values you
@@ -119,62 +117,32 @@ What each argument says:
   two of your Saved tables may name one folder. A Saved table is a real table your own
   Statements write. A table someone else owns, such as `ops.job_events`, leaves it out.
 
-Done when references/mart__job_day.py holds the call to `Table` above. Then step 5.
+Done when tables/mart_dev/job_day.py holds the call to `Table` above. Then step 5.
 
-### 5. Register it
+### 5. Check that the Project finds it
 
-Goal: the Project knows the file. A file you write by hand isn't in the Project's Registry yet,
-the Project's list of every file a Project action made. `project.check()` lists it as made by
-hand, with the call that adopts it. Its last lines say a batch of Hive the Example project
-converted earlier is done, which needs nothing from you (how-to 29 says more):
+Goal: the table among the Project's own. The Project finds every table by its file, so there is
+nothing to register. `project.check()` reads each file, and names one that doesn't import:
 
 >>> project.check()  # -> a report, printed
-Not registered, made by hand or left behind. Adopt each with its register call, or archive
-    it with its remove call:
-  references/mart__job_day.py: project.register("mart.job_day"), or
-    project.remove_reference("mart.job_day")
-Open in a Table reference, which only promote waits on: each table's kind, Rebuilt or
-    History, or its Seed, below. Answer each by the table's name in the decisions cell of the
-    Workflow you run next on it, or in admin/check_project.ipynb, such as
-    project.write_decisions({"mart.x": {"kind": "history"}}).
-  references/mart__budget_overruns.py: mart.budget_overruns' seed, nothing proposed
-  references/mart__job_day_costs.py: mart.job_day_costs' kind, nothing proposed
-  references/mart__job_events_checks.py: mart.job_events_checks' kind, nothing proposed
-  references/mart__team_days.py: mart.team_days' kind, nothing proposed
-  references/mart__team_failures.py: mart.team_failures' kind, nothing proposed
-The Lineage state is behind: 6 columns' logic differs from its last recording, in
-    mart.job_day. Record it with project.record_lineage_state(), in admin/lineage.ipynb; a Table
-    notebook's cell 5, export_hive(), records the whole Project too.
-Done: each convert batch below.
-  admin/workflows/convert/convert.ipynb, job_hours: every table the batch wrote passed its
-    compare, and its folder is admin/workflows/convert/finished/job_hours/.
-  admin/workflows/convert/convert.ipynb, team_failures: every table the batch wrote passed its
-    compare, and its folder is admin/workflows/convert/finished/team_failures/.
->>> project.register("mart.job_day")  # -> a report, printed
-Registered references/mart__job_day.py.
-Wrote references/mart.py: from references import mart gives mart.budget_overruns, mart.job_day,
-    mart.job_day_costs, mart.job_day_facts, mart.job_events_checks, mart.job_hours,
-    mart.job_notes, mart.team_days and mart.team_failures.
-Restart the kernel of a notebook that imported references, to see a table added since.
+Nothing to do: 17 tables checked.
 
-Done when `project.register` prints `Registered references/mart__job_day.py.` Then step 6.
+Done when it says `Nothing to do`. Then step 6.
 
-### 6. Import it from its Database
+### 6. Import it
 
-Goal: the table as an attribute of `mart`. `project.register` also writes references/mart.py
-again, the `mart` Database, so the table is one of its attributes:
+Goal: the table by its name. Import it from its file, as any other table:
 
->>> from references import mart
->>> job_day = mart.job_day  # -> Table
->>> job_day
-Table('mart.job_day', columns: job_id, runs, failed_runs, minutes, avg_minutes, dt)
+>>> from tables.mart_dev.job_day import job_day
+>>> job_day  # -> Table
+Table('mart_dev.job_day', columns: job_id, runs, failed_runs, minutes, avg_minutes, dt)
 
 Done when `job_day` shows its six columns. Then step 7.
 
 ### 7. Read it in a Statement
 
-Goal: a Statement, one query, that reads your table. A hand-written Table reference works
-exactly like one `project.add_references` wrote. Its columns are its attributes, and a
+Goal: a Statement, one query, that reads your table. A file written by hand works
+exactly like one onboarding.add_table wrote. Its columns are its attributes, and a
 Statement reads it with `FROM`:
 
 >>> long_days = statement(  # -> Statement
@@ -187,23 +155,23 @@ SELECT
   job_day.job_id,
   job_day.dt,
   job_day.minutes
-FROM mart.job_day AS job_day
+FROM mart_dev.job_day AS job_day
 WHERE
   job_day.dt BETWEEN '2026-09-23' AND '2026-09-24' AND job_day.minutes >= 30;
 
-The table mart.job_day isn't on the Example database, so this how-to shows its Hive but can't
-run it. At work, once the table exists and holds some days, `run_query(long_days, query)` runs
-it.
+The table mart_dev.job_day isn't on the Example database, so this how-to shows its Hive but
+can't run it. At work, once the table exists and holds some days, `run_query(long_days, query)`
+runs it.
 
-Done when the Hive reads `FROM mart.job_day AS job_day`. Then step 8.
+Done when the Hive reads `FROM mart_dev.job_day AS job_day`. Then step 8.
 
 ### 8. Read a table partitioned by two columns
 
 Goal: a Statement on a table whose days are written another way. The Project's
 `ops.region_costs`, each job's cost in cents per region per day, is partitioned by two columns:
 the region, then the day. Its Key is the job, the region and the day. It writes its days like
-20260924 rather than 2026-09-24. `project.add_references` wrote its Table reference,
-references/ops__region_costs.py, from its DESCRIBE, both partition columns among it, and its
+20260924 rather than 2026-09-24. onboarding.add_table wrote its file,
+tables/ops/region_costs.py, from its DESCRIBE, both partition columns among it, and its
 Key was filled in by hand:
 
     partitioned_by=["region", "dt"],
@@ -212,7 +180,6 @@ Key was filled in by hand:
 The Toolbox compares a value with a column exactly as you write it, so write each day the
 table's way:
 
->>> region_costs = ops.region_costs  # -> Table
 >>> costs = statement(  # -> Statement
 ...     SELECT(region_costs.job_id, region_costs.cost_cents),
 ...     FROM(region_costs),
@@ -252,24 +219,25 @@ below.
 
 ## Check it worked
 
-Compare a table that already exists with its Table reference:
+Compare a table that already exists with its file:
 
 >>> check_table_reference(region_costs, query=query)  # -> Verdict
 ops.region_costs matches its Table reference.
 
 It matches, both partition columns in their order included.
 
-The table mart.job_day doesn't exist yet. `create_table` writes the Hive that makes it from your
-Table reference: read it to check the columns, their types and the partition are what you
+The table mart_dev.job_day doesn't exist yet. `create_table` writes the Hive that makes it from
+your table's file: read it to check the columns, their types and the partition are what you
 meant.
 
 >>> text = show_hive(create_table(job_day))  # -> str
-CREATE EXTERNAL TABLE mart.job_day (
+CREATE EXTERNAL TABLE mart_dev.job_day (
   job_id BIGINT,
   runs BIGINT,
   failed_runs BIGINT,
   minutes BIGINT,
-  avg_minutes DOUBLE...
+  avg_minutes DOUBLE,
+  PRIMARY KEY (job_id, dt) DISABLE NOVALIDATE
 )
 PARTITIONED BY (
   dt STRING
@@ -287,28 +255,13 @@ At work, once `run_execute(create_table(job_day), execute)` has made the table,
 Project knows the file:
 
 >>> project.check()  # -> a report, printed
-Every Table folder, Table reference, Building block and Scheduled run is registered, and each
-    one registered is there.
-Open in a Table reference, which only promote waits on: each table's kind, Rebuilt or
-    History, or its Seed, below. Answer each by the table's name in the decisions cell of the
-    Workflow you run next on it, or in admin/check_project.ipynb, such as
-    project.write_decisions({"mart.x": {"kind": "history"}}).
-  references/mart__budget_overruns.py: mart.budget_overruns' seed, nothing proposed
-  references/mart__job_day_costs.py: mart.job_day_costs' kind, nothing proposed
-  references/mart__job_events_checks.py: mart.job_events_checks' kind, nothing proposed
-  references/mart__team_days.py: mart.team_days' kind, nothing proposed
-  references/mart__team_failures.py: mart.team_failures' kind, nothing proposed
-Done: each convert batch below.
-  admin/workflows/convert/convert.ipynb, job_hours: every table the batch wrote passed its
-    compare, and its folder is admin/workflows/convert/finished/job_hours/.
-  admin/workflows/convert/convert.ipynb, team_failures: every table the batch wrote passed its
-    compare, and its folder is admin/workflows/convert/finished/team_failures/.
+Nothing to do: 17 tables checked.
 
 Before you go on, check that:
 
-- `check_table_reference` says the table matches its Table reference;
+- `check_table_reference` says the table matches its file;
 - the Hive of `create_table(job_day)` holds dt under PARTITIONED BY and your LOCATION;
-- `project.check()` says every Table reference is registered.
+- `project.check()` says `Nothing to do`.
 
 ## Common mistakes
 
@@ -318,15 +271,15 @@ A partition column is a column of the table too, so it goes in `columns=` as wel
 `partitioned_by=`. One that is only in `partitioned_by=` stops:
 
 >>> job_day_no_dt = Table(
-...     "mart.job_day",
+...     "mart_dev.job_day",
 ...     columns={"job_id": "bigint", "runs": "bigint"},
 ...     partitioned_by=["dt"],
 ... )
 Traceback (most recent call last):
 ...
 ValueError:
-  What happened:  Table('mart.job_day'): partitioned_by names 'dt', which isn't one of its
-                  columns.
+  What happened:  Table('mart_dev.job_day'): partitioned_by names 'dt', which isn't one of its
+    columns.
 ...
 
 Add `"dt": "string"` to `columns=`.
@@ -334,7 +287,7 @@ Add `"dt": "string"` to `columns=`.
 ### A Key that names a column the table doesn't have
 
 >>> job_day_typo = Table(
-...     "mart.job_day",
+...     "mart_dev.job_day",
 ...     columns={"job_id": "bigint", "runs": "bigint", "dt": "string"},
 ...     partitioned_by=["dt"],
 ...     key=["job_id", "day"],
@@ -342,7 +295,7 @@ Add `"dt": "string"` to `columns=`.
 Traceback (most recent call last):
 ...
 ValueError:
-  What happened:  Table('mart.job_day'): key names 'day', which isn't one of its columns.
+  What happened:  Table('mart_dev.job_day'): key names 'day', which isn't one of its columns.
 ...
 
 Name in `key=`, `partitioned_by=` and `does_not_add_up=` only columns from `columns=`,
@@ -392,7 +345,7 @@ few of its rows. Then write the day the table's way.
 
 ### date_partition= from an older Toolbox
 
-A Table reference written for Toolbox 6 said `date_partition=` and, for days written another
+A table's file written for Toolbox 6 said `date_partition=` and, for days written another
 way, `date_format=`. Both stop, saying what to write instead:
 
 >>> old_reference = Table(
@@ -412,12 +365,12 @@ TypeError:
                   7.0, says more.
 ...
 
-Write the Table reference as the Usual fix says.
+Write the table's file as the Usual fix says.
 
 ## Next
 
-- Create a Saved table from a Table reference and write rows into it, from its own Table
-  notebook: [Save a table](#save_a_table).
+- Give a Saved table's file its logic, and write rows into the table:
+  [Save a table](#save_a_table).
 - Join your table to another without repeating rows, which is what `key=` is for:
   [Count, join and stay safe](#count_join_and_stay_safe).
 - Rewrite some of a partitioned table's Partitions, the days or the regions it holds:

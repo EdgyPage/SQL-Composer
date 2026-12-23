@@ -11,7 +11,7 @@ a table partitioned by its day, in one write that fills each Partition from its 
 loop of writes that each name their Partition with `partition={...}`; the last few days again
 on every run, for rows that come in late; a table partitioned by region, written a region at a
 time; and a table whose source writes its days another way. Then you write several Saved
-tables in order with `project.run_tables`.
+tables in order.
 
 ## When you'd use it
 
@@ -25,8 +25,7 @@ tables in order with `project.run_tables`.
   at a time, in a loop, as steps 9 to 12 do.
 - If one region's numbers changed, rewrite that region's Partition alone, and the other regions'
   Partitions stay as they are, as steps 13 and 14 do.
-- If several Saved tables read one another, write them in order with `project.run_tables`, as
-  step 16 does.
+- If several Saved tables read one another, write each after the ones it reads, as step 16 does.
 - If you have not yet done the Getting started how-tos, do
   [Share Building blocks](#share_building_blocks) and [Save a table](#save_a_table) first.
 
@@ -39,7 +38,7 @@ the Example database does run.
 
 ### 1. Copy the Intermediate Example project
 
-Goal: a Project to work in. A Project is your folder of scripts at work, in the Toolbox's fixed
+Goal: a Project to work in. A Project is your folder at work, in the Toolbox's fixed
 layout, and an Example project is one made for the Example database's tables, to read. Work in
 your own Project, at its top. This page works in a copy of the Intermediate Example project,
 which the download's Example projects page shows file by file: `example_project("intermediate")`
@@ -50,40 +49,38 @@ name, as `conn` is this page's connection: in your own Project leave it out.
 
 Done when the folder holds the Intermediate Example project's files. Then step 2.
 
-### 2. Import the Toolbox, project, query and execute
+### 2. Import the Toolbox, query and execute
 
-Goal: every name the steps call. Import the Toolbox, the `project` module, and your query and
-execute:
+Goal: every name the steps call. Import the Toolbox, and your query and execute, and open the
+Project:
 
 >>> from sqlglot_composer import *
->>> from sqlglot_composer import project
 >>> from warehouse import connect, query, execute
 >>> connect(conn)
+>>> project = Project(".")
 
-Done when the three imports run without an error. Then step 3.
+Done when the two imports run without an error. Then step 3.
 
-### 3. Load a Table notebook's logic
+### 3. Import a table's functions
 
-Goal: the table's functions, in your notebook. mart.job_day_facts holds each job's events, runs
-and minutes per day, beside the team that owned the job that day. It is partitioned by its day,
-dt. Its Table notebook, the notebook whose cells create and write the table,
-tables/mart__job_day_facts/mart__job_day_facts.ipynb, defines its steps as functions in its
-logic cell, and `project.load` gives them, from any notebook of the Project:
+Goal: the table's functions, in your notebook. mart_dev.job_day_facts holds each job's events,
+runs and minutes per day, beside the team that owned the job that day. It is partitioned by its
+day, dt. Its file, tables/mart_dev/job_day_facts.py, defines its steps as functions. Import the
+file itself, under a name of your own, and each function is at a dot after it:
 
->>> facts = project.load("mart.job_day_facts")  # -> the notebook's functions
->>> facts
-The logic of mart.job_day_facts: create, rows, preview, write_days, write.
+>>> from tables.mart_dev import job_day_facts as facts
+>>> facts.write_days("2026-09-24", "2026-09-24")  # -> Statement
+<Statement reading events_per_job, ops.job_owners - print(to_hive(s)) shows its Hive>
 
-These are the functions of its logic cell this how-to uses, as the notebook has them:
+These are the functions of the file this how-to uses, as it has them:
 
     from sqlglot_composer import FROM, INSERT_OVERWRITE, SELECT, Clause, Statement, statement
-    from building_blocks.days_rewritten import first_day_written
+    from building_blocks.days_rewritten import first_day_written, last_day_written
     from building_blocks.events_per_job import events_per_job
     from building_blocks.owner_on_day import owner_on_day
-    from references.mart__job_day_facts import job_day_facts
-    from references.ops__job_owners import job_owners
+    from tables.ops.job_owners import job_owners
 
-    DAY = "2026-09-24"  # the last day write() writes, the Example database's last day
+    DAY = last_day_written()  # the last day write() writes: here the Example database's last day
 
 
     def rows(first_day: str, last_day: str) -> list[Clause]:
@@ -103,12 +100,12 @@ These are the functions of its logic cell this how-to uses, as the notebook has 
     def write() -> Statement:
         return write_days(first_day_written(DAY), DAY)
 
-`events_per_job`, a Building block, a piece of your own code reused across notebooks, counts
+`events_per_job`, a Building block, a piece of your own code reused across tables, counts
 each job's day of `ops.job_events`, and keeps the day, dt, in its GROUP_BY and its SELECT, so
 each day's numbers stay apart. `owner_on_day` joins each row to the team that owned the job
 that day.
 
-Done when `facts` lists create, rows, preview, write_days and write. Then step 4.
+Done when `facts.write_days(...)` gives a Statement. Then step 4.
 
 ### 4. Build a write over a range of days
 
@@ -124,9 +121,25 @@ it last, where Hive takes it from. Here, the 14 days the Example database holds:
 SET hive.exec.dynamic.partition=true;
 SET hive.exec.dynamic.partition.mode=nonstrict;
 WITH events_per_job AS (
-...
+  SELECT
+    job_events.job_id,
+    job_events.dt,
+    COUNT(*) AS events,
+    COUNT(CASE WHEN job_events.event_type IN ('start', 'restart') THEN 1 END) AS runs,
+    COALESCE(
+      SUM(
+        CASE WHEN job_events.event_type IN ('finish', 'fail') THEN job_events.minutes END
+      ),
+      0
+    ) AS minutes
+  FROM ops.job_events AS job_events
+  WHERE
+    job_events.dt BETWEEN '2026-09-11' AND '2026-09-24'
+  GROUP BY
+    job_events.job_id,
+    job_events.dt
 )
-INSERT OVERWRITE TABLE mart.job_day_facts PARTITION(dt)
+INSERT OVERWRITE TABLE mart_dev.job_day_facts PARTITION(dt)
 SELECT
   events_per_job.job_id,
   job_owners.team,
@@ -145,7 +158,7 @@ Partitions from the rows needs Hive's dynamic partitioning switched on, the two 
 above the write: the Session setting "dynamic_partitions". A Session setting is a Hive SET
 sent before a Statement, which holds for the rest of the session.
 
-Done when the Hive reads `INSERT OVERWRITE TABLE mart.job_day_facts PARTITION(dt)`. Then
+Done when the Hive reads `INSERT OVERWRITE TABLE mart_dev.job_day_facts PARTITION(dt)`. Then
 step 5.
 
 ### 5. Check the rows first
@@ -228,15 +241,15 @@ Done when `write()`'s Hive reads the days 2026-09-22 to 2026-09-24. Then step 9.
 Goal: a function that writes one named Partition. At work a backfill can cover months, more
 than one Statement should read at once. Then write it a Partition at a time: `one_day` below
 builds one write, which names its Partition with `partition={"dt": day}` and leaves dt out of
-SELECT. The Building blocks make the rows, as in the notebook, and `WHERE` keeps only the day
+SELECT. The Building blocks make the rows, as in the file, and `WHERE` keeps only the day
 the write names, so the Toolbox can see each row's day is that one, and each job has one row in
 it, as the table's Key, job_id and dt, needs. A Key is the columns whose values name exactly one
 row:
 
 >>> from building_blocks.events_per_job import events_per_job
 >>> from building_blocks.owner_on_day import owner_on_day
->>> from references.mart__job_day_facts import job_day_facts
->>> from references.ops__job_owners import job_owners
+>>> from tables.mart_dev.job_day_facts import job_day_facts
+>>> from tables.ops.job_owners import job_owners
 >>> def one_day(day: str) -> Statement:
 ...     events = events_per_job(day, day)
 ...     return statement(
@@ -272,9 +285,9 @@ that says where it writes, after the Building block's WITH:
 ...     return next(line for line in to_hive(write).splitlines() if line.startswith("INSERT"))
 >>> for write in writes[:3]:
 ...     print(insert_line(write))
-INSERT OVERWRITE TABLE mart.job_day_facts PARTITION(dt = '2026-09-01')
-INSERT OVERWRITE TABLE mart.job_day_facts PARTITION(dt = '2026-09-02')
-INSERT OVERWRITE TABLE mart.job_day_facts PARTITION(dt = '2026-09-03')
+INSERT OVERWRITE TABLE mart_dev.job_day_facts PARTITION(dt = '2026-09-01')
+INSERT OVERWRITE TABLE mart_dev.job_day_facts PARTITION(dt = '2026-09-02')
+INSERT OVERWRITE TABLE mart_dev.job_day_facts PARTITION(dt = '2026-09-03')
 
 Done when each line names its own day. Then step 12.
 
@@ -300,16 +313,16 @@ Done when execute has been given one write per day sent. Then step 13.
 ### 13. Build a write per region
 
 Goal: writes for a table partitioned by region. Partitions are any columns, not only days.
-mart.budget_overruns holds each job's budget in a region and the days its cost went over it,
+mart_dev.budget_overruns holds each job's budget in a region and the days its cost went over it,
 and is partitioned by region. Its `write()` gives a list, a write per region, each naming its
 Partition, so a write replaces that region's Partition alone:
 
->>> overruns = project.load("mart.budget_overruns")  # -> the notebook's functions
+>>> from tables.mart_dev import budget_overruns as overruns
 >>> by_region = overruns.write()  # -> list[Statement]
 >>> for write in by_region:
 ...     print(to_hive(write).splitlines()[0])
-INSERT OVERWRITE TABLE mart.budget_overruns PARTITION(region = 'eu')
-INSERT OVERWRITE TABLE mart.budget_overruns PARTITION(region = 'us')
+INSERT OVERWRITE TABLE mart_dev.budget_overruns PARTITION(region = 'eu')
+INSERT OVERWRITE TABLE mart_dev.budget_overruns PARTITION(region = 'us')
 >>> run_query(overruns.preview(), query)  # -> DataFrame
    job_id  budget_cents  days  days_over
 0       1           150    14          1
@@ -323,23 +336,23 @@ Goal: eu rewritten, us left as it is. `overruns.preview()` is eu's rows. To rewr
 send its write alone; the us Partition keeps what it held:
 
 >>> run_execute(by_region[0], execute)
-execute: INSERT OVERWRITE TABLE mart.budget_overruns PARTITION(region = 'eu')
+execute: INSERT OVERWRITE TABLE mart_dev.budget_overruns PARTITION(region = 'eu')
 
 Done when execute has been given eu's write alone. Then step 15.
 
 ### 15. Read a source that writes its days another way
 
-Goal: a write whose source writes days like 20260924. mart.job_day_costs holds each job's cost
-per day, all regions added up, from `ops.region_costs`, which writes its days like 20260924,
-where the Project's other tables write 2026-09-24. The Toolbox compares a day exactly as it is
-written, so the Building block building_blocks/costs_per_job.py writes the days it is asked for
-the table's way, and the day each row holds back the Project's way, so mart.job_day_costs saves
-its days like 2026-09-24:
+Goal: a write whose source writes days like 20260924. mart_dev.job_day_costs holds each job's
+cost per day, all regions added up, from `ops.region_costs`, which writes its days like
+20260924, where the Project's other tables write 2026-09-24. The Toolbox compares a day exactly
+as it is written, so the Building block building_blocks/costs_per_job.py writes the days it is
+asked for the table's way, and the day each row holds back the Project's way, so
+mart_dev.job_day_costs saves its days like 2026-09-24:
 
 >>> from building_blocks.costs_per_job import as_written_here
 >>> as_written_here("2026-09-24")  # -> str
 '20260924'
->>> costs = project.load("mart.job_day_costs")  # -> the notebook's functions
+>>> from tables.mart_dev import job_day_costs as costs
 >>> hive = to_hive(costs.write())  # -> str
 >>> [line for line in hive.splitlines() if "BETWEEN" in line]
 ["    region_costs.dt BETWEEN '20260922' AND '20260924'"]
@@ -351,32 +364,28 @@ Done when the write reads `BETWEEN '20260922' AND '20260924'`. Then step 16.
 
 ### 16. Write several Saved tables in order
 
-Goal: every table written after the tables it reads. mart.team_days reads both
-mart.job_day_facts and mart.job_day_costs, so it must be written after them, the same days.
-`project.run_tables` loads each table's `write()` and sends them in the order Lineage draws
-them, every table before the tables that read it, with the Session setting
-"dynamic_partitions" first, since some fill their Partitions from their rows. Lineage is the
-record of which table columns feed each column a Statement gives:
+Goal: every table written after the tables it reads. mart_dev.team_days reads both
+mart_dev.job_day_facts and mart_dev.job_day_costs, so it must be written after them, the same
+days. A table's `write(execute)` sends its write, the Session setting "dynamic_partitions" first
+when it fills its Partitions from its rows. Call it on each table in turn, the ones read first:
 
->>> project.run_tables(execute=execute,  # -> a report, printed
-...                    tables=["mart.team_days", "mart.job_day_costs", "mart.job_day_facts"])
+>>> for name in ["job_day_costs", "job_day_facts", "team_days"]:
+...     project.table(f"mart_dev.{name}").write(execute)
 execute: SET hive.exec.dynamic.partition=true
 execute: SET hive.exec.dynamic.partition.mode=nonstrict
 execute: WITH costs_per_job AS (
-1 of 3: mart.job_day_costs  worked
+execute: SET hive.exec.dynamic.partition=true
+execute: SET hive.exec.dynamic.partition.mode=nonstrict
 execute: WITH events_per_job AS (
-2 of 3: mart.job_day_facts  worked
-execute: INSERT OVERWRITE TABLE mart.team_days PARTITION(dt)
-3 of 3: mart.team_days      worked
-Wrote 3 tables, in order.
+execute: SET hive.exec.dynamic.partition=true
+execute: SET hive.exec.dynamic.partition.mode=nonstrict
+execute: INSERT OVERWRITE TABLE mart_dev.team_days PARTITION(dt)
 
-Left out, `tables=` is every Table folder of the Project, and with no execute,
-`project.run_tables()` prints each write's Hive in that order and sends nothing. If a write
-fails, it stops there, and the tables after it aren't written, so a team's day is never written
-from facts that weren't.
+If a write fails, the loop stops there, and the tables after it aren't written, so a team's day
+is never written from facts that weren't. For tables written every day, make a Scheduled run,
+which works the order out for you: [Schedule a run](#schedule_a_run).
 
-Done when it prints `Wrote 3 tables, in order.` with mart.team_days last. Then check it worked,
-below.
+Done when execute has been given team_days' write last. Then check it worked, below.
 
 ## Check it worked
 
@@ -390,8 +399,8 @@ The day-at-a-time writes come oldest first, with none missing:
 
 >>> for write in writes[-2:]:
 ...     print(insert_line(write))
-INSERT OVERWRITE TABLE mart.job_day_facts PARTITION(dt = '2026-09-29')
-INSERT OVERWRITE TABLE mart.job_day_facts PARTITION(dt = '2026-09-30')
+INSERT OVERWRITE TABLE mart_dev.job_day_facts PARTITION(dt = '2026-09-29')
+INSERT OVERWRITE TABLE mart_dev.job_day_facts PARTITION(dt = '2026-09-30')
 
 At work, after a rewrite, read the Saved table's days back with `run_query`, and compare them
 with `facts.preview()`'s rows.
@@ -400,7 +409,7 @@ Before you go on, check that:
 
 - `facts.preview()` gives the days 2026-09-22, 2026-09-23 and 2026-09-24;
 - the last two day-at-a-time writes name 2026-09-29 and 2026-09-30;
-- `project.run_tables` printed `Wrote 3 tables, in order.`
+- step 16's loop sent the write of mart_dev.team_days last.
 
 ## Common mistakes
 
@@ -423,7 +432,7 @@ sqlglot_composer.core.refusals.GuardRefused:
   What happened:  INSERT_OVERWRITE(job_day_facts): it leaves out dt.
 ...
 
-Add `events.dt` to SELECT, as the notebook's `rows` does, or name the Partition with
+Add `events.dt` to SELECT, as the file's `rows` does, or name the Partition with
 `partition={"dt": ...}`, as `one_day` does.
 
 ### Naming one Partition in partition= while reading three days
@@ -462,7 +471,7 @@ Hive starts `INSERT INTO` where the steps' starts `INSERT OVERWRITE TABLE`:
 
 >>> added = statement(INSERT_INTO(job_day_facts), *facts.rows("2026-09-22", "2026-09-24"))
 >>> insert_line(added)  # -> str
-'INSERT INTO mart.job_day_facts PARTITION(dt)'
+'INSERT INTO mart_dev.job_day_facts PARTITION(dt)'
 
 Nothing refuses it, since adding rows is sometimes what you want. But in a window of three
 days each day is written on three runs in a row, so each would hold its rows three times over,
@@ -488,11 +497,11 @@ Give the earlier day first: `facts.write_days("2026-09-11", "2026-09-24")`.
 The Toolbox compares a day exactly as you write it, so a day written with dashes matches no
 row of `ops.region_costs`, and a Statement that reads it gives nothing:
 
->>> from references import ops
+>>> from tables.ops.region_costs import region_costs
 >>> with_dashes = statement(  # -> Statement
-...     SELECT(ops.region_costs.job_id, ops.region_costs.cost_cents),
-...     FROM(ops.region_costs),
-...     WHERE(between(ops.region_costs.dt, "2026-09-22", "2026-09-24")),
+...     SELECT(region_costs.job_id, region_costs.cost_cents),
+...     FROM(region_costs),
+...     WHERE(between(region_costs.dt, "2026-09-22", "2026-09-24")),
 ... )
 >>> run_query(with_dashes, query)  # -> DataFrame
 Empty DataFrame
@@ -514,7 +523,8 @@ TypeError:
   What happened:  run_execute was given [...], which isn't a Statement.
 ...
 
-Send each in turn, with a loop, as `send_each` does, or let `project.run_tables` send them.
+Send each in turn, with a loop, as `send_each` does, or let the table's `write(execute)` send
+them.
 
 ## Next
 
@@ -522,11 +532,11 @@ Send each in turn, with a loop, as `send_each` does, or let `project.run_tables`
   [Rollups and subtotals](#rollups_and_subtotals).
 - Look things up as of each day in a table that keeps a copy of itself every day, as
   `owner_on_day` does: [Look things up as of a day](#look_things_up_as_of_a_day).
-- See where each column of mart.team_days comes from, through the tables it reads:
+- See where each column of mart_dev.team_days comes from, through the tables it reads:
   [Follow lineage](#follow_lineage).
 - Choose how a Saved table is stored, its Buckets and its compression: [Choose how a Saved
   table is stored](#choose_how_a_saved_table_is_stored).
 - The gallery's [Saved table Worked example](examples.html#saved_table), and its Worked
   examples of [`INSERT_OVERWRITE`](examples.html#INSERT_OVERWRITE) and
   [`hive_settings`](examples.html#hive_settings).
-"""
+"""  # noqa: E501 - what a step prints or writes, shown as it is

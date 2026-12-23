@@ -526,7 +526,7 @@ WHERE
     than 10 minutes too.
 
     Before, as Hive written by hand, the lookup and the chain read as below, with the list
-    pasted in where WATCHED_JOBS goes; project.convert(...) writes them as this function does:
+    pasted in where WATCHED_JOBS goes; onboarding.convert(...) writes them as here:
 
         CASE status WHEN &#x27;SUCCESS&#x27; THEN &#x27;passed&#x27; WHEN &#x27;FAILED&#x27; THEN &#x27;failed&#x27;
                     WHEN &#x27;TEST&#x27; THEN &#x27;test run&#x27; ELSE &#x27;still running&#x27; END AS outcome,
@@ -593,14 +593,14 @@ from references.ops__run_alerts import run_alerts
 FIRST_DAY = &quot;2026-09-23&quot;
 LAST_DAY = &quot;2026-09-24&quot;</pre>
 <p class="label">The Table reference it imports, references/mart__runs_to_review.py</p>
-<pre class="python">&quot;&quot;&quot;The Table reference of mart.runs_to_review, a Saved table the Worked examples write.
+<pre class="python">&quot;&quot;&quot;The description of mart.runs_to_review, a Saved table the Worked examples write.
 
-A Saved table&#x27;s Table reference can&#x27;t be read from the warehouse, since the table doesn&#x27;t exist
-until create_table makes it from this: in a Project, project.reference_from_logic writes it from
-the table&#x27;s logic, or you write it yourself, as here. It is partitioned by dt, and each day&#x27;s
-Partition holds the runs someone should look at that day. Its files live in a folder of its own,
-location=, a folder in the warehouse, not one in your Project, written exactly as the Hive
-should name it. purge=True makes dropping it delete its files too.
+A Saved table can&#x27;t be described by the warehouse, since it doesn&#x27;t exist until create_table
+makes it from this, so you write it yourself, as here. In a Project it stands in the table&#x27;s
+own file, above its logic. It is partitioned by dt, and each day&#x27;s Partition holds the runs
+someone should look at that day. Its files live in a folder of its own, location=, a folder in
+the warehouse, not one in your Project, written exactly as the Hive should name it. purge=True
+makes dropping it delete its files too.
 &quot;&quot;&quot;
 
 from sqlglot_composer import Table
@@ -618,10 +618,10 @@ runs_to_review = Table(
     purge=True,
 )</pre>
 <h4><code>create()</code></h4><pre class="python">def create() -&gt; Statement:
-    &quot;&quot;&quot;Step 1, once: create the table from its Table reference.
+    &quot;&quot;&quot;Step 1, once: create the table from its description.
 
     The warehouse refuses if the table already exists. That is on purpose: after you edit the
-    Table reference, sending this again can&#x27;t quietly look like it changed the real table.
+    description, sending this again can&#x27;t quietly look like it changed the real table.
     &quot;&quot;&quot;
     return create_table(runs_to_review)</pre><p class="label">Hive</p><pre class="hive">CREATE EXTERNAL TABLE mart.runs_to_review (
   run_id BIGINT,
@@ -752,7 +752,7 @@ WHERE
     &quot;&quot;&quot;Step 5, rarely: after changing the table&#x27;s columns, drop it and create it again.
 
     create_table refuses while the old table exists, so the old one has to go first.
-    admin.drop_table deletes every day of the table, since its Table reference had purge=True
+    admin.drop_table deletes every day of the table, since its description had purge=True
     when create_table made it, so write them all again with backfill(). A column only added
     after the others can instead be added in place with admin.add_columns, without dropping
     anything; on a partitioned table it writes CASCADE, so the Partitions already there get

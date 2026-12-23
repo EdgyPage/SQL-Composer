@@ -26,9 +26,8 @@ block, a piece of your own code reused across notebooks, and pick each job's new
 
 ### 1. Copy the Intermediate Example project
 
-Goal: a Project to work in, with the snapshot table's Table reference, the file that describes
-the table, already written. A Project is your folder of scripts at work, in the Toolbox's fixed
-layout.
+Goal: a Project to work in, with the snapshot table's file already written. A Project is your
+folder at work, in the Toolbox's fixed layout.
 
 Work in your own Project, at its top. This page works in a copy of the Intermediate Example
 project, which the download's Example projects page shows file by file:
@@ -38,7 +37,7 @@ leave it out.
 
 >>> example_project("intermediate")
 
-Done when the folder you work in holds `references/`, `building_blocks/` and `warehouse.py`.
+Done when the folder you work in holds `tables/`, `building_blocks/` and `warehouse.py`.
 Then step 2.
 
 ### 2. Import the Toolbox and the tables
@@ -50,11 +49,10 @@ then `"finish"`, `"retry"` or `"fail"`. `ops.job_owners` is the snapshot: every 
 owner, once per day.
 
 >>> from sqlglot_composer import *
->>> from references import ops
+>>> from tables.ops.job_events import job_events
+>>> from tables.ops.job_owners import job_owners
 >>> from warehouse import connect, query, execute
 >>> connect(conn)
->>> job_events = ops.job_events  # -> Table
->>> job_owners = ops.job_owners  # -> Table
 
 Done when the imports run without an error. Then step 3.
 
@@ -62,7 +60,7 @@ Done when the imports run without an error. Then step 3.
 
 Goal: see how the snapshot's rows are told apart. Each day holds one row per job, so its Key,
 the columns whose values name exactly one row, is the job and the day together: job_id and dt,
-which its Table reference, references/ops__job_owners.py, says. Job 3, report_build, moved from
+which its file, tables/ops/job_owners.py, says. Job 3, report_build, moved from
 the data team to finance on 2026-09-18:
 
 >>> report_build_owners = statement(  # -> Statement
@@ -153,7 +151,7 @@ Goal: the join written once, for every Statement that needs a job's team on a da
 keeps it in the Building block building_blocks/owner_on_day.py:
 
     from sqlglot_composer import LEFT_JOIN, Clause, Column, all_of, between, equals
-    from references.ops__job_owners import job_owners
+    from tables.ops.job_owners import job_owners
 
 
     def owner_on_day(job_id_column: Column, day_column: Column, first_day: str,
@@ -183,8 +181,8 @@ snapshot yet keeps its row, with a NULL team. A Statement calls it where a JOIN 
 0     data    16
 1  finance    12
 
-The same counts: every run of the 14 days has a snapshot. mart.job_day_facts, a Saved table of
-the Project, a real table your own Statements write, saves each job's day beside its team
+The same counts: every run of the 14 days has a snapshot. mart_dev.job_day_facts, a Saved table
+of the Project, a real table your own Statements write, saves each job's day beside its team
 through this Building block, as [Rewrite some partitions](#rewrite_some_partitions) shows.
 
 Done when the counts match step 5's: data 16, finance 12. Then step 7.

@@ -4,11 +4,11 @@ For: Getting started
 
 ## Goal
 
-Build a Statement from your Table references, read the Hive the Toolbox writes for it, run it
+Build a Statement from your tables' files, read the Hive the Toolbox writes for it, run it
 through your query, and get the rows back as a pandas DataFrame. A Statement is one query, made
-of the Toolbox's Clause functions; a Table reference is the file that describes one table, its
-columns, its Partitions and its Key; Hive is the SQL your warehouse runs. On the way you meet
-the chain of types every Statement is built along, from a Table to a DataFrame, and the
+of the Toolbox's Clause functions; a table's file, `tables/<db>/<table>.py`, describes one
+table, its columns, its Partitions and its Key; Hive is the SQL your warehouse runs. On the way
+you meet the chain of types every Statement is built along, from a Table to a DataFrame, and the
 Conditions `WHERE` takes to keep only the rows you want.
 
 ## When you'd use it
@@ -25,45 +25,44 @@ Conditions `WHERE` takes to keep only the rows you want.
 
 ### 1. Set up the Project the last how-to left
 
-Goal: a Project whose Table references the steps below read. A Project is your folder of
-scripts at work, in the Toolbox's fixed layout.
+Goal: a Project whose tables the steps below read. A Project is your folder at work, in the
+Toolbox's fixed layout.
 
-[Add your tables' references](#add_your_tables_references) left the Project with the Table
-references of ops.jobs, ops.job_runs and ops.run_alerts. This page has no Project, so it makes
-one with the same three; in your own Project, leave these calls out. Their TODO lines change no
-Statement here, so this page leaves them as `project.add_references` writes them:
+[Add your source tables](#add_your_tables_references) left the Project with the files of
+ops.jobs, ops.job_runs and ops.run_alerts. This page has no Project, so it makes one with the
+two it reads; in your own Project, leave these calls out. What you filled in there changes no
+Statement here, so this page leaves each file as `onboarding.add_table` writes it:
 
 >>> from sqlglot_composer import *
->>> from sqlglot_composer import project
->>> project.start()
-Started a Project in the folder you're working in: admin/, references/, building_blocks/,
-tables/, scheduled_runs/ and warehouse.py.
-Next: at the top of each notebook, fill in connect(...) with your connection.
->>> from warehouse import connect, query, execute
->>> connect(conn)
->>> project.add_references(["ops.jobs", "ops.job_runs", "ops.run_alerts"], query=query)
-Wrote references/ops__jobs.py, references/ops__job_runs.py and references/ops__run_alerts.py:
-    fill in their TODO lines.
+>>> from sqlglot_composer import onboarding
+>>> Project.start()
+Started a Project in the folder you're working in: admin/, tables/, building_blocks/,
+scheduled_runs/ and warehouse.py.
 ...
-Wrote references/ops.py: from references import ops gives ops.job_runs, ops.jobs and
-    ops.run_alerts.
-Restart the kernel of a notebook that imported references, to see a table added since.
+>>> from warehouse import connect, execute, query
+>>> connect(conn)
+>>> onboarding.add_table("ops.jobs", query)
+Wrote tables/ops/jobs.py.
+...
+>>> onboarding.add_table("ops.job_runs", query)
+Wrote tables/ops/job_runs.py.
+...
 
-Every notebook of the Project starts with three imports: every Toolbox name, your query and
-execute, and the tables of the Database ops. A Database is a named group of tables, the first
-part of a table's name, `ops` in `ops.jobs`:
+A notebook imports every Toolbox name, your query and execute, and each table it reads, from the
+table's file:
 
->>> from references import ops
+>>> from tables.ops.job_runs import job_runs
+>>> from tables.ops.jobs import jobs
 
-Done when `from references import ops` runs without an error. Then step 2.
+Done when the two imports run without an error. Then step 2.
 
 ### 2. Name the table and a column
 
 Goal: the first two links of the chain of types. A Statement is built along a chain of types,
 each made by a call on the one before:
 
-- `ops.job_runs` is a Table: a table, its columns, its Partitions and its Key;
-- `ops.job_runs.status` is a Column: one of its columns;
+- `job_runs` is a Table: a table, its columns, its Partitions and its Key;
+- `job_runs.status` is a Column: one of its columns;
 - `equals(...)`, and every test like it, gives a Condition: a test of each row;
 - `SELECT(...)`, `FROM(...)`, `WHERE(...)` and the other Clause functions each give a Clause:
   one part of a query;
@@ -71,11 +70,12 @@ each made by a call on the one before:
 - `to_hive(...)` gives a `str`: the Hive, the query's text;
 - `run_query(..., query)` gives a DataFrame: the rows your query gives back, in pandas.
 
-Each step below makes one, and its comment, such as `# -> Table`, says which. The question
-the steps answer: which runs failed on 2026-09-23 and 2026-09-24? Give the table a short name
-first, then read one of its Columns:
+Each step below makes one, and its comment, such as `# -> Table`, says which. The question the
+steps answer: which runs failed on 2026-09-23 and 2026-09-24? Read the table, then one of its
+Columns:
 
->>> job_runs = ops.job_runs  # -> Table
+>>> job_runs  # -> Table
+Table('ops.job_runs', columns: run_id, job_id, status, duration_mins, avg_retry_secs, dt)
 >>> job_runs.status  # -> Column
 job_runs.status
 
@@ -268,9 +268,9 @@ ops.jobs isn't partitioned, so a Statement on it needs no filter at all. `contai
 jobs whose name holds a piece of text, matched exactly as you give it, capitals and all:
 
 >>> sync_jobs = statement(  # -> Statement
-...     SELECT(ops.jobs.job_id, ops.jobs.job_name),
-...     FROM(ops.jobs),
-...     WHERE(contains(ops.jobs.job_name, "sync")),
+...     SELECT(jobs.job_id, jobs.job_name),
+...     FROM(jobs),
+...     WHERE(contains(jobs.job_name, "sync")),
 ... )
 >>> text = show_hive(sync_jobs)
 SELECT
@@ -532,7 +532,7 @@ a CAST, written by hand in an Unchecked condition. An Unchecked condition is a c
 write in Hive yourself, with `unchecked_condition`, for one no Toolbox function writes: its
 columns go in braces, such as {number}, each passed by that name, and the Toolbox checks
 nothing else in it.
-[Hand-written Hive with your Table references](#hand_written_hive_with_your_table_references)
+[Hand-written Hive with your tables' columns](#hand_written_hive_with_your_table_references)
 teaches it. The refusal of the two columns gives this one to copy:
 
 >>> unchecked_condition("{number} = CAST({text} AS BIGINT)",
@@ -544,8 +544,8 @@ job_runs.job_id = CAST(job_runs.status AS BIGINT)
 - Count and add up per group, join tables without counting a row twice, and read what the
   Toolbox says when it stops a Statement:
   [Count, join and stay safe](#count_join_and_stay_safe).
-- Write the rare Hive the Toolbox has no function for, with your Table references in it:
-  [Hand-written Hive with your Table references](#hand_written_hive_with_your_table_references).
+- Write the rare Hive the Toolbox has no function for, with your tables' columns in it:
+  [Hand-written Hive with your tables' columns](#hand_written_hive_with_your_table_references).
 - The gallery's Worked examples of [`statement`](examples.html#statement),
   [`to_hive`](examples.html#to_hive), [`show_hive`](examples.html#show_hive),
   [`run_query`](examples.html#run_query) and each Condition, such as

@@ -5,118 +5,55 @@ For: Intermediate
 ## Goal
 
 Turn an Excel workbook's calculations into your own code: its formulas, its Power Query and its
-PivotTable, each a Saved table in your Dev Database, the database where you create and write
-tables of your own. You give the workbook to the convert Workflow, beside or in place of Hive
-scripts, and it reads what reads what in the workbook. Each calculation that nothing else in
-the workbook reads, here the PivotTable, is a final: it becomes a Saved table, its Hive built
-from the formulas and the query it reads. The Workbook check then runs that Hive on this
-computer, over the workbook's own rows, and compares what it gives with the values the workbook
-shows. What only you can decide, such as the table's name, which warehouse table each of the
-workbook's Tables stands for, and what to do with the PivotTable's slicer, is a Decision,
-answered in the convert notebook's decisions cell. The other way in is Copilot: it writes the
-same Hive from the workbook's text, and you convert that, as step 11 shows.
+PivotTable. `onboarding.convert_workbook` reads what reads what in the workbook. Each
+calculation that nothing else in it reads, here the PivotTable, is a final: it becomes a Saved
+table, a table your own Statements write, in one Python file, `tables/<db>/<table>.py`. The
+Workbook check then runs the table's Hive on this computer, over the workbook's own rows, and
+compares what it gives with the values the workbook shows. The workbook can be one your team
+already has, one you draw in the builder, admin/builder.html, or one Copilot drafts: each
+converts the same way.
 
 ## When you'd use it
 
-- If a report lives in an Excel workbook, with its data pasted into Tables, formulas in them,
-  a Power Query and a PivotTable, convert the workbook as the steps below do. Any workbook
-  converts as it is, its calculations in Tables, a Power Query or a PivotTable: you needn't
-  rebuild it in another layout first.
-- If a Table is named as Excel names one, such as Table1, or its rows came from another
-  database, convert it as it is: the warehouse table each Table stands for is a Decision,
-  proposed from the Table's name, Table1 as ops.table1, and you answer the table its rows came
-  from, as step 7 does.
-- If the PivotTable keeps Excel's default name, such as PivotTable1, answer its name, as step
-  7 does: convert proposes one from its sheet, Teams gives teams_pivot.
+- If a report lives in an Excel workbook, with its data pasted into Tables, formulas in them, a
+  Power Query and a PivotTable, convert the workbook as the steps below do. You needn't rebuild
+  it in another layout first.
+- If the logic is in nobody's workbook or Hive yet, only in someone's head, draw it in the
+  builder, as "Draw it in the builder", below, shows, looking at the rows after each step.
 - If the PivotTable has a slicer, a Report filter or items it hides, decide what the table
-  keeps, as step 7 does: the selection as the workbook was last saved, or every value, in one
-  table, a Partition each or a table each.
-- If you can't run Python, or your team converts with Copilot, have Copilot write the Hive and
-  convert it beside the workbook, as step 11 says: the same Decisions and the same Workbook
-  check follow.
-- If you want more from the table later than the PivotTable showed, such as each team's share
-  of a job's hours, change the table's logic in its Table notebook, as Copilot file 21, which
-  grows a converted PivotTable, says, with files 03, 05 and 06: never the workbook, which is a
-  one-time way in. To weigh a Pivot filter's answers at scale, Copilot file 22, with files 06
-  and 17, says how many tables each makes.
-- If you have no Project yet, do [Start a Project](#start_a_project) first, and if you haven't
-  converted Hive before, read [Convert someone else's Hive](#convert_someone_elses_hive): this
-  page takes the same Workflow's steps, from a workbook.
+  keeps, as step 6 does: the selection as the workbook was last saved, or every value.
+- If Copilot helps you, have it draft a workbook and open that in the builder to check it, as
+  "Have Copilot draft the workbook", below, says.
+- If you want more from the table later than the workbook showed, change the table's Python,
+  never the workbook, which is a one-time way in.
+- If you have Hive, not a workbook, do [Convert someone else's
+  Hive](#convert_someone_elses_hive).
 
 ## Steps
 
 ### 1. Start from the Starter Example project
 
-Goal: a Project to convert into. Work in your own Project, at its top. This page uses a copy
-of the Starter Example project, which the download's Example projects page shows file by file,
-made in the folder the page runs in by `example_project("starter")`, a line you leave out in
-your own Project. The Intermediate Example project holds this page's batch converted and
-finished already, which the same page shows. The Starter's Dev Database, DEV's "database" in
-admin/databases.py, is mart. Fill in DEV's "location_root", the folder its tables' files go
-under, as [Set your Database settings](#set_your_database_settings) shows, so each table's
-folder is placed for you and is no Decision; this page stands in for your edit. `conn` is the
-connection: here the Example database's, given to the page before its steps run, and in your
-own notebook your team's, written in the notebook's `connect(...)` line, as
-[Start a Project](#start_a_project) shows:
+Goal: a Project to convert into. Work in your own Project, at its top. This page uses a copy of
+the Starter Example project, which the download's Example projects page shows file by file, made
+in the folder the page runs in by `example_project("starter")`, a line you leave out in your own
+Project. Its admin/databases.py names its Dev Database, mart_dev, where the new table goes; fill
+in yours, as [Set your Database settings](#set_your_database_settings) shows. `conn` is the
+connection: here the Example database's, and in your own notebook your team's:
 
 >>> from pathlib import Path
 >>> example_project("starter")
->>> from sqlglot_composer import project, run_execute, run_query, show_hive
+>>> from sqlglot_composer import Project, onboarding
 >>> from warehouse import connect, execute, query
 >>> connect(conn)
->>> databases = Path("admin/databases.py")
->>> _ = databases.write_text(databases.read_text(encoding="utf-8").replace(
-...     '"<DEV_LOCATION_ROOT>"', '"/data/dev"'), encoding="utf-8")
+>>> project = Project(".")
 
 Done when `connect(conn)` runs without an error. Then step 2.
 
-### 2. Add the Table references of the tables the workbook samples
+### 2. Save the workbook
 
-Goal: a Table reference, with its Key, for each warehouse table the workbook's rows were
-pasted from: ops.job_events and ops.job_owners. Convert reads each table through its Table
-reference, and a join it can check needs each table's Key, the columns whose values name one
-row. The references Workflow, admin/workflows/references/references.ipynb, makes them, as
-[Add your tables' references](#add_your_tables_references) shows; this page runs its two
-calls, the second accepting each Key it proposes. The first checks each Key it proposes on
-the rows, and for ops.job_owners one check says "repeats" and lists copies: that is expected,
-not an error. A job has an owner each day, so job_id alone names more than one row, and the
-check after it shows the Key proposed, job_id and dt, holds:
-
->>> print(project.add_references(["ops.job_events", "ops.job_owners"], query=query))
-Wrote references/ops__job_events.py and references/ops__job_owners.py: fill in their TODO lines.
-ops.job_events: its Key proposed, (event_id), checked with check_key:
-  ops.job_events: the key (event_id) holds where job_events.dt IN ('2026-09-23', '2026-09-24').
-ops.job_owners: its Key proposed, (job_id, dt), checked with check_key:
-  ops.job_owners: the key (job_id) repeats where job_owners.dt IN ('2026-09-23', '2026-09-24'). Keys with more than one row:
-   job_id  copies
-        1       2
-        2       2
-        3       2
-        4       2
-  ops.job_owners: the key (job_id, dt) holds where job_owners.dt IN ('2026-09-23', '2026-09-24').
-To accept every proposed Key, write in the decisions cell: "all_tables": {"key": "proposed"}
-Wrote references/ops.py: from references import ops gives ops.job_events, ops.job_owners, ops.job_runs, ops.jobs and ops.run_alerts.
-Restart the kernel of a notebook that imported references, to see a table added since.
->>> print(project.write_decisions({"all_tables": {"key": "proposed"}},
-...                               tables=["ops.job_events", "ops.job_owners"]))
-Wrote 1 answer into references/ops__job_events.py.
-Each Decision of ops.job_events is made.
-Wrote 1 answer into references/ops__job_owners.py.
-Each Decision of ops.job_owners is made.
-all_tables: key "proposed": accepted the proposed Key of ops.job_events and ops.job_owners, each written as if typed.
-
-Done when references/ holds ops__job_events.py and ops__job_owners.py, each Key accepted. Then
-step 3.
-
-### 3. Save the workbook
-
-Goal: the workbook where the convert Workflow reads it. Save it as it is, an .xlsx file beside
-the convert Workflow's notebook, in admin/workflows/convert/: convert reads it where it is,
-never copied. Any workbook converts as it is, its calculations in Tables, a Power Query or a
-PivotTable. The Formula workbook, copilot/formula_workbook.xlsx, is a template for laying
-one out from scratch, and you needn't use it. Here `example_workbook("job_hours.xlsx")` saves
-a copy of the Intermediate Example project's, a line of this page alone, as `example_project`
-is:
+Goal: the workbook where you can name it. Save it beside admin/onboarding.ipynb, in `admin/`.
+Here `example_workbook("job_hours.xlsx")` saves a copy of the Intermediate Example project's, a
+line of this page alone, as `example_project` is:
 
 >>> example_workbook("job_hours.xlsx")
 
@@ -134,222 +71,218 @@ It holds what a workbook of yours may hold, each on a sheet of its own:
 Each formula is in a Table, never in loose cells: a formula outside a Table is refused, as the
 workbook's rows are only a sample of the warehouse's. A Table's name needn't match the
 warehouse's: convert proposes the table each Table stands for from its name, job_events as
-ops.job_events, and Table1 would be ops.table1, a Decision you answer in step 7 with the
+ops.job_events, and Table1 would be ops.table1, a Decision you answer in step 6 with the
 table its rows came from, in any database. The Example projects page shows the workbook as
 text, as copilot/workbook_text.py writes it.
 
-Done when admin/workflows/convert/job_hours.xlsx is there. Then step 4.
+Done when admin/job_hours.xlsx is there. Then step 3.
 
-### 4. Convert it
+### 3. Convert it
 
-Goal: a Saved table for each final of the workbook. Open admin/workflows/convert/convert.ipynb
-and fill in its names cell: the batch's name as NAME, `"job_hours"`, the workbook as FILES,
-`["job_hours.xlsx"]`, and DATABASE, `"ops"`, the database of the tables the workbook samples.
-A workbook is named in FILES by its path: FILES left [] reads only the .hql files beside the
-notebook. Save the cell, and run "Run up to your Decisions", which runs this call from the
-notebook's folder, then stops at the Decisions. Your notebook shows its whole report; this
-page prints it only up to its next step, cutting it at "Next:", a line of the page's own:
+Goal: your own code for the PivotTable. At work, run this from admin/onboarding.ipynb, whose
+"Convert a Formula workbook" cell holds the call, with the file's name alone, since the notebook
+is beside it. `database="ops"` says which Database the workbook's rows came from. `query=query`
+lets it read the columns of a source table that has no file in `tables/` yet; without it, it
+takes them from the workbook's cells, so you can convert with no connection:
 
->>> import os
->>> os.chdir("admin/workflows/convert")  # where the notebook runs: this page stands in
->>> said = repr(project.convert("job_hours", files=["job_hours.xlsx"], query=query,
-...                             database="ops"))
->>> os.chdir("../../..")  # back to the Project's folder, where the rest of this page runs
->>> print(said.split("\\nNext:")[0])  # the page's own cut: your notebook shows it whole
-Converted job_hours: 1 final of job_hours.xlsx, 1 statement, into 1 Saved table in mart: mart.teams_pivot.
-Named as proposed, a Decision of each in its checklist: mart.teams_pivot, for PivotTable1 of job_hours.xlsx. Answer "name" in the decisions cell: "proposed" keeps it, or a name of your own renames the table.
-Kept each Pivot filter as converted, so each of these tables holds only the rows the PivotTable's filter or slicer selected when the workbook was last saved: mart.teams_pivot, where the slicer on team keeps data. Each is a Decision of its table, which can keep every value instead: answer "pivot_filters" in the decisions cell, as each table's checklist says, with how many tables each answer makes.
-admin/workflows/convert/job_hours/batch.md lists each statement, in the order they run, and what it became.
-The Workbook check of job_hours.xlsx ran the Hive of each table the workbook gave, on this computer, over the workbook's own Tables, and compared its rows with the values the workbook shows, as last saved. A difference means the Hive doesn't give what the workbook's formula, query or PivotTable gave on the same rows: look at each one, though none stops anything. The workbook's rows are an old sample, so the warehouse's rows will differ from them: this compares the Hive with the workbook alone, never with the warehouse.
-mart.teams_pivot, from PivotTable "PivotTable1": every cell matches the workbook, 2 cells compared.
+>>> onboarding.convert_workbook("admin/job_hours.xlsx", database="ops", query=query)
+Wrote tables/ops/job_events.py.
+SHOW PARTITIONS listed 14 Partitions.
+Wrote tables/ops/job_owners.py.
+SHOW PARTITIONS listed 14 Partitions.
+Wrote tables/mart_dev/teams_pivot.py.
+Wrote tables/mart_dev/teams_pivot.original.hql.
+Wrote tables/mart_dev/teams_pivot.hql.
+Wrote tables/mart_dev/teams_pivot.drawing.json.
+mart_dev.teams_pivot: added FROM(job_events, reads_all_partitions=True), which turns a warning
+    off, so the query builds. Check it at its # CONVERSION: line in
+    tables/mart_dev/teams_pivot.py.
+mart_dev.teams_pivot: added LEFT_JOIN(o, many_matches=True), which turns a warning off, so the
+    query builds. Check it at its # CONVERSION: line in tables/mart_dev/teams_pivot.py.
+mart_dev.teams_pivot: added LEFT_JOIN(o, reads_all_partitions=True), which turns a warning off,
+    so the query builds. Check it at its # CONVERSION: line in tables/mart_dev/teams_pivot.py.
+mart_dev.teams_pivot: added sum_of(run_hours.hours, adds_up=True), which turns a warning off, so
+    the query builds. Check it at its # CONVERSION: line in tables/mart_dev/teams_pivot.py.
+mart_dev.teams_pivot: job_id looks like its Key, from the query, so convert wrote key=["job_id"]
+    in tables/mart_dev/teams_pivot.py.
+Lineage state: 11 columns changed (11 added): project.export_lineage_difference() shows them.
+tables/mart_dev/teams_pivot.py: its Decision line NAME waits on you (NAME = None  # Decision:
+    Replace None with "keep" to accept this proposal. mart_dev.teams_pivot is proposed because
+    PivotTable1 is Excel's default name, so it is named for its sheet, Teams. To change it, run
+    convert_workbook("job_hours.xlsx", database="ops", rename={"PivotTable1": "my_report"})).
+    Edit that line. Use project.write_decision(...) only for fixed values.
+tables/mart_dev/teams_pivot.py: its Decision line SOURCE_1 waits on you (SOURCE_1 = None  #
+    Decision: Replace None with "keep" to accept this proposal. job_events of job_hours.xlsx
+    stands for ops.job_events. To change it, run convert_workbook("job_hours.xlsx",
+    database="ops", sources={"ops.job_events": "ops.my_table"})). Edit that line. Use
+    project.write_decision(...) only for fixed values.
+tables/mart_dev/teams_pivot.py: its Decision line SOURCE_2 waits on you (SOURCE_2 = None  #
+    Decision: Replace None with "keep" to accept this proposal. job_owners of job_hours.xlsx
+    stands for ops.job_owners. To change it, run convert_workbook("job_hours.xlsx",
+    database="ops", sources={"ops.job_owners": "ops.my_table"})). Edit that line. Use
+    project.write_decision(...) only for fixed values.
+tables/mart_dev/teams_pivot.py: its Decision line PIVOT_FILTER_1 waits on you (PIVOT_FILTER_1 =
+    None  # Decision: Replace None with "keep" to accept this proposal. With this Pivot filter,
+    the slicer on team keeps data. Editing this line leaves the rows unchanged. In filters=,
+    choose "keep", "fold", "batch" or "tables" and overwrite both .py and .hql. For example, run
+    convert_workbook("job_hours.xlsx", database="ops", filters={"PivotTable1": {"team":
+    "fold"}})). Edit that line. Use project.write_decision(...) only for fixed values.
+Save your answers and start a fresh session in admin/workbench.ipynb. Run its first code cell,
+    then print(project.check()).
+To replace each .hql with the Hive from its edited .py, run the matching call below.
+project.table("mart_dev.teams_pivot").export()
+From the workbook, marked (rule PF3, in Copilot file 24): PivotTable1: Pivot filter: slicer team,
+    data kept: a Decision of its table. Next: check the values in the table's .py file.
+The Workbook check of job_hours.xlsx ran the Hive of each table the workbook gave, on this
+    computer, over the workbook's own Tables, and compared its rows with the values the workbook
+    shows, as last saved. A difference means the Hive doesn't give what the workbook's formula,
+    query or PivotTable gave on the same rows: look at each one, though none stops anything. The
+    workbook's rows are an old sample, so the warehouse's rows will differ from them: this
+    compares the Hive with the workbook alone, never with the warehouse.
+mart_dev.teams_pivot, from PivotTable "PivotTable1": every cell matches the workbook, 2 cells
+    compared.
 
-The workbook's one final is the PivotTable: the formula Table and the query are steps of it,
-each read by the next piece, so neither is a table of its own. A PivotTable becomes one table
-of its rows, at its finest grain: each Row and Column field a column, and each value a column.
-Its Grand Totals and subtotals, which Excel shows by default, are not converted: each is
-named in the table's checklist with the GROUP BY that gives it from the table's rows. This
-workbook's PivotTable has its Grand Total turned off, so it has none to name.
-The "Next:" after the report names the steps to come, and the DECISIONS to paste, which step
-7 fills in.
+The four lines that say "added" are not errors: each names an Opt-out convert wrote in the file so
+that the query builds, for you to check in step 5. `rule PF3, in Copilot file 24` says where the
+rule for a slicer is written, for whoever converts with Copilot; you don't need it here.
 
-Done when the report starts `Converted job_hours:`. Then step 5.
+Done when it says `Wrote tables/mart_dev/teams_pivot.py.` Then step 4.
 
-### 5. Read the Hive and the Workbook check
+### 4. Read the Workbook check
 
-Goal: know what the workbook became, and whether its Hive gives what the workbook shows. The
-batch keeps each final's Hive in admin/workflows/convert/job_hours/scripts/, as convert wrote
-it from the workbook, and converts it as any script's Hive. Each piece is a CTE, a named query
-read by the next: the formula is `minutes / 60 AS hours`, the Power Query a WHERE and a LEFT
-JOIN, and the PivotTable a GROUP BY of its Row field, job_id, with its slicer's selection a
-WHERE, marked as a Pivot filter:
+Goal: proof that the Hive gives what the workbook shows. The last line of the report is the
+Workbook check: it ran the table's Hive on this computer, over the workbook's own rows, and
+compared each cell. `every cell matches the workbook` is what you want. A difference names the
+cells: look at the formula they come from, as the Hive doesn't give what it gave.
 
->>> print(Path("admin/workflows/convert/job_hours/scripts/teams_pivot.hql").read_text(
-...     encoding="utf-8"))
-WITH job_events AS (
-  SELECT
-    job_id,
-    event_type,
-    dt,
-    minutes / 60 AS hours
-  FROM ops.job_events
-), run_hours AS (
-  SELECT
-    e.job_id,
-    o.team,
-    e.hours
-  FROM job_events AS e
-  LEFT JOIN ops.job_owners AS o
-    ON e.job_id = o.job_id AND e.dt = o.dt
-  WHERE
-    e.event_type = 'finish'
+It never reads the warehouse, whose rows are newer than the workbook's sample.
+
+Done when it says every cell matches. Then step 5.
+
+### 5. Read the table's file
+
+Goal: know which lines wait on you. Each calculation is a step of its own in the file: the
+formula column and the Power Query are each a Derived table, a named query inside the Statement,
+and rows() is the PivotTable. Its Decision lines, settings in capital letters, wait at `None`:
+
+>>> code = Path("tables/mart_dev/teams_pivot.py").read_text(encoding="utf-8")
+>>> for line in code.splitlines():
+...     if "# Decision:" in line:
+...         print(line.split("  # Decision:")[0])
+NAME = None
+SOURCE_1 = None
+SOURCE_2 = None
+PIVOT_FILTER_1 = None
+
+- NAME: the table's name, proposed from the PivotTable's sheet, since PivotTable1 is Excel's
+  own.
+- SOURCE_1 and SOURCE_2: the warehouse table each of the workbook's Tables stands for.
+- PIVOT_FILTER_1: what to do with the slicer, which keeps the data team alone.
+
+A `# CONVERSION:` comment marks a line to check: the workbook reads every row it has, so the
+Hive reads every Partition, a day's rows each, of the table. Filter the days there before you
+write it on a big table.
+
+Done when you have read each Decision line's comment in the file. Then step 6.
+
+### 6. Accept or change what it proposed
+
+Goal: the table you want. To accept a proposal, type `"keep"` over its `None`. To change one,
+convert again with the change in the call, which each line's comment writes out for you. Here
+the table gets a name, and keeps every team, in a team column, in place of the slicer's one:
+
+>>> onboarding.convert_workbook("admin/job_hours.xlsx", database="ops", query=query,
+...                             rename={"PivotTable1": "job_hours"},
+...                             filters={"PivotTable1": {"team": "fold"}})
+Wrote tables/mart_dev/job_hours.py.
+Wrote tables/mart_dev/job_hours.original.hql.
+Wrote tables/mart_dev/job_hours.hql.
+Wrote tables/mart_dev/job_hours.drawing.json.
+mart_dev.job_hours: added FROM(job_events, reads_all_partitions=True), which turns a warning off,
+    so the query builds. Check it at its # CONVERSION: line in tables/mart_dev/job_hours.py.
+mart_dev.job_hours: added LEFT_JOIN(o, many_matches=True), which turns a warning off, so the
+    query builds. Check it at its # CONVERSION: line in tables/mart_dev/job_hours.py.
+mart_dev.job_hours: added LEFT_JOIN(o, reads_all_partitions=True), which turns a warning off, so
+    the query builds. Check it at its # CONVERSION: line in tables/mart_dev/job_hours.py.
+mart_dev.job_hours: added sum_of(run_hours.hours, adds_up=True), which turns a warning off, so
+    the query builds. Check it at its # CONVERSION: line in tables/mart_dev/job_hours.py.
+mart_dev.job_hours: job_id and team look like its Key, from the query, so convert wrote
+    key=["job_id", "team"] in tables/mart_dev/job_hours.py.
+Lineage state: 3 columns changed (3 added): project.export_lineage_difference() shows them.
+tables/mart_dev/job_hours.py: its Decision line SOURCE_1 waits on you (SOURCE_1 = None  #
+    Decision: Replace None with "keep" to accept this proposal. job_events of job_hours.xlsx
+    stands for ops.job_events. To change it, run convert_workbook("job_hours.xlsx",
+    database="ops", rename={"PivotTable1": "job_hours"}, filters={"PivotTable1": {"team":
+    "fold"}}, sources={"ops.job_events": "ops.my_table"})). Edit that line. Use
+    project.write_decision(...) only for fixed values.
+tables/mart_dev/job_hours.py: its Decision line SOURCE_2 waits on you (SOURCE_2 = None  #
+    Decision: Replace None with "keep" to accept this proposal. job_owners of job_hours.xlsx
+    stands for ops.job_owners. To change it, run convert_workbook("job_hours.xlsx",
+    database="ops", rename={"PivotTable1": "job_hours"}, filters={"PivotTable1": {"team":
+    "fold"}}, sources={"ops.job_owners": "ops.my_table"})). Edit that line. Use
+    project.write_decision(...) only for fixed values.
+Save your answers and start a fresh session in admin/workbench.ipynb. Run its first code cell,
+    then print(project.check()).
+To replace each .hql with the Hive from its edited .py, run the matching call below.
+project.table("mart_dev.job_hours").export()
+From the workbook, marked (rule PF3, in Copilot file 24): PivotTable1: Pivot filter: slicer team,
+    data kept: a Decision of its table. Next: check the values in the table's .py file.
+The Workbook check of job_hours.xlsx ran the Hive of each table the workbook gave, on this
+    computer, over the workbook's own Tables, and compared its rows with the values the workbook
+    shows, as last saved. A difference means the Hive doesn't give what the workbook's formula,
+    query or PivotTable gave on the same rows: look at each one, though none stops anything. The
+    workbook's rows are an old sample, so the warehouse's rows will differ from them: this
+    compares the Hive with the workbook alone, never with the warehouse.
+mart_dev.job_hours, from PivotTable "PivotTable1": every cell matches the workbook, 2 cells
+    compared.
+mart_dev.job_hours: checked as converted, before its Pivot filter's answer "fold"; the table now
+    holds every team.
+
+What `filters=` takes for a field:
+
+- `"keep"`: only the items selected when the workbook was saved, as proposed;
+- `"fold"`: every item, each row naming its own in a column;
+- `"batch"`: one item's Partition per run, the item given on a Script tag's line in the file;
+- `"tables"`: a table for each item the workbook holds. For more than a handful, take one of the
+  other two.
+
+The two sources are right, so accept them, and take away the first table, which nothing needs
+now:
+
+>>> project.write_decision("mart_dev.job_hours", "SOURCE_1", "keep")
+>>> project.write_decision("mart_dev.job_hours", "SOURCE_2", "keep")
+>>> project.table("mart_dev.teams_pivot").remove()
+Moved tables/mart_dev/teams_pivot.py to admin/removed/20260925-090000-mart_dev.teams_pivot/.
+Moved tables/mart_dev/teams_pivot.hql to admin/removed/20260925-090000-mart_dev.teams_pivot/.
+Moved tables/mart_dev/teams_pivot.original.hql to
+    admin/removed/20260925-090000-mart_dev.teams_pivot/.
+Moved tables/mart_dev/teams_pivot.drawing.json to
+    admin/removed/20260925-090000-mart_dev.teams_pivot/.
+mart_dev.teams_pivot in the warehouse stays as it is.
+Lineage state: 2 columns changed (2 removed): project.export_lineage_difference() shows them.
+>>> project.check()
+Nothing to do: 12 tables checked.
+
+Done when `project.check()` says `Nothing to do`. Then step 7.
+
+### 7. Read its Hive and its rows
+
+Goal: the table on the warehouse's rows, before anything is written. The numbers differ from the
+workbook's, which holds only a sample:
+
+>>> job_hours = project.table("mart_dev.job_hours")
+>>> text = job_hours.hive()  # -> str
+-- 1 of 2
+CREATE EXTERNAL TABLE IF NOT EXISTS mart_dev.job_hours (
+  job_id BIGINT,
+  team STRING,
+  sum_of_hours DOUBLE,
+  PRIMARY KEY (job_id, team) DISABLE NOVALIDATE
 )
-SELECT
-  job_id,
-  SUM(hours) AS sum_of_hours
-FROM run_hours
-WHERE
-  (
-    team = 'data'
-  ) /* Pivot filter: slicer team */
-GROUP BY
-  job_id;
+STORED AS ORC
+LOCATION '/data/your_team/dev/mart_dev.db/job_hours';
 <BLANKLINE>
-
-The Workbook check, at the end of convert's report and in batch.md, ran that Hive on this
-computer, over the workbook's own Tables standing in for ops.job_events and ops.job_owners,
-and compared each cell of the PivotTable with the row the Hive gave for it. It never reads the
-warehouse: the workbook's rows are an old sample, and the warehouse's will differ. Open
-batch.md to read it; this page prints its part of batch.md alone, by its heading:
-
->>> batch = Path("admin/workflows/convert/job_hours/batch.md").read_text(encoding="utf-8")
->>> print(batch.split("## The Workbook check")[1].split("## Each statement")[0].strip())
-of job_hours.xlsx
-<BLANKLINE>
-It ran the Hive of each table the workbook gave, on this computer, over the workbook's own Tables, and compared its rows with the values the workbook shows, as last saved. A difference means the Hive doesn't give what the workbook's formula, query or PivotTable gave on the same rows: look at each one, though none stops anything. The workbook's rows are an old sample, so the warehouse's rows will differ from them: this compares the Hive with the workbook alone, never with the warehouse.
-<BLANKLINE>
-- mart.teams_pivot, from PivotTable "PivotTable1": every cell matches the workbook, 2 cells compared.
-
-The 2 cells are the PivotTable's two jobs. A difference would be a line of its own under the
-table, such as `job_id 3: Excel 1.18, Hive 1.15`, to look at, though none stops anything. A
-cell where the workbook shows an Excel error, such as #REF!, and the Hive gives NULL, is listed
-apart, neither a match nor a difference; a piece the check can't run on this computer is
-named, with how to compare it by hand.
-
-Done when the Workbook check says every cell matches. Then step 6.
-
-### 6. Read the table's open Decisions
-
-Goal: know what only you can decide. mart.teams_pivot has five Decisions: its name, proposed
-from its sheet, as PivotTable1 is Excel's default; the warehouse table each Table it reads
-stands for, ops.job_events and ops.job_owners, proposed from the Tables' names; its Pivot
-filter, the slicer on team; and its kind, a Rebuilt table, which each write replaces whole,
-proposed since each write writes its query's rows whole. Its folder is placed under DEV's "location_root", so it is no
-Decision. project.check() names each, with each answer of the Pivot filter and how many
-tables each makes. In your notebook, print(project.check()) shows every table's; this page's
-loop prints mart.teams_pivot's lines alone:
-
->>> said = repr(project.check())  # -> str
->>> for line in said.splitlines():  # the page's own: mart.teams_pivot's lines alone
-...     if line.strip().startswith("mart.teams_pivot:"):
-...         print(line.strip())
-mart.teams_pivot: name: teams_pivot, proposed for PivotTable1 of job_hours.xlsx: keep it with "proposed", or answer a name of your own, which renames the table
-mart.teams_pivot: sources: ops.job_events, proposed as the database table job_events of job_hours.xlsx samples: keep it with "proposed", or answer the table it samples
-mart.teams_pivot: sources: ops.job_owners, proposed as the database table job_owners of job_hours.xlsx samples: keep it with "proposed", or answer the table it samples
-mart.teams_pivot: pivot_filters: team, a Pivot filter. The slicer on team keeps data. "keep": 1 table, that selection; "fold": 1 table, every team; "batch": 1 table, a Partition per team; "tables": at least 2 tables, one per team the PivotTable's cache held (data and finance). Answer "keep" to keep its selection as converted, or "fold", "batch" or "tables" to keep every value instead, as its checklist says
-mart.teams_pivot: kind: proposed a Rebuilt table, as it is a query alone, which each write writes whole: accept it with "proposed", or answer "rebuilt" if each write replaces the whole table, "history" if it keeps the rows already there
-
-Its checklist, tables/mart__teams_pivot/conversion/checklist.md, gives the Pivot filter one
-long line. It says, in order: what the table shows now; each of the four answers, what it
-makes of the table, in Excel's words where Excel has them, and how many tables or Partitions;
-what "a layer" and "at least" mean; and, last, "Which to pick". This page prints that line
-alone, the one holding "Which to pick":
-
->>> checklist = Path("tables/mart__teams_pivot/conversion/checklist.md").read_text(
-...     encoding="utf-8")
->>> print(next(line for line in checklist.splitlines() if "Which to pick" in line))
-- Pivot filter team, a Decision. What mart.teams_pivot shows: sum_of_hours by job_id, only where the slicer on team keeps data, as the workbook was last saved. Its answers, each given as "pivot_filters": {"team": ...}: "keep", proposed: 1 table, that selection alone. "fold": like dragging team from Filters to Rows in the PivotTable: 1 table, every team, team a column of mart.teams_pivot and part of what one row is, a row for each job_id and team. "batch": 1 table written one team at a time, each run writing its own team's rows: mart.teams_pivot is partitioned on team, a Partition per team (at least 2 Partitions), and the team each run writes is the Script tag TEAM, answered under "tags" with the Run value proposed there. "tables": like Excel's Show Report Filter Pages: a table per team, named mart.teams_pivot_<value>, such as mart.teams_pivot_data: team: at least 2 tables (data and finance). A layer is each field the table is filtered on, and "at least" as these are the values the PivotTable's cache held when the workbook was saved: the warehouse may hold more. Which to pick: to tab through each team in a presentation, as with a slicer, "fold" keeps every team in one table to slice later; "batch" when each team is written on its own schedule; "tables" only for a handful; "keep" when one selection is all anyone needs. A handful of tables, such as 3, is manageable; a hundred is a reason to "fold" or "batch" instead.
-
-Done when you know the five Decisions. Then step 7.
-
-### 7. Answer each Decision in the decisions cell
-
-Goal: an answer for each open Decision. "Run up to your Decisions" printed a whole DECISIONS
-to paste into the decisions cell, directly under it. This page stands in for the cell, filled
-in:
-
->>> DECISIONS = {
-...     "mart.teams_pivot": {
-...         "name": "job_hours",
-...         "sources": {"ops.job_events": "proposed", "ops.job_owners": "proposed"},
-...         "pivot_filters": {"team": "fold"},
-...         "kind": "proposed",
-...     },
-... }
-
-Each answer, by its kind:
-
-- "name": a name of your own, "job_hours", renames the table, mart.job_hours, its Table
-  folder, its Table reference and its placed folder, /data/dev/mart.db/job_hours, with it;
-  "proposed" keeps teams_pivot.
-- "sources": the warehouse table each Table's rows came from, by the table proposed for it.
-  This workbook's Tables are named as the warehouse names its tables, so "proposed" keeps
-  each. A Table named Table1, whose rows came from ops.job_events, is answered
-  `{"ops.table1": "ops.job_events"}`, and one from another database, such as crm, with that
-  database's table, `"crm.jobs"`, once its Table reference is added as step 2 adds them: the
-  table's logic reads the table you give.
-- "pivot_filters": the slicer keeps the data team. "keep", proposed, keeps that selection
-  alone. "fold" is like dragging team from Filters to Rows in the PivotTable: one table, a row
-  for each job and team, every team in it. "batch" writes one team at a time, each into a
-  Partition of its own. "tables" makes a table per team, as Excel's Show Report Filter Pages
-  makes a sheet per item. Here, to tab through each team in a presentation, as with the
-  slicer, "fold" keeps every team in one table, to slice later, as the checklist's "Which to
-  pick" says. A handful of tables, such as 3, is manageable; a hundred is a reason to "fold" or
-  "batch" instead.
-- "kind": "proposed" accepts the Rebuilt table proposed: each write replaces the whole table,
-  as a PivotTable refreshed shows only what its source holds now. A table that keeps its past
-  rows, each write adding a day, is a History table, answered "history". A History table has
-  a "write" answer too, how each write adds its rows, proposed from its write, as
-  [Convert someone else's Hive](#convert_someone_elses_hive) shows; a Rebuilt table has none.
-
-Done when DECISIONS holds the name, the sources, the Pivot filter's answer and the kind. Then
-step 8.
-
-### 8. Write each answer in
-
-Goal: each Decision made in the table's files. Run "Run the rest", under the decisions cell:
-its first step writes each answer into the Table reference, renames the table, and writes its
-logic again for the Pivot filter's answer, from the Hive it was converted from. Renaming
-keeps a copy of the old name's files: mart.teams_pivot's Table folder and Table reference, as
-they were before the rename, move to admin/removed/, each named by the time. Nothing is lost,
-and nothing reads them: delete them when you like. Its report lists two TODO lines "which
-wait on nothing": they are no Decision and need no answer, so nothing waits on them; fill
-them in when you like, one saying what one row is. This page runs the step's own cell:
-
->>> print(project.write_decisions(DECISIONS, tables=project.batch_tables("job_hours")))
-Wrote 5 answers into references/mart__teams_pivot.py.
-mart.teams_pivot: 2 TODO lines left in references/mart__teams_pivot.py, which wait on nothing: fill each in when you like.
-  line 1: mart.teams_pivot - TODO: say in one line what one row is.
-  line 12: does_not_add_up=[],  # TODO: columns that are averages, ratios or distinct counts
-Renamed mart.teams_pivot to mart.job_hours: its Table folder is tables/mart__job_hours/ now, its Table reference references/mart__job_hours.py, and its batch names it so.
-mart.job_hours: wrote its logic, its Table reference and its conversion/ Hive again for its Pivot filters' answers: every team, team part of what one row is.
-Each Decision of mart.job_hours is made.
-
-The rename places the table's folder again, for its new name:
-
->>> reference = Path("references/mart__job_hours.py").read_text(encoding="utf-8")
->>> print(next(line.strip() for line in reference.splitlines() if "location=" in line))
-location="/data/dev/mart.db/job_hours",  # under its Database's location_root, in admin/databases.py
-
-Done when it says `Each Decision of mart.job_hours is made.` Then step 9.
-
-### 9. See what the table holds now
-
-Goal: the rows the table writes, checked before anything is written. Folded, the slicer's
-WHERE is gone and team is part of what one row is: a row for each job and team, the finance
-team's too. Its proposed Key is now job_id and team, marked # proposed in its Table reference,
-which blocks nothing. Run its notebook's preview(), here on the Example database:
-
->>> text = show_hive(project.load("mart.job_hours").preview())  # -> str
+-- 2 of 2
 WITH job_events AS (
   SELECT
     job_events.job_id,
@@ -368,6 +301,7 @@ WITH job_events AS (
   WHERE
     e.event_type = 'finish'
 )
+INSERT OVERWRITE TABLE mart_dev.job_hours
 SELECT
   run_hours.job_id,
   run_hours.team,
@@ -376,113 +310,84 @@ FROM run_hours
 GROUP BY
   run_hours.job_id,
   run_hours.team;
->>> run_query(project.load("mart.job_hours").preview(), query)
+>>> job_hours.preview(query)  # -> DataFrame
    job_id     team  sum_of_hours
 0       1     data      2.950000
 1       2  finance      2.816667
 2       3     data      1.183333
 3       3  finance      0.550000
 
-The PivotTable's two cells, job 1's 2.95 hours and job 3's 1.183333, are the data team's rows.
-Job 3, report_build, moved from data to finance on 2026-09-18, so it has a row for each team.
+Done when the preview gives a row for each job and team. Then step 8.
 
-To slice it again as the slicer did, take its rows into Excel once the table is written: load
-them into a sheet, as your team gets a warehouse table's rows into Excel, then Insert >
-PivotTable over them, job_id in Rows and sum_of_hours in Values, and Insert > Slicer on team.
-Each team you pick in the slicer shows that team's rows, every team's being in the table. In
-Python, filter the preview's rows on the column, as the slicer's data selects:
+### 8. Write it, and compare it
 
->>> rows = run_query(project.load("mart.job_hours").preview(), query)
->>> rows[rows["team"] == "data"]
-   job_id  team  sum_of_hours
-0       1  data      2.950000
-2       3  data      1.183333
+Goal: the table in your Dev Database. Create it once, then write its rows:
 
-Done when the preview gives a row for each job and team. Then step 10.
-
-### 10. Create, write and compare it in dev
-
-Goal: mart.job_hours made and written in your Dev Database, and compared with its query. The
-notebook's next steps are calls to the warehouse, yours to run, each a cell of the notebook:
-create each table, write each, and compare each with its original, which for a workbook's
-table is its query, the rows its Hive gives. Here execute is the Example database's, which
-prints the first line of each Hive it is given and changes nothing:
-
->>> for table in project.batch_tables("job_hours"):
-...     run_execute(project.load(table).create(), execute)
-execute: CREATE EXTERNAL TABLE IF NOT EXISTS mart.job_hours (
->>> print(project.run_tables(tables=project.batch_tables("job_hours"), execute=execute))
+>>> job_hours.create(execute)
+execute: CREATE EXTERNAL TABLE IF NOT EXISTS mart_dev.job_hours (
+Sent create() of tables/mart_dev/job_hours.py. If mart_dev.job_hours was there already, it is as
+    it was.
+Next, check the table's rows with its preview(query), then save them with its write(execute).
+Lineage state: no change since the last recording.
+>>> job_hours.write(execute)
 execute: WITH job_events AS (
-1 of 1: mart.job_hours  worked
-Wrote 1 table, in order.
->>> print(project.compare_batch("job_hours", query=query))
-mart.job_hours: failed, couldn't compare: The Example database couldn't run this Hive: it has no table mart.job_hours.
-The batch is finished, though not every table passed: mart.job_hours failed its compare. That stops nothing: ...
 
-mart.job_hours has no Partitions, so its compare reads every row: the names cell's
-PARTITIONS, which lists Partitions to compare beside the latest, is left as it is. The Example
-database holds no Dev Database, so here the compare couldn't read the dev table, and says it
-failed: a result that stops nothing, so the batch is finished all the same. At work, where
-the dev table is there, it compares the table's rows with its query's and writes
-tables/mart__job_hours/conversion/compare.md, whose "Every row" part says, once they match,
-`Passed: every row: it has no Partitions.`; one that fails has a warning at its top saying
-so, in plain words. The promote Workflow carries the table to your Prod Database, as [Convert
-someone else's Hive](#convert_someone_elses_hive) shows, naming it first if its compare
-didn't pass.
+At work, `onboarding.compare(job_hours, query=query)` then compares the stored rows with the
+query the workbook gave, tables/mart_dev/job_hours.original.hql, and writes what it found in
+`job_hours.compare.md`: [Convert someone else's Hive](#convert_someone_elses_hive) shows one.
 
-Done when compare.md says "Passed:", or you have read its warning, at work; here, when the
-compare has run. Then step 11.
+Restart the kernel before compare, if you edited the table's file since the notebook imported
+it: compare uses the file as it was then. The table's own calls, such as hive(), read it as you
+last saved it.
 
-### 11. Or have Copilot write the Hive
+Done when both run with no error. Then check it worked, below.
 
-Goal: the same table from the Hive Copilot writes, for whoever converts a workbook with
-Copilot. At work, and nothing on this page runs it:
+### Draw it in the builder
 
-1. Write the workbook as text: in a terminal in the download's top folder, run
-   `python copilot/workbook_text.py "admin/workflows/convert/job_hours.xlsx"`, with your
-   workbook's path, which writes job_hours.txt beside it: each Table and formula, the Power
-   Query's M, the PivotTable, its fields, its slicer and its cells, and the order each piece
-   reads the others in.
-2. In a new chat, attach the Copilot files from `copilot/`, in this order, as
-   `copilot/00_start_here.txt`'s Index gives them, then job_hours.txt, and send "Convert this
-   workbook":
+The builder is a page in your Project, admin/builder.html. Open it from disk in your browser: it
+needs no connection, and sends nothing anywhere. To make a table with it:
 
-   - every workbook: 15, 11 and 12 (`15_excel_workbook_steps.txt`,
-     `11_excel_formula_workbooks.txt`, `12_excel_power_query.txt`);
-   - with a PivotTable, as here: 20 (`20_excel_pivot_tables.txt`);
-   - with a slicer, a Filter or a Top 10, as here: 24 (`24_excel_pivot_filters.txt`);
-   - with a Total Row or a whole-column total: 23 (`23_excel_totals.txt`).
+1. Under **Your tables**, add each source table, and paste a few of its rows, its column names
+   first. The builder reads each column's type from them. Name it as the warehouse does, such as
+   job_events.
+2. Under **Add a shape**, choose what to start from and what to do: pick and rename columns, add
+   a column with an Excel formula, filter, group and total, join another table, or stack one.
+   Each shape is joined by a line to the one it reads.
+3. Click a shape to see the rows as they stand there. Go on until the last one gives the table
+   you want.
+4. Under **Save**, name the table and save the Formula workbook in your Project's `admin/`
+   folder.
+5. Convert it, as step 3 does, with the name you saved it by:
 
-   So this workbook takes 15, 11, 12, 20 and 24. Copilot answers with a map of the workbook and
-   a Hive query for each final, its slicer's condition under `-- Pivot filter: slicer team`,
-   the mark convert reads. Later, in a chat of their own, file 21 with 03, 05 and 06 grows a
-   converted PivotTable's table, and file 22 with 06 and 17 weighs a Pivot filter's answers at
-   scale.
-3. Save the query beside the workbook, named for its table, as job_hours.hql, and convert it
-   into the same batch, the workbook beside it, `FILES = ["job_hours.xlsx", "job_hours.hql"]`:
+       onboarding.convert_workbook("drawing.xlsx", database="ops", query=query)
 
-       project.convert("job_hours", files=["job_hours.xlsx", "job_hours.hql"], query=query,
-                       database="ops")
+The builder writes no Hive: the conversion does, and its Workbook check runs that Hive over the
+rows you pasted. To see a converted table drawn, open its `.drawing.json` in the builder, under
+**Open a file**: it shows each step beside its code, to read, not to change.
 
-The .hql stands for the PivotTable's final: it is converted in place of the workbook's own
-Hive, and convert's report says so. Its mark gives the same Pivot filter Decision, each answer
-written in already is kept, and the Workbook check checks Copilot's Hive against the same
-cells, saying `job_hours.hql, Copilot's Hive of PivotTable "PivotTable1": every cell matches
-the workbook`. A difference there is Copilot's to fix: paste it into the chat.
+### Have Copilot draft the workbook
 
-Done when convert's report, at work, names job_hours.hql as the PivotTable's Hive and the
-Workbook check says every cell matches. Then check it worked, below.
+1. In a new chat, attach the download's copilot/formula_workbook.xlsx, an empty workbook whose
+   Steps sheet says how to lay it out. Say what the table should hold, and ask Copilot to fill
+   it in, each step a formula or a query. No numbered Copilot file is needed: those turn a
+   finished workbook into Hive.
+2. Open the workbook in the builder, under **Open a file**, and click through its shapes: their
+   rows show whether each step does what you meant. Fix what doesn't there, and save it. The
+   builder doesn't open a workbook with a PivotTable: check one of those by its Workbook check.
+3. Convert it, as step 3 does.
 
 ## Check it worked
 
+The table's files are side by side, its workbook's own Hive among them:
+
+>>> sorted(path.name for path in Path("tables/mart_dev").glob("job_hours.*"))
+['job_hours.drawing.json', 'job_hours.hql', 'job_hours.original.hql', 'job_hours.py']
+
 Before you go on, check that:
 
-- the Workbook check in admin/workflows/convert/job_hours/batch.md says every cell matches;
-- references/mart__job_hours.py names the table mart.job_hours, its folder under
-  /data/dev, ops.job_events and ops.job_owners under SOURCES, and `"team": "fold"` under
-  PIVOT_FILTERS;
-- the preview of mart.job_hours gives a row for each job and team;
-- at work, its compare in tables/mart__job_hours/conversion/compare.md says "Passed:".
+- the Workbook check says every cell matches the workbook;
+- `project.check()` names no Decision line of the table;
+- the preview of mart_dev.job_hours gives a row for each job and team.
 
 ## Common mistakes
 
@@ -491,27 +396,21 @@ Before you go on, check that:
 A formula in loose cells reads by position, which no query can, so the conversion refuses it.
 Put the data and each formula into an Excel Table, Insert > Table, and convert again.
 
-### Answering "tables" for a field of many values
+### Editing a Pivot filter's line to change the rows
 
-"tables" makes a table per value the PivotTable's cache held, and the warehouse may hold more:
-a slicer over 100 sites makes at least 100 tables. Its checklist says how many each answer
-makes. For more than a handful, answer "fold" or "batch".
+`PIVOT_FILTER_1 = "fold"` changes no rows: the line records your answer to the proposal. To
+change what the table keeps, convert again with `filters=`, as step 6 does, and answer the files
+it would write over in OVERWRITE: `"overwrite"` for the `.py` and the `.hql`.
 
 ### Changing the workbook after it is converted
 
-The workbook is a one-time way in. Once its table is in your Project, change the table's logic
-in its Table notebook, never the workbook and a convert again: an edit made to the table
-would be written over.
-
-### Naming Copilot's .hql for nothing
-
-A .hql named neither for a final's table, job_hours.hql, nor for its name in the workbook,
-pivottable1.hql, is a script of its own: it becomes a second table beside the workbook's,
-named for the file. Name it for the table it stands for.
+Once its table is in your Project, change the table's Python, never the workbook and a convert
+again: an edit you made to the file would be moved away to `admin/removed/`.
 
 ## Next
 
-- [Convert someone else's Hive](#convert_someone_elses_hive): the same Workflow from Hive
-  scripts, with Script tags, seeds and promotion.
-- [Follow a Workflow](#follow_a_workflow): every Workflow's steps, drawn and listed.
+- [Convert someone else's Hive](#convert_someone_elses_hive): the same from Hive, with Script
+  tags and compare.
+- [Save a table](#save_a_table): each line of a Saved table's file.
+- [Schedule a run](#schedule_a_run): write the table each day.
 """  # noqa: E501 - the reports a Project action prints, shown whole
