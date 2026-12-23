@@ -5,13 +5,13 @@ Project really holds, lineage_state.py records it in admin/lineage/lineage_state
 lineage_difference.py shows what changed of it, and project_lineage.py draws the Project's
 tables and what reads each.
 
-In Toolbox 9 each reads a Project's table files, `tables/<db>/<table>.py`, through the four
-calls here:
+In Toolbox 9 each reads a Project's table files, `tables/<db>/<table>.py`, and builds its
+Scheduled runs as of today, through the four calls here:
 
 - record_lineage_state, which SavedTable.export() and each Project action already make for
   you, so you call it yourself only to record by hand;
 - export_lineage_difference, a page of what changed;
-- export_project_lineage, a page of the Project's tables;
+- export_project_lineage, a page of the Project's tables and Scheduled runs;
 - export_table_drawing, which draws one Saved table's steps as the shapes of the builder,
   the page admin/builder.html.
 
@@ -69,7 +69,8 @@ def export_lineage_difference(root: Path, since: str | None = None,
 def export_project_lineage(root: Path) -> list[str]:
     """Write the lineage of the Project at `root` into admin/lineage/, as a page and its
     Markdown twin, as project.export_project_lineage() wrote them in 8.7, from its table
-    files: each table a box, an arrow from a table to each Saved table whose write() reads it.
+    files and Scheduled runs: each table a box, an arrow from a table to each Saved table whose
+    write() reads it, and each Scheduled run with what it writes.
     A file that doesn't import, or whose write() is refused, is shown with why, never raised.
     The lines saying what it wrote."""
     # Not at the top: it imports tables_9.py, which imports this folder, as above.

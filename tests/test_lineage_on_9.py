@@ -6,6 +6,9 @@ in place of its Table folders and registry. The lineage modules move into one fo
 `sqlglot_composer/lineage/`, whose `record_lineage_state(root, recorded_by)` each Project
 action calls, and whose `export_lineage_difference(root)` and `export_project_lineage(root)`
 write the two pages into `admin/lineage/`. Every test drives a Project on disk the test writes.
+
+Ticket 39 adds the Scheduled runs: the page lists each one and what it writes, and the Lineage
+state records each one's SELECTs, from its notebook built under stand-ins.
 """
 
 from __future__ import annotations
@@ -13,16 +16,22 @@ from __future__ import annotations
 import csv
 import datetime
 import importlib
+import shutil
 import sys
 from collections.abc import Iterator
 from pathlib import Path
 
+import example_database
 import pandas as pd
 import pytest
-from conftest import ROOT, toolbox_module
+from conftest import ROOT, project_on_the_path, toolbox_module
 
+import sqlglot_composer
+from sqlglot_composer import as_of, notebooks, project_9, set_admin_log
 from sqlglot_composer.project_9 import Project
 
+# The folders and files a Project's own code is imported from, 8.x's references/ among them.
+PROJECT_MODULES = ("tables", "references", "building_blocks", "warehouse")
 FIRST_TIME = datetime.datetime(2026, 11, 20, 6, 0, 0)
 
 JOB_EVENTS_FILE = '''"""ops.job_events - one row per event of a run."""
@@ -119,8 +128,8 @@ def write() -> Statement:
 @pytest.fixture
 def project(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Iterator[Path]:
     """A Project folder holding a source table and two Saved tables, one reading the other,
-    each in its file; its clock at FIRST_TIME, a minute on each time it is read; its `tables`
-    package forgotten before and after, so nothing the test does is imported already."""
+    each in its file; its clock at FIRST_TIME, a minute on each time it is read; its own
+    modules forgotten before and after, so nothing the test does is imported already."""
     (tmp_path / "admin").mkdir()
     _write(tmp_path, "tables/ops/job_events.py", JOB_EVENTS_FILE)
     _write(tmp_path, "tables/mart_dev/job_days.py", JOB_DAYS_FILE.replace("MINUTES", MINUTES))
@@ -135,7 +144,7 @@ def project(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Iterator[Path]:
 
 
 def _forget_the_tables() -> None:
-    for name in [each for each in sys.modules if each.split(".")[0] == "tables"]:
+    for name in [each for each in sys.modules if each.split(".")[0] in PROJECT_MODULES]:
         del sys.modules[name]
 
 
@@ -420,3 +429,318 @@ def test_the_project_page_shows_a_table_file_that_doesnt_import_never_raising(
 
     _one_file(project, "*-project.md")
     assert any("mart_dev.job_totals" in line for line in lines[1:])
+
+
+# --- The Scheduled runs, on the page and in the Lineage state (ticket 39) ---------------------
+
+
+# A run that names one SELECT, of job_totals: its build adds the writes of both Saved tables.
+READS_TOTALS = """# scheduled
+from tables.mart_dev.job_totals import job_totals
+
+
+def statements() -> dict[str, Statement]:
+    return {"totals": statement(SELECT(job_totals.job_id, job_totals.minutes),
+                                FROM(job_totals))}
+"""
+
+
+@pytest.fixture
+def started(project: Path) -> Path:
+    """The Project with all start() makes, so it can make a Scheduled run from its Template."""
+    project_9.add_what_start_makes(project)
+    return project
+
+
+def _make_run(root: Path, name: str = "weekly", scheduled: str = READS_TOTALS) -> Path:
+    """Make the Scheduled run `name` from the Template, its # scheduled cell filled in."""
+    Project(root).new_scheduled_run(name)
+    notebook = root / "scheduled_runs" / name / f"{name}.ipynb"
+    _fill_cell(notebook, "# scheduled", scheduled)
+    return notebook
+
+
+def _fill_cell(notebook: Path, first_line: str, text: str) -> None:
+    [number] = [number for number, (kind, cell) in
+                enumerate(notebooks.read_cells(notebook), start=1)
+                if kind == "code" and cell.startswith(first_line)]
+    notebooks.write_cell_text(notebook, number, text)
+
+
+def _table_section(markdown: str, table: str) -> str:
+    return markdown.split(f"## `{table}`\n")[1].split("\n## ")[0]
+
+
+def _rows_of(root: Path, table: str) -> dict[str, dict[str, str]]:
+    """The newest row of each of a table's columns."""
+    return {row["column"]: row for row in _state_rows(root) if row["table"] == table}
+
+
+def test_the_project_page_lists_each_scheduled_run_and_what_it_writes(started: Path) -> None:
+    _make_run(started)
+
+    lines = _lineage().export_project_lineage(started)
+
+    markdown = _one_file(started, "*-project.md")
+    assert "3 tables and 1 Scheduled run." in lines[0]
+    sends = markdown.split("### weekly\n")[1]
+    days, totals, read = (sends.index(step) for step in (
+        "1 of 3: mart_dev.job_days", "2 of 3: mart_dev.job_totals", "3 of 3: totals"))
+    assert days < totals < read
+    for written in ("mart_dev.job_days", "mart_dev.job_totals"):
+        assert "- Written by Scheduled runs: weekly\n" in _table_section(markdown, written)
+    assert "- Written by Scheduled runs: none\n" in _table_section(markdown, "ops.job_events")
+
+
+def test_the_project_page_draws_a_table_only_a_scheduled_run_writes(started: Path) -> None:
+    _make_run(started, scheduled="""# scheduled
+from sqlglot_composer import UncheckedStatement, unchecked_hive
+
+
+def statements() -> dict[str, UncheckedStatement]:
+    return {"save": unchecked_hive("INSERT OVERWRITE TABLE mart_dev.job_export "
+                                   "SELECT job_id FROM mart_dev.job_totals")}
+""")
+
+    _lineage().export_project_lineage(started)
+
+    section = _table_section(_one_file(started, "*-project.md"), "mart_dev.job_export")
+    assert "- Reads: mart_dev.job_totals\n" in section
+    assert "- Written by Scheduled runs: weekly\n" in section
+
+
+def test_the_lineage_state_records_each_select_of_a_scheduled_run(started: Path) -> None:
+    _lineage().record_lineage_state(started, "promote")
+    tables_alone = _rows_of(started, "mart_dev.job_totals")
+    _make_run(started)
+
+    _lineage().record_lineage_state(started, "change")
+
+    recorded = _rows_of(started, "weekly.totals")
+    assert set(recorded) == {"job_id", "minutes"}
+    assert recorded["minutes"]["kind"] == "scheduled_run"
+    assert recorded["minutes"]["change"] == "added"
+    assert recorded["minutes"]["reads"] == "mart_dev.job_totals.minutes"
+    # The write the build adds is the table's own, already recorded from its file.
+    assert _rows_of(started, "mart_dev.job_totals") == tables_alone
+
+
+def test_a_scheduled_runs_select_inherits_the_change_of_a_table_edited_on_disk(
+        started: Path) -> None:
+    _make_run(started)
+    _lineage().record_lineage_state(started, "promote")
+    _edit_job_days_minutes(started)
+
+    _lineage().record_lineage_state(started, "change")
+
+    minutes = _rows_of(started, "weekly.totals")["minutes"]
+    assert minutes["change"] == "inherited"
+    assert minutes["because"] == "mart_dev.job_days.minutes"
+
+
+@pytest.mark.parametrize("call", ["record", "export"])
+def test_a_scheduled_run_with_a_loop_is_built_once_as_of_today(
+        started: Path, call: str) -> None:
+    notebook = _make_run(started, scheduled=READS_TOTALS.replace(
+        "    return {", """    with open("built.txt", "a", encoding="utf-8") as built:
+        built.write(f"{today()}\\n")
+    return {"""))
+    _fill_cell(notebook, "# Days", """# Days
+days = days_between("2026-09-20", "2026-09-22")""")
+
+    with as_of("2026-09-24"):
+        if call == "record":
+            _lineage().record_lineage_state(started, "promote")
+        else:
+            _lineage().export_project_lineage(started)
+
+    built = notebook.with_name("built.txt")
+    assert built.is_file(), "the run was never built"
+    assert built.read_text(encoding="utf-8").splitlines() == ["2026-09-24"]
+
+
+def test_recording_a_scheduled_run_reaches_no_warehouse_and_logs_no_run(started: Path) -> None:
+    _write(started, "warehouse.py", """from pathlib import Path
+
+
+def query(*given: object) -> None:
+    Path(__file__).with_name("warehouse_called").touch()
+    raise AssertionError("No connection")
+
+
+connect = execute = query
+""")
+    notebook = _make_run(started, scheduled="""# scheduled
+from tables.ops.job_events import job_events
+
+
+def newest_day() -> str:
+    return query("SELECT MAX(dt) FROM ops.job_events")
+
+
+def statements() -> dict[str, Statement]:
+    return {"events": statement(SELECT(job_events.event_id), FROM(job_events),
+                                WHERE(equals(job_events.dt, run_value(newest_day))))}
+""")
+
+    _lineage().record_lineage_state(started, "promote")
+
+    assert set(_rows_of(started, "weekly.events")) == {"event_id"}
+    assert not (started / "warehouse_called").exists()
+    assert not notebook.with_name("run_log.csv").exists()
+    assert [row for row in _log_rows(started) if row["kind"] == "sent"] == []
+
+
+def test_a_scheduled_run_that_doesnt_build_keeps_its_rows_and_is_named_with_why(
+        started: Path) -> None:
+    notebook = _make_run(started)
+    _lineage().record_lineage_state(started, "promote")
+    before = _rows_of(started, "weekly.totals")
+    assert before
+    _fill_cell(notebook, "# scheduled", READS_TOTALS.replace(
+        "    return {", """    raise ValueError("not finished yet")
+    return {"""))
+
+    lines = _lineage().record_lineage_state(started, "change")
+
+    assert _rows_of(started, "weekly.totals") == before
+    [line] = [line for line in lines if "weekly" in line]
+    assert "not finished yet" in line
+
+
+def test_the_project_page_shows_a_scheduled_run_that_doesnt_build_with_why(
+        started: Path) -> None:
+    _make_run(started, scheduled=READS_TOTALS.replace(
+        "    return {", """    raise ValueError("not finished yet")
+    return {"""))
+
+    lines = _lineage().export_project_lineage(started)
+
+    section = _one_file(started, "*-project.md").split("### weekly\n")[1]
+    assert "Not built" in section and "not finished yet" in section
+    assert any("weekly" in line and "not finished yet" in line for line in lines[1:])
+
+
+def test_after_an_upgrade_every_live_scheduled_run_is_in_the_lineage(
+        tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    copy = shutil.copytree(ROOT / "tests" / "in_use" / "8.10", tmp_path / "in_use")
+    runs = sorted(path.name for path in (copy / "scheduled_runs").iterdir())
+    set_admin_log()
+    monkeypatch.setattr(sys, "path", list(sys.path))
+    # The Upgrade as Toolbox 9.0 makes it, without raising the shipped version.
+    monkeypatch.setattr(sqlglot_composer, "TOOLBOX_VERSION", "9.0")
+    monkeypatch.setattr(project_9, "TOOLBOX_VERSION", "9.0")
+    with project_on_the_path(copy, PROJECT_MODULES):
+        Project(copy).upgrade()
+        importlib.import_module("warehouse").connect(example_database)
+        capsys.readouterr()
+        Project(copy).table("mart_dev.period_runs").export()
+        exported = capsys.readouterr().out
+        lines = _lineage().export_project_lineage(copy)
+
+    assert "Lineage state:" in exported
+    assert "Not recorded" not in exported
+    checklist = (copy / "admin" / "upgrade_9.0.md").read_text(encoding="utf-8")
+    assert "isn't in the Project" not in checklist
+    assert len(runs) == 5 and "5 Scheduled runs" in lines[0]
+    markdown = _one_file(copy, "*-project.md")
+    for run in runs:
+        assert "What it sends, in order:" in markdown.split(f"### {run}\n")[1].split("### ")[0]
+
+
+# --- What is gone from the Project (ticket 39) -----------------------------------------------
+
+
+# What 8.x's line for something gone names, none of which a Project of 9 has.
+ONLY_IN_8 = ("registry", "remove_table", "remove_reference", "remove_scheduled_run")
+
+
+def test_a_table_file_deleted_by_hand_is_named_with_9s_own_action(started: Path) -> None:
+    _lineage().record_lineage_state(started, "promote")
+    (started / "tables" / "mart_dev" / "job_totals.py").unlink()
+
+    lines = _lineage().record_lineage_state(started, "change")
+
+    [line] = [line for line in lines if "mart_dev.job_totals" in line]
+    assert ".remove()" in line
+    assert [name for name in ONLY_IN_8 if name in line] == []
+
+
+def test_a_scheduled_run_deleted_by_hand_is_named_with_no_call_9_lacks(started: Path) -> None:
+    notebook = _make_run(started)
+    _lineage().record_lineage_state(started, "promote")
+    assert _rows_of(started, "weekly.totals")
+    shutil.rmtree(notebook.parent)
+
+    lines = _lineage().record_lineage_state(started, "change")
+
+    [line] = [line for line in lines if "weekly" in line]
+    assert [name for name in ONLY_IN_8 if name in line] == []
+
+
+def test_a_table_taken_out_with_remove_is_recorded_as_removed(
+        started: Path, capsys: pytest.CaptureFixture[str]) -> None:
+    _lineage().record_lineage_state(started, "promote")
+
+    Project(started).table("mart_dev.job_totals").remove()
+
+    assert "isn't in the Project" not in capsys.readouterr().out
+    assert {column: row["change"] for column, row in
+            _rows_of(started, "mart_dev.job_totals").items()} == {
+        "job_id": "removed", "minutes": "removed"}
+
+
+# --- A change made in a Building block (8.8's two tests, ticket 39) ---------------------------
+
+
+MINUTES_BLOCK = """from sqlglot_composer import Column, equals, sum_of
+from sqlglot_composer.tables_9 import Table
+
+
+def minutes_of(events: Table) -> Column:
+    return sum_of(events.minutes)
+"""
+RUN_MINUTES_BLOCK = MINUTES_BLOCK.replace(
+    "sum_of(events.minutes)", 'sum_of(events.minutes, where=equals(events.event_type, "run"))')
+
+
+def _make_job_days_with_a_block(root: Path, table: str, block: str) -> None:
+    """Write job_days as `table`, its minutes from a Building block, and record it."""
+    _write(root, "building_blocks/prod/__init__.py", "")
+    _write(root, f"building_blocks/{block}.py", MINUTES_BLOCK)
+    module = f"building_blocks.{block.replace('/', '.')}"
+    file = JOB_DAYS_FILE.replace("MINUTES", "minutes_of(job_events)").replace(
+        "from tables.ops", f"from {module} import minutes_of\nfrom tables.ops")
+    _write(root, project_9.table_file_path(table), file.replace("mart_dev.job_days", table))
+    _lineage().record_lineage_state(root, "promote")
+
+
+@pytest.mark.parametrize(("table", "block"), [
+    ("mart_dev.job_days", "minutes_of"), ("mart.job_days", "prod/minutes_of")])
+def test_an_own_change_made_in_a_building_block_names_the_block(
+        started: Path, table: str, block: str) -> None:
+    _make_job_days_with_a_block(started, table, block)
+    _write(started, f"building_blocks/{block}.py", RUN_MINUTES_BLOCK)
+    _forget_the_tables()  # as in a notebook started again
+
+    lines = _lineage().record_lineage_state(started, "change")
+
+    rows = _rows_of(started, table)
+    assert rows["minutes"]["change"] == "own"
+    assert rows["minutes"]["because"] == f"building_block:{block}"
+    assert rows["events"]["change"] == "first"
+    assert f"Building blocks changed: {block}." in lines
+
+
+def test_a_building_block_edited_in_an_open_notebook_is_read_as_it_is_on_disk(
+        started: Path) -> None:
+    _make_job_days_with_a_block(started, "mart_dev.job_days", "minutes_of")
+    _write(started, "building_blocks/minutes_of.py", RUN_MINUTES_BLOCK)
+
+    # The block as it was is still imported, as after an export() earlier in the notebook.
+    _lineage().record_lineage_state(started, "change")
+
+    minutes = _rows_of(started, "mart_dev.job_days")["minutes"]
+    assert minutes["change"] == "own"
+    assert minutes["because"] == "building_block:minutes_of"

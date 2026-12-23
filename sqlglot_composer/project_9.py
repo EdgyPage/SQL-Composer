@@ -19,12 +19,14 @@ module's name is a working one, which a later step of Toolbox 9 changes.
 from __future__ import annotations
 
 import ast
+import contextlib
 import csv
 import importlib
 import re
 import sys
-from collections.abc import Callable, Iterable
+from collections.abc import Callable, Iterable, Iterator
 from pathlib import Path
+from types import ModuleType
 
 import pandas as pd
 
@@ -290,8 +292,10 @@ class Project:
         same source, the build keeps the source's write.
 
         Python fills in a Run value as it builds the Statement. Call run_value(period_end)
-        inside statements() or write() so period_end() sees the Run day. To use RUN_DATE
-        in place of what period_end() returns, pass run_values={"period_end": RUN_DATE}.
+        inside statements() or write() so period_end() sees the Run day. Each build reads
+        the table files again, so a run_value(period_end) or today() at the top of one
+        sees the Run day too. To use RUN_DATE in place of what period_end() returns, pass
+        run_values={"period_end": RUN_DATE}.
         Hive fills in a Hivevar when the Statement runs. For example, pass
         hivevars={"region": REGION} for `${hivevar:region}` in the Hive.
 
@@ -596,6 +600,54 @@ def add_what_start_makes(root: Path, log_rows: Iterable[list[str]] = ()) -> list
             writer.writerows(log_rows)
         added.append(LOG.as_posix())
     return added
+
+
+@contextlib.contextmanager
+def files_read_afresh() -> Iterator[dict[str, ModuleType]]:
+    """While the block runs, each import of a table file or a Building block reads it from
+    disk again. Gives what Python had imported of them before, by module name, and puts it
+    back after, so a notebook's own tables are as they were."""
+    before = {name: sys.modules.pop(name) for name in _own_modules()}
+    importlib.invalidate_caches()  # a folder may hold a file it didn't when Python looked
+    try:
+        yield before
+    finally:
+        for name in _own_modules():
+            del sys.modules[name]
+        sys.modules.update(before)
+
+
+def _own_modules() -> list[str]:
+    """What Python has imported of a Project's tables/ and building_blocks/."""
+    return [name for name in sys.modules if name.split(".")[0] in (TABLES, BLOCKS)]
+
+
+@contextlib.contextmanager
+def imported_tables_read_afresh(project: Project) -> Iterator[None]:
+    """While the block runs, the tables a notebook has imported work from their files run
+    again, so a today() or run_value(...) at the top of one, or of a Building block it
+    imports, is worked out as of the Run day.
+
+    The notebook holds its tables, such as job_days, from its first import, and may call
+    job_days.logic.write() itself. That call finds each name in its module, so each module
+    takes the names of its file run again, and gets its own back after."""
+    in_files = table_names_in(project)
+    with files_read_afresh() as before:
+        for name in before:
+            table = name.removeprefix(f"{TABLES}.")
+            if table in in_files:
+                project.table(table)
+        names_before = {}
+        for name, module in before.items():
+            if name in sys.modules:
+                names_before[name] = dict(vars(module))
+                vars(module).update(vars(sys.modules[name]))
+        try:
+            yield
+        finally:
+            for name, names in names_before.items():
+                vars(before[name]).clear()
+                vars(before[name]).update(names)
 
 
 def table_names_in(project: Project) -> list[str]:

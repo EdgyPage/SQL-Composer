@@ -13,6 +13,10 @@ worked out, so the warehouse is read for Run values only. Of the cells above a r
 cell, the # parameters cell runs, but of the others only the imports, so a name one of those
 others defines, used in the # scheduled cell, is refused, saying to move it there. A run that
 can't be built, as one with a <...> left, is shown on the page with why, never raised.
+
+In Toolbox 9 files_lineage draws the page, from the table files and from each
+scheduled_runs/<name>/ notebook, which built_runs builds. There no Run value is worked out: each
+gives a stand-in, and your warehouse.py's query and execute are refused, so nothing is read.
 """
 
 from __future__ import annotations
@@ -20,6 +24,7 @@ from __future__ import annotations
 import ast
 import contextlib
 import html
+import importlib
 import io
 import sys
 import warnings
@@ -40,8 +45,9 @@ from .. import project_9, scheduled_runs, tables_9
 from ..project_files import SCHEDULED_RUN, TABLE_FOLDER, Registry, table_notebook, table_stem
 from ..python_steps import PythonStep
 from ..core.refusals import refuse
+from ..core.run_values import stand_ins
 from ..running import hive_file_header, hivevar_values_of_each, write_hivevars_file
-from ..core.shared import counted, in_words, singular_or_plural
+from ..core.shared import counted, in_words, python_literal, singular_or_plural
 from ..unchecked import SessionSettings, UncheckedStatement, inline_code
 
 # The name the code built_run_of runs gives the built run, as the Loop cell names it built.
@@ -68,7 +74,8 @@ def _warnings_silenced() -> Iterator[None]:
 # --- A Scheduled run, built from outside its notebook -----------------------------------------
 
 
-def built_run_of(root: Path, name: str, call: str) -> tuple[scheduled_runs.BuiltRun, str]:
+def built_run_of(root: Path, name: str, call: str, *, from_files: bool = False
+                 ) -> tuple[scheduled_runs.BuiltRun, str]:
     """The Scheduled run `name` of the Project at `root`, built as its notebook's
     project.build_run(...) call builds it, as of today, and what the build printed, sending
     nothing.
@@ -79,7 +86,8 @@ def built_run_of(root: Path, name: str, call: str) -> tuple[scheduled_runs.Built
     is sent; the # scheduled cell; and the first call of project.build_run after it, with its
     run_values= and leave_out= as written. It runs from the run's folder, as a scheduler runs
     the notebook, so build_run finds the notebook there. A Run value is worked out now, through
-    the connection of the notebook you call this from.
+    the connection of the notebook you call this from. With `from_files`, for a Project of 9,
+    the lines that make its Project, such as project = Project(root), are run too.
 
     Since, of the cells above the # scheduled cell, the # parameters cell runs, but of the
     others only the imports, a constant or a function one of those others defines isn't
@@ -103,7 +111,8 @@ def built_run_of(root: Path, name: str, call: str) -> tuple[scheduled_runs.Built
             f"registry with project.remove_scheduled_run({name!r}).",
             error=FileNotFoundError,
         )
-    source, not_run = _build_source(read_cells(notebook, shown=shown, call=call), shown, call)
+    source, not_run = _build_source(read_cells(notebook, shown=shown, call=call), shown, call,
+                                    root if from_files else None)
     printed = io.StringIO()
     try:
         with contextlib.chdir(folder), contextlib.redirect_stdout(printed):
@@ -130,15 +139,16 @@ def _refuse_a_name_not_run(name: str, shown: str, call: str) -> NoReturn:
     )
 
 
-def _build_source(cells: list[tuple[str, str]], shown: str, call: str
-                  ) -> tuple[str, set[str]]:
+def _build_source(cells: list[tuple[str, str]], shown: str, call: str,
+                  root: Path | None) -> tuple[str, set[str]]:
     """The code built_run_of runs, from a Scheduled run's cells: the parameters cell, the
     imports of each other code cell above the # scheduled cell, that cell, then the Build
     cell's call, its built run named _BUILT; and each name those other cells define but for
     their imports, which isn't run. An import that fails is passed over, as one of a
     connection module the cell's own lines put on Python's path, such as team_connection,
     whose sys.path.append isn't run: the build needs no connection, and a name the
-    # scheduled cell does need is then refused by name, as one those lines define is."""
+    # scheduled cell does need is then refused by name, as one those lines define is. Given
+    `root`, a Project of 9's folder, the lines that make its Project are run too."""
     numbered = [(number, text) for number, (kind, text) in enumerate(cells, start=1)
                 if kind == "code"]
     scheduled = [place for place, (_, text) in enumerate(numbered)
@@ -153,19 +163,63 @@ def _build_source(cells: list[tuple[str, str]], shown: str, call: str
         )
     cell_texts: list[str] = []
     not_run: set[str] = set()
+    project_names = _ProjectNames([], [])
     for number, text in numbered[:scheduled[0]]:
         tree = _parsed(number, text, shown, call)
         if first_line(text) == PARAMETERS:
             cell_texts.append(text)
             continue
-        imports = [node for node in tree.body if isinstance(node, (ast.Import, ast.ImportFrom))]
-        cell_texts += [_tried(ast.get_source_segment(text, node) or "") for node in imports]
-        not_run.update(_names_defined([node for node in tree.body if node not in imports]))
+        for node in tree.body:
+            if isinstance(node, (ast.Import, ast.ImportFrom)):
+                cell_texts.append(_tried(ast.get_source_segment(text, node) or ""))
+                project_names.classes.extend(_project_classes(node))
+                continue
+            project_line = ""
+            if root is not None:
+                project_line = _rewrite_project_line(node, root, project_names)
+            if project_line:
+                cell_texts.append(project_line)
+            else:
+                not_run.update(_names_defined([node]))
     number, text = numbered[scheduled[0]]
     _parsed(number, text, shown, call)
     cell_texts.append(text)
     cell_texts.append(f"{_BUILT} = {_build_call(numbered[scheduled[0] + 1:], shown, call)}")
     return "\n\n".join(cell_texts) + "\n", not_run
+
+
+class _ProjectNames(NamedTuple):
+    """What the cells read so far call the class Project and the Project made from it, such as
+    ["Project"] and ["project"]."""
+
+    classes: list[str]
+    projects: list[str]
+
+
+def _project_classes(node: ast.Import | ast.ImportFrom) -> list[str]:
+    """What an import line names the class Project, or [] when it doesn't import it."""
+    if not isinstance(node, ast.ImportFrom) or node.module != "sqlglot_composer.project_9":
+        return []
+    return [alias.asname or alias.name for alias in node.names if alias.name == "Project"]
+
+
+def _rewrite_project_line(node: ast.stmt, root: Path, names: _ProjectNames) -> str:
+    """Rewrite the line of a run's Setup cell that makes its Project, such as project =
+    Project(root), for the Project at `root`, and add the Project's name to `names`: the line,
+    or one that gives the Project or its build_run another name, as it is; "" for any other."""
+    if not (isinstance(node, ast.Assign) and len(node.targets) == 1
+            and isinstance(node.targets[0], ast.Name)):
+        return ""
+    target, value = node.targets[0].id, ast.unparse(node.value)
+    if isinstance(node.value, ast.Call) and ast.unparse(node.value.func) in names.classes:
+        names.projects.append(target)
+        return f"{target} = {ast.unparse(node.value.func)}({python_literal(str(root))})"
+    if value in names.projects:
+        names.projects.append(target)
+        return f"{target} = {value}"
+    if value in [f"{project}.build_run" for project in names.projects]:
+        return f"{target} = {value}"
+    return ""
 
 
 def _tried(line: str) -> str:
@@ -231,6 +285,71 @@ def _is_build_run(function: ast.expr) -> bool:
     return isinstance(function, ast.Name) and function.id == "build_run"
 
 
+# --- Each Scheduled run of a Project of 9 -----------------------------------------------------
+
+
+def built_runs(root: Path, call: str) -> dict[str, scheduled_runs.BuiltRun | Exception]:
+    """Each Scheduled run of the Project of 9 at `root`, by its folder's name, built once as of
+    today, or the error that stopped its build. A Loop is built for one Run day, today.
+
+    Nothing is sent or logged: each Run value gives a stand-in, and the query and execute of
+    the Project's warehouse.py are refused, so a run whose code calls one isn't built."""
+    names = [path.stem for path in sorted((root / SCHEDULED_RUN.folder).glob("*/*.ipynb"))
+             if path.stem == path.parent.name]
+    built: dict[str, scheduled_runs.BuiltRun | Exception] = {}
+    for name in names:
+        # Building blocks take query from warehouse.py too, so they are read within.
+        with (stand_ins(), _warnings_silenced(), project_9.files_read_afresh(),
+              _warehouse_closed(root)):
+            try:
+                built[name], _ = built_run_of(root, name, call, from_files=True)
+            # Whatever stops a run's build is told of it alone, never raised.
+            except Exception as error:  # noqa: BLE001
+                built[name] = error
+    return built
+
+
+@contextlib.contextmanager
+def _warehouse_closed(root: Path) -> Iterator[None]:
+    """While the block runs, the Project's warehouse.py has a connect, query and execute that
+    refuse. Its own come back after, with the connection they hold."""
+    if str(root) not in sys.path:
+        sys.path.insert(0, str(root))
+    is_imported = "warehouse" in sys.modules
+    try:
+        warehouse = importlib.import_module("warehouse")
+    # A warehouse.py that doesn't import gives no query: a run that needs it isn't built.
+    except Exception:  # noqa: BLE001
+        yield
+        return
+    before = dict(vars(warehouse))
+    closed = dict.fromkeys(("connect", "query", "execute"), _refuse_the_warehouse)
+    vars(warehouse).update(closed)
+    try:
+        yield
+    finally:
+        for name in closed:
+            del vars(warehouse)[name]
+            if name in before:
+                vars(warehouse)[name] = before[name]
+        if not is_imported:
+            sys.modules.pop("warehouse", None)
+
+
+def _refuse_the_warehouse(*_given: object, **_named: object) -> NoReturn:
+    """Stand in for the user's connect, query and execute while a run is built for its
+    lineage."""
+    refuse(
+        what="This Scheduled run called your connect, query or execute as it was built for its "
+        "lineage.",
+        why="The Lineage is read from the run's Statements, built without the warehouse.",
+        fix="Take the call out of the run's # scheduled cell and of what it imports. To put a "
+        "value read from the warehouse in a Statement, give the function that reads it to "
+        "run_value, as in run_value(period_end): the Lineage never calls that function.",
+        error=ValueError,
+    )
+
+
 # --- The Project's tables, and a loop among them ----------------------------------------------
 
 
@@ -275,46 +394,40 @@ FILE_LABEL = "table file"
 
 class TableFiles(NamedTuple):
     """A Project's table files, `tables/<db>/<table>.py` (Toolbox 9): the table each file
-    holds, a Saved table or a source table, by its file's place; and each file that doesn't
-    import, by <db>.<table>, with why."""
+    holds, a Saved table or a source table, by its file's place; each file that doesn't
+    import, by <db>.<table>, with why; and the Project's folder."""
 
     tables: list[tables_9.Table]
     not_imported: dict[str, Exception]
+    root: Path
 
 
 def table_files(root: Path) -> TableFiles:
     """Every table file of the Project at `root`, each imported afresh, as the file is on disk
-    now, through Project.table. A file that doesn't import is in `not_imported`, never raised.
-    What Python had imported of tables/ before is put back after, so a notebook's own tables
-    are as they were: an edit it hasn't imported yet is read here all the same."""
-    before = {name: module for name, module in sys.modules.items() if _is_tables(name)}
-    _forget_the_tables()
-    try:
-        project = project_9.Project(root)
-        tables: list[tables_9.Table] = []
-        not_imported: dict[str, Exception] = {}
+    now, through Project.table, with the Building blocks it imports. A file that doesn't import
+    is in `not_imported`, never raised. A Run value at the top of a file gives a stand-in. What
+    Python had imported before is put back after, so a notebook's own tables are as they were:
+    an edit it hasn't imported yet is read here all the same."""
+    project = project_9.Project(root)
+    tables: list[tables_9.Table] = []
+    not_imported: dict[str, Exception] = {}
+    with project_9.files_read_afresh(), stand_ins():
         for name in project_9.table_names_in(project):
             try:
                 tables.append(project.table(name))
             # Whatever stops a file's import, a typo or a refusal, is noted, never raised.
             except Exception as error:  # noqa: BLE001
                 not_imported[name] = error
-        return TableFiles(tables, not_imported)
-    finally:
-        _forget_the_tables()
-        sys.modules.update(before)
+    return TableFiles(tables, not_imported, root)
 
 
 def export_file_drawing(root: Path, name: str) -> Path:
     """Write the drawing of the Saved table `name` of the Project at `root`, from its table
     file imported afresh, as the file is on disk now, beside that file: the drawing's path.
-    What Python had imported of tables/ is put back after, as table_files puts it back. A
-    source table, with no write() to draw, is refused."""
+    What Python had imported is put back after, as table_files puts it back. A source table,
+    with no write() to draw, is refused."""
     call = "export_table_drawing()"
-    before = {module: imported for module, imported in sys.modules.items()
-              if _is_tables(module)}
-    _forget_the_tables()
-    try:
+    with project_9.files_read_afresh():
         table = project_9.Project(root).table(name)
         if not isinstance(table, tables_9.SavedTable):
             refuse(what=f"{call} has nothing to draw of {name}: it is a source table.",
@@ -324,51 +437,43 @@ def export_file_drawing(root: Path, name: str) -> Path:
         writes = writes_of(name, table._logic, call)
         ordered = in_order(list(zip(writes, write_names(len(writes)))))
         return write_table_drawing(table._logic.file_path(), name, ordered)
-    finally:
-        _forget_the_tables()
-        sys.modules.update(before)
-
-
-def _is_tables(module: str) -> bool:
-    """Whether a module's name is a Project's tables/ package or a module below it."""
-    return module.split(".")[0] == project_9.TABLES
-
-
-def _forget_the_tables() -> None:
-    """Take every module of tables/ out of what Python has imported, so the next import reads
-    each file again."""
-    for name in [each for each in sys.modules if _is_tables(each)]:
-        del sys.modules[name]
 
 
 def files_lineage(files: TableFiles, call: str) -> ProjectLineage:
-    """The Project's lineage from its table files (Toolbox 9): each Saved table's writes, as
-    `call` asks for them, and the tables they read. A file that doesn't import, or a Saved
-    table whose write() doesn't build, is shown with why, never raised."""
-    saved = [table._name for table in files.tables if isinstance(table, tables_9.SavedTable)]
+    """The Project's lineage from its files (Toolbox 9): each Saved table's writes, as `call`
+    asks for them, each Scheduled run, built once as of today, and the tables they read. A
+    file that doesn't import, a Saved table whose write() doesn't build or a run that doesn't
+    is shown with why, never raised. Each Run value gives a stand-in, so a table's write and a
+    run's step of it say the same."""
+    saved_tables = [table for table in files.tables if isinstance(table, tables_9.SavedTable)]
     passed_over: dict[str, Exception] = dict(files.not_imported)
     statements: list[NamedStatement] = []
-    with _warnings_silenced():
-        for table in files.tables:
-            if not isinstance(table, tables_9.SavedTable):
-                continue
+    settings: dict[str, SessionSettings] = {}
+    with _warnings_silenced(), stand_ins():
+        for table in saved_tables:
             try:
                 statements += [NamedStatement(write, table._name)
                                for write in writes_of(table._name, table._logic, call)]
+                if table._logic.session_settings is not None:
+                    settings[table._name] = table._logic.session_settings()
             # Whatever stops a write() is shown on the page, never raised.
             except Exception as error:  # noqa: BLE001
                 passed_over[table._name] = error
+    writes = [TableWrite([f"its {FILE_LABEL}"], statement, _settings_of(settings, table))
+              for statement, table in statements]
+    loop = names_in_a_loop(statements)
+    runs = _drawn_runs(built_runs(files.root, call))
+    statements += runs.statements
     reads = _reads_of_each_table(statements)
     arrows: list[tuple[str, str]] = []
     for written, read_by in reads.items():
         arrows += [(read, written) for read in read_by]
-    own_files = [*saved, *files.not_imported]
+    own_files = [*(table._name for table in saved_tables), *files.not_imported]
     tables = {*own_files, *(table._name for table in files.tables), *reads,
               *(read for read, _ in arrows)}
-    writes = [TableWrite([f"its {FILE_LABEL}"], statement, []) for statement, _ in statements]
-    return ProjectLineage(sorted(tables), own_files, reads, arrows, {},
-                          names_in_a_loop(statements), _tables_reading_themselves(statements),
-                          [], passed_over, _writes_of_each_table(writes), FILE_LABEL)
+    return ProjectLineage(sorted(tables), own_files, reads, arrows, runs.writers, loop,
+                          _tables_reading_themselves(statements), runs.sections, passed_over,
+                          _writes_of_each_table(writes + runs.writes), FILE_LABEL)
 
 
 def loop_lines(tables: ProjectTables) -> list[str]:
@@ -479,26 +584,16 @@ def project_lineage(root: Path, call: str) -> ProjectLineage:
     statements = list(project.writes)
     writes = [TableWrite(["its Table folder"], statement, _settings_of(project.settings, table))
               for statement, table in project.writes]
-    runs: list[RunSection] = []
-    writers: dict[str, list[str]] = {}
+    built_by_name: dict[str, scheduled_runs.BuiltRun | Exception] = {}
     for name in registry.in_force(SCHEDULED_RUN):
         try:
             with _warnings_silenced():
-                built, _ = built_run_of(root, name, call)
+                built_by_name[name], _ = built_run_of(root, name, call)
         # Whatever stops a run's build is shown on the page, never raised.
         except Exception as error:  # noqa: BLE001
-            runs.append(RunSection(name, [], error))
-            continue
-        steps = built.passed_over + built.steps
-        headings = [step.heading(number, len(steps))
-                    for number, step in enumerate(steps, start=1)]
-        runs.append(RunSection(name, headings, None))
-        for step in steps:
-            statements.append(NamedStatement(step.statement, name))
-            writes.append(TableWrite([f"the Scheduled run {name}"], step.statement,
-                                     _run_settings(built, step)))
-            for table in tables_written(step.statement):
-                writers[table] = list(dict.fromkeys([*writers.get(table, []), name]))
+            built_by_name[name] = error
+    runs = _drawn_runs(built_by_name)
+    statements += runs.statements
     reads = _reads_of_each_table(statements)
     arrows: list[tuple[str, str]] = []
     for written, read in reads.items():
@@ -507,9 +602,42 @@ def project_lineage(root: Path, call: str) -> ProjectLineage:
     tables = {*table_folders, *reads}
     for table, _ in arrows:
         tables.add(table)
-    return ProjectLineage(sorted(tables), table_folders, reads, arrows, writers, project.loop,
-                          _tables_reading_themselves(statements), runs, project.passed_over,
-                          _writes_of_each_table(writes))
+    return ProjectLineage(sorted(tables), table_folders, reads, arrows, runs.writers,
+                          project.loop, _tables_reading_themselves(statements), runs.sections,
+                          project.passed_over, _writes_of_each_table(writes + runs.writes))
+
+
+class _DrawnRuns(NamedTuple):
+    """What the Project's Scheduled runs give the page: each one's section; each Statement they
+    send, named by its run, and as a write of its table; and the runs that write each table,
+    by the table."""
+
+    sections: list[RunSection]
+    statements: list[NamedStatement]
+    writes: list[TableWrite]
+    writers: dict[str, list[str]]
+
+
+def _drawn_runs(built_by_name: dict[str, scheduled_runs.BuiltRun | Exception]) -> _DrawnRuns:
+    """What the page draws of each Scheduled run, by its name: built, or the error that stopped
+    its build."""
+    drawn = _DrawnRuns([], [], [], {})
+    for name, built in built_by_name.items():
+        if isinstance(built, Exception):
+            drawn.sections.append(RunSection(name, [], built))
+            continue
+        steps = built.passed_over + built.steps
+        headings = [step.heading(number, len(steps))
+                    for number, step in enumerate(steps, start=1)]
+        drawn.sections.append(RunSection(name, headings, None))
+        for step in steps:
+            drawn.statements.append(NamedStatement(step.statement, name))
+            drawn.writes.append(TableWrite([f"the Scheduled run {name}"], step.statement,
+                                           _run_settings(built, step)))
+            for table in tables_written(step.statement):
+                drawn.writers[table] = list(dict.fromkeys(
+                    [*drawn.writers.get(table, []), name]))
+    return drawn
 
 
 def _tables_reading_themselves(statements: list[NamedStatement]) -> list[str]:
@@ -589,13 +717,19 @@ def _kind_label(lineage: ProjectLineage, table: str) -> str:
     if table in lineage.table_folders:
         return lineage.own_label
     if table in lineage.reads:  # a write of the Project writes it
-        return SAVED_ALONE
+        return _saved_alone(lineage)
     return READ_ONLY
 
 
 # What a box says of a Saved table with no Table folder, and of a table only read.
 SAVED_ALONE = "Saved table with no Table folder"
 READ_ONLY = "read, not written here"
+
+
+def _saved_alone(lineage: ProjectLineage) -> str:
+    """What a Saved table with no file or folder of its own is called: SAVED_ALONE, or in
+    Toolbox 9, where a table's place is its file, a Saved table with no table file."""
+    return SAVED_ALONE.replace(TABLE_FOLDER.label, lineage.own_label)
 
 
 def _box_lines(lineage: ProjectLineage, table: str) -> list[str]:
@@ -724,17 +858,25 @@ def _runs_part(lineage: ProjectLineage) -> html_page.Part:
     return html_page.Part("runs", 2, "Scheduled runs", pieces)
 
 
-def _page_about() -> list[str]:
-    """What both files say under the title: ABOUT, then the two files, and what a click on the
-    page shows."""
-    return [ABOUT, two_files("the table's section, with the Hive that writes it")]
+# What both files say of a Run value in a Project of 9, where none is worked out.
+STAND_INS_SHOWN = ("Making this page reads nothing from the warehouse, so no Run value is "
+                   "worked out: the Hive shows a stand-in for each, such as 1970-01-01 for a "
+                   "date.")
+
+
+def _page_about(lineage: ProjectLineage) -> list[str]:
+    """What both files say under the title: ABOUT, then, in a Project of 9, what stands for a
+    Run value, then the two files, and what a click on the page shows."""
+    stand_ins_note = [STAND_INS_SHOWN] if lineage.own_label == FILE_LABEL else []
+    return [ABOUT, *stand_ins_note,
+            two_files("the table's section, with the Hive that writes it")]
 
 
 def to_markdown(lineage: ProjectLineage, footer: str) -> str:
     """The Markdown twin, text alone: its title, what it shows, the loop, each table's
     section, the Scheduled runs, then the footer. Its drawing is on the HTML page only."""
     lines = ["# Lineage: the Project", ""]
-    for line in _page_about():
+    for line in _page_about(lineage):
         lines += [line, ""]
     if lineage.loop:
         lines += [f"> **{_loop_note(lineage)}**", ""]
@@ -852,7 +994,7 @@ def to_html(lineage: ProjectLineage, footer: str) -> str:
         loop = f'<p class="loopnote">{html.escape(_loop_note(lineage))}</p>'
     drawing = _drawing(lineage)
     intro = "".join(f"<p>{html_page.inline_html(line)}</p>"
-                    for line in _page_about())
+                    for line in _page_about(lineage))
     runs = html_page.part_html(_runs_part(lineage))
     body = (f"<header><h1>Lineage: the Project</h1>{intro}{html_page.legend(LEGEND)}"
             f'<details class="runs"><summary>What each Scheduled run sends</summary>{runs}'

@@ -426,7 +426,11 @@ def test_a_scheduled_run_not_reading_the_dev_file_is_not_named(
 
     job_days.promote()
 
-    assert "weekly_other" not in capsys.readouterr().out
+    # Its notebook has no # scheduled cell, so the Lineage state's own line names it.
+    about_promotion = [line for line in capsys.readouterr().out.splitlines()
+                       if not line.startswith("Not recorded, its rows from before kept: ")]
+    assert about_promotion
+    assert "weekly_other" not in "\n".join(about_promotion)
 
 
 def test_promote_edits_no_scheduled_run(project: Path) -> None:
