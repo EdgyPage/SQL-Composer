@@ -60,31 +60,12 @@ PRIVATE_SEAMS = {
     ("writing", "_REPLAY"): "the replay table a sqlglot check reads",
     ("graph", "_version"): "pinned by the page tools so pages don't name a dev version",
     # The Toolbox reaches these across its own files.
-    ("project", "_hash"): "8.6's Upgrade step hashes a file as promote and convert record it",
-    ("project", "_reference_hash"): "8.10's Upgrade step hashes a prod Table reference as "
-    "promote records it",
-    ("project", "_dev_code_hash"): "8.10's Upgrade step hashes a dev table's code as promote "
-    "records it",
     # toolbox-9-build ticket 05: SavedTable.export() writes the .hql as export_hive() does.
     ("running", "_steps_sent"): "SavedTable.export() writes export_hive()'s steps",
     ("running", "_steps_held"): "SavedTable.export() heads its .hql as export_hive() does",
     ("running", "_HIVE_FILE_END"): "SavedTable.export() names its .hql as export_hive() does",
     ("running", "_values_worked_out"): "SavedTable.export() says where its Hivevars are, as "
     "export_hive() does",
-    # toolbox-9-build ticket 12: change() and remove() write admin's ALTERs and DROP, checked
-    # as admin checks them, so a table object's change reads as admin.change_columns' does.
-    ("admin", "_check_column_to_change"): "change() refuses a column admin would refuse",
-    ("admin", "_check_new_name"): "change() refuses a new name admin would refuse",
-    ("admin", "_check_new_type"): "change() refuses a new type admin would refuse",
-    ("admin", "_hive_table_name"): "change() and remove() name the table as admin does",
-    ("admin", "_change_notes"): "change() notes a column's change as admin does",
-    ("admin", "_admin_statement"): "change() and remove() make their Admin statements as "
-    "admin does",
-    ("admin", "_bracketed_lines"): "change() writes ADD COLUMNS' list as admin does",
-    ("admin", "_set_tblproperties"): "remove() sets the PURGE property as admin does",
-    ("admin", "_purge_check_first"): "remove() checks before its DROP as admin does",
-    ("project", "_column_constants"): "change() rewrites a column's constants in the table's "
-    "file as project does",
     # toolbox-9-build ticket 34: the engine stays unchanged.
     ("tables", "_same_type"): "a column change compares types as check_table_reference "
     "does, ignoring case and all whitespace, including inside nested types",

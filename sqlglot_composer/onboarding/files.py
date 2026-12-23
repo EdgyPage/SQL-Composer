@@ -13,8 +13,8 @@ from ..core.shared import in_words, python_literal, split_table_name
 from ..core.tables import TABLE_NAME
 from ..lineage import record_lineage_state
 from ..lineage.lineage_state import STATE_FILE
-from ..project import one_line_message
 from ..project_files import new_archive_path
+from ..project_shared import one_line_message
 
 
 def project_folder(call: str) -> Path:

@@ -9,16 +9,18 @@ from pathlib import Path
 
 import pandas as pd
 
-from .. import converting, pivot_filters, project, project_9, workbook_check
+from .. import converting, pivot_filters, project_9, workbook_check
 from .. import workbook_conversion
 from ..core.refusals import refuse
 from ..core.shared import escaped_literal, in_words, python_literal, split_table_name
-from ..decisions import PivotFilterAnswer
 from ..project_9 import in_small_letters
 from ..workbook_conversion import WorkbookFinal
 from ..workbook_pivot_hive import ConvertedPivotFilter
 from .conversion import check_conversion_statements, save_conversion
 from .files import project_folder, table_path
+from ..decision_types import PivotFilterAnswer
+from ..onboarding_conversion import conversion_plan
+from ..project_databases import dev_database
 
 
 def convert_workbook(file: str | Path, *, database: str = "default",
@@ -70,7 +72,7 @@ def convert_workbook(file: str | Path, *, database: str = "default",
     path = Path(file)
     call = f"convert_workbook({python_literal(path.name)}, ...)"
     root = project_folder(call)
-    dev = in_small_letters(project.dev_database(root, call))
+    dev = in_small_letters(dev_database(root, call))
     _check_workbook_file(call, path)
     if not isinstance(database, str) or not database.isidentifier() or not database.isascii():
         refuse(what=f"{database!r} isn't a Database name.",
@@ -89,8 +91,8 @@ def convert_workbook(file: str | Path, *, database: str = "default",
                               filters or {})
         # Even a batch INSERT already has its final Dev name.
         table_names = {table: split_table_name(table)[1] for table in plan.decisions}
-        names, ordered = project.conversion_plan(call, plan.statements, dev, table_names,
-                                                 for_batch=False)
+        names, ordered = conversion_plan(call, plan.statements, dev, table_names,
+                                         for_batch=False)
         checked = workbook_check.check_workbook(book, path.name, plan.checks, database)
         save_conversion(root, ordered, names, database, query, overwrite, call,
                         samples=plan.samples, workbook_decisions=plan.decisions)

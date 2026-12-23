@@ -27,7 +27,6 @@ from ..core import kinds
 from ..core.clauses import Statement
 from .graph import (ConditionLogic, build_graph, deciding_boxes, tables_read, tables_written)
 from ..notebooks import LOGIC, first_line, read_cells
-from ..project import one_line_message, reference_columns, writes_of
 from ..project_files import SCHEDULED_RUN as RUN_FOLDER
 from ..project_files import (TABLE_FOLDER, Registry, table_notebook, table_references,
                              table_stem)
@@ -40,6 +39,9 @@ from .. import project_9, scheduled_runs, tables_9
 from ..core.trees import Node
 from ..unchecked import UncheckedStatement
 from ..core.writing import hive_text
+from ..project_shared import one_line_message
+from ..table_files import reference_columns
+from ..table_logic import writes_of
 
 # What a recorded column is a column of: a Saved table's write(), a Scheduled run's Statement,
 # or a Table reference's table the Project doesn't write, where every chain ends.

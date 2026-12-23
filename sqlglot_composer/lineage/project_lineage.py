@@ -40,7 +40,6 @@ from .graph import (changed_in_python, hive_of, in_order, lineage_footer, names_
                     tables_written, two_files, write_lineage, write_names,
                     write_table_drawing)
 from ..notebooks import PARAMETERS, SCHEDULED, first_line, read_cells
-from ..project import PLACEHOLDER, load, one_line_message, run_logic, writes_of
 from .. import project_9, scheduled_runs, tables_9
 from ..project_files import SCHEDULED_RUN, TABLE_FOLDER, Registry, table_notebook, table_stem
 from ..python_steps import PythonStep
@@ -49,6 +48,8 @@ from ..core.run_values import stand_ins
 from ..running import hive_file_header, hivevar_values_of_each, write_hivevars_file
 from ..core.shared import counted, in_words, python_literal, singular_or_plural
 from ..unchecked import SessionSettings, UncheckedStatement, inline_code
+from ..project_shared import PLACEHOLDER, one_line_message
+from ..table_logic import load, run_logic, writes_of
 
 # The name the code built_run_of runs gives the built run, as the Loop cell names it built.
 _BUILT = "built_from_its_notebook"

@@ -69,6 +69,7 @@ from .core.tables import (
     table_node,
 )
 from .core.trees import Node, combined
+from .table_files import write_column_changed
 
 
 # --- Pieces every Admin statement shares ------------------------------------------------------
@@ -177,6 +178,21 @@ def drop_table(t: Table) -> Statement:
              "that reads it fails until it is created again.",
              _purge_note(t, "the table's"), _purge_check_first(t)]
     return _admin_statement(call, about, Node("Drop", target=table_node(t._name)))
+
+
+def purging_drop_statements(t: Table, call: str) -> list[Statement]:
+    """The Admin statements that drop `t` and purge its data with it: external.table.purge set
+    true first, so the warehouse deletes the table's files too, then the DROP TABLE."""
+    t = need_saved_table(t, call)
+    purge_hive = _set_tblproperties(t, [(PURGE, "true")])
+    purge_about = [f"{call} sets {PURGE} true on {t._name} first, so dropping it deletes its "
+                   "files too."]
+    drop_hive = f"DROP TABLE IF EXISTS {_hive_table_name(t)} PURGE"
+    drop_about = [f"{call} drops {t._name}, its data and its definition in the warehouse. "
+                  "It can't be undone: create the table again and write its rows again.",
+                  _purge_check_first(t)]
+    return [_admin_statement(call, purge_about, table_node(t._name), purge_hive),
+            _admin_statement(call, drop_about, table_node(t._name), drop_hive)]
 
 
 def drop_partitions(t: Table, *, where: Condition | list[Condition]) -> Statement:
@@ -437,20 +453,42 @@ def add_columns(t: Table, *, query: Callable[[str], pd.DataFrame] | None = None,
     call = f"admin.add_columns({t._name}, query=...)"
     described = describe.describe_table(t._name, query, "admin.add_columns(...)")
     new = _new_columns(t, described.columns, call)
-    definitions = [hive_text(column_definition(t, column, call)) for column in new]
-    hive = f"ALTER TABLE {_hive_table_name(t)} ADD COLUMNS {_bracketed_lines(definitions)}"
     named = f"{singular_or_plural(len(new), 'the column', 'the columns')} {in_words(new)}"
     them = singular_or_plural(len(new), "it", "them")
     its = singular_or_plural(len(new), "its", "their")
     about = [f"{call} adds {named} to {t._name}, after its other columns. The rows already "
              f"there read NULL in {them} until they are written again."]
     if t._partitioned_by:
-        hive += " CASCADE"
         about.append(f"CASCADE adds {them} to each Partition already in the table too, so a "
                      f"Partition written again keeps {its} values.")
     about += ["Hard to undo: Hive drops a column only when every other column is listed again "
               "by hand, with ALTER TABLE ... REPLACE COLUMNS.",
               f"Check first: DESCRIBE {_hive_table_name(t)} lists the table's columns now."]
+    return add_columns_statement(t, new, call, about)
+
+
+def add_columns_statement(t: Table, names: list[str], call: str, about: list[str]
+                          ) -> Statement:
+    """ALTER TABLE ... ADD COLUMNS for the columns of `t` it names, each with the type `t` gives
+    it, with CASCADE in a table with partitioned_by=."""
+    return _columns_statement(t, "ADD", names, call, about)
+
+
+def replace_columns_statement(t: Table, names: list[str], call: str, about: list[str]
+                              ) -> Statement:
+    """ALTER TABLE ... REPLACE COLUMNS, which leaves `t` the columns it names and drops each
+    other, but the partition columns, with CASCADE in a table with partitioned_by=."""
+    return _columns_statement(t, "REPLACE", names, call, about)
+
+
+def _columns_statement(t: Table, verb: str, names: list[str], call: str, about: list[str]
+                       ) -> Statement:
+    """ALTER TABLE ... ADD COLUMNS or REPLACE COLUMNS, as `verb` says."""
+    definitions = [hive_text(column_definition(t, column, call)) for column in names]
+    hive = (f"ALTER TABLE {_hive_table_name(t)} {verb} COLUMNS "
+            f"{_bracketed_lines(definitions)}")
+    if t._partitioned_by:
+        hive += " CASCADE"
     return _admin_statement(call, about, table_node(t._name), hive)
 
 
@@ -618,20 +656,37 @@ def change_column(t: Table, column: str, *, name: str | None = None,
     _check_column_to_change(t, column, call)
     new_name = column if name is None else name
     new_type = t._columns[column] if type is None else type
+    _check_new_name(t, column, name, type, call)
+    # Built before the new type is checked, so a type Hive hasn't got is refused as one.
+    change = change_column_statement(t, column, new_name, new_type, call)
+    _check_new_type(t, column, new_name, new_type, call)
+    change._admin_about += write_column_changed(t, column, new_name, new_type, call)
+    return change
+
+
+def change_column_statement(t: Table, column: str, new_name: str, new_type: str, call: str
+                            ) -> Statement:
+    """ALTER TABLE ... CHANGE COLUMN for `column`, given its new name and type, with CASCADE in
+    a table with partitioned_by=. check_column_change refuses what Hive would."""
     changed = copy.copy(t)
     changed._columns = {**t._columns, new_name: new_type}
-    _check_new_name(t, column, name, type, call)
     definition = hive_text(column_definition(changed, new_name, call))
-    _check_new_type(t, column, new_name, new_type, call)
     hive = (f"ALTER TABLE {_hive_table_name(t)} CHANGE COLUMN "
             f"{hive_text(Node('Column', name=column))} {definition}")
     if t._partitioned_by:
         hive += " CASCADE"
-    from .project import write_column_changed  # project.py imports this file
-
-    about = [*_change_notes(t, call, column, new_name, new_type),
-             *write_column_changed(t, column, new_name, new_type, call)]
+    about = _change_notes(t, call, column, new_name, new_type)
     return _admin_statement(call, about, table_node(t._name), hive)
+
+
+def check_column_change(t: Table, column: str, name: str | None, column_type: str | None,
+                        call: str) -> None:
+    """Refuse what change_column refuses: a column it can't change, a new name or a new type,
+    each None where it isn't given."""
+    _check_column_to_change(t, column, call)
+    _check_new_name(t, column, name, column_type, call)
+    _check_new_type(t, column, column if name is None else name,
+                    t._columns[column] if column_type is None else column_type, call)
 
 
 def _check_column_to_change(t: Table, column: object, call: str) -> None:

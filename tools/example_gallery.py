@@ -111,9 +111,20 @@ def docstrings() -> list[tuple[list[str], str]]:
         for test in doctest.DocTestFinder().find(module):
             doc = inspect.cleandoc(test.docstring or "")
             if test.examples and doc not in seen:
-                found.append(([test.name.removeprefix(f"{toolbox_registry.FOLDER}.")], doc))
+                found.append(([_name_called(module, test.name)], doc))
                 seen.add(doc)
     return found
+
+
+def _name_called(module: ModuleType, name: str) -> str:
+    """The name a user calls: project.load for sqlglot_composer.table_logic.load, as project
+    gives that same function whichever file defines it."""
+    short = name.rpartition(".")[2]
+    function = getattr(module, short, None)
+    if (f"project.{short}" in ADMIN and function is not None
+            and function is getattr(sqlglot_composer.project, short)):
+        return f"project.{short}"
+    return name.removeprefix(f"{toolbox_registry.FOLDER}.")
 
 
 def names_in(code: str) -> list[str]:

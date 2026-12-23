@@ -1,0 +1,345 @@
+"""project.upgrade(): each step from the Project's version to the Toolbox's run in turn, the
+tables checked at the end of the Upgrade to 9, and what says a Project is behind the Toolbox
+copied in. The steps are in upgrades.py.
+"""
+
+from __future__ import annotations
+
+import contextlib
+import sys
+from collections.abc import Callable
+from pathlib import Path
+
+from . import unchecked, upgrade_tables, upgrades
+from .core.refusals import callers_frame, refuse, warn_upgrade_needed
+from .core.shared import in_words, split_table_name
+from .notebooks import write_notebook
+from .project_databases import DATABASES, DATABASES_TEXT
+from .project_files import LOGIC_OF, project_folder, table_notebook, working_folder
+from .project_shared import ProjectReport, log_call, one_line_message, this_toolbox_version
+from .project_templates import TEMPLATES
+from .running import warehouse_closed_for_upgrade
+from .table_logic import run_logic
+from .upgrade_files import SENT_HEADER
+from .upgrade_notebooks import (
+    ADMIN_NOTEBOOKS, WORKFLOW_PATH_LINES, admin_notebook_cells, notebook_cells, notebook_path,
+)
+from .upgrade_workflows import WORKFLOWS
+
+# The folders and the file start() makes, which a Project has and a folder about to be one
+# can't.
+FOLDERS = ("admin", "references", "building_blocks", "tables", "scheduled_runs")
+
+
+def add_files_start_lacks(root: Path) -> list[str]:
+    """Add each folder, Template and admin notebook start() makes that the Project at `root`
+    lacks, writing over nothing: the paths added, such as references/ and
+    admin/new_block.ipynb."""
+    added = []
+    for name in FOLDERS[1:]:
+        if not (root / name).exists():
+            (root / name).mkdir()
+            added.append(f"{name}/")
+    return added + add_admin_files(root)
+
+
+def add_admin_files(root: Path) -> list[str]:
+    """Write each Template into admin/templates/, then each admin notebook into admin/,
+    where it isn't there already, writing over nothing: the files written, such as
+    admin/new_block.ipynb."""
+    templates = root / "admin" / "templates"
+    templates.mkdir(exist_ok=True)
+    added = []
+    for name, text in TEMPLATES.items():
+        path = templates / f"{name}.py"
+        if not path.exists():
+            path.write_text(text, encoding="utf-8")
+            added.append(f"admin/templates/{name}.py")
+    for name in ADMIN_NOTEBOOKS:
+        path = root / "admin" / f"{name}.ipynb"
+        if not path.exists():
+            write_notebook(path, admin_notebook_cells(name))
+            added.append(f"admin/{name}.ipynb")
+    for workflow in WORKFLOWS:
+        path = notebook_path(root, workflow)
+        if not path.exists():
+            path.parent.mkdir(parents=True, exist_ok=True)
+            write_notebook(path, notebook_cells(workflow, WORKFLOW_PATH_LINES))
+            added.append(path.relative_to(root).as_posix())
+    for path, text in ((DATABASES, DATABASES_TEXT), (unchecked.SENT, SENT_HEADER)):
+        if not (root / path).exists():
+            (root / path).write_text(text, encoding="utf-8")
+            added.append(path.as_posix())
+    return added
+
+
+def upgrade_in(root: Path, toolbox: str) -> ProjectReport:
+    """Run the Project's steps. Through 8.13 each step stands on its own. In 9 the
+    whole Upgrade is one Project action, including any steps through 8.13."""
+    call = "project.upgrade()"
+    put_back = upgrades.put_back_unfinished(root)
+    start_from = _version_of_or_refuse(root, call, toolbox)
+    versions = upgrades.steps_between(start_from, toolbox)
+    if not versions:
+        return ProjectReport([f"The Project is at {toolbox} already, as this Toolbox is: "
+                              "nothing to upgrade."])
+    when = unchecked.now()
+    lines = [] if put_back is None else [put_back]
+    lines.append(f"Upgraded the Project from {start_from} to {toolbox}.")
+    reports: list[str] = []
+    to_9 = "9.0" in versions
+    rollback = contextlib.nullcontext()
+    if to_9:
+        rollback = upgrades.put_back_unless_finished(root)
+    with rollback:
+        for upgraded_from, version in zip([start_from, *versions], versions):
+            archive = root / "admin" / "removed" / (
+                f"{when.strftime(unchecked.TIME_IN_A_NAME)}-upgrade_{version}")
+            step = upgrades.Upgrade(root, version, archive, add_files_start_lacks,
+                                    target=toolbox)
+            if version == "9.0":
+                broken_before = _tables_broken_before_9(root)
+            upgrades.STEPS[version](step)
+            if version == "9.0":
+                broken_lines = _broken_table_lines_or_refuse(step, broken_before)
+                step.changed += broken_lines
+                lines += broken_lines
+                _record_upgrade_to_9(step, start_from)
+            step.finish(upgraded_from, when.strftime(unchecked.TIME_SHOWN))
+            if not to_9:
+                marked = [f"marked {mark}" for mark in step.marks]
+                wrote_version = f"wrote {upgrades.PROJECT_VERSION.as_posix()}: {version}"
+                log_call(root, call, [],
+                         [*step.changed, *marked, f"wrote {step.checklist_path}",
+                          wrote_version], callers_frame())
+            lines.append(step.report_line())
+            reports.append(step.checklist_path)
+    lines.append(_checklists_line(reports))
+    return ProjectReport(lines)
+
+
+def _error_line(error: Exception) -> str:
+    """An error on one line, after its type, such as "FileNotFoundError: ..."."""
+    return f"{type(error).__name__}: {one_line_message(error)}"
+
+
+def _tables_broken_before_9(root: Path) -> set[str]:
+    """Each table whose Table reference or logic already stops when Python runs it, so the
+    Upgrade can tell those from a table it would break itself."""
+    broken = set()
+    names = upgrade_tables.reference_names(root)
+    with warehouse_closed_for_upgrade():
+        for stem, name in names.items():
+            table = split_table_name(name)[1]
+            notebook = root / table_notebook(stem)
+            try:
+                run_logic(root, f"from references.{stem} import {table}", "upgrade")
+                if notebook.is_file():
+                    logic = upgrade_tables.notebook_logic(notebook)
+                    run_logic(root, logic, f"{LOGIC_OF}{name}")
+            # Whatever stops the table, it stopped before this Upgrade.
+            except Exception:  # noqa: BLE001
+                broken.add(name)
+    return broken
+
+
+def _file_that_stopped(root: Path, error: Exception, file: str) -> str:
+    """The Project's own file the error comes from, the last it passed through after `file`,
+    the one being imported."""
+    traceback = error.__traceback__
+    while traceback is not None:
+        path = Path(traceback.tb_frame.f_code.co_filename)
+        if path.is_relative_to(root) and not path.is_relative_to(root / "sqlglot_composer"):
+            file = path.relative_to(root).as_posix()
+        traceback = traceback.tb_next
+    if isinstance(error, SyntaxError) and error.filename:
+        path = Path(error.filename)
+        if path.is_relative_to(root):
+            file = path.relative_to(root).as_posix()
+    return file
+
+
+def _stopped_in(error: Exception, function: Callable[..., object]) -> bool:
+    """Whether an error was raised in a function, or in what it called."""
+    traceback = error.__traceback__
+    while traceback is not None:
+        if traceback.tb_frame.f_code is function.__code__:
+            return True
+        traceback = traceback.tb_next
+    return False
+
+
+def _broken_table_lines_or_refuse(step: upgrades.Upgrade,
+                                  broken_before: set[str]) -> list[str]:
+    """A line for each table that was broken before the Upgrade, once each table it made a file
+    for is imported. Refuse if one that worked before is missing or stops now, even one that
+    stops because it reads a table that was broken: only that table's reference was read. One
+    that uses the warehouse as it is imported may well work, so it gets a line too."""
+    from . import project_9
+    from .lineage.project_lineage import table_files
+
+    root = step.root
+    with warehouse_closed_for_upgrade():
+        # The stand-in that refuses each call to the warehouse during the Upgrade.
+        closed_query = sys.modules["warehouse"].query
+        found = table_files(root)
+    imported = {table._name for table in found.tables}
+    made_from = {project_9.table_file_path(name): in_words(files)
+                 for name, files in step.planned_tables.items()}
+    lines = []
+    stopped = []
+    for name in step.planned_tables:
+        if name in imported:
+            continue
+        file = project_9.table_file_path(name)
+        error = found.not_imported.get(name)
+        if error is None:
+            stopped.append(f"{file}: no table named {name}")
+            continue
+        from_file = _file_that_stopped(root, error, file)
+        problem = f"{from_file}: {_error_line(error)}"
+        if _stopped_in(error, closed_query):
+            lines.append(f"{name} wasn't checked, since importing it uses the warehouse, "
+                         "which an Upgrade keeps closed. It may well work: import it once "
+                         f"in admin/workbench.ipynb to see. {problem}")
+        elif name in broken_before:
+            lines.append(f"{name} didn't work before the Upgrade either, so it is "
+                         f"yours to fix. {problem}")
+        else:
+            table_file = from_file if from_file in made_from else file
+            whose = "" if from_file == file else f"{name} can't be imported: "
+            stopped.append(f"{whose}{problem} (the Upgrade made {table_file} from "
+                           f"{made_from[table_file]})")
+    if stopped:
+        refuse(what="project.upgrade() stopped, since a table that worked before can't be "
+               f"imported in Toolbox 9. {'; '.join(dict.fromkeys(stopped))}.",
+               why="The Upgrade imports each table before it finishes, so no table is lost. "
+               "The Project is as it was before this call.",
+               fix="Change the code the error names. A file in tables/ named above is gone "
+               "again, so make the change in the files it was made from; change a Building "
+               "block in its own file. Then run project.upgrade() again.",
+               error=ValueError)
+    return lines
+
+
+def _record_upgrade_to_9(step: upgrades.Upgrade, start_from: str) -> None:
+    """Record once from the new table files. Never build the old notebooks."""
+    from . import lineage, project_9  # project_9 imports this module
+
+    call = upgrades.RECORDED_BY.format(version=step.version)
+    with warehouse_closed_for_upgrade():
+        recorded = lineage.record_lineage_state(step.root, call, by_upgrade=True)
+    step.changed += recorded
+    project_9.log_action(step.root, "upgrade", "", f"from {start_from} to {step.version}")
+
+
+def _checklists_line(reports: list[str]) -> str:
+    """project.upgrade()'s last line: each step's admin/upgrade_<version>.md, in order."""
+    if len(reports) == 1:
+        return f"Read the step's checklist: {reports[0]}."
+    return f"Read each step's checklist, in order: {in_words(reports)}."
+
+
+def _version_of_or_refuse(root: Path, call: str, toolbox: str) -> str:
+    """The recorded version, if this Toolbox can carry the Project on from there."""
+    have = upgrades.project_version(root)
+    if have is None:
+        refuse(
+            what=f"{call}: {upgrades.PROJECT_VERSION.as_posix()} gives no Toolbox version.",
+            why=f"An Upgrade needs a recorded version from {upgrades.FIRST_UPGRADABLE} on "
+            "to know which steps to run.",
+            fix="Restore the version file from a backup of this Project. If it records a "
+            "version before 8.10, use Toolbox 8.10 to bring the Project to 8.10 first.",
+            error=ValueError,
+        )
+    if not upgrades.is_upgradable(have):
+        refuse(
+            what=f"{call}: {upgrades.PROJECT_VERSION.as_posix()} says {have!r}, which isn't a "
+            f"version an Upgrade starts from.",
+            why=f"An Upgrade carries a Project from {upgrades.FIRST_UPGRADABLE} on, and reads "
+            "where to start from that file.",
+            fix="If the version is invalid, restore the version file from a backup of "
+            "this Project. If the recorded version is before 8.10, use Toolbox 8.10 "
+            "to bring the Project to 8.10 first.",
+            error=ValueError,
+        )
+    if upgrades.is_older(toolbox, than=have):
+        refuse(
+            what=f"{call}: the Project was last written by Toolbox {have}, and this Toolbox is "
+            f"{toolbox}.",
+            why="An Upgrade only carries a Project forward; an older Toolbox may not read "
+            "files a newer one wrote.",
+            fix=f"Copy in the {have} download of sqlglot_composer, or a newer one, and restart "
+            "the kernel.",
+            error=ValueError,
+        )
+    if have != upgrades.FIRST_UPGRADABLE and have not in upgrades.STEPS:
+        refuse(
+            what=f"{call}: the Project records an unsupported Toolbox version, {have!r}.",
+            why="Each Upgrade starts from a version the Toolbox knows how to read.",
+            fix="Check which Toolbox last wrote this Project and restore "
+            f"{upgrades.PROJECT_VERSION.as_posix()} from a backup of the Project.",
+            error=ValueError,
+        )
+    return have
+
+
+def is_before_the_first_upgradable(have: str | None) -> bool:
+    """Whether a recorded version is one from before 8.10, which no Upgrade starts from."""
+    return (have is not None and upgrades.is_version(have)
+            and upgrades.is_older(have, than=upgrades.FIRST_UPGRADABLE))
+
+
+def _advice_before_8_10(toolbox: str) -> str:
+    """How a Project from before 8.10 gets to this Toolbox."""
+    first = upgrades.FIRST_UPGRADABLE
+    return (f"First copy in Toolbox {first} and run project.upgrade(). Then copy in Toolbox "
+            f"{toolbox} and run project.upgrade().")
+
+
+def before_8_10_line(root: Path) -> str | None:
+    """What check() says of a Project last written before 8.10, or None for any other."""
+    have = upgrades.project_version(root)
+    if not is_before_the_first_upgradable(have):
+        return None
+    return (f"The Project was last written by Toolbox {have}, and an Upgrade starts from "
+            f"{upgrades.FIRST_UPGRADABLE} on. {_advice_before_8_10(this_toolbox_version())}")
+
+
+def put_back_unfinished_upgrade(root: Path) -> list[str]:
+    """Put back a Project whose Upgrade was killed partway, and what check() says of it."""
+    put_back = upgrades.put_back_unfinished(root)
+    if put_back is None:
+        return []
+    return [f"{put_back} Run project.upgrade() again."]
+
+
+def _versions_behind(root: Path) -> tuple[str, str] | None:
+    """The version that last wrote the Project and this Toolbox's, when the Toolbox copied in
+    is the newer, or None when it isn't, or the Project's version can't be told."""
+    have, toolbox = upgrades.project_version(root), this_toolbox_version()
+    if have is None or not upgrades.is_version(have):
+        return None
+    if upgrades.is_older(have, than=toolbox):
+        return have, toolbox
+    return None
+
+
+def warn_if_behind() -> None:
+    """Warn, when the Toolbox is imported inside a Project, that the Project needs an Upgrade.
+
+    It only warns: a Statement run in a notebook harms nothing. The import calls it, and
+    project.check() says the same.
+    """
+    root = project_folder(working_folder())
+    if root is None:
+        return
+    behind = _versions_behind(root)
+    if behind is None:
+        return
+    have, toolbox = behind
+    fix = ("Run step 1's cell of admin/workflows/upgrade/upgrade.ipynb, project.upgrade(), "
+           f"then work through the checklist it writes, admin/upgrade_{toolbox}.md.")
+    if is_before_the_first_upgradable(have):
+        fix = _advice_before_8_10(toolbox)
+    warn_upgrade_needed(have, toolbox, fix)

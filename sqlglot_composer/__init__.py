@@ -27,7 +27,9 @@ version.txt, the one place the version is written.
 
 from __future__ import annotations
 
+import importlib
 import os
+from types import ModuleType
 from typing import NoReturn
 
 # The folder this file belongs in, and the name its version.txt gives the Toolbox.
@@ -96,9 +98,18 @@ __all__ = ["TOOLBOX_VERSION", "VERSION", *_PUBLIC_NAMES]
 # leaves it out, since its functions change your own Saved tables.
 from . import admin  # noqa: E402, F401
 
-# The project module, imported by name too, as `from sqlglot_composer import project`: its
+
+# The project module is imported by name too, as `from sqlglot_composer import project`: its
 # functions make and archive a Project's folders and files.
-from . import project  # noqa: E402, F401
+def __getattr__(name: str) -> ModuleType:
+    """The project module, imported the first time something asks for it, so the rest of the
+    Toolbox works without it. Python calls this for a name the Toolbox doesn't have."""
+    if name == "project":
+        return importlib.import_module("sqlglot_composer.project")
+    raise AttributeError(f"module {__name__!r} has no attribute {name!r}")
+
 
 # Imported inside a Project that an older Toolbox last wrote, it warns: run project.upgrade().
-project.warn_if_behind()
+from .upgrade_driver import warn_if_behind  # noqa: E402
+
+warn_if_behind()

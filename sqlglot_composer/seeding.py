@@ -59,13 +59,14 @@ from .unchecked import (
     seed_copy,
     tables_read_and_written,
 )
-from .workflows import (BATCH_RECORD, BATCHES, FINISHED, SEED_SENT, promoted_record,
-                        write_times)
+from .workflows import SEED_SENT, write_times
+from .conversion_batches import BATCHES, BATCH_RECORD, FINISHED
+from .decision_types import SEED_LIMIT, TableKind, code_of
+from .table_logic import TableLogic, load, run_logic, writes_of
+from .upgrade_files import promoted_record
 
-if TYPE_CHECKING:  # project.py imports this file, so its names are for the hints alone
+if TYPE_CHECKING:  # only the hints name it
     import pandas as pd
-
-    from .project import TableLogic
 
 
 # The Project action that sends a Seed, as each refusal and line of the Admin log names it.
@@ -274,10 +275,10 @@ def seed_lines(root: Path, name: str, query: Callable[[str], pd.DataFrame],
     from . import project  # project.py imports this file
 
     text = (root / REFERENCE.shown(table_stem(name))).read_text(encoding="utf-8")
-    logic = project.load(name)
+    logic = load(name)
     kind = decisions.table_kind(text)
-    old_seed = hasattr(logic, "seed") and kind != decisions.TableKind.REBUILT
-    if kind != decisions.TableKind.HISTORY and not old_seed:
+    old_seed = hasattr(logic, "seed") and kind != TableKind.REBUILT
+    if kind != TableKind.HISTORY and not old_seed:
         return [f"{name}: no Seed, as {_why_no_seed(kind)}."]
     run = SeedRun(name, project.table_reference(name), query, execute, SEED_ACTION)
     if _holds_rows(run):
@@ -285,7 +286,7 @@ def seed_lines(root: Path, name: str, query: Callable[[str], pd.DataFrame],
                 "before."]
     if old_seed:
         return _send_old_seed(run, logic)
-    if decisions.open_decisions(text, name, (decisions.SEED_LIMIT,)):
+    if decisions.open_decisions(text, name, (SEED_LIMIT,)):
         return [f"{name}: no Seed: its SEED is still open. Answer \"seed\" in the decisions "
                 "cell, write the answers in, and run this step again."]
     first_lines = []
@@ -293,8 +294,8 @@ def seed_lines(root: Path, name: str, query: Callable[[str], pd.DataFrame],
     if decisions.seed_partitions(text) is None:
         first_lines = [_proposed_month_line(name, limits)]
     else:
-        limits = project.run_logic(root, f"from references.{table_stem(name)} import SEED",
-                                   "seed_limits")["SEED"]
+        limits = run_logic(root, f"from references.{table_stem(name)} import SEED",
+                           "seed_limits")["SEED"]
     source, described = source_to_copy(root, name)
     if source is not None:
         return [*first_lines, *_send_copy(run, source, described, dict(limits))]
@@ -312,9 +313,9 @@ def _proposed_month_line(name: str, limits: dict[str, object]) -> str:
             'SEED line above its Aliases, such as SEED = {"months": 3}.')
 
 
-def _why_no_seed(kind: decisions.TableKind | None) -> str:
+def _why_no_seed(kind: TableKind | None) -> str:
     """Why a table that isn't a History table has no Seed."""
-    if kind == decisions.TableKind.REBUILT:
+    if kind == TableKind.REBUILT:
         return "it is a Rebuilt table, which each write replaces whole"
     return "its Table reference says no kind, Rebuilt or History"
 
@@ -567,11 +568,10 @@ def _writes_as_of(run: SeedRun, day: datetime.date
     """What a table's write() gives as of `day`, its logic run again while today() gives that
     day, so a Run value its logic works out at its top, as a Template's READS does, is worked
     out as of that day too; a Python step, which sends nothing, passed over."""
-    from . import project  # project.py imports this file
 
     with as_of(day):
-        logic = project.load(run.name)
-        return [write for write in project.writes_of(run.name, logic, run.action)
+        logic = load(run.name)
+        return [write for write in writes_of(run.name, logic, run.action)
                 if kinds.kind(write) != kinds.PYTHON]
 
 
@@ -753,10 +753,10 @@ def _history_table_to_check(root: Path, name: str, query: Callable[[str], pd.Dat
     if not path.is_file():
         return None
     text = path.read_text(encoding="utf-8")
-    seeded = any(decisions.kind_of(line) == decisions.SEED_LIMIT
-                 for line in decisions.code_of(text).split("\n"))
-    if (decisions.table_kind(text) != decisions.TableKind.HISTORY or not seeded
-            or decisions.open_decisions(text, name, (decisions.SEED_LIMIT,))
+    seeded = any(decisions.kind_of(line) == SEED_LIMIT
+                 for line in code_of(text).split("\n"))
+    if (decisions.table_kind(text) != TableKind.HISTORY or not seeded
+            or decisions.open_decisions(text, name, (SEED_LIMIT,))
             or not write_times(root, name)):
         return None
     try:
@@ -815,11 +815,10 @@ def _days_seed_loads(root: Path, run: SeedRun) -> tuple[str, list[str]] | None:
     written, counted as the Seed counts them, from the same source: each day its source holds
     within its SEED, for a Seed copied; each day its write is run for, for one run as of each
     day. None where they can't be told."""
-    from . import project  # project.py imports this file
 
     try:
-        limits = dict(project.run_logic(root, f"from references.{table_stem(run.name)} "
-                                        "import SEED", "seed_limits")["SEED"])
+        limits = dict(run_logic(root, f"from references.{table_stem(run.name)} "
+                                "import SEED", "seed_limits")["SEED"])
         source, _ = source_to_copy(root, run.name)
         if source is not None:
             return _days_copied_from(run, source, limits)

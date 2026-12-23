@@ -13,19 +13,26 @@ import re
 from pathlib import Path
 from typing import NoReturn
 
-from . import project, project_9, project_files, project_templates, unchecked, workflows
+from . import project_9, project_files, project_templates, unchecked
 from .core.refusals import refuse
 from .core.shared import in_words
+from .project_files import project_log
+from .upgrade_files import (
+    BATCH_LIST, CHECKLIST, COMPARED, CONVERSION, IN_DEV, PIVOT_FILTER_RECORD, PROMOTED,
+    SCAN_REPORT, SENT_HEADER, STATEMENT, batch_folders,
+)
+from .upgrade_notebooks import ADMIN_NOTEBOOKS, notebook_path
+from .upgrade_workflows import CONVERT, NEW_TABLE, WORKFLOWS
 
 
 def retired_files(root: Path) -> list[str]:
     """The 8.13 files replaced or retired, including edited copies, by their old paths."""
     admin = root / "admin"
-    files = [root / project_files.REGISTRY, root / workflows.PROMOTED,
-             root / unchecked.SENT, project.project_log(root)]
-    files += [admin / f"{name}.ipynb" for name in project.ADMIN_NOTEBOOKS]
+    files = [root / project_files.REGISTRY, root / PROMOTED,
+             root / unchecked.SENT, project_log(root)]
+    files += [admin / f"{name}.ipynb" for name in ADMIN_NOTEBOOKS]
     files += [admin / "templates" / f"{name}.py" for name in project_templates.TEMPLATES]
-    files += [workflows.notebook_path(root, flow) for flow in workflows.WORKFLOWS]
+    files += [notebook_path(root, flow) for flow in WORKFLOWS]
     files += _conversion_files(root)
     references = root / project_files.REFERENCE.folder
     files += [path for path in sorted(references.glob("*.py"))
@@ -41,15 +48,15 @@ def _conversion_files(root: Path) -> list[Path]:
     """
     files = []
     sources = []
-    for batch in project.batch_folders(root, include_stopped=True):
+    for batch in batch_folders(root, include_stopped=True):
         files += sorted(batch.rglob("*"))
-        index = batch / workflows.BATCH_LIST
+        index = batch / BATCH_LIST
         if index.is_file():
             text = index.read_text(encoding="utf-8", errors="replace")
             sources.append(text.partition("\n## ")[0])
     descriptions = "\n".join(sources)
-    for flow in (workflows.CONVERT, workflows.NEW_TABLE):
-        folder = workflows.notebook_path(root, flow).parent
+    for flow in (CONVERT, NEW_TABLE):
+        folder = notebook_path(root, flow).parent
         for path in sorted(folder.glob("*")):
             if not path.is_file():
                 continue
@@ -61,9 +68,9 @@ def _conversion_files(root: Path) -> list[Path]:
 
 def table_outputs(root: Path, folder: Path) -> list[str]:
     """The conversion files and Lineage pages 8.13 wrote in a Table folder."""
-    names = (project.STATEMENT, project.IN_DEV, project.SCAN_REPORT, workflows.CHECKLIST,
-             workflows.COMPARED, unchecked.RUN_VALUES_WRITTEN, project.PIVOT_FILTER_RECORD)
-    files = [folder / workflows.CONVERSION / name for name in names]
+    names = (STATEMENT, IN_DEV, SCAN_REPORT, CHECKLIST,
+             COMPARED, unchecked.RUN_VALUES_WRITTEN, PIVOT_FILTER_RECORD)
+    files = [folder / CONVERSION / name for name in names]
     # An export of the Saved table names the table. Other exports, such as a
     # preview, name the commit, calling file and Statements (graph.default_path).
     stamp = r"[0-9]{8}-[0-9]{6}"
@@ -174,8 +181,8 @@ def _read_admin_log(path: Path) -> list[list[str]]:
 
 def _rows_of_8(root: Path) -> list[list[str]]:
     """The entries of admin_log.md and sent.csv, as rows of admin/log.csv."""
-    rows = _read_admin_log(project.project_log(root))
-    sends = _read_csv_log(root / unchecked.SENT, project.SENT_HEADER.strip().split(","))
+    rows = _read_admin_log(project_log(root))
+    sends = _read_csv_log(root / unchecked.SENT, SENT_HEADER.strip().split(","))
     for when, kind, tables, script in sends:
         rows.append([when, project_9.SENT, tables, f"{kind}: {script}"])
     return rows

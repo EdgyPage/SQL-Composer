@@ -41,8 +41,11 @@ from .core.writing import (
     read_unchecked_select,
     with_placeholders,
 )
-from .project_files import TIME_IN_A_NAME, TIME_SHOWN  # noqa: F401 - read from here too
+from .project_files import (  # noqa: F401 - TIME_IN_A_NAME is read from here too
+    TIME_IN_A_NAME, TIME_SHOWN, project_folder, project_log, table_stem,
+)
 from .project_log import SAID, LoggedSend, what_it_does
+from .project_databases import database_name
 
 
 # --- Session settings ------------------------------------------------------------------------
@@ -1238,7 +1241,6 @@ def logged_run(kind: str, call: str, hive: str,
 def _append(kind: str, call: str, hive: str, frame: FrameType, result: str) -> None:
     """Add one entry to the end of the Admin log, writing its heading first if it is new."""
     from .lineage.graph import caller_folder, calling_file  # it imports this file
-    from .project import project_folder, project_log  # it imports this file
 
     caller = calling_file(frame)
     # The Project the script is in, or else the one Python is working in.
@@ -1264,7 +1266,6 @@ def record_sent(kind: str, hive: str, frame: FrameType) -> None:
     know a step that sends is done. Outside a Project, or in one with no admin/sent.csv, it does
     nothing."""
     from .lineage.graph import caller_folder, calling_file  # it imports this file
-    from .project import project_folder  # it imports this file
 
     caller = calling_file(frame)
     project = project_folder(caller_folder(caller))
@@ -1291,9 +1292,6 @@ def record_run_values(hive: str, given: dict[str, object], frame: FrameType) -> 
     alone with the value the table was written with. Outside a Project, or for a table with
     no conversion/, or a prod copy, which is never compared, it does nothing."""
     from .lineage.graph import caller_folder, calling_file  # it imports this file
-    from .project import project_folder  # it imports this file
-    from .project_files import table_stem  # it imports this file
-    from .workflows import database_name  # it imports this file
 
     project = project_folder(caller_folder(calling_file(frame))) or project_folder(Path.cwd())
     values = {function: _value_as_json(value) for function, value in given.items()

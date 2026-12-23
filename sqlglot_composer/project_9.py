@@ -32,16 +32,13 @@ from typing import NamedTuple
 
 import pandas as pd
 
-from . import (_PRODUCT, TOOLBOX_VERSION, builder_page, checks, project, scheduled_runs,
-               unchecked)
+from . import TOOLBOX_VERSION, _PRODUCT, builder_page, checks, scheduled_runs, unchecked
 from .core.refusals import refuse
 from .core.run_values import stand_ins
 from .core.shared import (counted, escaped_literal, in_words, python_literal,
                           singular_or_plural, split_table_name)
 from .core.tables import Table, Verdict, check_table_reference
 from .notebooks import cell_as_written, write_notebook
-from .project import (DATABASES, DATABASES_TEXT, WAREHOUSE, WAREHOUSE_TEXT, ProjectReport,
-                      one_line_message, table_name_from_file)
 from .project_files import BUILDING_BLOCK, SCHEDULED_RUN
 from .project_log import (  # noqa: F401 - other files read the log's names from here too
     ACTION, LOG, LOG_COLUMNS, SENT, LoggedSend, enclosing_project_folder, log_action,
@@ -51,7 +48,18 @@ from .project_templates import ONBOARDING_CELLS, TEMPLATES_9, WORKBENCH_CELLS
 from .schedule import logs
 from . import column_changes, tables_9, upgrades
 from .lineage import project_lineage
-from .workflows import read_database_settings
+from .project_databases import DATABASES, DATABASES_TEXT, read_database_settings
+from .project_making import (
+    WAREHOUSE, WAREHOUSE_TEXT, check_block_name, check_no_block_imports,
+    check_scheduled_run_name, write_building_block, write_scheduled_run_notebook,
+)
+from .project_shared import (
+    NOT_RECORDED, ProjectReport, is_a_table_name, one_line_message, project_action_call,
+    run_for_each_name, table_name_from_file,
+)
+from .table_files import write_reference_sheet
+from .upgrade_driver import before_8_10_line, put_back_unfinished_upgrade, upgrade_in
+from .upgrade_notebooks import ADMIN_NOTEBOOKS
 
 # The folder each Database's tables are in, one folder per Database below it.
 TABLES = "tables"
@@ -134,7 +142,7 @@ class Project:
         kernel dies partway, run project.upgrade() again: it puts the files back,
         then upgrades.
         """
-        return project.upgrade_in(self.root, TOOLBOX_VERSION)
+        return upgrade_in(self.root, TOOLBOX_VERSION)
 
     @property
     def tables(self) -> list[Table]:
@@ -185,15 +193,15 @@ class Project:
         tables' columns and logic in admin/lineage/lineage_state.csv. The report names
         files left out and tables whose Lineage state could not be recorded.
         """
-        report = project.run_for_each_name(name, "project.refresh_reference_sheet",
-                                           self._refresh_sheet_rows)
+        report = run_for_each_name(name, "project.refresh_reference_sheet",
+                                   self._refresh_sheet_rows)
         call = "project.refresh_reference_sheet()"
         if name is not None:
-            call = project.project_action_call("refresh_reference_sheet", name)
+            call = project_action_call("refresh_reference_sheet", name)
         recorded = tables_9.record_the_tables_lineage_state(
             self.root, call, fix="Refresh the sheet again once it is fixed.")
         warnings = [line for line in recorded
-                    if line.startswith((project.NOT_RECORDED, "Not recorded,"))]
+                    if line.startswith((NOT_RECORDED, "Not recorded,"))]
         return ProjectReport(report.lines + warnings)
 
     def _refresh_sheet_rows(self, name: str | None) -> ProjectReport:
@@ -201,7 +209,7 @@ class Project:
         if name is None:
             paths = self._table_files()
         else:
-            if not project.is_a_table_name(name):
+            if not is_a_table_name(name):
                 refuse(what=f"{name!r} isn't a table's name with its Database.",
                        why="The Database names the folder and the table names the file.",
                        fix='Write the name as "ops.job_events".', error=ValueError)
@@ -213,8 +221,8 @@ class Project:
                        fix="Check the name, or leave it out to rebuild the whole sheet.",
                        error=FileNotFoundError)
             paths = [path]
-        report = project.write_reference_sheet(self.root, REFERENCE_SHEET, paths, name,
-                                               table_files=True)
+        report = write_reference_sheet(self.root, REFERENCE_SHEET, paths, name,
+                                       table_files=True)
         log_action(self.root, "refresh_reference_sheet", name or "", " ".join(report))
         return ProjectReport(report)
 
@@ -229,14 +237,14 @@ class Project:
         Give a list of names to make several files. A name Python can't import or a file
         already there stops the list. The files already made stay as they are.
         """
-        return project.run_for_each_name(name, "project.new_block", self._make_block)
+        return run_for_each_name(name, "project.new_block", self._make_block)
 
     def _make_block(self, name: str) -> ProjectReport:
         """Make and log one Building block."""
-        call = project.project_action_call("new_block", name)
-        project.check_block_name(name, call, table_tip="")
-        report = project.write_building_block(self.root, name, call,
-                                              restore_template=_RESTORE_TEMPLATE)
+        call = project_action_call("new_block", name)
+        check_block_name(name, call, table_tip="")
+        report = write_building_block(self.root, name, call,
+                                      restore_template=_RESTORE_TEMPLATE)
         log_action(self.root, "new_block", "", f"made {BUILDING_BLOCK.shown(name)}")
         return report
 
@@ -250,19 +258,19 @@ class Project:
         If a table, Scheduled run or other Building block still imports it, the action
         stops and names those files. Any earlier moves in the list stay done.
         """
-        return project.run_for_each_name(name, "project.remove_block", self._archive_block)
+        return run_for_each_name(name, "project.remove_block", self._archive_block)
 
     def _archive_block(self, name: str) -> ProjectReport:
         """Archive one Building block once nothing imports it, and log the move."""
-        call = project.project_action_call("remove_block", name)
-        project.check_block_name(name, call, table_tip="")
+        call = project_action_call("remove_block", name)
+        check_block_name(name, call, table_tip="")
         shown = BUILDING_BLOCK.shown(name)
         if not BUILDING_BLOCK.path(self.root, name).is_file():
             refuse(what=f"{call} found no {shown} to archive.",
                    why="Removing a Building block moves its file into admin/removed/.",
                    fix="Check the file name in building_blocks/ and give it without .py.",
                    error=FileNotFoundError)
-        project.check_no_block_imports(self.root, name, call, table_files=True)
+        check_no_block_imports(self.root, name, call, table_files=True)
         moved = BUILDING_BLOCK.archive(self.root, name, unchecked.now())
         log_action(self.root, "remove_block", "", f"moved {shown} to {moved}")
         return ProjectReport([f"Moved {shown} to {moved}."])
@@ -274,13 +282,13 @@ class Project:
         fill in your connection, import the tables you read and choose the days to run.
         Give a list of names to make several notebooks. Each gets its own new folder.
         """
-        return project.run_for_each_name(name, "project.new_scheduled_run",
-                                         self._make_run_notebook)
+        return run_for_each_name(name, "project.new_scheduled_run",
+                                 self._make_run_notebook)
 
     def _make_run_notebook(self, name: str) -> ProjectReport:
         """Make one Scheduled run after checking its name and folder."""
-        call = project.project_action_call("new_scheduled_run", name)
-        project.check_scheduled_run_name(name, call)
+        call = project_action_call("new_scheduled_run", name)
+        check_scheduled_run_name(name, call)
         folder = SCHEDULED_RUN.path(self.root, name)
         shown = SCHEDULED_RUN.shown(name)
         if folder.exists():
@@ -288,8 +296,8 @@ class Project:
                    why="Each Scheduled run has its own folder and keeps its Run log there.",
                    fix=f"Open {shown}{name}.ipynb or choose a new name for this run.",
                    error=FileExistsError)
-        project.write_scheduled_run_notebook(self.root, name, call,
-                                             restore_template=_RESTORE_TEMPLATE)
+        write_scheduled_run_notebook(self.root, name, call,
+                                     restore_template=_RESTORE_TEMPLATE)
         log_action(self.root, "new_scheduled_run", "", f"made {shown}{name}.ipynb")
         return ProjectReport([f"Made {shown}{name}.ipynb.",
                               "Fill in your connection, Statements and Run days."])
@@ -319,7 +327,8 @@ class Project:
         name in the dict statements() gives is its name in results[day].
         """
         with tables_9.building_a_run():
-            return project.build_run_in(self, statements, run_values, leave_out, hivevars)
+            return scheduled_runs.build_run_in(self, statements, run_values, leave_out,
+                                               hivevars)
 
     def collate_run_logs(self) -> None:
         """Write every attempt to admin/run_log.csv, sorted by Run day, Scheduled run
@@ -427,7 +436,7 @@ class Project:
         Saved tables, leave the local file alone and use the two cells. The Project
         adds the column to the Table reference for you.
         """
-        upgrade_lines = project.put_back_unfinished_upgrade(self.root)
+        upgrade_lines = put_back_unfinished_upgrade(self.root)
         decision_lines: list[str] = []
         changed_choices: list[_ChangedChoice] = []
         hql_lines: list[str] = []
@@ -446,7 +455,7 @@ class Project:
                 import_lines.append(f"{relative} doesn't import, so nothing in it was checked: "
                                     f"{type(error).__name__}: {one_line_message(error)}. Fix "
                                     "the file, then check again.")
-        before_8_10 = project.before_8_10_line(self.root)
+        before_8_10 = before_8_10_line(self.root)
         if before_8_10 is not None:
             upgrade_lines.append(before_8_10)
         # What is left half done comes first.
@@ -628,7 +637,7 @@ def _start_texts() -> dict[str, str]:
 
 
 def _start_notebooks() -> dict[Path, list[tuple[str, str]]]:
-    _, code = project.ADMIN_NOTEBOOKS["run_logs"]
+    _, code = ADMIN_NOTEBOOKS["run_logs"]
     run_logs = [("markdown", RUN_LOGS_ABOUT), ("code", RUN_LOGS_SETUP)]
     run_logs += [("code", cell) for cell in code]
     return {WORKBENCH: WORKBENCH_CELLS, ONBOARDING: ONBOARDING_CELLS,

@@ -70,22 +70,27 @@ SUBFOLDERS = {CORE: CORE_FILES, LINEAGE: LINEAGE_FILES, ONBOARDING: ONBOARDING_F
               SCHEDULE: SCHEDULE_FILES}
 # The .py files at the folder's top. tables_9.py and project_9.py, a table's file and a Project
 # in 9 (toolbox-9-build 04, 06; ADR 0018), and the builder (20 and 21; ADR 0019),
-# import what every shell file may; 28 renames the working names.
-PYTHON_FILES = ("__init__.py", "admin.py", "builder_open.py", "builder_page.py",
-                "checks.py", "column_changes.py", "comparisons.py",
-                "converting.py",
-                "decisions.py", "hive_executor.py", "html_page.py", "notebooks.py",
-                "pivot_filters.py", "project.py", "project_files.py",
-                "project_log.py", "project_templates.py", "project_9.py", "public.py",
-                "python_steps.py",
-                "running.py", "scheduled_runs.py", "seeding.py", "tables_9.py", "unchecked.py",
-                "upgrade_admin.py", "upgrade_runs.py", "upgrade_tables.py", "upgrades.py",
-                "upkeep.py",
-                "workbook_check.py", "workbook_conversion.py",
-                "workbook_formula_reader.py",
-                "workbook_formulas.py", "workbook_hive.py", "workbook_m_reader.py",
-                "workbook_pivot_hive.py", "workbook_power_query.py", "workbook_totals.py",
-                "workbook_reader.py", "workflows.py")
+# import what every shell file may; 28 renames the working names. Ticket 41 moved what 9 uses
+# of project.py, workflows.py, decisions.py and seeding.py, the files 28 deletes, into files of
+# its own: onboarding_conversion.py and onboarding_comparison.py stand at the top only until 28
+# folds them into onboarding/, which nothing outside it may import, and the upgrade_*.py files
+# hold what only the Upgrade needs of 8.x.
+PYTHON_FILES = ("__init__.py", "admin.py", "builder_open.py", "builder_page.py", "checks.py",
+                "column_changes.py", "comparisons.py", "conversion_batches.py",
+                "converting.py", "decision_types.py", "decisions.py", "hive_executor.py",
+                "html_page.py", "notebooks.py", "onboarding_comparison.py",
+                "onboarding_conversion.py", "pivot_filters.py", "project.py", "project_9.py",
+                "project_databases.py", "project_files.py", "project_log.py",
+                "project_making.py", "project_shared.py", "project_templates.py", "public.py",
+                "python_steps.py", "running.py", "scheduled_runs.py", "seeding.py",
+                "table_files.py", "table_logic.py", "tables_9.py", "unchecked.py",
+                "upgrade_admin.py", "upgrade_driver.py", "upgrade_files.py",
+                "upgrade_notebooks.py", "upgrade_runs.py", "upgrade_tables.py",
+                "upgrade_workflows.py", "upgrades.py", "upkeep.py", "workbook_check.py",
+                "workbook_conversion.py", "workbook_formula_reader.py", "workbook_formulas.py",
+                "workbook_hive.py", "workbook_m_reader.py", "workbook_pivot_hive.py",
+                "workbook_power_query.py", "workbook_reader.py", "workbook_totals.py",
+                "workflows.py")
 # The workbook reader (Toolbox 8.9, ticket 01; ADR 0016), the one reader of an Excel workbook,
 # and the one file outside the folder that loads it. That file writes a workbook as text for a
 # Copilot chat with nothing but Python, so it loads the reader alone, by the folder's path,

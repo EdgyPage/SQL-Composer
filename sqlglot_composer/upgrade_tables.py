@@ -15,10 +15,69 @@ from collections.abc import Iterator
 from pathlib import Path
 from typing import NoReturn
 
-from . import decisions, project_files
+from . import project_files
 from .core.refusals import refuse
 from .core.shared import split_table_name
 from .notebooks import LOGIC, first_line, read_cells
+
+# Each comment a Table reference of 8.13 holds above a Decision's lines, which the Upgrade to 9
+# takes out.
+COLUMN_NAMES_COMMENT = (
+    "# Each column this table's Hive gives no name of its own, a Decision, keyed by the name",
+    "# Hive gives it: _c0, _c1 and so on by its place in its SELECT, counted from 0, for a",
+    "# calculation with no AS, such as SUM(r.duration_mins), or the _c name of the column it",
+    '# reads, such as _c1 for c._c1. "_c1" is one its query gives, and "run_counts._c1" one',
+    "# its CTE or sub-query run_counts gives, a name read only inside this table's Hive, which",
+    '# may be the same as another CTE\'s. Answer "columns" in the decisions cell, such as',
+    '# {"_c1": "total_mins"}, or {"_c1": "proposed"} to keep the name proposed. Once each is',
+    "# answered, its name is written everywhere the table's logic gives or reads the column.",
+)
+NAME_COMMENT = (
+    "# The name of this table, proposed for its final in the workbook. Answer \"name\" in the",
+    '# decisions cell: "proposed" keeps it; a name of your own renames this table, and its',
+    "# Total Row's table, if it has one, with it.",
+)
+SOURCES_COMMENT = (
+    "# The database table each Table or range of the workbook it reads samples, proposed from",
+    "# its name, which needn't be the one your warehouse gives it. Answer \"sources\" in the",
+    '# decisions cell with the table it samples, in any database, such as {"ops.table1":',
+    '# "ops.job_runs"}, or {"ops.table1": "proposed"} to keep it.',
+)
+PIVOT_FILTERS_COMMENT = (
+    "# What the PivotTable this table was made from leaves out: each Pivot filter, by its",
+    '# field, a Decision. Answer "pivot_filters" in the decisions cell: "keep" keeps the',
+    '# selection as converted; "fold", "batch" or "tables" keeps every value instead, as its',
+    "# checklist says.",
+)
+KIND_COMMENT = (
+    '# Rebuilt or History: "rebuilt" if each write replaces the whole table; "history" if',
+    "# each write keeps the rows already there, adding rows or replacing some, such as one",
+    "# day's Partition, so the table needs its past rows loaded first, its Seed. Answer",
+    '# "kind" in the decisions cell: "proposed" accepts the kind proposed below.',
+)
+WRITE_START = "WRITE = "
+WRITE_COMMENT = (
+    '# How each write adds its rows: "append" adds every row it gives; "replace_partition"',
+    '# replaces each Partition its rows land in; "new_rows" adds only the rows the table',
+    "# doesn't hold yet, leaving out a row identical to one it holds; \"newest_version\"",
+    "# keeps, for each Key, only the row with the highest Version column, which a VERSION line",
+    '# names under it. The one proposed below is kept unless you answer "write" in the',
+    "# decisions cell, which writes it into the Table notebook's write() too. A Rebuilt table",
+    "# has none.",
+)
+VERSION_COMMENT = (
+    "# The Version column of its Newest-version write: for each Key, each write keeps only the",
+    '# row where this column is highest. To use another column, answer "version" in the',
+    "# decisions cell.",
+)
+SEED_COMMENT = (
+    "# The Seed: if this is a History table, the past rows loaded once, before its first",
+    '# write. Answer "seed" in the decisions cell: {"months": 1} loads one month back from',
+    "# the newest Partition, by the partition column whose every value is a date; or, by",
+    "# partition column, a date: that day or later; any other value: that value alone; a range",
+    '# {"from": ..., "to": ...}; or a list, those values alone; {} loads every Partition. A',
+    "# Rebuilt table has no Seed.",
+)
 
 
 def _stop_table_upgrade(
@@ -472,10 +531,10 @@ def _current_comments(text: str, name: str) -> str:
     """Remove only generated directions, never a line inside the user's strings."""
     from .upgrades import WRITE_COMMENT_8_10
 
-    blocks = (decisions.KIND_COMMENT, decisions.WRITE_COMMENT, WRITE_COMMENT_8_10,
-              decisions.SEED_COMMENT, decisions.NAME_COMMENT, decisions.SOURCES_COMMENT,
-              decisions.VERSION_COMMENT, decisions.PIVOT_FILTERS_COMMENT,
-              decisions.COLUMN_NAMES_COMMENT)
+    blocks = (KIND_COMMENT, WRITE_COMMENT, WRITE_COMMENT_8_10,
+              SEED_COMMENT, NAME_COMMENT, SOURCES_COMMENT,
+              VERSION_COMMENT, PIVOT_FILTERS_COMMENT,
+              COLUMN_NAMES_COMMENT)
     old = f"from references.{project_files.table_stem(name)} import "
     lines = text.split("\n")
     if (lines[0].startswith("# A prod copy project.promote made of references/")
