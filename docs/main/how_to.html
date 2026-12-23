@@ -2514,6 +2514,7 @@ from tables.&lt;SOURCE_DB&gt;.&lt;SOURCE_TABLE&gt; import &lt;SOURCE_TABLE&gt;
 alerts_per_severity = SavedTable(
     &quot;mart_dev.alerts_per_severity&quot;,
     columns={&quot;&lt;COLUMN&gt;&quot;: &quot;&lt;TYPE&gt;&quot;},  # each column write() saves, in its SELECT&#x27;s order
+    stored_as=&quot;ORC&quot;,  # &quot;ORC&quot; or &quot;PARQUET&quot;: choose before create()
     location=&quot;/data/your_team/dev/mart_dev.db/alerts_per_severity&quot;,  # its own folder, such as &quot;/data/your_team/dev/alerts_per_severity&quot;
 )
 
@@ -2538,7 +2539,7 @@ def write() -&gt; Statement:
     return statement(INSERT_OVERWRITE(alerts_per_severity), SELECT(&lt;SOURCE_TABLE&gt;.&lt;COLUMN&gt;),
                      FROM(&lt;SOURCE_TABLE&gt;))</pre>
 <p class="note">It writes <code>admin/log.csv</code> too.</p>
-<p>This is the file it wrote. Its <code>location=</code> came from DEV; every other <code>&lt;...&gt;</code> is yours:</p>
+<p>This is the file it wrote. Its <code>location=</code> came from DEV, and its <code>stored_as=</code> is <code>&quot;ORC&quot;</code>, as DEV names no other file format; every <code>&lt;...&gt;</code> is yours:</p>
 <p class="label">The file <code>tables/mart_dev/alerts_per_severity.py</code>, as <code>onboarding.add_table</code> wrote it</p>
 <pre class="python">&quot;&quot;&quot;mart_dev.alerts_per_severity - TODO: say in one line what one row is.
 
@@ -2558,6 +2559,7 @@ from tables.&lt;SOURCE_DB&gt;.&lt;SOURCE_TABLE&gt; import &lt;SOURCE_TABLE&gt;
 alerts_per_severity = SavedTable(
     &quot;mart_dev.alerts_per_severity&quot;,
     columns={&quot;&lt;COLUMN&gt;&quot;: &quot;&lt;TYPE&gt;&quot;},  # each column write() saves, in its SELECT&#x27;s order
+    stored_as=&quot;ORC&quot;,  # &quot;ORC&quot; or &quot;PARQUET&quot;: choose before create()
     location=&quot;/data/your_team/dev/mart_dev.db/alerts_per_severity&quot;,  # its own folder, such as &quot;/data/your_team/dev/alerts_per_severity&quot;
 )
 
@@ -2611,6 +2613,7 @@ alerts_per_severity = SavedTable(
     },
     partitioned_by=[&quot;dt&quot;],
     key=[&quot;severity&quot;, &quot;dt&quot;],
+    stored_as=&quot;ORC&quot;,  # &quot;ORC&quot; or &quot;PARQUET&quot;: choose before create()
     location=&quot;/data/your_team/dev/mart_dev.db/alerts_per_severity&quot;,  # its own folder
     descriptions={
         &quot;severity&quot;: &quot;low / high, as ops.run_alerts holds it&quot;,
@@ -2667,7 +2670,7 @@ def write() -&gt; Statement:
     isn&#x27;t partitioned: sent twice, it leaves the same rows, not twice as many.&quot;&quot;&quot;
     return statement(INSERT_OVERWRITE(alerts_per_severity), *rows())</pre>
 <p>From the top:</p>
-<ul><li>The <strong>imports</strong>: the Toolbox&#x27;s names, then each table it reads, from that table&#x27;s file.</li><li><code>columns=</code> lists each column write() saves, in the order its SELECT gives them, each with its Hive type: <code>&quot;severity&quot;</code> is a <code>&quot;string&quot;</code>, as in <code>ops.run_alerts</code>, the count <code>&quot;alerts&quot;</code> is a <code>&quot;bigint&quot;</code>, and the partition column <code>&quot;dt&quot;</code> comes last.</li><li><code>partitioned_by=[&quot;dt&quot;]</code> keeps the table a Partition at a time, here a day: a write replaces the Partitions it fills, and every Statement that reads the table must filter dt.</li><li><code>key=[&quot;severity&quot;, &quot;dt&quot;]</code> is its Key, the columns whose values name one row: each row is one severity on one day. The warehouse never checks a Key, so the Toolbox does: a write whose rows could share one is refused as it is built.</li><li><code>location=</code> is the table&#x27;s own folder in the warehouse. Give each Saved table one of its own, never one inside another&#x27;s.</li><li>KIND and WRITE are its <strong>Decision lines</strong>, settings in capital letters that only you decide: - <code>KIND = &quot;rebuilt&quot;</code> if each write replaces the whole table. Leave <code>WRITE = None</code>; - <code>KIND = &quot;history&quot;</code> if each write adds to the rows before. Then WRITE says how: <code>&quot;replace_partition&quot;</code> replaces the Partitions its rows fill, as here, <code>&quot;append&quot;</code> adds every row, <code>&quot;new_rows&quot;</code> adds only rows whose Key isn&#x27;t there, and <code>&quot;newest_version&quot;</code> keeps the newest version of each. <a href="#rewrite_some_partitions">Rewrite some partitions</a> and <a href="#load_a_history_tables_past_days">Load a table&#x27;s past days</a> go further.</li><li>create(), preview() and write() each give a Statement and send nothing. The Toolbox finds them by these names.</li></ul>
+<ul><li>The <strong>imports</strong>: the Toolbox&#x27;s names, then each table it reads, from that table&#x27;s file.</li><li><code>columns=</code> lists each column write() saves, in the order its SELECT gives them, each with its Hive type: <code>&quot;severity&quot;</code> is a <code>&quot;string&quot;</code>, as in <code>ops.run_alerts</code>, the count <code>&quot;alerts&quot;</code> is a <code>&quot;bigint&quot;</code>, and the partition column <code>&quot;dt&quot;</code> comes last.</li><li><code>partitioned_by=[&quot;dt&quot;]</code> keeps the table a Partition at a time, here a day: a write replaces the Partitions it fills, and every Statement that reads the table must filter dt.</li><li><code>key=[&quot;severity&quot;, &quot;dt&quot;]</code> is its Key, the columns whose values name one row: each row is one severity on one day. The warehouse never checks a Key, so the Toolbox does: a write whose rows could share one is refused as it is built.</li><li><code>stored_as=</code> is its file format. <code>&quot;ORC&quot;</code> is the one Hive reads fastest; more tools outside Hive read <code>&quot;PARQUET&quot;</code>. Choose before create(execute) makes the table: a change here later changes no table in the warehouse.</li><li><code>location=</code> is the table&#x27;s own folder in the warehouse. Give each Saved table one of its own, never one inside another&#x27;s.</li><li>KIND and WRITE are its <strong>Decision lines</strong>, settings in capital letters that only you decide: - <code>KIND = &quot;rebuilt&quot;</code> if each write replaces the whole table. Leave <code>WRITE = None</code>; - <code>KIND = &quot;history&quot;</code> if each write adds to the rows before. Then WRITE says how: <code>&quot;replace_partition&quot;</code> replaces the Partitions its rows fill, as here, <code>&quot;append&quot;</code> adds every row, <code>&quot;new_rows&quot;</code> adds only rows whose Key isn&#x27;t there, and <code>&quot;newest_version&quot;</code> keeps the newest version of each. <a href="#rewrite_some_partitions">Rewrite some partitions</a> and <a href="#load_a_history_tables_past_days">Load a table&#x27;s past days</a> go further.</li><li>create(), preview() and write() each give a Statement and send nothing. The Toolbox finds them by these names.</li></ul>
 <p>KIND and WRITE record what you decided; your write() does it. Every other line of the file is yours, and no Project action changes one, apart from its columns, when you change the table with change(...).</p>
 <p>Done when no <code>&lt;...&gt;</code> is left, and <code>project.check()</code> finds nothing to do:</p>
 <pre class="python">project.check()</pre>
@@ -2721,7 +2724,7 @@ GROUP BY
 <p>Goal: an empty table to write into. create(execute) sends the file&#x27;s create():</p>
 <pre class="python">alerts_per_severity.create(execute)</pre>
 <p class="label">Python prints</p><pre class="output">execute: CREATE EXTERNAL TABLE IF NOT EXISTS mart_dev.alerts_per_severity (
-Sent create() of tables/mart_dev/alerts_per_severity.py. If mart_dev.alerts_per_severity was there already, it is as it was.
+Sent create() of tables/mart_dev/alerts_per_severity.py. If mart_dev.alerts_per_severity was there already, it is as it was, its file format too: project.check(query) compares that with the file&#x27;s.
 Next, check the table&#x27;s rows with its preview(query), then save them with its write(execute).
 Lineage state: 3 columns changed (3 added): project.export_lineage_difference() shows them.</pre>
 <p class="note">It writes <code>admin/lineage/lineage_state.csv</code> too.</p>
@@ -3256,6 +3259,7 @@ from tables.&lt;SOURCE_DB&gt;.&lt;SOURCE_TABLE&gt; import &lt;SOURCE_TABLE&gt;
 daily_job_runs = SavedTable(
     &quot;mart_dev.daily_job_runs&quot;,
     columns={&quot;&lt;COLUMN&gt;&quot;: &quot;&lt;TYPE&gt;&quot;},  # each column write() saves, in its SELECT&#x27;s order
+    stored_as=&quot;ORC&quot;,  # &quot;ORC&quot; or &quot;PARQUET&quot;: choose before create()
     location=&quot;/data/your_team/dev/mart_dev.db/daily_job_runs&quot;,  # its own folder, such as &quot;/data/your_team/dev/daily_job_runs&quot;
 )
 
@@ -3311,6 +3315,7 @@ from tables.&lt;SOURCE_DB&gt;.&lt;SOURCE_TABLE&gt; import &lt;SOURCE_TABLE&gt;
 team_day = SavedTable(
     &quot;mart_dev.team_day&quot;,
     columns={&quot;&lt;COLUMN&gt;&quot;: &quot;&lt;TYPE&gt;&quot;},  # each column write() saves, in its SELECT&#x27;s order
+    stored_as=&quot;ORC&quot;,  # &quot;ORC&quot; or &quot;PARQUET&quot;: choose before create()
     location=&quot;/data/your_team/dev/mart_dev.db/team_day&quot;,  # its own folder, such as &quot;/data/your_team/dev/team_day&quot;
 )
 
@@ -3360,6 +3365,7 @@ daily_job_runs = SavedTable(
     },
     partitioned_by=[&quot;dt&quot;],
     key=[&quot;job_id&quot;, &quot;dt&quot;],
+    stored_as=&quot;ORC&quot;,  # &quot;ORC&quot; or &quot;PARQUET&quot;: choose before create()
     location=&quot;/data/your_team/dev/mart_dev.db/daily_job_runs&quot;,  # its own folder
     descriptions={
         &quot;runs&quot;: &quot;every run of the job that day, TEST runs among them&quot;,
@@ -3432,6 +3438,7 @@ team_day = SavedTable(
     },
     partitioned_by=[&quot;dt&quot;],
     key=[&quot;team&quot;, &quot;dt&quot;],
+    stored_as=&quot;ORC&quot;,  # &quot;ORC&quot; or &quot;PARQUET&quot;: choose before create()
     location=&quot;/data/your_team/dev/mart_dev.db/team_day&quot;,  # its own folder
     descriptions={
         &quot;team&quot;: &quot;the team that owns the jobs&quot;,
@@ -4864,6 +4871,7 @@ from tables.&lt;SOURCE_DB&gt;.&lt;SOURCE_TABLE&gt; import &lt;SOURCE_TABLE&gt;
 alerts_per_severity = SavedTable(
     &quot;mart_dev.alerts_per_severity&quot;,
     columns={&quot;&lt;COLUMN&gt;&quot;: &quot;&lt;TYPE&gt;&quot;},  # each column write() saves, in its SELECT&#x27;s order
+    stored_as=&quot;ORC&quot;,  # &quot;ORC&quot; or &quot;PARQUET&quot;: choose before create()
     location=&quot;/data/your_team/dev/mart_dev.db/alerts_per_severity&quot;,  # its own folder, such as &quot;/data/your_team/dev/alerts_per_severity&quot;
 )
 
@@ -5025,6 +5033,7 @@ alerts_per_severity = SavedTable(
     },
     partitioned_by=[&quot;dt&quot;],
     key=[&quot;severity&quot;, &quot;dt&quot;],
+    stored_as=&quot;ORC&quot;,  # &quot;ORC&quot; or &quot;PARQUET&quot;: choose before create()
     location=&quot;/data/your_team/dev/mart_dev.db/alerts_per_severity&quot;,  # its own folder
     descriptions={
         &quot;severity&quot;: &quot;low / high, as ops.run_alerts holds it&quot;,
@@ -5106,6 +5115,7 @@ alerts_per_severity = SavedTable(
     },
     partitioned_by=[&quot;dt&quot;],
     key=[&quot;severity&quot;, &quot;dt&quot;],
+    stored_as=&quot;ORC&quot;,  # &quot;ORC&quot; or &quot;PARQUET&quot;: choose before create()
     location=&quot;/data/your_team/dev/mart_dev.db/alerts_per_severity&quot;,  # its own folder
     descriptions={
         &quot;severity&quot;: &quot;low / high, as ops.run_alerts holds it&quot;,
@@ -5272,6 +5282,7 @@ alerts_per_severity = SavedTable(
     },
     partitioned_by=[&quot;dt&quot;],
     key=[&quot;severity&quot;, &quot;dt&quot;],
+    stored_as=&quot;ORC&quot;,  # &quot;ORC&quot; or &quot;PARQUET&quot;: choose before create()
     location=&quot;/data/your_team/prod/mart_prod.db/alerts_per_severity&quot;,  # its own folder
     descriptions={
         &quot;severity&quot;: &quot;low / high, as ops.run_alerts holds it&quot;,
@@ -5332,7 +5343,7 @@ def write() -&gt; Statement:
 <pre class="python">prod = project.table(&quot;mart_prod.alerts_per_severity&quot;)
 prod.create(execute)</pre>
 <p class="label">Python prints</p><pre class="output">execute: CREATE EXTERNAL TABLE IF NOT EXISTS mart_prod.alerts_per_severity (
-Sent create() of tables/mart_prod/alerts_per_severity.py. If mart_prod.alerts_per_severity was there already, it is as it was.
+Sent create() of tables/mart_prod/alerts_per_severity.py. If mart_prod.alerts_per_severity was there already, it is as it was, its file format too: project.check(query) compares that with the file&#x27;s.
 Next, check the table&#x27;s rows with its preview(query), then save them with its write(execute).
 Lineage state: no change since the last recording.</pre>
 <p class="note">It writes <code>admin/log.csv</code> too.</p>
@@ -5528,6 +5539,7 @@ minutes_by_job = SavedTable(
         COLUMN_1_NAME or &quot;sum_duration_mins&quot;: &quot;bigint&quot;,
     },
     key=[&quot;job_id&quot;],
+    stored_as=&quot;ORC&quot;,  # &quot;ORC&quot; or &quot;PARQUET&quot;: choose before create()
     location=&quot;/data/your_team/dev/mart_dev.db/minutes_by_job&quot;,
 )
 
@@ -5631,6 +5643,7 @@ minutes_by_job = SavedTable(
         COLUMN_1_NAME or &quot;sum_duration_mins&quot;: &quot;bigint&quot;,
     },
     key=[&quot;job_id&quot;],
+    stored_as=&quot;ORC&quot;,  # &quot;ORC&quot; or &quot;PARQUET&quot;: choose before create()
     location=&quot;/data/your_team/dev/mart_dev.db/minutes_by_job&quot;,
 )
 
@@ -5736,6 +5749,7 @@ minutes_by_job = SavedTable(
         COLUMN_1_NAME or &quot;sum_duration_mins&quot;: &quot;bigint&quot;,
     },
     key=[&quot;job_id&quot;],
+    stored_as=&quot;ORC&quot;,  # &quot;ORC&quot; or &quot;PARQUET&quot;: choose before create()
     location=&quot;/data/your_team/dev/mart_dev.db/minutes_by_job&quot;,
 )
 
@@ -5831,6 +5845,7 @@ minutes_by_job = SavedTable(
         COLUMN_1_NAME or &quot;sum_duration_mins&quot;: &quot;bigint&quot;,
     },
     key=[&quot;job_id&quot;],
+    stored_as=&quot;ORC&quot;,  # &quot;ORC&quot; or &quot;PARQUET&quot;: choose before create()
     location=&quot;/data/your_team/dev/mart_dev.db/minutes_by_job&quot;,
 )
 
@@ -5932,7 +5947,7 @@ GROUP BY
 <p>Goal: the table&#x27;s rows in the warehouse. create(execute) makes the table, once, and write(execute) writes its rows. The Example database can&#x27;t be written to, so here each prints the first line it was sent:</p>
 <pre class="python">minutes_by_job.create(execute)</pre>
 <p class="label">Python prints</p><pre class="output">execute: CREATE EXTERNAL TABLE IF NOT EXISTS mart_dev.minutes_by_job (
-Sent create() of tables/mart_dev/minutes_by_job.py. If mart_dev.minutes_by_job was there already, it is as it was.
+Sent create() of tables/mart_dev/minutes_by_job.py. If mart_dev.minutes_by_job was there already, it is as it was, its file format too: project.check(query) compares that with the file&#x27;s.
 Next, check the table&#x27;s rows with its preview(query), then save them with its write(execute).
 Lineage state: 3 columns changed (1 own, 1 added, 1 removed): project.export_lineage_difference() shows them.</pre>
 <p class="note">It writes <code>admin/lineage/lineage_state.csv</code> too.</p>
@@ -6022,6 +6037,7 @@ minutes_by_job = SavedTable(
         COLUMN_1_NAME or &quot;sum_duration_mins&quot;: &quot;bigint&quot;,
     },
     key=[&quot;job_id&quot;],
+    stored_as=&quot;ORC&quot;,  # &quot;ORC&quot; or &quot;PARQUET&quot;: choose before create()
     location=&quot;/data/your_team/dev/mart_dev.db/minutes_by_job&quot;,
 )
 
@@ -6149,6 +6165,7 @@ minutes_by_job = SavedTable(
         COLUMN_1_NAME or &quot;sum_duration_mins&quot;: &quot;bigint&quot;,
     },
     key=[&quot;job_id&quot;],
+    stored_as=&quot;ORC&quot;,  # &quot;ORC&quot; or &quot;PARQUET&quot;: choose before create()
     location=&quot;/data/your_team/prod/mart_prod.db/minutes_by_job&quot;,
 )
 
@@ -6323,7 +6340,7 @@ fail_history = SavedTable(
         &quot;dt&quot;: &quot;string&quot;,
     },
     partitioned_by=[&quot;dt&quot;],
-    stored_as=&quot;ORC&quot;,
+    stored_as=&quot;ORC&quot;,  # &quot;ORC&quot; or &quot;PARQUET&quot;: choose before create()
     location=&quot;/data/your_team/dev/mart_dev.db/fail_history&quot;,
 )
 
@@ -10119,6 +10136,7 @@ run_changes = SavedTable(
     },
     partitioned_by=[&quot;dt&quot;],
     key=[&quot;event_id&quot;, &quot;dt&quot;],
+    stored_as=&quot;ORC&quot;,  # &quot;ORC&quot; or &quot;PARQUET&quot;: choose before create()
     location=&quot;/data/your_team/dev/mart_dev.db/run_changes&quot;,
     purge=True,
 )</pre>
@@ -11338,6 +11356,7 @@ from tables.&lt;SOURCE_DB&gt;.&lt;SOURCE_TABLE&gt; import &lt;SOURCE_TABLE&gt;
 job_region_costs = SavedTable(
     &quot;mart_dev.job_region_costs&quot;,
     columns={&quot;&lt;COLUMN&gt;&quot;: &quot;&lt;TYPE&gt;&quot;},  # each column write() saves, in its SELECT&#x27;s order
+    stored_as=&quot;ORC&quot;,  # &quot;ORC&quot; or &quot;PARQUET&quot;: choose before create()
     location=&quot;/data/your_team/dev/mart_dev.db/job_region_costs&quot;,  # its own folder, such as &quot;/data/your_team/dev/job_region_costs&quot;
 )
 
@@ -11379,6 +11398,7 @@ job_region_costs = SavedTable(
     },
     partitioned_by=[&quot;region&quot;, &quot;dt&quot;],
     key=[&quot;job_id&quot;, &quot;region&quot;, &quot;dt&quot;],
+    stored_as=&quot;ORC&quot;,  # &quot;ORC&quot; or &quot;PARQUET&quot;: choose before create()
     location=&quot;/data/your_team/dev/mart_dev.db/job_region_costs&quot;,  # its own folder
     purge=True,  # dropping the table deletes its files
     compression=&quot;ZLIB&quot;,
@@ -11399,7 +11419,9 @@ from tables.ops.region_costs import region_costs</pre>
 <p>Goal: a drop that does what you want with the files. <code>purge=True</code> makes dropping the table delete its files too. Left out, or <code>purge=False</code>, the warehouse only forgets the table: its files stay in its folder, and a table created there again gets the old rows back once <code>repair_partitions</code> lists their Partitions. Write <code>purge=True</code> for a table you rebuild from its sources; leave it out for one whose files you would want back.</p>
 <p>Done when the table&#x27;s file says <code>purge=True</code>, or leaves it out on purpose. Then step 7.</p>
 <h5>7. Choose its file format</h5>
-<p>Goal: files Hive reads fast. <code>stored_as=</code> is the file format: <code>&quot;ORC&quot;</code>, the usual one and what you get when you leave it out, which Hive reads fastest, or <code>&quot;PARQUET&quot;</code>, which more tools outside Hive read. <code>compression=</code> is how its files are packed: ORC&#x27;s <code>&quot;ZLIB&quot;</code> makes smaller files, <code>&quot;SNAPPY&quot;</code> faster ones. <code>properties=</code> takes any other table property. <code>create_table</code> writes them all:</p>
+<p>Goal: files that suit what reads them. <code>stored_as=</code> is the file format: <code>&quot;ORC&quot;</code>, the usual one and what you get when you leave it out, which Hive reads fastest, or <code>&quot;PARQUET&quot;</code>, which more tools outside Hive read. For this one table, change the word in its file before you create it. For each new table, add <code>&quot;stored_as&quot;: &quot;PARQUET&quot;</code> to DEV in admin/databases.py, as <a href="#set_your_database_settings">Set your Database settings</a> shows: <code>onboarding.add_table</code> and a conversion then write it in each file they make. A promoted table keeps its format.</p>
+<p>Once the table is in the warehouse, a change to <code>stored_as=</code> changes the file alone. <code>project.check(query)</code> then says the two differ, and how to make the table again.</p>
+<p><code>compression=</code> is how its files are packed: ORC&#x27;s <code>&quot;ZLIB&quot;</code> makes smaller files, <code>&quot;SNAPPY&quot;</code> faster ones. Parquet has no <code>&quot;ZLIB&quot;</code>: its smaller one is <code>&quot;GZIP&quot;</code>. <code>properties=</code> takes any other table property. <code>create_table</code> writes them all:</p>
 <pre class="python">text = show_hive(create_table(job_region_costs, may_exist=True))  # -&gt; str</pre>
 <p class="label">Hive, ready to paste</p><pre class="hive">CREATE EXTERNAL TABLE IF NOT EXISTS mart_dev.job_region_costs (
   job_id BIGINT,
@@ -11517,6 +11539,7 @@ from tables.&lt;SOURCE_DB&gt;.&lt;SOURCE_TABLE&gt; import &lt;SOURCE_TABLE&gt;
 event_facts = SavedTable(
     &quot;mart_dev.event_facts&quot;,
     columns={&quot;&lt;COLUMN&gt;&quot;: &quot;&lt;TYPE&gt;&quot;},  # each column write() saves, in its SELECT&#x27;s order
+    stored_as=&quot;ORC&quot;,  # &quot;ORC&quot; or &quot;PARQUET&quot;: choose before create()
     location=&quot;/data/your_team/dev/mart_dev.db/event_facts&quot;,  # its own folder, such as &quot;/data/your_team/dev/event_facts&quot;
 )
 
@@ -11553,6 +11576,7 @@ event_facts = SavedTable(
     columns={&quot;event_id&quot;: &quot;bigint&quot;, &quot;job_id&quot;: &quot;bigint&quot;, &quot;minutes&quot;: &quot;int&quot;, &quot;dt&quot;: &quot;string&quot;},
     partitioned_by=[&quot;dt&quot;],
     key=[&quot;event_id&quot;],
+    stored_as=&quot;ORC&quot;,  # &quot;ORC&quot; or &quot;PARQUET&quot;: choose before create()
     location=&quot;/data/your_team/dev/mart_dev.db/event_facts&quot;,
     bucketed_by=[&quot;job_id&quot;],
     buckets=16,
@@ -11849,6 +11873,7 @@ from tables.&lt;SOURCE_DB&gt;.&lt;SOURCE_TABLE&gt; import &lt;SOURCE_TABLE&gt;
 job_day_events = SavedTable(
     &quot;mart_dev.job_day_events&quot;,
     columns={&quot;&lt;COLUMN&gt;&quot;: &quot;&lt;TYPE&gt;&quot;},  # each column write() saves, in its SELECT&#x27;s order
+    stored_as=&quot;ORC&quot;,  # &quot;ORC&quot; or &quot;PARQUET&quot;: choose before create()
     location=&quot;/data/your_team/dev/mart_dev.db/job_day_events&quot;,  # its own folder, such as &quot;/data/your_team/dev/job_day_events&quot;
 )
 
@@ -11885,6 +11910,7 @@ job_day_events = SavedTable(
     columns={&quot;job_id&quot;: &quot;bigint&quot;, &quot;events&quot;: &quot;bigint&quot;, &quot;minutes&quot;: &quot;bigint&quot;, &quot;dt&quot;: &quot;string&quot;},
     partitioned_by=[&quot;dt&quot;],
     key=[&quot;job_id&quot;, &quot;dt&quot;],
+    stored_as=&quot;ORC&quot;,  # &quot;ORC&quot; or &quot;PARQUET&quot;: choose before create()
     location=&quot;/data/your_team/dev/mart_dev.db/job_day_events&quot;,
 )</pre>
 <p>Done when tables/mart_dev/job_day_events.py says <code>key=[&quot;job_id&quot;, &quot;dt&quot;]</code>. Then step 6.</p>
@@ -13881,6 +13907,7 @@ from tables.&lt;SOURCE_DB&gt;.&lt;SOURCE_TABLE&gt; import &lt;SOURCE_TABLE&gt;
 run_speed = SavedTable(
     &quot;mart_dev.run_speed&quot;,
     columns={&quot;&lt;COLUMN&gt;&quot;: &quot;&lt;TYPE&gt;&quot;},  # each column write() saves, in its SELECT&#x27;s order
+    stored_as=&quot;ORC&quot;,  # &quot;ORC&quot; or &quot;PARQUET&quot;: choose before create()
     location=&quot;/data/your_team/dev/mart_dev.db/run_speed&quot;,  # its own folder, such as &quot;/data/your_team/dev/run_speed&quot;
 )
 
@@ -13927,6 +13954,7 @@ run_speed = SavedTable(
     },
     partitioned_by=[&quot;dt&quot;],
     key=[&quot;event_id&quot;],
+    stored_as=&quot;ORC&quot;,  # &quot;ORC&quot; or &quot;PARQUET&quot;: choose before create()
     location=&quot;/data/your_team/dev/mart_dev.db/run_speed&quot;,
 )
 
@@ -14017,6 +14045,7 @@ from tables.&lt;SOURCE_DB&gt;.&lt;SOURCE_TABLE&gt; import &lt;SOURCE_TABLE&gt;
 slow_runs = SavedTable(
     &quot;mart_dev.slow_runs&quot;,
     columns={&quot;&lt;COLUMN&gt;&quot;: &quot;&lt;TYPE&gt;&quot;},  # each column write() saves, in its SELECT&#x27;s order
+    stored_as=&quot;ORC&quot;,  # &quot;ORC&quot; or &quot;PARQUET&quot;: choose before create()
     location=&quot;/data/your_team/dev/mart_dev.db/slow_runs&quot;,  # its own folder, such as &quot;/data/your_team/dev/slow_runs&quot;
 )
 
@@ -14061,6 +14090,7 @@ slow_runs = SavedTable(
     },
     partitioned_by=[&quot;dt&quot;],
     key=[&quot;event_id&quot;],
+    stored_as=&quot;ORC&quot;,  # &quot;ORC&quot; or &quot;PARQUET&quot;: choose before create()
     location=&quot;/data/your_team/dev/mart_dev.db/slow_runs&quot;,
 )
 
@@ -14841,6 +14871,7 @@ team_fails = SavedTable(
         &quot;fails&quot;: &quot;bigint&quot;,
     },
     key=[&quot;team&quot;, &quot;dt&quot;],
+    stored_as=&quot;ORC&quot;,  # &quot;ORC&quot; or &quot;PARQUET&quot;: choose before create()
     location=&quot;/data/your_team/dev/mart_dev.db/team_fails&quot;,
 )
 
@@ -14913,7 +14944,7 @@ team_fails.preview(query)</pre>
 <p>Goal: the table where others read it. Each step is one call on the table: make it and write it in your Dev Database, where you build and check tables, then promote it to your Prod Database, where others read it, and make and write it there:</p>
 <pre class="python">team_fails.create(execute)</pre>
 <p class="label">Python prints</p><pre class="output">execute: CREATE EXTERNAL TABLE IF NOT EXISTS mart_dev.team_fails (
-Sent create() of tables/mart_dev/team_fails.py. If mart_dev.team_fails was there already, it is as it was.
+Sent create() of tables/mart_dev/team_fails.py. If mart_dev.team_fails was there already, it is as it was, its file format too: project.check(query) compares that with the file&#x27;s.
 Next, check the table&#x27;s rows with its preview(query), then save them with its write(execute).
 Lineage state: no change since the last recording.</pre>
 <p class="note">It writes <code>admin/log.csv</code> too.</p>
@@ -14957,6 +14988,7 @@ team_fails = SavedTable(
         &quot;fails&quot;: &quot;bigint&quot;,
     },
     key=[&quot;team&quot;, &quot;dt&quot;],
+    stored_as=&quot;ORC&quot;,  # &quot;ORC&quot; or &quot;PARQUET&quot;: choose before create()
     location=&quot;/data/your_team/prod/mart_prod.db/team_fails&quot;,
 )
 
@@ -15012,7 +15044,7 @@ def write() -&gt; Statement:
 <pre class="python">prod = project.table(&quot;mart_prod.team_fails&quot;)
 prod.create(execute)</pre>
 <p class="label">Python prints</p><pre class="output">execute: CREATE EXTERNAL TABLE IF NOT EXISTS mart_prod.team_fails (
-Sent create() of tables/mart_prod/team_fails.py. If mart_prod.team_fails was there already, it is as it was.
+Sent create() of tables/mart_prod/team_fails.py. If mart_prod.team_fails was there already, it is as it was, its file format too: project.check(query) compares that with the file&#x27;s.
 Next, check the table&#x27;s rows with its preview(query), then save them with its write(execute).
 Lineage state: no change since the last recording.</pre>
 <p class="note">It writes <code>admin/log.csv</code> too.</p>
@@ -15142,10 +15174,10 @@ project = Project(&quot;.&quot;)</pre>
 <pre class="python">project.prod</pre>
 <p class="label">Python shows</p><pre class="output">{&#x27;database&#x27;: &#x27;mart_prod&#x27;, &#x27;location_root&#x27;: &#x27;/data/your_team/prod&#x27;}</pre>
 <p>Each setting, by its name:</p>
-<ul><li>&quot;database&quot; is the Database&#x27;s name, needed in both.</li><li>&quot;location_root&quot; is the folder its tables&#x27; files go under, which your platform team names: a table with no folder of its own is placed in <code>&lt;location_root&gt;/&lt;database&gt;.db/&lt;table&gt;</code>. DEV&#x27;s places your dev tables, PROD&#x27;s their prod copies.</li><li>Any other setting is yours: the Toolbox carries it and never acts on it.</li></ul>
+<ul><li>&quot;database&quot; is the Database&#x27;s name, needed in both.</li><li>&quot;location_root&quot; is the folder its tables&#x27; files go under, which your platform team names: a table with no folder of its own is placed in <code>&lt;location_root&gt;/&lt;database&gt;.db/&lt;table&gt;</code>. DEV&#x27;s places your dev tables, PROD&#x27;s their prod copies.</li><li>&quot;stored_as&quot;, which you may leave out, is the file format of each new Saved table: &quot;ORC&quot;, which Hive reads fastest, or &quot;PARQUET&quot;, which more tools outside Hive read. Left out, it is ORC.</li><li>Any other setting is yours: the Toolbox carries it and never acts on it.</li></ul>
 <p>Done when you have read both. Then step 3.</p>
 <h5>3. Fill them in</h5>
-<p>Goal: both Databases&#x27; settings filled in. Open admin/databases.py in your editor and fill in each <code>&lt;...&gt;</code>, keeping each name in both. Here a setting of your own, &quot;run_as&quot;, the account a connection runs as, is added to both, each with its own value:</p>
+<p>Goal: both Databases&#x27; settings filled in. Open admin/databases.py in your editor and fill in each <code>&lt;...&gt;</code>, keeping each name in both; only &quot;stored_as&quot; may be in one alone. Here a setting of your own, &quot;run_as&quot;, the account a connection runs as, is added to both, each with its own value:</p>
 <p class="label">The file <code>admin/databases.py</code>, after you fill it in</p>
 <pre class="python">&quot;&quot;&quot;databases - the settings of the two Databases you own: DEV and PROD.&quot;&quot;&quot;
 
@@ -15194,6 +15226,7 @@ from tables.&lt;SOURCE_DB&gt;.&lt;SOURCE_TABLE&gt; import &lt;SOURCE_TABLE&gt;
 weekly_costs = SavedTable(
     &quot;mart_dev.weekly_costs&quot;,
     columns={&quot;&lt;COLUMN&gt;&quot;: &quot;&lt;TYPE&gt;&quot;},  # each column write() saves, in its SELECT&#x27;s order
+    stored_as=&quot;ORC&quot;,  # &quot;ORC&quot; or &quot;PARQUET&quot;: choose before create()
     location=&quot;/data/your_team/dev/mart_dev.db/weekly_costs&quot;,  # its own folder, such as &quot;/data/your_team/dev/weekly_costs&quot;
 )
 
@@ -15222,13 +15255,84 @@ def write() -&gt; Statement:
 print(next(line.strip() for line in code.splitlines() if &quot;location=&quot; in line).split(&quot;  #&quot;)[0])</pre>
 <p class="label">Python prints</p><pre class="output">location=&quot;/data/your_team/dev/mart_dev.db/weekly_costs&quot;,</pre>
 <p>A conversion places each table it makes the same way, and promote() places each prod copy under PROD&#x27;s &quot;location_root&quot;.</p>
+<p>To store new tables as Parquet, add &quot;stored_as&quot;: &quot;PARQUET&quot; to DEV. Each file <code>onboarding.add_table</code> or a conversion makes then says so:</p>
+<pre class="python">databases = Path(&quot;admin/databases.py&quot;)
+settings = databases.read_text(encoding=&quot;utf-8&quot;)
+_ = databases.write_text(settings.replace(&#x27;&quot;run_as&quot;: &quot;svc_team_dev&quot;&#x27;,
+    &#x27;&quot;run_as&quot;: &quot;svc_team_dev&quot;, &quot;stored_as&quot;: &quot;PARQUET&quot;&#x27;), encoding=&quot;utf-8&quot;)</pre>
+<p class="label">It writes admin/databases.py</p>
+<pre class="python">&quot;&quot;&quot;databases - the settings of the two Databases you own: DEV and PROD.&quot;&quot;&quot;
+
+DEV = {&quot;database&quot;: &quot;mart_dev&quot;, &quot;location_root&quot;: &quot;/data/your_team/dev&quot;,
+       &quot;run_as&quot;: &quot;svc_team_dev&quot;, &quot;stored_as&quot;: &quot;PARQUET&quot;}
+PROD = {&quot;database&quot;: &quot;mart_prod&quot;, &quot;location_root&quot;: &quot;/data/your_team/prod&quot;,
+        &quot;run_as&quot;: &quot;svc_team_prod&quot;}</pre>
+<pre class="python">onboarding.add_table(&quot;mart_dev.monthly_costs&quot;)</pre>
+<p class="label">Python prints</p><pre class="output">Wrote tables/mart_dev/monthly_costs.py.
+Open tables/mart_dev/monthly_costs.py. Answer the printed Decision lines and fill in every &lt;...&gt;.
+Check the source imports, columns and types, location, preview() and write().
+Until you fill in the blanks, Python may report invalid syntax.
+Save the file. In admin/workbench.ipynb, run the first code cell to set up project, then run print(project.check()).
+After fixing any issues, run project.table(&quot;mart_dev.monthly_costs&quot;).export() to write the .hql file and record the table&#x27;s columns in the Lineage state.
+tables/mart_dev/monthly_costs.py: its Decision line KIND waits on you (KIND = &quot;&lt;rebuilt or history&gt;&quot;). Answer it in that line.
+Lineage state: no change since the last recording.
+Not recorded, its rows from before kept: mart_dev.monthly_costs: invalid syntax (monthly_costs.py, line 14)
+Not recorded, its rows from before kept: mart_dev.weekly_costs: invalid syntax (weekly_costs.py, line 14)</pre>
+<p class="label">It writes tables/mart_dev/monthly_costs.py</p>
+<pre class="python">&quot;&quot;&quot;mart_dev.monthly_costs - TODO: say in one line what one row is.
+
+Why: TODO: who reads this table, and why it is saved rather than worked out each time.
+
+Fill in every &lt;...&gt; below, brackets and all: Python stops at the first one left in its code. The
+lines in UPPER_CASE at the top level, KIND and WRITE, are its Decision lines, which a Project
+action rewrites; every other line is yours.
+&quot;&quot;&quot;
+
+from sqlglot_composer import (
+    FROM, INSERT_OVERWRITE, SELECT, SavedTable, Statement, create_table, statement,
+)
+# each table it reads, such as: from tables.ops.job_events import job_events
+from tables.&lt;SOURCE_DB&gt;.&lt;SOURCE_TABLE&gt; import &lt;SOURCE_TABLE&gt;
+
+monthly_costs = SavedTable(
+    &quot;mart_dev.monthly_costs&quot;,
+    columns={&quot;&lt;COLUMN&gt;&quot;: &quot;&lt;TYPE&gt;&quot;},  # each column write() saves, in its SELECT&#x27;s order
+    stored_as=&quot;PARQUET&quot;,  # &quot;ORC&quot; or &quot;PARQUET&quot;: choose before create()
+    location=&quot;/data/your_team/dev/mart_dev.db/monthly_costs&quot;,  # its own folder, such as &quot;/data/your_team/dev/monthly_costs&quot;
+)
+
+# &quot;rebuilt&quot;: each write replaces the whole table; &quot;history&quot;: each adds to the rows before.
+KIND = &quot;&lt;rebuilt or history&gt;&quot;
+# How a History table&#x27;s write keeps the rows before: None for a Rebuilt table.
+WRITE = None
+
+
+def create() -&gt; Statement:
+    &quot;&quot;&quot;Create mart_dev.monthly_costs, if it isn&#x27;t there yet.&quot;&quot;&quot;
+    return create_table(monthly_costs, may_exist=True)
+
+
+def preview() -&gt; Statement:
+    &quot;&quot;&quot;The rows write() would save, as a SELECT to run and check first.&quot;&quot;&quot;
+    return statement(SELECT(&lt;SOURCE_TABLE&gt;.&lt;COLUMN&gt;), FROM(&lt;SOURCE_TABLE&gt;))
+
+
+def write() -&gt; Statement:
+    &quot;&quot;&quot;Save the rows preview() gives, replacing the table&#x27;s.&quot;&quot;&quot;
+    return statement(INSERT_OVERWRITE(monthly_costs), SELECT(&lt;SOURCE_TABLE&gt;.&lt;COLUMN&gt;),
+                     FROM(&lt;SOURCE_TABLE&gt;))</pre>
+<p class="note">It writes <code>admin/log.csv</code> too.</p>
+<pre class="python">code = Path(&quot;tables/mart_dev/monthly_costs.py&quot;).read_text(encoding=&quot;utf-8&quot;)
+print(next(line.strip() for line in code.splitlines() if &quot;stored_as=&quot; in line))</pre>
+<p class="label">Python prints</p><pre class="output">stored_as=&quot;PARQUET&quot;,  # &quot;ORC&quot; or &quot;PARQUET&quot;: choose before create()</pre>
+<p>The tables you have keep their format, and a promoted table keeps its dev file&#x27;s. For one table alone, change <code>stored_as=</code> in its own file before you create it.</p>
 <p>Done when its <code>location=</code> is under /data/your_team/dev. Then check it worked, below.</p>
 <h4>Check it worked</h4>
 <p>Before you go on, check that:</p>
-<ul><li>admin/databases.py holds no <code>&lt;...&gt;</code>, and DEV and PROD hold the same names;</li><li><code>database_settings(&quot;mart_dev&quot;)</code> gives DEV&#x27;s settings;</li><li>a new table&#x27;s <code>location=</code> is under its Database&#x27;s location_root.</li></ul>
+<ul><li>admin/databases.py holds no <code>&lt;...&gt;</code>, and DEV and PROD hold the same names, &quot;stored_as&quot; apart;</li><li><code>database_settings(&quot;mart_dev&quot;)</code> gives DEV&#x27;s settings;</li><li>a new table&#x27;s <code>location=</code> is under its Database&#x27;s location_root.</li></ul>
 <h4>Common mistakes</h4>
 <h5>A setting in one Database and not the other</h5>
-<p>Carrying a table from dev to prod swaps each of DEV&#x27;s settings for PROD&#x27;s, name by name, so a setting in one alone is refused, naming it. Give it in both, each with its own value:</p>
+<p>Carrying a table from dev to prod swaps each of DEV&#x27;s settings for PROD&#x27;s, name by name, so a setting in one alone is refused, naming it, all but &quot;stored_as&quot;, as a promoted table keeps its format. Give it in both, each with its own value:</p>
 <pre class="python">databases = Path(&quot;admin/databases.py&quot;)
 _ = databases.write_text(&#x27;DEV = {&quot;database&quot;: &quot;mart_dev&quot;, &quot;location_root&quot;: &quot;/data/your_team/dev&quot;,&#x27;
                          &#x27; &quot;run_as&quot;: &quot;svc_team_dev&quot;}\n&#x27;
@@ -16342,6 +16446,7 @@ teams_pivot = SavedTable(
         &quot;sum_of_hours&quot;: &quot;double&quot;,
     },
     key=[&quot;job_id&quot;],
+    stored_as=&quot;ORC&quot;,  # &quot;ORC&quot; or &quot;PARQUET&quot;: choose before create()
     location=&quot;/data/your_team/dev/mart_dev.db/teams_pivot&quot;,
 )
 
@@ -16532,6 +16637,7 @@ job_hours = SavedTable(
         &quot;sum_of_hours&quot;: &quot;double&quot;,
     },
     key=[&quot;job_id&quot;, &quot;team&quot;],
+    stored_as=&quot;ORC&quot;,  # &quot;ORC&quot; or &quot;PARQUET&quot;: choose before create()
     location=&quot;/data/your_team/dev/mart_dev.db/job_hours&quot;,
 )
 
@@ -16644,6 +16750,7 @@ job_hours = SavedTable(
         &quot;sum_of_hours&quot;: &quot;double&quot;,
     },
     key=[&quot;job_id&quot;, &quot;team&quot;],
+    stored_as=&quot;ORC&quot;,  # &quot;ORC&quot; or &quot;PARQUET&quot;: choose before create()
     location=&quot;/data/your_team/dev/mart_dev.db/job_hours&quot;,
 )
 
@@ -16748,6 +16855,7 @@ job_hours = SavedTable(
         &quot;sum_of_hours&quot;: &quot;double&quot;,
     },
     key=[&quot;job_id&quot;, &quot;team&quot;],
+    stored_as=&quot;ORC&quot;,  # &quot;ORC&quot; or &quot;PARQUET&quot;: choose before create()
     location=&quot;/data/your_team/dev/mart_dev.db/job_hours&quot;,
 )
 
@@ -16891,7 +16999,7 @@ GROUP BY
 <p>Goal: the table in your Dev Database. Create it once, then write its rows:</p>
 <pre class="python">job_hours.create(execute)</pre>
 <p class="label">Python prints</p><pre class="output">execute: CREATE EXTERNAL TABLE IF NOT EXISTS mart_dev.job_hours (
-Sent create() of tables/mart_dev/job_hours.py. If mart_dev.job_hours was there already, it is as it was.
+Sent create() of tables/mart_dev/job_hours.py. If mart_dev.job_hours was there already, it is as it was, its file format too: project.check(query) compares that with the file&#x27;s.
 Next, check the table&#x27;s rows with its preview(query), then save them with its write(execute).
 Lineage state: no change since the last recording.</pre>
 <p class="note">It writes <code>admin/log.csv</code> too.</p>
@@ -17069,6 +17177,7 @@ from tables.&lt;SOURCE_DB&gt;.&lt;SOURCE_TABLE&gt; import &lt;SOURCE_TABLE&gt;
 daily_events = SavedTable(
     &quot;mart_dev.daily_events&quot;,
     columns={&quot;&lt;COLUMN&gt;&quot;: &quot;&lt;TYPE&gt;&quot;},  # each column write() saves, in its SELECT&#x27;s order
+    stored_as=&quot;ORC&quot;,  # &quot;ORC&quot; or &quot;PARQUET&quot;: choose before create()
     location=&quot;/data/your_team/dev/mart_dev.db/daily_events&quot;,  # its own folder, such as &quot;/data/your_team/dev/daily_events&quot;
 )
 
@@ -17107,6 +17216,7 @@ daily_events = SavedTable(
     columns={&quot;job_id&quot;: &quot;bigint&quot;, &quot;events&quot;: &quot;bigint&quot;, &quot;dt&quot;: &quot;string&quot;},
     partitioned_by=[&quot;dt&quot;],
     key=[&quot;job_id&quot;, &quot;dt&quot;],
+    stored_as=&quot;ORC&quot;,  # &quot;ORC&quot; or &quot;PARQUET&quot;: choose before create()
     location=&quot;/data/your_team/dev/mart_dev.db/daily_events&quot;,
 )
 
@@ -17149,7 +17259,7 @@ def write() -&gt; Statement:
 <pre class="python">daily_events = project.table(&quot;mart_dev.daily_events&quot;)
 daily_events.create(execute)</pre>
 <p class="label">Python prints</p><pre class="output">execute: CREATE EXTERNAL TABLE IF NOT EXISTS mart_dev.daily_events (
-Sent create() of tables/mart_dev/daily_events.py. If mart_dev.daily_events was there already, it is as it was.
+Sent create() of tables/mart_dev/daily_events.py. If mart_dev.daily_events was there already, it is as it was, its file format too: project.check(query) compares that with the file&#x27;s.
 Next, check the table&#x27;s rows with its preview(query), then save them with its write(execute).
 Lineage state: 3 columns changed (3 added): project.export_lineage_difference() shows them.</pre>
 <p class="note">It writes <code>admin/lineage/lineage_state.csv</code> too.</p>
@@ -17414,6 +17524,7 @@ job_notes = SavedTable(
     },
     partitioned_by=[],  # none: a write replaces the whole table
     key=None,  # none: nothing names one row
+    stored_as=&quot;PARQUET&quot;,  # &quot;ORC&quot; or &quot;PARQUET&quot;: choose before create()
     location=&quot;/data/your_team/dev/mart_dev.db/job_notes&quot;,  # its own folder
     descriptions={
         &quot;job_id&quot;: &quot;a job the team owned on the day the note was written&quot;,
@@ -17501,6 +17612,7 @@ job_notes = SavedTable(
     },
     partitioned_by=[],  # none: a write replaces the whole table
     key=None,  # none: nothing names one row
+    stored_as=&quot;PARQUET&quot;,  # &quot;ORC&quot; or &quot;PARQUET&quot;: choose before create()
     location=&quot;/data/your_team/dev/mart_dev.db/job_notes&quot;,  # its own folder
     descriptions={
         &quot;job_id&quot;: &quot;a job the team owned on the day the note was written&quot;,
@@ -17607,6 +17719,7 @@ job_hours = SavedTable(
         &quot;hours&quot;: &quot;double&quot;,
     },
     key=[&quot;job_id&quot;, &quot;team&quot;],
+    stored_as=&quot;ORC&quot;,  # &quot;ORC&quot; or &quot;PARQUET&quot;: choose before create()
     location=&quot;/data/your_team/dev/mart_dev.db/job_hours&quot;,
 )
 
@@ -17741,6 +17854,7 @@ job_day_facts = SavedTable(
     },
     partitioned_by=[&quot;dt&quot;],
     key=[&quot;job_id&quot;, &quot;dt&quot;],
+    stored_as=&quot;ORC&quot;,  # &quot;ORC&quot; or &quot;PARQUET&quot;: choose before create()
     location=&quot;/data/your_team/dev/mart_dev.db/job_day_facts&quot;,  # its own folder
     descriptions={
         &quot;team&quot;: &quot;the team that owned the job that day; NULL if no snapshot says&quot;,
@@ -17791,7 +17905,7 @@ def write() -&gt; Statement:
     &quot;&quot;&quot;The last 3 days, ending on DAY, in one write.&quot;&quot;&quot;
     return write_days(first_day_written(DAY), DAY)</pre>
 <p class="label">It writes tables/mart_dev/team_days.py</p>
-<details><summary>Show its 133 lines</summary>
+<details><summary>Show its 134 lines</summary>
 <pre class="python">&quot;&quot;&quot;mart_dev.team_days - one row per team and day: its events, runs, minutes and cost.
 
 Why: it saves each team&#x27;s day, made from what mart_dev.job_day_costs and
@@ -17822,6 +17936,7 @@ team_days = SavedTable(
     },
     partitioned_by=[&quot;dt&quot;],
     key=[&quot;team&quot;, &quot;dt&quot;],
+    stored_as=&quot;ORC&quot;,  # &quot;ORC&quot; or &quot;PARQUET&quot;: choose before create()
     location=&quot;/data/your_team/dev/mart_dev.db/team_days&quot;,  # its own folder
     descriptions={
         &quot;team&quot;: &quot;NULL for the jobs whose day had no snapshot to say&quot;,
@@ -17968,6 +18083,7 @@ job_day_facts = SavedTable(
     },
     partitioned_by=[&quot;dt&quot;],
     key=[&quot;job_id&quot;, &quot;dt&quot;],
+    stored_as=&quot;ORC&quot;,  # &quot;ORC&quot; or &quot;PARQUET&quot;: choose before create()
     location=&quot;/data/your_team/dev/mart_dev.db/job_day_facts&quot;,  # its own folder
     descriptions={
         &quot;team&quot;: &quot;the team that owned the job that day; NULL if no snapshot says&quot;,
@@ -18017,7 +18133,7 @@ def write() -&gt; Statement:
     &quot;&quot;&quot;The last 3 days, ending on DAY, in one write.&quot;&quot;&quot;
     return write_days(first_day_written(DAY), DAY)</pre>
 <p class="label">It writes tables/mart_dev/team_days.py</p>
-<details><summary>Show its 132 lines</summary>
+<details><summary>Show its 133 lines</summary>
 <pre class="python">&quot;&quot;&quot;mart_dev.team_days - one row per team and day: its events, runs, minutes and cost.
 
 Why: it saves each team&#x27;s day, made from what mart_dev.job_day_costs and
@@ -18048,6 +18164,7 @@ team_days = SavedTable(
     },
     partitioned_by=[&quot;dt&quot;],
     key=[&quot;team&quot;, &quot;dt&quot;],
+    stored_as=&quot;ORC&quot;,  # &quot;ORC&quot; or &quot;PARQUET&quot;: choose before create()
     location=&quot;/data/your_team/dev/mart_dev.db/team_days&quot;,  # its own folder
     descriptions={
         &quot;team&quot;: &quot;NULL for the jobs whose day had no snapshot to say&quot;,

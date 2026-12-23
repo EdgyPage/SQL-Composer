@@ -34,6 +34,7 @@ from typing import NamedTuple
 import pandas as pd
 
 from . import TOOLBOX_VERSION, _PRODUCT, builder_page, checks, scheduled_runs, unchecked
+from .core.describe import describe_table
 from .core.refusals import refuse
 from .core.run_values import stand_ins
 from .core.shared import (counted, escaped_literal, in_words, python_literal,
@@ -64,6 +65,14 @@ from .table_files import write_reference_sheet
 from .upgrade_driver import behind_line, put_back_unfinished_upgrade, upgrade_in
 from .upgrade_notebooks import ADMIN_NOTEBOOKS
 
+# How a warehouse says a table isn't there: Hive's "Table not found", also its error 10001,
+# Spark's TABLE_OR_VIEW_NOT_FOUND, Impala's "Could not resolve path" and SQLite's
+# "no such table".
+NO_SUCH_TABLE = re.compile(
+    r"(table|view|database|schema)\b.*?"
+    r"(not found|cannot be found|does not exist|doesn't exist)"
+    r"|has no table\b|(table|view|database|schema)_not_found|no such (table|database)"
+    r"|nosuch(table|database)|could not resolve path|\b10001\b", re.IGNORECASE)
 # The folder each Database's tables are in, one folder per Database below it.
 TABLES = "tables"
 REFERENCE_SHEET = Path(TABLES) / "reference_sheet.csv"
@@ -512,8 +521,10 @@ class Project:
 
         Given your `query`, it also sends DESCRIBE for each source table, each Table that isn't
         a SavedTable, and compares its columns with the warehouse's, as check_table_reference
-        does. A file that doesn't import is one of the lines, and the other tables are still
-        checked.
+        does. It also asks the warehouse for each Saved table's file format, by sending DESCRIBE
+        FORMATTED, and gives a line for each that differs from stored_as= in the table's .py
+        file, with what to do. One you haven't created yet is no problem. A file that doesn't
+        import is one of the lines, and the other tables are still checked.
 
         For a new source column, the suggested change is optional. To carry it to
         Saved tables, leave the local file alone and use the two cells this prints. The Project
@@ -557,12 +568,9 @@ class Project:
                  + _pasted_toolbox_lines(self.root / _TOOLBOX_FOLDER))
         ok = not lines
         if query is not None:
-            for table in tables:
-                if isinstance(table, tables_9.SavedTable):
-                    continue
-                verdict = self._source_check(table, query)
-                ok = ok and verdict.ok
-                lines += verdict.lines
+            matches, warehouse_lines = self._compared_with_the_warehouse(tables, query)
+            ok = ok and matches
+            lines += warehouse_lines
         if ok:
             lines.append(f"Nothing to do: {counted(len(tables), 'table')} checked.")
         return Verdict(ok, lines)
@@ -604,6 +612,45 @@ class Project:
             imports = {name: _tables_imported(self.root / table_file_path(name))
                        for name in files.not_imported}
             return lines + _loop_lines(writes, imports)
+
+    def _compared_with_the_warehouse(self, tables: list[Table],
+                                     query: Callable[[str], pd.DataFrame]
+                                     ) -> tuple[bool, list[str]]:
+        """Whether each source's columns and each Saved table's file format are the
+        warehouse's, and the lines saying how they differ, the sources' first."""
+        ok, lines = True, []
+        for table in tables:
+            if not isinstance(table, tables_9.SavedTable):
+                verdict = self._source_check(table, query)
+                ok = ok and verdict.ok
+                lines += verdict.lines
+        # Read afresh, so an edit to a table's stored_as= counts without a restart.
+        with files_read_afresh():
+            for table in tables:
+                if isinstance(table, tables_9.SavedTable):
+                    format_lines = self._file_format_lines(table._name, query)
+                    ok = ok and not format_lines
+                    lines += format_lines
+        return ok, lines
+
+    def _file_format_lines(self, name: str,
+                           query: Callable[[str], pd.DataFrame]) -> list[str]:
+        """A line when the warehouse holds the Saved table `name` in another file format than
+        its file gives, or can't say; none for a table it doesn't hold yet."""
+        relative = table_file_path(name)
+        try:
+            table = self.table(name)
+            described = describe_table(name, query, "project.check(query)", formatted=True)
+        # Your query can raise any type for a table that isn't there, so its words tell.
+        except Exception as error:  # noqa: BLE001
+            if NO_SUCH_TABLE.search(str(error)):
+                return []
+            return [f"{relative}: its file format wasn't compared with the warehouse's: "
+                    f"{type(error).__name__}: {one_line_message(error).rstrip('.')}. Fix what "
+                    "that names, then check again."]
+        if described.stored_as in (None, table._stored_as):
+            return []
+        return [tables_9.other_format_line(table, relative, described.stored_as)]
 
     def _source_check(self, table: Table, query: Callable[[str], pd.DataFrame]) -> Verdict:
         """Keep the DESCRIBE answer for the suggested change, without sending it twice."""
@@ -947,6 +994,33 @@ def template_names(text: str) -> set[str]:
                 elif not (ast.get_source_segment(text, imported) or "").startswith("<"):
                     names.add(imported.name.split(".")[0])
     return names
+
+
+def with_stored_as(text: str, line: str) -> str:
+    """A Template's text with `line`, which gives stored_as=, added to its SavedTable(...)
+    before location=. As it was when the call gives stored_as= already, when it has no
+    location=, which a table with stored_as= needs, or when there is no such call to read."""
+    tree = _template_tree(text)
+    calls = [] if tree is None else [
+        node for node in ast.walk(tree) if isinstance(node, ast.Call)
+        and ast.unparse(node.func).split(".")[-1] == "SavedTable"]
+    if not calls:
+        return text
+    places = {keyword.arg: keyword for keyword in calls[0].keywords}
+    if "stored_as" in places or "location" not in places:
+        return text
+    before = places["location"]
+    lines = text.splitlines(keepends=True)
+    # Python counts a column in UTF-8 bytes.
+    whole = lines[before.lineno - 1].encode("utf-8")
+    start = whole[:before.col_offset].decode("utf-8")
+    rest = whole[before.col_offset:].decode("utf-8")
+    indent = start
+    if not start.isspace():  # the call is on one line: break it here
+        indent = "    "
+        start = f"{start.rstrip()}\n{indent}"
+    lines[before.lineno - 1] = f"{start}{line}\n{indent}{rest}"
+    return "".join(lines)
 
 
 def _has_placeholder(value: ast.expr, text: str) -> bool:

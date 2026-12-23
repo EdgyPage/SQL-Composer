@@ -13,7 +13,7 @@ from ..core import describe
 from ..core.refusals import need_warehouse_call, refuse
 from ..core.shared import counted, escaped_literal, python_literal, split_table_name
 from ..decision_types import location_under
-from ..project_databases import database_name, location_root
+from ..project_databases import database_name, file_format_of, location_root
 from .files import (
     archive_replaced, files_answered_overwrite, files_to_write, project_file, project_folder,
     put_back_written_files, record_lineage, table_path, write_file,
@@ -98,6 +98,10 @@ def _saved_table_text(root: Path, name: str) -> str:
     folder = location_root(root, dev)
     if folder and project_9.in_small_letters(dev) == database:
         text = text.replace('"<LOCATION>"', escaped_literal(location_under(folder, name)))
+    # A Template you wrote may lack it.
+    text = project_9.with_stored_as(
+        text, 'stored_as="<STORED_AS>",  # "ORC" or "PARQUET": choose before create()')
+    text = text.replace("<STORED_AS>", file_format_of(root, database))
     return text.replace("<DB>", database).replace("<TABLE>", table)
 
 

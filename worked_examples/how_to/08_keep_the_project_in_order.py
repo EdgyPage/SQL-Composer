@@ -225,6 +225,7 @@ The file `tables/mart_dev/alerts_per_severity.py`, after you fill it in:
         },
         partitioned_by=["dt"],
         key=["severity", "dt"],
+        stored_as="ORC",  # "ORC" or "PARQUET": choose before create()
         location="/data/your_team/dev/mart_dev.db/alerts_per_severity",  # its own folder
         descriptions={
             "severity": "low / high, as ops.run_alerts holds it",
@@ -432,7 +433,8 @@ Lineage state: 3 columns changed (3 added): project.export_lineage_difference() 
 >>> prod.create(execute)
 execute: CREATE EXTERNAL TABLE IF NOT EXISTS mart_prod.alerts_per_severity (
 Sent create() of tables/mart_prod/alerts_per_severity.py. If mart_prod.alerts_per_severity was
-    there already, it is as it was.
+    there already, it is as it was, its file format too: project.check(query) compares that with
+    the file's.
 Next, check the table's rows with its preview(query), then save them with its write(execute).
 Lineage state: no change since the last recording.
 

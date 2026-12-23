@@ -119,6 +119,19 @@ def test_a_name_in_one_and_not_the_other_is_refused_naming_it(started: Path) -> 
     assert 'admin/databases.py: "run_as" is in DEV but not in PROD' in said
 
 
+@pytest.mark.parametrize("given_in", [("DEV",), ("PROD",), ("DEV", "PROD")],
+                         ids=["DEV alone", "PROD alone", "both"])
+def test_stored_as_may_be_given_in_one_database_or_both(
+        started: Path, given_in: tuple[str, ...]) -> None:
+    text = SETTINGS
+    for database in given_in:
+        text = text.replace(f'{database} = {{', f'{database} = {{"stored_as": "PARQUET", ')
+    write_settings(started, text)
+    for database, name in (("DEV", "mart_dev"), ("PROD", "mart")):
+        expected = "PARQUET" if database in given_in else None
+        assert database_settings(name).get("stored_as") == expected
+
+
 def test_a_value_that_isnt_text_is_refused(started: Path) -> None:
     write_settings(started, SETTINGS.replace('"svc_dev"', "5"))
     said = refusal(lambda: database_settings("mart"))

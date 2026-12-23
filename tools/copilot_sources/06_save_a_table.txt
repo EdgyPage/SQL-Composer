@@ -3,8 +3,8 @@
 **Find the request in Patterns, copy the worked pattern it names with the user's names
 and values, then tick the Self-check. Add nothing else.**
 
-Objective: write a Saved table's file and save its rows. Load this file when asked to save
-rows into a table of the user's, or make or change its logic.
+Objective: write or change a Saved table's file, and save its rows. Load this file when
+asked for either.
 
 ## Patterns: when the user says X, do Y
 
@@ -17,16 +17,16 @@ rows into a table of the user's, or make or change its logic.
 | P5 | a table with a Key | one row per Key | R4 |
 | P6 | "today's day each run" | `DAY = run_value(today)` | R6 |
 | P7 | "several days a run", "the run's period" | `write_days(first, last)` | R7 |
-| P8 | "make it and write it", "show me first" | hive, preview, create, write | W2 |
+| P8 | "make it", "show me first" | hive, preview, create, write | W2 |
 | P9 | "use this in many tables" | a Building block | R9 |
 | P10 | "an empty file" | `onboarding.add_table("mart_dev.x")` | R8 |
+| P11 | "as Parquet" | `stored_as="PARQUET"` | R11 |
 
 ## Terms
 
 - **Saved table**: a table the user's Statements write. Its file,
-  tables/<database>/<table>.py, holds its `SavedTable(...)`, its Decision lines, then create(),
-  preview() and write().
-- **Decision line**: a line in capitals only the user answers: `KIND`, `WRITE`.
+  tables/<database>/<table>.py, holds its `SavedTable(...)`, its **Decision lines**, `KIND`
+  and `WRITE`, which only the user answers, then create(), preview() and write().
 - **Partition**: rows sharing one value of each partition column. **Key**: the columns naming
   one row.
 
@@ -36,8 +36,7 @@ rows into a table of the user's, or make or change its logic.
   last; name each calculation for its column (A3).
 - **R2** Replace each Partition the rows hold: INSERT_OVERWRITE. Add to what is there:
   INSERT_INTO (a rerun adds twice).
-- **R3** One named Partition: `INSERT_OVERWRITE(t, partition={"dt": day})`, its column out
-  of SELECT.
+- **R3** One named Partition: `INSERT_OVERWRITE(t, partition={"dt": day})`, dt out of SELECT.
 - **R4** A table with a Key gets one row per Key, by GROUP_BY over it or SELECT_DISTINCT, or
   is refused; `unproven_key=True` only if the user says why.
 - **R5** `KIND = "rebuilt"`, `WRITE = None`: each write replaces the whole table.
@@ -45,18 +44,20 @@ rows into a table of the user's, or make or change its logic.
   `"replace_partition"`, INSERT_OVERWRITE; `"append"`, INSERT_INTO; `"new_rows"`,
   `INSERT_INTO(t, only_new_rows=True)`; `"newest_version"`,
   `INSERT_OVERWRITE(t, newest_version=s.version_n)`. Not said: ask.
-- **R6** A fixed day is a constant, `DAY = "2026-09-24"`. The day of each run is
-  `DAY = run_value(today)`, both imported: today, or, in a notebook a scheduler runs (file 18),
-  the day it is run for.
-- **R7** Several days a run: `rows(first_day, last_day)` bounds its read with
-  `between(...)`; `write_days(first_day, last_day)` is `statement(INSERT_OVERWRITE(t),
-  *rows(first_day, last_day))`; write() calls it with its days.
-- **R8** `onboarding.add_table("mart_dev.x")`, no query, writes the file from a Template,
-  each `<...>` to fill in. `location=` is the table's own folder.
-- **R9** A Building block is code several tables import: `project.new_block("runs_per_job")` makes
+- **R6** A fixed day: `DAY = "2026-09-24"`. Each run's day: `DAY = run_value(today)`, both
+  imported: today, or, in a scheduler's notebook (file 18), the day it is run for.
+- **R7** Several days a run: `rows(first, last)` bounds its read with `between(...)`;
+  `write_days(first, last)` is `statement(INSERT_OVERWRITE(t), *rows(first, last))`, which
+  write() calls.
+- **R8** `onboarding.add_table("mart_dev.x")`, no query, writes the file, each `<...>` to
+  fill in. `location=` is the table's own folder.
+- **R9** A Building block, code several tables import: `project.new_block("runs_per_job")` makes
   building_blocks/runs_per_job.py, a function giving a named subquery.
 - **R10** The file calls no run_query or run_execute: W2 sends. `.export()` writes its .hql,
   to read, never edit; run it after each edit.
+- **R11** `stored_as=`: `"ORC"`, or `"PARQUET"` if the user asks. Choose before
+  create(execute): a later edit changes no table. For each new table: `"stored_as": "PARQUET"`
+  in admin/databases.py's DEV.
 
 {always}
 {lean}
@@ -65,8 +66,6 @@ rows into a table of the user's, or make or change its logic.
 ## Names for this objective, with their arguments
 
 {names: SavedTable, create_table, INSERT_OVERWRITE, INSERT_INTO, run_value, today}
-- project.table(name)
-- project.new_block(name)
 - onboarding.add_table(name, query=None, *, overwrite=None)
 
 ## Worked patterns
@@ -84,6 +83,7 @@ job_day_events = SavedTable(
     columns={"job_id": "bigint", "events": "bigint", "dt": "string"},
     partitioned_by=["dt"],
     key=["job_id", "dt"],
+    stored_as="ORC",  # or "PARQUET"
     location="/data/your_team/dev/mart_dev.db/job_day_events",
 )
 
@@ -129,7 +129,7 @@ job_day_events.export()
 
 ## Steps
 
-1. **Copy** the pattern or rule Patterns names, with the user's names. Then step 2.
+1. **Copy** what Patterns names, with the user's names. Then step 2.
 2. **Check.** Tick the Self-check, fix failures, reply as Output says.
 
 ## Output
@@ -140,5 +140,4 @@ One ```python block, its file's path above it; then a few sentences.
 
 - [ ] **C1** The write clause comes first; SELECT gives the table's columns, in order.
 - [ ] **C2** KIND and WRITE match write().
-- [ ] **C3** A Key is proved by GROUP_BY over it; each read is bounded.
-- [ ] **C4** The table's file calls no run_query or run_execute.
+- [ ] **C3** A Key is proved by GROUP_BY over it; each read is bounded; no run_query.

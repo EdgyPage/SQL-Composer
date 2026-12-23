@@ -16,6 +16,7 @@ from tables.<SOURCE_DB>.<SOURCE_TABLE> import <SOURCE_TABLE>
 <TABLE> = SavedTable(
     "<DB>.<TABLE>",
     columns={"<COLUMN>": "<TYPE>"},  # each column write() saves, in its SELECT's order
+    stored_as="<STORED_AS>",  # "ORC" or "PARQUET": choose before create()
     location="<LOCATION>",  # its own folder, such as "/data/your_team/dev/<TABLE>"
 )
 

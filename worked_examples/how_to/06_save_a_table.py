@@ -96,7 +96,8 @@ Lineage state: no change since the last recording.
 Not recorded, its rows from before kept: mart_dev.alerts_per_severity: invalid syntax
     (alerts_per_severity.py, line 14)
 
-This is the file it wrote. Its `location=` came from DEV; every other `<...>` is yours:
+This is the file it wrote. Its `location=` came from DEV, and its `stored_as=` is `"ORC"`, as
+DEV names no other file format; every `<...>` is yours:
 
 The file `tables/mart_dev/alerts_per_severity.py`, as onboarding.add_table wrote it:
 
@@ -118,6 +119,7 @@ The file `tables/mart_dev/alerts_per_severity.py`, as onboarding.add_table wrote
     alerts_per_severity = SavedTable(
         "mart_dev.alerts_per_severity",
         columns={"<COLUMN>": "<TYPE>"},  # each column write() saves, in its SELECT's order
+        stored_as="ORC",  # "ORC" or "PARQUET": choose before create()
         location="/data/your_team/dev/mart_dev.db/alerts_per_severity",  # its own folder, such as "/data/your_team/dev/alerts_per_severity"
     )
 
@@ -184,6 +186,7 @@ The file `tables/mart_dev/alerts_per_severity.py`, after you fill it in:
         },
         partitioned_by=["dt"],
         key=["severity", "dt"],
+        stored_as="ORC",  # "ORC" or "PARQUET": choose before create()
         location="/data/your_team/dev/mart_dev.db/alerts_per_severity",  # its own folder
         descriptions={
             "severity": "low / high, as ops.run_alerts holds it",
@@ -251,6 +254,9 @@ From the top:
 - `key=["severity", "dt"]` is its Key, the columns whose values name one row: each row is one
   severity on one day. The warehouse never checks a Key, so the Toolbox does: a write whose rows
   could share one is refused as it is built.
+- `stored_as=` is its file format. `"ORC"` is the one Hive reads fastest; more tools outside
+  Hive read `"PARQUET"`. Choose before create(execute) makes the table: a change here later
+  changes no table in the warehouse.
 - `location=` is the table's own folder in the warehouse. Give each Saved table one of its own,
   never one inside another's.
 - KIND and WRITE are its **Decision lines**, settings in capital letters that only you decide:
@@ -345,7 +351,8 @@ Goal: an empty table to write into. create(execute) sends the file's create():
 >>> alerts_per_severity.create(execute)
 execute: CREATE EXTERNAL TABLE IF NOT EXISTS mart_dev.alerts_per_severity (
 Sent create() of tables/mart_dev/alerts_per_severity.py. If mart_dev.alerts_per_severity was
-    there already, it is as it was.
+    there already, it is as it was, its file format too: project.check(query) compares that with
+    the file's.
 Next, check the table's rows with its preview(query), then save them with its write(execute).
 Lineage state: 3 columns changed (3 added): project.export_lineage_difference() shows them.
 

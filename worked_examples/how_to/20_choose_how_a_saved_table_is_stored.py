@@ -76,6 +76,7 @@ The file `tables/mart_dev/job_region_costs.py`, after you fill it in:
         },
         partitioned_by=["region", "dt"],
         key=["job_id", "region", "dt"],
+        stored_as="ORC",  # "ORC" or "PARQUET": choose before create()
         location="/data/your_team/dev/mart_dev.db/job_region_costs",  # its own folder
         purge=True,  # dropping the table deletes its files
         compression="ZLIB",
@@ -125,11 +126,19 @@ Done when the table's file says `purge=True`, or leaves it out on purpose. Then 
 
 ### 7. Choose its file format
 
-Goal: files Hive reads fast. `stored_as=` is the file format: `"ORC"`, the usual one and what
-you get when you leave it out, which Hive reads fastest, or `"PARQUET"`, which more tools
-outside Hive read. `compression=` is how its files are packed: ORC's `"ZLIB"` makes smaller
-files, `"SNAPPY"` faster ones. `properties=` takes any other table property. `create_table`
-writes them all:
+Goal: files that suit what reads them. `stored_as=` is the file format: `"ORC"`, the usual one
+and what you get when you leave it out, which Hive reads fastest, or `"PARQUET"`, which more
+tools outside Hive read. For this one table, change the word in its file before you create it.
+For each new table, add `"stored_as": "PARQUET"` to DEV in admin/databases.py, as [Set your
+Database settings](#set_your_database_settings) shows: `onboarding.add_table` and a conversion
+then write it in each file they make. A promoted table keeps its format.
+
+Once the table is in the warehouse, a change to `stored_as=` changes the file alone.
+`project.check(query)` then says the two differ, and how to make the table again.
+
+`compression=` is how its files are packed: ORC's `"ZLIB"` makes smaller files, `"SNAPPY"`
+faster ones. Parquet has no `"ZLIB"`: its smaller one is `"GZIP"`. `properties=` takes any other
+table property. `create_table` writes them all:
 
 >>> text = show_hive(create_table(job_region_costs, may_exist=True))  # -> str
 CREATE EXTERNAL TABLE IF NOT EXISTS mart_dev.job_region_costs (
@@ -286,6 +295,7 @@ The file `tables/mart_dev/event_facts.py`, after you fill it in:
         columns={"event_id": "bigint", "job_id": "bigint", "minutes": "int", "dt": "string"},
         partitioned_by=["dt"],
         key=["event_id"],
+        stored_as="ORC",  # "ORC" or "PARQUET": choose before create()
         location="/data/your_team/dev/mart_dev.db/event_facts",
         bucketed_by=["job_id"],
         buckets=16,

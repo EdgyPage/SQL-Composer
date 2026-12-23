@@ -638,6 +638,7 @@ from tables.<SOURCE_DB>.<SOURCE_TABLE> import <SOURCE_TABLE>
 <TABLE> = SavedTable(
     "<DB>.<TABLE>",
     columns={"<COLUMN>": "<TYPE>"},  # each column write() saves, in its SELECT's order
+    stored_as="<STORED_AS>",  # "ORC" or "PARQUET": choose before create()
     location="<LOCATION>",  # its own folder, such as "/data/your_team/dev/<TABLE>"
 )
 
@@ -805,7 +806,13 @@ These cells write files in your Project and leave the warehouse unchanged.
 - Before converting Hive or a workbook, fill in `DEV` in `admin/databases.py`.
   Set `database` to the Dev Database where you build tables (here `mart_dev`).
   Set `location_root` to the folder where the warehouse stores their data
-  (for example, `/data/your_team/dev`). Leave `PROD` unchanged.
+  (for example, `/data/your_team/dev`). Leave these two settings
+  of `PROD` unchanged.
+- New Saved tables are stored as ORC, which Hive reads fastest. More tools outside Hive
+  read Parquet. To store them as Parquet, add `"stored_as": "PARQUET"` to `DEV` in
+  `admin/databases.py` before you add or convert a table. A promoted table keeps its
+  format. For one table, change `stored_as="ORC"` to `stored_as="PARQUET"` in its `.py`
+  file before you create it in the warehouse.
 - When adding a table or converting Hive or a workbook, start with `OVERWRITE = {}`.
   If an output file exists, the cell stops. Replace that line with the printed choices.
   **Each `"overwrite"` moves the old file to `admin/removed/` and writes a new one.**

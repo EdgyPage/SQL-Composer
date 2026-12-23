@@ -23,6 +23,7 @@ alerts_per_job = SavedTable(
     },
     partitioned_by=["dt"],
     key=["job_id", "dt"],
+    stored_as="ORC",  # "ORC" or "PARQUET": choose before create()
     location="/data/your_team/dev/mart_dev.db/alerts_per_job",  # its own folder
     descriptions={
         "alerts": "every alert the job's runs raised that day",

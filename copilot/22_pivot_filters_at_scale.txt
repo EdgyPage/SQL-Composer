@@ -124,6 +124,7 @@ costs_pivot = SavedTable(
     columns={"job_id": "bigint", "cents": "bigint", "region": "string"},
     partitioned_by=["region"],
     key=["job_id", "region"],
+    stored_as="ORC",  # "ORC" or "PARQUET": choose before create()
     location="/data/your_team/dev/mart_dev.db/costs_pivot",
 )
 

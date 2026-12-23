@@ -18,6 +18,7 @@ job_events_checks = SavedTable(
     },
     partitioned_by=["dt"],
     key=["dt"],
+    stored_as="ORC",  # "ORC" or "PARQUET": choose before create()
     location="/data/your_team/dev/mart_dev.db/job_events_checks",  # its own folder
     descriptions={
         "row_count": "ops.job_events' rows that day",

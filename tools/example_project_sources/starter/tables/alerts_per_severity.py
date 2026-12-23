@@ -19,6 +19,7 @@ alerts_per_severity = SavedTable(
     },
     partitioned_by=["dt"],
     key=["severity", "dt"],
+    stored_as="ORC",  # "ORC" or "PARQUET": choose before create()
     location="/data/your_team/dev/mart_dev.db/alerts_per_severity",  # its own folder
     descriptions={
         "severity": "low / high, as ops.run_alerts holds it",

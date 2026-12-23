@@ -162,6 +162,7 @@ The file `tables/mart_dev/run_speed.py`, after you fill it in:
         },
         partitioned_by=["dt"],
         key=["event_id"],
+        stored_as="ORC",  # "ORC" or "PARQUET": choose before create()
         location="/data/your_team/dev/mart_dev.db/run_speed",
     )
 
@@ -277,6 +278,7 @@ The file `tables/mart_dev/slow_runs.py`, after you fill it in:
         },
         partitioned_by=["dt"],
         key=["event_id"],
+        stored_as="ORC",  # "ORC" or "PARQUET": choose before create()
         location="/data/your_team/dev/mart_dev.db/slow_runs",
     )
 

@@ -88,7 +88,7 @@ where others read it, and make and write it there:
 >>> team_fails.create(execute)
 execute: CREATE EXTERNAL TABLE IF NOT EXISTS mart_dev.team_fails (
 Sent create() of tables/mart_dev/team_fails.py. If mart_dev.team_fails was there already, it is
-    as it was.
+    as it was, its file format too: project.check(query) compares that with the file's.
 Next, check the table's rows with its preview(query), then save them with its write(execute).
 Lineage state: no change since the last recording.
 >>> team_fails.write(execute)
@@ -102,8 +102,8 @@ Lineage state: 3 columns changed (3 added): project.export_lineage_difference() 
 >>> prod = project.table("mart_prod.team_fails")
 >>> prod.create(execute)
 execute: CREATE EXTERNAL TABLE IF NOT EXISTS mart_prod.team_fails (
-Sent create() of tables/mart_prod/team_fails.py. If mart_prod.team_fails was there already, it is
-    as it was.
+Sent create() of tables/mart_prod/team_fails.py. If mart_prod.team_fails was there already, it
+    is as it was, its file format too: project.check(query) compares that with the file's.
 Next, check the table's rows with its preview(query), then save them with its write(execute).
 Lineage state: no change since the last recording.
 >>> prod.write(execute)

@@ -106,6 +106,7 @@ The file `tables/mart_dev/job_day_events.py`, after you fill it in:
         columns={"job_id": "bigint", "events": "bigint", "minutes": "bigint", "dt": "string"},
         partitioned_by=["dt"],
         key=["job_id", "dt"],
+        stored_as="ORC",  # "ORC" or "PARQUET": choose before create()
         location="/data/your_team/dev/mart_dev.db/job_day_events",
     )
 

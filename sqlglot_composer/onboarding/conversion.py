@@ -13,15 +13,17 @@ import pandas as pd
 
 from .. import converting, pivot_filters, project_9, tables_9, workbook_conversion
 from ..converting import BatchStatement
-from ..core.describe import Description
+from ..core.describe import INPUT_FORMATS, Description
 from ..core.refusals import refuse
 from ..core.shared import (
     escaped_literal, in_words, items_of, python_literal, singular_or_plural, split_table_name,
 )
+from ..core.tables import FILE_FORMATS
 from ..lineage import export_table_drawing
 from ..lineage.graph import write_table_drawing
-from ..project_9 import in_small_letters
+from ..project_9 import NO_SUCH_TABLE, in_small_letters
 from ..project_files import TABLE_FILE_ENDS
+from ..project_log import SAID
 from ..project_shared import one_line_message
 from ..running import to_hive
 from .adding import source_from_warehouse, source_text
@@ -34,21 +36,19 @@ from ..onboarding_conversion import (
     MOST_OPT_OUTS, conversion_columns, conversion_plan, fold_staging_tables, hive_given,
     proposed_keys_of_write, scripts_beside_the_notebook, scripts_given, target_columns,
 )
-from ..project_databases import database_name, dev_database, location_root
+from ..project_databases import database_name, dev_database, file_format_of, location_root
 
 # Files convert never asks about, each with the files it belongs to. It moves to
 # admin/removed/ when one of those is written again: compare's report is about the logic and the
 # original it read, and the Hivevars are for the .hql beside them.
 OUT_OF_DATE_WITH = {".compare.md": (".py", ".original.hql"), ".hivevars": (".hql",)}
 
-# How a warehouse says a table isn't there: Hive's "Table not found", also its error 10001,
-# Spark's TABLE_OR_VIEW_NOT_FOUND, Impala's "Could not resolve path" and SQLite's
-# "no such table".
-_NO_SUCH_TABLE = re.compile(
-    r"(table|view|database|schema)\b.*?"
-    r"(not found|cannot be found|does not exist|doesn't exist)"
-    r"|has no table\b|(table|view|database|schema)_not_found|no such (table|database)"
-    r"|nosuch(table|database)|could not resolve path|\b10001\b", re.IGNORECASE)
+# The file format of a CREATE that converting.created_storage finds neither ORC nor PARQUET in:
+# STORED AS TEXTFILE, or STORED AS INPUTFORMAT and the class that reads it, as SHOW CREATE
+# TABLE prints it. Quoted text and comments are matched first, to be skipped.
+_STORED_AS_IN_HIVE = re.compile(
+    rf"{SAID.pattern}|\bSTORED\s+AS\s+(?P<format>INPUTFORMAT\s+'(?P<reader>[^']*)'|\w+)",
+    re.IGNORECASE)
 
 
 def convert(name: str, hive: str | None = None, *, file: str | None = None,
@@ -407,7 +407,7 @@ def _source_to_add(name: str, path: Path, relative: str,
     # Your query can raise any type for a table that isn't there, so its words tell. Any
     # other error, such as a lost connection, is yours to see: no types are guessed for it.
     except Exception as error:
-        if sample is None or not _NO_SUCH_TABLE.search(str(error)):
+        if sample is None or not NO_SUCH_TABLE.search(str(error)):
             raise
         why = one_line_message(error).rstrip(".")
         return Description(name, sample), [
@@ -580,6 +580,12 @@ class _ConversionTable:
                  f"script's next run reads. {original} still has it." for each in next_run]
         lines += [f"{self.name}: left out the write at {each.where()}, as a later INSERT "
                   f"OVERWRITE replaces its rows. {original} still has it." for each in replaced]
+        scripts_format = self.scripts_format()
+        if scripts_format and scripts_format not in FILE_FORMATS:
+            chosen = file_format_of(self.files.root, split_table_name(self.name)[0])
+            lines.append(f"{self.name}: your Hive says STORED AS {scripts_format}, a format "
+                         f"the Toolbox doesn't write, so {relative} says "
+                         f"stored_as={python_literal(chosen)}.")
         lines += [f"{self.name}: {found.text}." for found in self.converted.findings
                   if found.rows_may_differ]
         lines += [f"{self.name}: added {added}, which turns a warning off, so the query "
@@ -595,6 +601,22 @@ class _ConversionTable:
                          "know which columns tell its rows apart, add them as key=[...] in "
                          f"{relative}.")
         return lines
+
+    def scripts_format(self) -> str:
+        """The file format the scripts' CREATE of the table gives: "ORC" or "PARQUET", another
+        as it is written there, such as TEXTFILE, or "" for none."""
+        creates = [each for each in self.ordered if each.table == self.original
+                   and each.kind in (converting.CREATE, converting.CREATE_AS)]
+        if not creates:
+            return ""
+        known = converting.created_storage(creates[0]).get("stored_as")
+        if known:
+            return known
+        for found in _STORED_AS_IN_HIVE.finditer(creates[0].text):
+            if found["format"]:
+                by_reader = {reader: name for name, reader in INPUT_FORMATS.items()}
+                return by_reader.get(found["reader"], found["format"])
+        return ""
 
     def save(self, opened: project_9.Project, choices: dict[str, str],
              types: dict[str, dict[str, str]], query: Callable[[str], pd.DataFrame] | None
@@ -855,7 +877,9 @@ class _ConversionTable:
                    fix="List the columns in CREATE TABLE or name each SELECT item with AS.",
                    error=ValueError)
         location = location_under(folder, self.name)
-        storage = converting.storage_from_create(self.original, self.ordered)
+        stored_as = self.scripts_format()
+        if stored_as not in FILE_FORMATS:
+            stored_as = file_format_of(root, split_table_name(self.name)[0])
         decisions_text, fields = _conversion_fields(columns, self.converted)
         lines = [*decisions_text, f"{short} = SavedTable(",
                  f"    {escaped_literal(self.name)},", *fields]
@@ -865,8 +889,8 @@ class _ConversionTable:
             names = [self.converted.output_names.get(key, escaped_literal(key))
                      for key in keys[0]]
             lines.append(f"    key=[{', '.join(names)}],")
-        if "stored_as" in storage:
-            lines.append(f'    stored_as={escaped_literal(storage["stored_as"])},')
+        lines.append(f'    stored_as={escaped_literal(stored_as)},  '
+                     '# "ORC" or "PARQUET": choose before create()')
         lines.append(f"    location={escaped_literal(location)},")
         return "\n".join([*lines, ")", "", ""])
 

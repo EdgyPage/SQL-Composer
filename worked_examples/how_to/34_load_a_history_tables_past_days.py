@@ -67,6 +67,7 @@ The file `tables/mart_dev/daily_events.py`, after you fill it in:
         columns={"job_id": "bigint", "events": "bigint", "dt": "string"},
         partitioned_by=["dt"],
         key=["job_id", "dt"],
+        stored_as="ORC",  # "ORC" or "PARQUET": choose before create()
         location="/data/your_team/dev/mart_dev.db/daily_events",
     )
 
@@ -117,7 +118,7 @@ Goal: an empty table to load:
 >>> daily_events.create(execute)
 execute: CREATE EXTERNAL TABLE IF NOT EXISTS mart_dev.daily_events (
 Sent create() of tables/mart_dev/daily_events.py. If mart_dev.daily_events was there already, it
-    is as it was.
+    is as it was, its file format too: project.check(query) compares that with the file's.
 Next, check the table's rows with its preview(query), then save them with its write(execute).
 Lineage state: 3 columns changed (3 added): project.export_lineage_difference() shows them.
 

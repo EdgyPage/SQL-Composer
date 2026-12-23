@@ -55,6 +55,8 @@ Each setting, by its name:
 - "location_root" is the folder its tables' files go under, which your platform team names:
   a table with no folder of its own is placed in `<location_root>/<database>.db/<table>`.
   DEV's places your dev tables, PROD's their prod copies.
+- "stored_as", which you may leave out, is the file format of each new Saved table: "ORC", which
+  Hive reads fastest, or "PARQUET", which more tools outside Hive read. Left out, it is ORC.
 - Any other setting is yours: the Toolbox carries it and never acts on it.
 
 Done when you have read both. Then step 3.
@@ -62,8 +64,8 @@ Done when you have read both. Then step 3.
 ### 3. Fill them in
 
 Goal: both Databases' settings filled in. Open admin/databases.py in your editor and fill in
-each `<...>`, keeping each name in both. Here a setting of your own, "run_as", the account a
-connection runs as, is added to both, each with its own value:
+each `<...>`, keeping each name in both; only "stored_as" may be in one alone. Here a setting of
+your own, "run_as", the account a connection runs as, is added to both, each with its own value:
 
 The file `admin/databases.py`, after you fill it in:
 
@@ -110,13 +112,30 @@ location="/data/your_team/dev/mart_dev.db/weekly_costs",
 A conversion places each table it makes the same way, and promote() places each prod copy under
 PROD's "location_root".
 
+To store new tables as Parquet, add "stored_as": "PARQUET" to DEV. Each file
+`onboarding.add_table` or a conversion makes then says so:
+
+>>> databases = Path("admin/databases.py")
+>>> settings = databases.read_text(encoding="utf-8")
+>>> _ = databases.write_text(settings.replace('"run_as": "svc_team_dev"',
+...     '"run_as": "svc_team_dev", "stored_as": "PARQUET"'), encoding="utf-8")
+>>> onboarding.add_table("mart_dev.monthly_costs")
+Wrote tables/mart_dev/monthly_costs.py.
+...
+>>> code = Path("tables/mart_dev/monthly_costs.py").read_text(encoding="utf-8")
+>>> print(next(line.strip() for line in code.splitlines() if "stored_as=" in line))
+stored_as="PARQUET",  # "ORC" or "PARQUET": choose before create()
+
+The tables you have keep their format, and a promoted table keeps its dev file's. For one table
+alone, change `stored_as=` in its own file before you create it.
+
 Done when its `location=` is under /data/your_team/dev. Then check it worked, below.
 
 ## Check it worked
 
 Before you go on, check that:
 
-- admin/databases.py holds no `<...>`, and DEV and PROD hold the same names;
+- admin/databases.py holds no `<...>`, and DEV and PROD hold the same names, "stored_as" apart;
 - `database_settings("mart_dev")` gives DEV's settings;
 - a new table's `location=` is under its Database's location_root.
 
@@ -125,7 +144,8 @@ Before you go on, check that:
 ### A setting in one Database and not the other
 
 Carrying a table from dev to prod swaps each of DEV's settings for PROD's, name by name, so a
-setting in one alone is refused, naming it. Give it in both, each with its own value:
+setting in one alone is refused, naming it, all but "stored_as", as a promoted table keeps its
+format. Give it in both, each with its own value:
 
 >>> databases = Path("admin/databases.py")
 >>> _ = databases.write_text('DEV = {"database": "mart_dev", "location_root": "/data/your_team/dev",'

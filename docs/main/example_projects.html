@@ -2967,13 +2967,17 @@ if (typeof document !== &#x27;undefined&#x27;) {
 &lt;/script&gt;&lt;/body&gt;&lt;/html&gt;
 </pre></details></section>
 <section class="file"><h3 id="starter/admin/databases.py"><code>admin/databases.py</code></h3>
-<details><summary>Show its 13 lines</summary><pre>&quot;&quot;&quot;databases - the settings of the two Databases you own: DEV, where
+<details><summary>Show its 17 lines</summary><pre>&quot;&quot;&quot;databases - the settings of the two Databases you own: DEV, where
 you build and check tables, and PROD, where tables other people rely on are written. Set each
 once; the Workflows read them.
 
 &quot;database&quot; is the Database&#x27;s name, such as &quot;mart_dev&quot;. &quot;location_root&quot; is the folder its
 tables&#x27; files go under: a table with no folder of its own goes in
 &lt;location_root&gt;/&lt;database&gt;.db/&lt;table&gt;, such as /data/your_team/dev/mart_dev.db/daily_runs.
+&quot;stored_as&quot; is the file format of each new Saved table, &quot;ORC&quot; or &quot;PARQUET&quot;, such as
+&quot;stored_as&quot;: &quot;PARQUET&quot;: a Database without it stores its new tables as ORC. A table&#x27;s own file
+says its format, so changing this changes no table you have, and a promoted table keeps its
+dev file&#x27;s.
 Any other setting is yours, such as &quot;run_as&quot;, the account your connection runs as: give it
 in both, each its own value, and database_settings(&quot;mart_dev&quot;) gives DEV&#x27;s to your code.
 &quot;&quot;&quot;
@@ -3047,14 +3051,14 @@ PROD = {&quot;database&quot;: &quot;mart_prod&quot;, &quot;location_root&quot;: 
 2026-09-25T06:00:00,action,mart_dev.daily_job_runs,add_table: Wrote tables/mart_dev/daily_job_runs.py.
 2026-09-25T06:00:00,action,mart_dev.alerts_per_job,add_table: Wrote tables/mart_dev/alerts_per_job.py.
 2026-09-25T06:00:00,action,mart_dev.team_day,add_table: Wrote tables/mart_dev/team_day.py.
-2026-09-25T06:00:00,action,mart_prod.daily_job_runs,promote: wrote tables/mart_prod/daily_job_runs.py (git hash c4f0b3d3057a) and building_blocks/prod/runs_per_job.py (git hash 8974cbfea154)
-2026-09-25T06:00:00,action,mart_prod.team_day,promote: wrote tables/mart_prod/team_day.py (git hash eaef548cd200) and building_blocks/prod/runs_per_job.py (git hash 8974cbfea154)
+2026-09-25T06:00:00,action,mart_prod.daily_job_runs,promote: wrote tables/mart_prod/daily_job_runs.py (git hash fe6e694bb219) and building_blocks/prod/runs_per_job.py (git hash 8974cbfea154)
+2026-09-25T06:00:00,action,mart_prod.team_day,promote: wrote tables/mart_prod/team_day.py (git hash b238451aa994) and building_blocks/prod/runs_per_job.py (git hash 8974cbfea154)
 2026-09-25T06:00:00,action,,&quot;refresh_reference_sheet: Wrote tables/reference_sheet.csv: 41 rows, 9 tables.&quot;
 </pre></details></section>
 <section class="file"><h3 id="starter/admin/onboarding.ipynb"><code>admin/onboarding.ipynb</code></h3>
 <div class="md"><h3>Add or compare a table</h3>
 <p><strong>Choose one action and run just its cell.</strong> Replace the example names with yours. These cells write files in your Project and leave the warehouse unchanged.</p>
-<ul><li>To add a source table, convert Hive or compare a table, set up the connection <strong>in that cell</strong>. Replace <code># connect(your_connection)</code> with your connection code. For example, write <code>from team_connection import conn</code> and then <code>connect(conn)</code> on the next line.</li><li>You can make a Saved table&#x27;s Python file or convert a workbook offline.</li><li>Before converting Hive or a workbook, fill in <code>DEV</code> in <code>admin/databases.py</code>. Set <code>database</code> to the Dev Database where you build tables (here <code>mart_dev</code>). Set <code>location_root</code> to the folder where the warehouse stores their data (for example, <code>/data/your_team/dev</code>). Leave <code>PROD</code> unchanged.</li><li>When adding a table or converting Hive or a workbook, start with <code>OVERWRITE = {}</code>. If an output file exists, the cell stops. Replace that line with the printed choices. <strong>Each <code>&quot;overwrite&quot;</code> moves the old file to <code>admin/removed/</code> and writes a new one.</strong> Change it to <code>&quot;keep&quot;</code> for each file to leave alone, then run the cell again. Reset <code>OVERWRITE</code> to <code>{}</code> afterwards.</li><li>When comparing a table, the cell updates its report without asking for <code>OVERWRITE</code>.</li></ul></div>
+<ul><li>To add a source table, convert Hive or compare a table, set up the connection <strong>in that cell</strong>. Replace <code># connect(your_connection)</code> with your connection code. For example, write <code>from team_connection import conn</code> and then <code>connect(conn)</code> on the next line.</li><li>You can make a Saved table&#x27;s Python file or convert a workbook offline.</li><li>Before converting Hive or a workbook, fill in <code>DEV</code> in <code>admin/databases.py</code>. Set <code>database</code> to the Dev Database where you build tables (here <code>mart_dev</code>). Set <code>location_root</code> to the folder where the warehouse stores their data (for example, <code>/data/your_team/dev</code>). Leave these two settings of <code>PROD</code> unchanged.</li><li>New Saved tables are stored as ORC, which Hive reads fastest. More tools outside Hive read Parquet. To store them as Parquet, add <code>&quot;stored_as&quot;: &quot;PARQUET&quot;</code> to <code>DEV</code> in <code>admin/databases.py</code> before you add or convert a table. A promoted table keeps its format. For one table, change <code>stored_as=&quot;ORC&quot;</code> to <code>stored_as=&quot;PARQUET&quot;</code> in its <code>.py</code> file before you create it in the warehouse.</li><li>When adding a table or converting Hive or a workbook, start with <code>OVERWRITE = {}</code>. If an output file exists, the cell stops. Replace that line with the printed choices. <strong>Each <code>&quot;overwrite&quot;</code> moves the old file to <code>admin/removed/</code> and writes a new one.</strong> Change it to <code>&quot;keep&quot;</code> for each file to leave alone, then run the cell again. Reset <code>OVERWRITE</code> to <code>{}</code> afterwards.</li><li>When comparing a table, the cell updates its report without asking for <code>OVERWRITE</code>.</li></ul></div>
 <div class="md"><h4>Add a table</h4>
 <p>If you read from an existing source table, connect in this cell and give its Database and name. Run the cell and check the columns it read from the warehouse in <code>tables/ops/job_events.py</code>.</p>
 <p>If you want to define the rows of a Saved table yourself, leave the <code>#</code> before <code>connect</code>. Replace the last line with <code>onboarding.add_table(&quot;mart_dev.totals&quot;, overwrite=OVERWRITE)</code>. Run the cell to make the Python file from a Template. Fill in every <code>&lt;...&gt;</code> in <code>tables/mart_dev/totals.py</code>. To make the table in the warehouse before its first write, open <a href="#starter/admin/workbench.ipynb">the workbench</a>, set <code>table = project.table(&quot;mart_dev.totals&quot;)</code> and run the cell that holds <code>table.create(execute)</code>, as its comment says.</p></div>
@@ -3222,7 +3226,7 @@ def &lt;BLOCK&gt;(reads: Condition) -&gt; Table:  # named as its file is
     )
 </pre></details></section>
 <section class="file"><h3 id="starter/admin/templates/saved_table.py"><code>admin/templates/saved_table.py</code></h3>
-<details><summary>Show its 41 lines</summary><pre>&quot;&quot;&quot;&lt;DB&gt;.&lt;TABLE&gt; - TODO: say in one line what one row is.
+<details><summary>Show its 42 lines</summary><pre>&quot;&quot;&quot;&lt;DB&gt;.&lt;TABLE&gt; - TODO: say in one line what one row is.
 
 Why: TODO: who reads this table, and why it is saved rather than worked out each time.
 
@@ -3240,6 +3244,7 @@ from tables.&lt;SOURCE_DB&gt;.&lt;SOURCE_TABLE&gt; import &lt;SOURCE_TABLE&gt;
 &lt;TABLE&gt; = SavedTable(
     &quot;&lt;DB&gt;.&lt;TABLE&gt;&quot;,
     columns={&quot;&lt;COLUMN&gt;&quot;: &quot;&lt;TYPE&gt;&quot;},  # each column write() saves, in its SELECT&#x27;s order
+    stored_as=&quot;&lt;STORED_AS&gt;&quot;,  # &quot;ORC&quot; or &quot;PARQUET&quot;: choose before create()
     location=&quot;&lt;LOCATION&gt;&quot;,  # its own folder, such as &quot;/data/your_team/dev/&lt;TABLE&gt;&quot;
 )
 
@@ -3627,7 +3632,7 @@ GROUP BY
   run_alerts.dt;
 </pre></details></section>
 <section class="file"><h3 id="starter/tables/mart_dev/alerts_per_job.py"><code>tables/mart_dev/alerts_per_job.py</code></h3>
-<details><summary>Show its 71 lines</summary><pre>&quot;&quot;&quot;mart_dev.alerts_per_job - one row per job and day with alerts: alerts, high alerts.
+<details><summary>Show its 72 lines</summary><pre>&quot;&quot;&quot;mart_dev.alerts_per_job - one row per job and day with alerts: alerts, high alerts.
 
 Why: it saves these numbers once a day, so anyone can read them without joining every alert to
 its run again.
@@ -3652,6 +3657,7 @@ alerts_per_job = SavedTable(
     },
     partitioned_by=[&quot;dt&quot;],
     key=[&quot;job_id&quot;, &quot;dt&quot;],
+    stored_as=&quot;ORC&quot;,  # &quot;ORC&quot; or &quot;PARQUET&quot;: choose before create()
     location=&quot;/data/your_team/dev/mart_dev.db/alerts_per_job&quot;,  # its own folder
     descriptions={
         &quot;alerts&quot;: &quot;every alert the job&#x27;s runs raised that day&quot;,
@@ -3734,7 +3740,7 @@ GROUP BY
   run_alerts.dt;
 </pre></details></section>
 <section class="file"><h3 id="starter/tables/mart_dev/alerts_per_severity.py"><code>tables/mart_dev/alerts_per_severity.py</code></h3>
-<details><summary>Show its 76 lines</summary><pre>&quot;&quot;&quot;mart_dev.alerts_per_severity - one row per severity and day: the alerts raised.
+<details><summary>Show its 77 lines</summary><pre>&quot;&quot;&quot;mart_dev.alerts_per_severity - one row per severity and day: the alerts raised.
 
 Why: it saves the day&#x27;s count of low and high alerts, so a dashboard of alerts reads two rows a
 day rather than every alert.
@@ -3755,6 +3761,7 @@ alerts_per_severity = SavedTable(
     },
     partitioned_by=[&quot;dt&quot;],
     key=[&quot;severity&quot;, &quot;dt&quot;],
+    stored_as=&quot;ORC&quot;,  # &quot;ORC&quot; or &quot;PARQUET&quot;: choose before create()
     location=&quot;/data/your_team/dev/mart_dev.db/alerts_per_severity&quot;,  # its own folder
     descriptions={
         &quot;severity&quot;: &quot;low / high, as ops.run_alerts holds it&quot;,
@@ -3858,7 +3865,7 @@ SELECT
 FROM runs_per_job;
 </pre></details></section>
 <section class="file"><h3 id="starter/tables/mart_dev/daily_job_runs.py"><code>tables/mart_dev/daily_job_runs.py</code></h3>
-<details><summary>Show its 69 lines</summary><pre>&quot;&quot;&quot;mart_dev.daily_job_runs - one row per job and day: runs, failed runs and minutes.
+<details><summary>Show its 70 lines</summary><pre>&quot;&quot;&quot;mart_dev.daily_job_runs - one row per job and day: runs, failed runs and minutes.
 
 Why: it saves these numbers once a day, so mart_dev.team_day and anyone else can read them
 without counting every run again.
@@ -3882,6 +3889,7 @@ daily_job_runs = SavedTable(
     },
     partitioned_by=[&quot;dt&quot;],
     key=[&quot;job_id&quot;, &quot;dt&quot;],
+    stored_as=&quot;ORC&quot;,  # &quot;ORC&quot; or &quot;PARQUET&quot;: choose before create()
     location=&quot;/data/your_team/dev/mart_dev.db/daily_job_runs&quot;,  # its own folder
     descriptions={
         &quot;runs&quot;: &quot;every run of the job that day, TEST runs among them&quot;,
@@ -3984,7 +3992,7 @@ GROUP BY
   daily_job_runs.dt;
 </pre></details></section>
 <section class="file"><h3 id="starter/tables/mart_dev/team_day.py"><code>tables/mart_dev/team_day.py</code></h3>
-<details><summary>Show its 92 lines</summary><pre>&quot;&quot;&quot;mart_dev.team_day - one row per team and day: runs, failed runs and minutes.
+<details><summary>Show its 93 lines</summary><pre>&quot;&quot;&quot;mart_dev.team_day - one row per team and day: runs, failed runs and minutes.
 
 Why: it saves each team&#x27;s day, made from what mart_dev.daily_job_runs saved, so a Statement
 about teams reads a few rows instead of every run.
@@ -4010,6 +4018,7 @@ team_day = SavedTable(
     },
     partitioned_by=[&quot;dt&quot;],
     key=[&quot;team&quot;, &quot;dt&quot;],
+    stored_as=&quot;ORC&quot;,  # &quot;ORC&quot; or &quot;PARQUET&quot;: choose before create()
     location=&quot;/data/your_team/dev/mart_dev.db/team_day&quot;,  # its own folder
     descriptions={
         &quot;team&quot;: &quot;the team that owns the jobs&quot;,
@@ -4078,7 +4087,7 @@ def team_runs_from_job_runs(reads: Condition) -&gt; Statement:
     )
 </pre></details></section>
 <section class="file"><h3 id="starter/tables/mart_prod/daily_job_runs.py"><code>tables/mart_prod/daily_job_runs.py</code></h3>
-<details><summary>Show its 69 lines</summary><pre>&quot;&quot;&quot;mart_prod.daily_job_runs - one row per job and day: runs, failed runs and minutes.
+<details><summary>Show its 70 lines</summary><pre>&quot;&quot;&quot;mart_prod.daily_job_runs - one row per job and day: runs, failed runs and minutes.
 
 Why: it saves these numbers once a day, so mart_prod.team_day and anyone else can read them
 without counting every run again.
@@ -4102,6 +4111,7 @@ daily_job_runs = SavedTable(
     },
     partitioned_by=[&quot;dt&quot;],
     key=[&quot;job_id&quot;, &quot;dt&quot;],
+    stored_as=&quot;ORC&quot;,  # &quot;ORC&quot; or &quot;PARQUET&quot;: choose before create()
     location=&quot;/data/your_team/prod/mart_prod.db/daily_job_runs&quot;,  # its own folder
     descriptions={
         &quot;runs&quot;: &quot;every run of the job that day, TEST runs among them&quot;,
@@ -4149,7 +4159,7 @@ def write() -&gt; Statement:
     return statement(INSERT_OVERWRITE(daily_job_runs), *rows())
 </pre></details></section>
 <section class="file"><h3 id="starter/tables/mart_prod/team_day.py"><code>tables/mart_prod/team_day.py</code></h3>
-<details><summary>Show its 92 lines</summary><pre>&quot;&quot;&quot;mart_prod.team_day - one row per team and day: runs, failed runs and minutes.
+<details><summary>Show its 93 lines</summary><pre>&quot;&quot;&quot;mart_prod.team_day - one row per team and day: runs, failed runs and minutes.
 
 Why: it saves each team&#x27;s day, made from what mart_prod.daily_job_runs saved, so a Statement
 about teams reads a few rows instead of every run.
@@ -4175,6 +4185,7 @@ team_day = SavedTable(
     },
     partitioned_by=[&quot;dt&quot;],
     key=[&quot;team&quot;, &quot;dt&quot;],
+    stored_as=&quot;ORC&quot;,  # &quot;ORC&quot; or &quot;PARQUET&quot;: choose before create()
     location=&quot;/data/your_team/prod/mart_prod.db/team_day&quot;,  # its own folder
     descriptions={
         &quot;team&quot;: &quot;the team that owns the jobs&quot;,
@@ -4474,7 +4485,7 @@ def _refuse(what: str, why: str, fix: str, error: type[Exception]) -&gt; NoRetur
 <p>Its ops tables are of every kind: <code>ops.job_events</code> and <code>ops.job_owners</code> are partitioned by dt, the day, <code>ops.region_costs</code> by region and then dt, <code>ops.region_budgets</code> by region alone, and <code>ops.team_notes</code> not at all, with no Key. Its Saved tables are too.</p>
 <h4>Its Saved tables</h4>
 <p>Each is one file in <code>tables/mart_dev/</code>, the Dev Database&#x27;s folder. Six were added with <code>onboarding.add_table(...)</code> and filled in by hand:</p>
-<ul><li><code>mart_dev.job_day_costs</code>: each job&#x27;s cost per day, all regions added up, from <code>ops.region_costs</code>, which writes its days like 20260924. Each write saves its last 3 days again.</li><li><code>mart_dev.job_day_facts</code>: each job&#x27;s events, runs and minutes per day, beside the team that owned the job that day, looked up in <code>ops.job_owners</code>&#x27; snapshots. It also writes its last 3 days.</li><li><code>mart_dev.team_days</code>: each team&#x27;s day, read from the two tables above, so it is written after them, and <code>week_totals</code>, which adds the saved days up into weeks.</li><li><code>mart_dev.job_events_checks</code>: the row count of each day of <code>ops.job_events</code>, and checks for repeated keys and NULLs.</li><li><code>mart_dev.budget_overruns</code>: each job&#x27;s budget in its region, and the days its cost went over, partitioned by region, with a write per region.</li><li><code>mart_dev.job_notes</code>: each team note beside the jobs the team owned on the day it was written, not partitioned and with no Key.</li></ul>
+<ul><li><code>mart_dev.job_day_costs</code>: each job&#x27;s cost per day, all regions added up, from <code>ops.region_costs</code>, which writes its days like 20260924. Each write saves its last 3 days again.</li><li><code>mart_dev.job_day_facts</code>: each job&#x27;s events, runs and minutes per day, beside the team that owned the job that day, looked up in <code>ops.job_owners</code>&#x27; snapshots. It also writes its last 3 days.</li><li><code>mart_dev.team_days</code>: each team&#x27;s day, read from the two tables above, so it is written after them, and <code>week_totals</code>, which adds the saved days up into weeks.</li><li><code>mart_dev.job_events_checks</code>: the row count of each day of <code>ops.job_events</code>, and checks for repeated keys and NULLs.</li><li><code>mart_dev.budget_overruns</code>: each job&#x27;s budget in its region, and the days its cost went over, partitioned by region, with a write per region.</li><li><code>mart_dev.job_notes</code>: each team note beside the jobs the team owned on the day it was written, not partitioned, with no Key, and stored as Parquet: its file says <code>stored_as=&quot;PARQUET&quot;</code>.</li></ul>
 <p>Two were converted, each then written and compared with its original:</p>
 <ul><li><code>mart_dev.team_failures</code>: each team&#x27;s events and fails per day, from Hive the ops team wrote, which writes <code>ops_reports.team_failures</code>. It was converted with <code>onboarding.convert(&quot;team_failures&quot;, hive, query=query, database=&quot;ops&quot;, rename={&quot;ops_reports.team_failures&quot;: &quot;team_failures&quot;})</code>. Its one open Decision, <code>KIND</code>, was answered <code>&quot;history&quot;</code>.</li><li><code>mart_dev.job_hours</code>: the hours each job&#x27;s runs took while each team owned it, from a Formula workbook, <code>admin/job_hours.xlsx</code>. The workbook holds a Table of <code>ops.job_events</code>&#x27; rows with a formula, <code>hours</code>, a Power Query that keeps each run&#x27;s finish event and looks up the team, and a PivotTable of each job&#x27;s hours, with a slicer keeping the data team. It was converted with <code>onboarding.convert_workbook(&quot;job_hours.xlsx&quot;, database=&quot;ops&quot;, rename={&quot;PivotTable1&quot;: &quot;job_hours&quot;}, filters={&quot;PivotTable1&quot;: {&quot;team&quot;: &quot;fold&quot;}})</code>: <code>&quot;fold&quot;</code> keeps every team, a row for each job and team. Its two open Decisions, the tables the workbook&#x27;s samples stand for, were answered <code>&quot;keep&quot;</code>.</li></ul>
 <p>Beside each converted file are its original, <code>.original.hql</code>, its comparison, <code>.compare.md</code>, and its drawing, <code>.drawing.json</code>, which <code>admin/builder.html</code> opens.</p>
@@ -7377,13 +7388,17 @@ if (typeof document !== &#x27;undefined&#x27;) {
 &lt;/script&gt;&lt;/body&gt;&lt;/html&gt;
 </pre></details></section>
 <section class="file"><h3 id="intermediate/admin/databases.py"><code>admin/databases.py</code></h3>
-<details><summary>Show its 13 lines</summary><pre>&quot;&quot;&quot;databases - the settings of the two Databases you own: DEV, where
+<details><summary>Show its 17 lines</summary><pre>&quot;&quot;&quot;databases - the settings of the two Databases you own: DEV, where
 you build and check tables, and PROD, where tables other people rely on are written. Set each
 once; the Workflows read them.
 
 &quot;database&quot; is the Database&#x27;s name, such as &quot;mart_dev&quot;. &quot;location_root&quot; is the folder its
 tables&#x27; files go under: a table with no folder of its own goes in
 &lt;location_root&gt;/&lt;database&gt;.db/&lt;table&gt;, such as /data/your_team/dev/mart_dev.db/daily_runs.
+&quot;stored_as&quot; is the file format of each new Saved table, &quot;ORC&quot; or &quot;PARQUET&quot;, such as
+&quot;stored_as&quot;: &quot;PARQUET&quot;: a Database without it stores its new tables as ORC. A table&#x27;s own file
+says its format, so changing this changes no table you have, and a promoted table keeps its
+dev file&#x27;s.
 Any other setting is yours, such as &quot;run_as&quot;, the account your connection runs as: give it
 in both, each its own value, and database_settings(&quot;mart_dev&quot;) gives DEV&#x27;s to your code.
 &quot;&quot;&quot;
@@ -8076,9 +8091,9 @@ GROUP BY
 HAVING
   COUNT(*) &gt; 1
 LIMIT 20&quot;
-2026-09-25T06:00:00,action,mart_prod.job_day_costs,&quot;promote: wrote tables/mart_prod/job_day_costs.py (git hash 64c42ed61a21), building_blocks/prod/costs_per_job.py (git hash ec44073035b5) and building_blocks/prod/days_rewritten.py (git hash da0e49447aee)&quot;
-2026-09-25T06:00:00,action,mart_prod.job_day_facts,&quot;promote: wrote tables/mart_prod/job_day_facts.py (git hash 76e05e5f44ec), building_blocks/prod/days_rewritten.py (git hash da0e49447aee), building_blocks/prod/events_per_job.py (git hash 5eb089ee8ba2) and building_blocks/prod/owner_on_day.py (git hash 1671775b473f)&quot;
-2026-09-25T06:00:00,action,mart_prod.team_days,&quot;promote: wrote tables/mart_prod/team_days.py (git hash 0b2f6ae77a7e), building_blocks/prod/days_rewritten.py (git hash da0e49447aee), building_blocks/prod/events_per_job.py (git hash 5eb089ee8ba2) and building_blocks/prod/owner_on_day.py (git hash 1671775b473f)&quot;
+2026-09-25T06:00:00,action,mart_prod.job_day_costs,&quot;promote: wrote tables/mart_prod/job_day_costs.py (git hash 5436c5e039e8), building_blocks/prod/costs_per_job.py (git hash ec44073035b5) and building_blocks/prod/days_rewritten.py (git hash da0e49447aee)&quot;
+2026-09-25T06:00:00,action,mart_prod.job_day_facts,&quot;promote: wrote tables/mart_prod/job_day_facts.py (git hash 04b1ec6fd664), building_blocks/prod/days_rewritten.py (git hash da0e49447aee), building_blocks/prod/events_per_job.py (git hash 5eb089ee8ba2) and building_blocks/prod/owner_on_day.py (git hash 1671775b473f)&quot;
+2026-09-25T06:00:00,action,mart_prod.team_days,&quot;promote: wrote tables/mart_prod/team_days.py (git hash 353829bb015b), building_blocks/prod/days_rewritten.py (git hash da0e49447aee), building_blocks/prod/events_per_job.py (git hash 5eb089ee8ba2) and building_blocks/prod/owner_on_day.py (git hash 1671775b473f)&quot;
 2026-09-25T06:00:00,action,,new_scheduled_run: made scheduled_runs/weekly_team/weekly_team.ipynb
 2026-09-25T06:00:00,action,,new_scheduled_run: made scheduled_runs/daily_team/daily_team.ipynb
 2026-09-25T06:00:00,action,,&quot;refresh_reference_sheet: Wrote tables/reference_sheet.csv: 68 rows, 16 tables.&quot;
@@ -8120,7 +8135,7 @@ LEFT JOIN ops.job_owners AS job_owners
 <section class="file"><h3 id="intermediate/admin/onboarding.ipynb"><code>admin/onboarding.ipynb</code></h3>
 <div class="md"><h3>Add or compare a table</h3>
 <p><strong>Choose one action and run just its cell.</strong> Replace the example names with yours. These cells write files in your Project and leave the warehouse unchanged.</p>
-<ul><li>To add a source table, convert Hive or compare a table, set up the connection <strong>in that cell</strong>. Replace <code># connect(your_connection)</code> with your connection code. For example, write <code>from team_connection import conn</code> and then <code>connect(conn)</code> on the next line.</li><li>You can make a Saved table&#x27;s Python file or convert a workbook offline.</li><li>Before converting Hive or a workbook, fill in <code>DEV</code> in <code>admin/databases.py</code>. Set <code>database</code> to the Dev Database where you build tables (here <code>mart_dev</code>). Set <code>location_root</code> to the folder where the warehouse stores their data (for example, <code>/data/your_team/dev</code>). Leave <code>PROD</code> unchanged.</li><li>When adding a table or converting Hive or a workbook, start with <code>OVERWRITE = {}</code>. If an output file exists, the cell stops. Replace that line with the printed choices. <strong>Each <code>&quot;overwrite&quot;</code> moves the old file to <code>admin/removed/</code> and writes a new one.</strong> Change it to <code>&quot;keep&quot;</code> for each file to leave alone, then run the cell again. Reset <code>OVERWRITE</code> to <code>{}</code> afterwards.</li><li>When comparing a table, the cell updates its report without asking for <code>OVERWRITE</code>.</li></ul></div>
+<ul><li>To add a source table, convert Hive or compare a table, set up the connection <strong>in that cell</strong>. Replace <code># connect(your_connection)</code> with your connection code. For example, write <code>from team_connection import conn</code> and then <code>connect(conn)</code> on the next line.</li><li>You can make a Saved table&#x27;s Python file or convert a workbook offline.</li><li>Before converting Hive or a workbook, fill in <code>DEV</code> in <code>admin/databases.py</code>. Set <code>database</code> to the Dev Database where you build tables (here <code>mart_dev</code>). Set <code>location_root</code> to the folder where the warehouse stores their data (for example, <code>/data/your_team/dev</code>). Leave these two settings of <code>PROD</code> unchanged.</li><li>New Saved tables are stored as ORC, which Hive reads fastest. More tools outside Hive read Parquet. To store them as Parquet, add <code>&quot;stored_as&quot;: &quot;PARQUET&quot;</code> to <code>DEV</code> in <code>admin/databases.py</code> before you add or convert a table. A promoted table keeps its format. For one table, change <code>stored_as=&quot;ORC&quot;</code> to <code>stored_as=&quot;PARQUET&quot;</code> in its <code>.py</code> file before you create it in the warehouse.</li><li>When adding a table or converting Hive or a workbook, start with <code>OVERWRITE = {}</code>. If an output file exists, the cell stops. Replace that line with the printed choices. <strong>Each <code>&quot;overwrite&quot;</code> moves the old file to <code>admin/removed/</code> and writes a new one.</strong> Change it to <code>&quot;keep&quot;</code> for each file to leave alone, then run the cell again. Reset <code>OVERWRITE</code> to <code>{}</code> afterwards.</li><li>When comparing a table, the cell updates its report without asking for <code>OVERWRITE</code>.</li></ul></div>
 <div class="md"><h4>Add a table</h4>
 <p>If you read from an existing source table, connect in this cell and give its Database and name. Run the cell and check the columns it read from the warehouse in <code>tables/ops/job_events.py</code>.</p>
 <p>If you want to define the rows of a Saved table yourself, leave the <code>#</code> before <code>connect</code>. Replace the last line with <code>onboarding.add_table(&quot;mart_dev.totals&quot;, overwrite=OVERWRITE)</code>. Run the cell to make the Python file from a Template. Fill in every <code>&lt;...&gt;</code> in <code>tables/mart_dev/totals.py</code>. To make the table in the warehouse before its first write, open <a href="#intermediate/admin/workbench.ipynb">the workbench</a>, set <code>table = project.table(&quot;mart_dev.totals&quot;)</code> and run the cell that holds <code>table.create(execute)</code>, as its comment says.</p></div>
@@ -8283,7 +8298,7 @@ def &lt;BLOCK&gt;(reads: Condition) -&gt; Table:  # named as its file is
     )
 </pre></details></section>
 <section class="file"><h3 id="intermediate/admin/templates/saved_table.py"><code>admin/templates/saved_table.py</code></h3>
-<details><summary>Show its 41 lines</summary><pre>&quot;&quot;&quot;&lt;DB&gt;.&lt;TABLE&gt; - TODO: say in one line what one row is.
+<details><summary>Show its 42 lines</summary><pre>&quot;&quot;&quot;&lt;DB&gt;.&lt;TABLE&gt; - TODO: say in one line what one row is.
 
 Why: TODO: who reads this table, and why it is saved rather than worked out each time.
 
@@ -8301,6 +8316,7 @@ from tables.&lt;SOURCE_DB&gt;.&lt;SOURCE_TABLE&gt; import &lt;SOURCE_TABLE&gt;
 &lt;TABLE&gt; = SavedTable(
     &quot;&lt;DB&gt;.&lt;TABLE&gt;&quot;,
     columns={&quot;&lt;COLUMN&gt;&quot;: &quot;&lt;TYPE&gt;&quot;},  # each column write() saves, in its SELECT&#x27;s order
+    stored_as=&quot;&lt;STORED_AS&gt;&quot;,  # &quot;ORC&quot; or &quot;PARQUET&quot;: choose before create()
     location=&quot;&lt;LOCATION&gt;&quot;,  # its own folder, such as &quot;/data/your_team/dev/&lt;TABLE&gt;&quot;
 )
 
@@ -10522,7 +10538,7 @@ GROUP BY
   region_budgets.budget_cents;
 </pre></details></section>
 <section class="file"><h3 id="intermediate/tables/mart_dev/budget_overruns.py"><code>tables/mart_dev/budget_overruns.py</code></h3>
-<details><summary>Show its 86 lines</summary><pre>&quot;&quot;&quot;mart_dev.budget_overruns - one row per job and region: its budget and days over it.
+<details><summary>Show its 87 lines</summary><pre>&quot;&quot;&quot;mart_dev.budget_overruns - one row per job and region: its budget and days over it.
 
 Why: it saves, for each region, how often each job&#x27;s daily cost went over its budget there, so
 whoever pays for a region reads its own Partition without adding up every bill again.
@@ -10553,6 +10569,7 @@ budget_overruns = SavedTable(
     },
     partitioned_by=[&quot;region&quot;],
     key=[&quot;job_id&quot;, &quot;region&quot;],
+    stored_as=&quot;ORC&quot;,  # &quot;ORC&quot; or &quot;PARQUET&quot;: choose before create()
     location=&quot;/data/your_team/dev/mart_dev.db/budget_overruns&quot;,  # its own folder
     descriptions={
         &quot;budget_cents&quot;: &quot;the most a day of the job should cost in the region&quot;,
@@ -10662,7 +10679,7 @@ SELECT
 FROM costs_per_job;
 </pre></details></section>
 <section class="file"><h3 id="intermediate/tables/mart_dev/job_day_costs.py"><code>tables/mart_dev/job_day_costs.py</code></h3>
-<details><summary>Show its 64 lines</summary><pre>&quot;&quot;&quot;mart_dev.job_day_costs - one row per job and day it was billed: its cost in cents.
+<details><summary>Show its 65 lines</summary><pre>&quot;&quot;&quot;mart_dev.job_day_costs - one row per job and day it was billed: its cost in cents.
 
 Why: it saves each job&#x27;s cost per day, written like 2026-09-24, so mart_dev.team_days can join it
 on the day to the project&#x27;s other tables; ops.region_costs writes its days like 20260924.
@@ -10683,6 +10700,7 @@ job_day_costs = SavedTable(
     },
     partitioned_by=[&quot;dt&quot;],
     key=[&quot;job_id&quot;, &quot;dt&quot;],
+    stored_as=&quot;ORC&quot;,  # &quot;ORC&quot; or &quot;PARQUET&quot;: choose before create()
     location=&quot;/data/your_team/dev/mart_dev.db/job_day_costs&quot;,  # its own folder
     descriptions={
         &quot;cost_cents&quot;: &quot;every region&#x27;s cost added up; NULL until the bill comes in&quot;,
@@ -10785,7 +10803,7 @@ LEFT JOIN ops.job_owners AS job_owners
   AND job_owners.dt BETWEEN &#x27;2026-09-22&#x27; AND &#x27;2026-09-24&#x27;;
 </pre></details></section>
 <section class="file"><h3 id="intermediate/tables/mart_dev/job_day_facts.py"><code>tables/mart_dev/job_day_facts.py</code></h3>
-<details><summary>Show its 74 lines</summary><pre>&quot;&quot;&quot;mart_dev.job_day_facts - one row per job and day: events, runs, minutes and team.
+<details><summary>Show its 75 lines</summary><pre>&quot;&quot;&quot;mart_dev.job_day_facts - one row per job and day: events, runs, minutes and team.
 
 Why: it saves each job&#x27;s day beside the team that owned the job that day, so mart_dev.team_days
 counts each team&#x27;s day from a few saved rows.
@@ -10811,6 +10829,7 @@ job_day_facts = SavedTable(
     },
     partitioned_by=[&quot;dt&quot;],
     key=[&quot;job_id&quot;, &quot;dt&quot;],
+    stored_as=&quot;ORC&quot;,  # &quot;ORC&quot; or &quot;PARQUET&quot;: choose before create()
     location=&quot;/data/your_team/dev/mart_dev.db/job_day_facts&quot;,  # its own folder
     descriptions={
         &quot;team&quot;: &quot;the team that owned the job that day; NULL if no snapshot says&quot;,
@@ -10892,7 +10911,7 @@ GROUP BY
   job_events.dt;
 </pre></details></section>
 <section class="file"><h3 id="intermediate/tables/mart_dev/job_events_checks.py"><code>tables/mart_dev/job_events_checks.py</code></h3>
-<details><summary>Show its 89 lines</summary><pre>&quot;&quot;&quot;mart_dev.job_events_checks - one row per day: ops.job_events&#x27; row count that day.
+<details><summary>Show its 90 lines</summary><pre>&quot;&quot;&quot;mart_dev.job_events_checks - one row per day: ops.job_events&#x27; row count that day.
 
 Why: it saves each day&#x27;s count, so a day of ops.job_events that came in short shows beside the
 days around it.
@@ -10912,6 +10931,7 @@ job_events_checks = SavedTable(
     },
     partitioned_by=[&quot;dt&quot;],
     key=[&quot;dt&quot;],
+    stored_as=&quot;ORC&quot;,  # &quot;ORC&quot; or &quot;PARQUET&quot;: choose before create()
     location=&quot;/data/your_team/dev/mart_dev.db/job_events_checks&quot;,  # its own folder
     descriptions={
         &quot;row_count&quot;: &quot;ops.job_events&#x27; rows that day&quot;,
@@ -11135,7 +11155,7 @@ GROUP BY
   team;
 </pre></details></section>
 <section class="file"><h3 id="intermediate/tables/mart_dev/job_hours.py"><code>tables/mart_dev/job_hours.py</code></h3>
-<details><summary>Show its 101 lines</summary><pre>&quot;&quot;&quot;mart_dev.job_hours - one row per job and team: the hours its runs took.
+<details><summary>Show its 102 lines</summary><pre>&quot;&quot;&quot;mart_dev.job_hours - one row per job and team: the hours its runs took.
 
 Converted from PivotTable1 of job_hours.xlsx.
 &quot;&quot;&quot;
@@ -11169,6 +11189,7 @@ job_hours = SavedTable(
         &quot;sum_of_hours&quot;: &quot;double&quot;,
     },
     key=[&quot;job_id&quot;, &quot;team&quot;],
+    stored_as=&quot;ORC&quot;,  # &quot;ORC&quot; or &quot;PARQUET&quot;: choose before create()
     location=&quot;/data/your_team/dev/mart_dev.db/job_hours&quot;,
 )
 
@@ -11249,7 +11270,7 @@ CREATE EXTERNAL TABLE IF NOT EXISTS mart_dev.job_notes (
   note STRING,
   written_on STRING
 )
-STORED AS ORC
+STORED AS PARQUET
 LOCATION &#x27;/data/your_team/dev/mart_dev.db/job_notes&#x27;;
 
 -- 2 of 2: write()
@@ -11266,7 +11287,7 @@ JOIN ops.job_owners AS job_owners
   AND job_owners.dt BETWEEN &#x27;2026-09-11&#x27; AND &#x27;2026-09-24&#x27;;
 </pre></details></section>
 <section class="file"><h3 id="intermediate/tables/mart_dev/job_notes.py"><code>tables/mart_dev/job_notes.py</code></h3>
-<details><summary>Show its 69 lines</summary><pre>&quot;&quot;&quot;mart_dev.job_notes - one row per note and each job its team owned that day.
+<details><summary>Show its 70 lines</summary><pre>&quot;&quot;&quot;mart_dev.job_notes - one row per note and each job its team owned that day.
 
 Why: a note in ops.team_notes names only a team, so finding the jobs it is about means looking
 up which jobs the team owned that day; this does it once and saves it.
@@ -11292,6 +11313,7 @@ job_notes = SavedTable(
     },
     partitioned_by=[],  # none: a write replaces the whole table
     key=None,  # none: nothing names one row
+    stored_as=&quot;PARQUET&quot;,  # &quot;ORC&quot; or &quot;PARQUET&quot;: choose before create()
     location=&quot;/data/your_team/dev/mart_dev.db/job_notes&quot;,  # its own folder
     descriptions={
         &quot;job_id&quot;: &quot;a job the team owned on the day the note was written&quot;,
@@ -11412,7 +11434,7 @@ GROUP BY
   job_day_facts.team;
 </pre></details></section>
 <section class="file"><h3 id="intermediate/tables/mart_dev/team_days.py"><code>tables/mart_dev/team_days.py</code></h3>
-<details><summary>Show its 132 lines</summary><pre>&quot;&quot;&quot;mart_dev.team_days - one row per team and day: its events, runs, minutes and cost.
+<details><summary>Show its 133 lines</summary><pre>&quot;&quot;&quot;mart_dev.team_days - one row per team and day: its events, runs, minutes and cost.
 
 Why: it saves each team&#x27;s day, made from what mart_dev.job_day_costs and
 mart_dev.job_day_facts saved, and week_totals adds its days up into weeks.
@@ -11442,6 +11464,7 @@ team_days = SavedTable(
     },
     partitioned_by=[&quot;dt&quot;],
     key=[&quot;team&quot;, &quot;dt&quot;],
+    stored_as=&quot;ORC&quot;,  # &quot;ORC&quot; or &quot;PARQUET&quot;: choose before create()
     location=&quot;/data/your_team/dev/mart_dev.db/team_days&quot;,  # its own folder
     descriptions={
         &quot;team&quot;: &quot;NULL for the jobs whose day had no snapshot to say&quot;,
@@ -11702,7 +11725,7 @@ SELECT p.team,
 FROM per_team p;
 </pre></details></section>
 <section class="file"><h3 id="intermediate/tables/mart_dev/team_failures.py"><code>tables/mart_dev/team_failures.py</code></h3>
-<details><summary>Show its 117 lines</summary><pre>&quot;&quot;&quot;mart_dev.team_failures - one row per team and day: its events and its fails.
+<details><summary>Show its 118 lines</summary><pre>&quot;&quot;&quot;mart_dev.team_failures - one row per team and day: its events and its fails.
 
 Converted from ops_reports.team_failures.
 &quot;&quot;&quot;
@@ -11744,6 +11767,7 @@ team_failures = SavedTable(
     },
     partitioned_by=[&quot;dt&quot;],
     key=[&quot;team&quot;, &quot;dt&quot;],
+    stored_as=&quot;ORC&quot;,  # &quot;ORC&quot; or &quot;PARQUET&quot;: choose before create()
     location=&quot;/data/your_team/dev/mart_dev.db/team_failures&quot;,
 )
 
@@ -11821,7 +11845,7 @@ def write() -&gt; Statement:
     return statement(INSERT_OVERWRITE(team_failures), *rows())
 </pre></details></section>
 <section class="file"><h3 id="intermediate/tables/mart_prod/job_day_costs.py"><code>tables/mart_prod/job_day_costs.py</code></h3>
-<details><summary>Show its 64 lines</summary><pre>&quot;&quot;&quot;mart_prod.job_day_costs - one row per job and day it was billed: its cost in cents.
+<details><summary>Show its 65 lines</summary><pre>&quot;&quot;&quot;mart_prod.job_day_costs - one row per job and day it was billed: its cost in cents.
 
 Why: it saves each job&#x27;s cost per day, written like 2026-09-24, so mart_prod.team_days can join it
 on the day to the project&#x27;s other tables; ops.region_costs writes its days like 20260924.
@@ -11842,6 +11866,7 @@ job_day_costs = SavedTable(
     },
     partitioned_by=[&quot;dt&quot;],
     key=[&quot;job_id&quot;, &quot;dt&quot;],
+    stored_as=&quot;ORC&quot;,  # &quot;ORC&quot; or &quot;PARQUET&quot;: choose before create()
     location=&quot;/data/your_team/prod/mart_prod.db/job_day_costs&quot;,  # its own folder
     descriptions={
         &quot;cost_cents&quot;: &quot;every region&#x27;s cost added up; NULL until the bill comes in&quot;,
@@ -11887,7 +11912,7 @@ def write() -&gt; Statement:
     return write_days(first_day_written(DAY), DAY)
 </pre></details></section>
 <section class="file"><h3 id="intermediate/tables/mart_prod/job_day_facts.py"><code>tables/mart_prod/job_day_facts.py</code></h3>
-<details><summary>Show its 74 lines</summary><pre>&quot;&quot;&quot;mart_prod.job_day_facts - one row per job and day: events, runs, minutes and team.
+<details><summary>Show its 75 lines</summary><pre>&quot;&quot;&quot;mart_prod.job_day_facts - one row per job and day: events, runs, minutes and team.
 
 Why: it saves each job&#x27;s day beside the team that owned the job that day, so mart_prod.team_days
 counts each team&#x27;s day from a few saved rows.
@@ -11913,6 +11938,7 @@ job_day_facts = SavedTable(
     },
     partitioned_by=[&quot;dt&quot;],
     key=[&quot;job_id&quot;, &quot;dt&quot;],
+    stored_as=&quot;ORC&quot;,  # &quot;ORC&quot; or &quot;PARQUET&quot;: choose before create()
     location=&quot;/data/your_team/prod/mart_prod.db/job_day_facts&quot;,  # its own folder
     descriptions={
         &quot;team&quot;: &quot;the team that owned the job that day; NULL if no snapshot says&quot;,
@@ -11963,7 +11989,7 @@ def write() -&gt; Statement:
     return write_days(first_day_written(DAY), DAY)
 </pre></details></section>
 <section class="file"><h3 id="intermediate/tables/mart_prod/team_days.py"><code>tables/mart_prod/team_days.py</code></h3>
-<details><summary>Show its 132 lines</summary><pre>&quot;&quot;&quot;mart_prod.team_days - one row per team and day: its events, runs, minutes and cost.
+<details><summary>Show its 133 lines</summary><pre>&quot;&quot;&quot;mart_prod.team_days - one row per team and day: its events, runs, minutes and cost.
 
 Why: it saves each team&#x27;s day, made from what mart_prod.job_day_costs and
 mart_prod.job_day_facts saved, and week_totals adds its days up into weeks.
@@ -11993,6 +12019,7 @@ team_days = SavedTable(
     },
     partitioned_by=[&quot;dt&quot;],
     key=[&quot;team&quot;, &quot;dt&quot;],
+    stored_as=&quot;ORC&quot;,  # &quot;ORC&quot; or &quot;PARQUET&quot;: choose before create()
     location=&quot;/data/your_team/prod/mart_prod.db/team_days&quot;,  # its own folder
     descriptions={
         &quot;team&quot;: &quot;NULL for the jobs whose day had no snapshot to say&quot;,

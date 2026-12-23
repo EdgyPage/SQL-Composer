@@ -19,6 +19,7 @@ job_day_costs = SavedTable(
     },
     partitioned_by=["dt"],
     key=["job_id", "dt"],
+    stored_as="ORC",  # "ORC" or "PARQUET": choose before create()
     location="/data/your_team/prod/mart_prod.db/job_day_costs",  # its own folder
     descriptions={
         "cost_cents": "every region's cost added up; NULL until the bill comes in",

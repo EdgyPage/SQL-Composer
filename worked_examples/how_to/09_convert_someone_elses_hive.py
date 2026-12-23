@@ -136,6 +136,7 @@ minutes_by_job = SavedTable(
         COLUMN_1_NAME or "sum_duration_mins": "bigint",
     },
     key=["job_id"],
+    stored_as="ORC",  # "ORC" or "PARQUET": choose before create()
     location="/data/your_team/dev/mart_dev.db/minutes_by_job",
 )
 <BLANKLINE>
@@ -291,8 +292,9 @@ the first line it was sent:
 
 >>> minutes_by_job.create(execute)
 execute: CREATE EXTERNAL TABLE IF NOT EXISTS mart_dev.minutes_by_job (
-Sent create() of tables/mart_dev/minutes_by_job.py. If mart_dev.minutes_by_job was there already,
-    it is as it was.
+Sent create() of tables/mart_dev/minutes_by_job.py. If mart_dev.minutes_by_job was there
+    already, it is as it was, its file format too: project.check(query) compares that with the
+    file's.
 Next, check the table's rows with its preview(query), then save them with its write(execute).
 Lineage state: 3 columns changed (1 own, 1 added, 1 removed): project.export_lineage_difference()
     shows them.
