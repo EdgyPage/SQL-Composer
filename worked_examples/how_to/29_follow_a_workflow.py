@@ -7,7 +7,7 @@ For: Intermediate
 Find the call that does your job, and take one job from start to end. A Workflow is the steps
 from what you have to one end goal, such as Hive someone gave you to a table others read. Each
 is one action, called in a notebook: it writes or changes the files of your Project, your folder
-at work, and prints what is left to you. What is left is a Decision line, a setting in capital
+at work, and prints what is left to you. What is left is a Decision line, a line in capital
 letters in the table's own file, that only you can answer. `project.check()` lists every one
 that waits, at any time.
 

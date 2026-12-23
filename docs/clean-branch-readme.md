@@ -49,7 +49,7 @@ Each word below is the Toolbox's own; the steps define the rest where they first
   `SavedTable(...)` and the logic that writes it.
 - **Table reference**: what a message of the Toolbox may call a table's file, or the `Table(...)`
   in it.
-- **Decision line**: a setting in capital letters in a table's file, such as `KIND = "history"`,
+- **Decision line**: a line in capital letters in a table's file, such as `KIND = "history"`,
   that only you decide. `project.check()` names each one that waits.
 - **Project action**: a call that makes or changes a Project's files, such as `Project.start()`
   or `job_teams.promote()`. Each is logged in `admin/log.csv`.

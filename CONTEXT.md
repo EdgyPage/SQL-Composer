@@ -58,7 +58,8 @@ What differs between the Dev Database and the Prod Database, kept as one set of 
 each, under the same names in both: the database's name, the folder its tables' files go
 under, the account its connection runs as, and any value of the user's own. Carrying a table
 or a Building block from dev to prod swaps one Database's settings for the other's, name by
-name, so a value missing from one of them is refused.
+name, so a value missing from one of them is refused. The file format of new Saved tables is the
+exception: it may stand in one alone, as a table keeps its own format when it is promoted.
 _Avoid_: config, environment, profile, Session settings (a Hive SET)
 
 **Promotion**:

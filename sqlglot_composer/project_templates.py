@@ -875,7 +875,7 @@ If the Dev table already holds the rows you want to check, skip to **Run the com
 1. Open [the workbench](workbench.ipynb). Fill in `connect(...)` in the first code
    cell and run it.
 2. Run the cell that holds `project.check()`. Answer the open Decisions it lists
-   for `slow.py` by filling in the settings in capital letters there. After edits,
+   for `slow.py` by filling in the lines in capital letters there. After edits,
    restart the kernel and run the first cell again.
 3. Set `table = project.table("mart_dev.slow")` in the table cell and run it.
 4. Run `table.hive()` to review the Hive that would create the table and write
@@ -908,7 +908,7 @@ onboarding.compare(table, query=query)'''),
     ("markdown", """## Check your new files
 
 - Check the paths printed by the cell. Open each new `.py` file and answer the
-  Decision lines, the settings in capital letters that the output asks you to fill in.
+  Decision lines, the lines in capital letters that the output asks you to fill in.
 - To review a Saved table's Hive and preview its rows, open [the workbench](workbench.ipynb)
   and name your table there."""),
 ]

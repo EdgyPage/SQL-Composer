@@ -7,7 +7,7 @@ For: Getting started
 Keep a Statement's rows in a Saved table: a real table in the warehouse that your Project
 writes, and that other Statements then read like any other table. A Statement is one query; a
 Project is your folder at work, in the Toolbox's fixed layout. One file holds everything about a
-Saved table, `tables/<db>/<table>.py`: its columns, the settings only you decide, and the
+Saved table, `tables/<db>/<table>.py`: its columns, the lines only you decide, and the
 functions that create, preview and write it. `onboarding.add_table` makes the file, you fill it
 in, and the calls on the table itself do the rest: hive() shows its Hive, preview(query) its
 rows, create(execute) and write(execute) make it and fill it in the warehouse, and export()
@@ -145,7 +145,7 @@ The file `tables/mart_dev/alerts_per_severity.py`, as onboarding.add_table wrote
                          FROM(<SOURCE_TABLE>))
 
 Until each `<...>` is filled in, the file isn't Python yet. `project.check()` says so, and names
-the setting that waits on you:
+the line that waits on you:
 
 >>> project = Project(".")
 >>> project.check()
@@ -259,7 +259,7 @@ From the top:
   changes no table in the warehouse.
 - `location=` is the table's own folder in the warehouse. Give each Saved table one of its own,
   never one inside another's.
-- KIND and WRITE are its **Decision lines**, settings in capital letters that only you decide:
+- KIND and WRITE are its **Decision lines**, lines in capital letters that only you decide:
   - `KIND = "rebuilt"` if each write replaces the whole table. Leave `WRITE = None`;
   - `KIND = "history"` if each write adds to the rows before. Then WRITE says how:
     `"replace_partition"` replaces the Partitions its rows fill, as here, `"append"` adds every

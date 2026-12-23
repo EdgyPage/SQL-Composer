@@ -164,7 +164,7 @@ Done when it says every cell matches. Then step 5.
 
 Goal: know which lines wait on you. Each calculation is a step of its own in the file: the
 formula column and the Power Query are each a Derived table, a named query inside the Statement,
-and rows() is the PivotTable. Its Decision lines, settings in capital letters, wait at `None`:
+and rows() is the PivotTable. Its Decision lines, lines in capital letters, wait at `None`:
 
 >>> code = Path("tables/mart_dev/teams_pivot.py").read_text(encoding="utf-8")
 >>> for line in code.splitlines():

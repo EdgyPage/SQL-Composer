@@ -5,7 +5,7 @@ For: Getting started
 ## Goal
 
 Keep your Project's files true as its tables change. `project.check()` names whatever waits on
-you: a setting to fill in, a table's file that doesn't import, an export older than its logic.
+you: a line to fill in, a table's file that doesn't import, an export older than its logic.
 Given your query, it also compares each source table with the warehouse. The Reference sheet
 lists every column of every table in one CSV file. promote() copies a finished table to your
 Prod Database, where others read it. remove() archives a table you no longer need, and
@@ -287,7 +287,7 @@ tables/mart_dev/alerts_per_severity.py: its Decision line KIND waits on you (KIN
     history>"  # the days a write doesn't hold stay as they were). Edit that line. Use
     project.write_decision(...) only for fixed values.
 
-A Decision line is a setting in capital letters that only you decide. Type the answer over it in
+A Decision line is a line in capital letters that only you decide. Type the answer over it in
 the file, or have the Project write it: `project.write_decision` rewrites that one value, and
 keeps every other character of the file:
 
