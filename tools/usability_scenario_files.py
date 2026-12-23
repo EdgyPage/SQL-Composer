@@ -662,25 +662,24 @@ def path_reads(readme: list[str], how_tos: list[str],
 CONVERT_README = ["1. Start a Project", "9. Convert someone else's Hive", "The Workflows"]
 CONVERT_HOW_TOS = ["start_a_project", "convert_someone_elses_hive", "follow_a_workflow",
                    "set_your_database_settings"]
-CONVERT_COPILOT = ["07_convert_hive.txt", "08_check_and_compare.txt", "13_workflows.txt"]
+CONVERT_COPILOT = ["07_convert_hive.txt", "08_check_and_compare.txt"]
 CONVERT_READS = path_reads(CONVERT_README, CONVERT_HOW_TOS, CONVERT_COPILOT)
 REFERENCES_READS = path_reads(
-    ["1. Start a Project", "2. Add your tables' references", "The Workflows"],
+    ["1. Start a Project", "2. Add your source tables", "The Workflows"],
     ["start_a_project", "add_your_tables_references", "follow_a_workflow", "keys"],
-    ["02_table_references.txt", "14_workflows_new_tables_and_upkeep.txt"])
+    ["02_table_references.txt", "06_save_a_table.txt"])
 NEW_TABLE_READS = path_reads(
     ["1. Start a Project", "6. Save a table", "The Workflows", "Templates"],
     ["start_a_project", "save_a_table", "follow_a_workflow", "set_your_database_settings"],
-    ["03_build_a_statement.txt", "06_save_a_table.txt", "08_check_and_compare.txt",
-     "14_workflows_new_tables_and_upkeep.txt"])
+    ["03_build_a_statement.txt", "06_save_a_table.txt", "08_check_and_compare.txt"])
 # Both phases of an Excel scenario: the Formula workbook filled in with Copilot's files, then
 # its Hive made into tables.
 EXCEL_READS = path_reads(
     ["1. Start a Project", "The Workflows", "Have Copilot write it"],
     ["start_a_project", "follow_a_workflow", "set_your_database_settings"],
     ["11_excel_formula_workbooks.txt", "12_excel_power_query.txt",
-     "15_excel_workbook_steps.txt", "07_convert_hive.txt", "13_workflows.txt",
-     "14_workflows_new_tables_and_upkeep.txt"])
+     "15_excel_workbook_steps.txt", "07_convert_hive.txt",
+     "06_save_a_table.txt"])
 
 
 def excel_phases(book: str, final: str, tables: str) -> list[dict[str, str]]:
@@ -795,7 +794,7 @@ def run_value_scenarios() -> dict[str, Built]:
                           {"path": "references/mart_dev__run_log.py",
                            "holds": ["# a Run value", "2026-09-24"]}]},
             reads=path_reads(CONVERT_README, CONVERT_HOW_TOS,
-                             [*CONVERT_COPILOT, "17_run_values_and_seed_limits.txt"])),
+                             CONVERT_COPILOT)),
     }
 
 
@@ -832,7 +831,7 @@ def hivevar_scenarios() -> dict[str, Built]:
                            "holds": [f"--hivevar PERIOD_END={PERIOD_END}"]}]},
             reads=path_reads([*CONVERT_README, "6. Save a table"],
                              [*CONVERT_HOW_TOS, "save_a_table"],
-                             [*CONVERT_COPILOT, "17_run_values_and_seed_limits.txt"])),
+                             CONVERT_COPILOT)),
     }
 
 
@@ -869,7 +868,7 @@ def history_scenarios() -> dict[str, Built]:
                           {"path": "admin/sent.csv", "holds": [f",seed,{daily_events},"]}]},
             reads=path_reads(CONVERT_README,
                              [*CONVERT_HOW_TOS, "load_a_history_tables_past_days"],
-                             [*CONVERT_COPILOT, "17_run_values_and_seed_limits.txt"])),
+                             CONVERT_COPILOT)),
     }
 
 
@@ -1053,7 +1052,7 @@ def new_table_scenarios() -> dict[str, Built]:
                                          "= '2026-09-23'"))}},
             reads=path_reads(["6. Save a table", "The Workflows"],
                              ["follow_a_workflow", "rewrite_some_partitions"],
-                             ["14_workflows_new_tables_and_upkeep.txt"])),
+                             ["06_save_a_table.txt"])),
     }
 
 
@@ -1090,7 +1089,7 @@ def scheduled_run_scenarios() -> dict[str, Built]:
                                     "holds": [run]}]},
             reads=path_reads(["6. Save a table", "The Workflows", "Scheduled runs"],
                              ["save_a_table", "follow_a_workflow", "schedule_a_run"],
-                             ["17_run_values_and_seed_limits.txt", "18_scheduled_runs.txt"])),
+                             ["18_scheduled_runs.txt"])),
     }
 
 
@@ -1144,7 +1143,7 @@ def held_out_workflow_scenarios() -> dict[str, Built]:
                 f"{PROD}.job_fails_counted": table_key(
                     [LONG_SCRIPT], "SELECT job_id, fails, dt FROM mart.job_fails_counted")}},
             reads=path_reads(CONVERT_README, CONVERT_HOW_TOS,
-                             [*CONVERT_COPILOT, "16_workflows_promote.txt"])),
+                             CONVERT_COPILOT)),
         "H2": Built({
             "id": "H2", "split": "held_out", "title": "upgrade a Project left by 8.10",
             "phases": [technical(
@@ -1158,7 +1157,7 @@ def held_out_workflow_scenarios() -> dict[str, Built]:
             reads=path_reads(["The Workflows", "Update"],
                              ["upgrade_your_project_to_a_new_toolbox_version",
                               "follow_a_workflow", "set_your_database_settings"],
-                             ["14_workflows_new_tables_and_upkeep.txt"])),
+                             ["06_save_a_table.txt"])),
     }
 
 
