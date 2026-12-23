@@ -18,9 +18,9 @@ from pathlib import Path
 from typing import NamedTuple
 
 from .core.refusals import refuse
-from .project_files import open_csv_log
+from .project_files import REGISTRY, UNFINISHED, nearest_folder_holding, open_csv_log
 
-# The one log of a Project (B11), and the file a folder is a Project by.
+# The one log of a Project (B11), and the file a folder is a Project of 9 by.
 LOG = Path("admin") / "log.csv"
 LOG_COLUMNS = ["when", "kind", "table", "what"]
 # What a line's kind is: a Project action, or a Statement sent to the warehouse.
@@ -48,11 +48,15 @@ _WRITES_ROWS = re.compile(
 
 
 def enclosing_project_folder(folder: Path) -> Path | None:
-    """The Project `folder` is in, or is: the nearest folder up holding admin/log.csv."""
-    for place in [folder, *folder.parents]:
-        if (place / LOG).is_file():
-            return place
-    return None
+    """The Project of 9 `folder` is in, or is: the nearest folder up holding admin/log.csv."""
+    return nearest_folder_holding([LOG], folder)
+
+
+def project_on_either_layout(folder: Path) -> Path | None:
+    """The Project `folder` is in, or is, whichever Toolbox last wrote it: the nearest folder
+    up holding admin/log.csv, or 8.x's admin/registry.csv, or the copy an Upgrade stopped
+    partway left to put the Project back from."""
+    return nearest_folder_holding([LOG, REGISTRY, UNFINISHED], folder)
 
 
 def log_action(root: str | Path, action: str, table: str, detail: str) -> None:
@@ -165,11 +169,14 @@ def _tables_written(row: dict[str, str]) -> list[str]:
     small letters."""
     if _WRITE_FROM_SENT_CSV.match(row["what"]):
         return [table for table in row["table"].split(";") if table]
-    written = []
-    for match in _WRITES_ROWS.finditer(what_it_does(row["what"])):
-        table = (match["table"] or match["created"]).lower()
-        written.append(row["table"] if table == row["table"].lower() else table)
-    return list(dict.fromkeys(written))
+    return [row["table"] if table == row["table"].lower() else table
+            for table in tables_given_rows(row["what"])]
+
+
+def tables_given_rows(hive: str) -> list[str]:
+    """The tables whose rows Hive text writes, in small letters, each once, in order."""
+    return list(dict.fromkeys((match["table"] or match["created"]).lower()
+                              for match in _WRITES_ROWS.finditer(what_it_does(hive))))
 
 
 def what_it_does(text: str) -> str:

@@ -37,6 +37,7 @@ from sqlglot_composer import (
     equals,
     export_lineage,
     project,
+    project_9,
     python_step,
     run_execute,
     run_query,
@@ -425,3 +426,12 @@ def test_run_tables_passes_over_it_and_sends_the_rest_in_order(
     assert repr(report) == (
         "Wrote 1 table, in order.\nPassed over 1 Python step, of mart.run_margins: run each "
         "one's notebook, whose own call saves its rows.")
+
+
+def test_in_a_project_of_9_a_step_is_named_by_its_path_from_the_projects_top(
+        tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.chdir(tmp_path)
+    project_9.start()
+    file = tmp_path / "tables" / "mart_dev" / "lens.py"
+    step = python_step(living_in(str(file), 12), reads=[job_runs], writes=margins)
+    assert "tables/mart_dev/lens.py" in show_hive(step)

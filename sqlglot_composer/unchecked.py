@@ -8,7 +8,8 @@ unchecked_column(...) and unchecked_condition(...) stand for one Column or one C
 unchecked_derived(...) for a Derived table. Each run of an Unchecked statement, of a Statement
 holding one of those pieces, and of an Admin statement, adds an entry to the Admin log, a
 Markdown file set_admin_log can move; inside a Project, it is the Project's admin/admin_log.md,
-which logs its Project actions too.
+which logs its Project actions too. A Project of Toolbox 9 has one log, admin/log.csv, with a
+line for each Statement sent, whatever it is.
 """
 
 from __future__ import annotations
@@ -44,7 +45,9 @@ from .core.writing import (
 from .project_files import (  # noqa: F401 - TIME_IN_A_NAME is read from here too
     TIME_IN_A_NAME, TIME_SHOWN, project_folder, project_log, table_stem,
 )
-from .project_log import SAID, LoggedSend, what_it_does
+from .project_log import (
+    SAID, LoggedSend, enclosing_project_folder, tables_given_rows, what_it_does,
+)
 from .project_databases import database_name
 
 
@@ -1135,7 +1138,8 @@ def _check_select(name: str, text: str, facts: SelectFacts,
 # --- The Admin log ---------------------------------------------------------------------------
 
 # Where the Admin log is written: set by set_admin_log, None for the usual place, admin_log.md
-# beside the script or notebook that runs, or in a Project, its admin/admin_log.md.
+# beside the script or notebook that runs, or in a Project from before 9, its
+# admin/admin_log.md. A Project of 9 logs in its admin/log.csv, whatever this holds.
 _admin_log = {"path": None}
 
 
@@ -1146,6 +1150,10 @@ def set_admin_log(path: str | Path | None = None) -> Path | None:
     'admin_log.md'
     >>> set_admin_log()  # back to the usual place
 
+    In a Project of Toolbox 9, one with an admin/log.csv, a path you give here changes nothing:
+    the log is always that file, which gets a line for every Statement sent. What follows is
+    for anywhere else.
+
     The Admin log is a Markdown file the Toolbox adds an entry to each time run_query or
     run_execute sends an Unchecked statement, an Admin statement, or a Statement holding an
     Unchecked expression or an Unchecked derived table (unchecked_column, unchecked_condition
@@ -1155,8 +1163,8 @@ def set_admin_log(path: str | Path | None = None) -> Path | None:
     what the Toolbox should learn to write next.
 
     Left unset, the log is admin_log.md beside the script or notebook that sends it, or
-    inside a Project the Project's admin/admin_log.md (help(project)). A path you give that
-    isn't absolute, such as "logs/admin_log.md", starts from the folder of the
+    inside a Project from before Toolbox 9 its admin/admin_log.md (help(project)). A path
+    you give that isn't absolute, such as "logs/admin_log.md", starts from the folder of the
     script or notebook that calls set_admin_log. Call it at the top of each notebook or
     pipeline: a restarted kernel forgets it. It returns the path now in force, or None for the
     default.
@@ -1170,7 +1178,7 @@ def set_admin_log(path: str | Path | None = None) -> Path | None:
             why="It takes the path of the Markdown file the Admin log is written to.",
             fix='Write it like set_admin_log("admin_log.md"), or call set_admin_log() for '
             "the usual place: admin_log.md beside your script or notebook, or in a Project, "
-            "its admin/admin_log.md.",
+            "its admin/log.csv (admin/admin_log.md before Toolbox 9).",
         )
     if Path(path).suffix.lower() != ".md":
         refuse(
@@ -1179,7 +1187,7 @@ def set_admin_log(path: str | Path | None = None) -> Path | None:
             why="It is written as Markdown, which reads as plain text and shows as a page.",
             fix='Write it like set_admin_log("admin_log.md"), or call set_admin_log() for '
             "the usual place: admin_log.md beside your script or notebook, or in a Project, "
-            "its admin/admin_log.md.",
+            "its admin/log.csv (admin/admin_log.md before Toolbox 9).",
             error=ValueError,
         )
     path = Path(path)
@@ -1218,6 +1226,43 @@ def unchecked_call(unchecked: UncheckedStatement) -> str:
 SENT = Path("admin") / "sent.csv"
 
 
+class _BareSend(LoggedSend):
+    """A send no table's own call makes: each line's table is the one its Hive names."""
+
+    def __init__(self, root: Path, send: Callable[[str], object]) -> None:
+        super().__init__(root, "", send)
+
+    def __call__(self, hive: str) -> object:
+        self.table = _table_it_is_for(hive)
+        return super().__call__(hive)
+
+
+def logged_in_its_project(send: Callable[[str], object]) -> Callable[[str], object]:
+    """Your query or execute, `send`, adding a line to admin/log.csv for each Statement it
+    sends, when the script or notebook that calls the Toolbox, or the folder Python is working
+    in, is in a Project of 9; `send` itself anywhere else, or when a table's own call logs it
+    already."""
+    from .lineage.graph import caller_folder, calling_file  # it imports this file
+
+    if isinstance(send, LoggedSend):
+        return send
+    root = (enclosing_project_folder(caller_folder(calling_file(callers_frame())))
+            or enclosing_project_folder(Path.cwd()))
+    if root is None:
+        return send
+    return _BareSend(root, send)
+
+
+def _table_it_is_for(hive: str) -> str:
+    """The table a line of admin/log.csv is about: the first whose rows the Hive writes, or
+    else the first it changes, or else the first it reads; "" when it names none, as a SET
+    line does."""
+    named = tables_read_and_written(hive)
+    changed = [name for name, does in named if does == "writes"]
+    in_order = [*tables_given_rows(hive), *changed, *(name for name, _ in named)]
+    return in_order[0] if in_order else ""
+
+
 def logged_run(kind: str, call: str, hive: str,
                warehouse_call: Callable[[str], object]) -> object:
     """Send `hive`, then add its entry to the Admin log: worked, or failed with its error,
@@ -1225,6 +1270,7 @@ def logged_run(kind: str, call: str, hive: str,
     "Admin statement", or a Statement with an Unchecked expression or derived table, as
     "Statement with an Unchecked expression"."""
     # In a Project of 9 the send writes to the Project's one log itself.
+    warehouse_call = logged_in_its_project(warehouse_call)
     if isinstance(warehouse_call, LoggedSend):
         return warehouse_call(hive)
     frame = callers_frame()

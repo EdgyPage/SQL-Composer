@@ -12,7 +12,8 @@ from pathlib import Path
 from .core.refusals import refuse
 from .core.shared import escaped_literal, python_literal, split_table_name
 from .decision_types import PLACEHOLDER_WORD
-from .project_files import file_text, project_root
+from .project_files import file_text, found_or_refused, working_folder
+from .project_log import project_on_either_layout
 
 # The file naming the user's two Databases.
 DATABASES = Path("admin") / "databases.py"
@@ -154,7 +155,13 @@ def database_settings(name: str) -> dict[str, str]:
     and not the other.
     """
     call = f"database_settings({python_literal(name)})"
-    root = project_root(call)
+    root = found_or_refused(
+        project_on_either_layout(working_folder()), call,
+        "admin/log.csv, the file a Project is known by (before Toolbox 9, "
+        "admin/registry.csv)",
+        why="It reads the settings in the Project's admin/databases.py.",
+        fix="Run it from a notebook or script in your Project, such as admin/workbench.ipynb. "
+        "If you have no Project yet, make one with project_9.start().")
     database = split_table_name(name)[0] if "." in name else name
     settings = read_database_settings(root)
     for each in settings.values():

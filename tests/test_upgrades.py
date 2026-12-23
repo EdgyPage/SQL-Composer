@@ -1909,6 +1909,8 @@ def test_upgrade_to_9_needs_a_supported_recorded_version(
 
 
 def test_check_in_9_lists_upgrade_marks_after_unfinished_column_changes(tmp_path: Path) -> None:
+    # check() reads a folder as a Project only when it holds tables/.
+    (tmp_path / "tables").mkdir()
     current = project_9.Project(tmp_path)
     notebook = tmp_path / "scheduled_runs/weekly/weekly.ipynb"
     notebook.parent.mkdir(parents=True)

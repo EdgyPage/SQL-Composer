@@ -25,6 +25,8 @@ when,kind,table,what
 2026-09-25T06:00:00,action,mart_dev.budget_overruns,add_table: Wrote tables/mart_dev/budget_overruns.py.
 2026-09-25T06:00:00,action,mart_dev.job_notes,add_table: Wrote tables/mart_dev/job_notes.py.
 2026-09-25T06:00:00,action,mart_dev.team_failures,convert: Wrote tables/mart_dev/team_failures.py. Wrote tables/mart_dev/team_failures.original.hql. Wrote tables/mart_dev/team_failures.hql. Wrote tables/mart_dev/team_failures.drawing.json.
+2026-09-25T06:00:00,sent,,SET hive.exec.dynamic.partition=true
+2026-09-25T06:00:00,sent,,SET hive.exec.dynamic.partition.mode=nonstrict
 2026-09-25T06:00:00,sent,mart_dev.team_failures,"CREATE EXTERNAL TABLE IF NOT EXISTS mart_dev.team_failures (
   team STRING,
   team_name STRING,

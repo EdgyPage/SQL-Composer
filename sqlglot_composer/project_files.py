@@ -22,7 +22,7 @@ import contextlib
 import csv
 import datetime
 import shutil
-from collections.abc import Iterator
+from collections.abc import Iterator, Sequence
 from pathlib import Path
 from typing import NamedTuple, TextIO
 
@@ -364,13 +364,20 @@ def logic_notebook(module: str) -> str | None:
     return table_notebook(table_stem(name))
 
 
-def project_folder(folder: Path) -> Path | None:
-    """The Project `folder` is in, or is: the nearest folder up holding admin/registry.csv,
-    or the copy an Upgrade stopped partway left to put the Project back from."""
+def nearest_folder_holding(files: Sequence[Path], folder: Path) -> Path | None:
+    """The nearest folder, from `folder` up, holding any of `files`; None when none does."""
     for place in [folder, *folder.parents]:
-        if (place / REGISTRY).is_file() or (place / UNFINISHED).is_file():
+        if any((place / file).is_file() for file in files):
             return place
     return None
+
+
+def project_folder(folder: Path) -> Path | None:
+    """The 8.x Project `folder` is in, or is: the nearest folder up holding
+    admin/registry.csv, or the copy an Upgrade stopped partway left to put the Project back
+    from. Only what reads or writes 8.x's own files asks this: project_log's
+    project_on_either_layout finds a Project of 9 too."""
+    return nearest_folder_holding([REGISTRY, UNFINISHED], folder)
 
 
 def project_log(project: Path) -> Path:
@@ -385,15 +392,21 @@ def working_folder() -> Path:
 
 def project_root(call: str) -> Path:
     """The Project the caller works in; refused when it isn't in one."""
-    root = project_folder(working_folder())
+    return found_or_refused(
+        project_folder(working_folder()), call, "admin/registry.csv",
+        why="A Project action changes a Project's folders and logs it in the Project's admin/.",
+        fix="Run it from a notebook in the Project, such as admin/check_project.ipynb. If you "
+        "have no Project yet, make one with project.start().")
+
+
+def found_or_refused(root: Path | None, call: str, known_by: str, *, why: str, fix: str
+                     ) -> Path:
+    """The Project a finder gave for the working folder; `call` is refused when it gave none,
+    saying the file a Project is known by, `known_by`."""
     if root is None:
         refuse(
             what=f"{call} was run outside a Project: neither the folder you're working in "
-            "nor one above it holds admin/registry.csv.",
-            why="A Project action changes a Project's folders and logs it in the Project's "
-            "admin/.",
-            fix="Run it from a notebook in the Project, such as admin/check_project.ipynb. If "
-            "you have no Project yet, make one with project.start().",
-            error=FileNotFoundError,
+            f"nor one above it holds {known_by}.",
+            why=why, fix=fix, error=FileNotFoundError,
         )
     return root

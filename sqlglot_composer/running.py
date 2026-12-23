@@ -57,6 +57,7 @@ from .unchecked import (
     SessionSettings,
     UncheckedStatement,
     hive_settings,
+    logged_in_its_project,
     logged_run,
     record_run_values,
     record_sent,
@@ -1160,6 +1161,8 @@ def run_query(s: Statement | UncheckedStatement,
     set_load_limits(rows=...) set, since it was probably cut short. Given explain(s), it gives
     back Hive's plan as text. Given an Unchecked statement, it sends your text as written,
     gives back its rows, and adds an entry to the Admin log (help(set_admin_log) says where).
+    In a Project of Toolbox 9 that log is its admin/log.csv, which gets a line for every
+    Statement sent.
     A Hivevar (help(hivevar)) is sent with its value written in its place, since your query
     gives back rows and a SET line gives back none.
     It refuses what changes something, a write, create_table(t), repair_partitions(t),
@@ -1173,6 +1176,7 @@ def run_query(s: Statement | UncheckedStatement,
     need_warehouse_call("run_query", "query", query,
                         "run_query sends the Hive through your query, which gives back rows.")
     _refuse_a_swap("run_query", "query", query)
+    query = logged_in_its_project(query)
     if kinds.kind(s) == kinds.UNCHECKED:
         # No row Load limit: the Toolbox adds no LIMIT to text you wrote, so a full result
         # is a result, not one cut short.
@@ -1213,7 +1217,8 @@ def run_execute(s: Statement | SessionSettings | UncheckedStatement,
     It takes a write, create_table(t), repair_partitions(t), compute_statistics(t), an Admin
     statement, hive_settings(...), each of whose SET lines it sends in a call of its own, and
     an Unchecked statement, sent as you wrote it. An Admin or Unchecked statement adds an entry
-    to the Admin log: inside a Project, its admin/admin_log.md; outside one, admin_log.md
+    to the Admin log: inside a Project, its admin/log.csv, which gets a line for every
+    Statement sent (before Toolbox 9, its admin/admin_log.md); outside one, admin_log.md
     beside the script or notebook that sends it (help(set_admin_log)). It gives back None. A
     write that fills Partitions from its rows needs the Session setting "dynamic_partitions"
     sent first, as above, as show_hive prints and help(INSERT_OVERWRITE) explains: run_execute
@@ -1229,6 +1234,7 @@ def run_execute(s: Statement | SessionSettings | UncheckedStatement,
     need_warehouse_call("run_execute", "execute", execute, "run_execute sends the Hive "
                         "through your execute, which changes something and gives back nothing.")
     _refuse_a_swap("run_execute", "execute", execute)
+    execute = logged_in_its_project(execute)
     kind = kinds.kind(s)
     if kind == kinds.SETTINGS:
         for line in s._lines:  # Hive takes one SET per call

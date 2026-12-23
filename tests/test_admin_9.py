@@ -27,7 +27,8 @@ import pandas as pd
 import pytest
 
 from sqlglot_composer import (
-    TOOLBOX_VERSION, builder_page, project_9, upgrades, workbook_formulas,
+    TOOLBOX_VERSION, admin, builder_page, project_9, project_log, run_execute, run_query,
+    unchecked_hive, upgrades, workbook_formulas,
 )
 from sqlglot_composer.notebooks import read_cells
 from sqlglot_composer.project_9 import Project
@@ -313,3 +314,96 @@ def test_the_workbench_shows_how_to_create_the_table_in_the_warehouse(root: Path
     code = _workbench_code(root)
     assert "table.create(execute)" in code
     assert re.search(r"(?m)^#? ?from warehouse import .*\bexecute\b", code)
+
+
+# A Statement sent by itself, with no table's own call (ticket 43)
+
+ALTER = "ALTER TABLE mart_dev.job_totals CONCATENATE"
+
+
+def _sent(root: Path) -> list[dict[str, str]]:
+    return [line for line in _log(root) if line["kind"] == "sent"]
+
+
+# Making one that alters a table notes that no admin function does it yet, as it should.
+@pytest.mark.filterwarnings("ignore::sqlglot_composer.unchecked.UncheckedNote")
+@pytest.mark.parametrize("folder", [".", "admin"])
+def test_a_bare_unchecked_send_is_one_line_of_the_log(
+        root: Path, monkeypatch: pytest.MonkeyPatch, folder: str) -> None:
+    project_9.start()
+    monkeypatch.chdir(root / folder)
+    sent: list[str] = []
+    run_execute(unchecked_hive(ALTER), sent.append)
+    assert sent == [ALTER]
+    [line] = _sent(root)
+    assert line["what"] == ALTER
+    assert line["table"] == "mart_dev.job_totals"
+    assert not list(root.rglob("admin_log.md"))
+
+
+def test_a_bare_unchecked_query_is_one_line_of_the_log(root: Path) -> None:
+    project_9.start()
+    run_query(unchecked_hive("SELECT 1 AS one"), lambda hive: pd.DataFrame({"one": [1]}))
+    assert [line["what"] for line in _sent(root)] == ["SELECT 1 AS one"]
+    assert not list(root.rglob("admin_log.md"))
+
+
+def test_a_bare_admin_statement_is_one_line_of_the_log(root: Path) -> None:
+    project_9.start()
+    table = _with_a_table(root).table("mart_dev.job_totals")
+    sent: list[str] = []
+    run_execute(admin.drop_table(table), sent.append)
+    assert [line["what"] for line in _sent(root)] == sent
+    assert len(sent) == 1
+    assert not list(root.rglob("admin_log.md"))
+
+
+def test_a_tables_own_write_and_a_bare_one_are_a_line_each(root: Path) -> None:
+    project_9.start()
+    table = _with_a_table(root).table("mart_dev.job_totals")
+    sent: list[str] = []
+    table.write(sent.append)
+    assert len(_sent(root)) == 1
+    run_execute(table.logic.write(), sent.append)
+    assert [(line["table"], line["what"]) for line in _sent(root)] == [
+        ("mart_dev.job_totals", hive) for hive in sent]
+    assert len(sent) == 2
+
+
+def test_a_bare_write_that_fails_is_logged_as_one_that_reached_no_table(root: Path) -> None:
+    project_9.start()
+    table = _with_a_table(root).table("mart_dev.job_totals")
+
+    def refused(hive: str) -> None:
+        raise RuntimeError("no permission")
+
+    with pytest.raises(RuntimeError, match="no permission"):
+        run_execute(table.logic.write(), refused)
+    assert len(_sent(root)) == 1
+    assert "failed, with RuntimeError: no permission" in _log(root)[-1]["what"]
+    assert project_log.writes_that_reached_a_table(root) == []
+
+
+# The notebooks
+
+
+def test_the_workbench_has_a_cell_that_checks_the_project(root: Path) -> None:
+    project_9.start()
+    assert "project.check()" in _workbench_code(root)
+
+
+def test_no_notebook_asks_for_a_cell_of_your_own(root: Path) -> None:
+    project_9.start()
+    asks = re.compile(r"\bnew\s+(?:workbench\s+)?cell\b")
+    for notebook in sorted((root / "admin").glob("*.ipynb")):
+        for _, text in read_cells(notebook):
+            assert not asks.search(text), f"{notebook.name}: {text}"
+
+
+@pytest.mark.parametrize("call", ["export_project_lineage(", "export_lineage_difference("])
+def test_the_workbench_shows_where_the_projects_lineage_is_exported(
+        root: Path, call: str) -> None:
+    project_9.start()
+    assert call in _workbench_code(root)
+    text = "\n".join(text for _, text in read_cells(root / "admin" / "workbench.ipynb"))
+    assert "admin/lineage/" in text

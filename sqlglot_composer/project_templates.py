@@ -712,12 +712,13 @@ TEMPLATES_9 = {
 # name any table of the Project and see its Hive, its rows and its lineage, and export it.
 WORKBENCH_CELLS = [
     ("markdown", "# Workbench\n\n"
-     "Fill in connect(...) in the first cell and run it. Then name any table of the Project "
+     "Fill in connect(...) in the first cell and run it. Run the next cell whenever you want "
+     "to see what waits on you in the Project. Then name any table of the Project "
      "and run the cells below it: its Hive, the rows its preview() reads, its lineage, and "
      "its export, which writes its `.hql` beside its file "
      "and records the Project's Lineage state. Name another table and run them again.\n\n"
-     "For a new table, also run the cell just above Optional Project actions once. It creates "
-     "the table in the warehouse. Run it before you first call `table.write(execute)`."),
+     "For a new table, also run the cell that holds `table.create(execute)` once. It creates "
+     "the table in the warehouse. The cell below it saves the table's rows."),
     ("code", f'''import pathlib
 import sys
 sys.path.insert(0, str(pathlib.Path.cwd().parent))  # the Project: one up from admin/
@@ -727,6 +728,8 @@ from warehouse import connect, query
 {CONNECT_LINES}
 
 project = Project("..")'''),
+    ("code", '''# What waits on you in the Project, such as a Decision to answer.
+project.check()'''),
     ("code", '''# The table you work on: any table of the Project, by its Database and its name.
 table = project.table("mart_dev.team_days")'''),
     ("code", '''# Its Hive: create(), then each write, numbered. hive() prints it and gives it
@@ -742,6 +745,10 @@ table.export()'''),
 # It must be in your Dev or Prod Database. To run this, take the # off the last two lines.
 # from warehouse import execute
 # table.create(execute)'''),
+    ("code", '''# Save the table's rows: this sends each write that table.hive() shows.
+# To run this, take the # off the last two lines. Put it back after.
+# from warehouse import execute
+# table.write(execute)'''),
     ("markdown", "## Optional Project actions\n\n"
      "Run the first cell to open the Project. For the action you want, remove the `#` "
      "before its call, run that cell, then put the `#` back.\n\n"
@@ -749,11 +756,28 @@ table.export()'''),
      "fill in the new file in `building_blocks/`.\n"
      "- To list the columns of all your tables, refresh the Reference sheet. Check "
      "the report in the cell's output for files left out, then open "
-     "`tables/reference_sheet.csv`."),
+     "`tables/reference_sheet.csv`.\n"
+     "- To see every table, what it reads and which Scheduled runs write it, export the "
+     "Project lineage. To see which columns' logic changed between the last two recordings "
+     "of the Project's Lineage state, such as `table.export()` makes when something changed, "
+     "export the Lineage difference. Each is an HTML page and a Markdown twin in "
+     "`admin/lineage/`.\n"
+     "- To move the Project to a newer Toolbox, copy its `sqlglot_composer` folder in, "
+     "restart the kernel, run the first code cell, then upgrade."),
     ("code", '''# Choose a name for your Building block.
 # project.new_block("runs_per_job")'''),
     ("code", '''# Rebuild the Reference sheet from the files in tables/.
 # project.refresh_reference_sheet()'''),
+    ("code", '''# Draw the Project lineage into admin/lineage/.
+# To run this, take the # off the last two lines.
+# from sqlglot_composer import lineage
+# print(*lineage.export_project_lineage(project.root), sep="\\n")'''),
+    ("code", '''# Write the Lineage difference into admin/lineage/.
+# To run this, take the # off the last two lines.
+# from sqlglot_composer import lineage
+# print(*lineage.export_lineage_difference(project.root), sep="\\n")'''),
+    ("code", '''# Upgrade the Project to the Toolbox you copied in, once.
+# project.upgrade()'''),
 ]
 
 # Each action in admin/onboarding.ipynb runs alone, even in a fresh kernel.
@@ -842,7 +866,7 @@ If the Dev table already holds the rows you want to check, skip to **Run the com
 
 1. Open [the workbench](workbench.ipynb). Fill in `connect(...)` in the first code
    cell and run it.
-2. Run `print(project.check())` in a new cell. Answer the open Decisions it lists
+2. Run the cell that holds `project.check()`. Answer the open Decisions it lists
    for `slow.py` by filling in the settings in capital letters there. After edits,
    restart the kernel and run the first cell again.
 3. Set `table = project.table("mart_dev.slow")` in the table cell and run it.
@@ -850,13 +874,13 @@ If the Dev table already holds the rows you want to check, skip to **Run the com
    its rows. This only displays the Hive.
 5. Run `table.preview(query)` to check the rows without saving them.
 
-- If your Dev table doesn't exist yet, create it once the preview looks right. In a new
-  workbench cell, run `from warehouse import execute` and then `table.create(execute)`.
-  The new table is empty until you write its rows.
+- If your Dev table doesn't exist yet, create it once the preview looks right. Run
+  the workbench cell that holds `table.create(execute)`, as its comment says. The new
+  table is empty until you write its rows.
 - If the Dev table exists, write only if you intend to add or replace rows as
   shown in the Hive you reviewed. **The example write replaces every row in
-  `mart_dev.slow`.** To write, run `from warehouse import execute` and then
-  `table.write(execute)` in a new workbench cell.
+  `mart_dev.slow`.** To write, run the workbench cell that holds
+  `table.write(execute)`, as its comment says.
 
 ### Run the comparison
 
