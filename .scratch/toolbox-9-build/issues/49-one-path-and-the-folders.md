@@ -21,7 +21,7 @@ as `builder_page.py` reads them too: `onboarding/` would loop back through the P
   only one.
 - The Hive reader in `onboarding/`, one reader only; the workbook modules in `workbooks/`, ADR 0016's
   reader usable alone; the registry's boundary holds. Paths in the offline and code audit lists
-  change only on the user's OK.
+  follow each moved file, on the user's word (2026-12-23), allowing nothing new.
 - No behaviour changes; every generated output keeps its bytes.
 
 ## Files

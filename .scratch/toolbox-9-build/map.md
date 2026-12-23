@@ -136,6 +136,7 @@ Recut 2026-12-19, as they fit (Notes), 33 in all; 34 added 2026-12-20 at the use
 - [48 The dev tools off the old shell](issues/48-tools-off-the-old-shell.md) (after 29, 30, 31, 46, 47)
 - [49 One path, and the folders](issues/49-one-path-and-the-folders.md) (after 28)
 - [50 9's own words, and the raise](issues/50-nines-own-words-and-the-raise.md) (after 49)
+- [51 ORC or PARQUET, by the user's choice](issues/51-orc-or-parquet.md) (after 45)
 
 The waves, each ticket's `Blocked by:` deciding: 01; 02; 03 and 04; 05, 06 and 20; 07, 11
 and 18; 08, 12 and 19; 09 and 10; 13, 21 and 22; 14, 15 and 34; 16; 17; 23; 24; 25; 26; 27; 28; 29,

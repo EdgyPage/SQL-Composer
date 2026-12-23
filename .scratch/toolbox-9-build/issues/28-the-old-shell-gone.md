@@ -2,7 +2,7 @@
 
 Type: task
 Status: open
-Blocked by: 48
+Blocked by: 48, 51
 Size: M
 
 ## Question
@@ -23,8 +23,9 @@ The rest of the first version of this ticket is tickets 42 to 50. Steps 28f and 
   tests 46 and 47 clear, deleted; `tests/upgrade_from/` keeps 8.10 on (O9).
 - `project_9.py` is `project.py`, with a module-level `start()` and `upgrade()`, and `tables_9.py` is
   `saved_tables.py`; no name ends in `_9`. An 8.10 Project's own `upgrade.ipynb` upgrades it.
-- `seed_copy`, `write_table_reference`, `export_hive`, the steps to 8.11 to 8.13 (U11) and a
-  Scheduled run's own lineage page and Hive file go only as the user says: until then they stay.
+- `seed_copy`, `write_table_reference`, `export_hive` and a Scheduled run's own lineage page and Hive file
+  go, on the user's word (2026-12-23); the steps to 8.11 to 8.13 stay (U11). The offline and code audit
+  lists follow each renamed file, on the user's word, allowing nothing new.
 
 ## Files
 
