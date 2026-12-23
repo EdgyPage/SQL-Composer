@@ -39,6 +39,24 @@ def project(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Iterator[Path]:
         yield tmp_path
 
 
+def log_rows(root: Path) -> list[dict[str, str]]:
+    with (root / "admin/log.csv").open(encoding="utf-8", newline="") as log:
+        return list(csv.DictReader(log))
+
+
+def says_it_failed(row: dict[str, str], action: str) -> bool:
+    """A failed send has a line of its own, "send: failed", which isn't the action's."""
+    return (row["kind"] == "action" and row["what"].startswith(f"{action}:")
+            and "failed" in row["what"])
+
+
+def tree_but_the_log(root: Path) -> dict[str, str]:
+    """Every file of the Project but admin/log.csv, which keeps what a refused action did."""
+    state = tree_state(root)
+    del state["admin/log.csv"]
+    return state
+
+
 @pytest.fixture
 def warehouse() -> StandIn:
     return StandIn(Table("ops.job_events", columns={"job_id": "bigint", "minutes": "int"}))
@@ -186,10 +204,10 @@ def test_several_files_share_the_existing_source_without_a_connection(
 
 
 def test_a_missing_source_needs_query_and_leaves_the_project_unchanged(project: Path) -> None:
-    before = tree_state(project)
+    before = tree_but_the_log(project)
     with pytest.raises(TypeError, match="query"):
         onboarding.convert("slow", HIVE)
-    assert tree_state(project) == before
+    assert tree_but_the_log(project) == before
 
 
 def test_a_rename_refusal_names_the_script_table_without_a_batch(project: Path) -> None:
@@ -239,19 +257,24 @@ def test_keep_leaves_one_file_and_overwrite_archives_the_other_byte_for_byte(
     assert drawing["table"] == "mart_dev.slow"
 
 
-def test_a_failed_lineage_recording_puts_the_files_archive_and_log_back(
+def test_a_failed_lineage_recording_puts_the_files_and_archive_back_and_logs_the_failure(
         project: Path, warehouse: StandIn) -> None:
     onboarding.add_table("ops.job_events", warehouse)
     (project / "tables/mart_dev").mkdir()
     old = f"{SLOW}.py"
     (project / old).write_bytes(b"# My edits\r\n")
+    (project / f"{SLOW}.compare.md").write_bytes(b"# Passed\r\n")
     (project / STATE).write_bytes(b"\xff")  # The Lineage CSV can no longer be read as UTF-8.
-    before = tree_state(project)
+    before = tree_but_the_log(project)
+    logged = log_rows(project)
 
     with pytest.raises(UnicodeDecodeError):
         onboarding.convert("slow", HIVE, overwrite={old: "overwrite"})
 
-    assert tree_state(project) == before
+    assert tree_but_the_log(project) == before
+    after = log_rows(project)
+    assert after[:len(logged)] == logged
+    assert says_it_failed(after[-1], "convert")
 
 
 def test_the_preview_types_and_key_reach_the_file_after_a_join(project: Path) -> None:
@@ -697,10 +720,10 @@ def test_a_tag_used_both_bare_and_quoted_is_still_refused(
         project: Path, warehouse: StandIn) -> None:
     hive = """SELECT job_id FROM ops.job_events WHERE minutes > <PARM="N"/>
               AND job_id = '<PARM="N"/>'"""
-    before = tree_state(project)
+    before = tree_but_the_log(project)
     with pytest.raises(ValueError, match="both bare and inside quotes"):
         onboarding.convert("slow", hive, query=warehouse)
-    assert tree_state(project) == before
+    assert tree_but_the_log(project) == before
 
 
 def test_an_unnamed_column_uses_its_proposal_then_the_answer_in_both_table_and_query(
@@ -799,3 +822,271 @@ def test_a_name_used_by_the_logic_needs_a_different_table_name_before_any_writes
         onboarding.convert(name, HIVE, query=warehouse)
     assert tree_state(project) == before
     assert not warehouse.sent
+
+
+# --- A Script tag still unanswered is never sent (ticket 40, ONB-1) ---------------------------
+
+QUOTED_TAG = """SELECT e.job_id FROM ops.job_events e WHERE e.dt = '<PARM="DAY"/>'"""
+BARE_TAG = QUOTED_TAG.replace("'", "")
+PARTITION_TAG = """CREATE TABLE reports.slow (job_id BIGINT) PARTITIONED BY (dt STRING);
+INSERT OVERWRITE TABLE reports.slow PARTITION(dt='<PARM="DAY"/>')
+SELECT e.job_id FROM ops.job_events e"""
+SETTING_TAG = """SET hive.query.name=<PARM="DAY"/>;
+SELECT e.job_id FROM ops.job_events e"""
+
+
+@pytest.fixture
+def dated_warehouse() -> StandIn:
+    return StandIn(Table("ops.job_events", columns={"job_id": "bigint", "dt": "string"}))
+
+
+def table_waiting_for_its_day(project: Path, warehouse: StandIn, hive: str) -> SavedTable:
+    onboarding.convert("slow", hive, query=warehouse, rename=(
+        {"reports.slow": "slow"} if "reports.slow" in hive else None))
+    [waiting] = [line for line in (project / f"{SLOW}.py").read_text("utf-8").splitlines()
+                 if line.startswith("DAY = None")]
+    assert '<PARM="DAY"/>' in waiting
+    table = project_9.Project(project).table("mart_dev.slow")
+    assert isinstance(table, SavedTable)
+    return table
+
+
+@pytest.mark.parametrize("hive", [QUOTED_TAG, BARE_TAG, PARTITION_TAG, SETTING_TAG],
+                         ids=["quoted", "bare", "partition", "setting"])
+def test_a_write_with_an_unanswered_tag_is_refused_naming_its_line_and_sends_nothing(
+        project: Path, dated_warehouse: StandIn, hive: str) -> None:
+    table = table_waiting_for_its_day(project, dated_warehouse, hive)
+    sent: list[str] = []
+
+    with pytest.raises(ValueError) as stopped:
+        table.write(sent.append)
+
+    assert sent == []
+    assert "DAY = None" in str(stopped.value) and "slow.py" in str(stopped.value)
+
+
+def test_create_with_an_unanswered_tag_is_refused_naming_its_line_and_sends_nothing(
+        project: Path, dated_warehouse: StandIn) -> None:
+    table = table_waiting_for_its_day(project, dated_warehouse, QUOTED_TAG)
+    sent: list[str] = []
+
+    with pytest.raises(ValueError) as stopped:
+        table.create(sent.append)
+
+    assert sent == []
+    assert "DAY = None" in str(stopped.value) and "slow.py" in str(stopped.value)
+
+
+def test_a_table_whose_write_is_refused_still_shows_its_tag_in_hive_preview_and_export(
+        project: Path, dated_warehouse: StandIn) -> None:
+    table = table_waiting_for_its_day(project, dated_warehouse, QUOTED_TAG)
+    with pytest.raises(ValueError, match="DAY = None"):
+        table.write(pytest.fail)
+
+    assert '<PARM="DAY"/>' in table.hive()
+    table.preview(dated_warehouse)
+    assert '<PARM="DAY"/>' in dated_warehouse.sent[-1]
+    exported = project / f"{SLOW}.hql"
+    exported.unlink()
+    table.export()
+    assert '<PARM="DAY"/>' in exported.read_text(encoding="utf-8")
+
+
+def test_a_write_is_sent_once_its_tag_is_answered_after_the_refusal(
+        project: Path, dated_warehouse: StandIn) -> None:
+    table = table_waiting_for_its_day(project, dated_warehouse, QUOTED_TAG)
+    with pytest.raises(ValueError, match="DAY = None"):
+        table.write(pytest.fail)
+    opened = project_9.Project(project)
+    opened.write_decision("mart_dev.slow", "DAY", "2026-09-24")
+    sent: list[str] = []
+
+    with project_on_the_path(project, ("tables",)):
+        opened.table("mart_dev.slow").write(sent.append)
+
+    [write] = sent
+    assert "= '2026-09-24'" in write and "<PARM=" not in write
+
+
+@pytest.mark.parametrize("named", [True, False], ids=["its own step", "a table read"])
+def test_a_scheduled_run_with_an_unanswered_tag_fails_naming_its_line_and_sends_nothing(
+        project: Path, dated_warehouse: StandIn, monkeypatch: pytest.MonkeyPatch, named: bool
+) -> None:
+    slow = table_waiting_for_its_day(project, dated_warehouse, QUOTED_TAG)
+    opened = project_9.Project(project)
+    opened.new_scheduled_run("daily")
+    monkeypatch.chdir(project / "scheduled_runs/daily")
+    sent: list[str] = []
+
+    def statements() -> dict[str, Statement]:
+        if named:
+            return {"save": slow.logic.write()}
+        return {"jobs": statement(SELECT(slow.job_id), FROM(slow))}
+
+    with run_log().day("2026-09-23"):
+        opened.build_run(statements).run(sent.append, sent.append)
+
+    assert sent == []
+    with Path("run_log.csv").open(encoding="utf-8", newline="") as rows:
+        [day] = csv.DictReader(rows)
+    assert day["result"] == "failed"
+    assert "DAY = None" in day["error"] and "slow.py" in day["error"]
+
+
+# --- A refusal loses nothing but what the action itself wrote (ONB-2) -------------------------
+
+TWO_SOURCES = """SELECT e.job_id, o.team FROM ops.job_events e
+JOIN ops.owners o ON e.job_id = o.job_id"""
+RUN_LOG = "scheduled_runs/daily/run_log.csv"
+
+
+class BusyProject:
+    """A warehouse that goes down at the second table, in a Project another process and the
+    user are saving files in while it answers the first."""
+
+    def __init__(self, root: Path, *tables: Table) -> None:
+        self.root = root
+        self.warehouse = StandIn(*tables)
+        self.sent: list[str] = []
+        self.saved = {RUN_LOG: "run_day,result\n2026-09-23,ok\n",
+                      "scheduled_runs/daily/notes.txt": "late today\n",
+                      "tables/ops/mine.py": "# A file I saved meanwhile.\n"}
+        path = root / RUN_LOG
+        path.parent.mkdir(parents=True)
+        path.write_text("run_day,result\n", encoding="utf-8")
+
+    def __call__(self, hive: str) -> object:
+        if not self.sent:
+            for relative, text in self.saved.items():
+                path = self.root / relative
+                path.parent.mkdir(parents=True, exist_ok=True)
+                path.write_text(text, encoding="utf-8", newline="\n")
+            with (self.root / "admin/log.csv").open("a", encoding="utf-8", newline="") as log:
+                csv.writer(log).writerow(["2026-09-23T06:00:00", "action", "ops.other",
+                                          "another process"])
+        self.sent.append(hive)
+        return self.warehouse(hive)
+
+    def check_nothing_was_lost(self, action: str) -> None:
+        for relative, text in self.saved.items():
+            assert (self.root / relative).read_text(encoding="utf-8") == text
+        rows = log_rows(self.root)
+        assert "another process" in [row["what"] for row in rows]
+        assert self.sent
+        assert [row["what"] for row in rows if row["kind"] == "sent"] == self.sent
+        assert says_it_failed(rows[-1], action)
+
+
+def test_a_refused_add_table_keeps_the_log_and_every_file_it_didnt_write(
+        project: Path) -> None:
+    busy = BusyProject(project)
+
+    with pytest.raises(Exception, match="job_events"):
+        onboarding.add_table("ops.job_events", busy)
+
+    busy.check_nothing_was_lost("add_table")
+    assert not (project / "tables/ops/job_events.py").exists()
+
+
+def test_a_refused_convert_takes_out_only_the_source_it_wrote(project: Path) -> None:
+    busy = BusyProject(project, Table("ops.job_events", columns={"job_id": "bigint",
+                                                                "minutes": "int"}))
+
+    with pytest.raises(Exception, match="owners"):
+        onboarding.convert("slow", TWO_SOURCES, query=busy)
+
+    busy.check_nothing_was_lost("convert")
+    assert not (project / "tables/ops/job_events.py").exists()
+    assert not (project / f"{SLOW}.py").exists()
+
+
+# --- One file for each Hive table, whatever its capitals (ONB-4) ------------------------------
+
+
+def table_files(root: Path) -> set[str]:
+    """Each table's file with its capitals as the disk keeps them."""
+    return {path.relative_to(root).as_posix() for path in (root / "tables").rglob("*.py")
+            if path.name != "__init__.py"}
+
+
+def test_a_source_added_in_capitals_is_the_one_a_conversion_reads(
+        project: Path, warehouse: StandIn) -> None:
+    onboarding.add_table("OPS.Job_Events", warehouse)
+
+    onboarding.convert("slow", HIVE)
+
+    assert table_files(project) == {"tables/ops/job_events.py", f"{SLOW}.py"}
+    assert "FROM ops.job_events" in project_9.Project(project).table("mart_dev.slow").hive()
+
+
+def test_convert_names_its_table_in_small_letters(project: Path, warehouse: StandIn) -> None:
+    onboarding.convert("Slow", HIVE, query=warehouse)
+
+    assert f"{SLOW}.py" in table_files(project)
+    assert "INSERT OVERWRITE TABLE mart_dev.slow\n" in (
+        project / f"{SLOW}.hql").read_text(encoding="utf-8")
+
+
+def test_a_rename_in_capitals_names_the_table_in_small_letters(
+        project: Path, warehouse: StandIn) -> None:
+    onboarding.convert("jobs", FIRST, query=warehouse, rename={"reports.delays": "My_Jobs"})
+
+    assert "tables/mart_dev/my_jobs.py" in table_files(project)
+
+
+# --- Converting again takes every file the old logic made (ONB-5, ONB-8, ONB-9) ---------------
+
+FOUR_FILES = [f"{SLOW}.{suffix}" for suffix in ("py", "hql", "original.hql", "drawing.json")]
+
+
+@pytest.mark.parametrize("suffix", ["compare.md", "hivevars"])
+def test_converting_again_archives_the_report_and_hivevars_of_the_old_logic(
+        project: Path, warehouse: StandIn, capsys: pytest.CaptureFixture[str], suffix: str
+) -> None:
+    onboarding.convert("slow", HIVE, query=warehouse)
+    old = project / f"{SLOW}.{suffix}"
+    old.write_bytes(b"Of the old logic\r\n")
+    capsys.readouterr()
+
+    onboarding.convert("slow", HIVE.replace("30", "45"),
+                       overwrite=dict.fromkeys(FOUR_FILES, "overwrite"))
+
+    assert not old.exists()
+    [archived] = (project / "admin/removed").rglob(old.name)
+    assert archived.read_bytes() == b"Of the old logic\r\n"
+    [logic] = (project / "admin/removed").rglob("slow.py")
+    assert archived.parent == logic.parent
+    assert f"{SLOW}.{suffix}" in capsys.readouterr().out
+
+
+def test_convert_writes_the_hivevars_that_export_would(
+        project: Path, dated_warehouse: StandIn) -> None:
+    onboarding.convert("slow", QUOTED_TAG, query=dated_warehouse)
+    path = project / f"{SLOW}.py"
+    lines = path.read_text(encoding="utf-8").splitlines()
+    [number] = [number for number, line in enumerate(lines) if line.startswith("DAY = None")]
+    lines[number:number + 1] = ["from sqlglot_composer import hivevar",
+                                'DAY = hivevar("DAY", default="2026-01-01")']
+    path.write_text("\n".join(lines) + "\n", encoding="utf-8")
+    answers = dict.fromkeys(FOUR_FILES, "keep") | {f"{SLOW}.hql": "overwrite"}
+
+    with project_on_the_path(project, ("tables",)):
+        onboarding.convert("slow", QUOTED_TAG, overwrite=answers)
+
+        assert "${hivevar:DAY}" in path.with_suffix(".hql").read_text(encoding="utf-8")
+        hivevars = path.with_suffix(".hivevars")
+        assert hivevars.is_file()
+        written = hivevars.read_bytes()
+        assert b"2026-01-01" in written
+        project_9.Project(project).table("mart_dev.slow").export()
+        assert hivevars.read_bytes() == written
+
+
+def test_a_file_with_a_byte_order_mark_converts_through_files(
+        project: Path, warehouse: StandIn) -> None:
+    Path("slow.hql").write_text(HIVE, encoding="utf-8-sig")
+
+    onboarding.convert("slow", files=["slow.hql"], query=warehouse)
+
+    slow = project_9.Project(project).table("mart_dev.slow")
+    assert compare_hive(slow.logic.preview(), HIVE).ok

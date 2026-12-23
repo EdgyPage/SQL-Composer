@@ -433,3 +433,114 @@ def test_renaming_a_table_also_names_its_total_row(project: Path) -> None:
     table = load_and_check_export(project, "summary_total_row")
     check_preview(table, EXAMPLES[file][0].finals["by_job (Total Row)"])
     assert {p.stem for p in (project / DEV).glob("*.py")} == {"summary", "summary_total_row"}
+
+
+def test_a_refused_workbook_takes_out_only_the_source_it_wrote(project: Path) -> None:
+    Path("runs.xlsx").write_bytes((EXAMPLES_FOLDER / "01_formulas.xlsx").read_bytes())
+    runs = Table("ops.job_runs", columns={"run_id": "bigint", "job_id": "int",
+                                         "status": "string", "duration_mins": "int"})
+    busy = hive_conversion.BusyProject(project, runs)
+
+    with pytest.raises(Exception, match=r"ops\.jobs"):
+        onboarding.convert_workbook("runs.xlsx", database="ops", query=busy)
+
+    busy.check_nothing_was_lost("convert_workbook")
+    assert hive_conversion.table_files(project) == {"tables/ops/mine.py"}
+
+
+def check_lines_of(root: Path, decision: str) -> list[str]:
+    return [line for line in project_9.Project(root).check().lines
+            if "pivot.py" in line and decision in line]
+
+
+@pytest.mark.parametrize("decision, answer, argument", [
+    ("NAME", "job_costs", "rename="),
+    ("SOURCE_1", "raw.runs", "sources="),
+    ("PIVOT_FILTER_1", "fold", "filters="),
+])
+def test_check_names_a_workbook_decision_that_isnt_what_was_converted(
+        project: Path, decision: str, answer: str, argument: str) -> None:
+    workbook = FIXTURES / "05_pivot_slicer_two_pivots.xlsx"
+    Path("runs.xlsx").write_bytes(workbook.read_bytes())
+    onboarding.convert_workbook("runs.xlsx", database="ops")
+    opened = project_9.Project(project)
+    opened.write_decision("mart_dev.pivot", decision, "keep")
+    assert not check_lines_of(project, decision)
+
+    opened.write_decision("mart_dev.pivot", decision, answer)
+
+    [line] = check_lines_of(project, decision)
+    assert answer in line
+    assert "convert_workbook(" in line and argument in line
+
+
+def test_check_names_a_filter_changed_since_it_was_converted_with_another_choice(
+        project: Path) -> None:
+    workbook = FIXTURES / "05_pivot_slicer_two_pivots.xlsx"
+    Path("runs.xlsx").write_bytes(workbook.read_bytes())
+    onboarding.convert_workbook("runs.xlsx", database="ops",
+                                filters={"PivotTable1": {"status": "fold"}})
+    assert not check_lines_of(project, "PIVOT_FILTER_1")
+
+    project_9.Project(project).write_decision("mart_dev.pivot", "PIVOT_FILTER_1", "keep")
+
+    [line] = check_lines_of(project, "PIVOT_FILTER_1")
+    assert "convert_workbook(" in line and "filters=" in line
+
+
+def run_the_call_in(line: str) -> None:
+    """Run the convert_workbook call check() shows, overwriting each file it stops at."""
+    start = line.index("onboarding.convert_workbook(")
+    call = ast.parse(line[start:line.index(")", start) + 1], mode="eval").body
+    assert isinstance(call, ast.Call)
+    given = [ast.literal_eval(value) for value in call.args]
+    named = {str(each.arg): ast.literal_eval(each.value) for each in call.keywords}
+    with pytest.raises(FileExistsError) as stopped:
+        onboarding.convert_workbook(*given, **named)
+    overwrite = ast.literal_eval(str(stopped.value).partition("OVERWRITE = ")[2].strip())
+    onboarding.convert_workbook(*given, **named, overwrite=overwrite)
+
+
+def test_the_call_check_shows_makes_every_change_to_the_workbook(project: Path) -> None:
+    Path("runs.xlsx").write_bytes(
+        (FIXTURES / "05_pivot_slicer_two_pivots.xlsx").read_bytes())
+    onboarding.convert_workbook("runs.xlsx", database="ops")
+    opened = project_9.Project(project)
+    opened.write_decision("mart_dev.pivot", "SOURCE_1", "raw.runs")
+    opened.write_decision("mart_dev.pivot", "PIVOT_FILTER_1", "fold")
+    opened.write_decision("mart_dev.runs_by_day", "SOURCE_1", "raw.runs")
+    [source_line] = check_lines_of(project, "SOURCE_1 =")
+    [filter_line] = check_lines_of(project, "PIVOT_FILTER_1 =")
+    assert source_line.partition(" run ")[2] == filter_line.partition(" run ")[2]
+
+    run_the_call_in(source_line)
+
+    code = (project / DEV / "pivot.py").read_text(encoding="utf-8")
+    assert 'SOURCE_1 = "raw.runs"' in code and 'PIVOT_FILTER_1 = "fold"' in code
+    assert not [line for line in opened.check().lines if "isn't what" in line]
+
+
+def test_a_changed_name_says_to_take_out_the_old_table(project: Path) -> None:
+    Path("runs.xlsx").write_bytes(
+        (FIXTURES / "05_pivot_slicer_two_pivots.xlsx").read_bytes())
+    onboarding.convert_workbook("runs.xlsx", database="ops")
+    project_9.Project(project).write_decision("mart_dev.pivot", "NAME", "job_costs")
+    [line] = check_lines_of(project, "NAME =")
+    assert "overwrite" not in line
+    assert 'project.table("mart_dev.pivot").remove()' in line
+
+    with project_on_the_path(project, ("tables",)):
+        run_the_call_in(line)
+        project_9.Project(project).table("mart_dev.pivot").remove()
+
+    assert (project / DEV / "job_costs.py").is_file()
+    assert not check_lines_of(project, "NAME =")
+
+
+def test_a_source_given_in_capitals_is_saved_in_small_letters(project: Path) -> None:
+    Path("runs.xlsx").write_bytes((EXAMPLES_FOLDER / "01_formulas.xlsx").read_bytes())
+
+    onboarding.convert_workbook("runs.xlsx", database="ops",
+                                sources={"ops.job_runs": "RAW.Runs"})
+
+    assert "FROM raw.runs" in load_and_check_export(project, "job_runs_report").hive()

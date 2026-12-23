@@ -18,6 +18,7 @@ import contextlib
 import csv
 import datetime
 import importlib
+import re
 import sys
 from collections.abc import Iterator
 from pathlib import Path
@@ -305,3 +306,10 @@ def test_a_table_outside_a_started_project_sends_and_logs_nothing(root: Path) ->
     table.write(sent.append)
     assert len(sent) == 1
     assert not (root / "admin" / "log.csv").exists()
+
+
+def test_the_workbench_shows_how_to_create_the_table_in_the_warehouse(root: Path) -> None:
+    project_9.start()
+    code = _workbench_code(root)
+    assert "table.create(execute)" in code
+    assert re.search(r"(?m)^#? ?from warehouse import .*\bexecute\b", code)

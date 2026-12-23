@@ -165,6 +165,12 @@ CONVERSION_FOLDER = FileKind(
     "weekly", writes_databases=False)
 
 
+# How each file a Saved table can have beside the others ends, in tables/<db>/ (Toolbox 9):
+# its Python file, the Hive and Hivevars export() writes, the original convert read, compare's
+# report and the drawing. remove() moves them all, and convert those a new conversion replaces.
+TABLE_FILE_ENDS = (".py", ".hql", ".hivevars", ".original.hql", ".compare.md", ".drawing.json")
+
+
 def table_stem(name: str) -> str:
     """A table's name as its files and folders are named, mart__daily_runs for
     mart.daily_runs."""

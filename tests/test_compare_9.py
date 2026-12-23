@@ -594,3 +594,29 @@ RUN_NUMBER = run_value(run_number)"""
         assert "${hivevar:which}" in text
     else:
         assert "None" in text
+
+
+def test_a_compare_stopped_halfway_keeps_its_report_and_the_log_of_what_it_sent(
+        project: Path) -> None:
+    onboarding.convert("slow", ONE_RUN, query=example_database.query)
+    slow = project_9.Project(project).table("mart_dev.slow")
+    query, _ = sending({"mart_dev.slow": "SELECT r.run_id, r.job_id FROM ops.job_runs r "
+                                         "WHERE r.run_id = 102"})
+    onboarding.compare(slow, query=query)
+    before = report(project, "slow")
+    logged = hive_conversion.log_rows(project)
+    sent: list[str] = []
+
+    def stopped(hive: str) -> NoReturn:
+        """The user stops the notebook's cell while the warehouse is still reading."""
+        sent.append(hive)
+        raise KeyboardInterrupt
+
+    with pytest.raises(KeyboardInterrupt):
+        onboarding.compare(slow, query=stopped)
+
+    assert report(project, "slow") == before
+    rows = hive_conversion.log_rows(project)
+    assert rows[:len(logged)] == logged
+    assert [row["what"] for row in rows[len(logged):] if row["kind"] == "sent"] == sent
+    assert hive_conversion.says_it_failed(rows[-1], "compare")

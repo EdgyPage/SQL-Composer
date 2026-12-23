@@ -10,6 +10,8 @@ records the Lineage state and says what it did.
 `job_days.remove()` moves the table's files into `admin/removed/`, as 8.11's remove_table did,
 deleting nothing, and records the Lineage state.
 
+`job_days.create(execute)` makes the table in the warehouse the first time (ticket 40, B14).
+
 The tests write a Project on disk, import each table's file as Python does, call the method
 with an execute that keeps what it is sent, and read back the files and what is printed.
 """
@@ -505,3 +507,85 @@ def test_remove_says_what_it_moved_and_where(
     said = capsys.readouterr().out
     assert FILE in said
     assert "admin/removed/" in said
+
+
+# --- The table created ------------------------------------------------------------------------
+
+
+def test_create_sends_the_files_own_create(project: Path) -> None:
+    job_days = _job_days()
+    sent: list[str] = []
+
+    job_days.create(_keeping(sent))
+
+    assert sent == [to_hive(job_days.logic.create())]
+    assert sent[0].startswith("CREATE EXTERNAL TABLE IF NOT EXISTS mart_dev.job_days")
+
+
+def test_create_is_logged_as_a_send_then_as_an_action(project: Path) -> None:
+    _start_the_log(project)
+    sent: list[str] = []
+
+    _job_days().create(_keeping(sent))
+
+    send, action = _log_rows(project)
+    assert (send["kind"], send["table"], send["what"]) == ("sent", "mart_dev.job_days", sent[0])
+    assert (action["kind"], action["table"]) == ("action", "mart_dev.job_days")
+    assert action["what"].startswith("create:")
+
+
+def test_create_records_the_lineage_state(project: Path) -> None:
+    _job_days().create(_keeping([]))
+
+    assert any("create(" in row["recorded_by"] for row in _lineage_state_rows(project))
+
+
+def test_a_create_the_warehouse_refuses_is_not_logged_as_done(project: Path) -> None:
+    _start_the_log(project)
+
+    with pytest.raises(RuntimeError, match="the warehouse is down"):
+        _job_days().create(_refusing([], "CREATE"))
+
+    assert any("failed" in row["what"] for row in _log_rows(project))
+    assert not [row for row in _log_rows(project) if row["what"].startswith("create:")
+                and "failed" not in row["what"]]
+
+
+def test_create_takes_a_prod_table(project: Path) -> None:
+    _write(project, "tables/mart_prod/job_days.py",
+           JOB_DAYS_FILE.replace("mart_dev", "mart_prod").replace("/dev/", "/prod/"))
+    sent: list[str] = []
+
+    Project(project).table("mart_prod.job_days").create(_keeping(sent))
+
+    [hive] = sent
+    assert hive.startswith("CREATE EXTERNAL TABLE IF NOT EXISTS mart_prod.job_days")
+
+
+def test_create_refuses_a_table_of_another_database_and_sends_nothing(project: Path) -> None:
+    _write(project, "tables/reports/job_days.py", JOB_DAYS_FILE.replace("mart_dev", "reports"))
+    _start_the_log(project)
+    sent: list[str] = []
+
+    with pytest.raises(ValueError) as stopped:
+        Project(project).table("reports.job_days").create(_keeping(sent))
+
+    message = str(stopped.value)
+    assert "reports.job_days" in message and "databases.py" in message
+    assert sent == [] and _log_rows(project) == []
+
+
+def test_create_refuses_a_table_that_isnt_external_and_sends_nothing(project: Path) -> None:
+    """The warehouse would keep its files, and drop them with the table."""
+    managed = JOB_DAYS_FILE.replace(
+        "return create_table(job_days, may_exist=True)",
+        'return unchecked_hive("CREATE TABLE mart_dev.job_days (job_id BIGINT)")')
+    _write(project, FILE, managed.replace("statement, sum_of,",
+                                          "statement, sum_of, unchecked_hive,"))
+    _start_the_log(project)
+    sent: list[str] = []
+
+    with pytest.raises(ValueError, match="(?i)external"):
+        Project(project).table("mart_dev.job_days").create(_keeping(sent))
+
+    assert sent == [] and _log_rows(project) == []

@@ -25,6 +25,7 @@ import re
 import sys
 from collections.abc import Callable, Iterable
 from pathlib import Path
+from typing import NamedTuple
 
 import pandas as pd
 
@@ -58,6 +59,14 @@ DECISION_NAME = re.compile(r"[A-Z][A-Z0-9_]*")
 # as KIND = "<rebuilt or history>". decisions.OPEN takes only a <PLACEHOLDER> in capitals,
 # which a table file's proposals, written in words, don't use.
 OPEN_DECISION = "# Decision:"
+# What convert_workbook ends a proposal with, and what it was converted with, on each Decision
+# line about the workbook: check() reads both, and the call at the end of the line.
+ACCEPT_PROPOSAL = 'Replace None with "keep" to accept this proposal.'
+CONVERTED_WITH = "Converted with "
+_WORKBOOK_DECISION = re.compile(r"NAME|SOURCE_\d+|PIVOT_FILTER_\d+")
+_CONVERTED_VALUE = re.compile(rf'{CONVERTED_WITH}("(?:[^"\\]|\\.)*")\.')
+# The call that converts with another choice, that choice the last text in it.
+_CONVERT_AGAIN = re.compile(r"\brun (convert_workbook\(.*\))\s*$")
 _TODO = re.compile(r"TODO:")
 _PLACEHOLDER = re.compile(r"<[^<>\n]+>")
 # The Toolbox's folder, when you pasted a copy of it into the Project.
@@ -123,7 +132,11 @@ class Project:
 
     def table(self, name: str) -> Table:
         """The table named `name`, such as "mart_dev.job_days": the same object
-        `from tables.mart_dev.job_days import job_days` gives."""
+        `from tables.mart_dev.job_days import job_days` gives. Capitals make no difference,
+        as in Hive."""
+        for known in table_names_in(self):
+            if in_small_letters(known) == in_small_letters(name):
+                name = known
         relative = table_file_path(name)
         if not (self.root / relative).is_file():
             refuse(what=f"The Project has no table {name}: there is no {relative}.",
@@ -290,7 +303,8 @@ class Project:
         Send the Statements with results[day] = built.run(query, execute). Each SELECT's
         name in the dict statements() gives is its name in results[day].
         """
-        return project.build_run_in(self, statements, run_values, leave_out, hivevars)
+        with tables_9.building_a_run():
+            return project.build_run_in(self, statements, run_values, leave_out, hivevars)
 
     def collate_run_logs(self) -> None:
         """Write every attempt to admin/run_log.csv, sorted by Run day, Scheduled run
@@ -304,14 +318,14 @@ class Project:
     def dev(self) -> dict[str, str]:
         """The Dev Database's settings, as admin/databases.py's DEV gives them, such as
         {"database": "mart_dev", "location_root": "/data/your_team/dev"}: each value reads
-        "<DEV_DATABASE>" until you fill it in."""
-        return read_database_settings(self.root)["DEV"]
+        "<DEV_DATABASE>" until you fill it in, and the Database's name is in small letters."""
+        return _with_name_in_small_letters(read_database_settings(self.root)["DEV"])
 
     @property
     def prod(self) -> dict[str, str]:
         """The Prod Database's settings, as admin/databases.py's PROD gives them, in the same
         form as `dev`'s."""
-        return read_database_settings(self.root)["PROD"]
+        return _with_name_in_small_letters(read_database_settings(self.root)["PROD"])
 
     def change_column(self, column: str, column_type: str | None = None, *,
                       from_table: str, to: str | list[str], remove: bool = False,
@@ -353,7 +367,8 @@ class Project:
 
         An unfinished column change comes first, then any `# UPGRADE` comments left
         in your files. The check skips the copies in `admin/removed/`. It also lists
-        open Decision lines, a `.hql` older than its table's `.py`, a prod copy edited
+        open Decision lines, a Decision line you changed after its workbook was converted,
+        a `.hql` older than its table's `.py`, a prod copy edited
         by hand since `promote()` wrote it, a table file that doesn't import, with its
         error, and a pasted Toolbox folder that differs from its download.
 
@@ -370,12 +385,14 @@ class Project:
         adds the column to the Table reference for you.
         """
         decision_lines: list[str] = []
+        changed_choices: list[_ChangedChoice] = []
         hql_lines: list[str] = []
         import_lines: list[str] = []
         tables: list[Table] = []
         for path in self._table_files():
             relative = path.relative_to(self.root).as_posix()
             decision_lines += open_decision_lines(path, relative)
+            changed_choices += _changed_workbook_choices(path, relative)
             hql_lines += _older_hql_lines(path, relative,
                                           path.with_suffix(".hql").relative_to(self.root))
             try:
@@ -388,7 +405,8 @@ class Project:
         # What is left half done comes first.
         lines = (column_changes.pending_lines(self.root)
                  + upgrades.marks_in(self.root, upgrades.MARK_LINE)
-                 + decision_lines + hql_lines + tables_9.edited_prod_copy_lines(self.root)
+                 + decision_lines + _changed_workbook_lines(changed_choices) + hql_lines
+                 + tables_9.edited_prod_copy_lines(self.root)
                  + import_lines
                  + _pasted_toolbox_lines(self.root / _TOOLBOX_FOLDER))
         ok = not lines
@@ -580,6 +598,20 @@ def add_what_start_makes(root: Path, log_rows: Iterable[list[str]] = ()) -> list
     return added
 
 
+def in_small_letters(name: str) -> str:
+    """A table's or a Database's name as Hive reads it, whatever its capitals, so each Hive
+    table has one file. Anything but text comes back as it is, for table_path to refuse."""
+    return name.lower() if isinstance(name, str) else name
+
+
+def _with_name_in_small_letters(settings: dict[str, str]) -> dict[str, str]:
+    """A Database's settings with its name as Hive reads it. A <PLACEHOLDER> stays as it is."""
+    name = settings.get("database", "")
+    if name.startswith("<"):
+        return settings
+    return {**settings, "database": in_small_letters(name)}
+
+
 def table_names_in(project: Project) -> list[str]:
     """The tables a run can look up without importing unrelated table files."""
     return [table_name_from_file(path) for path in project._table_files()]
@@ -723,6 +755,168 @@ def open_decision_lines(path: Path, relative: str) -> list[str]:
             found.append(f"{relative}: its Decision line {name} waits on you "
                          f"({written[0].strip()}). {answer}")
     return found
+
+
+def unanswered_tag_decisions(path: Path, tags: list[str]) -> list[str]:
+    """The name of each Decision line in the table file at `path` that still holds None for a
+    Script tag in `tags`, each tag as decision_tag spells it."""
+    text = path.read_text(encoding="utf-8")
+    source_lines = text.splitlines()
+    names = []
+    for name, node, value in _decision_lines(ast.parse(text)):
+        line = source_lines[node.lineno - 1]
+        unanswered = isinstance(value, ast.Constant) and value.value is None
+        if unanswered and any(tag in line for tag in tags):
+            names.append(name)
+    return names
+
+
+class _ChangedChoice(NamedTuple):
+    """A Decision line about a Formula workbook edited since the workbook was converted."""
+
+    relative: str
+    decision: str
+    code: str  # the value now on the line, as written there
+    answer: object
+    converted_with: str  # the value converted with, as Python
+    workbook: str  # "" when no other choice can be converted
+    # Each choice in the line's call by its keyword and keys, such as
+    # ("sources", "ops.jobs"): "raw.jobs". The line's own is last.
+    choices: dict[tuple[str, ...], object]
+
+    @property
+    def names_another_table(self) -> bool:
+        """Whether converting with the answer writes under another table name."""
+        return self.decision == "NAME" or "tables" in (
+            self.answer, ast.literal_eval(self.converted_with))
+
+
+def _changed_workbook_choices(path: Path, relative: str) -> list[_ChangedChoice]:
+    """Each Decision about a Formula workbook in the table file at `path` that no longer says
+    what the workbook was converted with."""
+    text = path.read_text(encoding="utf-8")
+    try:
+        tree = ast.parse(text)
+    except SyntaxError:
+        return []  # The import's line names the error.
+    source_lines = text.splitlines()
+    changed = []
+    for name, node, value in _decision_lines(tree):
+        line = source_lines[node.lineno - 1]
+        converted_match = _CONVERTED_VALUE.search(line)
+        if not _WORKBOOK_DECISION.fullmatch(name) or not (
+                converted_match or ACCEPT_PROPOSAL in line):
+            continue
+        converted_with = converted_match[1] if converted_match else '"keep"'
+        code = ast.get_source_segment(text, value) or ""
+        answer = value.value if isinstance(value, ast.Constant) else code
+        # For a filter, "keep" is a choice of its own. For the others it accepts what is there.
+        accepted = answer == "keep" and not name.startswith("PIVOT_FILTER")
+        if answer is None or accepted or answer == ast.literal_eval(converted_with):
+            continue
+        workbook, choices = _call_on_the_line(line)
+        changed.append(_ChangedChoice(relative, name, code, answer, converted_with, workbook,
+                                      choices))
+    return changed
+
+
+def _call_on_the_line(line: str) -> tuple[str, dict[tuple[str, ...], object]]:
+    """The workbook and the choices of the convert_workbook call that ends a Decision line, or
+    "" and none when it has no such call, or one edited into something else."""
+    call_match = _CONVERT_AGAIN.search(line)
+    if not call_match:
+        return "", {}
+    try:
+        call = ast.parse(call_match[1], mode="eval").body
+        workbook = ast.literal_eval(call.args[0])
+        keywords = {each.arg: ast.literal_eval(each.value) for each in call.keywords}
+    except (SyntaxError, ValueError, AttributeError, IndexError):
+        return "", {}
+    return workbook, _choices_by_keys(keywords)
+
+
+def _choices_by_keys(answers: dict[str, object], outer_keys: tuple[str, ...] = ()
+                     ) -> dict[tuple[str, ...], object]:
+    """The choices in a call's nested dictionaries, each by all of its keys together."""
+    choices = {}
+    for key, value in answers.items():
+        keys = (*outer_keys, key)
+        if isinstance(value, dict):
+            choices.update(_choices_by_keys(value, keys))
+        else:
+            choices[keys] = value
+    return choices
+
+
+def _changed_workbook_lines(changed: list[_ChangedChoice]) -> list[str]:
+    """A line naming each changed Decision, with the call that converts its workbook again with
+    every change made to it. Only converting again changes the rows."""
+    lines = []
+    for choice in changed:
+        restore = f"{choice.converted_with} there again."
+        fix = f"Write {restore}"
+        if choice.workbook:
+            of_the_workbook = [each for each in changed if each.workbook == choice.workbook]
+            use = "To use it"
+            if len(of_the_workbook) > 1:
+                use = "To use it and each other change to this workbook's Decisions"
+            fix = (f"{use}, run {_call_with_the_changes(choice, of_the_workbook)}"
+                   f"{_then_the_files(choice, of_the_workbook)} To leave the rows as they are, "
+                   f"write {restore}")
+        lines.append(f"{choice.relative}: {choice.decision} = {choice.code} isn't what the "
+                     f"workbook was converted with, {choice.converted_with}. Editing that line "
+                     f"changes no rows. {fix}")
+    return lines
+
+
+def _call_with_the_changes(choice: _ChangedChoice,
+                           of_the_workbook: list[_ChangedChoice]) -> str:
+    """The convert_workbook call with every changed Decision of one workbook. Where two tables
+    answer the same Decision differently, `choice` is the one it takes."""
+    choices = {}
+    for each in of_the_workbook:
+        choices.update(each.choices)
+    for each in [*of_the_workbook, choice]:
+        choices[list(each.choices)[-1]] = each.answer
+    keywords = {}
+    for keys, value in choices.items():
+        answers = keywords
+        for key in keys[:-1]:
+            answers = answers.setdefault(key, {})
+        answers[keys[-1]] = value
+    return f"onboarding.{convert_workbook_call(choice.workbook, keywords)}"
+
+
+def _then_the_files(choice: _ChangedChoice, of_the_workbook: list[_ChangedChoice]) -> str:
+    """What to do with the table's present files: a table under another name leaves them."""
+    if any(each.names_another_table for each in of_the_workbook
+           if each.relative == choice.relative):
+        old = table_name_from_file(Path(choice.relative))
+        return (". That writes new files under another table name, so then run "
+                f"project.table({python_literal(old)}).remove() to move the old ones to "
+                "admin/removed/.")
+    return " and overwrite the .py and the .hql, with overwrite=OVERWRITE."
+
+
+def convert_workbook_call(workbook: str, keywords: dict[str, object]) -> str:
+    """The convert_workbook call for these keywords, leaving out each empty one."""
+    arguments = [python_literal(workbook)]
+    for keyword, value in keywords.items():
+        if not value:
+            continue
+        if keyword == "database" and value == "default":
+            continue
+        arguments.append(f"{keyword}={_answers_literal(value)}")
+    return f"convert_workbook({', '.join(arguments)})"
+
+
+def _answers_literal(answers: object) -> str:
+    """A keyword's value as Python, its text in double quotes inside a dictionary too."""
+    if not isinstance(answers, dict):
+        return python_literal(answers)
+    items = [f"{python_literal(key)}: {_answers_literal(value)}"
+             for key, value in answers.items()]
+    return "{" + ", ".join(items) + "}"
 
 
 def _older_hql_lines(path: Path, relative: str, hql_relative: Path) -> list[str]:

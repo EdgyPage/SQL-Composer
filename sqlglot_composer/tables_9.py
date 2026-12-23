@@ -18,12 +18,13 @@ version of the Toolbox renames them.
 from __future__ import annotations
 
 import ast
+import contextlib
 import copy
 import datetime
 import importlib.util
 import re
 import sys
-from collections.abc import Callable, Iterable
+from collections.abc import Callable, Iterable, Iterator
 from pathlib import Path
 from typing import Any, NamedTuple, NoReturn
 
@@ -47,16 +48,16 @@ from .lineage import record_lineage_state
 from .lineage.graph import in_order, lineage_footer, scripts_commit, write_lineage
 from .notebooks import read_cells_if_readable
 from .project import (
-    NOT_RECORDED, PROD_BLOCKS_PACKAGE, _column_constants, one_line_message,
+    NOT_RECORDED, PROD_BLOCKS_PACKAGE, _column_constants, answered_tags, one_line_message,
     table_name_from_file, writes_of,
 )
 from . import project_9
-from .project_files import new_archive_path, put_back_if_refused
+from .project_files import TABLE_FILE_ENDS, new_archive_path, put_back_if_refused
 from .python_steps import PythonStep
 from .running import (
     _HIVE_FILE_END, _steps_held, _steps_sent, _values_worked_out, hive_file_header,
     hive_to_show, hivevar_values_of_each, run_execute, run_query, settings_needed, show_hive,
-    write_hivevars_file,
+    to_hive, write_hivevars_file,
 )
 from .unchecked import SessionSettings, UncheckedStatement, hive_settings
 
@@ -243,6 +244,8 @@ class SavedTable(Table):
     - `job_days.hive()` prints the Hive of create() and each write, as
       show_hive([create(), *write()]) does, and returns it;
     - `job_days.preview(query)` gives the rows preview() reads, as run_query does;
+    - `job_days.create(execute)` sends create() through your execute, to make the table in
+      the warehouse before its first write;
     - `job_days.write(execute)` sends each write through your execute, the Session setting
       "dynamic_partitions" first when a write fills Partitions from its rows;
     - `job_days.lineage()` draws where each column comes from, into tables/mart_dev/lineage/,
@@ -326,10 +329,42 @@ class SavedTable(Table):
         sent = project_log.logged_sends(self._logic.file_path(), self._name, query)
         return run_query(self._logic.preview(), sent)
 
+    def create(self, execute: Callable[[str], None]) -> None:
+        """Make the table in the warehouse, before its first write, then say what to run next.
+
+            job_days.create(execute)
+
+        This method sends to the warehouse; the file's own create() only gives the Statement
+        it sends, such as create_table(job_days, may_exist=True).
+
+        create_table(..., may_exist=True) gives CREATE EXTERNAL TABLE IF NOT EXISTS, so a table
+        already there keeps its rows and columns as they are. create(execute) adds the send and
+        the action to admin/log.csv and records the Project's Lineage state.
+
+        It refuses a table of any Database but the Dev and Prod ones in admin/databases.py,
+        one whose create() doesn't give CREATE EXTERNAL TABLE, and one with a Script tag still
+        to answer, sending nothing."""
+        file = self._logic.file_path()
+        root = file.parents[2]  # tables/<db>/<table>.py is in the Project's folder
+        shown = file.relative_to(root).as_posix()
+        _check_dev_or_prod(self._name, project_9.Project(root))
+        check_columns(self)
+        self._logic.check_tags_answered()
+        made = self._logic.create()
+        _check_makes_the_external_table(self._name, shown, made)
+        run_execute(made, project_log.logged_sends(file, self._name, execute))
+        _log_action(root, "create", self._name, f"sent create() of {shown}")
+        print("\n".join([
+            f"Sent create() of {shown}. If {self._name} was there already, it is as it was.",
+            "Next, check the table's rows with its preview(query), then save them with its "
+            "write(execute).",
+            *record_the_tables_lineage_state(root, f"{shown} create(execute)")]))
+
     def write(self, execute: Callable[[str], None]) -> None:
         """Send the file's session_settings() when it has them, then each write through
         your execute in order. Send "dynamic_partitions" once before a write that fills
-        Partitions from its rows. Run any Python step yourself to save its rows."""
+        Partitions from its rows. Run any Python step yourself to save its rows. A Script tag
+        still to answer stops it before anything is sent."""
         writes = self._writes("write(execute)")
         settings = self._logic.session_settings
         self._send_writes(writes, settings() if settings is not None else None, execute)
@@ -337,6 +372,7 @@ class SavedTable(Table):
     def _send_writes(self, writes: list[Statement | UncheckedStatement | PythonStep],
                      settings: SessionSettings | None, execute: Callable[[str], None]) -> None:
         """Send exactly the writes built and checked for this table and Run day."""
+        self._logic.check_tags_answered()
         execute = project_log.logged_sends(self._logic.file_path(), self._name, execute)
         if settings is not None:
             run_execute(settings, execute)
@@ -381,12 +417,9 @@ class SavedTable(Table):
         text, hivevar_values, steps_in_words = exported_hive(self)
         # \n line endings on every computer, so a file written again matches the one committed.
         path.write_text(text, encoding="utf-8", newline="\n")
-        hivevars_note = (f"{_values_worked_out(path)} {path.name} is never run whole: pass "
-                         "each line below to Hive when your scheduler runs its write() steps.")
         lines_printed = [
             f"Wrote {path.name} beside {file.name}, the Hive of {steps_in_words}.",
-            *write_hivevars_file(path, hivevar_values, "export()", use=hivevars_note,
-                                 said="for your scheduler to pass to Hive."),
+            *write_table_hivevars(path, hivevar_values),
         ]
         root = file.parents[2]  # tables/<db>/<table>.py is in the Project's folder
         recorded_by = f"tables/{file.parent.name}/{file.name} export()"
@@ -510,9 +543,8 @@ class SavedTable(Table):
         moved_into = new_archive_path(root, self._name, unchecked.now())
         moved_into.mkdir(parents=True)
         lines_printed = []
-        for suffix in (".py", _HIVE_FILE_END, ".hivevars", ".original.hql",
-                       ".compare.md", ".drawing.json"):
-            path = file.with_suffix(suffix)
+        for end in TABLE_FILE_ENDS:
+            path = file.with_suffix(end)
             if path.is_file():
                 path.replace(moved_into / path.name)
                 lines_printed.append(f"Moved {path.relative_to(root).as_posix()} to "
@@ -527,6 +559,36 @@ class SavedTable(Table):
         """What the file's write() gives, as a list, each one checked as run_tables checks
         it."""
         return writes_of(self._name, self._logic, call)
+
+
+def _check_dev_or_prod(name: str, project: project_9.Project) -> None:
+    """Refuse to create a table of a Database that isn't the Project's own to write."""
+    database = split_table_name(name)[0]
+    own = [project.dev.get("database"), project.prod.get("database")]
+    if database.lower() not in own:
+        refuse(what=f"create(execute) can't make {name}: {database} is neither your Dev nor "
+               "your Prod Database.",
+               why="A Project makes tables only in the Databases that DEV and PROD name in "
+               "admin/databases.py.",
+               fix=f"If {database} is yours to write, name it in admin/databases.py. If "
+               "it isn't, add a Saved table in your Dev Database with "
+               'onboarding.add_table("<your Dev Database>.<table>").',
+               error=ValueError)
+
+
+def _check_makes_the_external_table(name: str, shown: str, made: Statement | UncheckedStatement
+                                    ) -> None:
+    """Refuse a create() that does anything but CREATE EXTERNAL TABLE for its own table."""
+    makes = re.compile(rf"\s*CREATE\s+EXTERNAL\s+TABLE\s+(IF\s+NOT\s+EXISTS\s+)?"
+                       rf"{re.escape(name.upper())}(?![\w.])")
+    if not makes.match(project_log.what_it_does(to_hive(made))):
+        refuse(what=f"create() in {shown} doesn't give CREATE EXTERNAL TABLE for {name}.",
+               why="Dropping a table that isn't external deletes its rows with it. "
+               "create(execute) makes only an external table, and only this file's.",
+               fix=f"In {shown}, have create() return "
+               f"create_table({split_table_name(name)[1]}, may_exist=True), and give the table "
+               "its location=. Then restart the notebook's kernel and try again.",
+               error=ValueError)
 
 
 def exported_hive(table: SavedTable) -> tuple[str, dict[str, str], str]:
@@ -548,6 +610,15 @@ def exported_hive(table: SavedTable) -> tuple[str, dict[str, str], str]:
         pieces_of_the_file.append(f"-- {position} of {len(steps)}: {heading}\n"
                                   f"{hive_to_show(sent, None, with_hivevars=False)}")
     return "\n\n".join(pieces_of_the_file) + "\n", hivevar_values, steps_in_words
+
+
+def write_table_hivevars(hql: Path, values: dict[str, str]) -> list[str]:
+    """Write the value of each Hivevar the table's .hql file holds, for both export and
+    convert, and give the line saying so. With no Hivevar, an older file is deleted."""
+    use = (f"{_values_worked_out(hql)} {hql.name} is never run whole: pass "
+           "each line below to Hive when your scheduler runs its write() steps.")
+    return write_hivevars_file(hql, values, "export()", use=use,
+                               said="for your scheduler to pass to Hive.")
 
 
 def _log_action(root: Path, action: str, table: str, detail: str) -> None:
@@ -1047,9 +1118,8 @@ def _change_report(t: Table, shown: str, sent: int, edits: list[str], drop_table
     """What change() says it did: what it sent, and how it edited the table's file."""
     lines = [f"Sent {counted(sent, 'statement')} to {t._name} through your execute."]
     if drop_table:
-        lines.append(f"Dropped {t._name}, with its data. Kept {shown} as it was: send its "
-                     f"create() with run_execute({t._alias}.logic.create(), execute) to make "
-                     "the table again, then write it.")
+        lines.append(f"Dropped {t._name}, with its data. Kept {shown} as it was: run "
+                     "the table's create(execute) to make it again, then write it.")
     elif edits:
         lines += [f"Wrote {shown}:", *edits,
                   "To use its new columns, restart the notebook's kernel and import the table "
@@ -1137,6 +1207,24 @@ def _module_file(name: str) -> Path | None:
     return Path(file).resolve()
 
 
+# While project.build_run() builds a Scheduled run, True: what a table's create() or write()
+# gives then is to be sent, so a Script tag still to answer is refused.
+_BUILDING_A_RUN = False
+
+
+@contextlib.contextmanager
+def building_a_run() -> Iterator[None]:
+    """While the block runs, a table's logic gives no create() or write() with a Script tag
+    still to answer. Outside it, hive(), export() and the lineage show the tag."""
+    global _BUILDING_A_RUN  # one build at a time; what was before comes back after
+    before = _BUILDING_A_RUN
+    _BUILDING_A_RUN = True
+    try:
+        yield
+    finally:
+        _BUILDING_A_RUN = before
+
+
 class Logic:
     """A Saved table's `create`, `preview` and `write`, read from its own file when asked.
 
@@ -1174,9 +1262,37 @@ class Logic:
         """The table's own file, the one that called SavedTable(...)."""
         return Path(self._file_names["__file__"]).resolve()
 
+    def check_tags_answered(self) -> None:
+        """Refuse to send the table's Hive while the file still leaves a Script tag to answer,
+        naming its Decision line. Hive would read the tag as text."""
+        tags = self._file_names.get("TAGS")
+        if not isinstance(tags, dict):
+            return
+        answered = answered_tags(tags)
+        waiting = [project_9.decision_tag(name) for name in tags if name not in answered]
+        if not waiting:
+            return
+        names = project_9.unanswered_tag_decisions(self.file_path(), waiting)
+        lines = [f"{name} = None" for name in names]
+        # With no such line, the file was answered after Python read it.
+        still = f"has the line {in_words(lines)}" if lines else "was read before its answers"
+        fix = "Restart the notebook's kernel, so Python reads the file again."
+        if lines:
+            fix = (f"In {self._file_path()}, replace each None with the tag's value, as its "
+                   "comment shows, and save it. Then restart the notebook's kernel, so Python "
+                   "reads the file again.")
+        refuse(what=f"The Hive of {self._table_name} can't be sent to the warehouse: "
+               f"{self._file_path()} {still}, for the Script tag {in_words(waiting)}.",
+               why="Hive would read the tag as text. A WHERE could then match no row, and the "
+               "write would replace the rows the table has with none.",
+               fix=fix, error=ValueError)
+
     def _function(self, name: str) -> Callable[[], Any]:
         """The file's function `name`, giving whatever the file's code gives; refused when the
-        file has none."""
+        file has none, or when a Scheduled run asks for a Statement to send while a Script tag
+        waits. hive(), export() and the lineage show the tag instead."""
+        if _BUILDING_A_RUN and name in ("create", "write"):
+            self.check_tags_answered()
         found: Callable[[], Any] | None = self._file_names.get(name)
         if not callable(found):
             refuse(

@@ -15,14 +15,21 @@ from ..converting import BatchStatement
 from ..core.describe import Description
 from ..core.refusals import GuardRefused, LoadRefused, refuse
 from ..core.shared import escaped_literal, in_words, python_literal, split_table_name
-from ..lineage import export_table_drawing, record_lineage_state
+from ..lineage import export_table_drawing
 from ..lineage.graph import write_table_drawing
-from ..project_files import put_back_if_refused
+from ..project_9 import in_small_letters
+from ..project_files import TABLE_FILE_ENDS
 from ..running import to_hive
 from .adding import source_from_warehouse, source_text
 from .files import (
-    archive_replaced, files_to_write, project_file, project_folder, table_path, write_file,
+    WrittenFiles, archive_replaced, files_answered_overwrite, files_to_write, project_file,
+    project_folder, put_back_written_files, record_lineage, table_path, write_file,
 )
+
+# Files convert never asks about, each with the files it belongs to. It moves to
+# admin/removed/ when one of those is written again: compare's report is about the logic and the
+# original it read, and the Hivevars are for the .hql beside them.
+OUT_OF_DATE_WITH = {".compare.md": (".py", ".original.hql"), ".hivevars": (".hql",)}
 
 
 def convert(name: str, hive: str | None = None, *, file: str | None = None,
@@ -60,7 +67,9 @@ def convert(name: str, hive: str | None = None, *, file: str | None = None,
     If a file exists, convert stops before writing. Copy the printed OVERWRITE dictionary,
     change "overwrite" to "keep" for each file to leave alone and run again with
     overwrite=OVERWRITE. Keeping slow.py and replacing slow.hql exports your edits from
-    slow.py. Each replaced file goes to admin/removed/.
+    slow.py. Each replaced file goes to admin/removed/. Replacing the .py or .original.hql
+    also moves the compare report, slow.compare.md, there. Replacing the .hql also moves
+    slow.hivevars, the file of its Hivevar values, there.
 
     Review the logic and answer the Decision lines in the .py. For a History table, WRITE
     records how rows are added. "append" adds every row, "replace_partition" replaces the
@@ -68,6 +77,7 @@ def convert(name: str, hive: str | None = None, *, file: str | None = None,
     keeps the highest version per Key and Partition. Edit write() to match your choice.
 
     For a Script tag such as <PARM="PERIOD_END"/>, give the Hive text to put in its place.
+    Until you do, hive() shows the tag, and create(execute) and write(execute) send nothing.
     For a date, write PERIOD_END = "'2026-09-24'" so Hive gets the single quotes.
     For a tag inside quotes, as in '<PARM="PERIOD_END"/>', write PERIOD_END = "2026-09-24".
 
@@ -100,22 +110,26 @@ def convert(name: str, hive: str | None = None, *, file: str | None = None,
     set table = project.table("mart_dev.slow") and run table.export() to refresh slow.hql.
     Run table.lineage() and open the HTML path it returns to see the drawing.
     """
+    name, database = in_small_letters(name), in_small_letters(database)
     call = f"convert({python_literal(name)}, ...)"
     root = project_folder(call)
-    dev = project.dev_database(root, call)
+    dev = in_small_letters(project.dev_database(root, call))
     table_path(f"{dev}.{name}")
     scripts = _conversion_scripts(call, hive, file, files)
     try:
         target = f"{database}.{name}"
         statements = converting.batch_statements(scripts, database, target)
-        project.fold_staging_tables(call, statements, staging or {}, database, for_batch=False)
+        choices = {in_small_letters(table): choice for table, choice in (staging or {}).items()}
+        project.fold_staging_tables(call, statements, choices, database, for_batch=False)
         queries = [each for each in statements if each.kind != converting.SETTING]
         if len(queries) == 1 and queries[0].note.startswith(converting.UNREAD):
             first = queries[0]
             if re.match(r"\s*SELECT\b", first.text, re.IGNORECASE):
                 first.kind, first.table = converting.QUERY, target
         check_conversion_statements(statements)
-        names, ordered = project.conversion_plan(call, statements, dev, rename or {},
+        new_names = {in_small_letters(table): in_small_letters(new)
+                     for table, new in (rename or {}).items()}
+        names, ordered = project.conversion_plan(call, statements, dev, new_names,
                                                  for_batch=False)
         save_conversion(root, ordered, names, database, query, overwrite, call)
     except converting.ConversionRefused as why:
@@ -180,10 +194,24 @@ def _check_generated_name(original: str, name: str,
 
 
 def _table_paths(name: str) -> list[str]:
-    """The four files of a converted table, in the same order for checking and writing."""
+    """The four files convert writes for a table, in the same order for checking and writing."""
     path = Path(table_path(name))
-    return [path.with_suffix(end).as_posix()
-            for end in (".py", ".hql", ".original.hql", ".drawing.json")]
+    return [path.with_suffix(end).as_posix() for end in TABLE_FILE_ENDS
+            if end not in OUT_OF_DATE_WITH]
+
+
+def _files_out_of_date(root: Path, names: list[str], choices: dict[str, str]) -> list[str]:
+    """The compare report and Hivevars already beside each table that go with a file this
+    conversion writes."""
+    found = []
+    for name in names:
+        path = Path(table_path(name))
+        for end, belongs_to in OUT_OF_DATE_WITH.items():
+            relative = path.with_suffix(end).as_posix()
+            owners = [path.with_suffix(owner_end).as_posix() for owner_end in belongs_to]
+            if not choices.keys().isdisjoint(owners) and project_file(root, relative).is_file():
+                found.append(relative)
+    return found
 
 
 def save_conversion(root: Path, ordered: list[BatchStatement], names: dict[str, str],
@@ -210,26 +238,23 @@ def save_conversion(root: Path, ordered: list[BatchStatement], names: dict[str, 
     lines = [f"Kept {path}." for path in paths if path not in choices]
     if choices:
         opened = project_9.Project(root)
-        modules = [root / path for path in choices if path.endswith(".py")]
-        try:
-            with put_back_if_refused(root):
-                imported = [table_path(name) for name in [*sources, *names.values()]]
-                tables_9.forget_written_modules(root / path for path in imported)
-                lines += archive_replaced(root, choices)
-                types = _add_conversion_sources(opened, sources, query, call, lines,
-                                                samples or {})
-                earlier = {}
-                for original in converting.tables_in_order(ordered):
-                    workbook_decision_lines = workbook_decisions.get(names[original])
-                    table = _ConversionTable(original, ordered, names, database,
-                                             workbook_decision_lines, earlier)
-                    lines += table.save(opened, choices, types, query)
-                    earlier[table.name] = table.converted
-                lines += record_lineage_state(root, call)
-        except BaseException:
-            # A file imported to build an export may since have been put back.
-            tables_9.forget_written_modules(modules)
-            raise
+        action, _, _ = call.partition("(")
+        with put_back_written_files(root, action, in_words(list(names.values()))) as files:
+            imported = [table_path(name) for name in [*sources, *names.values()]]
+            tables_9.forget_written_modules(root / path for path in imported)
+            lines += archive_replaced(files, [
+                *files_answered_overwrite(choices),
+                *_files_out_of_date(root, list(names.values()), choices)])
+            types = _add_conversion_sources(opened, files, sources, query, call, lines,
+                                            samples or {})
+            earlier = {}
+            for original in converting.tables_in_order(ordered):
+                workbook_decision_lines = workbook_decisions.get(names[original])
+                table = _ConversionTable(original, ordered, names, database, files,
+                                         workbook_decision_lines, earlier)
+                lines += table.save(opened, choices, types, query)
+                earlier[table.name] = table.converted
+            lines += record_lineage(files, call)
     print("\n".join(lines + _conversion_decisions(root, list(names.values()))))
 
 
@@ -253,7 +278,8 @@ def _conversion_decisions(root: Path, names: list[str]) -> list[str]:
     return lines
 
 
-def _add_conversion_sources(opened: project_9.Project, sources: list[str],
+def _add_conversion_sources(opened: project_9.Project, files: WrittenFiles,
+                            sources: list[str],
                             query: Callable[[str], pd.DataFrame] | None,
                             call: str, lines: list[str],
                             samples: dict[str, dict[str, str]]) -> dict[str, dict[str, str]]:
@@ -268,9 +294,9 @@ def _add_conversion_sources(opened: project_9.Project, sources: list[str],
                 notes = [f"Check the types in {relative}. The workbook's cells suggested them."]
             else:
                 text, notes = source_from_warehouse(name, path, query, call)
-            written = write_file(opened.root, relative, text)
+            written = write_file(files, relative, text)
             lines += [written, *notes]
-            project_9.log_action(opened.root, "convert", name, written)
+            files.log_lines.append((name, written))
         types[name] = _known_types(opened.table(name))
     return types
 
@@ -364,6 +390,7 @@ class _ConversionTable:
     ordered: list[BatchStatement]
     names: dict[str, str]
     database: str
+    files: WrittenFiles
     workbook_decision_lines: str | None
     earlier: dict[str, converting.ConvertedQuery]
     converted: converting.ConvertedQuery = field(default_factory=converting.ConvertedQuery)
@@ -389,7 +416,8 @@ class _ConversionTable:
         if original in choices:
             writes = [each for each in self.ordered
                       if each.table == self.original and each.kind in converting.MAKES]
-            lines.append(write_file(root, original, _original_text(writes, self.database)))
+            lines.append(write_file(self.files, original,
+                                    _original_text(writes, self.database)))
         table = opened.table(self.name)
         if not isinstance(table, tables_9.SavedTable) or table._name != self.name:
             refuse(what=f"{relative} doesn't define the Saved table {self.name}.",
@@ -399,9 +427,13 @@ class _ConversionTable:
         types[self.name] = _known_types(table)
         if hql in choices:
             if export is None:
-                export, _, _ = tables_9.exported_hive(table)
-            lines.append(write_file(root, hql, export))
+                export = tables_9.exported_hive(table)
+            text, hivevar_values, _ = export
+            lines.append(write_file(self.files, hql, text))
+            self.files.keep((root / hql).with_suffix(".hivevars"))
+            lines += tables_9.write_table_hivevars(root / hql, hivevar_values)
         if drawing in choices:
+            self.files.keep(root / drawing)
             if not tables_9.needs_columns(table):
                 export_table_drawing(root, self.name)
             else:
@@ -409,19 +441,21 @@ class _ConversionTable:
                                     [(table._logic.preview(), "preview()")])
             lines.append(f"Wrote {drawing}.")
         if lines:
-            project_9.log_action(root, "convert", self.name, " ".join(lines))
+            self.files.log_lines.append((self.name, " ".join(lines)))
         return lines
 
     def write_python(self, opened: project_9.Project, types: dict[str, dict[str, str]],
-                     query: Callable[[str], pd.DataFrame] | None) -> str:
-        """First infer the columns from the script, then take the preview's exact types."""
+                     query: Callable[[str], pd.DataFrame] | None
+                     ) -> tuple[str, dict[str, str], str]:
+        """First infer the columns from the script, then take the preview's exact types. Gives
+        what exported_hive gives of the file written."""
         root = opened.root
         order = converting.without_next_run_writes(self.ordered, self.original)
         pieces = converting.pieces_of(converting.writes_to(order, self.original))
         relative = table_path(self.name)
         if not pieces:
-            write_file(root, relative, self.create_alone(root))
-            return tables_9.exported_hive(opened.table(self.name))[0]
+            write_file(self.files, relative, self.create_alone(root))
+            return tables_9.exported_hive(opened.table(self.name))
         first = pieces[0]
         settings = converting.settings_before(first, order)
         if first.tree is None:
@@ -430,8 +464,8 @@ class _ConversionTable:
             whole = f"INSERT OVERWRITE TABLE {self.name}\n{first.text}"
             text = self.table_file(self.definition(root, {}, [], ()) + decisions_text,
                                    whole, False, None, self.original, needs_columns=True)
-            write_file(root, relative, text)
-            return tables_9.exported_hive(opened.table(self.name))[0]
+            write_file(self.files, relative, text)
+            return tables_9.exported_hive(opened.table(self.name))
         hive = converting.write_of_pieces(self.original, pieces, order, self.names,
                                           self.database)
         columns, partitions = project.conversion_columns(
@@ -458,7 +492,7 @@ class _ConversionTable:
         version = first.newest.version if first.newest else None
         text = self.table_file(definition, whole, write == decisions.TableWrite.NEW_ROWS,
                                version, origin, needs_columns=not columns)
-        write_file(root, relative, text)
+        write_file(self.files, relative, text)
         return self.finish_export(opened, text, definition, decisions_text, first, types, query)
 
     def columns_in_order(self, columns: dict[str, str], partitions: list[str]
@@ -495,7 +529,7 @@ class _ConversionTable:
                       decisions_text: str, first: BatchStatement,
                       types: dict[str, dict[str, str]],
                       query: Callable[[str], pd.DataFrame] | None
-                      ) -> str:
+                      ) -> tuple[str, dict[str, str], str]:
         """Build the actual file's preview and export. Mark each opt-out the logic needs."""
         root = opened.root
         path = root / table_path(self.name)
@@ -507,7 +541,7 @@ class _ConversionTable:
                     warnings.simplefilter("error", UserWarning)
                     table = opened.table(self.name)
                     if checked_columns:
-                        return tables_9.exported_hive(table)[0]
+                        return tables_9.exported_hive(table)
                     preview = table._logic.preview()
                     to_hive(preview)
                     columns, partitions = project.conversion_columns(
@@ -535,8 +569,9 @@ class _ConversionTable:
     def definition(self, root: Path, columns: dict[str, str], partitions: list[str],
                    keys: tuple[list[str], ...]) -> str:
         """The Saved table in Dev's own folder, even if the original gave a LOCATION."""
-        database, short = split_table_name(self.name)
-        folder = workflows.location_root(root, database)
+        _, short = split_table_name(self.name)
+        # DEV's name as admin/databases.py writes it, capitals and all.
+        folder = workflows.location_root(root, workflows.database_name(root, "DEV"))
         if not folder:
             refuse(what=f"convert couldn't choose a location for {self.name}.",
                    why="An external table needs a folder in the Dev Database for its data.",

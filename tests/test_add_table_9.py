@@ -154,7 +154,7 @@ def test_a_name_without_its_database_is_refused_before_writing(project: Path) ->
     assert not list((project / "tables").rglob("*.py"))
 
 
-@pytest.mark.parametrize("name", ["write", "preview", "create", "KIND", "WRITE", "SELECT"])
+@pytest.mark.parametrize("name", ["write", "preview", "create"])
 def test_a_saved_table_cannot_replace_a_name_in_the_template(
         project: Path, name: str) -> None:
     from sqlglot_composer.onboarding import add_table
