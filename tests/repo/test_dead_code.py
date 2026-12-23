@@ -61,7 +61,6 @@ PRIVATE_SEAMS = {
     ("graph", "_version"): "pinned by the page tools so pages don't name a dev version",
     # The Toolbox reaches these across its own files.
     # toolbox-9-build ticket 05: SavedTable.export() writes the .hql as export_hive() does.
-    ("running", "_steps_sent"): "SavedTable.export() writes export_hive()'s steps",
     ("running", "_steps_held"): "SavedTable.export() heads its .hql as export_hive() does",
     ("running", "_HIVE_FILE_END"): "SavedTable.export() names its .hql as export_hive() does",
     ("running", "_values_worked_out"): "SavedTable.export() says where its Hivevars are, as "

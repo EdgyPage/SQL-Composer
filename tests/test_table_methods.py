@@ -28,6 +28,7 @@ from sqlglot_composer import (
     FROM, SELECT, WHERE, Column, equals, latest_partition, run_execute, run_query, show_hive,
     statement, to_hive,
 )
+from sqlglot_composer.project_9 import Project
 from sqlglot_composer.tables_9 import SavedTable, Table
 
 # Dev's Example database, imported after the Toolbox, as conftest imports it.
@@ -148,12 +149,14 @@ def write() -> Statement:
 @pytest.fixture
 def project(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Iterator[Path]:
     """A Project folder on Python's path, as a notebook in it has it, with its `admin/`; its
-    `tables` package forgotten afterwards, so each test imports its own."""
+    `tables` and `building_blocks` packages forgotten afterwards, so each test imports its
+    own."""
     (tmp_path / "admin").mkdir()
     monkeypatch.syspath_prepend(str(tmp_path))
     monkeypatch.chdir(tmp_path)
     yield tmp_path
-    for name in [each for each in sys.modules if each.split(".")[0] == "tables"]:
+    for name in [each for each in sys.modules
+                 if each.split(".")[0] in ("tables", "building_blocks")]:
         del sys.modules[name]
 
 
@@ -396,3 +399,187 @@ def test_a_column_called_as_the_call_it_hides_is_refused_saying_how_to_reach_it(
     assert ("job_logic.rows is job_logic's column `rows`, not its method rows(...)"
             in str(refused.value))
     assert "SavedTable.rows(job_logic, ...)" in str(refused.value)
+
+
+# --- The table's file as it is on disk now (ticket 44, A1) -----------------------------------
+
+DATABASES_FILE = """DEV = {"database": "mart_dev", "location_root": "/data/your_team"}
+PROD = {"database": "mart_prod", "location_root": "/data/prod_team"}
+"""
+
+# The day and the location edited, the file's size kept: Python can take such an edit, made in
+# the same second, for the file it compiled before.
+EDITS = {'"2026-09-23", "2026-09-24"': '"2026-09-21", "2026-09-22"',
+         "mart_dev.db/job_days": "mart_dev.db/job_runs"}
+
+
+def _edited(text: str, edits: dict[str, str]) -> str:
+    for old, new in edits.items():
+        assert text.count(old) == 1
+        text = text.replace(old, new)
+    return text
+
+
+def _hive_given_by(call: str, table: SavedTable, project: Path) -> str:
+    """The Hive a method of the table shows, sends or writes to a file."""
+    sent: list[str] = []
+
+    def query(hive: str) -> pd.DataFrame:
+        sent.append(hive)
+        return pd.DataFrame()
+
+    if call == "hive":
+        return table.hive()
+    if call == "lineage":
+        return table.lineage()[1].read_text(encoding="utf-8")
+    if call == "export":
+        table.export()
+        return (project / "tables/mart_dev/job_days.hql").read_text(encoding="utf-8")
+    if call == "preview":
+        table.preview(query)
+    else:
+        getattr(table, call)(sent.append)
+    return "\n".join(sent)
+
+
+@pytest.mark.parametrize("call", ["hive", "preview", "write", "lineage", "export"])
+def test_an_edit_of_the_tables_file_is_used_by_the_table_already_imported(
+        project: Path, call: str) -> None:
+    job_days = _job_days(project)
+    assert "2026-09-24" in _hive_given_by(call, job_days, project)
+    _write(project, "tables/mart_dev/job_days.py", _edited(JOB_DAYS_FILE, EDITS))
+
+    given = _hive_given_by(call, job_days, project)
+
+    assert "2026-09-22" in given
+    assert "2026-09-24" not in given
+
+
+def test_an_edit_of_the_tables_file_is_used_by_its_create(project: Path) -> None:
+    _write(project, "admin/databases.py", DATABASES_FILE)
+    job_days = _job_days(project)
+    _write(project, "tables/mart_dev/job_days.py", _edited(JOB_DAYS_FILE, EDITS))
+
+    given = _hive_given_by("create", job_days, project)
+
+    assert "LOCATION '/data/your_team/mart_dev.db/job_runs'" in given
+
+
+def test_project_table_writes_with_an_edit_made_since_the_table_was_imported(
+        project: Path) -> None:
+    _job_days(project)
+    _write(project, "tables/mart_dev/job_days.py", _edited(JOB_DAYS_FILE, EDITS))
+
+    table = Project(project).table("mart_dev.job_days")
+    assert isinstance(table, SavedTable)
+
+    assert "2026-09-22" in _hive_given_by("write", table, project)
+
+
+@pytest.mark.parametrize("days", [
+    "from building_blocks.last_day import LAST_DAY\n\nDAYS = [LAST_DAY]\n",
+    "from building_blocks import last_day\n\nDAYS = [last_day.LAST_DAY]\n",
+], ids=["name", "module"])
+def test_an_edit_of_a_building_block_a_block_of_the_table_imports_is_used(
+        project: Path, days: str) -> None:
+    _write(project, "building_blocks/last_day.py", 'LAST_DAY = "2026-09-24"\n')
+    _write(project, "building_blocks/days.py", days)
+    _write(project, "tables/ops/job_events.py", JOB_EVENTS_FILE)
+    _write(project, "tables/mart_dev/job_days.py", _edited(JOB_DAYS_FILE, {
+        'DAYS = ["2026-09-23", "2026-09-24"]\n': "",
+        "from tables.ops": "from building_blocks.days import DAYS\nfrom tables.ops"}))
+    from tables.mart_dev.job_days import job_days  # type: ignore[import-not-found]
+    _write(project, "building_blocks/last_day.py", 'LAST_DAY = "2026-09-22"\n')
+
+    given = _hive_given_by("write", job_days, project)
+
+    assert "2026-09-22" in given
+    assert "2026-09-24" not in given
+
+
+@pytest.mark.parametrize("call", ["hive", "preview", "create", "write", "lineage", "export"])
+def test_a_tables_file_that_no_longer_imports_is_refused_with_its_error(
+        project: Path, call: str) -> None:
+    _write(project, "admin/databases.py", DATABASES_FILE)
+    job_days = _job_days(project)
+    _write(project, "tables/mart_dev/job_days.py", _edited(JOB_DAYS_FILE, {
+        "from tables.ops": "from sqlglot_composer import no_such_name\nfrom tables.ops"}))
+    sent: list[str] = []
+
+    def query(hive: str) -> pd.DataFrame:
+        sent.append(hive)
+        return pd.DataFrame()
+
+    arguments = {"preview": [query], "create": [sent.append], "write": [sent.append]}
+    with pytest.raises(Exception, match="no_such_name") as refused:
+        getattr(job_days, call)(*arguments.get(call, []))
+
+    assert "tables/mart_dev/job_days.py" in str(refused.value)
+    assert sent == []
+    assert not (project / "tables/mart_dev/job_days.hql").exists()
+
+
+# --- What write(), lineage() and export() say of the file's own logic (ticket 44) ------------
+
+STEP_WRITE = """def write() -> PythonStep:
+    return python_step(add_hours, reads=[job_events], writes=job_days)
+"""
+STEP_IN_A_LIST = """def write() -> list[Statement | PythonStep]:
+    return [statement(INSERT_OVERWRITE(job_days), *rows(DAYS[-1])),
+            python_step(add_hours, reads=[job_events], writes=job_days)]
+"""
+
+
+def _job_days_writing(project: Path, write: str, more_imports: str) -> SavedTable:
+    """mart_dev.job_days with `write` as its write(), in a Project with an admin/log.csv."""
+    _write(project, "admin/log.csv", "when,kind,table,what\n")
+    _write(project, "tables/ops/job_events.py", JOB_EVENTS_FILE)
+    kept = JOB_DAYS_FILE[:JOB_DAYS_FILE.index("def write()")]
+    _write(project, "tables/mart_dev/job_days.py", _edited(kept, {
+        "from tables.ops": f"from sqlglot_composer import {more_imports}\nfrom tables.ops"})
+        + "def add_hours(rows):\n    return rows\n\n\n" + write)
+    from tables.mart_dev.job_days import job_days  # type: ignore[import-not-found]
+    return job_days
+
+
+@pytest.mark.parametrize("write", [STEP_WRITE, STEP_IN_A_LIST], ids=["alone", "in_a_list"])
+def test_write_says_and_logs_that_it_passed_over_a_python_step(
+        project: Path, capsys: pytest.CaptureFixture[str], write: str) -> None:
+    job_days = _job_days_writing(project, write, "PythonStep, python_step")
+    sent: list[str] = []
+    capsys.readouterr()
+
+    job_days.write(sent.append)
+
+    said = capsys.readouterr().out
+    assert "Python step" in said and "add_hours" in said
+    with (project / "admin/log.csv").open(encoding="utf-8", newline="") as log:
+        [passed_over] = [row for row in csv.DictReader(log) if "add_hours" in row["what"]]
+    assert (passed_over["kind"], passed_over["table"]) == ("action", "mart_dev.job_days")
+
+
+def test_lineage_shows_the_session_settings_the_file_sends_before_its_writes(
+        project: Path) -> None:
+    job_days = _job_days_writing(project, """def session_settings() -> SessionSettings:
+    return hive_settings("map_joins")
+
+
+def write() -> Statement:
+    return statement(INSERT_OVERWRITE(job_days), *rows(DAYS[-1]))
+""", "SessionSettings, hive_settings")
+
+    _, markdown_file = job_days.lineage()
+
+    assert "hive.auto.convert.join=true" in markdown_file.read_text(encoding="utf-8")
+
+
+def test_export_of_a_write_giving_a_select_is_refused_as_export(project: Path) -> None:
+    job_days = _job_days_writing(project, """def write() -> Statement:
+    return preview()
+""", "Clause")
+
+    with pytest.raises((TypeError, ValueError)) as refused:
+        job_days.export()
+
+    assert "export()" in str(refused.value)
+    assert "export_hive" not in str(refused.value)

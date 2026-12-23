@@ -87,6 +87,8 @@ _TOOLBOX_FOLDER = "sqlglot_composer"
 # How many seconds a .hql may be older than its .py before check() names it. Git keeps no
 # file's time: a clone or a checkout writes both files moments apart, in any order.
 _HQL_MAY_BE_OLDER_BY = 60
+# Where Python looks for compiled files while files_read_afresh() has it read each file itself.
+_NO_SUCH_FOLDER = "no compiled files are read here"
 # The four folders start() makes, admin/ first.
 FOLDERS = ("admin", TABLES, BLOCKS, "scheduled_runs")
 # The folders start() makes in admin/: what 9 drops goes in removed/, the Project's lineage
@@ -157,7 +159,9 @@ class Project:
     def table(self, name: str) -> Table:
         """The table named `name`, such as "mart_dev.job_days": the same object
         `from tables.mart_dev.job_days import job_days` gives. Capitals make no difference,
-        as in Hive."""
+        as in Hive. A Saved table's hive(), preview(query), create(execute), write(execute),
+        lineage() and export() each read its file again, so they use what you saved in it
+        since you imported it."""
         for known in table_names_in(self):
             if in_small_letters(known) == in_small_letters(name):
                 name = known
@@ -688,9 +692,14 @@ def files_read_afresh() -> Iterator[dict[str, ModuleType]]:
     back after, so a notebook's own tables are as they were."""
     before = {name: sys.modules.pop(name) for name in _own_modules()}
     importlib.invalidate_caches()  # a folder may hold a file it didn't when Python looked
+    # Python can take a same-size edit in the same second for the file it compiled before. So
+    # have it look for its compiled files in a folder that isn't there, and write none.
+    compiled_before = sys.pycache_prefix, sys.dont_write_bytecode
+    sys.pycache_prefix, sys.dont_write_bytecode = _NO_SUCH_FOLDER, True
     try:
         yield before
     finally:
+        sys.pycache_prefix, sys.dont_write_bytecode = compiled_before
         for name in _own_modules():
             del sys.modules[name]
         sys.modules.update(before)
@@ -1101,14 +1110,23 @@ def _pasted_toolbox_lines(folder: Path) -> list[str]:
     return found
 
 
-def modules_imported(text: str) -> list[str]:
+def modules_imported(text: str, package: str = "") -> list[str]:
     """Each module a cell imports from, or imports, by its dotted name: from a.b import c gives
-    a.b, and a.b.c too, since c may be a module; whether it is, its caller looks."""
+    a.b, and a.b.c too, since c may be a module; whether it is, its caller looks. Given the
+    `package` a file is in, such as building_blocks, from .c import d gives
+    building_blocks.c."""
     found = []
     for node in ast.walk(ast.parse(text)):
-        if isinstance(node, ast.ImportFrom) and node.module:
-            found.append(node.module)
-            found += [f"{node.module}.{alias.name}" for alias in node.names]
+        if isinstance(node, ast.ImportFrom):
+            module = node.module or ""
+            if node.level and package:
+                # One dot is the file's own package, and each more the one above it.
+                parents = package.split(".")
+                parents = parents[:len(parents) - node.level + 1]
+                module = ".".join([*parents, module]).strip(".")
+            if module:
+                found.append(module)
+                found += [f"{module}.{alias.name}" for alias in node.names]
         elif isinstance(node, ast.Import):
             found += [alias.name for alias in node.names]
     return found

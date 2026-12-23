@@ -482,9 +482,12 @@ class BuiltRun:
                  run_values: dict[str, object], run_values_read_from: dict[str, object],
                  guards_let_through: list[GuardLetThrough],
                  hivevars: dict[str, object], hivevars_read_from: dict[str, object],
-                 project_root: Path | None = None) -> None:
+                 project_root: Path | None = None,
+                 run_day: datetime.date | None = None) -> None:
         # A Project of 9 logs each send and reruns whole days. 8.13 keeps its own log rules.
         self.project_root = project_root
+        # The Run day the Loop built it on, sent in place of Hive's own today; None outside one.
+        self.run_day = run_day
         self.parameters = parameters
         self.steps = steps
         self.passed_over = passed_over
@@ -544,7 +547,8 @@ class BuiltRun:
         It prints a line as each one works, numbered as the build numbered it.
         The Session setting "dynamic_partitions" is sent once, before the first write that fills
         Partitions from its rows, and a table's session_settings() before its first write, as
-        the build printed them.
+        the build printed them. A CURRENT_DATE or CURRENT_TIMESTAMP in a Statement's Hive is
+        sent as the Run day, or the start of it, as the build printed it.
 
         A Python step given rows= (help(python_step)) writes its table: its rows= SELECT is
         sent through your query, the function is given the DataFrame, and what it gives back
@@ -599,7 +603,8 @@ def build_scheduled_run(statements: Callable[[], object], run_values: dict[str, 
         _warn_about_repeated_rows(sent)
     built = BuiltRun(parameters, sent, passed_over, settings, run_values_given.used,
                      run_values, guards_let_through, hivevars_read, hivevars,
-                     project_root=root if project is not None else None)
+                     project_root=root if project is not None else None,
+                     run_day=tables_9.run_day_open())
     _print_build(built)
     return built
 
@@ -1008,7 +1013,8 @@ def step_texts(built: BuiltRun, *, with_hivevars: bool = True) -> list[str]:
     built.run sends it; a table's Session settings before its first write, as
     settings_before_each says; and its Hive, as show_hive shows it, but a write's without the
     Session setting it needs, sent once already. project.export_run_hive writes them, with
-    with_hivevars=False: with no SET hivevar line."""
+    with_hivevars=False: with no SET hivevar line. Each shows the Run day it sends in place of
+    Hive's own today."""
     count = len(built.passed_over) + len(built.steps)
     settings_before = settings_before_each(built)
     first_filling = _first_filling_partitions(built)
@@ -1023,7 +1029,10 @@ def step_texts(built: BuiltRun, *, with_hivevars: bool = True) -> list[str]:
             lines.append(statement_text(step.statement, with_hivevars=with_hivevars))
         else:
             lines.append(hive_to_show(step.statement, None, with_hivevars=with_hivevars))
-        texts.append("\n".join(lines))
+        text = "\n".join(lines)
+        if built.run_day is not None:
+            text = project_log.with_today(text, built.run_day)
+        texts.append(text)
     return texts
 
 
@@ -1158,6 +1167,8 @@ def run_built(built: BuiltRun, query: Callable[[str], pd.DataFrame],
             root, table = built.project_root, step.table or ""
             logged_query = project_log.LoggedSend(root, table, query)
             logged_execute = project_log.LoggedSend(root, table, execute)
+        logged_query = project_log.sends_as_of(built.run_day, logged_query)
+        logged_execute = project_log.sends_as_of(built.run_day, logged_execute)
         try:
             if index == first_filling:
                 run_execute(hive_settings("dynamic_partitions"), logged_execute)

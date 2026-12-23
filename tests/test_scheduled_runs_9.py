@@ -726,3 +726,117 @@ def test_an_upgraded_projects_day_at_the_top_follows_each_run_day_of_one_loop(
     assert [row["error"] for row in _read_log(notebook.parent)] == ["", ""]
     assert [set(re.findall(r"dt <= '([^']*)'", hive)) for hive in printed] == [
         {"2026-09-23"}, {"2026-09-24"}]
+
+
+# --- Hive's own today in a table's file (ticket 44, A4) --------------------------------------
+
+BUILT_READING_NOW = """statement(INSERT_INTO(run_history), SELECT(job_runs.run_id, job_runs.dt),
+                     FROM(job_runs, reads_all_partitions=True),
+                     WHERE(unchecked_condition("{dt} <= NOW", dt=job_runs.dt),
+                           not_equals(job_runs.status, "current_date")))"""
+TYPED_READING_NOW = ('''unchecked_hive("""INSERT INTO TABLE mart_dev.run_history PARTITION (dt)
+SELECT run_id, dt FROM ops.job_runs WHERE dt <= NOW AND status <> 'current_date'""")''')
+WRITE_LINES = """statement(INSERT_INTO(run_history), SELECT(job_runs.run_id, job_runs.dt),
+                     FROM(job_runs), WHERE(equals(job_runs.dt, run_value(today))))"""
+
+
+def _reading_now(now: str, write: str = BUILT_READING_NOW) -> str:
+    """run_history's file, its preview and write reading Hive's own `now`."""
+    text = RUN_HISTORY.replace("    today,\n", "    today, not_equals, unchecked_condition, "
+                                               "unchecked_hive,\n")
+    assert text.count(WRITE_LINES) == 1
+    text = text.replace(WRITE_LINES, write)
+    text = text.replace("FROM(job_runs),\n                     WHERE(equals(job_runs.dt, "
+                        "run_value(today))))",
+                        "FROM(job_runs, reads_all_partitions=True),\n                     "
+                        'WHERE(unchecked_condition("{dt} <= NOW", dt=job_runs.dt)))')
+    assert text.count("NOW") == 2
+    return text.replace("NOW", now)
+
+
+def _check_each_day_reads_as_that_day(hives: list[str], days: list[str]) -> None:
+    assert len(hives) == len(days)
+    for hive, run_day in zip(hives, days):
+        assert run_day in hive
+        # The same words in quotes are the user's text, left as written.
+        assert not re.search(r"(?i)\bcurrent_(date|timestamp)\b",
+                             hive.replace("'current_date'", ""))
+
+
+@pytest.mark.parametrize("now", ["CURRENT_DATE", "current_date()", "CURRENT_TIMESTAMP",
+                                 "current_timestamp()"])
+@pytest.mark.parametrize("write", [BUILT_READING_NOW, TYPED_READING_NOW],
+                         ids=["built", "typed"])
+def test_hives_own_today_in_a_tables_write_follows_each_run_day_of_one_loop(
+        project: Project, monkeypatch: pytest.MonkeyPatch, now: str, write: str) -> None:
+    _make_run_history_file(project, _reading_now(now, write))
+    history = project.table("mart_dev.run_history")
+    monkeypatch.chdir(_new_run(project).parent)
+
+    def statements() -> dict[str, Statement]:
+        return {"runs": statement(SELECT(history.run_id),
+                                  FROM(history, reads_all_partitions=True))}
+
+    days = ["2026-09-22", "2026-09-24"]
+    sent: list[str] = []
+    log = run_log()
+    for run_day in days:
+        with log.day(run_day):
+            project.build_run(statements).run(lambda hive: pd.DataFrame(), sent.append)
+
+    assert [row["error"] for row in _read_log(Path.cwd())] == ["", ""]
+    writes = [hive for hive in sent if hive.startswith("INSERT")]
+    _check_each_day_reads_as_that_day(writes, days)
+    assert all("'current_date'" in hive for hive in writes)
+
+
+@pytest.mark.parametrize("step", ["write", "preview", "python_step"])
+def test_hives_own_today_follows_the_run_day_in_a_step_statements_names(
+        project: Project, monkeypatch: pytest.MonkeyPatch, step: str) -> None:
+    _make_run_history_file(project, _reading_now("CURRENT_DATE"))
+    history = project.table("mart_dev.run_history")
+    job_runs = project.table("ops.job_runs")
+    monkeypatch.chdir(_new_run(project).parent)
+
+    def latest_run(rows: pd.DataFrame) -> pd.DataFrame:
+        return rows.tail(1)
+
+    def statements() -> dict[str, Statement | PythonStep]:
+        if step == "python_step":
+            return {"days": python_step(latest_run, reads=[job_runs.run_id, job_runs.dt],
+                                        writes=history, rows=history.logic.preview())}
+        return {"days": getattr(history.logic, step)()}
+
+    days = ["2026-09-22", "2026-09-24"]
+    sent: list[str] = []
+
+    def query(hive: str) -> pd.DataFrame:
+        sent.append(hive)
+        return pd.DataFrame({"run_id": [1], "dt": ["2026-09-22"]})
+
+    log = run_log()
+    for run_day in days:
+        with log.day(run_day):
+            project.build_run(statements).run(query, sent.append)
+
+    assert [row["error"] for row in _read_log(Path.cwd())] == ["", ""]
+    _check_each_day_reads_as_that_day([hive for hive in sent if "ops.job_runs" in hive
+                                       and not hive.startswith("SHOW")], days)
+
+
+def test_the_build_shows_the_run_day_it_sends_in_place_of_hives_own_today(
+        project: Project, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    _make_run_history_file(project, _reading_now("CURRENT_DATE"))
+    history = project.table("mart_dev.run_history")
+    monkeypatch.chdir(_new_run(project).parent)
+    capsys.readouterr()
+
+    with run_log().day("2026-09-22"):
+        project.build_run(lambda: {"save": history.logic.write()})
+
+    printed = capsys.readouterr().out
+    assert _read_log(Path.cwd())[0]["result"] == "ok", printed
+    [write] = re.findall(r"INSERT INTO [a-zA-Z].*?'current_date'", printed, re.DOTALL)
+    assert "2026-09-22" in write
+    assert "CURRENT_DATE" not in write

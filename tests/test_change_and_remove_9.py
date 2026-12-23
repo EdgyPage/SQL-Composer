@@ -27,8 +27,9 @@ from pathlib import Path
 
 import pytest
 
-from sqlglot_composer import equals, to_hive
+from sqlglot_composer import equals, notebooks, to_hive
 from sqlglot_composer.project_9 import Project
+from sqlglot_composer.project_shared import NOT_RECORDED
 from sqlglot_composer.tables_9 import SavedTable
 
 DATABASES_FILE = '''"""databases - the settings of the two Databases you own."""
@@ -589,3 +590,79 @@ def test_create_refuses_a_table_that_isnt_external_and_sends_nothing(project: Pa
         Project(project).table("mart_dev.job_days").create(_keeping(sent))
 
     assert sent == [] and _log_rows(project) == []
+
+
+@pytest.mark.parametrize(("location", "database"), [
+    ("<LOCATION>", "mart_dev"),
+    ("<PROD_LOCATION_ROOT>/mart_prod.db/job_days", "mart_prod"),
+])
+def test_create_refuses_a_location_left_to_fill_in_and_sends_nothing(
+        project: Path, location: str, database: str) -> None:
+    text = JOB_DAYS_FILE.replace("/data/team/dev/mart_dev.db/job_days", location)
+    _write(project, f"tables/{database}/job_days.py", text.replace("mart_dev", database))
+    _start_the_log(project)
+    sent: list[str] = []
+
+    with pytest.raises(ValueError) as stopped:
+        Project(project).table(f"{database}.job_days").create(_keeping(sent))
+
+    message = str(stopped.value)
+    assert location in message and f"tables/{database}/job_days.py" in message
+    assert sent == [] and _log_rows(project) == []
+
+
+# --- What still imports a table to remove (ticket 44, C2) -------------------------------------
+
+BLOCK = "building_blocks/recent_days.py"
+RUN = "scheduled_runs/weekly/weekly.ipynb"
+IMPORT = "from tables.mart_dev.job_days import job_days\n"
+
+
+def _import_it_in(project: Path, relative: str) -> None:
+    """Write a file of the Project that imports mart_dev.job_days."""
+    if relative.endswith(".ipynb"):
+        (project / relative).parent.mkdir(parents=True)
+        # A cell Python alone can't read, as a notebook may have, comes first.
+        notebooks.write_notebook(project / relative, [
+            ("code", "%matplotlib inline"), ("code", f"# scheduled\n{IMPORT}")])
+    else:
+        _write(project, relative, IMPORT)
+
+
+@pytest.mark.parametrize("relative", [BLOCK, RUN])
+def test_remove_refuses_while_a_building_block_or_scheduled_run_imports_the_table(
+        project: Path, relative: str) -> None:
+    _import_it_in(project, relative)
+
+    with pytest.raises(ValueError) as refused:
+        _job_days().remove()
+
+    assert relative in str(refused.value)
+    assert (project / FILE).read_text(encoding="utf-8") == JOB_DAYS_FILE
+    assert _removed_files(project) == []
+
+
+def test_remove_names_every_file_that_imports_the_table(project: Path) -> None:
+    importing = ["tables/mart_dev/job_totals.py", "tables/mart_dev/job_weeks.py", BLOCK, RUN]
+    for relative in importing:
+        _import_it_in(project, relative)
+
+    with pytest.raises(ValueError) as refused:
+        _job_days().remove()
+
+    assert [each for each in importing if each not in str(refused.value)] == []
+
+
+def test_remove_with_the_state_locked_never_says_to_export_the_table(
+        project: Path, capsys: pytest.CaptureFixture[str]) -> None:
+    job_days = _job_days()
+    # A folder of its name can't be written as a file, whoever runs the test.
+    (project / "admin/lineage/lineage_state.csv").mkdir(parents=True)
+    capsys.readouterr()
+
+    job_days.remove()
+
+    said = capsys.readouterr().out
+    assert not (project / FILE).exists()
+    assert NOT_RECORDED in said
+    assert "Export the table again" not in said
