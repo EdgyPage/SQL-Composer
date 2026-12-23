@@ -641,7 +641,9 @@ class SavedTable(Table):
         and the prod copies import those in place of the dev blocks. The dev files are kept as
         they were. If a prod copy is there already and differs from the new one, because you
         edited it by hand or changed the dev file since, promote() moves it to admin/removed/
-        first and says where. promote() adds a line to admin/log.csv.
+        first and says where. It keeps the prod copy's location=, though, since a table in the
+        warehouse stays in its folder whatever the file says. promote() adds a line to
+        admin/log.csv.
 
         A Scheduled run that imports the dev file still writes the dev table: promote() names
         each one and the import line to change in it, and edits none.
@@ -660,16 +662,23 @@ class SavedTable(Table):
         with _read_afresh(self, "promote()") as table:
             location = table._location
         prod_location = _location_in_prod(self._name, location, dev, prod, prod_name)
+        prod_file = root / project_9.table_file_path(prod_name)
+        kept_location = _location_the_prod_copy_keeps(prod_file, prod_location, location, dev)
+        location_lines = []
+        if kept_location is not None:
+            location_lines = [f"Kept {prod_name}'s location, {kept_location}, as its file has "
+                              f"it. promote() would give a new table {prod_location}."]
+            prod_location = kept_location
         prod_text = _prod_copy_text(root, file, dev, prod, location, prod_location)
         if prod_location is not None:
             prod_text = _with_its_location(prod_text, prod_name, prod_location,
                                            file.relative_to(root).as_posix())
-        copies = {root / project_9.table_file_path(prod_name): prod_text}
+        copies = {prod_file: prod_text}
         blocks = root / project_9.BLOCKS
         for block in _blocks_read(root, file):
             copies[blocks / PROD_BLOCKS_PACKAGE / block.relative_to(blocks)] = (
                 _prod_copy_text(root, block, dev, prod, None, None))
-        lines_printed = _write_prod_copies(root, prod_name, copies)
+        lines_printed = _write_prod_copies(root, prod_name, copies) + location_lines
         lines_printed += project_9.open_decision_lines(file, file.relative_to(root).as_posix())
         lines_printed += _lines_on_its_compare(root, file, self._name)
         lines_printed += _scheduled_runs_to_change(root, self._name, prod_name)
@@ -1023,6 +1032,33 @@ def _prod_copy_text(root: Path, file: Path, dev: dict[str, str], prod: dict[str,
     text = re.sub(rf"\b{project_9.BLOCKS}\.(?!{PROD_BLOCKS_PACKAGE}\b)(\w+)",
                   rf"{project_9.BLOCKS}.{PROD_BLOCKS_PACKAGE}.\1", text)
     return _with_prod_blocks_imported(root, text)
+
+
+def _location_the_prod_copy_keeps(prod_file: Path, prod_location: str | None,
+                                  dev_location: str | None, dev: dict[str, str]) -> str | None:
+    """The location= the prod copy at `prod_file` has already, when it differs from
+    `prod_location`, the one promote() would write, so promoting again keeps it. None when
+    there is no prod copy, when its location is the same, isn't plain text, is still to fill
+    in, or is a folder of the dev tables."""
+    if prod_location is None or not prod_file.is_file():
+        return None
+    try:
+        tree = ast.parse(prod_file.read_bytes())
+    except SyntaxError:
+        return None
+    given = []
+    for node in ast.walk(tree):
+        if isinstance(node, ast.Call):
+            given += [keyword.value for keyword in node.keywords if keyword.arg == "location"]
+    if len(given) != 1 or not isinstance(given[0], ast.Constant):
+        return None
+    location = given[0].value
+    if not isinstance(location, str) or PLACEHOLDER.search(location):
+        return None
+    folder = location.rstrip("/")
+    if folder in (prod_location.rstrip("/"), (dev_location or "").rstrip("/")):
+        return None
+    return None if _is_under(location, dev) else location
 
 
 def _with_its_location(text: str, prod_name: str, prod_location: str, shown: str) -> str:

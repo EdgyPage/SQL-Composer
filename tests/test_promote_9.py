@@ -17,6 +17,7 @@ from __future__ import annotations
 import csv
 import importlib
 import json
+import re
 import sys
 from collections.abc import Iterator
 from pathlib import Path
@@ -549,6 +550,31 @@ def test_promoting_again_keeps_the_prod_copy_edited_by_hand_in_admin_removed(
     [kept] = _removed(project)
     assert kept.read_text(encoding="utf-8") == edited
     assert (project / PROD_FILE).read_text(encoding="utf-8") == _to_prod(JOB_DAYS_FILE)
+
+
+@pytest.mark.parametrize(("by_hand", "is_kept"), [
+    ("/data/shared/team/job_days", True),
+    ("/data/team/dev/mart_dev.db/other_days", False),  # a folder of the dev tables
+    ("<LOCATION>", False),
+])
+def test_promoting_again_keeps_a_prod_location_set_by_hand_and_says_so(
+        project: Path, capsys: pytest.CaptureFixture[str], by_hand: str,
+        is_kept: bool) -> None:
+    _start_the_log(project)
+    job_days = _job_days(project)
+    job_days.promote()
+    prod_file = project / PROD_FILE
+    promoted = prod_file.read_text(encoding="utf-8")
+    [location] = re.findall(r'location="([^"]+)"', promoted)
+    prod_file.write_text(promoted.replace(location, by_hand), encoding="utf-8")
+    capsys.readouterr()
+
+    job_days.promote()
+
+    given = by_hand if is_kept else location
+    assert f'location="{given}"' in prod_file.read_text(encoding="utf-8")
+    kept_line = f"Kept mart_prod.job_days's location, {by_hand}, as its file has it."
+    assert (kept_line in capsys.readouterr().out) == is_kept
 
 
 def test_promoting_again_moves_only_the_building_block_that_differs(project: Path) -> None:

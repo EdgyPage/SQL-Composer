@@ -1,7 +1,7 @@
 # The Project, run, lineage and admin tests ported to 9
 
 Type: task
-Status: open
+Status: resolved
 Blocked by: 43, 44
 Size: L
 User-facing: no
@@ -42,6 +42,10 @@ the old test's words; repeat no test 9 has. Delete no old test file yet: 28 does
 - Review fixes, 2026-12-23. The two reviewers' findings: the old shell's helpers renamed, `make_table_reading` shared from `test_lineage_on_9.py`, "source table" reworded, and a table only a Scheduled run writes held as keeping its rows while the run doesn't build. In `test_build_run.py`, a SELECT in a list is held as refused by 9 for its lack of a name. The three list tests below the mark still go with the old shell: only 8.x's `load` marks a SELECT with its logic function, so 9 names none in a list, and its refusal comes before the one of two from one function.
 - `tests/journeys/test_workflow_journeys.py` is ticket 46's to judge: its new journeys file ports it. This ticket's ports from it (audit-workflows.md's PORT 8, 10 and 11) stand in `test_promote_9`, `test_scheduled_runs_9` and `test_lineage_on_9`, so 28 may delete it whole once 46's file stands.
 - Whole-suite phase, 2026-12-23. `tests/snapshot/known.txt` and `known-30.34.0.txt` were written again by whole-suite runs with `SNAPSHOT_WRITE=1`, at the pin and at 30.34.0, every test passing, for the texts the new tests show. In `tests/conftest.py`, the `TableLogic` type hint is imported from `table_logic.py`, not the old shell.
+
+- Coordinator (47): promote() run again keeps a prod `location=` set by hand, and says so, unless it is
+  a blank or a folder of the dev tables: a table in the warehouse stays in its folder whatever its
+  file says. Held in `tests/test_promote_9.py`. The refusal's words stay for ticket 50.
 
 ## Answer
 
