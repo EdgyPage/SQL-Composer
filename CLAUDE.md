@@ -192,14 +192,13 @@ compares tables; and run_logs.ipynb, which gathers the Run logs. Beside them are
 the Dev and Prod Database settings; log.csv, one line for each Project action and each Statement
 sent; builder.html; project_version.txt;
 templates/; removed/, where a removed or replaced file goes, nothing deleted; and lineage/, the
-Project lineage, the Lineage difference and lineage_state.csv, the Lineage state each Project
-action and each table's `export()` add to. Each table is one file, `tables/<db>/<table>.py`. A
+Project lineage, the Lineage difference and lineage_state.csv, the Lineage state, which each
+Project action that changes a table and each table's `export()` add to. Each table is one file, `tables/<db>/<table>.py`. A
 Scheduled run is a notebook in `scheduled_runs/<name>/`, as
 `example_projects/intermediate/scheduled_runs/weekly_team/` shows.
 
-8.x's admin folder, with a folder a Workflow, promoted.json and the check_project, remove,
-lineage and scheduled_runs notebooks, is kept as each version left it in `tests/upgrade_from/`;
-`Project.upgrade()` turns it into 9's.
+`tests/upgrade_from/` keeps the Example projects, admin folder and all, as each version since 7.1
+left them. `Project.upgrade()` brings a Project from 8.10 or later to 9's layout.
 
 ## Drift
 
