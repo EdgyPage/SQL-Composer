@@ -186,19 +186,20 @@ what each may import. `CHANGES.md`, the change notes, is at the repo's top.
 
 ## A Project's admin folder
 
-Since 8.0, a Project's admin folder, as `example_projects/intermediate/admin/` shows, keeps each
-Workflow's notebook in workflows/<workflow>/, a convert batch's index beside it in
-workflows/convert/<name>/ (finished/<name>/ once compared), promotion's record in
-workflows/promote/promoted.json, the Dev and Prod Database settings in databases.py, and at its
-top only the notebooks no one Workflow owns, such as check_project.ipynb, remove.ipynb,
-lineage.ipynb and scheduled_runs.ipynb. scheduled_runs.ipynb's cells are run by hand for the
-Project's Scheduled runs (8.6): each of those is a notebook in the Project's
-`scheduled_runs/<name>/`, beside tables/, as
-`example_projects/intermediate/scheduled_runs/weekly_team/` shows, and the Project lineage
-those cells export goes in admin/lineage/. lineage.ipynb records the Lineage state by hand and
-writes the Lineage difference (8.8): the state is admin/lineage/lineage_state.csv, which each
-Project action that changes a table or Table reference, and each Table notebook's
-`export_hive()`, add to as well.
+In Toolbox 9 a Project's admin folder, as `example_projects/intermediate/admin/` shows, holds
+three notebooks: workbench.ipynb, the daily one; onboarding.ipynb, which adds, converts and
+compares tables; and run_logs.ipynb, which gathers the Run logs. Beside them are databases.py,
+the Dev and Prod Database settings; log.csv, one line for each Project action and each Statement
+sent; builder.html; project_version.txt;
+templates/; removed/, where a removed or replaced file goes, nothing deleted; and lineage/, the
+Project lineage, the Lineage difference and lineage_state.csv, the Lineage state each Project
+action and each table's `export()` add to. Each table is one file, `tables/<db>/<table>.py`. A
+Scheduled run is a notebook in `scheduled_runs/<name>/`, as
+`example_projects/intermediate/scheduled_runs/weekly_team/` shows.
+
+8.x's admin folder, with a folder a Workflow, promoted.json and the check_project, remove,
+lineage and scheduled_runs notebooks, is kept as each version left it in `tests/upgrade_from/`;
+`Project.upgrade()` turns it into 9's.
 
 ## Drift
 
