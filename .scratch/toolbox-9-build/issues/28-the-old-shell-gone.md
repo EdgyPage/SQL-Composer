@@ -1,8 +1,8 @@
-# The old shell deleted, and the raise to 9
+# The old shell deleted, and 9's modules named
 
 Type: task
 Status: open
-Blocked by: 27, 34, 41
+Blocked by: 48
 Size: M
 
 ## Question
@@ -15,21 +15,20 @@ Planning 08 Q1; the spec, `.scratch/toolbox-9-build/spec.md`.
 
 ## Done when
 
-- `project.py`, `workflows.py`, `decisions.py` and what only they used deleted; working names renamed; the registry and the suite on 9 alone.
-- The Hive reader and the workbook modules in `onboarding/`, one reader only, ADR 0016's reader
-  usable alone (left by 13 and 15).
-- The flags that serve two products (`for_batch`, `table_files`, `from_files`, `batch`) gone, 9's
-  path the only one (O6); docstrings and pages say 9's calls alone (O8, H10), and the workbench
-  shows where the Project lineage and the Lineage difference are exported.
-- `check()` and the import say when a Project is behind and name `upgrade()` (H4, O5); a bare send
-  in a Project of 9 is logged once in `admin/log.csv` (O5).
-- An 8.10 Project still upgrades to 9.0; `tests/upgrade_from/` keeps 8.10 on (O9).
-- The raise to 9 asked of the user before `version.txt` changes; then `version.txt` reads 9.0.
+The rest of the first version of this ticket is tickets 42 to 50. Steps 28f and 28g of the
+[inventory](../reports/audit-of-the-old-shell/inventory.md).
+
+- `project.py`, `workflows.py`, `decisions.py`, `seeding.py` and what only they used deleted, by the
+  inventory's lists, each name grepped first as the call graph doesn't follow attributes; the old
+  tests 46 and 47 clear, deleted; `tests/upgrade_from/` keeps 8.10 on (O9).
+- `project_9.py` is `project.py`, with a module-level `start()` and `upgrade()`, and `tables_9.py` is
+  `saved_tables.py`; no name ends in `_9`. An 8.10 Project's own `upgrade.ipynb` upgrades it.
+- `seed_copy`, `write_table_reference`, `export_hive`, the steps to 8.11 to 8.13 (U11) and a
+  Scheduled run's own lineage page and Hive file go only as the user says: until then they stay.
 
 ## Files
 
-- the old shell's files
-- `sqlglot_composer/version.txt`
+- the old shell's files, and the modules and tests that import `project_9` or `tables_9`
 - `tools/toolbox_registry.py`
 
 ## Comments

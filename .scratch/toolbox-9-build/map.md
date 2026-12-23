@@ -120,13 +120,22 @@ Recut 2026-12-19, as they fit (Notes), 33 in all; 34 added 2026-12-20 at the use
 - [25 to_9: Scheduled runs](issues/25-to-9-scheduled-runs.md) (after 24)
 - [26 The Example projects on 9's layout](issues/26-the-example-projects-on-9.md) (after 25)
 - [27 to_9 accepted on frozen and in-use Projects](issues/27-to-9-accepted.md) (after 26)
-- [28 The old shell deleted, and the raise to 9](issues/28-the-old-shell-gone.md) (after 27, 34)
-- [29 The README tutorial and the how-tos](issues/29-the-readme-and-how-tos.md) (after 28)
-- [30 The pages, the change notes and the glossary](issues/30-the-pages-and-notes.md) (after 28)
-- [31 The Copilot files for 9](issues/31-the-copilot-files.md) (after 28)
+- [28 The old shell deleted, and 9's modules named](issues/28-the-old-shell-gone.md) (after 48)
+- [29 The README tutorial and the how-tos](issues/29-the-readme-and-how-tos.md) (after 42 to 45)
+- [30 The pages, the change notes and the glossary](issues/30-the-pages-and-notes.md) (after 29, 31)
+- [31 The Copilot files for 9](issues/31-the-copilot-files.md) (after 42 to 45)
 - [32 The {functions} placeholder and the evaluations](issues/32-copilot-functions-and-evaluations.md) (after 31)
 - [34 A column carried down the chain, and backfilled](issues/34-a-column-carried-down-and-backfilled.md) (after 09, 12, 18, 22)
-- [33 The usability round, and toolbox-9 into dev](issues/33-the-usability-round-and-the-merge.md) (after 29, 30, 32)
+- [33 The usability round, and toolbox-9 into dev](issues/33-the-usability-round-and-the-merge.md) (after 32, 50)
+- [42 One import: 9's final names](issues/42-one-import.md) (after 27)
+- [43 A Project of 9 that knows itself](issues/43-the-project-knows-itself.md) (after 27)
+- [44 A table's file kept true: edits, promotion and the Run day](issues/44-a-tables-file-kept-true.md) (after 27)
+- [45 Conversions that take the user's scripts, and say what they did](issues/45-conversions-that-say-what-they-did.md) (after 27)
+- [46 The conversion tests ported to 9](issues/46-conversion-tests-ported.md) (after 45)
+- [47 The Project, run, lineage and admin tests ported to 9](issues/47-project-run-and-lineage-tests-ported.md) (after 43, 44)
+- [48 The dev tools off the old shell](issues/48-tools-off-the-old-shell.md) (after 29, 30, 31, 46, 47)
+- [49 One path, and the folders](issues/49-one-path-and-the-folders.md) (after 28)
+- [50 9's own words, and the raise](issues/50-nines-own-words-and-the-raise.md) (after 49)
 
 The waves, each ticket's `Blocked by:` deciding: 01; 02; 03 and 04; 05, 06 and 20; 07, 11
 and 18; 08, 12 and 19; 09 and 10; 13, 21 and 22; 14, 15 and 34; 16; 17; 23; 24; 25; 26; 27; 28; 29,
@@ -237,6 +246,12 @@ The user: "Examine the commits you were not responsible for and assess whether o
 to refactor ... do the refactor before getting on with the open map tickets. Implement all the
 remaining tickets." The [review](reports/review-of-waves-7-to-14.md) kept the code and opened
 35 to 41. Waves: 35, 36 and 37; 38, 39 and 40; 26 and 41; 27; 28; 29, 30 and 31; 32; 33.
+
+**Ticket 28 split (2026-12-23).** An [audit](reports/audit-of-the-old-shell/checked.md) of every old
+test before the deletion found faults in 9 no test held, and an
+[inventory](reports/audit-of-the-old-shell/inventory.md) that no small green state stood between 28
+and 29 to 31. 42 to 50 are the pieces. Waves: 42, 43, 44 and 45; 29, 31, 46 and 47; 30 and 48; 28;
+49; 50 and 32; 33.
 
 ## Hand-off (2026-12-21)
 
