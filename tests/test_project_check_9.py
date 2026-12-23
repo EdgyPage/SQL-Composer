@@ -42,7 +42,7 @@ from tables.ops.job_events import job_events
 team_days = SavedTable(
     "mart_dev.team_days",
     columns={"job_id": "bigint", "dt": "string"},
-    partitioned_by=["dt"],
+    partitioned_by=["dt"], location="/data/your_team/dev/team_days",
 )
 
 {decisions}
@@ -59,7 +59,7 @@ def preview() -> Statement:
 
 def write() -> Statement:
     return statement(INSERT_OVERWRITE(team_days), SELECT(job_events.job_id, job_events.dt),
-                     FROM(job_events))
+                     FROM(job_events, reads_all_partitions=True))
 '''
 
 ANSWERED = ('KIND = "rebuilt"  # answered, accepting the proposed rebuilt: its INSERT '
@@ -181,6 +181,19 @@ def test_a_file_that_does_not_import_leaves_the_other_tables_checked(root: Path)
     project = _project(root, KIND_OPEN)
     _write(root, "tables/mart_dev/broken_days.py", BROKEN_FILE)
     assert _lines_naming(project.check(), "KIND", TEAM_DAYS, "waits on you")
+
+
+# A table whose write doesn't build
+
+
+def test_a_table_whose_write_does_not_build_is_named_with_its_error(root: Path) -> None:
+    project = _project(root)
+    before, write = TEAM_DAYS_FILE.replace("{decisions}", ANSWERED).split("def write()")
+    write = write.replace("job_events.job_id", "job_events.gone")
+    _write(root, TEAM_DAYS, before + "def write()" + write)
+    report = project.check()
+    assert not report.ok
+    assert _lines_naming(report, TEAM_DAYS, "write()", "gone")
 
 
 # A stale pasted Toolbox folder

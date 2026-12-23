@@ -85,12 +85,15 @@ def collate_run_logs(root: Path) -> None:
         print(f"  {failed_run_day(row)} (the run started {row['run_started']})")
 
 
-def failed_run_day(row: dict[str, str]) -> str:
+def failed_run_day(row: dict[str, str], about: str = "") -> str:
     """The line a failed Run day prints, from its line of a Run log, as log.day prints it
     and collate_run_logs lists it: "Scheduled run daily, Run day 2026-09-24, failed:
-    RuntimeError: The warehouse lost a node." An error with no text gives its type alone."""
-    line = (f"Scheduled run {row['scheduled_run']}, Run day {row['run_day']}, failed: "
-            f"{row['error_type']}")
+    RuntimeError: The warehouse lost a node." An error with no text gives its type alone.
+    `about` is what ran the day when no Scheduled run did, such as "Column change of status".
+    """
+    if not about:
+        about = f"Scheduled run {row['scheduled_run']}"
+    line = f"{about}, Run day {row['run_day']}, failed: {row['error_type']}"
     if row["error"]:
         line += f": {row['error']}"
     return line
@@ -103,12 +106,15 @@ RUN_DAYS_OPEN: list[datetime.date] = []
 
 class RunLog:
     """A Scheduled run's Run log, as run_log() gives it: log.day(day) runs one Run day, and
-    log.done() prints the days that failed."""
+    log.done() prints the days that failed. A column change keeps one too, with `about`
+    naming the change in a failed day's line."""
 
-    def __init__(self, path: Path, run_started: str, *, show_fixes: bool = False) -> None:
+    def __init__(self, path: Path, run_started: str, *, show_fixes: bool = False,
+                 about: str = "") -> None:
         self.path = path
         self.run_started = run_started
         self.show_fixes = show_fixes
+        self.about = about
         self.failed_days: list[datetime.date] = []
         self.days_started = 0
 
@@ -140,7 +146,7 @@ class RunLog:
             # In 9 show the entire refusal in the Loop, keeping one line in the CSV.
             if self.show_fixes and row["error"].startswith("What happened:"):
                 row["error"] = str(error).strip()
-            print(failed_run_day(row))
+            print(failed_run_day(row, self.about))
             return
         finally:
             RUN_DAYS_OPEN.pop()

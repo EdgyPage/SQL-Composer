@@ -24,6 +24,7 @@ import csv
 import importlib
 import re
 import sys
+import warnings
 from collections.abc import Callable, Iterable, Iterator
 from pathlib import Path
 from types import ModuleType
@@ -33,6 +34,7 @@ import pandas as pd
 from . import (_PRODUCT, TOOLBOX_VERSION, builder_page, checks, project, scheduled_runs,
                unchecked)
 from .core.refusals import refuse
+from .core.run_values import stand_ins
 from .core.shared import (counted, escaped_literal, in_words, python_literal,
                           singular_or_plural, split_table_name)
 from .core.tables import Table, Verdict, check_table_reference
@@ -47,6 +49,7 @@ from .project_log import (  # noqa: F401 - other files read the log's names from
 from .project_templates import ONBOARDING_CELLS, TEMPLATES_9, WORKBENCH_CELLS
 from .schedule import logs
 from . import column_changes, tables_9, upgrades
+from .lineage import project_lineage
 from .workflows import read_database_settings
 
 # The folder each Database's tables are in, one folder per Database below it.
@@ -356,9 +359,31 @@ class Project:
         SELECT and GROUP_BY in both functions. Set the Decision to True to confirm
         both give the rows you want. Save the file and repeat the two cells shown
         by project.check(), even in a new session.
+
+        Hive can't take a column out of a table stored as ORC, the format a table has
+        unless its file gives another in stored_as=. For an ORC table, remove=True is
+        refused, and the message says how to keep the column with NULL in it. For a table
+        stored another way, the first cell also lists each other table and Scheduled run
+        that reads the column.
+
+        To give up a change that waits, run project.cancel_column_change().
         """
         return column_changes.preview_change(self.root, column, column_type, from_table, to,
                                              remove, leave_out)
+
+    def cancel_column_change(self) -> ProjectReport:
+        """Give up the column change that waits, so another can start.
+
+            project.cancel_column_change()
+
+        For each table whose ALTER wasn't sent, it puts the file back. A table whose ALTER was
+        sent has its new columns in the warehouse, so its file keeps the change. The report
+        names both, with any Run days whose rows weren't written again.
+
+        The change's record moves to admin/removed/, with a copy of each file it put back.
+        It sends nothing to the warehouse. The Project logs it in admin/log.csv.
+        """
+        return column_changes.cancel_change(self.root)
 
     def check(self, query: Callable[[str], pd.DataFrame] | None = None) -> Verdict:
         """List what needs your attention in this Project and where to find it.
@@ -371,8 +396,9 @@ class Project:
         An unfinished column change comes next, then any `# UPGRADE` comments left
         in your files. The check skips the copies in `admin/removed/`. It also lists
         open Decision lines, a `.hql` older than its table's `.py`, a prod copy edited
-        by hand since `promote()` wrote it, a table file that doesn't import, with its
-        error, and a pasted Toolbox folder that differs from its download.
+        by hand since `promote()` wrote it, and a pasted Toolbox folder that differs
+        from its download. It names each table file that doesn't import, or whose
+        `write()` stops with an error before it gives its Hive, and shows the error.
 
         >>> project.check()
         Nothing to do: 2 tables checked.
@@ -410,7 +436,7 @@ class Project:
         lines = (upgrade_lines + column_changes.pending_lines(self.root)
                  + upgrades.marks_in(self.root, upgrades.MARK_LINE)
                  + decision_lines + hql_lines + tables_9.edited_prod_copy_lines(self.root)
-                 + import_lines
+                 + import_lines + self._unbuilt_write_lines()
                  + _pasted_toolbox_lines(self.root / _TOOLBOX_FOLDER))
         ok = not lines
         if query is not None:
@@ -423,6 +449,29 @@ class Project:
         if ok:
             lines.append(f"Nothing to do: {counted(len(tables), 'table')} checked.")
         return Verdict(ok, lines)
+
+    def _unbuilt_write_lines(self) -> list[str]:
+        """A line for each Saved table whose write() doesn't build, such as one that reads a
+        column its source no longer has. Stand-ins take each Run value's place, so nothing is
+        read from the warehouse. A table that waits on you has its own line already."""
+        waiting = column_changes.tables_waiting(self.root)
+        lines = []
+        with stand_ins(), warnings.catch_warnings():
+            warnings.simplefilter("ignore")
+            for table in project_lineage.table_files(self.root).tables:
+                relative = table_file_path(table._name)
+                if (not isinstance(table, tables_9.SavedTable) or table._name in waiting
+                        or open_decision_lines(self.root / relative, relative)):
+                    continue
+                try:
+                    table._writes("write()")
+                # Whatever stops one table's write(), the others are still checked.
+                except Exception as error:  # noqa: BLE001
+                    lines.append(f"{relative}: its write() doesn't build: "
+                                 f"{type(error).__name__}: "
+                                 f"{one_line_message(error).rstrip('.')}. Fix the file, then "
+                                 "check again.")
+        return lines
 
     def _source_check(self, table: Table, query: Callable[[str], pd.DataFrame]) -> Verdict:
         """Keep the DESCRIBE answer for the suggested change, without sending it twice."""
