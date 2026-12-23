@@ -4,7 +4,7 @@
 parse html files." admin/lineage/lineage_state.csv is added to, never rewritten: a row for each
 column that changed since the last recording, saying what changed, and, for an inherited
 change, the changes up its chain it comes from. These tests drive lineage_state.record with
-columns written out by hand, as effective_logic.project_logic gives them (ticket 01).
+columns written out by hand, as effective_logic.tables_logic gives them (ticket 01).
 """
 
 from __future__ import annotations
@@ -19,12 +19,10 @@ from pathlib import Path
 import pytest
 from conftest import ROOT, forget_the_projects_modules, toolbox_module
 
-from sqlglot_composer import project
 from sqlglot_composer.lineage.effective_logic import (REFERENCE, SAVED_TABLE, SCHEDULED_RUN,
                                                       ColumnLogic, ProjectLogic)
 from sqlglot_composer.lineage.lineage_state import (STATE_COLUMNS, STATE_FILE, columns_at,
                                                     read_rows, record)
-from sqlglot_composer.project_files import start_registry
 
 FIRST_TIME = datetime.datetime(2026, 11, 20, 6, 0, 0)
 
@@ -58,19 +56,18 @@ def chain(root_type: str = "string", up_own: str = "up-1", up_effective: str = "
 
 @pytest.fixture
 def root(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
-    """A Project's folder, holding its registry, with its clock at FIRST_TIME, a minute on at
+    """A Project's folder, with its clock at FIRST_TIME, a minute on at
     each recording."""
-    start_registry_folder(tmp_path)
+    make_the_folders(tmp_path)
     times = iter(FIRST_TIME + datetime.timedelta(minutes=n) for n in range(100))
     monkeypatch.setattr(toolbox_module("unchecked"), "now", lambda: next(times))
     return tmp_path
 
 
-def start_registry_folder(folder: Path) -> None:
-    """The admin/ and building_blocks/ folders, and an empty registry."""
+def make_the_folders(folder: Path) -> None:
+    """The admin/ and building_blocks/ folders of a Project."""
     (folder / "admin").mkdir()
     (folder / "building_blocks").mkdir()
-    start_registry(folder)
 
 
 def rows_of(root: Path, recorded_at: str) -> list[dict[str, str]]:
@@ -189,45 +186,14 @@ def test_a_renamed_column_is_removed_and_added_and_its_reader_an_own_change(
         ("mart.team_report", "fail_rate"): "own"}
 
 
-def test_a_table_the_registry_marks_removed_is_removed(root: Path) -> None:
-    record(root, logic_of(column("mart.t", "a"), column("mart.u", "b")), "first")
-    with open(root / "admin" / "registry.csv", "a", encoding="utf-8", newline="") as registry:
-        registry.write("table_folder,mart.u,2026-11-20 06:00:00,2026-11-20 06:00:30\n")
-
-    lines = record(root, logic_of(column("mart.t", "a")), "project.remove_table(\"mart.u\")")
-
-    assert changes(rows_of(root, "2026-11-20 06:01:00")) == {("mart.u", "b"): "removed"}
-    assert lines[0].startswith("Lineage state: 1 column changed (1 removed)")
-
-
 def test_a_scheduled_runs_statement_is_removed_with_its_run(root: Path) -> None:
     run = column("weekly.busiest", "team", kind=SCHEDULED_RUN)
     record(root, logic_of(run), "first")
-    with open(root / "admin" / "registry.csv", "a", encoding="utf-8", newline="") as registry:
-        registry.write("scheduled_run,weekly,2026-11-20 06:00:00,2026-11-20 06:00:30\n")
 
-    record(root, logic_of(), "project.remove_scheduled_run(\"weekly\")")
+    record(root, logic_of(), "second")
 
     assert changes(rows_of(root, "2026-11-20 06:01:00")) == {("weekly.busiest", "team"):
                                                              "removed"}
-
-
-def test_a_table_that_didnt_build_or_is_gone_by_hand_keeps_its_rows(root: Path) -> None:
-    record(root, logic_of(column("mart.t", "a"), column("mart.u", "b"), column("mart.v", "c")),
-           "first")
-
-    lines = record(root, logic_of(column("mart.t", "a"),
-                                  not_built={"mart.u": "cell 2 isn't Python yet"}), "second")
-
-    assert rows_of(root, "2026-11-20 06:01:00") == []
-    assert set(columns_at(read_rows(root))) == {("mart.t", "a"), ("mart.u", "b"),
-                                                ("mart.v", "c")}
-    assert lines == [
-        "Lineage state: no change since the last recording.",
-        "Not recorded, its rows from before kept: mart.u: cell 2 isn't Python yet",
-        "Not recorded, its rows from before kept: mart.v isn't in the Project, and the "
-        "registry doesn't mark it removed. If you took it out by hand, mark it removed with "
-        "its Project action: remove_table, remove_reference or remove_scheduled_run."]
 
 
 def test_an_own_change_with_its_building_block_names_the_block(root: Path) -> None:
@@ -294,10 +260,6 @@ def test_the_state_replays_to_any_recording(root: Path) -> None:
               chain(up_own="up-2", up_effective="up-e2", down_effective="down-e2"),
               logic_of(column("ops.job_events", "event_type", own="ref", type_="string",
                               kind=REFERENCE))]
-    with open(root / "admin" / "registry.csv", "a", encoding="utf-8", newline="") as registry:
-        registry.write(
-            "table_folder,mart.team_failures,2026-11-20 06:00:00,2026-11-20 06:01:30\n"
-            "table_folder,mart.team_report,2026-11-20 06:00:00,2026-11-20 06:01:30\n")
     for number, logic in enumerate(states):
         record(root, logic, f"recording {number}")
 
@@ -308,6 +270,59 @@ def test_the_state_replays_to_any_recording(root: Path) -> None:
             key: c.own_hash for key, c in logic.columns.items()}
         assert {key: row["effective_hash"] for key, row in replayed.items()} == {
             key: c.effective_hash for key, c in logic.columns.items()}
+
+
+def test_a_whole_table_read_names_each_column_it_could_come_from(root: Path) -> None:
+    # An Unchecked statement's text names only its tables, so it reads <db>.<table>.*.
+    record(root, chain(), "first")
+    whole = column("mart.report", "n", own="opaque-1", effective="w-1", opaque=True,
+                   reads=("mart.team_failures.*",))
+    record(root, logic_of(*chain().columns.values(), whole), "added")
+    after = chain(up_own="up-2", up_effective="up-e2")
+    record(root, logic_of(*after.columns.values(),
+                          column("mart.report", "n", own="opaque-1", effective="w-2",
+                                 opaque=True, reads=("mart.team_failures.*",))), "changed")
+    rows = {(row["table"], row["column"]): row for row in read_rows(root)
+            if row["recorded_by"] == "changed"}
+    assert rows[("mart.report", "n")]["change"] == "inherited"
+    assert rows[("mart.report", "n")]["because"] == "mart.team_failures.fails"
+
+
+# --- Goes with the old shell: ticket 28 deletes from here down --------------------------------
+
+from sqlglot_composer import project  # noqa: E402  the old shell
+from sqlglot_composer.project_files import start_registry  # noqa: E402
+
+
+def test_a_table_the_registry_marks_removed_is_removed(root: Path) -> None:
+    start_registry(root)
+    record(root, logic_of(column("mart.t", "a"), column("mart.u", "b")), "first")
+    with open(root / "admin" / "registry.csv", "a", encoding="utf-8", newline="") as registry:
+        registry.write("table_folder,mart.u,2026-11-20 06:00:00,2026-11-20 06:00:30\n")
+
+    lines = record(root, logic_of(column("mart.t", "a")), "project.remove_table(\"mart.u\")")
+
+    assert changes(rows_of(root, "2026-11-20 06:01:00")) == {("mart.u", "b"): "removed"}
+    assert lines[0].startswith("Lineage state: 1 column changed (1 removed)")
+
+
+def test_a_table_that_didnt_build_or_is_gone_by_hand_keeps_its_rows(root: Path) -> None:
+    start_registry(root)
+    record(root, logic_of(column("mart.t", "a"), column("mart.u", "b"), column("mart.v", "c")),
+           "first")
+
+    lines = record(root, logic_of(column("mart.t", "a"),
+                                  not_built={"mart.u": "cell 2 isn't Python yet"}), "second")
+
+    assert rows_of(root, "2026-11-20 06:01:00") == []
+    assert set(columns_at(read_rows(root))) == {("mart.t", "a"), ("mart.u", "b"),
+                                                ("mart.v", "c")}
+    assert lines == [
+        "Lineage state: no change since the last recording.",
+        "Not recorded, its rows from before kept: mart.u: cell 2 isn't Python yet",
+        "Not recorded, its rows from before kept: mart.v isn't in the Project, and the "
+        "registry doesn't mark it removed. If you took it out by hand, mark it removed with "
+        "its Project action: remove_table, remove_reference or remove_scheduled_run."]
 
 
 def test_record_lineage_state_is_a_logged_project_action(
@@ -332,22 +347,6 @@ def test_record_lineage_state_is_a_logged_project_action(
     assert log.count("record_lineage_state") + 1 == (
         (tmp_path / "admin" / "admin_log.md").read_text(encoding="utf-8")
         .count("record_lineage_state"))
-
-
-def test_a_whole_table_read_names_each_column_it_could_come_from(root: Path) -> None:
-    # An Unchecked statement's text names only its tables, so it reads <db>.<table>.*.
-    record(root, chain(), "first")
-    whole = column("mart.report", "n", own="opaque-1", effective="w-1", opaque=True,
-                   reads=("mart.team_failures.*",))
-    record(root, logic_of(*chain().columns.values(), whole), "added")
-    after = chain(up_own="up-2", up_effective="up-e2")
-    record(root, logic_of(*after.columns.values(),
-                          column("mart.report", "n", own="opaque-1", effective="w-2",
-                                 opaque=True, reads=("mart.team_failures.*",))), "changed")
-    rows = {(row["table"], row["column"]): row for row in read_rows(root)
-            if row["recorded_by"] == "changed"}
-    assert rows[("mart.report", "n")]["change"] == "inherited"
-    assert rows[("mart.report", "n")]["because"] == "mart.team_failures.fails"
 
 
 @pytest.fixture

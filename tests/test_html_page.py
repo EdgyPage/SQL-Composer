@@ -2,9 +2,9 @@
 from: Toolbox 8.7, ticket 04 (docs/agents/standards.md, "HTML pages"); and its bold colours,
 ticket 05.
 
-export_lineage, project.export_run_lineage and project.export_project_lineage each write an
-HTML page and its Markdown twin, and so, since Toolbox 8.8, does
-project.export_lineage_difference. Each page is built from `sqlglot_composer/html_page.py`,
+export_lineage, a Saved table's lineage() and lineage.export_project_lineage each write an HTML
+page and its Markdown twin, and so, since Toolbox 8.8, does
+lineage.export_lineage_difference. Each page is built from `sqlglot_composer/html_page.py`,
 which holds the colour tokens, each written once, the base CSS, the legend, the drawing's script
 and the side panel's. The tests read the pages the four exports write, and the Toolbox's own
 files:
@@ -20,21 +20,23 @@ import datetime
 import html
 import json
 import re
+from collections.abc import Iterator
 from pathlib import Path
 from types import ModuleType
 
 import pytest
-from conftest import toolbox_folder, toolbox_module
+from conftest import project_on_the_path, toolbox_folder, toolbox_module
 from offline_policy import external_references
+from test_build_run import IMPORTS, NOW, TABLE_FILES, write_table_files
 from test_lineage import BY_HAND, runs_per_team
-from test_lineage_state import FIRST_TIME, chain, start_registry_folder
-from test_project_lineage import LOGIC, NOW, STEM, make_a_loop, new_run
+from test_lineage_state import FIRST_TIME, chain, make_the_folders
 
-from sqlglot_composer import export_lineage, project, set_admin_log, to_hive, unchecked_hive
+from sqlglot_composer import Project, export_lineage, lineage, to_hive, unchecked_hive
+from sqlglot_composer.notebooks import read_cells, write_cell_text
 
 TOOLBOX = toolbox_folder()
-# The name project.export_run_lineage gives the run weekly's page, at the time the tests pin.
-RUN_STEM = "20261109-093000-weekly"
+# The name lineage.export_project_lineage gives its page, at the time the tests pin.
+STEM = "20261109-093000-project"
 # A colour written as hex, #rgb to #rrggbbaa, but not an HTML character code such as &#9888;.
 HEX = re.compile(r"(?<![&\w])#(?:[0-9a-fA-F]{8}|[0-9a-fA-F]{6}|[0-9a-fA-F]{3,4})\b")
 # A colour written as a CSS function.
@@ -51,8 +53,40 @@ def html_page() -> ModuleType:
     return toolbox_module("html_page")
 
 
+# mart.team_jobs's write, reading mart.teams, which reads it: a loop. It imports it inside
+# write(), so both files import.
+LOOPING = IMPORTS + '''
+team_jobs = SavedTable("mart.team_jobs", columns={"job_id": "bigint", "team": "string"},
+                       location="/data/your_team/mart.db/team_jobs")
+
+
+def write():
+    from tables.mart.teams import teams
+    return statement(INSERT_OVERWRITE(team_jobs), SELECT(AS(teams.jobs, "job_id"), teams.team),
+                     FROM(teams))
+'''
+# Two Scheduled runs' # scheduled cells: each build adds the writes of what it reads.
+SCHEDULED = {
+    "weekly": '''# scheduled
+from tables.mart import teams
+
+
+def statements():
+    return {"busiest": teams.busiest()}
+''',
+    "daily": '''# scheduled
+from tables.mart import team_count
+
+
+def statements():
+    return {"count": team_count.write()}
+''',
+}
+
+
 @pytest.fixture
-def pages(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> dict[str, tuple[str, str]]:
+def pages(tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+          ) -> Iterator[dict[str, tuple[str, str]]]:
     """Each page the four exports write, by what wrote it: the HTML, then its Markdown twin.
     The Project's page is written twice, read as soon as it is written: with a loop, then with
     a table two Scheduled runs write. The Lineage difference's (Toolbox 8.8, ticket 06) is
@@ -63,41 +97,34 @@ def pages(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> dict[str, tuple[st
     root = tmp_path / "project"
     root.mkdir()
     monkeypatch.setattr(toolbox_module("unchecked"), "now", lambda: NOW)
-    set_admin_log()
     monkeypatch.chdir(root)
-    project.start()
-    for name, logic in LOGIC.items():
-        template = name.replace(".", "_")
-        (root / "admin" / "templates" / f"{template}.py").write_text(
-            f"# %%\n# logic\n{logic}", encoding="utf-8")
-        project.new_table(name, template=template)
-    monkeypatch.chdir(root / "admin")
-    notebook = root / "tables" / "mart__team_jobs" / "mart__team_jobs.ipynb"
-    without_a_loop = notebook.read_bytes()
-    make_a_loop(root)
-    project.export_project_lineage()
-    read["export_project_lineage, a loop"] = texts(project_page(root))
-    notebook.write_bytes(without_a_loop)
-    new_run(root, "weekly")
-    new_run(root, "daily", scheduled='''# scheduled
-def statements():
-    return {"count": project.load("mart.team_count").write()}
-''')
-    project.export_run_lineage("weekly")
-    read["export_run_lineage"] = texts(
-        root / "scheduled_runs" / "weekly" / "lineage" / f"{RUN_STEM}.html")
-    project.export_project_lineage()
-    read["export_project_lineage"] = texts(project_page(root))
-    read["export_lineage_difference"] = difference_page(tmp_path / "difference", monkeypatch)
-    return read
+    Project.start()
+    write_table_files(root, {**TABLE_FILES, "mart.team_jobs": LOOPING})
+    with project_on_the_path(root, ("tables", "building_blocks", "warehouse")):
+        lineage.export_project_lineage(root)
+        read["export_project_lineage, a loop"] = texts(project_page(root))
+        write_table_files(root, TABLE_FILES)
+        project = Project(root)
+        for name, scheduled in SCHEDULED.items():
+            project.new_scheduled_run(name)
+            notebook = root / "scheduled_runs" / name / f"{name}.ipynb"
+            [number] = [number for number, (_, text) in enumerate(read_cells(notebook), start=1)
+                        if text.startswith("# scheduled")]
+            write_cell_text(notebook, number, scheduled)
+        read["a table's lineage"] = texts(project.table("mart.teams").lineage()[0])
+        lineage.export_project_lineage(root)
+        read["export_project_lineage"] = texts(project_page(root))
+        read["export_lineage_difference"] = difference_page(tmp_path / "difference",
+                                                            monkeypatch)
+        yield read
 
 
 def difference_page(root: Path, monkeypatch: pytest.MonkeyPatch) -> tuple[str, str]:
-    """The page project.export_lineage_difference writes, and its twin, for two recordings of
+    """The page lineage.export_lineage_difference writes, and its twin, for two recordings of
     three tables: one read, one changed at the table itself and one that reads it, a minute
     apart. The clock is put back at NOW after."""
     root.mkdir()
-    start_registry_folder(root)
+    make_the_folders(root)
     times = iter(FIRST_TIME + datetime.timedelta(minutes=n) for n in range(10))
     monkeypatch.setattr(toolbox_module("unchecked"), "now", lambda: next(times))
     state = toolbox_module("lineage_state")
@@ -105,13 +132,13 @@ def difference_page(root: Path, monkeypatch: pytest.MonkeyPatch) -> tuple[str, s
     state.record(root, chain(up_own="up-2", up_effective="up-e2", down_effective="down-e2"),
                  "changed")
     _, written = toolbox_module("lineage_difference").write_difference(
-        root, "project.export_lineage_difference()", None, None, {})
+        root, "export_lineage_difference()", None, None, {})
     monkeypatch.setattr(toolbox_module("unchecked"), "now", lambda: NOW)
     return texts(root / written[0])
 
 
 def project_page(root: Path) -> Path:
-    """The page project.export_project_lineage writes, at the time the tests pin."""
+    """The page lineage.export_project_lineage writes, at the time the tests pin."""
     return root / "admin" / "lineage" / f"{STEM}.html"
 
 
@@ -122,8 +149,12 @@ def texts(html_file: Path) -> tuple[str, str]:
 
 
 def toolbox_files() -> list[Path]:
-    """Each Python file of the Toolbox's folder."""
-    return sorted(TOOLBOX.glob("*.py"))
+    """Each Python file of the Toolbox, those of its subfolders too."""
+    return sorted(TOOLBOX.rglob("*.py"))
+
+
+def path_in_the_toolbox(path: Path) -> str:
+    return path.relative_to(TOOLBOX).as_posix()
 
 
 def token_table_lines() -> range:
@@ -138,7 +169,7 @@ def token_table_lines() -> range:
 # --- The token table --------------------------------------------------------------------------
 
 
-@pytest.mark.parametrize("path", toolbox_files(), ids=lambda path: path.name)
+@pytest.mark.parametrize("path", toolbox_files(), ids=path_in_the_toolbox)
 def test_no_colour_is_written_outside_the_token_table(path: Path) -> None:
     table = token_table_lines() if path.name == "html_page.py" else range(0)
     found = []
@@ -160,7 +191,7 @@ def test_a_colour_changed_in_the_token_table_changes_the_page(
         pages: dict[str, tuple[str, str]], monkeypatch: pytest.MonkeyPatch,
         tmp_path: Path) -> None:
     monkeypatch.setitem(html_page().COLOURS, "folder", "#123456")
-    project.export_project_lineage()
+    lineage.export_project_lineage(tmp_path / "project")
     page, _ = texts(project_page(tmp_path / "project"))
     assert "--folder:#123456" in TOKEN_BLOCK.search(page)[0]
 
@@ -201,7 +232,7 @@ def test_every_page_loads_nothing_from_outside_itself(
 
 def test_every_page_comes_from_the_one_module(pages: dict[str, tuple[str, str]]) -> None:
     module = html_page()
-    assert set(pages) >= {"export_lineage", "export_run_lineage", "export_project_lineage",
+    assert set(pages) >= {"export_lineage", "a table's lineage", "export_project_lineage",
                           "export_lineage_difference"}
     for made_by, (page, _) in pages.items():
         assert page.startswith("<!doctype html>\n<html><head><meta charset=\"utf-8\">"), made_by
@@ -272,7 +303,7 @@ def test_the_markdown_keeps_each_step_what_it_reads_and_writes_and_its_hive(
     assert "### Hive as submitted\n\n```sql\nSELECT\n" in markdown
     project_markdown = pages["export_project_lineage"][1]
     assert "\n## `mart.teams`\n" in project_markdown
-    assert "- Written by Scheduled runs: weekly and daily ⚠" in project_markdown
+    assert "- Written by Scheduled runs: daily and weekly ⚠" in project_markdown
     assert "INSERT OVERWRITE TABLE mart.teams" in project_markdown
 
 
@@ -295,7 +326,7 @@ def test_each_project_box_is_reached_with_tab_and_opens_its_part(
 
 def test_each_statement_box_opens_a_part_of_its_step(
         pages: dict[str, tuple[str, str]]) -> None:
-    for made_by in ("export_lineage", "export_run_lineage"):
+    for made_by in ("export_lineage", "a table's lineage"):
         page = pages[made_by][0]
         data = json.loads(re.search(r"const graph = (\{.*\});\n", page)[1])
         for box in data["boxes"]:
@@ -320,10 +351,11 @@ def test_the_project_panel_shows_each_table_its_runs_and_its_hive(
         pages: dict[str, tuple[str, str]]) -> None:
     page = pages["export_project_lineage"][0]
     team_jobs = page.split("<h2><code>mart.team_jobs</code></h2>", 1)[1].split("<h2>", 1)[0]
-    assert "<li>Written by Scheduled runs: weekly and daily ⚠</li>" in team_jobs
-    assert "<li>Run value: logic of mart.team_jobs.first_job() gave 1</li>" in team_jobs
-    assert "<h3>Hive as submitted by its Table folder, the Scheduled run weekly and the " \
-        "Scheduled run daily</h3>" in team_jobs
+    assert "<li>Written by Scheduled runs: daily and weekly ⚠</li>" in team_jobs
+    # Its value is a stand-in's, as the page is drawn without calling the function.
+    assert "<li>Run value: tables.mart.team_jobs.first_job() gave " in team_jobs
+    assert ("<h3>Hive as submitted by its table file, the Scheduled run daily and the "
+            "Scheduled run weekly</h3>") in team_jobs
     assert '<button type="button" class="copy">Copy</button>' in team_jobs
 
 
@@ -397,7 +429,7 @@ def test_the_loops_red_is_used_for_nothing_else() -> None:
     assert [name for name, value in colours.items() if six_digits(value) == red] == ["loop"]
 
 
-@pytest.mark.parametrize("path", toolbox_files(), ids=lambda path: path.name)
+@pytest.mark.parametrize("path", toolbox_files(), ids=path_in_the_toolbox)
 def test_only_the_page_module_starts_a_page_or_its_css(path: Path) -> None:
     if path.name == "html_page.py":
         return

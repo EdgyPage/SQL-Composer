@@ -52,7 +52,7 @@ import workers
 # offline trap is in place, so its import self-check runs in its turn.
 if TYPE_CHECKING:
     from sqlglot_composer.core.clauses import Statement
-    from sqlglot_composer.project import TableLogic
+    from sqlglot_composer.table_logic import TableLogic
 
 # Every test, and every library a test calls, reaches nothing off this computer.
 offline_trap.install()

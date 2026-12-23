@@ -21,7 +21,7 @@ import pytest
 from conftest import forget_the_projects_modules
 
 import example_database
-from sqlglot_composer import Table, project, seed_copy, to_hive
+from sqlglot_composer import Table, seed_copy, to_hive
 
 LOG = Table("mart_dev.team_log", columns={"run_id": "bigint", "dt": "string",
                                           "team": "string", "batch_no": "int"},
@@ -53,7 +53,6 @@ def latest_day() -> datetime.date:
 def test_a_seed_copies_the_partitions_its_limits_name(limits: dict[str, object] | None,
                                                       where: str) -> None:
     assert to_hive(seed_copy(LOG, "mart.team_log", limits)) == COPY + "mart.team_log" + where
-
 
 
 def test_a_run_values_function_is_called_once_for_its_limit() -> None:
@@ -88,7 +87,17 @@ def test_a_table_with_no_partitions_copies_everything() -> None:
         seed_copy(flat, "mart.grows", {"dt": "2026-09-24"})
 
 
-# --- Answered in the decisions cell -----------------------------------------------------------
+def test_an_empty_list_or_a_number_that_isnt_one_is_refused() -> None:
+    with pytest.raises(ValueError, match="team's limit is an empty list"):
+        seed_copy(LOG, "mart.team_log", {"team": []})
+    with pytest.raises(ValueError, match="doesn't fit its type, int"):
+        seed_copy(LOG, "mart.team_log", {"batch_no": float("nan")})
+
+
+# --- Goes with the old shell: ticket 28 deletes from here down --------------------------------
+
+from sqlglot_composer import project  # noqa: E402  the old shell
+
 
 # Two tables that read themselves, so History tables, one partitioned by a day and a team, one
 # by a day alone, and one that doesn't, rewritten whole by each write, a Rebuilt table.
@@ -104,8 +113,12 @@ SELECT r.run_id, r.dt FROM ops.job_runs r WHERE r.dt = '2026-09-24'
   AND r.run_id NOT IN (SELECT d.run_id FROM ops_reports.days d);
 INSERT OVERWRITE TABLE ops_reports.flat SELECT j.job_id FROM ops.jobs j;
 """
+
+
 LOG_DEV, DAYS_DEV, FLAT_DEV = ("mart_dev.log_ops_reports", "mart_dev.days_ops_reports",
                                "mart_dev.flat_ops_reports")
+
+
 # Each table's kind accepted as proposed: History for the two that read themselves, Rebuilt
 # for flat, whose SEED its answer takes out.
 KINDS_ACCEPTED = {"all_tables": {"kind": "proposed"}}
@@ -195,13 +208,6 @@ def test_a_run_value_limits_a_seed(converted: Path) -> None:
     assert 'SEED = {"dt": {"from": seed_start}}' in reference
     assert _seed_sent(LOG_DEV).endswith("WHERE dt >= '2026-09-20'")
     sys.modules.pop("building_blocks.run_values", None)
-
-
-def test_an_empty_list_or_a_number_that_isnt_one_is_refused() -> None:
-    with pytest.raises(ValueError, match="team's limit is an empty list"):
-        seed_copy(LOG, "mart.team_log", {"team": []})
-    with pytest.raises(ValueError, match="doesn't fit its type, int"):
-        seed_copy(LOG, "mart.team_log", {"batch_no": float("nan")})
 
 
 def test_all_tables_seed_naming_no_tables_column_is_refused(converted: Path) -> None:

@@ -18,6 +18,7 @@ import contextlib
 import csv
 import datetime
 import importlib
+import json
 import re
 import sys
 from collections.abc import Iterator
@@ -407,3 +408,71 @@ def test_the_workbench_shows_where_the_projects_lineage_is_exported(
     assert call in _workbench_code(root)
     text = "\n".join(text for _, text in read_cells(root / "admin" / "workbench.ipynb"))
     assert "admin/lineage/" in text
+
+
+def test_a_cell_jupyter_keeps_as_one_string_is_read_as_its_text(root: Path) -> None:
+    path = _write(root, "one_string.ipynb", json.dumps(
+        {"cells": [{"cell_type": "code", "source": "# Days\nx = 1"}]}))
+    assert read_cells(path) == [("code", "# Days\nx = 1")]
+
+
+# Where start() may run, and what it says
+
+
+@pytest.mark.parametrize("part", ["admin", "tables", "building_blocks", "scheduled_runs",
+                                  "warehouse.py"])
+def test_start_refuses_a_folder_that_holds_a_part_of_a_project(root: Path, part: str) -> None:
+    if part.endswith(".py"):
+        (root / part).write_text("# mine\n", encoding="utf-8")
+    else:
+        (root / part).mkdir()
+    with pytest.raises(FileExistsError, match="nothing was made") as refused:
+        Project.start()
+    assert part in str(refused.value)
+    assert [path.name for path in root.iterdir()] == [part]
+
+
+def test_start_refuses_a_folder_inside_a_project(
+        root: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    Project.start()
+    inside = root / "notes"
+    inside.mkdir()
+    monkeypatch.chdir(inside)
+    with pytest.raises(FileExistsError, match="run inside a Project"):
+        Project.start()
+    assert list(inside.iterdir()) == []
+
+
+def test_start_run_again_names_what_it_added_and_no_other_file(root: Path) -> None:
+    Project.start()
+    (root / "admin" / "run_logs.ipynb").unlink()
+    (root / "admin" / "templates" / "building_block.py").unlink()
+    report = repr(Project.start())
+    added = report.split("Added what it lacked: ")[1]
+    assert sorted(re.findall(r"[\w/]+\.\w+", added)) == [
+        "admin/run_logs.ipynb", "admin/templates/building_block.py"]
+
+
+def test_start_run_again_in_a_whole_project_says_it_lacks_nothing(root: Path) -> None:
+    Project.start()
+    assert "lacks nothing" in repr(Project.start())
+
+
+def test_start_says_which_notebook_to_open_and_to_connect(root: Path) -> None:
+    said = repr(Project.start())
+    for notebook in re.findall(r"admin/\w+\.\w+", said):
+        assert (root / notebook).is_file(), notebook
+    assert "admin/onboarding.ipynb" in said
+    assert "connect(...)" in said
+
+
+# The Building block Template
+
+
+def test_the_building_block_template_lists_every_blank_its_code_holds(root: Path) -> None:
+    Project.start()
+    text = (root / "admin/templates/building_block.py").read_text(encoding="utf-8")
+    docstring, code = text.split('"""', 2)[1:]
+    blanks = set(re.findall(r"<[A-Z_]+>", code)) - {"<BLOCK>"}  # new_block fills in that one
+    assert blanks
+    assert [blank for blank in blanks if blank not in docstring] == []

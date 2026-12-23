@@ -4,11 +4,11 @@
 run some quick statements" (the map's Q13, Q20). While project.build_run calls the run's
 statements(), a Guard tripped by a Statement the run's own notebook composes warns, with a
 GuardWarning, and the build lists it, with its line; the Statement is built as written. A
-Statement from a Table notebook's logic, through project.load, keeps its Guards, as does code
-anywhere else; Load limits, and the Guards Hive would refuse anyway or whose Statement can't be
-written as given, still refuse in the cell.
+Statement from a Saved table's file keeps its Guards, as does code anywhere else; Load limits,
+and the Guards Hive would refuse anyway or whose Statement can't be written as given, still
+refuse in the cell.
 
-Each test calls build_run from this file, as a notebook's Build cell calls it, so this module's
+Each test calls build_run from this file, as a notebook's Loop cell calls it, so this module's
 names stand for the notebook's, and each Statement composed by code in this file stands for one
 the # scheduled cell composes.
 """
@@ -16,10 +16,12 @@ the # scheduled cell composes.
 from __future__ import annotations
 
 import inspect
-from collections.abc import Callable
+from collections.abc import Callable, Iterator
 from pathlib import Path
 
 import pytest
+from conftest import project_on_the_path
+from test_build_run import logic, write_table_files
 
 from sqlglot_composer import (
     AS,
@@ -33,6 +35,7 @@ from sqlglot_composer import (
     WHERE,
     GuardRefused,
     LoadRefused,
+    Project,
     Statement,
     Table,
     all_of,
@@ -40,8 +43,6 @@ from sqlglot_composer import (
     count_rows,
     derived,
     equals,
-    project,
-    set_admin_log,
     statement,
     sum_of,
     to_hive,
@@ -49,22 +50,20 @@ from sqlglot_composer import (
 from example_database import job_runs, jobs
 from sqlglot_composer.core.refusals import GuardWarning
 
-# This module's names stand for the notebook's: the parameters cell's START_FROM.
-START_FROM = ""
 DAYS = between(job_runs.dt, "2026-09-23", "2026-09-24")
 
 daily_runs_by_job = Table("mart.daily_runs", partitioned_by=["dt"], key=["job_id", "dt"],
                           columns={"job_id": "bigint", "runs": "bigint", "dt": "string"},
                           location="/data/your_team/mart.db/daily_runs")
 
-# A Table notebook's logic whose retries() adds up an average, as the regrouping Guard refuses.
-LOGIC = '''
-from sqlglot_composer import (AS, FROM, INSERT_OVERWRITE, SELECT, Table, WHERE, between,
+# A Saved table's file, whose retries() adds up an average, as the regrouping Guard refuses.
+RETRY_TOTALS = '''
+from sqlglot_composer import (AS, FROM, INSERT_OVERWRITE, SELECT, SavedTable, WHERE, between,
                               statement, sum_of)
 from example_database import job_runs
 
-retry_totals = Table("mart.retry_totals", columns={"job_id": "bigint"},
-                     location="/data/your_team/mart.db/retry_totals")
+retry_totals = SavedTable("mart.retry_totals", columns={"job_id": "bigint"},
+                          location="/data/your_team/mart.db/retry_totals")
 
 
 def write():
@@ -79,19 +78,16 @@ def retries():
 
 
 @pytest.fixture
-def run(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
-    """A Project with one Table folder, mart.retry_totals, and a Scheduled run, weekly, whose
+def run(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Iterator[Project]:
+    """A Project with one Saved table, mart.retry_totals, and a Scheduled run, weekly, whose
     folder the test works in."""
-    monkeypatch.setitem(globals(), "START_FROM", "")
-    set_admin_log()
     monkeypatch.chdir(tmp_path)
-    project.start()
-    (tmp_path / "admin" / "templates" / "retry_totals.py").write_text(
-        f"# %%\n# logic\n{LOGIC}", encoding="utf-8")
-    project.new_table("mart.retry_totals", template="retry_totals")
-    project.new_scheduled_run("weekly")
+    Project.start()
+    write_table_files(tmp_path, {"mart.retry_totals": RETRY_TOTALS})
+    Project(tmp_path).new_scheduled_run("weekly")
     monkeypatch.chdir(tmp_path / "scheduled_runs" / "weekly")
-    return tmp_path
+    with project_on_the_path(tmp_path, ("tables", "building_blocks", "warehouse")):
+        yield Project(tmp_path)
 
 
 # --- Each family of Guard a run's own cell lets through ---------------------------------------
@@ -152,13 +148,13 @@ IDS = ["regrouping", "left_join_then_where", "full_join_then_where", "unproven_k
 
 @pytest.mark.parametrize(("make", "what", "opt_out"), FAMILIES, ids=IDS)
 def test_each_guard_family_only_warns_in_the_runs_own_cell(
-        run: Path, capsys: pytest.CaptureFixture[str], make: Callable[..., Statement],
+        run: Project, capsys: pytest.CaptureFixture[str], make: Callable[..., Statement],
         what: str, opt_out: dict[str, bool] | None) -> None:
     def statements() -> dict[str, object]:
         return {"quick": make()}
 
     with pytest.warns(GuardWarning, match=what) as warned:
-        built = project.build_run(statements)
+        built = run.build_run(statements)
     message = str(warned[0].message)
     assert "in a Scheduled run's own cell it only warns" in message
     assert "Why it matters:" in message and "Usual fix:" in message
@@ -181,17 +177,17 @@ def test_each_guard_family_still_refuses_outside_a_build(
         make()
 
 
-def test_a_statement_from_a_table_notebooks_logic_keeps_its_guards(run: Path) -> None:
+def test_a_statement_from_a_saved_tables_file_keeps_its_guards(run: Project) -> None:
     def statements() -> dict[str, object]:
-        return {"retries": project.load("mart.retry_totals").retries()}
+        return {"retries": logic("mart.retry_totals").retries()}
 
     with pytest.raises(GuardRefused, match="adds up job_runs.avg_retry_secs"):
-        project.build_run(statements)
+        run.build_run(statements)
 
 
-def test_after_the_build_the_runs_own_code_keeps_its_guards(run: Path) -> None:
+def test_after_the_build_the_runs_own_code_keeps_its_guards(run: Project) -> None:
     with pytest.warns(GuardWarning):
-        project.build_run(lambda: {"quick": added_up_average()})
+        run.build_run(lambda: {"quick": added_up_average()})
     with pytest.raises(GuardRefused, match="adds up job_runs.avg_retry_secs"):
         added_up_average()
 
@@ -212,6 +208,6 @@ def test_after_the_build_the_runs_own_code_keeps_its_guards(run: Path) -> None:
      "compares with None"),
 ], ids=["load_limit", "missing_group_by", "unnamed_calculation", "none_in_condition"])
 def test_a_load_limit_and_the_guards_hive_cant_run_as_written_still_refuse_in_it(
-        run: Path, make: Callable[[], Statement], error: type[Exception], what: str) -> None:
+        run: Project, make: Callable[[], Statement], error: type[Exception], what: str) -> None:
     with pytest.raises(error, match=what):
-        project.build_run(lambda: {"quick": make()})
+        run.build_run(lambda: {"quick": make()})

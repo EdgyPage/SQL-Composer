@@ -666,3 +666,21 @@ def test_remove_with_the_state_locked_never_says_to_export_the_table(
     assert not (project / FILE).exists()
     assert NOT_RECORDED in said
     assert "Export the table again" not in said
+
+
+@pytest.mark.parametrize("call", ["export", "refresh_reference_sheet"])
+def test_a_recording_that_fails_stops_no_export_and_no_refresh_and_is_named(
+        project: Path, capsys: pytest.CaptureFixture[str], call: str) -> None:
+    job_days = _job_days()
+    (project / "admin/lineage/lineage_state.csv").mkdir(parents=True)
+    capsys.readouterr()
+
+    if call == "export":
+        job_days.export()
+        said, written = capsys.readouterr().out, "tables/mart_dev/job_days.hql"
+    else:
+        said = repr(Project(project).refresh_reference_sheet())
+        written = "tables/reference_sheet.csv"
+
+    assert (project / written).is_file()
+    assert NOT_RECORDED in said

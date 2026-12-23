@@ -24,6 +24,7 @@ import pandas as pd
 import pytest
 
 from conftest import example_database as _example_database
+from workflow_warehouse import Stored, Warehouse
 from sqlglot_composer import (
     FROM, INSERT_OVERWRITE, SELECT, WHERE, Column, equals, latest_partition, run_execute,
     run_query, show_hive, statement, to_hive,
@@ -601,3 +602,92 @@ def test_a_table_made_in_a_notebook_cell_shows_its_hive_and_says_it_has_no_file_
     with pytest.raises(ValueError, match="made in a notebook cell, so it has no file"):
         made.write(sent.append)
     assert not sent
+
+
+# --- A write() that gives what isn't sent ----------------------------------------------------
+
+
+@pytest.mark.parametrize("gives", [
+    'hive_settings("map_joins")', '"INSERT OVERWRITE TABLE mart_dev.job_days"', "None", "[]",
+    "[None]", "preview()",
+], ids=["Session settings", "text", "None", "an empty list", "a list of None", "a SELECT"])
+@pytest.mark.parametrize("call", ["write", "export"])
+def test_a_write_giving_what_no_write_sends_is_refused_and_nothing_sent_or_written(
+        project: Path, gives: str, call: str) -> None:
+    job_days = _job_days_writing(project, f"def write() -> object:\n    return {gives}\n",
+                                 "hive_settings")
+    sent: list[str] = []
+
+    with pytest.raises((TypeError, ValueError), match="What happened") as refused:
+        getattr(job_days, call)(*([sent.append] if call == "write" else []))
+
+    assert "write()" in str(refused.value) and "job_days" in str(refused.value)
+    assert sent == []
+    assert not (project / "tables/mart_dev/job_days.hql").exists()
+
+
+def test_a_python_step_is_comment_lines_in_the_hql_after_the_write_before_it(
+        project: Path) -> None:
+    job_days = _job_days_writing(project, STEP_IN_A_LIST, "PythonStep, python_step")
+
+    job_days.export()
+
+    text = (project / "tables/mart_dev/job_days.hql").read_text(encoding="utf-8")
+    step = text[text.index("-- Python step: "):]
+    assert "tables/mart_dev/job_days.py:add_hours" in step
+    assert [line for line in step.splitlines() if line and not line.startswith("--")] == []
+    assert text.index("INSERT OVERWRITE TABLE mart_dev.job_days") < text.index(step)
+
+
+# --- A Self-read: a table written from the rows it held --------------------------------------
+
+TEAM_COUNTS_FILE = '''"""mart_dev.team_counts - one row per team: its jobs."""
+from sqlglot_composer import (
+    AS, FROM, GROUP_BY, INSERT_OVERWRITE, JOIN, SELECT, WHERE, Statement, at_least, count_rows,
+    create_table, equals, statement,
+)
+from sqlglot_composer.tables_9 import SavedTable
+from tables.ops.jobs import jobs
+
+team_counts = SavedTable(
+    "mart_dev.team_counts",
+    columns={"team": "string", "jobs": "bigint"},
+    key=["team"],
+    location="/data/your_team/mart_dev.db/team_counts",
+)
+
+
+def create() -> Statement:
+    return create_table(team_counts, may_exist=True)
+
+
+'''
+SELF_FROM = """def write() -> Statement:
+    return statement(INSERT_OVERWRITE(team_counts), SELECT(team_counts.team, team_counts.jobs),
+                     FROM(team_counts), WHERE(at_least(team_counts.jobs, 2)))
+"""
+SELF_JOIN = """def write() -> Statement:
+    return statement(INSERT_OVERWRITE(team_counts), SELECT(jobs.team, AS(count_rows(), "jobs")),
+                     FROM(jobs), JOIN(team_counts, ON=equals(team_counts.team, jobs.team)),
+                     GROUP_BY(jobs.team))
+"""
+
+
+@pytest.mark.parametrize(("write", "held", "kept"), [
+    (SELF_FROM, [("data", 1), ("finance", 2), ("web", 3)], [("finance", 2), ("web", 3)]),
+    # ops.jobs has two finance jobs and one web job; data's, never held, is left out.
+    (SELF_JOIN, [("finance", 10), ("web", 7)], [("finance", 2), ("web", 1)]),
+], ids=["in FROM", "in JOIN"])
+def test_a_table_reading_itself_is_written_from_the_rows_it_held_before(
+        project: Path, write: str, held: list[tuple[str, int]], kept: list[tuple[str, int]]
+) -> None:
+    _write(project, "tables/ops/jobs.py", JOBS_FILE)
+    _write(project, "tables/mart_dev/team_counts.py", TEAM_COUNTS_FILE + write)
+    team_counts = Project(project).table("mart_dev.team_counts")
+    warehouse = Warehouse()
+    warehouse.tables["mart_dev.team_counts"] = Stored(team_counts, held)
+
+    team_counts.write(warehouse.execute)
+
+    rows = warehouse.rows_of("mart_dev.team_counts")
+    assert sorted(rows.itertuples(index=False, name=None)) == kept

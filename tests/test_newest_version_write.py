@@ -26,8 +26,6 @@ from sqlglot_composer import (
     Statement,
     Table,
     between,
-    converting,
-    decisions,
     equals,
     statement,
     sum_of,
@@ -262,7 +260,9 @@ def test_a_version_column_of_text_warns_that_10_sorts_before_9() -> None:
         INSERT_OVERWRITE(texts, newest_version=texts.version_n)
 
 
-# --- Read back from its Hive -----------------------------------------------------------------
+# --- Goes with the old shell: ticket 28 deletes from here down --------------------------------
+
+from sqlglot_composer import converting, decisions  # noqa: E402  the old shell
 
 
 def test_its_hive_is_proposed_a_newest_version_write_by_its_version_column() -> None:

@@ -4,7 +4,7 @@
 reads admin/lineage/lineage_state.csv and writes what changed between two points as an HTML
 page and its Markdown twin: each Own change with its logic before and after, each Inherited
 change with its chain down to the change it comes from, the Building blocks behind them, an
-Upgrade's rewrites apart, and when admin/sent.csv says each changed Saved table was next
+Upgrade's rewrites apart, and when admin/log.csv says each changed Saved table was next
 written. These tests drive lineage_difference.difference with recordings made by
 lineage_state.record from columns written out by hand, as test_lineage_state does, and run the
 export end to end on the Intermediate Example project.
@@ -22,25 +22,22 @@ import pytest
 from conftest import ROOT, toolbox_module
 from offline_policy import external_references
 from test_html_page import markdown_lines, text_shown
-from test_lineage_state import FIRST_TIME, chain, column, logic_of, start_registry_folder
+from test_lineage_state import FIRST_TIME, chain, column, logic_of, make_the_folders
 
-from sqlglot_composer import project
 from sqlglot_composer.lineage.lineage_difference import (Difference, SentRows, difference,
                                                          effective_logic_text, to_html,
                                                          to_markdown)
 from sqlglot_composer.lineage.lineage_state import columns_at, read_rows, record
 
-# What admin/sent.csv holds after its header: one write of each table, a minute apart from
-# the recordings, which are a minute apart from each other from FIRST_TIME.
-SENT_HEADER = "time,kind,tables,script\n"
 FOOTER = "Made by a test."
+LOG = "admin/log.csv"  # where a Project of 9 keeps what each table was sent
 
 
 @pytest.fixture
 def root(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
-    """A Project's folder, holding its registry, with its clock at FIRST_TIME, a minute on at
+    """A Project's folder, with its clock at FIRST_TIME, a minute on at
     each recording."""
-    start_registry_folder(tmp_path)
+    make_the_folders(tmp_path)
     times = iter(FIRST_TIME + datetime.timedelta(minutes=n) for n in range(100))
     monkeypatch.setattr(toolbox_module("unchecked"), "now", lambda: next(times))
     return tmp_path
@@ -257,20 +254,20 @@ def test_each_changed_saved_table_says_when_it_was_next_written(root: Path) -> N
             {"time": "2026-11-20 06:09:00", "kind": "write", "tables": "mart.team_failures",
              "script": "c"}]
 
-    found = difference(changed_up_the_chain(root), sent=SentRows(sent))
+    found = difference(changed_up_the_chain(root), sent=SentRows(sent, LOG))
 
     written = {table.table: table.first_written for table in found.tables}
     assert written == {"mart.team_failures": "2026-11-20 06:05:00", "mart.team_report": None}
     markdown = to_markdown(found, FOOTER)
-    assert "First written with this logic: 2026-11-20 06:05:00 (admin/sent.csv)." in markdown
-    assert "Not written since the change (admin/sent.csv)." in markdown
+    assert "First written with this logic: 2026-11-20 06:05:00 (admin/log.csv)." in markdown
+    assert "Not written since the change (admin/log.csv)." in markdown
 
 
 def test_a_log_send_in_the_second_of_the_change_counts_but_an_earlier_one_does_not(
         root: Path) -> None:
     sent = SentRows([{"time": "2026-11-20T06:00:59", "tables": "mart.team_failures"},
                      {"time": "2026-11-20T06:01:00", "tables": "mart.team_failures"}],
-                    "admin/log.csv")
+                    LOG)
 
     found = difference(changed_up_the_chain(root), sent=sent)
 
@@ -340,7 +337,8 @@ def test_each_table_is_drawn_by_what_changed_of_it_and_opens_its_section(root: P
 
 
 def test_the_panel_holds_each_own_changes_logic_with_copy_and_each_chain(root: Path) -> None:
-    page = to_html(difference(changed_up_the_chain(root)), FOOTER)
+    found = difference(changed_up_the_chain(root), sent=SentRows([], LOG))
+    page = to_html(found, FOOTER)
 
     panel = page.split('<aside id="panel"', 1)[1].split("</aside>", 1)[0]
     fails = panel.split('id="table-mart-team_failures"', 1)[1]
@@ -350,7 +348,7 @@ def test_the_panel_holds_each_own_changes_logic_with_copy_and_each_chain(root: P
     assert f'<div class="hive">{button}<pre>&lt;up-2&gt;</pre></div>' in fails
     assert ("<li><code>mart.team_report.fail_rate</code> ← <code>mart.team_failures.fails"
             "</code></li>") in panel
-    assert "Not written since the change (admin/sent.csv)." in panel
+    assert "Not written since the change (admin/log.csv)." in panel
 
 
 def test_given_tables_only_those_and_their_chains_are_drawn(root: Path) -> None:
@@ -374,7 +372,14 @@ def test_nothing_to_compare_still_draws_a_page(root: Path) -> None:
     assert '<aside id="panel"' in page
 
 
-# --- project.export_lineage_difference, end to end --------------------------------------------
+# --- Goes with the old shell: ticket 28 deletes from here down --------------------------------
+
+from sqlglot_composer import project  # noqa: E402  the old shell
+
+
+# What admin/sent.csv holds after its header: one write of each table, a minute apart from
+# the recordings, which are a minute apart from each other from FIRST_TIME.
+SENT_HEADER = "time,kind,tables,script\n"
 
 
 @pytest.fixture

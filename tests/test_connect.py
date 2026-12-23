@@ -22,7 +22,7 @@ import pytest
 from conftest import project_on_the_path, toolbox_module
 
 import example_database
-from sqlglot_composer import notebooks, project
+from sqlglot_composer import Project, notebooks, project_making
 
 # The line each Toolbox notebook's setup cell holds for the user to fill in.
 PLACEHOLDER = "# connect(your_connection)"
@@ -35,7 +35,7 @@ FOUR_PARTS = re.compile(r"\n  What happened:  (.*)\n  Why it matters: (.*)"
 def warehouse(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Iterator[ModuleType]:
     """A new Project's warehouse.py, imported as a notebook there imports it."""
     monkeypatch.chdir(tmp_path)
-    project.start()
+    Project.start()
     with project_on_the_path(tmp_path, ("warehouse",)):
         importlib.invalidate_caches()
         yield importlib.import_module("warehouse")
@@ -79,7 +79,7 @@ def parts_of(message: str) -> tuple[str, ...]:
 
 def test_warehouse_py_holds_connect_query_and_execute(warehouse: ModuleType) -> None:
     text = Path(warehouse.__file__).read_text(encoding="utf-8")
-    assert text == project.WAREHOUSE_TEXT
+    assert text == project_making.WAREHOUSE_TEXT
     defined = {node.name: node for node in ast.parse(text).body
                if isinstance(node, ast.FunctionDef) and not node.name.startswith("_")}
     assert sorted(defined) == ["connect", "execute", "query"]
@@ -160,22 +160,31 @@ def warehouse_notebooks(root: Path) -> list[Path]:
             if "from warehouse import" in path.read_text(encoding="utf-8")]
 
 
+def setup_line(cell: str) -> str:
+    """The line of a cell that imports from warehouse as it runs, not one commented out."""
+    return next((line for line in cell.split("\n")
+                 if line.startswith("from warehouse import")), "")
+
+
 def test_each_notebook_that_reaches_the_warehouse_connects_at_its_top(
         tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.chdir(tmp_path)
-    project.start()
-    found = warehouse_notebooks(tmp_path)
-    assert {path.stem for path in found} >= {
-        "check_references", "run_tables", "convert", "promote", "new_table", "references",
-        "change_a_saved_table", "upgrade"}
-    for path in found:
+    Project.start()
+    Project(tmp_path).new_scheduled_run("weekly")
+    found = {path.stem: path for path in warehouse_notebooks(tmp_path)}
+    assert set(found) == {"workbench", "onboarding", "weekly"}
+    for name, path in found.items():
         code = [text for kind, text in notebooks.read_cells(path) if kind == "code"]
-        connecting = [text for text in code if "from warehouse import" in text][0]
-        assert "connect" in connecting.split("from warehouse import")[1].split("\n")[0], path
-        assert PLACEHOLDER in connecting.split("\n"), path
-        assert "team_connection" in connecting, path
-        # The cell connecting is before any other cell that reaches the warehouse.
-        assert code.index(connecting) <= 2, path
+        connecting = [text for text in code if setup_line(text)]
+        # Each onboarding cell runs alone, so each that reaches the warehouse connects itself.
+        if name != "onboarding":
+            assert len(connecting) == 1, path
+            assert "team_connection" in connecting[0], path
+            # The cell connecting is before any other cell that reaches the warehouse.
+            assert code.index(connecting[0]) <= 1, path
+        for text in connecting:
+            assert "connect" in setup_line(text), path
+            assert PLACEHOLDER in text.split("\n"), path
 
 
 def test_each_setup_cell_the_toolbox_writes_ends_in_a_newline(
@@ -183,24 +192,17 @@ def test_each_setup_cell_the_toolbox_writes_ends_in_a_newline(
     # Usability run W11 (2026-11-28): the convert notebook's setup cell ended in its last
     # comment line with no newline, so the line the user pasted under it joined the comment,
     # and the notebook never connected. Each setup cell, the code cell importing from
-    # warehouse, ends in a newline, in every notebook start, new_table, new_scheduled_run and
-    # convert write, so a line written at its end is a line of its own.
+    # warehouse, ends in a newline, in every notebook start and new_scheduled_run write, so a
+    # line written at its end is a line of its own.
     monkeypatch.chdir(tmp_path)
-    project.start()
-    project.new_table("mart.daily")
-    project.new_scheduled_run("weekly")
-    databases = tmp_path / "admin" / "databases.py"
-    databases.write_text(databases.read_text(encoding="utf-8").replace(
-        '"<DEV_DATABASE>"', '"mart_dev"'), encoding="utf-8")
-    project.convert("spare", "SELECT r.run_id FROM ops.job_runs r WHERE r.dt = '2026-09-24'",
-                    query=example_database.query, database="ops")
+    Project.start()
+    Project(tmp_path).new_scheduled_run("weekly")
     found = warehouse_notebooks(tmp_path)
-    assert {"mart__daily", "weekly", "mart_dev__spare", "convert", "check_project"} <= {
-        path.stem for path in found}
+    assert {path.stem for path in found} == {"workbench", "onboarding", "weekly"}
     for path in found:
         cells = json.loads(path.read_text(encoding="utf-8"))["cells"]
         setup = [cell["source"] for cell in cells if cell["cell_type"] == "code"
-                 and "from warehouse import" in "".join(cell["source"])]
+                 and setup_line("".join(cell["source"]))]
         assert setup, path
         for source in setup:
             assert source[-1].endswith("\n"), (path, source[-1])
@@ -225,6 +227,11 @@ def test_each_line_the_setup_cells_comment_offers_runs_once_its_hash_is_deleted(
     said = " ".join(line.removeprefix("# ") for line in lines if line.startswith("# "))
     assert ("a line pasted at the end of a line that starts with # is part of that comment, "
             "and never runs.") in said
+
+
+# --- Goes with the old shell: ticket 28 deletes from here down --------------------------------
+
+from sqlglot_composer import project  # noqa: E402  the old shell
 
 
 def test_each_table_notebook_template_connects_at_its_top() -> None:
