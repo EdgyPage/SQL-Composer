@@ -219,6 +219,10 @@ Tickets that share a file wait on each other through `Blocked by:`; a wave's tic
   still work. Project.check() lists the marks left to review. Upgrade records
   Lineage with warehouse sends blocked and restores the Project on failure.
 
+- 35: `project_log.py` holds admin/log.csv and the one reader of the writes that reached a table; promote() logs itself and archives a copy that differs; change() writes the file and the log after each statement that works (43cf5ff8).
+- 36: the Upgrade keeps a copy of the Project until it ends and puts it back after a kill, imports every planned table before it records 9.0, and marks what 9 lacks with what takes its place; `tables/__init__.py` (8fb35aa1).
+- 37: the builder's script runs in the suite under node; its own values are never taken for Excel's, and names, booleans, IDs and tabs each save the right Hive or are refused (0fa660f1).
+
 ## Resumed (2026-12-22)
 
 The user: "Examine the commits you were not responsible for and assess whether or not you need
