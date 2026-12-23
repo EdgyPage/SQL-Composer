@@ -260,6 +260,8 @@ Tickets that share a file wait on each other through `Blocked by:`; a wave's tic
 - 48: no dev tool, page, Copilot file or worked example reads the old shell; every usability scenario asks for what a user does in 9 (1e02d03f).
 - 52: whatever 9 does with a table's file, it reads the file as it is on disk; a restart is asked for only when it is needed; `project.export_project_lineage()` and `project.export_lineage_difference()` (837de21f).
 
+- 28: 8.x's shell is deleted; `project.py` and `saved_tables.py` are 9's own, with a module-level `start()` and `upgrade()`; `check()` and the import say when a newer Toolbox last wrote the Project; a script or workbook is found from the Project's top too (dbd625d5, 206d3f90).
+
 ## Resumed (2026-12-22)
 
 The user: "Examine the commits you were not responsible for and assess whether or not you need
