@@ -24,6 +24,7 @@ job_notes = SavedTable(
     },
     partitioned_by=[],  # none: a write replaces the whole table
     key=None,  # none: nothing names one row
+    stored_as="PARQUET",  # "ORC" or "PARQUET": choose before create()
     location="/data/your_team/dev/mart_dev.db/job_notes",  # its own folder
     descriptions={
         "job_id": "a job the team owned on the day the note was written",

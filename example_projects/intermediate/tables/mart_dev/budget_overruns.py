@@ -29,6 +29,7 @@ budget_overruns = SavedTable(
     },
     partitioned_by=["region"],
     key=["job_id", "region"],
+    stored_as="ORC",  # "ORC" or "PARQUET": choose before create()
     location="/data/your_team/dev/mart_dev.db/budget_overruns",  # its own folder
     descriptions={
         "budget_cents": "the most a day of the job should cost in the region",

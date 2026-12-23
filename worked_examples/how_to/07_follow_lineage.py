@@ -276,6 +276,7 @@ The file `tables/mart_dev/daily_job_runs.py`, after you fill it in:
         },
         partitioned_by=["dt"],
         key=["job_id", "dt"],
+        stored_as="ORC",  # "ORC" or "PARQUET": choose before create()
         location="/data/your_team/dev/mart_dev.db/daily_job_runs",  # its own folder
         descriptions={
             "runs": "every run of the job that day, TEST runs among them",
@@ -350,6 +351,7 @@ The file `tables/mart_dev/team_day.py`, after you fill it in:
         },
         partitioned_by=["dt"],
         key=["team", "dt"],
+        stored_as="ORC",  # "ORC" or "PARQUET": choose before create()
         location="/data/your_team/dev/mart_dev.db/team_day",  # its own folder
         descriptions={
             "team": "the team that owns the jobs",

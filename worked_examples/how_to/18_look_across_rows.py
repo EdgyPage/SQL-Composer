@@ -260,6 +260,7 @@ The file `tables/mart_dev/run_changes.py`, after you write it:
         },
         partitioned_by=["dt"],
         key=["event_id", "dt"],
+        stored_as="ORC",  # "ORC" or "PARQUET": choose before create()
         location="/data/your_team/dev/mart_dev.db/run_changes",
         purge=True,
     )

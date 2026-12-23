@@ -9,7 +9,7 @@ CREATE EXTERNAL TABLE IF NOT EXISTS mart_dev.job_notes (
   note STRING,
   written_on STRING
 )
-STORED AS ORC
+STORED AS PARQUET
 LOCATION '/data/your_team/dev/mart_dev.db/job_notes';
 
 -- 2 of 2: write()

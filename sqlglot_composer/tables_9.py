@@ -40,7 +40,7 @@ from .core.shared import (
     counted, escaped_literal, in_words, items_of, python_literal, singular_or_plural,
     split_table_name,
 )
-from .core.tables import PURGE, Column, python_text
+from .core.tables import FILE_FORMATS, PURGE, Column, python_text
 from .core.tables import Table as TableReference
 from .core.writing import tag_value_problem
 from .lineage import record_lineage_state
@@ -68,6 +68,11 @@ from .table_files import column_constants
 from .table_logic import writes_of
 
 
+# A CREATE's table and its file format, and a DROP's table, in the text what_it_does gives.
+_CREATED_AS = re.compile(
+    r"\bCREATE\s+(?:\w+\s+)*?TABLE\s+(?:IF\s+NOT\s+EXISTS\s+)?(?P<table>[\w.]+)"
+    r".*?\bSTORED\s+AS\s+(?P<format>\w+)", re.DOTALL)
+_DROPPED = re.compile(r"\bDROP\s+TABLE\s+(?:IF\s+EXISTS\s+)?(?P<table>[\w.]+)")
 # A prod copy in the log's line of the promote() or change() that wrote it, as _with_git_hash
 # gives it, such as tables/mart_prod/job_days.py (git hash 0123456789ab): what it held then.
 _PROD_COPY_LOGGED = re.compile(r"(\S+\.py) \(git hash ([0-9a-f]{12})\)")
@@ -373,6 +378,7 @@ class SavedTable(Table):
                      "dt": "string"},
             partitioned_by=["dt"],
             key=["job_id", "dt"],
+            stored_as="ORC",  # "ORC" or "PARQUET": choose before create()
             location="/data/your_team/mart_dev.db/job_days",
         )
 
@@ -405,6 +411,13 @@ class SavedTable(Table):
                 WHERE(equals(job_events.dt, DAY)),
                 GROUP_BY(job_events.job_id, job_events.dt),
             )
+
+    `stored_as=` is the table's file format, "ORC" or "PARQUET". Left out, it is ORC. Choose
+    it before you create the table: changing it later changes no table in the warehouse. To
+    have each new table's file say PARQUET, add "stored_as": "PARQUET" to DEV in
+    admin/databases.py; a promoted table keeps its format. Hive reads ORC fastest, and more
+    tools outside Hive read Parquet. Hive can take a column out of a Parquet table, not out of
+    an ORC one.
 
     `write` may give one Statement or a list of them, sent in that order. `create` may be
     left out: hive() and export() then start at the first write. Then, from a notebook in
@@ -516,8 +529,11 @@ class SavedTable(Table):
         it sends, such as create_table(job_days, may_exist=True).
 
         create_table(..., may_exist=True) gives CREATE EXTERNAL TABLE IF NOT EXISTS, so a table
-        already there keeps its rows and columns as they are. create(execute) adds the send and
-        the action to admin/log.csv and records the Project's Lineage state.
+        already there keeps its rows, columns and file format as they are. create(execute) adds
+        the send and the action to admin/log.csv and records the Project's Lineage state. When
+        the log says the table was created in another format than its file's stored_as=, it
+        says so, and what to do. It reads nothing from the warehouse, so for a table created
+        any other way, run project.check(query), which compares the two.
 
         It refuses a table of any Database but the Dev and Prod ones in admin/databases.py,
         one whose create() doesn't give CREATE EXTERNAL TABLE, one whose location= still holds
@@ -535,11 +551,23 @@ class SavedTable(Table):
             table._logic.check_hivevars_set([made], None)
             _check_makes_the_external_table(table._name, shown, made)
             run_execute(made, _logged_sends(table, execute))
+            created_as = _format_created(root, table._name)
+            compare_them = ": project.check(query) compares that with the file's."
+            format_lines = []
+            if created_as not in (None, table._stored_as):
+                compare_them = "."
+                format_lines = ["Before you act on the next line, run project.check(query), "
+                                "which reads the format from the warehouse itself. In a "
+                                'notebook in admin/, project is Project("..").',
+                                other_format_line(table, shown, created_as,
+                                                  "According to the CREATE in "
+                                                  "admin/log.csv, ")]
         _log_action(root, "create", self._name, f"sent create() of {shown}")
         print("\n".join([
-            f"Sent create() of {shown}. If {self._name} was there already, it is as it was.",
-            "Next, check the table's rows with its preview(query), then save them with its "
-            "write(execute).",
+            f"Sent create() of {shown}. If {self._name} was there already, it is as it was, "
+            f"its file format too{compare_them}",
+            *(format_lines or ["Next, check the table's rows with its preview(query), then "
+                               "save them with its write(execute)."]),
             *record_the_tables_lineage_state(root, f"{shown} create(execute)")]))
 
     def write(self, execute: Callable[[str], None]) -> None:
@@ -894,6 +922,50 @@ def _steps(table: SavedTable, call: str
     writes = table._writes(call)
     steps += [(name, name, write) for name, write in zip(_write_names(len(writes)), writes)]
     return steps
+
+
+def _format_created(root: Path, name: str) -> str | None:
+    """The file format the table has in the warehouse, by the Project's log: the one its first
+    CREATE since the last DROP gave, as CREATE ... IF NOT EXISTS leaves a table already there as
+    it is. None when the log holds no such CREATE. A send that failed counts for nothing."""
+    sent: list[str] = []
+    for row in project_log.logged_rows(root):
+        if row["table"] != name:
+            continue
+        if row["kind"] == project_log.SENT:
+            sent.append(row["what"])
+        elif row["what"].startswith(project_log.FAILED) and sent:
+            sent.pop()
+    created_as = None
+    for hive in sent:
+        done = project_log.what_it_does(hive)
+        created, dropped = _CREATED_AS.search(done), _DROPPED.search(done)
+        if dropped and dropped["table"].lower() == name.lower():
+            created_as = None
+        elif created and created["table"].lower() == name.lower() and created_as is None:
+            created_as = created["format"]
+    return created_as
+
+
+def other_format_line(table: Table, shown: str, in_the_warehouse: str,
+                      known_from: str = "") -> str:
+    """What to do about a Saved table the warehouse holds in another file format,
+    `in_the_warehouse`, than its file, `shown`, gives. `known_from` says what told the format
+    when the warehouse itself didn't, such as "According to the CREATE in admin/log.csv, "."""
+    ours = table._stored_as
+    how_to_keep_it = ""
+    if in_the_warehouse in FILE_FORMATS:
+        how_to_keep_it = (
+            "To leave the warehouse's table as it is, write "
+            f"stored_as={python_literal(in_the_warehouse)} in that file. ")
+    return (f"{known_from}{table._name} is stored as {in_the_warehouse} in the warehouse, "
+            f"but {shown} says {ours}. {how_to_keep_it}"
+            f"To have it in {ours}, make it again. Making it again deletes the table and all "
+            "its rows, so first make sure its write can give every row again. Then set "
+            f"table = project.table({python_literal(table._name)}), and run "
+            "table.change(execute, drop_table=True), table.create(execute) and "
+            "table.write(execute). A write that fills only some days gives back those days "
+            "alone: run it for each day, as a Scheduled run's Loop does.")
 
 
 def exported_hive(table: SavedTable) -> tuple[str, dict[str, str], str]:

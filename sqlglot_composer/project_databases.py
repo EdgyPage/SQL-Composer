@@ -10,7 +10,8 @@ import ast
 from pathlib import Path
 
 from .core.refusals import refuse
-from .core.shared import escaped_literal, python_literal, split_table_name
+from .core.shared import escaped_literal, in_words, python_literal, split_table_name
+from .core.tables import FILE_FORMATS
 from .decision_types import PLACEHOLDER_WORD
 from .project_files import file_text, found_or_refused, working_folder
 from .project_log import project_on_either_layout
@@ -18,10 +19,12 @@ from .project_log import project_on_either_layout
 # The file naming the user's two Databases.
 DATABASES = Path("admin") / "databases.py"
 # The two Databases admin/databases.py gives, and the setting each must hold, its name, and the
-# one the Toolbox reads beside it, the folder each of its tables' files go under.
+# two the Toolbox reads beside it: the folder each of its tables' files go under, and the file
+# format of each new Saved table, ORC when it is left out.
 DATABASE_NAMES = ("DEV", "PROD")
 DATABASE_NAME = "database"
 LOCATION_ROOT = "location_root"
+STORED_AS = "stored_as"
 # What a refusal of admin/databases.py says it should look like.
 _SETTINGS_EXAMPLE = 'DEV = {"database": "mart_dev", "location_root": "/data/your_team/dev"}'
 
@@ -32,7 +35,8 @@ def read_database_settings(root: Path) -> dict[str, dict[str, str]]:
     them, such as DEV = "mart_dev", is read as {"database": "mart_dev"} (Toolbox 8.5). A
     Database it doesn't give is left out, and so is each when the file isn't Python. It
     refuses, naming it: a Database given as neither a dict nor text, a dict with no
-    "database", a value that isn't text, and a name given in one and not the other."""
+    "database", a value that isn't text, a "stored_as" that is neither "ORC" nor "PARQUET",
+    and a name given in one and not the other, "stored_as" apart."""
     text = file_text(root / DATABASES)
     try:
         tree = ast.parse(text)
@@ -76,13 +80,24 @@ def _database_settings_of(name: str, value: ast.expr) -> dict[str, str]:
         refuse(what=f'admin/databases.py: {name} has no "{DATABASE_NAME}".',
                why=f'"{DATABASE_NAME}" is the Database\'s name, which every Workflow reads.',
                fix=f"Add it, such as {_SETTINGS_EXAMPLE}.", error=ValueError)
+    if STORED_AS in given and given[STORED_AS] not in FILE_FORMATS:
+        formats = in_words([python_literal(each) for each in FILE_FORMATS], "or")
+        refuse(what=f'admin/databases.py: {name}["{STORED_AS}"] is '
+               f"{python_literal(given[STORED_AS])}, a file format the Toolbox doesn't write.",
+               why="It is the format each new Saved table's file gives, which its CREATE TABLE "
+               "says.",
+               fix=f"Write {formats}, in capitals, or leave it out of DEV and PROD for ORC.",
+               error=ValueError)
     return given
 
 
 def _check_the_same_names_in_both(found: dict[str, dict[str, str]]) -> None:
-    """Refuse a setting DEV gives and PROD doesn't, or PROD and not DEV, naming it."""
+    """Refuse a setting DEV gives and PROD doesn't, or PROD and not DEV, naming it, but for
+    "stored_as", which is ORC where it is left out."""
     for name, other in (DATABASE_NAMES, DATABASE_NAMES[::-1]):
-        missing = [setting for setting in found[name] if setting not in found[other]]
+        # A promoted table keeps its own format, so stored_as is never swapped.
+        missing = [setting for setting in found[name]
+                   if setting not in found[other] and setting != STORED_AS]
         if missing:
             refuse(what=f'admin/databases.py: "{missing[0]}" is in {name} but not in '
                    f"{other}.",
@@ -108,6 +123,15 @@ def location_root(root: Path, database: str) -> str | None:
     return None
 
 
+def file_format_of(root: Path, database: str) -> str:
+    """The file format admin/databases.py gives each new Saved table of `database`, DEV's or
+    PROD's by its name, in capitals or not: "ORC" when it gives none."""
+    for settings in read_database_settings(root).values():
+        if settings[DATABASE_NAME].lower() == database.lower():
+            return settings.get(STORED_AS, "ORC")
+    return "ORC"
+
+
 DATABASES_TEXT = '''"""databases - the settings of the two Databases you own: DEV, where
 you build and check tables, and PROD, where tables other people rely on are written. Set each
 once; the Workflows read them.
@@ -115,6 +139,10 @@ once; the Workflows read them.
 "database" is the Database's name, such as "mart_dev". "location_root" is the folder its
 tables' files go under: a table with no folder of its own goes in
 <location_root>/<database>.db/<table>, such as /data/your_team/dev/mart_dev.db/daily_runs.
+"stored_as" is the file format of each new Saved table, "ORC" or "PARQUET", such as
+"stored_as": "PARQUET": a Database without it stores its new tables as ORC. A table's own file
+says its format, so changing this changes no table you have, and a promoted table keeps its
+dev file's.
 Any other setting is yours, such as "run_as", the account your connection runs as: give it
 in both, each its own value, and database_settings("mart_dev") gives DEV's to your code.
 """
@@ -149,8 +177,9 @@ def database_settings(name: str) -> dict[str, str]:
     value that differs between dev and prod: a setting of yours, such as "run_as", the
     account a connection runs as, is given in DEV and PROD both, each its own value, and the
     Toolbox carries it and never acts on it. "database" is the Database's name, and
-    "location_root" the folder its tables' files go under, which the Workflows read. It reads
-    admin/databases.py of the Project you're working in each time, and refuses a Database
+    "location_root" the folder its tables' files go under, which the Workflows read, and
+    "stored_as", when given, the file format of each new Saved table, "ORC" or "PARQUET". It
+    reads admin/databases.py of the Project you're working in each time, and refuses a Database
     that is neither yours, such as ops, as admin/databases.py refuses a setting given in one
     and not the other.
     """

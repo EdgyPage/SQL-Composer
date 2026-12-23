@@ -26,7 +26,7 @@ Each is one file in `tables/mart_dev/`, the Dev Database's folder. Six were adde
 - `mart_dev.budget_overruns`: each job's budget in its region, and the days its cost went over,
   partitioned by region, with a write per region.
 - `mart_dev.job_notes`: each team note beside the jobs the team owned on the day it was written,
-  not partitioned and with no Key.
+  not partitioned, with no Key, and stored as Parquet: its file says `stored_as="PARQUET"`.
 
 Two were converted, each then written and compared with its original:
 

@@ -220,6 +220,16 @@ def test_each_saved_tables_hive_beside_it_is_what_export_writes(
         assert path.read_text(encoding="utf-8") == committed, path.name
 
 
+def test_one_table_of_the_example_projects_is_stored_as_parquet() -> None:
+    exports = [path for name in example_project.PROJECTS
+               for path in (ROOT / "example_projects" / name / "tables").glob("*/*.hql")]
+    parquet = [path for path in exports
+               if "STORED AS PARQUET" in path.read_text(encoding="utf-8")]
+    assert len({path.stem for path in parquet}) == 1  # a dev table, and its prod copy if any
+    for path in parquet:
+        assert 'stored_as="PARQUET",' in path.with_suffix(".py").read_text(encoding="utf-8")
+
+
 @pytest.mark.parametrize("name", SAVED)
 def test_each_saved_table_has_its_lineage_page_beside_it(name: str) -> None:
     lineage = ROOT / "example_projects" / name / "tables" / DEV / "lineage"

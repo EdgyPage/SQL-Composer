@@ -170,7 +170,8 @@ the notebook you run `Project.start()` from. `Project.start()` makes these:
 - `admin/builder.html`: a page to open in your browser, where you draw a table's logic as shapes and
   see its rows at each step. You fill in nothing.
 - `admin/databases.py`: `DEV` and `PROD`, your two Databases. You fill in each one's name and the
-  folder its tables' files go under.
+  folder its tables' files go under. New tables are stored as ORC, or as Parquet once you add
+  `"stored_as": "PARQUET"`.
 - `admin/run_logs.ipynb`: puts every Scheduled run's log together. You fill in nothing.
 - `admin/log.csv`: a line for each Project action and each Statement sent. You fill in nothing.
 - `admin/project_version.txt`: the Toolbox version that last wrote the Project. You fill in nothing.
@@ -500,6 +501,8 @@ its columns aren't in the Lineage state, `admin/lineage/lineage_state.csv`, yet.
    - If each write adds to the rows before, such as a day at a time, write `KIND = "history"`, and in
      `WRITE` say how: `"replace_partition"`, `"append"`, `"new_rows"` or `"newest_version"`. Then make
      its `write()` do it.
+   - Leave `stored_as="ORC"`, the file format Hive reads fastest, or write `"PARQUET"`, which more tools
+     outside Hive read. Choose before step 5 makes the table.
 
    Type in the file itself; this page does it in code, each blank beside its answer.
 
@@ -527,6 +530,7 @@ from tables.ops.jobs import jobs
 job_teams = SavedTable(
     "mart_dev.job_teams",
     columns={"job_id": "bigint", "team": "string"}, key=["job_id"],
+    stored_as="ORC",
     location="/data/your_team/dev/mart_dev.db/job_teams",
 )
 
@@ -588,7 +592,7 @@ description: Hive keeps it and never checks it.
 ```python
 >>> job_teams.create(execute)
 execute: CREATE EXTERNAL TABLE IF NOT EXISTS mart_dev.job_teams (
-Sent create() of tables/mart_dev/job_teams.py. If mart_dev.job_teams was there already, it is as it was.
+Sent create() of tables/mart_dev/job_teams.py. If mart_dev.job_teams was there already, it is as it was, its file format too: project.check(query) compares that with the file's.
 Next, check the table's rows with its preview(query), then save them with its write(execute).
 Lineage state: 2 columns changed (2 added): project.export_lineage_difference() shows them.
 ```
@@ -710,7 +714,7 @@ the dev table, so there is none to change to the prod copy.
 >>> prod = project.table("mart_prod.job_teams")
 >>> prod.create(execute)
 execute: CREATE EXTERNAL TABLE IF NOT EXISTS mart_prod.job_teams (
-Sent create() of tables/mart_prod/job_teams.py. If mart_prod.job_teams was there already, it is as it was.
+Sent create() of tables/mart_prod/job_teams.py. If mart_prod.job_teams was there already, it is as it was, its file format too: project.check(query) compares that with the file's.
 Next, check the table's rows with its preview(query), then save them with its write(execute).
 Lineage state: no change since the last recording.
 ```

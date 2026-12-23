@@ -28,6 +28,7 @@ team_days = SavedTable(
     },
     partitioned_by=["dt"],
     key=["team", "dt"],
+    stored_as="ORC",  # "ORC" or "PARQUET": choose before create()
     location="/data/your_team/prod/mart_prod.db/team_days",  # its own folder
     descriptions={
         "team": "NULL for the jobs whose day had no snapshot to say",

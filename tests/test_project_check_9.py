@@ -303,13 +303,13 @@ def test_a_source_table_that_matches_the_warehouse_reports_no_difference(root: P
     assert "is bigint in the table" not in str(report)
 
 
-def test_check_with_query_describes_the_source_tables_and_not_the_saved_ones(
+def test_check_with_query_reads_the_sources_columns_and_only_the_saved_tables_formats(
         root: Path) -> None:
     project = _project(root)
     warehouse = _warehouse()
     project.check(warehouse)
-    assert any("job_events" in sent for sent in warehouse.sent)
-    assert not any("team_days" in sent for sent in warehouse.sent)
+    assert warehouse.sent == ["DESCRIBE ops.job_events",
+                              "DESCRIBE FORMATTED mart_dev.team_days"]
 
 
 def test_check_without_query_compares_no_columns(root: Path) -> None:

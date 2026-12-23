@@ -32,6 +32,7 @@ job_hours = SavedTable(
         "sum_of_hours": "double",
     },
     key=["job_id", "team"],
+    stored_as="ORC",  # "ORC" or "PARQUET": choose before create()
     location="/data/your_team/dev/mart_dev.db/job_hours",
 )
 

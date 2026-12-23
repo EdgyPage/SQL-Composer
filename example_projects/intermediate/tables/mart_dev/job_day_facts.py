@@ -24,6 +24,7 @@ job_day_facts = SavedTable(
     },
     partitioned_by=["dt"],
     key=["job_id", "dt"],
+    stored_as="ORC",  # "ORC" or "PARQUET": choose before create()
     location="/data/your_team/dev/mart_dev.db/job_day_facts",  # its own folder
     descriptions={
         "team": "the team that owned the job that day; NULL if no snapshot says",

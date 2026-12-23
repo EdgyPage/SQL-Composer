@@ -327,7 +327,7 @@ Goal: the table in your Dev Database. Create it once, then write its rows:
 >>> job_hours.create(execute)
 execute: CREATE EXTERNAL TABLE IF NOT EXISTS mart_dev.job_hours (
 Sent create() of tables/mart_dev/job_hours.py. If mart_dev.job_hours was there already, it is as
-    it was.
+    it was, its file format too: project.check(query) compares that with the file's.
 Next, check the table's rows with its preview(query), then save them with its write(execute).
 Lineage state: no change since the last recording.
 >>> job_hours.write(execute)

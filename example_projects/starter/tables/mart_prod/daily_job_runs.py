@@ -22,6 +22,7 @@ daily_job_runs = SavedTable(
     },
     partitioned_by=["dt"],
     key=["job_id", "dt"],
+    stored_as="ORC",  # "ORC" or "PARQUET": choose before create()
     location="/data/your_team/prod/mart_prod.db/daily_job_runs",  # its own folder
     descriptions={
         "runs": "every run of the job that day, TEST runs among them",
