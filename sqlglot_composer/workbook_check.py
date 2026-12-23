@@ -27,6 +27,9 @@ cell. A PivotTable's table holds its rows alone, each grand total and subtotal l
   rows are no longer the PivotTable's selection: the table is checked as converted, on the Hive
   it was converted from, and the report says so in a line. A table per value made beside the
   first stands for no final of the workbook, so it is not checked, and the report says why.
+- **A Table whose rows the builder worked out** isn't checked, nor is its Total Row: the rows
+  are that page's preview, not Excel's results (ADR 0019). The page names each such Table in a
+  line of its own on the workbook's Power Query sheet, which starts with PAGE_ROWS_LABEL.
 
 It never reads the warehouse, and never calls the user's `query`: the workbook's rows are an
 old sample, which the warehouse's rows have moved on from, so it compares the Hive with the
@@ -78,6 +81,9 @@ from .workbook_reader import (
 from .workbook_totals import TOTAL_ROW
 from .core.writing import read_hive
 
+# The line the builder writes on a workbook's Power Query sheet for each Table whose rows it
+# worked out itself, before that Table's name.
+PAGE_ROWS_LABEL = "Rows worked out by the builder, not by Excel (keep this line): "
 # How close two numbers must be to match: a relative 1e-9, and 1e-12 of zero, where a relative
 # test can't hold.
 RELATIVE = 1e-9
@@ -100,6 +106,10 @@ NEXT = ("For each difference, compare the table's Hive, in the `# logic` cell of
 # What the report says of a table it couldn't check: how to compare it by hand.
 BY_HAND = ("To compare it by hand, run its table's preview() on your warehouse and look for "
            "the same rows in the workbook, though the warehouse's rows may have moved on.")
+# Why a table the builder drew isn't checked, and what to look at in its place.
+BUILDER_PREVIEW = ("the builder worked its rows out as a preview, so there are no results of "
+                   "Excel's to compare. Nothing is wrong: look at the table's rows with its "
+                   "preview() on your warehouse")
 # What to do about a row the Hive gives that the workbook doesn't show.
 FIX_THE_HIVE = "fix the Hive, in the `# logic` cell of its table's notebook"
 
@@ -225,10 +235,14 @@ def check_workbook(workbook: Workbook, file: str, finals: list[FinalHive],
     over the workbook's own Tables, a table it names without a database read in `database`,
     and compared with the values Excel last stored, as the module docstring says."""
     marked = _marked_blanks(workbook)
+    worked_out_by_the_page = _tables_the_page_worked_out(workbook)
     checked: dict[str, CheckedFinal] = {}
     results: dict[str, _HiveRows] = {}
     for final in finals:
         checked[final.final] = CheckedFinal(final, _workbook_name_of(final.final, workbook))
+        if final.final.removesuffix(TOTAL_ROW).lower() in worked_out_by_the_page:
+            checked[final.final].not_checked = BUILDER_PREVIEW
+            continue
         try:
             tree = _query_of(final.hive)
             results[final.final] = _run_over_the_workbook(tree, workbook, database)
@@ -246,6 +260,16 @@ def check_workbook(workbook: Workbook, file: str, finals: list[FinalHive],
                                  f"of this name, {found.final.final}, whose cells it could "
                                  "compare")
     return WorkbookCheck(file, list(checked.values()))
+
+
+def _tables_the_page_worked_out(workbook: Workbook) -> set[str]:
+    """Each Table whose rows the builder worked out, by its name in lower case."""
+    names = set()
+    for sheet in workbook.sheets:
+        for value in sheet.cells.values():
+            if isinstance(value, str) and value.startswith(PAGE_ROWS_LABEL):
+                names.add(value.removeprefix(PAGE_ROWS_LABEL).lower())
+    return names
 
 
 # --- Running a final over the workbook's rows ------------------------------------------------
@@ -734,7 +758,8 @@ def _final_lines(checked: CheckedFinal, *, for_batch: bool = True) -> list[str]:
     answers (_pivot_filter_lines)."""
     named = _named(checked)
     if checked.not_checked:
-        return [f"{named}: not checked: {checked.not_checked}. {BY_HAND}",
+        by_hand = "" if checked.not_checked == BUILDER_PREVIEW else f" {BY_HAND}"
+        return [f"{named}: not checked: {checked.not_checked}.{by_hand}",
                 *_pivot_filter_lines(checked)]
     if not (checked.differences or checked.errors):
         compared = counted(checked.compared, "cell")

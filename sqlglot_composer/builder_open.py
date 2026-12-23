@@ -550,6 +550,9 @@ function mAnswer(reader, asked) {
     if (reader.peek()?.startsWith('"')) {
       return literal();
     }
+    if (['true', 'false'].includes(reader.peek())) {
+      return take();
+    }
     let number = reader.peek() === '-' ? take() + take() : take();
     if (reader.peek() === '.') {
       number += take() + take();
@@ -578,15 +581,21 @@ function mShape(reader) {
   const answers = pickOnly ? {renames: {}} : {};
   const written = pickOnly ? BUILDER.select_columns : step.template;
   const template = written.replace('"{name}"', '{name}').replace(/\{(\w+)\}/g, '@$1');
+  let quotedValue;
   for (const token of mTokens(template).slice(3)) {
     if (token.startsWith('@')) {
       const slot = token.slice(1);
-      answers[slot] = mAnswer(reader, step.asks[slot][0]);
+      const asked = step.asks[slot][0];
+      const inQuotes = reader.peek()?.startsWith('"');
+      answers[slot] = mAnswer(reader, asked);
+      if (asked === 'value' && inQuotes) {
+        quotedValue = answers[slot];
+      }
     } else {
       reader.take(token);
     }
   }
-  return {kind: step.kind, answers};
+  return {kind: step.kind, answers, quotedValue};
 }
 
 function queryShapes(name, text) {
@@ -645,7 +654,13 @@ function sourceOf(table) {
   function csvLine(values) {
     return values.map(value => {
       const text = String(value ?? '');
-      return /[",\r\n]/.test(text) ? '"' + text.replace(/"/g, '""') + '"' : text;
+      // Text that looks like a number, true or false goes in quotes, to be read back as text.
+      const needsQuotesAsText = typeof value === 'string' && value !== ''
+        && typeof cellValue(value) !== 'string';
+      if (needsQuotesAsText || /[",\t\r\n]/.test(text)) {
+        return '"' + text.replace(/"/g, '""') + '"';
+      }
+      return text;
     }).join(',');
   }
   const lines = [csvLine(table.columns)];
