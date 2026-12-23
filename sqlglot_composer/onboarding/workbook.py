@@ -16,11 +16,15 @@ from ..core.shared import escaped_literal, in_words, python_literal, split_table
 from ..project_9 import in_small_letters
 from ..workbook_conversion import WorkbookFinal
 from ..workbook_pivot_hive import ConvertedPivotFilter
-from .conversion import check_conversion_statements, save_conversion
+from .conversion import check_conversion_statements, converted_from_line, save_conversion
 from .files import project_folder, table_path
 from ..decision_types import PivotFilterAnswer
 from ..onboarding_conversion import conversion_plan
 from ..project_databases import dev_database
+
+
+# What starts the comment in a table's file that says which value of a Pivot filter it holds.
+_HOLDS_ONE_VALUE = "# This table holds"
 
 
 def convert_workbook(file: str | Path, *, database: str = "default",
@@ -45,7 +49,8 @@ def convert_workbook(file: str | Path, *, database: str = "default",
 
     An existing source in tables/ stays as it is. For a missing source, pass query=query
     to read its columns with DESCRIBE, or leave out query to use the workbook's cells
-    and check the types yourself.
+    and check the types yourself. If the warehouse can't describe a source, its columns come
+    from the cells too, and the call says so.
 
     To accept a proposed name, source or Pivot filter, replace None with "keep" on its
     Decision line in the .py file. Editing that line changes no rows. To change a
@@ -94,6 +99,7 @@ def convert_workbook(file: str | Path, *, database: str = "default",
         names, ordered = conversion_plan(call, plan.statements, dev, table_names,
                                          for_batch=False)
         checked = workbook_check.check_workbook(book, path.name, plan.checks, database)
+        left_behind = _leftover_table_lines(root, dev, converted.finals, list(names.values()))
         save_conversion(root, ordered, names, database, query, overwrite, call,
                         samples=plan.samples, workbook_decisions=plan.decisions)
     except converting.ConversionRefused as why:
@@ -102,7 +108,26 @@ def convert_workbook(file: str | Path, *, database: str = "default",
                fix="Check the calculation in a copy of the workbook and convert the copy.",
                error=ValueError)
     notes = list(dict.fromkeys(plan.notes))
-    print("\n".join([*notes, *workbook_check.report_lines(checked, for_batch=False)]))
+    report = workbook_check.report_lines(checked, for_batch=False)
+    print("\n".join([*notes, *left_behind, *report]))
+
+
+def _leftover_table_lines(root: Path, dev: str, finals: list[WorkbookFinal],
+                          names: list[str]) -> list[str]:
+    """How to take out each table an earlier "tables" answer made for one value of a Pivot
+    filter, which this conversion no longer makes. Its file says which final it is from."""
+    lines = []
+    for path in sorted((root / table_path(f"{dev}.x")).parent.glob("*.py")):
+        name = f"{dev}.{path.stem}"
+        text = path.read_text(encoding="utf-8")
+        made_from = [final.final for final in finals
+                     if text.startswith(converted_from_line(name, final_script(final)))]
+        if made_from and _HOLDS_ONE_VALUE in text and name not in names:
+            lines.append(f"{name} holds one value of {made_from[0]}, from an earlier "
+                         "conversion, and this one doesn't write it. If nothing needs it, run "
+                         f"project.table({python_literal(name)}).remove(), which moves its "
+                         "files into admin/removed/ and leaves the warehouse's table as it is.")
+    return lines
 
 
 def _check_workbook_file(call: str, path: Path) -> None:
@@ -219,11 +244,16 @@ def _workbook_plan(workbook: workbook_conversion.ConvertedWorkbook, dev: str, da
     return plan
 
 
+def final_script(final: WorkbookFinal) -> str:
+    """A final as a script's name, such as "PivotTable1 of runs.xlsx"."""
+    return f"{final.final} of {final.workbook}"
+
+
 def _workbook_query(final: WorkbookFinal, table: str,
                     answers: list[tuple[ConvertedPivotFilter, PivotFilterAnswer, object]],
                     database: str, sources: dict[str, str]) -> list[converting.BatchStatement]:
     """A batch needs the INSERT now so its filter and Partition take the same Script tag."""
-    script = f"{final.final} of {final.workbook}"
+    script = final_script(final)
     hive = final.hive
     if sources:
         # Point only qualified reads at the user's sources, leaving local WITH names alone.
@@ -314,7 +344,7 @@ def _workbook_decisions(final: WorkbookFinal, name: str, renamed: bool,
         lines.append("# With the \"tables\" choice, " + " ".join(layers.splitlines()))
     for key, value in values_by_filter.items():
         shown = pivot_filters.value_shown(value)
-        lines.append(f"# This table holds {escaped_literal(key)} = {escaped_literal(shown)}")
+        lines.append(f"{_HOLDS_ONE_VALUE} {escaped_literal(key)} = {escaped_literal(shown)}")
     return "".join(f"\n{line}" for line in lines)
 
 

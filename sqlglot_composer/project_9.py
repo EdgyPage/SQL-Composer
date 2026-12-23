@@ -482,25 +482,32 @@ class Project:
 
     def _unbuilt_write_lines(self) -> list[str]:
         """A line for each Saved table whose write() doesn't build, such as one that reads a
-        column its source no longer has. Stand-ins take each Run value's place, so nothing is
-        read from the warehouse. A table that waits on you has its own line already."""
+        column its source no longer has, and one for each value its file gives that would match
+        no row. Stand-ins take each Run value's place, so nothing is read from the warehouse. A
+        table that waits on you has its own line already."""
         waiting = column_changes.tables_waiting(self.root)
         lines = []
         with stand_ins(), warnings.catch_warnings():
             warnings.simplefilter("ignore")
             for table in project_lineage.table_files(self.root).tables:
                 relative = table_file_path(table._name)
-                if (not isinstance(table, tables_9.SavedTable) or table._name in waiting
-                        or open_decision_lines(self.root / relative, relative)):
+                if not isinstance(table, tables_9.SavedTable) or table._name in waiting:
                     continue
+                logic = table._logic
+                problems = logic.answer_problems()
                 try:
-                    table._writes("write()")
+                    settings = logic.session_settings
+                    problems += logic.hivevar_problems(
+                        table._writes("write()"), settings() if settings is not None else None)
                 # Whatever stops one table's write(), the others are still checked.
                 except Exception as error:  # noqa: BLE001
-                    lines.append(f"{relative}: its write() doesn't build: "
-                                 f"{type(error).__name__}: "
-                                 f"{one_line_message(error).rstrip('.')}. Fix the file, then "
-                                 "check again.")
+                    # An open Decision line may be all that stops it, and has its own line.
+                    if not open_decision_lines(self.root / relative, relative):
+                        lines.append(f"{relative}: its write() doesn't build: "
+                                     f"{type(error).__name__}: "
+                                     f"{one_line_message(error).rstrip('.')}. Fix the file, "
+                                     "then check again.")
+                lines += [f"{relative}: {problem}." for problem in problems]
         return lines
 
     def _source_check(self, table: Table, query: Callable[[str], pd.DataFrame]) -> Verdict:
@@ -909,6 +916,23 @@ def unanswered_tag_decisions(path: Path, tags: list[str]) -> list[str]:
         if unanswered and any(tag in line for tag in tags):
             names.append(name)
     return names
+
+
+def tag_is_quoted_by_name(path: Path) -> dict[str, bool]:
+    """Each Script tag the table file at `path` reads from TAGS, by its name: True where it
+    stands inside quotes, as tag_text(TAGS["DAY"]) writes it, and False where it stands bare."""
+    found = {}
+    for node in ast.walk(ast.parse(path.read_text(encoding="utf-8"))):
+        if not isinstance(node, ast.Call) or not isinstance(node.func, ast.Name):
+            continue
+        if node.func.id not in ("script_tag", "tag_text") or not node.args:
+            continue
+        read = node.args[0]
+        if (isinstance(read, ast.Subscript) and isinstance(read.value, ast.Name)
+                and read.value.id == "TAGS" and isinstance(read.slice, ast.Constant)):
+            bare = node.func.id == "script_tag" or bool(node.keywords)
+            found[str(read.slice.value)] = not bare
+    return found
 
 
 class _ChangedChoice(NamedTuple):

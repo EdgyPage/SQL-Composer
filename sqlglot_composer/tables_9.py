@@ -21,6 +21,7 @@ import ast
 import contextlib
 import copy
 import datetime
+import functools
 import importlib.util
 import re
 import sys
@@ -35,10 +36,13 @@ from .core import kinds
 from .core.clauses import FROM, SELECT, WHERE, Statement, statement
 from .core.conditions import Condition, equals
 from .core.refusals import refuse
-from .core.run_values import Hivevar, latest_partition
-from .core.shared import counted, in_words, python_literal, split_table_name
+from .core.run_values import HIVEVAR_IN_HIVE, Hivevar, latest_partition
+from .core.shared import (
+    counted, escaped_literal, in_words, items_of, python_literal, split_table_name,
+)
 from .core.tables import PURGE, Column, python_text
 from .core.tables import Table as TableReference
+from .core.writing import tag_value_problem
 from .lineage import record_lineage_state
 from .lineage.graph import in_order, lineage_footer, scripts_commit, write_lineage
 from .notebooks import read_cells_if_readable
@@ -47,12 +51,12 @@ from .project_files import TABLE_FILE_ENDS, new_archive_path, put_back_if_refuse
 from .python_steps import PythonStep
 from .running import (
     _HIVE_FILE_END, _steps_held, _steps_sent, _values_worked_out, hive_file_header,
-    hive_to_show, hivevar_values_of_each, run_execute, run_query, settings_needed, show_hive,
-    to_hive, write_hivevars_file,
+    hive_to_show, hivevar_values, hivevar_values_of_each, run_execute, run_query,
+    settings_needed, show_hive, to_hive, write_hivevars_file,
 )
 from .unchecked import SessionSettings, UncheckedStatement, hive_settings
 from .decision_types import location_under
-from .onboarding_comparison import answered_tags
+from .onboarding_comparison import answered_tags, hivevars_set_by
 from .project_making import PROD_BLOCKS_PACKAGE
 from .project_shared import NOT_RECORDED, one_line_message, table_name_from_file
 from .table_files import column_constants
@@ -92,6 +96,34 @@ def script_tag_answers(answers: dict[str, str | Callable[[], object] | Hivevar |
     """Keep each unanswered Script tag visible in the Hive until its Decision is made."""
     return {name: f'<PARM="{name}"/>' if value is None else value
             for name, value in answers.items()}
+
+
+def text_answer_problem(value: str, quoted: bool) -> str | None:
+    """Why a tag's answer given as text can't be written where the tag stood, or None when it
+    can."""
+    if not value.strip():
+        return "is given empty text: give the Hive the program put where the tag stood"
+    if not quoted:
+        return _bare_answer_problem(value)
+    return _quoted_answer_problem(value)
+
+
+def _quoted_answer_problem(value: str) -> str | None:
+    """Why a quoted tag's answer, text not empty, can't stand where the tag stood, or None when
+    it can: it has no quotes of its own."""
+    if len(value) > 1 and value.startswith("'") and value.endswith("'"):
+        return (f"stands inside quotes already, so its answer has none of its own: "
+                f"write {escaped_literal(value[1:-1])}, without the single quotes")
+    return None
+
+
+def _bare_answer_problem(value: str) -> str | None:
+    """Why a bare tag's answer, text not empty, can't stand where the tag stood, or None when
+    it can, as writing.tag_value_problem says."""
+    problem = tag_value_problem(value)
+    if problem is None:
+        return None
+    return f"stands bare, so {problem}"
 
 
 class Table(TableReference):
@@ -322,9 +354,16 @@ class SavedTable(Table):
         return show_hive([*steps, *self._writes("hive()")])
 
     def preview(self, query: Callable[[str], pd.DataFrame]) -> pd.DataFrame:
-        """The rows the file's preview() reads, through your query, as run_query gives them."""
+        """The rows the file's preview() reads, through your query, as run_query gives them. A
+        Script tag's answer that would match no row, or a Hivevar nothing sets, stops it before
+        anything is sent. A Script tag you have yet to answer doesn't stop it: the tag, such as
+        <PARM="DAY"/>, is sent as the text it is."""
+        self._logic.check_answers()
+        read = self._logic.preview()
+        settings = self._logic.session_settings
+        self._logic.check_hivevars_set([read], settings() if settings is not None else None)
         sent = project_log.logged_sends(self._logic.file_path(), self._name, query)
-        return run_query(self._logic.preview(), sent)
+        return run_query(read, sent)
 
     def create(self, execute: Callable[[str], None]) -> None:
         """Make the table in the warehouse, before its first write, then say what to run next.
@@ -348,6 +387,7 @@ class SavedTable(Table):
         check_columns(self)
         self._logic.check_tags_answered()
         made = self._logic.create()
+        self._logic.check_hivevars_set([made], None)
         _check_makes_the_external_table(self._name, shown, made)
         run_execute(made, project_log.logged_sends(file, self._name, execute))
         _log_action(root, "create", self._name, f"sent create() of {shown}")
@@ -370,6 +410,7 @@ class SavedTable(Table):
                      settings: SessionSettings | None, execute: Callable[[str], None]) -> None:
         """Send exactly the writes built and checked for this table and Run day."""
         self._logic.check_tags_answered()
+        self._logic.check_hivevars_set(writes, settings)
         execute = project_log.logged_sends(self._logic.file_path(), self._name, execute)
         if settings is not None:
             run_execute(settings, execute)
@@ -1218,10 +1259,12 @@ class Logic:
 
     def check_tags_answered(self) -> None:
         """Refuse to send the table's Hive while the file still leaves a Script tag to answer,
-        naming its Decision line. Hive would read the tag as text."""
+        naming its Decision line, or gives one a value that would match no row. Hive would read
+        the tag as text."""
         tags = self._file_names.get("TAGS")
         if not isinstance(tags, dict):
             return
+        self.check_answers()
         answered = answered_tags(tags)
         waiting = [project_9.decision_tag(name) for name in tags if name not in answered]
         if not waiting:
@@ -1241,6 +1284,90 @@ class Logic:
                "write that replaces rows would leave the table with none.",
                fix=fix, error=ValueError)
 
+    def check_answers(self) -> None:
+        """Refuse to send Hive holding an answer in TAGS that would match no row."""
+        self._refuse_to_send(self.answer_problems())
+
+    def answer_problems(self) -> list[str]:
+        """What is wrong with each answer in TAGS that Hive would take and match no row with:
+        quotes inside the quotes a tag stands in, or two defaults for one Hivevar, where Hive
+        keeps one value for each NAME. An answer Hive has yet to see, a Run value's, isn't
+        worked out here."""
+        tags = self._file_names.get("TAGS")
+        if not isinstance(tags, dict):
+            return []
+        is_quoted = project_9.tag_is_quoted_by_name(self.file_path())
+        problems = []
+        defaults: dict[str, dict[str, object]] = {}
+        for name in answered_tags(tags):
+            answer = tags[name]
+            value = answer.default if isinstance(answer, Hivevar) else answer
+            tag = project_9.decision_tag(name)
+            if isinstance(value, str) and name in is_quoted:
+                problem = text_answer_problem(value, is_quoted[name])
+                if problem is not None:
+                    problems.append(f"The Script tag {tag} {problem}")
+                    continue
+            if isinstance(answer, Hivevar):
+                # A bare tag's quotes stay in the Hive, so they are no part of the value sent.
+                if isinstance(value, str) and not is_quoted.get(name, True):
+                    value = value.strip().strip("'\"")
+                defaults.setdefault(answer.name, {})[tag] = value
+        for name, by_tag in defaults.items():
+            first, *others = by_tag.values()
+            if any(other != first for other in others):
+                problems.append(f"The Hivevar {name} has a different default for each of "
+                                f"{in_words(list(by_tag))}, and Hive keeps one value for each "
+                                f"Hivevar name: in hivevar({escaped_literal(name)}, "
+                                "default=...), give them one default, or a name each")
+        return problems
+
+    def hivevar_problems(self, sent: Iterable[Statement | UncheckedStatement | PythonStep],
+                         settings: SessionSettings | None) -> list[str]:
+        """Each Hivevar the Statements `sent` hold that neither hivevar(...) nor a SET line of
+        `settings` gives a value, which Hive would leave as the text it is."""
+        given = {}
+        if isinstance(settings, SessionSettings):  # anything else is refused when it is sent
+            given = hivevars_set_by(settings._lines)
+        unset = []
+        for each in sent:
+            if kinds.kind(each) in (None, kinds.PYTHON, kinds.SETTINGS):
+                continue
+            known = {*given, *hivevar_values(each)}
+            unset += [name for name in HIVEVAR_IN_HIVE.findall(to_hive(each))
+                      if name not in known]
+        return [f"Nothing sets ${{hivevar:{name}}}, so Hive would read it as text: write "
+                f"the value where ${{hivevar:{name}}} stands in {self._file_path()}, or give "
+                f"it one with SET hivevar:{name}=... in session_settings()"
+                for name in dict.fromkeys(unset)]
+
+    def check_hivevars_set(self, sent: Iterable[Statement | UncheckedStatement | PythonStep],
+                           settings: SessionSettings | None) -> None:
+        """Refuse to send Hive holding a Hivevar that nothing gives a value."""
+        self._refuse_to_send(self.hivevar_problems(sent, settings))
+
+    def _refuse_to_send(self, problems: list[str]) -> None:
+        """Refuse to send Hive that would run and match no row, for each of `problems`."""
+        if not problems:
+            return
+        refuse(what=f"The Hive of {self._table_name} can't be sent to the warehouse as "
+               f"{self._file_path()} gives it. {'. '.join(problems)}.",
+               why="A WHERE could then match no row, and a write that replaces rows would "
+               "leave the table with none.",
+               fix=f"Change that value in {self._file_path()} and save it. Then restart the "
+               "notebook's kernel, so Python reads the file again.", error=ValueError)
+
+    def _checked_write(self, write: Callable[[], Any]) -> Callable[[], Any]:
+        """The file's write for a Scheduled run, whose Hivevars are checked once it is built."""
+        @functools.wraps(write)
+        def built_and_checked() -> Any:  # noqa: ANN401 - whatever the file's write gives
+            written = write()
+            settings = self.session_settings
+            self.check_hivevars_set(items_of(written),
+                                    settings() if settings is not None else None)
+            return written
+        return built_and_checked
+
     def _function(self, name: str) -> Callable[[], Any]:
         """The file's function `name`, giving whatever the file's code gives; refused when the
         file has none, or when a Scheduled run asks for a Statement to send while a Script tag
@@ -1257,6 +1384,8 @@ class Logic:
                 f"the name at a function the file has, as `{name} = your_function`.",
                 error=AttributeError,
             )
+        if _BUILDING_A_RUN and name == "write":
+            return self._checked_write(found)
         return found
 
     def _file_path(self) -> str:

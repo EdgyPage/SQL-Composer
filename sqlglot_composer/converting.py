@@ -17,12 +17,14 @@ know: with_opt_out adds the one a Guard's or Load limit's refusal names to the c
 from __future__ import annotations
 
 import ast
+import contextlib
 import datetime
 import io
 import keyword
+import logging
 import re
 import tokenize
-from collections.abc import Callable
+from collections.abc import Callable, Iterator
 from dataclasses import dataclass, field
 
 import sqlglot
@@ -105,6 +107,8 @@ class Finding:
     line: int | None
     kind: str
     text: str
+    # Whether the Python may give other rows than the Hive it is made from.
+    rows_may_differ: bool = False
 
     def __str__(self) -> str:
         return f"line {self.line}: {self.text}" if self.line else self.text
@@ -138,6 +142,7 @@ class ConvertedQuery:
     source_aliases: set[str] = field(default_factory=set)
     findings: list[Finding] = field(default_factory=list)
     kept_whole: bool = False  # the whole query stayed an Unchecked statement
+    kept_because: str = ""  # why it did, for its REVIEWED line
     # Each Script tag it holds, by its NAME: True when it sits inside quotes, part of a string.
     tag_is_quoted: dict[str, bool] = field(default_factory=dict)
     # In a table file, each proposed name has a Decision. The query's own outputs use
@@ -660,9 +665,10 @@ class _Converter:
         self.result.names.add(name)
         return name
 
-    def note_finding(self, node: exp.Expression, kind: str, text: str) -> None:
+    def note_finding(self, node: exp.Expression, kind: str, text: str, *,
+                     rows_may_differ: bool = False) -> None:
         """Note a finding at the line of the Hive `node` starts on, once."""
-        finding = Finding(_hive_line(node, self.text), kind, text)
+        finding = Finding(_hive_line(node, self.text), kind, text, rows_may_differ)
         if finding not in self.result.findings:
             self.result.findings.append(finding)
 
@@ -1178,10 +1184,12 @@ class _Converter:
         """SUM(CASE WHEN c THEN 1 END), the number of rows where c holds, as
         count_rows(where=c). Inside COALESCE(..., 0) it gives the same rows; bare, it gives 0
         where the SUM gave NULL, for a group with no such row, and the scan says so."""
-        finding = f"{sql_text(node)} becomes count_rows(where=...), a count of those rows"
-        if not _is_filled_with_zero(node):
-            finding += ": it gives 0 where the SUM gave NULL, for a group with no such row"
-        self.note_finding(node, "changed", finding)
+        finding = (f"{sql_text(node)} becomes count_rows(where=...), a count of the rows "
+                   "its condition keeps")
+        rows_may_differ = not _is_filled_with_zero(node)
+        if rows_may_differ:
+            finding += ": it gives 0 where the SUM gave NULL, for a group where it keeps no row"
+        self.note_finding(node, "changed", finding, rows_may_differ=rows_may_differ)
         return f"{self.use('count_rows')}(where={where})"
 
     def case(self, node: exp.Case, scope: dict[str, _Source]) -> str:
@@ -1859,7 +1867,8 @@ def _trees_of(text: str, script: str = "", first_line: int = 1) -> list[exp.Expr
             'isn\'t a Script tag as a Conversion reads one: <PARM="NAME"/>, NAME in double '
             'quotes, closed by "/>"')
     readable = readable_tags(text)
-    trees = read_hive(readable)
+    with _without_sqlglots_warning():
+        trees = read_hive(readable)
     for tree in trees:
         for identifier in tree.find_all(exp.Identifier):
             why = _why_a_tag_cant_stand_there(identifier)
@@ -1871,6 +1880,22 @@ def _trees_of(text: str, script: str = "", first_line: int = 1) -> list[exp.Expr
                     "stands for a value only, such as a date or a number, and a Conversion "
                     "reads past one only where a value goes")
     return trees
+
+
+@contextlib.contextmanager
+def _without_sqlglots_warning() -> Iterator[None]:
+    """While the block runs, sqlglot doesn't warn of a statement it keeps as a Command, such as
+    SET hivevar:day=...: a Conversion reads that itself, or names it when it can't."""
+
+    def is_shown(record: logging.LogRecord) -> bool:
+        return "contains unsupported syntax" not in record.getMessage()
+
+    logger = logging.getLogger("sqlglot")
+    logger.addFilter(is_shown)
+    try:
+        yield
+    finally:
+        logger.removeFilter(is_shown)
 
 
 def _line_named(script: str, line: int) -> str:
@@ -1972,7 +1997,8 @@ def convert_query(text: str, columns_of: Callable[[str], list[str] | None],
                   database: str = "default", *,
                   saved_table: str | None = None,
                   target: list[str] | None = None,
-                  earlier: dict[str, ConvertedQuery] | None = None) -> ConvertedQuery:
+                  earlier: dict[str, ConvertedQuery] | None = None,
+                  keep_because: str = "") -> ConvertedQuery:
     """Read one Hive query and give back the Python that builds it again.
 
     `columns_of` gives a table's columns, by "db.table", from its Table reference, or None when
@@ -1981,7 +2007,8 @@ def convert_query(text: str, columns_of: Callable[[str], list[str] | None],
     columns are noted. A script of several queries is refused: a batch, which convert takes,
     reads it. With saved_table, the logic imports sources by their own files under tables/
     and a self-read uses the Saved table in the same file. Earlier tables in the same
-    script may have named columns the query still reads as _c1.
+    script may have named columns the query still reads as _c1. Given `keep_because`, why the
+    Toolbox refused the Python, the whole query is kept as an Unchecked statement.
     """
     converter = _Converter(columns_of, database, text, saved_table)
     result = converter.result
@@ -2004,15 +2031,16 @@ def convert_query(text: str, columns_of: Callable[[str], list[str] | None],
     with_ = with_ or query.args.get("with_")
     whole = _query_with(query, with_)
     _note_what_it_reads(converter, whole, insert)
-    _convert_clauses(converter, whole, target, earlier or {})
+    _convert_clauses(converter, whole, target, earlier or {}, keep_because)
     if result.settings and saved_table is None:
         result.constants.insert(0, ("HIVE_SETTINGS", _settings_dict(result.settings)))
     return result
 
 
 def _convert_clauses(converter: _Converter, whole: exp.Expression, target: list[str] | None,
-                     earlier: dict[str, ConvertedQuery]) -> None:
-    """Convert the query and its CTEs together, keeping the original if any part fails."""
+                     earlier: dict[str, ConvertedQuery], keep_because: str) -> None:
+    """Convert the query and its CTEs together, keeping the original if any part fails, or if
+    `keep_because` says why it must stay Hive."""
     result = converter.result
     before = list(result.findings)
     query = whole
@@ -2022,6 +2050,8 @@ def _convert_clauses(converter: _Converter, whole: exp.Expression, target: list[
     with_ = query.args.get("with_")
     query = _query_with(query, None)
     try:
+        if keep_because:
+            raise Unconvertible(keep_because)
         for cte in (with_.expressions if with_ else []):
             converter.add_cte(cte)
         if isinstance(query, exp.Select):
@@ -2046,11 +2076,13 @@ def _convert_clauses(converter: _Converter, whole: exp.Expression, target: list[
             original = tags_as_written(original)
         result.query = f"{converter.use('unchecked_hive')}({python_literal(original)})"
         result.kept_whole = True
+        result.kept_because = str(why)
 
 
-def unread_query(text: str, settings: str) -> ConvertedQuery:
-    """An Unchecked statement for a query with no parse tree or known outputs."""
-    result = ConvertedQuery(names={"unchecked_hive"}, kept_whole=True)
+def unread_query(text: str, settings: str, why: str) -> ConvertedQuery:
+    """An Unchecked statement for a query with no parse tree or known outputs, `why` what
+    sqlglot found."""
+    result = ConvertedQuery(names={"unchecked_hive"}, kept_whole=True, kept_because=why)
     if settings:
         _keep_settings(_trees_of(settings), settings, result, table_file=True)
     result.query = f"unchecked_hive({python_literal(text)})"
@@ -2520,15 +2552,50 @@ def tables_read_as_they_were(ordered: list[BatchStatement],
     """Each table the batch reads as it was, not its own copy in dev, by its name, once."""
     read = []
     for each in ordered:
+        if each.kind == CREATE:
+            continue  # It reads nothing itself: each table its writes read is read there.
         in_dev = names_by_then(ordered, each, names)
         read += [table for table in each.reads if table not in in_dev]
     return list(dict.fromkeys(read))
 
 
 def tables_in_order(ordered: list[BatchStatement]) -> list[str]:
-    """Each table the batch writes, once, in the order of its first write."""
-    return list(dict.fromkeys(statement.table for statement in ordered
-                              if statement.kind in MAKES))
+    """Each table the batch makes, once, in the order of its first statement, but after each
+    table its writes read that a statement before them makes: a CREATE of its columns may stand
+    above those."""
+    first_made: dict[str, int] = {}
+    for number, statement in enumerate(ordered):
+        if statement.kind in MAKES:
+            first_made.setdefault(statement.table, number)
+    placed: list[str] = []
+
+    def place(table: str, waiting: tuple[str, ...]) -> None:
+        if table in placed or table in waiting:
+            return
+        own_writes = {id(each) for each in writes_to(without_next_run_writes(ordered, table),
+                                                     table)}
+        for number, each in enumerate(ordered):
+            if id(each) not in own_writes:
+                continue
+            for read in each.reads:
+                if first_made.get(read, number) < number:
+                    place(read, (*waiting, table))
+        placed.append(table)
+
+    for table in first_made:
+        place(table, ())
+    return placed
+
+
+def writes_left_out(ordered: list[BatchStatement], table: str
+                    ) -> tuple[list[BatchStatement], list[BatchStatement]]:
+    """The writes of `table` its Saved table's logic leaves out: those that only leave the
+    state the next run reads, and those a later INSERT OVERWRITE replaces."""
+    kept = writes_to(without_next_run_writes(ordered, table), table)
+    kept_ids = {id(each) for each in kept}
+    pieces = {id(each) for each in pieces_of(kept)}
+    next_run = [each for each in writes_to(ordered, table) if id(each) not in kept_ids]
+    return next_run, [each for each in kept if id(each) not in pieces]
 
 
 def storage_from_create(table: str,

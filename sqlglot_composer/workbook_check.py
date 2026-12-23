@@ -566,6 +566,11 @@ def _compare_pivot(pivot: PivotTable, name: str, results: dict[str, _HiveRows],
     if compared_any:
         own = own_level(pivot)
         fields = [hive_name(field_name).lower() for field_name in (*own.rows, *own.columns)]
+        not_shown = len(given.rows) - len(matched)
+        # Each row the pivot doesn't show counts as a cell that differs, so the report never
+        # says every cell matches beside it.
+        found.compared += not_shown
+        found.differing += not_shown
         found.differences += _rows_not_shown(given.as_dicts(), matched, fields)
 
 
