@@ -24,7 +24,7 @@ import test_upgrades as upgrading
 from conftest import project_on_the_path, toolbox_module, tree_state
 
 import sqlglot_composer
-from sqlglot_composer import project, project_9, to_hive, upgrade_driver
+from sqlglot_composer import project, to_hive, upgrade_driver
 
 notebooks = toolbox_module("notebooks")
 upgrades = toolbox_module("upgrades")
@@ -75,7 +75,7 @@ def checklist_of_9(copy: Path) -> str:
 def names_of_tables_that_open(copy: Path) -> list[str]:
     """Each table's name, once every table file of the Project is imported."""
     with project_on_the_path(copy, PROJECT_MODULES):
-        return sorted(table._name for table in project_9.Project(copy).tables)
+        return sorted(table._name for table in project.Project(copy).tables)
 
 
 # --- Killed partway ---------------------------------------------------------------------------
@@ -188,7 +188,7 @@ def test_check_puts_back_a_killed_upgrade_before_anything_else(
     copies = killed_copies(an_8_10_project, monkeypatch, tmp_path,
                            [total // 4, total // 2, 3 * total // 4])
     for change, killed in copies.items():
-        verdict = project_9.Project(killed).check()
+        verdict = project.Project(killed).check()
         at = f"killed after change {change} of {total}: {verdict!r}"
         assert "put the project back" in verdict.lines[0].lower(), at
         assert not verdict.ok, at
@@ -236,7 +236,7 @@ def test_putting_back_a_killed_upgrade_keeps_what_a_scheduled_run_did_since(
     with monkeypatch.context() as patched:
         patched.setattr(os, "replace", watched(os.replace))
         patched.setattr(os, "rename", watched(os.rename))
-        project_9.Project(killed).check()
+        project.Project(killed).check()
     assert moved == []
     assert (killed / run_log).read_text(encoding="utf-8").splitlines() == [
         "day,result", "2026-09-01,ok", "2026-09-02,ok"]
@@ -279,7 +279,7 @@ def test_a_new_projects_tables_open_beside_an_installed_package_named_tables(
     here = tmp_path / "new"
     here.mkdir()
     monkeypatch.chdir(here)
-    project_9.start()
+    project.start()
     file = here / "tables/ops/jobs.py"
     file.parent.mkdir(parents=True)
     file.write_text('from sqlglot_composer import Table\n\n'
@@ -288,7 +288,7 @@ def test_a_new_projects_tables_open_beside_an_installed_package_named_tables(
     assert names_of_tables_that_open(here) == ["ops.jobs"]
     assert (here / "tables/__init__.py").is_file()
     with project_on_the_path(here, PROJECT_MODULES):
-        assert "1 table checked" in repr(project_9.Project(here).check())
+        assert "1 table checked" in repr(project.Project(here).check())
 
 
 def test_an_upgraded_projects_tables_open_beside_an_installed_package_named_tables(
@@ -423,7 +423,7 @@ def test_your_own_script_that_needs_8_is_marked_at_its_line(
     assert names in mark
     assert relative in checklist_of_9(starter)
     with project_on_the_path(starter, PROJECT_MODULES):
-        assert mark in repr(project_9.Project(starter).check())
+        assert mark in repr(project.Project(starter).check())
     assert unrelated.read_bytes() == before
 
 
@@ -528,7 +528,7 @@ def test_your_file_in_an_old_table_folder_is_no_table_and_is_in_the_checklist(
     assert notes.as_posix() in checklist_of_9(starter)
     assert "mart__daily_job_runs.notes" not in checklist_of_9(starter)
     with project_on_the_path(starter, PROJECT_MODULES):
-        assert "notes.py doesn't import" not in repr(project_9.Project(starter).check())
+        assert "notes.py doesn't import" not in repr(project.Project(starter).check())
     kept = [path.read_text(encoding="utf-8") for path in starter.rglob("notes.py")]
     assert "LATEST = 'checked in May'\n" in kept
 
@@ -550,23 +550,20 @@ def test_a_building_block_with_a_byte_order_mark_upgrades_and_keeps_it(
 
 @pytest.fixture
 def an_8_9_project(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
-    copy = shutil.copytree(upgrading.UPGRADE_FROM / "8.9" / "starter", tmp_path / "older")
+    """A Project whose recorded version is 8.9: no frozen one is kept from before 8.10."""
+    copy = shutil.copytree(upgrading.UPGRADE_FROM / "8.10" / "starter", tmp_path / "older")
+    upgrades.write_project_version(copy, "8.9")
     monkeypatch.chdir(copy)
     return copy
 
 
 def test_the_import_warns_in_a_project_from_before_8_10(an_8_9_project: Path) -> None:
     with pytest.warns(UserWarning, match="First copy in Toolbox 8.10"):
-        project.warn_if_behind()
+        upgrade_driver.warn_if_another_version_wrote_it()
 
 
-@pytest.mark.parametrize("check", [
-    pytest.param(lambda root: project.check(), id="8.13's check"),
-    pytest.param(lambda root: project_9.Project(root).check(), id="9's check"),
-])
-def test_check_says_how_a_project_from_before_8_10_gets_to_9(
-        an_8_9_project: Path, check: Callable[[Path], object]) -> None:
-    said = repr(check(an_8_9_project))
+def test_check_says_how_a_project_from_before_8_10_gets_to_9(an_8_9_project: Path) -> None:
+    said = repr(sqlglot_composer.Project(an_8_9_project).check())
     assert "8.9" in said
     assert "First copy in Toolbox 8.10" in said
 
@@ -575,7 +572,7 @@ def test_the_import_warning_says_nothing_of_a_project_made_before_8_0(
         starter: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.chdir(starter)
     with pytest.warns(UserWarning) as caught:
-        project.warn_if_behind()
+        upgrade_driver.warn_if_another_version_wrote_it()
     said = str(caught[0].message)
     assert "last written by Toolbox 8.12" in said
     assert "before 8.0" not in said
@@ -590,7 +587,7 @@ def a_project_of_9_behind(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Pa
     root = tmp_path / "behind"
     root.mkdir()
     monkeypatch.chdir(root)
-    project_9.start()
+    project.start()
     upgrades.write_project_version(root, "8.11")
     return root
 
@@ -599,7 +596,7 @@ def test_the_import_warns_in_a_project_of_9_that_is_behind(
         a_project_of_9_behind: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.chdir(a_project_of_9_behind / "admin")
     with pytest.warns(UserWarning) as caught:
-        upgrade_driver.warn_if_behind()
+        upgrade_driver.warn_if_another_version_wrote_it()
     said = str(caught[0].message)
     assert "last written by Toolbox 8.11" in said
     assert "project.upgrade()" in said
@@ -609,7 +606,7 @@ def test_the_import_warns_in_a_project_of_9_that_is_behind(
 
 def test_check_says_a_project_of_9_is_behind_and_names_the_upgrade(
         a_project_of_9_behind: Path) -> None:
-    report = project_9.Project(a_project_of_9_behind).check()
+    report = project.Project(a_project_of_9_behind).check()
     assert not report.ok
     assert "8.11" in str(report)
     assert "project.upgrade()" in str(report)
@@ -620,8 +617,8 @@ def test_check_says_a_project_not_upgraded_to_9_yet_is_behind(
         tmp_path: Path, monkeypatch: pytest.MonkeyPatch, version: str) -> None:
     copy = shutil.copytree(upgrading.UPGRADE_FROM / version / "starter", tmp_path / "older")
     monkeypatch.setattr(sqlglot_composer, "TOOLBOX_VERSION", "9.0")
-    monkeypatch.setattr(project_9, "TOOLBOX_VERSION", "9.0")
-    report = project_9.Project(copy).check()
+    monkeypatch.setattr(project, "TOOLBOX_VERSION", "9.0")
+    report = project.Project(copy).check()
     assert not report.ok
     assert version in str(report)
     assert "project.upgrade()" in str(report)
@@ -637,7 +634,7 @@ def test_the_upgrade_notebook_of_8_10_upgrades_its_project_to_9(
             if kind == "code"]
     last = [text.strip() for text in code].index("project.upgrade()")
     monkeypatch.setattr(sqlglot_composer, "TOOLBOX_VERSION", "9.0")
-    monkeypatch.setattr(project_9, "TOOLBOX_VERSION", "9.0")
+    monkeypatch.setattr(project, "TOOLBOX_VERSION", "9.0")
     monkeypatch.setattr(sys, "path", list(sys.path))
     cells = tmp_path / "upgrade_cells.py"  # not in the folder, which the Upgrade archives
     cells.write_text("\n\n".join(code[:last + 1]) + "\n", encoding="utf-8")
@@ -646,3 +643,40 @@ def test_the_upgrade_notebook_of_8_10_upgrades_its_project_to_9(
         import upgrade_cells  # noqa: F401  runs the cells, in order
     assert upgrades.project_version(copy) == "9.0"
     assert names_of_tables_that_open(copy) == STARTER_TABLES
+
+
+# --- The project module an 8.x notebook imports (ticket 28) -----------------------------------
+
+
+@pytest.fixture
+def a_started_project(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
+    """A Project the project module's own start() made, worked in from its folder."""
+    root = tmp_path / "started"
+    root.mkdir()
+    monkeypatch.chdir(root)
+    project.start()
+    return root
+
+
+def test_the_project_modules_start_makes_a_project_of_9(a_started_project: Path) -> None:
+    assert (a_started_project / "admin/workbench.ipynb").is_file()
+    assert not (a_started_project / "references").exists()
+    assert sqlglot_composer.Project(a_started_project).check().ok
+
+
+@pytest.mark.parametrize("folder", [".", "admin", "tables"])
+def test_the_project_modules_upgrade_finds_the_project_from_any_folder_in_it(
+        a_started_project: Path, monkeypatch: pytest.MonkeyPatch, folder: str) -> None:
+    monkeypatch.chdir(a_started_project / folder)
+    assert "nothing to upgrade" in repr(project.upgrade())
+
+
+def test_the_project_modules_upgrade_outside_a_project_is_refused(
+        tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.chdir(tmp_path)
+    with pytest.raises(FileNotFoundError, match="outside a Project") as refused:
+        project.upgrade()
+    # Its way out: 9's own call to make one, in place of 8.x's admin notebook.
+    assert "Project.start()" in str(refused.value)
+    assert "check_project.ipynb" not in str(refused.value)
+    assert list(tmp_path.iterdir()) == []

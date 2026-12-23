@@ -24,10 +24,10 @@ from __future__ import annotations
 
 from pathlib import Path
 
-# Each call imports its modules when it runs: tables_9.py imports this folder, for
-# record_lineage_state, and effective_logic.py and project_lineage.py import tables_9.py, as
+# Each call imports its modules when it runs: saved_tables.py imports this folder, for
+# record_lineage_state, and effective_logic.py and project_lineage.py import saved_tables.py, as
 # lineage_state.py and lineage_difference.py do through them, so importing them at the top
-# here would import tables_9.py before it has finished.
+# here would import saved_tables.py before it has finished.
 
 
 def record_lineage_state(root: Path, recorded_by: str, *, by_upgrade: bool = False
@@ -41,8 +41,8 @@ def record_lineage_state(root: Path, recorded_by: str, *, by_upgrade: bool = Fal
     Each file is imported afresh, as it is on disk now, whether the notebook has imported it
     or not. A file that doesn't import, or whose write() is refused, isn't recorded: its rows
     from before stand, and a line names it, with why."""
-    # Not at the top: both import tables_9.py, which imports this folder, as above.
-    from ..project_9 import files_read_afresh
+    # Not at the top: both import saved_tables.py, which imports this folder, as above.
+    from ..project import files_read_afresh
     from .effective_logic import tables_logic
     from .lineage_state import record
 
@@ -59,8 +59,8 @@ def export_lineage_difference(root: Path, since: str | None = None,
     tables to show, each as "<db>.<table>", with the chains that reach them; left out, every
     table. When each changed Saved table was next written is read from the `sent` lines of
     admin/log.csv. Gives the lines saying what it wrote."""
-    # Not at the top: both import tables_9.py, which imports this folder, as above.
-    from ..project_9 import files_read_afresh
+    # Not at the top: both import saved_tables.py, which imports this folder, as above.
+    from ..project import files_read_afresh
     from .effective_logic import tables_logic
     from .lineage_difference import read_log_sent, write_difference
 
@@ -78,8 +78,8 @@ def export_project_lineage(root: Path) -> list[str]:
     writes. project.export_project_lineage() calls this.
     A file that doesn't import, or whose write() is refused, is shown with why, never raised.
     The lines saying what it wrote."""
-    # Not at the top: it imports tables_9.py, which imports this folder, as above.
-    from ..project_9 import files_read_afresh
+    # Not at the top: it imports saved_tables.py, which imports this folder, as above.
+    from ..project import files_read_afresh
     from .project_lineage import files_lineage, table_files, write_project_lineage
 
     call = "export_project_lineage()"
@@ -101,7 +101,7 @@ def export_table_drawing(root: Path, name: str) -> Path:
 
     The table's file is imported afresh, as it is on disk now, whether the notebook has
     imported it or not."""
-    # Not at the top: it imports tables_9.py, which imports this folder, as above.
+    # Not at the top: it imports saved_tables.py, which imports this folder, as above.
     from .project_lineage import export_file_drawing
 
     return export_file_drawing(root, name)

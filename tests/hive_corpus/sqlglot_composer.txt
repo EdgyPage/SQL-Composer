@@ -13627,7 +13627,7 @@ LOCATION '/data/your_team/mart.db/runs_per_job_day'
 ValueError:
   What happened:  create_table(stored): its Table reference has no location=.
   Why it matters: Each of your Saved tables is an external table, in a folder of its own: its location=.
-  Usual fix:      Answer its location in the decisions cell of the Workflow you are in, such as DECISIONS = {"mart.stored": {"location": "/data/your_team/mart.db/stored"}}, then run its step that writes each answer in. If that step refused another answer, it wrote none of the cell's answers, your location too: mend that answer first. Or add location=... to its Table(...) call, its own folder, yourself.
+  Usual fix:      In the table's .py file, give its own folder in its SavedTable(...) call, such as location="/data/your_team/mart.db/stored".
   Opt-out:        none - this one can't be switched off.
 
 == edge:storage:location_with_a_scheme
@@ -15226,7 +15226,7 @@ LoadRefused:
 ValueError:
   What happened:  INSERT_OVERWRITE(theirs) was given ops.theirs, which isn't one of your Saved tables: its Table reference has no location=.
   Why it matters: It changes a table, or what the warehouse keeps about it, so it takes only your own Saved tables, each in a folder of its own, its location=. A Table reference with no location= is a table someone else owns, and changing it could break their work.
-  Usual fix:      If ops.theirs is yours, answer its location in the decisions cell of the Workflow you are in, such as DECISIONS = {"ops.theirs": {"location": "/data/your_team/ops.db/theirs"}}, then run its step that writes each answer in. If that step refused another answer, it wrote none of the cell's answers, your location too: mend that answer first. Or add location=... to its Table(...) call, its own folder, yourself. If it isn't yours, ask whoever owns it; or, to send the change anyway, write its Hive yourself and send it as unchecked_hive("..."), which checks nothing in it (help(unchecked_hive)).
+  Usual fix:      If ops.theirs is yours, give its own folder in its SavedTable(...) call, such as location="/data/your_team/ops.db/theirs". If it isn't yours, ask whoever owns it; or, to send the change anyway, write its Hive yourself and send it as unchecked_hive("..."), which checks nothing in it (help(unchecked_hive)).
   Opt-out:        none - this one can't be switched off.
 
 == edge:write:unpartitioned:keeps_one_day_above
@@ -15452,7 +15452,7 @@ DROP TABLE IF EXISTS mart.admin_runs;
 ValueError:
   What happened:  admin.drop_table(...) was given ops.job_runs, which isn't one of your Saved tables: its Table reference has no location=.
   Why it matters: It changes a table, or what the warehouse keeps about it, so it takes only your own Saved tables, each in a folder of its own, its location=. A Table reference with no location= is a table someone else owns, and changing it could break their work.
-  Usual fix:      If ops.job_runs is yours, answer its location in the decisions cell of the Workflow you are in, such as DECISIONS = {"ops.job_runs": {"location": "/data/your_team/ops.db/job_runs"}}, then run its step that writes each answer in. If that step refused another answer, it wrote none of the cell's answers, your location too: mend that answer first. Or add location=... to its Table(...) call, its own folder, yourself. If it isn't yours, ask whoever owns it; or, to send the change anyway, write its Hive yourself and send it as unchecked_hive("..."), which checks nothing in it (help(unchecked_hive)).
+  Usual fix:      If ops.job_runs is yours, give its own folder in its SavedTable(...) call, such as location="/data/your_team/ops.db/job_runs". If it isn't yours, ask whoever owns it; or, to send the change anyway, write its Hive yourself and send it as unchecked_hive("..."), which checks nothing in it (help(unchecked_hive)).
   Opt-out:        none - this one can't be switched off.
 
 == edge:admin:drop_partitions:purge_True
@@ -15650,7 +15650,7 @@ ValueError:
 ValueError:
   What happened:  admin.drop_partitions(...) was given ops.job_runs, which isn't one of your Saved tables: its Table reference has no location=.
   Why it matters: It changes a table, or what the warehouse keeps about it, so it takes only your own Saved tables, each in a folder of its own, its location=. A Table reference with no location= is a table someone else owns, and changing it could break their work.
-  Usual fix:      If ops.job_runs is yours, answer its location in the decisions cell of the Workflow you are in, such as DECISIONS = {"ops.job_runs": {"location": "/data/your_team/ops.db/job_runs"}}, then run its step that writes each answer in. If that step refused another answer, it wrote none of the cell's answers, your location too: mend that answer first. Or add location=... to its Table(...) call, its own folder, yourself. If it isn't yours, ask whoever owns it; or, to send the change anyway, write its Hive yourself and send it as unchecked_hive("..."), which checks nothing in it (help(unchecked_hive)).
+  Usual fix:      If ops.job_runs is yours, give its own folder in its SavedTable(...) call, such as location="/data/your_team/ops.db/job_runs". If it isn't yours, ask whoever owns it; or, to send the change anyway, write its Hive yourself and send it as unchecked_hive("..."), which checks nothing in it (help(unchecked_hive)).
   Opt-out:        none - this one can't be switched off.
 
 == edge:admin:add_columns:one
@@ -16156,7 +16156,7 @@ ValueError:
 ValueError:
   What happened:  admin.change_column(...) was given ops.job_runs, which isn't one of your Saved tables: its Table reference has no location=.
   Why it matters: It changes a table, or what the warehouse keeps about it, so it takes only your own Saved tables, each in a folder of its own, its location=. A Table reference with no location= is a table someone else owns, and changing it could break their work.
-  Usual fix:      If ops.job_runs is yours, answer its location in the decisions cell of the Workflow you are in, such as DECISIONS = {"ops.job_runs": {"location": "/data/your_team/ops.db/job_runs"}}, then run its step that writes each answer in. If that step refused another answer, it wrote none of the cell's answers, your location too: mend that answer first. Or add location=... to its Table(...) call, its own folder, yourself. If it isn't yours, ask whoever owns it; or, to send the change anyway, write its Hive yourself and send it as unchecked_hive("..."), which checks nothing in it (help(unchecked_hive)).
+  Usual fix:      If ops.job_runs is yours, give its own folder in its SavedTable(...) call, such as location="/data/your_team/ops.db/job_runs". If it isn't yours, ask whoever owns it; or, to send the change anyway, write its Hive yourself and send it as unchecked_hive("..."), which checks nothing in it (help(unchecked_hive)).
   Opt-out:        none - this one can't be switched off.
 
 == edge:admin:set_location:unpartitioned
@@ -18732,7 +18732,7 @@ MSCK REPAIR TABLE mart.region_runs
 ValueError:
   What happened:  repair_partitions(...) was given ops.job_runs, which isn't one of your Saved tables: its Table reference has no location=.
   Why it matters: It changes a table, or what the warehouse keeps about it, so it takes only your own Saved tables, each in a folder of its own, its location=. A Table reference with no location= is a table someone else owns, and changing it could break their work.
-  Usual fix:      If ops.job_runs is yours, answer its location in the decisions cell of the Workflow you are in, such as DECISIONS = {"ops.job_runs": {"location": "/data/your_team/ops.db/job_runs"}}, then run its step that writes each answer in. If that step refused another answer, it wrote none of the cell's answers, your location too: mend that answer first. Or add location=... to its Table(...) call, its own folder, yourself. If it isn't yours, ask whoever owns it; or, to send the change anyway, write its Hive yourself and send it as unchecked_hive("..."), which checks nothing in it (help(unchecked_hive)).
+  Usual fix:      If ops.job_runs is yours, give its own folder in its SavedTable(...) call, such as location="/data/your_team/ops.db/job_runs". If it isn't yours, ask whoever owns it; or, to send the change anyway, write its Hive yourself and send it as unchecked_hive("..."), which checks nothing in it (help(unchecked_hive)).
   Opt-out:        none - this one can't be switched off.
 
 == edge:upkeep:repair_partitions:unpartitioned
@@ -18784,7 +18784,7 @@ ANALYZE TABLE mart.daily_runs PARTITION(dt) COMPUTE STATISTICS
 ValueError:
   What happened:  compute_statistics(...) was given ops.job_runs, which isn't one of your Saved tables: its Table reference has no location=.
   Why it matters: It changes a table, or what the warehouse keeps about it, so it takes only your own Saved tables, each in a folder of its own, its location=. A Table reference with no location= is a table someone else owns, and changing it could break their work.
-  Usual fix:      If ops.job_runs is yours, answer its location in the decisions cell of the Workflow you are in, such as DECISIONS = {"ops.job_runs": {"location": "/data/your_team/ops.db/job_runs"}}, then run its step that writes each answer in. If that step refused another answer, it wrote none of the cell's answers, your location too: mend that answer first. Or add location=... to its Table(...) call, its own folder, yourself. If it isn't yours, ask whoever owns it; or, to send the change anyway, write its Hive yourself and send it as unchecked_hive("..."), which checks nothing in it (help(unchecked_hive)).
+  Usual fix:      If ops.job_runs is yours, give its own folder in its SavedTable(...) call, such as location="/data/your_team/ops.db/job_runs". If it isn't yours, ask whoever owns it; or, to send the change anyway, write its Hive yourself and send it as unchecked_hive("..."), which checks nothing in it (help(unchecked_hive)).
   Opt-out:        none - this one can't be switched off.
 
 == edge:upkeep:compute_statistics:refused:day
@@ -39265,8 +39265,6 @@ ValueError:
   Opt-out:        none - this one can't be switched off.
 
 == warehouse:ops.jobs
--- write_table_reference
-DESCRIBE ops.jobs
 -- check_table_reference
 DESCRIBE ops.jobs
 -- check_key
@@ -39286,8 +39284,6 @@ ValueError:
   Opt-out:        none - this one can't be switched off.
 
 == warehouse:ops.job_runs
--- write_table_reference
-DESCRIBE ops.job_runs
 -- check_table_reference
 DESCRIBE ops.job_runs
 -- check_key
@@ -39307,8 +39303,6 @@ ValueError:
   Opt-out:        none - this one can't be switched off.
 
 == warehouse:ops.run_alerts
--- write_table_reference
-DESCRIBE ops.run_alerts
 -- check_table_reference
 DESCRIBE ops.run_alerts
 -- check_key
@@ -39328,8 +39322,6 @@ ValueError:
   Opt-out:        none - this one can't be switched off.
 
 == warehouse:ops.order
--- write_table_reference
-DESCRIBE ops.`order`
 -- check_table_reference
 DESCRIBE FORMATTED ops.`order`
 -- check_key
@@ -39340,8 +39332,6 @@ ValueError:
   Opt-out:        none - this one can't be switched off.
 
 == warehouse:ops.semi
--- write_table_reference
-DESCRIBE ops.`semi`
 -- check_table_reference
 DESCRIBE FORMATTED ops.`semi`
 -- check_key
@@ -39352,8 +39342,6 @@ ValueError:
   Opt-out:        none - this one can't be switched off.
 
 == warehouse:ops.compact_runs
--- write_table_reference
-DESCRIBE ops.compact_runs
 -- check_table_reference
 DESCRIBE FORMATTED ops.compact_runs
 -- check_key
@@ -39373,8 +39361,6 @@ ValueError:
   Opt-out:        none - this one can't be switched off.
 
 == warehouse:ops.events
--- write_table_reference
-DESCRIBE ops.events
 -- check_table_reference
 DESCRIBE FORMATTED ops.events
 -- check_key
@@ -39394,8 +39380,6 @@ ValueError:
   Opt-out:        none - this one can't be switched off.
 
 == warehouse:mart.daily_runs
--- write_table_reference
-DESCRIBE mart.daily_runs
 -- check_table_reference
 DESCRIBE FORMATTED mart.daily_runs
 -- check_key
@@ -39417,8 +39401,6 @@ ValueError:
   Opt-out:        none - this one can't be switched off.
 
 == warehouse:mart.region_runs
--- write_table_reference
-DESCRIBE mart.region_runs
 -- check_table_reference
 DESCRIBE FORMATTED mart.region_runs
 -- check_key
@@ -39429,8 +39411,6 @@ ValueError:
   Opt-out:        none - this one can't be switched off.
 
 == warehouse:ops.loads
--- write_table_reference
-DESCRIBE ops.loads
 -- check_table_reference
 DESCRIBE ops.loads
 -- check_key

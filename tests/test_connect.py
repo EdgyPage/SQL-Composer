@@ -227,28 +227,3 @@ def test_each_line_the_setup_cells_comment_offers_runs_once_its_hash_is_deleted(
     said = " ".join(line.removeprefix("# ") for line in lines if line.startswith("# "))
     assert ("a line pasted at the end of a line that starts with # is part of that comment, "
             "and never runs.") in said
-
-
-# --- Goes with the old shell: ticket 28 deletes from here down --------------------------------
-
-from sqlglot_composer import project  # noqa: E402  the old shell
-
-
-def test_each_table_notebook_template_connects_at_its_top() -> None:
-    templates = toolbox_module("project_templates")
-    for name, text in templates.TEMPLATES.items():
-        # A Scheduled run's Template isn't a Table notebook's: its parameters cell comes first,
-        # and test_new_scheduled_run holds its setup cell to the same line.
-        if "# %%" not in text or name == "scheduled_run":
-            continue
-        first = text.split("# %%\n")[1]
-        assert "from warehouse import connect, query" in first, name
-        assert PLACEHOLDER in first.split("\n"), name
-
-
-def test_start_says_to_connect(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
-    monkeypatch.chdir(tmp_path)
-    said = repr(project.start())
-    assert said.split("\n")[-1].startswith("Next: ")
-    assert "connect(...)" in said.split("\n")[-1]
-    assert "conn," not in said

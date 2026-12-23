@@ -105,8 +105,7 @@ def python_step(function: Callable[..., object], *, reads: list[Column | Table],
     Where the function lives is read from the function itself: its file, from your Project's
     folder (or, outside a Project, the folder it is in), its name and its first line. Keep it
     in a file of building_blocks/, which project.new_block(...) makes, so its line stays put;
-    one defined in a Table notebook's logic cell, as project.load runs it, is named by that
-    notebook; one defined in a cell you run is named by its notebook when JupyterLab tells the
+    one defined in a cell you run is named by its notebook when JupyterLab tells the
     Toolbox the notebook's name, and otherwise as "in a notebook"; its line is a line of the
     cell.
     A lambda, or anything else that isn't a function written with def, is refused, since it
@@ -115,12 +114,11 @@ def python_step(function: Callable[..., object], *, reads: list[Column | Table],
     It sends nothing. export_lineage draws it as one step it can't see inside, from the columns
     it read to the table it wrote, with a section of the report naming the function, such as
     "changed in Python by `building_blocks/margins.py:add_margin`, line 12". show_hive prints
-    comment lines saying what it is, run_query and run_execute refuse it, and a Table notebook's
-    write() may give it beside its Statements: project.run_tables passes over it, but still puts
-    it in order.
+    comment lines saying what it is, run_query and run_execute refuse it, and a Saved table's
+    write() may give it beside its Statements: a Scheduled run puts it in order with them.
 
-    `rows` is the SELECT whose rows the function takes, such as the rows() of its Table
-    notebook's logic: python_step(add_margin, reads=[...], writes=margins, rows=rows()). Given
+    `rows` is the SELECT whose rows the function takes, such as the rows() of its Saved
+    table's file: python_step(add_margin, reads=[...], writes=margins, rows=rows()). Given
     it, a Scheduled run writes the table itself: built.run(query, execute) sends rows through
     your query, gives the DataFrame to the function, and saves what it gives back to `writes`
     through your execute, overwriting each Partition its rows fill. Without it, the step is
@@ -302,7 +300,7 @@ def _check_rows(rows: object) -> None:
         "function takes.",
         why="A Scheduled run pulls the step's rows by sending it through your query, then "
         "gives them to the function.",
-        fix="Pass a Statement that reads, such as the rows() of the Table notebook's logic: "
+        fix="Pass a Statement that reads, such as the rows() of the Saved table's file: "
         "python_step(add_margin, reads=[...], writes=margins, rows=rows()).",
         given=rows, call="python_step",
     )
@@ -316,7 +314,7 @@ def _where_it_lives(function: Callable[..., object]) -> tuple[str | None, bool]:
     from .lineage.graph import file_of  # lineage.py imports this file
 
     loaded = logic_notebook(function.__module__ or "")
-    if loaded is not None:  # defined in a Table notebook's logic cell, run by project.load
+    if loaded is not None:  # defined in an 8.x Table notebook's logic cell
         return loaded, True
     filename = function.__code__.co_filename
     found = file_of(filename)

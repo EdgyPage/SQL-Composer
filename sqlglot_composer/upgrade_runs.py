@@ -301,7 +301,7 @@ def _run_code(root: Path, path: Path, relative: str) -> list[_RunCode]:
 
 def _mark_run_code(upgrade: upgrades.Upgrade, relative: str, number: int | None,
                    text: str, imports: _RunImports) -> None:
-    from . import project_9  # project_9 imports upgrades
+    from . import project  # project imports upgrades
 
     marks = []
     patch = upgrades.json_patch_line(text)
@@ -310,7 +310,7 @@ def _mark_run_code(upgrade: upgrades.Upgrade, relative: str, number: int | None,
     tree = ast.parse(upgrades.without_magics(text))
     for node in ast.walk(tree):
         if (isinstance(node, ast.Attribute) and ast.unparse(node.value) in imports.project_names
-                and node.attr not in dir(project_9.Project) and node.attr != "root"):
+                and node.attr not in dir(project.Project) and node.attr != "root"):
             marks.append((node.lineno, upgrade_tables.missing_action_mark(node.attr)))
     if "# Loop:" not in text and LOOP_MARK not in text:
         for node in ast.walk(tree):

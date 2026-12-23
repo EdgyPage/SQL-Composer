@@ -14,11 +14,11 @@ import re
 from pathlib import Path
 
 import pytest
-import test_convert_9 as hive_conversion
+import test_convert as hive_conversion
 
 import example_database
-from sqlglot_composer import compare_hive, compare_with_original, onboarding, project_9
-from sqlglot_composer.tables_9 import SavedTable
+from sqlglot_composer import Project, compare_hive, compare_with_original, onboarding
+from sqlglot_composer.saved_tables import SavedTable
 
 project = hive_conversion.project
 
@@ -88,7 +88,7 @@ MADE = {"costs_by_region": "region_totals_ops_reports"}
 def converted(root: Path, name: str) -> SavedTable:
     """The Saved table a chart query becomes."""
     onboarding.convert(name, CHART[name][0], query=example_database.query)
-    table = project_9.Project(root).table(f"mart_dev.{MADE.get(name, name)}")
+    table = Project(root).table(f"mart_dev.{MADE.get(name, name)}")
     assert isinstance(table, SavedTable)
     return table
 

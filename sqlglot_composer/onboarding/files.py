@@ -7,7 +7,7 @@ import keyword
 from collections.abc import Iterator
 from pathlib import Path
 
-from .. import project_9, tables_9, unchecked
+from .. import project, saved_tables, unchecked
 from ..core.refusals import refuse
 from ..core.shared import in_words, python_literal, split_table_name
 from ..core.tables import TABLE_NAME
@@ -19,13 +19,13 @@ from ..project_shared import one_line_message
 
 def project_folder(call: str) -> Path:
     """The Project the notebook is in, with its log and Lineage state inside it."""
-    root = project_9.enclosing_project_folder(Path.cwd())
+    root = project.enclosing_project_folder(Path.cwd())
     if root is None:
         refuse(what=f"{call} couldn't find a Project here.",
                why="A Project has an admin/log.csv where each Project action is recorded.",
                fix="Run the call from your Project, for example from its admin/ folder.",
                error=ValueError)
-    project_file(root, project_9.LOG.as_posix())
+    project_file(root, project.LOG.as_posix())
     project_file(root, STATE_FILE.as_posix())
     return root
 
@@ -37,7 +37,7 @@ def table_path(name: str) -> str:
                why="The Database names the folder and the table names the file in it.",
                fix='Write the name as "ops.job_events", with letters, digits and underscores.',
                error=ValueError)
-    relative = project_9.table_file_path(name)
+    relative = project.table_file_path(name)
     for part in split_table_name(name):
         if (not part.isidentifier() or keyword.iskeyword(part)
                 or (part.startswith("__") and part.endswith("__"))):
@@ -154,7 +154,7 @@ class WrittenFiles:
             else:
                 path.write_bytes(earlier_file)
         self.earlier_files = [each for each in self.earlier_files if each[0] not in paths]
-        tables_9.forget_written_modules(path for path in paths if path.suffix == ".py")
+        saved_tables.forget_written_modules(path for path in paths if path.suffix == ".py")
 
     def put_back(self) -> None:
         """Undo each write and move, the newest first, then take out the new folders left
@@ -178,14 +178,14 @@ def put_back_written_files(root: Path, action: str, table: str) -> Iterator[Writ
     try:
         yield files
         for name, detail in files.log_lines:
-            project_9.log_action(root, action, name, detail)
+            project.log_action(root, action, name, detail)
     # A KeyboardInterrupt too, as when you stop the notebook's cell.
     except BaseException as error:
         files.put_back()
         why = f"{type(error).__name__}: {one_line_message(error)}".rstrip(": .")
         # The error that stopped the action is the one to show, even if the log takes no line.
         with contextlib.suppress(OSError):
-            project_9.log_action(root, action, table,
+            project.log_action(root, action, table,
                                  f"failed with {why}. The files it changed are as they were "
                                  "before.")
         raise
@@ -215,7 +215,7 @@ def write_file(files: WrittenFiles, relative: str, text: str) -> str:
     path = project_file(files.root, relative)
     files.write_new(path, text)
     if path.suffix == ".py":
-        tables_9.forget_written_modules([path])
+        saved_tables.forget_written_modules([path])
     return f"Wrote {relative}."
 
 

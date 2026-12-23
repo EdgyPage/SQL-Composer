@@ -44,21 +44,14 @@ def test_the_committed_gallery_is_what_the_generator_writes() -> None:
     memo.keep()
 
 
-def is_of_the_old_shell(name: str) -> bool:
-    """Whether a docstring, by its full name, is of a call only 8.x's user made:
-    project.load's function is in a module 9 keeps."""
-    module = f"{name}.".split(".")[1]
-    return module in example_gallery.OLD_SHELL or name == example_gallery.OLD_LOAD
-
-
 def toolbox_docstrings() -> list[doctest.DocTest]:
-    """Every docstring in the Toolbox that holds a >>> example, but the old shell's."""
+    """Every docstring in the Toolbox that holds a >>> example."""
     finder = doctest.DocTestFinder()
     stems = {path.stem for path in toolbox_folder().rglob("*.py")}
     modules = [toolbox_module()] + [toolbox_module(stem) for stem in sorted(stems)
                                     if stem != "__init__"]
     return [test for module in modules for test in finder.find(module)
-            if test.examples and not is_of_the_old_shell(test.name)]
+            if test.examples]
 
 
 @pytest.mark.parametrize("name", sqlglot_composer.__all__ + [
@@ -186,9 +179,18 @@ def test_the_header_says_where_a_worked_example_goes_in_a_project_of_9() -> None
     assert "tables/" in header and "from tables.ops.jobs import jobs" in header
 
 
-def test_no_entry_is_for_a_call_of_8_x_s_project_module() -> None:
-    assert sorted(entry_id for entry_id in gallery_entries()
-                  if entry_id.startswith("project.")) == []
+def test_project_start_and_check_have_entries_and_no_call_of_8_x_s_module() -> None:
+    entries = gallery_entries()
+    assert {"Project", "Project.start", "Project.check"} <= set(entries)
+    assert sorted(entry_id for entry_id in entries if entry_id.startswith("project.")) == []
+
+
+def test_python_stops_with_an_error_stands_only_over_an_error() -> None:
+    page = GALLERY.read_text(encoding="utf-8")
+    outputs = re.findall(r'<p class="label">Python stops with an error</p>\s*'
+                         r'<pre class="output">(.*?)</pre>', page, re.DOTALL)
+    assert outputs
+    assert [output for output in outputs if not output.startswith("Traceback")] == []
 
 
 def test_common_jobs_come_before_the_wrong_numbers() -> None:

@@ -11,13 +11,10 @@ from __future__ import annotations
 
 import csv
 import datetime
-import shutil
-import sys
-from collections.abc import Iterator
 from pathlib import Path
 
 import pytest
-from conftest import ROOT, forget_the_projects_modules, toolbox_module
+from conftest import toolbox_module
 
 from sqlglot_composer.lineage.effective_logic import (REFERENCE, SAVED_TABLE, SCHEDULED_RUN,
                                                       ColumnLogic, ProjectLogic)
@@ -286,105 +283,3 @@ def test_a_whole_table_read_names_each_column_it_could_come_from(root: Path) -> 
             if row["recorded_by"] == "changed"}
     assert rows[("mart.report", "n")]["change"] == "inherited"
     assert rows[("mart.report", "n")]["because"] == "mart.team_failures.fails"
-
-
-# --- Goes with the old shell: ticket 28 deletes from here down --------------------------------
-
-from sqlglot_composer import project  # noqa: E402  the old shell
-from sqlglot_composer.project_files import start_registry  # noqa: E402
-
-
-def test_a_table_the_registry_marks_removed_is_removed(root: Path) -> None:
-    start_registry(root)
-    record(root, logic_of(column("mart.t", "a"), column("mart.u", "b")), "first")
-    with open(root / "admin" / "registry.csv", "a", encoding="utf-8", newline="") as registry:
-        registry.write("table_folder,mart.u,2026-11-20 06:00:00,2026-11-20 06:00:30\n")
-
-    lines = record(root, logic_of(column("mart.t", "a")), "project.remove_table(\"mart.u\")")
-
-    assert changes(rows_of(root, "2026-11-20 06:01:00")) == {("mart.u", "b"): "removed"}
-    assert lines[0].startswith("Lineage state: 1 column changed (1 removed)")
-
-
-def test_a_table_that_didnt_build_or_is_gone_by_hand_keeps_its_rows(root: Path) -> None:
-    start_registry(root)
-    record(root, logic_of(column("mart.t", "a"), column("mart.u", "b"), column("mart.v", "c")),
-           "first")
-
-    lines = record(root, logic_of(column("mart.t", "a"),
-                                  not_built={"mart.u": "cell 2 isn't Python yet"}), "second")
-
-    assert rows_of(root, "2026-11-20 06:01:00") == []
-    assert set(columns_at(read_rows(root))) == {("mart.t", "a"), ("mart.u", "b"),
-                                                ("mart.v", "c")}
-    assert lines == [
-        "Lineage state: no change since the last recording.",
-        "Not recorded, its rows from before kept: mart.u: cell 2 isn't Python yet",
-        "Not recorded, its rows from before kept: mart.v isn't in the Project, and the "
-        "registry doesn't mark it removed. If you took it out by hand, mark it removed with "
-        "its Project action: remove_table, remove_reference or remove_scheduled_run."]
-
-
-def test_record_lineage_state_is_a_logged_project_action(
-        tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
-    monkeypatch.setattr(toolbox_module("unchecked"), "now", lambda: FIRST_TIME)
-    monkeypatch.chdir(tmp_path)
-    project.start()
-    monkeypatch.setattr(toolbox_module("effective_logic"), "project_logic",
-                        lambda root: chain())
-    monkeypatch.chdir(tmp_path / "admin")
-
-    report = project.record_lineage_state()
-
-    assert report.lines == ["Lineage state: the first recording, 3 columns of 3 tables, in "
-                            "admin/lineage/lineage_state.csv."]
-    assert len(read_rows(tmp_path)) == 3
-    log = (tmp_path / "admin" / "admin_log.md").read_text(encoding="utf-8")
-    assert "- Call: `project.record_lineage_state()`" in log
-    assert "- Files: added to admin/lineage/lineage_state.csv" in log
-    assert project.record_lineage_state().lines == ["Lineage state: no change since the last "
-                                                    "recording."]
-    assert log.count("record_lineage_state") + 1 == (
-        (tmp_path / "admin" / "admin_log.md").read_text(encoding="utf-8")
-        .count("record_lineage_state"))
-
-
-@pytest.fixture
-def intermediate(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Iterator[Path]:
-    """A copy of the Intermediate Example project, its clock a minute on at each reading."""
-    shutil.copytree(ROOT / "tests" / "upgrade_from" / "8.12" / "intermediate", tmp_path,
-                    dirs_exist_ok=True)
-    for name in [name for name in sys.modules
-                 if name.split(".")[0] in ("references", "warehouse", "building_blocks")]:
-        monkeypatch.delitem(sys.modules, name)
-    times = iter(FIRST_TIME + datetime.timedelta(minutes=n) for n in range(1000))
-    monkeypatch.setattr(toolbox_module("unchecked"), "now", lambda: next(times))
-    monkeypatch.chdir(tmp_path / "admin")
-    yield tmp_path
-    forget_the_projects_modules()  # what the copy imported, so the next test imports its own
-
-
-def test_a_building_block_changed_in_the_example_project_is_recorded_end_to_end(
-        intermediate: Path, monkeypatch: pytest.MonkeyPatch) -> None:
-    # The Example project holds the Lineage state its actions recorded as it was made (8.8,
-    # ticket 03): one recording more brings it to the project's files as they are.
-    project.record_lineage_state()
-    before = len(read_rows(intermediate))
-    block = intermediate / "building_blocks" / "events_per_job.py"
-    block.write_text(block.read_text(encoding="utf-8").replace(
-        'is_in(job_events.event_type, ["start", "restart"])',
-        'is_in(job_events.event_type, ["start"])'),
-        encoding="utf-8")
-    for name in [name for name in sys.modules if name.split(".")[0] == "building_blocks"]:
-        monkeypatch.delitem(sys.modules, name)
-
-    report = project.record_lineage_state()
-
-    rows = {(row["table"], row["column"]): row for row in read_rows(intermediate)[before:]}
-    assert rows[("mart.job_day_facts", "runs")]["change"] == "own"
-    assert rows[("mart.job_day_facts", "runs")]["because"] == "building_block:events_per_job"
-    assert rows[("mart.team_days", "runs")]["change"] == "inherited"
-    assert rows[("mart.team_days", "runs")]["because"] == "mart.job_day_facts.runs"
-    assert rows[("events_per_job", "")]["change"] == "own"
-    assert ("mart.job_day_facts", "events") not in rows
-    assert "inherited" in report.lines[0]

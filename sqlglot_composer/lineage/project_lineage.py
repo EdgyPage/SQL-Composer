@@ -1,18 +1,16 @@
 """The Project's lineage: every Saved table, what reads it and which Scheduled runs write it, as
-an HTML page and a Markdown twin, and a loop among the Project's tables (Toolbox 8.6); and one
-Scheduled run's lineage and Hive.
+an HTML page and a Markdown twin, and a loop among the Project's tables (Toolbox 8.6).
 
 It isn't brought by `from sqlglot_composer import *`, and isn't for you to call:
-project.export_project_lineage writes the page, and project.check reports a loop;
-project.export_run_lineage and project.export_run_hive write one run's lineage and Hive into
-its folder. Each is run by hand, from admin/scheduled_runs.ipynb, never from a Scheduled run's
-notebook. Each Table folder's writes come through project.load, as run_tables gathers them. Each
-Scheduled run is built from outside its notebook by built_run_of, as its project.build_run(...)
-call builds it, as of today, with the notebook's defaults, sending nothing: a Run value is
-worked out, so the warehouse is read for Run values only. Of the cells above a run's # scheduled
-cell, the # parameters cell runs, but of the others only the imports, so a name one of those
-others defines, used in the # scheduled cell, is refused, saying to move it there. A run that
-can't be built, as one with a <...> left, is shown on the page with why, never raised.
+project.export_project_lineage writes the page, and project.check reports a loop. In a Project
+of 8.x, which the Upgrade records, each Table folder's writes come through table_logic.load.
+Each Scheduled run is built from outside its notebook by built_run_of, as its
+project.build_run(...) call builds it, as of today, with the notebook's defaults, sending
+nothing: a Run value is worked out, so the warehouse is read for Run values only. Of the cells
+above a run's # scheduled cell, the # parameters cell runs, but of the others only the imports,
+so a name one of those others defines, used in the # scheduled cell, is refused, saying to move
+it there. A run that can't be built, as one with a <...> left, is shown on the page with why,
+never raised.
 
 In Toolbox 9 files_lineage draws the page, from the table files and from each
 scheduled_runs/<name>/ notebook, which built_runs builds. There no Run value is worked out: each
@@ -35,20 +33,19 @@ from typing import NamedTuple, NoReturn
 from .. import html_page, unchecked
 from ..core import kinds
 from ..core.clauses import Statement
-from .graph import (changed_in_python, hive_of, in_order, lineage_footer, names_in_a_loop,
+from .graph import (changed_in_python, hive_of, in_order, names_in_a_loop,
                     run_values_of, scripts_commit, settings_lines, shortened, tables_read,
-                    tables_written, two_files, write_lineage, write_names,
+                    tables_written, two_files, write_names,
                     write_table_drawing)
 from ..notebooks import PARAMETERS, SCHEDULED, first_line, read_cells
-from .. import project_9, scheduled_runs, tables_9
-from ..project_files import SCHEDULED_RUN, TABLE_FOLDER, Registry, table_notebook, table_stem
+from .. import project, scheduled_runs, saved_tables
+from ..project_files import SCHEDULED_RUN, TABLE_FOLDER, Registry
 from ..python_steps import PythonStep
 from ..core.refusals import refuse
 from ..core.run_values import stand_ins
-from ..running import hive_file_header, hivevar_values_of_each, write_hivevars_file
-from ..core.shared import counted, in_words, python_literal, singular_or_plural
+from ..core.shared import counted, in_words, python_literal
 from ..unchecked import SessionSettings, UncheckedStatement, inline_code
-from ..project_shared import PLACEHOLDER, one_line_message
+from ..project_shared import one_line_message
 from ..table_logic import load, run_logic, writes_of
 
 # The name the code built_run_of runs gives the built run, as the Loop cell names it built.
@@ -81,7 +78,7 @@ def built_run_of(root: Path, name: str, call: str, *, from_files: bool = False
     project.build_run(...) call builds it, as of today, and what the build printed, sending
     nothing.
 
-    It runs, in one go, as project.load runs a logic cell: the parameters cell, so each
+    It runs, in one go: the parameters cell, so each
     parameter has its default; the imports of each other code cell above the # scheduled cell,
     such as the setup cell's, but none of their other lines, so nothing connects and nothing
     is sent; the # scheduled cell; and the first call of project.build_run after it, with its
@@ -108,8 +105,7 @@ def built_run_of(root: Path, name: str, call: str, *, from_files: bool = False
             what=f"{call}: there is no {shown}.",
             why="A Scheduled run is built from its notebook, as its project.build_run(...) "
             "call builds it.",
-            fix="Make one with project.new_scheduled_run(...), or take its row out of the "
-            f"registry with project.remove_scheduled_run({name!r}).",
+            fix="Make one with project.new_scheduled_run(...).",
             error=FileNotFoundError,
         )
     source, not_run = _build_source(read_cells(notebook, shown=shown, call=call), shown, call,
@@ -199,9 +195,9 @@ class _ProjectNames(NamedTuple):
 
 def _project_classes(node: ast.Import | ast.ImportFrom) -> list[str]:
     """What an import line names the class Project, or [] when it doesn't import it. A run made
-    before Project was public imports it from project_9.py."""
+    before Project was public imports it from project.py."""
     if (not isinstance(node, ast.ImportFrom)
-            or node.module not in ("sqlglot_composer", "sqlglot_composer.project_9")):
+            or node.module not in ("sqlglot_composer", "sqlglot_composer.project")):
         return []
     return [alias.asname or alias.name for alias in node.names if alias.name == "Project"]
 
@@ -302,7 +298,7 @@ def built_runs(root: Path, call: str) -> dict[str, scheduled_runs.BuiltRun | Exc
     built: dict[str, scheduled_runs.BuiltRun | Exception] = {}
     for name in names:
         # Building blocks take query from warehouse.py too, so they are read within.
-        with (stand_ins(), _warnings_silenced(), project_9.files_read_afresh(root),
+        with (stand_ins(), _warnings_silenced(), project.files_read_afresh(root),
               _warehouse_closed(root)):
             try:
                 built[name], _ = built_run_of(root, name, call, from_files=True)
@@ -400,7 +396,7 @@ class TableFiles(NamedTuple):
     holds, a Saved table or a source table, by its file's place; each file that doesn't
     import, by <db>.<table>, with why; and the Project's folder."""
 
-    tables: list[tables_9.Table]
+    tables: list[saved_tables.Table]
     not_imported: dict[str, Exception]
     root: Path
 
@@ -412,14 +408,14 @@ def table_files(root: Path, *, works_out_run_values: bool = False) -> TableFiles
     unless `works_out_run_values`, for a check that compares two days' real values. What
     Python had imported before is put back after, so a notebook's own tables are as they were:
     an edit it hasn't imported yet is read here all the same."""
-    project = project_9.Project(root)
-    tables: list[tables_9.Table] = []
+    this_project = project.Project(root)
+    tables: list[saved_tables.Table] = []
     not_imported: dict[str, Exception] = {}
-    with (project_9.files_read_afresh(root),
+    with (project.files_read_afresh(root),
           contextlib.nullcontext() if works_out_run_values else stand_ins()):
-        for name in project_9.table_names_in(project):
+        for name in project.table_names_in(this_project):
             try:
-                tables.append(project.table(name))
+                tables.append(this_project.table(name))
             # Whatever stops a file's import, a typo or a refusal, is noted, never raised.
             except Exception as error:  # noqa: BLE001
                 not_imported[name] = error
@@ -432,9 +428,9 @@ def export_file_drawing(root: Path, name: str) -> Path:
     What Python had imported is put back after, as table_files puts it back. A source table,
     with no write() to draw, is refused."""
     call = "export_table_drawing()"
-    with project_9.files_read_afresh(root):
-        table = project_9.Project(root).table(name)
-        if not isinstance(table, tables_9.SavedTable):
+    with project.files_read_afresh(root):
+        table = project.Project(root).table(name)
+        if not isinstance(table, saved_tables.SavedTable):
             refuse(what=f"{call} has nothing to draw of {name}: it is a source table.",
                    why="A table is drawn from its write(), and only a Saved table has one.",
                    fix="Name a Saved table, one whose file calls SavedTable(...).",
@@ -450,12 +446,12 @@ def files_lineage(files: TableFiles, call: str) -> ProjectLineage:
     file that doesn't import, a Saved table whose write() doesn't build or a run that doesn't
     is shown with why, never raised. Each Run value gives a stand-in, so a table's write and a
     run's step of it say the same."""
-    saved_tables = [table for table in files.tables if isinstance(table, tables_9.SavedTable)]
+    own_tables = [table for table in files.tables if isinstance(table, saved_tables.SavedTable)]
     passed_over: dict[str, Exception] = dict(files.not_imported)
     statements: list[NamedStatement] = []
     settings: dict[str, SessionSettings] = {}
     with _warnings_silenced(), stand_ins():
-        for table in saved_tables:
+        for table in own_tables:
             try:
                 statements += [NamedStatement(write, table._name)
                                for write in writes_of(table._name, table._logic, call)]
@@ -473,24 +469,12 @@ def files_lineage(files: TableFiles, call: str) -> ProjectLineage:
     arrows: list[tuple[str, str]] = []
     for written, read_by in reads.items():
         arrows += [(read, written) for read in read_by]
-    own_files = [*(table._name for table in saved_tables), *files.not_imported]
+    own_files = [*(table._name for table in own_tables), *files.not_imported]
     tables = {*own_files, *(table._name for table in files.tables), *reads,
               *(read for read, _ in arrows)}
     return ProjectLineage(sorted(tables), own_files, reads, arrows, runs.writers, loop,
                           _tables_reading_themselves(statements), runs.sections, passed_over,
                           _writes_of_each_table(writes + runs.writes), FILE_LABEL)
-
-
-def loop_lines(tables: ProjectTables) -> list[str]:
-    """What project.check says of a loop among the Project's tables: each table in it, what of
-    the loop it reads, and the notebook whose logic cell to mend; [] when there is none."""
-    if not tables.loop:
-        return []
-    lines = [f"{what_loops(tables.loop, reads_of_each_table(tables.writes))}: run_tables "
-             "refuses them, and so does each Scheduled run that reads them.",
-             "Mend the # logic cell of one of them, so it no longer reads the table it "
-             "waits on:"]
-    return lines + [f"  {table}: {table_notebook(table_stem(table))}" for table in tables.loop]
 
 
 def what_loops(loop: list[str], reads: Mapping[str, Sequence[str]]) -> str:
@@ -509,27 +493,6 @@ def passed_over_lines(passed_over: dict[str, Exception]) -> list[str]:
     on one line, as project.check and project.export_project_lineage report it."""
     return [f"Passed over, as its logic doesn't load: {table}: {one_line_message(error)}"
             for table, error in passed_over.items()]
-
-
-def failing_logic_lines(passed_over: dict[str, Exception]) -> list[str]:
-    """What project.check says of the Table folders passed over in looking for a loop: a line
-    for each whose logic fails, as passed_over_lines gives it, such as one naming a table
-    spelt wrong; none for one whose logic isn't there yet, which blocks nothing it can mend."""
-    failing = {table: error for table, error in passed_over.items()
-               if not _is_logic_not_there_yet(error)}
-    return passed_over_lines(failing)
-
-
-def _is_logic_not_there_yet(error: Exception) -> bool:
-    """Whether a Table folder's logic didn't load only because it isn't there yet: its logic
-    cell isn't Python yet because a <...> left from its Template stops it (project.load
-    refuses that from Python's SyntaxError, at the line holding it), or its notebook isn't
-    there, which project.check reports as registered but not there. A SyntaxError at a line
-    holding no <...>, a typo of yours, is a failure, and reported."""
-    if isinstance(error, FileNotFoundError):
-        return True
-    cause = error.__context__
-    return isinstance(cause, SyntaxError) and bool(PLACEHOLDER.search(cause.text or ""))
 
 
 def reads_of_each_table(statements: list[NamedStatement]) -> dict[str, list[str]]:
@@ -795,8 +758,8 @@ ABOUT = ("Made by `project.export_project_lineage()`, run by hand. Each box is a
 def _loop_note(lineage: ProjectLineage) -> str:
     """What both files say at the top of a loop: its tables, and where to mend it."""
     return (f"A loop among your tables: {in_words(lineage.loop)}. None of them can be "
-            "written first, so run_tables refuses them, and so does each Scheduled run that "
-            "reads them; project.check() names the logic cell to mend.")
+            "written first, so each Scheduled run that reads them is refused; project.check() "
+            "names the files to mend.")
 
 
 # What a table's Reads line says of a write of it reading it, a Self-read.
@@ -1053,7 +1016,7 @@ def write_project_lineage(root: Path, call: str, lineage: ProjectLineage | None 
              f"{counted(len(lineage.runs), 'Scheduled run')}."]
     if lineage.loop:
         lines.append(f"A loop, drawn red: {in_words(lineage.loop)}. project.check() names the "
-                     "logic cell to mend.")
+                     "files to mend.")
     for table, runs in lineage.writers.items():
         if len(runs) > 1:
             lines.append(f"Written by more than one Scheduled run, marked: {table}, by "
@@ -1063,96 +1026,6 @@ def write_project_lineage(root: Path, call: str, lineage: ProjectLineage | None 
             lines.append(f"Not built, as the page shows: {run.name}: "
                          f"{one_line_message(run.problem)}")
     return lines + passed_over_lines(lineage.passed_over)
-
-
-# --- One Scheduled run's lineage and Hive -----------------------------------------------------
-
-# The kinds of Statement a lineage draws: each makes a column from another, or, an Unchecked
-# statement or a Python step, is drawn as one step. A create, upkeep and an Admin statement
-# make none, as export_lineage leaves an Admin statement out.
-_DRAWN = (kinds.READ, kinds.WRITE, kinds.UNCHECKED, kinds.PYTHON)
-
-
-def _built_as(it: str) -> str:
-    """How a run is built for its lineage and its Hive, as both reports say: `it` is what is
-    built, "it" or "them"."""
-    return (f"built as its project.build_run(...) call builds {it}, as of today, with the "
-            "defaults of its # parameters cell, sending nothing")
-
-
-def write_run_lineage(root: Path, name: str, call: str) -> list[str]:
-    """Write the lineage of the Scheduled run `name`, built as its notebook's build_run call
-    builds it, into its folder's lineage/, as an HTML page and a Markdown twin named by the
-    time and the run, such as scheduled_runs/weekly/lineage/20261109-093000-weekly.html: what
-    project.export_run_lineage says it did, a line each."""
-    built, _ = built_run_of(root, name, call)
-    steps = built.passed_over + built.steps
-    drawn_steps = [step for step in steps if kinds.kind(step.statement) in _DRAWN]
-    drawn = [(step.statement, step.name) for step in drawn_steps]
-    left_out = [f"{step.name}, {kinds.WORDS[kinds.kind(step.statement)]}" for step in steps
-                if kinds.kind(step.statement) not in _DRAWN]
-    if not drawn:
-        refuse(
-            what=f"{call}: the Scheduled run {name} sends nothing a lineage draws: "
-            f"{in_words(left_out)}.",
-            why="A lineage draws where each column comes from, and a create, an upkeep "
-            "Statement or an Admin statement makes no column from another.",
-            fix="Nothing to draw: project.export_run_hive(...) writes the run's Hive to read.",
-            error=ValueError,
-        )
-    when = unchecked.now()
-    footer = lineage_footer(when, scripts_commit(root), list(built.settings.values()),
-                            made_by=call)
-    stem = f"{when.strftime(unchecked.TIME_IN_A_NAME)}-{name}"
-    html_path = root / SCHEDULED_RUN.folder / name / "lineage" / f"{stem}.html"
-    html_path, markdown_path = write_lineage(
-        drawn, f"the Scheduled run {name}", html_path, footer,
-        [_run_settings(built, step) for step in drawn_steps], made_by=call)
-    names = [shown for _, shown in drawn]
-    lines = [f"Wrote {html_path.relative_to(root).as_posix()} and its Markdown twin, "
-             f"{markdown_path.name}: the lineage of {counted(len(drawn), 'Statement')}, "
-             f"{in_words(list(dict.fromkeys(names)))}, "
-             f"{_built_as(singular_or_plural(len(drawn), 'it', 'them'))}."]
-    if left_out:
-        makes = singular_or_plural(len(left_out), "it makes", "they make")
-        lines.append(f"Not drawn, as {makes} no column from another: {'; '.join(left_out)}.")
-    return lines
-
-
-def write_run_hive(root: Path, name: str, call: str) -> list[str]:
-    """Write the Hive of the Scheduled run `name`, built as its notebook's build_run call
-    builds it, into scheduled_runs/<name>/<name>.hql: a header saying what it is, what the build
-    prints before its first Statement, as comment lines, then each Statement as the build
-    prints it, less each SET hivevar line; and <name>.hivevars beside it, the value the run
-    sends for each Hivevar, to read, or none. What project.export_run_hive says it did, a line
-    each."""
-    built, _ = built_run_of(root, name, call)
-    # Worked out first: a NAME given two values is refused before any file is written.
-    values = hivevar_values_of_each([step.statement for step in built.steps], call)
-    count = counted(len(built.steps), "Statement")
-    header = (f"The Hive of the Scheduled run {name}, generated by {call} from {name}.ipynb, "
-              f"beside this file, {_built_as('it')}. It is to read, never to edit or to send: "
-              "the notebook builds its Hive again each time it runs, its Run values worked out "
-              "then, so this file is never what is sent. To change it, edit the notebook, save "
-              f"it and call {call} again. It holds {count}.")
-    build_lines = [f"-- {line}".rstrip() for line in scheduled_runs.lines_before_steps(built)]
-    texts = [f"{hive_file_header(header)}\n--\n" + "\n".join(build_lines),
-             *scheduled_runs.step_texts(built, with_hivevars=False)]
-    path = root / SCHEDULED_RUN.folder / name / f"{name}.hql"
-    # \n line endings on every computer, so a file written again matches the one committed.
-    path.write_text("\n\n".join(texts) + "\n", encoding="utf-8", newline="\n")
-    it = singular_or_plural(len(built.steps), "it", "them")
-    use = ("The value the run sends for each, in a SET hivevar line before each Statement that "
-           f"holds it, as worked out when this file was written; {path.name} leaves those SET "
-           "lines out. Each time the run runs, its notebook works them out again, so this file "
-           f"is to read, as {path.name} is, never to edit or to send. To change a value, edit "
-           f"the notebook, save it and call {call} again.")
-    return [f"Wrote {path.relative_to(root).as_posix()}: the Hive of {count}, in the order the "
-            f"run sends {it}, {_built_as(it)}. It is to read, never to edit: the notebook "
-            "builds its Hive again each time it runs.",
-            *write_hivevars_file(path, values, call, use=use,
-                                 said="which the run sends in its SET hivevar lines: to read, "
-                                 "as the .hql is.")]
 
 
 # The HTML page, in the look of a Statement's lineage page, built by to_html from the page

@@ -13059,7 +13059,7 @@ admin.move_to_own_folder(job_events, query=query_at_work)</pre>
 <p class="label">Python stops with this message</p><pre class="refusal">ValueError:
   What happened:  admin.move_to_own_folder(...) was given ops.job_events, which isn&#x27;t one of your Saved tables: its Table reference has no location=.
   Why it matters: It changes a table, or what the warehouse keeps about it, so it takes only your own Saved tables, each in a folder of its own, its location=. A Table reference with no location= is a table someone else owns, and changing it could break their work.
-  Usual fix:      If ops.job_events is yours, answer its location in the decisions cell of the Workflow you are in, such as DECISIONS = {&quot;ops.job_events&quot;: {&quot;location&quot;: &quot;/data/your_team/ops.db/job_events&quot;}}, then run its step that writes each answer in. If that step refused another answer, it wrote none of the cell&#x27;s answers, your location too: mend that answer first. Or add location=... to its Table(...) call, its own folder, yourself. If it isn&#x27;t yours, ask whoever owns it; or, to send the change anyway, write its Hive yourself and send it as unchecked_hive(&quot;...&quot;), which checks nothing in it (help(unchecked_hive)).
+  Usual fix:      If ops.job_events is yours, give its own folder in its SavedTable(...) call, such as location=&quot;/data/your_team/ops.db/job_events&quot;. If it isn&#x27;t yours, ask whoever owns it; or, to send the change anyway, write its Hive yourself and send it as unchecked_hive(&quot;...&quot;), which checks nothing in it (help(unchecked_hive)).
   Opt-out:        none - this one can&#x27;t be switched off.</pre>
 <p>Move only tables whose file has a <code>location=</code>; ask the owner of any other table.</p>
 <h5>Moving a table that is at its own folder already</h5>
@@ -13614,7 +13614,7 @@ print(to_hive(repair))</pre>
 <p class="label">Python stops with this message</p><pre class="refusal">ValueError:
   What happened:  compute_statistics(...) was given ops.job_events, which isn&#x27;t one of your Saved tables: its Table reference has no location=.
   Why it matters: It changes a table, or what the warehouse keeps about it, so it takes only your own Saved tables, each in a folder of its own, its location=. A Table reference with no location= is a table someone else owns, and changing it could break their work.
-  Usual fix:      If ops.job_events is yours, answer its location in the decisions cell of the Workflow you are in, such as DECISIONS = {&quot;ops.job_events&quot;: {&quot;location&quot;: &quot;/data/your_team/ops.db/job_events&quot;}}, then run its step that writes each answer in. If that step refused another answer, it wrote none of the cell&#x27;s answers, your location too: mend that answer first. Or add location=... to its Table(...) call, its own folder, yourself. If it isn&#x27;t yours, ask whoever owns it; or, to send the change anyway, write its Hive yourself and send it as unchecked_hive(&quot;...&quot;), which checks nothing in it (help(unchecked_hive)).
+  Usual fix:      If ops.job_events is yours, give its own folder in its SavedTable(...) call, such as location=&quot;/data/your_team/ops.db/job_events&quot;. If it isn&#x27;t yours, ask whoever owns it; or, to send the change anyway, write its Hive yourself and send it as unchecked_hive(&quot;...&quot;), which checks nothing in it (help(unchecked_hive)).
   Opt-out:        none - this one can&#x27;t be switched off.</pre>
 <p>Ask the team that owns it to keep its Statistics.</p>
 <h5>Naming the Partition without partition=</h5>
@@ -14240,7 +14240,7 @@ Made by export_lineage on 2026-09-25 09:00, from your scripts at commit 1a2b3c4,
 <p class="label">Python stops with this message</p><pre class="refusal">TypeError:
   What happened:  run_execute was given a Python step, which sends nothing.
   Why it matters: It sends Hive through your query or execute, and a Python step has none: python_step(...) declares a change you make in Python and save with your own call, or, given rows=, that a Scheduled run&#x27;s built.run saves, so Lineage can show it.
-  Usual fix:      Save the rows with your own call, as you do now, and pass the step to export_lineage(...) with your Statements; or give it rows= and send it in a Scheduled run. show_hive(step) prints comment lines saying what it is, and in a Table notebook&#x27;s write() project.run_tables passes over it.
+  Usual fix:      Save the rows with your own call, as you do now, and pass the step to export_lineage(...) with your Statements; or give it rows= and send it in a Scheduled run. show_hive(step) prints comment lines saying what it is, and a Saved table&#x27;s write(execute) passes over one its file&#x27;s write() gives.
   Opt-out:        none - this one can&#x27;t be switched off.</pre>
 <p>Save the rows with your own call, and pass the step to <code>export_lineage</code>.</p>
 <h5>Passing what the function gave back</h5>

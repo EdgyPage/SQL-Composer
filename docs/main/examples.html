@@ -25,7 +25,7 @@ table.result th,table.result td{border:1px solid #ddd;padding:2px 8px;text-align
 <header>
 <h1>sqlglot Composer 8.13: Example gallery</h1>
 <p>Every Worked example on one page: 14 Worked examples on their own, and the
-141 examples from the Toolbox's docstrings. Each shows its Python and, for each
+138 examples from the Toolbox's docstrings. Each shows its Python and, for each
 Statement it builds, the Hive and any result: from the Example database, made-up tables the
 Toolbox's makers keep, which the download doesn't hold. Press Ctrl+F to search the
 page.</p>
@@ -77,7 +77,7 @@ number beside its fix:</p>
 <li><a href="#regrouping">Re-grouping: adding up each day&#x27;s count of jobs gives too many for the week.</a></li>
 <li><a href="#repeated_rows">Repeated rows: joining alerts onto runs makes the minutes come out too big.</a></li>
 </ul>
-<p><b>Examples from the docstrings:</b> <a href="#TOOLBOX_VERSION"><code>TOOLBOX_VERSION and VERSION</code></a>, <a href="#Project"><code>Project</code></a>, <a href="#Table"><code>Table</code></a>, <a href="#SavedTable"><code>SavedTable</code></a>, <a href="#check_columns"><code>check_columns</code></a>, <a href="#script_tag_answers"><code>script_tag_answers</code></a>, <a href="#script_tag_function"><code>script_tag_function</code></a>, <a href="#Column"><code>Column</code></a>, <a href="#write_table_reference"><code>write_table_reference</code></a>, <a href="#first_look"><code>first_look</code></a>, <a href="#check_key"><code>check_key</code></a>, <a href="#check_table_reference"><code>check_table_reference</code></a>, <a href="#Verdict"><code>Verdict</code></a>, <a href="#create_table"><code>create_table</code></a>, <a href="#all_columns"><code>all_columns</code></a>, <a href="#SELECT"><code>SELECT</code></a>, <a href="#SELECT_DISTINCT"><code>SELECT_DISTINCT</code></a>, <a href="#AS"><code>AS</code></a>, <a href="#FROM"><code>FROM</code></a>, <a href="#JOIN"><code>JOIN</code></a>, <a href="#LEFT_JOIN"><code>LEFT_JOIN</code></a>, <a href="#CROSS_JOIN"><code>CROSS_JOIN</code></a>, <a href="#SEMI_JOIN"><code>SEMI_JOIN</code></a>, <a href="#ANTI_JOIN"><code>ANTI_JOIN</code></a>, <a href="#FULL_JOIN"><code>FULL_JOIN</code></a>, <a href="#RIGHT_JOIN"><code>RIGHT_JOIN</code></a>, <a href="#WHERE"><code>WHERE</code></a>, <a href="#GROUP_BY"><code>GROUP_BY</code></a>, <a href="#HAVING"><code>HAVING</code></a>, <a href="#ORDER_BY"><code>ORDER_BY</code></a>, <a href="#LIMIT"><code>LIMIT</code></a>, <a href="#INSERT_OVERWRITE"><code>INSERT_OVERWRITE</code></a>, <a href="#INSERT_INTO"><code>INSERT_INTO</code></a>, <a href="#statement"><code>statement</code></a>, <a href="#Statement"><code>Statement</code></a>, <a href="#Clause"><code>Clause</code></a>, <a href="#Named"><code>Named</code></a>, <a href="#derived"><code>derived</code></a>, <a href="#UNION_ALL"><code>UNION_ALL</code></a>, <a href="#UNION"><code>UNION</code></a>, <a href="#INTERSECT"><code>INTERSECT</code></a>, <a href="#EXCEPT"><code>EXCEPT</code></a>, <a href="#rollup"><code>rollup</code></a>, <a href="#cube"><code>cube</code></a>, <a href="#grouping_sets"><code>grouping_sets</code></a>, <a href="#is_total"><code>is_total</code></a>, <a href="#Subtotals"><code>Subtotals</code></a>, <a href="#equals"><code>equals</code></a>, <a href="#not_equals"><code>not_equals</code></a>, <a href="#is_null"><code>is_null</code></a>, <a href="#is_not_null"><code>is_not_null</code></a>, <a href="#at_least"><code>at_least</code></a>, <a href="#at_most"><code>at_most</code></a>, <a href="#more_than"><code>more_than</code></a>, <a href="#less_than"><code>less_than</code></a>, <a href="#between"><code>between</code></a>, <a href="#last_n_days"><code>last_n_days</code></a>, <a href="#today"><code>today</code></a>, <a href="#today_in"><code>today_in</code></a>, <a href="#days_between"><code>days_between</code></a>, <a href="#as_of"><code>as_of</code></a>, <a href="#is_in"><code>is_in</code></a>, <a href="#is_not_in"><code>is_not_in</code></a>, <a href="#contains"><code>contains</code></a>, <a href="#starts_with"><code>starts_with</code></a>, <a href="#any_of"><code>any_of</code></a>, <a href="#all_of"><code>all_of</code></a>, <a href="#Condition"><code>Condition</code></a>, <a href="#count_rows"><code>count_rows</code></a>, <a href="#count_distinct"><code>count_distinct</code></a>, <a href="#sum_of"><code>sum_of</code></a>, <a href="#average_of"><code>average_of</code></a>, <a href="#min_of"><code>min_of</code></a>, <a href="#max_of"><code>max_of</code></a>, <a href="#if_else"><code>if_else</code></a>, <a href="#first_match"><code>first_match</code></a>, <a href="#mapped"><code>mapped</code></a>, <a href="#fill_null"><code>fill_null</code></a>, <a href="#week_start"><code>week_start</code></a>, <a href="#month_start"><code>month_start</code></a>, <a href="#descending"><code>descending</code></a>, <a href="#Ordering"><code>Ordering</code></a>, <a href="#hive_function"><code>hive_function</code></a>, <a href="#window"><code>window</code></a>, <a href="#Window"><code>Window</code></a>, <a href="#row_number"><code>row_number</code></a>, <a href="#rank"><code>rank</code></a>, <a href="#dense_rank"><code>dense_rank</code></a>, <a href="#ntile"><code>ntile</code></a>, <a href="#lag"><code>lag</code></a>, <a href="#lead"><code>lead</code></a>, <a href="#first_value"><code>first_value</code></a>, <a href="#last_value"><code>last_value</code></a>, <a href="#to_hive"><code>to_hive</code></a>, <a href="#show_hive"><code>show_hive</code></a>, <a href="#export_hive"><code>export_hive</code></a>, <a href="#run_query"><code>run_query</code></a>, <a href="#run_execute"><code>run_execute</code></a>, <a href="#set_load_limits"><code>set_load_limits</code></a>, <a href="#GuardRefused"><code>GuardRefused</code></a>, <a href="#LoadRefused"><code>LoadRefused</code></a>, <a href="#export_lineage"><code>export_lineage</code></a>, <a href="#python_step"><code>python_step</code></a>, <a href="#PythonStep"><code>PythonStep</code></a>, <a href="#hive_settings"><code>hive_settings</code></a>, <a href="#seed_copy"><code>seed_copy</code></a>, <a href="#unchecked_hive"><code>unchecked_hive</code></a>, <a href="#unchecked_column"><code>unchecked_column</code></a>, <a href="#unchecked_condition"><code>unchecked_condition</code></a>, <a href="#unchecked_derived"><code>unchecked_derived</code></a>, <a href="#set_admin_log"><code>set_admin_log</code></a>, <a href="#SessionSettings"><code>SessionSettings</code></a>, <a href="#UncheckedStatement"><code>UncheckedStatement</code></a>, <a href="#script_tag"><code>script_tag</code></a>, <a href="#hive_date"><code>hive_date</code></a>, <a href="#hivevar"><code>hivevar</code></a>, <a href="#latest_partition"><code>latest_partition</code></a>, <a href="#earliest_partition"><code>earliest_partition</code></a>, <a href="#as_day"><code>as_day</code></a>, <a href="#run_value"><code>run_value</code></a>, <a href="#tag_text"><code>tag_text</code></a>, <a href="#database_settings"><code>database_settings</code></a>, <a href="#compare_hive"><code>compare_hive</code></a>, <a href="#compare_with_original"><code>compare_with_original</code></a>, <a href="#run_log"><code>run_log</code></a>, <a href="#with_result_names"><code>with_result_names</code></a>, <a href="#repair_partitions"><code>repair_partitions</code></a>, <a href="#compute_statistics"><code>compute_statistics</code></a>, <a href="#explain"><code>explain</code></a>, <a href="#admin.add_columns"><code>admin.add_columns</code></a>, <a href="#admin.add_partitions"><code>admin.add_partitions</code></a>, <a href="#admin.change_column"><code>admin.change_column</code></a>, <a href="#admin.check_the_copy"><code>admin.check_the_copy</code></a>, <a href="#admin.drop_partitions"><code>admin.drop_partitions</code></a>, <a href="#admin.drop_table"><code>admin.drop_table</code></a>, <a href="#admin.move_to_own_folder"><code>admin.move_to_own_folder</code></a>, <a href="#admin.set_location"><code>admin.set_location</code></a>, <a href="#admin.set_properties"><code>admin.set_properties</code></a>, <a href="#Project.check"><code>Project.check</code></a>, <a href="#Project.start"><code>Project.start</code></a>, <a href="#scheduled_runs.BuiltRun.run"><code>scheduled_runs.BuiltRun.run</code></a></p>
+<p><b>Examples from the docstrings:</b> <a href="#TOOLBOX_VERSION"><code>TOOLBOX_VERSION and VERSION</code></a>, <a href="#Project"><code>Project</code></a>, <a href="#Table"><code>Table</code></a>, <a href="#SavedTable"><code>SavedTable</code></a>, <a href="#check_columns"><code>check_columns</code></a>, <a href="#script_tag_answers"><code>script_tag_answers</code></a>, <a href="#script_tag_function"><code>script_tag_function</code></a>, <a href="#Column"><code>Column</code></a>, <a href="#first_look"><code>first_look</code></a>, <a href="#check_key"><code>check_key</code></a>, <a href="#check_table_reference"><code>check_table_reference</code></a>, <a href="#Verdict"><code>Verdict</code></a>, <a href="#create_table"><code>create_table</code></a>, <a href="#all_columns"><code>all_columns</code></a>, <a href="#SELECT"><code>SELECT</code></a>, <a href="#SELECT_DISTINCT"><code>SELECT_DISTINCT</code></a>, <a href="#AS"><code>AS</code></a>, <a href="#FROM"><code>FROM</code></a>, <a href="#JOIN"><code>JOIN</code></a>, <a href="#LEFT_JOIN"><code>LEFT_JOIN</code></a>, <a href="#CROSS_JOIN"><code>CROSS_JOIN</code></a>, <a href="#SEMI_JOIN"><code>SEMI_JOIN</code></a>, <a href="#ANTI_JOIN"><code>ANTI_JOIN</code></a>, <a href="#FULL_JOIN"><code>FULL_JOIN</code></a>, <a href="#RIGHT_JOIN"><code>RIGHT_JOIN</code></a>, <a href="#WHERE"><code>WHERE</code></a>, <a href="#GROUP_BY"><code>GROUP_BY</code></a>, <a href="#HAVING"><code>HAVING</code></a>, <a href="#ORDER_BY"><code>ORDER_BY</code></a>, <a href="#LIMIT"><code>LIMIT</code></a>, <a href="#INSERT_OVERWRITE"><code>INSERT_OVERWRITE</code></a>, <a href="#INSERT_INTO"><code>INSERT_INTO</code></a>, <a href="#statement"><code>statement</code></a>, <a href="#Statement"><code>Statement</code></a>, <a href="#Clause"><code>Clause</code></a>, <a href="#Named"><code>Named</code></a>, <a href="#derived"><code>derived</code></a>, <a href="#UNION_ALL"><code>UNION_ALL</code></a>, <a href="#UNION"><code>UNION</code></a>, <a href="#INTERSECT"><code>INTERSECT</code></a>, <a href="#EXCEPT"><code>EXCEPT</code></a>, <a href="#rollup"><code>rollup</code></a>, <a href="#cube"><code>cube</code></a>, <a href="#grouping_sets"><code>grouping_sets</code></a>, <a href="#is_total"><code>is_total</code></a>, <a href="#Subtotals"><code>Subtotals</code></a>, <a href="#equals"><code>equals</code></a>, <a href="#not_equals"><code>not_equals</code></a>, <a href="#is_null"><code>is_null</code></a>, <a href="#is_not_null"><code>is_not_null</code></a>, <a href="#at_least"><code>at_least</code></a>, <a href="#at_most"><code>at_most</code></a>, <a href="#more_than"><code>more_than</code></a>, <a href="#less_than"><code>less_than</code></a>, <a href="#between"><code>between</code></a>, <a href="#last_n_days"><code>last_n_days</code></a>, <a href="#today"><code>today</code></a>, <a href="#today_in"><code>today_in</code></a>, <a href="#days_between"><code>days_between</code></a>, <a href="#as_of"><code>as_of</code></a>, <a href="#is_in"><code>is_in</code></a>, <a href="#is_not_in"><code>is_not_in</code></a>, <a href="#contains"><code>contains</code></a>, <a href="#starts_with"><code>starts_with</code></a>, <a href="#any_of"><code>any_of</code></a>, <a href="#all_of"><code>all_of</code></a>, <a href="#Condition"><code>Condition</code></a>, <a href="#count_rows"><code>count_rows</code></a>, <a href="#count_distinct"><code>count_distinct</code></a>, <a href="#sum_of"><code>sum_of</code></a>, <a href="#average_of"><code>average_of</code></a>, <a href="#min_of"><code>min_of</code></a>, <a href="#max_of"><code>max_of</code></a>, <a href="#if_else"><code>if_else</code></a>, <a href="#first_match"><code>first_match</code></a>, <a href="#mapped"><code>mapped</code></a>, <a href="#fill_null"><code>fill_null</code></a>, <a href="#week_start"><code>week_start</code></a>, <a href="#month_start"><code>month_start</code></a>, <a href="#descending"><code>descending</code></a>, <a href="#Ordering"><code>Ordering</code></a>, <a href="#hive_function"><code>hive_function</code></a>, <a href="#window"><code>window</code></a>, <a href="#Window"><code>Window</code></a>, <a href="#row_number"><code>row_number</code></a>, <a href="#rank"><code>rank</code></a>, <a href="#dense_rank"><code>dense_rank</code></a>, <a href="#ntile"><code>ntile</code></a>, <a href="#lag"><code>lag</code></a>, <a href="#lead"><code>lead</code></a>, <a href="#first_value"><code>first_value</code></a>, <a href="#last_value"><code>last_value</code></a>, <a href="#to_hive"><code>to_hive</code></a>, <a href="#show_hive"><code>show_hive</code></a>, <a href="#run_query"><code>run_query</code></a>, <a href="#run_execute"><code>run_execute</code></a>, <a href="#set_load_limits"><code>set_load_limits</code></a>, <a href="#GuardRefused"><code>GuardRefused</code></a>, <a href="#LoadRefused"><code>LoadRefused</code></a>, <a href="#export_lineage"><code>export_lineage</code></a>, <a href="#python_step"><code>python_step</code></a>, <a href="#PythonStep"><code>PythonStep</code></a>, <a href="#hive_settings"><code>hive_settings</code></a>, <a href="#unchecked_hive"><code>unchecked_hive</code></a>, <a href="#unchecked_column"><code>unchecked_column</code></a>, <a href="#unchecked_condition"><code>unchecked_condition</code></a>, <a href="#unchecked_derived"><code>unchecked_derived</code></a>, <a href="#set_admin_log"><code>set_admin_log</code></a>, <a href="#SessionSettings"><code>SessionSettings</code></a>, <a href="#UncheckedStatement"><code>UncheckedStatement</code></a>, <a href="#script_tag"><code>script_tag</code></a>, <a href="#hive_date"><code>hive_date</code></a>, <a href="#hivevar"><code>hivevar</code></a>, <a href="#latest_partition"><code>latest_partition</code></a>, <a href="#earliest_partition"><code>earliest_partition</code></a>, <a href="#as_day"><code>as_day</code></a>, <a href="#run_value"><code>run_value</code></a>, <a href="#tag_text"><code>tag_text</code></a>, <a href="#database_settings"><code>database_settings</code></a>, <a href="#compare_hive"><code>compare_hive</code></a>, <a href="#compare_with_original"><code>compare_with_original</code></a>, <a href="#run_log"><code>run_log</code></a>, <a href="#with_result_names"><code>with_result_names</code></a>, <a href="#repair_partitions"><code>repair_partitions</code></a>, <a href="#compute_statistics"><code>compute_statistics</code></a>, <a href="#explain"><code>explain</code></a>, <a href="#admin.add_columns"><code>admin.add_columns</code></a>, <a href="#admin.add_partitions"><code>admin.add_partitions</code></a>, <a href="#admin.change_column"><code>admin.change_column</code></a>, <a href="#admin.check_the_copy"><code>admin.check_the_copy</code></a>, <a href="#admin.drop_partitions"><code>admin.drop_partitions</code></a>, <a href="#admin.drop_table"><code>admin.drop_table</code></a>, <a href="#admin.move_to_own_folder"><code>admin.move_to_own_folder</code></a>, <a href="#admin.set_location"><code>admin.set_location</code></a>, <a href="#admin.set_properties"><code>admin.set_properties</code></a>, <a href="#Project.check"><code>Project.check</code></a>, <a href="#Project.start"><code>Project.start</code></a>, <a href="#scheduled_runs.BuiltRun.run"><code>scheduled_runs.BuiltRun.run</code></a></p>
 <h2 id="common-jobs">Worked examples of common jobs</h2>
 <section class="entry" id="groups_and_top_n">
 <h3>Distinct values, counts per group, groups kept by HAVING, and the top N.</h3>
@@ -1461,7 +1461,7 @@ WHERE
 <pre class="python">from sqlglot_composer import Project, SavedTable, Table</pre>
 <p>Project.start() starts a Project in the folder you&#x27;re working in, and help(Project) says how to open one. Table(...) describes a table you read, and SavedTable(...) one you write.</p>
 <p>The Toolbox is this one folder. To update, delete it, copy it in again from the download and restart the kernel. It checks itself when imported. If a file is missing or extra, if its version.txt is missing or unreadable, or if this Python can&#x27;t run the Toolbox, it stops and says what happened, why it matters and the usual fix. A file that differs from the download, edited by hand or pasted from another download, only warns.</p>
-<p>In the examples help() shows, jobs, job_runs, run_alerts and the other ops tables are the Example database&#x27;s Table references, made-up tables the examples were run on, and query and execute stand in for your Project&#x27;s, connected. In your own notebook, your Table references, such as from references import ops, and from warehouse import query, execute take their place.</p>
+<p>In the examples help() shows, jobs, job_runs, run_alerts and the other ops tables are the Example database&#x27;s Table references, made-up tables the examples were run on, and query and execute stand in for your Project&#x27;s, connected. In your own notebook, your Table references, such as from tables.ops.jobs import jobs, and from warehouse import query, execute take their place.</p>
 <p>TOOLBOX_VERSION is the feature number, raised only when a big feature lands. VERSION is the full text, which also says when this copy was exported. Both are read from the folder&#x27;s version.txt, the one place the version is written.</p>
 <pre class="python">TOOLBOX_VERSION</pre>
 <p class="label">Python shows</p>
@@ -1668,47 +1668,6 @@ GROUP BY
 <pre class="output">job_runs.job_id + &#x27;1&#x27;</pre>
 <p>Text that reads as no number, such as &quot;one&quot;, is refused, since Hive would read it as NULL.</p>
 <p class="names">Toolbox names used: <code>Column</code>, <code>sum_of</code></p>
-</section>
-<section class="entry" id="write_table_reference">
-<h3><code>write_table_reference</code></h3>
-<p class="why">Write a table&#x27;s Table reference as a file, such as ops__run_alerts.py.</p>
-<pre class="python">path = write_table_reference(&quot;ops.run_alerts&quot;, query=query)</pre>
-<pre class="python">path.name</pre>
-<p class="label">Python shows</p>
-<pre class="output">&#x27;ops__run_alerts.py&#x27;</pre>
-<p>It sends DESCRIBE through your <code>query</code> (it reads the table&#x27;s description, never its rows) and writes the file in <code>folder</code>, such as &quot;references&quot;, or in the folder you&#x27;re working in when folder is left out. The file is imported as <code>from ops__run_alerts import run_alerts</code>, or <code>from references.ops__run_alerts import run_alerts</code> from a folder &quot;references&quot;: two underscores join the database and the table, since a dot or a dash can&#x27;t be in a name Python imports. The Table reference in it is named for the table alone, or t_&lt;table&gt; for a table named like a Python word, such as t_class. Each column&#x27;s comment, which DESCRIBE prints, becomes its description, and the columns DESCRIBE lists the table as partitioned by become its partitioned_by=. It never guesses the key or which columns don&#x27;t add up: those are TODOs for you. Below the Table reference, under its Aliases heading, you can add your own names for its columns and conditions, as its examples show. The file is yours from then on, and this refuses to overwrite it. The file it wrote:</p>
-<pre class="python">print(path.read_text())</pre>
-<p class="label">Python shows</p>
-<pre class="output">&quot;&quot;&quot;ops.run_alerts - TODO: say in one line what one row is.&quot;&quot;&quot;
-from sqlglot_composer import Table
-
-run_alerts = Table(
-    &quot;ops.run_alerts&quot;,
-    columns={
-        &quot;alert_id&quot;: &quot;bigint&quot;,
-        &quot;run_id&quot;: &quot;bigint&quot;,
-        &quot;severity&quot;: &quot;string&quot;,
-        &quot;dt&quot;: &quot;string&quot;,
-    },
-    partitioned_by=[&quot;dt&quot;],
-    key=None,  # TODO: the columns that pick out one row, such as key=[&quot;alert_id&quot;]
-    does_not_add_up=[],  # TODO: columns that are averages, ratios or distinct counts
-    descriptions={
-        &quot;severity&quot;: &quot;low / high&quot;,
-    },
-)
-
-# --- Aliases ------------------------------------------------------------------------------
-# Your own names for this table&#x27;s columns and conditions, written by hand below.
-# Import one beside the table: from ops__run_alerts import run_alerts, &lt;alias&gt;
-#
-# A column Alias is a shorter name for one column, for you: the Hive, and the DataFrame you
-# get back, still call the column by its own name. To rename an output, use AS(...).
-#     &lt;alias&gt; = run_alerts.severity
-# A condition Alias names a condition on this table alone, for WHERE or
-# count_rows(where=...). Add what it calls, such as equals, to the import at the top.
-#     &lt;alias&gt; = equals(run_alerts.severity, &lt;value&gt;)</pre>
-<p class="names">Toolbox names used: <code>write_table_reference</code></p>
 </section>
 <section class="entry" id="first_look">
 <h3><code>first_look</code></h3>
@@ -2486,7 +2445,7 @@ FROM ops.run_alerts AS run_alerts
 WHERE
   run_alerts.dt = &#x27;2026-09-24&#x27; AND run_alerts.severity = &#x27;high&#x27;</pre>
 <p>It follows every rule of INSERT_OVERWRITE: it goes first, its columns are matched by name, it fills Partitions from the rows or names one with partition={...}, and it writes into the whole table for one with no partitioned_by=. The difference is what happens to the rows already there: INSERT_OVERWRITE replaces the Partitions it fills, INSERT_INTO keeps their rows and adds more. Use it when a Partition&#x27;s rows come from more than one table: send INSERT_OVERWRITE first, from the first table, then INSERT_INTO from each other table. Sending the same INSERT_INTO twice adds its rows twice, so to redo it, start again from its INSERT_OVERWRITE. A Saved table&#x27;s Key is checked as INSERT_OVERWRITE checks it, on the rows this write adds: rows the table holds already may share a Key with them, which check_key(t, query=..., where=...) finds once they are written. In the example above, the runs to review of 2026-09-24 get each run with a high alert that day added, each run once, as SELECT_DISTINCT keeps it; its Key, run_id, is checked as above.</p>
-<p>only_new_rows=True makes it a New-rows write: it adds only the rows the table doesn&#x27;t hold yet, so sending it twice adds nothing the second time (but see a NULL partition value, below). A row identical to one the table holds is left out, NULL matching NULL, and so is a second copy within the write; a row differing in any column is new. It is the answer &quot;new_rows&quot; of a History table&#x27;s &quot;write&quot; in a Workflow&#x27;s decisions cell, which writes it into the Table notebook&#x27;s write(). Its Hive reads each table once: the rows it adds, each row once, as new_rows, LEFT JOINed to the rows the table holds on every column. Each row the table holds is marked TRUE AS held, so a new row that matches none has held NULL, and WHERE ... held IS NULL keeps those rows alone, leaving out each row the table holds already. A partition column the rows fill is matched with =. Every other column is matched with two =, so NULL matches NULL, as in the example below: (new_rows.status IS NULL) = (job_statuses.status IS NULL), so a NULL matches only a NULL, never a real &#x27;&#x27; or 0; and COALESCE(new_rows.status, v) = COALESCE(job_statuses.status, v), v a value of the column&#x27;s type in place of NULL: &#x27;&#x27; for text, 0 for a number, FALSE for True or False, and 1970-01-01 for a date or a timestamp. Hive&#x27;s &lt;=&gt;, an = that matches NULL with NULL, would match the same rows, but Hive 3.1 then reads every Partition the table holds. A column with no type, or an array, a map or a struct, has no such v, so it is refused. Below, each job&#x27;s statuses of a day, a row for each that the table doesn&#x27;t hold:</p>
+<p>only_new_rows=True makes it a New-rows write: it adds only the rows the table doesn&#x27;t hold yet, so sending it twice adds nothing the second time (but see a NULL partition value, below). A row identical to one the table holds is left out, NULL matching NULL, and so is a second copy within the write; a row differing in any column is new. It is what WRITE = &quot;new_rows&quot; in a History table&#x27;s file says its write() does. Its Hive reads each table once: the rows it adds, each row once, as new_rows, LEFT JOINed to the rows the table holds on every column. Each row the table holds is marked TRUE AS held, so a new row that matches none has held NULL, and WHERE ... held IS NULL keeps those rows alone, leaving out each row the table holds already. A partition column the rows fill is matched with =. Every other column is matched with two =, so NULL matches NULL, as in the example below: (new_rows.status IS NULL) = (job_statuses.status IS NULL), so a NULL matches only a NULL, never a real &#x27;&#x27; or 0; and COALESCE(new_rows.status, v) = COALESCE(job_statuses.status, v), v a value of the column&#x27;s type in place of NULL: &#x27;&#x27; for text, 0 for a number, FALSE for True or False, and 1970-01-01 for a date or a timestamp. Hive&#x27;s &lt;=&gt;, an = that matches NULL with NULL, would match the same rows, but Hive 3.1 then reads every Partition the table holds. A column with no type, or an array, a map or a struct, has no such v, so it is refused. Below, each job&#x27;s statuses of a day, a row for each that the table doesn&#x27;t hold:</p>
 <pre class="python">job_statuses = Table(&quot;mart.job_statuses&quot;, partitioned_by=[&quot;dt&quot;],
     columns={&quot;job_id&quot;: &quot;bigint&quot;, &quot;status&quot;: &quot;string&quot;, &quot;dt&quot;: &quot;string&quot;},
     location=&quot;/data/your_team/mart.db/job_statuses&quot;)</pre>
@@ -3128,7 +3087,7 @@ GROUP BY
 <pre class="output">[datetime.date(2026, 9, 23), datetime.date(2026, 9, 24), datetime.date(2026, 9, 25)]</pre>
 <p>Each day is read by as_day, so it may be a date, digits or text. The list is empty when first_day is after last_day. A catch-up loop, a for loop over days such as those a Scheduled run missed, runs its writes once for each of them:</p>
 <pre class="python">from sqlglot_composer import as_of, days_between, earliest_partition, today_in
-from references.ops__job_runs import job_runs
+from tables.ops.job_runs import job_runs
 from warehouse import query
 
 first = earliest_partition(job_runs.dt, query)
@@ -3732,63 +3691,6 @@ WHERE
   job_runs.dt = &#x27;2026-09-24&#x27;;</pre>
 <p class="names">Toolbox names used: <code>show_hive</code>, <code>SELECT</code>, <code>FROM</code>, <code>WHERE</code>, <code>statement</code>, <code>equals</code></p>
 </section>
-<section class="entry" id="export_hive">
-<h3><code>export_hive</code></h3>
-<p class="why">Write a Table notebook&#x27;s Hive, or one Statement&#x27;s, into a .hql file to read.</p>
-<p>Given nothing, in a cell of a Table notebook, it writes the Hive of the table&#x27;s steps into &lt;db&gt;__&lt;table&gt;.hql in the notebook&#x27;s own folder, such as tables/mart__daily_job_runs/mart__daily_job_runs.hql. Save the notebook first (Ctrl+S in Jupyter): it reads the notebook as last saved, as project.load does, so a change you haven&#x27;t saved isn&#x27;t in the file. The file holds each step the logic defines, in the order they are sent, each headed by its number and its step:</p>
-<p>1. create(), which a Workflow sends, to make the table; 2. hive_settings(&quot;dynamic_partitions&quot;), then seed(), which a Workflow sends once, before the table&#x27;s first write, when the logic has a seed(); 3. session_settings(), which project.run_tables sends before the table&#x27;s writes; 4. write(), which project.run_tables sends: each of several by its place, write()[0] first.</p>
-<p>Each step&#x27;s Hive is show_hive&#x27;s, less each SET hivevar line, so a write that fills Partitions from its rows has the SET lines it needs above it, and a Python step in write() shows as comment lines saying what it is, since nothing is sent for it. The file starts with lines saying it is generated: to change it, edit the notebook&#x27;s logic, save the notebook and run the cell again, which writes the file again, the same text when nothing changed. Then it records the Project&#x27;s Lineage state, as each Project action that changes a table does, and prints what changed since the last recording (help(project.record_lineage_state)): run it after each change to the logic, so project.export_lineage_difference() shows when it was made. The file is to read and to commit, not to run top to bottom: send its steps as the Toolbox does, create() and seed() from the Workflow&#x27;s notebook and the rest with project.run_tables. A seed() is sent once; sent again, as running the file would, it fills the table again from what the seed reads, over the rows written since. Here a short Template stands in for a notebook of yours, and os.chdir for opening it, since Jupyter runs a notebook in its own folder:</p>
-<pre class="python">import os</pre>
-<pre class="python">from pathlib import Path</pre>
-<pre class="python">from sqlglot_composer import project</pre>
-<pre class="python">project.start()</pre>
-<p class="label">Python shows</p>
-<pre class="output">Started a Project in the folder you&#x27;re working in: admin/, references/, building_blocks/,
-tables/, scheduled_runs/ and warehouse.py.
-Next: at the top of each notebook, fill in connect(...) with your connection.</pre>
-<pre class="python">_ = Path(&quot;admin/templates/short.py&quot;).write_text(
-    &quot;# %%\n# logic\n&quot;
-    &quot;from sqlglot_composer import FROM, INSERT_OVERWRITE, SELECT, Table, statement\n&quot;
-    &quot;jobs = Table(&#x27;ops.jobs&#x27;, columns={&#x27;job_id&#x27;: &#x27;bigint&#x27;, &#x27;team&#x27;: &#x27;string&#x27;})\n&quot;
-    &quot;names = Table(&#x27;mart.job_teams&#x27;, columns={&#x27;job_id&#x27;: &#x27;bigint&#x27;, &#x27;team&#x27;: &#x27;string&#x27;},\n&quot;
-    &quot;              location=&#x27;/data/your_team/mart.db/job_teams&#x27;)\n&quot;
-    &quot;def write():\n&quot;
-    &quot;    return statement(INSERT_OVERWRITE(names), SELECT(jobs.job_id, jobs.team),\n&quot;
-    &quot;                     FROM(jobs))\n&quot;)</pre>
-<pre class="python">_ = project.new_table(&quot;mart.job_teams&quot;, template=&quot;short&quot;)</pre>
-<pre class="python">os.chdir(&quot;tables/mart__job_teams&quot;)</pre>
-<pre class="python">export_hive()</pre>
-<p class="label">Python shows</p>
-<pre class="output">Wrote mart__job_teams.hql beside its notebook, the Hive of 1 step: write().
-Lineage state: no change since the last recording.</pre>
-<pre class="python">print(Path(&quot;mart__job_teams.hql&quot;).read_text())</pre>
-<p class="label">Python shows</p>
-<pre class="output">-- The Hive of mart.job_teams, generated by export_hive() from the logic cell of
--- mart__job_teams.ipynb, beside this file. Edit the logic there, not this file: each
--- export_hive() writes it again, from the notebook as last saved. It holds 1 step:
--- write().
-
--- 1 of 1: write()
-INSERT OVERWRITE TABLE mart.job_teams
-SELECT
-  jobs.job_id,
-  jobs.team
-FROM ops.jobs AS jobs;</pre>
-<p>Given a Statement, it writes its Hive, as show_hive shows it, into a file named for its variable, in the folder of the notebook or script that calls it: a notebook&#x27;s own folder, or a script&#x27;s. When Python can&#x27;t tell which file called it, the folder is the one you&#x27;re working in, Path.cwd(), where Jupyter starts a notebook. It takes what show_hive takes, one at a time: Session settings, an Unchecked statement, or a Python step too.</p>
-<pre class="python">failed_runs = statement(
-    SELECT(job_runs.run_id),
-    FROM(job_runs),
-    WHERE(equals(job_runs.dt, &quot;2026-09-24&quot;), equals(job_runs.status, &quot;FAILED&quot;)),
-)</pre>
-<pre class="python">export_hive(failed_runs)</pre>
-<p class="label">Python shows</p>
-<pre class="output">Wrote failed_runs.hql, beside your notebook or script: the Hive of failed_runs, as
-show_hive shows it.</pre>
-<p>Put each Statement in a variable of its own and pass each in a call of its own: export_hive(daily), then export_hive(weekly), writes daily.hql and weekly.hql. One in no variable is written to statement.hql, over the one before. A list is refused, since a loop would write every Statement to the file of its one variable, each over the one before.</p>
-<p>A Hivevar (help(hivevar)) has no SET line in the file, since Hive lets a SET in a script beat a value given on the command line: each one&#x27;s value, as worked out now, goes in a file beside it of the same name, ending .hivevars, such as daily.hivevars, as --hivevar PERIOD_END=2026-09-24, one to a line, for your scheduler to pass to Hive with the .hql. A Table notebook&#x27;s .hql is not run whole: a scheduler may run its write() steps&#x27; Hive outside the Toolbox, passing those lines to Hive, never its create() or seed(). With no Hivevar, a .hivevars file an export before wrote is deleted.</p>
-<p>Outside a Table notebook, export_hive() is refused: pass the Statement instead. Its write() is refused as project.run_tables refuses it, such as one that gives a read.</p>
-<p class="names">Toolbox names used: <code>export_hive</code>, <code>SELECT</code>, <code>FROM</code>, <code>WHERE</code>, <code>statement</code>, <code>equals</code></p>
-</section>
 <section class="entry" id="run_query">
 <h3><code>run_query</code></h3>
 <p class="why">Send a Statement&#x27;s Hive through your query, and give back the rows it reads.</p>
@@ -3928,9 +3830,9 @@ GROUP BY
 -- ops.job_runs.run_id and ops.job_runs.duration_mins, and writes mart.run_hours. Nothing is
 -- sent for it: your own call saves its rows.</pre>
 <p>Some steps are easier in pandas than in a Statement. You pull the rows with a Statement, change them with a function of your own, and save them to a table with your own call, as your work&#x27;s API does. The Toolbox moves none of that data, except in a Scheduled run, below. python_step tells it what happened, so the Lineage of your tables doesn&#x27;t stop at the gap: <code>function</code> is the function that made the change, <code>reads</code> the columns of the table the rows came from that the function uses or carries through to the rows it saves (a Table reference stands for every one of its columns), and <code>writes</code> the table its rows were saved to.</p>
-<p>Where the function lives is read from the function itself: its file, from your Project&#x27;s folder (or, outside a Project, the folder it is in), its name and its first line. Keep it in a file of building_blocks/, which project.new_block(...) makes, so its line stays put; one defined in a Table notebook&#x27;s logic cell, as project.load runs it, is named by that notebook; one defined in a cell you run is named by its notebook when JupyterLab tells the Toolbox the notebook&#x27;s name, and otherwise as &quot;in a notebook&quot;; its line is a line of the cell. A lambda, or anything else that isn&#x27;t a function written with def, is refused, since it has no name or file to find it by.</p>
-<p>It sends nothing. export_lineage draws it as one step it can&#x27;t see inside, from the columns it read to the table it wrote, with a section of the report naming the function, such as &quot;changed in Python by <code>building_blocks/margins.py:add_margin</code>, line 12&quot;. show_hive prints comment lines saying what it is, run_query and run_execute refuse it, and a Table notebook&#x27;s write() may give it beside its Statements: project.run_tables passes over it, but still puts it in order.</p>
-<p><code>rows</code> is the SELECT whose rows the function takes, such as the rows() of its Table notebook&#x27;s logic: python_step(add_margin, reads=[...], writes=margins, rows=rows()). Given it, a Scheduled run writes the table itself: built.run(query, execute) sends rows through your query, gives the DataFrame to the function, and saves what it gives back to <code>writes</code> through your execute, overwriting each Partition its rows fill. Without it, the step is only declared, and a Scheduled run refuses it before sending anything.</p>
+<p>Where the function lives is read from the function itself: its file, from your Project&#x27;s folder (or, outside a Project, the folder it is in), its name and its first line. Keep it in a file of building_blocks/, which project.new_block(...) makes, so its line stays put; one defined in a cell you run is named by its notebook when JupyterLab tells the Toolbox the notebook&#x27;s name, and otherwise as &quot;in a notebook&quot;; its line is a line of the cell. A lambda, or anything else that isn&#x27;t a function written with def, is refused, since it has no name or file to find it by.</p>
+<p>It sends nothing. export_lineage draws it as one step it can&#x27;t see inside, from the columns it read to the table it wrote, with a section of the report naming the function, such as &quot;changed in Python by <code>building_blocks/margins.py:add_margin</code>, line 12&quot;. show_hive prints comment lines saying what it is, run_query and run_execute refuse it, and a Saved table&#x27;s write() may give it beside its Statements: a Scheduled run puts it in order with them.</p>
+<p><code>rows</code> is the SELECT whose rows the function takes, such as the rows() of its Saved table&#x27;s file: python_step(add_margin, reads=[...], writes=margins, rows=rows()). Given it, a Scheduled run writes the table itself: built.run(query, execute) sends rows through your query, gives the DataFrame to the function, and saves what it gives back to <code>writes</code> through your execute, overwriting each Partition its rows fill. Without it, the step is only declared, and a Scheduled run refuses it before sending anything.</p>
 <p class="names">Toolbox names used: <code>python_step</code>, <code>Table</code>, <code>show_hive</code></p>
 </section>
 <section class="entry" id="PythonStep">
@@ -3977,17 +3879,6 @@ SET mapreduce.job.reduces=8;</pre>
 <p class="note">Sent to the Example database one SET line at a time; run_execute gives back None.</p>
 <p class="names">Toolbox names used: <code>hive_settings</code>, <code>to_hive</code>, <code>show_hive</code></p>
 </section>
-<section class="entry" id="seed_copy">
-<h3><code>seed_copy</code></h3>
-<p class="why">A converted table&#x27;s Seed: its original&#x27;s rows, copied in once, by Partition.</p>
-<pre class="python">runs = job_runs</pre>
-<pre class="python">text = show_hive(seed_copy(runs, &quot;mart.job_runs&quot;, {&quot;dt&quot;: {&quot;from&quot;: &quot;2026-09-24&quot;}}))</pre>
-<p class="label">Python shows</p>
-<pre class="output">-- Unchecked statement, written by hand: no Guard, Warning or Load limit looked inside
-INSERT OVERWRITE TABLE ops.job_runs PARTITION (dt) SELECT * FROM mart.job_runs WHERE dt &gt;= &#x27;2026-09-24&#x27;;</pre>
-<p>A Conversion writes it as a table&#x27;s seed(), for a table whose write reads its own table, as an incremental INSERT does: its copy starts empty, so its first write would start from nothing. <code>limits</code> is the table&#x27;s SEED, in its Table reference, which the decisions cell answers under &quot;seed&quot;: by partition column, a date, that day or later, as above, or any other value, that value alone; a range, {&quot;from&quot;: ..., &quot;to&quot;: ...}, either end left out as you like; or a list, those values alone, as {&quot;region&quot;: [&quot;US&quot;, &quot;CA&quot;]}. A value may be a Run value&#x27;s function, called each time seed() is built. A partition column it leaves out is copied whole, and with no limits every Partition is. Each value is written as the column&#x27;s type in the Table reference says: text and dates in quotes, numbers as they are. It refuses a column that isn&#x27;t one of the table&#x27;s partition columns, and a value that doesn&#x27;t fit its column&#x27;s type.</p>
-<p class="names">Toolbox names used: <code>seed_copy</code>, <code>show_hive</code></p>
-</section>
 <section class="entry" id="unchecked_hive">
 <h3><code>unchecked_hive</code></h3>
 <p class="why">Hive you write by hand, to send when no Toolbox function writes it yet.</p>
@@ -4007,7 +3898,7 @@ SELECT COUNT(*) AS runs FROM ops.job_runs WHERE dt = &#x27;2026-09-24&#x27;;</pr
 <p class="label">Python shows</p>
 <pre class="output">-- Unchecked statement, written by hand: no Guard, Warning or Load limit looked inside
 SELECT COUNT(*) AS runs FROM ops.job_runs WHERE dt = &#x27;${hivevar:run_day}&#x27;;</pre>
-<p>A Table reference&#x27;s text drops into the Hive you write, in an f-string, so the names are spelt as the Table reference spells them. A table&#x27;s text is its name as FROM writes it, ops.jobs AS jobs, for after FROM or JOIN; DESCRIBE and SHOW PARTITIONS take the name alone, ops.jobs, which you write yourself. A column&#x27;s is jobs.job_id, not ops.jobs.job_id: Hive names a column by its table&#x27;s name after AS, and refuses a three-part name in a SELECT. In a Project, from references import ops gives the table as ops.jobs and the column as ops.jobs.job_id, whose texts are the same. A table alone on a cell&#x27;s last line shows its repr instead, its name and its columns. Below, jobs is the Example database&#x27;s:</p>
+<p>A Table reference&#x27;s text drops into the Hive you write, in an f-string, so the names are spelt as the Table reference spells them. A table&#x27;s text is its name as FROM writes it, ops.jobs AS jobs, for after FROM or JOIN; DESCRIBE and SHOW PARTITIONS take the name alone, ops.jobs, which you write yourself. A column&#x27;s is jobs.job_id, not ops.jobs.job_id: Hive names a column by its table&#x27;s name after AS, and refuses a three-part name in a SELECT. A table alone on a cell&#x27;s last line shows its repr instead, its name and its columns. Below, jobs is the Example database&#x27;s:</p>
 <pre class="python">by_hand = unchecked_hive(f&quot;SELECT {jobs.job_id}, {jobs.job_name} FROM {jobs}&quot;)</pre>
 <pre class="python">text = show_hive(by_hand)</pre>
 <p class="label">Python shows</p>
@@ -4208,8 +4099,8 @@ GROUP BY
 FROM ops.job_runs AS job_runs
 WHERE
   job_runs.dt &lt;= &#x27;2026-09-24&#x27;</pre>
-<p>A Script tag is a &lt;PARM=&quot;NAME&quot;/&gt; in Hive someone else wrote, which the program that ran it filled in before Hive read it, such as &lt;PARM=&quot;PERIOD_END&quot;/&gt;. Where a tag stood bare, a Conversion writes script_tag(TAGS[&quot;PERIOD_END&quot;]): you give it the table&#x27;s TAGS entry, and it gives back a Column, the type any value in a Statement has, as job_runs.duration_mins / 60 does. TAGS, in the table&#x27;s Table reference, holds what each tag stands for: the Hive the program put there, such as &#x27;2026-09-24&#x27; with its quotes, 5, or &#x27;${hivevar:period_end}&#x27;, a Hive variable your warehouse fills in when the query runs, in quotes when it holds a date; a Run value&#x27;s function, such as period_end, written in your Project, which script_tag calls each time the Statement is built; or hivevar(&quot;PERIOD_END&quot;, default=&quot;&#x27;2026-09-24&#x27;&quot;), a Hivevar whose SET line the Toolbox sends for you before the Statement (help(hivevar)), where &#x27;${hivevar:period_end}&#x27; written by hand as text is one whose SET line you send yourself. What a Run value gives is written as Hive: a datetime.date as &#x27;2026-09-24&#x27;, a number as it is, TRUE or FALSE, and text as the Hive it is. One that fails leaves <code>&lt;PERIOD_END failed&gt;</code> in the value&#x27;s place, with a Warning saying why, so show_hive still shows the rest; run_query and run_execute refuse to send it.</p>
-<p>You answer each tag in the convert notebook&#x27;s decisions cell, under &quot;tags&quot;, as in DECISIONS = {&quot;mart_dev.daily_close&quot;: {&quot;tags&quot;: {&quot;PERIOD_END&quot;: &quot;&#x27;2026-09-24&#x27;&quot;}}}, and step 3, project.write_decisions, writes the answer into TAGS; answering again changes it. Until then TAGS holds the tag itself, and the table isn&#x27;t created: script_tag would write a bare one in backticks, <code>&lt;PARM=&quot;PERIOD_END&quot;/&gt;</code>, which Hive refuses to run.</p>
+<p>A Script tag is a &lt;PARM=&quot;NAME&quot;/&gt; in Hive someone else wrote, which the program that ran it filled in before Hive read it, such as &lt;PARM=&quot;PERIOD_END&quot;/&gt;. Where a tag stood bare, a Conversion writes script_tag(TAGS[&quot;PERIOD_END&quot;]): you give it the table&#x27;s TAGS entry, and it gives back a Column, the type any value in a Statement has, as job_runs.duration_mins / 60 does. TAGS, in the table&#x27;s .py file, holds what each tag stands for: the Hive the program put there, such as &#x27;2026-09-24&#x27; with its quotes, 5, or &#x27;${hivevar:period_end}&#x27;, a Hive variable your warehouse fills in when the query runs, in quotes when it holds a date; a Run value&#x27;s function, such as period_end, written in your Project, which script_tag calls each time the Statement is built; or hivevar(&quot;PERIOD_END&quot;, default=&quot;&#x27;2026-09-24&#x27;&quot;), a Hivevar whose SET line the Toolbox sends for you before the Statement (help(hivevar)), where &#x27;${hivevar:period_end}&#x27; written by hand as text is one whose SET line you send yourself. What a Run value gives is written as Hive: a datetime.date as &#x27;2026-09-24&#x27;, a number as it is, TRUE or FALSE, and text as the Hive it is. One that fails leaves <code>&lt;PERIOD_END failed&gt;</code> in the value&#x27;s place, with a Warning saying why, so show_hive still shows the rest; run_query and run_execute refuse to send it.</p>
+<p>You answer each tag on its Decision line in the table&#x27;s .py file, as in PERIOD_END = &quot;&#x27;2026-09-24&#x27;&quot;, which TAGS reads; answering again changes it. Until then TAGS holds the tag itself, and the table isn&#x27;t written: script_tag would write a bare one in backticks, <code>&lt;PARM=&quot;PERIOD_END&quot;/&gt;</code>, which Hive refuses to run.</p>
 <p>Its text, given or given by a Run value, is one value of a kind a program puts in a tag&#x27;s place: text or a date in quotes, a number, TRUE, FALSE, NULL or a Hive variable such as ${hivevar:period_end}. Anything else is refused: a column, a condition, a sum such as 5 - 3, a function&#x27;s call or a comment, which Hive would read with what stands beside the tag, and a date with no quotes, 2026-09-24, which Hive reads as a subtraction. The Toolbox doesn&#x27;t check the text inside it, but at_most(runs.dt, script_tag(...)) still filters dt, a partition column, as at_most(runs.dt, &quot;2026-09-24&quot;) does.</p>
 <p class="label">Result on the Example database</p><div class="scroll"><table class="result">
 <tr><th>run_id</th></tr>
@@ -4251,10 +4142,10 @@ WHERE
 FROM ops.job_runs AS job_runs
 WHERE
   job_runs.dt &lt;= &#x27;${hivevar:PERIOD_END}&#x27;</pre>
-<p>A Hivevar is a ${hivevar:NAME} in the Hive, which your warehouse fills in each time the Hive runs, from the value it is given then. The Script tag stays as it is: you answer it with hivevar(...) in place of the Hive text or the Run value&#x27;s function, in the convert notebook&#x27;s decisions cell, as in {&quot;tags&quot;: {&quot;PERIOD_END&quot;: hivevar(&quot;PERIOD_END&quot;, default=&quot;&#x27;2026-09-24&#x27;&quot;)}}, and project.write_decisions writes it into TAGS. Which to choose: a Run value is worked out when the Statement is built and written into the Hive; a Hivevar leaves ${hivevar:NAME} in the Hive, filled in by the Toolbox&#x27;s SET line when the Toolbox sends it, and by your scheduler when it runs the write() steps of the .hql export_hive writes, never the file whole. Choose a Hivevar when those steps run outside the Toolbox.</p>
+<p>A Hivevar is a ${hivevar:NAME} in the Hive, which your warehouse fills in each time the Hive runs, from the value it is given then. The Script tag stays as it is: you answer it with hivevar(...) in place of the Hive text or the Run value&#x27;s function, on the tag&#x27;s Decision line in the table&#x27;s .py file, as in PERIOD_END = hivevar(&quot;PERIOD_END&quot;, default=&quot;&#x27;2026-09-24&#x27;&quot;), which TAGS reads. Which to choose: a Run value is worked out when the Statement is built and written into the Hive; a Hivevar leaves ${hivevar:NAME} in the Hive, filled in by the Toolbox&#x27;s SET line when the Toolbox sends it, and by your scheduler when it runs the write() steps of the .hql a Saved table&#x27;s export() writes, never the file whole. Choose a Hivevar when those steps run outside the Toolbox.</p>
 <p><code>name</code> is the Hivevar&#x27;s NAME: a letter or _, then letters, digits and _, often the tag&#x27;s own. <code>default=</code> is its value unless a Scheduled run&#x27;s hivevars= gives another: the Hive the program put where the tag stood, written as a text answer is, such as &quot;&#x27;2026-09-24&#x27;&quot; with its quotes for a bare tag, or a Run value&#x27;s function, called each time the Statement is built. If the default has quotes, as &quot;&#x27;2026-09-24&#x27;&quot; does, the quotes go around the Hivevar in the Hive, &#x27;${hivevar:PERIOD_END}&#x27;, and the value sent is 2026-09-24, without them. A number or TRUE has none, so the Hive holds ${hivevar:DAYS} bare.</p>
-<p>The Toolbox sends the value before each Statement that holds it: run_execute(s, execute), project.run_tables and a Scheduled run&#x27;s built.run first send SET hivevar:PERIOD_END=2026-09-24 through your execute, in a call of its own, and show_hive prints that line above the Statement. run_query writes the value in the Hivevar&#x27;s place, since your query gives back rows and a SET line gives none. A Scheduled run gives another value by NAME, such as its parameter RUN_DATE: project.build_run(statements, hivevars={&quot;PERIOD_END&quot;: RUN_DATE}).</p>
-<p>export_hive writes no SET line into its .hql file, since Hive lets a SET in the script beat a value given on its command line, as in hive --hivevar PERIOD_END=... -f daily.hql: it writes each value into a .hivevars file beside it, as --hivevar PERIOD_END=2026-09-24, for your scheduler to pass to Hive with the .hql, or, for a Table notebook&#x27;s, with its write() steps, never its create() or seed().</p>
+<p>The Toolbox sends the value before each Statement that holds it: run_execute(s, execute), a Saved table&#x27;s write(execute) and a Scheduled run&#x27;s built.run first send SET hivevar:PERIOD_END=2026-09-24 through your execute, in a call of its own, and show_hive prints that line above the Statement. run_query writes the value in the Hivevar&#x27;s place, since your query gives back rows and a SET line gives none. A Scheduled run gives another value by NAME, such as its parameter RUN_DATE: project.build_run(statements, hivevars={&quot;PERIOD_END&quot;: RUN_DATE}).</p>
+<p>A Saved table&#x27;s export() writes no SET line into its .hql file, since Hive lets a SET in the script beat a value given on its command line, as in hive --hivevar PERIOD_END=... -f daily.hql: it writes each value into a .hivevars file beside it, as --hivevar PERIOD_END=2026-09-24, for your scheduler to pass to Hive with the .hql&#x27;s write() steps, never its create().</p>
 <p>It refuses a NAME Hive can&#x27;t read, and a default that is neither text, such as &quot;5&quot; for a number, nor a function. A text default is checked when script_tag or tag_text writes it, as a text answer is.</p>
 <p class="label">Result on the Example database</p><div class="scroll"><table class="result">
 <tr><th>run_id</th></tr>
@@ -4280,7 +4171,7 @@ WHERE
 <pre class="python">import datetime
 
 from sqlglot_composer import latest_partition
-from references.ops__job_runs import job_runs
+from tables.ops.job_runs import job_runs
 from warehouse import query
 
 def period_end() -&gt; datetime.date:
@@ -4366,12 +4257,8 @@ WHERE
 <section class="entry" id="database_settings">
 <h3><code>database_settings</code></h3>
 <p class="why">The Database settings of your Dev or Prod Database, by its name or a table&#x27;s.</p>
-<pre class="python">from sqlglot_composer import project</pre>
-<pre class="python">project.start()</pre>
-<p class="label">Python shows</p>
-<pre class="output">Started a Project in the folder you&#x27;re working in: admin/, references/, building_blocks/,
-tables/, scheduled_runs/ and warehouse.py.
-Next: at the top of each notebook, fill in connect(...) with your connection.</pre>
+<pre class="python">from sqlglot_composer import Project</pre>
+<pre class="python">_ = Project.start()</pre>
 <pre class="python">from pathlib import Path</pre>
 <pre class="python">_ = Path(&quot;admin/databases.py&quot;).write_text(  # only to stand in for filling it in
     &#x27;DEV = {&quot;database&quot;: &quot;mart_dev&quot;, &quot;location_root&quot;: &quot;/data/team/dev&quot;, &#x27;
@@ -4385,7 +4272,7 @@ Next: at the top of each notebook, fill in connect(...) with your connection.</p
 <p class="label">Python shows</p>
 <pre class="output">{&#x27;database&#x27;: &#x27;mart_dev&#x27;, &#x27;location_root&#x27;: &#x27;/data/team/dev&#x27;, &#x27;run_as&#x27;: &#x27;svc_team_dev&#x27;}</pre>
 <p><code>name</code> is a table&#x27;s name, such as &quot;mart.daily_runs&quot;, or a Database&#x27;s, such as &quot;mart_dev&quot;: it gives DEV&#x27;s settings for your Dev Database, PROD&#x27;s for your Prod Database, each a dict of text by name. Use it in your own code, such as a Building block or warehouse.py, for a value that differs between dev and prod: a setting of yours, such as &quot;run_as&quot;, the account a connection runs as, is given in DEV and PROD both, each its own value, and the Toolbox carries it and never acts on it. &quot;database&quot; is the Database&#x27;s name, and &quot;location_root&quot; the folder its tables&#x27; files go under, which the Workflows read, and &quot;stored_as&quot;, when given, the file format of each new Saved table, &quot;ORC&quot; or &quot;PARQUET&quot;. It reads admin/databases.py of the Project you&#x27;re working in each time, and refuses a Database that is neither yours, such as ops, as admin/databases.py refuses a setting given in one and not the other.</p>
-<p class="names">Toolbox names used: <code>database_settings</code></p>
+<p class="names">Toolbox names used: <code>database_settings</code>, <code>Project</code></p>
 </section>
 <section class="entry" id="compare_hive">
 <h3><code>compare_hive</code></h3>
@@ -4459,16 +4346,13 @@ The rows that differ, at most 5 from each, with how many times each gives them:
 <p class="why">Record whether each Run day succeeded or failed in run_log.csv.</p>
 <p>Inside <code>with log.day(day):</code>, today() gives that Run day. If the block fails, the Loop prints the error, records the failure and continues with the next day. The scheduler can report success even then, so check log.done().</p>
 <pre class="python">import os</pre>
-<pre class="python">from sqlglot_composer import project  # This example uses Toolbox 8.13.</pre>
-<pre class="python">project.start()</pre>
-<p class="label">Python shows</p>
-<pre class="output">Started a Project in the folder you&#x27;re working in: admin/, references/, building_blocks/,
-tables/, scheduled_runs/ and warehouse.py.
-Next: at the top of each notebook, fill in connect(...) with your connection.</pre>
+<pre class="python">from sqlglot_composer import Project</pre>
+<pre class="python">_ = Project.start()</pre>
+<pre class="python">project = Project(&quot;.&quot;)</pre>
 <pre class="python">project.new_scheduled_run(&quot;daily&quot;)</pre>
 <p class="label">Python shows</p>
-<pre class="output">Made scheduled_runs/daily/: daily.ipynb, from admin/templates/scheduled_run.py.
-Fill in its &lt;...&gt;: its parameters, its connection and the Statements it runs.</pre>
+<pre class="output">Made scheduled_runs/daily/daily.ipynb.
+Fill in your connection, Statements and Run days.</pre>
 <pre class="python">os.chdir(&quot;scheduled_runs/daily&quot;)  # where the notebook runs</pre>
 <pre class="python">from sqlglot_composer import days_between, run_log, today</pre>
 <pre class="python">log = run_log()</pre>
@@ -4489,9 +4373,9 @@ Scheduled run daily, Run day 2026-09-24, failed: RuntimeError: The warehouse los
 <pre class="output">1 Run day of 2 failed, as run_log.csv records. To run it again, paste this line into the
 Days cell in place of its days = line:
 days = [&quot;2026-09-24&quot;]</pre>
-<p>In 9, the Scheduled run&#x27;s Setup cell creates the Project object for you. The Loop shows the whole Toolbox refusal, including the fix. In both versions, run_log.csv beside the notebook keeps one line per attempt with the run&#x27;s start time in UTC, the Run day, ok or failed, and the error&#x27;s type and first nonblank line. Before retrying a whole day, check which writes succeeded. An append can add the same rows again. admin/run_logs.ipynb collects every attempt across Scheduled runs.</p>
+<p>The Scheduled run&#x27;s Setup cell creates the Project object for you. The Loop shows the whole Toolbox refusal, including the fix. run_log.csv beside the notebook keeps one line per attempt with the run&#x27;s start time in UTC, the Run day, ok or failed, and the error&#x27;s type and first nonblank line. Before retrying a whole day, check which writes succeeded. An append can add the same rows again. admin/run_logs.ipynb collects every attempt across Scheduled runs.</p>
 <p>Refused outside a Scheduled run&#x27;s notebook, or its folder, as project.build_run is.</p>
-<p class="names">Toolbox names used: <code>run_log</code>, <code>today</code>, <code>days_between</code></p>
+<p class="names">Toolbox names used: <code>run_log</code>, <code>Project</code>, <code>today</code>, <code>days_between</code></p>
 </section>
 <section class="entry" id="with_result_names">
 <h3><code>with_result_names</code></h3>
@@ -4809,10 +4693,10 @@ ALTER TABLE mart.daily_runs SET TBLPROPERTIES (
 <p class="why">List what needs your attention in this Project and where to find it.</p>
 <p>It reads each table&#x27;s file, and the Building blocks it imports, as you last saved them, so an edit needs no restart.</p>
 <p>If an Upgrade was stopped partway, the check first puts the Project back as it was before that Upgrade, and says so on its first line. Run project.upgrade() again then. The check changes no other file. It refuses only when it can&#x27;t read <code>admin/upgrade_unfinished.zip</code>, the copy it puts the Project back from.</p>
-<p>Next it says when an older Toolbox last wrote this Project, naming the call that upgrades it. Then come an unfinished column change and any <code># UPGRADE</code> comments left in your files. The check skips the copies in <code>admin/removed/</code>. It also lists:</p>
+<p>Next it says when an older Toolbox last wrote this Project, naming the call that upgrades it, or when a newer one did, naming the sqlglot_composer folder to copy in. Then come an unfinished column change and any <code># UPGRADE</code> comments left in your files. The check skips the copies in <code>admin/removed/</code>. It also lists:</p>
 <ul><li>open Decision lines, the settings in a table&#x27;s file that wait for your answer, and a KIND or WRITE that isn&#x27;t one of its values, with the values it takes;</li><li>a blank such as &lt;LOCATION&gt; left in a table&#x27;s settings, or one such as &lt;NUMBER_COLUMN&gt; left in a Building block that a table imports;</li><li>a Decision line you changed after its workbook was converted;</li><li>a <code>.hql</code> over a minute older than its table&#x27;s <code>.py</code>;</li><li>a prod copy edited by hand since <code>promote()</code> wrote it;</li><li>a pasted Toolbox folder that differs from its download;</li><li>each table file that doesn&#x27;t import, or whose <code>write()</code> stops with an error before it gives its Hive, with the error;</li><li>tables that read each other in a loop, so none can be written first. A table that reads itself is no loop.</li></ul>
 <pre class="python">project.check()</pre>
-<p class="label">Python stops with an error</p>
+<p class="label">Python shows</p>
 <pre class="output">Nothing to do: 2 tables checked.</pre>
 <p>What it finds is a line each, such as &quot;tables/mart_dev/a.py: line 1 still holds the blank &lt;LOCATION&gt;. Write what it stands for in its place, then check again.&quot;</p>
 <p>Given your <code>query</code>, it also sends DESCRIBE for each source table, each Table that isn&#x27;t a SavedTable, and compares its columns with the warehouse&#x27;s, as check_table_reference does. It also asks the warehouse for each Saved table&#x27;s file format, by sending DESCRIBE FORMATTED, and gives a line for each that differs from stored_as= in the table&#x27;s .py file, with what to do. One you haven&#x27;t created yet is no problem. A file that doesn&#x27;t import is one of the lines, and the other tables are still checked.</p>
@@ -4841,18 +4725,14 @@ To preview rows, fill in connect(...) in admin/workbench.ipynb.</pre>
 <h3><code>scheduled_runs.BuiltRun.run</code></h3>
 <p class="why">Send each Statement the build made, in its order, and give back each SELECT&#x27;s rows.</p>
 <pre class="python">import os</pre>
-<pre class="python">from sqlglot_composer import project  # This example uses Toolbox 8.13.</pre>
-<pre class="python">project.start()</pre>
-<p class="label">Python shows</p>
-<pre class="output">Started a Project in the folder you&#x27;re working in: admin/, references/,
-building_blocks/, tables/, scheduled_runs/ and warehouse.py.
-Next: at the top of each notebook, fill in connect(...) with your connection.</pre>
+<pre class="python">from sqlglot_composer import Project</pre>
+<pre class="python">_ = Project.start()</pre>
+<pre class="python">project = Project(&quot;.&quot;)</pre>
 <pre class="python">project.new_scheduled_run(&quot;weekly&quot;)</pre>
 <p class="label">Python shows</p>
-<pre class="output">Made scheduled_runs/weekly/: weekly.ipynb, from admin/templates/scheduled_run.py.
-Fill in its &lt;...&gt;: its parameters, its connection and the Statements it runs.</pre>
+<pre class="output">Made scheduled_runs/weekly/weekly.ipynb.
+Fill in your connection, Statements and Run days.</pre>
 <pre class="python">os.chdir(&quot;scheduled_runs/weekly&quot;)</pre>
-<pre class="python">START_FROM = &quot;&quot;  # Only 8.13 has this parameter.</pre>
 <pre class="python">def statements():
     return {&quot;failed_runs&quot;: statement(
         SELECT(job_runs.run_id),
@@ -4861,7 +4741,7 @@ Fill in its &lt;...&gt;: its parameters, its connection and the Statements it ru
     )}</pre>
 <pre class="python">built = project.build_run(statements)</pre>
 <p class="label">Python shows</p>
-<pre class="output">Parameters, as this run uses them:
+<pre class="output">Parameters: none, as the parameters cell names none.
 ...</pre>
 <pre class="python">results = built.run(query, execute)</pre>
 <p class="label">Python shows</p>
@@ -4872,11 +4752,10 @@ results[&quot;failed_runs&quot;].</pre>
 <p class="label">Python shows</p>
 <pre class="output">   run_id
 0     102</pre>
-<p>It is called in the Loop cell of a Scheduled run&#x27;s notebook, once for each Run day: results[day] = built.run(query, execute), your own two functions, from warehouse.py. Inside a <code>with log.day(day):</code> block its lines name the rows results[day] keeps, such as results[day][&quot;failed_runs&quot;]. Each Statement goes in the order the build printed. A SELECT goes through run_query and your query, its rows kept in results by name. A write or an Unchecked statement goes through run_execute and your execute. In a Project of 9 each send goes in admin/log.csv. Make changes to a Saved table separately with its .change() method. Only 8.13 sends Admin statements in a run. It prints a line as each one works, numbered as the build numbered it. The Session setting &quot;dynamic_partitions&quot; is sent once, before the first write that fills Partitions from its rows, and a table&#x27;s session_settings() before its first write, as the build printed them. A CURRENT_DATE or CURRENT_TIMESTAMP in a Statement&#x27;s Hive is sent as the Run day, or the start of it, as the build printed it.</p>
+<p>It is called in the Loop cell of a Scheduled run&#x27;s notebook, once for each Run day: results[day] = built.run(query, execute), your own two functions, from warehouse.py. Inside a <code>with log.day(day):</code> block its lines name the rows results[day] keeps, such as results[day][&quot;failed_runs&quot;]. Each Statement goes in the order the build printed. A SELECT goes through run_query and your query, its rows kept in results by name. A write or an Unchecked statement goes through run_execute and your execute. Each send goes in admin/log.csv. Make changes to a Saved table separately with its .change() method. It prints a line as each one works, numbered as the build numbered it. The Session setting &quot;dynamic_partitions&quot; is sent once, before the first write that fills Partitions from its rows, and a table&#x27;s session_settings() before its first write, as the build printed them. A CURRENT_DATE or CURRENT_TIMESTAMP in a Statement&#x27;s Hive is sent as the Run day, or the start of it, as the build printed it.</p>
 <p>A Python step given rows= (help(python_step)) writes its table: its rows= SELECT is sent through your query, the function is given the DataFrame, and what it gives back is saved to its table through your execute, each value cast to its column&#x27;s type. A Python step with no rows= is refused before anything is sent.</p>
 <p>The first failure stops the rest of that day. In the Loop, log.done() lists the failed days. A retry runs each whole day again. Check which writes succeeded first. An append can add the same rows twice.</p>
-<p>In 8.13 only, outside the Loop, a failure raises the error and prints a START_FROM value. Set START_FROM to that table or SELECT name, such as &quot;mart.team_days&quot; or &quot;week_totals&quot;, to resume there. In 8.13 run_execute logs an Admin or Unchecked statement in the Admin log.</p>
-<p class="names">Toolbox names used: <code>SELECT</code>, <code>FROM</code>, <code>WHERE</code>, <code>statement</code>, <code>equals</code></p>
+<p class="names">Toolbox names used: <code>Project</code>, <code>SELECT</code>, <code>FROM</code>, <code>WHERE</code>, <code>statement</code>, <code>equals</code></p>
 </section>
 </main>
 <script>

@@ -28,10 +28,6 @@ REFERENCE_SHEET = Path("references") / "reference_sheet.csv"
 # Key's columns, and the column's Aliases and description.
 SHEET_COLUMNS = ["table", "column", "type", "partition", "in_key", "aliases",
                  "description", "exported_at"]
-# What warehouse.py's query and execute say first, as a RuntimeError, when called before the
-# notebook connected (Toolbox 8.6): a Project action that adds a Table reference for you reads
-# it as no connection given, and stops before it writes anything.
-NO_CONNECTION = "No connection: call connect(...) first."
 
 
 def files_holding_logic(root: Path) -> list[Path]:
@@ -153,7 +149,7 @@ def _logic_naming_column(root: Path, t: Table, column: str) -> list[str]:
     found = []
     for path in files_holding_logic(root):
         if path.suffix == ".hql":
-            # The Hive export_hive wrote from the notebook beside it, which it writes again.
+            # The Hive 8.x wrote from the notebook beside it.
             continue
         code = path.read_text(encoding="utf-8")
         if path.suffix == ".ipynb":

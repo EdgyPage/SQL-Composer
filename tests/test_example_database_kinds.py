@@ -9,6 +9,7 @@ checked against the same numbers worked out in pandas.
 
 from __future__ import annotations
 
+from collections.abc import Callable
 from pathlib import Path
 
 import pandas as pd
@@ -30,7 +31,6 @@ from sqlglot_composer import (
     equals,
     run_query,
     statement,
-    write_table_reference,
 )
 from sqlglot_composer.core.refusals import RepeatedRowsWarning
 
@@ -100,22 +100,19 @@ def test_show_partitions_of_team_notes_is_hives_error() -> None:
 # --- Table references -------------------------------------------------------------------------
 
 
-def test_write_table_reference_on_region_budgets_lists_region_alone(
-        tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
-    monkeypatch.chdir(tmp_path)
-    text = write_table_reference("ops.region_budgets",
-                                 query=example_database.query).read_text(encoding="utf-8")
+# onboarding.add_table, giving the file it writes: conftest's add_source.
+AddSource = Callable[[str, Callable[[str], pd.DataFrame]], Path]
+
+
+def test_add_table_on_region_budgets_lists_region_alone(add_source: AddSource) -> None:
+    text = add_source("ops.region_budgets", example_database.query).read_text(encoding="utf-8")
     assert '    partitioned_by=["region"],\n' in text
     assert '"budget_cents": "the most a day of the job should cost there",' in text
 
 
-def test_write_table_reference_on_team_notes_has_no_partitions(
-        tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
-    monkeypatch.chdir(tmp_path)
-    text = write_table_reference("ops.team_notes",
-                                 query=example_database.query).read_text(encoding="utf-8")
+def test_add_table_on_team_notes_gives_no_partitions(add_source: AddSource) -> None:
+    text = add_source("ops.team_notes", example_database.query).read_text(encoding="utf-8")
     assert "partitioned_by" not in text
-    assert "    key=None,  # TODO" in text
 
 
 @pytest.mark.parametrize("t", [budgets, notes])

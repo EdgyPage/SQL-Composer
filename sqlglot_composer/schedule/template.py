@@ -33,7 +33,7 @@ LOOP = '''# %%
 # as results[day]["week_totals"], day as days lists it: a date, or text you pasted.
 ''' + _LOOP_BODY
 
-SCHEDULED_RUN_9 = '''# %% [markdown]
+SCHEDULED_RUN_NOTEBOOK = '''# %% [markdown]
 # # Scheduled run for <NAME>
 #
 # Run this notebook from its own folder. A scheduler runs the cells from top to bottom.

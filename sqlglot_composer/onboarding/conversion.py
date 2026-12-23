@@ -11,7 +11,7 @@ from typing import NoReturn
 
 import pandas as pd
 
-from .. import converting, pivot_filters, project_9, tables_9, workbook_conversion
+from .. import converting, pivot_filters, project, saved_tables, workbook_conversion
 from ..converting import BatchStatement
 from ..core.describe import INPUT_FORMATS, Description
 from ..core.refusals import refuse
@@ -21,7 +21,7 @@ from ..core.shared import (
 from ..core.tables import FILE_FORMATS
 from ..lineage import export_table_drawing
 from ..lineage.graph import write_table_drawing
-from ..project_9 import NO_SUCH_TABLE, in_small_letters
+from ..project import NO_SUCH_TABLE, in_small_letters
 from ..project_files import TABLE_FILE_ENDS
 from ..project_log import SAID
 from ..project_shared import one_line_message
@@ -159,7 +159,7 @@ def convert(name: str, hive: str | None = None, *, file: str | None = None,
         target = f"{database}.{name}"
         statements = converting.batch_statements(scripts, database, target)
         choices = {in_small_letters(table): choice for table, choice in (staging or {}).items()}
-        fold_staging_tables(call, statements, choices, database, for_batch=False)
+        fold_staging_tables(call, statements, choices, database)
         queries = [each for each in statements if each.kind != converting.SETTING]
         if len(queries) == 1 and queries[0].note.startswith(converting.UNREAD):
             first = queries[0]
@@ -168,8 +168,7 @@ def convert(name: str, hive: str | None = None, *, file: str | None = None,
         check_conversion_statements(statements)
         new_names = {in_small_letters(table): in_small_letters(new)
                      for table, new in (rename or {}).items()}
-        names, ordered = conversion_plan(call, statements, dev, new_names,
-                                         for_batch=False)
+        names, ordered = conversion_plan(call, statements, dev, new_names)
         save_conversion(root, ordered, names, database, query, overwrite, call)
     except converting.ConversionRefused as why:
         refuse(what=f"{call} couldn't read the Hive as a table's query or write.",
@@ -214,8 +213,8 @@ def _conversion_scripts(call: str, hive: str | None, file: str | None,
                why="files= already names every script to read.",
                fix="Give Hive text, file= or files= on its own.", error=ValueError)
     if files == []:
-        files = scripts_beside_the_notebook(call, for_batch=False)
-    return scripts_given(call, files, for_batch=False)
+        files = scripts_beside_the_notebook(call)
+    return scripts_given(call, files)
 
 
 # The table a CREATE or INSERT names, in Hive sqlglot can't read.
@@ -324,11 +323,11 @@ def save_conversion(root: Path, ordered: list[BatchStatement], names: dict[str, 
     lines = [f"Kept {path}." for path in paths if path not in choices]
     left_out: list[str] = []
     if choices:
-        opened = project_9.Project(root)
+        opened = project.Project(root)
         action, _, _ = call.partition("(")
         with put_back_written_files(root, action, in_words(list(names.values()))) as files:
             imported = [table_path(name) for name in [*sources, *names.values()]]
-            tables_9.forget_written_modules(root / path for path in imported)
+            saved_tables.forget_written_modules(root / path for path in imported)
             lines += archive_replaced(files, [
                 *files_answered_overwrite(choices),
                 *_files_out_of_date(root, list(names.values()), choices)])
@@ -370,7 +369,7 @@ def _conversion_decisions(root: Path, names: list[str]) -> list[str]:
     waiting = []
     for name in names:
         relative = table_path(name)
-        pending = project_9.open_decision_lines(root / relative, relative)
+        pending = project.open_decision_lines(root / relative, relative)
         if pending:
             lines += pending
             waiting.append(name)
@@ -384,7 +383,7 @@ def _conversion_decisions(root: Path, names: list[str]) -> list[str]:
     return lines
 
 
-def _add_conversion_sources(opened: project_9.Project, files: WrittenFiles,
+def _add_conversion_sources(opened: project.Project, files: WrittenFiles,
                             sources: list[str],
                             query: Callable[[str], pd.DataFrame] | None,
                             call: str, lines: list[str],
@@ -470,13 +469,13 @@ def _script_tag_lines(converted: converting.ConvertedQuery, short: str) -> list[
     taken.update(name for name, _ in converted.constants)
     lines, entries = [], []
     for number, (name, quoted) in enumerate(converted.tag_is_quoted.items(), start=1):
-        decision = project_9.script_tag_decision(name, number, taken)
+        decision = project.script_tag_decision(name, number, taken)
         taken.add(decision)
         how = 'Use "5" for a number. For a date, keep the single quotes in "\'2026-09-24\'".'
         if quoted:
             how = 'Hive already has quotes. Use "2026-09-24" without single quotes.'
-        lines.append(f"{decision} = None  {project_9.OPEN_DECISION} Script tag "
-                     f"{project_9.decision_tag(name)}. {how} For a Run value, write "
+        lines.append(f"{decision} = None  {project.OPEN_DECISION} Script tag "
+                     f"{project.decision_tag(name)}. {how} For a Run value, write "
                      "run_value(your_function) here in the .py.")
         entries.append((name, decision))
     return ["", "# Keep Script tag Decisions between the two run_value imports.",
@@ -489,7 +488,7 @@ def _script_tag_lines(converted: converting.ConvertedQuery, short: str) -> list[
             "#",
             "# def period_end() -> datetime.date:",
             "#     return today()",
-            "", *lines, "", *project_9.script_tag_answer_lines(entries), "",
+            "", *lines, "", *project.script_tag_answer_lines(entries), "",
             "# From here on, run_value calls the function and gives a Column for the logic.",
             "from sqlglot_composer import run_value"]
 
@@ -500,7 +499,7 @@ def _review_and_tags(converted: converting.ConvertedQuery, short: str, where: st
     lines = []
     if converted.kept_whole:
         because = " ".join(converted.kept_because.split()).rstrip(".")
-        lines.append(f"REVIEWED = None  {project_9.OPEN_DECISION} {where} is kept as an "
+        lines.append(f"REVIEWED = None  {project.OPEN_DECISION} {where} is kept as an "
                      f"Unchecked statement: {because}. The Toolbox skips its Guards for it. "
                      "Check the Hive in converted() "
                      "and write(). If needed, fix both copies or correct the input and "
@@ -519,7 +518,7 @@ def _pivot_filter_lines(pieces: list[BatchStatement], table: str) -> str:
     lines = []
     for number, each in enumerate(marked, start=1):
         words = " ".join(pivot_filters.pivot_filter_in_words(each).split())
-        lines.append(f"\nPIVOT_FILTER_{number} = None  {project_9.OPEN_DECISION} With this "
+        lines.append(f"\nPIVOT_FILTER_{number} = None  {project.OPEN_DECISION} With this "
                      f'Pivot filter, {words}. Replace None with "keep" to keep only those '
                      f"rows. For other rows, first edit the condition on {each.field} in this "
                      'file, then write "keep" to keep the rows your condition gives.')
@@ -549,7 +548,7 @@ def _original_text(writes: list[BatchStatement], database: str) -> str:
     return text
 
 
-def _known_types(table: tables_9.Table) -> dict[str, str]:
+def _known_types(table: saved_tables.Table) -> dict[str, str]:
     """The types the Hive reader knows from this Table reference."""
     return {name: kind or "" for name, kind in table._columns.items()}
 
@@ -628,7 +627,7 @@ class _ConversionTable:
                 return by_reader.get(found["reader"], found["format"])
         return ""
 
-    def save(self, opened: project_9.Project, choices: dict[str, str],
+    def save(self, opened: project.Project, choices: dict[str, str],
              types: dict[str, dict[str, str]], query: Callable[[str], pd.DataFrame] | None
              ) -> list[str]:
         """Build from the newly written or kept .py, so its .hql matches export()."""
@@ -640,7 +639,7 @@ class _ConversionTable:
         if relative in choices:
             logged = None
             if query is not None:
-                logged = project_9.logged_sends(root / relative, self.name, query)
+                logged = project.logged_sends(root / relative, self.name, query)
             export = self.write_python(opened, types, logged)
             lines.append(f"Wrote {relative}.")
             change_lines = self.what_changed()
@@ -650,7 +649,7 @@ class _ConversionTable:
             lines.append(write_file(self.files, original,
                                     _original_text(writes, self.database)))
         table = opened.table(self.name)
-        if not isinstance(table, tables_9.SavedTable) or table._name != self.name:
+        if not isinstance(table, saved_tables.SavedTable) or table._name != self.name:
             refuse(what=f"{relative} doesn't define the Saved table {self.name}.",
                    why="The export and drawing need this table's write().",
                    fix=f"Check the SavedTable call in {relative}, or choose to overwrite "
@@ -658,14 +657,14 @@ class _ConversionTable:
         types[self.name] = _known_types(table)
         if hql in choices:
             if export is None:
-                export = tables_9.exported_hive(table)
+                export = saved_tables.exported_hive(table)
             text, hivevar_values, _ = export
             lines.append(write_file(self.files, hql, text))
             self.files.keep((root / hql).with_suffix(".hivevars"))
-            lines += tables_9.write_table_hivevars(root / hql, hivevar_values)
+            lines += saved_tables.write_table_hivevars(root / hql, hivevar_values)
         if drawing in choices:
             self.files.keep(root / drawing)
-            if not tables_9.needs_columns(table):
+            if not saved_tables.needs_columns(table):
                 export_table_drawing(root, self.name)
             else:
                 write_table_drawing(root / relative, self.name,
@@ -675,7 +674,7 @@ class _ConversionTable:
             self.files.log_lines.append((self.name, " ".join(lines)))
         return lines + change_lines
 
-    def write_python(self, opened: project_9.Project, types: dict[str, dict[str, str]],
+    def write_python(self, opened: project.Project, types: dict[str, dict[str, str]],
                      query: Callable[[str], pd.DataFrame] | None
                      ) -> tuple[str, dict[str, str], str]:
         """First infer the columns from the script, then take the preview's exact types. Gives
@@ -686,7 +685,7 @@ class _ConversionTable:
         relative = table_path(self.name)
         if not pieces:
             write_file(self.files, relative, self.create_alone(root))
-            return tables_9.exported_hive(opened.table(self.name))
+            return saved_tables.exported_hive(opened.table(self.name))
         first = pieces[0]
         if first.tree is None:
             settings = converting.settings_before(first, order)
@@ -696,7 +695,7 @@ class _ConversionTable:
             text = self.table_file(self.definition(root, {}, [], ()) + decisions_text,
                                    whole, False, None, first, needs_columns=True)
             write_file(self.files, relative, text)
-            return tables_9.exported_hive(opened.table(self.name))
+            return saved_tables.exported_hive(opened.table(self.name))
         types = self.types_by_original_name(types)
         return self.write_query(opened, order, pieces, types, query)
 
@@ -737,7 +736,7 @@ class _ConversionTable:
         return conversion_columns(root, self.original, order, first, None,
                                   query if reads_own else None, types)
 
-    def write_query(self, opened: project_9.Project, order: list[BatchStatement],
+    def write_query(self, opened: project.Project, order: list[BatchStatement],
                     pieces: list[BatchStatement], types: dict[str, dict[str, str]],
                     query: Callable[[str], pd.DataFrame] | None, keep_because: str = ""
                     ) -> tuple[str, dict[str, str], str]:
@@ -787,7 +786,7 @@ class _ConversionTable:
         # Hive may well take what the Toolbox refuses, so the query stays as it is written.
         path = root / relative
         path.unlink()
-        tables_9.forget_written_modules([path])
+        saved_tables.forget_written_modules([path])
         self.opt_outs, self.key = [], []
         return self.write_query(opened, order, pieces, types, query, because)
 
@@ -816,7 +815,7 @@ class _ConversionTable:
         _check_generated_name(self.original, self.name, imports)
         definition += _review_and_tags(converted, short, first.where())
         logic = converting.saved_table_logic(
-            converted.logic(table_file=True), self.name, short, converted.write,
+            converted.logic(), self.name, short, converted.write,
             converted.static_partition, whole, only_new_rows, version, definition=definition,
             script_tags=converted.tag_is_quoted, needs_columns=needs_columns)
         # A query alone writes no table of its own, so it is named for its script.
@@ -825,7 +824,7 @@ class _ConversionTable:
             origin = first.script
         return converted_from_line(self.name, origin) + "\n\n" + logic
 
-    def finish_export(self, opened: project_9.Project, text: str, definition: str,
+    def finish_export(self, opened: project.Project, text: str, definition: str,
                       decisions_text: str, first: BatchStatement,
                       types: dict[str, dict[str, str]],
                       query: Callable[[str], pd.DataFrame] | None
@@ -841,7 +840,7 @@ class _ConversionTable:
                     warnings.simplefilter("error", UserWarning)
                     table = opened.table(self.name)
                     if checked_columns:
-                        return tables_9.exported_hive(table)
+                        return saved_tables.exported_hive(table)
                     preview = table._logic.preview()
                     to_hive(preview)
                     columns, partitions = conversion_columns(
@@ -864,7 +863,7 @@ class _ConversionTable:
                 text, added = changed
                 self.opt_outs.append(added)
             path.write_text(text, encoding="utf-8", newline="\n")
-            tables_9.forget_written_modules([path])
+            saved_tables.forget_written_modules([path])
         refuse(what=f"convert couldn't build the write of {self.name}.",
                why=f"Its query needed more than {MOST_OPT_OUTS} opt-outs.",
                fix=f"Split the query at {first.where()} into steps and convert again.",
@@ -926,8 +925,8 @@ def _conversion_fields(columns: dict[str, str], converted: converting.ConvertedQ
                        ) -> tuple[list[str], list[str]]:
     """Decision lines for unknown names and types and the columns that read them."""
     if not columns:
-        marker = escaped_literal(tables_9.PENDING_COLUMN)
-        return ([f"COLUMNS = None  {project_9.OPEN_DECISION} Give each output a name and Hive "
+        marker = escaped_literal(saved_tables.PENDING_COLUMN)
+        return ([f"COLUMNS = None  {project.OPEN_DECISION} Give each output a name and Hive "
                  'type in SELECT order, such as {"job_id": "bigint", "minutes": "int"}. '
                  'Until then export() shows only preview().', ""],
                 ["    # This marker keeps the file importable. It is never written to Hive.",
@@ -938,7 +937,7 @@ def _conversion_fields(columns: dict[str, str], converted: converting.ConvertedQ
         pending.append("# For NAME, count only unnamed SELECT items, including those in WITH.")
         pending.append("# For TYPE, count every column in the Saved table, in order.")
     for proposed in converted.name_decisions:
-        pending.append(f"{proposed.decision} = None  {project_9.OPEN_DECISION} Name the "
+        pending.append(f"{proposed.decision} = None  {project.OPEN_DECISION} Name the "
                        f"column for {escaped_literal(proposed.expression)}. Replace None with "
                        f"{escaped_literal(proposed.name)} or your own name.")
     for number, (column, kind) in enumerate(columns.items(), start=1):
@@ -947,7 +946,7 @@ def _conversion_fields(columns: dict[str, str], converted: converting.ConvertedQ
             value = escaped_literal(kind)
         else:
             answer = f"COLUMN_{number}_TYPE"
-            pending.append(f"{answer} = None  {project_9.OPEN_DECISION} Hive type for {name}. "
+            pending.append(f"{answer} = None  {project.OPEN_DECISION} Hive type for {name}. "
                            'Replace None with its type, such as "bigint". Until then the '
                            'table uses "string".')
             value = f'{answer} or "string"'
@@ -965,11 +964,11 @@ def _kind_and_write(kind: TableKind | None, reason: str,
     why = " ".join(why.splitlines())
     kind_note = f"# {reason}"
     if kind is None:
-        kind_note = f'{project_9.OPEN_DECISION} Choose "rebuilt" or "history" because {reason}.'
+        kind_note = f'{project.OPEN_DECISION} Choose "rebuilt" or "history" because {reason}.'
     write_note = ""
     if kind == TableKind.HISTORY and write is None:
         choices = in_words([python_literal(choice) for choice in TableWrite], "or")
-        write_note = (f"  {project_9.OPEN_DECISION} Choose {choices}. "
+        write_note = (f"  {project.OPEN_DECISION} Choose {choices}. "
                       "Changing WRITE leaves write() unchanged. Edit write() to match.")
     elif why:
         write_note = f"  # {why}"

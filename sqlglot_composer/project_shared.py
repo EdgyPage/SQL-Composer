@@ -77,8 +77,8 @@ def record_after_a_change(root: Path, recorded_by: str, by_upgrade: bool = False
                                     by_upgrade=by_upgrade)
     # Whatever stops the recording, what called it is done, and stays done.
     except Exception as error:  # noqa: BLE001
-        return [f"{NOT_RECORDED}: {type(error).__name__}: {one_line_message(error)}. Record "
-                "it with project.record_lineage_state(), in admin/lineage.ipynb."]
+        return [f"{NOT_RECORDED}: {type(error).__name__}: {one_line_message(error)}. Once "
+                "that is fixed, project.refresh_reference_sheet() records it."]
 
 
 def unrecorded_lines(root: Path, recorded_by: str) -> list[str]:
@@ -93,8 +93,7 @@ def log_call(project: Path, call: str, tables: list[str], files: list[str], fram
              skipped: tuple[str, ...] | list[str] = (), result: str = "worked") -> None:
     """Add a Project action's entry to the Project's Admin log: when, the call, the tables it
     names, what it did to which files, what it skipped and why, the script and its commit, and
-    whether it worked. An action refused before it changes anything isn't logged;
-    add_references logs what it wrote and skipped, then refuses."""
+    whether it worked. An action refused before it changes anything isn't logged."""
     from .lineage.graph import calling_file  # lineage imports what imports this
 
     when = unchecked.now().strftime(unchecked.TIME_SHOWN)
@@ -167,7 +166,7 @@ def _stopped_batch_note(call: str, done: list[str], rest: list[str], more: str) 
 
 def project_action_call(function: str, name: object, more: str = "") -> str:
     """A Project action's call, as its notebook writes it, such as
-    project.remove_table("mart.daily_job_runs")."""
+    project.new_block("runs_per_job")."""
     return f"project.{function}({python_literal(name)}{more})"
 
 

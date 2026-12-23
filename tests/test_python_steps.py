@@ -12,7 +12,6 @@ does when it imports one, so no file is imported or run.
 
 from __future__ import annotations
 
-import datetime
 import functools
 import json
 import re
@@ -21,7 +20,6 @@ from pathlib import Path
 
 import pandas as pd
 import pytest
-from conftest import toolbox_module
 
 import example_database
 from sqlglot_composer import (
@@ -36,7 +34,7 @@ from sqlglot_composer import (
     derived,
     equals,
     export_lineage,
-    project_9,
+    project,
     python_step,
     run_execute,
     run_query,
@@ -71,7 +69,7 @@ def a_project(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
     monkeypatch.chdir(tmp_path)
     monkeypatch.delenv("JPY_SESSION_NAME", raising=False)
     set_admin_log()
-    project_9.start()
+    project.start()
     return tmp_path
 
 
@@ -316,141 +314,7 @@ def test_one_reading_the_table_it_writes_is_no_loop(a_project: Path) -> None:
 def test_in_a_project_of_9_a_step_is_named_by_its_path_from_the_projects_top(
         tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.chdir(tmp_path)
-    project_9.start()
+    project.start()
     file = tmp_path / "tables" / "mart_dev" / "lens.py"
     step = python_step(living_in(str(file), 12), reads=[job_runs], writes=margins)
     assert "tables/mart_dev/lens.py" in show_hive(step)
-
-
-# --- Goes with the old shell: ticket 28 deletes from here down --------------------------------
-
-from sqlglot_composer import project  # noqa: E402  the old shell
-
-
-def test_inside_a_project_its_lineage_goes_in_its_tables_folder(
-        an_old_project: Path) -> None:
-    project.new_table("mart.run_margins")
-    margin = margin_step(an_old_project)
-    html_file, _ = export_lineage(margin)
-    folder = an_old_project / "tables" / "mart__run_margins"
-    assert html_file.parent == folder / "lineage"
-
-
-MARGINS_REFERENCE = """from sqlglot_composer import Table
-
-run_margins = Table(
-    "mart.run_margins",
-    columns={"run_id": "bigint", "margin": "double", "dt": "string"},
-    partitioned_by=["dt"],
-    location="/data/your_team/mart.db/run_margins",
-)
-"""
-
-
-SLOW_REFERENCE = """from sqlglot_composer import Table
-
-slow_runs = Table(
-    "mart.slow_runs",
-    columns={"run_id": "bigint", "dt": "string"},
-    partitioned_by=["dt"],
-    location="/data/your_team/mart.db/slow_runs",
-)
-"""
-
-
-# mart.run_margins is written in Python: its write() declares the step. mart.slow_runs reads it.
-MARGINS_LOGIC = """# %%
-# logic
-import pandas as pd
-
-from sqlglot_composer import PythonStep, python_step
-from references.ops__job_runs import job_runs
-from references.<NAME> import <TABLE>
-
-
-def add_margin(rows: pd.DataFrame) -> pd.DataFrame:
-    return rows.assign(margin=rows.duration_mins * 0.1)
-
-
-def write() -> PythonStep:
-    return python_step(add_margin, reads=[job_runs.run_id, job_runs.duration_mins, job_runs.dt],
-                       writes=<TABLE>)
-"""
-
-
-SLOW_LOGIC = """# %%
-# logic
-from sqlglot_composer import (
-    FROM, INSERT_OVERWRITE, SELECT, WHERE, Statement, more_than, statement,
-)
-from references.mart__run_margins import run_margins
-from references.<NAME> import <TABLE>
-
-
-def write() -> Statement:
-    return statement(
-        INSERT_OVERWRITE(<TABLE>),
-        SELECT(run_margins.run_id, run_margins.dt),
-        FROM(run_margins),
-        WHERE(more_than(run_margins.margin, 3), more_than(run_margins.dt, "2026-09-01")),
-    )
-"""
-
-
-@pytest.fixture
-def an_old_project(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
-    """A Project of 8.x, worked in from its top folder."""
-    monkeypatch.chdir(tmp_path)
-    monkeypatch.delenv("JPY_SESSION_NAME", raising=False)
-    set_admin_log()
-    project.start()
-    return tmp_path
-
-
-@pytest.fixture
-def python_table(an_old_project: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
-    """A Project with mart.run_margins, written in Python, and mart.slow_runs, which reads
-    it."""
-    monkeypatch.setattr(toolbox_module("unchecked"), "now",
-                        lambda: datetime.datetime(2026, 10, 21, 9, 30))
-    templates = an_old_project / "admin" / "templates"
-    (templates / "margins.py").write_text(MARGINS_LOGIC, encoding="utf-8")
-    (templates / "slow.py").write_text(SLOW_LOGIC, encoding="utf-8")
-    project.add_references(["ops.job_runs"], query=example_database.query)
-    project.new_table("mart.slow_runs", template="slow")
-    project.new_table("mart.run_margins", template="margins")
-    (an_old_project / "references" / "mart__run_margins.py").write_text(MARGINS_REFERENCE,
-                                                                        encoding="utf-8")
-    (an_old_project / "references" / "mart__slow_runs.py").write_text(SLOW_REFERENCE,
-                                                                      encoding="utf-8")
-    return an_old_project
-
-
-def test_a_dry_run_prints_it_in_order_as_comment_lines(
-        python_table: Path, capsys: pytest.CaptureFixture[str]) -> None:
-    capsys.readouterr()
-    report = project.run_tables()
-    printed = capsys.readouterr().out.replace("\n-- tables/", " tables/")
-    first = printed.index("-- 1 of 2: mart.run_margins\n-- Python step: changed in Python by "
-                          "tables/mart__run_margins/mart__run_margins.ipynb:add_margin, line 9 "
-                          "of its cell.")
-    assert first < printed.index("-- 2 of 2: mart.slow_runs\n")
-    assert repr(report) == ("Printed 2 writes in order, and sent nothing. "
-                            "Pass execute= to run them.")
-
-
-def test_run_tables_passes_over_it_and_sends_the_rest_in_order(
-        python_table: Path, capsys: pytest.CaptureFixture[str]) -> None:
-    capsys.readouterr()
-    sent = []
-    report = project.run_tables(execute=sent.append)
-    assert [hive.split("\n")[0] for hive in sent] == [
-        "SET hive.exec.dynamic.partition=true",
-        "SET hive.exec.dynamic.partition.mode=nonstrict",
-        "INSERT OVERWRITE TABLE mart.slow_runs PARTITION(dt)"]
-    assert capsys.readouterr().out == (
-        "1 of 2: mart.run_margins  passed over: a Python step, whose rows your own call saves\n"
-        "2 of 2: mart.slow_runs    worked\n")
-    assert repr(report) == (
-        "Wrote 1 table, in order.\nPassed over 1 Python step, of mart.run_margins: run each "
-        "one's notebook, whose own call saves its rows.")

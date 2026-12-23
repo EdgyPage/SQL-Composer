@@ -4,8 +4,7 @@ A Pivot filter's condition carries the mark Copilot file 24 has Copilot write ab
 `-- Pivot filter: <kind> <field>`, and that the code path writes after it, `/* Pivot filter:
 <kind> <field> */`. `pivot_filters_in` reads either into the record the workbook's Pivot
 filters give, `workbook_pivot_hive.ConvertedPivotFilter`, so both paths reach one Decision
-(ticket 08). A batch keeps each table's records in its written.json (`pivot_filter_record`),
-and `pivot_filters_of_batch` reads them back.
+(ticket 08).
 """
 
 from __future__ import annotations
@@ -13,8 +12,6 @@ from __future__ import annotations
 import ast
 import datetime
 import re
-from dataclasses import asdict, replace
-from pathlib import Path
 
 import sqlglot
 from sqlglot import exp
@@ -32,11 +29,8 @@ from .workbook_pivot_hive import (
     ConvertedPivotFilter,
 )
 from .core.writing import read_hive, sql_text
-from .conversion_batches import batch_record
 from .decision_types import PivotFilterAnswer
 
-# Where a batch's written.json keeps each table's Pivot filters.
-PIVOT_FILTERS = "pivot_filters"
 _FILTER_KINDS = "|".join(map(re.escape, FILTER_RULES))
 PIVOT_FILTER_MARK = re.compile(rf"\s*Pivot filter: (?P<kind>{_FILTER_KINDS}) (?P<field>.+?)\s*")
 # The same mark in Hive's text, a -- comment to its line's end or a /* */ comment.
@@ -260,82 +254,12 @@ def _literal_value(node: exp.Expression) -> object:
     return ast.literal_eval(python)
 
 
-def with_field_values_of(marked: list[ConvertedPivotFilter],
-                         given: list[ConvertedPivotFilter]) -> list[ConvertedPivotFilter]:
-    """Each Pivot filter Hive marks, `marked`, with every value its field takes, taken from
-    the workbook's Pivot filter of the same field, `given`, the filters of the final the Hive
-    is Copilot's for; as it was where the workbook has none."""
-    by_field = {each.field.lower(): each.field_values for each in given}
-    return [replace(each, field_values=by_field.get(each.field.lower(), each.field_values))
-            for each in marked]
-
-
-# --- The record a batch keeps ---------------------------------------------------------------
-
-# How a batch's written.json keeps a Pivot filter's date and time, and its date.
-TIME_KEPT = "time"
-DAY_KEPT = "day"
-
-
-def pivot_filter_record(written: ConvertedPivotFilter) -> dict[str, object]:
-    """A Pivot filter as a batch's written.json keeps it: each field of its record, each of
-    its values as `json_value` writes it, as JSON holds no date."""
-    record = asdict(written)
-    for name in ("values", "field_values"):
-        record[name] = [json_value(value) for value in record[name]]
-    return record
-
-
-def pivot_filter_of_record(record: dict[str, object]) -> ConvertedPivotFilter:
-    """A Pivot filter read back from a batch's written.json, as `pivot_filter_record` kept it,
-    each date and time as it was."""
-    values = tuple(value_of_json(value) for value in record["values"])
-    field_values = tuple(value_of_json(value) for value in record["field_values"])
-    return ConvertedPivotFilter(str(record["final"]), str(record["kind"]),
-                                str(record["field"]), values, field_values,
-                                str(record["ranked_by"]), bool(record["bottom"]))
-
-
-def json_value(value: object) -> object:
-    """A value as JSON holds it: a date and time as {"time": its ISO text}, a date as {"day":
-    its ISO text}, any other as it is."""
-    if isinstance(value, datetime.datetime):
-        return {TIME_KEPT: value.isoformat()}
-    if isinstance(value, datetime.date):
-        return {DAY_KEPT: value.isoformat()}
-    return value
-
-
-def value_of_json(value: object) -> object:
-    """A value `json_value` wrote, as it was."""
-    if isinstance(value, dict) and TIME_KEPT in value:
-        return datetime.datetime.fromisoformat(value[TIME_KEPT])
-    if isinstance(value, dict) and DAY_KEPT in value:
-        return datetime.date.fromisoformat(value[DAY_KEPT])
-    return value
-
-
-def pivot_filters_of_batch(root: Path, name: str) -> dict[str, list[ConvertedPivotFilter]]:
-    """Each Pivot filter of each table the batch `name` made, by the table, as its
-    written.json keeps them, for the table's Decision (ticket 08): none for a batch that kept
-    none, or that isn't there."""
-    kept = batch_record(root, name).get(PIVOT_FILTERS, {})
-    found = {}
-    for table, filters in kept.items():
-        found[table] = [pivot_filter_of_record(each) for each in filters]
-    return found
-
-
-
-
 # --- Each Pivot filter's Decision, in words (ticket 08) -------------------------------------
 
 # How a blank is shown, as Excel shows one, and named in a list and in a table per value's
 # name.
 BLANK_SHOWN = "(blank)"
 BLANK_NAME = "blank"
-# How each Pivot filter's note in its table's checklist starts.
-NOTE_START = "Pivot filter "
 # How many of a field's values a Decision names before it counts the rest.
 VALUES_NAMED = 6
 
@@ -423,102 +347,9 @@ def layers_in_words(keyed: dict[str, ConvertedPivotFilter]) -> str:
     return "; ".join(said)
 
 
-def pivot_filter_line_text(key: str, keyed: dict[str, ConvertedPivotFilter]) -> str:
-    """What a Pivot filter's line in PIVOT_FILTERS says of it: what it keeps, then how many
-    tables each answer makes, a table per value's from the values the PivotTable's cache
-    held, which it names; a value filter's two answers alone."""
-    written = keyed[key]
-    words = pivot_filter_in_words(written)
-    column = column_name(written.field)
-    if written.kind == TOP_FILTER:
-        kept = value_shown(written.values[0]) if written.values else "items"
-        return (f'{words}. "{PivotFilterAnswer.KEEP}": 1 table, those {kept}; '
-                f'"{PivotFilterAnswer.FOLD}": 1 table, every {column}. A value filter has only '
-                "these two answers, as it keeps items by their rank, which changes as the rows "
-                "do")
-    tables = (f"a table per {column}, how many not known, as a script's Hive holds no "
-              "PivotTable cache")
-    if written.field_values:
-        tables = (f"at least {counted(len(written.field_values), 'table')}, one per {column} "
-                  f"the PivotTable's cache held ({values_listed(written)})")
-    return (f'{words}. "{PivotFilterAnswer.KEEP}": 1 table, that selection; '
-            f'"{PivotFilterAnswer.FOLD}": 1 table, every {column}; '
-            f'"{PivotFilterAnswer.BATCH}": 1 table, a Partition per {column}; '
-            f'"{PivotFilterAnswer.TABLES}": {tables}')
-
-
-def pivot_filter_note(table: str, key: str, keyed: dict[str, ConvertedPivotFilter],
-                      text: str) -> str:
-    """The note of one Pivot filter's Decision in its table's checklist, `text` the Hive the
-    table was converted from: what the table shows; each answer, in Excel's words first, and
-    how many tables it makes, a table per value's layer by layer; and which to pick."""
-    written = keyed[key]
-    keys, values = shown_by(text, written)
-    shows = f"{in_words(values) or 'its rows'} by {in_words(keys)}"
-    if not keys:
-        shows = f"{in_words(values) or 'its rows'} over every row"
-    opening = (f"{NOTE_START}{key}, a Decision. What {table} shows: {shows}, only where "
-               f"{pivot_filter_in_words(written)}, as the workbook was last saved. Its "
-               f'answers, each given as "pivot_filters": {{"{key}": ...}}: '
-               f'"{PivotFilterAnswer.KEEP}", proposed: 1 table, that selection alone. ')
-    column = column_name(written.field)
-    if written.kind == TOP_FILTER:
-        return opening + (f'"{PivotFilterAnswer.FOLD}": 1 table, every {column}, the value '
-                          f"filter dropped. A value filter has only these two answers: it "
-                          f"{VALUE_FILTER_REASON}.")
-    return opening + _every_value_said(table, key, keyed, keys) + (
-        f' Which to pick: to tab through each {column} in a presentation, as with a slicer, '
-        f'"{PivotFilterAnswer.FOLD}" keeps every {column} in one table to slice later; '
-        f'"{PivotFilterAnswer.BATCH}" when each {column} is written on its own schedule; '
-        f'"{PivotFilterAnswer.TABLES}" only for a handful; "{PivotFilterAnswer.KEEP}" when one '
-        "selection is all anyone needs. A handful of tables, such as 3, is manageable; a "
-        f'hundred is a reason to "{PivotFilterAnswer.FOLD}" or "{PivotFilterAnswer.BATCH}" '
-        "instead.")
-
-
 # Why a value filter has no "batch" or "tables" answer, as its note and its refusal say.
 VALUE_FILTER_REASON = ("keeps items by their rank among the rest, which changes as the rows "
                        "do, so it has no fixed value to write a batch or a table for")
-
-
-def _every_value_said(table: str, key: str, keyed: dict[str, ConvertedPivotFilter],
-                      keys: list[str]) -> str:
-    """What a Pivot filter's note says of the three answers that keep every value: "fold",
-    "batch" and "tables", each in Excel's words or plain ones first, and how many tables or
-    Partitions each makes."""
-    written = keyed[key]
-    column = column_name(written.field)
-    grain = in_words([*keys, column])
-    if column in keys:
-        grain = in_words(keys)
-    examples = written.field_values or written.values or ("value",)
-    partitions = "a Partition per value"
-    if written.field_values:
-        partitions = f"at least {counted(len(written.field_values), 'Partition')}"
-    return (f'"{PivotFilterAnswer.FOLD}": like dragging {written.field} from Filters to Rows '
-            f"in the PivotTable: 1 table, every {column}, {column} a column of {table} and "
-            f"part of what one row is, a row for each {grain}. "
-            f'"{PivotFilterAnswer.BATCH}": 1 table written one {column} at a time, each run '
-            f"writing its own {column}'s rows: {table} is partitioned on {column}, a Partition "
-            f"per {column} ({partitions}), and the {column} each run writes is the Script tag "
-            f'{tag_name(written.field)}, answered under "tags" with the Run value proposed '
-            f'there. "{PivotFilterAnswer.TABLES}": like Excel\'s Show Report Filter Pages: a '
-            f"table per {column}, named {table}_<value>, such as "
-            f"{table}_{_value_name(examples[0])}: {_tables_said(written, keyed)}")
-
-
-def _tables_said(written: ConvertedPivotFilter, keyed: dict[str, ConvertedPivotFilter]) -> str:
-    """What a Pivot filter's note says of how many tables a table per value makes: each layer
-    and every layer together, from the values the PivotTable's cache held, which it names, a
-    layer and "at least" each said; or why that isn't known."""
-    if not written.field_values:
-        return (f"how many isn't known, as its Hive came from a script, which holds no "
-                f"PivotTable cache of the values {written.field} takes, so "
-                f'"{PivotFilterAnswer.TABLES}" waits until you convert the script beside its '
-                "workbook.")
-    return (f"{layers_in_words(keyed)}. A layer is each field the table is filtered on, and "
-            '"at least" as these are the values the PivotTable\'s cache held when the '
-            "workbook was saved: the warehouse may hold more.")
 
 
 def column_name(field: str) -> str:
@@ -532,43 +363,11 @@ def tag_name(field: str) -> str:
     return column_name(field).upper()
 
 
-def batch_default(written: ConvertedPivotFilter) -> object:
-    """The value a batch's Script tag is proposed with, where the warehouse fills it in each
-    run: the first value the filter keeps, or else the first the field takes, never a
-    blank."""
-    kept = [value for value in written.values if value is not None]
-    if written.kind == HIDDEN_ITEMS:
-        kept = []
-    kept += [value for value in written.field_values
-             if value is not None and value not in written.values]
-    return kept[0] if kept else ""
-
-
 def _value_name(value: object) -> str:
     """The table suffix for one Pivot filter value in snake case, or "blank" for a blank."""
     if value is None:
         return BLANK_NAME
     return snake_case(value_shown(value)) or BLANK_NAME
-
-
-def answers_in_words(keyed: dict[str, ConvertedPivotFilter], answers: dict[str, str],
-                     held: dict[str, object]) -> str:
-    """Each Pivot filter's answer in words, as write_decisions' report says it, `held` giving
-    the value a table per value holds."""
-    said = []
-    for key, written in keyed.items():
-        answer = answers.get(key, PivotFilterAnswer.KEEP)
-        column = column_name(written.field)
-        if answer == PivotFilterAnswer.FOLD:
-            said.append(f"every {column}, {column} part of what one row is")
-        elif answer == PivotFilterAnswer.BATCH:
-            said.append(f"one batch per {column}, the {column} each run writes the Script tag "
-                        f"{tag_name(written.field)}, proposed in its Table reference's TAGS")
-        elif answer == PivotFilterAnswer.TABLES:
-            said.append(f"{column} {value_shown(held.get(key))} alone, a table per {column}")
-        else:
-            said.append(f"{pivot_filter_in_words(written)}, kept")
-    return "; ".join(said)
 
 
 def answered_since_converted(keyed: dict[str, ConvertedPivotFilter], answers: dict[str, str],
@@ -625,26 +424,8 @@ def table_slices(table: str, keyed: dict[str, ConvertedPivotFilter],
 # --- The Hive each answer gives (ticket 08) ------------------------------------------------
 
 
-def shown_by(text: str, written: ConvertedPivotFilter) -> tuple[list[str], list[str]]:
-    """What the query holding a Pivot filter's condition shows: the names of its keys, each
-    output that is no aggregate, and of its values, each output that is one; none where
-    sqlglot can't read the Hive or the condition isn't found."""
-    for tree in _hive_trees(text):
-        found = _condition_in(tree, written)
-        if found is None:
-            continue
-        keys, values = [], []
-        for each in found[0].expressions:
-            if each.find(exp.AggFunc, exp.Window) is None:
-                keys.append(each.alias_or_name)
-            else:
-                values.append(each.alias_or_name)
-        return keys, values
-    return [], []
-
-
 def answer_problem(text: str, written: ConvertedPivotFilter,
-                   answer: PivotFilterAnswer, *, for_batch: bool = True) -> str | None:
+                   answer: PivotFilterAnswer) -> str | None:
     """Why a Pivot filter can't take `answer` in the Hive its table was converted from,
     `text`, or None when it can: a value filter has no value to batch or to make a table of;
     a table per value needs the values the field takes; and folding a field into what one row
@@ -665,22 +446,12 @@ def answer_problem(text: str, written: ConvertedPivotFilter,
         found = _condition_in(tree, written)
         if found is None:
             continue
-        select, condition = found
-        column = _field_column(condition, written.field)
+        select, _ = found
         # A value filter folded keeps every item of the step's own grain: nothing is added.
         if (answer in (PivotFilterAnswer.FOLD, PivotFilterAnswer.BATCH)
                 and written.kind != TOP_FILTER and select is not _outer(tree)):
-            if for_batch:
-                problem = ("this filter sits in a step, a CTE that other parts of the query "
-                           f"read too, so making {column.name} part of what one row is there "
-                           "would change their rows as well: answer "
-                           f'"{PivotFilterAnswer.KEEP}" or "{PivotFilterAnswer.TABLES}", '
-                           "or move the filter out of the step in the Hive and convert it "
-                           "again")
-            else:
-                problem = (f"This calculation reads {written.final} in Excel. Grouping its "
-                           f"rows by {written.field} would also change the calculation")
-            return problem
+            return (f"This calculation reads {written.final} in Excel. Grouping its rows by "
+                    f"{written.field} would also change the calculation")
         return None
     return (f"its condition, marked /* Pivot filter: {written.kind} {written.field} */, isn't "
             "in the Hive it was converted from: convert it again")

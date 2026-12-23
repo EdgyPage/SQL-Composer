@@ -14,23 +14,19 @@ import copy
 import datetime
 import decimal
 import difflib
-import keyword
 import re
 import urllib.parse
 import weakref
 from collections.abc import Callable
-from pathlib import Path
 from typing import TYPE_CHECKING, Literal, NoReturn
 
 import numpy as np
 import pandas as pd
 
-from .. import _FOLDER
 from . import describe, kinds
 from .hive_types import STRING_TYPES, hive_type_name, is_ordered
 from .shared import (
     escaped_literal,
-    in_words,
     is_written_as_a_number,
     number_read_from,
     python_literal,
@@ -73,17 +69,6 @@ ROWS_WITH_NO_VALUE = "__HIVE_DEFAULT_PARTITION__"
 
 NUMBER_TYPES = ("tinyint", "smallint", "int", "integer", "bigint", "float", "double", "decimal",
                 "numeric", "real")
-
-# What a Conversion writes after a column whose type nothing told it.
-GUESSED = "  # TODO: guessed: nothing told its type"
-# What a Conversion writes after the Key it worked out of a table's query: a Decision made,
-# which an answer in the decisions cell may still change while the line keeps this mark.
-PROPOSED = ('  # proposed from its query; if it is wrong, answer "key" in the decisions '
-            "cell")
-# A Table reference's first line, what one row is, as write_table_reference leaves it to
-# fill in.
-ROW_TODO = "TODO: say in one line what one row is."
-
 
 # --- The call that made a calculation or condition, for the lineage -------------------------
 
@@ -706,7 +691,7 @@ def _descriptions(name: str, value: object) -> dict[str, str]:
 class Table:
     """A Table reference as the Toolbox's own code builds and checks it.
 
-    The Table you import from sqlglot_composer is tables_9.py's, which is this one with
+    The Table you import from sqlglot_composer is saved_tables.py's, which is this one with
     latest_partition(query) and rows(query) added. Its help says what each argument means.
     """
 
@@ -998,12 +983,6 @@ def _checked_folder(name: str, location: object) -> str:
     return folder
 
 
-def give_back_folder(name: str) -> None:
-    """Free the folder the Saved table `name` took in this Python, for the table it is renamed
-    to, as project.rename_table does, so that the renamed one, or the name back, can take it."""
-    _FOLDERS.pop(name.lower(), None)
-
-
 def _folder_overlap(path: str, their_path: str) -> str | None:
     """Where a folder is against another Saved table's, as a refusal says it, or None when
     neither holds the other."""
@@ -1245,264 +1224,6 @@ class Verdict:
     __str__ = __repr__
 
 
-def write_table_reference(name: str, *, query: Callable[[str], pd.DataFrame] | None = None,
-                          folder: str | Path | None = None, **removed: object) -> Path:
-    '''Write a table's Table reference as a file, such as ops__run_alerts.py.
-
-    >>> path = write_table_reference("ops.run_alerts", query=query)
-    >>> path.name
-    'ops__run_alerts.py'
-
-    It sends DESCRIBE through your `query` (it reads the table's description, never its
-    rows) and writes the file in `folder`, such as "references", or in
-    the folder you're working in when folder is left out. The file is imported as
-    `from ops__run_alerts import run_alerts`, or `from references.ops__run_alerts import
-    run_alerts` from a folder "references": two underscores join the database and the table,
-    since a dot or a dash can't be in a name Python imports. The Table reference in
-    it is named for the table alone, or t_<table> for a table named like a Python word, such
-    as t_class. Each column's comment, which DESCRIBE prints, becomes its description, and
-    the columns DESCRIBE lists the table as partitioned by become its partitioned_by=. It
-    never guesses the key or which columns don't add up: those are TODOs for you. Below the
-    Table reference, under its Aliases heading, you can add your own names for its columns and
-    conditions, as its examples show. The file is yours from then on, and this refuses to
-    overwrite it. The file it wrote:
-
-    >>> print(path.read_text())
-    """ops.run_alerts - TODO: say in one line what one row is."""
-    from sqlglot_composer import Table
-    <BLANKLINE>
-    run_alerts = Table(
-        "ops.run_alerts",
-        columns={
-            "alert_id": "bigint",
-            "run_id": "bigint",
-            "severity": "string",
-            "dt": "string",
-        },
-        partitioned_by=["dt"],
-        key=None,  # TODO: the columns that pick out one row, such as key=["alert_id"]
-        does_not_add_up=[],  # TODO: columns that are averages, ratios or distinct counts
-        descriptions={
-            "severity": "low / high",
-        },
-    )
-    <BLANKLINE>
-    # --- Aliases ------------------------------------------------------------------------------
-    # Your own names for this table's columns and conditions, written by hand below.
-    # Import one beside the table: from ops__run_alerts import run_alerts, <alias>
-    #
-    # A column Alias is a shorter name for one column, for you: the Hive, and the DataFrame you
-    # get back, still call the column by its own name. To rename an output, use AS(...).
-    #     <alias> = run_alerts.severity
-    # A condition Alias names a condition on this table alone, for WHERE or
-    # count_rows(where=...). Add what it calls, such as equals, to the import at the top.
-    #     <alias> = equals(run_alerts.severity, <value>)
-    <BLANKLINE>
-    '''
-    refuse_removed_arguments("write_table_reference", removed, write_table_reference)
-    need_warehouse_call("write_table_reference", "query", query, "It sends DESCRIBE through "
-                        "your query, and reads what comes back.")
-    _check_reference_name(name)
-    path = _reference_path(name, folder)
-    call = f"write_table_reference({name!r}, ...)"
-    described = describe.describe_table(name, query, call)
-    if not described.columns:
-        refuse(
-            what=f"{call}: DESCRIBE {name} listed no columns.",
-            why="A Table reference is written from the table's columns.",
-            fix="Check the table's name, and that your query returns what DESCRIBE prints.",
-            error=ValueError,
-        )
-    variable = _reference_variable(split_table_name(name)[1])
-    if folder is None:
-        module = path.stem
-    else:
-        module = f"{Path(folder).name}.{path.stem}"
-    text = _reference_text(name, variable, described.columns, described.descriptions,
-                           described.partitioned_by, module)
-    path.write_text(text, encoding="utf-8")
-    return path
-
-
-def _check_reference_name(name: object) -> None:
-    """Refuse what isn't a table's name with its database, which a Table reference file is
-    named for."""
-    if not isinstance(name, str) or not TABLE_NAME.fullmatch(name):
-        refuse(
-            what=f"write_table_reference({name!r}, ...) isn't a table name.",
-            why="It needs the name the warehouse knows the table by.",
-            fix='Write it like "ops.job_runs".',
-            error=ValueError,
-        )
-    if "." not in name:
-        refuse(
-            what=f"write_table_reference({name!r}, ...) has no database name.",
-            why="The file is named for the database and the table, such as ops__job_runs.py, "
-            "and the Table reference reads the table wherever your query runs.",
-            fix=f'Write the database first, like "ops.{name}".',
-            error=ValueError,
-        )
-
-
-def _reference_path(name: str, folder: str | Path | None) -> Path:
-    """The path of the Table reference file to write, such as references/ops__job_runs.py:
-    refused when its folder isn't there, or the file is there already."""
-    database, short = split_table_name(name)
-    if folder is None:
-        where = Path()
-    else:
-        where = Path(folder)
-    if not where.is_dir():
-        refuse(
-            what=f"write_table_reference({name!r}, ..., folder={folder!r}): there is no "
-            "such folder.",
-            why="It writes the file into a folder that is there already, so a typo never "
-            "makes a folder of its own.",
-            fix="Make the folder first, or name one that is there, such as "
-            'folder="references".',
-            error=FileNotFoundError,
-        )
-    path = where / f"{database}__{short}.py"
-    if path.exists():
-        refuse(
-            what=f"{path.name} already exists in {_folder_name(folder)}, so nothing was "
-            "written.",
-            why="A Table reference is yours once written, and rewriting it would lose "
-            "your key, filters and notes.",
-            fix="Edit that file, or check it against the table with "
-            "check_table_reference(t, query=...).",
-            error=FileExistsError,
-        )
-    return path
-
-
-def _reference_variable(table: str) -> str:
-    """The name of a Table reference file's variable: the table's, or t_<table> for a table
-    named like a Python word, such as t_class."""
-    if table.isidentifier() and not keyword.iskeyword(table):
-        return table
-    return f"t_{table}"
-
-
-def _folder_name(folder: str | Path | None) -> str:
-    """The folder write_table_reference writes into, as its refusals name it."""
-    return "the folder you're working in" if folder is None else f"the folder {str(folder)!r}"
-
-
-# The heading a Table reference's Aliases go under, ruled to the width of the file.
-ALIASES_HEADING = "# --- Aliases " + "-" * 78
-
-
-def table_reference_text(name: str, columns: dict[str, str], partitions: list[str],
-                         module: str, stored_as: str | None = None,
-                         location: str | None = None, guessed: tuple[str, ...] = (),
-                         proposed: tuple[list[str], ...] = (),
-                         proposed_mark: str = PROPOSED) -> str:
-    """A Table reference file's text for a table whose columns and types are known without
-    DESCRIBE, as a batch's CREATE gives them: as write_table_reference writes one, with no
-    descriptions, stored_as= when the CREATE gave it, and location=: the CREATE's, or None
-    with a TODO to fill in. Each column `guessed` names, written "string" since nothing told
-    its type, has a TODO saying so: a guessed-type Decision. `proposed`, each Key a Conversion
-    worked out of the table's query, writes key= as the first, marked with `proposed_mark`,
-    "# proposed from its query" unless it says another, any other named beside it: a
-    Decision made, which an answer may still change. With none, key= is a Decision to
-    make."""
-    variable = _reference_variable(split_table_name(name)[1])
-    storage = {}
-    if stored_as is not None:
-        storage["stored_as"] = stored_as
-    text = _reference_text(name, variable, columns, {}, partitions, module, storage)
-    for column in guessed:
-        line = f"        {escaped_literal(column)}: {escaped_literal(columns[column])},"
-        text = text.replace(line + "\n", line + GUESSED + "\n", 1)
-    if proposed:
-        line = f"    key={escaped_literal(proposed[0])},{proposed_mark}"
-        if proposed[1:]:
-            line += "; another: " + ", ".join(escaped_literal(key) for key in proposed[1:])
-        text = re.sub(r"^    key=None,  # TODO:.*$", line, text, count=1, flags=re.MULTILINE)
-    # location= after key=, filled in when the CREATE gave it, else None with a TODO: a Table
-    # reference with no location is a table someone else owns, which writes refuse.
-    line = f"    location={escaped_literal(location)},"
-    if location is None:
-        line = ("    location=None,  # TODO: its own folder, such as "
-                '"/data/your_team/mart_dev.db/this_table"')
-    at = text.index("    does_not_add_up=")
-    return text[:at] + line + "\n" + text[at:]
-
-
-def _reference_text(name: str, variable: str, columns: dict[str, str],
-                    comments: dict[str, str], partitions: list[str], module: str,
-                    storage: dict[str, str] | None = None) -> str:
-    """A Table reference file's text. `module` is the name the file is imported by, such as
-    references.ops__job_runs, which its Aliases heading shows."""
-    lines = [
-        f'"""{name} - {ROW_TODO}"""',
-        f"from {_FOLDER} import Table",
-        "",
-        f"{variable} = Table(",
-        f'    "{name}",',
-        "    columns={",
-    ]
-    for column, kind in columns.items():
-        lines.append(f"        {escaped_literal(column)}: {escaped_literal(kind)},")
-    lines.append("    },")
-    if partitions:
-        lines.append(f"    partitioned_by={escaped_literal(partitions)},")
-    first_key = next(iter(columns))
-    lines += [
-        "    key=None,  # TODO: the columns that pick out one row, such as "
-        f'key=["{first_key}"]',
-        "    does_not_add_up=[],  # TODO: columns that are averages, ratios or distinct counts",
-    ]
-    lines += [f"    {argument}={escaped_literal(value)},"
-              for argument, value in (storage or {}).items()]
-    lines += _description_lines(columns, comments)
-    lines += [")", ""]
-    lines += _aliases_lines(module, variable, _example_column(columns, partitions))
-    return "\n".join(lines)
-
-
-def _description_lines(columns: dict[str, str], comments: dict[str, str]) -> list[str]:
-    """The descriptions={...} lines of a Table reference file: each column's comment, on one
-    line, for the columns that have one; none when no column has one."""
-    described = []
-    for column in columns:
-        text = " ".join(comments.get(column, "").split())
-        if text:
-            described.append(f"        {escaped_literal(column)}: {escaped_literal(text)},")
-    if not described:
-        return []
-    return ["    descriptions={", *described, "    },"]
-
-
-def _example_column(columns: dict[str, str], partitions: list[str]) -> str:
-    """The column a Table reference file's examples use: its first that is neither an id nor
-    a partition column, or else its first."""
-    for column in columns:
-        if not column.endswith("_id") and column not in partitions:
-            return column
-    return next(iter(columns))
-
-
-def _aliases_lines(module: str, variable: str, example: str) -> list[str]:
-    """The foot of a Table reference file: its Aliases heading and the comments under it, whose
-    examples use the column `example`."""
-    return [
-        ALIASES_HEADING,
-        "# Your own names for this table's columns and conditions, written by hand below.",
-        f"# Import one beside the table: from {module} import {variable}, <alias>",
-        "#",
-        "# A column Alias is a shorter name for one column, for you: the Hive, and the "
-        "DataFrame you",
-        "# get back, still call the column by its own name. To rename an output, use AS(...).",
-        f"#     <alias> = {variable}.{example}",
-        "# A condition Alias names a condition on this table alone, for WHERE or",
-        "# count_rows(where=...). Add what it calls, such as equals, to the import at the top.",
-        f"#     <alias> = equals({variable}.{example}, <value>)",
-        "",
-    ]
-
-
 # --- Checking a Table reference against the warehouse ----------------------------------------
 
 
@@ -1535,7 +1256,7 @@ def need_saved_table(t: object, what: str) -> Table:
             "your own Saved tables, each in a folder of its own, its location=. A Table "
             "reference with no location= is a table someone else owns, and changing it could "
             "break their work.",
-            fix=f"If {t._name} is yours, answer {_location_answered(t)} If it isn't yours, "
+            fix=f"If {t._name} is yours, {_location_given(t)} If it isn't yours, "
             "ask whoever owns it; or, to send the change anyway, write its Hive yourself and "
             'send it as unchecked_hive("..."), which checks nothing in it '
             "(help(unchecked_hive)).",
@@ -1647,95 +1368,6 @@ def _repeated_keys_statement(t: Table, where: Condition | None, reads_all_partit
         clauses.append(WHERE(where))
     clauses += [GROUP_BY(key), HAVING(more_than(count_rows(), 1)), LIMIT(20)]
     return statement(*clauses)
-
-
-# A column named like an id, such as run_id or id: the columns a Key is proposed from.
-LIKELY_ID = re.compile(r"(?i)^(id|.+_id)$")
-
-
-def proposed_key_from_rows(t: Table, query: Callable[[str], pd.DataFrame]
-                           ) -> tuple[list[str] | None, list[str]]:
-    """The Key the references Workflow proposes for a table someone else owns (Toolbox 8.5),
-    worked out of its rows, and what it says of it: each check_key Verdict, or why it proposes
-    none.
-
-    Through your query it counts, on the latest Partition SHOW PARTITIONS lists, or on every
-    row of a table with none, the rows and the distinct values of each column named like an id,
-    such as run_id, partition columns aside, in one SELECT. The first whose values are as many
-    as the rows is proposed, and checked with check_key on the latest two Partitions; one that
-    repeats there, as a table that keeps a row per job each day repeats its job_id from day to
-    day, is proposed again with the partition columns, and checked again. It proposes none when
-    no column is named like an id, none has a value for each row, or the Key repeats still.
-    """
-    partitions = list(t._partitioned_by)
-    candidates = [column for column in t._columns
-                  if column not in partitions and LIKELY_ID.match(column)]
-    if not candidates:
-        return None, [f"{t._name}: no Key proposed: no column is named like an id, such as "
-                      "run_id: answer its Key in the decisions cell."]
-    listed = []
-    if partitions:
-        listed = sorted(str(each) for each in query(f"SHOW PARTITIONS {t._name}").iloc[:, 0])
-        if not listed:
-            return None, [f"{t._name}: no Key proposed: it holds no Partition yet, so it has "
-                          "no rows to count: answer its Key in the decisions cell."]
-    counts = _id_counts(t, candidates, listed[-1:], query)
-    unique = [column for column in candidates
-              if counts["rows_read"] > 0 and counts[column] == counts["rows_read"]]
-    if not unique:
-        return None, [f"{t._name}: no Key proposed: no column named like an id has a value of "
-                      f"its own for each row it counted, of {in_words(candidates)}: answer its "
-                      "Key in the decisions cell."]
-    where = _partitions_condition(t, listed[-2:]) if listed else None
-    said = []
-    for key in ([unique[0]], [unique[0], *partitions]):
-        checked = Table(t._name, columns=dict(t._columns), partitioned_by=partitions, key=key)
-        verdict = check_key(checked, query=query, where=where)
-        said.append(repr(verdict))
-        if verdict.ok:
-            return key, said
-        if not partitions:
-            break
-    return None, [*said, f"{t._name}: no Key proposed: the Key it worked out repeats: answer "
-                  "its Key in the decisions cell."]
-
-
-def _id_counts(t: Table, columns: list[str], partition: list[str],
-               query: Callable[[str], pd.DataFrame]) -> dict[str, int]:
-    """The rows of a table, as rows_read, and the distinct values of each of `columns`, by its
-    name, on the Partition `partition` names, as SHOW PARTITIONS lists it, or on every row."""
-    # Here, not at the top: these files import this one.
-    from .calculations import count_distinct, count_rows
-    from .clauses import AS, FROM, SELECT, WHERE, statement
-    from ..running import run_query
-
-    clauses = [SELECT(AS(count_rows(), "rows_read"),
-                      *[AS(count_distinct(t._column(column)), column) for column in columns]),
-               FROM(t)]
-    if partition:
-        clauses.append(WHERE(_partitions_condition(t, partition)))
-    counted = run_query(statement(*clauses), query)
-    return {name: int(counted[name].iloc[0]) for name in ["rows_read", *columns]}
-
-
-def _partitions_condition(t: Table, listed: list[str]) -> Condition:
-    """The Condition that picks the Partitions `listed` names, as SHOW PARTITIONS lists them,
-    such as dt=2026-09-24 or region=us/dt=20260921."""
-    from .conditions import all_of, any_of, equals, is_in  # conditions.py imports this file
-
-    specs = []
-    for partition in listed:
-        specs.append(dict(pair.split("=", 1) for pair in partition.split("/")))
-    columns = list(specs[0])
-    if len(columns) == 1 and len(specs) > 1:
-        return is_in(t._column(columns[0]), [spec[columns[0]] for spec in specs])
-    each = []
-    for spec in specs:
-        each.append(all_of(*[equals(t._column(column), value)
-                             for column, value in spec.items()]))
-    if len(each) == 1:
-        return each[0]
-    return any_of(*each)
 
 
 def _same_type(first: str, second: str) -> bool:
@@ -2089,22 +1721,16 @@ def _check_has_location(t: Table) -> None:
             what=f"create_table({t._alias}): its Table reference has no location=.",
             why="Each of your Saved tables is an external table, in a folder of its own: its "
             "location=.",
-            fix=f"Answer {_location_answered(t)}",
+            fix=f"In the table's .py file, {_location_given(t)}",
             error=ValueError,
         )
 
 
-def _location_answered(t: Table) -> str:
+def _location_given(t: Table) -> str:
     """How to give one of your Saved tables, `t`, the location= its Table reference lacks, as
-    the refusals of create_table and of a write say it after "answer" (Toolbox 8.10, ticket
-    20): its answer in the decisions cell, which a step writes only when it refuses none of the
-    cell's answers, or location=... by hand."""
-    return ("its location in the decisions cell of the Workflow you are in, such as "
-            f'DECISIONS = {{"{t._name}": {{"location": "/data/your_team/'
-            f'{split_table_name(t._name)[0]}.db/{t._alias}"}}}}, then run its step that '
-            "writes each answer in. If that step refused another answer, it wrote none of the "
-            "cell's answers, your location too: mend that answer first. Or add location=... "
-            "to its Table(...) call, its own folder, yourself.")
+    the refusals of create_table and of a write say it."""
+    return ("give its own folder in its SavedTable(...) call, such as "
+            f'location="/data/your_team/{split_table_name(t._name)[0]}.db/{t._alias}".')
 
 
 def property_pairs(t: Table) -> list[tuple[str, str]]:

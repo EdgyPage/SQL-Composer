@@ -8,12 +8,14 @@ team, and ops.region_costs each run's cost, partitioned by region, then by a day
 from __future__ import annotations
 
 import datetime
+import json
+from collections.abc import Callable
 from pathlib import Path
 
 import pandas as pd
 import pytest
 
-from conftest import FOLDER, example_rows
+from conftest import example_rows
 import example_database
 from sqlglot_composer import (
     AS,
@@ -41,7 +43,6 @@ from sqlglot_composer import (
     statement,
     sum_of,
     to_hive,
-    write_table_reference,
 )
 
 events = example_database.job_events
@@ -126,85 +127,38 @@ def test_an_unknown_table_is_refused_naming_all_nine() -> None:
 # --- Table references -------------------------------------------------------------------------
 
 
-def reference_text(name: str, columns: list[str], partitioned_by: str, first_key: str,
-                   descriptions: list[str], example: str) -> str:
-    """The file write_table_reference writes for ops.<name>: its Table reference, then its
-    Aliases heading, whose examples use the column `example`."""
-    return "\n".join([
-        f'"""ops.{name} - TODO: say in one line what one row is."""',
-        f"from {FOLDER} import Table",
+# onboarding.add_table, giving the file it writes: conftest's add_source.
+AddSource = Callable[[str, Callable[[str], pd.DataFrame]], Path]
+
+
+@pytest.mark.parametrize(("t", "descriptions"), [
+    (events, {"event_type": "start / finish / retry / fail",
+              "minutes": "minutes since the run started"}),
+    (owners, {"owner": "NULL when nobody owns the job"}),
+    # Both its partition columns, in the order DESCRIBE lists them.
+    (costs, {"cost_cents": "NULL until the bill comes in"}),
+], ids=["job_events", "job_owners", "region_costs"])
+def test_add_table_writes_each_ones_file(add_source: AddSource, t: Table,
+                                         descriptions: dict[str, str]) -> None:
+    name = t._name.split(".")[1]
+    path = add_source(t._name, example_database.query)
+    assert path.read_text(encoding="utf-8") == "\n".join([
+        f'"""{t._name}"""',
+        "",
+        "from sqlglot_composer import Table",
         "",
         f"{name} = Table(",
-        f'    "ops.{name}",',
+        f'    "{t._name}",',
         "    columns={",
-        *[f"        {line}" for line in columns],
+        *[f'        "{column}": "{kind}",' for column, kind in t._columns.items()],
         "    },",
-        f"    partitioned_by={partitioned_by},",
-        '    key=None,  # TODO: the columns that pick out one row, such as '
-        f'key=["{first_key}"]',
-        "    does_not_add_up=[],  # TODO: columns that are averages, ratios or distinct counts",
         "    descriptions={",
-        *[f"        {line}" for line in descriptions],
+        *[f'        "{column}": "{said}",' for column, said in descriptions.items()],
         "    },",
+        f"    partitioned_by={json.dumps(t._partitioned_by)},",
         ")",
         "",
-        "# --- Aliases " + "-" * 78,
-        "# Your own names for this table's columns and conditions, written by hand below.",
-        f"# Import one beside the table: from ops__{name} import {name}, <alias>",
-        "#",
-        "# A column Alias is a shorter name for one column, for you: the Hive, and the "
-        "DataFrame you",
-        "# get back, still call the column by its own name. To rename an output, use AS(...).",
-        f"#     <alias> = {name}.{example}",
-        "# A condition Alias names a condition on this table alone, for WHERE or",
-        "# count_rows(where=...). Add what it calls, such as equals, to the import at the top.",
-        f"#     <alias> = equals({name}.{example}, <value>)",
-        "",
     ])
-
-
-def test_write_table_reference_on_job_events(
-        tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
-    monkeypatch.chdir(tmp_path)
-    path = write_table_reference("ops.job_events", query=example_database.query)
-    assert path.read_text(encoding="utf-8") == reference_text("job_events", [
-        '"event_id": "bigint",',
-        '"job_id": "bigint",',
-        '"event_type": "string",',
-        '"minutes": "int",',
-        '"dt": "string",',
-    ], '["dt"]', "event_id", [
-        '"event_type": "start / finish / retry / fail",',
-        '"minutes": "minutes since the run started",',
-    ], "event_type")
-    assert path.name == "ops__job_events.py"
-
-
-def test_write_table_reference_on_job_owners(
-        tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
-    monkeypatch.chdir(tmp_path)
-    path = write_table_reference("ops.job_owners", query=example_database.query)
-    assert path.read_text(encoding="utf-8") == reference_text("job_owners", [
-        '"job_id": "bigint",',
-        '"team": "string",',
-        '"owner": "string",',
-        '"dt": "string",',
-    ], '["dt"]', "job_id", ['"owner": "NULL when nobody owns the job",'],
-        "team")
-
-
-def test_write_table_reference_on_region_costs_lists_both_partition_columns(
-        tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
-    """Both its partition columns, in the order DESCRIBE lists them, with no guess at a day."""
-    monkeypatch.chdir(tmp_path)
-    path = write_table_reference("ops.region_costs", query=example_database.query)
-    assert path.read_text(encoding="utf-8") == reference_text("region_costs", [
-        '"job_id": "bigint",',
-        '"cost_cents": "bigint",',
-        '"region": "string",',
-        '"dt": "string",',
-    ], '["region", "dt"]', "job_id", ['"cost_cents": "NULL until the bill comes in",'],
-        "cost_cents")
 
 
 @pytest.mark.parametrize("t", [events, owners, costs])

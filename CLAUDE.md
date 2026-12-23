@@ -197,7 +197,7 @@ Project action that changes a table and each table's `export()` add to. Each tab
 Scheduled run is a notebook in `scheduled_runs/<name>/`, as
 `example_projects/intermediate/scheduled_runs/weekly_team/` shows.
 
-`tests/upgrade_from/` keeps the Example projects, admin folder and all, as each version since 7.1
+`tests/upgrade_from/` keeps the Example projects, admin folder and all, as each version since 8.10
 left them. `Project.upgrade()` brings a Project from 8.10 or later to 9's layout.
 
 ## Drift

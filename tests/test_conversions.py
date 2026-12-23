@@ -12,13 +12,11 @@ from __future__ import annotations
 from pathlib import Path
 
 import pytest
-import test_convert_9 as hive_conversion
+import test_convert as hive_conversion
 
 import example_database
-from sqlglot_composer import (
-    UncheckedStatement, compare_hive, onboarding, project_9, to_hive,
-)
-from sqlglot_composer.tables_9 import SavedTable
+from sqlglot_composer import Project, UncheckedStatement, compare_hive, onboarding, to_hive
+from sqlglot_composer.saved_tables import SavedTable
 
 project = hive_conversion.project
 
@@ -26,7 +24,7 @@ project = hive_conversion.project
 def converted(root: Path, name: str, hive: str) -> SavedTable:
     """The Saved table a query becomes, converted by its name in the Dev Database."""
     onboarding.convert(name, hive, query=example_database.query, database="ops")
-    table = project_9.Project(root).table(f"mart_dev.{name}")
+    table = Project(root).table(f"mart_dev.{name}")
     assert isinstance(table, SavedTable)
     return table
 

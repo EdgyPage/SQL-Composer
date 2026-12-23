@@ -100,11 +100,11 @@ which waves; its Notes and its Settled lines B1 to B14 hold the user's design an
 
 **What the merges taught:**
 
-- project_9.py, tables_9.py and the modules in the `lineage` folder import one
-  another, so they import each other as whole modules (`from . import project_9`, then
-  `project_9.Project`), never a name from one at the top. Doing otherwise makes an import loop
+- project.py, saved_tables.py and the modules in the `lineage` folder import one
+  another, so they import each other as whole modules (`from . import project`, then
+  `project.Project`), never a name from one at the top. Doing otherwise makes an import loop
   that only shows when tickets are merged. Check each new merge with
-  `.venv/Scripts/python -c "import sqlglot_composer.tables_9"`, and the same for `project_9`
+  `.venv/Scripts/python -c "import sqlglot_composer.saved_tables"`, and the same for `project`
   and `lineage`.
 - `docs/agents/standards.md`'s tree rules (`tests/repo/test_standard.py`) refuse a private name
   defined in two modules, a dense comprehension and `next()` with a default. Share one public

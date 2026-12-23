@@ -258,16 +258,3 @@ def test_a_version_column_of_text_warns_that_10_sorts_before_9() -> None:
                   location="/data/your_team/ops.db/owner_history")
     with pytest.warns(UserWarning, match=r"version_n is a string.*'10' comes before '9'"):
         INSERT_OVERWRITE(texts, newest_version=texts.version_n)
-
-
-# --- Goes with the old shell: ticket 28 deletes from here down --------------------------------
-
-from sqlglot_composer import converting, decisions  # noqa: E402  the old shell
-
-
-def test_its_hive_is_proposed_a_newest_version_write_by_its_version_column() -> None:
-    # As new_table proposes a hand-started table's WRITE from its write()'s Hive.
-    proposed = converting.proposed_write_of_hive(to_hive(_newest_of_day()), "ops.owner_history")
-    assert proposed == (decisions.TableWrite.NEWEST_VERSION, "its INSERT OVERWRITE keeps, for "
-                        "each Key, only the row with the highest version_n")
-    assert converting.newest_version_of_hive(to_hive(_newest_filled_from_rows())) == "version_n"

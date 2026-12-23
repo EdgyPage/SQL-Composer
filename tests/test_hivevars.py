@@ -6,24 +6,26 @@ mechanism with the capability to replace hivevars at runtime." hivevar(NAME, def
 one more answer to a tag, beside text and a Run value's function: the Hive holds
 ${hivevar:NAME} where the tag stood, quoted as the tag's value stood. The Toolbox sends
 SET hivevar:NAME=<value> before each Statement holding it, the value its default, or what a
-Scheduled run's hivevars= gives; its exports write no SET line, but a .hivevars file beside
-the .hql, since Hive lets a SET in the script beat a value given on the command line.
+Scheduled run's hivevars= gives; a table's export() writes no SET line, but a .hivevars
+file beside the .hql, since Hive lets a SET in the script beat a value given on the
+command line.
 """
 
 from __future__ import annotations
 
 import datetime
+from collections.abc import Callable, Iterator
 from pathlib import Path
 
 import pandas as pd
 import pytest
-from conftest import toolbox_module
+from conftest import project_on_the_path, toolbox_module
 
 import example_database
 from sqlglot_composer import (
-    FROM, INSERT_OVERWRITE, SELECT, WHERE, Statement, Table, at_most, compare_with_original,
-    equals, export_hive, hivevar, latest_partition, run_execute, run_query, script_tag,
-    show_hive, statement, tag_text, to_hive, unchecked_hive,
+    FROM, INSERT_OVERWRITE, SELECT, WHERE, Project, Statement, Table, at_most,
+    compare_with_original, equals, hivevar, latest_partition, run_execute, run_query,
+    script_tag, show_hive, statement, tag_text, to_hive, unchecked_hive,
 )
 
 runs = example_database.job_runs
@@ -242,14 +244,51 @@ def test_a_statements_section_lists_its_hivevars_set_line_as_sent_before_it() ->
 
 # --- Exported --------------------------------------------------------------------------------
 
+# A Saved table whose write() reads a Script tag answered <ANSWER>.
+RECENT_RUNS_FILE = '''"""mart.recent_runs - the runs of a period."""
+import datetime
+
+from example_database import job_runs
+from sqlglot_composer import (
+    FROM, INSERT_OVERWRITE, SELECT, WHERE, SavedTable, Statement, create_table, equals,
+    hivevar, script_tag, statement,
+)
+
+recent_runs = SavedTable("mart.recent_runs", columns={"run_id": "bigint"},
+                         location="/data/your_team/mart.db/recent_runs")
+
+
+def period_end() -> datetime.date:
+    return datetime.date(2026, 9, 24)
+
+
+def create() -> Statement:
+    return create_table(recent_runs, may_exist=True)
+
+
+def write() -> Statement:
+    return statement(INSERT_OVERWRITE(recent_runs), SELECT(job_runs.run_id), FROM(job_runs),
+                     WHERE(equals(job_runs.dt, script_tag(<ANSWER>))))
+'''
+
 
 @pytest.fixture
-def beside_the_notebook(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
-    """The folder you're working in, standing in for a notebook's: a test's own file isn't a
-    notebook, so the calling file is told as none, as in a notebook Python can't name."""
-    monkeypatch.setattr(toolbox_module("graph"), "calling_file", lambda frame: None)
+def export(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+           ) -> Iterator[Callable[[str], str]]:
+    """A call that writes the Saved table's file with a tag's answer, as Python, exports it,
+    and gives what export() printed; its files are in tables/mart/."""
     monkeypatch.chdir(tmp_path)
-    return tmp_path
+
+    def exported(answer: str) -> str:
+        path = Path("tables/mart/recent_runs.py")
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text(RECENT_RUNS_FILE.replace("<ANSWER>", answer), encoding="utf-8")
+        capsys.readouterr()
+        Project(tmp_path).table("mart.recent_runs").export()
+        return capsys.readouterr().out
+
+    with project_on_the_path(tmp_path, ("tables",)):
+        yield exported
 
 
 def lines_passed(path: Path) -> list[str]:
@@ -265,42 +304,36 @@ def header_of(path: Path) -> str:
 
 
 def test_the_export_holds_no_set_line_but_a_hivevars_file_beside_it(
-        beside_the_notebook: Path) -> None:
-    daily = a_write(hivevar("PERIOD_END", default=period_end))
-    report = repr(export_hive(daily))
-    hql = (beside_the_notebook / "daily.hql").read_text(encoding="utf-8")
+        export: Callable[[str], str]) -> None:
+    printed = export('hivevar("PERIOD_END", default=period_end)')
+    hql = Path("tables/mart/recent_runs.hql").read_text(encoding="utf-8")
     assert "SET hivevar" not in hql
-    assert "job_runs.dt <= '${hivevar:PERIOD_END}'" in hql
-    hivevars = beside_the_notebook / "daily.hivevars"
+    assert "job_runs.dt = '${hivevar:PERIOD_END}'" in hql
+    hivevars = Path("tables/mart/recent_runs.hivevars")
     assert lines_passed(hivevars) == ["--hivevar PERIOD_END=2026-09-24"]
-    header = header_of(hivevars)
-    assert "Hive lets a SET in the script beat a value given on its command line" in header
-    assert ("Pass each line below to Hive with it, as in hive --hivevar PERIOD_END=... -f "
-            "daily.hql.") in header
-    assert report.endswith("Wrote daily.hivevars beside it, the value of each Hivevar its "
-                           "Hive holds, PERIOD_END, as worked out now, for your scheduler to "
-                           "pass to Hive.")
+    assert ("Hive lets a SET in the script beat a value given on its command line"
+            in header_of(hivevars))
+    assert ("Wrote recent_runs.hivevars beside it, the value of each Hivevar its Hive holds, "
+            "PERIOD_END, as worked out now, for your scheduler to pass to Hive.") in printed
     assert b"\r\n" not in hivevars.read_bytes()
 
 
-def test_a_value_the_shell_would_split_is_quoted(beside_the_notebook: Path) -> None:
-    region = a_write(hivevar("REGION", default="'EMEA West'"))
-    export_hive(region)
-    assert lines_passed(beside_the_notebook / "region.hivevars") == [
+def test_a_value_the_shell_would_split_is_quoted(export: Callable[[str], str]) -> None:
+    export("""hivevar("REGION", default="'EMEA West'")""")
+    assert lines_passed(Path("tables/mart/recent_runs.hivevars")) == [
         "--hivevar REGION='EMEA West'"]
 
 
-def test_with_no_hivevar_the_file_from_before_is_deleted(beside_the_notebook: Path) -> None:
-    daily = a_write(hivevar("PERIOD_END", default="'2026-09-24'"))
-    export_hive(daily)
-    daily = a_write("'2026-09-24'")
-    report = repr(export_hive(daily))
-    assert not (beside_the_notebook / "daily.hivevars").exists()
-    assert report.endswith("Deleted daily.hivevars, which an export before this one wrote: "
-                           "the Hive holds no Hivevar now.")
+def test_with_no_hivevar_the_file_from_before_is_deleted(export: Callable[[str], str]) -> None:
+    export("""hivevar("PERIOD_END", default="'2026-09-24'")""")
+    printed = export('''"'2026-09-24'"''')
+    assert not Path("tables/mart/recent_runs.hivevars").exists()
+    assert ("Deleted recent_runs.hivevars, which an export before this one wrote: the Hive "
+            "holds no Hivevar now.") in printed
 
 
-# --- Answered in the decisions cell ----------------------------------------------------------
+# --- Written back as Python -----------------------------------------------------------------
+
 
 def test_hivevar_is_written_back_as_python() -> None:
     assert repr(hivevar("PERIOD_END", default="'2026-09-24'")) == (

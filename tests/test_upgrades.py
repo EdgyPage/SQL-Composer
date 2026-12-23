@@ -28,9 +28,12 @@ from conftest import (awaiting_its_rewrite, forget_the_projects_modules, project
                       run_admin_notebook, toolbox_folder, toolbox_module, tree_state)
 
 import sqlglot_composer
-from sqlglot_composer import column_changes, project, project_9, run_log, set_admin_log
+from sqlglot_composer import (
+    column_changes, project, run_log, set_admin_log, upgrade_driver,
+    upgrade_notebooks,
+)
 from sqlglot_composer.lineage import lineage_difference, lineage_state
-from sqlglot_composer.tables_9 import SavedTable, Table
+from sqlglot_composer.saved_tables import SavedTable, Table
 
 NOW = datetime.datetime(2026, 10, 26, 9, 30, 0)
 VERSION = sqlglot_composer.TOOLBOX_VERSION
@@ -94,9 +97,11 @@ def pinned(monkeypatch: pytest.MonkeyPatch) -> None:
 
 @pytest.fixture
 def started(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, pinned: None) -> Path:
-    monkeypatch.chdir(tmp_path)
-    project.start()
-    return tmp_path
+    """A Project 8.13 wrote, worked in from its own folder: the starter Example project as that
+    version left it, which no Toolbox but its own can start again."""
+    root = shutil.copytree(UPGRADE_FROM / "8.13" / "starter", tmp_path / "project")
+    monkeypatch.chdir(root)
+    return root
 
 
 def previous_version() -> str:
@@ -110,10 +115,13 @@ def previous_version() -> str:
 # --- The version a Project records ------------------------------------------------------------
 
 
-def test_start_records_this_toolboxs_version(started: Path) -> None:
-    text = (started / "admin" / "project_version.txt").read_text(encoding="utf-8")
+def test_start_records_this_toolboxs_version(
+        tmp_path: Path, monkeypatch: pytest.MonkeyPatch, pinned: None) -> None:
+    monkeypatch.chdir(tmp_path)
+    sqlglot_composer.Project.start()
+    text = (tmp_path / "admin" / "project_version.txt").read_text(encoding="utf-8")
     assert text.splitlines()[0] == VERSION
-    assert upgrades.project_version(started) == VERSION
+    assert upgrades.project_version(tmp_path) == VERSION
 
 
 def test_a_project_at_this_version_has_nothing_to_upgrade(started: Path) -> None:
@@ -296,7 +304,7 @@ def test_upgrade_needs_a_recorded_version_from_8_10_on(
         project.upgrade()
     assert tree_state(started) == before
     if not version:
-        assert "last written by Toolbox" not in repr(project.check())
+        assert "last written by Toolbox" not in repr(sqlglot_composer.Project(started).check())
 
 
 @pytest.mark.parametrize("has_send", [True, False])
@@ -309,7 +317,7 @@ def test_a_project_with_no_version_and_no_warehouse_py_is_refused(
         (started / "warehouse.py").unlink()
     with pytest.raises(ValueError, match=r"8\.10"):
         project.upgrade()
-    assert "last written by Toolbox" not in repr(project.check())
+    assert "last written by Toolbox" not in repr(sqlglot_composer.Project(started).check())
 
 
 def test_each_step_is_logged_and_recorded_as_it_runs(started: Path,
@@ -438,11 +446,10 @@ def test_the_checklist_has_a_box_for_each_mark(marked: Path) -> None:
 
 
 def test_check_lists_each_mark_left(marked: Path) -> None:
-    said = repr(project.check())
-    assert "Marked by project.upgrade() for you to change" in said
-    assert (f"  references/ops__jobs.py, line 2: # UPGRADE {VERSION}: say which call this is"
+    said = repr(sqlglot_composer.Project(marked).check())
+    assert (f"references/ops__jobs.py, line 2: # UPGRADE {VERSION}: say which call this is"
             in said)
-    assert (f"  admin/run_tables.ipynb, cell 3, line 1: # UPGRADE {VERSION}: pick query or "
+    assert (f"admin/run_tables.ipynb, cell 3, line 1: # UPGRADE {VERSION}: pick query or "
             "execute") in said
     assert "removed/" not in said
 
@@ -461,16 +468,18 @@ def test_the_report_counts_the_marks(started: Path, monkeypatch: pytest.MonkeyPa
 
 def test_check_says_a_project_behind_its_toolbox_needs_an_upgrade(started: Path) -> None:
     upgrades.write_project_version(started, "8.10")
-    said = repr(project.check())
+    said = repr(sqlglot_composer.Project(started).check())
     assert f"last written by Toolbox 8.10, and this Toolbox is {VERSION}" in said
     assert "project.upgrade()" in said
 
 
 def test_check_says_a_newer_toolbox_last_wrote_the_project(started: Path) -> None:
     upgrades.write_project_version(started, "99.0")
-    assert repr(project.check()) == (
-        f"The Project was last written by Toolbox 99.0, newer than this Toolbox, {VERSION}: "
-        "copy in the 99.0 download of sqlglot_composer, or a newer one.")
+    lines = repr(sqlglot_composer.Project(started).check()).splitlines()
+    assert [line.removeprefix("  - ") for line in lines if "99.0" in line] == [
+        f"The Project was last written by Toolbox 99.0, newer than this Toolbox, {VERSION}. In "
+        "place of this sqlglot_composer folder, copy in the one from the Toolbox 99.0 "
+        "download, or from a newer one, and restart the kernel."]
 
 
 def test_a_later_mark_above_an_earlier_one_moves_it_down_in_the_checklist(
@@ -486,20 +495,20 @@ def test_a_later_mark_above_an_earlier_one_moves_it_down_in_the_checklist(
     checklist = (started / "admin" / f"upgrade_{VERSION}.md").read_text(encoding="utf-8")
     assert "- [ ] references/ops__jobs.py, line 4: the later line\n" in checklist
     assert "- [ ] references/ops__jobs.py, line 1: the first line\n" in checklist
-    listed = repr(project.check())
+    listed = repr(sqlglot_composer.Project(started).check())
     assert "references/ops__jobs.py, line 4: # UPGRADE" in listed
     assert "references/ops__jobs.py, line 1: # UPGRADE" in listed
 
 
 def test_the_import_warns_in_a_project_behind_it(started: Path,
                                                 monkeypatch: pytest.MonkeyPatch) -> None:
-    """__init__.py calls warn_if_behind() once it has imported it."""
-    assert "\nwarn_if_behind()\n" in (toolbox_folder() / "__init__.py").read_text(
-        encoding="utf-8")
+    """__init__.py calls warn_if_another_version_wrote_it() once it has imported it."""
+    package = (toolbox_folder() / "__init__.py").read_text(encoding="utf-8")
+    assert "\nwarn_if_another_version_wrote_it()\n" in package
     upgrades.write_project_version(started, "8.10")
     monkeypatch.chdir(started / "tables")
     with pytest.warns(UserWarning) as caught:
-        project.warn_if_behind()
+        upgrade_driver.warn_if_another_version_wrote_it()
     said = str(caught[0].message)
     assert said.startswith("sqlglot_composer on import:")
     assert ("What happened:  The Project was last written by Toolbox 8.10, "
@@ -507,15 +516,29 @@ def test_the_import_warns_in_a_project_behind_it(started: Path,
     assert "Opt-out:        none" in said
 
 
+def test_the_import_warns_in_a_project_a_newer_toolbox_wrote(
+        started: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    upgrades.write_project_version(started, "99.0")
+    monkeypatch.chdir(started / "tables")
+    with pytest.warns(UserWarning) as caught:
+        upgrade_driver.warn_if_another_version_wrote_it()
+    said = " ".join(str(caught[0].message).split())
+    assert said.startswith("sqlglot_composer on import:")
+    assert ("What happened: The Project was last written by Toolbox 99.0, newer than this "
+            f"Toolbox, {VERSION}.") in said
+    assert "Usual fix: In place of this sqlglot_composer folder, copy in the one" in said
+    assert "project.upgrade()" not in said
+
+
 @pytest.mark.parametrize("where", ["outside a Project", "in a Project at this version"])
 def test_the_import_says_nothing_otherwise(tmp_path: Path, monkeypatch: pytest.MonkeyPatch,
                                            pinned: None, where: str) -> None:
     monkeypatch.chdir(tmp_path)
     if where != "outside a Project":
-        project.start()
+        sqlglot_composer.Project.start()
     with warnings.catch_warnings():
         warnings.simplefilter("error")
-        project.warn_if_behind()
+        upgrade_driver.warn_if_another_version_wrote_it()
 
 
 def names_cell(root: Path) -> str:
@@ -657,7 +680,6 @@ def test_8_11_writes_each_write_comment_as_8_10_wrote_it_again_and_leaves_one_yo
     # A History table's WRITE line has a fourth answer since 8.11, "newest_version" (ticket
     # 03): the comment above it, as 8.10 wrote it, is written again naming it; the WRITE line
     # and every other line stay, and a comment you changed is left.
-    decisions = toolbox_module("decisions")
     copy = _copy_of_8_10(tmp_path, "intermediate")
     as_8_10 = copy / "references" / "mart__budget_overruns.py"
     yours = copy / "references" / "mart__job_day_facts.py"
@@ -668,7 +690,7 @@ def test_8_11_writes_each_write_comment_as_8_10_wrote_it_again_and_leaves_one_yo
     yours_before = yours.read_bytes()
     _upgraded(copy, monkeypatch)
     after = as_8_10.read_text(encoding="utf-8")
-    assert "\n".join(decisions.WRITE_COMMENT) in after
+    assert "\n".join(toolbox_module("upgrade_tables").WRITE_COMMENT) in after
     assert '"newest_version"' not in before
     assert ([line for line in after.split("\n") if not line.startswith("#")]
             == [line for line in before.split("\n") if not line.startswith("#")])
@@ -721,12 +743,6 @@ def test_8_11_records_the_lineage_state_and_keeps_a_prod_copys_record_as_promote
         reference.read_text(encoding="utf-8"))
     assert entry["dev_code"] == upgrade_files.dev_code_hash(copy, "mart.job_day_facts")
     assert "- recorded the Lineage state: " in _checklist(copy, STEP_8_11)
-    monkeypatch.chdir(copy)
-    try:
-        said = repr(project.check())
-    finally:
-        forget_the_projects_modules()
-    assert "Edited by hand, which project.promote writes over" not in said
 
 
 # --- 8.12: convert stops before it writes over a file ----------------------------------------
@@ -879,7 +895,7 @@ def test_8_13_adds_admin_run_logs_notebook(
     assert not (copy / RUN_LOGS_NOTEBOOK).exists()
     _upgraded(copy, monkeypatch)
     assert (notebooks.read_cells(copy / RUN_LOGS_NOTEBOOK)
-            == project.admin_notebook_cells("run_logs"))
+            == upgrade_notebooks.admin_notebook_cells("run_logs"))
 
 
 def test_8_13_leaves_a_run_logs_notebook_you_made(
@@ -1039,7 +1055,7 @@ def test_to_9_carries_the_source_its_aliases_and_the_saved_tables_logic(
         from tables.ops.job_runs import job_runs
         from tables.mart.daily_job_runs import daily_job_runs
 
-        opened = project_9.Project(copy)
+        opened = project.Project(copy)
         assert opened.table("ops.job_runs") is job_runs
         assert isinstance(job_runs, Table) and not isinstance(job_runs, SavedTable)
         assert opened.table("mart.daily_job_runs") is daily_job_runs
@@ -1154,7 +1170,7 @@ def test_to_9_keeps_a_script_tag_imported_with_the_table_as_an_editable_decision
 
     _run_to_9(copy)
 
-    opened = project_9.Project(copy)
+    opened = project.Project(copy)
     with project_on_the_path(copy, PROJECT_MODULES):
         assert "job_runs.dt = '2026-09-24'" in opened.table("mart.daily_job_runs").hive()
     opened.write_decision("mart.daily_job_runs", "RUN_DAY", "'2026-10-01 00:00:00'")
@@ -1197,7 +1213,7 @@ def test_to_9_keeps_the_in_use_projects_databases_history_and_late_run_value(
         assert "location= and SEED" not in promoted
         assert "from references." not in promoted
         assert "FROM ops.job_runs AS r" in daily_failures.hive()
-        opened = project_9.Project(copy)
+        opened = project.Project(copy)
         for name in ("mart.jobs_per_team", "mart_dev.jobs_per_team"):
             assert f"INSERT OVERWRITE TABLE {name}" in opened.table(name).hive()
         period = (copy / "tables/mart_dev/period_runs.py").read_text(encoding="utf-8")
@@ -1574,7 +1590,7 @@ def test_to_9_installs_the_current_start_files_and_can_collate_run_logs(
     fresh = copy.parent / "fresh"
     fresh.mkdir()
     monkeypatch.chdir(fresh)
-    project_9.start()
+    project.start()
     monkeypatch.chdir(copy)
 
     step = _run_to_9(copy)
@@ -1586,7 +1602,7 @@ def test_to_9_installs_the_current_start_files_and_can_collate_run_logs(
         expected = (fresh / "admin" / relative).read_bytes()
         assert (copy / "admin" / relative).read_bytes() == expected, relative
     before = tree_state(copy)
-    project_9.start()
+    project.start()
     assert tree_state(copy) == before
     run_admin_notebook(copy / RUN_LOGS_NOTEBOOK)
     with (copy / "admin/run_log.csv").open(encoding="utf-8", newline="") as log:
@@ -1886,10 +1902,10 @@ def _upgrade_with_9(copy: Path, monkeypatch: pytest.MonkeyPatch) -> str:
     """Try the Project action as Toolbox 9.0, without raising the shipped version."""
     with monkeypatch.context() as target:
         target.setattr(sqlglot_composer, "TOOLBOX_VERSION", "9.0")
-        target.setattr(project_9, "TOOLBOX_VERSION", "9.0")
+        target.setattr(project, "TOOLBOX_VERSION", "9.0")
         target.setattr(sys, "path", list(sys.path))
         with project_on_the_path(copy.parent, PROJECT_MODULES):
-            return repr(project_9.Project(copy).upgrade())
+            return repr(project.Project(copy).upgrade())
 
 
 @pytest.mark.parametrize("version", [None, "", "8.9", "8.14", "8.99", "9.1"])
@@ -1911,7 +1927,7 @@ def test_upgrade_to_9_needs_a_supported_recorded_version(
 def test_check_in_9_lists_upgrade_marks_after_unfinished_column_changes(tmp_path: Path) -> None:
     # check() reads a folder as a Project only when it holds tables/.
     (tmp_path / "tables").mkdir()
-    current = project_9.Project(tmp_path)
+    current = project.Project(tmp_path)
     notebook = tmp_path / "scheduled_runs/weekly/weekly.ipynb"
     notebook.parent.mkdir(parents=True)
     build = "built = project.build_run(statements)"
@@ -2007,7 +2023,7 @@ def test_upgrade_to_9_runs_the_same_period_on_the_example_database(
     assert tree_state(copy) == before
 
     names = _run_cells_in_order(copy / PERIOD, monkeypatch)
-    assert isinstance(names["project"], project_9.Project)
+    assert isinstance(names["project"], project.Project)
     assert names["project"].root == copy
     rows = names["results"]["period"]
     assert rows["run_id"].tolist() == [95, 96, 97, 98, 99, 101, 102, 103, 104]
@@ -2317,13 +2333,13 @@ def test_upgrade_to_9_stops_sends_even_in_a_tables_logic(
     notebooks.write_cell_text(table, 3, logic)
     monkeypatch.chdir(copy)
     monkeypatch.setattr(sqlglot_composer, "TOOLBOX_VERSION", "9.0")
-    monkeypatch.setattr(project_9, "TOOLBOX_VERSION", "9.0")
+    monkeypatch.setattr(project, "TOOLBOX_VERSION", "9.0")
     with project_on_the_path(copy, PROJECT_MODULES):
         import warehouse
 
         if place == "cached":
             from building_blocks import saved
-        project_9.Project(copy).upgrade()
+        project.Project(copy).upgrade()
         assert not Path("warehouse_called").exists()
         assert sys.modules["warehouse"] is warehouse
         if place == "cached":
@@ -2345,12 +2361,12 @@ def test_upgrade_to_9_restores_the_warehouse_when_recording_fails(
 
     monkeypatch.setattr(lineage_state, "record", fail_recording)
     monkeypatch.setattr(sqlglot_composer, "TOOLBOX_VERSION", "9.0")
-    monkeypatch.setattr(project_9, "TOOLBOX_VERSION", "9.0")
+    monkeypatch.setattr(project, "TOOLBOX_VERSION", "9.0")
     with project_on_the_path(copy, PROJECT_MODULES):
         import warehouse
 
         with pytest.raises(PermissionError, match="Lineage state locked"):
-            project_9.Project(copy).upgrade()
+            project.Project(copy).upgrade()
         assert sys.modules["warehouse"] is warehouse
         assert warehouse.query("still connected") == "still connected"
     assert tree_state(copy) == before

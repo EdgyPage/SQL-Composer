@@ -44,8 +44,8 @@ import test_upgrades
 from conftest import ROOT, project_on_the_path, toolbox_module
 from workflow_warehouse import Warehouse
 
-from sqlglot_composer import project_9, set_admin_log
-from sqlglot_composer.tables_9 import SavedTable
+from sqlglot_composer import project, set_admin_log
+from sqlglot_composer.saved_tables import SavedTable
 
 IN_USE = "in_use/8.10"
 # Each Project the Upgrade must convert, by its name in the record: its frozen folder.
@@ -60,7 +60,7 @@ RECORD = ROOT / "tests" / "fixtures" / "to_9_scheduled_runs.json"
 # The line above each step in a .hql, such as "-- 1 of 2: create()": what is above the first is
 # the header, which names the file and the call that wrote it, so 9 words it its own way.
 STEP_LINE = re.compile(r"^-- \d+ of \d+: .*\n", re.MULTILINE)
-# Where 9 keeps a file that project_9.start() doesn't make.
+# Where 9 keeps a file that project.start() doesn't make.
 LAYOUT_OF_9 = re.compile(
     r"README\.md"
     r"|tables/\w+/\w+\.(py|hql|hivevars)|tables/reference_sheet\.csv"
@@ -147,7 +147,7 @@ def test_every_table_exports_the_same_create_and_writes(name: str, copy: Path) -
     with project_on_the_path(copy, test_upgrades.PROJECT_MODULES):
         # A Run value may read the warehouse, as the workbench would have connected it.
         importlib.import_module("warehouse").connect(example_database)
-        saved = {str(table._name): table for table in project_9.Project(copy).tables
+        saved = {str(table._name): table for table in project.Project(copy).tables
                  if isinstance(table, SavedTable)}
         assert sorted(saved) == sorted(before)
         for table in saved.values():
@@ -251,7 +251,7 @@ def test_every_file_is_in_9s_layout_or_in_admin_removed(
         upgraded: tuple[str, Path], tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     _, copy = upgraded
     monkeypatch.chdir(tmp_path)
-    project_9.start()
+    project.start()
     started = files_of(tmp_path)
     assert [path for path in files_of(copy)
             if path not in started and not LAYOUT_OF_9.fullmatch(path)] == []

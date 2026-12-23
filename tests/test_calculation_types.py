@@ -12,7 +12,7 @@ import re
 from pathlib import Path
 
 import pytest
-import test_convert_9 as hive_conversion
+import test_convert as hive_conversion
 
 import example_database
 from sqlglot_composer import (

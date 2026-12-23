@@ -7,9 +7,8 @@ Unchecked statement. Smaller pieces of Hive written by hand sit inside a Stateme
 unchecked_column(...) and unchecked_condition(...) stand for one Column or one Condition, and
 unchecked_derived(...) for a Derived table. Each run of an Unchecked statement, of a Statement
 holding one of those pieces, and of an Admin statement, adds an entry to the Admin log, a
-Markdown file set_admin_log can move; inside a Project, it is the Project's admin/admin_log.md,
-which logs its Project actions too. A Project of Toolbox 9 has one log, admin/log.csv, with a
-line for each Statement sent, whatever it is.
+Markdown file set_admin_log can move; inside a Project, the one log is its admin/log.csv, with a
+line for each Statement sent, whatever it is, and each Project action.
 """
 
 from __future__ import annotations
@@ -17,7 +16,6 @@ from __future__ import annotations
 import csv
 import datetime
 import json
-import math
 import os
 import re
 import string
@@ -31,13 +29,12 @@ from .core.keys import Found, Keys
 from .core.refusals import (callers_frame, refuse, warn_at_callers_line,
                             warn_run_values_not_recorded)
 from .core.run_values import last_hivevar_values
-from .core.shared import HIVE_VARIABLE, day_written, in_words, python_literal, split_table_name
-from .core.tables import Column, Table, UncheckedSelect, literal, python_text, type_family
+from .core.shared import HIVE_VARIABLE, in_words, python_literal, split_table_name
+from .core.tables import Column, Table, UncheckedSelect, python_text
 from .core.trees import SIMPLE_NAME, Node
 from .core.writing import (
     ExpressionFacts,
     SelectFacts,
-    hive_text,
     read_unchecked_expression,
     read_unchecked_select,
     with_placeholders,
@@ -378,8 +375,7 @@ def unchecked_hive(text: str) -> UncheckedStatement:
     ops.jobs AS jobs, for after FROM or JOIN; DESCRIBE and SHOW PARTITIONS take the name
     alone, ops.jobs, which you write yourself. A column's is jobs.job_id, not ops.jobs.job_id:
     Hive names a column by its table's name after AS, and refuses a three-part name in a
-    SELECT. In a Project, from references import ops gives the table as ops.jobs and the
-    column as ops.jobs.job_id, whose texts are the same. A table alone on a cell's last line
+    SELECT. A table alone on a cell's last line
     shows its repr instead, its name and its columns. Below, jobs is the Example database's:
 
     >>> by_hand = unchecked_hive(f"SELECT {jobs.job_id}, {jobs.job_name} FROM {jobs}")
@@ -413,122 +409,6 @@ def unchecked_hive(text: str) -> UncheckedStatement:
     return UncheckedStatement(written)
 
 
-def seed_copy(table: Table, original: str,
-              limits: dict[str, object] | None = None) -> UncheckedStatement:
-    """A converted table's Seed: its original's rows, copied in once, by Partition.
-
-    >>> runs = job_runs
-    >>> text = show_hive(seed_copy(runs, "mart.job_runs", {"dt": {"from": "2026-09-24"}}))
-    -- Unchecked statement, written by hand: no Guard, Warning or Load limit looked inside
-    INSERT OVERWRITE TABLE ops.job_runs PARTITION (dt) SELECT * FROM mart.job_runs WHERE dt >= '2026-09-24';
-
-    A Conversion writes it as a table's seed(), for a table whose write reads its own table,
-    as an incremental INSERT does: its copy starts empty, so its first write would start from
-    nothing. `limits` is the table's SEED, in its Table reference, which the decisions cell
-    answers under "seed": by partition column, a date, that day or later, as above, or any
-    other value, that value alone; a range, {"from": ..., "to": ...}, either end left out as
-    you like; or a list, those values alone, as {"region": ["US", "CA"]}. A value may be a Run value's function, called each
-    time seed() is built. A partition column it leaves out is copied whole, and with no limits
-    every Partition is. Each value is written as the column's type in the Table reference
-    says: text and dates in quotes, numbers as they are. It refuses a column that isn't one of
-    the table's partition columns, and a value that doesn't fit its column's type.
-    """  # noqa: E501 - its example's Hive is one line
-    call = f"seed_copy({python_text(table)}, ...)"
-    partitions = table._partitioned_by
-    partition = f" PARTITION ({', '.join(partitions)})" if partitions else ""
-    conditions = []
-    for column, limit in (limits or {}).items():
-        if column not in partitions:
-            refuse(
-                what=f"{call}: {column} isn't a partition column of {table._name}"
-                + (f"; its partition columns are {', '.join(partitions)}." if partitions
-                   else ", which has none."),
-                why="A seed is limited by Partition alone: a limit on another column would "
-                "still read every Partition, which is what it saves you.",
-                fix=f"Name one of {table._name}'s partition columns in its seed limits, or "
-                "take the limit out.",
-                error=ValueError,
-            )
-        conditions += _seed_conditions(call, column, table._columns.get(column), limit)
-    where = f" WHERE {' AND '.join(conditions)}" if conditions else ""
-    return UncheckedStatement(
-        f"INSERT OVERWRITE TABLE {table._name}{partition} SELECT * FROM {original}{where}")
-
-
-def _seed_conditions(call: str, column: str, hive_type: str | None,
-                     limit: object) -> list[str]:
-    """The conditions of one partition column's seed limit: a date, >=, that day or later;
-    any other value, =, that value alone; a range, >= and <=; or a list, IN."""
-    if isinstance(limit, dict):
-        unknown = set(limit) - {"from", "to"}
-        if unknown or not limit:
-            refuse(
-                what=f"{call}: {column}'s limit {limit!r} isn't a range.",
-                why='A range is {"from": ..., "to": ...}, either end left out as you like.',
-                fix='Write it as {"from": "2026-01-01"} or {"from": ..., "to": ...}.',
-                error=ValueError,
-            )
-        found = []
-        if "from" in limit:
-            found.append(f"{column} >= {_seed_value(call, column, hive_type, limit['from'])}")
-        if "to" in limit:
-            found.append(f"{column} <= {_seed_value(call, column, hive_type, limit['to'])}")
-        return found
-    if isinstance(limit, (list, tuple)):
-        if not limit:
-            refuse(
-                what=f"{call}: {column}'s limit is an empty list.",
-                why="A list limits the seed to those values alone, so an empty one would copy "
-                "nothing, and Hive refuses IN ().",
-                fix=f"Name the values to copy, such as {{{column!r}: [\"US\", \"CA\"]}}, or "
-                "take the limit out to copy every one.",
-                error=ValueError,
-            )
-        values = ", ".join(_seed_value(call, column, hive_type, each) for each in limit)
-        return [f"{column} IN ({values})"]
-    # A Run value's function is called once, so the day it gives is the one compared.
-    value = limit() if callable(limit) else limit
-    compared = ">=" if is_a_day(value) else "="
-    return [f"{column} {compared} {_seed_value(call, column, hive_type, value)}"]
-
-
-def is_a_day(value: object) -> bool:
-    """Whether one value of a seed limit, a Run value's function already called, is a date,
-    which a Seed loads from on, that day or later: a datetime.date, or text that writes a day,
-    as 2026-09-24 or 20260924 does. Any other value, a number such as 20260924 too, is loaded
-    alone."""
-    if isinstance(value, datetime.date):
-        return True
-    return isinstance(value, str) and day_written(value.strip()) is not None
-
-
-def _seed_value(call: str, column: str, hive_type: str | None, value: object) -> str:
-    """One value of a seed limit, written as its column's type says: a number as it is, text
-    and dates in quotes; a Run value's function called first."""
-    if callable(value):
-        value = value()
-    family = type_family(hive_type)
-    if family == "number":
-        if isinstance(value, str) and re.fullmatch(r"-?\d+(\.\d+)?", value.strip()):
-            return value.strip()
-        if isinstance(value, int) and not isinstance(value, bool):
-            return repr(value)
-        if isinstance(value, float) and math.isfinite(value):
-            return repr(value)
-    elif isinstance(value, datetime.date):
-        return hive_text(literal(value.isoformat(), call=call))
-    elif isinstance(value, (str, int)) and not isinstance(value, bool):
-        return hive_text(literal(str(value), call=call))
-    refuse(
-        what=f"{call}: {column}'s limit {value!r} doesn't fit its type, {hive_type}.",
-        why="Each value of a seed limit is compared with the partition column, so it is "
-        "written as that column's type.",
-        fix=f"Give {column} a {family or 'text'} value, such as "
-        + ("400." if family == "number" else '"2026-01-01".'),
-        error=ValueError,
-    )
-
-
 def unchecked_text(unchecked: UncheckedStatement) -> str:
     """What show_hive prints for an Unchecked statement: a comment marking it, then its Hive."""
     last_line = _strings_blanked(unchecked._text).splitlines()[-1]
@@ -552,9 +432,8 @@ UNCHECKED_MARK = ("-- Unchecked statement, written by hand: no Guard, Warning or
                   "looked inside")
 
 
-# The admin function, or the Project action, that does each job, as the note writes its call,
-# and what the text that does it by hand holds after ALTER TABLE <name>. Renaming a Partition,
-# RENAME TO PARTITION, has none (Toolbox 8.11, ticket 04).
+# The admin function that does each job, as the note writes its call, and what the text that
+# does it by hand holds after ALTER TABLE <name>. Renaming a table or a Partition has none.
 _ALTERED_BY = (
     (r"\bDROP\s+(IF\s+EXISTS\s+)?PARTITION\b", "admin.drop_partitions(t, where=...)"),
     (r"\bADD\s+(IF\s+NOT\s+EXISTS\s+)?PARTITION\b",
@@ -563,7 +442,6 @@ _ALTERED_BY = (
     (r"\bCHANGE\b", "admin.change_column(t, column, name=..., type=...)"),
     (r"\bSET\s+TBLPROPERTIES\b", "admin.set_properties(t)"),
     (r"\bSET\s+LOCATION\b", "admin.set_location(t)"),
-    (r"\bRENAME\s+TO\s+(?!PARTITION\b)", 'project.rename_table("db.old", "db.new")'),
 )
 
 
@@ -611,8 +489,8 @@ def _change_note(does: str) -> str | None:
 
 
 def _admin_call_altering(does: str) -> str | None:
-    """The call of the admin function, or of project.rename_table, that does the ALTER TABLE
-    job of `does`, None where none does it."""
+    """The call of the admin function that does the ALTER TABLE job of `does`, None where none
+    does it."""
     if re.search(_A_PARTITIONS_OWN, does):
         return None
     for pattern, call in _ALTERED_BY:
@@ -1368,16 +1246,6 @@ def _write_over_the_record(path: Path, values: dict[str, object]) -> None:
                     encoding="utf-8")
 
 
-def run_values_written(folder: Path) -> dict[str, object]:
-    """What each Run value gave when the table whose conversion/ is `folder` was last written,
-    by its function, as record_run_values recorded it: none when nothing was recorded."""
-    path = folder / RUN_VALUES_WRITTEN
-    if not path.is_file():
-        return {}
-    kept = json.loads(path.read_text(encoding="utf-8"))
-    return {function: _value_from_json(value) for function, value in kept.items()}
-
-
 def _value_as_json(value: datetime.date | int | float | str) -> object:
     """A Run value's value as run_values.json keeps it: a date or a time by its ISO text, in a
     dict naming which; any other as it is."""
@@ -1385,15 +1253,6 @@ def _value_as_json(value: datetime.date | int | float | str) -> object:
         return {"datetime": value.isoformat()}
     if isinstance(value, datetime.date):
         return {"date": value.isoformat()}
-    return value
-
-
-def _value_from_json(value: object) -> object:
-    """A Run value's value as run_values.json keeps it, read back."""
-    if isinstance(value, dict) and "datetime" in value:
-        return datetime.datetime.fromisoformat(value["datetime"])
-    if isinstance(value, dict):
-        return datetime.date.fromisoformat(value["date"])
     return value
 
 

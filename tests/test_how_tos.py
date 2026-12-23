@@ -593,7 +593,8 @@ def test_a_warning_a_step_gives_is_shown_with_its_message(tmp_path: Path) -> Non
 def test_a_file_a_step_writes_is_shown_in_full_or_by_name(tmp_path: Path) -> None:
     path = a_how_to(tmp_path, """>>> from sqlglot_composer import *
 >>> import example_database
->>> path = write_table_reference("ops.run_alerts", query=example_database.query)
+>>> from pathlib import Path
+>>> size = Path("ops_run_alerts.py").write_text("from sqlglot_composer import Table" + chr(10))
 >>> job_runs = example_database.job_runs
 >>> failed = statement(
 ...     SELECT(job_runs.run_id),
@@ -602,10 +603,8 @@ def test_a_file_a_step_writes_is_shown_in_full_or_by_name(tmp_path: Path) -> Non
 ... )
 >>> html_file, markdown_file = export_lineage(failed)""")
     shown = how_to_page.how_to_html(how_to_page.read_how_to(path))
-    table_reference = re.search(r'<p class="label">It writes ops__run_alerts.py</p>\n'
-                                r'<pre class="python">(.*?)</pre>', shown, re.DOTALL)
-    assert f"from {FOLDER} import Table" in page_text(table_reference.group(1))
-    assert "key=None, # TODO" in page_text(table_reference.group(1))
+    assert ('<p class="label">It writes ops_run_alerts.py</p>\n<pre class="python">'
+            'from sqlglot_composer import Table</pre>') in shown
     stem = "lineage/20260925-090000_1a2b3c4_lineage_notebook_failed"
     markdown = re.search(rf'<p class="label">It writes {stem}.md</p>\n<pre class="file">(.*?)'
                          "</pre>", shown, re.DOTALL)
@@ -636,11 +635,14 @@ def test_a_long_file_a_step_writes_is_folded_and_a_file_shown_before_is_not_show
 
 
 def test_a_step_that_writes_many_files_names_them_in_one_list(tmp_path: Path) -> None:
-    path = a_how_to(tmp_path, """>>> from sqlglot_composer import project
->>> project.start()
-Started a Project in the folder you're working in: admin/, references/, building_blocks/,
-tables/, scheduled_runs/ and warehouse.py.
-Next: at the top of each notebook, fill in connect(...) with your connection.""")
+    path = a_how_to(tmp_path, """>>> from sqlglot_composer import Project
+>>> Project.start()
+Started a Project in the folder you're working in: admin/, tables/, building_blocks/,
+scheduled_runs/ and warehouse.py.
+Open admin/onboarding.ipynb to add a source table. In the add_table cell,
+fill in connect(...) and the table name, then run that cell.
+Open admin/builder.html in your browser without a warehouse connection.
+To preview rows, fill in connect(...) in admin/workbench.ipynb.""")
     shown = how_to_page.how_to_html(how_to_page.read_how_to(path))
     files = re.search(r'<p class="label">It writes (\d+) files</p>\n<pre class="file">(.*?)'
                       "</pre>", shown, re.DOTALL)
@@ -835,25 +837,28 @@ def test_the_page_shows_a_file_after_an_edit_in_a_box_headed_by_its_path(
     assert "The file `" not in page_text(shown)
 
 
-WRITTEN = """>>> from sqlglot_composer import project
->>> project.start()
-Started a Project in the folder you're working in: admin/, references/, building_blocks/,
-tables/, scheduled_runs/ and warehouse.py.
-Next: at the top of each notebook, fill in connect(...) with your connection.
+WRITTEN = """>>> from sqlglot_composer import Project
+>>> Project.start()
+Started a Project in the folder you're working in: admin/, tables/, building_blocks/,
+scheduled_runs/ and warehouse.py.
+Open admin/onboarding.ipynb to add a source table. In the add_table cell,
+fill in connect(...) and the table name, then run that cell.
+Open admin/builder.html in your browser without a warehouse connection.
+To preview rows, fill in connect(...) in admin/workbench.ipynb.
 >>> from pathlib import Path
->>> notebook = Path("tables/mart__little/mart__little.ipynb")
+>>> notebook = Path("scheduled_runs/little/little.ipynb")
 >>> notebook.parent.mkdir(parents=True)
 >>> from sqlglot_composer import notebooks
->>> notebooks.write_notebook(notebook, [("markdown", "# mart.little"),
-...                                     ("code", "READS = <READS>")])
+>>> notebooks.write_notebook(notebook, [("markdown", "# little"),
+...                                     ("code", "DAYS = <DAYS>")])
 
-The file `tables/mart__little/mart__little.ipynb`, as project.new_table wrote it:
+The file `scheduled_runs/little/little.ipynb`, as project.new_scheduled_run wrote it:
 
     # %% [markdown]
-    # # mart.little
+    # # little
 
     # %%
-    READS = <READS>
+    DAYS = <DAYS>
 """
 
 
@@ -862,7 +867,7 @@ def test_a_file_shown_as_a_project_action_wrote_it_is_checked_not_written(
     path = a_how_to(tmp_path, WRITTEN)
     [block] = file_blocks(path)
     assert (block.path, block.what, block.written_by) == (
-        "tables/mart__little/mart__little.ipynb", "", "project.new_table")
+        "scheduled_runs/little/little.ipynb", "", "project.new_scheduled_run")
     work = tmp_path / "work"
     work.mkdir()
     monkeypatch.chdir(work)
@@ -872,13 +877,14 @@ def test_a_file_shown_as_a_project_action_wrote_it_is_checked_not_written(
     again.mkdir()
     monkeypatch.chdir(again)
     shown = how_to_page.how_to_html(how_to_page.read_how_to(path))
-    assert ('<p class="label">The file <code>tables/mart__little/mart__little.ipynb</code>, '
-            'as <code>project.new_table</code> wrote it</p>\n<pre class="python">') in shown
+    assert ('<p class="label">The file <code>scheduled_runs/little/little.ipynb</code>, '
+            'as <code>project.new_scheduled_run</code> wrote it</p>\n'
+            '<pre class="python">') in shown
 
 
 def test_a_file_shown_as_a_project_action_wrote_it_but_not_so_is_refused(
         tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
-    path = a_how_to(tmp_path, WRITTEN.replace("    READS = <READS>", "    READS = 1"))
+    path = a_how_to(tmp_path, WRITTEN.replace("    DAYS = <DAYS>", "    READS = 1"))
     monkeypatch.chdir(tmp_path)
     with pytest.raises(how_to_page.HowToRefused, match="isn't what the folder holds there"):
         how_to_page.run_as_doctest(path)

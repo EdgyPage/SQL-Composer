@@ -25,7 +25,7 @@ from test_builder_page import FileChoices
 from test_html_page import text_shown
 
 JOB_EVENTS_FILE = '''"""ops.job_events - one row per event of a run."""
-from sqlglot_composer.tables_9 import Table
+from sqlglot_composer.saved_tables import Table
 
 job_events = Table(
     "ops.job_events",
@@ -36,7 +36,7 @@ job_events = Table(
 '''
 
 ARCHIVED_EVENTS_FILE = '''"""ops.archived_events - the events of runs before the move."""
-from sqlglot_composer.tables_9 import Table
+from sqlglot_composer.saved_tables import Table
 
 archived_events = Table(
     "ops.archived_events",
@@ -47,7 +47,7 @@ archived_events = Table(
 '''
 
 JOBS_FILE = '''"""ops.jobs - one row per job."""
-from sqlglot_composer.tables_9 import Table
+from sqlglot_composer.saved_tables import Table
 
 jobs = Table(
     "ops.jobs",
@@ -62,7 +62,7 @@ from sqlglot_composer import (
     AS, FROM, GROUP_BY, INSERT_OVERWRITE, JOIN, SELECT, WHERE, Statement, derived, equals,
     statement, sum_of,
 )
-from sqlglot_composer.tables_9 import SavedTable
+from sqlglot_composer.saved_tables import SavedTable
 from tables.ops.job_events import job_events
 from tables.ops.jobs import jobs
 
@@ -98,7 +98,7 @@ EVERY_EVENT_FILE = '''"""mart_dev.every_event - one day's events, before the mov
 from sqlglot_composer import (
     FROM, INSERT_OVERWRITE, SELECT, UNION_ALL, WHERE, Statement, derived, equals, statement,
 )
-from sqlglot_composer.tables_9 import SavedTable
+from sqlglot_composer.saved_tables import SavedTable
 from tables.ops.archived_events import archived_events
 from tables.ops.job_events import job_events
 
@@ -130,7 +130,7 @@ def write() -> Statement:
 # Hive convert couldn't read, kept as an Unchecked statement (8.12).
 HAND_WRITTEN_FILE = '''"""mart_dev.hand_written - each event's team, in Hive written by hand."""
 from sqlglot_composer import UncheckedStatement, unchecked_hive
-from sqlglot_composer.tables_9 import SavedTable
+from sqlglot_composer.saved_tables import SavedTable
 
 hand_written = SavedTable(
     "mart_dev.hand_written",

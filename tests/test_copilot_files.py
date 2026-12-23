@@ -230,7 +230,7 @@ def test_start_here_loads_files_21_and_22_with_the_files_the_evaluation_loads(
 def test_file_22_says_what_the_pivot_filter_decision_does_and_the_users_words() -> None:
     # Ticket 08's four answers in its words, its counts and its names, both paths equal; and
     # the user's (2026-11-19): "emphasize how many different tables it would create". In 9 an
-    # answer is convert_workbook's filters= (tests/test_convert_workbook_9.py).
+    # answer is convert_workbook's filters= (tests/test_convert_workbook.py).
     text = " ".join((COPILOT / PIVOT_FILTERS).read_text(encoding="utf-8").split())
     for said in ('"keep", proposed: 1 table', '"fold", like dragging the field from Filters '
                  "to Rows: 1 table", '"batch": 1 table partitioned on the field, a Partition '

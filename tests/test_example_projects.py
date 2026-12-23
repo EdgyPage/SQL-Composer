@@ -30,9 +30,9 @@ import pytest
 from conftest import ROOT, TODAY, example_rows, project_on_the_path
 from workflow_warehouse import Warehouse
 
-from sqlglot_composer import notebooks, project_9, set_admin_log
-from sqlglot_composer.project_9 import Project
-from sqlglot_composer.tables_9 import SavedTable
+from sqlglot_composer import notebooks, project, set_admin_log
+from sqlglot_composer.project import Project
+from sqlglot_composer.saved_tables import SavedTable
 
 DEV, PROD = "mart_dev", "mart_prod"
 # Each project's Saved tables, in mart_dev, each after the ones it reads.
@@ -153,7 +153,7 @@ def test_each_table_is_one_file_in_its_databases_folder(name: str) -> None:
 def test_the_project_holds_each_file_start_makes(
         tmp_path: Path, monkeypatch: pytest.MonkeyPatch, name: str) -> None:
     monkeypatch.chdir(tmp_path)
-    project_9.start()
+    project.start()
     assert set(example_project.project_files(tmp_path)) <= set(kept_files(name))
 
 

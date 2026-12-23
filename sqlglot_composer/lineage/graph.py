@@ -751,8 +751,8 @@ def in_order(named: list[tuple[Statement | UncheckedStatement | PythonStep, str]
     Self-read, a write reading the table it writes, is never a loop: it reads the rows held
     before this write, so it waits on a write of its own table passed before it in the list,
     never on itself or a later one. An Unchecked statement or a Python step that reads a
-    table it changes, as many do, waits only on others. `call`, given by project.run_tables
-    and project.build_run, names it in the refusal of a loop, which says to leave one out with
+    table it changes, as many do, waits only on others. `call`, given by
+    project.build_run, names it in the refusal of a loop, which says to leave one out with
     `leave_one_out_with`."""
     reads = [_tables_waited_on(s) for s, _ in named]
     needs = _needs(named)
@@ -844,7 +844,7 @@ def _refuse_loop(named: list[tuple[Statement | UncheckedStatement | PythonStep, 
                  stuck: list[int], call: str | None = None,
                  leave_one_out_with: str = "tables=[...]") -> NoReturn:
     """Refuse Statements that go round in a loop, naming each write and who reads it: to
-    export_lineage, or, with `call`, to project.run_tables or project.build_run, whose
+    export_lineage, or, with `call`, to project.build_run, whose
     keyword that leaves one out is `leave_one_out_with`."""
     links = []
     for i in stuck:
@@ -1863,7 +1863,7 @@ def write_lineage(ordered: list[tuple[Statement | UncheckedStatement | PythonSte
 
 def _is_a_tables_lineage(made_by: str) -> bool:
     """Whether the lineage `made_by` names is a Saved table's own, from its file's lineage(),
-    such as "team_minutes.lineage()": the one lineage of a single table's writes. A tables_9
+    such as "team_minutes.lineage()": the one lineage of a single table's writes. A saved_tables
     SavedTable names itself so, and passes nothing else that says it."""
     return made_by.endswith(".lineage()")
 

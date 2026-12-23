@@ -8,8 +8,8 @@ sqlglot reads as a column, and `tags_as_written` takes the backticks off again. 
 quotes, as in '<PARM="PERIOD_END"/>', is part of a string, which sqlglot reads as it is.
 
 In a converted table's logic, a bare tag's place is script_tag(TAGS["PERIOD_END"]), and a quoted
-one's is tag_text(TAGS["PERIOD_END"]), a string. TAGS, in the table's Table reference, holds
-what each tag stands for, a Decision answered in the decisions cell: Hive text, or a Run
+one's is tag_text(TAGS["PERIOD_END"]), a string. TAGS, in the table's .py file, holds
+what each tag stands for, answered on its Decision line there: Hive text, or a Run
 value's function (Toolbox 8.4), which script_tag and tag_text call each time the Statement is
 built.
 """
@@ -216,7 +216,7 @@ def script_tag(text: str | Callable[[], object] | Hivevar) -> Column:
     filled in before Hive read it, such as <PARM="PERIOD_END"/>. Where a tag stood bare, a
     Conversion writes script_tag(TAGS["PERIOD_END"]): you give it the table's TAGS entry, and
     it gives back a Column, the type any value in a Statement has, as
-    job_runs.duration_mins / 60 does. TAGS, in the table's Table reference, holds what each
+    job_runs.duration_mins / 60 does. TAGS, in the table's .py file, holds what each
     tag stands for: the Hive the program put there, such as '2026-09-24' with its quotes, 5,
     or '${hivevar:period_end}', a Hive variable your warehouse fills in when the query runs,
     in quotes when it holds a date; a Run value's function, such as period_end, written in
@@ -229,10 +229,9 @@ def script_tag(text: str | Callable[[], object] | Hivevar) -> Column:
     place, with a Warning saying why, so show_hive still shows the rest; run_query and
     run_execute refuse to send it.
 
-    You answer each tag in the convert notebook's decisions cell, under "tags", as in
-    DECISIONS = {"mart_dev.daily_close": {"tags": {"PERIOD_END": "'2026-09-24'"}}}, and step
-    3, project.write_decisions, writes the answer into TAGS; answering again changes it.
-    Until then TAGS holds the tag itself, and the table isn't created: script_tag would write
+    You answer each tag on its Decision line in the table's .py file, as in
+    PERIOD_END = "'2026-09-24'", which TAGS reads; answering again changes it.
+    Until then TAGS holds the tag itself, and the table isn't written: script_tag would write
     a bare one in backticks, `<PARM="PERIOD_END"/>`, which Hive refuses to run.
 
     Its text, given or given by a Run value, is one value of a kind a program puts in a tag's
@@ -278,8 +277,8 @@ def check_tag_value(call: str, text: str) -> None:
             why="A Script tag stands for one value, written where the tag stood: Hive reads "
             "anything more with what stands beside the tag, and a date with no quotes as a "
             "subtraction.",
-            fix="Give TAGS, or the convert notebook's decisions cell, the one value the "
-            "program put there, such as '2026-09-24' with its quotes, 5, or "
+            fix="Give TAGS, or the tag's Decision line in the table's .py file, the one value "
+            "the program put there, such as '2026-09-24' with its quotes, 5, or "
             "'${hivevar:period_end}'.",
             error=ValueError,
         )

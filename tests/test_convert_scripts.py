@@ -5,7 +5,7 @@ toolbox-9-build ticket 46).
 A script's statements become tables in the Dev Database: later writes replace or stack on
 earlier ones, Staging tables fold into their readers, each table's kind, write and Key are
 proposed from its query, and a script that has no right order is refused before any file is
-written. tests/test_convert_9.py holds the files a Conversion writes,
+written. tests/test_convert.py holds the files a Conversion writes,
 tests/test_conversions.py each shape of query, and
 tests/journeys/test_conversion_journeys.py the rows the tables write."""
 
@@ -16,14 +16,14 @@ from pathlib import Path
 
 import pandas as pd
 import pytest
-import test_convert_9 as hive_conversion
+import test_convert as hive_conversion
 from conftest import project_on_the_path, unconnected_query
 
 import example_database
-from sqlglot_composer import converting, onboarding, project_9, to_hive
+from sqlglot_composer import Project, converting, onboarding, to_hive
 from sqlglot_composer.core.describe import StandIn
 from sqlglot_composer.decision_types import TableKind, TableWrite, location_under
-from sqlglot_composer.tables_9 import SavedTable, Table
+from sqlglot_composer.saved_tables import SavedTable, Table
 
 project = hive_conversion.project
 tree_but_the_log = hive_conversion.tree_but_the_log
@@ -48,7 +48,7 @@ def code_of(root: Path, name: str) -> str:
 
 
 def saved_table(root: Path, name: str) -> SavedTable:
-    table = project_9.Project(root).table(f"mart_dev.{name}")
+    table = Project(root).table(f"mart_dev.{name}")
     assert isinstance(table, SavedTable)
     return table
 
@@ -493,7 +493,7 @@ def test_a_name_proposed_for_a_column_is_one_the_table_hasnt_already(project: Pa
 def test_check_names_a_column_answered_with_a_name_another_column_has(project: Path) -> None:
     convert("SELECT r.job_id, SUM(r.duration_mins) FROM ops.job_runs r "
             "WHERE r.dt = '2026-09-24' GROUP BY r.job_id;")
-    opened = project_9.Project(project)
+    opened = Project(project)
     [column] = re.findall(r"^COLUMN_\d+_NAME", code_of(project, "report"), re.MULTILINE)
 
     opened.write_decision("mart_dev.report", column, "job_id")
@@ -786,7 +786,7 @@ def test_a_tag_where_no_value_goes_is_refused_naming_its_script_and_line(
 def test_check_names_a_bare_tag_answered_with_arithmetic_and_nothing_is_sent(
         project: Path) -> None:
     convert('SELECT r.run_id FROM ops.job_runs r WHERE r.duration_mins > <PARM="MINS"/>;')
-    opened = project_9.Project(project)
+    opened = Project(project)
     opened.write_decision("mart_dev.report", "MINS", "5-3")
     sent: list[str] = []
 

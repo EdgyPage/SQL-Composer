@@ -151,8 +151,8 @@ def difference(rows: list[dict[str, str]], since: str | None = None,
                "compare.",
                why=f"The difference compares recordings of {STATE_FILE.as_posix()}, and "
                "none is there.",
-               fix="Record one first: project.record_lineage_state(), in "
-               "admin/lineage.ipynb, then again once something has changed.",
+               fix="Record one first: project.refresh_reference_sheet(), in "
+               "admin/workbench.ipynb, then again once something has changed.",
                error=ValueError)
     start, words = _compared_from(rows, since, call)
     end = rows[-1]["recorded_at"]

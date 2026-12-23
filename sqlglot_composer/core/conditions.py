@@ -100,7 +100,7 @@ def days_between(first_day: datetime.date | int | str,
     Scheduled run missed, runs its writes once for each of them:
 
         from sqlglot_composer import as_of, days_between, earliest_partition, today_in
-        from references.ops__job_runs import job_runs
+        from tables.ops.job_runs import job_runs
         from warehouse import query
 
         first = earliest_partition(job_runs.dt, query)

@@ -39,12 +39,11 @@ sys.path[:0] = [str(TOOLS.parent)]
 import notebook_runner  # noqa: E402
 import usability_loop  # noqa: E402
 from how_to_page import project_on_the_path, times_pinned  # noqa: E402
-from in_use_project import forget_the_projects_modules  # noqa: E402
 from workflow_warehouse import SavedWarehouse  # noqa: E402
 
 import example_database  # noqa: E402
 import sqlglot_composer  # noqa: E402
-from sqlglot_composer import Project, lineage, notebooks, onboarding, project_9  # noqa: E402
+from sqlglot_composer import Project, lineage, notebooks, onboarding, project  # noqa: E402
 from sqlglot_composer.upgrades import is_older  # noqa: E402
 
 FOLDER = usability_loop.SCENARIOS
@@ -1230,6 +1229,16 @@ def fill_in_the_databases(root: Path) -> None:
     databases.write_text(text, encoding="utf-8")
 
 
+def forget_the_projects_modules(kept: tuple[str, ...] = ()) -> None:
+    """Put away the modules a Project's notebooks import, as a Python of its own starts with
+    none of them: 8.x's references, and 9's tables. tests/conftest.py holds one for the rest of
+    the suite: this runs outside pytest, so it can't import that one. `kept` names any that
+    stay, such as warehouse, which holds the connection."""
+    forgotten = {"references", "tables", "building_blocks", "warehouse"}.difference(kept)
+    for name in [name for name in sys.modules if name.split(".")[0] in forgotten]:
+        del sys.modules[name]
+
+
 def reopened_project(root: Path) -> Project:
     """The Project as a notebook whose kernel was just restarted opens it: each of its files
     read as it is now. The team's connection stays, as its setup cell would give it again."""
@@ -1587,7 +1596,7 @@ def reference_h2(root: Path, warehouse: SavedWarehouse) -> None:
     """H2's end: the Project upgraded, its Dev Database the one the job names, and each line the
     Upgrade marked taken out once done."""
     with (mock.patch.object(sqlglot_composer, "TOOLBOX_VERSION", UPGRADES_TO),
-          mock.patch.object(project_9, "TOOLBOX_VERSION", UPGRADES_TO)):
+          mock.patch.object(project, "TOOLBOX_VERSION", UPGRADES_TO)):
         Project(root).upgrade()
     # In the Starter project 8.10 left, DEV is set to mart. H2 asks for mart_dev.
     fill_in(root / "admin" / "databases.py", {'"mart"': f'"{DEV}"'})

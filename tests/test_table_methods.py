@@ -29,14 +29,14 @@ from sqlglot_composer import (
     FROM, INSERT_OVERWRITE, SELECT, WHERE, Column, equals, latest_partition, run_execute,
     run_query, show_hive, statement, to_hive,
 )
-from sqlglot_composer.project_9 import Project
-from sqlglot_composer.tables_9 import SavedTable, Table
+from sqlglot_composer.project import Project
+from sqlglot_composer.saved_tables import SavedTable, Table
 
 # Dev's Example database, imported after the Toolbox, as conftest imports it.
 example_database = _example_database()
 
 JOB_RUNS_FILE = '''"""ops.job_runs - one row per run of a job."""
-from sqlglot_composer.tables_9 import Table
+from sqlglot_composer.saved_tables import Table
 
 job_runs = Table(
     "ops.job_runs",
@@ -48,7 +48,7 @@ job_runs = Table(
 '''
 
 JOBS_FILE = '''"""ops.jobs - one row per job."""
-from sqlglot_composer.tables_9 import Table
+from sqlglot_composer.saved_tables import Table
 
 jobs = Table(
     "ops.jobs",
@@ -58,7 +58,7 @@ jobs = Table(
 '''
 
 JOB_EVENTS_FILE = '''"""ops.job_events - one row per event of a run."""
-from sqlglot_composer.tables_9 import Table
+from sqlglot_composer.saved_tables import Table
 
 job_events = Table(
     "ops.job_events",
@@ -74,7 +74,7 @@ from sqlglot_composer import (
     AS, FROM, GROUP_BY, INSERT_OVERWRITE, SELECT, WHERE, Clause, Statement, count_rows,
     create_table, equals, statement, sum_of,
 )
-from sqlglot_composer.tables_9 import SavedTable
+from sqlglot_composer.saved_tables import SavedTable
 from tables.ops.job_events import job_events
 
 job_days = SavedTable(
@@ -118,7 +118,7 @@ CLASHING_FILE = '''"""mart_dev.job_logic - each job's logic and rows."""
 from sqlglot_composer import (
     AS, FROM, INSERT_OVERWRITE, SELECT, WHERE, Statement, create_table, equals, statement,
 )
-from sqlglot_composer.tables_9 import SavedTable
+from sqlglot_composer.saved_tables import SavedTable
 from tables.ops.job_events import job_events
 
 job_logic = SavedTable(
@@ -320,6 +320,7 @@ def test_a_saved_tables_export_writes_its_hql_beside_its_py(
 
     hql = project / "tables" / "mart_dev" / "job_days.hql"
     assert hql.exists()
+    assert b"\r\n" not in hql.read_bytes()  # the same file from every computer
     text = hql.read_text(encoding="utf-8")
     assert text.startswith("-- ")
     assert "job_days.py" in text.split("\n\n")[0]
@@ -646,7 +647,7 @@ from sqlglot_composer import (
     AS, FROM, GROUP_BY, INSERT_OVERWRITE, JOIN, SELECT, WHERE, Statement, at_least, count_rows,
     create_table, equals, statement,
 )
-from sqlglot_composer.tables_9 import SavedTable
+from sqlglot_composer.saved_tables import SavedTable
 from tables.ops.jobs import jobs
 
 team_counts = SavedTable(

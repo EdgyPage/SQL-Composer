@@ -9,11 +9,11 @@ from pathlib import Path
 
 import pandas as pd
 
-from .. import converting, pivot_filters, project_9, workbook_check
+from .. import converting, pivot_filters, project, workbook_check
 from .. import workbook_conversion
 from ..core.refusals import refuse
 from ..core.shared import escaped_literal, in_words, python_literal, split_table_name
-from ..project_9 import in_small_letters
+from ..project import in_small_letters
 from ..workbook_conversion import WorkbookFinal
 from ..workbook_pivot_hive import ConvertedPivotFilter
 from .conversion import check_conversion_statements, converted_from_line, save_conversion
@@ -85,8 +85,7 @@ def convert_workbook(file: str | Path, *, database: str = "default",
                fix='Give a name such as database="ops".', error=ValueError)
     database = database.lower()
     book = workbook_conversion.read_workbook_or_refuse(call, path)
-    converted = workbook_conversion.workbook_finals(call, path, database, {}, book,
-                                                     for_batch=False)
+    converted = workbook_conversion.workbook_finals(call, path, database, {}, book)
     try:
         actual_sources = sources
         if isinstance(sources, dict):
@@ -96,8 +95,7 @@ def convert_workbook(file: str | Path, *, database: str = "default",
                               filters or {})
         # Even a batch INSERT already has its final Dev name.
         table_names = {table: split_table_name(table)[1] for table in plan.decisions}
-        names, ordered = conversion_plan(call, plan.statements, dev, table_names,
-                                         for_batch=False)
+        names, ordered = conversion_plan(call, plan.statements, dev, table_names)
         checked = workbook_check.check_workbook(book, path.name, plan.checks, database)
         left_behind = _leftover_table_lines(root, dev, converted.finals, list(names.values()))
         save_conversion(root, ordered, names, database, query, overwrite, call,
@@ -108,7 +106,7 @@ def convert_workbook(file: str | Path, *, database: str = "default",
                fix="Check the calculation in a copy of the workbook and convert the copy.",
                error=ValueError)
     notes = list(dict.fromkeys(plan.notes))
-    report = workbook_check.report_lines(checked, for_batch=False)
+    report = workbook_check.report_lines(checked)
     print("\n".join([*notes, *left_behind, *report]))
 
 
@@ -288,8 +286,7 @@ def _check_filter_answers(final: WorkbookFinal, keyed: dict[str, ConvertedPivotF
                    why="The choice says which rows to keep and how to group them.",
                    fix=f"Choose {_choices_in_words(choices)}.", error=ValueError)
         answer_kind = PivotFilterAnswer(answer)
-        problem = pivot_filters.answer_problem(final.hive, keyed[key], answer_kind,
-                                               for_batch=False)
+        problem = pivot_filters.answer_problem(final.hive, keyed[key], answer_kind)
         if problem:
             choices = _filter_choices(final, keyed[key])
             refuse(what=f"{final.final} can't use {answer!r} for {key}.",
@@ -321,7 +318,7 @@ def _convert_again_call(final: WorkbookFinal, call_keywords: dict[str, object], 
         answers = inner_answers
     answers.pop(last_key, None)
     answers[last_key] = choice
-    return project_9.convert_workbook_call(final.workbook, keywords)
+    return project.convert_workbook_call(final.workbook, keywords)
 
 
 def _workbook_decisions(final: WorkbookFinal, name: str, renamed: bool,
@@ -394,10 +391,10 @@ def _converted_line(decision: str, value: str, about: str, change: str) -> str:
     """A Decision the user already made in the call."""
     text = escaped_literal(value)
     return (f"{decision} = {text}  # {' '.join(about.splitlines())}. "
-            f"{project_9.CONVERTED_WITH}{text}. {change}")
+            f"{project.CONVERTED_WITH}{text}. {change}")
 
 
 def _proposal_line(decision: str, note: str) -> str:
     """Even a field or value containing a line break stays in its comment."""
-    return (f"{decision} = None  {project_9.OPEN_DECISION} "
-            f'{project_9.ACCEPT_PROPOSAL} {" ".join(note.splitlines())}')
+    return (f"{decision} = None  {project.OPEN_DECISION} "
+            f'{project.ACCEPT_PROPOSAL} {" ".join(note.splitlines())}')

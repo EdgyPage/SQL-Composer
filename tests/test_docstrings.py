@@ -25,8 +25,6 @@ import sqlglot_composer
 PUBLIC = list(sqlglot_composer.__all__)
 # The admin module's names, as admin.drop_table: imported by name, not by the star import.
 ADMIN = [f"admin.{name}" for name in sqlglot_composer.admin.__all__]
-# The project module's names, as project.start, imported by name like the admin module's.
-ADMIN += [f"project.{name}" for name in sqlglot_composer.project.__all__]
 CONSTANTS = {"TOOLBOX_VERSION", "VERSION"}
 
 

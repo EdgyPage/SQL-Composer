@@ -19,7 +19,7 @@ Editing a Template changes only the notebooks made after.
 
 from __future__ import annotations
 
-from .schedule.template import DAYS, LOOP, SCHEDULED_RUN_9
+from .schedule.template import DAYS, LOOP, SCHEDULED_RUN_NOTEBOOK
 
 # The line of a notebook's setup cell the user fills in with their connection: each notebook
 # runs on its own, so each gives warehouse.py its connection at its top (Toolbox 8.6). The
@@ -620,7 +620,7 @@ TEMPLATES = {
 # A Saved table's file in 9 (B1): a module, not a notebook. Its docstring says what one row
 # is; then its imports, the SavedTable, the Decision lines a Project action rewrites, and the
 # logic, whose create(), preview() and write() the SavedTable finds by their names.
-SAVED_TABLE_9 = '''"""<DB>.<TABLE> - TODO: say in one line what one row is.
+SAVED_TABLE_FILE = '''"""<DB>.<TABLE> - TODO: say in one line what one row is.
 
 Why: TODO: who reads this table, and why it is saved rather than worked out each time.
 
@@ -664,7 +664,7 @@ def write() -> Statement:
                      FROM(<SOURCE_TABLE>))
 '''
 
-_BLOCK_ABOUT_9 = '''"""<BLOCK> - TODO: say in one line what one row is.
+_BLOCK_FILE_ABOUT = '''"""<BLOCK> - TODO: say in one line what one row is.
 
 project.new_block("<BLOCK>") made this file from admin/templates/building_block.py.
 This Building block counts rows and adds up a number for each group. Replace every <...>
@@ -697,17 +697,17 @@ SELECT and GROUP_BY in the Building block below.
 """
 '''
 
-BUILDING_BLOCK_9 = (
-    _BLOCK_ABOUT_9 + _BLOCK_IMPORTS
+BUILDING_BLOCK_FILE = (
+    _BLOCK_FILE_ABOUT + _BLOCK_IMPORTS
     + "from tables.<SOURCE_DB>.<SOURCE_TABLE> import <SOURCE_TABLE>\n"
     + _BLOCK_FUNCTION
 )
 
 # Each of 9's Templates by its name, as Project.start() writes it into admin/templates/.
-TEMPLATES_9 = {
-    "saved_table": SAVED_TABLE_9,
-    "building_block": BUILDING_BLOCK_9,
-    "scheduled_run": SCHEDULED_RUN_9.replace("<CONNECT_LINES>", CONNECT_LINES),
+START_TEMPLATES = {
+    "saved_table": SAVED_TABLE_FILE,
+    "building_block": BUILDING_BLOCK_FILE,
+    "scheduled_run": SCHEDULED_RUN_NOTEBOOK.replace("<CONNECT_LINES>", CONNECT_LINES),
 }
 
 # admin/workbench.ipynb's cells (B9), each as (kind, text): the one daily notebook, where you

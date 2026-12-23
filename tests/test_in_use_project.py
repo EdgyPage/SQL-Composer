@@ -17,10 +17,9 @@ What 8.10 gave is recorded beside the fixture, outside it, in `tests/in_use/8.10
      "scheduled_runs": {<name>: {"parameters": {<name>: <text a scheduler passes>},
                                  "rows": {<result>: {"columns": [...], "rows": [[...]]}}}}}
 
-each value of a row as text. The three acceptance tests (the Toolbox 9 build map's Notes)
-upgrade a copy to this Toolbox's version and compare it with that record: every table's Hive
-the same byte for byte, every Scheduled run the same rows, and every file either where it was
-or in admin/removed/.
+each value of a row as text. An upgrade of a copy to this Toolbox's version leaves every file
+either where it was or in admin/removed/. `tests/test_to_9_accepted.py` upgrades one to 9.0 and
+compares it with that record: every table's Hive and every Scheduled run's rows.
 """
 
 from __future__ import annotations
@@ -88,11 +87,6 @@ def table_folders(root: Path) -> list[Path]:
             if (folder / f"{folder.name}.ipynb").is_file()]
 
 
-def lf_bytes_of(path: Path) -> bytes:
-    """The file's bytes with each CRLF turned to LF, as git may check either out."""
-    return path.read_bytes().replace(b"\r\n", b"\n")
-
-
 def pinned_now() -> datetime.datetime:
     """The clock an upgrade reads, pinned to NOW."""
     return NOW
@@ -115,26 +109,6 @@ def project_code(root: Path) -> str:
 def expected() -> dict:
     """What 8.10 gave, as tests/in_use/8.10.expected.json records it."""
     return json.loads(EXPECTED.read_text(encoding="utf-8"))
-
-
-def run_every_scheduled_run(root: Path) -> dict[str, tuple[
-        str, BaseException | None, dict[str, dict[str, list[str] | list[list[str]]]]]]:
-    """Each Scheduled run of the Project at `root`, run as a scheduler runs it, by the
-    generator's run_as_a_scheduler, the one that recorded 8.10's rows, with the parameters 8.10
-    was given, as recorded, by its name."""
-    recorded = expected()["scheduled_runs"]
-    return {name: generator().run_as_a_scheduler(
-                notebook, recorded.get(name, {}).get("parameters", {}))
-            for name, notebook in scheduled_runs(root).items()}
-
-
-def failures(ran: dict[str, tuple[
-        str, BaseException | None, dict[str, dict[str, list[str] | list[list[str]]]]]]
-             ) -> dict[str, str]:
-    """Each Scheduled run that stopped at an error, by name: its error and the end of what it
-    printed."""
-    return {name: f"{error!r}\n{printed[-2000:]}"
-            for name, (printed, error, _) in ran.items() if error is not None}
 
 
 # --- The fixture, frozen, and its generator ---------------------------------------------------
@@ -321,32 +295,3 @@ def test_upgraded_every_file_is_where_it_was_or_in_admin_removed(upgraded_copy: 
     lost = [relative for relative in files_of(FIXTURE)
             if not (upgraded_copy / relative).is_file() and relative not in kept]
     assert lost == []
-
-
-def test_upgraded_every_tables_hive_is_the_same_byte_for_byte(upgraded_copy: Path) -> None:
-    tables = expected()["tables"]
-    differing = []
-    for folder in table_folders(upgraded_copy):
-        notebook = folder / f"{folder.name}.ipynb"
-        code = notebook_runner.code_cells(notebook)
-        # Numbered from 1, as the runner counts code cells: the Project's, the logic and the
-        # one that writes the Hive.
-        numbered = list(enumerate(code, 1))
-        logic = next(number for number, text in numbered if text.startswith("# logic"))
-        hive = next(number for number, text in numbered if "export_hive(" in text)
-        with generator().the_projects_modules_forgotten():
-            assert notebook_runner.run_notebook(notebook, {1, logic, hive}) == 0, folder.name
-        recorded = tables[folder.name].replace("\r\n", "\n").encode("utf-8")
-        if lf_bytes_of(folder / f"{folder.name}.hql") != recorded:
-            differing.append(folder.name)
-    assert sorted(tables) == [folder.name for folder in table_folders(upgraded_copy)]
-    assert differing == []
-
-
-def test_upgraded_every_scheduled_run_gives_the_same_rows(upgraded_copy: Path) -> None:
-    recorded = expected()["scheduled_runs"]
-    after = run_every_scheduled_run(upgraded_copy)
-    assert sorted(after) == sorted(recorded)
-    assert failures(after) == {}
-    assert ({name: rows for name, (_, _, rows) in after.items()}
-            == {name: run["rows"] for name, run in recorded.items()})

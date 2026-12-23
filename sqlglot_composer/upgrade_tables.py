@@ -301,7 +301,7 @@ def notebook_logic(notebook: Path) -> str:
 
 def _script_tag_decisions(tags: ast.expr, text: str, taken: set[str], file: str) -> str:
     """Give each old TAGS entry a Decision. Keep its lookup in the user's logic unchanged."""
-    from . import project_9  # project_9 imports upgrades
+    from . import project  # project imports upgrades
 
     taken = taken.copy()
     if not isinstance(tags, ast.Dict):
@@ -319,17 +319,17 @@ def _script_tag_decisions(tags: ast.expr, text: str, taken: set[str], file: str)
         if not isinstance(key, ast.Constant) or not isinstance(key.value, str):
             _stop_table_upgrade(file, "Write each Script tag's name in quotes.")
         name = key.value
-        decision = project_9.script_tag_decision(name, number, taken)
+        decision = project.script_tag_decision(name, number, taken)
         taken.add(decision)
         answer = ast.get_source_segment(text, value)
         if isinstance(value, (ast.Name, ast.Attribute, ast.Lambda)):
             answer = f"run_value({answer})"
         if isinstance(value, ast.Constant) and value.value in (None, f'<PARM="{name}"/>'):
-            tag = project_9.decision_tag(name)
-            answer = f"None  {project_9.OPEN_DECISION} Script tag {tag}"
+            tag = project.decision_tag(name)
+            answer = f"None  {project.OPEN_DECISION} Script tag {tag}"
         lines.append(f"{decision} = {answer}")
         entries.append((name, decision))
-    return "\n".join([*lines, "", *project_9.script_tag_answer_lines(entries), "",
+    return "\n".join([*lines, "", *project.script_tag_answer_lines(entries), "",
                       "# This second import restores the usual run_value for the logic below.",
                       "from sqlglot_composer import run_value"])
 
@@ -975,7 +975,7 @@ def missing_action_mark(action: str) -> str:
 
 def _project_action_mark(action: str, call: ast.Call | None) -> str:
     """What to write in place of a call to the 8.x project module."""
-    from . import project_9  # project_9 imports upgrades
+    from . import project  # project imports upgrades
 
     if action == "load":
         table = fixed_table_name(call) if call is not None else None
@@ -987,7 +987,7 @@ def _project_action_mark(action: str, call: ast.Call | None) -> str:
     if action == "start":
         return ("In Toolbox 9, start is called on Project itself. Write "
                 "`from sqlglot_composer import Project`, then `Project.start()`.")
-    if hasattr(project_9.Project, action):
+    if hasattr(project.Project, action):
         return (f"In Toolbox 9, {action} is a method of a Project. Write "
                 "`from sqlglot_composer import Project`, then "
                 f"`Project(\".\").{action}(...)`, with the path to your Project's folder in "

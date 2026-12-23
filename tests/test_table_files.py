@@ -17,7 +17,7 @@ from pathlib import Path
 import pytest
 
 from sqlglot_composer import Table, to_hive
-from sqlglot_composer.tables_9 import SavedTable
+from sqlglot_composer.saved_tables import SavedTable
 
 ROOT = Path(__file__).resolve().parents[1]
 
@@ -37,7 +37,7 @@ from sqlglot_composer import (
     AS, FROM, GROUP_BY, INSERT_OVERWRITE, SELECT, WHERE, Statement, count_rows, create_table,
     equals, statement, sum_of,
 )
-from sqlglot_composer.tables_9 import SavedTable
+from sqlglot_composer.saved_tables import SavedTable
 from tables.ops.job_events import job_events
 
 job_days = SavedTable(
@@ -178,7 +178,7 @@ def _saved_table_file_of_the_worked_example() -> str:
         "Statement, admin,\n"
         "    create_table, equals, statement,\n"
         ")\n"
-        "from sqlglot_composer.tables_9 import SavedTable\n\n"
+        "from sqlglot_composer.saved_tables import SavedTable\n\n"
         f"{saved_table}\n"
         'KIND = "history"\n\n'
         f"{logic}\n\n"

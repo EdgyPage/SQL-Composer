@@ -4,7 +4,7 @@ run_query(s, query) and run_execute(s, execute) are how a Statement reaches the 
 through your own two functions: `query` takes a Hive string and gives back a DataFrame,
 `execute` takes one and gives back nothing. You choose which by the one you call. Connection,
 retries and saving CSVs stay in them. The Toolbox never imports them. show_hive prints the
-Hive, and export_hive keeps it in a file: a Table notebook's, beside the notebook.
+Hive.
 """
 
 from __future__ import annotations
@@ -38,7 +38,7 @@ from .core.refusals import (
     refuse_removed_arguments,
     refuse_what_isnt_a_dataframe,
 )
-from .project_files import BUILDING_BLOCK, TABLE_FOLDER, project_folder
+from .project_files import BUILDING_BLOCK, TABLE_FOLDER
 from .core.run_values import HIVEVAR_IN_HIVE, note_read, refuse_failed_run_values
 from .core.shared import counted, in_words
 from .core.stacking import STACK_HOW
@@ -56,7 +56,6 @@ from .unchecked import (
     SHIPPED,
     SessionSettings,
     UncheckedStatement,
-    hive_settings,
     logged_in_its_project,
     logged_run,
     record_run_values,
@@ -66,12 +65,10 @@ from .unchecked import (
     unchecked_call,
     unchecked_text,
 )
-from .project_shared import ProjectReport, record_after_a_change
-from .table_logic import TableLogic, load, writes_of
 
 if TYPE_CHECKING:
-    # tables_9.py imports this file.
-    from . import tables_9
+    # saved_tables.py imports this file.
+    pass
 
 # The seam that ships switched off. set_load_limits(...) switches it on.
 _limits = {"rows": None}
@@ -490,9 +487,8 @@ def need_statement(s: object, call: str, frame: FrameType | None, why: str,
     """Refuse what isn't a Statement, in the name of `call`, the function it was given to.
 
     `frame` is the caller's, so the usual fix can name their own variable: a Derived table is
-    wrapped in a Statement that reads it, and a list is sent one Statement at a time, or, to
-    export_hive, which names each file for its variable, one variable at a time. `more`
-    is what the fix's call takes after the Statement, such as ", query=...". run_execute sends
+    wrapped in a Statement that reads it, and a list is sent one Statement at a time. `more` is
+    what the fix's call takes after the Statement, such as ", query=...". run_execute sends
     only what changes something, so its fixes write the rows into a Saved table instead.
     """
     if isinstance(s, Statement):
@@ -510,14 +506,6 @@ def need_statement(s: object, call: str, frame: FrameType | None, why: str,
         fix = (f"A Derived table is a step for another Statement to read, so wrap it in the "
                f"smallest Statement that {does}: {call}({wrapped}{more})"
                + _derived_table_fix_ending(name is None, writes))
-    elif isinstance(s, (list, tuple)) and call == "export_hive":
-        # export_hive names each file for the variable it is given, so a loop's one variable
-        # would write every Statement to the same file, each over the one before.
-        fix = ("Put each Statement in a variable of its own and pass each in a call of its "
-               "own, such as export_hive(daily) then export_hive(weekly), which write "
-               "daily.hql and weekly.hql. Don't pass them with a loop: each file is named for "
-               "the variable passed, so for step in steps: export_hive(step) writes every one "
-               "to step.hql, each over the one before.")
     elif isinstance(s, (list, tuple)):
         fix = (f"Pass its Statements one at a time, with a loop: for step in "
                f"{name or 'steps'}: {call}(step{more}).")
@@ -554,8 +542,8 @@ def _refuse_a_python_step(call: str, why: str) -> NoReturn:
         "show it.",
         fix="Save the rows with your own call, as you do now, and pass the step to "
         "export_lineage(...) with your Statements; or give it rows= and send it in a "
-        "Scheduled run. show_hive(step) prints comment lines saying what it is, and in a "
-        "Table notebook's write() project.run_tables passes over it.",
+        "Scheduled run. show_hive(step) prints comment lines saying what it is, and a Saved "
+        "table's write(execute) passes over one its file's write() gives.",
     )
 
 
@@ -800,177 +788,12 @@ def statement_text(s: Statement, *, with_hivevars: bool = True) -> str:
 
 # --- Hive kept in a file ---------------------------------------------------------------------
 
-# The end of the name of each file export_hive writes, such as mart__daily_job_runs.hql.
+# The end of the name of each file a Saved table's export() writes, such as job_days.hql.
 _HIVE_FILE_END = ".hql"
 # The end of the name of the file beside it that holds the value of each Hivevar in its Hive.
 _HIVEVARS_FILE_END = ".hivevars"
-# How wide the lines starting a Table notebook's Hive file are, after the -- that starts each.
+# How wide the lines starting a .hql file are, after the -- that starts each.
 _HEADER_WIDTH = 86
-
-
-def export_hive(s: Statement | SessionSettings | UncheckedStatement | PythonStep | None = None
-                ) -> ProjectReport:
-    """Write a Table notebook's Hive, or one Statement's, into a .hql file to read.
-
-    Given nothing, in a cell of a Table notebook, it writes the Hive of the table's steps into
-    <db>__<table>.hql in the notebook's own folder, such as
-    tables/mart__daily_job_runs/mart__daily_job_runs.hql. Save the notebook first (Ctrl+S in
-    Jupyter): it reads the notebook as last saved, as project.load does, so a change you
-    haven't saved isn't in the file. The file holds each step the logic defines, in the order
-    they are sent, each headed by its number and its step:
-
-    1. create(), which a Workflow sends, to make the table;
-    2. hive_settings("dynamic_partitions"), then seed(), which a Workflow sends once, before
-       the table's first write, when the logic has a seed();
-    3. session_settings(), which project.run_tables sends before the table's writes;
-    4. write(), which project.run_tables sends: each of several by its place, write()[0]
-       first.
-
-    Each step's Hive is show_hive's, less each SET hivevar line, so a write that fills
-    Partitions from its rows has the SET lines it needs above it, and a Python step in write()
-    shows as comment lines saying what it is, since nothing is sent for it. The file starts
-    with lines saying it is generated: to change it, edit the notebook's logic, save the
-    notebook and run the cell again, which writes the file again, the same text when nothing
-    changed. Then it records the Project's Lineage state, as each Project action that changes
-    a table does, and prints what changed since the last recording
-    (help(project.record_lineage_state)): run it after each change to the logic, so
-    project.export_lineage_difference() shows when it was made. The file is to read and to
-    commit, not to run top to bottom: send its steps as
-    the Toolbox does, create() and seed() from the Workflow's notebook and the rest with
-    project.run_tables. A seed() is sent once; sent again, as running the file would, it fills
-    the table again from what the seed reads, over the rows written since. Here a short
-    Template stands in for a notebook of yours, and os.chdir for opening it, since Jupyter
-    runs a notebook in its own folder:
-
-    >>> import os
-    >>> from pathlib import Path
-    >>> from sqlglot_composer import project
-    >>> project.start()
-    Started a Project in the folder you're working in: admin/, references/, building_blocks/,
-    tables/, scheduled_runs/ and warehouse.py.
-    Next: at the top of each notebook, fill in connect(...) with your connection.
-    >>> _ = Path("admin/templates/short.py").write_text(
-    ...     "# %%\\n# logic\\n"
-    ...     "from sqlglot_composer import FROM, INSERT_OVERWRITE, SELECT, Table, statement\\n"
-    ...     "jobs = Table('ops.jobs', columns={'job_id': 'bigint', 'team': 'string'})\\n"
-    ...     "names = Table('mart.job_teams', columns={'job_id': 'bigint', 'team': 'string'},\\n"
-    ...     "              location='/data/your_team/mart.db/job_teams')\\n"
-    ...     "def write():\\n"
-    ...     "    return statement(INSERT_OVERWRITE(names), SELECT(jobs.job_id, jobs.team),\\n"
-    ...     "                     FROM(jobs))\\n")
-    >>> _ = project.new_table("mart.job_teams", template="short")
-    >>> os.chdir("tables/mart__job_teams")
-    >>> export_hive()
-    Wrote mart__job_teams.hql beside its notebook, the Hive of 1 step: write().
-    Lineage state: no change since the last recording.
-    >>> print(Path("mart__job_teams.hql").read_text())
-    -- The Hive of mart.job_teams, generated by export_hive() from the logic cell of
-    -- mart__job_teams.ipynb, beside this file. Edit the logic there, not this file: each
-    -- export_hive() writes it again, from the notebook as last saved. It holds 1 step:
-    -- write().
-    <BLANKLINE>
-    -- 1 of 1: write()
-    INSERT OVERWRITE TABLE mart.job_teams
-    SELECT
-      jobs.job_id,
-      jobs.team
-    FROM ops.jobs AS jobs;
-    <BLANKLINE>
-
-    Given a Statement, it writes its Hive, as show_hive shows it, into a file named for its
-    variable, in the folder of the notebook or script that calls it: a notebook's own folder,
-    or a script's. When Python can't tell which file called it, the folder is the one you're
-    working in, Path.cwd(), where Jupyter starts a notebook. It takes what show_hive takes,
-    one at a time: Session settings, an Unchecked statement, or a Python step too.
-
-    >>> failed_runs = statement(
-    ...     SELECT(job_runs.run_id),
-    ...     FROM(job_runs),
-    ...     WHERE(equals(job_runs.dt, "2026-09-24"), equals(job_runs.status, "FAILED")),
-    ... )
-    >>> export_hive(failed_runs)
-    Wrote failed_runs.hql, beside your notebook or script: the Hive of failed_runs, as
-    show_hive shows it.
-
-    Put each Statement in a variable of its own and pass each in a call of its own:
-    export_hive(daily), then export_hive(weekly), writes daily.hql and weekly.hql. One in no
-    variable is written to statement.hql, over the one before. A list is refused, since a loop
-    would write every Statement to the file of its one variable, each over the one before.
-
-    A Hivevar (help(hivevar)) has no SET line in the file, since Hive lets a SET in a script
-    beat a value given on the command line: each one's value, as worked out now, goes in a
-    file beside it of the same name, ending .hivevars, such as daily.hivevars, as
-    --hivevar PERIOD_END=2026-09-24, one to a line, for your scheduler to pass to Hive with
-    the .hql. A Table notebook's .hql is not run whole: a scheduler may run its write() steps'
-    Hive outside the Toolbox, passing those lines to Hive, never its create() or seed(). With
-    no Hivevar, a .hivevars file an export before wrote is deleted.
-
-    Outside a Table notebook, export_hive() is refused: pass the Statement instead. Its write()
-    is refused as project.run_tables refuses it, such as one that gives a read.
-    """
-    frame = inspect.currentframe().f_back
-    # lineage imports this file, so it is read here, when the file is written.
-    from .lineage.graph import caller_folder, calling_file
-
-    here = caller_folder(calling_file(frame))
-    if s is None:
-        return _export_table_hive(here, frame)
-    if kinds.kind(s) is None:
-        need_statement(s, "export_hive", frame,
-                        why="export_hive writes the Hive of one Statement made by "
-                        "statement(...), as show_hive shows it, or, given nothing in a Table "
-                        "notebook, the Hive of its table.")
-    name = name_in(frame, s)
-    path = here / f"{name or 'statement'}{_HIVE_FILE_END}"
-    # \n line endings on every computer, so a file written again matches the one committed.
-    path.write_text(hive_to_show(s, frame, with_hivevars=False) + "\n", encoding="utf-8",
-                    newline="\n")
-    values = hivevar_values(s)
-    # The first Hivevar's NAME, in the header's example; with none, no header is written.
-    first = list(values)[0] if values else ""
-    use = (f"{_values_worked_out(path)} Pass each line below to Hive with it, as in "
-           f"hive --hivevar {first}=... -f {path.name}. {_CHANGE_A_VALUE}")
-    hivevars_said = write_hivevars_file(path, values, f"export_hive({name or '...'})", use=use,
-                                        said="for your scheduler to pass to Hive.")
-    if name is None:
-        return ProjectReport([f"Wrote {path.name}, beside your notebook or script: the Hive "
-                              "you passed, as show_hive shows it. It is in no variable, so "
-                              "the next one in no variable is written over it.",
-                              *hivevars_said])
-    return ProjectReport([f"Wrote {path.name}, beside your notebook or script: the Hive of "
-                          f"{name}, as show_hive shows it.", *hivevars_said])
-
-
-def _export_table_hive(here: Path, frame: FrameType) -> ProjectReport:
-    """export_hive() in a Table notebook: the table's Hive, step by step, into
-    <db>__<table>.hql beside the notebook, `here` the notebook's folder, if it can be told."""
-    folder = _notebooks_table_folder(here)
-    name = TABLE_FOLDER.name_of(folder.name)
-    steps = _steps_sent(name, load(name))
-    path = folder / f"{folder.name}{_HIVE_FILE_END}"
-    # Worked out first: a NAME given two values is refused before any file is written.
-    values = hivevar_values_of_each([sent for _, _, sent in steps], "export_hive()")
-    held = _steps_held(steps)
-    header = (f"The Hive of {name}, generated by export_hive() from the logic cell of "
-              f"{folder.name}.ipynb, beside this file. Edit the logic there, not this file: "
-              "each export_hive() writes it again, from the notebook as last saved. It holds "
-              f"{held}.")
-    pieces_of_the_file = [hive_file_header(header)]
-    for position, (_, heading, sent) in enumerate(steps, start=1):
-        pieces_of_the_file.append(f"-- {position} of {len(steps)}: {heading}\n"
-                                  f"{hive_to_show(sent, frame, with_hivevars=False)}")
-    # \n line endings on every computer, so a file written again matches the one committed.
-    path.write_text("\n\n".join(pieces_of_the_file) + "\n", encoding="utf-8", newline="\n")
-    use = (f"{_values_worked_out(path)} {path.name} is never run whole: pass each line below "
-           "to Hive when your scheduler runs its write() steps outside the Toolbox, never its "
-           "create() or seed(), which a Workflow sends, a seed() once. " + _CHANGE_A_VALUE)
-    said = ("for your scheduler to pass to Hive with its write() steps, never its create() or "
-            "seed().")
-    lines = [f"Wrote {path.name} beside its notebook, the Hive of {held}.",
-             *write_hivevars_file(path, values, "export_hive()", use=use, said=said)]
-    # Then the Project's Lineage state, as each Project action that changes a table records it.
-    recorded_by = f"{TABLE_FOLDER.folder}/{folder.name}/{folder.name}.ipynb export_hive()"
-    return ProjectReport([*lines, *record_after_a_change(project_folder(folder), recorded_by)])
 
 
 def hivevar_values_of_each(sent: list[Statement | SessionSettings | UncheckedStatement
@@ -993,11 +816,6 @@ def hivevar_values_of_each(sent: list[Statement | SessionSettings | UncheckedSta
                 )
             values[name] = value
     return values
-
-
-# What a .hivevars file's header ends with when a scheduler passes its lines.
-_CHANGE_A_VALUE = ("Change a value where your scheduler passes it, not in this file: each "
-                   "export writes it again.")
 
 
 def _values_worked_out(hql: Path) -> str:
@@ -1033,67 +851,13 @@ def write_hivevars_file(hql: Path, values: dict[str, str], made_by: str, *, use:
 
 def hive_file_header(text: str) -> str:
     """Text as the comment lines a .hql file the Toolbox writes starts with: each line starts
-    with -- and is at most _HEADER_WIDTH wide after it. export_hive and
-    project.export_run_hive write them."""
+    with -- and is at most _HEADER_WIDTH wide after it."""
     return "\n".join("-- " + line for line in textwrap.wrap(text, width=_HEADER_WIDTH))
-
-
-def _notebooks_table_folder(here: Path) -> Path:
-    """The Table folder of the notebook export_hive() runs in: the calling notebook's folder,
-    or else the folder you're working in, where Jupyter starts a notebook. Refused when
-    neither is a Project's Table folder holding its notebook."""
-    for folder in dict.fromkeys([here.resolve(), Path.cwd().resolve()]):
-        root = project_folder(folder)
-        is_in_tables_folder = root is not None and folder.parent == root / TABLE_FOLDER.folder
-        has_its_notebook = (folder / f"{folder.name}.ipynb").is_file()
-        if is_in_tables_folder and has_its_notebook:
-            return folder
-    refuse(
-        what="export_hive() was run outside a Table notebook: neither your notebook's folder "
-        "nor the folder you're working in is a Table folder of a Project, such as "
-        "tables/mart__daily_job_runs/.",
-        why="Given nothing, it writes the Hive a Table notebook's logic sends, its create(), "
-        "any seed(), its Session settings and its write(), into <db>__<table>.hql beside the "
-        "notebook, so it runs in that notebook to know which table's it is.",
-        fix="Open the Table notebook, such as "
-        "tables/mart__daily_job_runs/mart__daily_job_runs.ipynb, save it, and run its "
-        "export_hive() cell, the one after its lineage cell in a notebook made from the "
-        "saved_table Template. For one Statement's Hive anywhere, pass it in a variable: "
-        "export_hive(weekly) writes weekly.hql beside your notebook or script.",
-        error=FileNotFoundError,
-    )
-
-
-def _steps_sent(name: str, logic: TableLogic | tables_9.Logic
-                ) -> list[tuple[str, str, Statement | SessionSettings | UncheckedStatement
-                                | PythonStep]]:
-    """Each step of `name`'s logic in the order it is sent: its name, its heading in the file,
-    and what is sent. create(), the Session setting a seed() needs and the seed() a Workflow
-    sends, then the Session settings and write() project.run_tables sends, each of several
-    writes named by its place, such as write()[0]."""
-    steps = []
-    if hasattr(logic, "create"):
-        steps.append(("create()", "create()", logic.create()))
-    if hasattr(logic, "seed"):
-        setting = 'hive_settings("dynamic_partitions")'
-        steps.append((setting, f"{setting}, sent before seed()",
-                      hive_settings("dynamic_partitions")))
-        steps.append(("seed()", "seed()", logic.seed()))
-    session_settings = getattr(logic, "session_settings", None)
-    if session_settings is not None:
-        steps.append(("session_settings()", "session_settings()", session_settings()))
-    writes = writes_of(name, logic, "export_hive()")
-    if len(writes) == 1:
-        steps.append(("write()", "write()", writes[0]))
-    else:
-        steps += [(f"write()[{index}]", f"write()[{index}]", write)
-                  for index, write in enumerate(writes)]
-    return steps
 
 
 def _steps_held(steps: list[tuple[str, str, Statement | SessionSettings | UncheckedStatement
                                   | PythonStep]]) -> str:
-    """The steps a Table notebook's Hive file holds, counted and named, such as
+    """The steps a Saved table's .hql file holds, counted and named, such as
     "1 step: write()" or "2 steps, in the order they are sent: create() and write()"."""
     held = counted(len(steps), "step")
     if len(steps) > 1:

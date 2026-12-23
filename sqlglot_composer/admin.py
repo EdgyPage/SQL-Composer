@@ -17,9 +17,8 @@ finish the move. They are:
 - add_partitions: add Partitions to its list, each at its own folder;
 - move_to_own_folder, then check_the_copy: move it to a folder of its own, copying its rows.
 
-project.rename_table renames a table: its files in the Project, then the ALTER TABLE ... RENAME
-TO it gives back. Any other change, such as TRUNCATE or a view, is Hive you write yourself and
-send with unchecked_hive, which checks nothing in it.
+Any other change, such as a rename, TRUNCATE or a view, is Hive you write yourself and send with
+unchecked_hive, which checks nothing in it.
 
 show_hive prints, before an Admin statement's Hive, what it changes, what can't be undone, and
 what to check first. Each refuses a table that isn't one of your Saved tables: a Table reference
@@ -1039,16 +1038,6 @@ def _added_notes(t: Table, call: str, names: list[str], location: str | None) ->
               f"Check first: SHOW PARTITIONS {_hive_table_name(t)} lists the Partitions it "
               "has now."]
     return about
-
-
-# --- Renaming a table, for project.rename_table -----------------------------------------------
-
-
-def rename_statement(t: Table, new: str, call: str, about: list[str]) -> Statement:
-    """The Admin statement project.rename_table gives back, once the table's files are renamed:
-    ALTER TABLE ... RENAME TO `new`, logged as `call`, show_hive printing `about` first."""
-    hive = f"ALTER TABLE {_hive_table_name(t)} RENAME TO {hive_text(table_node(new))}"
-    return _admin_statement(call, about, table_node(t._name), hive)
 
 
 # --- Moving a table to its own folder ---------------------------------------------------------

@@ -294,6 +294,16 @@ def test_an_allowed_entry_for_a_workbooks_part_is_matched_by_its_part() -> None:
         "xl/externalLinks/one.xml"]
 
 
+def test_the_toolboxs_own_sites_are_the_two_the_user_allowed() -> None:
+    """A file renamed takes its site with it, and no other is allowed (toolbox-9-build ticket
+    28, the user's word of 2026-12-23)."""
+    sites = [(entry.file, entry.function, entry.name) for entry in offline_policy.ALLOWED
+             if entry.file.startswith("sqlglot_composer/")]
+    assert sorted(sites) == [
+        ("sqlglot_composer/project.py", "Project.table", "importlib.import_module"),
+        ("sqlglot_composer/table_logic.py", "run_logic", "exec")]
+
+
 def test_every_allowed_entry_gives_its_reason() -> None:
     assert all(entry.reason.strip() for entry in offline_policy.ALLOWED)
 

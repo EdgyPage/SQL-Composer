@@ -5,9 +5,8 @@ from __future__ import annotations
 import importlib
 import json
 import re
-import sys
+from collections.abc import Callable
 from pathlib import Path
-from types import ModuleType
 
 import pandas as pd
 import pytest
@@ -29,7 +28,6 @@ from sqlglot_composer import (
     statement,
     to_hive,
     unchecked_hive,
-    write_table_reference,
 )
 from sqlglot_composer.core.describe import DESCRIBE_COLUMNS, WAYS, StandIn
 from example_database import job_runs, jobs
@@ -124,83 +122,34 @@ def test_the_text_of_a_table_and_its_columns_is_hive_that_runs() -> None:
     assert list(rows["job_id"]) == [1, 2, 3, 4]
 
 
-# --- write_table_reference -------------------------------------------------------------------
+# --- A source's file, from what the warehouse lists -----------------------------------------
+
+# onboarding.add_table, from a table's name and a query, giving the file it writes: conftest's
+# add_source.
+AddSource = Callable[[str, Callable[[str], pd.DataFrame]], Path]
 
 
-def _imported_job_runs_reference(folder: Path) -> ModuleType:
-    """references/ops__job_runs.py, imported from `folder` as a notebook beside references/
-    imports it, and forgotten after, so another test can write its own."""
-    sys.path.insert(0, str(folder))
-    try:
-        return importlib.import_module("references.ops__job_runs")
-    finally:
-        sys.path.remove(str(folder))
-        for name in ("references.ops__job_runs", "references"):
-            sys.modules.pop(name, None)
-
-
-def test_write_table_reference_writes_a_file_that_imports(
-        tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
-    monkeypatch.chdir(tmp_path)
-    (tmp_path / "references").mkdir()
-    path = write_table_reference("ops.job_runs", query=example_database.query,
-                                 folder="references")
-    assert path == Path("references") / "ops__job_runs.py"
-    written = _imported_job_runs_reference(tmp_path).job_runs
+def test_a_sources_file_imports_as_the_table_the_warehouse_lists(add_source: AddSource) -> None:
+    path = add_source("ops.job_runs", example_database.query)
+    assert path == Path.cwd() / "tables" / "ops" / "job_runs.py"
+    written = importlib.import_module("tables.ops.job_runs").job_runs
     assert repr(written) == repr(job_runs)
     # Each column's DESCRIBE comment is its description.
     assert written._descriptions["status"] == "SUCCESS / FAILED / TEST, NULL while running"
 
 
-def test_an_alias_under_the_aliases_heading_imports_beside_its_table(
-        tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
-    monkeypatch.chdir(tmp_path)
-    (tmp_path / "references").mkdir()
-    path = write_table_reference("ops.job_runs", query=example_database.query,
-                                 folder="references")
-    text = path.read_text(encoding="utf-8")
-    assert "# --- Aliases " in text and "#     <alias> = job_runs.status" in text
-    # The heading's import names the folder the file was written into.
-    assert "from references.ops__job_runs import job_runs, <alias>" in text
-    # The user's Aliases, as the heading's examples show them.
+def test_an_alias_written_below_a_source_imports_beside_its_table(
+        add_source: AddSource) -> None:
+    path = add_source("ops.job_runs", example_database.query)
     aliases = 'minutes = job_runs.duration_mins\nfailed = equals(job_runs.status, "FAILED")\n'
-    path.write_text(text.replace("import Table", "import Table, equals") + aliases,
-                    encoding="utf-8")
-    reference = _imported_job_runs_reference(tmp_path)
-    hive = to_hive(statement(SELECT(reference.minutes), FROM(reference.job_runs),
-                             WHERE(reference.failed,
-                                   equals(reference.job_runs.dt, "2026-09-24"))))
+    path.write_text(path.read_text(encoding="utf-8").replace("import Table",
+                                                             "import Table, equals")
+                    + aliases, encoding="utf-8")
+    source = importlib.import_module("tables.ops.job_runs")
+    hive = to_hive(statement(SELECT(source.minutes), FROM(source.job_runs),
+                             WHERE(source.failed, equals(source.job_runs.dt, "2026-09-24"))))
     assert hive.startswith("SELECT\n  job_runs.duration_mins\n")
     assert "job_runs.status = 'FAILED'" in hive
-
-
-def test_write_table_reference_never_overwrites(tmp_path: Path,
-                                                monkeypatch: pytest.MonkeyPatch) -> None:
-    monkeypatch.chdir(tmp_path)
-    (tmp_path / "ops__jobs.py").write_text("mine", encoding="utf-8")
-    with pytest.raises(FileExistsError, match="nothing was written") as refused:
-        write_table_reference("ops.jobs", query=example_database.query)
-    assert (tmp_path / "ops__jobs.py").read_text(encoding="utf-8") == "mine"
-    # The file by its name, in the folder you're working in: a whole path differs per computer.
-    assert "ops__jobs.py already exists in the folder you're working in" in str(refused.value)
-    assert str(tmp_path.name) not in str(refused.value)
-
-
-def test_write_table_reference_refuses_a_folder_that_isnt_there(
-        tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
-    monkeypatch.chdir(tmp_path)
-    with pytest.raises(FileNotFoundError,
-                       match=r"folder='refrences'\): there is no such folder"):
-        write_table_reference("ops.jobs", query=example_database.query, folder="refrences")
-    assert list(tmp_path.iterdir()) == []
-
-
-def test_write_table_reference_refuses_a_name_with_no_database(
-        tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
-    monkeypatch.chdir(tmp_path)
-    with pytest.raises(ValueError, match="has no database name") as refused:
-        write_table_reference("jobs", query=example_database.query)
-    assert 'Write the database first, like "ops.jobs".' in str(refused.value)
 
 
 @pytest.mark.parametrize(("descriptions", "said"), [
@@ -215,29 +164,23 @@ def test_table_refuses_descriptions_of_columns_it_doesnt_have(
               descriptions=descriptions)
 
 
-def test_write_table_reference_writes_every_partition_column_in_hives_order(
-        tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
-    monkeypatch.chdir(tmp_path)
+def test_a_sources_file_gives_every_partition_column_in_hives_order(
+        add_source: AddSource) -> None:
     query = StandIn(Table("mart.events", columns={"n": "int", "day": "string",
                                                   "load_id": "bigint"},
                           partitioned_by=["day", "load_id"]))
-    path = write_table_reference("mart.events", query=query)
-    text = path.read_text(encoding="utf-8")
-    assert '    partitioned_by=["day", "load_id"],\n' in text
-    assert "date_partition" not in text and "date_format" not in text
-    # The file it writes is a Table reference that runs, partitioned as Hive says.
-    monkeypatch.syspath_prepend(str(tmp_path))
-    reference = importlib.import_module("mart__events")
-    assert reference.events._partitioned_by == ["day", "load_id"]
+    text = add_source("mart.events", query).read_text(encoding="utf-8")
+    assert "    partitioned_by=['day', 'load_id'],\n" in text.replace('"', "'")
+    # The file is a Table reference that runs, partitioned as Hive says.
+    source = importlib.import_module("tables.mart.events")
+    assert source.events._partitioned_by == ["day", "load_id"]
 
 
-def test_write_table_reference_writes_no_partitioned_by_for_an_unpartitioned_table(
-        tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
-    monkeypatch.chdir(tmp_path)
+def test_a_sources_file_gives_no_partitioned_by_for_an_unpartitioned_table(
+        add_source: AddSource) -> None:
     query = StandIn(Table("mart.by_region", columns={"n": "int", "region": "string"}))
-    text = write_table_reference("mart.by_region", query=query).read_text(encoding="utf-8")
+    text = add_source("mart.by_region", query).read_text(encoding="utf-8")
     assert "partitioned_by" not in text
-    assert "date_partition" not in text
 
 
 # --- What a real warehouse sends back ---------------------------------------------------------
@@ -249,17 +192,15 @@ NO_REPEATS = pd.DataFrame({"run_id": [], "copies": []})
 
 
 @pytest.mark.parametrize("way", WAYS)
-def test_describe_is_read_as_warehouses_list_it(way: str, tmp_path: Path,
-                                                monkeypatch: pytest.MonkeyPatch) -> None:
-    monkeypatch.chdir(tmp_path)
+def test_describe_is_read_as_warehouses_list_it(way: str, add_source: AddSource) -> None:
     query = StandIn(RUNS_IN_THE_WAREHOUSE, way=way)
     t = Table("ops.runs", columns={"run_id": "bigint", "status": "string", "dt": "string"},
               partitioned_by=["dt"])
     assert (repr(check_table_reference(t, query=query))
             == "ops.runs matches its Table reference.")
-    text = write_table_reference("ops.runs", query=query).read_text(encoding="utf-8")
-    assert '"Part 0"' not in text
-    assert 'partitioned_by=["dt"],\n' in text
+    assert "Part 0" not in add_source("ops.runs", query).read_text(encoding="utf-8")
+    source = importlib.import_module("tables.ops.runs").runs
+    assert (source._columns, source._partitioned_by) == (t._columns, ["dt"])
 
 
 # On purpose, more than a stand-in prints: some warehouses list more sections after the
@@ -273,28 +214,24 @@ WITH_DEFAULT_VALUES = [
 
 
 def test_a_section_after_the_partitions_is_not_read_as_partitions(
-        tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
-    monkeypatch.chdir(tmp_path)
-
+        add_source: AddSource) -> None:
     def query(hive: str) -> pd.DataFrame:
         return pd.DataFrame(WITH_DEFAULT_VALUES, columns=DESCRIBE_COLUMNS)
 
-    text = write_table_reference("ops.runs", query=query).read_text(encoding="utf-8")
-    assert 'partitioned_by=["dt"],\n' in text
+    add_source("ops.runs", query)
+    source = importlib.import_module("tables.ops.runs").runs
+    assert source._partitioned_by == ["dt"]
     t = Table("ops.runs", columns={"run_id": "bigint", "status": "string", "dt": "string"},
               partitioned_by=["dt"])
     assert (repr(check_table_reference(t, query=query))
             == "ops.runs matches its Table reference.")
 
 
-def test_a_reserved_table_name_is_quoted_in_what_is_sent(
-        tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
-    monkeypatch.chdir(tmp_path)
+def test_a_reserved_table_name_is_quoted_in_what_is_sent(add_source: AddSource) -> None:
     query = StandIn(Table("ops.order", columns={"run_id": "bigint", "dt": "string"},
                           partitioned_by=["dt"]))
-    write_table_reference("ops.order", query=query)
-    # DESCRIBE alone: the partition columns are in what it lists.
-    assert query.sent == ["DESCRIBE ops.`order`"]
+    add_source("ops.order", query)
+    assert query.sent == ["DESCRIBE ops.`order`", "SHOW PARTITIONS ops.`order`"]
 
 
 # --- check_table_reference --------------------------------------------------------------------
