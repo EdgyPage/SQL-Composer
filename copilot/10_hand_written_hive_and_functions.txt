@@ -45,7 +45,7 @@ removing a Saved table: file 25.
   s=t.status)`; `unchecked_derived("parts", "SELECT ...", columns={"job_id": "bigint"})`,
   read as a table; `unchecked_hive("...")`, sent with run_query or run_execute.
 - **R7** `${hivevar:x}` is Hive as written, never a placeholder; a Script tag's answers,
-  `hivevar(...)` and Run values, are files 07 and 17's.
+  `hivevar(...)` and Run values, are file 07's.
 - **R8** **No admin function does it: `unchecked_hive`**, sent with `run_execute(...,
   execute)`, such as a Partition's CONCATENATE, a view, or another team's table. Where a
   file 25 admin function does it, such as `set_properties`, say so and name file 25.
@@ -69,12 +69,12 @@ removing a Saved table: file 25.
 - **A7** After `from warehouse import query, execute`, never call those two: run a read with
   `run_query(s, query)`, a write with `run_execute(s, execute)`.
 - **A8** Opt out (`reads_all_partitions=True`) only if the user asks for what it allows; comment why.
-- **A9** Reach a column from the user's Table reference:
-  `from references.ops__job_runs import job_runs`, then `job_runs.dt`.
-- **A10** Not here: in a new chat load 01 Projects, 02 Table references, 03 Statements, 04
-  joins, 05 windows/subtotals, 06 saving tables, 07 converting Hive, 08 checks, 09 refusals, 10
-  labels/Hive by hand, 13 convert, 14 new tables, 16 promote, 17 Run values/seeds, 18 Scheduled
-  runs, 19 Metric requests, 25 ALTER and removing; Excel to Hive: 15+11+12; in no file, A12.
+- **A9** Reach a column from its table, imported from the table's file:
+  `from tables.ops.job_runs import job_runs`, then `job_runs.dt`.
+- **A10** Not here: in a new chat load 01 Projects, 02 source tables, 03 Statements, 04
+  joins, 05 windows/subtotals, 06 Saved tables, 07 converting Hive, 08 checks, compare and
+  promote, 09 refusals, 10 labels/Hive by hand, 18 Scheduled runs, 19 Metric requests, 25
+  ALTER and removing; Excel to Hive: 15+11+12; in no file, A12.
 - **Only what's asked**: give back each touched cell or script whole, other lines unchanged; rename or reorder nothing.
 - **Brief**: any A12 part, then a file's Output, else code and at most 3 sentences besides steps.
 - **Keeps what worked**: on a refusal or correction, change only what's named; recheck each Self-check line your last reply met.
@@ -108,7 +108,7 @@ removing a Saved table: file 25.
 
 ```python
 from sqlglot_composer import AS, FROM, SELECT, hive_function, mapped, statement
-from references.ops__jobs import jobs
+from tables.ops.jobs import jobs
 
 CITY_BY_REGION = {"LON": "London", "PAR": "Paris"}
 
@@ -124,7 +124,7 @@ s = statement(
 
 ```python
 from sqlglot_composer import AS, FROM, SELECT, WHERE, equals, first_match, is_in, statement
-from references.ops__job_events import job_events
+from tables.ops.job_events import job_events
 
 s = statement(
     SELECT(job_events.event_id,

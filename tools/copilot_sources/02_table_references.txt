@@ -1,65 +1,67 @@
-# Copilot file 02: Table references ({version})
+# Copilot file 02: source tables ({version})
 
 **Find the request in Patterns, copy the worked pattern it names, change only the tables,
 columns and values, then tick the Self-check. Add nothing the user didn't ask for.**
 
-Objective: describe a table with a Table reference, and check it.
-Load this file when asked to add a table to read, write a new Saved table's Table
-reference, or answer about a table's columns, partitions or Key.
+Objective: give each table the user reads its file, and check it.
+Load this file when asked to add a table to read, write its file by hand, or answer about a
+table's columns, partitions or Key.
 
 ## Patterns: when the user says X, do Y
 
 | ID | The user says | Do | Copy |
 |---|---|---|---|
-| P1 | "Table reference for a new Saved table" | `Table(...)`, every argument given | W1 |
-| P2 | "columns a bigint, b string" | `columns={...}`, every column | R2 |
-| P3 | "partitioned by dt" | `partitioned_by=["dt"]`, dt in columns, last | R3 |
-| P4 | "its Key is a and b" | `key=["a", "b"]` | R4 |
-| P5 | "never added up", a share, an average | `does_not_add_up=["share"]` | R5 |
-| P6 | "stored at /data/..." | `location="/data/..."` | R6 |
+| P1 | "add a table I read" | `onboarding.add_table("ops.jobs", query)` | R1 |
+| P2 | "write its file by hand" | `Table(...)`, every argument given | W1 |
+| P3 | "columns a bigint, b string" | `columns={...}`, every column | R3 |
+| P4 | "partitioned by dt" | `partitioned_by=["dt"]`, dt in columns, last | R4 |
+| P5 | "its Key is a and b" | `key=["a", "b"]` | R5 |
+| P6 | "never added up", a share, an average | `does_not_add_up=["share"]` | R6 |
 | P7 | "what a column means" | `descriptions={"status": "..."}` | R7 |
 | P8 | "check the Key holds on D" | `check_key(t, query=query, where=...)` | W2 |
 | P9 | "... from day A to day B" | `where=between(t.dt, A, B)` | W2 |
-| P10 | "does my reference still match?" | `check_table_reference(t, query=query)` | R9 |
+| P10 | "does its file still match?" | `check_table_reference(t, query=query)` | R9 |
 | P11 | "a first look at a table" | `run_query(first_look(t), query)` | R9 |
-| P12 | "add a table I read" | the references Workflow | R10 |
-| P13 | `# TODO` or `# proposed` line | fill in or accept | R11 |
+| P12 | "its newest day" | `t.latest_partition(query)` | R9 |
+| P13 | "the warehouse added a column" | `project.check(query)` | R10 |
+| P14 | "a file for a table I write" | file 06 | R2 |
 
 ## Terms
 
 - **Toolbox**: {version}, which writes Hive from Python.
-- **Table reference**: the file references/<database>__<table>.py, such as
-  references/ops__job_runs.py, defining one Table.
+- **Source table**: a table the user reads and doesn't write. Its file,
+  tables/<database>/<table>.py such as tables/ops/job_runs.py, holds one `Table(...)`.
 - **Key**: the columns that tell one row from another.
-- **Saved table**: a table the user's notebook writes.
-- **Decision**: what only the user answers, in a Workflow's decisions cell.
+- **Saved table**: a table the user's own logic writes.
 - **Verdict**: what a check gives back: `print(v)` says what it found; `if v:` is true if
   it holds.
 
 ## Rules
 
-- **R1** Name the variable and file after the table: `job_day_runs` in
-  references/mart__job_day_runs.py; the Table's name is "database.table".
-- **R2** `columns=`: each column with its Hive type: string, int, bigint, double, boolean,
+- **R1** The table is in the warehouse: `onboarding.add_table("ops.job_runs", query)`, with
+  `from sqlglot_composer import onboarding`, run in the Project's folder or admin/. It writes
+  tables/ops/job_runs.py with the columns, types and partitions, and prints what looks like
+  the Key, which the user adds as `key=`. A file there already stops it: `overwrite=OVERWRITE`
+  with the dictionary it prints.
+- **R2** By hand, name the file and variable after the table: `job_runs` in
+  tables/ops/job_runs.py; the Table's name is "database.table". A Saved table's file holds
+  `SavedTable(...)` with its logic: file 06.
+- **R3** `columns=`: each column with its Hive type: string, int, bigint, double, boolean,
   date, timestamp, decimal(10,2), array<string>, map<string,int>; never a Python type.
-- **R3** `partitioned_by=["dt"]` names the partition columns, each in `columns` too, last.
+- **R4** `partitioned_by=["dt"]` names the partition columns, each in `columns` too, last.
   No partitions: leave it out.
-- **R4** If the user names a Key, write `key=`; if not, leave it out or ask.
-- **R5** `does_not_add_up=["share"]`: columns the Toolbox won't add up, such as a share or
+- **R5** If the user names a Key, write `key=`; if not, ask.
+- **R6** `does_not_add_up=["share"]`: columns the Toolbox won't add up, such as a share or
   an average. `does_not_add_up=[]` refuses none.
-- **R6** A Saved table gets `location=`; a table only read, none.
 - **R7** `descriptions={"status": "FAILED, SUCCESS or NULL while running"}` says what a
   column means, for Lineage and the Reference sheet.
-- **R8** A Condition used often may sit beside its Table: `finished = is_in(...)`.
+- **R8** A Condition used often may sit below its Table: `finished = is_in(...)`.
 - **R9** `check_key(t, query=query, where=...)` counts whether the Key tells rows apart on
   the Partitions `where=` names; `check_table_reference(t, query=query)` lists what differs
-  from the table now; `first_look(t)` is a Statement of 20 rows.
-- **R10** A table that exists: the references Workflow runs
-  `project.add_references(["ops.job_runs"], query=query)`, writing its Table reference. Its
-  proposed Key is a Decision: `{"ops.job_runs": {"key": "proposed"}}` accepts it,
-  `["run_id"]` gives one. A new Saved table's Key: `project.reference_from_logic(TABLES)` (14).
-- **R11** A `# TODO` line waits on nothing: fill it in when the user can. A `# proposed`
-  line is a guess the user accepts or changes; if they doubt a Key, run `check_key` (W2).
+  from the table now; `first_look(t)` is a Statement of 20 rows; `t.latest_partition(query)`
+  gives its newest Partition's value.
+- **R10** `project.check(query)` names each new source column and prints the two cells that
+  carry it into Saved tables: leave the source's file as it is, and see file 25.
 
 {always}
 {lean}
@@ -67,22 +69,24 @@ reference, or answer about a table's columns, partitions or Key.
 
 ## Names for this objective, with their arguments
 
-{names: project.add_references, project.reference_from_logic, Table, check_key, check_table_reference, first_look, run_query, equals, between, is_in}
+{names: Table, check_key, check_table_reference, first_look, run_query, equals, between}
+- onboarding.add_table(name, query=None, *, overwrite=None)
+- project.check(query=None)
 
 ## Worked patterns
 
-### W1: a new Saved table's Table reference, references/mart__job_day_runs.py
+### W1: a source table's file, tables/ops/team_costs.py
 
 ```python
 from sqlglot_composer import Table
 
-job_day_runs = Table(
-    "mart.job_day_runs",
-    columns={"job_id": "bigint", "runs": "bigint", "minutes": "bigint", "dt": "string"},
+team_costs = Table(
+    "ops.team_costs",
+    columns={"team": "string", "cost_cents": "bigint", "share": "double", "dt": "string"},
     partitioned_by=["dt"],
-    key=["job_id", "dt"],
-    location="/data/your_team/mart.db/job_day_runs",
-    descriptions={"runs": "the job's runs that day"},
+    key=["team", "dt"],
+    does_not_add_up=["share"],
+    descriptions={"share": "the team's part of the day's cost, 0 to 1"},
 )
 ```
 
@@ -90,7 +94,7 @@ job_day_runs = Table(
 
 ```python
 from sqlglot_composer import check_key, equals
-from references.ops__job_runs import job_runs
+from tables.ops.job_runs import job_runs
 from warehouse import query
 
 v = check_key(job_runs, query=query, where=equals(job_runs.dt, "2026-09-24"))
@@ -106,7 +110,7 @@ print(v)
 
 ## Output
 
-1. **Code**: one ```python block for a notebook cell or a file.
+1. **Code**: one ```python block for a notebook cell, or a file with its path.
 2. **Notes**: a few plain sentences.
 
 ## Self-check
@@ -114,6 +118,6 @@ print(v)
 - [ ] **C1** The Table's name is "database.table"; file and variable are named for it.
 - [ ] **C2** Each column has a Hive type; partition columns are in both `columns` and
   `partitioned_by`.
-- [ ] **C3** Every argument the user gave is there: `key=`, `does_not_add_up=`, `location=`.
+- [ ] **C3** Every argument the user gave is there: `key=`, `does_not_add_up=`.
 - [ ] **C4** A check passes `query=query`, bounds a partitioned table with `where=`, and
   prints its Verdict `v`.

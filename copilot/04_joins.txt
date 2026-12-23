@@ -29,7 +29,7 @@ another table, or a count of matches.
 
 - **Statement**: one Hive query, `statement(...)`; **Condition**: a test on rows,
   `equals(...)`; `t`, `other`: two tables, as `job_runs`, `jobs`.
-- **Key**: the columns that tell one row from another (the Table reference).
+- **Key**: the columns that tell one row from another (`key=` in the table's file).
 - **Derived table**: a named Statement, `derived(...)`, read as a table.
 
 ## Rules
@@ -71,12 +71,12 @@ another table, or a count of matches.
 - **A7** After `from warehouse import query, execute`, never call those two: run a read with
   `run_query(s, query)`, a write with `run_execute(s, execute)`.
 - **A8** Opt out (`reads_all_partitions=True`) only if the user asks for what it allows; comment why.
-- **A9** Reach a column from the user's Table reference:
-  `from references.ops__job_runs import job_runs`, then `job_runs.dt`.
-- **A10** Not here: in a new chat load 01 Projects, 02 Table references, 03 Statements, 04
-  joins, 05 windows/subtotals, 06 saving tables, 07 converting Hive, 08 checks, 09 refusals, 10
-  labels/Hive by hand, 13 convert, 14 new tables, 16 promote, 17 Run values/seeds, 18 Scheduled
-  runs, 19 Metric requests, 25 ALTER and removing; Excel to Hive: 15+11+12; in no file, A12.
+- **A9** Reach a column from its table, imported from the table's file:
+  `from tables.ops.job_runs import job_runs`, then `job_runs.dt`.
+- **A10** Not here: in a new chat load 01 Projects, 02 source tables, 03 Statements, 04
+  joins, 05 windows/subtotals, 06 Saved tables, 07 converting Hive, 08 checks, compare and
+  promote, 09 refusals, 10 labels/Hive by hand, 18 Scheduled runs, 19 Metric requests, 25
+  ALTER and removing; Excel to Hive: 15+11+12; in no file, A12.
 - **Only what's asked**: give back each touched cell or script whole, other lines unchanged; rename or reorder nothing.
 - **Brief**: any A12 part, then a file's Output, else code and at most 3 sentences besides steps.
 - **Keeps what worked**: on a refusal or correction, change only what's named; recheck each Self-check line your last reply met.
@@ -110,8 +110,8 @@ another table, or a count of matches.
 
 ```python
 from sqlglot_composer import FROM, JOIN, SELECT, WHERE, equals, statement
-from references.ops__job_runs import job_runs
-from references.ops__jobs import jobs
+from tables.ops.job_runs import job_runs
+from tables.ops.jobs import jobs
 
 s = statement(
     SELECT(job_runs.run_id, jobs.job_name),
@@ -126,8 +126,8 @@ s = statement(
 ```python
 from sqlglot_composer import (AS, FROM, GROUP_BY, LEFT_JOIN, SELECT, all_of, count_distinct,
                               equals, statement)
-from references.ops__jobs import jobs
-from references.ops__scheduler_runs import scheduler_runs
+from tables.ops.jobs import jobs
+from tables.ops.scheduler_runs import scheduler_runs
 
 s = statement(
     SELECT(jobs.job_id, AS(count_distinct(scheduler_runs.run_id), "runs")),
@@ -143,8 +143,8 @@ s = statement(
 ```python
 from sqlglot_composer import (AS, FROM, GROUP_BY, JOIN, SELECT, WHERE, derived, equals,
                               statement, sum_of)
-from references.ops__job_runs import job_runs
-from references.ops__jobs import jobs
+from tables.ops.job_runs import job_runs
+from tables.ops.jobs import jobs
 
 per_job = derived("per_job", statement(
     SELECT(job_runs.job_id, AS(sum_of(job_runs.duration_mins), "minutes")),

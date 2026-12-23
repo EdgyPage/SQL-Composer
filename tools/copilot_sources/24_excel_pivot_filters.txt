@@ -24,7 +24,7 @@ file 11 (formulas), file 12 (Power Query) and file 20 (PivotTables).
   **slicer** (a box of a field's items, on each pivot connected to it), a **Timeline** (the
   same of dates), a value filter (Top or Bottom).
 - **Blank item**: the pivot's `(blank)`, the rows where f is NULL.
-- **A Decision in convert**: a question convert's notebook asks you, here whether to keep
+- **A Decision in convert**: a line in the table's file which you answer, here whether to keep
   the filter, fold it into the grain or write a table or batch per value (file 22).
 
 ## Rules: Pivot filters

@@ -65,7 +65,7 @@ running total, subtotals, or stacking.
 ```python
 from sqlglot_composer import (AS, FROM, SELECT, WHERE, between, derived, descending, equals,
                               row_number, statement)
-from references.ops__job_runs import job_runs
+from tables.ops.job_runs import job_runs
 
 numbered = derived("numbered", statement(
     SELECT(job_runs.job_id, job_runs.run_id,
@@ -85,7 +85,7 @@ s = statement(
 
 ```python
 from sqlglot_composer import AS, FROM, SELECT, WHERE, equals, statement, sum_of, window
-from references.ops__job_runs import job_runs
+from tables.ops.job_runs import job_runs
 
 each_job = window(PARTITION_BY=job_runs.job_id, ORDER_BY=job_runs.run_id, rows=(None, 0))
 s = statement(
@@ -101,7 +101,7 @@ s = statement(
 ```python
 from sqlglot_composer import (AS, FROM, GROUP_BY, SELECT, WHERE, between, count_rows,
                               rollup, statement)
-from references.ops__job_runs import job_runs
+from tables.ops.job_runs import job_runs
 
 s = statement(
     SELECT(job_runs.job_id, job_runs.dt, AS(count_rows(), "runs")),

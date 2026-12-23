@@ -45,7 +45,7 @@ removing a Saved table: file 25.
   s=t.status)`; `unchecked_derived("parts", "SELECT ...", columns={"job_id": "bigint"})`,
   read as a table; `unchecked_hive("...")`, sent with run_query or run_execute.
 - **R7** `${hivevar:x}` is Hive as written, never a placeholder; a Script tag's answers,
-  `hivevar(...)` and Run values, are files 07 and 17's.
+  `hivevar(...)` and Run values, are file 07's.
 - **R8** **No admin function does it: `unchecked_hive`**, sent with `run_execute(...,
   execute)`, such as a Partition's CONCATENATE, a view, or another team's table. Where a
   file 25 admin function does it, such as `set_properties`, say so and name file 25.
@@ -64,7 +64,7 @@ removing a Saved table: file 25.
 
 ```python
 from sqlglot_composer import AS, FROM, SELECT, hive_function, mapped, statement
-from references.ops__jobs import jobs
+from tables.ops.jobs import jobs
 
 CITY_BY_REGION = {"LON": "London", "PAR": "Paris"}
 
@@ -80,7 +80,7 @@ s = statement(
 
 ```python
 from sqlglot_composer import AS, FROM, SELECT, WHERE, equals, first_match, is_in, statement
-from references.ops__job_events import job_events
+from tables.ops.job_events import job_events
 
 s = statement(
     SELECT(job_events.event_id,

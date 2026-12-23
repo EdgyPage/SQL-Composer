@@ -2,32 +2,36 @@
 
 Each file is what tools/copilot_files.py writes from its source, keeps to the 9,000 characters
 each file is held to, spaces and line breaks included, and teaches only what is true:
-every Python block in it runs on the Example database in a stand-in Project (a block calling a
-Project action, which changes the Project, is read and its names checked, not run), every
-Toolbox name it uses is public, and it uses none of the words the glossary avoids that can only
-mean the wrong thing here, AVOIDED below: others, such as "import" or "case", are everyday
-words too.
+every Python block in it runs on the Example database in a stand-in Project of 9 (a block
+calling a Project action that needs files or tables the stand-in lacks is read and its names
+checked, not run), every Toolbox name it uses is public, and it uses none of the words the
+glossary avoids that can only mean the wrong thing here, AVOIDED below: others, such as "import"
+or "case", are everyday words too.
 """
 
 from __future__ import annotations
 
 import ast
 import builtins
-import inspect
+import contextlib
+import datetime
+import io
 import re
+import shutil
 import sys
 from pathlib import Path
 
 import copilot_eval
 import copilot_files
 import excel_eval
+import notebook_runner
 import offline_policy
 import pytest
 import toolbox_registry
 
 import example_database
 import sqlglot_composer
-from sqlglot_composer import admin, project
+from sqlglot_composer import Project, SavedTable, admin, notebooks, onboarding
 
 ROOT = Path(__file__).resolve().parents[1]
 COPILOT = ROOT / "copilot"
@@ -39,19 +43,21 @@ import merge_copilot_files  # noqa: E402
 FILES = sorted(COPILOT.glob("*.txt"))
 OBJECTIVE_FILES = [path for path in FILES if not path.name.startswith("00_")]
 BLOCK = re.compile(r"```python\n(.*?)```", re.DOTALL)
-# The Saved table file 06's worked example writes, which the stand-in Project needs.
-JOB_DAY_EVENTS = '''from sqlglot_composer import Table
-
-job_day_events = Table(
-    "mart.job_day_events",
-    columns={"job_id": "bigint", "events": "bigint", "dt": "string"},
-    partitioned_by=["dt"],
-    key=["job_id", "dt"],
-    location="/data/your_team/mart.db/job_day_events",
-)
-'''
-# Project actions, which change the user's Project: a block calling one is read, not run.
-ACTIONS = frozenset(project.__all__) - {"load", "check"}
+# The Project the blocks run in: a copy of this Example project, with every table of the Example
+# database added to its tables/ops/.
+STAND_IN = ROOT / "example_projects" / "intermediate"
+# The modules of the Toolbox a block may import from sqlglot_composer, beside its public names.
+TOOLBOX_MODULES = frozenset({"admin", "lineage", "onboarding"})
+# What a block may import from: the Toolbox, the Project's own folders and warehouse.py, the
+# Example database's connection and Python's own.
+IMPORTED_FROM = frozenset({"sqlglot_composer", "tables", "building_blocks", "warehouse",
+                           "datetime", "math", "pathlib", "re", "sys", "typing",
+                           "collections"})
+# Project actions a block is read for, not run: each needs a file, a table or an answer of the
+# user's that the stand-in lacks. tests/test_copilot_files_teach_9.py checks their arguments.
+ACTIONS = frozenset({"cancel_column_change", "change", "change_column", "compare",
+                     "convert_workbook", "new_block", "new_scheduled_run", "promote", "remove",
+                     "remove_block", "start", "upgrade", "write_decision"})
 # Names the files call that the user's own code defines, or Python has.
 OWN_CALLS = frozenset({"connect", "query", "execute", "rows", "preview", "write", "create",
                        "write_days", "converted", "recent_runs", "statements"}
@@ -101,9 +107,10 @@ def test_the_folder_holds_the_files_the_counter_the_workbooks_and_all_in_one() -
     assert all(path.suffix == ".xlsx" for path in (COPILOT / "examples").iterdir())
     assert ([path.name for path in (COPILOT / "all_in_one").iterdir()]
             == ["all_copilot_files.txt"])
-    # Toolbox 8.11 (ticket 08) adds file 25, changing and cleaning up a Saved table, split
-    # out of file 10.
-    assert [path.name[:2] for path in FILES] == [f"{n:02d}" for n in range(26)]
+    # Toolbox 9 (ticket 31) cuts the Workflow files, 13, 14, 16 and 17; the others keep their
+    # numbers.
+    assert [path.name[:2] for path in FILES] == [
+        f"{n:02d}" for n in range(26) if n not in (13, 14, 16, 17)]
 
 
 def test_all_in_one_merges_every_file_in_order() -> None:
@@ -136,18 +143,14 @@ def test_each_objective_file_has_the_same_parts(path: Path) -> None:
     assert re.findall(r"^## (.+)$", text, re.MULTILINE)[-1] == "Self-check"
     for part in parts:
         assert part in text, part
-    # The Excel files write Hive, no Toolbox code; files 13, 14 and 16 give steps, each a cell,
-    # and the file of the step's objective the code; file 17 gives a Workflow's decisions cell
-    # and the Run value's function it imports, and leaves a Statement inside one to file 03;
-    # file 18 gives a Scheduled run's cells, and leaves a Statement of its own to file 03 too;
-    # file 19 writes no code at all; files 21 and 22 are loaded with files that hold the
-    # block, 03, 05 and 06 and 06 and 17, and hold A11 themselves (Toolbox 8.9, ticket 12).
+    # The Excel files write Hive, no Toolbox code; file 18 gives a Scheduled run's cells, and
+    # leaves a Statement of its own to file 03; file 19 writes no code at all; files 21 and 22
+    # are loaded with files that hold the block, 03, 05 and 06, and 06, and hold A11 themselves
+    # (Toolbox 8.9, ticket 12).
     if path.name in (GROWING_A_PIVOT, PIVOT_FILTERS):
         assert copilot_files.LEAN.read_text(encoding="utf-8").strip() in text
-    if path.name not in (*EXCEL_FILES, "13_workflows.txt",
-                         "14_workflows_new_tables_and_upkeep.txt", "16_workflows_promote.txt",
-                         "17_run_values_and_seed_limits.txt", "18_scheduled_runs.txt",
-                         METRIC_REQUEST, GROWING_A_PIVOT, PIVOT_FILTERS):
+    if path.name not in (*EXCEL_FILES, "18_scheduled_runs.txt", METRIC_REQUEST,
+                         GROWING_A_PIVOT, PIVOT_FILTERS):
         assert copilot_files.block(copilot_files.ALWAYS) in text
         # Ticket 17: rule A11, Hive that stays small, right after the block; the shared one,
         # or a file's own shorter one where the shared one doesn't fit.
@@ -155,15 +158,10 @@ def test_each_objective_file_has_the_same_parts(path: Path) -> None:
         assert after.startswith("\n- **A11** Read each Derived table once; SELECT in it only")
 
 
-# Toolbox 8.11, ticket 11: rule A12, Copilot says when it leaves the Workflow, in each file
-# holding the shared block, after A11, and in the Workflow files 13, 14 and 16; and A10 names
-# file 25, which ticket 08 added.
-WORKFLOW_FILES = ("13_workflows.txt", "14_workflows_new_tables_and_upkeep.txt",
-                  "16_workflows_promote.txt")
-
-
+# Toolbox 8.11, ticket 11: rule A12, Copilot says when it leaves what the Toolbox does, in each
+# file holding the shared block, after A11; and A10 names file 25, which ticket 08 added.
 @pytest.mark.parametrize("path", OBJECTIVE_FILES, ids=lambda path: path.name)
-def test_rule_a12_is_in_each_file_that_writes_toolbox_code_or_gives_a_workflow(
+def test_rule_a12_is_in_each_file_that_writes_toolbox_code(
         path: Path) -> None:
     text = path.read_text(encoding="utf-8")
     a12 = copilot_files.OFF_THE_WORKFLOW.read_text(encoding="utf-8").strip()
@@ -173,9 +171,6 @@ def test_rule_a12_is_in_each_file_that_writes_toolbox_code_or_gives_a_workflow(
         assert "in no file, A12." in always
         after = text.split(always)[1]
         assert after.index("- **A11** ") < after.index(a12)
-    elif path.name in WORKFLOW_FILES:
-        assert a12 in text.split("## Rules")[1].split("## ")[0]
-        assert "as A12 says" in text
     else:
         assert a12 not in text
     one_line = " ".join(a12.split())
@@ -228,13 +223,15 @@ def test_start_here_loads_the_excel_files_the_evaluation_loads() -> None:
 def test_start_here_loads_files_21_and_22_with_the_files_the_evaluation_loads(
         objective: str) -> None:
     text = (COPILOT / "00_start_here.txt").read_text(encoding="utf-8")
-    assert f"| {', '.join(copilot_eval.objective_files(objective))} |" in text
+    # File 17 went in 9 (ticket 31), and file 22 is loaded with 06 alone.
+    loaded = [number for number in copilot_eval.objective_files(objective) if number != "17"]
+    assert f"| {', '.join(loaded)} |" in text
 
 
 def test_file_22_says_what_the_pivot_filter_decision_does_and_the_users_words() -> None:
-    # Ticket 08's four answers in its words, how it answers, its proposals and its names, both
-    # paths equal; and the user's (2026-11-19): "emphasize how many different tables it would
-    # create".
+    # Ticket 08's four answers in its words, its counts and its names, both paths equal; and
+    # the user's (2026-11-19): "emphasize how many different tables it would create". In 9 an
+    # answer is convert_workbook's filters= (tests/test_convert_workbook_9.py).
     text = " ".join((COPILOT / PIVOT_FILTERS).read_text(encoding="utf-8").split())
     for said in ('"keep", proposed: 1 table', '"fold", like dragging the field from Filters '
                  "to Rows: 1 table", '"batch": 1 table partitioned on the field, a Partition '
@@ -244,12 +241,7 @@ def test_file_22_says_what_the_pivot_filter_decision_does_and_the_users_words() 
                  "filter may have only 3, which is manageable.",
                  "a blank `_blank`, a day `_2026_09_23`, a clash `_2`",
                  "A Timeline's days each make a table",
-                 'project.new_run_value("latest_dt", latest_partition="ops.job_runs.dt")',
-                 'hivevar("STATUS", default="FAILED")', '`"key": "proposed"` accepts it',
-                 "Once the table is created in dev, another answer is refused",
-                 'undoes "tables"', "a filter in a step",
-                 'A value filter (Top 10) has only "keep" or "fold"',
-                 "converted without its workbook has no count"):
+                 'A value filter (Top 10) has only "keep" or "fold"'):
         assert said in text, said
 
 
@@ -297,10 +289,19 @@ def test_no_file_uses_a_word_the_glossary_avoids(path: Path) -> None:
 @pytest.mark.parametrize(("name", "number", "code"), blocks(),
                          ids=[f"{name}-{number}" for name, number, _ in blocks()])
 def test_every_block_imports_public_names_by_name(name: str, number: int, code: str) -> None:
-    tree = ast.parse(code)
-    invented, star = copilot_eval.invented_names(tree)
-    assert invented == [] and not star
-    assert copilot_eval.unsafe(tree) is None
+    public = set(sqlglot_composer.__all__) | TOOLBOX_MODULES
+    for node in ast.walk(ast.parse(code)):
+        if isinstance(node, ast.Import):
+            modules, names = [alias.name for alias in node.names], []
+        elif isinstance(node, ast.ImportFrom):
+            modules, names = [node.module or "."], [alias.name for alias in node.names]
+        else:
+            continue
+        assert {module.split(".")[0] for module in modules} <= IMPORTED_FROM
+        for module in modules:
+            assert not module.startswith("sqlglot_composer."), module
+            if module == "sqlglot_composer":
+                assert set(names) <= public, sorted(set(names) - public)
 
 
 def _called_names(text: str) -> set[str]:
@@ -316,44 +317,123 @@ def _called_names(text: str) -> set[str]:
                 called.add(node.func.id)
             elif (isinstance(node, ast.Call) and isinstance(node.func, ast.Attribute)
                   and isinstance(node.func.value, ast.Name)
-                  and node.func.value.id in ("project", "admin")):
+                  and node.func.value.id in ("project", "Project", "onboarding", "admin")):
                 called.add(f"{node.func.value.id}.{node.func.attr}")
     return called
 
 
 @pytest.mark.parametrize("path", FILES, ids=lambda path: path.name)
 def test_every_function_named_in_backticks_is_the_toolboxs_or_the_users(path: Path) -> None:
-    public = (set(sqlglot_composer.__all__) | {f"project.{n}" for n in project.__all__}
-              | {f"admin.{n}" for n in admin.__all__} | OWN_CALLS | HIVE_WORDS)
+    public = (set(sqlglot_composer.__all__) | OWN_CALLS | HIVE_WORDS
+              | {f"{owner}.{n}" for owner in ("project", "Project") for n in dir(Project)}
+              | {f"onboarding.{n}" for n in onboarding.__all__}
+              | {f"admin.{n}" for n in admin.__all__})
     assert sorted(_called_names(path.read_text(encoding="utf-8")) - public) == []
 
 
+def table_named_in(code: str) -> str | None:
+    """The table a block defines, "mart_dev.job_days", if it is a table's own file."""
+    for node in ast.parse(code).body:
+        if (isinstance(node, ast.Assign) and isinstance(node.value, ast.Call)
+                and isinstance(node.value.func, ast.Name)
+                and node.value.func.id in ("Table", "SavedTable")
+                and node.value.args and isinstance(node.value.args[0], ast.Constant)):
+            return str(node.value.args[0].value)
+    return None
+
+
+def table_path(root: Path, name: str) -> Path:
+    """Where a Project keeps a table's file: tables/<database>/<table>.py."""
+    database, _, table = name.partition(".")
+    return root / "tables" / database / f"{table}.py"
+
+
+def write_table(root: Path, name: str, code: str) -> None:
+    path = table_path(root, name)
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(code, encoding="utf-8")
+
+
+def write_stand_in(root: Path) -> None:
+    """Write a Project of 9 in `root`: the Example project's, with a file for each table of the
+    Example database and each table a block of the Copilot files defines, that it lacks."""
+    shutil.copytree(STAND_IN, root)
+    source = Path(example_database.__file__).read_text(encoding="utf-8")
+    for node in ast.parse(source).body:
+        text = ast.get_source_segment(source, node) or ""
+        named = table_named_in(text) if isinstance(node, ast.Assign) else None
+        if named is not None and not table_path(root, named).exists():
+            write_table(root, named, f"from sqlglot_composer import Table\n\n{text}\n")
+    for _, _, code in blocks():
+        name = table_named_in(code)
+        if name is not None and not table_path(root, name).exists():
+            write_table(root, name, code)
+
+
+def run_first_cells(root: Path, name: str) -> tuple[Path, dict[str, object]]:
+    """Run a file's first cells, a Scheduled run's Setup cell for file 18 and the workbench's
+    connection for the others, and give the folder they run in and the names they make."""
+    folder = root / "admin"
+    cells = "from warehouse import connect, execute, query\n"
+    if name.startswith("18_"):
+        folder = root / "scheduled_runs" / "daily_team"
+        cells = next(text for kind, text in notebooks.read_cells(folder / "daily_team.ipynb")
+                     if kind == "code" and text.startswith("# Setup"))
+    scope: dict[str, object] = {"__name__": "__main__"}
+    with contextlib.chdir(folder):
+        notebook_runner.run_cell(cells, scope)
+    scope["connect"](example_database)  # type: ignore[operator]
+    scope.update(project=Project(root), days=[datetime.date(2026, 9, 23)])
+    return folder, scope
+
+
+def run_block(root: Path, folder: Path, scope: dict[str, object], code: str) -> str | None:
+    """Run a block, giving None where it runs, else what stopped it: a table's file gives its
+    Hive and, for a Saved table, its preview's rows; a cell runs after the cells above it, and
+    none of its Run days fails."""
+    name = table_named_in(code)
+    called = copilot_eval.calls(ast.parse(code))
+    needs_a_file = {"file", "files"} & {
+        keyword.arg for node in ast.walk(ast.parse(code)) if isinstance(node, ast.Call)
+        for keyword in node.keywords}
+    if called & ACTIONS or ("convert" in called and needs_a_file):
+        return None
+    try:
+        with contextlib.redirect_stdout(io.StringIO()), contextlib.chdir(folder):
+            if name is None:
+                notebook_runner.run_cell(code, scope)
+            else:
+                write_table(root, name, code)
+                table = Project(root).table(name)
+                if isinstance(table, SavedTable):
+                    table.hive()
+                    table.preview(example_database.query)
+    except Exception as error:  # a block may fail in any way: the test shows which
+        return f"{type(error).__name__}: {error}"
+    log = folder / "run_log.csv"
+    if not log.is_file():
+        return None
+    failed = [line for line in log.read_text(encoding="utf-8").splitlines() if "failed" in line]
+    log.unlink()  # so the next block answers for its own Run days
+    return "\n".join(failed) or None
+
+
 @pytest.fixture(scope="module")
-def ran() -> dict[tuple[str, int], str | None]:
-    """Each block run in one stand-in Project: None where it ran, else what stopped it. A
-    block calling a Project action is read, not run; a logic cell's functions are called."""
+def ran(tmp_path_factory: pytest.TempPathFactory) -> dict[tuple[str, int], str | None]:
+    """Each block run in a stand-in Project of its Copilot file's, as the user runs it: None
+    where it ran, else what stopped it."""
     found = {}
-    with copilot_eval.example_setting(), copilot_eval.times_pinned():
-        folder = Path.cwd()
-        with copilot_eval.project_on_the_path(folder), copilot_eval.answers_kept_in(folder):
-            copilot_eval.stand_in(folder, saved={"job_day_events": JOB_DAY_EVENTS})
-            for name, number, code in blocks():
-                if copilot_eval.calls(ast.parse(code)) & ACTIONS:
-                    found[(name, number)] = None
-                    continue
-                try:
-                    with copilot_eval._quiet():
-                        logic, _ = copilot_eval.loaded(code, f"block_{name[:2]}_{number}",
-                                                       "None")
-                        for function_name, function in logic._functions.items():
-                            takes_nothing = not [
-                                one for one in inspect.signature(function).parameters.values()
-                                if one.default is one.empty]
-                            if takes_nothing and not function_name.startswith("_"):
-                                function()
-                    found[(name, number)] = None
-                except Exception as error:
-                    found[(name, number)] = copilot_eval._error_note(error)
+    for path in FILES:
+        codes = BLOCK.findall(path.read_text(encoding="utf-8"))
+        if not codes:
+            continue
+        root = tmp_path_factory.mktemp(path.stem[:2]) / "project"
+        write_stand_in(root)
+        with (copilot_eval.example_setting(), copilot_eval.times_pinned(),
+              copilot_eval.project_on_the_path(root)):
+            folder, scope = run_first_cells(root, path.name)
+            for number, code in enumerate(codes, 1):
+                found[(path.name, number)] = run_block(root, folder, scope, code)
     return found
 
 

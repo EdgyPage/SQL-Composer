@@ -233,17 +233,17 @@ def test_score_refuses_an_answers_file_whose_header_gives_no_arm_or_model(
 def test_the_index_gives_each_objective_the_files_its_rows_load() -> None:
     text = (copilot_eval.COPILOT / "00_start_here.txt").read_text(encoding="utf-8")
     allowed = copilot_eval.index_loads(text)
-    assert allowed["03"] == {"03"} and allowed["17"] == {"17"}
+    assert allowed["03"] == {"03"} and allowed["18"] == {"18"}
     # A workbook loads 15, 11 and 12; 23 where it has a total; 20 where it has a PivotTable,
     # and 24 where one is filtered (Toolbox 8.9).
     every = {"15", "11", "12", "20", "23", "24"}
     assert allowed["11"] == allowed["15"] == every
     assert allowed["23"] == {"15", "11", "12", "23"}
     assert allowed["20"] == allowed["24"] == {"15", "11", "12", "20", "24"}
-    # A converted pivot loads 21 with 03, 05 and 06, and 22 with 06 and 17; a task of 05, 06
-    # or 17, each an objective of its own, never loads 21 or 22 for it.
-    assert allowed["21"] == {"21", "03", "05", "06"} and allowed["22"] == {"22", "06", "17"}
-    assert allowed["05"] == {"05"} and allowed["06"] == {"06"} and allowed["17"] == {"17"}
+    # A converted pivot loads 21 with 03, 05 and 06, and 22 with 06; a task of 05 or 06, each an
+    # objective of its own, never loads 21 or 22 for it.
+    assert allowed["21"] == {"21", "03", "05", "06"} and allowed["22"] == {"22", "06"}
+    assert allowed["05"] == {"05"} and allowed["06"] == {"06"}
 
 
 def test_arm_c_loads_file_21_with_the_files_it_is_loaded_with() -> None:
@@ -252,7 +252,7 @@ def test_arm_c_loads_file_21_with_the_files_it_is_loaded_with() -> None:
     assert copilot_eval.shared_text("C", "21") == "\n\n".join(texts.values())
     message = copilot_eval.proxy_message("C", [BY_ID["T50"]])
     assert "each with its file's number, such as `Used: 21:R3, 05:W2`" in message
-    assert list(copilot_eval.files_loaded("C", "T52")) == ["22", "06", "17"]
+    assert list(copilot_eval.files_loaded("C", "T52")) == ["22", "06"]
     assert list(copilot_eval.files_loaded("C", "T07")) == ["03"]
 
 
