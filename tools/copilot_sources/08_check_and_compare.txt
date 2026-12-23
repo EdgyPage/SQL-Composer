@@ -60,7 +60,7 @@ left, where a column comes from, or to promote.
 
 {always}
 {lean}
-{off_the_workflow}
+{outside_the_toolbox}
 
 ## Names for this objective, with their arguments
 

@@ -164,7 +164,7 @@ def test_each_objective_file_has_the_same_parts(path: Path) -> None:
 def test_rule_a12_is_in_each_file_that_writes_toolbox_code(
         path: Path) -> None:
     text = path.read_text(encoding="utf-8")
-    a12 = copilot_files.OFF_THE_WORKFLOW.read_text(encoding="utf-8").strip()
+    a12 = copilot_files.OUTSIDE_THE_TOOLBOX.read_text(encoding="utf-8").strip()
     always = copilot_files.block(copilot_files.ALWAYS)
     if always in text:
         assert "25 ALTER and removing" in " ".join(always.split())
@@ -174,9 +174,9 @@ def test_rule_a12_is_in_each_file_that_writes_toolbox_code(
     else:
         assert a12 not in text
     one_line = " ".join(a12.split())
-    assert "Off the Workflow: <what>, because" in one_line
+    assert "Outside the Toolbox: <what>, because" in one_line
     for mark in ("[Toolbox], its call", "[by hand], what only the user does",
-                 "[Copilot's own, off the Workflow], the line's step, never refused"):
+                 "[Copilot's own], the line's step, never refused"):
         assert mark in one_line
 
 
@@ -223,8 +223,7 @@ def test_start_here_loads_the_excel_files_the_evaluation_loads() -> None:
 def test_start_here_loads_files_21_and_22_with_the_files_the_evaluation_loads(
         objective: str) -> None:
     text = (COPILOT / "00_start_here.txt").read_text(encoding="utf-8")
-    # File 17 went in 9 (ticket 31), and file 22 is loaded with 06 alone.
-    loaded = [number for number in copilot_eval.objective_files(objective) if number != "17"]
+    loaded = copilot_eval.objective_files(objective)
     assert f"| {', '.join(loaded)} |" in text
 
 
@@ -423,17 +422,21 @@ def ran(tmp_path_factory: pytest.TempPathFactory) -> dict[tuple[str, int], str |
     """Each block run in a stand-in Project of its Copilot file's, as the user runs it: None
     where it ran, else what stopped it."""
     found = {}
-    for path in FILES:
-        codes = BLOCK.findall(path.read_text(encoding="utf-8"))
-        if not codes:
-            continue
-        root = tmp_path_factory.mktemp(path.stem[:2]) / "project"
-        write_stand_in(root)
-        with (copilot_eval.example_setting(), copilot_eval.times_pinned(),
-              copilot_eval.project_on_the_path(root)):
-            folder, scope = run_first_cells(root, path.name)
-            for number, code in enumerate(codes, 1):
-                found[(path.name, number)] = run_block(root, folder, scope, code)
+    with pytest.MonkeyPatch.context() as path_kept:
+        # A Scheduled run's Setup cell puts its Project on the path a second time, which would
+        # stay there for the test files after this one.
+        path_kept.setattr(sys, "path", list(sys.path))
+        for path in FILES:
+            codes = BLOCK.findall(path.read_text(encoding="utf-8"))
+            if not codes:
+                continue
+            root = tmp_path_factory.mktemp(path.stem[:2]) / "project"
+            write_stand_in(root)
+            with (copilot_eval.example_setting(), copilot_eval.times_pinned(),
+                  copilot_eval.project_on_the_path(root)):
+                folder, scope = run_first_cells(root, path.name)
+                for number, code in enumerate(codes, 1):
+                    found[(path.name, number)] = run_block(root, folder, scope, code)
     return found
 
 

@@ -24,9 +24,11 @@ column such as SUM(t[v]), with file 15 (the steps, the map and the reply), file 
 
 ## Rules: a whole column, and the Total Row
 
-- **T1** SUM(t[v]), AVERAGE, COUNT, COUNTA, MIN, MAX in a formula column: `SUM(v) OVER ()`
-  and so on, COUNTA as COUNT(v); STDEV.S: STDDEV_SAMP; VAR.S: VAR_SAMP; SUMPRODUCT(t[a],
-  t[b]): `SUM(a * b) OVER ()`. Another Table's column: CROSS JOIN its total. COUNT, or T2's
+- **T1** SUM(t[v]) in a formula column: `SUM(v) OVER ()`, a product of columns t[a], t[b]:
+  `SUM(a * b) OVER ()`, and so on, each function by its Hive:
+  AVERAGE AVG, COUNT and COUNTA COUNT, MAX MAX, MIN MIN, STDEV.S STDDEV_SAMP, SUM SUM, VAR.S
+  VAR_SAMP; of a product, SUMPRODUCT.
+  Another Table's column: CROSS JOIN its total. COUNT, or T2's
   102, of a text column: refused, as Excel's counts numbers.
 - **T2** A Total Row is a final of its own, `<Table> (Total Row)`: one row, a column for each
   cell holding a total, in the Table's order, none for an empty cell or a label such as

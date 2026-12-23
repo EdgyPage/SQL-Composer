@@ -40,8 +40,9 @@ file 11 (formulas), file 12 (Power Query) and file 20 (PivotTables).
   WHERE item_rank <= n); Bottom ASC. Its second read stays.
   - If the pivot shows f's blank item: `f IS NULL OR` before it, as NULL is in no IN list.
 - Each goes in the WHERE of the source's read, at every level. **On the line above each
-  condition, write `-- Pivot filter: <kind> <field>`** (in a CASE, before its WHEN), its kind
-  Report filter, hidden items, slicer, Timeline or value filter; and in the map's Marks.
+  condition, write `-- Pivot filter: <kind> <field>`** (in a CASE, before its WHEN), and in the
+  map's Marks. The kinds, each by its rule:
+  Report filter PF1, hidden items PF2, slicer PF3, Timeline PF4, value filter PF5.
 
 - **Only what's asked**: give back each touched cell or script whole, other lines unchanged; rename or reorder nothing.
 - **Brief**: any A12 part, then a file's Output, else code and at most 3 sentences besides steps.

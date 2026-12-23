@@ -20,15 +20,14 @@ A source is the file's text, with eight kinds of placeholder, each on a line of 
 
 - `{version}`: the Toolbox's name and version, from its version.txt;
 - `{always}`: the block each objective file holds, `tools/copilot_sources/_always.txt`, all
-  but the Excel files (11, 12, 15, 20, 23, 24), which write Hive, not Toolbox code, and 13,
-  which gives steps and leaves each step's code to its own file;
+  but the Excel files (11, 12, 15, 20, 23, 24), which write Hive, not Toolbox code;
 - `{lean}`: rule A11, Hive that stays small (Toolbox 8.9, ticket 17),
   `tools/copilot_sources/_lean.txt`, after `{always}` in each objective file it fits; a file
   with no room for it writes its own shorter A11 there instead, as 03 and 05 do;
-- `{off_the_workflow}`: rule A12, Copilot says when it leaves the Workflow and marks whose
-  each step is (Toolbox 8.11, ticket 11), `tools/copilot_sources/_off_the_workflow.txt`,
-  after A11 in each file holding `{always}`, and in the Rules of the Workflow files 13, 14
-  and 16, which hold no `{always}`;
+- `{outside_the_toolbox}`: rule A12, Copilot says when a step is outside what the Toolbox does
+  and marks whose each step is (Toolbox 8.11, ticket 11; 9's words since ticket 32 of 9's
+  build), `tools/copilot_sources/_outside_the_toolbox.txt`, after A11 in each file holding
+  `{always}`;
 - `{convertible}`: the Convertible Hive section, its four rules and its Self-check line
   (Toolbox 8.12, ticket 04), `tools/copilot_sources/_convertible.txt`, before the Self-check
   in each file that writes Hive: 10, 11, 12, 15, 20, 23 and 24;
@@ -36,9 +35,13 @@ A source is the file's text, with eight kinds of placeholder, each on a line of 
   what Copilot hands back (Toolbox 8.12, ticket 05), `tools/copilot_sources/_steering.txt`,
   at the end of `_always.txt`, so each file holding `{always}` holds them, and in a Rules or
   Always section of every other file but 00;
-- `{names: SELECT, FROM, project.convert, ...}`: a list of those names, each with its
+- `{names: SELECT, FROM, admin.drop_partitions, ...}`: a list of those names, each with its
   signature as the Toolbox defines it, so a file never names a function that isn't there or
-  calls one with arguments it doesn't take.
+  calls one with arguments it doesn't take;
+- `{functions: formulas}`, by a name of FUNCTION_LISTS: the Excel, Power Query or PivotTable
+  functions the workbook's conversion takes, each with its Hive where the conversion's own
+  tables hold it (Toolbox 9, ticket 32), so an Excel file, 11, 12, 15 or 20 to 24, always
+  lists what the conversion does.
 """
 
 from __future__ import annotations
@@ -46,6 +49,8 @@ from __future__ import annotations
 import inspect
 import re
 import sys
+import textwrap
+from collections.abc import Callable, Iterable
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
@@ -58,16 +63,24 @@ import merge_copilot_files  # noqa: E402
 import toolbox_registry  # noqa: E402
 
 import sqlglot_composer  # noqa: E402
-from sqlglot_composer import admin, project  # noqa: E402
+from sqlglot_composer import (  # noqa: E402
+    admin,
+    workbook_formulas,
+    workbook_pivot_hive,
+    workbook_power_query,
+    workbook_totals,
+)
+from sqlglot_composer.core.shared import in_words  # noqa: E402
 
 SOURCES = ROOT / "tools" / "copilot_sources"
 COPILOT = ROOT / "copilot"
 ALWAYS = SOURCES / "_always.txt"
 LEAN = SOURCES / "_lean.txt"
-OFF_THE_WORKFLOW = SOURCES / "_off_the_workflow.txt"
+OUTSIDE_THE_TOOLBOX = SOURCES / "_outside_the_toolbox.txt"
 CONVERTIBLE = SOURCES / "_convertible.txt"
 STEERING = SOURCES / "_steering.txt"
 NAMES = re.compile(r"^\{names: ([^}]*)\}$", re.MULTILINE)
+FUNCTIONS = re.compile(r"^\{functions: (\w+)\}$", re.MULTILINE)
 # What rule_ids reads: a rule's line, a Patterns table's row and the header of a table whose
 # rows point at rules; and a Worked pattern's heading.
 RULE_LINE = re.compile(r"^- \*\*([A-Z]+\d+)\*\* ", re.MULTILINE)
@@ -82,15 +95,17 @@ class CopilotFileRefused(Exception):
 
 
 # The modules a {names: ...} list may name from, by the name a file writes before the dot.
-MODULES = {"": sqlglot_composer, "project": project, "admin": admin}
+MODULES = {"": sqlglot_composer, "admin": admin}
 # The catch-all a Toolbox function keeps for arguments it no longer takes, to say what replaced
 # them: no file lists it.
 REPLACED_ARGUMENTS = "removed"
+# The widest line a {functions: ...} list is wrapped to.
+LIST_WIDTH = 92
 
 
 def named(name: str) -> object:
     """The Toolbox's object a name in a {names: ...} list stands for, such as
-    project.convert."""
+    admin.drop_partitions."""
     module, _, attribute = name.rpartition(".")
     owner = MODULES.get(module)
     if owner is None or attribute not in owner.__all__:
@@ -150,15 +165,147 @@ def rendered(source: str) -> str:
     text = source.replace("{version}", version)
     text = text.replace("{always}", block(ALWAYS))
     text = text.replace("{lean}", block(LEAN))
-    text = text.replace("{off_the_workflow}", block(OFF_THE_WORKFLOW))
+    text = text.replace("{outside_the_toolbox}", block(OUTSIDE_THE_TOOLBOX))
     text = text.replace("{convertible}", block(CONVERTIBLE))
     text = _with_steering(text)
+    text = FUNCTIONS.sub(_functions_of, text)
     return NAMES.sub(_names_block_of, text)
 
 
 def _names_block_of(placeholder: re.Match[str]) -> str:
     """The lines a {names: ...} placeholder, as NAMES finds it, becomes."""
     return names_block(placeholder.group(1))
+
+
+def _functions_of(placeholder: re.Match[str]) -> str:
+    """The lines a {functions: ...} placeholder, as FUNCTIONS finds it, becomes: its list,
+    wrapped, as part of the rule or term above it."""
+    listed = FUNCTION_LISTS.get(placeholder.group(1))
+    if listed is None:
+        raise CopilotFileRefused(f"{placeholder.group(0)}: no list of that name in "
+                                 "FUNCTION_LISTS.")
+    return "\n".join(textwrap.fill(line, width=LIST_WIDTH, initial_indent="  ",
+                                   subsequent_indent="  ", break_long_words=False,
+                                   break_on_hyphens=False)
+                     for line in listed().splitlines())
+
+
+def _by_hive(functions: Iterable[tuple[str, str]]) -> str:
+    """(function, its Hive) pairs as a list, the functions of one Hive together: "Sum SUM,
+    Count and Count Numbers COUNT"."""
+    names: dict[str, list[str]] = {}
+    for name, hive in functions:
+        names.setdefault(hive, []).append(name)
+    return ", ".join(f"{in_words(same)} {hive}" for hive, same in names.items())
+
+
+def _formulas_listed() -> str:
+    """File 11's functions: those Hive has too, by its name for each, then those a rule of the
+    file writes."""
+    twins = dict(sorted(workbook_formulas.SAME_IN_HIVE.items()))
+    same = [name for name, twin in twins.items() if twin.name == name]
+    renamed = [(name, twin.name) for name, twin in twins.items() if twin.name != name]
+    ruled = sorted(name for name in workbook_formulas.FUNCTIONS if name not in twins)
+    return (f"Same: {', '.join(same)}. Renamed: {_by_hive(renamed)}. By a rule: "
+            f"{', '.join(ruled)}.")
+
+
+def _without_module(name: str) -> str:
+    """An M function without what is before its dot: RowCount for Table.RowCount."""
+    return name.rpartition(".")[2]
+
+
+def _argument_letter(number: re.Match[str]) -> str:
+    """The letter that stands for an M function's argument, found by its number: a for p0."""
+    return "abcdefgh"[int(number.group(1))]
+
+
+def _m_twin(name: str, forms: tuple[str, ...]) -> str:
+    """An M function and its Hive, of the most arguments it takes: "Text.Upper UPPER" where
+    Hive takes the same ones in the same order, else "Text.Start(a, b): SUBSTR(a, 1, b)"."""
+    hive = forms[-1]
+    count = len(set(re.findall(r"\bp\d\b", hive)))
+    arguments = ", ".join("abcdefgh"[:count])
+    hive = re.sub(r"\bp(\d)\b", _argument_letter, hive)
+    function = hive.partition("(")[0]
+    if hive == f"{function}({arguments})":
+        return f"{name} {function}"
+    return f"{name}({arguments}): {hive}"
+
+
+def _ifs_forms_listed() -> str:
+    """The functions that total only the rows matching their criteria, by name."""
+    return ", ".join(workbook_formulas.IFS_FORMS) + "."
+
+
+def _power_query_listed() -> str:
+    """File 12's functions, a line for each sort: the steps, each a function of Table; the kinds
+    of its NestedJoin; those of a row's values, each with its Hive; the tests of a text, each
+    with its LIKE; and the aggregates of a Table.Group."""
+    steps = ", ".join(sorted(map(_without_module, workbook_power_query.TABLE_STEPS)))
+    twins = "; ".join(_m_twin(name, forms)
+                      for name, forms in sorted(workbook_power_query.M_TWINS.items()))
+    likes = "; ".join(f'{name}(c, "x"): c LIKE \'{before}x{after}\'' for name, (before, after)
+                      in workbook_power_query.LIKE_PATTERNS.items())
+    aggregates = _by_hive(workbook_power_query.LIST_AGGREGATES.items())
+    return "\n".join((f"Of Table: {steps}.",
+                      f"By JoinKind: {', '.join(workbook_power_query.JOIN_KINDS)}.",
+                      f"By its Hive: {twins}; {likes}.",
+                      f"In Table.Group: {aggregates}."))
+
+
+def _pivot_values_listed() -> str:
+    """File 20's Values, each with its Hive aggregate, a variance as its deviation squared."""
+    squared = [(name, f"POWER({deviation}(x), 2)")
+               for name, deviation in sorted(workbook_pivot_hive.SQUARED.items())]
+    return _by_hive([*sorted(workbook_pivot_hive.AGGREGATES.items()), *squared]) + "."
+
+
+def _pivot_filters_listed() -> str:
+    """The kinds of Pivot filter the conversion reads, by name."""
+    return ", ".join(workbook_pivot_hive.FILTER_RULES) + "."
+
+
+def _pivot_filter_rules_listed() -> str:
+    """The kinds of Pivot filter the conversion reads, each with its rule."""
+    rules = [f"{kind} {rule}" for kind, rule in workbook_pivot_hive.FILTER_RULES.items()]
+    return ", ".join(rules) + "."
+
+
+# The Toolbox's function for each aggregate that totals a pivot's Value over its rows.
+TOOLBOX_TOTALS = {"SUM": "sum_of", "MAX": "max_of", "MIN": "min_of"}
+
+
+def _pivot_totals_listed() -> str:
+    """File 21's Values that add up over a converted pivot's rows, each with the Toolbox's
+    function that totals it."""
+    return _by_hive((name, f"`{TOOLBOX_TOTALS[hive]}`") for name, hive
+                    in workbook_pivot_hive.OVER_THE_ROWS.items()) + "."
+
+
+def _whole_columns_listed() -> str:
+    """File 23's functions of a whole column, each with its Hive aggregate; the one of several
+    columns, which has none of its own, by name."""
+    aggregates = workbook_formulas.EXCEL_AGGREGATES
+    functions = sorted(workbook_totals.WHOLE_COLUMN_FUNCTIONS)
+    listed = _by_hive((name, aggregates[name]) for name in functions if name in aggregates)
+    products = [name for name in functions if name not in aggregates]
+    return listed + (f"; of a product, {in_words(products)}." if products else ".")
+
+
+# The lists a {functions: NAME} placeholder names, each read from the workbook conversion's
+# tables when the file is written, most in the order of the alphabet, so a table put in another
+# order changes no file.
+FUNCTION_LISTS: dict[str, Callable[[], str]] = {
+    "formulas": _formulas_listed,
+    "ifs_forms": _ifs_forms_listed,
+    "power_query": _power_query_listed,
+    "pivot_values": _pivot_values_listed,
+    "pivot_totals": _pivot_totals_listed,
+    "pivot_filters": _pivot_filters_listed,
+    "pivot_filter_rules": _pivot_filter_rules_listed,
+    "whole_columns": _whole_columns_listed,
+}
 
 
 def rule_ids(text: str) -> list[str]:

@@ -1,11 +1,11 @@
 # Copilot file 15: an Excel workbook into Hive, step by step (sqlglot Composer 8.13)
 
-**Follow the steps below in order, then tick the Self-check. Reply as Output says.**
+**Follow the steps in order, then tick the Self-check. Reply as Output says.**
 
 Objective: turn the calculations of an attached Excel workbook, or the text
 `workbook_text.py` writes of it, into one Hive query per final, for convert.
-Load this file when the user attaches a workbook and wants its Hive, with files 11, 12, 23
-and, for a PivotTable, 20 and 24.
+Load this file when asked for a workbook's Hive, with files 11, 12, 23 and, for a
+PivotTable, 20 and 24.
 
 ## Patterns: when the workbook has X, its role is Y
 
@@ -36,8 +36,10 @@ and, for a PivotTable, 20 and 24.
   table, never the sample.
 - **Source**: a database table a final reads, `<database>.<table>`. **Step**: a Table or
   query a final reads, as a CTE. **Final**: a Table or PivotTable given a query of its own.
-- **Mark**: a formula converted where Excel and Hive can differ, named in the map.
-- **Parameters**, **Keys**: the workbook's two settings Tables, read by step 5.
+- **Mark**: a formula Excel and Hive can differ on, named in the map.
+- **-IFS form**: a total of only the rows meeting its criteria:
+  SUMIFS, COUNTIFS, AVERAGEIFS, MAXIFS, MINIFS, SUMIF, COUNTIF, AVERAGEIF.
+- **Parameters**, **Keys**: the two settings Tables, read by step 5.
 
 ## Rules
 
@@ -64,14 +66,13 @@ and, for a PivotTable, 20 and 24.
 
 ## Steps
 
-1. **Read.** Goal: see all of the workbook. Action: list each `Excel Table` with its typed
-   and formula columns and Total Row, each defined name, and each `Power Query`, with
-   what each reads: its line under `Order, each piece after every piece it
-   reads:`, or else each Table and query its M or formulas name. Done when every piece is
-   listed with what it reads.
+1. **Read.** Action: list each `Excel Table` with its typed and formula columns and Total Row,
+   each defined name, and each `Power Query`, with what each reads: its line under `Order,
+   each piece after every piece it reads:`, or each Table and query its M or formulas name.
+   Done when each piece is listed so.
 2. **Decide each role.** Action: give each piece its role from Patterns, one row per piece,
    a query apart from its Table. Done when each piece has a role.
-3. **Write the map.** Action: write the Output's map from steps 1 and 2. Done when it names
+3. **Write the map.** Action: write Output's map from steps 1 and 2. Done when it names
    each piece.
 4. **Write each final's reads.** Action: start each final's query: each source as
    `<database>.<table>`, each step it reads as a CTE (`WITH name AS (...)`), each CTE after
@@ -84,11 +85,11 @@ and, for a PivotTable, 20 and 24.
    row's columns. Done when each final's block is whole.
 6. **Name what changed.** Action: list each mark, each refusal (NULL in its place, with
    why), each thing left alone, and each `<...>` to fill in. Done when each is listed.
-7. **Check.** Action: tick each Self-check line; fix any that fails, then reply.
+7. **Check.** Action: tick each Self-check line, fix failures, reply.
 
 ## Output
 
-Reply with these parts, in this order, and nothing else:
+Reply with these, in order, nothing else:
 
 1. **Map**: Sources, Steps and Finals, each with its columns; then each value written in or
    typed over a formula, mark, refusal, thing left alone and `<...>` to fill in.
