@@ -141,18 +141,25 @@ class WrittenFiles:
         self.new_folders += reversed(missing)
         folder.mkdir(parents=True, exist_ok=True)
 
-    def put_back(self) -> None:
-        """Undo each write and move, the newest first, then take out the new folders left
-        empty."""
+    def put_back_files(self, paths: list[Path]) -> None:
+        """Undo each write and move of `paths` alone, the newest first, as for a table a
+        Conversion leaves out while it writes the others."""
         for path, earlier_file in reversed(self.earlier_files):
+            if path not in paths:
+                continue
             if earlier_file is None:
                 path.unlink(missing_ok=True)
             elif isinstance(earlier_file, Path):
                 earlier_file.rename(path)
             else:
                 path.write_bytes(earlier_file)
-        tables_9.forget_written_modules(
-            path for path, _ in self.earlier_files if path.suffix == ".py")
+        self.earlier_files = [each for each in self.earlier_files if each[0] not in paths]
+        tables_9.forget_written_modules(path for path in paths if path.suffix == ".py")
+
+    def put_back(self) -> None:
+        """Undo each write and move, the newest first, then take out the new folders left
+        empty."""
+        self.put_back_files([path for path, _ in self.earlier_files])
         for folder in reversed(self.new_folders):
             # A folder that isn't empty holds someone else's file.
             with contextlib.suppress(OSError):

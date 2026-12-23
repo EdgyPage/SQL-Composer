@@ -8,6 +8,7 @@ import py_compile
 from collections.abc import Iterator
 from pathlib import Path
 
+import pandas as pd
 import pytest
 
 from conftest import project_on_the_path
@@ -235,3 +236,45 @@ def test_explicit_overwrite_archives_the_previous_file_byte_for_byte(
     assert len(archived) == 1
     assert archived[0].read_bytes() == before
     _check_action(project, "mart_dev.x")
+
+
+def test_a_saved_tables_location_is_in_the_dev_databases_own_folder(project: Path) -> None:
+    from sqlglot_composer.onboarding import add_table
+
+    (project / "admin/databases.py").write_text(
+        'DEV = {"database": "mart_dev", "location_root": "/data/team/dev"}\n'
+        'PROD = {"database": "mart_prod", "location_root": "/data/team/prod"}\n',
+        encoding="utf-8")
+
+    add_table("mart_dev.x")
+
+    text = (project / SAVED_FILE).read_text(encoding="utf-8")
+    assert 'location="/data/team/dev/mart_dev.db/x"' in text
+    assert "<LOCATION>" not in text
+
+
+def test_a_saved_table_keeps_the_location_to_fill_in_while_dev_has_no_location_root(
+        project: Path) -> None:
+    from sqlglot_composer.onboarding import add_table
+
+    add_table("mart_dev.x")
+
+    assert "<LOCATION>" in (project / SAVED_FILE).read_text(encoding="utf-8")
+
+
+@pytest.mark.parametrize("columns, said", [
+    ({"alert_id": "bigint", "severity": "string"}, "alert_id"),
+    ({"severity": "string", "minutes": "int"}, " no "),
+], ids=["one found", "none found"])
+def test_a_source_says_in_one_line_which_column_looks_like_the_key(
+        project: Path, capsys: pytest.CaptureFixture[str], columns: dict[str, str], said: str
+) -> None:
+    from sqlglot_composer.onboarding import add_table
+
+    # Whatever it asks of the rows, each of the two has an id and a severity of its own.
+    rows = pd.DataFrame({"rows_read": [2], "alert_id": [2]})
+    add_table("ops.run_alerts", StandIn(Table("ops.run_alerts", columns=columns), rows=rows))
+
+    [line] = [line for line in capsys.readouterr().out.splitlines()
+              if "ops.run_alerts" in line and "Key" in line]
+    assert said in line.lower()

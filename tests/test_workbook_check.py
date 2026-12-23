@@ -287,6 +287,19 @@ def test_a_pivots_hive_giving_rows_the_pivot_doesnt_show_is_named() -> None:
         "Hive, in the `# logic` cell of its table's notebook"]
 
 
+def test_a_row_the_pivot_doesnt_show_is_never_beside_every_cell_matching() -> None:
+    book = fixture("04_pivot_rows_columns")
+    body, _ = body_and_total_cells(book)
+    extra = FinalHive("PivotTable1", "pivot", "SELECT job_id, dt, SUM(duration_mins) AS "
+                      "sum_of_duration_mins FROM ops.job_runs GROUP BY job_id, dt UNION ALL "
+                      "SELECT 9 AS job_id, '2026-09-23' AS dt, 1 AS sum_of_duration_mins")
+
+    said, listed, *_ = report_lines(check_workbook(book, "runs.xlsx", [extra], "ops"))[1:]
+
+    assert "1 difference" in said and "job_id 9" in listed
+    assert f"{body} of {body} cells match" not in said
+
+
 # --- What it can't run, and the rules of a match ---------------------------------------------
 
 

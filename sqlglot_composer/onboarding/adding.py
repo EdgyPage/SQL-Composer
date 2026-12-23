@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import re
 from collections.abc import Callable
 from pathlib import Path
 
@@ -11,6 +12,8 @@ from .. import project_9, tables_9
 from ..core import describe
 from ..core.refusals import need_warehouse_call, refuse
 from ..core.shared import counted, escaped_literal, python_literal, split_table_name
+from ..decision_types import location_under
+from ..project_databases import database_name, location_root
 from .files import (
     archive_replaced, files_answered_overwrite, files_to_write, project_file, project_folder,
     put_back_written_files, record_lineage, table_path, write_file,
@@ -25,7 +28,8 @@ def add_table(name: str, query: Callable[[str], pd.DataFrame] | None = None, *,
     Hive text and returns a pandas DataFrame. For example, add_table("ops.job_events", query)
     uses DESCRIBE to write the columns and types to tables/ops/job_events.py. A Partition
     is a slice of rows, such as one day's events. For a partitioned table, add_table prints
-    how many Partitions the warehouse lists with SHOW PARTITIONS.
+    how many Partitions the warehouse lists with SHOW PARTITIONS. It also prints which column
+    looks like the Key by its name, or that none does.
 
     For a Saved table you write yourself, leave out query. For example, add_table("mart_dev.x")
     creates tables/mart_dev/x.py from admin/templates/saved_table.py. The call prints open
@@ -62,7 +66,9 @@ def add_table(name: str, query: Callable[[str], pd.DataFrame] | None = None, *,
                 "the .hql file and record the table's columns in the Lineage state.",
             ]
         else:
-            text, lines = source_from_warehouse(name, path, query, call)
+            source, lines = source_from_warehouse(name, path, query, call)
+            text = source_text(source)
+            lines.append(_key_by_name_line(source, relative))
         written = archive_replaced(files, files_answered_overwrite(choices))
         written.append(write_file(files, relative, text))
         files.log_lines.append((name, " ".join(written)))
@@ -87,12 +93,32 @@ def _saved_table_text(root: Path, name: str) -> str:
                "for the Saved table.",
                fix="Choose another table name, such as mart_dev.job_days.",
                error=ValueError)
+    # Its name as admin/databases.py writes it, capitals and all.
+    dev = database_name(root, "DEV")
+    folder = location_root(root, dev)
+    if folder and project_9.in_small_letters(dev) == database:
+        text = text.replace('"<LOCATION>"', escaped_literal(location_under(folder, name)))
     return text.replace("<DB>", database).replace("<TABLE>", table)
 
 
+def _key_by_name_line(source: describe.Description, relative: str) -> str:
+    """The line saying which column looks like a source's Key by its name alone: `id`, or the
+    table's own name with _id, as alert_id in ops.run_alerts. It reads no rows."""
+    _, table = split_table_name(source.name)
+    singular = re.sub("s$", "", re.sub("ies$", "y", table.lower()))
+    own_ids = ("id", f"{singular}_id", f"{singular.rpartition('_')[2]}_id")
+    for column in source.columns:
+        if column.lower() in own_ids:
+            return (f"{source.name}: {column} looks like its Key, by its name. If each row has "
+                    f"its own {column}, add key=[{escaped_literal(column)}] in {relative}.")
+    return (f"{source.name}: no column looks like its Key, by its name. If you know which "
+            f"columns tell its rows apart, add them as key=[...] in {relative}.")
+
+
 def source_from_warehouse(name: str, path: Path, query: Callable[[str], pd.DataFrame] | None,
-                          call: str) -> tuple[str, list[str]]:
-    """The source's file and what to print about the Partitions the warehouse lists."""
+                          call: str) -> tuple[describe.Description, list[str]]:
+    """The source as DESCRIBE gives it, and what to print of the Partitions the warehouse
+    lists."""
     need_warehouse_call(call, "query", query, "It reads the columns with DESCRIBE.")
     logged_query = project_9.logged_sends(path, name, query)
     source = describe.describe_table(name, logged_query, call)
@@ -108,7 +134,7 @@ def source_from_warehouse(name: str, path: Path, query: Callable[[str], pd.DataF
     if source.partitioned_by:
         listed = describe.printed_answer(logged_query, f"SHOW PARTITIONS {name}", call)
         lines.append(f"SHOW PARTITIONS listed {counted(len(listed), 'Partition')}.")
-    return source_text(source), lines
+    return source, lines
 
 
 def source_text(source: describe.Description) -> str:

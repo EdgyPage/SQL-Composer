@@ -19,11 +19,13 @@ from formula_workbook import ExcelTable, FormulaWorkbook, saved
 from formula_workbook_examples import EXAMPLES, EXAMPLES_FOLDER
 from pivot_tables import Pivot, Slicer, Top, Value
 from sqlglot_composer import (
+    UncheckedStatement,
     check_table_reference,
     converting,
     onboarding,
     project_9,
     run_query,
+    to_hive,
 )
 from sqlglot_composer.core.describe import StandIn
 from sqlglot_composer.onboarding.conversion import save_conversion
@@ -437,15 +439,98 @@ def test_renaming_a_table_also_names_its_total_row(project: Path) -> None:
 
 def test_a_refused_workbook_takes_out_only_the_source_it_wrote(project: Path) -> None:
     Path("runs.xlsx").write_bytes((EXAMPLES_FOLDER / "01_formulas.xlsx").read_bytes())
-    runs = Table("ops.job_runs", columns={"run_id": "bigint", "job_id": "int",
-                                         "status": "string", "duration_mins": "int"})
-    busy = hive_conversion.BusyProject(project, runs)
+    busy = hive_conversion.BusyProject(project)
+    busy.warehouse = example_database.query
+    # The Lineage state can no longer be read as UTF-8, so its recording fails at the end.
+    (project / hive_conversion.STATE).write_bytes(b"\xff")
 
-    with pytest.raises(Exception, match=r"ops\.jobs"):
+    with pytest.raises(UnicodeDecodeError):
         onboarding.convert_workbook("runs.xlsx", database="ops", query=busy)
 
     busy.check_nothing_was_lost("convert_workbook")
     assert hive_conversion.table_files(project) == {"tables/ops/mine.py"}
+
+
+def test_a_source_the_warehouse_lacks_takes_its_columns_from_the_workbook(
+        project: Path, capsys: pytest.CaptureFixture[str]) -> None:
+    workbook = FIXTURES / "09_pivot_plain_range.xlsx"
+    Path("runs.xlsx").write_bytes(workbook.read_bytes())
+
+    onboarding.convert_workbook("runs.xlsx", database="ops", query=example_database.query)
+
+    source = project_9.Project(project).table("ops.runs")
+    expected = Table("ops.runs", columns={"run_id": "bigint", "job_id": "bigint",
+                                          "status": "string", "duration_mins": "bigint",
+                                          "avg_retry_secs": "bigint", "dt": "string"})
+    assert check_table_reference(source, query=StandIn(expected)).ok
+    assert "FROM ops.runs" in load_and_check_export(project, "pivot").hive()
+    said = [line for line in capsys.readouterr().out.splitlines()
+            if "ops.runs" in line and "warehouse" in line]
+    assert any("sources=" in line for line in said)
+
+
+def test_a_query_that_fails_for_another_reason_guesses_no_types(project: Path) -> None:
+    workbook = FIXTURES / "09_pivot_plain_range.xlsx"
+    Path("runs.xlsx").write_bytes(workbook.read_bytes())
+    before = tree_state(project)
+
+    def query(hive: str) -> pd.DataFrame:
+        raise ConnectionError("The connection to the warehouse was lost.")
+
+    with pytest.raises(ConnectionError, match="was lost"):
+        onboarding.convert_workbook("runs.xlsx", database="ops", query=query)
+
+    assert not (project / "tables/ops/runs.py").exists()
+    assert not list((project / DEV).glob("*.py"))
+    assert before.keys() <= tree_state(project).keys()
+
+
+@pytest.mark.parametrize("fixture", ["08_pivot_timeline_filters.xlsx",
+                                     "10_pivot_calculated_item_rank.xlsx"])
+def test_a_pivot_with_show_values_as_is_kept_unchecked_for_you_to_review(
+        project: Path, fixture: str) -> None:
+    Path("runs.xlsx").write_bytes((FIXTURES / fixture).read_bytes())
+
+    onboarding.convert_workbook("runs.xlsx", database="ops")
+
+    opened = project_9.Project(project)
+    kept = []
+    for path in (project / DEV).glob("*.py"):
+        preview = load_and_check_export(project, path.stem).logic.preview()
+        if isinstance(preview, UncheckedStatement):
+            kept.append(path.name)
+            assert " OVER (" in to_hive(preview)
+    assert kept
+    for name in kept:
+        [waiting] = [line for line in opened.check().lines
+                     if f"/{name}:" in line and "Decision line REVIEWED" in line]
+        assert "runs.xlsx" in waiting
+        # What the engine refused: a rank with no GROUP_BY of its own, or a sum of a sum.
+        refused = "GROUP_BY" if name == "ranked_pivot.py" else "has SUM("
+        assert refused in waiting, waiting
+
+
+def test_folding_after_a_table_per_value_says_how_to_take_out_each_one_left(
+        project: Path, capsys: pytest.CaptureFixture[str]) -> None:
+    workbook = FIXTURES / "05_pivot_slicer_two_pivots.xlsx"
+    Path("runs.xlsx").write_bytes(workbook.read_bytes())
+    onboarding.convert_workbook("runs.xlsx", database="ops",
+                                filters={"PivotTable1": {"status": "tables"}})
+    per_value = {path.stem for path in (project / DEV).glob("pivot_*.py")}
+    assert per_value == {"pivot_blank", "pivot_failed", "pivot_success", "pivot_test"}
+    capsys.readouterr()
+
+    with project_on_the_path(project, ("tables",)):
+        overwrite = {f"{DEV}/runs_by_day{end}": "overwrite"
+                     for end in (".py", ".hql", ".original.hql", ".drawing.json")}
+        onboarding.convert_workbook("runs.xlsx", database="ops", overwrite=overwrite,
+                                    filters={"PivotTable1": {"status": "fold"}})
+
+    printed = capsys.readouterr().out
+    assert (project / DEV / "pivot.py").is_file()
+    for name in per_value:
+        assert f'project.table("mart_dev.{name}").remove()' in printed
+    assert 'project.table("mart_dev.runs_by_day").remove()' not in printed
 
 
 def check_lines_of(root: Path, decision: str) -> list[str]:

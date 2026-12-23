@@ -258,7 +258,7 @@ def test_a_tag_answered_again_is_written_over_the_old_value_and_said() -> None:
     ({"PERIOD_END": "2026-10-31"}, "tags: PERIOD_END stands bare, so a date needs its own "
      "quotes, or Hive reads it as a subtraction: answer \"'2026-10-31'\""),
     ({"team_2": "'nobody'"}, "tags: team_2 stands inside quotes already, so its answer has "
-     'none: answer "nobody"'),
+     'none of its own: write "nobody", without the single quotes'),
 ], ids=["number", "blank", "bare date", "quoted twice"])
 def test_a_tag_answer_in_a_form_that_cant_stand_there_is_named(tags: dict, said: str) -> None:
     answered = decisions.answered_text(TAGGED, {"tags": tags}, "r.py")

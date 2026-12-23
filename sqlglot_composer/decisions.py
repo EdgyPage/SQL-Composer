@@ -73,13 +73,13 @@ from collections.abc import Callable
 from dataclasses import dataclass, field, replace
 
 from .core.shared import escaped_literal, in_words
-from .core.writing import tag_value_problem
 from .core.tables import GUESSED, PROPOSED, ROW_TODO
 from .decision_types import (
     ANSWERS, COLUMNS, COLUMN_NAME, DECISIONS_NAME, FILL_IN, GUESSED_TYPE, KEY, LOCATION, NAME,
     PIVOT_FILTER, PLACEHOLDER_WORD, SEED_LIMIT, SOURCE, TABLE_KIND, TABLE_VERSION, TABLE_WRITE,
     TAG, PivotFilterAnswer, TableKind, TableWrite, code_of,
 )
+from .tables_9 import text_answer_problem
 from .upgrade_files import RUN_VALUE_MARK
 from .upgrade_tables import (
     COLUMN_NAMES_COMMENT, KIND_COMMENT, NAME_COMMENT, PIVOT_FILTERS_COMMENT, SEED_COMMENT,
@@ -924,31 +924,12 @@ def tag_answer_problem(value: object, quoted: bool) -> str | None:
     if _is_hivevar(value) and callable(value.default):
         return run_value_problem(value.default)
     if _is_hivevar(value):
-        return _text_answer_problem(value.default, quoted)
+        return text_answer_problem(value.default, quoted)
     if not isinstance(value, str):
         return (f"is given {value!r}, a Python {type(value).__name__}: give the Hive as Python "
                 "text, such as \"'2026-10-31'\" or \"5\" (a date typed with no quotes is "
                 "a subtraction to Python)")
-    return _text_answer_problem(value, quoted)
-
-
-def _text_answer_problem(value: str, quoted: bool) -> str | None:
-    """Why a tag's answer given as text can't be written where the tag stood, or None when it
-    can."""
-    if not value.strip():
-        return "is given empty text: give the Hive the program put where the tag stood"
-    if not quoted:
-        return _bare_answer_problem(value)
-    return _quoted_answer_problem(value)
-
-
-def _quoted_answer_problem(value: str) -> str | None:
-    """Why a quoted tag's answer, text not empty, can't stand where the tag stood, or None when
-    it can: it has no quotes of its own."""
-    if len(value) > 1 and value.startswith("'") and value.endswith("'"):
-        return (f"stands inside quotes already, so its answer has none: answer "
-                f"{escaped_literal(value[1:-1])}")
-    return None
+    return text_answer_problem(value, quoted)
 
 
 def run_value_problem(function: object) -> str | None:
@@ -968,15 +949,6 @@ def run_value_problem(function: object) -> str | None:
 def run_value_import(function: Callable[..., object]) -> str:
     """The line a Table reference imports a Run value's function by, marked as one."""
     return f"from {function.__module__} import {function.__qualname__}{RUN_VALUE_MARK}"
-
-
-def _bare_answer_problem(value: str) -> str | None:
-    """Why a bare tag's answer, text not empty, can't stand where the tag stood, or None when
-    it can, as writing.tag_value_problem says."""
-    problem = tag_value_problem(value)
-    if problem is None:
-        return None
-    return f"stands bare, so {problem}"
 
 
 def open_decisions(text: str, table: str, kinds: tuple[str, ...] = KINDS) -> list[Decision]:
