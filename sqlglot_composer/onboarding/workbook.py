@@ -78,7 +78,7 @@ def convert_workbook(file: str | Path, *, database: str = "default",
     root = project_folder(call)
     path = given_file(root, file)
     dev = in_small_letters(dev_database(root, call))
-    _check_workbook_file(call, path)
+    _check_workbook_file(call, root, path)
     if not isinstance(database, str) or not database.isidentifier() or not database.isascii():
         refuse(what=f"{database!r} isn't a Database name.",
                why="The workbook needs one Database for its source tables.",
@@ -128,7 +128,7 @@ def _leftover_table_lines(root: Path, dev: str, finals: list[WorkbookFinal],
     return lines
 
 
-def _check_workbook_file(call: str, path: Path) -> None:
+def _check_workbook_file(call: str, root: Path, path: Path) -> None:
     """Check the file given before reading the workbook in place."""
     if path.suffix.lower() == workbook_conversion.OLD_WORKBOOK:
         workbook_conversion.refuse_an_old_workbook(call, path.name)
@@ -137,7 +137,8 @@ def _check_workbook_file(call: str, path: Path) -> None:
                why="The workbook reader opens .xlsx and .xlsm files.",
                fix="Save the workbook as an .xlsx file and give its name.", error=ValueError)
     if not path.is_file():
-        refuse(what=f"{call} couldn't find {path}.",
+        shown = path.relative_to(root).as_posix() if path.is_relative_to(root) else path
+        refuse(what=f"{call} couldn't find {shown}.",
                why="A path starts in the folder you're working in, or at the Project's top.",
                fix='Check the path or save the file beside the notebook and give its name.',
                error=FileNotFoundError)

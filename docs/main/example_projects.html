@@ -3113,7 +3113,7 @@ from sqlglot_composer import onboarding
 OVERWRITE = {}
 onboarding.convert_workbook(&quot;drawing.xlsx&quot;, database=&quot;ops&quot;, overwrite=OVERWRITE)</pre>
 <p class="label">It stops with this message</p><pre class="stop">FileNotFoundError:
-  What happened:  convert_workbook(&quot;drawing.xlsx&quot;, ...) couldn&#x27;t find &lt;the Project&#x27;s folder&gt;\admin\drawing.xlsx.
+  What happened:  convert_workbook(&quot;drawing.xlsx&quot;, ...) couldn&#x27;t find admin/drawing.xlsx.
   Why it matters: A path starts in the folder you&#x27;re working in, or at the Project&#x27;s top.
   Usual fix:      Check the path or save the file beside the notebook and give its name.
   Opt-out:        none - this one can&#x27;t be switched off.</pre>

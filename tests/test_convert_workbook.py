@@ -667,7 +667,8 @@ def test_a_workbook_or_an_answer_convert_cant_use_is_refused_with_nothing_writte
 
 
 def test_a_workbook_that_isnt_there_is_refused_naming_it(project: Path) -> None:
-    with pytest.raises(FileNotFoundError, match=r"nope\.xlsx"):
+    # By its place in the Project, written alike on every computer.
+    with pytest.raises(FileNotFoundError, match=r"couldn't find admin/nope\.xlsx\."):
         onboarding.convert_workbook("nope.xlsx", database="ops")
 
 
