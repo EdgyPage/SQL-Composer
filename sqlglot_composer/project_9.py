@@ -68,6 +68,12 @@ START_FOLDERS = [*FOLDERS, *(f"admin/{name}" for name in ADMIN_FOLDERS)]
 _RESTORE_TEMPLATE = ("From the Project's top folder, run "
                      "`from sqlglot_composer import project_9` and then `project_9.start()`. "
                      "It adds only what the Project is missing and writes over nothing.")
+# With a file of this name, tables/ is the Project's own package. Without it, Python would
+# import an installed package named tables, such as PyTables, in its place.
+TABLES_PACKAGE = Path(TABLES) / "__init__.py"
+TABLES_PACKAGE_TEXT = (
+    '"""This file lets Python import your tables, as in from tables.ops.jobs import jobs, even '
+    'where\na library named tables is installed. Keep it, and leave it as it is."""\n')
 # admin/log.csv, the one log (B11): a line for each Project action and each Statement sent.
 LOG = Path("admin") / "log.csv"
 LOG_COLUMNS = ["when", "kind", "table", "what"]
@@ -113,7 +119,9 @@ class Project:
         to find any # UPGRADE comments left in your files.
 
         Scheduled runs keep their paths. The Upgrade sends nothing to the warehouse.
-        If a step fails, the Project's files go back to how they were before the call.
+        If a step fails, the Project's files go back to how they were before the call. If the
+        kernel dies partway, run project.upgrade() again: it puts the files back,
+        then upgrades.
         """
         return project.upgrade_in(self.root, TOOLBOX_VERSION)
 
@@ -354,7 +362,12 @@ class Project:
     def check(self, query: Callable[[str], pd.DataFrame] | None = None) -> Verdict:
         """List what needs your attention in this Project and where to find it.
 
-        An unfinished column change comes first, then any `# UPGRADE` comments left
+        If an Upgrade was stopped partway, the check first puts the Project back as it was
+        before that Upgrade, and says so on its first line. Run project.upgrade() again then.
+        The check changes no other file. It refuses only when it can't read
+        `admin/upgrade_unfinished.zip`, the copy it puts the Project back from.
+
+        An unfinished column change comes next, then any `# UPGRADE` comments left
         in your files. The check skips the copies in `admin/removed/`. It also lists
         open Decision lines, a `.hql` older than its table's `.py`, a table file that
         doesn't import, with its error, and a pasted Toolbox folder that differs from
@@ -365,13 +378,14 @@ class Project:
 
         Given your `query`, it also sends DESCRIBE for each source table, each Table that isn't
         a SavedTable, and compares its columns with the warehouse's, as check_table_reference
-        does. It changes no file, and refuses nothing: a file that doesn't import is one of the
-        lines, and the other tables are still checked.
+        does. A file that doesn't import is one of the lines, and the other tables are still
+        checked.
 
         For a new source column, the suggested change is optional. To carry it to
         Saved tables, leave the local file alone and use the two cells. The Project
         adds the column to the Table reference for you.
         """
+        upgrade_lines = project.put_back_unfinished_upgrade(self.root)
         decision_lines: list[str] = []
         hql_lines: list[str] = []
         import_lines: list[str] = []
@@ -388,8 +402,11 @@ class Project:
                 import_lines.append(f"{relative} doesn't import, so nothing in it was checked: "
                                     f"{type(error).__name__}: {one_line_message(error)}. Fix "
                                     "the file, then check again.")
+        before_8_10 = project.before_8_10_line(self.root)
+        if before_8_10 is not None:
+            upgrade_lines.append(before_8_10)
         # What is left half done comes first.
-        lines = (column_changes.pending_lines(self.root)
+        lines = (upgrade_lines + column_changes.pending_lines(self.root)
                  + upgrades.marks_in(self.root, upgrades.MARK_LINE)
                  + decision_lines + hql_lines + import_lines
                  + _pasted_toolbox_lines(self.root / _TOOLBOX_FOLDER))
@@ -421,9 +438,9 @@ class Project:
 
     def _table_files(self) -> list[Path]:
         """Each table's file, `tables/<db>/<table>.py`, by its Database's folder and then its
-        name."""
+        name. A file of yours in a Table folder from before 9 is no table."""
         return [path for path in sorted((self.root / TABLES).glob("*/*.py"))
-                if path.name != "__init__.py"]
+                if path.name != "__init__.py" and not _is_left_in_a_table_folder(path)]
 
     def write_decision(self, table: str, name: str, value: object) -> None:
         """Rewrite the Decision line `name` in `table`'s file to give `value`, such as
@@ -542,7 +559,8 @@ def enclosing_project_folder(folder: Path) -> Path | None:
 
 
 def _start_texts() -> dict[str, str]:
-    return {DATABASES.as_posix(): DATABASES_TEXT, WAREHOUSE: WAREHOUSE_TEXT,
+    return {TABLES_PACKAGE.as_posix(): TABLES_PACKAGE_TEXT,
+            DATABASES.as_posix(): DATABASES_TEXT, WAREHOUSE: WAREHOUSE_TEXT,
             upgrades.PROJECT_VERSION.as_posix():
             upgrades.PROJECT_VERSION_TEXT.format(version=TOOLBOX_VERSION),
             **{f"admin/templates/{name}.py": text for name, text in TEMPLATES_9.items()}}
@@ -642,6 +660,15 @@ def _log_line(root: Path, kind: str, table: str, what: str) -> None:
 def table_names_in(project: Project) -> list[str]:
     """The tables a run can look up without importing unrelated table files."""
     return [table_name_from_file(path) for path in project._table_files()]
+
+
+def _is_left_in_a_table_folder(path: Path) -> bool:
+    """Whether a file is your own in tables/<db>__<table>/, an 8.x Table folder, and no table.
+    A Database's name can hold two underscores too, so its text must name the table."""
+    if "__" not in path.parent.name:
+        return False
+    text = path.read_text(encoding="utf-8", errors="replace")
+    return f"{path.parent.name}.{path.stem}" not in text
 
 
 def table_file_path(name: str) -> str:

@@ -11,15 +11,21 @@ moves, renames or takes out a file under scheduled_runs/, since a scheduler may 
 Scheduled run by its path; it only rewrites or marks lines inside them.
 
 An Upgrade starts at the version in admin/project_version.txt, from 8.10 on.
+
+The Upgrade to 9 first copies the Project into admin/upgrade_unfinished.zip, and deletes it as
+its last act. A file of that name says an Upgrade was stopped partway: the next
+project.upgrade() or project.check() puts the Project back from it before anything else.
 """
 
 from __future__ import annotations
 
 import ast
+import contextlib
 import hashlib
 import json
 import re
-from collections.abc import Callable
+import zipfile
+from collections.abc import Callable, Iterator
 from pathlib import Path
 from typing import TYPE_CHECKING, NamedTuple
 
@@ -43,6 +49,8 @@ PROJECT_VERSION_TEXT = (
 # A mark a step leaves for you, such as "# UPGRADE 8.13: change this Template".
 MARK = "# UPGRADE {version}: {what}"
 MARK_LINE = re.compile(r"#\s*UPGRADE (?P<version>\d+\.\d+): (?P<what>.+)")
+# The Project as it was before the Upgrade to 9 began, there only until that Upgrade ends.
+UNFINISHED = Path("admin") / "upgrade_unfinished.zip"
 # What isn't yours to mark or search: the Toolbox copied in, and what was archived.
 NOT_SEARCHED = ("sqlglot_composer", "admin/removed")
 
@@ -57,9 +65,14 @@ def is_older(version: str, *, than: str) -> bool:
     return version_numbers(version) < version_numbers(than)
 
 
+def is_version(text: str) -> bool:
+    """Whether `text` is written as a version is, such as "8.10"."""
+    return re.fullmatch(r"\d+\.\d+", text) is not None
+
+
 def is_upgradable(version: str) -> bool:
     """Whether `version` is a version, such as "8.10", an Upgrade can start from."""
-    return (re.fullmatch(r"\d+\.\d+", version) is not None
+    return (is_version(version)
             and not is_older(version, than=FIRST_UPGRADABLE))
 
 
@@ -102,6 +115,8 @@ class Upgrade:
         self._archived: set[str] = set()
         self.archive = archive
         self.changed: list[str] = []
+        # Each table the step to 9 made a file for, with the 8.x files it was made from.
+        self.planned_tables: dict[str, list[str]] = {}
         # Each mark as [file, cell or None, the line the mark is on, what to change]: a later
         # mark above it in the same place moves it down.
         self._marks: list[list[str | int | None]] = []
@@ -118,6 +133,7 @@ class Upgrade:
         if not path.exists():
             path.parent.mkdir(parents=True, exist_ok=True)
             path.write_text(text, encoding="utf-8")
+            self._archived.add(relative)  # no original to keep, should a mark go in it
             self.changed.append(f"added {relative}")
 
     def rewrite(self, relative: str, text: str, said: str = "", *,
@@ -147,9 +163,10 @@ class Upgrade:
         self.changed.append(said)
 
     def mark(self, relative: str, line: int, what: str, cell: int | None = None) -> None:
-        """Put `# UPGRADE <version>: <what>` above line `line` of a .py file, or of cell `cell`
-        of a notebook, at that line's indent, and list it for the checklist. Lines and cells
-        count from 1, every cell counted, text cells too, as the file reads before this mark.
+        """Put `# UPGRADE <version>: <what>` above the whole statement that line `line` of a
+        .py file, or of cell `cell` of a notebook, is in, at its indent, and list it for the
+        checklist. Lines and cells count from 1, every cell counted, text cells too, as the
+        file reads before this mark. A statement already marked so gets no second mark.
         The file as it was is kept in the archive first. A mark moves the lines below it down
         one, and the checklist follows each earlier mark it moves."""
         self._archive_original(relative)
@@ -157,13 +174,20 @@ class Upgrade:
         mark = MARK.format(version=self.version, what=what)
         if cell is None:
             source = path.read_bytes().decode("utf-8")
-            marked = _text_with_mark(source.removeprefix("\ufeff"), line, mark)
+            text = source.removeprefix("\ufeff")
+        else:
+            _, text = read_cells(path)[cell - 1]
+        line = _line_for_mark(text, line, mark,
+                              relative if cell is None else f"{relative}, cell {cell}")
+        if line > 1 and text.split("\n")[line - 2].strip() == mark:
+            return
+        marked = _text_with_mark(text, line, mark)
+        if cell is not None:
+            write_cell_text(path, cell, marked)
+        else:
             if source.startswith("\ufeff"):
                 marked = "\ufeff" + marked
             path.write_text(marked, encoding="utf-8", newline="")
-        else:
-            _, text = read_cells(path)[cell - 1]
-            write_cell_text(path, cell, _text_with_mark(text, line, mark))
         for earlier in self._marks:
             if earlier[:2] == [relative, cell] and earlier[2] >= line:
                 earlier[2] += 1
@@ -265,6 +289,39 @@ class Upgrade:
         return "\n".join(lines) + "\n"
 
 
+def _parsed(text: str) -> ast.Module | None:
+    """A cell's or file's code, or None for text Python can't read."""
+    try:
+        return ast.parse(without_magics(text))
+    except (SyntaxError, ValueError):
+        return None
+
+
+def _line_for_mark(text: str, line: int, mark: str, file: str) -> int:
+    """The first line of the statement line `line` is in, or the nearest line above it where
+    a mark leaves the code as Python read it: never inside a string or after a backslash."""
+    from .upgrade_tables import first_line_of  # it imports what imports this file
+
+    tree = _parsed(text)
+    written = text.split("\n")[line - 1].strip()
+    if tree is None or not written or written.startswith("#"):
+        return line
+    around = [node for node in ast.walk(tree) if isinstance(node, ast.stmt)
+              and first_line_of(node) <= line <= node.end_lineno]
+    if around:
+        line = max(first_line_of(node) for node in around)
+    before = ast.dump(tree)
+    for above in range(line, 0, -1):
+        marked = _parsed(_text_with_mark(text, above, mark))
+        if marked is not None and ast.dump(marked) == before:
+            return above
+    refuse(what=f"project.upgrade() found no line for a mark above line {line} of "
+           f"{file}.",
+           why="A mark is an # UPGRADE comment, and here it would change what the code does.",
+           fix=f"Put the statement at that line on lines of its own: {written}",
+           error=ValueError)
+
+
 def _text_with_mark(text: str, line: int, mark: str) -> str:
     """`text` with `mark` put above its line `line`, counted from 1, at that line's indent."""
     lines = text.split("\n")
@@ -305,6 +362,168 @@ def upgrade_parts(root: Path) -> tuple[str, ...]:
         if relative.parts[0] not in PROJECT_PARTS:
             others.append(relative.as_posix())
     return (*PROJECT_PARTS, *others)
+
+
+@contextlib.contextmanager
+def put_back_unless_finished(root: Path) -> Iterator[None]:
+    """Run the Upgrade to 9 in the block. If it raises, put the Project back as it was, as
+    put_back_if_refused does. If the process is killed, UNFINISHED stays, and
+    put_back_unfinished puts the Project back from it."""
+    from .project_files import FilesBefore
+
+    before = FilesBefore(root, upgrade_parts(root))
+    kept = root / UNFINISHED
+    try:
+        _write_unfinished(root, before.bytes_by_path)
+        # put_back takes out each file it doesn't know, and this one must go last.
+        before.bytes_by_path[kept] = kept.read_bytes()
+        yield
+    except BaseException:
+        before.put_back()
+        kept.unlink(missing_ok=True)
+        raise
+    kept.unlink()
+
+
+def _write_unfinished(root: Path, bytes_by_path: dict[Path, bytes | None]) -> None:
+    """Copy each file and folder into UNFINISHED but those in admin/removed/, which an Upgrade
+    only adds to. It gets its name once it is whole, so one killed here changed nothing."""
+    writing = (root / UNFINISHED).with_suffix(".partial")
+    with zipfile.ZipFile(writing, "w", zipfile.ZIP_DEFLATED) as kept:
+        for path, content in bytes_by_path.items():
+            relative = path.relative_to(root).as_posix()
+            if not _is_put_back(relative):
+                continue
+            if content is None:
+                kept.writestr(f"{relative}/", b"")
+            else:
+                kept.writestr(relative, content)
+    writing.replace(root / UNFINISHED)
+
+
+def _is_put_back(relative: str) -> bool:
+    """Whether put_back_unfinished puts back a path in the Project: all but admin/removed/ and
+    the copy itself."""
+    if relative in (UNFINISHED.as_posix(), UNFINISHED.with_suffix(".partial").as_posix()):
+        return False
+    return relative != "admin/removed" and not relative.startswith("admin/removed/")
+
+
+def _read_unfinished(root: Path) -> dict[Path, bytes | None]:
+    """Each file UNFINISHED holds, by its path, with its bytes, and each folder, with None."""
+    try:
+        with zipfile.ZipFile(root / UNFINISHED) as kept:
+            return {root / name: None if name.endswith("/") else kept.read(name)
+                    for name in kept.namelist()}
+    except zipfile.BadZipFile:
+        refuse(what=f"{UNFINISHED.as_posix()} can't be read.",
+               why="It holds the Project as it was before an Upgrade that was stopped partway.",
+               fix="Restore the Project from a backup of yours, without that file. Then run "
+               "project.upgrade() again.",
+               error=ValueError)
+
+
+def put_back_unfinished(root: Path) -> str | None:
+    """Put the Project back as it was before an Upgrade that was killed partway, and say so;
+    None when none was. Nothing is deleted: each file written or changed since goes to a folder
+    in admin/removed/. A Scheduled run's file never leaves its path, and what was logged since
+    stays logged. Killed itself, it starts again at the next call: UNFINISHED goes last."""
+    from . import project_9, upgrade_admin  # they import what imports this file
+    from .project_files import PROJECT_PARTS, FilesBefore
+
+    if not (root / UNFINISHED).is_file():
+        return None
+    before = _read_unfinished(root)
+    scripts = [path.relative_to(root) for path in before
+               if path.relative_to(root).parts[0] not in PROJECT_PARTS]
+    parts = (*PROJECT_PARTS, *(path.as_posix() for path in scripts))
+    now = {path: content for path, content in FilesBefore(root, parts).bytes_by_path.items()
+           if _is_put_back(path.relative_to(root).as_posix())}
+    kept = {path for path, content in now.items() if content is not None
+            and _is_kept_since(path.relative_to(root), before.get(path), content)}
+    log = root / project_9.LOG
+    changed = [path for path, content in now.items() if content is not None
+               and before.get(path) != content and path not in kept]
+    aside = _set_aside(root, changed, stays=log)
+    _remove_new_empty_folders(before, now)
+    for path in sorted(before, key=lambda path: len(path.parts)):
+        content = before[path]
+        if content is None:
+            path.mkdir(parents=True, exist_ok=True)
+        elif now.get(path) != content and path not in kept and path != log:
+            _write_whole(root, path, content)
+    if log in changed:
+        # Last, since the 8.x logs put back above tell the Upgrade's rows from the later ones.
+        content = upgrade_admin.log_with_sends_since(root, before.get(log), now[log])
+        if content is None:
+            log.unlink()
+        else:
+            _write_whole(root, log, content)
+    elif log in before and log not in now:
+        _write_whole(root, log, before[log])
+    (root / UNFINISHED).unlink()
+    said = ("An Upgrade was stopped partway, so the Toolbox has put the Project back as it was "
+            "before that Upgrade.")
+    if aside is not None:
+        said += (" What the Upgrade had written, and anything you changed since, is in "
+                 f"{aside.relative_to(root).as_posix()}/.")
+    return said
+
+
+def _is_kept_since(relative: Path, before: bytes | None, now: bytes) -> bool:
+    """Whether a file stays as it is now when a killed Upgrade is put back. In scheduled_runs/
+    an Upgrade only rewrites the notebooks and .py files it found, so any other, such as a
+    run_log.csv, is a Scheduled run's own. An 8.x log that only grew has later lines."""
+    from . import project, unchecked  # they import what imports this file
+
+    if relative.parts[0] == "scheduled_runs":
+        return before is None or relative.suffix not in (".ipynb", ".py")
+    if relative in (unchecked.SENT, project.project_log(Path())):
+        return before is not None and now.startswith(before)
+    return False
+
+
+def _write_whole(root: Path, path: Path, content: bytes) -> None:
+    """Write a file in one step, so whatever reads its path finds the old file or the new."""
+    writing = (root / UNFINISHED).with_suffix(".partial")
+    writing.write_bytes(content)
+    path.parent.mkdir(parents=True, exist_ok=True)
+    writing.replace(path)
+
+
+def _set_aside(root: Path, changed: list[Path], *, stays: Path) -> Path | None:
+    """Move each changed file to a new folder in admin/removed/, or copy it there when it is
+    `stays` or a Scheduled run's, which a scheduler finds by its path. The new folder, if any
+    file needed it."""
+    from . import unchecked  # it imports what imports this file
+
+    stamp = unchecked.now().strftime(unchecked.TIME_IN_A_NAME)
+    aside = root / "admin" / "removed" / f"{stamp}-unfinished_upgrade"
+    number = 2
+    while aside.exists():
+        aside = aside.with_name(f"{stamp}-{number}-unfinished_upgrade")
+        number += 1
+    for path in changed:
+        if "__pycache__" in path.parts:
+            path.unlink()  # Python's own, written again at the next import
+            continue
+        relative = path.relative_to(root)
+        target = aside / relative
+        target.parent.mkdir(parents=True, exist_ok=True)
+        if path == stays or relative.parts[0] == "scheduled_runs":
+            target.write_bytes(path.read_bytes())
+        else:
+            path.replace(target)
+    return aside if aside.exists() else None
+
+
+def _remove_new_empty_folders(before: dict[Path, bytes | None],
+                              now: dict[Path, bytes | None]) -> None:
+    """Take out each folder made since the Upgrade began that is empty."""
+    here = Path.cwd().resolve()
+    for path in sorted(now.keys() - before.keys(), reverse=True):
+        if path.is_dir() and not any(path.iterdir()) and not here.is_relative_to(path):
+            path.rmdir()
 
 
 def _is_searched(relative: str) -> bool:
@@ -1080,13 +1299,15 @@ def _upgraded_building_blocks(root: Path, names: dict[str, str],
 
     planned = tables.copy()
     blocks = {}
+    byte_order_mark = "\ufeff"
     for block in sorted((root / project_files.BUILDING_BLOCK.folder).rglob("*.py")):
         relative = block.relative_to(root).as_posix()
         text = block.read_text(encoding="utf-8")
-        written = upgrade_tables.block_text(text, names, relative, root)
+        code = text.removeprefix(byte_order_mark)
+        written = upgrade_tables.block_text(code, names, relative, root)
         planned[relative] = written
-        if text != written:
-            blocks[relative] = written
+        if code != written:
+            blocks[relative] = f"{byte_order_mark}{written}" if code != text else written
     upgrade_tables.check_table_imports(planned)
     return blocks
 
@@ -1097,6 +1318,7 @@ class _TablesFor9(NamedTuple):
     blocks: dict[str, str]
     exports: dict[str, str]
     originals: list[str]
+    made_from: dict[str, list[str]]
 
 
 def _tables_for_9(root: Path) -> _TablesFor9:
@@ -1107,6 +1329,7 @@ def _tables_for_9(root: Path) -> _TablesFor9:
     tables: dict[str, str] = {}
     exports: dict[str, str] = {}
     originals = []
+    made_from = {}
     for stem, name in names.items():
         reference = project_files.REFERENCE.shown(stem)
         notebook = root / project_files.table_notebook(stem)
@@ -1124,11 +1347,14 @@ def _tables_for_9(root: Path) -> _TablesFor9:
         text = (root / reference).read_text(encoding="utf-8-sig")
         tables[target] = upgrade_tables.table_text(text, logic, name, names, root)
         originals.append(reference)
+        made_from[name] = [reference]
+        if logic:
+            made_from[name].append(notebook.relative_to(root).as_posix())
     if (root / workflows.REFERENCE_SHEET).is_file():
         exports[project_9.REFERENCE_SHEET.as_posix()] = workflows.REFERENCE_SHEET.as_posix()
     originals += exports.values()
     blocks = _upgraded_building_blocks(root, names, tables)
-    return _TablesFor9(names, tables, blocks, exports, originals)
+    return _TablesFor9(names, tables, blocks, exports, originals, made_from)
 
 
 def _check_paths_for_9(upgrade: Upgrade, plan: _TablesFor9, originals: list[str],
@@ -1170,8 +1396,37 @@ def _retire_for_9(upgrade: Upgrade, originals: list[str], start_files: list[Path
             path.rmdir()
 
 
+def _mark_code_for_8(upgrade: Upgrade, plan: _TablesFor9) -> None:
+    """Mark each line of yours, outside scheduled_runs/, that still reads references/ or calls
+    an 8.x Project action, in a table's file, a Building block or a script or notebook of your
+    own."""
+    from .upgrade_tables import marks_for_9
+
+    for path in _searched_files(upgrade.root):
+        relative = path.relative_to(upgrade.root).as_posix()
+        if relative.startswith("scheduled_runs/"):
+            continue
+        cells = [(cell, text) for cell, kind, text in texts_of(path) if kind == "code"]
+        code = [text.removeprefix("\ufeff") for _, text in cells]
+        # Bottom up, so each mark leaves the lines above it where they were.
+        for index, line, what in sorted(marks_for_9(code, plan.names), reverse=True):
+            upgrade.mark(relative, line, what, cell=cells[index][0])
+
+
+def _list_files_left_in_table_folders(upgrade: Upgrade, plan: _TablesFor9) -> None:
+    """Name each file of yours an old Table folder still holds, so none is overlooked."""
+    for stem in plan.names:
+        for path in sorted((upgrade.root / "tables" / stem).rglob("*")):
+            if path.is_file() and "__pycache__" not in path.parts:
+                relative = path.relative_to(upgrade.root).as_posix()
+                upgrade.changed.append(f"kept {relative}, a file of yours. Toolbox 9 reads no "
+                                       f"table from tables/{stem}/, its old folder, so move "
+                                       "the file wherever you like")
+
+
 def to_9(upgrade: Upgrade) -> None:
     """Carry the 8.13 tables and admin folder into 9 without running a Project's code.
+    project.upgrade() imports each new table file after this step, before it records 9.0.
 
     Plan the whole step before writing. Archive originals, including edited Templates and
     notebooks, before adding anything start() makes in their place.
@@ -1186,7 +1441,8 @@ def to_9(upgrade: Upgrade) -> None:
         originals.append(project_9.LOG.as_posix())
     start_files = project_9.start_files()
     _check_paths_for_9(upgrade, plan, originals, start_files)
-    with project_files.put_back_if_refused(root):
+    upgrade.planned_tables = plan.made_from
+    with project_files.put_back_if_refused(root, upgrade_parts(root)):
         upgrade_runs.rewrite_runs(upgrade, plan.names)
         for target, text in plan.tables.items():
             upgrade.add(target, text)
@@ -1197,6 +1453,8 @@ def to_9(upgrade: Upgrade) -> None:
         for relative, text in plan.blocks.items():
             upgrade.rewrite(relative, text)
         _retire_for_9(upgrade, originals, start_files)
+        _mark_code_for_8(upgrade, plan)
+        _list_files_left_in_table_folders(upgrade, plan)
         added = project_9.add_what_start_makes(root, log_rows)
         upgrade.changed += [f"added {path}" for path in added if path not in originals]
         if log_rows:

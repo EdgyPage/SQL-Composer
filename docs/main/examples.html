@@ -5686,11 +5686,12 @@ Each Decision of ops.team_notes is made.</pre>
 <section class="entry" id="project_9.Project.check">
 <h3><code>project_9.Project.check</code></h3>
 <p class="why">List what needs your attention in this Project and where to find it.</p>
-<p>An unfinished column change comes first, then any <code># UPGRADE</code> comments left in your files. The check skips the copies in <code>admin/removed/</code>. It also lists open Decision lines, a <code>.hql</code> older than its table&#x27;s <code>.py</code>, a table file that doesn&#x27;t import, with its error, and a pasted Toolbox folder that differs from its download.</p>
+<p>If an Upgrade was stopped partway, the check first puts the Project back as it was before that Upgrade, and says so on its first line. Run project.upgrade() again then. The check changes no other file. It refuses only when it can&#x27;t read <code>admin/upgrade_unfinished.zip</code>, the copy it puts the Project back from.</p>
+<p>An unfinished column change comes next, then any <code># UPGRADE</code> comments left in your files. The check skips the copies in <code>admin/removed/</code>. It also lists open Decision lines, a <code>.hql</code> older than its table&#x27;s <code>.py</code>, a table file that doesn&#x27;t import, with its error, and a pasted Toolbox folder that differs from its download.</p>
 <pre class="python">project.check()</pre>
 <p class="label">Python stops with an error</p>
 <pre class="output">Nothing to do: 2 tables checked.</pre>
-<p>Given your <code>query</code>, it also sends DESCRIBE for each source table, each Table that isn&#x27;t a SavedTable, and compares its columns with the warehouse&#x27;s, as check_table_reference does. It changes no file, and refuses nothing: a file that doesn&#x27;t import is one of the lines, and the other tables are still checked.</p>
+<p>Given your <code>query</code>, it also sends DESCRIBE for each source table, each Table that isn&#x27;t a SavedTable, and compares its columns with the warehouse&#x27;s, as check_table_reference does. A file that doesn&#x27;t import is one of the lines, and the other tables are still checked.</p>
 <p>For a new source column, the suggested change is optional. To carry it to Saved tables, leave the local file alone and use the two cells. The Project adds the column to the Table reference for you.</p>
 <p class="names">Toolbox names used: <code>project.check</code></p>
 </section>

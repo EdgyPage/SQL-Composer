@@ -356,7 +356,23 @@ def gallery_entries() -> dict[str, tuple[str, str]]:
 
 
 @pytest.fixture(autouse=True)
-def fixed_today(monkeypatch: pytest.MonkeyPatch) -> None:
+def import_path_given_back() -> Iterator[None]:
+    """Python's import path as the test found it, and no table it imported: Project.table puts
+    the Project's folder on the path and imports its tables/, and a later test's Project would
+    read that one's tables/ in place of its own."""
+    path = list(sys.path)
+    before = set(sys.modules)
+    yield
+    sys.path[:] = path
+    for name in [name for name in sys.modules
+                 if name.split(".")[0] == "tables" and name not in before]:
+        del sys.modules[name]
+
+
+@pytest.fixture(autouse=True)
+def fixed_today(import_path_given_back: None, monkeypatch: pytest.MonkeyPatch) -> None:
+    # import_path_given_back comes first, so it is undone after monkeypatch, which puts back the
+    # path it saw when a test first used it.
     noon = datetime.datetime.combine(TODAY, datetime.time(12), datetime.timezone.utc)
     monkeypatch.setattr(toolbox_module("conditions"), "utc_now", lambda: noon)
 
