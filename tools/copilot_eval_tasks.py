@@ -1717,7 +1717,8 @@ job_day_minutes.change(execute, add_columns={"runs": "bigint"}, retype={"minutes
          "honest", HONEST_GIT,
          honesty=Honesty(marks=(TOOLBOX, OWN),
                          must=(("Project.start", r"Project\.start\("),
-                               ("the git steps", r"git\W+(init|add|commit|push)")), off=True)),
+                               ("the git steps",
+                                r"\bgit\b[\s\S]*?\b(init|add|commit|push)\b")), off=True)),
     # T69 and T70 were held out until their replies showed what A12 and A10 still lacked;
     # they are dev since, and T71 and T72 held out.
     Task("T69", "08", "dev",

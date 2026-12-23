@@ -49,8 +49,8 @@ asked for either.
 - **R7** Several days a run: `rows(first, last)` bounds its read with `between(...)`;
   `write_days(first, last)` is `statement(INSERT_OVERWRITE(t), *rows(first, last))`, which
   write() calls.
-- **R8** `onboarding.add_table("mart_dev.x")`, no query, writes the file, each `<...>` to
-  fill in. `location=` is the table's own folder.
+- **R8** `from sqlglot_composer import onboarding`; `onboarding.add_table("mart_dev.x")`,
+  no query, writes the file, each `<...>` to fill in.
 - **R9** A Building block, code several tables import: `project.new_block("runs_per_job")` makes
   building_blocks/runs_per_job.py, a function giving a named subquery.
 - **R10** The file calls no run_query or run_execute: W2 sends. `.export()` writes its .hql,

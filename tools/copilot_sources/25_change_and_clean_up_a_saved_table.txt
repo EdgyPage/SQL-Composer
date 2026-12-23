@@ -35,7 +35,7 @@ or a Partition.
 ## Rules
 
 - **R1** `t.change(execute, ...)` shows the Hive, sends each ALTER and writes the columns in
-  the table's file. The user edits preview() and write() and saves: each call reads
+  the table's file. Tell the user to edit preview() and write() too: each call reads
   the file as last saved.
 - **R2** Its changes, one or several in a call: `add_columns={"fails": "bigint"}`,
   `rename={"events": "event_count"}`, `retype={"minutes": "bigint"}` (no undo) and
