@@ -9,6 +9,9 @@ RUN_DATE: datetime.date | None = None. A scheduler passes text, so each value
 is read by its hint before anything is built: "2026-11-01" given for a datetime.date is that
 date, and one that can't be read is refused, naming the parameter.
 
+In a Project of 9 the build first reads the Project's table files again, so what one works out
+at its top, such as DAY = run_value(today), is worked out for each Run day.
+
 The build then calls the run's statements() within the Run values run_values= gives, adds the
 writes of each Project table the Statements read, all the way up, as run_tables does, puts
 them in lineage order and prints each one's Hive, sending nothing: a BuiltRun. Its
@@ -18,6 +21,7 @@ built.run(query, execute) sends them, in that order.
 from __future__ import annotations
 
 import ast
+import contextlib
 import datetime
 import inspect
 import json
@@ -570,8 +574,12 @@ def build_scheduled_run(statements: Callable[[], object], run_values: dict[str, 
                                 call)
     print("\n".join(parameter_lines(parameters)))
     hivevars_read = {name: _hivevar_read(value) for name, value in hivevars.items()}
+    tables_afresh = contextlib.nullcontext()  # in 8.13, load runs each logic cell again
+    if project is not None:
+        tables_afresh = project_9.imported_tables_read_afresh(project)
+    # The tables are read last, so what they work out at their top takes the values given.
     with (values_given(run_values, partial(_run_value_read, call=call)) as run_values_given,
-          hivevars_given(hivevars_read) as hivevars_met):
+          hivevars_given(hivevars_read) as hivevars_met, tables_afresh):
         given, guards_let_through = _given_by(statements, frame.f_globals)
         steps = _given_steps(given, call, from_files=project is not None)
         added, settings = _added_writes(root, steps, leave_out, call, project)

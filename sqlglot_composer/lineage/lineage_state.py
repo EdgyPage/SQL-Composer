@@ -25,7 +25,8 @@ from . import graph
 from .effective_logic import (REFERENCE, SAVED_TABLE, SCHEDULED_RUN, ColumnLogic, ProjectLogic,
                               column_key, each_column)
 from ..project_files import BUILDING_BLOCK, REGISTRY, Registry
-from ..core.shared import counted, in_words
+from ..core.shared import counted, in_words, split_table_name
+from ..project_log import ACTION, logged_rows
 
 # The Lineage state, in a Project, and its columns, in the order the file holds them.
 STATE_FILE = Path("admin") / "lineage" / "lineage_state.csv"
@@ -99,16 +100,16 @@ def record(root: Path, logic: ProjectLogic, recorded_by: str, by_upgrade: bool =
         tables = {column.table for column in logic.columns.values()}
         return [f"Lineage state: the first recording, "
                 f"{counted(len(logic.columns), 'column')} of {counted(len(tables), 'table')}, "
-                f"in {STATE_FILE.as_posix()}.", *_kept_lines(logic, [])]
+                f"in {STATE_FILE.as_posix()}.", *_not_built_lines(logic)]
     block_changes = _block_changes(before, blocks)
-    changes, kept = _changes_since(root, before, logic)
+    changes, gone_lines = _changes_since(root, before, logic)
     new_rows = [_changed_row(stamp, key, change, before, logic, changes, block_changes)
                 for key, change in sorted(changes.items())]
     new_rows += _block_rows(stamp, before, blocks, block_changes)
     if by_upgrade:
         new_rows = [_as_toolbox(row) for row in new_rows]
     _write_rows(root, new_rows)
-    return [*_summary_lines(new_rows), *_kept_lines(logic, kept)]
+    return [*_summary_lines(new_rows), *_not_built_lines(logic), *gone_lines]
 
 
 def unrecorded_changes(root: Path, logic: ProjectLogic) -> dict[tuple[str, str], str]:
@@ -124,12 +125,17 @@ def unrecorded_changes(root: Path, logic: ProjectLogic) -> dict[tuple[str, str],
 def _changes_since(root: Path, before: dict[tuple[str, str], dict[str, str]],
                    logic: ProjectLogic) -> tuple[dict[tuple[str, str], str], list[str]]:
     """What changed of each column since the recording `before` replays, by (table, column),
-    the columns of a table the registry marks removed among them; and each table gone from
-    `logic` that isn't removed, nor not built, whose rows stand, by name."""
+    the columns of each table gone from the Project among them; and the lines saying what is
+    gone. A Project with a registry, 8.x's, marks there what it removed; in 9 its files alone
+    say what it has."""
     changes = _column_changes(before, logic)
-    removed, kept = _tables_gone(root, before, logic)
+    if (root / REGISTRY).is_file():
+        removed, kept = _tables_gone(root, before, logic)
+        lines = _kept_lines(kept)
+    else:
+        removed, lines = _gone_from_the_files(root, before, logic)
     changes.update(dict.fromkeys(removed, REMOVED))
-    return changes, kept
+    return changes, lines
 
 
 def _stamp(root: Path, recorded_by: str, rows: list[dict[str, str]]) -> dict[str, str]:
@@ -270,15 +276,76 @@ def _is_removed(root: Path, kind: str, table: str) -> bool:
     """Whether the registry marks removed what a recorded column of `kind` belongs to: its
     Table folder or Table reference, or, for a Scheduled run's Statement, <run>.<result>, its
     run."""
-    if not (root / REGISTRY).is_file():
-        return False
-    name = table
-    if kind == SCHEDULED_RUN:
-        name = table.split(".", 1)[0]
+    name = _table_or_run(kind, table)
     registry = Registry(root)
     listed = [row for row in registry.rows
               if row["kind"] == REGISTRY_KINDS[kind] and row["table"] == name]
     return bool(listed) and all(row["removed_at"] for row in listed)
+
+
+def _table_or_run(kind: str, table: str) -> str:
+    """The name of what a recorded column of `kind` belongs to: its table, or, for a Scheduled
+    run's Statement, <run>.<result>, its run."""
+    if kind == SCHEDULED_RUN:
+        return table.split(".", 1)[0]
+    return table
+
+
+def _gone_from_the_files(root: Path, before: dict[tuple[str, str], dict[str, str]],
+                         logic: ProjectLogic) -> tuple[list[tuple[str, str]], list[str]]:
+    """Of the tables and Scheduled runs' SELECTs the last recording holds that no file of a
+    Project of 9 gives now: their columns, now removed, and a line for each, but for a table
+    taken out with its remove(), which says so itself.
+
+    What didn't build isn't gone: logic.not_built names it. Nor is a table with no file while
+    a Scheduled run doesn't build, since that run may be what writes it: its rows stand."""
+    tables_in_the_files = {column.table for column in logic.columns.values()}
+    kind_of = {table: last["kind"] for (table, _), last in before.items()
+               if last["kind"] != BLOCK and table not in tables_in_the_files}
+    # not_built names a table as <db>.<table>, and a Scheduled run by its folder, with no dot.
+    runs_not_built = [name for name in logic.not_built if "." not in name]
+    gone, lines = [], []
+    for table, kind in kind_of.items():
+        if _table_or_run(kind, table) in logic.not_built:
+            continue
+        removed_by_you = _was_taken_out(root, table)
+        if kind == SAVED_TABLE and runs_not_built and not removed_by_you:
+            lines.append(f"Not recorded, its rows from before kept: {table}: it has no "
+                         f"{_file_of(table)}, but {in_words(runs_not_built)}, which didn't "
+                         "build, may write it.")
+            continue
+        gone.append(table)
+        if not removed_by_you:
+            lines.append(_gone_line(table, kind))
+    return [key for key in before if key[0] in gone], lines
+
+
+def _file_of(table: str) -> str:
+    """The table file a table of the Project would have, such as tables/mart/job_days.py."""
+    return f"tables/{table.replace('.', '/')}.py"
+
+
+def _was_taken_out(root: Path, table: str) -> bool:
+    """Whether the last Project action admin/log.csv holds for `table` is its remove()."""
+    actions = [row["what"] for row in logged_rows(root)
+               if row["kind"] == ACTION and row["table"] == table]
+    return bool(actions) and actions[-1].startswith("remove: ")
+
+
+def _gone_line(table: str, kind: str) -> str:
+    """What a recording says of a table or a Scheduled run's SELECT gone from the Project's
+    files, with what to do if you didn't mean it."""
+    if kind == SCHEDULED_RUN:
+        run, result = table.split(".", 1)
+        return (f"Recorded as removed: {table}, as no SELECT {result} is in the Scheduled run "
+                f"{run} now. If you deleted scheduled_runs/{run}/ by mistake, put it back.")
+    if kind == REFERENCE:
+        return (f"Recorded as removed: {table}, as there is no {_file_of(table)} now. If you "
+                "deleted it by mistake, put it back.")
+    return (f"Recorded as removed: {table}, as there is no {_file_of(table)} now and no "
+            "Scheduled run writes it. If you deleted the file by mistake, put it back. To take "
+            f"a Saved table out, call {split_table_name(table)[1]}.remove(), which keeps its "
+            "files in admin/removed/.")
 
 
 def _changed_row(stamp: dict[str, str], key: tuple[str, str], change: str,
@@ -362,13 +429,17 @@ def _summary_lines(new_rows: list[dict[str, str]]) -> list[str]:
     return lines
 
 
-def _kept_lines(logic: ProjectLogic, kept: list[str]) -> list[str]:
-    """A line for each table or Scheduled run not recorded, whose rows from before stand: each
-    that didn't build, with why, and each gone that the registry doesn't mark removed."""
-    lines = [f"Not recorded, its rows from before kept: {name}: {why}"
-             for name, why in logic.not_built.items()]
-    lines += [f"Not recorded, its rows from before kept: {table} isn't in the Project, and the "
-              "registry doesn't mark it removed. If you took it out by hand, mark it removed "
-              "with its Project action: remove_table, remove_reference or "
-              "remove_scheduled_run." for table in kept]
-    return lines
+def _not_built_lines(logic: ProjectLogic) -> list[str]:
+    """A line for each table or Scheduled run that didn't build, whose rows from before stand,
+    with why."""
+    return [f"Not recorded, its rows from before kept: {name}: {why}"
+            for name, why in logic.not_built.items()]
+
+
+def _kept_lines(kept: list[str]) -> list[str]:
+    """A line for each table gone that the registry of 8.x doesn't mark removed, whose rows
+    from before stand."""
+    return [f"Not recorded, its rows from before kept: {table} isn't in the Project, and the "
+            "registry doesn't mark it removed. If you took it out by hand, mark it removed "
+            "with its Project action: remove_table, remove_reference or "
+            "remove_scheduled_run." for table in kept]

@@ -5,6 +5,7 @@ from __future__ import annotations
 import csv
 import datetime
 import re
+import shutil
 import sys
 from collections.abc import Iterator
 from pathlib import Path
@@ -13,8 +14,9 @@ import example_database
 import notebook_runner
 import pandas as pd
 import pytest
-from conftest import project_on_the_path, run_admin_notebook
+from conftest import ROOT, project_on_the_path, run_admin_notebook
 
+import sqlglot_composer
 from sqlglot_composer import (
     AS, FROM, INSERT_INTO, SELECT, WHERE, PythonStep, Statement, UncheckedStatement, admin,
     equals, hivevar, notebooks, project_9, python_step, run_log, script_tag, set_admin_log,
@@ -619,3 +621,108 @@ def test_no_send_when_the_project_log_is_unavailable_after_the_build(
         built.run(example_database.query, sent.append)
     assert not sent
     assert _read_log(Path.cwd())[0]["result"] == "failed"
+
+
+# --- A Run value or today() at the top of a table's file (ticket 39) -------------------------
+
+
+def _with_the_day_at_the_top(day: str) -> str:
+    """run_history's file, its day worked out once where the file is imported, as `day`."""
+    text = RUN_HISTORY.replace("run_value(today)", "DAY").replace(
+        'KIND = "history"', f'DAY = {day}\nKIND = "history"')
+    assert text.count("DAY") == 3
+    return text
+
+
+@pytest.mark.parametrize("day", ["run_value(today)", "today()"])
+@pytest.mark.parametrize("named", [False, True], ids=["write_added", "write_named"])
+def test_a_day_at_the_top_of_a_tables_file_follows_each_run_day_of_one_loop(
+        project: Project, monkeypatch: pytest.MonkeyPatch, day: str, named: bool) -> None:
+    _make_run_history_file(project, _with_the_day_at_the_top(day))
+    # Imported once, at the notebook's top, as from tables.mart_dev.run_history imports it.
+    history = project.table("mart_dev.run_history")
+    monkeypatch.chdir(_new_run(project).parent)
+
+    def statements() -> dict[str, Statement]:
+        if named:
+            return {"save": history.logic.write()}
+        return {"runs": statement(SELECT(history.run_id),
+                                  FROM(history, reads_all_partitions=True))}
+
+    days = ["2026-09-23", "2026-09-24"]
+    writes: list[str] = []
+    log = run_log()
+    for run_day in days:
+        sent: list[str] = []
+        with log.day(run_day):
+            project.build_run(statements).run(lambda hive: pd.DataFrame(), sent.append)
+        writes += [hive for hive in sent if hive.startswith("INSERT")]
+
+    assert [row["error"] for row in _read_log(Path.cwd())] == ["", ""]
+    assert [re.findall(r"job_runs\.dt = '([^']*)'", hive) for hive in writes] == [
+        [run_day] for run_day in days]
+
+
+def test_run_values_gives_a_run_value_at_the_top_of_a_tables_file_its_value(
+        project: Project, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    _make_run_history_file(project, _with_the_day_at_the_top("run_value(today)"))
+    history = project.table("mart_dev.run_history")
+    monkeypatch.chdir(_new_run(project).parent)
+
+    def statements() -> dict[str, Statement]:
+        return {"runs": statement(SELECT(history.run_id),
+                                  FROM(history, reads_all_partitions=True))}
+
+    with run_log().day("2026-09-24"):
+        project.build_run(statements, run_values={"today": "2026-09-22"})
+
+    printed = capsys.readouterr().out
+    assert _read_log(Path.cwd())[0]["result"] == "ok", printed
+    assert "job_runs.dt = '2026-09-22'" in printed
+
+
+def test_an_upgraded_projects_day_at_the_top_follows_each_run_day_of_one_loop(
+        tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    copy = shutil.copytree(ROOT / "tests" / "in_use" / "8.10", tmp_path / "in_use")
+    # A Run value that gives a different day on each Run day, with no warehouse, worked out at
+    # the top of period_runs's logic cell.
+    block = copy / "building_blocks" / "run_values.py"
+    block.write_text(block.read_text(encoding="utf-8").replace(
+        "return latest_partition(job_runs.dt, query)",
+        "from sqlglot_composer import today\n    return today()"), encoding="utf-8")
+    table = copy / "tables" / "mart_dev__period_runs" / "mart_dev__period_runs.ipynb"
+    [(number, logic)] = [(number, text) for number, (kind, text) in
+                         enumerate(notebooks.read_cells(table), start=1)
+                         if kind == "code" and text.startswith("# logic")]
+    logic = logic.replace('TAGS = {"PERIOD_END": period_end}', "DAY = run_value(period_end)")
+    logic = logic.replace('script_tag(TAGS["PERIOD_END"])', "DAY")
+    logic = logic.replace("    script_tag, statement,", "    run_value, statement,")
+    assert "script_tag" not in logic and logic.count("DAY") == 2
+    notebooks.write_cell_text(table, number, logic)
+    set_admin_log()
+    monkeypatch.setattr(sys, "path", list(sys.path))
+    # The Upgrade as Toolbox 9.0 makes it, without raising the shipped version.
+    monkeypatch.setattr(sqlglot_composer, "TOOLBOX_VERSION", "9.0")
+    monkeypatch.setattr(project_9, "TOOLBOX_VERSION", "9.0")
+    notebook = copy / "scheduled_runs" / "period_close" / "period_close.ipynb"
+    names: dict[str, object] = {"__name__": "__main__"}
+    printed = []
+    with project_on_the_path(copy, ("tables", "references", "building_blocks", "warehouse")):
+        Project(copy).upgrade()
+        file = (copy / "tables" / "mart_dev" / "period_runs.py").read_text(encoding="utf-8")
+        assert "DAY = run_value(period_end)" in file
+        monkeypatch.chdir(notebook.parent)
+        for cell in notebook_runner.code_cells(notebook)[:3]:  # parameters, Setup, scheduled
+            notebook_runner.run_cell(cell, names)
+        log = run_log()
+        for run_day in ("2026-09-23", "2026-09-24"):
+            capsys.readouterr()
+            with log.day(run_day):
+                notebook_runner.run_cell("built = project.build_run(statements)", names)
+            printed.append(capsys.readouterr().out)
+
+    assert [row["error"] for row in _read_log(notebook.parent)] == ["", ""]
+    assert [set(re.findall(r"dt <= '([^']*)'", hive)) for hive in printed] == [
+        {"2026-09-23"}, {"2026-09-24"}]

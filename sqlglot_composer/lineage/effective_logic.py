@@ -143,11 +143,8 @@ def project_logic(root: Path) -> ProjectLogic:
                     references)
         for name in registry.in_force(RUN_FOLDER):
             built = _built_run(root, name, not_built)
-            if built is None:
-                continue
-            _add_columns(columns, _run_columns(name, built, written, references))
-            for step in built.steps:
-                written.update(_tables_written(step.statement))
+            if built is not None:
+                _add_run(columns, written, name, built, references)
         blocks_of = {table: _building_blocks_imported(root, table)
                      for table in registry.in_force(TABLE_FOLDER) if table not in not_built}
     _add_roots(columns, references, written | set(not_built))
@@ -155,15 +152,15 @@ def project_logic(root: Path) -> ProjectLogic:
 
 
 def tables_logic(root: Path) -> ProjectLogic:
-    """Every recorded column of the Project at `root` from its table files,
-    `tables/<db>/<table>.py` (Toolbox 9), each imported afresh: each Saved table's writes, and
-    each source table's columns, where every chain ends. A file that doesn't import, or a
-    write() refused, is in `not_built` with why, and its rows from before stand. Each Run value
-    gives a stand-in, its function never called."""
+    """Every recorded column of the Project at `root` from its files, each read afresh
+    (Toolbox 9): each Saved table's writes, from `tables/<db>/<table>.py`; each SELECT of each
+    Scheduled run, built once as of today; and each source table's columns, where every chain
+    ends. A file that doesn't import, a write() refused or a run that doesn't build is in
+    `not_built` with why, and its rows from before stand. Each Run value gives a stand-in, its
+    function never called. `blocks_of` names the Building blocks each Saved table's file
+    imports, and those they import."""
     columns: dict[tuple[str, str], ColumnLogic] = {}
-    # A table may call run_value at import time too.
-    with stand_ins():
-        files = project_lineage.table_files(root)
+    files = project_lineage.table_files(root)
     not_built = {name: one_line_message(error) for name, error in files.not_imported.items()}
     # An Unchecked write names a whole table. Its columns come from the Saved table.
     references = {table._name: dict(table._columns) for table in files.tables}
@@ -178,8 +175,17 @@ def tables_logic(root: Path) -> ProjectLogic:
                 not_built[saved_table._name] = one_line_message(error)
                 continue
             _add_writes(columns, written, writes, references)
-    _add_roots(columns, references, written | {table._name for table in saved_tables})
-    return ProjectLogic(_with_effective_hashes(columns), not_built)
+    # A table with its own file is recorded from that file alone, never from a run.
+    written.update(table._name for table in saved_tables)
+    for name, built in project_lineage.built_runs(root, _TABLES_CALL).items():
+        if isinstance(built, Exception):
+            not_built[name] = one_line_message(built)
+        else:
+            _add_run(columns, written, name, built, references)
+    _add_roots(columns, references, written)
+    blocks_of = {table._name: _blocks_of_a_file(root, table._logic.file_path())
+                 for table in saved_tables}
+    return ProjectLogic(_with_effective_hashes(columns), not_built, blocks_of)
 
 
 def _add_writes(columns: dict[tuple[str, str], ColumnLogic], written: set[str],
@@ -190,6 +196,15 @@ def _add_writes(columns: dict[tuple[str, str], ColumnLogic], written: set[str],
     for statement in writes:
         written.update(_tables_written(statement))
         _add_columns(columns, _written_columns(statement, references))
+
+
+def _add_run(columns: dict[tuple[str, str], ColumnLogic], written: set[str], name: str,
+             built: scheduled_runs.BuiltRun, references: dict[str, dict[str, str]]) -> None:
+    """Add the columns of the built Scheduled run `name` to `columns`, and each table it
+    writes to `written`."""
+    _add_columns(columns, _run_columns(name, built, written, references))
+    for step in built.steps:
+        written.update(_tables_written(step.statement))
 
 
 def _add_roots(columns: dict[tuple[str, str], ColumnLogic],
@@ -482,8 +497,8 @@ def _read_text(table: Table, column: str, reads: set[str]) -> str:
 def _run_columns(name: str, built: scheduled_runs.BuiltRun, written: set[str],
                  references: dict[str, dict[str, str]]) -> list[ColumnLogic]:
     """The columns of a built Scheduled run: each SELECT's, as `<run>.<result>`, and each
-    write's of a table no Table folder writes; a write the build added from a Table folder is
-    that folder's, recorded there."""
+    write's of a table with no Table folder or table file; a write the build added from one of
+    those is that table's own, recorded there."""
     found = []
     for step in built.passed_over + built.steps:
         if kinds.kind(step.statement) == kinds.READ:
@@ -520,13 +535,32 @@ def _building_blocks_imported(root: Path, table: str) -> tuple[str, ...]:
     for kind, text in read_cells(notebook):
         if kind == "code" and first_line(text) == LOGIC:
             found += project_9.modules_imported(text)
+    return tuple(sorted(set(_blocks_among(root, found))))
+
+
+def _blocks_among(root: Path, modules: list[str]) -> list[str]:
+    """The Building blocks among `modules`, each by its path below building_blocks/."""
     blocks = []
-    for module in found:
+    for module in modules:
         parts = module.split(".")
         block_file = root / project_9.BLOCKS / f"{'/'.join(parts[1:])}.py"
         if parts[0] == project_9.BLOCKS and block_file.is_file():
             blocks.append("/".join(parts[1:]))
-    return tuple(sorted(set(blocks)))
+    return blocks
+
+
+def _blocks_of_a_file(root: Path, file: Path) -> tuple[str, ...]:
+    """The Building blocks a table's file imports, and each one those import, by their path
+    below building_blocks/, such as minutes_of or prod/minutes_of."""
+    blocks: list[str] = []
+    to_read = [file]
+    while to_read:
+        imported = project_9.modules_imported(to_read.pop().read_text(encoding="utf-8"))
+        for block in _blocks_among(root, imported):
+            if block not in blocks:
+                blocks.append(block)
+                to_read.append(root / project_9.BLOCKS / f"{block}.py")
+    return tuple(sorted(blocks))
 
 
 # --- Effective hashes -------------------------------------------------------------------------
