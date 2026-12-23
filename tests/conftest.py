@@ -355,9 +355,9 @@ def gallery_entries() -> dict[str, tuple[str, str]]:
     }
 
 
-@pytest.fixture(autouse=True)
-def import_path_given_back() -> Iterator[None]:
-    """Python's import path as the test found it, and no table it imported: Project.table puts
+@contextlib.contextmanager
+def _import_path_given_back() -> Iterator[None]:
+    """Python's import path as it was before, and no table imported since: Project.table puts
     the Project's folder on the path and imports its tables/, and a later test's Project would
     read that one's tables/ in place of its own."""
     path = list(sys.path)
@@ -367,6 +367,21 @@ def import_path_given_back() -> Iterator[None]:
     for name in [name for name in sys.modules
                  if name.split(".")[0] == "tables" and name not in before]:
         del sys.modules[name]
+
+
+@pytest.fixture(scope="module", autouse=True)
+def import_path_given_back_by_each_file() -> Iterator[None]:
+    """As import_path_given_back, for what a file's own fixtures, made once for all its tests,
+    leave on the path."""
+    with _import_path_given_back():
+        yield
+
+
+@pytest.fixture(autouse=True)
+def import_path_given_back(import_path_given_back_by_each_file: None) -> Iterator[None]:
+    """Each test leaves Python's import path as it found it."""
+    with _import_path_given_back():
+        yield
 
 
 @pytest.fixture(autouse=True)
