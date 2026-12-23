@@ -178,11 +178,9 @@ from .python_steps import PythonStep
 from .core.hive_types import hive_type_name, is_ordered
 from .core.refusals import (AS_IT_WROTE, CHANGED_SINCE, FINISHED_FOLDER, NOT_THE_BATCHS,
                             ConvertStopped, GuardRefused, LoadRefused, RepeatedRowsWarning,
-                            callers_frame, four_part_message, need_warehouse_call,
-                            overwrite_block, refuse, refuse_overwrite_true,
-                            refuse_removed_arguments,
-                            stop_before_overwriting, text_version_said,
-                            warn_at_callers_line)
+                            callers_frame, need_warehouse_call, overwrite_block, refuse,
+                            refuse_overwrite_true, refuse_removed_arguments,
+                            stop_before_overwriting, text_version_said, warn_upgrade_needed)
 from .core.run_values import Hivevar, filled_query
 from .running import statement_text, tables_read_by, to_hive, warehouse_closed_for_upgrade
 from .core.script_tags import FoundTag, tag_name, tags_in
@@ -3978,18 +3976,11 @@ def warn_if_behind() -> None:
     if behind is None:
         return
     have, toolbox = behind
-    why = ("A newer Toolbox may change what your files need, and an Upgrade makes those "
-           "changes, or marks them for you. The import worked, and your notebooks still run "
-           "meanwhile: this only warns.")
     fix = ("Run step 1's cell of admin/workflows/upgrade/upgrade.ipynb, project.upgrade(), "
            f"then work through the checklist it writes, admin/upgrade_{toolbox}.md.")
     if _is_before_the_first_upgradable(have):
         fix = _advice_before_8_10(toolbox)
-    message = "sqlglot_composer on import:" + four_part_message(
-        what=f"The Project was last written by Toolbox {have}, and this Toolbox is {toolbox}.",
-        why=why, fix=fix,
-        opt_out="none - it shows at each import until the Project is upgraded.")
-    warn_at_callers_line(message, UserWarning)
+    warn_upgrade_needed(have, toolbox, fix)
 
 
 def _toolbox_version() -> str:

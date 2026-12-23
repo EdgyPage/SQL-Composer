@@ -618,6 +618,21 @@ def warn_run_values_not_recorded(table: str, record: str, failed: str) -> None:
     warn_at_callers_line(message, RunValueWarning)
 
 
+def warn_upgrade_needed(have: str, toolbox: str, fix: str) -> None:
+    """Warn, as the Toolbox is imported in a Project an older Toolbox last wrote, that the
+    Project needs an Upgrade, `fix` saying how. It only warns: a Statement run in a notebook
+    harms nothing."""
+    message = "sqlglot_composer on import:" + four_part_message(
+        what=f"The Project was last written by Toolbox {have}, and this Toolbox is {toolbox}.",
+        why="A newer Toolbox may change what your files need, and an Upgrade makes those "
+        "changes, or marks them for you. The import worked, and your notebooks still run "
+        "meanwhile: this only warns.",
+        fix=fix,
+        opt_out="none - it shows at each import until the Project is upgraded.",
+    )
+    warn_at_callers_line(message, UserWarning)
+
+
 def warn_at_callers_line(message: str, category: type[Warning]) -> None:
     """Show a Warning at the first line outside the Toolbox, every time it happens.
 
