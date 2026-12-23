@@ -52,7 +52,7 @@ running total, subtotals, or stacking.
 
 {always}
 - **A11** Read each Derived table once; SELECT in it only columns read.
-{off_the_workflow}
+{outside_the_toolbox}
 
 ## Names for this objective, with their arguments
 

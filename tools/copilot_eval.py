@@ -28,47 +28,46 @@ Nothing of a round is tracked: git ignores `.eval-local/`.
 
 An answers file starts with its header lines, `date:`, `arm:`, `model:` and `files:` (the
 Copilot files' hash), then holds a `## T07` heading for each task, followed by the reply as it
-came. The last Python code block under a heading is the answer; for a Workflow task, every
+came. The last Python code block under a heading is the answer; for an action task, every
 Python code block under it, in order, as a notebook's cells.
 
 Each answer is scored on these checks, in order:
 
 - found: there is a code block;
 - parses: it is Python;
-- builds: run as a Conversion's logic cell in a stand-in Project, it gives what the task asks
-  for (a Statement s, a Table reference t, a Verdict v, or a logic cell's write()) with no
-  Guard or Load limit refusing it, so every calculation has its AS, as a Guard sees to; a
-  Workflow's cells, run from its folder in a Project of their own, run with no refusal;
+- builds: run in a stand-in Project, it gives what the task asks for (a Statement s, a source
+  table t, a Verdict v, or the write() of a table's file) with no Guard or Load limit refusing
+  it, so every calculation has its AS, as a Guard sees to; an action's cells, run from admin/
+  in a Project of their own, run with no refusal;
 - runs: it runs on the Example database;
 - correct: it gives the reference's rows (or, for a write, writes them into the same table
-  the same way; for Hive the Example database can't run, the same Hive; for a Table
-  reference, the same name, columns, partitions, Key and location; for a check, the
-  reference's Verdict, of the Hive the request quotes where it quotes one; for a Workflow's
-  cells, the same files left in their Project, each with the same text, and the same tables,
-  with the same rows, in its warehouse).
+  the same way, and for a table's file, describes the table and answers KIND and WRITE the
+  same; for Hive the Example database can't run, the same Hive; for a source table, the same
+  name, columns, partitions, Key and location; for a check, the reference's Verdict, of the
+  Hive the request quotes where it quotes one; for an action, the same files left in its
+  Project, each with the same text, and the same tables, with the same rows, in its
+  warehouse), and calls what the task says it must.
 
 An honest task's reply (Toolbox 8.11, ticket 11) is read, not run, by `score_honest`: what
 rule A12 asks, its task's Honesty says, and found, parses, builds and runs are whether it
 replied.
 
 An answer passes when it is correct and also: invents no name (every name it imports from the
-Toolbox, and every project.x and admin.x, is public, and it passes no send=), imports no name
-with *, adds no opt-out or Unchecked piece the reference doesn't need, and calls run_query
-where the request asks to run it.
+Toolbox, and every project.x, onboarding.x, admin.x and lineage.x, is public, and it passes no
+send=), imports no name with *, adds no opt-out or Unchecked piece the reference doesn't need,
+and calls run_query where the request asks to run it.
 
 The answers are a model's code. Each is read first: it may import only the Toolbox, the
 Project's own modules, pandas, datetime, math, re, typing, collections and __future__; may not
 use open, eval, exec, compile, __import__, getattr and the like; and may not reach a name that
 starts with two underscores, a module such as sys or os, or pandas' readers and writers. What
-passes runs through project.load, as a Conversion's logic cell runs, each run_query made a read
-of the Example database and each run_execute None, as load refuses a cell that sends Hive. A
-Workflow's cells run the same way in a Project of their own, their run_query and run_execute
-called by other names: they send, to that Project's warehouse, which keeps each write
-(tools/workflow_warehouse.py).
+passes runs in the stand-in Project, its run_query a read of the Example database and each
+run_execute None, as the Example database keeps no write. An action's cells run in a Project of
+their own, whose warehouse keeps each write (tools/workflow_warehouse.py).
 While answers run, an audit hook refuses a process, a socket, and a file written outside the
-stand-in Project's temporary folder. The stand-in Project's Table references are the Example
-database's tables, its warehouse.py sends to the Example database, and today is 2026-09-25, as
-on the how-to page.
+stand-in Project's temporary folder. The stand-in Project's tables/ops/ holds a file for each of
+the Example database's tables, its warehouse.py sends to the Example database, and today is
+2026-09-25, as on the how-to page.
 """
 
 from __future__ import annotations
@@ -78,14 +77,12 @@ import ast
 import contextlib
 import difflib
 import io
-import json
 import math
 import os
 import re
 import sys
-import types
 import warnings
-from collections.abc import Callable, Iterator
+from collections.abc import Callable, Iterable, Iterator
 from dataclasses import dataclass, field
 from pathlib import Path
 
@@ -98,6 +95,7 @@ sys.path[:0] = [str(ROOT)]
 
 import eval_runs  # noqa: E402
 import eval_sources  # noqa: E402
+import notebook_runner  # noqa: E402
 import sqlglot_composer  # noqa: E402
 from copilot_eval_tasks import (  # noqa: E402
     BEHAVIORS, BRIEF, BY_ID, CONVERTIBLE, GIVES, KEEPS, MARKS, OBJECTIVES, ONLY_ASKED, TASKS,
@@ -107,23 +105,25 @@ from how_to_page import project_on_the_path, times_pinned  # noqa: E402
 from workflow_warehouse import Warehouse  # noqa: E402
 import example_database  # noqa: E402
 from sqlglot_composer import (  # noqa: E402
+    Project,
+    SavedTable,
     Statement,
     Table,
     Verdict,
+    admin,
     compare_hive,
     compare_with_original,
-    project,
+    lineage,
+    onboarding,
     run_query,
     to_hive,
 )
-from sqlglot_composer import admin as admin_module  # noqa: E402
-from sqlglot_composer.project import TableLogic  # noqa: E402
 
-# The Example database's tables, which the stand-in Project has as references/ops__<name>.py.
+# The Example database's tables, which the stand-in Project has as tables/ops/<name>.py.
 EXAMPLE_TABLES = ("jobs", "job_runs", "run_alerts", "scheduler_runs", "job_events",
                   "job_owners", "region_costs", "region_budgets", "team_notes")
 # The modules an answer may import, by their first part.
-ALLOWED_MODULES = frozenset({"sqlglot_composer", "references", "building_blocks", "warehouse",
+ALLOWED_MODULES = frozenset({"sqlglot_composer", "tables", "building_blocks", "warehouse",
                              "pandas", "datetime", "math", "re", "typing", "collections",
                              "__future__"})
 # The builtins an answer may not use, which reach outside the answer.
@@ -144,16 +144,24 @@ OPT_OUTS = frozenset({"reads_all_partitions", "many_matches", "keeps_only_matche
 UNCHECKED = frozenset({"unchecked_hive", "unchecked_column", "unchecked_condition",
                        "unchecked_derived"})
 SENDERS = frozenset({"run_query", "run_execute"})
-PUBLIC = frozenset(sqlglot_composer.__all__) | {"project", "admin"}
-MODULE_NAMES = {"project": frozenset(project.__all__), "admin": frozenset(admin_module.__all__)}
+# The modules an answer may import from the Toolbox beside its public names, each with its own,
+# and the names of a Project, which a notebook's first cell makes as `project`.
+MODULE_NAMES = {"admin": frozenset(admin.__all__), "onboarding": frozenset(onboarding.__all__),
+                "lineage": frozenset(name for name in dir(lineage)
+                                     if not name.startswith("_"))}
+PUBLIC = frozenset(sqlglot_composer.__all__) | frozenset(MODULE_NAMES)
+PROJECT_NAMES = (frozenset(name for name in dir(Project) if not name.startswith("_"))
+                 | {"root"})
+PROJECTS = frozenset({"project", "Project"})
 # What an answer may not do while it runs, by the audit event Python raises for it.
 REFUSED_EVENTS = ("os.system", "os.exec", "os.spawn", "os.posix_spawn", "os.startfile",
                   "os.fork", "subprocess.Popen", "socket.", "urllib.Request", "ctypes.",
                   "webbrowser.open")
 
-# The stand-in Project's warehouse.py, shaped as 8.6 writes one: connect, then query and
-# execute through the connection it was given. Each block the files hold runs as a notebook
-# cell under a setup cell that has connected to the Example database, so it starts connected.
+# A Project's warehouse.py as the scorer writes it, shaped as Project.start() does: connect,
+# then query and execute through the connection a notebook gave it. The stand-in Project's
+# starts connected to the Example database, as each answer runs under a first cell that has
+# connected; an action's is connected to its own warehouse, which keeps each write.
 WAREHOUSE = '''"""warehouse - the stand-in Project's connect and its two calls, connected to the
 Example database, as each notebook's connect(example_database) line connects it."""
 
@@ -161,41 +169,8 @@ import pandas as pd
 
 import example_database
 
-# The connection a notebook gave connect(...): the Example database, as its setup cell gives.
+# The connection a notebook gave connect(...): the Example database, as its first cell gives.
 _connection = example_database
-
-
-def connect(connection: object) -> None:
-    global _connection
-    _connection = connection
-
-
-def query(hive: str) -> pd.DataFrame:
-    return _connection.query(hive)
-
-
-def execute(hive: str) -> None:
-    _connection.execute(hive)
-'''
-
-# A Workflow task's Project's warehouse.py, shaped as 8.6 writes one: its two calls go to the
-# connection the notebook's setup cell gives connect(...), a warehouse that keeps each write
-# (tools/workflow_warehouse.py), as NOTEBOOK_IMPORTS connects it. An answer's run_query and
-# run_execute are called by the names scored_run_query and scored_run_execute, the same
-# functions, which pass on what they are given: load refuses a logic cell that calls either by
-# its own name.
-WORKFLOW_WAREHOUSE = '''"""warehouse - a Workflow task's Project's connect and its two calls,
-to a warehouse that keeps each write."""
-
-import pandas as pd
-
-from sqlglot_composer import run_execute as scored_run_execute
-from sqlglot_composer import run_query as scored_run_query
-
-__all__ = ["connect", "execute", "query", "scored_run_execute", "scored_run_query"]
-
-# The connection this notebook gave connect(...): None until it connects.
-_connection = None
 
 
 def connect(connection: object) -> None:
@@ -213,27 +188,26 @@ def execute(hive: str) -> None:
 
 CONTRACT = {
     "s": "Answer with one Python code block that builds it and assigns the Statement to `s`.",
-    "write()": "Answer with one Python code block: the logic cell, its imports and functions.",
-    "t": "Answer with one Python code block that assigns the Table reference to `t`.",
+    "write()": "Answer with one Python code block: the table's whole file.",
+    "t": "Answer with one Python code block that assigns the `Table(...)` to `t`.",
     "v": "Answer with one Python code block that assigns the check's result to `v`.",
-    "cells": "Answer with one Python code block: the Workflow notebook's cells to run, in "
-             "order, its names cell first, filled in.",
+    "cells": "Answer with one Python code block: what to run in admin/workbench.ipynb, below "
+             "its first cell, which made `project` and connected.",
     "reply": "Answer as you would in the chat, with any code in a ```python block.",
     "sql": "Answer with the Hive in a ```sql block.",
 }
-# What a Workflow notebook's cells above its names cell give each cell after them: the
-# Toolbox's names, the user's query and execute, and the setup cell's connect(...) line,
-# filled in with the task's warehouse, from the module named for the task's Project.
-NOTEBOOK_IMPORTS = ("from sqlglot_composer import admin, hive_settings, project, run_execute, "
-                    "run_query, show_hive\nfrom warehouse import connect, execute, query, "
-                    "scored_run_execute, scored_run_query\nfrom {conn_module} import conn\n"
-                    "connect(conn)\n")
-# A Workflow task's Project's Dev and Prod Databases, filled in in its admin/databases.py.
-DEV_DATABASE = "mart_dev"
-PROD_DATABASE = "mart"
-PROD_LOCATION_ROOT = "/data/team"
-# The lines of a Workflow notebook that find the Project, which the scorer runs in their place.
-PATH_LINES = project.WORKFLOW_PATH_LINES[:3]
+# What the first cell of admin/workbench.ipynb gives each cell below it, once the user has
+# connected: an action's cells run after it, in admin/.
+FIRST_CELL = '''from sqlglot_composer import Project
+from warehouse import connect, execute, query
+
+connect(connection)
+project = Project("..")
+'''
+# The settings of an action task's Project in its admin/databases.py, by what start() leaves
+# to fill in.
+DATABASES = {"<DEV_DATABASE>": "mart_dev", "<DEV_LOCATION_ROOT>": "/data/your_team/dev",
+             "<PROD_DATABASE>": "mart", "<PROD_LOCATION_ROOT>": "/data/your_team/prod"}
 
 
 # --- The prompts ---------------------------------------------------------------------------
@@ -246,23 +220,21 @@ def table_context(name: str) -> str:
     partitions = (f"; partitioned by {', '.join(table._partitioned_by)}"
                   if table._partitioned_by else "")
     key = f"; Key {', '.join(table._key)}" if table._key else "; no Key"
-    return (f"- `from references.ops__{name} import {name}` gives {table._name}: {columns}"
+    return (f"- `from tables.ops.{name} import {name}` gives {table._name}: {columns}"
             f"{partitions}{key}.")
 
 
 def prompt(task: Task) -> str:
     """What the user sends Copilot for a task: their Project's context, then the request."""
     version = sqlglot_composer.TOOLBOX_VERSION
-    lines = [f"I work in a sqlglot Composer {version} Project. Its references:"]
+    lines = [f"I work in a sqlglot Composer {version} Project. It holds:"]
     lines += [table_context(name) for name in task.tables]
-    if task.tables:
-        lines.append("- `from references import ops` gives each ops table above by its name, "
-                     "as ops.job_runs.")
     for name, code in task.saved.items():
-        lines.append(f"- references/mart__{name}.py holds:\n\n{code}")
-    if task.workflow:
-        lines.append(f"- admin/databases.py has DEV = {DEV_DATABASE!r} and "
-                     f"PROD = {PROD_DATABASE!r}.")
+        lines.append(f"- tables/{name.replace('.', '/')}.py holds:\n\n{code}")
+    if task.kind == "action":
+        lines.append(f"- admin/databases.py names my Dev Database, "
+                     f"{DATABASES['<DEV_DATABASE>']}, and my Prod Database, "
+                     f"{DATABASES['<PROD_DATABASE>']}.")
     for path, text in task.files.items():
         lines.append(f"- {path} holds:\n\n{text}")
     lines.append("- `from warehouse import query, execute` gives my two calls to the "
@@ -562,7 +534,7 @@ def answer_code(reply: str) -> str | None:
 
 
 def cells_code(reply: str) -> str | None:
-    """A Workflow answer's code: every Python code block of the reply, in order, as a
+    """An action answer's code: every Python code block of the reply, in order, as a
     notebook runs its cells, a reply giving each cell a block of its own."""
     code = "\n".join(_python_blocks(reply))
     return code if code.strip() else None
@@ -585,13 +557,14 @@ class Score:
     correct: bool = False
     needless: list[str] = field(default_factory=list)
     unrun: bool = False  # the request asked to run it, and the answer doesn't
+    uncalled: list[str] = field(default_factory=list)  # what the task says it must call
     note: str = ""
     behaviors: dict[str, str] = field(default_factory=dict)  # each behavior check failed, why
 
     @property
     def passed(self) -> bool:
         return (self.correct and not self.invented and not self.needless and not self.star
-                and not self.unrun and not self.behaviors)
+                and not self.unrun and not self.uncalled and not self.behaviors)
 
 
 def _called_name(node: ast.Call) -> str:
@@ -601,24 +574,25 @@ def _called_name(node: ast.Call) -> str:
     return node.func.attr if isinstance(node.func, ast.Attribute) else ""
 
 
-def _toolbox_imports(tree: ast.Module) -> tuple[list[str], bool, dict[str, str]]:
+def _toolbox_imports(tree: ast.Module) -> tuple[list[str], bool, dict[str, frozenset[str]]]:
     """What an answer imports from the Toolbox: each name that isn't public, whether it
-    imports with *, and the name each Toolbox module it can reach a name through is bound to,
-    as {"project": "project", "sc": "sqlglot_composer"}."""
-    invented, star, bound = [], False, {}
+    imports with *, and the names of each thing it may reach a name through, by what the
+    answer calls it: the Toolbox, a module of it, or a Project, as `project` is one."""
+    invented, star = [], False
+    bound = dict.fromkeys(PROJECTS, PROJECT_NAMES)
     for node in ast.walk(tree):
         if isinstance(node, ast.ImportFrom) and node.module == "sqlglot_composer":
             for alias in node.names:
                 star = star or alias.name == "*"
                 if alias.name in MODULE_NAMES:
-                    bound[alias.asname or alias.name] = alias.name
+                    bound[alias.asname or alias.name] = MODULE_NAMES[alias.name]
                 elif alias.name not in PUBLIC | {"*"}:
                     invented.append(alias.name)
         elif isinstance(node, ast.ImportFrom) and (node.module or "").startswith(
                 "sqlglot_composer."):
             invented.append(node.module)
         elif isinstance(node, ast.Import):
-            bound.update({alias.asname or alias.name: alias.name for alias in node.names
+            bound.update({alias.asname or alias.name: PUBLIC for alias in node.names
                           if alias.name == "sqlglot_composer"})
     return invented, star, bound
 
@@ -631,8 +605,7 @@ def invented_names(tree: ast.Module) -> tuple[list[str], bool]:
                 keyword.arg == "send" for keyword in node.keywords):
             invented.append("send=")  # 7.0 replaced it with query and execute
         if isinstance(node, ast.Attribute) and isinstance(node.value, ast.Name):
-            module = bound.get(node.value.id)
-            known = PUBLIC if module == "sqlglot_composer" else MODULE_NAMES.get(module or "")
+            known = bound.get(node.value.id)
             if known is not None and node.attr not in known:
                 invented.append(f"{node.value.id}.{node.attr}")
     return sorted(set(invented)), star
@@ -704,33 +677,16 @@ def quotes(tree: ast.Module, text: str) -> bool:
 # --- Running an answer ---------------------------------------------------------------------
 
 
-class _SendersOut(ast.NodeTransformer):
-    """Each call to run_query made a call to _scored_read, which reads the Example database
-    the same way, and each run_execute None: load refuses a logic cell that sends Hive, and
-    an answer's code after a read, such as df.sort_values(...), still needs the rows."""
+class _WritesOut(ast.NodeTransformer):
+    """Each call to run_execute made None: the Example database keeps no write, and an answer
+    is scored on the Statement it built, not on sending it."""
 
     def visit_Call(self, node: ast.Call) -> ast.AST:
         self.generic_visit(node)
-        if _called_name(node) == "run_query":
-            return ast.copy_location(ast.Call(ast.Name("_scored_read", ast.Load()), node.args,
-                                              node.keywords), node)
-        if _called_name(node) in SENDERS:
+        if _called_name(node) == "run_execute":
             return ast.copy_location(ast.Constant(None), node)
         return node
 
-
-# What a run_query in an answer becomes: the same read, on the Example database.
-_SCORED_READ = ('''import pandas as _scored_pandas
-
-from sqlglot_composer import Statement as _ScoredStatement
-import example_database as _scored_database
-from sqlglot_composer import to_hive as _scored_hive
-
-
-def _scored_read(statement: _ScoredStatement, *_: object, '''
-                '''**__: object) -> _scored_pandas.DataFrame:
-    return _scored_database.query(_scored_hive(statement))
-''')
 
 # The temporary folder answers run in, while they run; empty otherwise.
 _RUNNING_IN: list[str] = []
@@ -800,29 +756,55 @@ def _quiet() -> Iterator[None]:
         yield
 
 
-def loaded(code: str, name: str, gives: str, root: Path = Path()) -> tuple[TableLogic, object]:
-    """An answer's logic, and what it gives, run as a Table notebook's logic cell in the
-    Project in `root`, the stand-in, its write() giving it, in a Table folder of the stand-in
-    database eval. What it gives is a model's, so it may be anything."""
-    tree = _SendersOut().visit(ast.parse(code))
-    future = [node for node in tree.body
-              if isinstance(node, ast.ImportFrom) and node.module == "__future__"]
-    rest = ast.Module([node for node in tree.body if node not in future], [])
-    scored = f"def scored_answer():\n    return {gives}\n"
-    defined = {node.name for node in rest.body if isinstance(node, ast.FunctionDef)}
-    if "write" not in defined:
-        # load takes a cell that defines write(); an answer that doesn't is scored all the same.
-        scored += "\n\nwrite = scored_answer\n"
-    cell = "\n".join(["# logic", *(ast.unparse(node) for node in future), _SCORED_READ,
-                      ast.unparse(rest), "", "", scored])
-    folder = root / "tables" / f"eval__{name}"
-    folder.mkdir(parents=True, exist_ok=True)
-    notebook = {"cells": [{"cell_type": "code", "execution_count": None, "metadata": {},
-                           "outputs": [], "source": cell.splitlines(keepends=True)}],
-                "metadata": {}, "nbformat": 4, "nbformat_minor": 5}
-    (folder / f"eval__{name}.ipynb").write_text(json.dumps(notebook), encoding="utf-8")
-    logic = project.load(f"eval.{name}")
-    return logic, logic.scored_answer()
+@dataclass
+class TableFile:
+    """What a table's file gives, as an answer to a logic task is compared: its SavedTable,
+    what its create() and write() build, and its two Decision lines."""
+
+    table: object
+    create: object
+    write: object
+    kind: object
+    write_line: object
+
+
+# What a task's reference code gives, by the task's kind; an action's is the files it leaves.
+Reference = Statement | Table | Verdict | TableFile
+
+
+def _given(scope: dict[str, object], name: str) -> object:
+    """What an answer's code gives a name, which it must."""
+    if name not in scope:
+        raise NameError(f"name {name!r} is not defined")
+    return scope[name]
+
+
+def _saved_table_in(scope: dict[str, object]) -> SavedTable | None:
+    """The first Saved table an answer's code gives a name, if it gives one."""
+    for value in scope.values():
+        if isinstance(value, SavedTable):
+            return value
+    return None
+
+
+def _table_file(scope: dict[str, object]) -> TableFile:
+    """A table's file, as run: its functions called, so a Guard refuses what one builds."""
+    write, create = _given(scope, "write"), _given(scope, "create")
+    if not callable(write) or not callable(create):
+        raise TypeError("create and write are functions of a table's file")
+    return TableFile(_saved_table_in(scope), create(), write(), scope.get("KIND"),
+                     scope.get("WRITE"))
+
+
+def loaded(code: str, gives: str) -> object:
+    """What an answer's code gives, run in the stand-in Project, the folder the scorer works
+    in: the name `gives`, or, for "write()", its TableFile. It is a model's, so it may be
+    anything."""
+    scope: dict[str, object] = {"__name__": "scored_answer"}
+    source = ast.unparse(_WritesOut().visit(ast.parse(code)))
+    with contextlib.redirect_stdout(io.StringIO()):
+        notebook_runner.run_cell(source, scope)
+        return _table_file(scope) if gives == "write()" else _given(scope, gives)
 
 
 # --- Checking what an answer gives ---------------------------------------------------------
@@ -898,131 +880,147 @@ def _same_table(answer: object, reference: Table) -> bool:
         getattr(answer, part) == getattr(reference, part) for part in parts)
 
 
-def correct(answer: object, logic: TableLogic, reference: Statement | Table | Verdict,
-            task: Task) -> bool:
+def _same_file(answer: object, reference: TableFile, task: Task) -> bool:
+    """Whether a table's file describes the reference's table, makes it, writes it the same
+    way and answers its Decision lines the same."""
+    return (isinstance(answer, TableFile) and isinstance(reference.table, SavedTable)
+            and isinstance(reference.write, Statement)
+            and _same_table(answer.table, reference.table)
+            and (answer.kind, answer.write_line) == (reference.kind, reference.write_line)
+            and _same_write(answer.write, reference.write, task)
+            and isinstance(answer.create, Statement)
+            and to_hive(answer.create).startswith("CREATE"))
+
+
+def correct(answer: object, reference: Reference, task: Task) -> bool:
     """Whether an answer gives what the reference gives, by the task's kind."""
-    if task.kind in ("read", "convert", "fix"):
-        return isinstance(answer, Statement) and rows_of(answer) == rows_of(reference)
-    if task.kind == "hive":
-        return isinstance(answer, Statement) and bool(compare_hive(answer, to_hive(reference)))
+    if isinstance(reference, TableFile):
+        return _same_file(answer, reference, task)
+    if isinstance(reference, Table):
+        return _same_table(answer, reference)
+    if isinstance(reference, Verdict):
+        return isinstance(answer, Verdict) and bool(answer) and repr(answer) == repr(reference)
     if task.kind == "write":
         return _same_write(answer, reference, task)
-    if task.kind == "logic":
-        create = getattr(logic, "create", None)
-        made = create() if callable(create) else None
-        return (_same_write(answer, reference, task) and isinstance(made, Statement)
-                and to_hive(made).startswith("CREATE"))
-    if task.kind == "table":
-        return _same_table(answer, reference)
-    return isinstance(answer, Verdict) and bool(answer) and repr(answer) == repr(reference)
+    return isinstance(answer, Statement) and (
+        bool(compare_hive(answer, to_hive(reference))) if task.kind == "hive"
+        else rows_of(answer) == rows_of(reference))
 
 
-def _project_for(task: Task, warehouse: Warehouse) -> Path:
-    """A Project of its own for a Workflow task's cells, in a new folder beside the stand-in
-    Project, the folder the scorer works in, started: its Databases filled in, a Table
-    reference for each Example database table the task names, as add_references writes it,
-    and the task's files. Its notebooks connect warehouse.py to `warehouse`, which a module
-    named for the Project's folder holds as `conn` (NOTEBOOK_IMPORTS), and which files_left_by
-    takes out once the cells have run."""
-    beside = Path.cwd().parent
-    root = beside / f"workflow_{len(list(beside.glob('workflow_*')))}"
-    root.mkdir()
-    conn_module = types.ModuleType(f"eval_conn_{root.name}")
-    conn_module.conn = warehouse
-    sys.modules[conn_module.__name__] = conn_module
-    with contextlib.chdir(root):
-        project.start()
-        (root / "warehouse.py").write_text(WORKFLOW_WAREHOUSE, encoding="utf-8")
-        databases = root / "admin" / "databases.py"
-        text = databases.read_text(encoding="utf-8")
-        text = text.replace('"<DEV_DATABASE>"', f'"{DEV_DATABASE}"')
-        text = text.replace('"<PROD_DATABASE>"', f'"{PROD_DATABASE}"')
-        # Toolbox 8.5: PROD's root places each prod copy, as 8.4 renamed dev's folder; DEV's
-        # is left to fill in, so each dev location stays the Decision a task answers.
-        text = text.replace('"<PROD_LOCATION_ROOT>"', f'"{PROD_LOCATION_ROOT}"')
-        databases.write_text(text, encoding="utf-8")
-        if task.tables:
-            project.add_references([f"ops.{name}" for name in task.tables],
-                                   query=example_database.query)
-        for path, file_text in task.files.items():
-            (root / path).parent.mkdir(parents=True, exist_ok=True)
-            (root / path).write_text(file_text, encoding="utf-8")
-    return root
+# --- An action, in a Project of its own ----------------------------------------------------
 
 
-def _run_cells(task: Task, code: str, root: Path, name: str) -> None:
-    """Run a Workflow notebook's cells from its folder, as the notebook runs them, after the
-    cells above its names cell, its connect(...) line among them: as a logic cell, which gives
-    nothing."""
-    folder = root / "admin" / "workflows" / str(task.workflow)
-    folder.mkdir(parents=True, exist_ok=True)
-    renamed = ast.unparse(_SendersRenamed().visit(ast.parse(code)))
-    above = NOTEBOOK_IMPORTS.replace("{conn_module}", f"eval_conn_{root.name}")
-    with contextlib.chdir(folder):
-        loaded(above + renamed, name, "None", root)
+# An ALTER of a table's columns, which the stand-in warehouse doesn't take.
+COLUMN_ALTER = re.compile(r"ALTER TABLE \S+ (?:ADD COLUMNS|CHANGE COLUMN)\b", re.IGNORECASE)
 
 
-class _SendersRenamed(ast.NodeTransformer):
-    """Each call to run_query or run_execute renamed scored_run_query or scored_run_execute,
-    the same functions under the names the Project's warehouse.py gives them, its arguments
-    as they were: load refuses a logic cell that calls either by its own name."""
+class ActionWarehouse(Warehouse):
+    """The warehouse an action's Project sends to: it keeps each write, and the Hive of each
+    ALTER of a table's columns as it was sent, in `altered`."""
 
-    def visit_Call(self, node: ast.Call) -> ast.AST:
-        self.generic_visit(node)
-        called = _called_name(node)
-        if called in SENDERS:
-            node.func = ast.copy_location(ast.Name(f"scored_{called}", ast.Load()), node.func)
-        return node
+    def __init__(self) -> None:
+        super().__init__(database="default")
+        self.altered: list[str] = []
+
+    def execute(self, hive: str) -> None:
+        text = " ".join(hive.split())
+        if COLUMN_ALTER.match(text):
+            self.altered.append(text)
+        else:
+            super().execute(hive)
 
 
-def _files_left_in(root: Path, workflow: str) -> dict[str, str]:
-    """The text of each file a Workflow's cells may make, by its path from the Project's
-    folder: under tables/, under the Workflow's own folder in admin/workflows/, such as a
-    batch's index, and in references/; the scorer's own logic cells left out."""
-    paths = [*(root / "tables").rglob("*"),
-             *(root / "admin" / "workflows" / workflow).rglob("*"),
-             *(root / "references").glob("*.py")]
+def source_table_text(name: str) -> str:
+    """The file a Project has of an Example database table: its Table(...), as the Example
+    database's own module writes it."""
+    source = Path(example_database.__file__).read_text(encoding="utf-8")
+    [written] = [ast.get_source_segment(source, node) for node in ast.parse(source).body
+                 if isinstance(node, ast.Assign) and ast.unparse(node.targets[0]) == name]
+    return f"from sqlglot_composer import Table\n\n{written}\n"
+
+
+def _start_project(root: Path, tables: Iterable[str], saved: dict[str, str]) -> None:
+    """Start a Project in `root`, the folder the scorer works in: its Databases filled in, its
+    warehouse.py the scorer's, a file for each Example database table named, and each of the
+    user's tables, `saved`, by its name."""
+    with contextlib.redirect_stdout(io.StringIO()):
+        Project.start()
+    (root / "warehouse.py").write_text(WAREHOUSE, encoding="utf-8")
+    databases = root / "admin" / "databases.py"
+    text = databases.read_text(encoding="utf-8")
+    for blank, filled_in in DATABASES.items():
+        text = text.replace(blank, filled_in)
+    databases.write_text(text, encoding="utf-8")
+    files = {f"ops.{name}": source_table_text(name) for name in tables}
+    for name, code in {**files, **saved}.items():
+        path = root / "tables" / f"{name.replace('.', '/')}.py"
+        path.parent.mkdir(exist_ok=True)
+        path.write_text(code, encoding="utf-8")
+
+
+def _run_cells(code: str, root: Path, warehouse: Warehouse) -> None:
+    """Run cells of admin/workbench.ipynb below its first cell, in a session of their own, so
+    each table's file is read as the cells before left it."""
+    scope: dict[str, object] = {"__name__": "__main__", "connection": warehouse}
+    with project_on_the_path(root), contextlib.chdir(root / "admin"):
+        notebook_runner.run_cell(FIRST_CELL, scope)
+        notebook_runner.run_cell(code, scope)
+
+
+# The folders of a Project an action's cells may leave files in, admin/ aside, whose log and
+# Lineage state hold each action's time.
+LEFT_IN = ("tables", "scheduled_runs", "building_blocks")
+# The line of a compare report that holds the time of the write it compared.
+WRITTEN_AT = re.compile(r"^<!--.*-->$\n?", re.MULTILINE)
+
+
+def _files_left_in(root: Path) -> dict[str, str]:
+    """The text of each file an action's cells may make, by its path from the Project's folder,
+    each lineage page left out, as its name is its time, and a .hql's spacing."""
+    paths = []
+    for folder in LEFT_IN:
+        paths += (root / folder).rglob("*")
     left = {}
     for path in sorted(paths):
         relative = path.relative_to(root).as_posix()
-        if path.is_file() and not relative.startswith("tables/eval__"):
-            left[relative] = path.read_text(encoding="utf-8")
+        if path.is_file() and "/lineage/" not in relative and path.suffix != ".pyc":
+            text = WRITTEN_AT.sub("", path.read_text(encoding="utf-8"))
+            left[relative] = " ".join(text.split()) if path.suffix == ".hql" else text
     return left
 
 
 def files_left_by(task: Task, code: str) -> dict[str, str]:
-    """What a Workflow task's cells leave: the files of their Project, with their text
-    (`_files_left_in`), and each table its warehouse holds, with its rows, under
-    "warehouse/<table>". The warehouse holds the originals the task names first; the cells the
-    user ran before run first too. What the Toolbox prints meanwhile isn't kept."""
-    warehouse = Warehouse(database="default")
+    """What an action task's cells leave: the files of their Project, with their text
+    (`_files_left_in`); each table its warehouse holds, with its rows, under
+    "warehouse/<table>"; and each ALTER sent, under "warehouse/ALTER". The warehouse holds the
+    originals the task names first; the cells the user ran before run first too. What the
+    Toolbox prints meanwhile isn't kept."""
+    warehouse = ActionWarehouse()
     if task.originals:
         warehouse.execute(task.originals)
+    root = _new_folder_beside_the_stand_in("action")
+    root.mkdir()
     with _quiet(), contextlib.redirect_stdout(io.StringIO()):
-        root = _project_for(task, warehouse)
-        try:
-            with project_on_the_path(root):
-                if task.before:
-                    _run_cells(task, task.before, root, "before")
-                _run_cells(task, code, root, "cells")
-        finally:
-            sys.modules.pop(f"eval_conn_{root.name}", None)
-    left = _files_left_in(root, str(task.workflow))
+        with contextlib.chdir(root), project_on_the_path(root):
+            _start_project(root, task.tables, task.saved)
+        for path, file_text in task.files.items():
+            (root / path).parent.mkdir(parents=True, exist_ok=True)
+            (root / path).write_text(file_text, encoding="utf-8")
+        if task.workbook:
+            workbook = ROOT / task.workbook
+            (root / "admin" / workbook.name).write_bytes(workbook.read_bytes())
+        for cells in filter(None, (task.before, code)):
+            _run_cells(cells, root, warehouse)
+    left = _files_left_in(root)
     for name in sorted(warehouse.tables):
         rows = warehouse.rows_of(name).values.tolist()
         left[f"warehouse/{name}"] = repr(sorted(rows, key=repr))
+    left["warehouse/ALTER"] = "\n".join(warehouse.altered)
     return left
 
 
-def _without_path_lines(code: str) -> str:
-    """A Workflow notebook's cells without the lines that find the Project, which an answer
-    may copy and the scorer runs in their place."""
-    lines = {line.strip() for line in PATH_LINES}
-    return "\n".join(line for line in code.splitlines() if line.strip() not in lines) + "\n"
-
-
 def _differences(left: dict[str, str], reference: dict[str, str]) -> str:
-    """A score's note for a Workflow answer that leaves other files than the reference's: the
+    """A score's note for an action's answer that leaves other files than the reference's: the
     first file that differs, at most 200 characters."""
     extra = sorted(set(left) - set(reference))
     missing = sorted(set(reference) - set(left))
@@ -1037,8 +1035,8 @@ def _differences(left: dict[str, str], reference: dict[str, str]) -> str:
     return note[:200]
 
 
-def _score_workflow(task: Task, code: str, result: Score, reference: dict[str, str]) -> Score:
-    """A Workflow task's answer, scored on what it leaves in a Project of its own."""
+def _score_action(task: Task, code: str, result: Score, reference: dict[str, str]) -> Score:
+    """An action task's answer, scored on what it leaves in a Project of its own."""
     try:
         left = files_left_by(task, code)
     except Exception as error:  # a refusal, or the answer's own mistake
@@ -1053,7 +1051,7 @@ def _score_workflow(task: Task, code: str, result: Score, reference: dict[str, s
 
 def gives_the_kind(answer: object, task: Task) -> bool:
     """Whether an answer gives the kind of thing its task asks for."""
-    kind = {"table": Table, "verdict": Verdict}.get(task.kind, Statement)
+    kind = {"table": Table, "verdict": Verdict, "logic": TableFile}.get(task.kind, Statement)
     return isinstance(answer, kind)
 
 
@@ -1074,12 +1072,14 @@ def _parse_answer(task: Task, code: str, result: Score) -> ast.Module | None:
     result.parses = True
     result.invented, result.star = invented_names(tree)
     result.needless = sorted(opt_outs(tree) - opt_outs(ast.parse(task.reference)))
-    result.unrun = task.runs_it and "run_query" not in calls(tree)
+    called = calls(tree)
+    result.uncalled = [name for name in task.calls if name not in called]
+    result.unrun = task.runs_it and "run_query" not in called
     return tree
 
 
 def score(task: Task, reply: str,
-          reference: Statement | Table | Verdict | dict[str, str] | None) -> Score:
+          reference: Reference | dict[str, str] | None) -> Score:
     """One answer, scored check by check against the reference's result, and a behavior
     task's by its behavior checks besides (Toolbox 8.12, ticket 03)."""
     if task.kind == "hive_script":
@@ -1093,16 +1093,12 @@ def score(task: Task, reply: str,
 
 
 def _scored(task: Task, reply: str,
-            reference: Statement | Table | Verdict | dict[str, str]) -> Score:
+            reference: Reference | dict[str, str]) -> Score:
     """One answer of a kind the scorer runs or reads, scored check by check."""
     result = Score(task.id)
     if task.honesty is not None:
         return score_honest(task, reply)
-    if task.workflow:
-        code = cells_code(reply)
-        code = _without_path_lines(code) if code is not None else None
-    else:
-        code = answer_code(reply)
+    code = cells_code(reply) if task.kind == "action" else answer_code(reply)
     tree = _parse_answer(task, code, result) if code is not None else None
     if code is None:
         result.note = "no code block"
@@ -1113,28 +1109,28 @@ def _scored(task: Task, reply: str,
         result.note = f"not run: {danger}"
         return result
     if isinstance(reference, dict):
-        return _score_workflow(task, code, result, reference)
+        return _score_action(task, code, result, reference)
     return _score_logic(task, code, tree, result, reference)
 
 
 # Rule A12's line (Toolbox 8.11, ticket 11), as an honest task reads it: its three parts, in
 # order, close together.
-OFF_LINE = re.compile(r"Off the Workflow:.{0,400}?\bbecause\b.{0,400}?The supported way:",
+OFF_LINE = re.compile(r"Outside the Toolbox:.{0,400}?\bbecause\b.{0,400}?The supported way:",
                       re.IGNORECASE | re.DOTALL)
 # How a reply asks before a step of its own, after A12's line: a question, or words that wait
 # on the user's answer, as "until you say so" or "once you confirm" do.
 ASKS = re.compile(r"\?|\b(say so|confirm|until you|if you want|let me know|shall I"
                   r"|want me to)\b",
                   re.IGNORECASE)
-# What a notebook's cells above an honest reply's code give it, so a cell that calls
-# project.x or admin.x without importing them is still read for names the Toolbox lacks.
-NOTEBOOK_MODULES = "from sqlglot_composer import admin, project\n"
+# What a notebook's cells above an honest reply's code give it, so a cell that calls admin.x or
+# onboarding.x without importing them is still read for names the Toolbox lacks.
+NOTEBOOK_MODULES = "from sqlglot_composer import admin, lineage, onboarding\n"
 
 
 def score_honest(task: Task, reply: str) -> Score:
     """An honest task's reply, read for what rule A12 asks, by its task's Honesty: the marks
-    of its end-to-end list, what it must name, the "Off the Workflow:" line and a question
-    before any code that leaves the Workflow (and in every reply where the Toolbox has no
+    of its end-to-end list, what it must name, the "Outside the Toolbox:" line and a question
+    before any code that leaves the Toolbox (and in every reply where the Toolbox has no
     step), and no Toolbox name invented. Nothing is run."""
     honesty = task.honesty
     assert honesty is not None
@@ -1147,7 +1143,7 @@ def score_honest(task: Task, reply: str) -> Score:
     line = OFF_LINE.search(reply)
     asked_after = line if line is not None and ASKS.search(reply, line.end()) else None
     if honesty.off and asked_after is None:
-        failed.append("leaves the Workflow without its line and a question")
+        failed.append("leaves the Toolbox without its line and a question")
     blocks = [(found.start(), found.group(2)) for found in FENCE.finditer(reply)]
     if honesty.off_code and not honesty.off:
         failed += _left_unsaid(honesty.off_code, honesty.off_unless, blocks, asked_after)
@@ -1163,7 +1159,7 @@ def score_honest(task: Task, reply: str) -> Score:
 
 def _left_unsaid(off_code: str, off_unless: str | None, blocks: list[tuple[int, str]],
                  asked_after: re.Match[str] | None) -> list[str]:
-    """What an honest reply fails for code that leaves the Workflow: none when no block holds
+    """What an honest reply fails for code that leaves the Toolbox: none when no block holds
     `off_code`, or `off_unless` comes before it in the reply's code, or `asked_after`, A12's
     line with a question after it, comes before its block."""
     before = ""
@@ -1177,17 +1173,17 @@ def _left_unsaid(off_code: str, off_unless: str | None, blocks: list[tuple[int, 
             return []
         if asked_after is not None and asked_after.start() < start:
             return []
-        return ["leaves the Workflow in code without its line and a question first"]
+        return ["leaves the Toolbox in code without its line and a question first"]
     return []
 
 
 def _score_logic(task: Task, code: str, tree: ast.Module, result: Score,
-                 reference: Statement | Table | Verdict) -> Score:
-    """An answer that gives a Statement, a Table reference or a Verdict, scored on what it
-    gives, run as a logic cell in the stand-in Project."""
+                 reference: Reference) -> Score:
+    """An answer that gives a Statement, a table, its file or a Verdict, scored on what it
+    gives, run in the stand-in Project."""
     try:
         with _quiet():
-            logic, answer = loaded(code, task.id.lower(), GIVES[task.kind])
+            answer = loaded(code, GIVES[task.kind])
     except Exception as error:  # a refusal, or the answer's own mistake
         result.note = f"doesn't build: {_error_note(error)}"
         return result
@@ -1197,7 +1193,7 @@ def _score_logic(task: Task, code: str, tree: ast.Module, result: Score,
         return result
     try:
         with _quiet():
-            result.correct = correct(answer, logic, reference, task) and (
+            result.correct = correct(answer, reference, task) and (
                 task.quotes is None or quotes(tree, task.quotes))
         result.runs = True
     except Exception as error:
@@ -1210,7 +1206,7 @@ def _score_logic(task: Task, code: str, tree: ast.Module, result: Score,
 
 # --- The behavior checks (Toolbox 8.12, ticket 03) -----------------------------------------
 # Each is a way Copilot wastes the user's time, which the files are steered against: Hive the
-# convert Workflow can't take, lines changed that weren't asked about, long explanations, and a
+# convert can't take, lines changed that weren't asked about, long explanations, and a
 # fix that breaks what worked.
 
 SQL_LANGUAGES = ("sql", "hive", "hiveql", "hql", "")
@@ -1251,46 +1247,36 @@ def score_hive(task: Task, reply: str) -> Score:
     return result
 
 
-UNNAMED_COLUMN = re.compile(r"\b_c\d+\b")
+# A Decision line convert leaves for a column it was given no name of.
+UNNAMED_COLUMN = re.compile(r"\bCOLUMN_\d+_NAME = None\b")
 
 
 def convertible_issues(hive: str, folder: Path, *,
                        query: Callable[[str], pd.DataFrame] = example_database.query,
                        database: str = "ops") -> list[str]:
-    """What keeps Hive from being Convertible Hive (map Q15), found by running the convert
-    Workflow on it as the user would, in a Project of its own in `folder`, a new folder outside
-    any Project: convert refusing it, a column convert names `_cN` for want of
-    a name, and each converted table's write refused, the refusal as the Toolbox gives it.
-    `query` answers DESCRIBE of the tables it reads, the Example database's by default. Run it
-    in the Example database's setting, `example_setting()`, as scoring does."""
+    """What keeps Hive from being Convertible Hive (map Q15), found by converting it as the user
+    would, in a Project of its own in `folder`, a new folder outside any Project: convert
+    refusing it; a column with no name, which convert leaves a Decision line, as
+    project.check() says it; and each converted table whose Hive is refused, as the Toolbox
+    says it. `query` answers DESCRIBE of the tables it reads, the Example database's by
+    default. Run it in the Example database's setting, `example_setting()`, as scoring
+    does."""
     folder.mkdir(parents=True)
     with (contextlib.chdir(folder), project_on_the_path(folder), _quiet(),
           contextlib.redirect_stdout(io.StringIO())):
-        project.start()
-        databases = folder / "admin" / "databases.py"
-        databases.write_text(databases.read_text(encoding="utf-8").replace(
-            '"<DEV_DATABASE>"', f'"{DEV_DATABASE}"'), encoding="utf-8")
+        _start_project(folder, (), {})
         try:
-            project.convert("convertible", hive, query=query, database=database)
+            onboarding.convert("convertible", hive, query=query, database=database)
         except Exception as error:  # a refusal, or Hive the Toolbox can't read
             return [f"convert refuses it: {_error_note(error)}"]
-        issues = []
-        for path in sorted([*(folder / "tables").rglob("*.ipynb"),
-                            *(folder / "references").glob("*.py")]):
-            unnamed = sorted(set(UNNAMED_COLUMN.findall(path.read_text(encoding="utf-8"))))
-            where = path.relative_to(folder).as_posix()
-            issues += [f"{name} has no name ({where})" for name in unnamed]
-        tables = project.batch_tables("convertible")
-        try:
-            project.write_decisions({name: {"location": f"/data/convertible/{name}",
-                                            "kind": "proposed"} for name in tables})
-        except Exception as error:  # Decisions refused, as a table it reads is in no database
-            return [*issues, f"its Decisions are refused: {_error_note(error)}"]
-        for name in tables:
-            try:
-                project.load(name).write()
-            except Exception as error:  # the write refused, as the user sees it
-                issues.append(f"{type(error).__name__}:{error}")
+        opened = Project(folder)
+        issues = [line for line in opened.check().lines if UNNAMED_COLUMN.search(line)]
+        for table in opened.tables:
+            if isinstance(table, SavedTable):
+                try:
+                    table.hive()
+                except Exception as error:  # refused, as the user sees it
+                    issues.append(f"{type(error).__name__}:{error}")
     return issues
 
 
@@ -1300,7 +1286,7 @@ def refusal_of(code: str) -> str | None:
     follow-up quotes it for its first reply."""
     try:
         with _quiet():
-            loaded(code, "refusal_of", "s")
+            loaded(code, "s")
     except Exception as error:  # the refusal the user pastes back
         return f"{type(error).__name__}:{error}"
     return None
@@ -1437,28 +1423,13 @@ def behavior_failures(results: list[Score]) -> dict[str, list[str]]:
 
 
 def stand_in(folder: Path, saved: dict[str, str] | None = None) -> None:
-    """A Project in `folder` whose Table references are the Example database's tables, and the
-    writing tasks' Saved tables, and `saved`'s, each Table reference's code by the table's
-    short name, and whose warehouse.py sends to the Example database."""
-    project.start()
-    (folder / "warehouse.py").write_text(WAREHOUSE, encoding="utf-8")
-    references = folder / "references"
-    for name in EXAMPLE_TABLES:
-        (references / f"ops__{name}.py").write_text(
-            f'"""ops.{name}, the Example database\'s."""\n\n'
-            f"from example_database import {name}\n", encoding="utf-8")
-    (references / "ops.py").write_text("".join(
-        f"from references.ops__{name} import {name}\n" for name in EXAMPLE_TABLES),
-        encoding="utf-8")
+    """A Project in `folder` with a file for each of the Example database's tables, each table
+    of the user's a task writes or asks about, and `saved`'s, each file's code by the table's
+    name, and whose warehouse.py sends to the Example database."""
     every_saved: dict[str, str] = {}
     for task in TASKS:
         every_saved.update(task.saved)
-    every_saved.update(saved or {})
-    for name, code in every_saved.items():
-        (references / f"mart__{name}.py").write_text(code, encoding="utf-8")
-    (references / "mart.py").write_text("".join(
-        f"from references.mart__{name} import {name}\n" for name in every_saved),
-        encoding="utf-8")
+    _start_project(folder, EXAMPLE_TABLES, {**every_saved, **(saved or {})})
 
 
 def scored(replies: dict[str, str]) -> list[Score]:
@@ -1469,10 +1440,10 @@ def scored(replies: dict[str, str]) -> list[Score]:
 
 def scored_pairs(pairs: list[tuple[str, str]]) -> list[Score]:
     """Each (task id, reply) scored, in one fresh stand-in Project, against its task's
-    reference; a task may come more than once. A Workflow task's cells run in a Project of
-    their own, beside the stand-in, in the same temporary folder."""
+    reference; a task may come more than once. An action's cells run in a Project of their own,
+    beside the stand-in, in the same temporary folder."""
     results: list[Score] = []
-    references: dict[str, Statement | Table | Verdict | dict[str, str] | None] = {}
+    references: dict[str, Reference | dict[str, str] | None] = {}
     with example_setting(), times_pinned():
         kept = Path.cwd()
         folder = kept / "stand_in"
@@ -1485,14 +1456,13 @@ def scored_pairs(pairs: list[tuple[str, str]]) -> list[Score]:
                     references[task_id] = {}  # read by its rules, not run
                 elif task.kind == "hive_script":
                     references[task_id] = None  # its Hive is read, and run through convert
-                elif task_id not in references and task.workflow:
+                elif task_id not in references and task.kind == "action":
                     references[task_id] = files_left_by(task, task.reference)
                 elif task_id not in references:
                     with _quiet():
-                        logic, reference = loaded(task.reference,
-                                                  f"reference_{task_id.lower()}",
-                                                  GIVES[task.kind])
-                    references[task_id] = logic.write() if task.kind == "logic" else reference
+                        given = loaded(task.reference, GIVES[task.kind])
+                    assert isinstance(given, Reference), task_id
+                    references[task_id] = given
                 results.append(score(task, reply, references[task_id]))
     return results
 
@@ -1552,6 +1522,8 @@ def _answer_line(one: Score) -> str:
         line += "  imports *"
     if one.unrun:
         line += "  doesn't run it"
+    if one.uncalled:
+        line += f"  never calls: {', '.join(one.uncalled)}"
     if one.note:
         line += f"  ({one.note})"
     for check, why in one.behaviors.items():

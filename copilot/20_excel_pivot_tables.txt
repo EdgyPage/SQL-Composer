@@ -4,8 +4,8 @@
 gives.**
 
 Objective: write each PivotTable of a workbook as the Hive giving the values it shows.
-Load this file when the workbook attached has a `PivotTable "name"`, with files 15, 11, 12,
-for a total 23, and for a Pivot filter 24.
+Load this file when the workbook has a `PivotTable "name"`, with files 15, 11, 12,
+for a total 23, for a Pivot filter 24.
 
 ## Patterns: when the PivotTable has X, look up Y
 
@@ -56,9 +56,9 @@ for a total 23, and for a Pivot filter 24.
 
 ## Rules: values and calculated items
 
-- **PV1** Sum SUM, Count and Count Numbers COUNT, Average AVG, Max MAX, Min MIN, StdDev
-  STDDEV_SAMP, StdDevp STDDEV_POP, Var POWER(STDDEV_SAMP(x), 2), Varp POWER(STDDEV_POP(x),
-  2), never VARIANCE.
+- **PV1** A Value's Hive, never VARIANCE:
+  Average AVG, Count and Count Numbers COUNT, Max MAX, Min MIN, StdDev STDDEV_SAMP, StdDevp
+  STDDEV_POP, Sum SUM, Var POWER(STDDEV_SAMP(x), 2), Varp POWER(STDDEV_POP(x), 2).
 - **PV2** Distinct Count: COUNT(DISTINCT x).
 - **PV3** A Calculated Field: its formula over the SUM of each field it names, a quoted 'Unit
   Price' too: duration_mins/60 is SUM(duration_mins) / 60; ^ is POWER.

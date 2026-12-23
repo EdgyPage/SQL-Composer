@@ -56,7 +56,7 @@ Load this file when asked to start or upgrade a Project, import names, or run so
 
 {always}
 {lean}
-{off_the_workflow}
+{outside_the_toolbox}
 
 ## Names for this objective, with their arguments
 

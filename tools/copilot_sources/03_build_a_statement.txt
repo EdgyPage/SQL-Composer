@@ -55,7 +55,7 @@ Load this file when asked for rows, counts, totals or lists from the user's tabl
 {always}
 - **A11** Read each Derived table once; SELECT in it only what is read after; filter and
   group before joining.
-{off_the_workflow}
+{outside_the_toolbox}
 
 ## Names for this objective, with their arguments
 

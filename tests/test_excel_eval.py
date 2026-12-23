@@ -653,7 +653,8 @@ def test_a_round_fails_hive_with_a_column_convert_cant_name() -> None:
                         for reply in (named, unnamed))
     assert passing.passed and not passing.unconvertible
     assert not failing.passed
-    assert any("_c4" in issue for issue in failing.unconvertible), failing.unconvertible
+    issues = failing.unconvertible
+    assert any("COLUMN_1_NAME" in issue for issue in issues), issues
     assert "convertible fails: X01" in excel_eval.report({}, [failing])
 
 

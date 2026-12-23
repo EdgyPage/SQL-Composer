@@ -24,9 +24,10 @@ Other add-ons: file 21.
 
 ## Terms
 
-- **Pivot filter**: what a PivotTable left out: a Report filter, hidden items, a slicer, a
-  Timeline (dates) or a value filter (Top 10). Each is answered in `convert_workbook`'s
-  `filters=`, by its PivotTable's name, then its field.
+- **Pivot filter**: what a PivotTable left out, answered in `convert_workbook`'s
+  `filters=`, by its PivotTable's name, then its field. A Timeline is of dates, a value
+  filter a Top 10. The kinds:
+  Report filter, hidden items, slicer, Timeline, value filter.
 - **Layer**: each field a table is filtered on. **Partition**: the rows sharing one value of
   a partition column. **Script tag**: a value a run fills in.
 - **Decision line**: a line in capitals in the table's file, tables/<database>/<table>.py,

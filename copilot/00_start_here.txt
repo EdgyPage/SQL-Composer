@@ -72,7 +72,7 @@ files teach Copilot to write that Python.
 - **Run value**: the value a function of yours works out each time a table is written.
 - **Your chatbot**: the chatbot at your work that knows your databases; not Copilot.
 - **Marks**: [Toolbox], a Toolbox call you run; [by hand], what you decide or do;
-  [Copilot's own, off the Workflow], a step no Toolbox call does.
+  [Copilot's own], a step no Toolbox call does.
 
 ## Steps
 
@@ -85,7 +85,7 @@ files teach Copilot to write that Python.
    string; partitioned by dt; Key run_id.
    For file 19, paste your column definitions and say the metric; for a workbook, attach
    it. Then step 4.
-4. **Run.** Run what Copilot gives, in its Marks' order. After "Off the Workflow:" it
+4. **Run.** Run what Copilot gives, in its Marks' order. After "Outside the Toolbox:" it
    asks: say yes, or take the supported way. Refused: file 09, new chat, the code and its
    message. A workbook's Hive: save each query as a .hql file and convert them with
    `onboarding.convert` (file 07).

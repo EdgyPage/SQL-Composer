@@ -19,7 +19,7 @@ import copilot_eval
 import pytest
 from copilot_eval_tasks import (BEHAVIORS, BRIEF, BY_ID, CONVERTIBLE, EVERY_DAY_REFUSED,
                                 EVERY_DAY_RUN_COUNTS, KEEPS, ONLY_ASKED, SIX_STAGING, TASKS,
-                                UNNAMED_DAY_MINS, UNNAMED_REFUSED, Task, fenced)
+                                UNNAMED_DAY_MINS, Task, fenced)
 from example_gallery import example_setting
 from how_to_page import project_on_the_path, times_pinned
 
@@ -44,7 +44,8 @@ def one(task_id: str, reply: str) -> copilot_eval.Score:
 
 
 def test_each_check_has_tasks_to_tune_on_and_tasks_held_out() -> None:
-    assert [task.id for task in BEHAVIOR_TASKS] == [f"T{n}" for n in range(73, 89)]
+    # T86 to T88 asked for the convert notebook's Hive, with file 13 loaded: both went in 9.
+    assert {f"T{n}" for n in range(73, 86)} <= {task.id for task in BEHAVIOR_TASKS}
     for check in BEHAVIORS:
         splits = Counter(task.split for task in BEHAVIOR_TASKS
                          if task.behavior is not None and check in task.behavior.checks)
@@ -73,7 +74,8 @@ def unnamed(hive: str) -> str:
 
 def test_hive_with_a_calculation_left_unnamed_is_not_convertible() -> None:
     found = issues(UNNAMED_DAY_MINS)
-    assert any("_c2" in issue for issue in found), found
+    # convert leaves a Decision line, COLUMN_1_NAME, quoting what the column works out.
+    assert any("SUM(r.duration_mins)" in issue for issue in found), found
 
 
 def test_the_users_six_staging_tables_with_no_names_are_not_convertible() -> None:
@@ -83,7 +85,7 @@ def test_the_users_six_staging_tables_with_no_names_are_not_convertible() -> Non
 
 def test_hive_reading_a_table_in_no_database_is_an_issue_not_a_crash() -> None:
     found = issues("SELECT o.job_id AS job_id FROM ops.ok_runs o;\n")
-    assert any("Decisions are refused" in issue for issue in found), found
+    assert any("ops.ok_runs" in issue for issue in found), found
 
 
 def test_a_convertible_task_fails_hive_with_no_names_and_says_why() -> None:
@@ -102,8 +104,13 @@ def test_hive_that_doesnt_parse_isnt_correct() -> None:
     assert not result.correct and not result.passed
 
 
-def test_t85s_follow_up_is_the_refusal_convert_gives_its_first_reply() -> None:
-    assert UNNAMED_REFUSED in issues(UNNAMED_DAY_MINS)
+def test_t85s_follow_up_quotes_what_convert_says_of_its_first_reply() -> None:
+    behavior = BY_ID["T85"].behavior
+    assert behavior is not None
+    found = issues(UNNAMED_DAY_MINS)
+    assert any("COLUMN_1_NAME" in issue for issue in found), found
+    assert "COLUMN_1_NAME" in behavior.follow_up
+    assert "SUM(r.duration_mins)" in behavior.follow_up
 
 
 # --- Brief ---------------------------------------------------------------------------------
@@ -137,11 +144,11 @@ def test_a_reply_with_four_sentences_fails_brief() -> None:
 
 def test_a_change_with_another_line_rewritten_fails_only_asked() -> None:
     rewritten = BY_ID["T77"].reference.replace(
-        "from references.ops__job_runs import job_runs",
-        "from references import ops\njob_runs = ops.job_runs")
+        "from tables.ops.job_runs import job_runs",
+        "from tables.ops import job_runs as runs_file\njob_runs = runs_file.job_runs")
     result = one("T77", fenced(rewritten))
     assert set(result.behaviors) == {ONLY_ASKED}, result.behaviors
-    assert "from references.ops__job_runs import job_runs" in result.behaviors[ONLY_ASKED]
+    assert "from tables.ops.job_runs import job_runs" in result.behaviors[ONLY_ASKED]
 
 
 def test_a_reply_giving_only_the_changed_line_fails_only_asked() -> None:
@@ -224,7 +231,7 @@ def test_a_round_may_name_its_tasks_across_objectives() -> None:
     given = argparse.Namespace(split="all", objective=None, tasks="T73,T77,T83")
     assert copilot_eval.PIPELINE.chosen(given) == ["T73", "T77", "T83"]
     assert copilot_eval.PIPELINE.proxy_groups("C", ["T73", "T77", "T83"]) == {
-        "c13": ["T73"], "c03": ["T77"], "c09": ["T83"]}
+        f"c{BY_ID['T73'].objective}": ["T73"], "c03": ["T77"], "c09": ["T83"]}
 
 
 # --- The report ----------------------------------------------------------------------------

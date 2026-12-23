@@ -65,7 +65,7 @@ table's columns, partitions or Key.
 
 {always}
 {lean}
-{off_the_workflow}
+{outside_the_toolbox}
 
 ## Names for this objective, with their arguments
 

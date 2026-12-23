@@ -78,7 +78,7 @@ files teach Copilot to write that Python.
 - **Run value**: the value a function of yours works out each time a table is written.
 - **Your chatbot**: the chatbot at your work that knows your databases; not Copilot.
 - **Marks**: [Toolbox], a Toolbox call you run; [by hand], what you decide or do;
-  [Copilot's own, off the Workflow], a step no Toolbox call does.
+  [Copilot's own], a step no Toolbox call does.
 
 ## Steps
 
@@ -91,7 +91,7 @@ files teach Copilot to write that Python.
    string; partitioned by dt; Key run_id.
    For file 19, paste your column definitions and say the metric; for a workbook, attach
    it. Then step 4.
-4. **Run.** Run what Copilot gives, in its Marks' order. After "Off the Workflow:" it
+4. **Run.** Run what Copilot gives, in its Marks' order. After "Outside the Toolbox:" it
    asks: say yes, or take the supported way. Refused: file 09, new chat, the code and its
    message. A workbook's Hive: save each query as a .hql file and convert them with
    `onboarding.convert` (file 07).
@@ -233,10 +233,10 @@ Load this file when asked to start or upgrade a Project, import names, or run so
   group before joining; fix rows a join repeats by its whole Key or a total first, not
   SELECT_DISTINCT.
 - **A12** Before a step this file lacks (raw Hive an admin call does, a file deleted, a
-  step skipped), write "Off the Workflow: <what>, because <no step / Toolbox refuses>. The
+  step skipped), write "Outside the Toolbox: <what>, because <no call / Toolbox refuses>. The
   supported way: <call or file>, or: there is none." Then, before any code, list every step
   in order, each marked: [Toolbox], its call; [by hand], what only the user does; [Copilot's
-  own, off the Workflow], the line's step, never refused, naming its package or commands.
+  own], the line's step, never refused, naming its package or commands.
   Give the supported way's code. End "Shall I write it?"
 
 ## Names for this objective, with their arguments
@@ -424,10 +424,10 @@ table's columns, partitions or Key.
   group before joining; fix rows a join repeats by its whole Key or a total first, not
   SELECT_DISTINCT.
 - **A12** Before a step this file lacks (raw Hive an admin call does, a file deleted, a
-  step skipped), write "Off the Workflow: <what>, because <no step / Toolbox refuses>. The
+  step skipped), write "Outside the Toolbox: <what>, because <no call / Toolbox refuses>. The
   supported way: <call or file>, or: there is none." Then, before any code, list every step
   in order, each marked: [Toolbox], its call; [by hand], what only the user does; [Copilot's
-  own, off the Workflow], the line's step, never refused, naming its package or commands.
+  own], the line's step, never refused, naming its package or commands.
   Give the supported way's code. End "Shall I write it?"
 
 ## Names for this objective, with their arguments
@@ -578,10 +578,10 @@ Load this file when asked for rows, counts, totals or lists from the user's tabl
 - **A11** Read each Derived table once; SELECT in it only what is read after; filter and
   group before joining.
 - **A12** Before a step this file lacks (raw Hive an admin call does, a file deleted, a
-  step skipped), write "Off the Workflow: <what>, because <no step / Toolbox refuses>. The
+  step skipped), write "Outside the Toolbox: <what>, because <no call / Toolbox refuses>. The
   supported way: <call or file>, or: there is none." Then, before any code, list every step
   in order, each marked: [Toolbox], its call; [by hand], what only the user does; [Copilot's
-  own, off the Workflow], the line's step, never refused, naming its package or commands.
+  own], the line's step, never refused, naming its package or commands.
   Give the supported way's code. End "Shall I write it?"
 
 ## Names for this objective, with their arguments
@@ -768,10 +768,10 @@ another table, or a count of matches.
   group before joining; fix rows a join repeats by its whole Key or a total first, not
   SELECT_DISTINCT.
 - **A12** Before a step this file lacks (raw Hive an admin call does, a file deleted, a
-  step skipped), write "Off the Workflow: <what>, because <no step / Toolbox refuses>. The
+  step skipped), write "Outside the Toolbox: <what>, because <no call / Toolbox refuses>. The
   supported way: <call or file>, or: there is none." Then, before any code, list every step
   in order, each marked: [Toolbox], its call; [by hand], what only the user does; [Copilot's
-  own, off the Workflow], the line's step, never refused, naming its package or commands.
+  own], the line's step, never refused, naming its package or commands.
   Give the supported way's code. End "Shall I write it?"
 
 ## Names for this objective, with their arguments
@@ -945,10 +945,10 @@ running total, subtotals, or stacking.
 - **Keeps what worked**: on a refusal or correction, change only what's named; recheck each Self-check line your last reply met.
 - **A11** Read each Derived table once; SELECT in it only columns read.
 - **A12** Before a step this file lacks (raw Hive an admin call does, a file deleted, a
-  step skipped), write "Off the Workflow: <what>, because <no step / Toolbox refuses>. The
+  step skipped), write "Outside the Toolbox: <what>, because <no call / Toolbox refuses>. The
   supported way: <call or file>, or: there is none." Then, before any code, list every step
   in order, each marked: [Toolbox], its call; [by hand], what only the user does; [Copilot's
-  own, off the Workflow], the line's step, never refused, naming its package or commands.
+  own], the line's step, never refused, naming its package or commands.
   Give the supported way's code. End "Shall I write it?"
 
 ## Names for this objective, with their arguments
@@ -1139,10 +1139,10 @@ asked for either.
   group before joining; fix rows a join repeats by its whole Key or a total first, not
   SELECT_DISTINCT.
 - **A12** Before a step this file lacks (raw Hive an admin call does, a file deleted, a
-  step skipped), write "Off the Workflow: <what>, because <no step / Toolbox refuses>. The
+  step skipped), write "Outside the Toolbox: <what>, because <no call / Toolbox refuses>. The
   supported way: <call or file>, or: there is none." Then, before any code, list every step
   in order, each marked: [Toolbox], its call; [by hand], what only the user does; [Copilot's
-  own, off the Workflow], the line's step, never refused, naming its package or commands.
+  own], the line's step, never refused, naming its package or commands.
   Give the supported way's code. End "Shall I write it?"
 
 ## Names for this objective, with their arguments
@@ -1323,10 +1323,10 @@ Load this file when the user pastes Hive or has scripts to convert.
   group before joining; fix rows a join repeats by its whole Key or a total first, not
   SELECT_DISTINCT.
 - **A12** Before a step this file lacks (raw Hive an admin call does, a file deleted, a
-  step skipped), write "Off the Workflow: <what>, because <no step / Toolbox refuses>. The
+  step skipped), write "Outside the Toolbox: <what>, because <no call / Toolbox refuses>. The
   supported way: <call or file>, or: there is none." Then, before any code, list every step
   in order, each marked: [Toolbox], its call; [by hand], what only the user does; [Copilot's
-  own, off the Workflow], the line's step, never refused, naming its package or commands.
+  own], the line's step, never refused, naming its package or commands.
   Give the supported way's code. End "Shall I write it?"
 
 ## Names for this objective, with their arguments
@@ -1493,10 +1493,10 @@ left, where a column comes from, or to promote.
   group before joining; fix rows a join repeats by its whole Key or a total first, not
   SELECT_DISTINCT.
 - **A12** Before a step this file lacks (raw Hive an admin call does, a file deleted, a
-  step skipped), write "Off the Workflow: <what>, because <no step / Toolbox refuses>. The
+  step skipped), write "Outside the Toolbox: <what>, because <no call / Toolbox refuses>. The
   supported way: <call or file>, or: there is none." Then, before any code, list every step
   in order, each marked: [Toolbox], its call; [by hand], what only the user does; [Copilot's
-  own, off the Workflow], the line's step, never refused, naming its package or commands.
+  own], the line's step, never refused, naming its package or commands.
   Give the supported way's code. End "Shall I write it?"
 
 ## Names for this objective, with their arguments
@@ -1683,10 +1683,10 @@ TypeError, RepeatedRowsWarning).
   group before joining; fix rows a join repeats by its whole Key or a total first, not
   SELECT_DISTINCT.
 - **A12** Before a step this file lacks (raw Hive an admin call does, a file deleted, a
-  step skipped), write "Off the Workflow: <what>, because <no step / Toolbox refuses>. The
+  step skipped), write "Outside the Toolbox: <what>, because <no call / Toolbox refuses>. The
   supported way: <call or file>, or: there is none." Then, before any code, list every step
   in order, each marked: [Toolbox], its call; [by hand], what only the user does; [Copilot's
-  own, off the Workflow], the line's step, never refused, naming its package or commands.
+  own], the line's step, never refused, naming its package or commands.
   Give the supported way's code. End "Shall I write it?"
 
 ## Names for this objective, with their arguments
@@ -1827,10 +1827,10 @@ removing a Saved table: file 25.
   group before joining; fix rows a join repeats by its whole Key or a total first, not
   SELECT_DISTINCT.
 - **A12** Before a step this file lacks (raw Hive an admin call does, a file deleted, a
-  step skipped), write "Off the Workflow: <what>, because <no step / Toolbox refuses>. The
+  step skipped), write "Outside the Toolbox: <what>, because <no call / Toolbox refuses>. The
   supported way: <call or file>, or: there is none." Then, before any code, list every step
   in order, each marked: [Toolbox], its call; [by hand], what only the user does; [Copilot's
-  own, off the Workflow], the line's step, never refused, naming its package or commands.
+  own], the line's step, never refused, naming its package or commands.
   Give the supported way's code. End "Shall I write it?"
 
 ## Names for this objective, with their arguments
@@ -1916,28 +1916,26 @@ Self-check: Every column has a name; the final SELECT is the target's columns in
 **Beside file 15's steps: find each formula in Patterns and write the Hive its rule gives.**
 
 Objective: write each formula of an Excel workbook as the Hive giving the same values.
-Load this file when the user attaches a workbook and asks for its calculations as Hive, with
+Load this file when asked for a workbook's calculations as Hive, with
 files 15 (the steps), 12, 23 and, for a PivotTable, 20.
 
 ## Patterns: when the formula has X, look up Y
 
 | ID | The formula has | Rules |
 |---|---|---|
-| P1 | `+ - * / ^ &`, AND, OR, NOT, IF, IFS, IFERROR | F1 to F4 |
-| P2 | text: LEFT, MID, FIND, SUBSTITUTE | F5 |
-| P3 | dates: DATE, TODAY, DATEDIF, EOMONTH | F6, F7 |
-| P4 | XLOOKUP, VLOOKUP, INDEX/MATCH | F8 |
-| P5 | SUMIFS, COUNTIFS, the -IF forms, RANK | F9, F10, I1 to I6 |
+| P1 | `+ - * / ^ &`, AND, IF | F1 to F4 |
+| P2 | text | F5 |
+| P3 | dates | F6, F7 |
+| P4 | a lookup | F8 |
+| P5 | an -IF(S) form, a rank | F9, F10, I1 to I6 |
 | P6 | a value typed over a formula | V1, V2 |
 | P7 | a blank, a text date, a repeated key | M1 to M5 |
-| P8 | INDIRECT, OFFSET, MEDIAN, ROW() | X1 |
 
 ## Terms
 
 - `[@units]`, `[@[Unit Price]]` and `sales[[#This Row],[units]]` name a column of the same
   row; `sales[units]` the whole column. `_xlfn.` is only Excel's prefix: read past it.
 - **Mark**: a formula converted where Excel and Hive can differ, named in the map.
-- **Refused**: a formula with no Hive here (X1).
 
 ## Rules: names in the Hive
 
@@ -1951,19 +1949,24 @@ files 15 (the steps), 12, 23 and, for a PivotTable, 20.
 
 ## Rules: formulas
 
-- **F1** `+ - * /`, IF, ROUND, ABS, SQRT, UPPER, LOWER, TRIM, YEAR, MONTH, DAY as they are;
-  `^` POWER; `&` CONCAT(a, b).
+- Functions:
+  Same: ABS, LOWER, POWER, ROUND, SQRT, TRIM, UPPER. Renamed: IFERROR and IFNA COALESCE, INT
+  FLOOR, LEN LENGTH, MOD PMOD, PROPER INITCAP, SUBSTITUTE REPLACE. By a rule: AND,
+  AVERAGEIF, AVERAGEIFS, CONCAT, CONCATENATE, COUNTIF, COUNTIFS, DATE, DATEDIF, DAY, EDATE,
+  EOMONTH, FIND, IF, IFS, INDEX, ISBLANK, ISNUMBER, LEFT, MAX, MAXIFS, MID, MIN, MINIFS,
+  MONTH, NOT, OR, RANK, RANK.EQ, RIGHT, SEARCH, SUMIF, SUMIFS, SUMPRODUCT, SWITCH, TEXT,
+  TEXTJOIN, TODAY, VALUE, VLOOKUP, WEEKDAY, XLOOKUP, YEAR.
+- **F1** `+ - * /`, IF, YEAR, MONTH, DAY as they are; `^` POWER; `&` CONCAT(a, b).
 - **F2** AND(a, b, c): `a AND b AND c`; OR(a, b): `(a OR b)`, as AND joins first;
   NOT(x): `NOT x`.
 - **F3** IFS(c1, v1, c2, v2): `CASE WHEN c1 THEN v1 WHEN c2 THEN v2 END`.
   SWITCH(x, "a", 1, 0): `CASE x WHEN 'a' THEN 1 ELSE 0 END`.
-- **F4** IFERROR(a / b, 0): COALESCE(a / b, 0); IFNA(x, v) and
-  XLOOKUP's 4th argument, v: COALESCE(x, v). ISBLANK(x): x IS NULL. MOD(a, b): PMOD(a, b);
-  INT: FLOOR; MIN(a, b), MAX(a, b) of one row's cells: LEAST and GREATEST.
+- **F4** XLOOKUP's 4th argument, v: COALESCE(x, v). ISBLANK(x): x IS NULL. MIN(a, b),
+  MAX(a, b) of one row's cells: LEAST and GREATEST.
 - **F5** LEFT(x, n): SUBSTR(x, 1, n); RIGHT(x, n): SUBSTR(x, -n); MID(x, s, n): SUBSTR(x, s,
-  n); LEN: LENGTH; FIND(a, x): INSTR(x, a); SEARCH(a, x): INSTR(LOWER(x), LOWER(a));
-  ISNUMBER(FIND(..)): INSTR(..) > 0; SUBSTITUTE: REPLACE; PROPER: INITCAP; CONCATENATE:
-  CONCAT; TEXTJOIN(",", TRUE, a, b): CONCAT_WS(',', a, b); VALUE(x): CAST(x AS DOUBLE).
+  n); FIND(a, x): INSTR(x, a); SEARCH(a, x): INSTR(LOWER(x), LOWER(a));
+  ISNUMBER(FIND(..)): INSTR(..) > 0; CONCATENATE: CONCAT;
+  TEXTJOIN(",", TRUE, a, b): CONCAT_WS(',', a, b); VALUE(x): CAST(x AS DOUBLE).
 - **F6** DATE(2026,9,1): '2026-09-01'; TODAY(): CURRENT_DATE;
   d + n, d - n: DATE_ADD(d, n), DATE_SUB(d, n); a date minus a date, b - a: DATEDIFF(b, a);
   DATEDIF(a, b, "d"): DATEDIFF(b, a), "m": FLOOR(MONTHS_BETWEEN(b, a)), "y":
@@ -1992,18 +1995,18 @@ files 15 (the steps), 12, 23 and, for a PivotTable, 20.
   this row's typed d (and a typed t[d] over its own Table); refused where rows repeat or hold
   a blank on their Keys (V1, V2).
 - **I2** Every condition of one -IFS form holds at once: join them with AND, two on one
-  column too (">10" and "<=30": `v > 10 AND v <= 30`). Two -IFS forms added that differ in
+  column too. Two -IFS forms added that differ in
   one value only: one form, `s IN ('x', 'y')`.
 - **I3** SUMPRODUCT over conditions: `*` is AND; `+` is OR where both can't hold at once, or
   written `((..)+(..)>0)`. SUMPRODUCT((t[s]="x")*(t[v]>5)*t[v]): `SUM(CASE WHEN s = 'x' AND
   v > 5 THEN v ELSE 0 END)`; with no column to add, as `(..)*1`: `COUNT(CASE WHEN .. THEN 1
   END)`. Over its own Table, each row shows the same total: `SUM(...) OVER ()`.
-- **I4** A wildcard, "*ail*" or "f*": `LOWER(s) LIKE '%ail%'`, `'f%'`, as Excel ignores case.
+- **I4** A wildcard, "*ail*" or "f*": `LOWER(s) LIKE '%ail%'`, `'f%'`.
 - **I5** `t[d], "<="&[@d]` over its own Table is a running total, ties included: `SUM(v)
   OVER (PARTITION BY a ORDER BY d RANGE BETWEEN UNBOUNDED PRECEDING AND CURRENT ROW)`;
   COUNTIFS the same with COUNT(*). COUNTIFS(t[a], [@a], t[v], ">"&[@v])+1: `RANK() OVER
   (PARTITION BY a ORDER BY v DESC)`; with "<", ASC.
-- **I6** A window's ORDER BY and PARTITION BY read the source's columns, as `ORDER BY dt`,
+- **I6** A window's ORDER BY and PARTITION BY read the source's columns,
   never a name the same SELECT makes with AS.
 
 ## Rules: a value typed over a formula
@@ -2028,11 +2031,11 @@ files 15 (the steps), 12, 23 and, for a PivotTable, 20.
 
 ## Rules: refused, NULL in its place, and named
 
-- **X1** INDIRECT, OFFSET, RAND, RANDBETWEEN; a cell outside a Table that isn't a defined
+- **X1** Any function files 11, 12 and 23 don't list, such as INDIRECT, OFFSET, RAND, MEDIAN,
+  NETWORKDAYS, FILTER and other spilled arrays; a cell outside a Table that isn't a defined
   name, by its address, such as C2; a LAMBDA, or a defined name holding a formula; a formula
   reading its own column, named "circular"; ROW(), the row before, anything on the sheet's
-  row order; MEDIAN; FILTER, UNIQUE, SORT and other spilled arrays; NETWORKDAYS; any formula
-  files 11 and 12 don't list. Left alone, named: charts, cells outside a Table.
+  row order. Left alone, named: charts, cells outside a Table.
 
 ## Worked patterns
 
@@ -2093,8 +2096,24 @@ a PivotTable file 20.
 
 - **M**: Power Query's language: a `let` of named steps, each reading the one before; `in`
   names the one it gives.
-- A step no rule here lists is refused: NULL in each column it makes, or the query left out,
-  named with why.
+- A step or function in no rule or list here, or that X1 names, is refused: NULL in each
+  column it makes, or the query left out, named with why.
+- What is converted, by its rule or the Hive given here, unless X1 names it:
+  Of Table: AddColumn, AddIndexColumn, Buffer, Combine, Distinct, DuplicateColumn,
+  ExpandTableColumn, FillDown, FillUp, FirstN, Group, NestedJoin, Pivot, PromoteHeaders,
+  RemoveColumns, RenameColumns, ReorderColumns, ReplaceValue, SelectColumns, SelectRows,
+  Sort, TransformColumnTypes, TransformColumns, Unpivot, UnpivotOtherColumns.
+  By JoinKind: LeftOuter, Inner, RightOuter, FullOuter, LeftAnti, RightAnti.
+  By its Hive: Date.AddDays DATE_ADD; Date.AddMonths ADD_MONTHS; Date.AddYears(a, b):
+  ADD_MONTHS(a, 12 * b); Date.Day DAY; Date.EndOfMonth LAST_DAY; Date.Month MONTH;
+  Date.StartOfMonth(a): CAST(TRUNC(a, 'MM') AS STRING); Date.Year YEAR; Number.Abs ABS;
+  Number.Mod PMOD; Number.Round BROUND; Number.RoundDown FLOOR; Number.RoundUp CEIL;
+  Text.End(a, b): SUBSTR(a, -b); Text.Length LENGTH; Text.Lower LOWER; Text.Middle(a, b, c):
+  SUBSTR(a, b + 1, c); Text.Proper INITCAP; Text.Replace REPLACE; Text.Start(a, b):
+  SUBSTR(a, 1, b); Text.Trim TRIM; Text.Upper UPPER; Text.Contains(c, "x"): c LIKE '%x%';
+  Text.StartsWith(c, "x"): c LIKE 'x%'; Text.EndsWith(c, "x"): c LIKE '%x'.
+  In Table.Group: List.Sum SUM, List.Max MAX, List.Min MIN, List.Average AVG,
+  List.StandardDeviation STDDEV_SAMP.
 
 ## Rules: reading a table and its rows
 
@@ -2106,8 +2125,8 @@ a PivotTable file 20.
   `<>` keeps a null, as Hive's doesn't: `(status <> 'TEST' OR status IS NULL)`; two columns:
   `(a <> b OR (a IS NULL) <> (b IS NULL))`. `=` between two columns: `(a = b OR (a IS NULL
   AND b IS NULL))`. `[c] = null`: `c IS NULL`; `[c] <> null`: `c IS NOT NULL`.
-- **Q3** Text.Contains([c], "x"), Text.StartsWith, Text.EndsWith: `c LIKE '%x%'`, `'x%'`,
-  `'%x'`, case kept, as M keeps it. `not`: NOT.
+- **Q3** Text.Contains, StartsWith and EndsWith: the LIKE Terms gives, case kept, as M keeps
+  it. `not`: NOT.
 - **Q4** List.Contains({1, 3}, [c]): `c IN (1, 3)`. List.Contains(u[k], [k]), a row whose k
   is in another table: `LEFT SEMI JOIN u ON u.k = t.k`; with `not`, G2's LeftAnti.
 - **Q5** Table.SelectColumns, RemoveColumns, RenameColumns, ReorderColumns: the SELECT list,
@@ -2119,21 +2138,14 @@ a PivotTable file 20.
   0, Replacer.ReplaceValue, {"c"}): COALESCE(c, 0) AS c; with "x", "y" and
   Replacer.ReplaceText: REPLACE(c, 'x', 'y') AS c; with Replacer.ReplaceValue and a value:
   `IF(c = 'x', 'y', c) AS c`, the whole cell matched.
-- **Q7** As their twins in file 11: Text.Upper, Text.Lower, Text.Trim, Text.Length;
-  Text.Start(x, n): SUBSTR(x, 1, n); Text.End(x, n): SUBSTR(x, -n); Text.Middle(x, s, n):
-  SUBSTR(x, s + 1, n), as M counts from 0; Text.Replace: REPLACE; Text.Proper: INITCAP;
-  Text.Combine({a, b}, ","): CONCAT_WS(',', a, b); Number.Round: BROUND, as M rounds a half
-  to even; Number.RoundDown, RoundUp: FLOOR, CEIL; Number.Abs: ABS; Number.Mod: PMOD;
-  Date.Year, Date.Month, Date.Day; Date.AddDays: DATE_ADD; Date.AddMonths: ADD_MONTHS;
-  Date.AddYears(d, n): ADD_MONTHS(d, 12 * n); Date.EndOfMonth: LAST_DAY;
-  Date.StartOfMonth: `CAST(TRUNC(d, 'MM') AS STRING)`.
+- **Q7** A Text., Number. or Date. function: the Hive Terms gives, as M counts text from 0
+  and rounds a half to even. Text.Combine({a, b}, ","): CONCAT_WS(',', a, b).
 
 ## Rules: grouping, joining, stacking
 
-- **G1** Table.Group: GROUP BY, Table.RowCount(_) as COUNT(*), List.Sum, List.Max, List.Min,
-  List.Average as SUM, MAX, MIN, AVG, List.StandardDeviation as STDDEV_SAMP.
-  List.Count(List.Distinct([c])): COUNT(DISTINCT c), which leaves out NULL where M counts it:
-  name it where c has a blank in the sample.
+- **G1** Table.Group: GROUP BY, Table.RowCount(_) as COUNT(*), a List. aggregate as Terms
+  gives it. List.Count(List.Distinct([c])): COUNT(DISTINCT c), which leaves out NULL where M
+  counts it: name it where c has a blank in the sample.
 - **G2** NestedJoin then ExpandTableColumn, by JoinKind: LeftOuter: LEFT JOIN; Inner: JOIN;
   RightOuter: LEFT JOIN, the tables swapped; FullOuter: FULL OUTER JOIN; LeftAnti: `LEFT
   JOIN u ON t.k = u.k WHERE u.k IS NULL`, t's columns only; RightAnti: the same, swapped.
@@ -2216,12 +2228,12 @@ Self-check: Every column has a name; the final SELECT is the target's columns in
 
 # Copilot file 15: an Excel workbook into Hive, step by step (sqlglot Composer 8.13)
 
-**Follow the steps below in order, then tick the Self-check. Reply as Output says.**
+**Follow the steps in order, then tick the Self-check. Reply as Output says.**
 
 Objective: turn the calculations of an attached Excel workbook, or the text
 `workbook_text.py` writes of it, into one Hive query per final, for convert.
-Load this file when the user attaches a workbook and wants its Hive, with files 11, 12, 23
-and, for a PivotTable, 20 and 24.
+Load this file when asked for a workbook's Hive, with files 11, 12, 23 and, for a
+PivotTable, 20 and 24.
 
 ## Patterns: when the workbook has X, its role is Y
 
@@ -2252,8 +2264,10 @@ and, for a PivotTable, 20 and 24.
   table, never the sample.
 - **Source**: a database table a final reads, `<database>.<table>`. **Step**: a Table or
   query a final reads, as a CTE. **Final**: a Table or PivotTable given a query of its own.
-- **Mark**: a formula converted where Excel and Hive can differ, named in the map.
-- **Parameters**, **Keys**: the workbook's two settings Tables, read by step 5.
+- **Mark**: a formula Excel and Hive can differ on, named in the map.
+- **-IFS form**: a total of only the rows meeting its criteria:
+  SUMIFS, COUNTIFS, AVERAGEIFS, MAXIFS, MINIFS, SUMIF, COUNTIF, AVERAGEIF.
+- **Parameters**, **Keys**: the two settings Tables, read by step 5.
 
 ## Rules
 
@@ -2280,14 +2294,13 @@ and, for a PivotTable, 20 and 24.
 
 ## Steps
 
-1. **Read.** Goal: see all of the workbook. Action: list each `Excel Table` with its typed
-   and formula columns and Total Row, each defined name, and each `Power Query`, with
-   what each reads: its line under `Order, each piece after every piece it
-   reads:`, or else each Table and query its M or formulas name. Done when every piece is
-   listed with what it reads.
+1. **Read.** Action: list each `Excel Table` with its typed and formula columns and Total Row,
+   each defined name, and each `Power Query`, with what each reads: its line under `Order,
+   each piece after every piece it reads:`, or each Table and query its M or formulas name.
+   Done when each piece is listed so.
 2. **Decide each role.** Action: give each piece its role from Patterns, one row per piece,
    a query apart from its Table. Done when each piece has a role.
-3. **Write the map.** Action: write the Output's map from steps 1 and 2. Done when it names
+3. **Write the map.** Action: write Output's map from steps 1 and 2. Done when it names
    each piece.
 4. **Write each final's reads.** Action: start each final's query: each source as
    `<database>.<table>`, each step it reads as a CTE (`WITH name AS (...)`), each CTE after
@@ -2300,11 +2313,11 @@ and, for a PivotTable, 20 and 24.
    row's columns. Done when each final's block is whole.
 6. **Name what changed.** Action: list each mark, each refusal (NULL in its place, with
    why), each thing left alone, and each `<...>` to fill in. Done when each is listed.
-7. **Check.** Action: tick each Self-check line; fix any that fails, then reply.
+7. **Check.** Action: tick each Self-check line, fix failures, reply.
 
 ## Output
 
-Reply with these parts, in this order, and nothing else:
+Reply with these, in order, nothing else:
 
 1. **Map**: Sources, Steps and Finals, each with its columns; then each value written in or
    typed over a formula, mark, refusal, thing left alone and `<...>` to fill in.
@@ -2717,8 +2730,8 @@ A finished request, from a user's definitions of `ops.orders`:
 gives.**
 
 Objective: write each PivotTable of a workbook as the Hive giving the values it shows.
-Load this file when the workbook attached has a `PivotTable "name"`, with files 15, 11, 12,
-for a total 23, and for a Pivot filter 24.
+Load this file when the workbook has a `PivotTable "name"`, with files 15, 11, 12,
+for a total 23, for a Pivot filter 24.
 
 ## Patterns: when the PivotTable has X, look up Y
 
@@ -2769,9 +2782,9 @@ for a total 23, and for a Pivot filter 24.
 
 ## Rules: values and calculated items
 
-- **PV1** Sum SUM, Count and Count Numbers COUNT, Average AVG, Max MAX, Min MIN, StdDev
-  STDDEV_SAMP, StdDevp STDDEV_POP, Var POWER(STDDEV_SAMP(x), 2), Varp POWER(STDDEV_POP(x),
-  2), never VARIANCE.
+- **PV1** A Value's Hive, never VARIANCE:
+  Average AVG, Count and Count Numbers COUNT, Max MAX, Min MIN, StdDev STDDEV_SAMP, StdDevp
+  STDDEV_POP, Sum SUM, Var POWER(STDDEV_SAMP(x), 2), Varp POWER(STDDEV_POP(x), 2).
 - **PV2** Distinct Count: COUNT(DISTINCT x).
 - **PV3** A Calculated Field: its formula over the SUM of each field it names, a quoted 'Unit
   Price' too: duration_mins/60 is SUM(duration_mins) / 60; ^ is POWER.
@@ -2936,6 +2949,8 @@ and rules A1 to A10 it uses. Its Pivot filters and one table of two pivots: file
   - if Rows and Columns, both Grand Totals shown: `GROUP_BY(cube(t.job_id, t.dt))`;
   - if Rows alone, with subtotals: `GROUP_BY(rollup(t.team, t.job_id))`.
   A total's row is NULL in each column it totals over.
+- **R10** A Value totalled over the table's own rows; any other reads the source again:
+  Sum, Count and Count Numbers `sum_of`, Max `max_of`, Min `min_of`.
 - **S1** A converted pivot reads every day, `reads_all_partitions=True`. To scale: dt in
   SELECT, last, and in GROUP_BY; the table partitioned by dt; rows(day) bounded by
   `equals(t.dt, day)`: each run writes one day (file 06's R6).
@@ -3049,9 +3064,10 @@ Other add-ons: file 21.
 
 ## Terms
 
-- **Pivot filter**: what a PivotTable left out: a Report filter, hidden items, a slicer, a
-  Timeline (dates) or a value filter (Top 10). Each is answered in `convert_workbook`'s
-  `filters=`, by its PivotTable's name, then its field.
+- **Pivot filter**: what a PivotTable left out, answered in `convert_workbook`'s
+  `filters=`, by its PivotTable's name, then its field. A Timeline is of dates, a value
+  filter a Top 10. The kinds:
+  Report filter, hidden items, slicer, Timeline, value filter.
 - **Layer**: each field a table is filtered on. **Partition**: the rows sharing one value of
   a partition column. **Script tag**: a value a run fills in.
 - **Decision line**: a line in capitals in the table's file, tables/<database>/<table>.py,
@@ -3227,9 +3243,11 @@ column such as SUM(t[v]), with file 15 (the steps, the map and the reply), file 
 
 ## Rules: a whole column, and the Total Row
 
-- **T1** SUM(t[v]), AVERAGE, COUNT, COUNTA, MIN, MAX in a formula column: `SUM(v) OVER ()`
-  and so on, COUNTA as COUNT(v); STDEV.S: STDDEV_SAMP; VAR.S: VAR_SAMP; SUMPRODUCT(t[a],
-  t[b]): `SUM(a * b) OVER ()`. Another Table's column: CROSS JOIN its total. COUNT, or T2's
+- **T1** SUM(t[v]) in a formula column: `SUM(v) OVER ()`, a product of columns t[a], t[b]:
+  `SUM(a * b) OVER ()`, and so on, each function by its Hive:
+  AVERAGE AVG, COUNT and COUNTA COUNT, MAX MAX, MIN MIN, STDEV.S STDDEV_SAMP, SUM SUM, VAR.S
+  VAR_SAMP; of a product, SUMPRODUCT.
+  Another Table's column: CROSS JOIN its total. COUNT, or T2's
   102, of a text column: refused, as Excel's counts numbers.
 - **T2** A Total Row is a final of its own, `<Table> (Total Row)`: one row, a column for each
   cell holding a total, in the Table's order, none for an empty cell or a label such as
@@ -3328,8 +3346,9 @@ file 11 (formulas), file 12 (Power Query) and file 20 (PivotTables).
   WHERE item_rank <= n); Bottom ASC. Its second read stays.
   - If the pivot shows f's blank item: `f IS NULL OR` before it, as NULL is in no IN list.
 - Each goes in the WHERE of the source's read, at every level. **On the line above each
-  condition, write `-- Pivot filter: <kind> <field>`** (in a CASE, before its WHEN), its kind
-  Report filter, hidden items, slicer, Timeline or value filter; and in the map's Marks.
+  condition, write `-- Pivot filter: <kind> <field>`** (in a CASE, before its WHEN), and in the
+  map's Marks. The kinds, each by its rule:
+  Report filter PF1, hidden items PF2, slicer PF3, Timeline PF4, value filter PF5.
 
 - **Only what's asked**: give back each touched cell or script whole, other lines unchanged; rename or reorder nothing.
 - **Brief**: any A12 part, then a file's Output, else code and at most 3 sentences besides steps.
@@ -3462,10 +3481,10 @@ or a Partition.
   group before joining; fix rows a join repeats by its whole Key or a total first, not
   SELECT_DISTINCT.
 - **A12** Before a step this file lacks (raw Hive an admin call does, a file deleted, a
-  step skipped), write "Off the Workflow: <what>, because <no step / Toolbox refuses>. The
+  step skipped), write "Outside the Toolbox: <what>, because <no call / Toolbox refuses>. The
   supported way: <call or file>, or: there is none." Then, before any code, list every step
   in order, each marked: [Toolbox], its call; [by hand], what only the user does; [Copilot's
-  own, off the Workflow], the line's step, never refused, naming its package or commands.
+  own], the line's step, never refused, naming its package or commands.
   Give the supported way's code. End "Shall I write it?"
 
 ## Names for this objective, with their arguments

@@ -64,6 +64,8 @@ and rules A1 to A10 it uses. Its Pivot filters and one table of two pivots: file
   - if Rows and Columns, both Grand Totals shown: `GROUP_BY(cube(t.job_id, t.dt))`;
   - if Rows alone, with subtotals: `GROUP_BY(rollup(t.team, t.job_id))`.
   A total's row is NULL in each column it totals over.
+- **R10** A Value totalled over the table's own rows; any other reads the source again:
+{functions: pivot_totals}
 - **S1** A converted pivot reads every day, `reads_all_partitions=True`. To scale: dt in
   SELECT, last, and in GROUP_BY; the table partitioned by dt; rows(day) bounded by
   `equals(t.dt, day)`: each run writes one day (file 06's R6).

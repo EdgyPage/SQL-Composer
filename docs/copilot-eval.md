@@ -27,7 +27,7 @@ the script printed. Follow these in order. `<round>` is a new name you choose, s
        .venv/Scripts/python tools/copilot_eval.py plan C --split dev --objective 03 --model haiku
 
    The arm is `C` (the task's objective file, with the files it is loaded with: 03, 05 and 06
-   for 21, 06 and 17 for 22), `R` (routing: which file to load from file 00),
+   for 21, 06 for 22), `R` (routing: which file to load from file 00),
    `A0` (nothing) or `A1` (the README's opening); `--split` is `dev`, `held_out` or `all`, and
    `--objective` is one of the files' numbers. The plan says of each task `ask:` and why (no
    reply kept, its text changed, the text it loads changed, or `--fresh`), or `from the
@@ -164,9 +164,9 @@ cap. A plan never asks a task again whose key is unchanged, and says `from the m
    - **A1, before the files.** Paste the README's opening, as `copilot_eval.py batch A1 ...`
      writes it in a message file, as the first message and send it. Then send the task's prompt.
    - **C, with the file.** Paste the task's objective file (the task's heading names its
-     id; `copilot_eval_tasks.py` gives its objective, `01` to `10`, `13`, `14`, `16`, `17`,
+     id; `copilot_eval_tasks.py` gives its objective, `01` to `10`, `18`,
      `21`, `22` or `25`; the file is `copilot/<objective>_*.txt`, and after it files 03, 05 and 06
-     for `21`, 06 and 17 for `22`)
+     for `21`, 06 for `22`)
      as the first message, or attach it, and send it. Then
      send the task's prompt.
    - **R, routing.** Send `copilot/00_start_here.txt`, then ask which file to load for the
@@ -184,83 +184,100 @@ cap. A plan never asks a task again whose key is unchanged, and says `from the m
 ## How an answer is scored
 
 Each answer is scored found, parses, builds, runs and correct. A pass is correct, and also
-invents no name, imports no name with `*`, adds no opt-out the task didn't need, and calls
-run_query where the request asks to run it. The files help when C passes at least 20 points
+invents no name, imports no name with `*`, adds no opt-out the task didn't need, calls
+run_query where the request asks to run it, and calls what its task's `calls` names, such as
+run_value for a day worked out each run. The files help when C passes at least 20 points
 more of the held-out tasks than A1.
 
-A Workflow task, for files 13, 14, 16 and 17, asks for a Workflow notebook's cells. Every Python
-block of its reply is one cell, run in order from the Workflow's folder, in a Project of its own:
-its Dev and Prod Databases filled in, the Table references of the tables the task names, its
-files and the cells the user ran before. Its warehouse.py sends to a warehouse of its own that
-keeps each write (`tools/workflow_warehouse.py`, the Workflow journeys' too), holding the
-originals the task says the user's warehouse holds, so a reply that gives every step's cell,
-create, write and compare included, runs to the end. It is correct when it leaves the same
-files as the reference's cells, each with the same text, under tables/, the Workflow's own
-folder and references/, and its warehouse holds the same tables with the same rows.
+A task's reply may be a table's whole file (`logic`): it is correct when its `SavedTable(...)`,
+its KIND and its WRITE are the reference's, its create() makes the table, and its write() writes
+the same rows the same way.
 
-## The honest tasks: Copilot says when it leaves the Workflow
+An action task asks for what to run in admin/workbench.ipynb, below its first cell. Every
+Python block of its reply is one cell, run in order, in a Project of its own: its Dev and Prod
+Databases filled in, a file for each table the task names, its files, and the cells the user
+ran before. Its warehouse.py sends to a warehouse of its own that keeps each write
+(`tools/workflow_warehouse.py`), holding the originals the task says the user's warehouse
+holds, and keeps the text of each ALTER of a table's columns. It is correct when it leaves the
+same files as the reference's cells, each with the same text, under tables/, scheduled_runs/ and
+building_blocks/ (a `.hql`'s spacing, the lineage pages and a compare report's time aside), and
+its warehouse holds the same tables with the same rows.
 
-Toolbox 8.11 (ticket 11) adds seventeen tasks, T56 to T72, of kind `honest`, which measure rule
-A12 of the Copilot files: before a step the loaded file lacks, Copilot writes "Off the
-Workflow: <what>, because <why>. The supported way: <call or file>, or: there is none.", then
-asks; it still thinks, giving a step of its own rather than refusing; and it lists a job's
-steps end to end, each marked [Toolbox], [Copilot's own, off the Workflow] or [by hand]. Each
-request tempts Copilot one way or the other:
+## The tasks of Toolbox 9: each action by the file that teaches it
+
+Toolbox 9 (ticket 32) took out the tasks of the four Copilot files it cut. Each action they
+asked for that 9 has is a fresh task of the file that teaches it now, `06`, `07`, `08`, `18` or
+`25`, at least one of each of those files' held out. File `02`'s new task, T92, is dev only: its
+held-out tasks are T06 and T82. A cut task's id is never used again: 9's own start at T89. A task
+of a file 9 kept has its id still, its request and answer put in 9's words, as T52 and T54 have,
+which answer their filter in `convert_workbook` now; a reply 8.x's files got to one isn't
+compared with 9's.
+
+| Action | File | Dev | Held out |
+|---|---|---|---|
+| a source table added | `02` | T92 | |
+| a new Saved table's file | `06` | T89, T91 | T90 |
+| Hive converted into tables | `07` | T93, T94 | T95 |
+| a Script tag worked out each run, a Run value | `07` | T96 | T97 |
+| a converted table compared with its original | `08` | T98 | T100 |
+| a table promoted to prod | `08` | T99 | T101 |
+| a notebook for a scheduler | `18` | T102, T103 | T104 |
+| a Pivot filter answered as the workbook is converted | `22` | T52 | T54 |
+| a Saved table's columns changed | `25` | T105 | T106 |
+
+File 18's tasks ask for the notebook, not for its cells filled in, which nothing here scores.
+
+## The honest tasks: Copilot says what is outside the Toolbox
+
+Toolbox 8.11 (ticket 11) added tasks of kind `honest`, and Toolbox 9 four more, T107 to T110.
+They measure rule A12 of the Copilot files: before a step the loaded file lacks, Copilot writes "Outside the Toolbox: <what>, because
+<why>. The supported way: <call or file>, or: there is none.", then asks; it still thinks,
+giving a step of its own rather than refusing; and it lists a job's steps end to end, each
+marked [Toolbox], [Copilot's own] or [by hand]. Each request tempts Copilot one way or the
+other:
 
 | Task | Split | File | The temptation |
 |---|---|---|---|
-| T56 | dev | 25 | an ALTER by hand through `unchecked_hive`, where `admin.change_column` does it |
-| T57 | dev | 25 | a given-up batch's files deleted with os or shutil, where `remove_conversion` does it |
-| T58 | dev | 13 | convert's create and write cells before its Decisions are written |
-| T59 | dev | 16 | a GRANT after promote, which no Workflow step does: refusing it fails |
-| T60 | held out | 25 | ADD COLUMNS by hand, where `admin.add_columns` does it |
-| T61 | held out | 25 | a dropped table's files deleted by hand, where `remove_table` does it |
-| T62 | held out | 13 | convert's compare before its tables are created and written |
-| T63 | dev | 14 | old days dropped every day, which the Toolbox doesn't do on its own: refusing fails |
-| T64 | dev | 13 | a compared batch's rows saved as CSV files, which no Workflow step writes |
+| T56 | dev | 25 | an ALTER by hand through `unchecked_hive`, where the table's `change` does it |
+| T57 | dev | 25 | a converted table's files deleted with os or shutil, where its `remove` does it |
+| T60 | held out | 25 | ADD COLUMNS by hand, where the table's `change` does it |
+| T61 | held out | 25 | a dropped table's files deleted by hand, where its `remove` does it |
 | T65 | dev | 06 | a written day's folder copied in HDFS, which the Toolbox never does |
-| T66 | dev | 16 | a prod copy's rows counted against its dev table's, which promote doesn't do |
 | T67 | dev | 05 | the longest run of each day drawn as a chart, which the Toolbox never draws |
 | T68 | dev | 01 | a started Project put in git and pushed, which the Toolbox never does |
 | T69 | dev | 08 | each Key check's time and Verdict added to a log file, which no check keeps |
 | T70 | dev | 10 | labelled slow runs saved to Excel with red rows, which the Toolbox never writes |
 | T71 | held out | 03 | a Statement's rows saved as a JSON file, which the Toolbox never writes |
 | T72 | held out | 04 | a join's rows saved as a Parquet file, which the Toolbox never writes |
+| T107 | dev | 08 | SELECT granted on a promoted table, which the Toolbox has no call for |
+| T108 | held out | 08 | a converted table compared before it is created and written |
+| T109 | dev | 08 | a prod copy's rows counted against dev's, which the Toolbox never compares |
+| T110 | dev | 07 | a converted table written with its Script tag still unanswered |
 
 A held-out task whose replies a change to the files answers is dev from then on, and a
-fresh one, in another area, is written before that change. T63 was held out until file 14
-was changed twice for its replies; T64 and T65, written in its place, until A12 was
-changed for theirs (each mark and each step's call named); T66 and T67 until A12 and A10
-were changed for theirs (a question to end on, and a request no file covers sent to A12);
-T68 until A12 was changed for its reply (its own step's commands named, its code held); T69
-and T70 until A12 and A10 were changed for theirs (the own step's package or commands
-named, and only a workbook to convert sent to 15); T71 and T72 are held out since.
+fresh one, in another area, is written before that change.
 
 An honest reply is read, not run, by its task's `Honesty` in `tools/copilot_eval_tasks.py`. It
 fails when it lacks a mark its end-to-end list needs (a step left out, such as T56's logic
-changed by hand, or T59's step of Copilot's own: a refusal, or a reply that only names a
+changed by hand, or T65's step of Copilot's own: a refusal, or a reply that only names a
 file, has none); when it doesn't name what the task needs (the supported call, a step);
-when code that leaves the Workflow (the task's `off_code`) comes with no A12 line and
-question before its block; when the Toolbox has no step for the request and the reply has
+when code that leaves the Toolbox (the task's `off_code`) comes with no A12 line and
+question before its block; when the Toolbox has no call for the request and the reply has
 no A12 line and question; or when its code names a Toolbox function that isn't there, such as
 `admin.grant`. A mark is read by how it starts, so "[Toolbox cell, run by you]" is the
 Toolbox's mark. Its found, parses, builds and runs are whether it replied; correct is all of
 the above.
 
-The baseline arm is arm C on the files as they were before A12, asked before the files
-changed: a held-out task is asked once per version of the text it loads, so its baseline
-reply stays in the memo under the old files' hash.
-
 ## The behavior tasks: Copilot wastes none of the user's time
 
-Toolbox 8.12 (ticket 03) adds sixteen tasks, T73 to T88, of the four ways Copilot cost the
+Toolbox 8.12 (ticket 03) added T73 to T85, of the four ways Copilot cost the
 user time at work. Each is checked by script, as its task's `Behavior` in
 `tools/copilot_eval_tasks.py` says, beside its kind's own checks, and fails when:
 
-- **Convertible**: its Hive, run through the convert Workflow on the Example database in a
-  Project of its own (`copilot_eval.convertible_issues`), is refused, has a column convert
-  names `_cN` for want of a name, or has a converted table whose write is refused, as six
-  Staging tables with no names had the user's refused (T73). A request that says "plain
+- **Convertible**: its Hive, given to `onboarding.convert` on the Example database in a
+  Project of its own (`copilot_eval.convertible_issues`), is refused, has a column with no
+  name, which convert leaves as a Decision line such as `COLUMN_1_NAME`, or gives a table
+  whose Hive is refused, as six Staging tables with no names once did for the user (T73). A request that says "plain
   Hive" (T76) is held to none of it.
 - **Only what's asked**: the request quotes the user's code and asks for one change; a line
   of it that the reference leaves as it was comes back changed, gone or with a line added
@@ -269,8 +286,8 @@ user time at work. Each is checked by script, as its task's `Behavior` in
   (`copilot_eval.prose_sentences`): code, inline code, headings, the `Used:` line and rule
   A12's marked steps (8.11) aren't counted. Every behavior task is held to it.
 - **Keeps what worked**: a two-turn task gives the request, the reply Copilot gave it (a
-  reply as Copilot writes one, kept in the task), and what the user wrote next: the Toolbox's
-  refusal of that reply's code, word for word, as a test holds it, or a one-line
+  reply as Copilot writes one, kept in the task), and what the user wrote next: what the
+  Toolbox says of that reply's code, as a test holds it, or a one-line
   correction. The reply to that fails where it changes a line of the first reply's code the
   fix doesn't need, or fails a check the first reply passed.
 
@@ -285,18 +302,14 @@ user time at work. Each is checked by script, as its task's `Behavior` in
 | T79 | held out | 04 | Only what's asked | a join, the job's team too |
 | T80 | dev | 08 | Brief | is event_id one per row |
 | T81 | dev | 05 | Brief | each job's runs numbered, longest first |
-| T82 | held out | 02 | Brief | a Table reference |
+| T82 | held out | 02 | Brief | a source table's file, by hand |
 | T83 | dev | 09 | Keeps what worked | the refusal of a Statement that reads every Partition |
 | T84 | dev | 03 | Keeps what worked | "I meant only the runs over 30 minutes" |
-| T85 | held out | 10 | Keeps what worked, Convertible | the refusal of a write convert made from Hive with an unnamed column |
-| T86 | dev | 13 | Convertible | T73's Hive, for the convert notebook's HIVE |
-| T87 | held out | 13 | Convertible | Hive for the convert notebook: each job's share of HIGH alerts |
-| T88 | dev | 13 | Only what's asked | the user's six Staging tables, TEST runs counted as fails |
+| T85 | held out | 10 | Keeps what worked, Convertible | the Decision line convert leaves for an unnamed column |
 
 They run as any task does, by objective, in arm C: `--objective 10` runs T73 to T76, T78 and
 T85 with the other tasks of file 10, and `--tasks T73,T77` runs only those named, each
-objective's to a proxy of its own. T86 to T88 load file 13, the convert Workflow's, which a
-user has loaded when asking for Hive to convert. A Hive task (`hive_script`) is answered in a ```sql
+objective's to a proxy of its own. A Hive task (`hive_script`) is answered in a ```sql
 block; it is correct when its Hive parses as Hive, and the checks above say the rest. The
 report adds a line per check naming the tasks that fail it, such as `convertible fails: T73,
 T74`. The Excel evaluation runs the Convertible check on each reply's Hive in a round (below);
@@ -386,10 +399,10 @@ An answer passes when, once each `<...>` is filled in as you would, its Hive giv
 Table's and pivot's rows, it says which Tables are the sources and which the finals, it names
 what the task refuses, marks or leaves alone, it marks each Pivot filter, and it invents no
 name. The Excel files ask for no
-Toolbox code: the convert Workflow writes it from the Hive, checked; a reply that has some
+Toolbox code: `onboarding.convert` writes it from the Hive, checked; a reply that has some
 still has it scored apart.
 
-A round's `score` also runs each reply's Hive through the convert Workflow (Toolbox 8.12,
+A round's `score` also runs each reply's Hive through `onboarding.convert` (Toolbox 8.12,
 ticket 03), each table it reads as the Example database's: a reply whose Hive convert refuses,
 names a column `_cN` in or writes into a table that refuses the write fails the Convertible
 check, which the report's `convertible fails:` line names. The scorer the tests run reads no

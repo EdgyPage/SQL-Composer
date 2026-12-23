@@ -1,7 +1,7 @@
 """Copilot writes Convertible Hive unless the user says "plain Hive" (Toolbox 8.12, ticket 04).
 
 The shared block `tools/copilot_sources/_convertible.txt` is placed in each file that writes
-Hive (10, 11, 12, 15, 20, 23 and 24), as `_off_the_workflow.txt` is placed; file 19's Metric
+Hive (10, 11, 12, 15, 20, 23 and 24), as `_outside_the_toolbox.txt` is placed; file 19's Metric
 request asks the user's chatbot for it in its own words; file 00 says when the rules are off.
 And the eval tasks quote 8.x's convert step 1 with its overwrite answers, and file 07 quotes 9's
 convert with the same.
@@ -25,7 +25,7 @@ WRITES_HIVE = ("10_hand_written_hive_and_functions.txt", "11_excel_formula_workb
                "24_excel_pivot_filters.txt")
 SELF_CHECK = "Every column has a name; the final SELECT is the target's columns in order."
 # Convert's step 1, quoted with the names cell's NAME and HIVE, up to its closing bracket.
-STEP_1 = re.compile(r"project\.convert\(NAME, HIVE,[^)]*\)")
+STEP_1 = re.compile(r"onboarding\.convert\([^)]*\)")
 
 
 def one_line(text: str) -> str:
