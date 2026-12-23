@@ -273,6 +273,10 @@ follow a renamed or moved file, allowing nothing new; one usability round after 
 table is stored as ORC or PARQUET, by the user's choice, wherever 9 makes, converts, promotes,
 upgrades or changes one.
 
+**The user, 2026-12-23, later ("yes").** Dev is pushed whenever a group of tickets passes the whole suite
+and its drift review; `main` stays the user's to push. The planning research is in
+`.scratch/toolbox-9/research/`.
+
 ## Hand-off (2026-12-21)
 
 Wave 14 passed at both sqlglots. The user stopped the build here, requested an
