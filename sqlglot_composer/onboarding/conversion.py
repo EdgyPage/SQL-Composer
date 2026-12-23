@@ -29,7 +29,7 @@ from ..running import to_hive
 from .adding import source_from_warehouse, source_text
 from .files import (
     WrittenFiles, archive_replaced, files_answered_overwrite, files_to_write, project_file,
-    project_folder, put_back_written_files, record_lineage, table_path, write_file,
+    given_file, project_folder, put_back_written_files, record_lineage, table_path, write_file,
 )
 from ..decision_types import TableKind, TableWrite, location_under
 from ..onboarding_conversion import (
@@ -154,7 +154,7 @@ def convert(name: str, hive: str | None = None, *, file: str | None = None,
                fix=f"Write convert({short}, ...). To say which Database the Hive reads, pass "
                "database=.", error=ValueError)
     table_path(f"{dev}.{name}")
-    scripts = _conversion_scripts(call, hive, file, files)
+    scripts = _conversion_scripts(call, root, hive, file, files)
     try:
         target = f"{database}.{name}"
         statements = converting.batch_statements(scripts, database, target)
@@ -200,13 +200,14 @@ def _check_no_workbook(call: str, files: list[object]) -> None:
                    "query=query) for it.", error=ValueError)
 
 
-def _conversion_scripts(call: str, hive: str | None, file: str | None,
+def _conversion_scripts(call: str, root: Path, hive: str | None, file: str | None,
                         files: str | list[str] | None) -> list[tuple[str, str]]:
-    """The scripts as (name, Hive), read in the notebook's folder."""
+    """The scripts as (name, Hive), read in the notebook's folder or from the Project's
+    top."""
     given = [file, *items_of(files)]
     _check_no_workbook(call, [each for each in given if each is not None])
     if files is None or files == [] and (hive is not None or file is not None):
-        text = hive_given(call, hive, file)
+        text = hive_given(call, hive, file and str(given_file(root, file)))
         return [(Path(file).name if file else "given.hql", text)]
     if hive is not None or file is not None:
         refuse(what=f"{call} got files= as well as another script.",
@@ -214,7 +215,7 @@ def _conversion_scripts(call: str, hive: str | None, file: str | None,
                fix="Give Hive text, file= or files= on its own.", error=ValueError)
     if files == []:
         files = scripts_beside_the_notebook(call)
-    return scripts_given(call, files)
+    return scripts_given(call, [str(given_file(root, each)) for each in items_of(files)])
 
 
 # The table a CREATE or INSERT names, in Hive sqlglot can't read.

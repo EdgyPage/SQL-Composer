@@ -421,6 +421,15 @@ def test_two_selects_each_in_a_file_of_its_own_make_a_table_each(project: Path) 
     assert "fails" in saved_table(project, "job_fails").hive()
 
 
+@pytest.mark.parametrize("folder", ["", "admin/"])
+def test_a_script_is_found_from_the_notebooks_folder_or_the_projects_top(
+        project: Path, monkeypatch: pytest.MonkeyPatch, folder: str) -> None:
+    monkeypatch.chdir(project / "admin")
+    (project / "admin" / "fails.hql").write_text(FAILS, encoding="utf-8")
+    onboarding.convert("fails", file=f"{folder}fails.hql", query=example_database.query)
+    assert "fails" in saved_table(project, "fails").hive()
+
+
 # --- C6: a Pivot filter Copilot marked --------------------------------------------------------
 
 

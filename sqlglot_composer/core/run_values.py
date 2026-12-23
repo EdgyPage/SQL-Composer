@@ -28,7 +28,7 @@ from .describe import printed_answer
 from .refusals import callers_frame, refuse, warn_run_value_failed
 from .script_tags import SCRIPT_TAG, check_tag_value, tag_name, tags_in
 from .shared import day_written, escaped_literal, in_words, singular_or_plural, with_article
-from .tables import Column, Table, literal, python_text
+from .tables import Column, Table, literal, python_text, table_node
 from .trees import Node
 from .writing import hive_text, tag_value_problem
 
@@ -798,7 +798,9 @@ def _newest_or_oldest_partition(call: str, column: Column,
     table = column._table if isinstance(column, Column) else None
     if table is None or column._name not in table._partitioned_by:
         _refuse_not_a_partition_column(call, column, table)
-    listed = printed_answer(query, f"SHOW PARTITIONS {table._name}", call)
+    # Quoted as Hive needs, for a table named by one of its own words, such as ops.order.
+    listed = printed_answer(query, f"SHOW PARTITIONS {hive_text(table_node(table._name))}",
+                            call)
     note_read(table._name, table, column._name)
     values = []
     for row in listed.itertuples(index=False):

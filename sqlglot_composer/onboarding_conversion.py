@@ -58,7 +58,8 @@ def _refuse_no_file(call: str, path: Path) -> NoReturn:
     """Refuse a file files= names that isn't there."""
     refuse(
         what=f"{call}: there is no file {path}.",
-        why="convert reads each path in files= from the folder you're working in.",
+        why="convert reads each path in files= from the folder you're working in, or from "
+        "the Project's top.",
         fix='Check each path, such as files=["daily.hql", "weekly.hql"].',
         error=FileNotFoundError,
     )
@@ -265,7 +266,8 @@ def hive_given(call: str, hive: object, file: object) -> str:
         if not path.is_file():
             refuse(
                 what=f"{call}: there is no file {path}.",
-                why="file= names a .hql or .sql file, from the folder you're working in.",
+                why="file= names a .hql or .sql file, from the folder you're working in, or "
+                "from the Project's top.",
                 fix="Check the path, or paste the Hive in as text instead.",
                 error=FileNotFoundError,
             )

@@ -17,7 +17,7 @@ from ..project import in_small_letters
 from ..workbook_conversion import WorkbookFinal
 from ..workbook_pivot_hive import ConvertedPivotFilter
 from .conversion import check_conversion_statements, converted_from_line, save_conversion
-from .files import project_folder, table_path
+from .files import given_file, project_folder, table_path
 from ..decision_types import PivotFilterAnswer
 from ..onboarding_conversion import conversion_plan
 from ..project_databases import dev_database
@@ -74,9 +74,9 @@ def convert_workbook(file: str | Path, *, database: str = "default",
     filter, overwrite both the table's .py and .hql. If you keep the .py, the new .hql
     uses the logic in that file. Replaced files go to admin/removed/.
     """
-    path = Path(file)
-    call = f"convert_workbook({python_literal(path.name)}, ...)"
+    call = f"convert_workbook({python_literal(Path(file).name)}, ...)"
     root = project_folder(call)
+    path = given_file(root, file)
     dev = in_small_letters(dev_database(root, call))
     _check_workbook_file(call, path)
     if not isinstance(database, str) or not database.isidentifier() or not database.isascii():
@@ -138,7 +138,7 @@ def _check_workbook_file(call: str, path: Path) -> None:
                fix="Save the workbook as an .xlsx file and give its name.", error=ValueError)
     if not path.is_file():
         refuse(what=f"{call} couldn't find {path}.",
-               why="A relative path starts in the folder you're working in.",
+               why="A path starts in the folder you're working in, or at the Project's top.",
                fix='Check the path or save the file beside the notebook and give its name.',
                error=FileNotFoundError)
 

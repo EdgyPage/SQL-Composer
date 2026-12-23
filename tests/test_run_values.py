@@ -159,6 +159,18 @@ def test_latest_partition_reads_any_partition_column(listed: list[str], column: 
     assert latest_partition(getattr(table, column), query) == latest
 
 
+def test_latest_partition_quotes_a_table_named_by_a_word_of_hives_own() -> None:
+    table = Table("ops.order", columns={"job_id": "bigint", "dt": "string"},
+                  partitioned_by=["dt"])
+    sent: list[str] = []
+
+    def query(hive: str) -> pd.DataFrame:
+        sent.append(hive)
+        return pd.DataFrame({"partition": ["dt=2026-09-24"]})
+    assert latest_partition(table.dt, query) == datetime.date(2026, 9, 24)
+    assert sent == ["SHOW PARTITIONS ops.`order`"]
+
+
 def test_latest_partition_refuses_what_it_cant_read() -> None:
     with pytest.raises(ValueError, match="isn't a partition column of ops.job_runs"):
         latest_partition(runs.job_id, example_database.query)

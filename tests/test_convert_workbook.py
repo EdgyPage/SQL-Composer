@@ -671,6 +671,18 @@ def test_a_workbook_that_isnt_there_is_refused_naming_it(project: Path) -> None:
         onboarding.convert_workbook("nope.xlsx", database="ops")
 
 
+@pytest.mark.parametrize("given", ["runs.xlsx", "admin/runs.xlsx"])
+def test_a_workbook_in_admin_is_found_from_the_notebook_there_by_either_path(
+        project: Path, monkeypatch: pytest.MonkeyPatch, given: str) -> None:
+    monkeypatch.chdir(project / "admin")
+    hours = runs_table(formulas={"hours": "=[@duration_mins]/60"})
+    Path("runs.xlsx").write_bytes(saved(FormulaWorkbook((hours,))))
+
+    onboarding.convert_workbook(given, database="ops")
+
+    assert (project / DEV / "job_runs_report.py").is_file()
+
+
 def test_a_final_holding_a_name_to_fill_in_is_named_and_the_one_beside_it_converts(
         project: Path, capsys: pytest.CaptureFixture[str]) -> None:
     hours = runs_table(formulas={"hours": "=[@duration_mins]/60"})

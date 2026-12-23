@@ -30,6 +30,17 @@ def project_folder(call: str) -> Path:
     return root
 
 
+def given_file(root: Path, file: str | Path) -> Path:
+    """The file an onboarding call names, from the folder you're working in or, when it isn't
+    there, from the Project's top: a notebook in admin/ finds "jobs.hql" and
+    "admin/jobs.hql" alike. The first of the two when neither is there."""
+    here = Path.cwd() / file
+    from_the_top = root / file
+    if not here.is_file() and from_the_top.is_file():
+        return from_the_top
+    return here
+
+
 def table_path(name: str) -> str:
     """The Project path of a table that Python can import by its Database and table names."""
     if not isinstance(name, str) or not TABLE_NAME.fullmatch(name):
