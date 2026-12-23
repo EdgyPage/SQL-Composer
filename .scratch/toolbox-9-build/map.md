@@ -137,6 +137,7 @@ Recut 2026-12-19, as they fit (Notes), 33 in all; 34 added 2026-12-20 at the use
 - [49 One path, and the folders](issues/49-one-path-and-the-folders.md) (after 28)
 - [50 9's own words, and the raise](issues/50-nines-own-words-and-the-raise.md) (after 49)
 - [51 ORC or PARQUET, by the user's choice](issues/51-orc-or-parquet.md) (after 45)
+- [52 Files read as they are, everywhere](issues/52-files-read-as-they-are.md) (after 29, 51)
 
 The waves, each ticket's `Blocked by:` deciding: 01; 02; 03 and 04; 05, 06 and 20; 07, 11
 and 18; 08, 12 and 19; 09 and 10; 13, 21 and 22; 14, 15 and 34; 16; 17; 23; 24; 25; 26; 27; 28; 29,
@@ -247,6 +248,10 @@ Tickets that share a file wait on each other through `Blocked by:`; a wave's tic
 - 43: one finder for both layouts; the import and `check()` say when a Project is behind, and `check()` names blanks, loops and wrong KIND or WRITE values; a bare send is one line of admin/log.csv (db821bdc).
 - 44: a table's methods read its file as it is on disk; promotion never points prod at dev; CURRENT_DATE follows the Run day in a Loop; `remove()` refuses while anything imports the table (10cab09f).
 - 45: a conversion names what it left out or changed, keeps what the engine refuses as an Unchecked statement, and refuses a Script tag's answer that would match no row (51ab8978).
+
+- 29: the README tutorial and the 35 how-tos written for 9, their code run on its Example projects (7afbade3).
+- 31: 22 Copilot files teach 9; 13, 14, 16 and 17 are cut (43f734c8).
+- 46 and 47: what the old shell's tests held of 9 stands in 9's own, with journeys that convert, write, compare and promote; promoting again keeps a prod location set by hand (49a96a39, b70559fa, e845b612).
 
 ## Resumed (2026-12-22)
 
