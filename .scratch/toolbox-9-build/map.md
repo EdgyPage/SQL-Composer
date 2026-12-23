@@ -260,6 +260,13 @@ test before the deletion found faults in 9 no test held, and an
 and 29 to 31. 42 to 50 are the pieces. Waves: 42, 43, 44 and 45; 29, 31, 46 and 47; 30 and 48; 28;
 49; 50 and 32; 33.
 
+**The user, 2026-12-23 ("all your picks. make sure we can save as ORC or PARQUET").** Dev is pushed
+after the drift review; the raise to 9.0 at ticket 50; a Scheduled run's own lineage page and `.hql`
+file go; `seed_copy`, `write_table_reference` and `export_hive` go; the offline and code audit lists
+follow a renamed or moved file, allowing nothing new; one usability round after ticket 50. A Saved
+table is stored as ORC or PARQUET, by the user's choice, wherever 9 makes, converts, promotes,
+upgrades or changes one.
+
 ## Hand-off (2026-12-21)
 
 Wave 14 passed at both sqlglots. The user stopped the build here, requested an
