@@ -818,15 +818,16 @@ def score(task: ExcelTask, reply: str, hive: sqlite3.Connection,
           convertible_in: Path | None = None) -> ExcelScore:
     """One answer, scored check by check against the reference rows of each final Table; and,
     given a folder to convert it in, `convertible_in`, whether its Hive is Convertible Hive
-    (Toolbox 8.12, ticket 03): its queries, each table read as the Example database's, given to
-    `onboarding.convert` as one script, as `copilot_eval.convertible_issues` gives it."""
+    (Toolbox 8.12, ticket 03): its queries, each table read as the Example database's, each
+    given to `onboarding.convert` in a file of its own, as the Copilot files say to save them,
+    by `copilot_eval.convertible_issues`."""
     code = blocks(reply, SQL_LANGUAGES)
     result, marks_of = _scored_queries(task, code, hive, expected)
     if convertible_in is not None and result.parses:
         read = _read_queries(task, code)
         result.converted = True
         result.unconvertible = [issue_note(issue) for issue in convertible_issues(
-            ";\n".join(read.hive) + ";\n", convertible_in)]
+            read.hive, convertible_in)]
     result.mapped = names_sources_and_finals(reply, task)
     result.code = _toolbox_code(reply)
     prose = BLOCK.sub("", reply).lower()

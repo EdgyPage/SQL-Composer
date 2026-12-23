@@ -394,6 +394,33 @@ SELECT f.job_id, COUNT(*) AS fails FROM rep.failed f GROUP BY f.job_id;
     assert "FROM ops.job_runs" in saved_table(project, "failed_rep").hive()
 
 
+# --- Two SELECTs in one script ----------------------------------------------------------------
+
+TWO_SELECTS = ("SELECT job_id, team FROM ops.jobs", FAILS)
+
+
+def test_two_selects_in_one_script_are_refused_saying_to_give_each_a_file(
+        project: Path) -> None:
+    before = tree_state(project)
+    with pytest.raises(ValueError) as refused:
+        onboarding.convert("both", ";\n".join(TWO_SELECTS) + ";", query=example_database.query)
+    said = " ".join(str(refused.value).split())
+    assert "line 1 is a SELECT on its own, and isn't the script's last statement" in said
+    assert "save it in a .hql file of its own" in said and "files=[...]" in said
+    changed = {path for path, content in tree_state(project).items()
+               if before.get(path) != content}
+    assert changed <= {"admin/log.csv"}
+
+
+def test_two_selects_each_in_a_file_of_its_own_make_a_table_each(project: Path) -> None:
+    for name, select in zip(("job_teams", "job_fails"), TWO_SELECTS):
+        Path(f"{name}.hql").write_text(select, encoding="utf-8")
+    onboarding.convert("both", files=["job_teams.hql", "job_fails.hql"],
+                       query=example_database.query)
+    assert "FROM ops.jobs" in saved_table(project, "job_teams").hive()
+    assert "fails" in saved_table(project, "job_fails").hive()
+
+
 # --- C6: a Pivot filter Copilot marked --------------------------------------------------------
 
 
