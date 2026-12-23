@@ -3693,24 +3693,6 @@ ALTER TABLE mart.job_teams SET LOCATION '/data/your_team/mart.db/job_teams'
 -- Check first: DESCRIBE FORMATTED mart.job_teams shows its folder now, under Location.
 ALTER TABLE mart.job_teams SET LOCATION '/data/your_team/mart.db/job_teams';
 
-== doc:project.rename_table
--- Statement 1: to_hive
-ALTER TABLE mart.daily_runs RENAME TO mart.runs_per_day
--- Statement 1: show_hive
--- project.rename_table("mart.daily_runs", "mart.runs_per_day") renamed its files:
--- references/mart__runs_per_day.py; the old ones are in admin/removed/.
--- This ALTER TABLE renames the table in the warehouse: send it now, or each notebook that
--- reads it stops at the name mart.runs_per_day, which the warehouse hasn't got yet.
--- Its files stay in /data/your_team/mart.db/daily_runs: Hive renames a table whose files are
--- in a folder you give without moving them, and its Table reference keeps location=.
--- Can be undone: project.rename_table("mart.runs_per_day", "mart.daily_runs"), and send what
--- it gives back.
--- Check first: SHOW TABLES IN mart LIKE 'runs_per_day' lists nothing: no table has the name
--- yet.
--- Wrote references/mart.py: from references import mart gives mart.runs_per_day.
--- Restart the kernel of a notebook that imported references, to see a table added since.
-ALTER TABLE mart.daily_runs RENAME TO mart.runs_per_day;
-
 == worked:groups_and_top_n:teams
 -- Statement 1: to_hive
 SELECT DISTINCT
