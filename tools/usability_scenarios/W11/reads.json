@@ -2,19 +2,23 @@
  "readme": [
   "sqlglot Composer",
   "1. Start a Project",
+  "6. Save a table",
   "9. Convert someone else's Hive",
-  "The Workflows"
+  "The Workflows",
+  "Scheduled runs"
  ],
  "how_tos": [
   "start_a_project",
   "convert_someone_elses_hive",
   "follow_a_workflow",
   "set_your_database_settings",
+  "schedule_a_run",
   "load_a_history_tables_past_days"
  ],
  "copilot": [
   "00_start_here.txt",
   "07_convert_hive.txt",
-  "08_check_and_compare.txt"
+  "08_check_and_compare.txt",
+  "18_scheduled_runs.txt"
  ]
 }

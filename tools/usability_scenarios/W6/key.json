@@ -17,15 +17,16 @@
  },
  "files": [
   {
-   "path": "tables/mart_dev__daily_fails/conversion/compare.md",
+   "path": "tables/mart_dev/daily_fails.compare.md",
    "holds": [
     "Passed"
    ]
   },
   {
-   "path": "references/mart_dev__daily_fails.py",
+   "path": "tables/mart_dev/daily_fails.py",
    "holds": [
-    "'2026-09-24'"
+    "RUN_DAY = \"'2026-09-24'\"",
+    "SKIP_TEAM = \"data\""
    ]
   }
  ]

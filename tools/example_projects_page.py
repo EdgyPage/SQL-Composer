@@ -461,10 +461,10 @@ def intro_html() -> str:
     return f"""<header>
 <h1>{escape(toolbox_registry.PRODUCT)}: Example projects</h1>
 <p>An Example project is a Project made for the Example database's tables, laid out as yours
-is: made by the <code>project</code> module's Project actions, then filled in by hand. The
+is: made by <code>Project.start()</code> and the Project actions, then filled in by hand. The
 Example database is nine made-up tables the Toolbox's makers keep, which the download doesn't
 hold, so the Example projects are shown here, not shipped as folders: read one to see what a
-Project holds once filled in. To start your own, run <code>project.start()</code>, as the
+Project holds once filled in. To start your own, run <code>Project.start()</code>, as the
 README's step 1 says; the <a href="how_to.html">how-tos</a> show each table the Example
 database holds.</p>
 <p>For each: what it is, its folders, then each file. Each notebook was run top to bottom, as

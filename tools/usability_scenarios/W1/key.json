@@ -27,7 +27,7 @@
  },
  "files": [
   {
-   "path": "tables/mart_dev__team_fails/conversion/compare.md",
+   "path": "tables/mart_dev/team_fails.compare.md",
    "holds": [
     "Passed"
    ]

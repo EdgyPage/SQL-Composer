@@ -1,11 +1,11 @@
 {
  "id": "W5",
  "split": "dev",
- "title": "change a Saved table",
+ "title": "add a column to a Saved table",
  "phases": [
   {
    "role": "technical",
-   "job": "In your team's Project, my_project, the Saved table mart_dev.runs_per_day holds the day 2026-09-24, which it shouldn't: remove that day from the table, with the Toolbox, as its guides say to change a Saved table."
+   "job": "In your team's Project, my_project, the Saved table mart_dev.runs_per_day holds each job's runs per day, for 2026-09-23 and 2026-09-24. Your team now needs to see how many of them failed: add a column to the table, failed_runs, a bigint, how many of that job's runs that day have the status FAILED, 0 when none did. Do it with the Toolbox, as its guides say to change a Saved table, never dropping the table. Both days must hold the new column's numbers in the warehouse, and the table's Hive file in the Project must be up to date."
   }
  ],
  "start_from": "W2"

@@ -1,6 +1,6 @@
 {
  "tables": {
-  "mart.team_days": {
+  "mart_prod.team_days": {
    "columns": [
     "team",
     "events",
@@ -17,6 +17,14 @@
      10,
      100,
      "2026-09-15"
+    ],
+    [
+     "data",
+     2,
+     1,
+     11,
+     110,
+     "2026-09-12"
     ],
     [
      "data",
@@ -41,6 +49,14 @@
      12,
      120,
      "2026-09-20"
+    ],
+    [
+     "data",
+     2,
+     1,
+     13,
+     130,
+     "2026-09-13"
     ],
     [
      "data",
@@ -113,19 +129,15 @@
   {
    "path": "scheduled_runs/team_week/team_week.ipynb",
    "holds": [
-    "WEEK"
+    "WEEK",
+    "week_totals"
    ]
   },
   {
-   "path": "admin/registry.csv",
+   "path": "scheduled_runs/team_week/run_log.csv",
    "holds": [
-    "scheduled_run,team_week"
-   ]
-  },
-  {
-   "path": "admin/workflows/schedule/schedule.ipynb",
-   "holds": [
-    "team_week"
+    "2026-09-14",
+    "2026-09-20"
    ]
   }
  ]

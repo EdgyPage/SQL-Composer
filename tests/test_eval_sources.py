@@ -98,10 +98,10 @@ def test_the_used_line_is_read_from_a_reply_or_is_none(
 
 
 def test_the_read_line_gives_each_file_and_section() -> None:
-    reply = ("DONE: made it.\nRead: .github/README.md Update, copilot/13_workflows.txt Steps, "
+    reply = ("DONE: made it.\nRead: .github/README.md Update, copilot/07_convert_hive.txt Steps, "
              "how-to convert")
     assert eval_sources.read_items(reply) == [
-        ".github/README.md Update", "copilot/13_workflows.txt Steps", "how-to convert"]
+        ".github/README.md Update", "copilot/07_convert_hive.txt Steps", "how-to convert"]
     assert eval_sources.read_items("DONE: made it.") is None
 
 

@@ -2,14 +2,16 @@
  "readme": [
   "sqlglot Composer",
   "6. Save a table",
+  "8. Keep the Project in order",
   "The Workflows"
  ],
  "how_tos": [
   "follow_a_workflow",
-  "rewrite_some_partitions"
+  "change_and_clean_up_a_saved_table"
  ],
  "copilot": [
   "00_start_here.txt",
-  "06_save_a_table.txt"
+  "06_save_a_table.txt",
+  "25_change_and_clean_up_a_saved_table.txt"
  ]
 }

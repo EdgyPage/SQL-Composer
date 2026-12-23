@@ -20,4 +20,4 @@ is enough for someone who has never seen it. Your prompt names one message file.
    step you couldn't get past, quoting the instruction or the error that stopped you. After
    it, a last line starting `Read: ` and each file and section you read to do the job, as
    `<file> <section>`, separated by commas: `Read: .github/README.md Update,
-   copilot/13_workflows.txt Steps`. Name only what you opened.
+   copilot/07_convert_hive.txt Steps`. Name only what you opened.

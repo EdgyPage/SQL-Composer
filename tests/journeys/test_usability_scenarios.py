@@ -1,30 +1,20 @@
 """The usability loop's scenarios and their answer keys (Toolbox 8.2, ticket 03).
 
-Each scenario's reference end, reached with the Toolbox in a prepared run, passes its answer
-key. A Workflow scenario's key holds the rows its original Hive wrote, or an independent
-query's, so its end passing checks the Workflow: a conversion of CTEs, CREATE statements, a
-staging table and a FROM with several INSERTs, its compare and promotion; Script tags answered
-with text, a Run value, or a Hivevar its scheduler gives, exported with its .hivevars file
-(W9, Toolbox 8.7); a new table from its Template or from a query; Table references; a change to
-a Saved table; a Scheduled run made through the schedule Workflow (W8, since 8.7); a change
-found in the Lineage difference (W10, Toolbox 8.8); a History table whose day Hive works out,
-its kind accepted and its Seed copied from its original (W11, Toolbox 8.10); a long script's
-Final query kept as a History table with a New-rows write, its Original named, partitioned as
-its Original, and written twice with no row added again (W12, Toolbox 8.10); two scripts that
-keep a table's newest version of each job through a staging table and a snapshot view, one
-loading staging by INSERT INTO and one by INSERT OVERWRITE, converted into Newest-version
-writes with neither staging table nor snapshot view kept (W13, Toolbox 8.11); a Conversion
-given up and taken out whole, its tables out of the Dev Database and nothing of it left in the
-Project (W14, Toolbox 8.11); an upgrade. An Excel
-scenario's key is computed in Python from its workbook's raw rows, so its end passing checks the
-SQL its formulas map to: COUNTIFS and AVERAGEIFS as a GROUP BY, a VLOOKUP as a join, a Power
-Query filter as a WHERE, a fixed value and a value typed over a formula, each with no type left
-to answer. And the committed scenarios are what their builder builds.
+Each scenario is a job a user does in Toolbox 9 (toolbox-9-build ticket 48): its words, its
+key and the Project it starts from are 9's, and one asks for a table stored as Parquet and one
+for a changed column. Each scenario's reference end, reached with the Toolbox in a prepared
+run, passes its answer key. A Workflow scenario's key holds the rows its original Hive wrote,
+or an independent query's, so its end passing checks the Workflow. An Excel scenario's key is
+computed in Python from its workbook's raw rows, so its end passing checks the SQL its
+formulas map to: COUNTIFS and AVERAGEIFS as a GROUP BY, a VLOOKUP as a join, a Power Query
+filter as a WHERE, a fixed value and a value typed over a formula, each with no type left to
+answer. And the committed scenarios are what their builder builds.
 """
 
 from __future__ import annotations
 
 import dataclasses
+import re
 import sys
 from pathlib import Path
 
@@ -33,8 +23,15 @@ import pytest
 import usability_loop
 import usability_scenario_files
 from conftest import forget_the_projects_modules
+from words_of_8_x import OF_8_X, check_teaches_nothing_of_8_x
+from workflow_warehouse import SavedWarehouse
 
 SCENARIOS = sorted(usability_scenario_files.scenarios())
+LOOP_DOC = usability_loop.ROOT / "docs" / "usability-loop.md"
+# The scenario that upgrades a Project an older Toolbox left.
+UPGRADES = "H2"
+# A file of a table in 9: under its Database's folder, by the table's own name.
+A_TABLES_FILE = re.compile(r"tables/(?!\w*__)\w+/.+")
 
 
 @pytest.fixture
@@ -66,7 +63,9 @@ def test_each_scenarios_reference_end_passes_its_answer_key(
     result = usability_loop.score(usability_loop.read_scenario(scenario_id), run)
     assert result.passed, usability_loop.report_text(result, run)
     if scenario_id.startswith("E"):  # each column's type told by what it reads (ticket 08)
-        for path in run.rglob("references/*.py"):
+        files = list((run / "my_project" / "tables").glob("*/*.py"))
+        assert files
+        for path in files:
             assert "guessed" not in path.read_text(encoding="utf-8"), path
 
 
@@ -80,15 +79,13 @@ def test_a_run_that_reached_no_end_fails_its_key(scenario_id: str, main_tree: Pa
 
 def test_w14_fails_its_key_until_the_conversion_is_taken_out(main_tree: Path,
                                                              tmp_path: Path) -> None:
-    # Its start, W13's end: the Conversion, its tables in dev and its files all there.
+    # Its start, W13's end: the converted tables in dev and their files all there.
     run = prepared_run("W14", main_tree, tmp_path)
     result = usability_loop.score(usability_loop.read_scenario("W14"), run)
     assert not result.passed
     assert result.left_behind[:2] == ["mart_dev.owner_history", "mart_dev.priority_history"]
-    assert "tables/mart_dev__owner_history" in result.left_behind
-    assert "admin/workflows/convert/finished/state" in result.left_behind
-    assert result.missing_files == [
-        "admin/workflows/convert/convert.ipynb (without NAME = '')"]
+    assert "tables/mart_dev/owner_history.py" in result.left_behind
+    assert "tables/mart_dev/priority_history.py" in result.left_behind
 
 
 def test_w13_fails_its_key_before_the_scripts_are_converted(main_tree: Path,
@@ -108,6 +105,86 @@ def test_the_scenarios_are_split_and_phased_as_the_map_says() -> None:
         roles = [phase.role for phase in each.phases]
         expected = ["non_technical", "converter"] if each.id.startswith("E") else ["technical"]
         assert roles == expected, each.id
+
+
+# --- A job of 9's ----------------------------------------------------------------------------
+
+
+@pytest.mark.parametrize("scenario_id", SCENARIOS)
+def test_a_scenarios_job_says_nothing_of_8_x(scenario_id: str) -> None:
+    chosen = usability_loop.read_scenario(scenario_id)
+    check_teaches_nothing_of_8_x("\n".join([chosen.title, *(phase.job
+                                                             for phase in chosen.phases)]))
+
+
+@pytest.mark.parametrize("scenario_id", SCENARIOS)
+def test_a_scenarios_key_asks_for_9s_files(scenario_id: str) -> None:
+    key = usability_loop.read_answer_key(usability_loop.read_scenario(scenario_id))
+    files = [each if isinstance(each, dict) else {"path": each}
+             for each in key.get("files", [])]
+    paths = [each["path"] for each in files]
+    texts = [text for each in files for kind in ("holds", "lacks")
+             for text in each.get(kind, [])]
+    if scenario_id != UPGRADES:  # an upgraded Project has none of 8.x's files left
+        paths += key.get("gone", {}).get("paths", [])
+    assert [text for text in [*paths, *texts] if OF_8_X.search(text)] == []
+    assert [path for path in paths
+            if path.startswith("tables/") and not A_TABLES_FILE.fullmatch(path)] == []
+
+
+@pytest.mark.parametrize("scenario_id", SCENARIOS)
+def test_a_scenario_starts_from_a_project_of_9_unless_it_upgrades_one(scenario_id: str) -> None:
+    project = usability_loop.read_scenario(scenario_id).project
+    if scenario_id == UPGRADES:
+        assert project.startswith("tests/upgrade_from/8.1")
+    else:
+        assert not project or project.startswith("example_projects/")
+
+
+def test_a_dev_scenario_asks_for_a_table_stored_as_parquet() -> None:
+    asking = []
+    for scenario_id in SCENARIOS:
+        chosen = usability_loop.read_scenario(scenario_id)
+        key = usability_loop.read_answer_key(chosen)
+        in_a_tables_file = [text for each in key.get("files", []) if isinstance(each, dict)
+                            and A_TABLES_FILE.fullmatch(each["path"])
+                            for text in each.get("holds", [])]
+        said = " ".join(phase.job for phase in chosen.phases)
+        if (chosen.split == "dev" and "parquet" in said.lower()
+                and any("PARQUET" in text for text in in_a_tables_file)):
+            asking.append(scenario_id)
+    assert asking
+
+
+def test_a_dev_scenario_changes_a_column_of_a_table_its_warehouse_holds(
+        main_tree: Path, tmp_path: Path) -> None:
+    changing = []
+    for scenario_id in SCENARIOS:
+        chosen = usability_loop.read_scenario(scenario_id)
+        if chosen.split != "dev" or not usability_loop.has_a_project(chosen):
+            continue
+        try:
+            run = prepared_run(scenario_id, main_tree, tmp_path / scenario_id)
+        finally:
+            forget_the_projects_modules()
+        held = SavedWarehouse(run / "_loop" / "warehouse.json").tables
+        wanted = usability_loop.read_answer_key(chosen).get("tables", {})
+        if any(name in held and set(held[name].columns) != set(table["columns"])
+               for name, table in wanted.items()):
+            changing.append(scenario_id)
+    assert changing
+
+
+def test_the_loops_doc_says_what_is_true_of_the_scenarios() -> None:
+    doc = LOOP_DOC.read_text(encoding="utf-8")
+    chosen = {each: usability_loop.read_scenario(each) for each in SCENARIOS}
+    assert set(re.findall(r"\b[WEH]\d+\b", doc)) <= set(chosen)
+    listed = re.search(r"starts from a\s+Project \(([^)]*)\)", doc)
+    assert listed is not None
+    assert sorted(re.findall(r"\w+", listed[1])) == sorted(
+        name for name, each in chosen.items() if usability_loop.has_a_project(each))
+    folders = set(re.findall(r"\b(?:tests/upgrade_from|example_projects)/[\w./]*\w", doc))
+    assert folders <= {each.project for each in chosen.values()}
 
 
 def _workbook_values(path: Path) -> dict[str, list[tuple[object, ...]]]:

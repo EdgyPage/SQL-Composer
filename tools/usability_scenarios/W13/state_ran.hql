@@ -3,12 +3,8 @@ PARTITIONED BY (dt STRING);
 CREATE TABLE IF NOT EXISTS reports.owner_history (job_id BIGINT, owner STRING, version_n BIGINT)
 PARTITIONED BY (dt STRING);
 CREATE TABLE IF NOT EXISTS reports.owner_staging (job_id BIGINT, owner STRING, version_n BIGINT);
-INSERT INTO TABLE reports.owner_history PARTITION (dt = '2026-09-23')
-SELECT j.job_id, 'ann', 1 FROM ops.jobs j WHERE j.job_id = 1;
-INSERT INTO TABLE reports.owner_history PARTITION (dt = '2026-09-24')
-SELECT j.job_id, 'bo', 5 FROM ops.jobs j WHERE j.job_id = 2;
 INSERT INTO TABLE reports.owner_changes PARTITION (dt = '2026-09-24')
-SELECT j.job_id, 'cy', 2 FROM ops.jobs j WHERE j.job_id = 1 UNION ALL SELECT j.job_id, 'di', 4 FROM ops.jobs j WHERE j.job_id = 2;
+SELECT j.job_id, 'ann', 1 FROM ops.jobs j WHERE j.job_id = 1 UNION ALL SELECT j.job_id, 'cy', 2 FROM ops.jobs j WHERE j.job_id = 1 UNION ALL SELECT j.job_id, 'bo', 5 FROM ops.jobs j WHERE j.job_id = 2 UNION ALL SELECT j.job_id, 'di', 4 FROM ops.jobs j WHERE j.job_id = 2;
 INSERT INTO TABLE reports.owner_staging
 SELECT c.job_id, c.owner, c.version_n FROM reports.owner_changes c WHERE c.dt = '2026-09-24';
 DROP VIEW IF EXISTS reports.owner_snapshot;
@@ -33,12 +29,8 @@ PARTITIONED BY (dt STRING);
 CREATE TABLE IF NOT EXISTS reports.priority_history (job_id BIGINT, priority STRING, version_n BIGINT)
 PARTITIONED BY (dt STRING);
 CREATE TABLE IF NOT EXISTS reports.priority_staging (job_id BIGINT, priority STRING, version_n BIGINT);
-INSERT INTO TABLE reports.priority_history PARTITION (dt = '2026-09-23')
-SELECT j.job_id, 'low', 1 FROM ops.jobs j WHERE j.job_id = 1;
-INSERT INTO TABLE reports.priority_history PARTITION (dt = '2026-09-24')
-SELECT j.job_id, 'high', 5 FROM ops.jobs j WHERE j.job_id = 2;
 INSERT INTO TABLE reports.priority_changes PARTITION (dt = '2026-09-24')
-SELECT j.job_id, 'mid', 2 FROM ops.jobs j WHERE j.job_id = 1 UNION ALL SELECT j.job_id, 'low', 4 FROM ops.jobs j WHERE j.job_id = 2;
+SELECT j.job_id, 'low', 1 FROM ops.jobs j WHERE j.job_id = 1 UNION ALL SELECT j.job_id, 'mid', 2 FROM ops.jobs j WHERE j.job_id = 1 UNION ALL SELECT j.job_id, 'high', 5 FROM ops.jobs j WHERE j.job_id = 2 UNION ALL SELECT j.job_id, 'low', 4 FROM ops.jobs j WHERE j.job_id = 2;
 INSERT OVERWRITE TABLE reports.priority_staging
 SELECT c.job_id, c.priority, c.version_n FROM reports.priority_changes c WHERE c.dt = '2026-09-24';
 DROP VIEW IF EXISTS reports.priority_snapshot;

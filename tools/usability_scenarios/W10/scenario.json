@@ -1,12 +1,12 @@
 {
  "id": "W10",
  "split": "dev",
- "title": "find what changed a column whose own notebook nobody changed",
+ "title": "find what changed a column whose own file nobody changed",
  "phases": [
   {
    "role": "technical",
-   "job": "Your team's Project, my_project, saves each team's numbers per day in mart.team_days. Its runs column changed, though nobody touched mart.team_days's notebook. Find out, with the Toolbox, what change it comes from: which file of the Project changed, which table's own logic that changed, and when that table was first written with its new logic. Write the three in a file of your own, my_project/answer.md."
+   "job": "Your team's Project, my_project, saves each team's numbers per day in mart_dev.team_days. Its runs column changed, though nobody touched mart_dev.team_days's own file. Find out, with the Toolbox, what change it comes from: which file of the Project changed, which table's own logic that changed, and when that table was first written with its new logic, the day and the time. Write the three in a file of your own, my_project/answer.md."
   }
  ],
- "project": "tests/upgrade_from/8.13/intermediate"
+ "project": "example_projects/intermediate"
 }

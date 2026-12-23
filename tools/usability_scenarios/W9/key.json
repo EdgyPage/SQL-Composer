@@ -32,19 +32,19 @@
  },
  "files": [
   {
-   "path": "tables/mart_dev__period_runs/conversion/compare.md",
+   "path": "tables/mart_dev/period_runs.compare.md",
    "holds": [
     "Passed"
    ]
   },
   {
-   "path": "tables/mart_dev__period_runs/mart_dev__period_runs.hql",
+   "path": "tables/mart_dev/period_runs.hql",
    "holds": [
     "'${hivevar:PERIOD_END}'"
    ]
   },
   {
-   "path": "tables/mart_dev__period_runs/mart_dev__period_runs.hivevars",
+   "path": "tables/mart_dev/period_runs.hivevars",
    "holds": [
     "--hivevar PERIOD_END=2026-09-24"
    ]

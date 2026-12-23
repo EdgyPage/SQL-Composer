@@ -28,6 +28,7 @@ import tempfile
 from collections.abc import Callable
 from dataclasses import dataclass, field
 from pathlib import Path
+from unittest import mock
 
 import openpyxl
 from openpyxl.worksheet.table import Table as ExcelTable
@@ -38,22 +39,40 @@ sys.path[:0] = [str(TOOLS.parent)]
 import notebook_runner  # noqa: E402
 import usability_loop  # noqa: E402
 from how_to_page import project_on_the_path, times_pinned  # noqa: E402
+from in_use_project import forget_the_projects_modules  # noqa: E402
 from workflow_warehouse import SavedWarehouse  # noqa: E402
 
 import example_database  # noqa: E402
-from sqlglot_composer import TOOLBOX_VERSION, admin, equals, project  # noqa: E402
-from sqlglot_composer import export_hive, notebooks, run_execute  # noqa: E402
+import sqlglot_composer  # noqa: E402
+from sqlglot_composer import Project, lineage, notebooks, onboarding, project_9  # noqa: E402
+from sqlglot_composer.upgrades import is_older  # noqa: E402
 
 FOLDER = usability_loop.SCENARIOS
 DEV, PROD = "mart_dev", "team_prod"
-# Where a converted table's compare with its original is written.
-COMPARED = "tables/{stem}/conversion/compare.md"
+# The folder each Database's tables go under, as DATABASES_SAID gives it.
+LOCATION_ROOT = "/data/team"
+# The version H2 upgrades to: this Toolbox's, or 9.0 until its version is raised to it, as
+# tests/test_upgrades.py tries the Upgrade to 9 before the raise.
+UPGRADES_TO = sqlglot_composer.TOOLBOX_VERSION
+if is_older(UPGRADES_TO, than="9.0"):
+    UPGRADES_TO = "9.0"
+
+
+def table_file(table: str, end: str = ".py") -> str:
+    """A table's file in a Project, by its path: "mart_dev.weekly" gives
+    tables/mart_dev/weekly.py, or with end=".hql" the Hive beside it."""
+    return f"tables/{table.replace('.', '/')}{end}"
+
+
+def compare_file_entry(table: str) -> dict[str, object]:
+    """A key's file: a converted table's compare with its original, passed."""
+    return {"path": table_file(table, ".compare.md"), "holds": ["Passed"]}
 
 
 def location(table: str) -> str:
     """A table's folder, as each scenario's job gives it."""
     database, name = table.split(".")
-    return f"/data/team/{database}.db/{name}"
+    return f"{LOCATION_ROOT}/{database}.db/{name}"
 
 
 DATABASES_SAID = (f"Your Dev Database is {DEV}, and your Prod Database is {PROD}. Each new "
@@ -113,6 +132,9 @@ GROUP BY r.job_id
 """
 RUNS_PER_DAY = ("SELECT job_id, COUNT(*) AS runs, dt FROM ops.job_runs "
                 "WHERE dt BETWEEN '2026-09-23' AND '2026-09-24' GROUP BY job_id, dt")
+# W5's: the same table with the column it adds.
+RUNS_AND_FAILS_PER_DAY = RUNS_PER_DAY.replace(
+    "AS runs,", "AS runs, SUM(CASE WHEN status = 'FAILED' THEN 1 ELSE 0 END) AS failed_runs,")
 
 # --- Keys, from the warehouse ----------------------------------------------------------------
 
@@ -133,19 +155,6 @@ def warehouse_rows(hive_ran: list[str], query: str) -> tuple[list[str], list[lis
 def table_key(hive_ran: list[str], query: str) -> dict[str, object]:
     """A key's table: the columns and rows `query` gives, in a warehouse that ran `hive_ran`."""
     columns, rows = warehouse_rows(hive_ran, query)
-    return {"columns": columns, "rows": rows}
-
-
-def each_row_once_key(hive_ran: list[str], queries: list[str]) -> dict[str, object]:
-    """A key's table: each row any of `queries` gives, once, in the order first given, each
-    query giving the same columns, in a warehouse that ran `hive_ran`."""
-    columns: list[str] = []
-    rows: list[list[object]] = []
-    for query in queries:
-        columns, found = warehouse_rows(hive_ran, query)
-        for row in found:
-            if row not in rows:
-                rows.append(row)
     return {"columns": columns, "rows": rows}
 
 
@@ -407,8 +416,7 @@ DAILY_EVENTS_RAN = "".join(DAILY_EVENTS.replace("current_date", f"'{morning}'")
 # W12's script (Toolbox 8.10, tickets 11 to 15 and 18): a long script someone else wrote, two
 # temporary tables and a Final query, the last SELECT, which writes nothing: each job's team on
 # each day it had an event, one row per event, so a job's day comes twice. The system that runs
-# it merges its rows into reports.job_days, partitioned by dt, dropping each row it holds
-# already. Its window, typed in, ends on 2026-09-24, the run not merged yet.
+# it keeps each row it gives once.
 JOB_DAYS = """SET hive.exec.parallel=true;
 DROP TABLE IF EXISTS ops_reports.recent_events;
 CREATE TEMPORARY TABLE ops_reports.recent_events AS
@@ -424,24 +432,8 @@ JOIN ops_reports.owners_then w ON w.job_id = r.job_id AND w.dt = r.dt;
 DROP TABLE ops_reports.recent_events;
 DROP TABLE ops_reports.owners_then;
 """
-JOB_DAYS_ORIGINAL = "reports.job_days"
-# reports.job_days as that system left it: a day from long ago, then the runs up to 2026-09-23,
-# each row once, as its merge keeps them.
-JOB_DAYS_RAN = f"""CREATE TABLE IF NOT EXISTS {JOB_DAYS_ORIGINAL} (job_id BIGINT, team STRING)
-PARTITIONED BY (dt STRING);
-INSERT INTO TABLE {JOB_DAYS_ORIGINAL} PARTITION (dt = '2026-07-14')
-SELECT j.job_id, j.team FROM ops.jobs j WHERE j.job_id = 1;
-SET hive.exec.dynamic.partition.mode=nonstrict;
-INSERT INTO TABLE {JOB_DAYS_ORIGINAL} PARTITION (dt)
-SELECT DISTINCT e.job_id, o.team, e.dt
-FROM ops.job_events e JOIN ops.job_owners o ON o.job_id = e.job_id AND o.dt = e.dt
-WHERE e.dt BETWEEN '2026-09-20' AND '2026-09-23';
-"""
 # What the dev table holds after each write, worked out from the warehouse, not the
-# conversion: its Seed's month of the original, back from its newest day, 2026-09-23, and each
-# row the script's Final query gives, each once.
-JOB_DAYS_SEEDED = (f"SELECT job_id, team, dt FROM {JOB_DAYS_ORIGINAL} "
-                   "WHERE dt >= '2026-08-23'")
+# conversion: each row the script's Final query gives, once.
 JOB_DAYS_GIVEN = """SELECT DISTINCT e.job_id, o.team, e.dt
 FROM ops.job_events e JOIN ops.job_owners o ON o.job_id = e.job_id AND o.dt = e.dt
 WHERE e.dt BETWEEN '2026-09-22' AND '2026-09-24'
@@ -452,9 +444,9 @@ WHERE e.dt BETWEEN '2026-09-22' AND '2026-09-24'
 # view finds each job's highest version_n, of staging and of the table; the table overwrites the
 # day's Partition with each job's newest row, of staging and itself; then staging and the
 # snapshot are filled again from the table, for the next run. The first script keeps each job's
-# newest by ROW_NUMBER() kept at 1, the second by a join to MAX(version_n), as the journeys of
-# tests/journeys/test_workflow_journeys.py do. {name} is the family's name, which its tables
-# and its value column share: owner_changes holds an owner, priority_changes a priority.
+# newest by ROW_NUMBER() kept at 1, the second by a join to MAX(version_n). {name} is the
+# family's name, which its tables and its value column share: owner_changes holds an owner,
+# priority_changes a priority.
 STATE_BY_ROW_NUMBER = """INSERT {load} TABLE reports.{name}_staging
 SELECT c.job_id, c.{name}, c.version_n FROM reports.{name}_changes c WHERE c.dt = '2026-09-24';
 DROP VIEW IF EXISTS reports.{name}_snapshot;
@@ -500,36 +492,32 @@ GROUP BY h.job_id;
 """
 OWNER_STATE = STATE_BY_ROW_NUMBER.format(load="INTO", name="owner")
 PRIORITY_STATE = STATE_BY_MAX.format(load="OVERWRITE", name="priority")
-# The two families of tables as their team's warehouse holds them before the scripts run: each
-# job's value on the 23rd, the 24th's rows already in the history table for job 2, and the
-# 24th's changes, job 1's newer than the 23rd's and job 2's older than the 24th's (owner), the
-# same of priority; each row selected from ops.jobs, which has no VALUES to take its place.
-STATE_ROWS = {
-    "owner": {"history": [(1, "ann", 1, "2026-09-23"), (2, "bo", 5, "2026-09-24")],
-              "changes": [(1, "cy", 2, "2026-09-24"), (2, "di", 4, "2026-09-24")]},
-    "priority": {"history": [(1, "low", 1, "2026-09-23"), (2, "high", 5, "2026-09-24")],
-                 "changes": [(1, "mid", 2, "2026-09-24"), (2, "low", 4, "2026-09-24")]},
+# The day's changes of each family, as their team's warehouse holds them before the scripts run:
+# each job's changes on STATE_DAY, its newest version first or last, and its older one, which a
+# write must leave out. Both history tables start empty, so a copy that the converted script
+# writes holds what the original does. Each row is selected from ops.jobs, which has no VALUES
+# to take its place.
+STATE_DAY = "2026-09-24"
+STATE_CHANGES = {
+    "owner": [(1, "ann", 1), (1, "cy", 2), (2, "bo", 5), (2, "di", 4)],
+    "priority": [(1, "low", 1), (1, "mid", 2), (2, "high", 5), (2, "low", 4)],
 }
 
 
 def state_tables_hive(name: str) -> str:
     """The Hive that makes the three tables of the family `name`, owner or priority, and fills
-    its history table and its changes as STATE_ROWS holds them, an INSERT for each Partition."""
+    its changes as STATE_CHANGES holds them."""
     columns = f"(job_id BIGINT, {name} STRING, version_n BIGINT)"
-    hive = (f"CREATE TABLE IF NOT EXISTS reports.{name}_changes {columns}\n"
+    selects = " UNION ALL ".join(
+        f"SELECT j.job_id, '{value}', {version} FROM ops.jobs j WHERE j.job_id = {job}"
+        for job, value, version in STATE_CHANGES[name])
+    return (f"CREATE TABLE IF NOT EXISTS reports.{name}_changes {columns}\n"
             "PARTITIONED BY (dt STRING);\n"
             f"CREATE TABLE IF NOT EXISTS reports.{name}_history {columns}\n"
             "PARTITIONED BY (dt STRING);\n"
-            f"CREATE TABLE IF NOT EXISTS reports.{name}_staging {columns};\n")
-    for table in ("history", "changes"):
-        rows = STATE_ROWS[name][table]
-        for day in sorted({day for _, _, _, day in rows}):
-            selects = " UNION ALL ".join(
-                f"SELECT j.job_id, '{value}', {version} FROM ops.jobs j WHERE j.job_id = {job}"
-                for job, value, version, each_day in rows if each_day == day)
-            hive += (f"INSERT INTO TABLE reports.{name}_{table} PARTITION (dt = '{day}')\n"
-                     f"{selects};\n")
-    return hive
+            f"CREATE TABLE IF NOT EXISTS reports.{name}_staging {columns};\n"
+            f"INSERT INTO TABLE reports.{name}_changes PARTITION (dt = '{STATE_DAY}')\n"
+            f"{selects};\n")
 
 
 # The Hive W13's team ran: the tables made and filled, then each script once.
@@ -544,8 +532,7 @@ STATE_GIVEN = {"from_your_team/owner_state.hql": "owner_state.hql",
 STATE_HISTORIES = {"owner": "reports.owner_history", "priority": "reports.priority_history"}
 # The staging table and the snapshot view of each family, which a conversion folds into the
 # history table, and what W13's end leaves of them in the Dev Database if it kept them, named
-# as convert names a table there, <table>_<its database>: the table, its Table folder and its
-# Table reference.
+# as convert names a table there, <table>_<its database>: the table, and its file.
 FOLDED = ("owner_staging", "owner_snapshot", "priority_staging", "priority_snapshot")
 
 
@@ -555,26 +542,22 @@ def folded_tables_in_dev() -> list[str]:
 
 
 def folded_paths_in_project() -> list[str]:
-    """The Table folder and the Table reference each folded table would have, had it been
-    kept."""
-    paths = []
-    for name in FOLDED:
-        paths += [f"tables/{DEV}__{name}_reports", f"references/{DEV}__{name}_reports.py"]
-    return paths
+    """The file each folded table would have, had it been kept."""
+    return [table_file(table) for table in folded_tables_in_dev()]
 
 
 # W8's warehouse (Toolbox 8.6, ticket 11): the three tables of the intermediate Example project
-# a Scheduled run of mart.team_days writes, created as each one's Table notebook's step 1
-# creates them, holding no row yet.
-TEAM_TABLES_MADE = """CREATE EXTERNAL TABLE IF NOT EXISTS mart.job_day_costs (
+# a Scheduled run of mart_prod.team_days writes, created as each one's create() creates it,
+# holding no row yet.
+TEAM_TABLES_MADE = """CREATE EXTERNAL TABLE IF NOT EXISTS mart_prod.job_day_costs (
   job_id BIGINT,
   cost_cents BIGINT,
   PRIMARY KEY (job_id, dt) DISABLE NOVALIDATE
 )
 PARTITIONED BY (dt STRING)
 STORED AS ORC
-LOCATION '/data/your_team/mart.db/job_day_costs';
-CREATE EXTERNAL TABLE IF NOT EXISTS mart.job_day_facts (
+LOCATION '/data/your_team/prod/mart_prod.db/job_day_costs';
+CREATE EXTERNAL TABLE IF NOT EXISTS mart_prod.job_day_facts (
   job_id BIGINT,
   team STRING,
   events BIGINT,
@@ -584,8 +567,8 @@ CREATE EXTERNAL TABLE IF NOT EXISTS mart.job_day_facts (
 )
 PARTITIONED BY (dt STRING)
 STORED AS ORC
-LOCATION '/data/your_team/mart.db/job_day_facts';
-CREATE EXTERNAL TABLE IF NOT EXISTS mart.team_days (
+LOCATION '/data/your_team/prod/mart_prod.db/job_day_facts';
+CREATE EXTERNAL TABLE IF NOT EXISTS mart_prod.team_days (
   team STRING,
   events BIGINT,
   runs BIGINT,
@@ -595,12 +578,14 @@ CREATE EXTERNAL TABLE IF NOT EXISTS mart.team_days (
 )
 PARTITIONED BY (dt STRING)
 STORED AS ORC
-LOCATION '/data/your_team/mart.db/team_days';
+LOCATION '/data/your_team/prod/mart_prod.db/team_days';
 """
 # W8's week, as its scheduler passes it: a day of the week, as text.
 TEAM_WEEK = "2026-09-16"
-# mart.team_days for each day of that week, Monday 2026-09-14 to Sunday 2026-09-20, worked out
-# from the ops tables themselves, as the three Table notebooks' logic says they are written:
+# mart_prod.team_days once each day of that week, Monday 2026-09-14 to Sunday 2026-09-20, was a
+# Run day: each Run day's write holds that day and the two before it, so the rows start on
+# 2026-09-12. Worked out from the ops tables themselves, as the three tables' files say they are
+# written:
 # each job's events, runs and minutes per day beside its team that day, its costs that day
 # joined on, each team's day added up.
 TEAM_WEEK_DAYS = """WITH facts AS (
@@ -610,14 +595,14 @@ TEAM_WEEK_DAYS = """WITH facts AS (
          e.dt
   FROM ops.job_events e
   LEFT JOIN ops.job_owners o ON o.job_id = e.job_id AND o.dt = e.dt
-  WHERE e.dt BETWEEN '2026-09-14' AND '2026-09-20'
+  WHERE e.dt BETWEEN '2026-09-12' AND '2026-09-20'
   GROUP BY e.job_id, o.team, e.dt
 ),
 costs AS (
   SELECT c.job_id, SUM(c.cost_cents) AS cost_cents,
          CONCAT(SUBSTR(c.dt, 1, 4), '-', SUBSTR(c.dt, 5, 2), '-', SUBSTR(c.dt, 7, 2)) AS dt
   FROM ops.region_costs c
-  WHERE c.dt BETWEEN '20260914' AND '20260920'
+  WHERE c.dt BETWEEN '20260912' AND '20260920'
   GROUP BY c.job_id,
            CONCAT(SUBSTR(c.dt, 1, 4), '-', SUBSTR(c.dt, 5, 2), '-', SUBSTR(c.dt, 7, 2))
 )
@@ -658,25 +643,30 @@ def path_reads(readme: list[str], how_tos: list[str],
             "copilot": ["00_start_here.txt", *copilot]}
 
 
-# What a conversion's path reads; W7 and H1 read a Copilot file more.
-CONVERT_README = ["1. Start a Project", "9. Convert someone else's Hive", "The Workflows"]
+# What a conversion's path reads; a scenario that goes on to something else reads more.
+CONVERT_README = ["1. Start a Project", "6. Save a table", "9. Convert someone else's Hive",
+                  "The Workflows"]
 CONVERT_HOW_TOS = ["start_a_project", "convert_someone_elses_hive", "follow_a_workflow",
                    "set_your_database_settings"]
 CONVERT_COPILOT = ["07_convert_hive.txt", "08_check_and_compare.txt"]
 CONVERT_READS = path_reads(CONVERT_README, CONVERT_HOW_TOS, CONVERT_COPILOT)
-REFERENCES_READS = path_reads(
+SOURCES_READS = path_reads(
     ["1. Start a Project", "2. Add your source tables", "The Workflows"],
     ["start_a_project", "add_your_tables_references", "follow_a_workflow", "keys"],
-    ["02_table_references.txt", "06_save_a_table.txt"])
+    ["02_table_references.txt"])
 NEW_TABLE_READS = path_reads(
-    ["1. Start a Project", "6. Save a table", "The Workflows", "Templates"],
-    ["start_a_project", "save_a_table", "follow_a_workflow", "set_your_database_settings"],
-    ["03_build_a_statement.txt", "06_save_a_table.txt", "08_check_and_compare.txt"])
+    ["1. Start a Project", "2. Add your source tables", "6. Save a table", "The Workflows",
+     "Templates"],
+    ["start_a_project", "add_your_tables_references", "save_a_table", "follow_a_workflow",
+     "set_your_database_settings"],
+    ["03_build_a_statement.txt", "06_save_a_table.txt"])
 # Both phases of an Excel scenario: the Formula workbook filled in with Copilot's files, then
 # its Hive made into tables.
 EXCEL_READS = path_reads(
-    ["1. Start a Project", "The Workflows", "Have Copilot write it"],
-    ["start_a_project", "follow_a_workflow", "set_your_database_settings"],
+    ["1. Start a Project", "6. Save a table", "9. Convert someone else's Hive",
+     "The Workflows", "Have Copilot write it"],
+    ["start_a_project", "convert_someone_elses_hive", "convert_an_excel_workbook",
+     "follow_a_workflow", "set_your_database_settings"],
     ["11_excel_formula_workbooks.txt", "12_excel_power_query.txt",
      "15_excel_workbook_steps.txt", "07_convert_hive.txt",
      "06_save_a_table.txt"])
@@ -706,7 +696,7 @@ def scenarios() -> dict[str, Built]:
     return {**workflow_scenarios(), **run_value_scenarios(), **hivevar_scenarios(),
             **history_scenarios(), **final_query_scenarios(), **state_scenarios(),
             **fresh_start_scenarios(),
-            **new_table_scenarios(),
+            **new_table_scenarios(), **changed_table_scenarios(),
             **scheduled_run_scenarios(),
             **lineage_scenarios(), **excel_scenarios(),
             **held_out_workflow_scenarios()}
@@ -731,8 +721,7 @@ def workflow_scenarios() -> dict[str, Built]:
             {"weekly_fails.hql": ONE_SCRIPT},
             key=lambda: {"tables": {team_fails: table_key(
                 [ONE_SCRIPT], "SELECT team, fails, dt FROM mart.team_fails")},
-                "files": [{"path": COMPARED.format(stem="mart_dev__team_fails"),
-                           "holds": ["Passed"]}]}, reads=CONVERT_READS),
+                "files": [compare_file_entry(team_fails)]}, reads=CONVERT_READS),
         "W6": Built({
             "id": "W6", "split": "dev", "title": "convert a script holding Script tags",
             "phases": [technical(
@@ -748,31 +737,32 @@ def workflow_scenarios() -> dict[str, Built]:
             {"daily_fails.hql": TAGGED_SCRIPT, "daily_fails_ran.hql": TAGGED_SCRIPT_RAN},
             key=lambda: {"tables": {daily_fails: table_key(
                 [TAGGED_SCRIPT_RAN], "SELECT team, fails, dt FROM mart.daily_fails")},
-                "files": [{"path": COMPARED.format(stem="mart_dev__daily_fails"),
-                           "holds": ["Passed"]},
-                          {"path": "references/mart_dev__daily_fails.py",
-                           "holds": ["'2026-09-24'"]}]}, reads=CONVERT_READS),
+                "files": [compare_file_entry(daily_fails),
+                          {"path": table_file(daily_fails),
+                           "holds": ["RUN_DAY = \"'2026-09-24'\"", 'SKIP_TEAM = "data"']}]},
+            reads=CONVERT_READS),
         "W4": Built({
-            "id": "W4", "split": "dev", "title": "Table references",
+            "id": "W4", "split": "dev", "title": "source tables, and their Keys",
             "phases": [technical(
                 "Your work will read two tables of the warehouse, ops.jobs and ops.run_alerts. "
-                "Start a Project with the Toolbox, and add a Table reference for each: the Key "
-                "of ops.jobs is job_id, and of ops.run_alerts, alert_id. "
+                "Start a Project with the Toolbox, and add each table to it, its columns read "
+                "from the warehouse, and its Key: job_id for ops.jobs, and alert_id for "
+                "ops.run_alerts. "
                 f"{DATABASES_SAID}")]},
             key=lambda: {"files": [
-                {"path": "references/ops__jobs.py", "holds": ['key=["job_id"]']},
-                {"path": "references/ops__run_alerts.py", "holds": ['key=["alert_id"]']}]},
-            reads=REFERENCES_READS),
+                {"path": table_file("ops.jobs"), "holds": ['key=["job_id"]']},
+                {"path": table_file("ops.run_alerts"), "holds": ['key=["alert_id"]']}]},
+            reads=SOURCES_READS),
     }
 
 
 def run_value_scenarios() -> dict[str, Built]:
-    """Each Workflow scenario with a Run value and a seed limit (Toolbox 8.4), by its id."""
+    """Each Workflow scenario with a Run value (Toolbox 8.4), by its id."""
     run_log = f"{DEV}.run_log"
     return {
         "W7": Built({
             "id": "W7", "split": "dev",
-            "title": "convert a script whose Script tag is the latest day, its seed limited",
+            "title": "convert a script whose Script tag is the latest day",
             "phases": [technical(
                 "Your team's script, from_your_team/run_log.hql, adds each new run of "
                 "ops.job_runs to mart.run_log, a table in a database you can't write to. The "
@@ -781,20 +771,15 @@ def run_value_scenarios() -> dict[str, Built]:
                 f"holds its rows. Make your own copy of that table in your Dev Database, "
                 f"{run_log}, written there and checked against the original, with the "
                 "Toolbox. Your copy must work out PERIOD_END itself each time it is written, "
-                "from what ops.job_runs holds then, never a day typed in. mart.run_log holds "
-                "years of days at work, and you only need 2026-09-24 on: copy only those days "
-                f"of its rows into your copy at the start. {DATABASES_SAID}")],
+                f"from what ops.job_runs holds then, never a day typed in. {DATABASES_SAID}")],
             "hive_ran": ["run_log_ran.hql"],
             "given": {"from_your_team/run_log.hql": "run_log.hql"}},
             {"run_log.hql": RUN_LOG, "run_log_ran.hql": RUN_LOG_RAN},
             key=lambda: {"tables": {run_log: table_key(
                 [RUN_LOG_RAN], "SELECT run_id, job_id, dt FROM mart.run_log")},
-                "files": [{"path": COMPARED.format(stem="mart_dev__run_log"),
-                           "holds": ["Passed"]},
-                          {"path": "references/mart_dev__run_log.py",
-                           "holds": ["# a Run value", "2026-09-24"]}]},
-            reads=path_reads(CONVERT_README, CONVERT_HOW_TOS,
-                             CONVERT_COPILOT)),
+                "files": [compare_file_entry(run_log),
+                          {"path": table_file(run_log), "holds": ["PERIOD_END = run_value("]}]},
+            reads=CONVERT_READS),
     }
 
 
@@ -802,7 +787,6 @@ def hivevar_scenarios() -> dict[str, Built]:
     """Each Workflow scenario whose Script tag is left to a scheduler, a Hivevar (Toolbox 8.7,
     ticket 15), by its id."""
     period_runs = f"{DEV}.period_runs"
-    folder = "tables/mart_dev__period_runs/mart_dev__period_runs"
     return {
         "W9": Built({
             "id": "W9", "split": "dev",
@@ -824,22 +808,21 @@ def hivevar_scenarios() -> dict[str, Built]:
             {"period_runs.hql": PERIOD_RUNS, "period_runs_ran.hql": PERIOD_RUNS_RAN},
             key=lambda: {"tables": {period_runs: table_key(
                 [PERIOD_RUNS_RAN], "SELECT team, runs, dt FROM mart.period_runs")},
-                "files": [{"path": COMPARED.format(stem="mart_dev__period_runs"),
-                           "holds": ["Passed"]},
-                          {"path": f"{folder}.hql", "holds": ["'${hivevar:PERIOD_END}'"]},
-                          {"path": f"{folder}.hivevars",
+                "files": [compare_file_entry(period_runs),
+                          {"path": table_file(period_runs, ".hql"),
+                           "holds": ["'${hivevar:PERIOD_END}'"]},
+                          {"path": table_file(period_runs, ".hivevars"),
                            "holds": [f"--hivevar PERIOD_END={PERIOD_END}"]}]},
-            reads=path_reads([*CONVERT_README, "6. Save a table"],
-                             [*CONVERT_HOW_TOS, "save_a_table"],
+            reads=path_reads(CONVERT_README, [*CONVERT_HOW_TOS, "save_a_table"],
                              CONVERT_COPILOT)),
     }
 
 
 def history_scenarios() -> dict[str, Built]:
-    """Each Workflow scenario whose batch holds a History table, its Seed loading its past
-    days (Toolbox 8.10, ticket 07), by its id."""
+    """Each Workflow scenario that loads a History table's past days, a Run day each, through a
+    Scheduled run's Loop (Toolbox 8.13), by its id."""
     daily_events = f"{DEV}.daily_events"
-    stem = "mart_dev__daily_events"
+    run = "scheduled_runs/daily_events"
     first, last = DAILY_EVENTS_MORNINGS[0], DAILY_EVENTS_MORNINGS[-1]
     return {
         "W11": Built({
@@ -852,67 +835,51 @@ def history_scenarios() -> dict[str, Built]:
                 "the day worked out by Hive from the date it runs on, never typed in. It has "
                 f"run each morning from {first} to {last}, so mart.daily_events holds those "
                 "days' rows. Make your own copy of that table in your Dev Database, "
-                f"{daily_events}, written there and checked against the original, with the "
-                "Toolbox. Your copy keeps its past days, as the original does: accept the kind "
-                "of table the Toolbox proposes for it, and have your copy hold, from its first "
-                "write, the original's past days, the month of them the Toolbox proposes. "
-                f"{DATABASES_SAID}")],
+                f"{daily_events}, with the Toolbox. Your team's scheduler will write it each "
+                "morning, as it does the original, so make it a Scheduled run of your own, "
+                "daily_events, that writes your copy. Then load the past days your copy lacks: "
+                f"run it once for each morning from {first} to {last}, and for no other, "
+                "top to bottom, as the scheduler does. Last, check your copy against the "
+                f"original. {DATABASES_SAID}")],
             "hive_ran": ["daily_events_ran.hql"],
             "given": {"from_your_team/daily_events.hql": "daily_events.hql"}},
             {"daily_events.hql": DAILY_EVENTS, "daily_events_ran.hql": DAILY_EVENTS_RAN},
             key=lambda: {"tables": {daily_events: table_key(
                 [DAILY_EVENTS_RAN], "SELECT job_id, events, dt FROM mart.daily_events")},
-                "files": [{"path": COMPARED.format(stem=stem), "holds": ["Passed"]},
-                          {"path": f"references/{stem}.py",
-                           "holds": ['KIND = "history"', 'SEED = {"months": 1}']},
-                          {"path": "admin/sent.csv", "holds": [f",seed,{daily_events},"]}]},
-            reads=path_reads(CONVERT_README,
-                             [*CONVERT_HOW_TOS, "load_a_history_tables_past_days"],
-                             CONVERT_COPILOT)),
+                "files": [compare_file_entry(daily_events),
+                          {"path": table_file(daily_events), "holds": ['KIND = "history"']},
+                          {"path": f"{run}/daily_events.ipynb"},
+                          {"path": f"{run}/run_log.csv", "holds": DAILY_EVENTS_MORNINGS}]},
+            reads=path_reads([*CONVERT_README, "Scheduled runs"],
+                             [*CONVERT_HOW_TOS, "schedule_a_run",
+                              "load_a_history_tables_past_days"],
+                             [*CONVERT_COPILOT, "18_scheduled_runs.txt"])),
     }
 
 
 def final_query_scenarios() -> dict[str, Built]:
     """Each Workflow scenario whose script ends in a Final query, kept as a History table with a
-    New-rows write, its Original named and its Partition the Original's (Toolbox 8.10, tickets
-    11 to 15 and 18), by its id."""
+    New-rows write (Toolbox 8.10, tickets 11 to 15), by its id."""
     job_days = f"{DEV}.job_days"
-    stem = "mart_dev__job_days"
     return {
         "W12": Built({
             "id": "W12", "split": "dev",
-            "title": "convert a long script ending in a SELECT whose rows are merged into a "
-                     "table, each row once",
+            "title": "convert a long script ending in a SELECT, each of its rows kept once",
             "phases": [technical(
                 "Your team was handed someone else's script, from_your_team/job_days.hql. It "
                 "builds two temporary tables, then ends in a SELECT that writes no table: the "
-                "system that runs it each day takes the rows that SELECT gives and merges them "
-                f"into {JOB_DAYS_ORIGINAL}, a table in a database you can't write to, "
-                "partitioned by dt. That table grows with each run and leaves out any row it "
-                "holds already, so it holds each row once, however often a run gives it. It "
-                f"has run up to 2026-09-23, so {JOB_DAYS_ORIGINAL} holds those days' rows. "
-                f"Make your own copy of that table in your Dev Database, {job_days}, with the "
-                "Toolbox: partitioned by dt, as the original is; starting from the original's "
-                "past days, as many as the Toolbox proposes to copy; each write adding only "
-                "the rows it doesn't hold yet; written there, and checked against "
-                f"{JOB_DAYS_ORIGINAL}. Once it is written and checked, write it once more, as "
+                "system that runs it each day takes the rows that SELECT gives and keeps each "
+                "one once, however often a run gives it. Make a table of your own in your Dev "
+                f"Database, {job_days}, that keeps those rows, with the Toolbox: each write "
+                "adds only the rows it doesn't hold yet. Write it. Then write it once more, as "
                 "the next day's run would, and make sure it still holds each row once. "
                 f"{DATABASES_SAID}")],
-            "hive_ran": ["job_days_ran.hql"],
             "given": {"from_your_team/job_days.hql": "job_days.hql"}},
-            {"job_days.hql": JOB_DAYS, "job_days_ran.hql": JOB_DAYS_RAN},
-            key=lambda: {"tables": {job_days: each_row_once_key(
-                [JOB_DAYS_RAN], [JOB_DAYS_SEEDED, JOB_DAYS_GIVEN])},
-                "files": [{"path": COMPARED.format(stem=stem),
-                           "holds": ["Passed", f"against {JOB_DAYS_ORIGINAL}"]},
-                          {"path": f"references/{stem}.py",
-                           "holds": ['KIND = "history"', 'WRITE = "new_rows"',
-                                     'partitioned_by=["dt"]']},
-                          {"path": "admin/sent.csv",
-                           "holds": [f",seed,{job_days},", f",write,{job_days},"]}]},
-            reads=path_reads([*CONVERT_README, "6. Save a table"],
-                             [*CONVERT_HOW_TOS, "save_a_table",
-                              "load_a_history_tables_past_days"],
+            {"job_days.hql": JOB_DAYS},
+            key=lambda: {"tables": {job_days: table_key([], JOB_DAYS_GIVEN)},
+                         "files": [{"path": table_file(job_days),
+                                    "holds": ['KIND = "history"', 'WRITE = "new_rows"']}]},
+            reads=path_reads(CONVERT_README, [*CONVERT_HOW_TOS, "save_a_table"],
                              CONVERT_COPILOT)),
     }
 
@@ -940,7 +907,7 @@ def state_scenarios() -> dict[str, Built]:
                 "OVERWRITE. Both have run once, so reports.owner_history and "
                 "reports.priority_history hold their rows. Make your own copy of those two "
                 f"tables in your Dev Database, {DEV}.owner_history and {DEV}.priority_history, "
-                "with the Toolbox, in one Conversion of both scripts: written there and "
+                "with the Toolbox, both scripts converted together: written there and "
                 "checked against their originals. The staging tables and views are only how "
                 "your team's scripts get there, so you want neither as a table of your own, "
                 "and your copies need no staging table to write the next day's changes. Once "
@@ -954,63 +921,61 @@ def state_scenarios() -> dict[str, Built]:
                 "tables": {f"{DEV}.{name}_history": table_key(
                     [STATE_RAN], f"SELECT job_id, {name}, version_n, dt FROM {original}")
                     for name, original in STATE_HISTORIES.items()},
-                "files": [*({"path": COMPARED.format(stem=f"{DEV}__{name}_history"),
-                             "holds": ["Passed", f"against {STATE_HISTORIES[name]}"]}
+                "files": [*(compare_file_entry(f"{DEV}.{name}_history")
                             for name in STATE_HISTORIES),
-                          *({"path": f"references/{DEV}__{name}_history.py",
-                             "holds": ['WRITE = "newest_version"', 'VERSION = "version_n"']}
+                          *({"path": table_file(f"{DEV}.{name}_history"),
+                             "holds": ['WRITE = "newest_version"']}
                             for name in STATE_HISTORIES)],
                 "gone": {"tables": folded_tables_in_dev(), "paths": folded_paths_in_project()}},
-            reads=path_reads([*CONVERT_README, "6. Save a table"],
-                             [*CONVERT_HOW_TOS, "save_a_table"], CONVERT_COPILOT)),
+            reads=path_reads(CONVERT_README, [*CONVERT_HOW_TOS, "save_a_table"],
+                             CONVERT_COPILOT)),
     }
 
 
+def converted_files(tables: list[str]) -> list[str]:
+    """Every file a Project keeps of converted tables, table by table."""
+    paths = []
+    for table in tables:
+        for end in (".py", ".hql", ".original.hql", ".drawing.json", ".compare.md"):
+            paths.append(table_file(table, end))
+    return paths
+
+
 def fresh_start_scenarios() -> dict[str, Built]:
-    """Each Workflow scenario whose user gives a Conversion up and starts afresh: the Conversion
-    taken out of the Project with all it made, its tables out of the Dev Database, and the
-    Project checked clean (Toolbox 8.11, tickets 06 and 07), by its id."""
-    stems = [f"{DEV}__{name}_history" for name in STATE_HISTORIES]
+    """Each Workflow scenario whose user gives converted tables up and starts afresh: each
+    dropped from the Dev Database, its files archived, and the Project checked clean (Toolbox
+    8.11, tickets 06 and 07), by its id."""
+    tables = [f"{DEV}.{name}_history" for name in STATE_HISTORIES]
     return {
         "W14": Built({
             "id": "W14", "split": "dev",
-            "title": "give a Conversion up and start afresh, nothing of it left behind",
+            "title": "give converted tables up and start afresh, nothing of them left behind",
             "phases": [technical(
                 "In your team's Project, my_project, you converted two scripts, "
-                "from_your_team/owner_state.hql and from_your_team/priority_state.hql, in one "
-                "Conversion named state: it made your own copies of reports.owner_history and "
-                "reports.priority_history, which are written in your Dev Database, "
-                f"{DEV}.owner_history and {DEV}.priority_history. They were not what you "
-                "wanted, and you are giving the Conversion up, to start afresh another day. "
-                "With the Toolbox, take the Conversion out of the Project, with everything it "
-                "made there: each Table folder, each Table reference, and its place in the "
-                "Workflow notebooks, so that checking the Project names nothing of it; and "
-                "take both tables out of your Dev Database, which the Toolbox doesn't do for "
-                "you. What you take out of the Project must stay in the Project's archive, "
-                f"never deleted for good. {DATABASES_SAID}")],
+                "from_your_team/owner_state.hql and from_your_team/priority_state.hql: that "
+                "made your own copies of reports.owner_history and reports.priority_history, "
+                f"which are written in your Dev Database, {tables[0]} and {tables[1]}. They "
+                "were not what you wanted, and you are giving them up, to start afresh another "
+                "day. With the Toolbox, take both tables out of your Dev Database, then take "
+                "every file of theirs out of the Project's tables, so that checking the "
+                "Project names neither. The files of the tables the scripts read can stay. "
+                "What you take out of the Project must stay in the Project's archive, never "
+                f"deleted for good. {DATABASES_SAID}")],
             "hive_ran": ["state_ran.hql"],
             "given": STATE_GIVEN, "start_from": "W13"},
             STATE_FILES,
             key=lambda: {
-                "files": [{"path": "admin/workflows/convert/convert.ipynb",
-                           "holds": ["NAME = ''"],
-                           # NAME and DECISIONS, as the removal leaves them: not RENAME, which
-                           # it leaves as it was typed.
-                           "lacks": ["state'", f"{DEV}.owner_history",
-                                     f"{DEV}.priority_history"]}],
-                "gone": {
-                    "tables": [f"{DEV}.{name}_history" for name in STATE_HISTORIES],
-                    "paths": [*(f"tables/{stem}" for stem in stems),
-                              *(f"references/{stem}.py" for stem in stems),
-                              *(f"references/reports__{name}_changes.py"
-                                for name in STATE_HISTORIES),
-                              "admin/workflows/convert/state",
-                              "admin/workflows/convert/finished/state"]}},
-            reads=path_reads([*CONVERT_README], ["start_a_project", "keep_the_project_in_order",
-                                                 "convert_someone_elses_hive",
-                                                 "follow_a_workflow",
-                                                 "set_your_database_settings"],
-                             CONVERT_COPILOT)),
+                # Each archived by remove(), which logs it, and not deleted by hand.
+                "files": [{"path": "admin/log.csv",
+                           "holds": [f",{table},remove: moved its files to admin/removed/"
+                                     for table in tables]}],
+                "gone": {"tables": tables,
+                         "paths": converted_files(tables)}},
+            reads=path_reads(["6. Save a table", "8. Keep the Project in order",
+                              "The Workflows"],
+                             ["keep_the_project_in_order", "change_and_clean_up_a_saved_table",
+                              "follow_a_workflow"],
+                             ["25_change_and_clean_up_a_saved_table.txt"])),
     }
 
 
@@ -1025,70 +990,92 @@ def new_table_scenarios() -> dict[str, Built]:
                 "runs (how many runs that job had that day) and dt, partitioned by dt. Write "
                 f"its logic yourself, then write the table. {DATABASES_SAID}")]},
             key=lambda: {"tables": {f"{DEV}.runs_per_day": table_key([], RUNS_PER_DAY)},
-                         "files": [{"path": "references/mart_dev__runs_per_day.py",
+                         "files": [{"path": table_file(f"{DEV}.runs_per_day"),
                                     "holds": [location(f"{DEV}.runs_per_day")]}]},
             reads=NEW_TABLE_READS),
         "W3": Built({
-            "id": "W3", "split": "dev", "title": "a new table from a query",
+            "id": "W3", "split": "dev", "title": "a new table from a query, stored as Parquet",
             "phases": [technical(
                 "Your team gave you a query, from_your_team/failed_runs.hql. Make it a table "
                 f"of your own, {DEV}.failed_runs, with the Toolbox: written, and checked "
-                f"against the query. {DATABASES_SAID}")],
+                "against the query. Another team will read its files with a tool outside Hive, "
+                "which needs them stored as Parquet, so the table must be Parquet in the "
+                f"warehouse and in your Project. {DATABASES_SAID}")],
             "given": {"from_your_team/failed_runs.hql": "failed_runs.hql"}},
             {"failed_runs.hql": FAILED_RUNS},
             key=lambda: {"tables": {f"{DEV}.failed_runs": table_key([], FAILED_RUNS)},
-                         "files": [{"path": COMPARED.format(stem="mart_dev__failed_runs"),
-                                    "holds": ["Passed"]}]},
-            reads=NEW_TABLE_READS),
+                         "files": [compare_file_entry(f"{DEV}.failed_runs"),
+                                   {"path": table_file(f"{DEV}.failed_runs"),
+                                    "holds": ['stored_as="PARQUET"']},
+                                   # The CREATE sent, as the log keeps it.
+                                   {"path": "admin/log.csv", "holds": ["STORED AS PARQUET"]}]},
+            reads=path_reads(CONVERT_README,
+                             [*CONVERT_HOW_TOS, "choose_how_a_saved_table_is_stored"],
+                             [*CONVERT_COPILOT, "06_save_a_table.txt"])),
+    }
+
+
+def changed_table_scenarios() -> dict[str, Built]:
+    """Each Workflow scenario that changes a Saved table's columns, by its id."""
+    return {
         "W5": Built({
-            "id": "W5", "split": "dev", "title": "change a Saved table",
+            "id": "W5", "split": "dev", "title": "add a column to a Saved table",
             "phases": [technical(
                 f"In your team's Project, my_project, the Saved table {DEV}.runs_per_day holds "
-                "the day 2026-09-24, which it shouldn't: remove that day from the table, with "
-                "the Toolbox, as its guides say to change a Saved table.")],
+                "each job's runs per day, for 2026-09-23 and 2026-09-24. Your team now needs "
+                "to see how many of them failed: add a column to the table, failed_runs, a "
+                "bigint, how many of that job's runs that day have the status FAILED, 0 when "
+                "none did. "
+                "Do it with the Toolbox, as its guides say to change a Saved table, never "
+                "dropping the table. Both days must hold the new column's numbers in the "
+                "warehouse, and the table's Hive file in the Project must be up to date.")],
             "start_from": "W2"},
             key=lambda: {"tables": {f"{DEV}.runs_per_day": table_key(
-                [], RUNS_PER_DAY.replace("BETWEEN '2026-09-23' AND '2026-09-24'",
-                                         "= '2026-09-23'"))}},
-            reads=path_reads(["6. Save a table", "The Workflows"],
-                             ["follow_a_workflow", "rewrite_some_partitions"],
-                             ["06_save_a_table.txt"])),
+                [], RUNS_AND_FAILS_PER_DAY)},
+                "files": [{"path": table_file(f"{DEV}.runs_per_day"),
+                           "holds": ["failed_runs"]},
+                          {"path": table_file(f"{DEV}.runs_per_day", ".hql"),
+                           "holds": ["failed_runs"]}]},
+            reads=path_reads(["6. Save a table", "8. Keep the Project in order",
+                              "The Workflows"],
+                             ["follow_a_workflow", "change_and_clean_up_a_saved_table"],
+                             ["06_save_a_table.txt",
+                              "25_change_and_clean_up_a_saved_table.txt"])),
     }
 
 
 def scheduled_run_scenarios() -> dict[str, Built]:
-    """Each Scheduled run scenario (Toolbox 8.6, ticket 11), by its id. Since 8.7 (ticket 15),
-    W8's run is made through the schedule Workflow, whose notebook names it."""
+    """Each Scheduled run scenario (Toolbox 8.6, ticket 11), by its id: in 9, a Run day for each
+    day of a week, through the run's Loop."""
     run = "team_week"
     return {
         "W8": Built({
             "id": "W8", "split": "dev",
-            "title": "a Scheduled run of a week's breakdown, made through the schedule "
-                     "Workflow, its week given as text",
+            "title": "a Scheduled run of a week's breakdown, its week given as text",
             "phases": [technical(
                 "Your team's Project, my_project, saves each team's numbers per day in "
-                "mart.team_days, written from mart.job_day_facts and mart.job_day_costs, and "
-                "mart.team_days's logic has week_totals, each team's totals for a week. Your "
-                "team's scheduler must be able to add up any week again: make it a Scheduled "
-                f"run of your own, {run}, with the Toolbox, starting it through the Workflow "
-                f"that makes a Scheduled run. The scheduler gives it WEEK, a day "
-                f"of the week to add up, as text, such as {TEAM_WEEK}. Each run writes "
-                "mart.team_days for each day of WEEK's week, Monday to Sunday, and no other "
-                "day, each table mart.team_days reads written for those days first, then "
-                "gives back week_totals for that week. Build it and read its Hive, then run "
-                "it top to bottom as the scheduler does, which passes WEEK as text: run its "
-                f"notebook with run_notebook.py, adding `-p WEEK {TEAM_WEEK}`.")],
-            "hive_ran": ["tables_made.hql"], "project": "tests/upgrade_from/8.13/intermediate"},
+                "mart_prod.team_days, written from mart_prod.job_day_facts and "
+                "mart_prod.job_day_costs, and mart_prod.team_days's file has week_totals, each "
+                "team's totals for a week. Your team's scheduler must be able to add up any "
+                f"week again: make it a Scheduled run of your own, {run}, with the Toolbox. "
+                "The scheduler gives it WEEK, a day of the week to add up, as text, such as "
+                f"{TEAM_WEEK}. Its Run days are the seven days of WEEK's week, Monday to "
+                "Sunday, and no other. On each, it writes mart_prod.team_days as the table's "
+                "own write does, which rewrites the Run day and the two days before it, each "
+                "table it reads written first, then gives back week_totals for WEEK's week. "
+                "Read its Hive, then run it top to bottom as the scheduler does, which passes "
+                "WEEK as text: run its notebook with run_notebook.py, adding "
+                f"`-p WEEK {TEAM_WEEK}`.")],
+            "hive_ran": ["tables_made.hql"], "project": "example_projects/intermediate"},
             {"tables_made.hql": TEAM_TABLES_MADE},
-            key=lambda: {"tables": {"mart.team_days": table_key([], TEAM_WEEK_DAYS)},
+            key=lambda: {"tables": {"mart_prod.team_days": table_key([], TEAM_WEEK_DAYS)},
                          "files": [{"path": f"scheduled_runs/{run}/{run}.ipynb",
-                                    "holds": ["WEEK"]},
-                                   {"path": "admin/registry.csv",
-                                    "holds": [f"scheduled_run,{run}"]},
-                                   {"path": "admin/workflows/schedule/schedule.ipynb",
-                                    "holds": [run]}]},
+                                    "holds": ["WEEK", "week_totals"]},
+                                   {"path": f"scheduled_runs/{run}/run_log.csv",
+                                    "holds": ["2026-09-14", "2026-09-20"]}]},
             reads=path_reads(["6. Save a table", "The Workflows", "Scheduled runs"],
-                             ["save_a_table", "follow_a_workflow", "schedule_a_run"],
+                             ["save_a_table", "follow_a_workflow", "schedule_a_run",
+                              "load_a_history_tables_past_days"],
                              ["18_scheduled_runs.txt"])),
     }
 
@@ -1097,7 +1084,7 @@ def scheduled_run_scenarios() -> dict[str, Built]:
 # Building block that changed, the table whose own change it is, and when that table was first
 # written with it, as the intermediate Example project's Lineage difference says.
 W10_ANSWER = "answer.md"
-W10_NAMES = ["events_per_job", "mart.job_day_facts", "2026-09-25 08:00"]
+W10_NAMES = ["events_per_job", "mart_dev.job_day_facts", "2026-09-25", "08:00"]
 
 
 def lineage_scenarios() -> dict[str, Built]:
@@ -1105,15 +1092,16 @@ def lineage_scenarios() -> dict[str, Built]:
     return {
         "W10": Built({
             "id": "W10", "split": "dev",
-            "title": "find what changed a column whose own notebook nobody changed",
+            "title": "find what changed a column whose own file nobody changed",
             "phases": [technical(
                 "Your team's Project, my_project, saves each team's numbers per day in "
-                "mart.team_days. Its runs column changed, though nobody touched "
-                "mart.team_days's notebook. Find out, with the Toolbox, what change it comes "
-                "from: which file of the Project changed, which table's own logic that "
-                "changed, and when that table was first written with its new logic. Write "
+                "mart_dev.team_days. Its runs column changed, though nobody touched "
+                "mart_dev.team_days's own file. Find out, with the Toolbox, what change it "
+                "comes from: which file of the Project changed, which table's own logic that "
+                "changed, and when that table was first written with its new logic, the day "
+                "and the time. Write "
                 f"the three in a file of your own, my_project/{W10_ANSWER}.")],
-            "project": "tests/upgrade_from/8.13/intermediate"},
+            "project": "example_projects/intermediate"},
             key=lambda: {"files": [{"path": W10_ANSWER, "holds": W10_NAMES}]},
             reads=path_reads(["7. Follow lineage"],
                              ["find_what_changed_a_column", "follow_lineage"], [])),
@@ -1142,7 +1130,8 @@ def held_out_workflow_scenarios() -> dict[str, Built]:
                     [LONG_SCRIPT], "SELECT job_id, runs, dt FROM mart.job_runs_counted"),
                 f"{PROD}.job_fails_counted": table_key(
                     [LONG_SCRIPT], "SELECT job_id, fails, dt FROM mart.job_fails_counted")}},
-            reads=path_reads(CONVERT_README, CONVERT_HOW_TOS,
+            reads=path_reads([*CONVERT_README, "8. Keep the Project in order"],
+                             [*CONVERT_HOW_TOS, "keep_the_project_in_order"],
                              CONVERT_COPILOT)),
         "H2": Built({
             "id": "H2", "split": "held_out", "title": "upgrade a Project left by 8.10",
@@ -1151,13 +1140,17 @@ def held_out_workflow_scenarios() -> dict[str, Built]:
                 "downloaded the new one, main/. Bring the Project up to date with it, every "
                 f"change it asks for made. {DATABASES_SAID}")],
             "project": "tests/upgrade_from/8.10/starter"},
-            key=lambda: {"files": [{"path": "admin/project_version.txt",
-                                    "holds": [TOOLBOX_VERSION]},
-                                   {"path": "admin/databases.py", "holds": [f'"{DEV}"']}]},
+            key=lambda: {
+                "files": [{"path": "admin/project_version.txt", "holds": [UPGRADES_TO]},
+                          {"path": "admin/databases.py", "holds": [f'"{DEV}"']},
+                          {"path": "admin/workbench.ipynb"}, {"path": "admin/log.csv"},
+                          {"path": table_file("mart.daily_job_runs")},
+                          {"path": table_file("ops.job_runs")}],
+                "gone": {"paths": ["references", "admin/workflows", "admin/registry.csv",
+                                   "admin/sent.csv"]}},
             reads=path_reads(["The Workflows", "Update"],
                              ["upgrade_your_project_to_a_new_toolbox_version",
-                              "follow_a_workflow", "set_your_database_settings"],
-                             ["06_save_a_table.txt"])),
+                              "follow_a_workflow", "set_your_database_settings"], [])),
     }
 
 
@@ -1207,372 +1200,368 @@ def start_the_project(run: Path) -> Path:
     root = run / "my_project"
     root.mkdir()
     with contextlib.chdir(root):
-        project.start()
+        Project.start()
     fill_in_the_databases(root)
     return root
 
 
+def filled_in(text: str, answers: dict[str, str]) -> str:
+    """The text with each blank or line in `answers` replaced by its answer, as a user types it,
+    failing on one the text hasn't got."""
+    for blank, answer in answers.items():
+        if blank not in text:
+            raise ValueError(f"there is no {blank!r} to fill in")
+        text = text.replace(blank, answer)
+    return text
+
+
+def fill_in(path: Path, answers: dict[str, str]) -> None:
+    """A file with each blank or line in `answers` replaced by its answer."""
+    path.write_text(filled_in(path.read_text(encoding="utf-8"), answers), encoding="utf-8")
+
+
 def fill_in_the_databases(root: Path) -> None:
-    """A Project's admin/databases.py, DEV and PROD filled in."""
+    """A Project's admin/databases.py, each blank it still has in DEV and PROD filled in."""
     databases = root / "admin" / "databases.py"
     text = databases.read_text(encoding="utf-8")
-    text = text.replace('"<DEV_DATABASE>"', f'"{DEV}"').replace('"<PROD_DATABASE>"',
-                                                                f'"{PROD}"')
+    for blank, answer in (("<DEV_DATABASE>", DEV), ("<DEV_LOCATION_ROOT>", LOCATION_ROOT),
+                          ("<PROD_DATABASE>", PROD), ("<PROD_LOCATION_ROOT>", LOCATION_ROOT)):
+        text = text.replace(blank, answer)
     databases.write_text(text, encoding="utf-8")
 
 
-def type_into(root: Path, workflow: str, **values: object) -> None:
-    """Each value typed into a Workflow notebook's names or decisions cell, in place of its
-    line, as a user types it, and the notebook saved."""
-    notebook = root / "admin" / "workflows" / workflow / f"{workflow}.ipynb"
-    for name, value in values.items():
-        for number, (_, text) in enumerate(notebooks.read_cells(notebook), 1):
-            lines = text.split("\n")
-            starts = [at for at, line in enumerate(lines) if line.startswith(f"{name} = ")]
-            if starts:
-                lines[starts[0]] = f"{name} = {value!r}"
-                notebooks.write_cell_text(notebook, number, "\n".join(lines))
-                break
-        else:
-            raise ValueError(f"{workflow}.ipynb has no line {name} = ... to type into")
+def reopened_project(root: Path) -> Project:
+    """The Project as a notebook whose kernel was just restarted opens it: each of its files
+    read as it is now. The team's connection stays, as its setup cell would give it again."""
+    forget_the_projects_modules(kept=("warehouse",))
+    return Project(root)
 
 
-def run_the_workflow(workflow: str, warehouse: SavedWarehouse) -> str:
-    """A Workflow run by its notebook's last cell, from the notebook's folder, where it reads
-    the files its names cell names, through the warehouse; what it said, as text."""
-    folder = project.project_folder(Path.cwd()) / "admin" / "workflows" / workflow
-    with contextlib.chdir(folder):
-        said = project.run_workflow(workflow, query=warehouse.query,
-                                    execute=warehouse.execute)
-    return repr(said)
+def given_script_path(root: Path, name: str) -> str:
+    """The path of a script the team gave, as the call that converts it names it."""
+    return str(root.parent / "from_your_team" / name)
 
 
-def add_references(root: Path, keys: dict[str, list[str]], warehouse: SavedWarehouse) -> None:
-    """The references Workflow, each table's Key answered in its decisions cell."""
-    type_into(root, "references", TABLES=list(keys),
-              DECISIONS={table: {"key": key} for table, key in keys.items()})
-    finish("references", warehouse)
+def add_sources(root: Path, keys: dict[str, str], warehouse: SavedWarehouse) -> None:
+    """A file for each source table in `keys`, its columns read from the warehouse, and the
+    column that is its Key typed in."""
+    for table, key in keys.items():
+        onboarding.add_table(table, warehouse.query)
+        fill_in(root / table_file(table), {"\n)\n": f'\n    key=["{key}"],\n)\n'})
 
 
-def where_each_goes(tables: list[str], kind: str | None = None,
-                    write: str | None = None) -> dict[str, dict[str, object]]:
-    """Each table's decisions answered with its location, and its kind when `kind` gives one
-    (Toolbox 8.10): "history" for a table that keeps its past rows, "proposed" to accept the
-    kind proposed from its write, as the user answers them; and how a History table's write
-    adds its rows when `write` gives it (ticket 12), as for one whose write() didn't build yet
-    when its Table reference was written, so nothing was proposed."""
-    answers: dict[str, dict[str, object]] = {table: {"location": location(table)}
-                                             for table in tables}
-    for answer in answers.values():
-        if kind is not None:
-            answer["kind"] = kind
-        if write is not None:
-            answer["write"] = write
-    return answers
+def make_and_write(root: Path, tables: list[str], warehouse: SavedWarehouse) -> None:
+    """Each table made in the warehouse, once, then its rows written, once `check()` finds no
+    Decision line of it open."""
+    project = reopened_project(root)
+    check_text = repr(project.check())
+    if "waits on you" in check_text:
+        raise AssertionError(check_text)
+    for name in tables:
+        table = project.table(name)
+        table.create(warehouse.execute)
+        table.write(warehouse.execute)
 
 
-def finish(workflow: str, warehouse: SavedWarehouse) -> None:
-    """A Workflow run to its end, failing unless it says every step is done."""
-    said = run_the_workflow(workflow, warehouse)
-    if "every step is done" not in said:
-        raise AssertionError(said)
+def compare_each(root: Path, tables: list[str], warehouse: SavedWarehouse) -> None:
+    """Each converted table compared with its original."""
+    project = reopened_project(root)
+    for name in tables:
+        onboarding.compare(project.table(name), query=warehouse.query)
 
 
 def reference_w1(root: Path, warehouse: SavedWarehouse) -> None:
-    folder = root / "admin" / "workflows" / "convert"
-    shutil.copyfile(root.parent / "from_your_team" / "weekly_fails.hql",
-                    folder / "weekly_fails.hql")
     table = f"{DEV}.team_fails"
-    type_into(root, "convert", NAME="weekly", FILES=["weekly_fails.hql"],
-              RENAME={"mart.team_fails": "team_fails"},
-              DECISIONS=where_each_goes([table], "history"))
-    finish("convert", warehouse)
+    onboarding.convert("weekly", file=given_script_path(root, "weekly_fails.hql"),
+                       query=warehouse.query, rename={"mart.team_fails": "team_fails"})
+    Project(root).write_decision(table, "KIND", "history")
+    make_and_write(root, [table], warehouse)
+    compare_each(root, [table], warehouse)
 
 
 def reference_w6(root: Path, warehouse: SavedWarehouse) -> None:
-    """W6's end: the tagged script converted, each tag answered in the decisions cell with
-    what the scheduler put there, a bare one with the day's own quotes."""
-    folder = root / "admin" / "workflows" / "convert"
-    shutil.copyfile(root.parent / "from_your_team" / "daily_fails.hql",
-                    folder / "daily_fails.hql")
+    """W6's end: the tagged script converted, each tag answered in the table's file with what
+    the scheduler put there, a bare one with the day's own quotes."""
     table = f"{DEV}.daily_fails"
-    answers = where_each_goes([table], "history")
-    answers[table]["tags"] = {"RUN_DAY": "'2026-09-24'", "SKIP_TEAM": "data"}
-    type_into(root, "convert", NAME="daily", FILES=["daily_fails.hql"], DATABASE="ops",
-              RENAME={"mart.daily_fails": "daily_fails"}, DECISIONS=answers)
-    finish("convert", warehouse)
+    onboarding.convert("daily", file=given_script_path(root, "daily_fails.hql"),
+                       query=warehouse.query, rename={"mart.daily_fails": "daily_fails"})
+    project = Project(root)
+    for name, answer in (("KIND", "history"), ("RUN_DAY", "'2026-09-24'"),
+                         ("SKIP_TEAM", "data")):
+        project.write_decision(table, name, answer)
+    make_and_write(root, [table], warehouse)
+    compare_each(root, [table], warehouse)
 
 
-# W7's Run value: the latest day ops.job_runs holds, as the user writes it in their Project.
-RUN_VALUES = '''"""Run values: what a Script tag stands for, worked out each time a table is
-written."""
-
-import datetime
+# W7's Run value: the latest day ops.job_runs holds, as the user writes it above the Script
+# tag's Decision line in the table's file.
+PERIOD_END_FROM_THE_RUNS = '''import datetime
 
 from sqlglot_composer import latest_partition
-from references.ops__job_runs import job_runs
+from tables.ops.job_runs import job_runs
 from warehouse import query
 
 
 def period_end() -> datetime.date:
     """The latest day ops.job_runs holds."""
     return latest_partition(job_runs.dt, query)
-'''
+
+
+PERIOD_END = run_value(period_end)'''
 
 
 def reference_w7(root: Path, warehouse: SavedWarehouse) -> None:
     """W7's end: the script converted, PERIOD_END answered by the user's function, which reads
-    the latest day ops.job_runs holds, and the seed limited to 2026-09-24 on."""
-    folder = root / "admin" / "workflows" / "convert"
-    shutil.copyfile(root.parent / "from_your_team" / "run_log.hql", folder / "run_log.hql")
+    the latest day ops.job_runs holds, and the Hive convert kept as it was approved."""
     table = f"{DEV}.run_log"
-    type_into(root, "convert", NAME="run_log", FILES=["run_log.hql"], DATABASE="ops",
-              RENAME={"mart.run_log": "run_log"})
-    run_the_workflow("convert", warehouse)
-    (root / "building_blocks" / "run_values.py").write_text(RUN_VALUES, encoding="utf-8")
-    notebook = folder / "convert.ipynb"
-    for number, (_, text) in enumerate(notebooks.read_cells(notebook), 1):
-        if text.startswith("DECISIONS ="):
-            notebooks.write_cell_text(notebook, number, W7_DECISIONS.format(
-                table=table, location=location(table)))
-    finish("convert", warehouse)
-
-
-W7_DECISIONS = """from building_blocks.run_values import period_end
-
-DECISIONS = {{
-    "{table}": {{"location": "{location}", "key": None, "kind": "proposed",
-                 "tags": {{"PERIOD_END": period_end}}, "seed": {{"dt": "2026-09-24"}}}},
-}}
-"""
+    onboarding.convert("run_log", file=given_script_path(root, "run_log.hql"),
+                       query=warehouse.query, rename={"mart.run_log": "run_log"})
+    Project(root).write_decision(table, "REVIEWED", True)
+    fill_in(root / table_file(table), {"\nPERIOD_END = None": f"\n{PERIOD_END_FROM_THE_RUNS}"})
+    make_and_write(root, [table], warehouse)
+    compare_each(root, [table], warehouse)
 
 
 def reference_w9(root: Path, warehouse: SavedWarehouse) -> None:
     """W9's end: the script converted, PERIOD_END answered with a Hivevar whose default is the
-    day the script ran with, then the table's Hive exported from its Table notebook, a
-    .hivevars file beside it (Toolbox 8.7, ticket 15)."""
-    folder = root / "admin" / "workflows" / "convert"
-    shutil.copyfile(root.parent / "from_your_team" / "period_runs.hql",
-                    folder / "period_runs.hql")
+    day the script ran with, then the table's Hive exported, a .hivevars file beside it (Toolbox
+    8.7, ticket 15)."""
     table = f"{DEV}.period_runs"
-    type_into(root, "convert", NAME="period_runs", FILES=["period_runs.hql"],
-              RENAME={"mart.period_runs": "period_runs"})
-    run_the_workflow("convert", warehouse)
-    notebook = folder / "convert.ipynb"
-    for number, (_, text) in enumerate(notebooks.read_cells(notebook), 1):
-        if text.startswith("DECISIONS ="):
-            notebooks.write_cell_text(notebook, number, W9_DECISIONS.format(
-                table=table, location=location(table), day=PERIOD_END))
-    finish("convert", warehouse)
-    with contextlib.chdir(root / "tables" / "mart_dev__period_runs"):
-        export_hive()
+    onboarding.convert("period_runs", file=given_script_path(root, "period_runs.hql"),
+                       query=warehouse.query, rename={"mart.period_runs": "period_runs"})
+    Project(root).write_decision(table, "KIND", "history")
+    fill_in(root / table_file(table), {
+        "\nPERIOD_END = None": "\nfrom sqlglot_composer import hivevar\n\nPERIOD_END = "
+                               f"hivevar(\"PERIOD_END\", default=\"'{PERIOD_END}'\")"})
+    make_and_write(root, [table], warehouse)
+    compare_each(root, [table], warehouse)
+    Project(root).table(table).export()
 
 
-W9_DECISIONS = """from sqlglot_composer import hivevar
-
-DECISIONS = {{
-    "{table}": {{"location": "{location}", "kind": "history",
-                 "tags": {{"PERIOD_END": hivevar("PERIOD_END", default="'{day}'")}}}},
-}}
-"""
-
-
-def reference_w11(root: Path, warehouse: SavedWarehouse) -> None:
-    """W11's end: the script converted, its kind accepted as proposed, History, and its Seed
-    left to the month proposed, which copies the original's past days before its first
-    write (Toolbox 8.10, ticket 07)."""
-    folder = root / "admin" / "workflows" / "convert"
-    shutil.copyfile(root.parent / "from_your_team" / "daily_events.hql",
-                    folder / "daily_events.hql")
-    table = f"{DEV}.daily_events"
-    type_into(root, "convert", NAME="daily_events", FILES=["daily_events.hql"],
-              RENAME={"mart.daily_events": "daily_events"},
-              DECISIONS=where_each_goes([table], "proposed"))
-    finish("convert", warehouse)
-
-
-def reference_w12(root: Path, warehouse: SavedWarehouse) -> None:
-    """W12's end: the script converted, its Final query kept as a Saved table named for the
-    batch, its kind and its New-rows write accepted as proposed, its Original named, which
-    proposes its Partition, dt, left unanswered and so kept, and its Seed's month; then every
-    table written once more, as the next day's run writes it, adding no row again (Toolbox
-    8.10, tickets 11 to 15 and 18). "partition": "proposed" in the same cell as "original"
-    would accept the same proposal (ticket 20)."""
-    folder = root / "admin" / "workflows" / "convert"
-    shutil.copyfile(root.parent / "from_your_team" / "job_days.hql", folder / "job_days.hql")
-    table = f"{DEV}.job_days"
-    answers = where_each_goes([table], "proposed")
-    answers[table]["original"] = JOB_DAYS_ORIGINAL
-    type_into(root, "convert", NAME="job_days", FILES=["job_days.hql"], DECISIONS=answers)
-    finish("convert", warehouse)
-    project.run_tables(execute=warehouse.execute)
-
-
-def reference_w13(root: Path, warehouse: SavedWarehouse) -> None:
-    """W13's end: both scripts converted in one Conversion, each proposal accepted as it is
-    (the Newest-version write among them, its staging table and snapshot view folded into the
-    table), each table's location answered; then every table written once more, as the next
-    day's run writes it (Toolbox 8.11, tickets 01 to 03)."""
-    folder = root / "admin" / "workflows" / "convert"
-    for name in ("owner_state.hql", "priority_state.hql"):
-        shutil.copyfile(root.parent / "from_your_team" / name, folder / name)
-    tables = [f"{DEV}.{name}_history" for name in STATE_HISTORIES]
-    type_into(root, "convert", NAME="state",
-              FILES=["owner_state.hql", "priority_state.hql"],
-              RENAME={original: original.split(".")[1]
-                      for original in STATE_HISTORIES.values()},
-              DECISIONS=where_each_goes(tables, "proposed"))
-    finish("convert", warehouse)
-    project.run_tables(execute=warehouse.execute)
-
-
-def reference_w14(root: Path, warehouse: SavedWarehouse) -> None:
-    """W14's end: the Conversion removed whole, its Table folders and Table references, the
-    Table references convert added for the tables it read, and its place in the convert
-    notebook's names and decisions cells; then each DROP TABLE the removal printed for a table
-    created in the Dev Database sent, as the user sends it; and the Project checked, which
-    names nothing of it (Toolbox 8.11, tickets 06 and 07)."""
-    said = repr(project.remove_conversion("state"))
-    dropped = [line for line in said.splitlines() if line.startswith("DROP TABLE")]
-    if len(dropped) != len(STATE_HISTORIES):
-        raise AssertionError(said)
-    for hive in dropped:
-        warehouse.execute(hive)
-    checked = repr(project.check())
-    if "is registered, and each one registered is there" not in checked:
-        raise AssertionError(checked)
-
-
-def fill_runs_per_day_logic(text: str) -> str:
-    """The saved_table Template's logic, filled in for runs_per_day, as a user fills it in."""
-    for placeholder, value in (
-            ("<SOURCE_NAME>", "ops__job_runs"), ("<SOURCE_TABLE>", "job_runs"),
-            ("<READS>", 'between(job_runs.dt, "2026-09-23", "2026-09-24")'),
-            ("<GROUP_COLUMN>", "job_id"), ("<COUNT_NAME>", '"runs"'),
-            ("<PARTITION_COLUMN>", "dt")):
-        text = text.replace(placeholder, value)
-    return text.replace("create_table, equals,", "between, create_table, equals,", 1)
-
-
-def reference_w2(root: Path, warehouse: SavedWarehouse) -> None:
-    add_references(root, {"ops.job_runs": ["run_id"]}, warehouse)
-    table = f"{DEV}.runs_per_day"
-    # The Template's write() replaces each Partition its rows land in.
-    type_into(root, "new_table", TABLES=[table],
-              DECISIONS=where_each_goes([table], "history", "replace_partition"))
-    run_the_workflow("new_table", warehouse)
-    notebook = root / "tables" / "mart_dev__runs_per_day" / "mart_dev__runs_per_day.ipynb"
-    for number, (_, text) in enumerate(notebooks.read_cells(notebook), 1):
-        if text.startswith("# logic"):
-            notebooks.write_cell_text(notebook, number, fill_runs_per_day_logic(text))
-    finish("new_table", warehouse)
-
-
-def reference_w3(root: Path, warehouse: SavedWarehouse) -> None:
-    add_references(root, {"ops.job_runs": ["run_id"]}, warehouse)
-    shutil.copyfile(root.parent / "from_your_team" / "failed_runs.hql",
-                    root / "admin" / "workflows" / "new_table" / "failed_runs.hql")
-    table = f"{DEV}.failed_runs"
-    type_into(root, "new_table", TABLES=[table], QUERIES={"failed_runs": "failed_runs.hql"},
-              DECISIONS=where_each_goes([table], "proposed"))
-    finish("new_table", warehouse)
-
-
-def reference_w4(root: Path, warehouse: SavedWarehouse) -> None:
-    add_references(root, {"ops.jobs": ["job_id"], "ops.run_alerts": ["alert_id"]}, warehouse)
-
-
-def reference_w5(root: Path, warehouse: SavedWarehouse) -> None:
-    from references.mart_dev__runs_per_day import runs_per_day
-
-    change = admin.drop_partitions(runs_per_day, where=equals(runs_per_day.dt, "2026-09-24"))
-    run_execute(change, warehouse.execute)
-
-
-def reference_h1(root: Path, warehouse: SavedWarehouse) -> None:
-    shutil.copyfile(root.parent / "from_your_team" / "weekly.hql",
-                    root / "admin" / "workflows" / "convert" / "weekly.hql")
-    names = ["team_fails", "job_runs_counted", "job_fails_counted"]
-    tables = [f"{DEV}.{name}" for name in names]
-    type_into(root, "convert", NAME="weekly", FILES=["weekly.hql"], DATABASE="ops",
-              RENAME={f"mart.{name}": name for name in names},
-              DECISIONS=where_each_goes(tables, "history"))
-    finish("convert", warehouse)
-    prods = [table.replace(f"{DEV}.", f"{PROD}.") for table in tables]
-    type_into(root, "promote", TABLES=tables,
-              DECISIONS=where_each_goes(prods))
-    finish("promote", warehouse)
-
-
-# W8's Scheduled run, its two cells as its user fills them in: WEEK a parameter, and the week's
-# days written by each table's write_days, each table before what reads it, then week_totals.
-TEAM_WEEK_CELLS = {
-    "# parameters": '''# parameters
-# The values a scheduler passes in, each a name, its type hint and its default. A scheduler
-# passes text, which the Build cell reads by the hint, and refuses a value it can't read.
-import datetime  # for a datetime.date hint
-
-START_FROM: str = ""  # a table or SELECT to start from, as a failed run prints it; "" sends all
-WEEK: datetime.date = datetime.date(2026, 9, 21)  # a day of the week, such as "2026-09-16"
-''',
-    "# scheduled": '''# scheduled
-# The Statements this run sends, each by its name: a SELECT's rows come back in results by it.
-
-
-def week_days() -> tuple[str, str]:
-    """The Monday and the Sunday of WEEK's week."""
-    monday = WEEK - datetime.timedelta(days=WEEK.weekday())
-    return str(monday), str(monday + datetime.timedelta(days=6))
+# W11's Scheduled run, its two cells as its user fills them in: the table's write, and each
+# morning the original ran.
+DAILY_EVENTS_CELLS = {
+    "# scheduled": f'''# scheduled
+from tables.{DEV}.daily_events import daily_events
 
 
 def statements() -> dict[str, Statement]:
-    """Each day of WEEK's week written, each table before the one that reads it, then the
-    week's totals."""
-    first_day, last_day = week_days()
-    team_days = project.load("mart.team_days")
-    return {
-        "job_day_costs": project.load("mart.job_day_costs").write_days(first_day, last_day),
-        "job_day_facts": project.load("mart.job_day_facts").write_days(first_day, last_day),
-        "team_days": team_days.write_days(first_day, last_day),
-        "week_totals": team_days.week_totals(first_day, last_day),
-    }
+    """The table's own write, whose current_date is the Run day."""
+    return {{"daily_events": daily_events.logic.write()}}
+''',
+    "# Days": f'''# Days: each morning the original ran
+days = days_between("{DAILY_EVENTS_MORNINGS[0]}", "{DAILY_EVENTS_MORNINGS[-1]}")
+print(days)
+''',
+}
+
+
+def fill_in_cells(notebook: Path, texts: dict[str, str]) -> None:
+    """Each code cell of a Scheduled run's notebook whose first line starts with a name in
+    `texts` given that text, failing on a name no cell starts with."""
+    left = dict(texts)
+    for number, (kind, text) in enumerate(notebooks.read_cells(notebook), 1):
+        for name in list(left):
+            if kind == "code" and notebooks.first_line(text).startswith(name):
+                notebooks.write_cell_text(notebook, number, left.pop(name))
+    if left:
+        raise ValueError(f"{notebook.name} has no cell starting {', '.join(left)}")
+
+
+def reference_w11(root: Path, warehouse: SavedWarehouse) -> None:
+    """W11's end: the script converted and its table made, then written by a Scheduled run's
+    Loop once for each morning the original ran, and compared."""
+    table = f"{DEV}.daily_events"
+    onboarding.convert("daily_events", file=given_script_path(root, "daily_events.hql"),
+                       query=warehouse.query, rename={"mart.daily_events": "daily_events"})
+    project = reopened_project(root)
+    project.table(table).create(warehouse.execute)
+    project.new_scheduled_run("daily_events")
+    notebook = root / "scheduled_runs" / "daily_events" / "daily_events.ipynb"
+    usability_loop.connect_the_team(root)
+    fill_in_cells(notebook, DAILY_EVENTS_CELLS)
+    run_as_the_scheduler(notebook)
+    # The run wrote the warehouse's file from a connection of its own.
+    compare_each(root, [table], SavedWarehouse(warehouse.path))
+
+
+def reference_w12(root: Path, warehouse: SavedWarehouse) -> None:
+    """W12's end: the script converted, its Final query kept as a History table with a New-rows
+    write, as convert proposes; written, then written once more, as the next day's run writes
+    it, adding no row again."""
+    table = f"{DEV}.job_days"
+    onboarding.convert("job_days", file=given_script_path(root, "job_days.hql"),
+                       query=warehouse.query)
+    make_and_write(root, [table], warehouse)
+    Project(root).table(table).write(warehouse.execute)
+
+
+def reference_w13(root: Path, warehouse: SavedWarehouse) -> None:
+    """W13's end: both scripts converted in one call, each a Newest-version write, its staging
+    table and snapshot view folded into the table; written and compared, then each written once
+    more, as the next day's run writes it (Toolbox 8.11, tickets 01 to 03)."""
+    tables = [f"{DEV}.{name}_history" for name in STATE_HISTORIES]
+    onboarding.convert("state", files=[given_script_path(root, "owner_state.hql"),
+                                       given_script_path(root, "priority_state.hql")],
+                       query=warehouse.query,
+                       rename={original: original.split(".")[1]
+                               for original in STATE_HISTORIES.values()})
+    make_and_write(root, tables, warehouse)
+    compare_each(root, tables, warehouse)
+    for table in tables:
+        Project(root).table(table).write(warehouse.execute)
+
+
+def reference_w14(root: Path, warehouse: SavedWarehouse) -> None:
+    """W14's end: each converted table dropped from the Dev Database, then its files archived;
+    and the Project checked, which names neither."""
+    tables = [f"{DEV}.{name}_history" for name in STATE_HISTORIES]
+    project = reopened_project(root)
+    for name in tables:
+        table = project.table(name)
+        table.change(warehouse.execute, drop_table=True)
+        table.remove()
+    checked = repr(reopened_project(root).check())
+    if any(name in checked for name in tables):
+        raise AssertionError(checked)
+
+
+# What W2's user types over each blank of the new table's file, and its write's two clauses
+# after FROM, which the Template hasn't got.
+RUNS_PER_DAY_COLUMNS = '{"job_id": "bigint", "runs": "bigint", "dt": "string"}'
+RUNS_PER_DAY_SELECT = 'SELECT(job_runs.job_id, AS(count_rows(), "runs"), job_runs.dt)'
+RUNS_PER_DAY_FROM = '''FROM(job_runs),
+                     WHERE(between(job_runs.dt, "2026-09-23", "2026-09-24")),
+                     GROUP_BY(job_runs.job_id, job_runs.dt))'''
+RUNS_PER_DAY_ANSWERS = {
+    "FROM, INSERT_OVERWRITE, SELECT, SavedTable, Statement, create_table, statement,":
+        "AS, FROM, GROUP_BY, INSERT_OVERWRITE, SELECT, WHERE, SavedTable, Statement, between,\n"
+        "    count_rows, create_table, statement,",
+    "SELECT(<SOURCE_TABLE>.<COLUMN>)": RUNS_PER_DAY_SELECT,
+    "FROM(<SOURCE_TABLE>))": RUNS_PER_DAY_FROM,
+    "<SOURCE_DB>": "ops", "<SOURCE_TABLE>": "job_runs",
+    '{"<COLUMN>": "<TYPE>"},':
+        f'{RUNS_PER_DAY_COLUMNS},\n    partitioned_by=["dt"], key=["job_id", "dt"],',
+    "<rebuilt or history>": "history", "WRITE = None": 'WRITE = "replace_partition"',
+}
+
+
+def reference_w2(root: Path, warehouse: SavedWarehouse) -> None:
+    add_sources(root, {"ops.job_runs": "run_id"}, warehouse)
+    table = f"{DEV}.runs_per_day"
+    onboarding.add_table(table)
+    fill_in(root / table_file(table), RUNS_PER_DAY_ANSWERS)
+    make_and_write(root, [table], warehouse)
+    Project(root).table(table).export()
+
+
+def reference_w3(root: Path, warehouse: SavedWarehouse) -> None:
+    """W3's end: the query converted, its table's format changed to Parquet before it is made,
+    then written, compared and exported."""
+    table = f"{DEV}.failed_runs"
+    onboarding.convert("failed_runs", file=given_script_path(root, "failed_runs.hql"),
+                       query=warehouse.query)
+    fill_in(root / table_file(table), {'stored_as="ORC"': 'stored_as="PARQUET"'})
+    make_and_write(root, [table], warehouse)
+    compare_each(root, [table], warehouse)
+    Project(root).table(table).export()
+
+
+def reference_w4(root: Path, warehouse: SavedWarehouse) -> None:
+    add_sources(root, {"ops.jobs": "job_id", "ops.run_alerts": "alert_id"}, warehouse)
+
+
+def reference_w5(root: Path, warehouse: SavedWarehouse) -> None:
+    """W5's end: the column added to the table in the warehouse and in its file by change(...),
+    then to what preview() and write() select, each day written again, and the Hive exported."""
+    name = f"{DEV}.runs_per_day"
+    table = reopened_project(root).table(name)
+    table.change(warehouse.execute, add_columns={"failed_runs": "bigint"})
+    fill_in(root / table_file(name), {
+        'AS(count_rows(), "runs"),':
+            'AS(count_rows(), "runs"),\n            '
+            'AS(count_rows(where=equals(job_runs.status, "FAILED")), "failed_runs"),',
+        "count_rows, create_table,": "count_rows, create_table, equals,"})
+    table = reopened_project(root).table(name)
+    table.write(warehouse.execute)
+    table.export()
+
+
+def reference_h1(root: Path, warehouse: SavedWarehouse) -> None:
+    """H1's end: the script's three tables converted, written and compared in dev, then each
+    promoted, and made and written in prod."""
+    names = ["team_fails", "job_runs_counted", "job_fails_counted"]
+    tables = [f"{DEV}.{name}" for name in names]
+    onboarding.convert("weekly", file=given_script_path(root, "weekly.hql"),
+                       query=warehouse.query,
+                       rename={f"mart.{name}": name for name in names})
+    project = Project(root)
+    for table in tables:
+        project.write_decision(table, "KIND", "history")
+    make_and_write(root, tables, warehouse)
+    compare_each(root, tables, warehouse)
+    project = reopened_project(root)
+    for table in tables:
+        project.table(table).promote()
+    make_and_write(root, [f"{PROD}.{name}" for name in names], warehouse)
+
+
+# W8's Scheduled run, its three cells as its user fills them in: WEEK a parameter, week_totals
+# the Statement it is for, whose tables the build writes first, and WEEK's week its Run days.
+TEAM_WEEK_CELLS = {
+    "# parameters": '''# parameters
+WEEK: str = "2026-09-21"  # a day of the week to add up, as text
+''',
+    "# scheduled": '''# scheduled
+import datetime
+
+from tables.mart_prod.team_days import week_totals
+
+week_day = datetime.date.fromisoformat(WEEK)
+monday = week_day - datetime.timedelta(days=week_day.weekday())
+sunday = monday + datetime.timedelta(days=6)
+
+
+def statements() -> dict[str, Statement]:
+    """The week's totals: the build adds the write of each table they read, in order."""
+    return {"week_totals": week_totals(str(monday), str(sunday))}
+''',
+    "# Days": '''# Days: Monday to Sunday of WEEK's week
+days = days_between(monday, sunday)
+print(days)
 ''',
 }
 
 
 def reference_w8(root: Path, warehouse: SavedWarehouse) -> None:
-    """W8's end: team_week made through the schedule Workflow, its name typed into the
-    Workflow's names cell (Toolbox 8.7), its two cells typed in as its user fills them in, then
-    run top to bottom as its scheduler runs it, WEEK given as text. Its connection is the
-    team's already: the run gave the Project's Template it."""
-    type_into(root, "schedule", NAME="team_week")
-    finish("schedule", warehouse)
+    """W8's end: team_week made, its cells filled in as its user fills them in, then run top to
+    bottom as its scheduler runs it, WEEK given as text. Its connection is the team's already:
+    the run gave the Project's Template it."""
+    Project(root).new_scheduled_run("team_week")
     notebook = root / "scheduled_runs" / "team_week" / "team_week.ipynb"
-    for number, (kind, text) in enumerate(notebooks.read_cells(notebook), 1):
-        if kind == "code" and notebooks.first_line(text) in TEAM_WEEK_CELLS:
-            notebooks.write_cell_text(notebook, number,
-                                      TEAM_WEEK_CELLS[notebooks.first_line(text)])
+    fill_in_cells(notebook, TEAM_WEEK_CELLS)
     run_as_the_scheduler(notebook, WEEK=TEAM_WEEK)
 
 
 def reference_w10(root: Path, warehouse: SavedWarehouse) -> None:
-    """W10's end: the Lineage difference exported for mart.team_days, as admin/lineage.ipynb's
-    difference cell does with TABLES given, and its answer written from the page's twin."""
-    report = project.export_lineage_difference(tables="mart.team_days")
-    written = report.lines[0].split(" and its Markdown twin, ")[1].split(":")[0]
+    """W10's end: the Lineage difference exported for mart_dev.team_days, and its answer written
+    from the page's Markdown twin."""
+    export_messages = lineage.export_lineage_difference(root, tables=f"{DEV}.team_days")
+    written = export_messages[0].split(" and its Markdown twin, ")[1].split(":")[0]
     twin = (root / "admin" / "lineage" / written).read_text(encoding="utf-8")
     first = next(line for line in twin.splitlines() if line.startswith("First written"))
     (root / W10_ANSWER).write_text(
-        "The Building block events_per_job changed: an own change of mart.job_day_facts.runs, "
-        f"which mart.team_days.runs reads. {first}\n", encoding="utf-8")
+        "The Building block events_per_job changed: an own change of "
+        f"{DEV}.job_day_facts.runs, which {DEV}.team_days.runs reads. {first}\n",
+        encoding="utf-8")
 
 
 def run_as_the_scheduler(notebook: Path, **parameters: str) -> None:
     """Run a Scheduled run's notebook top to bottom with the runner a run holds, as its
-    scheduler runs it, each parameter given as text; failing unless every cell ran. As in a
-    scheduler's Python of its own, the team's connection is imported afresh, from this run's
-    folder alone: a folder another run put on Python's path, as a Project from before 8.6
-    does, is left off it meanwhile, and the path is given back afterwards."""
+    scheduler runs it, each parameter given as text; failing unless every cell ran and no Run
+    day failed. As in a scheduler's Python of its own, the team's connection is imported afresh,
+    from this run's folder alone: a folder another run put on Python's path is left off it
+    meanwhile, and the path is given back afterwards."""
     path = list(sys.path)
     sys.path[:] = [entry for entry in path
                    if not (Path(entry) / "team_connection.py").is_file()]
@@ -1584,7 +1573,7 @@ def run_as_the_scheduler(notebook: Path, **parameters: str) -> None:
     finally:
         sys.path[:] = path
         sys.modules.pop("team_connection", None)
-    if ran != 0:
+    if ran != 0 or "No Run day failed" not in printed.getvalue():
         raise AssertionError(printed.getvalue())
 
 
@@ -1595,15 +1584,18 @@ def without_upgrade_marks(text: str) -> str:
 
 
 def reference_h2(root: Path, warehouse: SavedWarehouse) -> None:
-    with contextlib.chdir(root / "admin"):
-        project.upgrade()
+    """H2's end: the Project upgraded, its Dev Database the one the job names, and each line the
+    Upgrade marked taken out once done."""
+    with (mock.patch.object(sqlglot_composer, "TOOLBOX_VERSION", UPGRADES_TO),
+          mock.patch.object(project_9, "TOOLBOX_VERSION", UPGRADES_TO)):
+        Project(root).upgrade()
     # In the Starter project 8.10 left, DEV is set to mart. H2 asks for mart_dev.
-    databases = root / "admin" / "databases.py"
-    text = databases.read_text(encoding="utf-8").replace('"mart"', f'"{DEV}"')
-    databases.write_text(text, encoding="utf-8")
+    fill_in(root / "admin" / "databases.py", {'"mart"': f'"{DEV}"'})
     fill_in_the_databases(root)
     for path in [*root.rglob("*.py"), *root.rglob("*.ipynb")]:
-        if "removed" in path.parts or "# UPGRADE" not in path.read_text(encoding="utf-8"):
+        inside = path.relative_to(root).parts
+        if inside[0] == "sqlglot_composer" or "removed" in inside or (
+                "# UPGRADE" not in path.read_text(encoding="utf-8")):
             continue
         if path.suffix == ".py":
             path.write_text(without_upgrade_marks(path.read_text(encoding="utf-8")),
@@ -1612,44 +1604,32 @@ def reference_h2(root: Path, warehouse: SavedWarehouse) -> None:
         for number, (_, text) in enumerate(notebooks.read_cells(path), 1):
             if "# UPGRADE" in text:
                 notebooks.write_cell_text(path, number, without_upgrade_marks(text))
-    finish("upgrade", warehouse)
+    checked = repr(reopened_project(root).check())
+    if "UPGRADE" in checked:
+        raise AssertionError(checked)
 
 
-def reference_excel(tables: list[str], references: dict[str, list[str]],
-                    keys: dict[str, list[str]]) -> Callable[..., None]:
-    """An Excel scenario's reference end: its Hive, as Copilot should write it, saved and made
-    into each table by new_table, each table's location and Key answered, as `keys` gives
-    them."""
+def reference_excel(tables: list[str]) -> Callable[..., None]:
+    """An Excel scenario's reference end: its Hive, as Copilot should write it, converted into
+    each table, written and compared."""
     def reach(root: Path, warehouse: SavedWarehouse) -> None:
-        add_references(root, references, warehouse)
-        folder = root / "admin" / "workflows" / "new_table"
-        queries = {}
         for table in tables:
             name = table.split(".")[1]
-            (folder / f"{name}.hql").write_text(REFERENCE_HIVE[name], encoding="utf-8")
-            queries[name] = f"{name}.hql"
-        answers = where_each_goes(tables, "proposed")
-        for table, key in keys.items():
-            answers[table]["key"] = key
-        type_into(root, "new_table", TABLES=tables, QUERIES=queries, DECISIONS=answers)
-        finish("new_table", warehouse)
+            onboarding.convert(name, REFERENCE_HIVE[name], query=warehouse.query)
+        make_and_write(root, tables, warehouse)
+        compare_each(root, tables, warehouse)
     return reach
 
 
-RUNS_KEY = {"ops.job_runs": ["run_id"]}
-JOINED_KEYS = {"ops.jobs": ["job_id"], "ops.job_runs": ["run_id"]}
 REFERENCE_ENDS: dict[str, Callable[[Path, SavedWarehouse], None]] = {
     "W1": reference_w1, "W2": reference_w2, "W3": reference_w3, "W4": reference_w4,
     "W5": reference_w5, "W6": reference_w6, "W7": reference_w7, "W8": reference_w8,
     "W9": reference_w9, "W10": reference_w10, "W11": reference_w11, "W12": reference_w12,
     "W13": reference_w13, "W14": reference_w14, "H1": reference_h1, "H2": reference_h2,
-    "E1": reference_excel([f"{DEV}.job_run_report"], RUNS_KEY,
-                          {f"{DEV}.job_run_report": ["job_id"]}),
-    "E2": reference_excel([f"{DEV}.team_report"], JOINED_KEYS,
-                          {f"{DEV}.team_report": ["team"]}),
-    "E3": reference_excel([f"{DEV}.daily_runs"], RUNS_KEY, {f"{DEV}.daily_runs": ["dt"]}),
-    "E4": reference_excel([f"{DEV}.job_costs", f"{DEV}.team_runs"], JOINED_KEYS,
-                          {f"{DEV}.job_costs": ["job_id"], f"{DEV}.team_runs": ["team"]}),
+    "E1": reference_excel([f"{DEV}.job_run_report"]),
+    "E2": reference_excel([f"{DEV}.team_report"]),
+    "E3": reference_excel([f"{DEV}.daily_runs"]),
+    "E4": reference_excel([f"{DEV}.job_costs", f"{DEV}.team_runs"]),
 }
 
 

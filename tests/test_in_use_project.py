@@ -7,11 +7,9 @@ database's tables so it runs offline, shaped like the user's at work: five Sched
 one working, two to three dozen Table references and Tables, a convert batch left open and one
 finished, a promoted table, and the rest of what a Project gathers in use.
 
-`tools/in_use_project.py <toolbox_folder> <out_folder>` wrote it, once, on dev, with 8.10's
-`sqlglot_composer/` and `example_database/` in `<toolbox_folder>`; the fixture is frozen, as
-tests/upgrade_from/ is, and no test writes it again. These tests read its `main(arguments)`,
-which gives back 1 and writes nothing for an `<out_folder>` that holds anything, and run on CI
-with no 8.10 at hand.
+8.10's own Toolbox wrote it, once, on dev; the fixture is frozen, as tests/upgrade_from/ is, and
+nothing writes it again. `tools/in_use_project.py` holds what runs and reads it (toolbox-9-build
+ticket 48 took out what wrote it), so these tests run on CI with no 8.10 at hand.
 
 What 8.10 gave is recorded beside the fixture, outside it, in `tests/in_use/8.10.expected.json`:
 
@@ -150,14 +148,6 @@ def test_the_fixture_is_a_project_8_10_wrote() -> None:
 def test_what_8_10_gave_is_recorded_outside_the_project_folder() -> None:
     assert EXPECTED.is_file()
     assert FIXTURE not in EXPECTED.parents
-
-
-def test_the_generator_refuses_a_folder_that_holds_anything(tmp_path: Path) -> None:
-    out = tmp_path / "out"
-    out.mkdir()
-    (out / "kept.txt").write_text("the user's", encoding="utf-8")
-    assert generator().main([str(tmp_path / "toolbox_8_10"), str(out)]) == 1
-    assert files_of(out) == ["kept.txt"]
 
 
 def test_the_generator_runs_no_git_and_reaches_nothing_new() -> None:
