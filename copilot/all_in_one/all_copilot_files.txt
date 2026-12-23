@@ -192,7 +192,9 @@ Load this file when asked to start or upgrade a Project, import names, or run so
 - **R4** A table to read has a file first: `onboarding.add_table("ops.job_runs", query)`
   writes it (file 02). A Saved table: file 06.
 - **R5** `project.check()` lists what waits on the user, each with its file and line: they
-  edit that line, save, restart the kernel and check again.
+  edit that line, save and check again. The Toolbox reads a table's file, and what it
+  imports, as last saved: an edit needs no restart, except to use, in a cell, a name you
+  imported before it.
 - **R6** `project.refresh_reference_sheet()` writes tables/reference_sheet.csv, a row per
   column of every table.
 - **R7** A new Toolbox: copy its `sqlglot_composer/` in place of the old, restart the kernel,
@@ -1422,7 +1424,7 @@ left, where a column comes from, or to promote.
 | P6 | "does its file match the table?" | `check_table_reference(t, query=query)` | R5 |
 | P7 | "what is left to do?" | `project.check()` | R6 |
 | P8 | "where does this column come from?" | `job_days.lineage()` | R7 |
-| P9 | "the Project's lineage" | `lineage.export_project_lineage(project.root)` | R7 |
+| P9 | "the Project's lineage" | `project.export_project_lineage()` | R7 |
 | P10 | "Hive's plan", "show me the Hive" | `explain(s)`; `print(to_hive(s))` | R8 |
 | P11 | "the Hive in a file" | `job_days.export()` | R8 |
 | P12 | "promote to prod" | `job_days.promote()` | W3 |
@@ -1451,7 +1453,7 @@ left, where a column comes from, or to promote.
   row apart there; `check_table_reference(t, query=query)` lists what differs from the table.
 - **R6** `project.check()` lists what waits, each with its file, such as a Decision line.
 - **R7** `job_days.lineage()` draws a page into lineage/ beside the table's file, HTML and
-  Markdown. The Project's, `from sqlglot_composer import lineage`, goes in admin/lineage/.
+  Markdown. The Project's, `project.export_project_lineage()`, goes in admin/lineage/.
 - **R8** `run_query(explain(s), query)` gives Hive's plan;
   `job_days.hive()` shows a table's Hive; `job_days.export()` writes its .hql.
 - **R9** `job_days.promote()` copies the dev file to tables/<PROD's database>/, the names and
@@ -1648,7 +1650,8 @@ TypeError, RepeatedRowsWarning).
   row per Key by GROUP_BY over the Key, SELECT_DISTINCT, or a row_number kept at 1.
 - **R17** Paste it above the call, `"keep"` for each file to leave, and pass
   `overwrite=OVERWRITE`.
-- **R18** Fix the import or `<...>` it names, save, restart the kernel.
+- **R18** Fix the import or `<...>` it names, save, retry: it is read as
+  last saved.
 - **R19** `connect(your_connection)` first in each notebook; DEV in admin/databases.py.
 
 ## Always: A1 to A10, named rules, A11, A12
@@ -3426,7 +3429,8 @@ or a Partition.
 ## Rules
 
 - **R1** `t.change(execute, ...)` shows the Hive, sends each ALTER and writes the columns in
-  the table's file. The user edits preview() and write() by hand, then restarts the kernel.
+  the table's file. The user edits preview() and write() and saves: each call reads
+  the file as last saved.
 - **R2** Its changes, one or several in a call: `add_columns={"fails": "bigint"}`,
   `rename={"events": "event_count"}`, `retype={"minutes": "bigint"}` (no undo) and
   `add_partitions=equals(t.dt, "2026-09-25")`. Rows already written read NULL in a new column.

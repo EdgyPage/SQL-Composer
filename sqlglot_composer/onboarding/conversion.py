@@ -134,9 +134,10 @@ def convert(name: str, hive: str | None = None, *, file: str | None = None,
     for the INSERT. If COLUMNS is waiting, list the output names and Hive types in SELECT
     order. Set REVIEWED = True once you have checked both copies.
 
-    After saving, start a fresh session in admin/workbench.ipynb and run its first cell.
-    Run print(project.check()) to find open Decisions and older exports. For the example above,
-    set table = project.table("mart_dev.slow") and run table.export() to refresh slow.hql.
+    Save your answers, then run print(project.check()), as admin/workbench.ipynb does, to
+    find open Decisions and each .hql older than its .py. The check needs no restart. For the
+    example above, set table = project.table("mart_dev.slow") and run table.export() to
+    refresh slow.hql.
     Run table.lineage() and open the HTML path it returns to see the drawing.
     """
     name, database = in_small_letters(name), in_small_letters(database)
@@ -365,8 +366,8 @@ def _conversion_decisions(root: Path, names: list[str]) -> list[str]:
             lines += pending
             waiting.append(name)
     if waiting:
-        lines.append("Save your answers and start a fresh session in admin/workbench.ipynb. "
-                     "Run its first code cell, then print(project.check()).")
+        lines.append("Save your answers, then run print(project.check()), as "
+                     "admin/workbench.ipynb does.")
         lines.append("To replace each .hql with the Hive from its edited .py, run the "
                      "matching call below.")
         for name in waiting:

@@ -771,13 +771,9 @@ table.export()'''),
     ("code", '''# Rebuild the Reference sheet from the files in tables/.
 # project.refresh_reference_sheet()'''),
     ("code", '''# Draw the Project lineage into admin/lineage/.
-# To run this, take the # off the last two lines.
-# from sqlglot_composer import lineage
-# print(*lineage.export_project_lineage(project.root), sep="\\n")'''),
+# project.export_project_lineage()'''),
     ("code", '''# Write the Lineage difference into admin/lineage/.
-# To run this, take the # off the last two lines.
-# from sqlglot_composer import lineage
-# print(*lineage.export_lineage_difference(project.root), sep="\\n")'''),
+# project.export_lineage_difference()'''),
     ("code", '''# Upgrade the Project to the Toolbox you copied in, once.
 # project.upgrade()'''),
 ]
@@ -875,8 +871,8 @@ If the Dev table already holds the rows you want to check, skip to **Run the com
 1. Open [the workbench](workbench.ipynb). Fill in `connect(...)` in the first code
    cell and run it.
 2. Run the cell that holds `project.check()`. Answer the open Decisions it lists
-   for `slow.py` by filling in the settings in capital letters there. After edits,
-   restart the kernel and run the first cell again.
+   for `slow.py` by filling in the settings in capital letters there. Save
+   the file and run the cell again until it lists none for `slow.py`.
 3. Set `table = project.table("mart_dev.slow")` in the table cell and run it.
 4. Run `table.hive()` to review the Hive that would create the table and write
    its rows. This only displays the Hive.
@@ -892,8 +888,8 @@ If the Dev table already holds the rows you want to check, skip to **Run the com
 
 ### Run the comparison
 
-Once the rows are there, return to this notebook. If you edited the table's Python
-file, restart this notebook's kernel. Keep `slow.original.hql` unchanged so the
+Once the rows are there, return to this notebook. The comparison reads the
+table's Python file as you last saved it. Keep `slow.original.hql` unchanged so the
 comparison can read the original Hive.
 
 Connect in the cell below, name your table and run it.

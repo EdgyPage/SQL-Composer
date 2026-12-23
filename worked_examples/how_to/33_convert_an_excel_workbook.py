@@ -127,8 +127,7 @@ tables/mart_dev/teams_pivot.py: its Decision line PIVOT_FILTER_1 waits on you (P
     choose "keep", "fold", "batch" or "tables" and overwrite both .py and .hql. For example, run
     convert_workbook("job_hours.xlsx", database="ops", filters={"PivotTable1": {"team":
     "fold"}})). Edit that line. Use project.write_decision(...) only for fixed values.
-Save your answers and start a fresh session in admin/workbench.ipynb. Run its first code cell,
-    then print(project.check()).
+Save your answers, then run print(project.check()), as admin/workbench.ipynb does.
 To replace each .hql with the Hive from its edited .py, run the matching call below.
 project.table("mart_dev.teams_pivot").export()
 From the workbook, marked (rule PF3, in Copilot file 24): PivotTable1: Pivot filter: slicer team,
@@ -222,8 +221,7 @@ tables/mart_dev/job_hours.py: its Decision line SOURCE_2 waits on you (SOURCE_2 
     database="ops", rename={"PivotTable1": "job_hours"}, filters={"PivotTable1": {"team":
     "fold"}}, sources={"ops.job_owners": "ops.my_table"})). Edit that line. Use
     project.write_decision(...) only for fixed values.
-Save your answers and start a fresh session in admin/workbench.ipynb. Run its first code cell,
-    then print(project.check()).
+Save your answers, then run print(project.check()), as admin/workbench.ipynb does.
 To replace each .hql with the Hive from its edited .py, run the matching call below.
 project.table("mart_dev.job_hours").export()
 From the workbook, marked (rule PF3, in Copilot file 24): PivotTable1: Pivot filter: slicer team,
@@ -337,9 +335,8 @@ At work, `onboarding.compare(job_hours, query=query)` then compares the stored r
 query the workbook gave, tables/mart_dev/job_hours.original.hql, and writes what it found in
 `job_hours.compare.md`: [Convert someone else's Hive](#convert_someone_elses_hive) shows one.
 
-Restart the kernel before compare, if you edited the table's file since the notebook imported
-it: compare uses the file as it was then. The table's own calls, such as hive(), read it as you
-last saved it.
+compare, `project.check()` and the table's own calls, such as hive(), each read the table's file
+as you last saved it, so an edit needs no restart.
 
 Done when both run with no error. Then check it worked, below.
 

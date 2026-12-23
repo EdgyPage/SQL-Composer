@@ -107,8 +107,11 @@ that bring a table in come from `from sqlglot_composer import onboarding`.
   lines and its logic, and its `.hql` is beside it. Another table imports it in one line.
 - **What you do with a table is on the table**: `table.hive()`, `table.preview(query)`,
   `table.create(execute)`, `table.write(execute)`, `table.lineage()`, `table.export()`,
-  `table.change(execute, ...)`, `table.promote()` and `table.remove()`. Each reads the file as
-  you last saved it, with no restart.
+  `table.change(execute, ...)`, `table.promote()` and `table.remove()`.
+- **An edit needs no restart.** Each of those, `project.check()` and `onboarding.compare`
+  read a table's file, and the files it imports, as you last saved them. `project.check()` also
+  names a blank left in a Building block a table imports. `project.export_project_lineage()` and
+  `project.export_lineage_difference()` write the Project's lineage pages, as in 8.13.
 - **Two notebooks.** `admin/onboarding.ipynb` adds, converts and compares tables, and
   `admin/workbench.ipynb` works on any table.
 - **Decision lines.** What only you can decide waits in the table's file, as

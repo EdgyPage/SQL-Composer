@@ -3120,10 +3120,10 @@ onboarding.convert_workbook(&quot;drawing.xlsx&quot;, database=&quot;ops&quot;, 
 <div class="md"><h4>Compare a converted table</h4>
 <p><strong>Comparison reads the rows stored in your Dev Database.</strong> Conversion only writes files. If the Dev table already holds the rows you want to check, skip to <strong>Run the comparison</strong>.</p>
 <h5>Review the table before writing rows</h5>
-<p>1. Open <a href="#starter/admin/workbench.ipynb">the workbench</a>. Fill in <code>connect(...)</code> in the first code cell and run it. 2. Run the cell that holds <code>project.check()</code>. Answer the open Decisions it lists for <code>slow.py</code> by filling in the settings in capital letters there. After edits, restart the kernel and run the first cell again. 3. Set <code>table = project.table(&quot;mart_dev.slow&quot;)</code> in the table cell and run it. 4. Run <code>table.hive()</code> to review the Hive that would create the table and write its rows. This only displays the Hive. 5. Run <code>table.preview(query)</code> to check the rows without saving them.</p>
+<p>1. Open <a href="#starter/admin/workbench.ipynb">the workbench</a>. Fill in <code>connect(...)</code> in the first code cell and run it. 2. Run the cell that holds <code>project.check()</code>. Answer the open Decisions it lists for <code>slow.py</code> by filling in the settings in capital letters there. Save the file and run the cell again until it lists none for <code>slow.py</code>. 3. Set <code>table = project.table(&quot;mart_dev.slow&quot;)</code> in the table cell and run it. 4. Run <code>table.hive()</code> to review the Hive that would create the table and write its rows. This only displays the Hive. 5. Run <code>table.preview(query)</code> to check the rows without saving them.</p>
 <ul><li>If your Dev table doesn&#x27;t exist yet, create it once the preview looks right. Run the workbench cell that holds <code>table.create(execute)</code>, as its comment says. The new table is empty until you write its rows.</li><li>If the Dev table exists, write only if you intend to add or replace rows as shown in the Hive you reviewed. <strong>The example write replaces every row in <code>mart_dev.slow</code>.</strong> To write, run the workbench cell that holds <code>table.write(execute)</code>, as its comment says.</li></ul>
 <h5>Run the comparison</h5>
-<p>Once the rows are there, return to this notebook. If you edited the table&#x27;s Python file, restart this notebook&#x27;s kernel. Keep <code>slow.original.hql</code> unchanged so the comparison can read the original Hive.</p>
+<p>Once the rows are there, return to this notebook. The comparison reads the table&#x27;s Python file as you last saved it. Keep <code>slow.original.hql</code> unchanged so the comparison can read the original Hive.</p>
 <p>Connect in the cell below, name your table and run it. Check the row counts and any differences in <code>tables/mart_dev/slow.compare.md</code>.</p></div>
 <p class="label">Code cell 4</p><pre>import pathlib
 import sys
@@ -3491,14 +3491,10 @@ Lineage state: no change since the last recording.</pre>
 # project.refresh_reference_sheet()</pre>
 <p class="muted">It shows nothing.</p>
 <p class="label">Code cell 12</p><pre># Draw the Project lineage into admin/lineage/.
-# To run this, take the # off the last two lines.
-# from sqlglot_composer import lineage
-# print(*lineage.export_project_lineage(project.root), sep=&quot;\n&quot;)</pre>
+# project.export_project_lineage()</pre>
 <p class="muted">It shows nothing.</p>
 <p class="label">Code cell 13</p><pre># Write the Lineage difference into admin/lineage/.
-# To run this, take the # off the last two lines.
-# from sqlglot_composer import lineage
-# print(*lineage.export_lineage_difference(project.root), sep=&quot;\n&quot;)</pre>
+# project.export_lineage_difference()</pre>
 <p class="muted">It shows nothing.</p>
 <p class="label">Code cell 14</p><pre># Upgrade the Project to the Toolbox you copied in, once.
 # project.upgrade()</pre>
@@ -8192,10 +8188,10 @@ onboarding.convert_workbook(&quot;drawing.xlsx&quot;, database=&quot;ops&quot;, 
 <div class="md"><h4>Compare a converted table</h4>
 <p><strong>Comparison reads the rows stored in your Dev Database.</strong> Conversion only writes files. If the Dev table already holds the rows you want to check, skip to <strong>Run the comparison</strong>.</p>
 <h5>Review the table before writing rows</h5>
-<p>1. Open <a href="#intermediate/admin/workbench.ipynb">the workbench</a>. Fill in <code>connect(...)</code> in the first code cell and run it. 2. Run the cell that holds <code>project.check()</code>. Answer the open Decisions it lists for <code>slow.py</code> by filling in the settings in capital letters there. After edits, restart the kernel and run the first cell again. 3. Set <code>table = project.table(&quot;mart_dev.slow&quot;)</code> in the table cell and run it. 4. Run <code>table.hive()</code> to review the Hive that would create the table and write its rows. This only displays the Hive. 5. Run <code>table.preview(query)</code> to check the rows without saving them.</p>
+<p>1. Open <a href="#intermediate/admin/workbench.ipynb">the workbench</a>. Fill in <code>connect(...)</code> in the first code cell and run it. 2. Run the cell that holds <code>project.check()</code>. Answer the open Decisions it lists for <code>slow.py</code> by filling in the settings in capital letters there. Save the file and run the cell again until it lists none for <code>slow.py</code>. 3. Set <code>table = project.table(&quot;mart_dev.slow&quot;)</code> in the table cell and run it. 4. Run <code>table.hive()</code> to review the Hive that would create the table and write its rows. This only displays the Hive. 5. Run <code>table.preview(query)</code> to check the rows without saving them.</p>
 <ul><li>If your Dev table doesn&#x27;t exist yet, create it once the preview looks right. Run the workbench cell that holds <code>table.create(execute)</code>, as its comment says. The new table is empty until you write its rows.</li><li>If the Dev table exists, write only if you intend to add or replace rows as shown in the Hive you reviewed. <strong>The example write replaces every row in <code>mart_dev.slow</code>.</strong> To write, run the workbench cell that holds <code>table.write(execute)</code>, as its comment says.</li></ul>
 <h5>Run the comparison</h5>
-<p>Once the rows are there, return to this notebook. If you edited the table&#x27;s Python file, restart this notebook&#x27;s kernel. Keep <code>slow.original.hql</code> unchanged so the comparison can read the original Hive.</p>
+<p>Once the rows are there, return to this notebook. The comparison reads the table&#x27;s Python file as you last saved it. Keep <code>slow.original.hql</code> unchanged so the comparison can read the original Hive.</p>
 <p>Connect in the cell below, name your table and run it. Check the row counts and any differences in <code>tables/mart_dev/slow.compare.md</code>.</p></div>
 <p class="label">Code cell 4</p><pre>import pathlib
 import sys
@@ -8574,14 +8570,10 @@ Lineage state: no change since the last recording.</pre>
 # project.refresh_reference_sheet()</pre>
 <p class="muted">It shows nothing.</p>
 <p class="label">Code cell 12</p><pre># Draw the Project lineage into admin/lineage/.
-# To run this, take the # off the last two lines.
-# from sqlglot_composer import lineage
-# print(*lineage.export_project_lineage(project.root), sep=&quot;\n&quot;)</pre>
+# project.export_project_lineage()</pre>
 <p class="muted">It shows nothing.</p>
 <p class="label">Code cell 13</p><pre># Write the Lineage difference into admin/lineage/.
-# To run this, take the # off the last two lines.
-# from sqlglot_composer import lineage
-# print(*lineage.export_lineage_difference(project.root), sep=&quot;\n&quot;)</pre>
+# project.export_lineage_difference()</pre>
 <p class="muted">It shows nothing.</p>
 <p class="label">Code cell 14</p><pre># Upgrade the Project to the Toolbox you copied in, once.
 # project.upgrade()</pre>

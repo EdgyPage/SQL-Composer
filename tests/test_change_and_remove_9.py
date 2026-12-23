@@ -684,3 +684,20 @@ def test_a_recording_that_fails_stops_no_export_and_no_refresh_and_is_named(
 
     assert (project / written).is_file()
     assert NOT_RECORDED in said
+
+
+# --- The table's file as it is on disk now (ticket 52) ----------------------------------------
+
+
+def test_change_finds_a_column_the_user_added_to_the_file_since_the_import(
+        project: Path) -> None:
+    job_days = _job_days()
+    _write(project, FILE, JOB_DAYS_FILE.replace(
+        '"dt": "string"', '"fails": "bigint", "dt": "string"'))
+    sent: list[str] = []
+
+    job_days.change(sent.append, rename={"fails": "failures"})
+
+    [alter] = [hive for hive in sent if "ALTER TABLE" in hive]
+    assert "CHANGE COLUMN fails failures BIGINT" in alter
+    assert '"failures": "bigint"' in (project / FILE).read_text(encoding="utf-8")

@@ -124,8 +124,8 @@ Bringing tables in, from admin/onboarding.ipynb:
 - Draw a table, or convert a workbook: admin/builder.html, then
   `onboarding.convert_workbook("drawing.xlsx", database="ops")`.
   [Convert an Excel workbook](#convert_an_excel_workbook)
-- Compare a converted table with its original: onboarding.compare(table, query=query). Restart
-  the kernel first, if you edited the table's file since the notebook imported it.
+- Compare a converted table with its original: onboarding.compare(table, query=query).
+  It reads the table's file as you last saved it.
 
 Working on a table, from admin/workbench.ipynb, with
 `table = project.table("mart_dev.job_days")`:

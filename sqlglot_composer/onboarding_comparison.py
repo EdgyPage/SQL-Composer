@@ -383,7 +383,7 @@ def _given_partition_to_compare(given: dict[str, object], sides: list[tuple[str,
     short = split_table_name(dev)[1]
     return None, (f"{missing}. {retry}. If a Script tag selects the Partition, you can "
                   f"set its Decision in {short}.py to match an existing Partition such as "
-                  f"{_last_of(ours)}. Restart Python, reload the table and run "
+                  f"{_last_of(ours)}. Save the file, then run "
                   "onboarding.compare again")
 
 

@@ -248,7 +248,7 @@ def test_missing_workbook_partition_explains_how_to_choose_a_team(project: Path)
     text = report(project, "teams_pivot")
     assert "there is no Partition where team = 'data'" in text
     assert "team=ops" in text and "Decision" in text and "teams_pivot.py" in text
-    assert "reload the table" in text and "onboarding.compare" in text
+    assert "reload" not in text and "onboarding.compare" in text
     assert "list one" not in text and "PARTITIONS" not in text
 
 
@@ -734,3 +734,77 @@ def failed_state() -> str:
     assert "r.dt = '2026-09-24'" in comparison and "r.status = 'FAILED'" in comparison
     assert "hivevar" not in comparison and "<PARM=" not in comparison
     assert "Passed:" in report(project, "slow")
+
+
+# --- The table's file as it is on disk now (ticket 52) ----------------------------------------
+
+BY_RUN = 'SELECT r.run_id FROM ops.job_runs r WHERE r.run_id = <PARM="RUN_NUMBER"/>'
+RUN_102 = "SELECT c.run_id FROM ops.job_runs c WHERE c.run_id = 102"
+
+
+def _answer_in_the_file(project: Path, answer: str) -> None:
+    """Type `answer` over the open Decision line of slow.py, as the user does, and save it."""
+    path = project / "tables/mart_dev/slow.py"
+    code = path.read_text(encoding="utf-8")
+    assert code.count("RUN_NUMBER = None") == 1
+    path.write_text(code.replace("RUN_NUMBER = None", answer), encoding="utf-8")
+
+
+def test_compare_right_after_convert_uses_the_decision_lines_as_saved(project: Path) -> None:
+    onboarding.convert("slow", BY_RUN, query=example_database.query)
+    _answer_in_the_file(project, 'RUN_NUMBER = "102"')
+    query, sent = recording_query({"mart_dev.slow": RUN_102})
+
+    onboarding.compare(project_9.Project(project).table("mart_dev.slow"), query=query)
+
+    [comparison] = sent
+    assert "= 102" in comparison
+    assert "give the same rows: 1 row each" in report(project, "slow")
+
+
+def test_compare_uses_an_answer_changed_after_the_table_was_loaded(project: Path) -> None:
+    onboarding.convert("slow", BY_RUN, query=example_database.query)
+    _answer_in_the_file(project, 'RUN_NUMBER = "101"')
+    opened = project_9.Project(project)
+    with project_on_the_path(project, ("tables",)):
+        slow = opened.table("mart_dev.slow")
+        opened.write_decision("mart_dev.slow", "RUN_NUMBER", "102")
+        query, sent = recording_query({"mart_dev.slow": RUN_102})
+
+        onboarding.compare(slow, query=query)
+
+    [comparison] = sent
+    assert "= 102" in comparison and "= 101" not in comparison
+
+
+def test_compare_uses_a_building_block_changed_after_the_table_was_loaded(
+        project: Path) -> None:
+    onboarding.convert("slow", BY_RUN, query=example_database.query)
+    _answer_in_the_file(project, "from building_blocks.run_chosen import run_chosen\n"
+                                 "RUN_NUMBER = run_value(run_chosen)")
+    block = project / "building_blocks/run_chosen.py"
+    block.write_text("def run_chosen() -> int:\n    return 101\n", encoding="utf-8")
+    with project_on_the_path(project, ("tables", "building_blocks")):
+        slow = project_9.Project(project).table("mart_dev.slow")
+        block.write_text("def run_chosen() -> int:\n    return 102\n", encoding="utf-8")
+        query, sent = recording_query({"mart_dev.slow": RUN_102})
+
+        onboarding.compare(slow, query=query)
+
+    [comparison] = sent
+    assert "= 102" in comparison and "= 101" not in comparison
+
+
+def test_compare_refuses_a_file_that_no_longer_imports_and_sends_nothing(
+        project: Path) -> None:
+    onboarding.convert("slow", BY_RUN, query=example_database.query)
+    query, sent = recording_query({"mart_dev.slow": RUN_102})
+    with project_on_the_path(project, ("tables",)):
+        slow = project_9.Project(project).table("mart_dev.slow")
+        _answer_in_the_file(project, "RUN_NUMBER = no_such_name")
+
+        with pytest.raises(ValueError, match="no_such_name") as refused:
+            onboarding.compare(slow, query=query)
+
+    assert "tables/mart_dev/slow.py" in str(refused.value)
+    assert sent == []

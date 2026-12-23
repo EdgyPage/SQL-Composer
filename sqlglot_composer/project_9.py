@@ -25,8 +25,11 @@ import csv
 import importlib
 import re
 import sys
+import tokenize
 import warnings
 from collections.abc import Callable, Iterable, Iterator
+from io import StringIO
+from keyword import iskeyword
 from pathlib import Path
 from types import ModuleType
 from typing import NamedTuple
@@ -50,7 +53,9 @@ from .project_log import (  # noqa: F401 - other files read the log's names from
 from .project_templates import ONBOARDING_CELLS, TEMPLATES_9, WORKBENCH_CELLS
 from .schedule import logs
 from . import column_changes, tables_9, upgrades
-from .lineage import project_lineage
+from .lineage import (
+    export_lineage_difference, export_project_lineage, project_lineage,
+)
 from .lineage.graph import names_in_a_loop, tables_in_a_loop
 from .project_databases import DATABASES, DATABASES_TEXT, read_database_settings
 from .project_making import (
@@ -94,6 +99,11 @@ _CONVERTED_VALUE = re.compile(rf'{CONVERTED_WITH}("(?:[^"\\]|\\.)*")\.')
 _CONVERT_AGAIN = re.compile(r"\brun (convert_workbook\(.*\))\s*$")
 _TODO = re.compile(r"TODO:")
 _PLACEHOLDER = re.compile(r"<[^<>\n]+>")
+# A text's tokens: from Python 3.12 on, an f-string's text has a kind of its own.
+_TEXT_TOKENS = {tokenize.STRING, getattr(tokenize, "FSTRING_MIDDLE", tokenize.STRING)}
+# The tokens that end a number or a text.
+_VALUE_TOKENS = {tokenize.NUMBER, tokenize.STRING,
+                 getattr(tokenize, "FSTRING_END", tokenize.STRING)}
 # The values KIND and WRITE take. WRITE is None for a Rebuilt table.
 _VALUES_TAKEN: dict[str, list[str | None]] = {
     "KIND": [kind.value for kind in TableKind],
@@ -229,8 +239,8 @@ class Project:
         """The table named `name`, such as "mart_dev.job_days": the same object
         `from tables.mart_dev.job_days import job_days` gives. Capitals make no difference,
         as in Hive. A Saved table's hive(), preview(query), create(execute), write(execute),
-        lineage() and export() each read its file again, so they use what you saved in it
-        since you imported it."""
+        lineage(), export(), promote() and change(execute, ...) each read its file again, so
+        they use what you saved in it since you imported it."""
         name = self._name_with_a_file(name)
         # The table's own file, imported by its name: tools/offline_policy.py's ALLOWED lists
         # this site (the user's OK, 2026-12-20). The Project's folder goes first on the path,
@@ -489,8 +499,41 @@ class Project:
         """
         return column_changes.cancel_change(self.root)
 
+    def export_project_lineage(self) -> ProjectReport:
+        """Draw every table of the Project, what it reads and which Scheduled runs write it.
+
+            project.export_project_lineage()
+
+        It writes an HTML page and its Markdown twin into admin/lineage/, and says where. Each
+        file is read as you last saved it, and nothing is sent to the warehouse. A file that
+        doesn't import, or whose write() is refused, is shown on the page with why.
+        """
+        return ProjectReport(export_project_lineage(self.root))
+
+    def export_lineage_difference(self, since: str | None = None,
+                                  tables: str | list[str] | None = None) -> ProjectReport:
+        """Show which columns changed between two recordings of the Project's Lineage state.
+
+        The Lineage state, admin/lineage/lineage_state.csv, keeps what each column of each table
+        holds. A table's export(), and each action that changes a table, records it.
+
+            project.export_lineage_difference()
+            project.export_lineage_difference(since="2026-11-20", tables="mart_dev.job_days")
+
+        since= is where to compare from: a time, such as "2026-11-20", or a commit. Left out,
+        it is the recording before the newest. tables= names the tables to show, one or a
+        list, with the tables their changes came through. Left out, it shows every table.
+
+        It writes an HTML page and its Markdown twin into admin/lineage/, and says where.
+        Nothing is sent to the warehouse.
+        """
+        return ProjectReport(export_lineage_difference(self.root, since, tables))
+
     def check(self, query: Callable[[str], pd.DataFrame] | None = None) -> Verdict:
         """List what needs your attention in this Project and where to find it.
+
+        It reads each table's file, and the Building blocks it imports, as you last saved
+        them, so an edit needs no restart.
 
         If an Upgrade was stopped partway, the check first puts the Project back as it was
         before that Upgrade, and says so on its first line. Run project.upgrade() again then.
@@ -503,7 +546,8 @@ class Project:
 
         - open Decision lines, the settings in a table's file that wait for your answer, and a
           KIND or WRITE that isn't one of its values, with the values it takes;
-        - a blank such as "<LOCATION>" left in a table's settings;
+        - a blank such as <LOCATION> left in a table's settings, or one such as
+          <NUMBER_COLUMN> left in a Building block that a table imports;
         - a Decision line you changed after its workbook was converted;
         - a `.hql` over a minute older than its table's `.py`;
         - a prod copy edited by hand since `promote()` wrote it;
@@ -540,8 +584,6 @@ class Project:
         decision_lines: list[str] = []
         changed_choices: list[_ChangedChoice] = []
         hql_lines: list[str] = []
-        import_lines: list[str] = []
-        tables: list[Table] = []
         for path in self._table_files():
             relative = path.relative_to(self.root).as_posix()
             decision_lines += [*open_decision_lines(path, relative),
@@ -549,13 +591,16 @@ class Project:
             changed_choices += _changed_workbook_choices(path, relative)
             hql_lines += _older_hql_lines(path, relative,
                                           path.with_suffix(".hql").relative_to(self.root))
-            try:
-                tables.append(self.table(table_name_from_file(path)))
-            # Whatever stops a table's file, the other tables are still checked.
-            except Exception as error:  # noqa: BLE001
-                import_lines.append(f"{relative} doesn't import, so nothing in it was checked: "
-                                    f"{type(error).__name__}: {one_line_message(error)}. Fix "
-                                    "the file, then check again.")
+        decision_lines += self._block_blank_lines()
+        # A write() may import a Building block as it runs, so it is built within this too.
+        with files_read_afresh(self.root):
+            files = project_lineage.table_files(self.root)
+            unbuilt_and_loop_lines = self._unbuilt_and_loop_lines(files)
+        # Whatever stops a table's file, the other tables are still checked.
+        import_lines = [f"{table_file_path(name)} doesn't import, so nothing in it was "
+                        f"checked: {type(error).__name__}: {one_line_message(error)}. Fix "
+                        "the file, then check again."
+                        for name, error in files.not_imported.items()]
         behind = behind_line(self.root)
         if behind is not None:
             upgrade_lines.append(behind)
@@ -564,18 +609,37 @@ class Project:
                  + upgrades.marks_in(self.root, upgrades.MARK_LINE)
                  + decision_lines + _changed_workbook_lines(changed_choices) + hql_lines
                  + tables_9.edited_prod_copy_lines(self.root)
-                 + import_lines + self._unbuilt_and_loop_lines()
+                 + import_lines + unbuilt_and_loop_lines
                  + _pasted_toolbox_lines(self.root / _TOOLBOX_FOLDER))
         ok = not lines
         if query is not None:
-            matches, warehouse_lines = self._compared_with_the_warehouse(tables, query)
+            matches, warehouse_lines = self._compared_with_the_warehouse(files.tables, query)
             ok = ok and matches
             lines += warehouse_lines
         if ok:
-            lines.append(f"Nothing to do: {counted(len(tables), 'table')} checked.")
+            lines.append(f"Nothing to do: {counted(len(files.tables), 'table')} checked.")
         return Verdict(ok, lines)
 
-    def _unbuilt_and_loop_lines(self) -> list[str]:
+    def _block_blank_lines(self) -> list[str]:
+        """A line for each blank left in a Building block that a table's file imports, or that
+        another such block does. One no table imports yet waits on no one."""
+        template = self.root / "admin" / "templates" / "building_block.py"
+        texts = [TEMPLATES_9["building_block"]]
+        if template.is_file():
+            texts.append(template.read_text(encoding="utf-8"))
+        template_blanks = set(PLACEHOLDER_WORD.findall("\n".join(texts)))
+        blocks: list[Path] = []
+        for path in self._table_files():
+            blocks += tables_9.blocks_read(self.root, path)
+        lines = []
+        for block in dict.fromkeys(blocks):
+            relative = block.relative_to(self.root).as_posix()
+            text = block.read_text(encoding="utf-8")
+            lines += [_blank_line(relative, number, blank)
+                      for number, blank in _blanks_in_code(text, template_blanks)]
+        return lines
+
+    def _unbuilt_and_loop_lines(self, files: project_lineage.TableFiles) -> list[str]:
         """A line for each Saved table whose write() doesn't build, such as one that reads a
         column its source no longer has, and one for each value its file gives that would match
         no row; then the lines naming a loop: among the writes that do build, or among the
@@ -586,7 +650,6 @@ class Project:
         writes: list[project_lineage.NamedStatement] = []
         with stand_ins(), warnings.catch_warnings():
             warnings.simplefilter("ignore")
-            files = project_lineage.table_files(self.root)
             for table in files.tables:
                 relative = table_file_path(table._name)
                 if not isinstance(table, tables_9.SavedTable) or table._name in waiting:
@@ -624,23 +687,21 @@ class Project:
                 verdict = self._source_check(table, query)
                 ok = ok and verdict.ok
                 lines += verdict.lines
-        # Read afresh, so an edit to a table's stored_as= counts without a restart.
-        with files_read_afresh():
-            for table in tables:
-                if isinstance(table, tables_9.SavedTable):
-                    format_lines = self._file_format_lines(table._name, query)
-                    ok = ok and not format_lines
-                    lines += format_lines
+        for table in tables:
+            if isinstance(table, tables_9.SavedTable):
+                format_lines = self._file_format_lines(table, query)
+                ok = ok and not format_lines
+                lines += format_lines
         return ok, lines
 
-    def _file_format_lines(self, name: str,
+    def _file_format_lines(self, table: tables_9.SavedTable,
                            query: Callable[[str], pd.DataFrame]) -> list[str]:
-        """A line when the warehouse holds the Saved table `name` in another file format than
+        """A line when the warehouse holds the Saved table `table` in another file format than
         its file gives, or can't say; none for a table it doesn't hold yet."""
-        relative = table_file_path(name)
+        relative = table_file_path(table._name)
         try:
-            table = self.table(name)
-            described = describe_table(name, query, "project.check(query)", formatted=True)
+            described = describe_table(table._name, query, "project.check(query)",
+                                       formatted=True)
         # Your query can raise any type for a table that isn't there, so its words tell.
         except Exception as error:  # noqa: BLE001
             if NO_SUCH_TABLE.search(str(error)):
@@ -804,19 +865,22 @@ def add_what_start_makes(root: Path, log_rows: Iterable[list[str]] = ()) -> list
 
 
 @contextlib.contextmanager
-def files_read_afresh() -> Iterator[dict[str, ModuleType]]:
+def files_read_afresh(root: Path) -> Iterator[dict[str, ModuleType]]:
     """While the block runs, each import of a table file or a Building block reads it from
-    disk again. Gives what Python had imported of them before, by module name, and puts it
-    back after, so a notebook's own tables are as they were."""
+    disk again, from the Project at `root` and no other the notebook has open. Gives what
+    Python had imported of them before, by module name, and puts it back after, so a
+    notebook's own tables are as they were."""
     before = {name: sys.modules.pop(name) for name in _own_modules()}
     importlib.invalidate_caches()  # a folder may hold a file it didn't when Python looked
     # Python can take a same-size edit in the same second for the file it compiled before. So
     # have it look for its compiled files in a folder that isn't there, and write none.
     compiled_before = sys.pycache_prefix, sys.dont_write_bytecode
     sys.pycache_prefix, sys.dont_write_bytecode = _NO_SUCH_FOLDER, True
+    sys.path.insert(0, str(root))
     try:
         yield before
     finally:
+        sys.path.remove(str(root))
         sys.pycache_prefix, sys.dont_write_bytecode = compiled_before
         for name in _own_modules():
             del sys.modules[name]
@@ -852,7 +916,7 @@ def imported_tables_read_afresh(project: Project) -> Iterator[None]:
     job_days.logic.write() itself. That call finds each name in its module, so each module
     takes the names of its file run again, and gets its own back after."""
     in_files = table_names_in(project)
-    with files_read_afresh() as before:
+    with files_read_afresh(project.root) as before:
         for name in before:
             table = name.removeprefix(f"{TABLES}.")
             if table in in_files:
@@ -1126,8 +1190,50 @@ def _blank_lines(path: Path, relative: str) -> list[str]:
             if isinstance(part, ast.Constant) and isinstance(part.value, str):
                 found += [(part.lineno, blank)
                           for blank in PLACEHOLDER_WORD.findall(part.value)]
-    return [f"{relative}: line {number} still holds the blank {blank}. Write what it stands "
-            "for in its place, then check again." for number, blank in dict.fromkeys(found)]
+    return [_blank_line(relative, number, blank) for number, blank in dict.fromkeys(found)]
+
+
+def _blank_line(relative: str, number: int, blank: str) -> str:
+    """What check() says of a blank left on line `number` of a file."""
+    return (f"{relative}: line {number} still holds the blank {blank}. Write what it stands "
+            "for in its place, then check again.")
+
+
+def _blanks_in_code(text: str, template_blanks: set[str]) -> list[tuple[int, str]]:
+    """Each blank left in a Building block's code, with its line: a bare one, such as
+    job_runs.<NUMBER_COLUMN>, or one of `template_blanks`, those the Template holds, in a
+    text. Another quoted word in brackets, such as "<BR>", is the user's, and so is every
+    docstring and comment. The file may not be Python yet, so it is read token by token."""
+    tokens: list[tokenize.TokenInfo] = []
+    # What comes before the token Python can't read is still looked through.
+    with contextlib.suppress(tokenize.TokenError, SyntaxError):
+        for token in tokenize.generate_tokens(StringIO(text).readline):
+            if token.type not in (tokenize.COMMENT, tokenize.NL):
+                tokens.append(token)
+    found = []
+    starts_a_line = True
+    for place, token in enumerate(tokens):
+        follows_a_value = place > 0 and _ends_a_value(tokens[place - 1])
+        is_docstring = starts_a_line and token.type == tokenize.STRING
+        if token.type == tokenize.OP and token.string == "<":
+            bare = _PLACEHOLDER.match(token.line, token.start[1])
+            # After a value, as in a <B> c, it is a comparison.
+            if bare is not None and not follows_a_value:
+                found.append((token.start[0], bare.group()))
+        elif token.type in _TEXT_TOKENS and not is_docstring:
+            for blank in PLACEHOLDER_WORD.finditer(token.string):
+                if blank.group() in template_blanks:
+                    lines_above = token.string[:blank.start()].count("\n")
+                    found.append((token.start[0] + lines_above, blank.group()))
+        starts_a_line = token.type in (tokenize.NEWLINE, tokenize.INDENT, tokenize.DEDENT)
+    return list(dict.fromkeys(found))
+
+
+def _ends_a_value(token: tokenize.TokenInfo) -> bool:
+    """Whether a token can end a value, so a < after it compares."""
+    if token.type == tokenize.NAME:
+        return not iskeyword(token.string)
+    return token.type in _VALUE_TOKENS or token.string in (")", "]", "}")
 
 
 def _bad_value_lines(path: Path, relative: str) -> list[str]:

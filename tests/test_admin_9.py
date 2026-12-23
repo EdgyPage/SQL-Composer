@@ -401,7 +401,8 @@ def test_no_notebook_asks_for_a_cell_of_your_own(root: Path) -> None:
             assert not asks.search(text), f"{notebook.name}: {text}"
 
 
-@pytest.mark.parametrize("call", ["export_project_lineage(", "export_lineage_difference("])
+@pytest.mark.parametrize("call", ["project.export_project_lineage()",
+                                  "project.export_lineage_difference()"])
 def test_the_workbench_shows_where_the_projects_lineage_is_exported(
         root: Path, call: str) -> None:
     project_9.start()

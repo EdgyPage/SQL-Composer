@@ -1009,3 +1009,35 @@ def test_a_run_that_cannot_be_built_from_outside_is_shown_with_what_to_change(
 
     assert "Not built" in weekly
     assert said in weekly
+
+
+# --- The two pages as methods of the Project (ticket 52) --------------------------------------
+
+
+def test_the_project_writes_its_own_lineage_page(project: Path) -> None:
+    said = str(Project(project).export_project_lineage())
+
+    assert "mart_dev.job_totals" in _one_file(project, "*-project.md")
+    [page] = (project / "admin/lineage").glob("*-project.html")
+    assert page.name in said
+
+
+def test_the_project_writes_its_own_lineage_difference(project: Path) -> None:
+    _job_days_changed_and_recorded(project)
+
+    said = str(Project(project).export_lineage_difference())
+
+    [page] = (project / "admin/lineage").glob("*difference*.html")
+    assert page.name in said
+    assert "mart_dev.job_days" in page.with_suffix(".md").read_text(encoding="utf-8")
+
+
+def test_the_projects_lineage_difference_takes_since_and_tables(project: Path) -> None:
+    _job_days_changed_and_recorded(project)
+    first = min(row["recorded_at"] for row in _state_rows(project))
+
+    Project(project).export_lineage_difference(since=first, tables="mart_dev.job_days")
+
+    text = _one_file(project, "*difference*.md")
+    assert first in text
+    assert "mart_dev.job_days" in text

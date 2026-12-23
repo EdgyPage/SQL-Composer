@@ -302,7 +302,7 @@ def built_runs(root: Path, call: str) -> dict[str, scheduled_runs.BuiltRun | Exc
     built: dict[str, scheduled_runs.BuiltRun | Exception] = {}
     for name in names:
         # Building blocks take query from warehouse.py too, so they are read within.
-        with (stand_ins(), _warnings_silenced(), project_9.files_read_afresh(),
+        with (stand_ins(), _warnings_silenced(), project_9.files_read_afresh(root),
               _warehouse_closed(root)):
             try:
                 built[name], _ = built_run_of(root, name, call, from_files=True)
@@ -415,7 +415,7 @@ def table_files(root: Path, *, works_out_run_values: bool = False) -> TableFiles
     project = project_9.Project(root)
     tables: list[tables_9.Table] = []
     not_imported: dict[str, Exception] = {}
-    with (project_9.files_read_afresh(),
+    with (project_9.files_read_afresh(root),
           contextlib.nullcontext() if works_out_run_values else stand_ins()):
         for name in project_9.table_names_in(project):
             try:
@@ -432,7 +432,7 @@ def export_file_drawing(root: Path, name: str) -> Path:
     What Python had imported is put back after, as table_files puts it back. A source table,
     with no write() to draw, is refused."""
     call = "export_table_drawing()"
-    with project_9.files_read_afresh():
+    with project_9.files_read_afresh(root):
         table = project_9.Project(root).table(name)
         if not isinstance(table, tables_9.SavedTable):
             refuse(what=f"{call} has nothing to draw of {name}: it is a source table.",

@@ -45,7 +45,9 @@ Load this file when asked to start or upgrade a Project, import names, or run so
 - **R4** A table to read has a file first: `onboarding.add_table("ops.job_runs", query)`
   writes it (file 02). A Saved table: file 06.
 - **R5** `project.check()` lists what waits on the user, each with its file and line: they
-  edit that line, save, restart the kernel and check again.
+  edit that line, save and check again. The Toolbox reads a table's file, and what it
+  imports, as last saved: an edit needs no restart, except to use, in a cell, a name you
+  imported before it.
 - **R6** `project.refresh_reference_sheet()` writes tables/reference_sheet.csv, a row per
   column of every table.
 - **R7** A new Toolbox: copy its `sqlglot_composer/` in place of the old, restart the kernel,
