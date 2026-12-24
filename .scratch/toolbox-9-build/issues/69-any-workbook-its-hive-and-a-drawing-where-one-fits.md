@@ -25,3 +25,8 @@ Some workbooks convert but can't be drawn, as one with a PivotTable. The user, 2
 - `sqlglot_composer/sql_builder/`, `tests/`, docs, `CHANGES.md`; what the tools write
 
 ## Comments
+
+- **Built with 59, 2026-12-24.** "Read SQL" opens any `.xlsx`: one SQL Builder draws opens as its steps, as before; any other shows each result's SQL, what the conversion refused or marked, and a drawing where one fits. `hive_taken.workbook_results` gives them.
+  - **Counted** over the 40 evaluation workbooks that hold a PivotTable, 49 results, each one's SQL equal to `workbook_finals`', which `convert_workbook` writes: 45 are PivotTables, 19 drawn whole, 14 drawn with parts as written, such as a % of a total or a variance, and 12
+    shown as SQL alone, with why. The other 4 results aren't PivotTables.
+  - A % of a total is one part as written, not a "Compare with its group" and a New column, as Settled has it.

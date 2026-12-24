@@ -28,6 +28,24 @@ standard format ... I don't want to develop yet another parsing capability."
   and drawing a query are one job.
 - **The Toolbox gains no format**, so no version of it to carry forward.
 
+## That one reader (tickets 59 and 69)
+
+`sql_builder/hive_reader.py` draws anyone's SQL, SQL Builder's own `.hql` too.
+
+- **Nothing is guessed.** What no shape says is a shape "as written". In the workbook it is a
+  call of `SQLBuilder.AsWritten`, a name of ours that only SQL Builder writes. The conversion
+  reads it and Excel can't run it: a drawing with one refreshes in no Excel.
+- **A drawing's SQL stays once a table's CSV is in.** A New column takes a blank as 0 or as empty
+  text, as Excel does, and SQL doesn't. So a calculation is drawn as one only where a blank would
+  change nothing, or over rows that hold none, and then the tab names the columns one would
+  change. Anywhere else it is as written.
+- **Each drawing is checked by running it.** The shapes' SQL and the SQL given run on the Workbook
+  check's executor, over rows made up from the values the two name. A function the executor
+  hasn't got is stood in for, alike in both. A SELECT whose shapes give other rows is kept whole,
+  as written. Rows can show two queries differ and never that they are one, so "checked" says
+  what was done, not more.
+- **A PivotTable is drawn from its SQL**, by the same reader, so nothing reads a pivot twice.
+
 ## Consequences
 
 - The Formula workbook is what opens again as the same drawing, its sample rows with it.

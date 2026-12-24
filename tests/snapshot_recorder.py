@@ -36,6 +36,7 @@ or one on a sqlglot CI doesn't test is refused, since it would write only what i
 from __future__ import annotations
 
 import builtins
+import contextlib
 import functools
 import hashlib
 import importlib
@@ -44,7 +45,7 @@ import os
 import re
 import sys
 import tempfile
-from collections.abc import Callable
+from collections.abc import Callable, Iterator
 from pathlib import Path
 from types import ModuleType
 
@@ -160,6 +161,18 @@ def install(toolbox: Callable[[str], ModuleType], basetemp: str) -> None:
     toolbox("running").print = recorded_print
     record_each_printed(toolbox("project").ProjectReport)
     record_each_printed(toolbox("tables").Verdict)
+
+
+@contextlib.contextmanager
+def nothing_shown() -> Iterator[None]:
+    """While it lasts, what the Toolbox writes is its own working out, which no user sees, and
+    no snapshot keeps: the thousands of texts `hive_reader.py` compares as it reads hundreds of
+    queries (toolbox-9-build ticket 59)."""
+    before = len(texts_made_by_this_test)
+    try:
+        yield
+    finally:
+        del texts_made_by_this_test[before:]
 
 
 def versions_ci_tests() -> tuple[str, str]:

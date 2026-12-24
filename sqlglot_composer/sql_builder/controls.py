@@ -26,6 +26,7 @@ from ..core.shared import in_words, singular_or_plural
 from ..workbooks import builder_answers, formulas, power_query
 from . import files, steps
 from .drawing import CannotDraw, Drawing, new_condition, new_order
+from .hive_panel import ReadPanel
 from .pasted import unused_name
 from .picture import (
     NO_TABLE,
@@ -75,6 +76,8 @@ HELP = (
     "of your earlier shapes.",
     "The rows shown are what the SQL gives on the rows you gave. ? is a value SQL Builder "
     "can't work out, with why below the rows.",
+    "At Read SQL, paste a query, or open a file of SQL or a Formula workbook, to see it as "
+    "steps. A step called As written holds SQL that no other step says, kept as it was.",
     "At Save, write your work to the folder outputs, beside this notebook. Close the notebook, "
     "and what you haven't saved is gone. Open the Excel file you saved to go on with it.",
 )
@@ -108,6 +111,9 @@ class SQLBuilder:
     At Save, write it to the folder outputs, beside your notebook: the SQL as a .hql file,
     which onboarding.convert makes a table of in a Project, the same as a .txt file, and the
     drawing as an Excel file, which SQL Builder opens again.
+
+    At Read SQL, paste a query you have, or open a file of SQL or a Formula workbook, to see it
+    as steps and change it. A step called As written holds SQL that no other step says.
 
     It reads and writes those files alone: it never asks your warehouse for anything.
 
@@ -164,7 +170,8 @@ class SQLBuilder:
                        self._button("Add a line", self.drawing.add_line)]),
                 _line([self._start, self._goes, self._shape]), self._add_buttons,
                 self.panel]),
-            "SQL and rows": self.hive, "Save": self._save_controls()}
+            "SQL and rows": self.hive, "Save": self._save_controls(),
+            "Read SQL": ReadPanel(self.drawing, self._do, self._say_done).box}
         tabs = widgets.Tab(list(parts.values()))
         for at, title in enumerate(parts):
             tabs.set_title(at, title)

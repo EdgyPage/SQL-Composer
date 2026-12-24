@@ -42,11 +42,15 @@ EXAMPLE_DATABASE = "example_database"
 # power_query.py, totals.py and, for its PivotTables, pivot_hive.py; core/lean_hive.py keeps any
 # query's CTEs lean (Toolbox 8.9, tickets 04 to 07); hive_executor.py runs Hive on sqlglot's own
 # executor, on this computer, and workbooks/check.py runs a workbook's finals on it, the
-# Workbook check (ticket 09); and workbooks/builder_answers.py answers SQL Builder with
-# both (toolbox-9-build ticket 58).
+# Workbook check (ticket 09); workbooks/builder_answers.py answers SQL Builder with
+# both (toolbox-9-build ticket 58); and sql_builder/'s hive_*.py files read someone's SQL as
+# shapes, and check them by it (ticket 59).
 LIBRARY_FILES = ("core/writing.py", "core/engine.py", "core/lean_hive.py", "hive_executor.py",
                  "onboarding/converting.py", "onboarding/pivot_filters.py",
                  "onboarding/older_conversions.py", "onboarding/script_events.py",
+                 "sql_builder/hive_check.py", "sql_builder/hive_formulas.py",
+                 "sql_builder/hive_names.py", "sql_builder/hive_reader.py",
+                 "sql_builder/hive_rows.py", "sql_builder/hive_selects.py",
                  "workbooks/builder_answers.py", "workbooks/check.py", "workbooks/formulas.py",
                  "workbooks/hive.py", "workbooks/pivot_hive.py", "workbooks/power_query.py",
                  "workbooks/totals.py")
@@ -87,10 +91,12 @@ SCHEDULE_FILES = ("__init__.py", "backfill.py", "logs.py", "template.py")
 # `tools/sql_builder_workbook.py` writes, holds the names of an Excel file's formats.
 SQL_BUILDER = "sql_builder"
 SQL_BUILDER_FILES = ("__init__.py", "controls.py", "drawing.py", "empty.xlsx", "files.py",
+                     "hive_check.py", "hive_formulas.py", "hive_names.py", "hive_panel.py",
+                     "hive_reader.py", "hive_rows.py", "hive_selects.py", "hive_taken.py",
                      "pasted.py", "picture.py", "steps.py", "workbook_file.py")
-# The one file that draws a notebook's controls: it may import ipywidgets, which a user may do
+# The files that draw a notebook's controls: they may import ipywidgets, which a user may do
 # without.
-CONTROLS_FILE = "sql_builder/controls.py"
+CONTROLS_FILES = ("sql_builder/controls.py", "sql_builder/hive_panel.py")
 CONTROLS_LIBRARY = "ipywidgets"
 # Each subfolder of the folder, with its files.
 SUBFOLDERS = {CORE: CORE_FILES, LINEAGE: LINEAGE_FILES, ONBOARDING: ONBOARDING_FILES,
@@ -154,7 +160,7 @@ def may_import(file: str) -> frozenset[str]:
     and its own folder: the workbook reader, nothing, nor its own folder."""
     if file == WORKBOOK_READER:
         return frozenset()
-    if file == CONTROLS_FILE:
+    if file in CONTROLS_FILES:
         return SHARED_IMPORTS | {CONTROLS_LIBRARY}
     if file in LIBRARY_FILES:
         return SHARED_IMPORTS | {LIBRARY}

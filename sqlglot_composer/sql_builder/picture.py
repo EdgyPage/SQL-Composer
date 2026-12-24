@@ -33,6 +33,8 @@ IN_SIGHT = 330
 ROWS_SHOWN = 50
 # What a Join's or a Stack's table is called while none is chosen.
 NO_TABLE = "no table chosen yet"
+# What a shape does with the tables it brings in, by its kind.
+BROUGHT = {"join": "joined in", "stack": "stacked in", "as_written": "read by its SQL"}
 # The class SQL Builder's output has, which its CSS is held to.
 SCOPE = "sql-builder"
 
@@ -169,11 +171,12 @@ def _line_drawn(drawing: Drawing, left: int, top: int, chosen: int | None) -> _L
     for number, (shape, box) in enumerate(zip(drawing.shapes, boxes)):
         read = drawing.reads_shape(number)
         arrows.append(_arrow_svg(start if read is None else boxes[read], box))
-        if "other" in shape.answers:
-            other = str(shape.answers["other"])
-            words = "joined in" if shape.kind == "join" else "stacked in"
+        others = steps.others_of(shape.answers)
+        if others:
+            is_line = any(drawing.is_line(other) for other in others)
             side = brought[number] = _Box(
-                "derived" if drawing.is_line(other) else "table", [other or NO_TABLE, words],
+                "derived" if is_line else "table",
+                [", ".join(others) or NO_TABLE, BROUGHT[shape.kind]],
                 box.x, tops[box.row] + BOX_HEIGHT + GAP, box.row)
             middle = box.x + BOX_WIDTH // 2
             arrows.append(f'<path class="e from-below" d="M{middle},{side.y} '
@@ -188,8 +191,8 @@ def _arrows_from_lines(line: Line, drawn: _LineDrawn, above: dict[str, _LineDraw
     arrows = []
     names = list(above)
     into = [(line.start, drawn.start, None)]
-    into += [(str(line.shapes[number].answers["other"]), box, number)
-             for number, box in drawn.brought.items()]
+    for number, box in drawn.brought.items():
+        into += [(name, box, number) for name in steps.others_of(line.shapes[number].answers)]
     for name, box, number in into:
         if name not in above:
             continue
@@ -215,7 +218,8 @@ def _tops_of_rows(shapes: list[Shape], top: int) -> list[int]:
     tops = [top]
     for row in range(len(shapes) // IN_A_ROW):
         in_the_row = shapes[max(row * IN_A_ROW - 1, 0):(row + 1) * IN_A_ROW - 1]
-        has_lower_box = any("other" in shape.answers or shape.is_beside for shape in in_the_row)
+        has_lower_box = any(steps.others_of(shape.answers) or shape.is_beside
+                            for shape in in_the_row)
         tops.append(tops[row] + (BOX_HEIGHT + GAP) * (2 if has_lower_box else 1))
     return tops
 
@@ -264,6 +268,8 @@ def summary(shape: Shape) -> str:
         return f"{answers['count']} {by_group}{''.join(orders)}"
     if shape.kind == "compare":
         return f"{answers['name']} = {answers['comparison']}, {by_group}"
+    if shape.kind == "as_written":
+        return answers["written"]
     if shape.kind == "filter":
         return _conditions_in_words(answers["conditions"])
     words = {**answers, "columns": ", ".join(answers.get("columns", [])),

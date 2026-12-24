@@ -669,7 +669,7 @@ def test_no_control_offers_the_warehouse_or_a_projects_table(project: Path) -> N
 
 # --- On one screen ----------------------------------------------------------------------------
 
-PARTS = ["Tables", "Steps", "SQL and rows", "Save"]
+PARTS = ["Tables", "Steps", "SQL and rows", "Save", "Read SQL"]
 
 
 def tabs_of(builder: Any) -> list[Any]:
@@ -698,12 +698,13 @@ def each_screen(builder: Any) -> Iterator[list[Any]]:
         yield list(on_screen(builder.whole))
 
 
-def test_the_picture_and_undo_stay_above_the_four_parts(folder: Path) -> None:
+def test_the_picture_and_undo_stay_above_the_five_parts(folder: Path) -> None:
     builder = ready_to_save()
     headings = [line for line in words_of(builder.whole).split("\n") if line in PARTS]
     titles = [title for tab in tabs_of(builder) for title in tab.titles]
     assert PARTS in (headings, titles)
-    parts = [builder.tables, builder.panel, builder.hive, control(builder, "Save all")]
+    parts = [builder.tables, builder.panel, builder.hive, control(builder, "Save all"),
+             control(builder, "Draw this SQL")]
     stays = [builder.picture, control(builder, "Undo"), control(builder, "Redo")]
     for screen in each_screen(builder):
         first_part = min(screen.index(part) for part in parts if part in screen)

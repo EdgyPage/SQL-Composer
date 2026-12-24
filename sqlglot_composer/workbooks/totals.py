@@ -44,7 +44,7 @@ from .formulas import (
     value_with_empty_text_as_null,
     whole_column_kind,
 )
-from .reader import TYPED, Piece, Table, Workbook
+from .reader import TYPED, Piece, Table, Workbook, is_formula
 
 # What a Table's Total Row's final is named after (file 15's P9, file 12's T2).
 TOTAL_ROW = " (Total Row)"
@@ -189,7 +189,7 @@ def total_cells(table: Table, where: str, book: Book) -> list[exp.Expression]:
     totals: list[exp.Expression] = []
     for column in table.columns:
         cell = column.total
-        if not isinstance(cell, str) or not cell.startswith("="):
+        if not is_formula(cell):
             continue
         try:
             total = subtotal_hive(read_formula(cell), table, book)

@@ -825,7 +825,9 @@ such as `ops.job_runs.csv`, and tick them, or paste the rows. **Upload a CSV** p
 you, and makes the folder if there is none. Add a shape for each step, then press
 **Save all**. It writes to the folder `outputs/`: the SQL as a `.hql` file, the same as text, and the
 drawing as an Excel file. To make a table of it in your Project, give `onboarding.convert` the `.hql`
-file, with `file="outputs/job_teams.hql"`. SQL Builder never reads your warehouse. For the latest run of each job, add **Keep the first rows
+file, with `file="outputs/job_teams.hql"`. SQL Builder never reads your warehouse. To change a query you have already, paste it at
+**Read SQL**, or open its `.hql` file or a Formula workbook there, and press **Draw this SQL**: it is
+shown as steps, checked against your SQL, and **Put it in my drawing** makes it yours to change. For the latest run of each job, add **Keep the first rows
 of each group**; for a running total, a rank, a row number or the group's total beside every row, add
 **Compare with its group**. To work out two results and join them, press **Add a line**: a line of
 steps starts from a table or from another line, and a Join takes either. It needs the package `ipywidgets`, which the Toolbox itself doesn't:

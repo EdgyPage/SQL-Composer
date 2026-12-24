@@ -68,6 +68,7 @@ from .reader import (
     Table,
     Workbook,
     coordinate,
+    is_formula,
 )
 from .totals import TOTAL_ROW, WHOLE_COLUMN_FUNCTIONS, total_row_finals
 from ..core.writing import sql_text
@@ -351,7 +352,7 @@ def _left_alone(workbook: Workbook, roles: dict[Piece, str]) -> list[Note]:
         notes += [Note(LEFT_ALONE, "X1", where, f"a {kind} chart: presentation")
                   for kind in sheet.charts]
         cells = [coordinate(*place) for place, value in sheet.cells.items()
-                 if not isinstance(value, str) or value.startswith("=")]
+                 if not isinstance(value, str) or is_formula(value)]
         if cells:
             notes.append(Note(LEFT_ALONE, "X1", where,
                               f"{in_words(cells)}: {counted(len(cells), 'cell')} outside a "

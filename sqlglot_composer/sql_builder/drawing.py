@@ -22,6 +22,7 @@ from __future__ import annotations
 
 import copy
 import functools
+import itertools
 import json
 import re
 from collections.abc import Callable
@@ -43,6 +44,7 @@ from ..workbooks.formula_reader import (
 from ..workbooks.formulas import COMPARISONS, KEYS, PARAMETERS
 from ..workbooks.power_query import JOIN_KINDS
 from . import steps
+from .hive_formulas import typed_text
 from .pasted import (
     PastedTable,
     Rows,
@@ -67,7 +69,8 @@ WORK = ("sources", "opened", "lines", "database", "names", "result", "keys",
         "tables_to_keep", "files", "left_without_rows")
 # The name of each kind of shape's M step in its Power Query, numbered when it repeats.
 STEP_NAMES = {"pick": "Picked", "filter": "Filtered", "group": "Grouped", "join": "Joined",
-              "stack": "Stacked", "keep": "Kept", "compare": "Numbered"}
+              "stack": "Stacked", "keep": "Kept", "compare": "Numbered",
+              "as_written": "Written"}
 A_NAME = "a name of letters, digits and _"
 # What the conversion reads as a workbook's settings, never as rows.
 SETTINGS_NAMES = (KEYS, PARAMETERS)
@@ -283,8 +286,8 @@ class Drawing:
         for line in self.lines:
             line.start = renamed if self.is_line(name) and line.start == name else line.start
             for shape in line.shapes:
-                if self.is_line(name) and shape.answers.get("other") == name:
-                    shape.answers["other"] = renamed
+                if self.is_line(name):
+                    steps.rename_other(shape.answers, name, renamed)
         self.result = renamed if self.result == name else self.result
         self.shown = renamed if self.shown == name else self.shown
         self.line(name).name = renamed
@@ -560,8 +563,7 @@ class Drawing:
         for line in self.lines:
             line.start = renamed if line.start == name else line.start
             for shape in line.shapes:
-                if shape.answers.get("other") == name:
-                    shape.answers["other"] = renamed
+                steps.rename_other(shape.answers, name, renamed)
         self.remember()
 
     def set_real_name(self, name: str, part: str, typed: str) -> None:
@@ -594,7 +596,7 @@ class Drawing:
                              "file, before you take it off.")
         for line in self.lines:
             for number, shape in enumerate(line.shapes):
-                if shape.answers.get("other") == name or name in self._formula_reads(shape):
+                if name in [*steps.others_of(shape.answers), *self._formula_reads(shape)]:
                     raise CannotDraw(f"{self._shape_of(line, number)}, uses {name}. Take that "
                                      "shape out, or have it use another table, first.")
             if line.shapes and line.start == name:
@@ -882,6 +884,8 @@ class Drawing:
             problems += needs[shape.kind](shape.answers, before.columns)
         elif shape.kind == "new_column":
             problems += self._new_column_problems(number, along)
+        elif shape.kind == "as_written":
+            problems += self._name_problems_of(steps.others_of(shape.answers))
         else:
             problems += self._other_table_problems(number, along)
         for column in _columns_read(shape):
@@ -1031,6 +1035,9 @@ class Drawing:
                       in steps.conditions_of(shape.answers["conditions"])]
         if shape.kind == "new_column":
             lines += self._notes_of_later_columns(number)
+        if shape.kind == "as_written":
+            lines += [f"Kept as it was written: {shape.answers['why']}",
+                      shape.answers["written"]]
         return [line for line in lines if line]
 
     def _notes_of_later_columns(self, number: int) -> list[str]:
@@ -1138,6 +1145,10 @@ class Drawing:
             return None
         asked = json.dumps({"database": self.database, "names": self.names})
         return json.loads(_answered(workbook, asked))
+
+    def workbook_to_convert(self) -> bytes | None:
+        """The workbook `answered` asks about, for one who needs its SQL and not its rows."""
+        return self._workbook_of_the_line()
 
     def _workbook_of_the_line(self) -> bytes | None:
         """The workbook to ask the conversion about, its queries' Tables with no rows worked
@@ -1330,8 +1341,7 @@ class Drawing:
         only in formulas."""
         read = [self.start]
         for shape in self.shapes:
-            if "other" in shape.answers:
-                read.append(str(shape.answers["other"]))
+            read += steps.others_of(shape.answers)
             read += self._formula_reads(shape)
         return list(dict.fromkeys(read))
 
@@ -1345,8 +1355,8 @@ class Drawing:
         """The Power Query of the shapes `numbers`, a step each, which reads `source`: a Table's
         loaded rows and their formulas, or a query itself, before those formulas."""
         shapes = [self.shapes[number] for number in numbers]
-        others = list(dict.fromkeys(str(shape.answers["other"]) for shape in shapes
-                                    if "other" in shape.answers))
+        brought = [steps.others_of(shape.answers) for shape in shapes]
+        others = list(dict.fromkeys(itertools.chain.from_iterable(brought)))
         lines, before = [], source
         if not self._reads_query_itself(numbers[0]):
             before = unused_name("Source", others)
@@ -1514,6 +1524,8 @@ def _columns_made(shape: Shape) -> list[str]:
         return answers["columns"]
     if shape.kind == "keep":
         return [answers["number"]["name"]] if answers["number"]["keeps"] else []
+    if shape.kind == "as_written":
+        return answers["columns"] or [name for name in [answers["name"]] if name]
     return [answers["name"]] if shape.kind in ("new_column", "compare") else []
 
 
@@ -1756,6 +1768,13 @@ def _check_keys_row(row: list[object], tables: list[WorkbookTable]) -> None:
 def _opened_shape(shape: dict[str, object]) -> Shape:
     """A shape as `builder_answers.py` gives it. A query's first shape says where the query
     starts, and its last holds the query's name."""
+    if shape["kind"] == "filter":
+        for _, condition in steps.conditions_of(shape["answers"]["conditions"]):
+            text = condition.get("opened_text", "")
+            if text != text.strip():
+                # Quotes keep the spaces at a text's edge, which a value typed loses.
+                del condition["opened_text"]
+                condition["value"] = typed_text(text)
     opened = Shape(shape["kind"], shape["answers"], starts_query=shape["is_first"],
                    reads_query=shape["reads_query"], fills_no_table=shape["loads_no_table"],
                    query_name=shape["query"] if shape["is_last"] else "")

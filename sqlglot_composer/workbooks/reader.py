@@ -651,6 +651,8 @@ def _cells(parts: zipfile.ZipFile, part: str, strings: list[str], dated: set[int
                 first, (row, column) = shared[index]
                 text = shifted_formula(first, where[0] - row, where[1] - column)
         value = "=" + text if text else _value(cell, strings, dated)
+        if not text and isinstance(value, str) and value.startswith("="):
+            value = TextOfACell(value)
         if value is not None:
             cells[where] = value
     return cells
@@ -661,9 +663,15 @@ def _range(ref: str) -> tuple[tuple[int, int], tuple[int, int]]:
     return _where(first), _where(last or first)
 
 
+class TextOfACell(str):
+    """A cell's text that starts with "=" and is no formula, as =A1 typed after an apostrophe
+    is."""
+
+
 def is_formula(value: object) -> bool:
     """Whether a cell holds a formula, as the reader gives one: "=" and its text."""
-    return isinstance(value, str) and value.startswith("=")
+    return (isinstance(value, str) and value.startswith("=")
+            and not isinstance(value, TextOfACell))
 
 
 def _column(cells: dict[tuple[int, int], str | int | float | bool | datetime.datetime],

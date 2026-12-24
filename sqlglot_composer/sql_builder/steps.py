@@ -223,7 +223,20 @@ SAMPLES = (
 )
 
 
-STEP_OF = {step.kind: step for step in STEPS}
+# A piece of someone's SQL that no shape says, kept as they wrote it (toolbox-9-build ticket
+# 59). hive_reader.py draws one, and no button adds one, so it isn't among STEPS.
+AS_WRITTEN = Step("as_written", "As written", QUERY, "", {
+    "source": (ROWS_BEFORE, "The rows before"), "columns": (FILLED_IN, "")})
+# Its template, by what it is.
+AS_WRITTEN_TEMPLATES = {
+    builder_answers.WRITTEN_COLUMN: "Table.AddColumn({source}, {name}, each "
+                                    "SQLBuilder.AsWritten({written}, {why}, {others}))",
+    builder_answers.WRITTEN_FILTER: "Table.SelectRows({source}, each "
+                                    "SQLBuilder.AsWritten({written}, {why}, {others}))",
+    builder_answers.WRITTEN_QUERY: "SQLBuilder.AsWritten({source}, {written}, {why}, "
+                                   "{columns}, {others})",
+}
+STEP_OF = {step.kind: step for step in (*STEPS, AS_WRITTEN)}
 COMPARE_OF = {compare.kind: compare for compare in COMPARES}
 
 
@@ -350,6 +363,8 @@ def _filled(template: str, values: dict[str, str]) -> str:
 def shape_written(kind: str, answers: dict[str, object], step_before: str, before: Rows) -> str:
     """A shape's step, written: its template with each slot's answer in its place, `step_before`
     the M step before it and `before` its columns."""
+    if kind == "as_written":
+        return _as_written(answers, step_before)
     step = STEP_OF[kind]
     template = step.template
     if kind == "compare":
@@ -362,6 +377,33 @@ def shape_written(kind: str, answers: dict[str, object], step_before: str, befor
     if kind in ("keep", "compare"):
         values |= _numbering_written(kind, answers, before.columns)
     return _filled(template, {**values, "source": m_name(step_before)})
+
+
+def _as_written(answers: dict[str, object], step_before: str) -> str:
+    """The step that holds Hive as written, and each table the Hive names, by its M step."""
+    pairs = [f"{{{m_text(name)}, {other}}}" for name, other in answers["others"].items()]
+    return _filled(AS_WRITTEN_TEMPLATES[answers["part"]], {
+        "source": step_before, "name": m_text(answers["name"]),
+        "written": m_text(answers["written"]), "why": m_text(answers["why"]),
+        "columns": m_list(answers["columns"]),
+        "others": "{" + ", ".join(pairs) + "}"})
+
+
+def others_of(answers: dict[str, object]) -> list[str]:
+    """The tables a shape brings in beside the rows before: a Join's or a Stack's one, "" while
+    none is chosen, and each that Hive as written names."""
+    if "other" in answers:
+        return [str(answers["other"])]
+    return list(answers.get("others", {}).values())
+
+
+def rename_other(answers: dict[str, object], name: str, renamed: str) -> None:
+    """Rename a table in the answers of a shape that brings it in."""
+    if answers.get("other") == name:
+        answers["other"] = renamed
+    for named, other in answers.get("others", {}).items():
+        if other == name:
+            answers["others"][named] = renamed
 
 
 def _slot_written(asked: str, kind: str, answers: dict[str, object], slot: str, before: Rows

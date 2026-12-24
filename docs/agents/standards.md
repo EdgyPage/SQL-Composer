@@ -139,7 +139,9 @@ or type checker holds them: the reviewer does.
   CTEs lean, `sqlglot_composer/onboarding/pivot_filters.py`, which reads the Pivot filters Hive
   marks, and `sqlglot_composer/hive_executor.py` and `sqlglot_composer/workbooks/check.py`,
   which run Hive on sqlglot's executor on this computer, for the Workbook check, and since 9
-  `sqlglot_composer/workbooks/builder_answers.py`, which answers SQL Builder.
+  `sqlglot_composer/workbooks/builder_answers.py`, which answers SQL Builder, and the
+  `hive_*.py` files of `sqlglot_composer/sql_builder/` that `LIBRARY_FILES` names, which read
+  someone's SQL as shapes.
 
 ## HTML pages
 

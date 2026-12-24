@@ -26,6 +26,8 @@ from dataclasses import dataclass, field, replace
 from sqlglot import exp
 
 from ..core.shared import in_words
+from ..core.trees import plain_name
+from ..core.writing import read_hive
 from .formula_reader import Refused
 from .formulas import (
     ARITHMETIC,
@@ -114,6 +116,10 @@ LIST_AGGREGATES = {"List.Sum": "SUM", "List.Max": "MAX", "List.Min": "MIN",
 PIVOT_AGGREGATES = {"List.Sum": "SUM", "List.Count": "SUM"}
 # M's JoinKinds (file 12's G2), each as the join it is.
 JOIN_KINDS = ("LeftOuter", "Inner", "RightOuter", "FullOuter", "LeftAnti", "RightAnti")
+# What SQL Builder writes where a drawing holds Hive no shape says (toolbox-9-build ticket 59):
+# no function of Excel's, and in no other workbook. In its Hive the rows before are ROWS_BEFORE.
+AS_WRITTEN = "SQLBuilder.AsWritten"
+ROWS_BEFORE = "rows_before"
 
 
 @dataclass
@@ -699,6 +705,8 @@ def m_call_hive(call: MCall, rows: Rows, reading: Reading,
     """An M function a row's value calls: its twin in Hive (Q7), a LIKE (Q3), List.Contains of
     a list, IN (Q4), Text.Combine (Q7), or a date, #date(2026, 9, 1), '2026-09-01' (Q1)."""
     name = call.function.name
+    if name == AS_WRITTEN:
+        return as_written_value(call, rows, reading)
     if name in LIKE_PATTERNS:
         return like_hive(call, rows, reading, value)
     if name == "List.Contains":
@@ -792,10 +800,12 @@ def select_rows(args: tuple[MPart, ...], reading: Reading) -> Rows:
     for each in conditions:
         if contains_join(each) is not None:
             add_contains_join(rows, each, reading)
-        elif rows.group is not None:
-            rows.having.append(scalar_hive(each, rows, reading))
+            continue
+        kept = scalar_hive(each, rows, reading)  # first, as it may give the rows an alias
+        if rows.group is not None:
+            rows.having.append(kept)
         else:
-            rows.where.append(scalar_hive(each, rows, reading))
+            rows.where.append(kept)
     return rows
 
 
@@ -921,9 +931,13 @@ def add_column(args: tuple[MPart, ...], reading: Reading) -> Rows:
     table, name, body, *_ = step_arguments(args, 3, 4, "Table.AddColumn")
     column = text_of(name, reading)
     body = each_body(body, "Table.AddColumn")
-    if is_table_part(body, reading):
+    is_as_written = isinstance(body, MCall) and body.function == MName(AS_WRITTEN)
+    if is_table_part(body, reading) and not is_as_written:
         return cross_column(rows_of(table, reading), column, body, reading)
     rows = rows_of(table, reading)
+    if is_as_written:
+        # It may hold a window, which reads the rows whole.
+        rows = ready_rows(rows, reading, {"where", "joins"})
     try:
         rows.columns[column] = scalar_hive(body, rows, reading)
     except Refused as refusal:
@@ -1506,7 +1520,131 @@ def index_hive(window: exp.Expression, numbering: list[MPart],
                      p2=constant_hive(start))
 
 
-# Each Table function file 12 lists, by its M name, and the function that writes its step.
+# --- Hive as someone wrote it, in a drawing of SQL Builder's ---------------------------------
+
+
+def as_written_value(call: MCall, rows: Rows, reading: Reading) -> exp.Expression:
+    """SQLBuilder.AsWritten("LAG(dt) OVER (ORDER BY dt)", "why", {{"jobs", jobs}}) in an `each`:
+    that Hive, each column of the row in it as the rows give it. Inside a query of its own, such
+    as an EXISTS, the row's are after ROWS_BEFORE, and the others that query's."""
+    text, _, others = step_arguments(call.args, 3, 3, AS_WRITTEN)
+    # A query around it, so that its topmost part can be replaced too.
+    whole = written_hive("SELECT " + text_of(text, reading))
+    if any(column.table == ROWS_BEFORE for column in whole.find_all(exp.Column)):
+        qualify(rows, {table.alias_or_name for table in whole.find_all(exp.Table)})
+    put_tables_in(whole, others, reading)
+    for column in list(whole.find_all(exp.Column)):
+        is_the_rows = column.table == ROWS_BEFORE or (
+            not column.table and column.parent_select is whole)
+        if is_the_rows:
+            value = query_column(rows, column.name)
+            is_whole = isinstance(value, (exp.Column, exp.AggFunc))  # it needs no brackets
+            column.replace(value if is_whole else exp.Paren(this=value))
+    return whole.expressions[0].copy()
+
+
+def as_written_rows(args: tuple[MPart, ...], reading: Reading) -> Rows:
+    """SQLBuilder.AsWritten(t, "SELECT .. FROM rows_before ..", "why", {columns}, {{"jobs",
+    jobs}}): the query as it is, over the rows before and the tables it names."""
+    table, text, _, names, others = step_arguments(args, 5, 5, AS_WRITTEN)
+    rows = rows_of(table, reading)
+    settle_order(rows, reading)
+    query = written_hive(text_of(text, reading))
+    columns = names_of(names, reading)
+    kinds = kinds_as_written(query, columns, rows)
+    if is_every_row(query):
+        # An ORDER BY or a LIMIT goes under the SELECT before it.
+        whole = select_of(rows)
+        if whole.args.get("order") is None and whole.args.get("limit") is None:
+            for part in ("order", "limit"):
+                whole.set(part, query.args.get(part))
+            return Rows(rows.name, None, {name: column_hive(name) for name in columns},
+                        set_query=whole, reads={"": kinds})
+    put_tables_in(query, others, reading)
+    taken = {source.alias_or_name for source in query.find_all(exp.Table, exp.Subquery)}
+    alias = free_alias(rows.name, taken - {ROWS_BEFORE})
+    is_named = any(column.table == ROWS_BEFORE for column in query.find_all(exp.Column))
+    for source in list(query.find_all(exp.Table)):
+        if source.name == ROWS_BEFORE and not source.db:
+            source.replace(read_in_from(rows, reading, alias if is_named else ""))
+    for column in query.find_all(exp.Column):
+        if column.table == ROWS_BEFORE:
+            column.set("table", exp.Identifier(this=alias))
+    return Rows(rows.name, None, {name: column_hive(name) for name in columns},
+                set_query=query, reads={"": kinds})
+
+
+def is_every_row(query: exp.Query) -> bool:
+    """Whether Hive as written is `SELECT * FROM rows_before`, but for an ORDER BY and a
+    LIMIT."""
+    if not isinstance(query, exp.Select) or not all(
+            isinstance(each, exp.Star) for each in query.expressions):
+        return False
+    given = {name for name, value in query.args.items() if value}
+    source = query.args["from_"].this
+    return (given <= {"expressions", "from_", "order", "limit"}
+            and query.find(exp.Subquery) is None and isinstance(source, exp.Table)
+            and source.name == ROWS_BEFORE)
+
+
+def kinds_as_written(query: exp.Query, columns: list[str], rows: Rows) -> dict[str, ColumnKind]:
+    """What each column of Hive as written holds: what the rows before say of one it passes on,
+    and for any other what a column nothing is known of may."""
+    known = {}
+    if isinstance(query, exp.Select) and not query.args.get("joins"):
+        known = column_kinds(rows)
+        passed_on = {each.name for each in query.expressions
+                     if isinstance(each, (exp.Column, exp.Star))}
+        if "*" not in passed_on:
+            known = {name: kind for name, kind in known.items() if name in passed_on}
+    return {hive_name(name): known.get(hive_name(name), ColumnKind()) for name in columns}
+
+
+def written_hive(text: str) -> exp.Query:
+    """The one query in Hive as written, refused where it isn't one."""
+    trees = read_hive(text)
+    if len(trees) != 1 or not isinstance(trees[0], exp.Query):
+        raise Refused("X1", "the part as written isn't one query")
+    return trees[0]
+
+
+def put_tables_in(query: exp.Query, others: MPart, reading: Reading) -> None:
+    """Put each table that Hive as written names, by its pair in `others`, in its place, after
+    the alias it has there."""
+    others = resolved(others, reading)
+    pairs = [each.items for each in others.items] if isinstance(others, MList) else []
+    rows_named = {text_of(name, reading): rows_of(other, reading) for name, other in pairs}
+    for source in list(query.find_all(exp.Table)):
+        if source.name in rows_named and not source.db:
+            source.replace(read_in_from(rows_named[source.name], reading,
+                                        source.alias_or_name, source.args.get("joins")))
+
+
+def read_in_from(rows: Rows, reading: Reading, alias: str,
+                 joins: list[exp.Join] | None = None) -> exp.Expression:
+    """Rows as a FROM or a JOIN reads them, after `alias` where it is given: their own table
+    where they are all of it as it is, else their SELECT in brackets."""
+    is_plain = isinstance(rows.source, exp.Table) and not facets_of(rows) and all(
+        isinstance(each, exp.Column) and each.name == hive_name(name)
+        for name, each in rows.columns.items())
+    is_a_table = is_plain and rows.set_query is None
+    if not alias and not is_a_table:
+        alias = free_alias(rows.name, set())
+    after = None
+    if alias:
+        after = exp.TableAlias(this=exp.Identifier(this=alias, quoted=not plain_name(alias)))
+    if is_a_table:
+        source = rows.source.copy()
+        source.set("alias", after)
+    else:
+        source = exp.Subquery(this=select_of(rows), alias=after)
+    if joins:
+        source.set("joins", joins)
+    return source
+
+
+# Each Table function file 12 lists, by its M name, and the function that writes its step; and
+# SQL Builder's own.
 TABLE_STEPS: dict[str, Callable[[tuple[MPart, ...], Reading], Rows]] = {
     "Table.SelectRows": select_rows, "Table.SelectColumns": select_columns,
     "Table.RemoveColumns": remove_columns, "Table.RenameColumns": rename_columns,
@@ -1522,4 +1660,5 @@ TABLE_STEPS: dict[str, Callable[[tuple[MPart, ...], Reading], Rows]] = {
     "Table.Sort": sort_rows,
     "Table.FirstN": first_rows, "Table.AddIndexColumn": add_index_column,
     "Table.FillDown": fill_down, "Table.FillUp": fill_down,
+    AS_WRITTEN: as_written_rows,
 }

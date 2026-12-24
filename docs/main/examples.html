@@ -4412,6 +4412,7 @@ FROM ops.job_runs
 GROUP BY
   job_id</pre>
 <p>At Save, write it to the folder outputs, beside your notebook: the SQL as a .hql file, which onboarding.convert makes a table of in a Project, the same as a .txt file, and the drawing as an Excel file, which SQL Builder opens again.</p>
+<p>At Read SQL, paste a query you have, or open a file of SQL or a Formula workbook, to see it as steps and change it. A step called As written holds SQL that no other step says.</p>
 <p>It reads and writes those files alone: it never asks your warehouse for anything.</p>
 <p>The controls are the notebook&#x27;s own, from the package ipywidgets. Without it, the cell shows one line that says what to ask for.</p>
 <p class="names">Toolbox names used: <code>SQLBuilder</code></p>

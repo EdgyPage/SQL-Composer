@@ -144,7 +144,8 @@ _Avoid_: setup, import, ingestion, Workflow notebook
 The controls a person draws one query with in a notebook, over sample rows from files or pasted,
 and saves as Hive that `convert` takes: `SQLBuilder()`. It reads nothing from a warehouse. It
 shows the rows and the SQL after each shape, worked out by a Conversion's own code. It saves a
-Formula workbook too, and opens one, such as one Copilot drafted, to change.
+Formula workbook too, and opens one, such as one Copilot drafted, to change. It reads SQL
+someone wrote back into shapes, and checks them by it.
 _Avoid_: the builder page, designer, query editor, canvas, diagram tool
 
 **Line**:
@@ -153,6 +154,11 @@ Join or a Stack in it takes either. A drawing holds one or more, and saves one o
 unless another is chosen. A line is a CTE of its name in the Hive, and a query of its name in the
 Formula workbook.
 _Avoid_: branch, track, chain, sub-drawing
+
+**As written**:
+A shape of a drawing that holds a piece of someone's SQL no other shape says, kept as they wrote
+it, with why. SQL Builder draws one when it reads SQL; no button adds one.
+_Avoid_: custom step, raw SQL, escape hatch, Unchecked statement (a Statement of the user's own)
 
 **Inputs folder**:
 The folder `inputs/` beside the notebook SQL Builder runs in, which holds a CSV of sample rows for

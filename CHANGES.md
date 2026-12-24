@@ -129,11 +129,27 @@ that bring a table in come from `from sqlglot_composer import onboarding`.
 - **Decision lines.** What only you can decide waits in the table's file, as
   `COLUMN_1_NAME = None`. Type your answer over the `None`. `project.check()` names each one
   that waits, and the file it is in.
+- **SQL in, shapes out.** At **Read SQL**, SQL Builder draws a query you paste, or one in a
+  `.hql` or `.txt` file, as shapes. The drawing stands beside your own, which stays until you press
+  **Put it in my drawing**. It needs no rows: the tables and columns the SQL names are enough, and
+  a `SELECT *` asks for the CSV whose header says the rest. What no shape says, such as a LATERAL
+  VIEW or a LAG, is a step called **As written**, which holds that SQL and why. Each drawing is
+  checked first: its SQL must give the rows yours gives, on rows made up to try both, or it says
+  it isn't proven. A calculation, such as `mins + cost`, is a New column only over rows you gave:
+  a New column takes a blank as 0 or as empty text, and your SQL doesn't, so with no rows it is
+  kept as written. A query that takes several lines of shapes is refused for now.
+- **The Workbook check keeps the right groups.** A `HAVING` with a total and a grouped column,
+  such as `HAVING SUM(cost) > 12 AND owner <> 'ann'`, and a `LEFT ANTI JOIN`, gave wrong rows in
+  the check and in the rows SQL Builder shows. The Hive written was right.
+- **The SQL of any Formula workbook.** Read SQL opens an `.xlsx` too, and shows the SQL of each
+  result with what the conversion refused or marked. A PivotTable is drawn where the shapes say
+  it; for bins, a Top 10, a calculated item or a base item it shows the SQL alone, and why.
 - **SQL Builder, in a notebook.** Run `SQLBuilder()` in a cell, give a few rows of each table,
   and draw the logic as shapes with the notebook's own controls. The rows come from CSV files in
   the folder `inputs/` beside your notebook, each named as its table, such as
-  `ops.job_runs.csv`, its cells separated by commas, semicolons or tabs, or you paste them. The drawing stays on top, over four tabs: Tables, Steps,
-  SQL and rows, and Save. Each shape shows its rows beside its questions, and the SQL up to it:
+  `ops.job_runs.csv`, its cells separated by commas, semicolons or tabs, or you paste them. The
+  drawing stays on top, over five tabs: Tables, Steps, SQL and rows, Save, and Read SQL. Each
+  shape shows its rows beside its questions, and the SQL up to it:
   the Toolbox works them out from the rows you gave. Put a shape in between two others,
   move one up or down, or take one out: the others keep your answers, and one that reads a
   column no longer there says which shape had it. Undo and Redo go through every change. A

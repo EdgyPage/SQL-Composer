@@ -3,13 +3,14 @@ ticket 09; ADR 0016).
 
 sqlglot's executor runs a query in Python, over rows held in memory: it reaches nothing, no
 warehouse and no file. It knows only part of Hive, so `run_on_executor` first works out, in
-Hive's own way, what it has no Python for: GROUPING SETS and ROLLUP, window functions, a
-grouped column beside an aggregate, an escaped LIKE, a CASE on one column, a CAST to text, and
-two reads of one table stacked with UNION ALL; and it compares text with a number as Hive
-does, in a filter and on a join's keys, reading the text as a number. The functions it has are
-Hive 3.1.3's, by its source (`_HIVE_FUNCTIONS`): a half rounded up, a division by zero NULL for
-its own row, TRUE for a boolean as text. A part it still can't run, such as a function it has
-no Python for, stops it with a MissingPart naming that part, never a guess.
+Hive's own way, what it has no Python for, or runs wrong: GROUPING SETS and ROLLUP, window
+functions, a grouped column beside an aggregate, a HAVING, a LEFT ANTI JOIN, an escaped LIKE, a
+CASE on one column, a CAST to text, and two reads of one table stacked with UNION ALL; and it
+compares text with a number as Hive does, in a filter and on a join's keys, reading the text as
+a number. The functions it has are Hive 3.1.3's, by its source (`_HIVE_FUNCTIONS`): a half
+rounded up, a division by zero NULL for its own row, TRUE for a boolean as text. A part it still
+can't run, such as a function it has no Python for, stops it with a MissingPart naming that
+part, never a guess.
 
 Two places run Hive on it: the Workbook check (`workbooks/check.py`), over a Formula
 workbook's own Tables, and dev's Example database, over its own rows. Each gives the Hive day
@@ -385,11 +386,13 @@ def run_on_executor(tree: exp.Expression, schema: dict[str, dict[str, dict[str, 
     find. A table it makes while it works out a window is added to `schema` and `rows`, in
     MADE_TABLES."""
     _check_parts_it_runs_right(tree)
+    tree = joins_as_exists(tree, {"ANTI"})
     try:
         # Grouping sets stack a SELECT per set, so they are worked out before the stacked reads
         # are told apart; text in arithmetic is read first, before sqlglot works out any of it.
-        tree = _stacked_reads_told_apart(
-            _work_out_grouping_sets(replace_text_in_arithmetic(tree)), schema)
+        # A HAVING is worked out before sqlglot reads the outputs' names into it.
+        tree = _work_out_grouping_sets(replace_text_in_arithmetic(tree))
+        tree = _stacked_reads_told_apart(_work_out_havings(tree), schema)
         taught = {**_HIVE_COMPARISONS, **_HIVE_ARITHMETIC, **_HIVE_FUNCTIONS, **functions}
         with _joined_tables_kept_apart(), _mixed_groups_sorted(), _functions_taught(taught):
             def run(query: exp.Expression) -> executed.Table:
@@ -611,12 +614,14 @@ def _grouped_by_one_set(select: exp.Select, grouped_by: set[exp.Expression],
 def _outputs_rewritten(select: exp.Select,
                        rewrite: Callable[[exp.Expression], exp.Expression]
                        ) -> list[exp.Expression]:
-    """Each of a SELECT's outputs rewritten by `rewrite`, under the name it had."""
+    """Each of a SELECT's outputs rewritten by `rewrite`, under the name it had: for one with
+    none, such as a SUM(x) alone, the name the executor gives it by its place."""
     outputs = []
-    for output in select.expressions:
+    for place, output in enumerate(select.expressions):
         rewritten = output.copy().transform(rewrite)
         if not isinstance(output, exp.Alias):
-            rewritten = exp.alias_(rewritten, output.alias_or_name)
+            is_named = isinstance(output, (exp.Column, exp.Dot))
+            rewritten = exp.alias_(rewritten, output.name if is_named else f"_col_{place}")
         outputs.append(rewritten)
     return outputs
 
@@ -632,6 +637,20 @@ def _in_place_of(tree: exp.Expression, select: exp.Select,
     if select is tree:
         return worked_out
     select.replace(worked_out)
+    return tree
+
+
+def _work_out_havings(tree: exp.Expression) -> exp.Expression:
+    """Work out each HAVING as a filter over the grouped rows, in a query around them, its
+    SELECT worked out in two steps as `_work_out_mixed_groups` does.
+
+    sqlglot's executor reads the group's own column wrong beside an aggregate in a HAVING, as in
+    HAVING SUM(cost) > 12 AND owner <> 'ann', and keeps or leaves out other groups without a
+    word; and it takes the cost of a SUM(cost) for an output of that name.
+    """
+    for number, select in enumerate(reversed(list(tree.find_all(exp.Select)))):
+        if select.args.get("having") is not None:
+            tree = _in_place_of(tree, select, _grouped_in_two_steps(select, f"_had_{number}"))
     return tree
 
 
@@ -660,47 +679,117 @@ def _mixes_a_group(output: exp.Expression) -> bool:
         column.find_ancestor(exp.AggFunc) is None for column in output.find_all(exp.Column))
 
 
-class _GroupPart(NamedTuple):
-    """A column a grouped SELECT groups by, or an aggregate it gives, under its own name."""
+def _aggregates_of(clause: exp.Expression) -> list[exp.Expression]:
+    """Each aggregate of the group that a clause of its SELECT holds: not one inside another,
+    nor in a query inside it, nor what a window works out, as the first SUM of
+    SUM(SUM(x)) OVER ()."""
+    found = []
+    waiting = [clause]
+    while waiting:
+        node = waiting.pop(0)
+        if isinstance(node, exp.Query):
+            continue
+        if isinstance(node, exp.AggFunc) and not _is_worked_out_by_a_window(node):
+            found.append(node)
+            continue
+        waiting += node.iter_expressions()
+    return found
 
-    name: str
-    part: exp.Expression
+
+def _is_worked_out_by_a_window(node: exp.Expression) -> bool:
+    above = node.parent
+    if isinstance(above, (exp.IgnoreNulls, exp.RespectNulls)):
+        node, above = above, above.parent
+    return isinstance(above, exp.Window) and node.arg_key == "this"
 
 
-def _parts_of_the_group(select: exp.Select) -> dict[exp.Expression, _GroupPart]:
-    """Each column a grouped SELECT groups by and each aggregate its outputs hold, by its node,
-    which is equal to any node written the same."""
-    parts = {}
-    for number, key in enumerate(select.args["group"].expressions):
-        parts[key] = _GroupPart(f"_group_{number}", key)
-    for output in select.expressions:
-        for aggregate in output.find_all(exp.AggFunc):
-            if aggregate not in parts and aggregate.find_ancestor(exp.AggFunc) is None:
-                parts[aggregate] = _GroupPart(f"_aggregate_{len(parts)}", aggregate)
-    return parts
+def _keys_of_the_group(select: exp.Select) -> list[exp.Expression]:
+    """What a SELECT groups by, one written as an output's place, GROUP BY 1, as that output."""
+    group = select.args.get("group")
+    keys = []
+    for key in group.expressions if group is not None else []:
+        if isinstance(key, exp.Literal) and key.is_int:
+            key = select.expressions[int(key.name) - 1].unalias()
+        keys.append(key)
+    return keys
+
+
+def _names_of_the_group(select: exp.Select) -> dict[exp.Expression, str]:
+    """A name for each part of a group: what the SELECT groups by, and each aggregate its
+    outputs, HAVING and ORDER BY hold; by its node, which is equal to any written the same."""
+    names = {}
+    for number, key in enumerate(_keys_of_the_group(select)):
+        names[key] = f"_group_{number}"
+    after = [select.args[clause] for clause in ("having", "order") if select.args.get(clause)]
+    for clause in [*select.expressions, *after]:
+        for aggregate in _aggregates_of(clause):
+            names.setdefault(aggregate, f"_aggregate_{len(names)}")
+    return names
+
+
+def _name_in_the_group(node: exp.Expression, names: dict[exp.Expression, str]) -> str | None:
+    """The name of the group's part a node is, or None: a column with no table, or grouped by
+    with none, is found by its name."""
+    if node in names or not isinstance(node, exp.Column):
+        return None if _is_worked_out_by_a_window(node) else names.get(node)
+    for part, name in names.items():
+        if (isinstance(part, exp.Column) and part.name.lower() == node.name.lower()
+                and "" in (part.table, node.table)):
+            return name
+    return None
 
 
 def _grouped_in_two_steps(select: exp.Select, name: str) -> exp.Select:
-    """A grouped SELECT as two: an inner one, named `name`, giving the group's columns and each
-    aggregate under a name of its own, and an outer one giving the outputs from those names."""
-    parts = _parts_of_the_group(select)
-    inner = select.copy()
-    inner.set("expressions", [exp.alias_(each.part.copy(), each.name)
-                              for each in parts.values()])
-    for clause in ("order", "limit"):
-        inner.set(clause, None)
+    """A grouped SELECT as two: an inner one, named `name`, giving what it groups by and each
+    aggregate under a name of its own, and an outer one giving the outputs from those names, its
+    HAVING a WHERE there."""
+    names = _names_of_the_group(select)
+    outputs = {output.alias.lower(): output.this for output in select.expressions
+               if isinstance(output, exp.Alias)}
 
     def by_its_name(node: exp.Expression) -> exp.Expression:
-        if isinstance(node, (exp.AggFunc, exp.Column)) and node in parts:
-            return exp.column(parts[node].name)
-        return node
+        if node.find_ancestor(exp.Query) is not None:
+            return node  # another query's own
+        given = _name_in_the_group(node, names)
+        return node if given is None else exp.column(given)
+
+    def is_an_output(node: exp.Expression) -> bool:
+        return (isinstance(node, exp.Column) and not node.table
+                and node.name.lower() in outputs)
+
+    def of_the_having(node: exp.Expression) -> exp.Expression:
+        if is_an_output(node) and _name_in_the_group(node, names) is None and (
+                node.find_ancestor(exp.Query) is None):
+            return exp.paren(outputs[node.name.lower()].copy().transform(by_its_name))
+        return by_its_name(node)
+
+    def of_the_order(node: exp.Expression) -> exp.Expression:
+        # Hive orders by an output of that name before a column of the group.
+        return node if is_an_output(node) else by_its_name(node)
 
     outer = exp.select(*_outputs_rewritten(select, by_its_name)).from_(
-        _named_subquery(inner, name))
-    for clause in ("order", "limit"):
-        if select.args.get(clause) is not None:
-            outer.set(clause, select.args[clause].copy().transform(by_its_name))
+        _named_subquery(_group_alone(select, names), name))
+    given = select.copy().args
+    for clause in ("with_", "distinct", "limit"):
+        outer.set(clause, given.get(clause))
+    if given.get("having") is not None:
+        outer.where(given["having"].this.copy().transform(of_the_having), copy=False)
+    if given.get("order") is not None:
+        outer.set("order", given["order"].copy().transform(of_the_order))
     return outer
+
+
+def _group_alone(select: exp.Select, names: dict[exp.Expression, str]) -> exp.Select:
+    """A grouped SELECT giving each part of its group under its name in `names`, with nothing
+    that comes after the group."""
+    alone = select.copy()
+    alone.set("expressions", [exp.alias_(part.copy(), each) for part, each in names.items()])
+    if alone.args.get("group") is not None:
+        keys = [key.copy() for key in _keys_of_the_group(select)]
+        alone.args["group"].set("expressions", keys)
+    for clause in ("with_", "distinct", "having", "order", "limit"):
+        alone.set(clause, None)
+    return alone
 
 
 def _make_casts_plain(tree: exp.Expression) -> exp.Expression:
@@ -1240,7 +1329,28 @@ def _check_parts_it_runs_right(tree: exp.Expression) -> None:
     # The executor would run a LEFT SEMI JOIN as a LEFT JOIN, repeating and keeping rows.
     if any(join.kind == "SEMI" for join in tree.find_all(exp.Join)):
         raise MissingPart("LEFT SEMI JOIN")
+    if any(join.kind == "ANTI" and join.args.get("on") is None
+           for join in tree.find_all(exp.Join)):
+        raise MissingPart("LEFT ANTI JOIN with no ON")
     # Its executor runs a LATERAL VIEW as a join it can't finish, as an Unchecked derived table
     # may hold.
     if tree.find(exp.Lateral):
         raise MissingPart("LATERAL VIEW")
+
+
+def joins_as_exists(tree: exp.Expression, kinds: set[str]) -> exp.Expression:
+    """A copy of a query with each LEFT SEMI JOIN, where `kinds` has "SEMI", as an EXISTS in its
+    WHERE, and each LEFT ANTI JOIN, where it has "ANTI", as a NOT EXISTS: the same rows. The
+    executor would run either as a LEFT JOIN, or give no row for a match, without a word."""
+    tree = tree.copy()
+    for join in list(tree.find_all(exp.Join)):
+        if join.kind not in kinds or join.args.get("on") is None:
+            continue
+        select = join.parent
+        select.set("joins", [each for each in select.args["joins"] if each is not join])
+        exists: exp.Expression = exp.Exists(this=exp.select("1").from_(
+            join.this.copy()).where(join.args["on"].copy()))
+        if join.kind == "ANTI":
+            exists = exp.Not(this=exists)
+        select.where(exists, copy=False)
+    return tree

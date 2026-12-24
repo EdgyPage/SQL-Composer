@@ -49,6 +49,7 @@ from .formulas import (
     COMPARISONS,
     KEYS,
     LINES_LABEL,
+    MARK,
     PARAMETERS,
     PLAIN_NAME,
     REFUSED,
@@ -76,11 +77,13 @@ from .m_reader import (
     MValue,
     read_m,
 )
-from .power_query import JOIN_KINDS, LIST_AGGREGATES
+from .pivot_hive import FROM_BASE_ITEM
+from .power_query import AS_WRITTEN, JOIN_KINDS, LIST_AGGREGATES
 from .reader import (
     EXCEL_TABLE,
     POWER_QUERY,
     TYPED,
+    VALUE_FILTER,
     Column,
     LoopError,
     Piece,
@@ -111,6 +114,9 @@ GROUP_TOTAL = "group's total"
 ORDERS = {"descending": "Order.Descending", "ascending": "Order.Ascending"}
 ROWS_SO_FAR = {"descending": ">=", "ascending": "<="}
 ROWS_AHEAD = {"descending": ">", "ascending": "<"}
+# What a piece of Hive kept as written is, in a drawing: one column's expression, a condition
+# the rows are kept by, or a whole query over the rows before.
+WRITTEN_COLUMN, WRITTEN_FILTER, WRITTEN_QUERY = "column", "filter", "query"
 # How a value SQL Builder can't work out is shown.
 UNKNOWN = "?"
 # How many rows the copy to explore with gives.
@@ -158,7 +164,20 @@ def answer(workbook: bytes, asked: str) -> str:
         "tables": {table.name: _typed_columns(table) for table in tables_of(book).values()
                    if not table.loaded_by},
         "shapes": _shape_results(book, names),
-        "finals": {name: _result(name, hive, book, names) for name in hive.finals}})
+        "finals": {name: _result(name, hive, book, names)
+                   | {"said": _said_of(name, hive, book),
+                      "why_sql_alone": _why_sql_alone(name, book)} for name in hive.finals}})
+
+
+def sql_of_final(workbook: bytes, final: str, database: str) -> tuple[str, list[str]]:
+    """The Hive of one table of a workbook SQL Builder wrote, "" where it has none, and what is
+    refused of it: `answer`'s own, with no row worked out."""
+    book = read_workbook(workbook)
+    hive = workbook_hive(book, database=database)
+    read = _pieces_read(final, book)
+    refused = [_refusal_text(note, book) for note in hive.notes
+               if note.kind == REFUSED and _place_of(note) in read]
+    return sql_text(hive.finals[final]) if final in hive.finals else "", refused
 
 
 def _typed_columns(table: Table) -> list[list[str]]:
@@ -254,6 +273,36 @@ def _result(final: str, hive: WorkbookHive, book: Workbook, names: _Names
             "refused": refused, "hive_text": text, "to_put_right": to_put_right,
             "copy": "\n".join([*comments, text]),
             "limited": "\n".join([*comments, limited])}
+
+
+def _said_of(final: str, hive: WorkbookHive, book: Workbook) -> list[str]:
+    """What the conversion refused, or marks, of a final and what it reads, a line each: said
+    of a workbook no shape drew."""
+    read = _pieces_read(final, book)
+    return list(dict.fromkeys(
+        f"{note.where}: {_reason_with_sql_for_hive(' '.join(note.text.split()))}"
+        for note in hive.notes if note.kind in (REFUSED, MARK) and _place_of(note) in read))
+
+
+def _why_sql_alone(final: str, book: Workbook) -> str:
+    """Why a PivotTable is shown as its SQL alone, and not drawn, or "": no shape says bins, an
+    item worked out from others, a Top 10 or a base item (toolbox-9-build ticket 69)."""
+    for pivot in book.pivot_tables:
+        if pivot.name != final:
+            continue
+        fields = [pivot.fields[name] for name in [*pivot.rows, *pivot.columns]
+                  if name in pivot.fields]
+        if any(each.calculated_items for each in fields):
+            return "it has a calculated item, and no shape works an item out from others"
+        if any(each.grouping is not None and each.grouping.by in ("Number", "Items")
+               for each in fields):
+            return "it groups values into bins, and no shape does"
+        if any(each.kind == VALUE_FILTER for each in pivot.filters):
+            return ("it keeps the items whose totals pass a filter, as a Top 10 does, and no "
+                    "shape does")
+        if any(value.shown_as in FROM_BASE_ITEM for value in pivot.values):
+            return "it compares each value with a base item's, and no shape does"
+    return ""
 
 
 def _pieces_read(final: str, book: Workbook) -> set[str]:
@@ -654,9 +703,13 @@ class _QueryDrawn:
 
     @property
     def others(self) -> list[str]:
-        """Each table its Joins and Stacks bring in."""
-        return [str(shape.answers["other"]) for shape in self.steps
-                if "other" in shape.answers]
+        """Each table or query that a Join, a Stack or SQL as written brings in."""
+        read = []
+        for shape in self.steps:
+            if "other" in shape.answers:
+                read.append(str(shape.answers["other"]))
+            read += shape.answers.get("others", {}).values()
+        return read
 
 
 @dataclass
@@ -924,11 +977,15 @@ def columns_after(kind: str, answers: dict[str, object], columns: list[str]) -> 
         return [*answers["keys"], *(total["name"] for total in answers["totals"])]
     if kind == "join":
         return [*columns, *answers["columns"]]
-    if kind in ("new_column", "compare"):
-        return [*columns, answers["name"]]
-    if kind == "keep" and answers["number"]["keeps"]:
-        return [*columns, answers["number"]["name"]]
-    return columns
+    is_written = kind == "as_written"
+    if is_written and answers["part"] == WRITTEN_QUERY:
+        return answers["columns"]
+    added = []
+    if kind in ("new_column", "compare") or (is_written and answers["part"] == WRITTEN_COLUMN):
+        added = [answers["name"]]
+    elif kind == "keep" and answers["number"]["keeps"]:
+        added = [answers["number"]["name"]]
+    return [*columns, *added]
 
 
 def _has_values_typed_over(table: Table) -> bool:
@@ -1123,9 +1180,7 @@ def _query_shapes(query: Query, book: Workbook) -> tuple[str, bool, list[_Shape]
                 raise _NotAStep
             if not shapes:
                 _set_first_source(shape, source, sources, book)
-            if "other" in shape.answers:
-                shape.answers["other"] = _table_or_query_read(
-                    str(shape.answers["other"]), sources, book)
+            _name_what_it_brings_in(shape, sources, book)
         except _NotAStep:
             raise _CantDraw(_undrawn(query, step)) from None
         shape.query, shape.step, shape.source = query.name, step, source
@@ -1143,6 +1198,17 @@ def _set_first_source(shape: _Shape, source: str, sources: dict[str, str],
         shape.reads_query = source
     else:
         shape.table = _source_table(source, sources)
+
+
+def _name_what_it_brings_in(shape: _Shape, sources: dict[str, str], book: Workbook) -> None:
+    """Name each Table or query a Join, a Stack or SQL as written brings in, in place of the
+    query's step that reads it."""
+    if "other" in shape.answers:
+        shape.answers["other"] = _table_or_query_read(
+            str(shape.answers["other"]), sources, book)
+    others = shape.answers.get("others", {})
+    for name, other in others.items():
+        others[name] = _table_or_query_read(other, sources, book)
 
 
 def _source_table(step: str, sources: dict[str, str]) -> str:
@@ -1264,6 +1330,9 @@ def _filtered(args: tuple[MPart, ...]) -> tuple[str, _Shape]:
     source, kept = _checked_count(args, 2)
     if not isinstance(kept, MEach):
         raise _NotAStep
+    if _called(kept.body) == AS_WRITTEN:
+        return _name_in(source), _Shape("as_written", _as_written(
+            WRITTEN_FILTER, kept.body.args))
     match = "all"
     if isinstance(kept.body, MOperation) and kept.body.operator == MATCHES["any"]:
         match = "any"
@@ -1380,6 +1449,36 @@ def _stacked(args: tuple[MPart, ...]) -> tuple[str, _Shape]:
     [tables] = _checked_count(args, 1)
     source, other = _checked_count(_items_in(tables), 2)
     return _name_in(source), _Shape("stack", {"other": _name_in(other)})
+
+
+# --- Hive kept as written --------------------------------------------------------------------
+
+
+def _as_written(part: str, args: tuple[MPart, ...], name: str = "",
+                columns: list[str] | None = None) -> dict[str, object]:
+    """The answers of a shape that holds Hive as written: ("the Hive", "why", {{"jobs",
+    jobs}}), each table it names with its step."""
+    text, why, others = _checked_count(args, 3)
+    pairs = [_checked_count(_items_in(pair), 2) for pair in _items_in(others)]
+    return {"part": part, "name": name, "written": _text_in(text), "why": _text_in(why),
+            "columns": columns or [],
+            "others": {_text_in(named): _name_in(step) for named, step in pairs}}
+
+
+def _written_column(args: tuple[MPart, ...]) -> tuple[str, _Shape]:
+    """Table.AddColumn(source, "name", each SQLBuilder.AsWritten(..))."""
+    source, name, worked_out = _checked_count(args, 3)
+    if not isinstance(worked_out, MEach) or _called(worked_out.body) != AS_WRITTEN:
+        raise _NotAStep
+    return _name_in(source), _Shape("as_written", _as_written(
+        WRITTEN_COLUMN, worked_out.body.args, _text_in(name)))
+
+
+def _written_query(args: tuple[MPart, ...]) -> tuple[str, _Shape]:
+    """SQLBuilder.AsWritten(source, "the Hive", "why", {columns}, {{"jobs", jobs}})."""
+    source, text, why, columns, others = _checked_count(args, 5)
+    return _name_in(source), _Shape("as_written", _as_written(
+        WRITTEN_QUERY, (text, why, others), columns=_texts_in(columns)))
 
 
 # --- Rows numbered in their group ------------------------------------------------------------
@@ -1554,4 +1653,5 @@ STEP_SHAPES: dict[str, Callable[[tuple[MPart, ...]], tuple[str, _Shape]]] = {
     "Table.SelectColumns": _picked, "Table.RenameColumns": _renamed,
     "Table.SelectRows": _filtered, "Table.Group": _grouped,
     "Table.ExpandTableColumn": _joined, "Table.Combine": _stacked,
+    "Table.AddColumn": _written_column, AS_WRITTEN: _written_query,
 }
