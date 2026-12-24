@@ -26,6 +26,9 @@ data." Settled with them in three rounds the same day.
   rows. A file that can't be read is named with why, and the rest load. Large files: the first rows only, said beside the table. Pasting stays.
 - Where a table's rows aren't given, its columns and shapes still work and the rows say which CSV would fill them; pasted SQL needs that (59).
 - Clicks only: a person writes no code but the first cell.
+- **On one screen.** Seen in JupyterLab on 2026-12-24, 64's controls are 2,300 pixels tall, so the picture is out of sight while a step is changed. The picture and Undo stay on top; under them, tabs or
+  two columns, whichever holds up in JupyterLab, classic Notebook and a narrow window: Tables, Steps, SQL and rows, Save. The rows of the shape chosen stand beside its questions. The same rows aren't shown twice.
+- It says **SQL** to the person, not Hive, but once in the help: "the SQL is Hive's".
 - **Someone's later edits never touch your table,** as `convert` keeps its own copy, and converting again asks before it replaces anything. Nothing watches their file.
 - **The glossary:** **SQL Builder** is "the controls a person draws one query with in a notebook, over sample rows from files or pasted, and saves as Hive that `convert` takes. It reads
   nothing from a warehouse." **Inputs folder** and **Outputs folder** are its two folders. An ADR says why it saves Hive and not a drawing: one reader does for both
