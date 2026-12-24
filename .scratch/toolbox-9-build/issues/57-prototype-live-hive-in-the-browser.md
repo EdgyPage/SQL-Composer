@@ -1,7 +1,7 @@
 # Prototype: live Hive in the browser
 
 Type: prototype
-Status: open
+Status: resolved
 Blocked by: nothing
 Size: M
 
@@ -77,3 +77,21 @@ The user's OK to download Pyodide's core from its GitHub release, into the proto
   - No entry is added to `ALLOWED` or `AUDITED` on this word: it names neither. What the site needs there is written down for the user.
   - Pyodide's files are not committed or pushed, as a push can't be taken back and the audit would need an entry. They stay on this computer, the
     build takes their folder as an argument, and without them the builder works as it does today and says what is missing.
+
+## Answer
+
+Way 1 works: the Toolbox itself runs in the page, so there is one converter. Pages opened by `file:///`, no server, in Edge 159, Chrome 159 and
+Firefox 143, headless; built by one agent and checked by a second, which rebuilt it byte for byte.
+
+- **No drift:** 117 of 117 places in 47 drawings, 25 of 25 workbooks, the 6 steps and the 18 test drawings gave the Hive `.venv`'s Python gives,
+  byte for byte, in each browser.
+- **Speed**, the computer nearly idle: 4.7 to 5.6 s to the first Hive (Firefox once 8.0), 0.32 to 0.37 s a change. With sqlglot and the Toolbox as
+  source, not compiled, 12.7 to 13.4 s to start.
+- **Size:** 11.5 MB on disk, 8.6 MB zipped: Pyodide's wasm 4.7, Python's library 3.4, sqlglot 2.4, the Toolbox 0.5.
+- **Offline:** no page asked for a web address, with the network off too. The page's own security policy refuses a fetch.
+- **What it asks of the lists,** for the user: `code_audit.py`, 5 script files of encoded text, about 11 MB no checker can read inside, and
+  imports of base64 and gzip in the build; `offline_policy.py`, the page's script tags, `blob:` and `data:` addresses, and compile and marshal.
+- **Found on the way:** rows handed from page to page through `localStorage` can be read by any HTML file on the computer; names typed for
+  tables were not checked; Hive was shown where Save refuses the name.
+
+Source: `prototype/toolbox-9-57`, b358e96c, not pushed. Way 2 was not needed.

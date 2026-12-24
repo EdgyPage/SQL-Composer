@@ -131,10 +131,11 @@ Recut 2026-12-19, as they fit (Notes), 33 in all; 34 added 2026-12-20 at the use
 - [55 The builder: fuller filters and groups](issues/55-fuller-filters-and-groups.md) (after 54, and 57's answer)
 - [56 The builder: latest row, running total and rank](issues/56-rows-compared-with-their-group.md) (after 55)
 - [57 Prototype: live Hive in the browser](issues/57-prototype-live-hive-in-the-browser.md) (the user chooses)
-- [58 The Hive page, and the builder as a small site](issues/58-the-hive-page.md) (after 57; not held for 9.0)
+- [58 The builder runs the Toolbox](issues/58-the-builder-runs-the-toolbox.md) (on its own branch; the user chooses when it lands)
 - [59 The builder both ways: shapes from Power Query or Hive](issues/59-shapes-from-power-query-or-hive.md) (after 57 and 58; not held for 9.0)
 - [60 The converter reads the steps, not the page's guesses](issues/60-the-converter-reads-steps-not-guesses.md)
-- [33 The usability round, and toolbox-9 into dev](issues/33-the-usability-round-and-the-merge.md) (after 32, 50, 53 to 56, 60)
+- [61 Two silent faults in a workbook's Hive](issues/61-two-silent-faults-in-formulas.md) (after 60)
+- [33 The usability round, and toolbox-9 into dev](issues/33-the-usability-round-and-the-merge.md) (after 32, 50, 53 to 56, 60, 61)
 - [42 One import: 9's final names](issues/42-one-import.md) (after 27)
 - [43 A Project of 9 that knows itself](issues/43-the-project-knows-itself.md) (after 27)
 - [44 A table's file kept true: edits, promotion and the Run day](issues/44-a-tables-file-kept-true.md) (after 27)
@@ -273,6 +274,8 @@ Tickets that share a file wait on each other through `Blocked by:`; a wave's tic
 - 49: 9's path is the only one; the Hive reader is in `onboarding/`, the workbook modules in `workbooks/`; an upgraded run given a START_FROM is refused before anything is sent (fba0285d).
 
 - 50: 9 names only its own calls, held by `tests/repo/test_calls_named.py`, and is 9.0; the joint review of 28, 49 and 50 is fixed, and what convert does with an INSERT's columns by place is 53's (eb558a5e, 32180d71, 8757550b).
+
+- 57: the Toolbox runs in a page opened from disk, in three browsers, its Hive the same byte for byte; 58 builds it, on its own branch until the user OKs what it needs.
 
 ## Resumed (2026-12-22)
 
