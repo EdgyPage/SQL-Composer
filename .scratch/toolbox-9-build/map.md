@@ -137,6 +137,7 @@ Recut 2026-12-19, as they fit (Notes), 33 in all; 34 added 2026-12-20 at the use
 - [61 Two silent faults in a workbook's Hive](issues/61-two-silent-faults-in-formulas.md) (after 60)
 - [62 A query's types, after the attack on 60](issues/62-a-querys-types-after-the-attack.md) (after 61)
 - [63 What a script does to its table, step by step](issues/63-what-a-script-does-to-its-table.md) (after 53)
+- [64 The builder in a notebook](issues/64-the-builder-in-a-notebook.md) (after 54 to 56; the user chooses if it replaces the page)
 - [33 The usability round, and toolbox-9 into dev](issues/33-the-usability-round-and-the-merge.md) (after 32, 50, 53 to 56, 60 to 63)
 - [42 One import: 9's final names](issues/42-one-import.md) (after 27)
 - [43 A Project of 9 that knows itself](issues/43-the-project-knows-itself.md) (after 27)
