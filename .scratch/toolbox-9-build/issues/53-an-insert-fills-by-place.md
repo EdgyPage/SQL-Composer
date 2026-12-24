@@ -1,7 +1,7 @@
 # An INSERT fills its table by place
 
 Type: task
-Status: open
+Status: resolved
 Blocked by: 50
 Size: L
 

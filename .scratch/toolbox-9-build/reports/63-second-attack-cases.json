@@ -1,0 +1,304 @@
+[
+ {
+  "lens": "ordinary",
+  "cases": 150,
+  "faults": [
+   {
+    "title": "DROP TABLE, CREATE TABLE, then INSERT INTO converts to a write() that only adds, so every run doubles the rows, and a table reading that staging table doubles its amounts",
+    "severity": "wrong data",
+    "hive": "DROP TABLE IF EXISTS stage.s;\nCREATE TABLE stage.s (customer_id BIGINT, amount BIGINT);\nINSERT INTO TABLE stage.s SELECT customer_id, amount FROM sales.orders WHERE dt='2026-09-24';\nINSERT OVERWRITE TABLE mart.flat SELECT c.customer_id, c.customer_name, SUM(s.amount) AS amount FROM stage.s s JOIN sales.customers c ON s.customer_id = c.customer_id GROUP BY c.customer_id, c.customer_name;\nDROP TABLE stage.s;\n-- same alone: DROP TABLE IF EXISTS mart.flat; CREATE TABLE mart.flat (...); INSERT INTO mart.flat SELECT ...",
+    "expected": "Each run starts from an empty stage.s, so mart.flat is the same after every run: Ann 15, Bo 50, Cy 40.",
+    "actual": "s_stage.write() is INSERT INTO mart_dev.s_stage, and create() is CREATE ... IF NOT EXISTS. After run 2, mart_dev.flat_mart held Ann 30, Bo 100, Cy 80. Nothing is printed, and the file says KIND = \"rebuilt\"  # its script drops it first, then writes it whole, which is untrue. The same happened with one INSERT INTO, two INSERT INTOs, a UNION ALL, a fixed Partition, PARTITION (dt), and a plain DROP TABLE. TRUNCATE in place of DROP is right: it becomes INSERT OVERWRITE. A CREATE TEMPORARY TABLE s (...) then INSERT INTO s has the same doubling with no DROP at all, as a temporary table is new each session.",
+    "where": "sqlglot_composer/onboarding/converting.py: _pieces_and_mode (about line 3011) counts only a TRUNCATED statement as emptying the table, not a DROPPED one; _kind_of_table's reason comes from _EMPTIED_FIRST (line 3553)",
+    "fix": "In _pieces_and_mode treat a DROP before the writes, or a CREATE TEMPORARY TABLE, as a whole-table TRUNCATE: pieces and appended cleared, is_emptied True, so the write is INSERT OVERWRITE.",
+    "older_than_53": "Yes: run on f4486759, the commit before 53's merge, with the same rows wrong (not run for the temporary table)."
+   },
+   {
+    "title": "DROP TABLE before an INSERT into Partitions keeps the Partitions the script removed, and says it writes the table whole",
+    "severity": "wrong data",
+    "hive": "DROP TABLE IF EXISTS mart.daily;\nCREATE TABLE mart.daily (region STRING, orders BIGINT, amount BIGINT) PARTITIONED BY (dt STRING) STORED AS ORC;\nINSERT OVERWRITE TABLE mart.daily PARTITION (dt='2026-09-24')\nSELECT region, COUNT(*) AS orders, SUM(amount) AS amount FROM sales.orders WHERE dt = '2026-09-24' GROUP BY region;\n-- same with PARTITION (dt), with dt='<PARM=\"DAY\"/>', and with two INSERT OVERWRITEs of two days",
+    "expected": "Only 2026-09-24 is left after a run. Or, as for a TRUNCATE, a printed line says the other Partitions stay and to drop them with admin.drop_partitions.",
+    "actual": "The rows held in 2026-09-20 and 2026-09-23 stay in mart_dev.daily_mart after both runs. No line says so. KIND = \"rebuilt\"  # its script drops it first, then writes it whole. TRUNCATE in the same place prints the warning and has a true reason. With two INSERT OVERWRITEs a line is printed, but only about a SELECT that gives no rows. For the script DROP, OVERWRITE day 23, INTO day 24, the refusal says to make both INSERT OVERWRITE; doing that converts and still keeps 2026-09-20 with nothing said of it.",
+    "where": "sqlglot_composer/onboarding/converting.py: the KIND function near line 3518, `if each.note == DROPPED or not insert_partitions(first): return REBUILT`; and wherever the TRUNCATE line is printed, which reads only TRUNCATED (lines 2969 and 3011)",
+    "fix": "Send a DROP down the TRUNCATE path everywhere: the same printed line, naming the DROP's line, and _kind_after_a_truncate for KIND and WRITE.",
+    "older_than_53": "Yes, same on f4486759."
+   },
+   {
+    "title": "SET run_day=2026-09-24 is saved as \"2026 - 09 - 24\", so the write matches no row and overwrites the wrong Partition",
+    "severity": "wrong data",
+    "hive": "SET run_day=2026-09-24;\nINSERT OVERWRITE TABLE mart.daily PARTITION (dt='${hiveconf:run_day}')\nSELECT region, COUNT(*) AS orders, SUM(amount) AS amount FROM sales.orders WHERE dt = '${hiveconf:run_day}' GROUP BY region;",
+    "expected": "SET run_day=2026-09-24 is sent as written, and 2026-09-24 is replaced with its 3 rows.",
+    "actual": "The .py holds HIVE_SETTINGS = {\"converted\": {\"run_day\": \"2026 - 09 - 24\"}}, and write() sends SET run_day=2026 - 09 - 24. The WHERE then matches nothing and the Partition named is dt='2026 - 09 - 24'; 2026-09-24 kept its old row and the 3 new rows were missing. Nothing is printed. SET hivevar:run_day=... and SET hiveconf:run_day=... are kept right.",
+    "where": "sqlglot_composer/onboarding/converting.py, _keep_settings (line 2029) and _setting_value (line 2051): the value is read by sqlglot as 2026 minus 09 minus 24 and written back with spaces",
+    "fix": "Take the name and value from the SET line's own text, as _SET_LINE already does for _set_values, never from the parsed expression.",
+    "older_than_53": "Yes, same on f4486759."
+   },
+   {
+    "title": "A table of the script read with no alias, FROM stage.s with s.customer_id, converts to Hive that can't run",
+    "severity": "crash",
+    "hive": "DROP TABLE IF EXISTS stage.s;\nCREATE TABLE stage.s AS SELECT customer_id, region, amount FROM sales.orders WHERE dt='2026-09-24';\nINSERT OVERWRITE TABLE mart.flat SELECT s.customer_id, s.region, s.amount FROM stage.s WHERE s.amount > 10;\n-- also: INSERT OVERWRITE TABLE mart.daily PARTITION (dt='2026-09-24') SELECT daily.region, daily.orders, daily.amount FROM mart.daily WHERE daily.dt='2026-09-23';",
+    "expected": "FROM mart_dev.s_stage AS s, so s.customer_id still reads it. A source table outside the script, FROM sales.orders with orders.amount, already converts right.",
+    "actual": "write() sends INSERT OVERWRITE TABLE mart_dev.flat_mart SELECT s.customer_id, s.region AS customer_name, s.amount FROM mart_dev.s_stage WHERE s.amount > 10. Nothing there is called s: sqlite gave 'no such column: s.customer_id', and Hive would refuse the alias. The file is kept as an Unchecked statement whose reason, 'the column s.customer_id, whose table the query doesn't read where it is used', is untrue of the script: the rename caused it. It happens to a kept staging table (CTAS or INSERT), an unqualified temporary table and a self-read. With the staging table folded into WITH (DROP TABLE stage.s at the end) it is right.",
+    "where": "sqlglot_composer/onboarding/converting.py, _read_by_new_names (line 3460), which sets the table's new name without leaving its old short name as the alias",
+    "fix": "When a renamed table has no alias, give it its old short name as one before the new name goes in. Also turn stage.s.customer_id into s.customer_id.",
+    "older_than_53": "Yes, same on f4486759."
+   },
+   {
+    "title": "The refusal of ALTER TABLE ... DROP PARTITION says to leave the line out, and doing that doubles the day on every run",
+    "severity": "untrue message",
+    "hive": "ALTER TABLE mart.daily DROP IF EXISTS PARTITION (dt='2026-09-24');\nINSERT INTO TABLE mart.daily PARTITION (dt='2026-09-24') SELECT region, COUNT(*) AS orders, SUM(amount) AS amount FROM sales.orders WHERE dt = '2026-09-24' GROUP BY region;",
+    "expected": "This is a common way to rerun one day. Convert it as TRUNCATE TABLE ... PARTITION is, which I ran and which is right, or refuse and say to take out the ALTER and make the INSERT an INSERT OVERWRITE.",
+    "actual": "'convert couldn't save given.hql line 1. This statement has no table to write. ... Usual fix: In a copy of the script, leave out that statement or write its query as a SELECT, then convert the copy.' I left it out: it converts with no complaint to INSERT INTO ... PARTITION(dt = '2026-09-24'), and the day's old row stayed beside the new ones after run 1 (and each run adds the day again). An ALTER has no query to write as a SELECT either.",
+    "where": "sqlglot_composer/onboarding/conversion.py, check_conversion_statements, the refusal for each.kind == converting.OTHER; converting.py, _is_one_a_saved_table_does (line 2749)",
+    "fix": "Read ALTER TABLE ... DROP PARTITION as a TRUNCATE of that Partition. Failing that, give it its own refusal: take the line out and make the INSERT into that Partition INSERT OVERWRITE.",
+    "older_than_53": "Yes, same on f4486759."
+   },
+   {
+    "title": "ALTER TABLE ... ADD IF NOT EXISTS PARTITION stops the whole conversion, though plain ADD PARTITION is skipped as it should be",
+    "severity": "needless refusal",
+    "hive": "ALTER TABLE mart.daily ADD IF NOT EXISTS PARTITION (dt='2026-09-24');\nINSERT OVERWRITE TABLE mart.daily PARTITION (dt='2026-09-24') SELECT region, COUNT(*) AS orders, SUM(amount) AS amount FROM sales.orders WHERE dt = '2026-09-24' GROUP BY region;",
+    "expected": "The ALTER is one of the lines a Saved table does itself, so it converts. ADD PARTITION without IF NOT EXISTS did, with the right rows.",
+    "actual": "Refused: 'convert couldn't save given.hql line 1. This statement has no table to write.' IF NOT EXISTS is the usual spelling in a script that is run again.",
+    "where": "sqlglot_composer/onboarding/converting.py line 2756: `\"ADD PARTITION\" in sql_text(tree).upper()`",
+    "fix": "Match ADD, an optional IF NOT EXISTS, then PARTITION, or read the Alter's actions for an exp.AddPartition.",
+    "older_than_53": "Yes, same on f4486759."
+   },
+   {
+    "title": "BETWEEN two Hivevars or two Script tags is kept Unchecked with an untrue reason, as their names are compared as dates",
+    "severity": "untrue message",
+    "hive": "SET hivevar:start_day=2026-09-23;\nSET hivevar:end_day=2026-09-24;\nINSERT OVERWRITE TABLE mart.daily PARTITION (dt='2026-09-24')\nSELECT region, COUNT(*) AS orders, SUM(amount) AS amount FROM sales.orders WHERE dt BETWEEN '${hivevar:start_day}' AND '${hivevar:end_day}' GROUP BY region;\n-- same: BETWEEN '<PARM=\"START\"/>' AND '<PARM=\"END\"/>'",
+    "expected": "It converts to checked code with no Decision. The same script with tags FROM_DAY and TO_DAY does.",
+    "actual": "REVIEWED = None  # Decision: given.hql line 3 is kept as an Unchecked statement: between(orders.dt, '${hivevar:start_day}', '${hivevar:end_day}') starts after it ends. It doesn't: 2026-09-23 is before 2026-09-24. 'start' sorts after 'end' as text, so the commonest pair of names always triggers it, and the user loses the Guards. The rows are right.",
+    "where": "sqlglot_composer/core/conditions.py line 387, `if _is_comparable_pair(low, high) and low > high`",
+    "fix": "Make _is_comparable_pair false when either end holds a ${...} variable or a Script tag (core/shared.py has HIVE_VARIABLE).",
+    "older_than_53": "Yes, same on f4486759."
+   },
+   {
+    "title": "A ${run_day} or ${hiveconf:run_day} that nothing sets is sent as text and writes a Partition named '${run_day}', with nothing said",
+    "severity": "wrong data",
+    "hive": "INSERT OVERWRITE TABLE mart.daily PARTITION (dt='${run_day}')\nSELECT region, COUNT(*) AS orders, SUM(amount) AS amount FROM sales.orders WHERE dt = '${run_day}' GROUP BY region;\n-- run at work as hive --hivevar run_day=2026-09-24 -f daily.hql",
+    "expected": "As for ${hivevar:run_day}: write() is refused and says the variable has no value.",
+    "actual": "convert prints nothing of the variable. write() sends PARTITION(dt = '${run_day}') ... WHERE orders.dt = '${run_day}', which matches no row, so 2026-09-24 keeps its old row and the new ones are missing. The same for ${hiveconf:run_day}. With ${hivevar:run_day}, write() stops with a clear message, 'Nothing sets ${hivevar:run_day}, so Hive would read it as text', though convert doesn't mention that one either.",
+    "where": "sqlglot_composer/core/run_values.py line 406, HIVEVAR_IN_HIVE matches only ${hivevar:...}; read by saved_tables.py, hivevar_problems (line 1902)",
+    "fix": "Find ${name} and ${hiveconf:name} too, known from session_settings by any prefix. In convert, print one line for each variable no SET line gives a value.",
+    "older_than_53": "Yes, same on f4486759."
+   },
+   {
+    "title": "A SET value with its own quotes, used bare in PARTITION (dt=${hivevar:run_day}), is refused with no way out",
+    "severity": "needless refusal",
+    "hive": "SET hivevar:run_day='2026-09-24';\nINSERT OVERWRITE TABLE mart.daily PARTITION (dt=${hivevar:run_day})\nSELECT region, COUNT(*) AS orders, SUM(amount) AS amount FROM sales.orders WHERE dt = ${hivevar:run_day} GROUP BY region;",
+    "expected": "It converts, as a bare Script tag in the same place does, and as the same variable did in a SELECT with PARTITION (dt). Or a refusal that says to move the quotes from the SET line to each use.",
+    "actual": "\"couldn't read the Hive as a table's query or write. Why it matters: its PARTITION gives dt the value ${hivevar:run_day}, not a plain one. Usual fix: Check that statement in a copy of the script, then convert the copy.\" The statement is right, and the fix doesn't say what to change. SET hivevar:run_day=2026-09-24 with '${hivevar:run_day}' converted with the right rows.",
+    "where": "sqlglot_composer/onboarding/converting.py, _partition_given (line 1662)",
+    "fix": "Accept a bare variable in PARTITION, filled in from the SET line (_filled_in), or say in the fix: write SET hivevar:run_day=2026-09-24 and '${hivevar:run_day}' at each use.",
+    "older_than_53": "Yes, same on f4486759."
+   },
+   {
+    "title": "Each value with no alias asks for a name the table already has, and 'or your own name' breaks the file for a Partition column",
+    "severity": "untrue message",
+    "hive": "CREATE TABLE mart.r (order_id BIGINT, amount BIGINT) PARTITIONED BY (month STRING); -- known by DESCRIBE\nINSERT OVERWRITE TABLE mart.r PARTITION (month) SELECT order_id, amount, SUBSTR(dt, 1, 7) FROM sales.orders;\n-- and the most ordinary script: CREATE TABLE IF NOT EXISTS mart.daily (region, orders, amount) ...; INSERT ... SELECT region, COUNT(*), SUM(amount) ...",
+    "expected": "No Decision: Hive fills by place, so the CREATE TABLE or DESCRIBE already names the column. _name_decisions_read's docstring says none is asked where a CREATE TABLE names them, but does so only for a query kept whole.",
+    "actual": "COLUMN_1_NAME = None  # Decision: Name the column for \"SUBSTRING(dt, 1, 7)\". Replace None with \"month\" or your own name. I answered \"order_month\", and create(execute) stopped: tables/mart_dev/r_mart.py 'no longer imports: ValueError: Table('mart_dev.r_mart'): partitioned_by names 'month', which isn't one of its columns.' For a data column, your own name renames the column of a table that has one. 13 of the 106 scripts that gave the right rows got one to three of these lines. Left as None, the rows are right.",
+    "where": "sqlglot_composer/onboarding/conversion.py, _name_decisions_read and _conversion_fields (lines 1009 to 1016); converting.py line 4638",
+    "fix": "Where the table's columns are known from CREATE TABLE, DESCRIBE or the INSERT's list, use that name and ask nothing. Where they aren't, have partitioned_by read the same Decision.",
+    "older_than_53": "Yes, same on f4486759."
+   },
+   {
+    "title": "USE, ANALYZE TABLE, SHOW PARTITIONS and CREATE TABLE ... LIKE each stop the whole conversion, and USE's advice loses the Database",
+    "severity": "needless refusal",
+    "hive": "USE mart;\nINSERT OVERWRITE TABLE flat SELECT customer_id, customer_name, 1 AS amount FROM sales.customers;\n-- also: ANALYZE TABLE mart.daily PARTITION (dt='2026-09-24') COMPUTE STATISTICS;  SHOW PARTITIONS mart.daily;  CREATE TABLE IF NOT EXISTS mart.copy LIKE sales.refunds;",
+    "expected": "ANALYZE and SHOW write no rows and can be passed over, as MSCK REPAIR and DROP are. USE mart either works as database=\"mart\" or the refusal names database=. CREATE TABLE LIKE could take its columns from DESCRIBE of the other table.",
+    "actual": "All four are refused with 'This statement has no table to write' and 'leave out that statement or write its query as a SELECT'. Leaving out USE mart gives mart_dev.flat_default, whose types aren't found from mart.flat (COLUMN_3_TYPE waits), and an unqualified source is then asked for as default.orders. Leaving out ANALYZE and the LIKE line gave the right rows.",
+    "where": "sqlglot_composer/onboarding/conversion.py, check_conversion_statements; converting.py, _kind and _is_one_a_saved_table_does",
+    "fix": "Count ANALYZE and SHOW as NOTHING. For USE x, read the names after it as in x, or say: take the line out and pass database=\"x\".",
+    "older_than_53": "Yes, same on f4486759."
+   },
+   {
+    "title": "INSERT INTO ... VALUES is refused by a message that says such rows are kept",
+    "severity": "untrue message",
+    "hive": "INSERT INTO mart.ids VALUES (1), (2);",
+    "expected": "Either it is kept as an Unchecked statement, or the refusal says what to do, such as INSERT INTO mart.ids SELECT 1 UNION ALL SELECT 2.",
+    "actual": "\"couldn't read the Hive as a table's query or write. Why it matters: its INSERT writes VALUES, not a query: rows written into the Hive itself are kept as an Unchecked statement, unchecked_hive(...). Usual fix: Check that statement in a copy of the script, then convert the copy.\" Nothing is kept: no file is written, and there is nothing in the statement to correct.",
+    "where": "sqlglot_composer/onboarding/converting.py, the ConversionRefused for an INSERT that writes VALUES",
+    "fix": "Say what to change: write the rows as a SELECT with UNION ALL, then convert the copy.",
+    "older_than_53": "Yes, same on f4486759."
+   },
+   {
+    "title": "CREATE TABLE ... PARTITIONED BY (dt) AS SELECT makes a table with no Partition, and nothing says so",
+    "severity": "minor",
+    "hive": "DROP TABLE IF EXISTS mart.daily;\nCREATE TABLE mart.daily PARTITIONED BY (dt) AS\nSELECT region, SUM(amount) AS amount, dt FROM sales.orders WHERE dt >= '2026-09-23' GROUP BY region, dt;",
+    "expected": "partitioned_by=[\"dt\"], as the script says (from memory, Hive takes this since 3.2), or a printed line that the Partition was left out.",
+    "actual": "create() makes mart_dev.daily_mart (region, amount, dt) with no PARTITIONED BY, and write() is INSERT OVERWRITE TABLE mart_dev.daily_mart with no PARTITION. The rows are the same, but the table isn't partitioned. The only line printed is the one about its Key.",
+    "where": "sqlglot_composer/onboarding/converting.py, where a CREATE_AS's Partition columns are chosen; I didn't find the line",
+    "fix": "Read the PARTITIONED BY of a CREATE ... AS into partitioned_by, its columns last.",
+    "older_than_53": "Yes, same on f4486759."
+   }
+  ]
+ },
+ {
+  "lens": "several",
+  "cases": 430,
+  "faults": [
+   {
+    "title": "A staging table emptied by TRUNCATE at the script's end loses its write, or crashes convert",
+    "severity": "crash",
+    "hive": "-- original: team_x.minutes (job_id BIGINT, mins BIGINT), team_x.stg the same; no CREATE in the script\nTRUNCATE TABLE team_x.stg;\nINSERT INTO TABLE team_x.stg SELECT job_id, mins FROM raw.runs WHERE dt='2026-09-24';\nINSERT OVERWRITE TABLE team_x.minutes SELECT job_id, mins FROM team_x.stg;\nTRUNCATE TABLE team_x.stg;\n-- also: INSERT INTO TABLE team_x.minutes PARTITION (dt='2026-09-23') SELECT ...; TRUNCATE TABLE team_x.minutes;",
+    "expected": "stg_team_x is converted from its INSERT, and minutes_team_x reads it. The last TRUNCATE only clears up after its reader.",
+    "actual": "With no CREATE TABLE in the script: AttributeError: 'NoneType' object has no attribute 'tree'. With the CREATE TABLEs in it, convert prints 'left out the write at given.hql line 3, as a later INSERT OVERWRITE replaces its rows' (there is no later INSERT OVERWRITE). It then writes a stg_team_x.py whose write() is a create_table and which has no create(), so project.table(...).create() refuses with 'has no function create' and minutes_team_x reads a table nothing fills.",
+    "where": "converting.py _pieces_and_mode: a whole-table TRUNCATE after the last write sets pieces = []. The crash is in conversion.py create_alone, then converting.created_columns(None). The untrue line is in conversion.what_changed ('replaced').",
+    "fix": "Drop earlier pieces for a TRUNCATE only when a write of the table follows it. If a TRUNCATE is last, keep the pieces and print a line that the script empties the table at the end and write() doesn't. Word 'left out the write' by what replaced it, a TRUNCATE or an INSERT.",
+    "older_than_53": "No, new in 53. Before it, both forms converted, and minutes got the right rows."
+   },
+   {
+    "title": "INSERT ... VALUES stacked with another INSERT gives a bare IndexError",
+    "severity": "crash",
+    "hive": "CREATE TABLE team_x.minutes (job_id BIGINT, mins BIGINT);\nINSERT INTO TABLE team_x.minutes VALUES (1, 2);\nINSERT INTO TABLE team_x.minutes VALUES (3, 4);\n-- also VALUES then SELECT, TRUNCATE then two VALUES, and VALUES into two fixed days",
+    "expected": "The rows, or the refusal one VALUES INSERT gets ('its INSERT writes VALUES, not a query').",
+    "actual": "IndexError: list index out of range, whenever the first INSERT kept is VALUES (5 of 5 such scripts). A SELECT first and VALUES second converts correctly.",
+    "where": "converting.py stacked_hive, line 3377: _output_names(_selects_stacked(queries[0])[0])",
+    "fix": "In stacked_hive, use each piece's SELECT, and where a piece is exp.Values write it as SELECTs or raise the same ConversionRefused as a lone VALUES, with its line.",
+    "older_than_53": "Partly. Unpartitioned forms were refused with a message before 53. Into fixed Partitions it already crashed, with AttributeError: 'Values' object has no attribute ..."
+   },
+   {
+    "title": "DROP TABLE, CREATE, INSERT INTO converts to an INSERT INTO that doubles the rows on every write",
+    "severity": "wrong data",
+    "hive": "DROP TABLE IF EXISTS team_x.minutes;\nCREATE TABLE team_x.minutes (job_id BIGINT, mins BIGINT) PARTITIONED BY (dt STRING);\nINSERT INTO TABLE team_x.minutes PARTITION (dt='2026-09-23') SELECT job_id, mins FROM raw.runs WHERE dt='2026-09-23';\nINSERT INTO TABLE team_x.minutes PARTITION (dt='2026-09-24') SELECT job_id, mins FROM raw.runs WHERE dt='2026-09-24';\n-- the same with one INSERT INTO, and with an unpartitioned table",
+    "expected": "Each run leaves only these rows, as a TRUNCATE in the DROP's place gives: INSERT OVERWRITE, and the line about dropping the other Partitions.",
+    "actual": "The file says KIND = \"rebuilt\"  # its script drops it first, then writes it whole, but write() is INSERT INTO. Old rows stay, and the second write() gives each row twice. Nothing is printed. With INSERT OVERWRITE PARTITION after the DROP, the other old Partitions stay and nothing is printed either. With OVERWRITE d23 then INTO d24 after the DROP, convert refuses and offers 'make both INSERT INTO'; that also doubles the rows.",
+    "where": "converting.py _pieces_and_mode sets is_emptied only for a statement noted TRUNCATED, never DROPPED. truncate_write_skips also looks only for TRUNCATED.",
+    "fix": "Treat a DROP TABLE of the table before its first write as a whole-table TRUNCATE in both functions, and say 'drops' in the printed line.",
+    "older_than_53": "Yes, the same rows before 53."
+   },
+   {
+    "title": "TRUNCATE ... PARTITION is dropped silently unless a later INSERT INTO names exactly that Partition",
+    "severity": "wrong data",
+    "hive": "-- a: purge an old day\nINSERT OVERWRITE TABLE team_x.minutes PARTITION (dt='2026-09-24') SELECT job_id, mins FROM raw.runs WHERE dt='2026-09-24';\nTRUNCATE TABLE team_x.minutes PARTITION (dt='2026-09-20');\n-- b: empty one team, table PARTITIONED BY (team, dt)\nTRUNCATE TABLE team_x.minutes PARTITION (team='a');\nINSERT INTO TABLE team_x.minutes PARTITION (team='a', dt='2026-09-24') SELECT job_id, mins FROM raw.runs WHERE dt='2026-09-24';\n-- c: a write emptied again\nINSERT OVERWRITE TABLE team_x.minutes PARTITION (dt='2026-09-23') SELECT job_id, mins FROM raw.runs WHERE dt='2026-09-23';\nTRUNCATE TABLE team_x.minutes PARTITION (dt='2026-09-23');\nINSERT INTO TABLE team_x.minutes PARTITION (dt='2026-09-23') SELECT job_id, mins FROM raw.runs WHERE dt='2026-09-24';",
+    "expected": "a: 2026-09-20 emptied, or a line saying write() keeps it. b: team a's rows replaced. c: only the last INSERT's rows.",
+    "actual": "Nothing is printed in any of them. a: 2026-09-20 keeps its rows, whether the TRUNCATE is before or after the INSERT. b: write() is INSERT INTO with WRITE = \"append\", so team a's old days stay and the second write() doubles 2026-09-24; PARTITION (team='a', dt) does the same. c: both INSERTs' rows are kept. A self-read of a day just truncated reads its old rows too.",
+    "where": "converting.py _pieces_and_mode: a partial TRUNCATE is only appended to `replaced` and compared with _is_same_partition. It removes no earlier piece and doesn't match a part-given Partition. conversion.partitions_kept covers only a whole-table TRUNCATE.",
+    "fix": "On a TRUNCATE of a Partition, take out earlier pieces whose Partition matches every value it gives, and refuse where the text can't tell. Count a later INSERT INTO as replacing when its Partition includes the TRUNCATE's values. Print the admin.drop_partitions line for whatever the TRUNCATE empties that write() doesn't refill.",
+    "older_than_53": "Yes, all three were the same before 53."
+   },
+   {
+    "title": "The refusal of INTO, TRUNCATE of that Partition, INTO again offers two ways out, and both give wrong rows",
+    "severity": "untrue message",
+    "hive": "INSERT INTO TABLE team_x.minutes PARTITION (dt='2026-09-23') SELECT job_id, mins FROM raw.runs WHERE dt='2026-09-23';\nTRUNCATE TABLE team_x.minutes PARTITION (dt='2026-09-23');\nINSERT INTO TABLE team_x.minutes PARTITION (dt='2026-09-23') SELECT job_id, mins FROM raw.runs WHERE dt='2026-09-24';",
+    "expected": "The first INSERT is left out, as convert does when the TRUNCATE is of the whole table, or the refusal says to take it out.",
+    "actual": "Refused. 'if each run should replace the Partitions the two fill, join them in one INSERT OVERWRITE with UNION ALL': done, it converts and also keeps the first SELECT's 4 rows, which the script had emptied. 'If each run should add rows, take out the TRUNCATE': done, it keeps the old and first rows and doubles on the second write().",
+    "where": "converting.py _pieces_and_mode, _refuse_to_replace_and_add, _replace_or_add",
+    "fix": "Take out the pieces a TRUNCATE of their Partition empties before stacking. This script then needs no refusal.",
+    "older_than_53": "The refusal and its advice are new in 53. Before it, convert wrote wrong rows with nothing printed."
+   },
+   {
+    "title": "The advice to leave out ALTER TABLE ... DROP PARTITION makes the write append and double the day",
+    "severity": "untrue message",
+    "hive": "ALTER TABLE team_x.minutes DROP IF EXISTS PARTITION (dt='2026-09-24');\nINSERT INTO TABLE team_x.minutes PARTITION (dt='2026-09-24') SELECT job_id, mins FROM raw.runs WHERE dt='2026-09-24';",
+    "expected": "Read as a TRUNCATE of that Partition, or refused with 'make the INSERT an INSERT OVERWRITE', and for any other Partition 'drop it with admin.drop_partitions before each write()'.",
+    "actual": "'This statement has no table to write ... In a copy of the script, leave out that statement or write its query as a SELECT, then convert the copy.' It names a table and has no query. With it left out, convert succeeds with write() as INSERT INTO: the day's old rows stay, and the second write() doubles the day. For a purge of an old day beside an INSERT OVERWRITE, following the advice silently keeps the old day.",
+    "where": "conversion.py check_conversion_statements (kind OTHER); converting._is_one_a_saved_table_does",
+    "fix": "Read ALTER TABLE ... DROP PARTITION as a TRUNCATE of that Partition is read, or give it its own refusal that names INSERT OVERWRITE and admin.drop_partitions.",
+    "older_than_53": "Yes, the same refusal and the same rows before 53."
+   },
+   {
+    "title": "A staging table filled twice, read after each fill, gives every reader the last fill's rows",
+    "severity": "wrong data",
+    "hive": "TRUNCATE TABLE team_x.stg;\nINSERT INTO TABLE team_x.stg SELECT job_id, mins FROM raw.runs WHERE dt='2026-09-23';\nINSERT OVERWRITE TABLE team_x.minutes PARTITION (dt='2026-09-23') SELECT job_id, mins FROM team_x.stg;\nTRUNCATE TABLE team_x.stg;\nINSERT INTO TABLE team_x.stg SELECT job_id, mins FROM raw.runs WHERE dt='2026-09-24';\nINSERT OVERWRITE TABLE team_x.minutes PARTITION (dt='2026-09-24') SELECT job_id, mins FROM team_x.stg;",
+    "expected": "2026-09-23 holds the 23rd's rows, or a refusal naming the two fills of team_x.stg and the read between them.",
+    "actual": "Both days hold the 24th's rows. convert prints only 'left out the write at given.hql line 4, as a later INSERT OVERWRITE replaces its rows', which hides that the INSERT at line 5 reads them first. The same happens with DROP and CREATE TABLE tmp.s AS used twice, with INSERT OVERWRITE of stg twice, and with two files of one Conversion that each fill stg for their own day.",
+    "where": "converting.py _pieces_and_mode and _is_replaced: a replaced piece is taken out without checking for a read between it and the write that replaces it. writes_after_their_readers handles only writes after the last reader.",
+    "fix": "Before taking out a replaced piece, look for another table's write that reads this table between the two. Fold each fill into its own reader, or refuse, naming the two fills and the reader, with 'put each fill's SELECT in brackets where its reader reads the table' as the way out.",
+    "older_than_53": "Yes, the same before 53."
+   },
+   {
+    "title": "Across two files, a script's own INSERTs are put in another order, so the wrong one is taken out",
+    "severity": "wrong data",
+    "hive": "-- a.hql\nINSERT OVERWRITE TABLE team_x.minutes SELECT job_id, mins FROM team_x.stg;\nINSERT INTO TABLE team_x.minutes SELECT job_id, mins FROM raw.runs WHERE dt='2026-09-24';\n-- b.hql\nINSERT OVERWRITE TABLE team_x.stg SELECT job_id, mins FROM raw.runs WHERE dt='2026-09-23';\n-- convert(\"minutes\", files=[\"a.hql\", \"b.hql\"])",
+    "expected": "stg first, then a.hql's two INSERTs in their own order: both days' rows.",
+    "actual": "The INSERT INTO is moved before the OVERWRITE, which has to wait for b.hql. convert prints 'left out the write at a.hql line 4, as a later INSERT OVERWRITE replaces its rows', but line 4 comes after that OVERWRITE. The 24th's 5 rows are lost. With OVERWRITE at both lines, the first one's rows win. It does the same with one fixed Partition.",
+    "where": "converting.py _what_each_follows and in_batch_order: a write waits only for the tables it reads, never for an earlier write of its own table in its script.",
+    "fix": "In _what_each_follows, have each write, and each CREATE, DROP and TRUNCATE, wait for the statement before it in its script on the same table.",
+    "older_than_53": "Yes, the same before 53."
+   },
+   {
+    "title": "A FROM with several INSERTs that reads its own table is refused, with an untrue reason and advice that gives other rows",
+    "severity": "needless refusal",
+    "hive": "FROM team_x.minutes m\nINSERT OVERWRITE TABLE team_x.minutes PARTITION (dt='2026-09-23') SELECT m.job_id, m.mins WHERE m.dt='2026-09-24'\nINSERT OVERWRITE TABLE team_x.minutes PARTITION (dt='2026-09-24') SELECT m.job_id, m.mins WHERE m.dt='2026-09-23';\n-- also: FROM (SELECT r.* FROM raw.runs r LEFT JOIN team_x.minutes m ON r.job_id=m.job_id WHERE m.job_id IS NULL) x INSERT INTO ... d23 ... INSERT INTO ... d24 ...",
+    "expected": "It converts. Hive reads the shared FROM once, before any INSERT lands, which is what one UNION ALL write does. (Hive's rule is from memory; my oracle was changed to read the FROM once.)",
+    "actual": "Refused: 'given.hql line 4 may read the rows given.hql line 3 writes, and one Statement reads the table as it was before.' It can't, as both are one Statement. Following 'put the SELECT at given.hql line 3, in brackets, where given.hql line 4 reads team_x.minutes' converts, but both days end with the old 24th's rows, where the script swaps the two days.",
+    "where": "converting.py _check_reads_no_piece and _may_read_its_rows",
+    "fix": "Skip the read check between pieces of one FROM: those with the same script, line and shared text (single_insert set).",
+    "older_than_53": "No, new in 53. Before it, both scripts converted with the right rows."
+   },
+   {
+    "title": "A later INSERT that reads other days by IN or a range is refused, and the advice doesn't fit",
+    "severity": "needless refusal",
+    "hive": "INSERT OVERWRITE TABLE team_x.minutes PARTITION (dt='2026-09-24') SELECT job_id, mins FROM raw.runs WHERE dt='2026-09-24';\nINSERT OVERWRITE TABLE team_x.minutes PARTITION (dt='2026-09-25') SELECT job_id, SUM(mins) AS mins FROM team_x.minutes WHERE dt < '2026-09-24' GROUP BY job_id;\n-- also WHERE dt IN ('2026-09-20','2026-09-25')",
+    "expected": "It converts: the text shows 2026-09-24 isn't read. Failing that, a refusal with a way out for a read of the table's other days.",
+    "actual": "Refused: 'line 3 may read the rows line 2 writes'. The one way out is to put line 2's SELECT where line 3 reads the table, and 'That fits only if it reads no other rows of the table'. This one reads only other rows, so the user is left with nothing to do.",
+    "where": "converting.py _partition_read takes only column = literal. The advice is in _read_its_query.",
+    "fix": "In _partition_read, also use IN lists of literals, and <, <=, >, >= and BETWEEN with literals on a string or date column, to show the earlier Partition isn't read. Add a second way out to the refusal for a read of other days, such as converting that INSERT as a table of its own.",
+    "older_than_53": "No, new in 53. Before it, both converted with the right rows."
+   },
+   {
+    "title": "An INT Partition written 9 and '09' is taken as two Partitions",
+    "severity": "wrong data",
+    "hive": "CREATE TABLE team_x.minutes (job_id BIGINT, mins BIGINT) PARTITIONED BY (mth INT);\nINSERT OVERWRITE TABLE team_x.minutes PARTITION (mth=9) SELECT job_id, mins FROM raw.runs WHERE dt='2026-09-23';\nINSERT OVERWRITE TABLE team_x.minutes PARTITION (mth='09') SELECT job_id, mins FROM raw.runs WHERE dt='2026-09-24';",
+    "expected": "The second replaces the first, as Hive turns a fixed Partition value into its column's type. (From memory of hive.typecheck.on.insert, on by default; the manual wasn't opened.)",
+    "actual": "Both are stacked, so month 9 holds both SELECTs' rows. The printed line is only the one about a SELECT with no rows. Likewise a second INSERT that reads WHERE mth='09' after a write of mth=9 isn't seen as reading it, so it gets the old rows.",
+    "where": "converting.py _with_set_values, _is_same_partition and _are_sure_to_differ compare the values as text.",
+    "fix": "Compare a Partition's values as its column's type where known_table gives one. For a number column, compare them as numbers.",
+    "older_than_53": "Yes, the same rows before 53."
+   },
+   {
+    "title": "A hivevar and a hiveconf of one name are read as one value, so a day's INSERT is left out",
+    "severity": "wrong data",
+    "hive": "SET hivevar:day=2026-09-23;\nSET hiveconf:day=2026-09-24;\nINSERT OVERWRITE TABLE team_x.minutes PARTITION (dt='${hivevar:day}') SELECT job_id, mins FROM raw.runs WHERE dt='2026-09-23';\nINSERT OVERWRITE TABLE team_x.minutes PARTITION (dt='${hiveconf:day}') SELECT job_id, mins FROM raw.runs WHERE dt='2026-09-24';",
+    "expected": "Two days, both written.",
+    "actual": "convert prints 'left out the write at given.hql line 4, as a later INSERT OVERWRITE replaces its rows' and writes only 2026-09-24. 2026-09-23 keeps its old rows.",
+    "where": "converting.py _SET_LINE, _VARIABLE and _set_values drop the hivevar: or hiveconf: before the name.",
+    "fix": "Key the SET values by namespace and name: hiveconf for a bare SET, hivevar for ${name}.",
+    "older_than_53": "No, new in 53. Before it, both days were written."
+   },
+   {
+    "title": "A day one file SETs is given to another file's ${day}, which its script never set",
+    "severity": "wrong data",
+    "hive": "-- a.hql\nSET hivevar:day=2026-09-23;\nINSERT INTO TABLE team_x.minutes PARTITION (dt='${hivevar:day}') SELECT job_id, mins FROM raw.runs WHERE dt='2026-09-23';\n-- b.hql, run with --hivevar day=2026-09-24\nINSERT INTO TABLE team_x.minutes PARTITION (dt='${hivevar:day}') SELECT job_id, mins FROM raw.runs WHERE dt='2026-09-24';\n-- files=[\"a.hql\", \"b.hql\"]",
+    "expected": "A refusal or a printed line that b.hql's ${hivevar:day} has no value in b.hql.",
+    "actual": "It converts with nothing printed. session_settings() holds a.hql's 2026-09-23, so b.hql's rows go into 2026-09-23. Alone, b.hql's write() refuses because nothing sets ${hivevar:day}.",
+    "where": "converting.py write_of_pieces: set_again covers only names the later piece's own script sets.",
+    "fix": "In write_of_pieces, where a piece reads a variable its own script doesn't set and the first piece's script does, refuse, naming the file, line and variable.",
+    "older_than_53": "Yes, the same rows before 53."
+   },
+   {
+    "title": "Two INSERTs into the same fixed day that both give no rows keep the day's old rows, and nothing says so",
+    "severity": "wrong data",
+    "hive": "INSERT OVERWRITE TABLE team_x.minutes PARTITION (dt='2026-09-24') SELECT job_id, mins FROM raw.runs WHERE dt='2026-12-01';\nINSERT INTO TABLE team_x.minutes PARTITION (dt='2026-09-24') SELECT job_id, mins FROM raw.runs WHERE dt='2026-12-01' AND job_id=1;",
+    "expected": "The day is emptied, as in Hive and as convert's own single INSERT OVERWRITE does, or the line that two different days get.",
+    "actual": "The stacked write becomes PARTITION (dt) with '2026-09-24' AS dt. With no rows it replaces nothing, so the old row stays. Nothing is printed, as partitions_kept returns early for fewer than two different Partitions. TRUNCATE of the day then two INSERT INTOs, and a FROM with OVERWRITE and INTO of one day, do the same.",
+    "where": "converting.py stacked_hive always makes the Partition dynamic; conversion.py partitions_kept",
+    "fix": "Where every piece fills the same fixed Partition, SET values filled in, keep PARTITION (dt='...') on the one write and don't add dt to the SELECTs. The day is then emptied and no line is needed.",
+    "older_than_53": "Yes, the same rows before 53."
+   },
+   {
+    "title": "ALTER TABLE ... ADD IF NOT EXISTS PARTITION is refused, though ADD PARTITION is read past",
+    "severity": "needless refusal",
+    "hive": "ALTER TABLE team_x.minutes ADD IF NOT EXISTS PARTITION (dt='2026-09-24');\nINSERT OVERWRITE TABLE team_x.minutes PARTITION (dt='2026-09-24') SELECT job_id, mins FROM raw.runs WHERE dt='2026-09-24';",
+    "expected": "Read past, as ALTER TABLE ... ADD PARTITION (...) is.",
+    "actual": "\"convert couldn't save given.hql line 1. This statement has no table to write.\" Leaving it out as told does give the right rows.",
+    "where": "converting.py _is_one_a_saved_table_does tests for the text 'ADD PARTITION'.",
+    "fix": "Match ADD, an optional IF NOT EXISTS, then PARTITION.",
+    "older_than_53": "Yes, the same refusal before 53."
+   },
+   {
+    "title": "The line about a SELECT with no rows is printed for one Partition whose text is only written differently",
+    "severity": "minor",
+    "hive": "-- PARTITIONED BY (team STRING, dt STRING)\nINSERT OVERWRITE TABLE team_x.minutes PARTITION (dt='2026-09-23', team='a') (mins, job_id) SELECT mins, job_id FROM raw.runs WHERE dt='2026-09-23';\nINSERT INTO TABLE team_x.minutes PARTITION (team='a', dt='2026-09-23') SELECT job_id, cost FROM raw.runs WHERE dt='2026-09-24';",
+    "expected": "No line: both fill one Partition.",
+    "actual": "'its 2 INSERTs are one write ... If one of its SELECTs gives no rows, your script empties that Partition, but write() leaves its old rows there.' That isn't so here: with one SELECT empty, the other's rows still replace the Partition. A day given by two hivevars SET to the same value gets the line too.",
+    "where": "conversion.py partitions_kept compares str(static_partition(each)), so the order and unfilled variables count.",
+    "fix": "Compare _partition_written(each, ordered), which fills in SET values, as dicts.",
+    "older_than_53": "No, the line is new in 53."
+   }
+  ]
+ }
+]

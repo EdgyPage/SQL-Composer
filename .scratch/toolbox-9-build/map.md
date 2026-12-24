@@ -136,7 +136,8 @@ Recut 2026-12-19, as they fit (Notes), 33 in all; 34 added 2026-12-20 at the use
 - [60 The converter reads the steps, not the page's guesses](issues/60-the-converter-reads-steps-not-guesses.md)
 - [61 Two silent faults in a workbook's Hive](issues/61-two-silent-faults-in-formulas.md) (after 60)
 - [62 A query's types, after the attack on 60](issues/62-a-querys-types-after-the-attack.md) (after 61)
-- [33 The usability round, and toolbox-9 into dev](issues/33-the-usability-round-and-the-merge.md) (after 32, 50, 53 to 56, 60 to 62)
+- [63 What a script does to its table, step by step](issues/63-what-a-script-does-to-its-table.md) (after 53)
+- [33 The usability round, and toolbox-9 into dev](issues/33-the-usability-round-and-the-merge.md) (after 32, 50, 53 to 56, 60 to 63)
 - [42 One import: 9's final names](issues/42-one-import.md) (after 27)
 - [43 A Project of 9 that knows itself](issues/43-the-project-knows-itself.md) (after 27)
 - [44 A table's file kept true: edits, promotion and the Run day](issues/44-a-tables-file-kept-true.md) (after 27)
@@ -277,6 +278,8 @@ Tickets that share a file wait on each other through `Blocked by:`; a wave's tic
 - 50: 9 names only its own calls, held by `tests/repo/test_calls_named.py`, and is 9.0; the joint review of 28, 49 and 50 is fixed, and what convert does with an INSERT's columns by place is 53's (eb558a5e, 32180d71, 8757550b).
 
 - 57: the Toolbox runs in a page opened from disk, in three browsers, its Hive the same byte for byte; 58 builds it, on its own branch until the user OKs what it needs.
+
+- 53: convert fills a table by position, as Hive does, by one function; its oracle runs script and code apart (7e8f106c, 490bab5f). What a script does to its table in order is 63's.
 
 ## Resumed (2026-12-22)
 
