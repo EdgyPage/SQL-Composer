@@ -71,10 +71,12 @@ Done when you know whether yours needs an Upgrade. Then step 4.
 Goal: the Project's files in the new layout. It sends nothing to the warehouse:
 
 >>> project.upgrade()
-The Project is at 8.13 already, as this Toolbox is: nothing to upgrade.
+The Project is at 9.0 already, as this Toolbox is: nothing to upgrade.
 
-In a Project at 8.13, a Toolbox 9 prints `Upgraded the Project from 8.13 to 9.0.` instead, then
-what it left to you, and the checklist it wrote, admin/upgrade_9.0.md.
+This page's Project was made with 9.0, so there is nothing to do. If yours was last written
+by 8.13, say, it prints `Upgraded the Project from 8.13 to 9.0.` instead, then what it left to
+you, and the checklist it wrote, admin/upgrade_9.0.md. From an older version it may name more
+than one checklist.
 
 If a step fails, it puts the Project's files back as they were, and says why. If the kernel dies
 partway, run it again: it puts them back, then upgrades.

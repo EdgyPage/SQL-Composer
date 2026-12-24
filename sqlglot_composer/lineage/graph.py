@@ -1315,7 +1315,7 @@ def to_html(graph: Graph, parts: list[html_page.Part], title: str, about: list[s
 
 
 # --- A table drawn as shapes ------------------------------------------------------------------
-# Toolbox 9 (ticket 19): each Saved table's steps, drawn read-only as the builder's shapes. A
+# Each Saved table's steps, drawn read-only as the builder's shapes. A
 # shape is a dict, {"id", "kind", "name", "code"}, its kind a kind of box html_page.KINDS
 # draws; an arrow, {"from", "to"}, two shapes' ids. The drawing is written to
 # tables/<db>/<table>.drawing.json, the file the builder opens, and the table's lineage page,
@@ -1807,14 +1807,9 @@ def export_lineage(*statements: Statement | SessionSettings | UncheckedStatement
 
     The files go in a lineage/ folder beside your script or notebook, named by the time,
     your scripts' git commit, the file and the Statement's variable, such as
-    lineage/20260925-143000_1a2b3c4_lineage_weekly_report_runs_per_team.html. Inside a
-    Project, when every Statement you pass writes the same Saved table and it has a Table
-    folder, the files go in that folder's lineage/, named by the time and the table, such as
-    tables/mart__daily_runs/lineage/20260925-143000-mart__daily_runs.html, so each run adds
-    to the table's past Lineage; the commit is in the footer. So do Statements of several
-    tables passed from a Table notebook, when one of them writes that notebook's table: its
-    lineage across tables. Any others go beside your script or notebook, as above. to= names
-    the HTML file instead. It returns the two paths, HTML first.
+    lineage/20260925-143000_1a2b3c4_lineage_weekly_report_runs_per_team.html. A
+    Saved table's own lineage(), as job_days.lineage(), writes its page beside the table's
+    file. to= names the HTML file instead. It returns the two paths, HTML first.
     """
     statements, settings = _statements_and_settings(statements)
     frame = inspect.currentframe().f_back
@@ -1841,10 +1836,10 @@ def write_lineage(ordered: list[tuple[Statement | UncheckedStatement | PythonSte
     """Write the lineage of Statements already in order, each with its name, as the HTML page
     at `html_path` and its Markdown twin beside it, ending in .md, each titled `title` and
     ending with `footer`: the two paths, HTML first. `settings` gives the Session settings
-    sent before each Statement, in the same order. export_lineage writes with it, and so does
-    project.export_run_lineage, `made_by` naming it. A Saved table's lineage() has its page
-    and its Markdown twin show the table drawn as shapes too, as export_table_drawing writes
-    it: its `title` is the table's name."""
+    sent before each Statement, in the same order. `made_by` names the call that writes with it:
+    export_lineage, or a Saved table's lineage(). For lineage(), `title` is the table's name,
+    and the page and its Markdown twin also show the table drawn as shapes, as
+    export_table_drawing draws it."""
     markdown_path = html_path.with_suffix(".md")
     graph = build_graph(ordered)
     parts = report(graph, ordered, settings)

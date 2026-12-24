@@ -53,7 +53,7 @@ _BUILT = "built_from_its_notebook"
 
 
 class NamedStatement(NamedTuple):
-    """A Statement with the name it is known by: a Table folder's write, by its table; one a
+    """A Statement with the name it is known by: a Saved table's write, by its table; one a
     Scheduled run sends, by the run."""
 
     statement: Statement | UncheckedStatement | PythonStep
@@ -282,11 +282,11 @@ def _is_build_run(function: ast.expr) -> bool:
     return isinstance(function, ast.Name) and function.id == "build_run"
 
 
-# --- Each Scheduled run of a Project of 9 -----------------------------------------------------
+# --- Each Scheduled run of the Project --------------------------------------------------------
 
 
 def built_runs(root: Path, call: str) -> dict[str, scheduled_runs.BuiltRun | Exception]:
-    """Each Scheduled run of the Project of 9 at `root`, by its folder's name, built once as of
+    """Each Scheduled run of the Project at `root`, by its folder's name, built once as of
     today, or the error that stopped its build. A Loop is built for one Run day, today.
 
     Nothing is sent or logged: each Run value gives a stand-in, and the query and execute of
@@ -364,8 +364,8 @@ class ProjectTables(NamedTuple):
 
 
 def project_tables(registry: Registry, call: str) -> ProjectTables:
-    """The writes of each Table folder `registry` lists, through project.load, as run_tables
-    gathers them, those passed over, a loop among them, and each one's Session settings. A
+    """The writes of each 8.x Table folder `registry` lists, through table_logic.load, those
+    passed over, a loop among them, and each one's Session settings. A
     Run value that fails, as one reading the warehouse with no connection does, warns of
     nothing here: only the tables each write reads count."""
     writes: list[NamedStatement] = []
@@ -385,12 +385,12 @@ def project_tables(registry: Registry, call: str) -> ProjectTables:
     return ProjectTables(writes, passed_over, names_in_a_loop(writes), settings)
 
 
-# What a box says of a table with its own file, as Toolbox 9 keeps each table.
-FILE_LABEL = "table file"
+# What a box says of a table with its own file.
+FILE_LABEL = "table with its own file"
 
 
 class TableFiles(NamedTuple):
-    """A Project's table files, `tables/<db>/<table>.py` (Toolbox 9): the table each file
+    """A Project's table files, `tables/<db>/<table>.py`: the table each file
     holds, a Saved table or a source table, by its file's place; each file that doesn't
     import, by <db>.<table>, with why; and the Project's folder."""
 
@@ -439,7 +439,7 @@ def export_file_drawing(root: Path, name: str) -> Path:
 
 
 def files_lineage(files: TableFiles, call: str) -> ProjectLineage:
-    """The Project's lineage from its files (Toolbox 9): each Saved table's writes, as `call`
+    """The Project's lineage from its files: each Saved table's writes, as `call`
     asks for them, each Scheduled run, built once as of today, and the tables they read. A
     file that doesn't import, a Saved table whose write() doesn't build or a run that doesn't
     is shown with why, never raised. Each Run value gives a stand-in, so a table's write and a
@@ -458,7 +458,7 @@ def files_lineage(files: TableFiles, call: str) -> ProjectLineage:
             # Whatever stops a write() is shown on the page, never raised.
             except Exception as error:  # noqa: BLE001
                 passed_over[table._name] = error
-    writes = [TableWrite([f"its {FILE_LABEL}"], statement, _settings_of(settings, table))
+    writes = [TableWrite(["its table file"], statement, _settings_of(settings, table))
               for statement, table in statements]
     loop = names_in_a_loop(statements)
     runs = _drawn_runs(built_runs(files.root, call))
@@ -589,8 +589,7 @@ def _tables_reading_themselves(statements: list[NamedStatement]) -> list[str]:
 
 
 def _settings_of(settings: dict[str, SessionSettings], table: str) -> list[SessionSettings]:
-    """The Session settings sent before a write of `table`: its Table folder's, if it has
-    them."""
+    """The Session settings sent before a write of `table`: its file's, if it gives them."""
     return [settings[table]] if table in settings else []
 
 
@@ -605,7 +604,7 @@ def _run_settings(built: scheduled_runs.BuiltRun, step: scheduled_runs.RunStep
 
 def _writes_of_each_table(writes: list[TableWrite]) -> dict[str, list[TableWrite]]:
     """The Statements that write each table, by the table, in the order met: two that say
-    the same, as a Table folder's write and a Scheduled run's step of it do, are one, sent by
+    the same, as a table file's write and a Scheduled run's step of it do, are one, sent by
     both."""
     found: dict[str, dict[tuple[str, ...], TableWrite]] = {}
     for write in writes:
@@ -660,8 +659,8 @@ def _kind_label(lineage: ProjectLineage, table: str) -> str:
     return READ_ONLY
 
 
-# What a box says of a Saved table with no table file, and of a table only read.
-SAVED_ALONE = f"Saved table with no {FILE_LABEL}"
+# What a box says of a Saved table with no file of its own, and of a table only read.
+SAVED_ALONE = "Saved table with no file of its own"
 READ_ONLY = "read, not written here"
 
 
@@ -707,10 +706,10 @@ def _error_text(error: Exception) -> str:
 
 # What both files say first, under the title.
 ABOUT = ("Made by `project.export_project_lineage()`, run by hand. Each box is a table: one "
-         "with a Table folder, a Saved table with none, or one read but not written here. An "
-         "arrow runs from a table to each table whose write reads it. Each box names the "
-         "Scheduled runs that write its table, and one more than one writes is marked "
-         "⚠; that is shown, never refused. A loop, tables each waiting on another, is "
+         "with its own file, a Saved table with no file of its own, or one read but not "
+         "written here. An arrow runs from a table to each table whose write reads it. Each "
+         "box names the Scheduled runs that write its table, and one more than one writes is "
+         "marked ⚠; that is shown, never refused. A loop, tables each waiting on another, is "
          "drawn red.")
 
 
@@ -998,12 +997,11 @@ font-weight:600}
 pre{white-space:pre-wrap}"""
 
 # The legend under the title: each kind of box, by its class in html_page.KINDS, as
-# _box_classes gives them, then what an arrow means and what the mouse and keyboard do. Its
-# first two lines keep the words the pages already made hold, so each page is written again
-# byte for byte; a box itself says FILE_LABEL or SAVED_ALONE.
+# _box_classes gives them, in the words the box itself says, then what an arrow means and what
+# the mouse and keyboard do.
 LEGEND = [
-    ("folder", "table with a Table folder"),
-    ("saved", "Saved table with no Table folder"),
+    ("folder", FILE_LABEL),
+    ("saved", SAVED_ALONE),
     ("read", READ_ONLY),
     ("shared", "⚠ written by more than one Scheduled run"),
     ("loop", "in a loop"),

@@ -58,7 +58,6 @@ from .unchecked import (
     UncheckedStatement,
     logged_in_its_project,
     logged_run,
-    record_run_values,
     record_sent,
     settings_text,
     tables_read_and_written,
@@ -925,8 +924,7 @@ def run_query(s: Statement | UncheckedStatement,
     set_load_limits(rows=...) set, since it was probably cut short. Given explain(s), it gives
     back Hive's plan as text. Given an Unchecked statement, it sends your text as written,
     gives back its rows, and adds an entry to the Admin log (help(set_admin_log) says where).
-    In a Project of Toolbox 9 that log is its admin/log.csv, which gets a line for every
-    Statement sent.
+    In a Project that log is its admin/log.csv, which gets a line for every Statement sent.
     A Hivevar (help(hivevar)) is sent with its value written in its place, since your query
     gives back rows and a SET line gives back none.
     It refuses what changes something, a write, create_table(t), repair_partitions(t),
@@ -982,15 +980,14 @@ def run_execute(s: Statement | SessionSettings | UncheckedStatement,
     statement, hive_settings(...), each of whose SET lines it sends in a call of its own, and
     an Unchecked statement, sent as you wrote it. An Admin or Unchecked statement adds an entry
     to the Admin log: inside a Project, its admin/log.csv, which gets a line for every
-    Statement sent (before Toolbox 9, its admin/admin_log.md); outside one, admin_log.md
-    beside the script or notebook that sends it (help(set_admin_log)). It gives back None. A
-    write that fills Partitions from its rows needs the Session setting "dynamic_partitions"
-    sent first, as above, as show_hive prints and help(INSERT_OVERWRITE) explains: run_execute
-    sends the write alone. A Statement holding a Hivevar (help(hivevar)) has the SET
-    hivevar line of each sent first, one at a time, through your execute. It refuses a read
-    and explain(s), whose rows come back only through run_query; a Python step, which sends
-    nothing; and your query in execute's place, which it knows by its name, before anything
-    is sent.
+    Statement sent; outside one, admin_log.md beside the script or notebook that sends it
+    (help(set_admin_log)). It gives back None. A write that fills Partitions from its rows
+    needs the Session setting "dynamic_partitions" sent first, as above, as show_hive prints
+    and help(INSERT_OVERWRITE) explains: run_execute sends the write alone. A Statement holding
+    a Hivevar (help(hivevar)) has the SET hivevar line of each sent first, one at a time,
+    through your execute. It refuses a read and explain(s), whose rows come back only through
+    run_query; a Python step, which sends nothing; and your query in execute's place, which it
+    knows by its name, before anything is sent.
     """
     _refuse_the_other_call("run_execute", "query", "run_query", removed)
     refuse_removed_arguments("run_execute", removed, run_execute)
@@ -1015,8 +1012,6 @@ def run_execute(s: Statement | SessionSettings | UncheckedStatement,
         sent = to_hive(s)
         send_logged(s, sent, execute)
     record_sent(kind, sent, callers_frame())
-    if kind == kinds.WRITE:
-        record_run_values(sent, s._run_values_given, callers_frame())
 
 
 def send_logged(s: Statement, text: str, warehouse_call: Callable[[str], object],

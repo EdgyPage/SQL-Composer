@@ -44,9 +44,9 @@ Then step 2.
 
 ### 2. Import the Toolbox and the tables
 
-Goal: the three tables the checks read. Import the Toolbox, pandas, the `project` module, the
-Project's `ops` Database, the named group of tables whose names start `ops.`, and your query.
-This how-to reads three of its tables, each holding 14 days, 2026-09-11 to 2026-09-24:
+Goal: the three tables the checks read. Import the Toolbox, pandas, the three tables, each from
+its file in `tables/ops/`, and your query and execute, then connect and open the Project.
+Each of the three holds 14 days, 2026-09-11 to 2026-09-24:
 `ops.job_owners`, which says each day who owns each job; `ops.job_events`, each run's start,
 finish, retry or fail; and `ops.region_costs`, what each job cost per region and day, in
 cents, which writes its days like 20260911, not 2026-09-11, so its days are written that way

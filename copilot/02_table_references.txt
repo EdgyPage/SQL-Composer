@@ -1,4 +1,4 @@
-# Copilot file 02: source tables (sqlglot Composer 8.13)
+# Copilot file 02: source tables (sqlglot Composer 9.0)
 
 **Find the request in Patterns, copy the worked pattern it names, change only the tables,
 columns and values, then tick the Self-check. Add nothing the user didn't ask for.**
@@ -28,7 +28,7 @@ table's columns, partitions or Key.
 
 ## Terms
 
-- **Toolbox**: sqlglot Composer 8.13, which writes Hive from Python.
+- **Toolbox**: sqlglot Composer 9.0, which writes Hive from Python.
 - **Source table**: a table the user reads and doesn't write. Its file,
   tables/<database>/<table>.py such as tables/ops/job_runs.py, holds one `Table(...)`.
 - **Key**: the columns that tell one row from another.

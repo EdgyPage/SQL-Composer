@@ -143,7 +143,7 @@ class RunLog:
             self.failed_days.append(run_day)
             row = self._write_line(run_day, "failed", type(error).__name__,
                                    _first_line_of(error))
-            # In 9 show the entire refusal in the Loop, keeping one line in the CSV.
+            # The Loop shows the entire refusal, and the CSV keeps one line.
             if self.show_fixes and row["error"].startswith("What happened:"):
                 row["error"] = str(error).strip()
             print(failed_run_day(row, self.about))

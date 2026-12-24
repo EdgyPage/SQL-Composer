@@ -1,4 +1,4 @@
-# Copilot file 25: change and clean up a Saved table (sqlglot Composer 8.13)
+# Copilot file 25: change and clean up a Saved table (sqlglot Composer 9.0)
 
 **Find the request in Patterns, copy the call it names, with the user's table, columns and
 values, then tick the Self-check. Add nothing else.**

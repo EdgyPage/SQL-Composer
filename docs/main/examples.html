@@ -1,7 +1,7 @@
 <!doctype html>
 <html lang="en"><head><meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>sqlglot Composer 8.13: Example gallery</title>
+<title>sqlglot Composer 9.0: Example gallery</title>
 <style>
 body{margin:0;font:15px/1.5 system-ui,sans-serif;color:#222;background:#fff}
 header,main,#filter{max-width:1180px;margin:0 auto;padding:0 16px} header{padding-top:12px}
@@ -23,7 +23,7 @@ table.result th,table.result td{border:1px solid #ddd;padding:2px 8px;text-align
 #filter input{font:inherit;padding:4px 8px;width:22em;max-width:70%}
 </style></head><body>
 <header>
-<h1>sqlglot Composer 8.13: Example gallery</h1>
+<h1>sqlglot Composer 9.0: Example gallery</h1>
 <p>Every Worked example on one page: 14 Worked examples on their own, and the
 138 examples from the Toolbox's docstrings. Each shows its Python and, for each
 Statement it builds, the Hive and any result: from the Example database, made-up tables the
@@ -1465,10 +1465,10 @@ WHERE
 <p>TOOLBOX_VERSION is the feature number, raised only when a big feature lands. VERSION is the full text, which also says when this copy was exported. Both are read from the folder&#x27;s version.txt, the one place the version is written.</p>
 <pre class="python">TOOLBOX_VERSION</pre>
 <p class="label">Python shows</p>
-<pre class="output">&#x27;8.13&#x27;</pre>
+<pre class="output">&#x27;9.0&#x27;</pre>
 <pre class="python">VERSION</pre>
 <p class="label">Python shows</p>
-<pre class="output">&#x27;sqlglot Composer 8.13, ...&#x27;</pre>
+<pre class="output">&#x27;sqlglot Composer 9.0, ...&#x27;</pre>
 <p class="names">Toolbox names used: <code>TOOLBOX_VERSION</code>, <code>VERSION</code></p>
 </section>
 <section class="entry" id="Project">
@@ -3704,7 +3704,7 @@ WHERE
 0      97       3  2026-09-23
 1     102       2  2026-09-24</pre>
 <p><code>query</code> is your own function, in your Project&#x27;s warehouse.py: it sends Hive whose rows you want back and gives them back as a pandas DataFrame. At work it calls your query API; here it reads the Example database. You choose the call: run_query for a Statement that reads rows, run_execute(s, execute) for one that changes something.</p>
-<p>It takes a read, a statement(...) with no INSERT_OVERWRITE or INSERT_INTO, and gives back its rows, refusing a result that isn&#x27;t a DataFrame, or that fills the row limit set_load_limits(rows=...) set, since it was probably cut short. Given explain(s), it gives back Hive&#x27;s plan as text. Given an Unchecked statement, it sends your text as written, gives back its rows, and adds an entry to the Admin log (help(set_admin_log) says where). In a Project of Toolbox 9 that log is its admin/log.csv, which gets a line for every Statement sent. A Hivevar (help(hivevar)) is sent with its value written in its place, since your query gives back rows and a SET line gives back none. It refuses what changes something, a write, create_table(t), repair_partitions(t), compute_statistics(t), an Admin statement and hive_settings(...), saying to send it with run_execute; a Python step, which sends nothing; and your execute in query&#x27;s place, which it knows by its name, before anything is sent.</p>
+<p>It takes a read, a statement(...) with no INSERT_OVERWRITE or INSERT_INTO, and gives back its rows, refusing a result that isn&#x27;t a DataFrame, or that fills the row limit set_load_limits(rows=...) set, since it was probably cut short. Given explain(s), it gives back Hive&#x27;s plan as text. Given an Unchecked statement, it sends your text as written, gives back its rows, and adds an entry to the Admin log (help(set_admin_log) says where). In a Project that log is its admin/log.csv, which gets a line for every Statement sent. A Hivevar (help(hivevar)) is sent with its value written in its place, since your query gives back rows and a SET line gives back none. It refuses what changes something, a write, create_table(t), repair_partitions(t), compute_statistics(t), an Admin statement and hive_settings(...), saying to send it with run_execute; a Python step, which sends nothing; and your execute in query&#x27;s place, which it knows by its name, before anything is sent.</p>
 <p class="label">The Hive of the Statement given to run_query(...)</p>
 <pre class="hive">SELECT
   job_runs.run_id,
@@ -3728,7 +3728,7 @@ WHERE
 <pre class="output">execute: SET hive.exec.dynamic.partition=true
 execute: SET hive.exec.dynamic.partition.mode=nonstrict</pre>
 <p><code>execute</code> is your own function, in your Project&#x27;s warehouse.py: it sends Hive that changes something, and gives back nothing. At work it calls your API; here the Example database&#x27;s execute stands in for it, printing the first line it is given and changing nothing. You choose the call: run_execute for a Statement that changes something, run_query(s, query) for one that reads rows.</p>
-<p>It takes a write, create_table(t), repair_partitions(t), compute_statistics(t), an Admin statement, hive_settings(...), each of whose SET lines it sends in a call of its own, and an Unchecked statement, sent as you wrote it. An Admin or Unchecked statement adds an entry to the Admin log: inside a Project, its admin/log.csv, which gets a line for every Statement sent (before Toolbox 9, its admin/admin_log.md); outside one, admin_log.md beside the script or notebook that sends it (help(set_admin_log)). It gives back None. A write that fills Partitions from its rows needs the Session setting &quot;dynamic_partitions&quot; sent first, as above, as show_hive prints and help(INSERT_OVERWRITE) explains: run_execute sends the write alone. A Statement holding a Hivevar (help(hivevar)) has the SET hivevar line of each sent first, one at a time, through your execute. It refuses a read and explain(s), whose rows come back only through run_query; a Python step, which sends nothing; and your query in execute&#x27;s place, which it knows by its name, before anything is sent.</p>
+<p>It takes a write, create_table(t), repair_partitions(t), compute_statistics(t), an Admin statement, hive_settings(...), each of whose SET lines it sends in a call of its own, and an Unchecked statement, sent as you wrote it. An Admin or Unchecked statement adds an entry to the Admin log: inside a Project, its admin/log.csv, which gets a line for every Statement sent; outside one, admin_log.md beside the script or notebook that sends it (help(set_admin_log)). It gives back None. A write that fills Partitions from its rows needs the Session setting &quot;dynamic_partitions&quot; sent first, as above, as show_hive prints and help(INSERT_OVERWRITE) explains: run_execute sends the write alone. A Statement holding a Hivevar (help(hivevar)) has the SET hivevar line of each sent first, one at a time, through your execute. It refuses a read and explain(s), whose rows come back only through run_query; a Python step, which sends nothing; and your query in execute&#x27;s place, which it knows by its name, before anything is sent.</p>
 <p class="label">The Hive of the Statement given to run_execute(...)</p>
 <pre class="hive">SET hive.exec.dynamic.partition=true
 SET hive.exec.dynamic.partition.mode=nonstrict</pre>
@@ -3795,7 +3795,7 @@ sqlglot_composer.core.refusals.LoadRefused:
 <p class="label">Python shows</p>
 <pre class="output">&#x27;..._lineage_notebook_runs_per_team.md&#x27;</pre>
 <p>The HTML draws every step: the table columns, each Derived table and the outputs, with the conditions (WHERE, JOIN&#x27;s ON=, HAVING, LIMIT) as dashed boxes. Click a box, or Tab to it and press Enter, to light up every box that feeds it and every box it feeds, and to open a panel on the right, holding its Statement&#x27;s section: its Hive, whole, with a Copy button; the tables it reads and writes; its Run values and the Session settings sent before it; and, for a calculated column, how it is calculated and the rows that count. Escape, or a click on empty space, closes it. Controls expand, collapse or hide each table, and switch to a grouped flowchart. The Markdown file holds every Statement&#x27;s section in turn, as text, with no drawing. Pass several Statements and the drawing follows each Saved table from the Statement that writes it to the ones that read it. An Unchecked statement and a Python step (help(python_step)) are each drawn as one step it can&#x27;t see inside, with a section of their own.</p>
-<p>The files go in a lineage/ folder beside your script or notebook, named by the time, your scripts&#x27; git commit, the file and the Statement&#x27;s variable, such as lineage/20260925-143000_1a2b3c4_lineage_weekly_report_runs_per_team.html. Inside a Project, when every Statement you pass writes the same Saved table and it has a Table folder, the files go in that folder&#x27;s lineage/, named by the time and the table, such as tables/mart__daily_runs/lineage/20260925-143000-mart__daily_runs.html, so each run adds to the table&#x27;s past Lineage; the commit is in the footer. So do Statements of several tables passed from a Table notebook, when one of them writes that notebook&#x27;s table: its lineage across tables. Any others go beside your script or notebook, as above. to= names the HTML file instead. It returns the two paths, HTML first.</p>
+<p>The files go in a lineage/ folder beside your script or notebook, named by the time, your scripts&#x27; git commit, the file and the Statement&#x27;s variable, such as lineage/20260925-143000_1a2b3c4_lineage_weekly_report_runs_per_team.html. A Saved table&#x27;s own lineage(), as job_days.lineage(), writes its page beside the table&#x27;s file. to= names the HTML file instead. It returns the two paths, HTML first.</p>
 <p class="label">The Hive of the Statement given to export_lineage(...)</p>
 <pre class="hive">SELECT
   jobs.team,
@@ -3952,7 +3952,7 @@ WHERE
 <pre class="python">unchecked_column(&quot;{minutes} DIV ${hivevar:bucket_mins}&quot;, minutes=job_runs.duration_mins)</pre>
 <p class="label">Hive</p>
 <pre class="output">job_runs.duration_mins DIV ${hivevar:bucket_mins}</pre>
-<p>Written with its braces doubled, ${{hivevar:bucket_mins}}, as a Conversion before 8.4 wrote it, it gives the same Hive.</p>
+<p>You needn&#x27;t double its braces: ${{hivevar:bucket_mins}} gives the same Hive.</p>
 <p>It gives back a Column, used like any other: give it a name with AS. For a condition, in WHERE, HAVING or ON=, use unchecked_condition(...). Text that adds rows up, such as percentile({minutes}, 0.5), is treated as count_rows() is: it needs GROUP_BY for the other columns. The Hive is written as sqlglot reads your text, so it may come out in capitals, with an argument left out that means the same, as hive_function&#x27;s does, or in Hive&#x27;s own words for what Hive has no word for: {job_name} ILIKE &#x27;a%&#x27; becomes LOWER(...) LIKE LOWER(&#x27;a%&#x27;).</p>
 <p>It refuses text that, its placeholders filled, doesn&#x27;t read as one Hive expression, or that sqlglot reads but can&#x27;t write back as Hive, such as braces not doubled, which it reads as a struct; text that names a column itself rather than through a placeholder, saying how to write it; a placeholder with no column passed, or a column passed that no placeholder names; and text that reads a table of its own, as a sub-query does, which unchecked_derived(...) is for.</p>
 <p>No Guard, Warning or Load limit looks inside the text, though they check the rest of the Statement as ever, and where one can&#x27;t tell what the text does, it says so in a Warning. Lineage marks it with the same badge as an Unchecked statement, and each run of a Statement holding one adds an entry to the Admin log (help(set_admin_log)). Like unchecked_hive, each one marks something the Toolbox should learn to write: a search for unchecked_ finds them all. Where a Toolbox function does the job, as hive_function does for a function call, use that instead: the Toolbox checks it.</p>
@@ -4045,14 +4045,14 @@ GROUP BY
 </section>
 <section class="entry" id="set_admin_log">
 <h3><code>set_admin_log</code></h3>
-<p class="why">Set where the Admin log is written, such as &quot;logs/admin_log.md&quot;.</p>
+<p class="why">Set where the Admin log goes outside a Project, such as &quot;logs/admin_log.md&quot;.</p>
 <pre class="python">set_admin_log(&quot;logs/admin_log.md&quot;).name</pre>
 <p class="label">Python shows</p>
 <pre class="output">&#x27;admin_log.md&#x27;</pre>
 <pre class="python">set_admin_log()  # back to the usual place</pre>
-<p>In a Project of Toolbox 9, one with an admin/log.csv, a path you give here changes nothing: the log is always that file, which gets a line for every Statement sent. What follows is for anywhere else.</p>
+<p>In a Project, a path you give here changes nothing: the log is always its admin/log.csv, which gets a line for every Statement sent. What follows is for anywhere else.</p>
 <p>The Admin log is a Markdown file the Toolbox adds an entry to each time run_query or run_execute sends an Unchecked statement, an Admin statement, or a Statement holding an Unchecked expression or an Unchecked derived table (unchecked_column, unchecked_condition or unchecked_derived), and each time compare_with_original compares such a Statement: when, the call, the Hive sent, the script and its git commit, and whether it worked. It only ever adds to the file. Its Unchecked statements and Unchecked pieces are the list of what the Toolbox should learn to write next.</p>
-<p>Left unset, the log is admin_log.md beside the script or notebook that sends it, or inside a Project from before Toolbox 9 its admin/admin_log.md (help(project)). A path you give that isn&#x27;t absolute, such as &quot;logs/admin_log.md&quot;, starts from the folder of the script or notebook that calls set_admin_log. Call it at the top of each notebook or pipeline: a restarted kernel forgets it. It returns the path now in force, or None for the default.</p>
+<p>Left unset, the log is admin_log.md beside the script or notebook that sends it. A path you give that isn&#x27;t absolute, such as &quot;logs/admin_log.md&quot;, starts from the folder of the script or notebook that calls set_admin_log. Call it at the top of each notebook or pipeline: a restarted kernel forgets it. It returns the path now in force, or None for the default.</p>
 <p class="names">Toolbox names used: <code>set_admin_log</code></p>
 </section>
 <section class="entry" id="SessionSettings">
@@ -4520,7 +4520,7 @@ ALTER TABLE mart.daily_runs ADD COLUMNS (
 <p class="label">Hive</p>
 <pre class="output">ALTER TABLE mart.daily_runs CHANGE COLUMN runs run_count BIGINT CASCADE</pre>
 <p><code>column</code> is the column&#x27;s name now; name= is its new name, type= its new type, and whichever you leave out stays as it is. Hive changes only the table&#x27;s definition: no file is written. For a table with partitioned_by= it writes CASCADE, so each Partition already there changes too, and reads the column as the table does.</p>
-<p>Made in a Project, it writes the column&#x27;s line in the table&#x27;s Table reference again there and then, before you send it, in references/, so the two match once you send it, and records the Lineage state; anywhere else, it says the line to write. Each notebook, Building block or Scheduled run whose logic names the old column is named in what show_hive prints, never changed: its next run would stop at the old name, so change each by hand.</p>
+<p>It doesn&#x27;t edit your Python file. show_hive(...) of it also prints the column&#x27;s line to write in the table&#x27;s columns=, so your file and the warehouse&#x27;s table match once you send it. In a Project, call the Saved table&#x27;s own change() instead, as in daily_runs.change(execute, rename={&quot;runs&quot;: &quot;run_count&quot;}): it sends this, writes the table&#x27;s file and records the change. Change the old name by hand wherever else your code uses it, or its next run stops at it.</p>
 <p>By default Hive 3 takes only some new types (hive.metastore.disallow.incompatible.col.type.changes): the same type, a wider number (tinyint, smallint, int, bigint, decimal, float, double, in that order), or text, such as string, from any single value. change_column refuses every other new type before Hive does, and a decimal with fewer digits: drop the table, create it again with the new type and write its rows again. It refuses a partition column, which names the folder of each Partition; a column the table hasn&#x27;t got; a new name another column has; and a table that isn&#x27;t one of your Saved tables.</p>
 <p class="note">No result here. The Example database is never written to: its execute prints the Hive's first line and changes nothing, and run_execute gives back None.</p>
 <p class="names">Toolbox names used: <code>Table</code>, <code>to_hive</code></p>

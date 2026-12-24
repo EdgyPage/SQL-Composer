@@ -287,7 +287,7 @@ def project_root(call: str) -> Path:
     return found_or_refused(
         project_folder(working_folder()), call, "admin/registry.csv",
         why="A Project action changes a Project's folders and logs it in the Project's admin/.",
-        fix="Run it from a notebook in the Project, such as admin/check_project.ipynb.")
+        fix="Run it from a notebook in the Project, in its admin/.")
 
 
 def found_or_refused(root: Path | None, call: str, known_by: str, *, why: str, fix: str

@@ -704,7 +704,11 @@ class SavedTable(Table):
             copies[blocks / PROD_BLOCKS_PACKAGE / block.relative_to(blocks)] = (
                 _prod_copy_text(root, block, dev, prod, None, None))
         lines_printed = _write_prod_copies(root, prod_name, copies) + location_lines
-        lines_printed += project.open_decision_lines(file, file.relative_to(root).as_posix())
+        still_open = project.open_decision_lines(file, file.relative_to(root).as_posix())
+        lines_printed += still_open
+        if still_open:
+            lines_printed.append("The prod copy has the same open Decision lines. Answer them "
+                                 "in the dev file, then run promote() again.")
         lines_printed += _lines_on_its_compare(root, file, self._name)
         lines_printed += _scheduled_runs_to_change(root, self._name, prod_name)
         lines_printed += _record_the_prod_copys_lineage_state(this_project, prod_name, copies)

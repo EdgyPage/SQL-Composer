@@ -38,7 +38,7 @@ execute make below, and the names connect checks for, ("query", "execute"), to y
 connection's two calls share one session, so a Session setting sent through execute holds for
 what is sent after it; and let each raise when the warehouse reports a failure, since the
 Toolbox knows a step failed only when your connection raises. Keep it importing nothing from
-references/, building_blocks/ or tables/, so any notebook or script of yours can import it.
+building_blocks/ or tables/, so any notebook or script of yours can import it.
 """
 
 from typing import NoReturn
@@ -213,7 +213,7 @@ def _project_template(root: Path, name: str, call: str, kind: str,
     template = root / "admin" / "templates" / f"{name}.py"
     if not template.is_file():
         if restore_template is None:
-            restore_template = ("Put it back with project.start(), run again in this Project: "
+            restore_template = ("Put it back with Project.start(), run again in this Project: "
                                 "it adds only what start() makes and the Project is missing, "
                                 "and writes over nothing.")
         subject = with_article(kind)

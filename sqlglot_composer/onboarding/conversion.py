@@ -440,8 +440,8 @@ class _HiveRefusesIt(Exception):
     def left_out_line(self) -> str:
         """What convert prints of it beside the tables it wrote."""
         return (f"Left out {self.statement.table}, as Hive would refuse it: "
-                f"{str(self).rstrip('.')}. Correct that statement in a copy of the "
-                "script, then convert it.")
+                f"{str(self).rstrip('.')}. Copy that statement alone into a "
+                "new file, correct it there, then convert that file.")
 
     def stop(self) -> NoReturn:
         """Refuse the Conversion for it, with the engine's own reason and fix."""

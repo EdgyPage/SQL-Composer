@@ -1,5 +1,7 @@
-"""The Scheduled run Template for 9 and the Days and Loop cells for 8.13."""
+"""The Scheduled run Template, and the Days and Loop cells the Upgrade's step to 8.13 writes."""
 
+# What the step to 8.13 writes into an older run's notebook. The step to 9.0 then changes the
+# import its comment names.
 DAYS = '''# %%
 # Days: where the loop starts and ends
 # Each Run day from first_day to last_day, both included. Each may be a date, digits such as

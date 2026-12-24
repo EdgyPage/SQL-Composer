@@ -17,10 +17,9 @@ import pytest
 from conftest import ROOT, project_on_the_path, run_admin_notebook
 from test_lineage_on_9 import make_table_reading
 
-import sqlglot_composer
 from sqlglot_composer import (
     AS, FROM, INSERT_INTO, SELECT, WHERE, PythonStep, Statement, UncheckedStatement, admin,
-    days_between, equals, hivevar, notebooks, project as project_module, python_step,
+    days_between, equals, hivevar, notebooks, python_step,
     run_log, script_tag, set_admin_log, statement, today, today_in, unchecked_column,
     unchecked_hive,
 )
@@ -705,9 +704,6 @@ def test_an_upgraded_projects_day_at_the_top_follows_each_run_day_of_one_loop(
     notebooks.write_cell_text(table, number, logic)
     set_admin_log()
     monkeypatch.setattr(sys, "path", list(sys.path))
-    # The Upgrade as Toolbox 9.0 makes it, without raising the shipped version.
-    monkeypatch.setattr(sqlglot_composer, "TOOLBOX_VERSION", "9.0")
-    monkeypatch.setattr(project_module, "TOOLBOX_VERSION", "9.0")
     notebook = copy / "scheduled_runs" / "period_close" / "period_close.ipynb"
     names: dict[str, object] = {"__name__": "__main__"}
     printed = []

@@ -15,7 +15,6 @@ from __future__ import annotations
 
 import csv
 import datetime
-import json
 import os
 import re
 import string
@@ -26,10 +25,9 @@ from types import FrameType
 from .core import kinds
 from .core.conditions import Condition
 from .core.keys import Found, Keys
-from .core.refusals import (callers_frame, refuse, warn_at_callers_line,
-                            warn_run_values_not_recorded)
+from .core.refusals import callers_frame, refuse, warn_at_callers_line
 from .core.run_values import last_hivevar_values
-from .core.shared import HIVE_VARIABLE, in_words, python_literal, split_table_name
+from .core.shared import HIVE_VARIABLE, in_words, python_literal
 from .core.tables import Column, Table, UncheckedSelect, python_text
 from .core.trees import SIMPLE_NAME, Node
 from .core.writing import (
@@ -40,12 +38,11 @@ from .core.writing import (
     with_placeholders,
 )
 from .project_files import (  # noqa: F401 - TIME_IN_A_NAME is read from here too
-    TIME_IN_A_NAME, TIME_SHOWN, project_folder, project_log, table_stem,
+    TIME_IN_A_NAME, TIME_SHOWN, project_folder, project_log,
 )
 from .project_log import (
     SAID, LoggedSend, enclosing_project_folder, tables_given_rows, what_it_does,
 )
-from .project_databases import database_name
 
 
 # --- Session settings ------------------------------------------------------------------------
@@ -542,8 +539,7 @@ def unchecked_column(text: str, /, **columns: Column) -> Column:
     >>> unchecked_column("{minutes} DIV ${hivevar:bucket_mins}", minutes=job_runs.duration_mins)
     job_runs.duration_mins DIV ${hivevar:bucket_mins}
 
-    Written with its braces doubled, ${{hivevar:bucket_mins}}, as a Conversion before 8.4
-    wrote it, it gives the same Hive.
+    You needn't double its braces: ${{hivevar:bucket_mins}} gives the same Hive.
 
     It gives back a Column, used like any other: give it a name with AS. For a condition, in
     WHERE, HAVING or ON=, use unchecked_condition(...). Text that adds rows up, such as
@@ -1022,15 +1018,14 @@ _admin_log = {"path": None}
 
 
 def set_admin_log(path: str | Path | None = None) -> Path | None:
-    """Set where the Admin log is written, such as "logs/admin_log.md".
+    """Set where the Admin log goes outside a Project, such as "logs/admin_log.md".
 
     >>> set_admin_log("logs/admin_log.md").name
     'admin_log.md'
     >>> set_admin_log()  # back to the usual place
 
-    In a Project of Toolbox 9, one with an admin/log.csv, a path you give here changes nothing:
-    the log is always that file, which gets a line for every Statement sent. What follows is
-    for anywhere else.
+    In a Project, a path you give here changes nothing: the log is always its admin/log.csv,
+    which gets a line for every Statement sent. What follows is for anywhere else.
 
     The Admin log is a Markdown file the Toolbox adds an entry to each time run_query or
     run_execute sends an Unchecked statement, an Admin statement, or a Statement holding an
@@ -1040,8 +1035,7 @@ def set_admin_log(path: str | Path | None = None) -> Path | None:
     only ever adds to the file. Its Unchecked statements and Unchecked pieces are the list of
     what the Toolbox should learn to write next.
 
-    Left unset, the log is admin_log.md beside the script or notebook that sends it, or
-    inside a Project from before Toolbox 9 its admin/admin_log.md (help(project)). A path
+    Left unset, the log is admin_log.md beside the script or notebook that sends it. A path
     you give that isn't absolute, such as "logs/admin_log.md", starts from the folder of the
     script or notebook that calls set_admin_log. Call it at the top of each notebook or
     pipeline: a restarted kernel forgets it. It returns the path now in force, or None for the
@@ -1056,7 +1050,7 @@ def set_admin_log(path: str | Path | None = None) -> Path | None:
             why="It takes the path of the Markdown file the Admin log is written to.",
             fix='Write it like set_admin_log("admin_log.md"), or call set_admin_log() for '
             "the usual place: admin_log.md beside your script or notebook, or in a Project, "
-            "its admin/log.csv (admin/admin_log.md before Toolbox 9).",
+            "its admin/log.csv.",
         )
     if Path(path).suffix.lower() != ".md":
         refuse(
@@ -1065,7 +1059,7 @@ def set_admin_log(path: str | Path | None = None) -> Path | None:
             why="It is written as Markdown, which reads as plain text and shows as a page.",
             fix='Write it like set_admin_log("admin_log.md"), or call set_admin_log() for '
             "the usual place: admin_log.md beside your script or notebook, or in a Project, "
-            "its admin/log.csv (admin/admin_log.md before Toolbox 9).",
+            "its admin/log.csv.",
             error=ValueError,
         )
     path = Path(path)
@@ -1202,58 +1196,6 @@ def record_sent(kind: str, hive: str, frame: FrameType) -> None:
     with open(project / SENT, "a", encoding="utf-8", newline="") as rows:
         csv.writer(rows, lineterminator="\n").writerow(
             [now().strftime(TIME_SHOWN), kind, ";".join(written), script])
-
-
-# Beside a converted table's compare, in its Table folder's conversion/: what each Run value
-# gave when the table was last written (Toolbox 8.10, ticket 03).
-RUN_VALUES_WRITTEN = "run_values.json"
-
-
-def record_run_values(hive: str, given: dict[str, object], frame: FrameType) -> None:
-    """Record what each Run value gave, `given`, by its function, as a write was built, in
-    conversion/run_values.json of each converted table of the Dev Database `hive` writes,
-    over what an earlier write recorded for the same function: so its compare fills a query
-    alone with the value the table was written with. Outside a Project, or for a table with
-    no conversion/, or a prod copy, which is never compared, it does nothing."""
-    from .lineage.graph import caller_folder, calling_file  # it imports this file
-
-    project = project_folder(caller_folder(calling_file(frame))) or project_folder(Path.cwd())
-    values = {function: _value_as_json(value) for function, value in given.items()
-              if isinstance(value, (datetime.date, int, float, str))}
-    if project is None or not values:
-        return
-    dev = database_name(project, "DEV")
-    for name, does in tables_read_and_written(hive):
-        folder = project / "tables" / table_stem(name) / "conversion"
-        if does == "writes" and split_table_name(name)[0] == dev and folder.is_dir():
-            record = (folder / RUN_VALUES_WRITTEN).relative_to(project).as_posix()
-            try:
-                _write_over_the_record(folder / RUN_VALUES_WRITTEN, values)
-            except OSError:  # its words differ by system, so they aren't quoted
-                warn_run_values_not_recorded(name, record, "it can't be opened or written")
-            except ValueError as failed:
-                warn_run_values_not_recorded(name, record, f"it can't be read: {failed}")
-
-
-def _write_over_the_record(path: Path, values: dict[str, object]) -> None:
-    """Write `values`, each as run_values.json keeps it, over the record at `path`, keeping
-    each value an earlier write recorded that these don't give, as the file keeps it: never
-    as run_values_written reads it back for a compare, a date then, which json can't write."""
-    kept = json.loads(path.read_text(encoding="utf-8")) if path.is_file() else {}
-    if not isinstance(kept, dict):
-        raise ValueError("it isn't a list of each Run value's function and its value")
-    path.write_text(json.dumps({**kept, **values}, indent=1, sort_keys=True),
-                    encoding="utf-8")
-
-
-def _value_as_json(value: datetime.date | int | float | str) -> object:
-    """A Run value's value as run_values.json keeps it: a date or a time by its ISO text, in a
-    dict naming which; any other as it is."""
-    if isinstance(value, datetime.datetime):
-        return {"datetime": value.isoformat()}
-    if isinstance(value, datetime.date):
-        return {"date": value.isoformat()}
-    return value
 
 
 def script_line(caller: Path | None) -> str:

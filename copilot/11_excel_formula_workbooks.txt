@@ -1,4 +1,4 @@
-# Copilot file 11: each Excel formula's Hive (sqlglot Composer 8.13)
+# Copilot file 11: each Excel formula's Hive (sqlglot Composer 9.0)
 
 **Beside file 15's steps: find each formula in Patterns and write the Hive its rule gives.**
 

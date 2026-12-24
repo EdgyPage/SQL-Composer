@@ -15,7 +15,7 @@ from conftest import ROOT
 from markdown_sections import CONTEXT, context_entry, markdown_section
 from words_of_8_x import CALLS_OF_9, PROJECT_CALL, check_teaches_nothing_of_8_x
 
-from sqlglot_composer import onboarding
+from sqlglot_composer import TOOLBOX_VERSION, onboarding
 
 CHANGES = ROOT / "CHANGES.md"
 
@@ -84,9 +84,9 @@ def notes() -> list[str]:
         r"^(?:- .*?(?=^\S|\Z)|\|.*?$)", changes_in_9(), re.DOTALL | re.MULTILINE)]
 
 
-def test_9_0_is_the_newest_section_of_the_change_notes() -> None:
+def test_the_toolboxs_version_is_the_newest_section_of_the_change_notes() -> None:
     assert re.findall(r"^## (.+)$", CHANGES.read_text(encoding="utf-8"),
-                      re.MULTILINE)[:2] == ["9.0", "8.13"]
+                      re.MULTILINE)[:2] == [TOOLBOX_VERSION, "8.13"]
 
 
 @pytest.mark.parametrize(("old", "new"), MOVED, ids=[old for old, _ in MOVED])

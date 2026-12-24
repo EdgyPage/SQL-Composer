@@ -103,7 +103,7 @@ JOIN ops.job_owners AS job_owners
   AND job_owners.dt BETWEEN &#x27;2026-09-11&#x27; AND &#x27;2026-09-24&#x27;</pre></div></div><div class="part" id="shape-entry-s1"><h3>Table: <code>ops.team_notes</code></h3><p><code>ops.team_notes</code>: a table it reads.</p></div><div class="part" id="shape-entry-s2"><h3><code>JOIN ops.job_owners</code></h3><div class="hive"><button type="button" class="copy">Copy</button><pre>JOIN ops.job_owners AS job_owners ON job_owners.team = team_notes.team AND job_owners.dt = team_notes.written_on AND job_owners.dt BETWEEN &#x27;2026-09-11&#x27; AND &#x27;2026-09-24&#x27;</pre></div></div><div class="part" id="shape-entry-s3"><h3>Table: <code>ops.job_owners</code></h3><p><code>ops.job_owners</code>: a table it reads.</p></div></div>
 </aside>
 </main>
-<footer>Made by job_notes.lineage() on 2026-09-25 06:00, from your scripts at commit nogit, with sqlglot Composer 8.13.</footer>
+<footer>Made by job_notes.lineage() on 2026-09-25 06:00, from your scripts at commit nogit, with sqlglot Composer 9.0.</footer>
 <script>
 // The drawing's script, shared by every page that draws boxes and arrows: it makes the
 // picture zoom, pan and light up a path. It is plain JavaScript that any browser runs, with

@@ -172,23 +172,7 @@ def _traced_call(function: Callable[..., object], arguments: tuple[object, ...],
         return None, traced, failed
     finally:
         _TRACING.remove(traced)
-    if not arguments and not keywords:
-        _LAST_GIVEN_BY_FUNCTION[traced.function] = given
     return given, traced, None
-
-
-# What each Run value's function called with nothing, as a Script tag's answer is, last gave,
-# by its function (function_name). A Statement keeps a copy of it as it is made
-# (last_values_given), which a write records beside its Table folder's compare (Toolbox 8.10,
-# ticket 03), so the compare of a query alone fills each tag with the value its dev table
-# was written with, never calling the function again.
-_LAST_GIVEN_BY_FUNCTION: dict[str, object] = {}
-
-
-def last_values_given() -> dict[str, object]:
-    """What each Run value's function called with nothing last gave, by its function: a copy,
-    which a Statement keeps as it is made."""
-    return dict(_LAST_GIVEN_BY_FUNCTION)
 
 
 def _traced_column(call: str, function: Callable[..., object], arguments: tuple[object, ...],

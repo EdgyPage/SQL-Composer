@@ -1,4 +1,4 @@
-"""The Templates project.start() copies into a Project's admin/templates/, each as its text.
+"""The Templates Project.start() copies into a Project's admin/templates/, each as its text.
 
 A Template is a file with placeholders written <LIKE_THIS>. project.new_block fills in <BLOCK>,
 the Building block's name, such as runs_per_job, and project.new_scheduled_run fills in <NAME>;

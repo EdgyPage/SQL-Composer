@@ -50,9 +50,7 @@ SCHEDULED_RUN = "scheduled_run"
 REFERENCE = "reference"
 
 # The call each table and run is built for, as a refusal while building names it.
-_CALL = "project.record_lineage_state()"
-# The call each Saved table's write() is built for, from its file, in Toolbox 9.
-_TABLES_CALL = "record_lineage_state()"
+_CALL = "record_lineage_state()"
 # A column's own logic that is a column copied, as ops.jobs.team, written without brackets.
 _COPIED = re.compile(r"[\w.`]+")
 # How a column read names every column of a table, for an Unchecked statement's text, which
@@ -123,16 +121,16 @@ class ProjectLogic:
 
 
 def project_logic(root: Path) -> ProjectLogic:
-    """Every recorded column of the Project at `root`, worked out without the warehouse.
+    """Every recorded column of the 8.x Project at `root`, worked out without the warehouse,
+    for a step of the Upgrade that ends at 8.x. tables_logic reads a Project of 9.
 
-    Each Table folder's write() comes through project.load, as run_tables reads it, and each
+    Each Table folder's write() comes through table_logic.load, and each
     Scheduled run is built as its project.build_run(...) call builds it, as of today, with its
     parameters' defaults, sending nothing; every Run value gives a stand-in, its function never
     called, so nothing needs connect(...). A Table folder whose logic doesn't load, or a run
     that doesn't build, is in `not_built` with why, never raised, and the rest is worked out. A
     Building block is named by its file's path below building_blocks/, without .py, such as
-    owner_on_day or prod/owner_on_day. It reads 8.x's Table folders, for 8.x's Project
-    actions, and goes with them (toolbox-9-build ticket 28), leaving tables_logic."""
+    owner_on_day or prod/owner_on_day."""
     columns: dict[tuple[str, str], ColumnLogic] = {}
     with contextlib.chdir(root), stand_ins():
         registry = Registry(root)
@@ -154,8 +152,8 @@ def project_logic(root: Path) -> ProjectLogic:
 
 
 def tables_logic(root: Path) -> ProjectLogic:
-    """Every recorded column of the Project at `root` from its files, each read afresh
-    (Toolbox 9): each Saved table's writes, from `tables/<db>/<table>.py`; each SELECT of each
+    """Every recorded column of the Project at `root` from its files, each read afresh:
+    each Saved table's writes, from `tables/<db>/<table>.py`; each SELECT of each
     Scheduled run, built once as of today; and each source table's columns, where every chain
     ends. A file that doesn't import, a write() refused or a run that doesn't build is in
     `not_built` with why, and its rows from before stand. Each Run value gives a stand-in, its
@@ -171,7 +169,7 @@ def tables_logic(root: Path) -> ProjectLogic:
     with stand_ins():
         for saved_table in own_tables:
             try:
-                writes = writes_of(saved_table._name, saved_table._logic, _TABLES_CALL)
+                writes = writes_of(saved_table._name, saved_table._logic, _CALL)
             # Whatever stops a table's write(), the rest of the Project is still recorded.
             except Exception as error:  # noqa: BLE001
                 not_built[saved_table._name] = one_line_message(error)
@@ -179,7 +177,7 @@ def tables_logic(root: Path) -> ProjectLogic:
             _add_writes(columns, written, writes, references)
     # A table with its own file is recorded from that file alone, never from a run.
     written.update(table._name for table in own_tables)
-    for name, built in project_lineage.built_runs(root, _TABLES_CALL).items():
+    for name, built in project_lineage.built_runs(root, _CALL).items():
         if isinstance(built, Exception):
             not_built[name] = one_line_message(built)
         else:
