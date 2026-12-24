@@ -33,3 +33,6 @@ The way 57 chose, built: an offline SQL composer in each Project.
   - No entry is added to `ALLOWED` or `AUDITED` on this word: it names neither. What the site needs there is written down for the user.
   - Pyodide's files are not committed or pushed, as a push can't be taken back and the audit would need an entry. They stay on this computer, the
     build takes their folder as an argument, and without them the builder works as it does today and says what is missing.
+- **One copy, decided for the night (the coordinator, from `reports/60-one-copy.md`).** "Without them the builder works as it does today" would
+  keep both copies. So 58 is built on its own branch with the Toolbox's as the only copy, and dev keeps today's page until the user OKs what
+  the site needs in the audit lists and in git. The report's section 3 has the steps.
