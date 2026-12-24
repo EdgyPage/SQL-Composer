@@ -281,6 +281,8 @@ Tickets that share a file wait on each other through `Blocked by:`; a wave's tic
 
 - 53: convert fills a table by position, as Hive does, by one function; its oracle runs script and code apart (7e8f106c, 490bab5f). What a script does to its table in order is 63's.
 
+- 60 to 62: a query's column takes its type and its blanks from the steps that made it; the Workbook check's executor does what Hive 3.1.3 does; 200 random chains run against an evaluator apart (1fe987a9, a5fa0e43, a91544be).
+
 ## Resumed (2026-12-22)
 
 The user: "Examine the commits you were not responsible for and assess whether or not you need
