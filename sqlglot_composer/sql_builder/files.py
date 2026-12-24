@@ -17,6 +17,7 @@ from typing import TextIO
 from ..core.shared import in_words, singular_or_plural
 from ..core.trees import plain_name
 from .drawing import CannotDraw, SampleFile
+from .pasted import separator_of
 
 INPUTS = Path("inputs")
 OUTPUTS = Path("outputs")
@@ -95,6 +96,12 @@ def _not_loaded(path: Path, why: str) -> CannotDraw:
 def _first_rows(file: TextIO) -> tuple[str, bool]:
     """The text of a CSV's header and first rows, as it is written, and whether the file has
     more. The rest of a large file isn't read."""
+    header = ""
+    while not header.strip():
+        header = file.readline()
+        if not header:
+            return "", False
+    file.seek(0)
     lines: list[str] = []
 
     def lines_read() -> Iterator[str]:
@@ -102,7 +109,8 @@ def _first_rows(file: TextIO) -> tuple[str, bool]:
             lines.append(line)
             yield line
 
-    records = csv.reader(lines_read())  # a record may go on over several lines
+    # A record may go on over several lines.
+    records = csv.reader(lines_read(), delimiter=separator_of(header))
     count = last_line = 0
     for record in records:
         if not any(cell.strip() for cell in record):

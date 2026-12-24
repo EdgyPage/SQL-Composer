@@ -41,6 +41,7 @@ the job calls it:
 | A count and its noun: "1 table", "2 tables" | `shared.counted` |
 | A word that agrees with a count: "is" or "are", "it" or "them" | `shared.singular_or_plural` |
 | A noun with "a" or "an" before it | `shared.with_article` |
+| Text cut to a number of characters, ending in … where it was cut | `shared.shortened` |
 | A name with its 's, or its ' after an s | `shared.possessive` |
 | A value written as Python, for code the Toolbox writes | `shared.python_literal` |
 | The same, in a Table reference or its messages, each letter outside ASCII escaped | `shared.escaped_literal` |

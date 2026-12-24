@@ -1605,8 +1605,19 @@ def _grouping_set_columns(each: exp.Expression) -> list[exp.Expression]:
 # call was given, and the keyword that opts out, such as FROM(r, reads_all_partitions=True).
 _OPT_OUT = re.compile(r"Opt-out:\s+(?P<call>\w+)\((?P<first>[^,)\n]*)"
                       r"[^\n]*?(?P<keyword>\w+)=True\)")
-# The mark a Conversion leaves on each opt-out it adds, for you to decide.
-CONVERSION_MARK = "# CONVERSION: {keyword}=True, as the original did; check it"
+# The mark a Conversion leaves on each opt-out it adds, for you to decide, and what it has you
+# check, by the opt-out's keyword.
+CONVERSION_MARK = "# CONVERSION: {keyword}=True: check {what}"
+WHAT_TO_CHECK = {
+    "adds_up": "that adding these values up makes sense",
+    "keeps_only_matches": "that rows with no match should be left out",
+    "many_matches": "that a row which matches several here should be repeated",
+    "reads_all_partitions": "that it should read every Partition",
+    "reads_whole_table": "that each write should read the whole table",
+    "returns_all_rows": "that it should give every row, with no LIMIT",
+    "sorts_everything": "that it should sort every row, with no LIMIT",
+    "unproven_key": "that no two rows have the same Key",
+}
 
 
 def _closing(text: str, opening: int) -> int:
@@ -1657,7 +1668,8 @@ def with_opt_out(logic: str, refusal: str) -> tuple[str, str] | None:
                      + logic[close_line:])
         else:
             added = before + f", {keyword_}=True" + logic[close:]
-        mark = indent + CONVERSION_MARK.format(keyword=keyword_) + "\n"
+        mark = indent + CONVERSION_MARK.format(
+            keyword=keyword_, what=WHAT_TO_CHECK[keyword_]) + "\n"
         what_was_added = f"{call}({first}, {keyword_}=True)"
         return added[:line_start] + mark + added[line_start:], what_was_added
     return None

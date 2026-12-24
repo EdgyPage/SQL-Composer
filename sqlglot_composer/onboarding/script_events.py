@@ -507,6 +507,8 @@ class ScriptEvents:
         self._kinds: dict[str, dict[str, str]] = {}
         # When the Partitions write() keeps are to be dropped, by table, for what reads them.
         self._dropped_when: dict[str, str] = {}
+        # Each table whose write() keeps the newest row of each Key by its script's own query.
+        self._keeps_newest_itself: set[str] = set()
         # What convert prints of each table `settle` found no write to read.
         self.unread_lines: list[str] = []
 
@@ -748,7 +750,10 @@ class ScriptEvents:
         """Have each Newest-version write of a table read its own rows again, as its script
         does, where the Toolbox can't make that write; whether there was one. Its other reads
         are worked out as before."""
-        newest = [each for each in self.pieces_of(table) if each.newest is not None]
+        pieces = self.pieces_of(table)
+        newest = [each for each in pieces if each.newest is not None]
+        if newest and len(pieces) == 1:
+            self._keeps_newest_itself.add(table)
         for each in newest:
             each.tree, each.newest = each.tree_with_history, None
             each.reads = converting.tables_it_reads(each.tree, table, self.database)
@@ -756,6 +761,11 @@ class ScriptEvents:
         for each in newest:
             self._settle_write(each, {})
         return bool(newest)
+
+    def keeps_newest_itself(self, table: str) -> bool:
+        """Whether a table's write() keeps the newest row of each Key by its script's own query,
+        and not by a Newest-version write."""
+        return table in self._keeps_newest_itself
 
     def fills_one_partition(self, table: str) -> bool:
         """Whether every piece of a table's write names one and the same Partition."""
@@ -965,6 +975,23 @@ class ScriptEvents:
             for write in self.pieces_of(each):
                 waiting += [name for name, _ in self._reads_of(write, settled=True)]
         return wanted in seen
+
+    def is_written_after(self, table: str, other: str) -> bool:
+        """Whether a table must be written after another to get the rows its script gives it: it
+        reads that one in dev, itself or through others, or one of those holds the rows another
+        table had before its write."""
+        writes = {each.table for each in self.ordered if each.kind in WRITES}
+        reads_before = {each: self.originals_read_for_good(each) for each in writes}
+        waiting, before = [table], set()
+        while waiting:
+            each = waiting.pop()
+            if each in before:
+                continue
+            before.add(each)
+            waiting += [name for name in writes if each in reads_before[name]]
+            for write in self.pieces_of(each):
+                waiting += [name for name, _ in self._reads_of(write, settled=True)]
+        return other in before
 
     def properties_set(self, table: str) -> dict[str, tuple[str, BatchStatement]]:
         """Each table property the scripts' ALTERs set, with its last value and the ALTER."""
@@ -1319,6 +1346,12 @@ class ScriptEvents:
                         "in brackets and with a WHERE that keeps every row out, as in FROM "
                         f"(SELECT * FROM {query} n WHERE 1 = 0) {short}. That SELECT is there "
                         f"only to give the columns. {names}")
+        filled_before = [each for each in before if each.kind in WRITES]
+        if not fills and filled_before and before[-1].note in (TRUNCATED, DELETED):
+            emptying = f"the {_verb_of(before[-1])} at {before[-1].where()}"
+            ways.append(f"if {emptying} is in the wrong place, move it above "
+                        f"{filled_before[0].where()}, so that {at.where()} reads the rows "
+                        "written there")
         if after or not ways:
             ways.append(f"if {at.where()} should read every row the scripts leave in {table}, "
                         f"move that statement below {last.where()}")

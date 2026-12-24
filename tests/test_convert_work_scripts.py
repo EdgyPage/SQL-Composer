@@ -120,6 +120,40 @@ def test_a_newest_version_by_a_string_still_reads_the_table_itself(project: Path
     assert re.search(r"(?i)\bFROM\s+mart_dev\.ord_mart\b", sent), sent
 
 
+def _open_write_line(project: Path, original: str) -> str:
+    [line] = [line for line in code_of(project, original).splitlines()
+              if line.startswith("WRITE = None  # Decision: ")]
+    return line
+
+
+@pytest.mark.parametrize("name", ["by_a_string", "by_a_string_of_a_star"])
+def test_a_newest_versions_write_line_says_to_leave_write_alone_and_the_answer(
+        project: Path, name: str) -> None:
+    case = NEWEST[name]
+    convert(case)
+    line = _open_write_line(project, "mart.ord")
+    assert "leave write() as it is" in line and "Edit write()" not in line, line
+    [answer] = re.findall(r'Replace None with ("\w+")', line)
+    assert answer == '"newest_version"'
+
+    path = project / "tables/mart_dev/ord_mart.py"
+    path.write_text(path.read_text(encoding="utf-8").replace(line, f"WRITE = {answer}"),
+                    encoding="utf-8")
+    assert not [line for line in str(Project(project).check()).splitlines() if "WRITE" in line]
+    assert not differences(project, case)
+
+
+def test_another_write_of_the_whole_table_from_itself_is_left_alone_too(project: Path) -> None:
+    case = each_day(WHOLE, (
+        f"INSERT OVERWRITE TABLE {FLAT} SELECT order_id, amount, ver FROM {FLAT} "
+        f"WHERE ver < 9000 UNION ALL {VERSIONS};"))
+    _check_the_rows(project, case)
+
+    line = _open_write_line(project, FLAT)
+    assert "leave write() as it is" in line and "Edit write()" not in line, line
+    assert "newest row" not in line and '"append"' in line, line
+
+
 # --- 2. The code convert prints holds on each day ---------------------------------------------
 
 KEPT_BY_WRITE = {
@@ -248,6 +282,21 @@ READ_BEFORE_ITS_WRITE = {
 }
 
 
+X_THERE = f"CREATE TABLE mart.x (order_id BIGINT, amount BIGINT, ver BIGINT);\n{WHOLE}"
+READ_BEFORE_AND_AFTER = {  # with the tables that read it after its write
+    "itself": (each_day(X_THERE, (
+        f"INSERT OVERWRITE TABLE mart.x {ALL_THERE};\n"
+        f"INSERT OVERWRITE TABLE {FLAT} {VERSIONS};\n"
+        f"INSERT INTO mart.x {ALL_THERE};")), ("mart_dev.x_mart",)),
+    "through_another": (each_day(X_THERE, (
+        f"INSERT OVERWRITE TABLE mart.x {ALL_THERE};\n"
+        f"INSERT OVERWRITE TABLE {FLAT} {VERSIONS};\n"
+        f"DROP TABLE IF EXISTS mart.y;\nCREATE TABLE mart.y AS {ALL_THERE};\n"
+        "INSERT INTO mart.x SELECT order_id, amount, ver FROM mart.y;")),
+        ("mart_dev.y_mart", "mart_dev.x_mart")),
+}
+
+
 def _change_the_read(project: Path, printed: str, reader: str, read: str) -> None:
     """Do what the line that says `reader` reads the original for good asks: put the code under
     it in place of the original's import."""
@@ -271,20 +320,48 @@ def _change_the_read(project: Path, printed: str, reader: str, read: str) -> Non
     path.write_text(code, encoding="utf-8")
 
 
-def _check_its_read_changed(project: Path, case: Case, reader: str) -> None:
-    """The Conversion gives its script's rows, `reader` written first and its read changed as
-    convert says."""
-    case = replace(case, written_in_turn=(new_name(reader), new_name(FLAT)))
+def _check_its_read_changed(project: Path, case: Case, reader: str, *,
+                            then_written: tuple[str, ...] = ()) -> None:
+    """The Conversion gives its script's rows, the read of `reader` changed as convert says and
+    the two tables written in the order it says, the tables that read them after; and other
+    rows, or none, in the other order."""
     printed = convert(case)
+    [(first, last)] = re.findall(r"on each run write (\S+) first and (\S+) after it", printed)
+    assert {first, last} == {new_name(reader), new_name(FLAT)}
     _change_the_read(project, printed, reader, FLAT)
-    found = differences(project, case)
+    found = differences(project, replace(case, written_in_turn=(first, last, *then_written)))
     assert not found, "\n".join([*found, printed])
+    in_the_other_order = replace(case, written_in_turn=(last, first, *then_written))
+    if new_name(reader) in sent_by_write(project, FLAT):
+        with pytest.raises(KeyError):  # the first reads a table not made yet
+            differences(project, in_the_other_order)
+    else:
+        assert differences(project, in_the_other_order)
 
 
 @pytest.mark.parametrize("name", READ_BEFORE_ITS_WRITE)
 def test_a_table_read_before_its_write_is_read_in_dev_or_convert_says_what_to_change(
         project: Path, name: str) -> None:
     _check_its_read_changed(project, *READ_BEFORE_ITS_WRITE[name])
+
+
+@pytest.mark.parametrize("name", READ_BEFORE_AND_AFTER)
+def test_a_table_read_before_and_after_its_write_is_told_to_keep_the_rows_of_before(
+        project: Path, name: str) -> None:
+    """No order of the two writes gives both reads their rows, so convert names no order: it
+    has the script keep the earlier rows in a table of their own."""
+    case, readers = READ_BEFORE_AND_AFTER[name]
+    printed = convert(case)
+    [line] = [line for line in printed.splitlines() if "for good" in line]
+    assert line.startswith("mart_dev.x_mart: given.hql line 2 "), line
+    assert "on each run write" not in line and "in place of the line" not in line, line
+    [added] = re.findall(r"add (DROP TABLE .*?; CREATE TABLE .*?;)", line)
+
+    script = case.files["given.hql"].splitlines()
+    script[1] = f"{added}\n{script[1].replace(FLAT, 'mart.ordn_before')}"
+    shutil.rmtree(project / "tables/mart_dev")
+    _check_its_read_changed(project, each_day(X_THERE, "\n".join(script[1:])),
+                            "mart.ordn_before", then_written=readers)
 
 
 VIEW_FIRST = {
@@ -471,6 +548,23 @@ def test_a_read_after_a_tables_last_change_is_refused_naming_that_line_once(
     _convert_the_copy(project, advised)
 
 
+def test_a_read_after_a_truncate_may_have_the_truncate_in_the_wrong_place(
+        project: Path) -> None:
+    fill = f"INSERT OVERWRITE TABLE {STAGE} PARTITION (dt={D}) {OF_DAY};\n"
+    empty = f"TRUNCATE TABLE {STAGE};\n"
+    read = f"{OVER_DAY} SELECT order_id, amount FROM {STAGE} WHERE dt={D};"
+    with pytest.raises(ValueError) as refusal:
+        convert(each_day(BY_DAY + STAGED, fill + empty + read))
+
+    said = str(refusal.value)
+    asked = ("if the TRUNCATE at given.hql line 3 is in the wrong place, move it above "
+             "given.hql line 2, so that given.hql line 4 reads the rows written there")
+    assert asked in said, said
+    advised = each_day(BY_DAY + STAGED, empty + fill + read)
+    _convert_the_copy(project, advised)
+    assert rows_after(advised)[ORDERS] == rows_after(each_day(BY_DAY, FILL))[ORDERS]
+
+
 # --- 10. Statements read past -----------------------------------------------------------------
 
 @pytest.mark.parametrize("line", [
@@ -498,6 +592,52 @@ def test_a_property_a_saved_table_doesnt_take_is_named_in_a_line(project: Path) 
 
     assert [line for line in printed.splitlines()
             if new_name(ORDERS) in line and "EXTERNAL" in line and "given.hql line 2" in line]
+
+
+@pytest.mark.parametrize(("name", "value", "argument", "set_by_create"), [
+    ("external.table.purge", "true", "purge=True", "true"),
+    ("external.table.purge", "FALSE", "purge=False", "false"),
+    ("orc.compress", "ZLIB", 'compression="ZLIB"', "ZLIB"),
+    ("orc.compress", "snappy", 'compression="SNAPPY"', "SNAPPY"),
+])
+def test_a_property_with_an_argument_of_its_own_is_set_as_its_line_says(
+        project: Path, name: str, value: str, argument: str, set_by_create: str) -> None:
+    case = each_day(BY_DAY, (
+        f"ALTER TABLE {ORDERS} SET TBLPROPERTIES ('{name}'='{value}');\n{FILL}"))
+    printed = _check_the_rows(project, case)
+    [line] = [line for line in printed.splitlines() if f"'{name}'" in line]
+    [added] = re.findall(r"To set it, add (\S+) to its SavedTable\(\.\.\.\)", line)
+    assert added == argument, line
+    assert name not in _create_sent(project)
+
+    _add_to_the_saved_table(project, added)
+
+    assert f"'{name}'='{set_by_create}'" in _create_sent(project)
+    assert not differences(project, case)
+
+
+def test_a_compression_the_toolbox_doesnt_write_is_named_with_those_it_does(
+        project: Path) -> None:
+    printed = _check_the_rows(project, each_day(BY_DAY, (
+        f"ALTER TABLE {ORDERS} SET TBLPROPERTIES ('orc.compress'='BZIP');\n{FILL}")))
+    [line] = [line for line in printed.splitlines() if "'orc.compress'" in line]
+    assert 'compression="BZIP"' not in line, line
+    assert 'add compression= and one of "NONE", "ZLIB", ' in line, line
+    _add_to_the_saved_table(project, 'compression="ZLIB"')
+    assert "'orc.compress'='ZLIB'" in _create_sent(project)
+
+
+def _add_to_the_saved_table(project: Path, argument: str) -> None:
+    path = project / "tables/mart_dev/ordd_mart.py"
+    code = path.read_text(encoding="utf-8")
+    [stored_as] = re.findall(r"(?m)^    stored_as=.*$", code)
+    path.write_text(code.replace(stored_as, f"{stored_as}\n    {argument},"), encoding="utf-8")
+
+
+def _create_sent(project: Path) -> str:
+    created: list[str] = []
+    Project(project).table(new_name(ORDERS)).create(created.append)
+    return " ".join(created)
 
 
 IF_NOT_THERE = f"{OVER_DAY} IF NOT EXISTS {OF_DAY};"
@@ -623,6 +763,9 @@ def test_the_warnings_turned_off_are_one_count_with_where_to_look(project: Path)
                 for line in path.read_text(encoding="utf-8").splitlines()]
     marks = [place for place, line in enumerate(in_files) if "# CONVERSION:" in line]
     assert len(marks) == 2 and all("=True" in in_files[place + 1] for place in marks)
+    # Each says what to check, not that there is something to.
+    marked = " ".join(in_files[place] for place in marks)
+    assert "every Partition" in marked and "matches several" in marked
     assert "=True" not in printed and "turns a warning off" not in printed
     [line] = [line for line in printed.splitlines() if "# CONVERSION:" in line]
     assert re.search(r"\b2\b", line), line

@@ -94,7 +94,8 @@ def convert(name: str, hive: str | None = None, *, file: str | None = None,
     Review the logic and answer the Decision lines in the .py. For a History table, WRITE
     records how rows are added. "append" adds every row, "replace_partition" replaces the
     Partitions those rows belong to, "new_rows" adds only missing rows and "newest_version"
-    keeps the highest version per Key and Partition. Edit write() to match your choice.
+    keeps the highest version per Key and Partition. write() does what your Hive did: edit it
+    only if you want another way of adding rows.
 
     For a Script tag such as <PARM="PERIOD_END"/>, give the Hive text to put in its place.
     Until you do, hive() shows the tag, and create(execute) and write(execute) send nothing.
@@ -721,8 +722,15 @@ class _ConversionTable:
         for read, at in self.events.originals_read_for_good(self.original).items():
             dev = self.names[read]
             line = (f"{self.name}: {at.where()} reads {read} before your script writes it, so "
-                    f"{relative} reads the original, {read}, for good. Once {dev} holds your "
-                    "rows, read that instead: ")
+                    f"{relative} reads the original, {read}, for good. ")
+            if self.events.is_written_after(self.original, read):
+                lines.append(line + self.how_to_keep_rows_of_before(read, at))
+                continue
+            line += (f"That is right until {dev} holds the rows it should read. Then read "
+                     f"{dev} instead, and on each run write {self.name} first and {dev} after "
+                     f"it, as your script does: written second, {self.name} would get the new "
+                     "rows. A Scheduled run writes a table before those that read it, so call "
+                     "these two write()s yourself. To change what it reads: ")
             imports = [each for each in self.converted.table_imports
                        if each.startswith(f"from tables.{read} import ")]
             if not imports:
@@ -737,6 +745,17 @@ class _ConversionTable:
             lines.append("\n    ".join([f"{line}in {relative}, put this in place of the line "
                                         f"{imports[0]}{why}:", *code]))
         return lines
+
+    def how_to_keep_rows_of_before(self, read: str, at: BatchStatement) -> str:
+        """What to change where a table reads `read` both before its write and after, which no
+        order of the two write()s gives it in dev: a table of its own for the rows of before."""
+        dev, kept = self.names[read], f"{read}_before"
+        return (f"It can't read {dev} there instead: it must be written after {dev}, whose new "
+                "rows it reads too, itself or through another table. To read the rows from "
+                f"before that write in dev, keep them in a table: in a copy of your script, "
+                f"above {at.where()}, add DROP TABLE IF EXISTS {kept}; CREATE TABLE {kept} AS "
+                f"SELECT * FROM {read}; and read {kept} in place of {read} at {at.where()}. "
+                "Then convert the copy.")
 
     def reference_of(self, original: str, dev: str, variable: str) -> list[str]:
         """A Table reference of a table in dev, by the original's columns, as Python."""
@@ -933,7 +952,8 @@ class _ConversionTable:
         kind, that write and the workbook's Decisions."""
         kind, reason = self.events.proposed_kind(self.original)
         write, why = self.events.proposed_write(self.original)
-        text = _kind_and_write(kind, reason, write, why)
+        text = _kind_and_write(kind, reason, write, why,
+                               self.events.keeps_newest_itself(self.original))
         if self.workbook_decision_lines is not None:
             return write, text + self.workbook_decision_lines
         return write, text + _pivot_filter_lines(pieces, self.name)
@@ -1102,14 +1122,18 @@ def _why_not_a_property(name: str, value: str, stored_as: str) -> str:
     purge = f"purge={value.capitalize()}"
     if value.lower() not in ("true", "false"):
         purge = "purge=True or purge=False"
+    compression_property, compressions = FILE_FORMATS[stored_as]
+    compression = f"compression={python_literal(value.upper())}"
+    if value.upper() not in compressions:
+        choices = in_words([python_literal(choice) for choice in compressions], "or")
+        compression = f"compression= and one of {choices}"
     to_set_it = ". To set it, add {} to its SavedTable(...)"
     by_name = {
         "external": ", as create() always makes an external table",
         "transactional": ", as a Saved table is external, and Hive keeps that for its own "
                          "tables",
         PURGE: to_set_it.format(purge),
-        FILE_FORMATS[stored_as][0].lower(): to_set_it.format(
-            f"compression={python_literal(value.upper())}"),
+        compression_property.lower(): to_set_it.format(compression),
     }
     return by_name.get(name.lower(), "")
 
@@ -1169,8 +1193,20 @@ def _name_decisions_read(columns: dict[str, str], converted: converting.Converte
     return [each for each in converted.name_decisions if each.decision in read]
 
 
-def _kind_and_write(kind: TableKind | None, reason: str,
-                    write: TableWrite | None, why: str) -> str:
+def _open_write_line(keeps_newest: bool) -> str:
+    """The comment of a WRITE line convert leaves open: write() does what the script does, and
+    only its name is asked for."""
+    choices = in_words([python_literal(choice) for choice in TableWrite], "or")
+    does, asked = "writes the whole table again", f"the nearest of {choices}"
+    if keeps_newest:
+        does = "keeps the newest row of each Key"
+        asked = python_literal(TableWrite.NEWEST_VERSION)
+    return (f"{project.OPEN_DECISION} write() {does}, as your script does, so leave write() as "
+            f"it is. WRITE only names what it does. Replace None with {asked}.")
+
+
+def _kind_and_write(kind: TableKind | None, reason: str, write: TableWrite | None, why: str,
+                    keeps_newest: bool) -> str:
     """The proposals for the table's Decision lines."""
     reason = " ".join(reason.splitlines())
     why = " ".join(why.splitlines())
@@ -1179,7 +1215,7 @@ def _kind_and_write(kind: TableKind | None, reason: str,
         kind_note = project.open_kind_note(reason)
     write_note = ""
     if kind == TableKind.HISTORY and write is None:
-        write_note = f"  {project.open_write_note()}"
+        write_note = f"  {_open_write_line(keeps_newest)}"
     elif why:
         write_note = f"  # {why}"
     return (f"KIND = {python_literal(kind)}  {kind_note}\n"

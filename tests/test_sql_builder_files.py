@@ -183,6 +183,64 @@ def test_a_file_a_shape_uses_stays_ticked_and_says_why(folder: Path) -> None:
     assert "jobs" in builder.drawing.sources
 
 
+def test_the_only_file_can_be_unticked_and_the_drawing_has_no_rows(folder: Path) -> None:
+    builder = builder_with(folder, {"ops.job_runs.csv": RUNS})
+    add_shapes(builder, FILTER)
+    drawn = sql_of(builder)
+    set_to(builder, "ops.job_runs.csv", False)
+
+    assert files_listed(builder) == {"ops.job_runs.csv": False}
+    assert not note_of(builder).startswith("Not done")
+    assert says(builder, "job_runs", "no rows", "ops.job_runs.csv")
+    assert builder.drawing.table("job_runs").rows == []
+    assert sql_of(builder) == drawn  # the columns stay, so the steps do too
+
+    set_to(builder, "ops.job_runs.csv", True)
+    assert len(builder.drawing.table("job_runs").rows) == 3
+    assert list(builder.drawing.sources) == ["job_runs"]
+
+
+def test_undo_ticks_the_only_file_again(folder: Path) -> None:
+    builder = builder_with(folder, {"ops.jobs.csv": JOBS})
+    set_to(builder, "ops.jobs.csv", False)
+    press(builder, "Undo")
+    assert files_listed(builder) == {"ops.jobs.csv": True}
+    assert len(builder.drawing.table("jobs").rows) == 2
+
+
+def test_the_only_file_is_swapped_for_another(folder: Path) -> None:
+    """With nothing drawn, the table left with no rows makes way, as the samples do."""
+    put_files(folder, TWO_TABLES)
+    builder = SQLBuilder()
+    set_to(builder, "ops.jobs.csv", True)
+    set_to(builder, "ops.jobs.csv", False)
+    set_to(builder, "ops.job_runs.csv", True)
+    assert list(builder.drawing.sources) == ["job_runs"]
+    assert builder.drawing.start == "job_runs"
+
+
+@pytest.mark.parametrize("separator", [";", "\t"], ids=["semicolons", "tabs"])
+def test_a_csv_separated_by_semicolons_or_tabs_is_read(folder: Path, separator: str) -> None:
+    given = f"job_id{separator}name\n10{separator}\"a{separator}b, c\"\n11{separator}x\n"
+    builder = builder_with(folder, {"ops.jobs.csv": given})
+    assert builder.drawing.table("jobs").columns == ["job_id", "name"]
+    assert builder.drawing.table("jobs").rows == [
+        {"job_id": 10, "name": f"a{separator}b, c"}, {"job_id": 11, "name": "x"}]
+    assert not says(builder, "one column")
+
+
+def test_a_long_csv_of_semicolons_is_cut_between_two_rows(folder: Path) -> None:
+    rows = "".join(f'{number};"two\nlines"\n' for number in range(600))
+    builder = builder_with(folder, {"ops.jobs.csv": f"job_id;name\n{rows}"})
+    table = builder.drawing.table("jobs")
+    assert len(table.rows) == 500 and table.rows[-1] == {"job_id": 499, "name": "two\nlines"}
+
+
+def test_a_csv_that_gives_one_column_says_so(folder: Path) -> None:
+    builder = builder_with(folder, {"ops.jobs.csv": "job_id|team\n10|data\n"})
+    assert says(builder, "ops.jobs.csv", "one column", "job_id|team", "semicolons")
+
+
 def test_changing_a_loaded_tables_rows_leaves_its_file(folder: Path) -> None:
     builder = builder_with(folder, {"ops.jobs.csv": JOBS})
     set_to(builder, "Its rows", "job_id,team\n10,mine\n")

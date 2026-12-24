@@ -122,7 +122,7 @@ that bring a table in come from `from sqlglot_composer import onboarding`.
 - **SQL Builder, in a notebook.** Run `SQLBuilder()` in a cell, give a few rows of each table,
   and draw the logic as shapes with the notebook's own controls. The rows come from CSV files in
   the folder `inputs/` beside your notebook, each named as its table, such as
-  `ops.job_runs.csv`, or you paste them. The drawing stays on top, over four tabs: Tables, Steps,
+  `ops.job_runs.csv`, its cells separated by commas, semicolons or tabs, or you paste them. The drawing stays on top, over four tabs: Tables, Steps,
   SQL and rows, and Save. Each shape shows its rows beside its questions, and the SQL up to it:
   the Toolbox works them out from the rows you gave. Put a shape in between two others,
   move one up or down, or take one out: the others keep your answers, and one that reads a
@@ -209,9 +209,11 @@ that bring a table in come from `from sqlglot_composer import onboarding`.
   and DESCRIBE. A property the script sets with ALTER TABLE goes in `properties=`. A write that
   keeps the newest row of each Key keeps the rows the table holds, whatever type its version is.
 - **Fewer lines from convert, and code to copy that is right whichever day you run it.** The
-  opt-outs it adds are one count, with the files to check. In the code you copy, a value a SET line
-  or a Script tag gives is `"..."`, and convert names the value to write there. If a table reads an original your script writes later,
-  convert says so and shows the import that reads yours.
+  opt-outs it adds are one count, with the files to check, and each `# CONVERSION:` line there says
+  what to check. In the code you copy, a value a SET line or a Script tag gives is `"..."`, and
+  convert names the value to write there. If a table reads an original your script writes later,
+  as a backup does, convert shows the import that reads yours, and says which of the two to write
+  first.
 - **An unanswered Script tag is never sent.** `table.create(execute)`, `table.write(execute)` and
   a Scheduled run refuse it, and name its line. A write() also refuses a `${name}`,
   `${hivevar:name}` or `${hiveconf:name}` that no SET line gives a value. `table.preview(query)`

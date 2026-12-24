@@ -79,6 +79,13 @@ data." Settled with them in three rounds the same day.
 - **Third fix phase, 2026-12-24.** No code changed: the second fix phase's two causes hold, checked again. The three tests of `tests/test_usability_loop.py` build main from `HEAD`, where `controls.py` still imports
   `onboarding/`; on main built from the worktree's files they pass. No edit turns them green, only a commit of this ticket does, and until then the whole-suite phase can't write the snapshot, as it asks for every other test to pass.
   So: a `wip(` commit, which the finish phase folds back, then the whole suite with `SNAPSHOT_WRITE=1`.
+- **Last fixes, 2026-12-24,** as the coordinator decided. Every Done when line holds.
+  - Reader's stops 1, 2 and 15: `project_templates.py`'s cells, `Project.start()`'s line, how-tos 01 and 33 and the README say what is true now, and their pages and the Example projects are written again by their tools.
+    `test_no_page_teaches_what_sql_builder_no_longer_has` reads every shipped text for the old call and buttons.
+  - Stop 10: the only table's file can be unticked. Its columns stay, so the steps do too, with no rows, and SQL Builder says so. With nothing drawn, the next file ticked takes its place.
+  - Stop 11: a CSV, or pasted rows, separated by semicolons or tabs is read, by its header line. One that gives a single column says so, with what to separate them by. A decimal comma, `12,5`, is still read as text.
+  - `shortened` is in `core/shared.py`, with its row in the standards; `picture.py`'s copy is gone.
+  - Outside Files: `lineage/`'s imports, `project.py`, `project_templates.py`, how-tos 01 and 33, `docs/agents/standards.md`.
 
 ## Answer
 

@@ -35,7 +35,7 @@ from ..python_steps import PythonStep, step_about, step_line, step_place, step_t
 from ..core.refusals import refuse
 from ..running import (hivevar_values, name_in, settings_needed, statement_tree,
                        statements_within, to_hive)
-from ..core.shared import in_words, possessive, singular_or_plural
+from ..core.shared import in_words, possessive, shortened, singular_or_plural
 from ..core.stacking import STACK_HOW, nth
 from ..core.tables import Table, is_unchecked, readable
 from ..core.trees import Node, rows_text, unchecked_calls
@@ -1170,13 +1170,6 @@ def _about_python_step(s: PythonStep) -> str:
 
 # What a Python step's section says under its heading, Where it lives, after where.
 PYTHON_WHERE = "Open the function there to see what the change does."
-
-
-def shortened(text: str, most: int) -> str:
-    """Text cut to at most `most` characters, ending in "…" when it was cut."""
-    if len(text) <= most:
-        return text
-    return text[: most - 1] + "…"
 
 
 def about_lines(made_by: str) -> list[str]:

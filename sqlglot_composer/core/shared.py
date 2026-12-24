@@ -124,6 +124,13 @@ def unset_variables_in(text: str, given: Collection[str]) -> dict[str, str]:
             and name not in given and "." not in name}
 
 
+def shortened(text: str, most: int) -> str:
+    """Text cut to at most `most` characters, ending in "…" when it was cut."""
+    if len(text) <= most:
+        return text
+    return text[: most - 1] + "…"
+
+
 def possessive(name: str) -> str:
     """A name with its 's, or only ' when it ends in s: "numbered's", "job_runs'"."""
     if name.endswith("s"):

@@ -1,7 +1,7 @@
 # Scripts as they are at work
 
 Type: task
-Status: open
+Status: resolved
 Blocked by: nothing
 Size: M
 
@@ -83,6 +83,13 @@ By the coordinator. The rule stays 63's: the events decide, and nothing is silen
   `docs/main/example_projects.html` is written again by its tool. The other failures are the snapshot only, left for the whole-suite phase.
 - Whole-suite phase: `tests/snapshot/known.txt` and `tests/snapshot/known-30.34.0.txt` are written again with `SNAPSHOT_WRITE=1`, each on its own sqlglot.
 - Outside Files: the two snapshots, and `docs/main/how_to.html` and `docs/main/example_projects.html` by their tools. Nothing outside Files is left undone.
+- **Last fixes, 2026-12-24,** as the coordinator decided. Every Done when line holds now.
+  - The missing test: scripts that set `external.table.purge` and `orc.compress`, their printed advice carried out, and `create()` sends the property. A compression the Toolbox doesn't write is named with those it does.
+  - Reader's stop 1: the line for a table that reads another before its write says which of the two to write first, and that a Scheduled run orders them the other way; the oracle gives the script's rows in that order,
+    and not in the other. New: where the table reads that one after its write too, no order is right, and the old line's advice gave wrong rows. The line now has the script keep the earlier rows in a table, `<table>_before`.
+  - Stop 2: a WRITE line convert leaves open says what write() does, to leave it as it is, and what is asked: `"newest_version"` where it keeps each Key's newest row, else the nearest word.
+  - Stop 8: each `# CONVERSION:` line says what to check, from `WHAT_TO_CHECK` in `converting.py`; a test holds that every opt-out a refusal names has its words.
+  - Stop 13: the refusal of a read after a TRUNCATE, or a DELETE of the same rows, also offers to move that statement above the fill.
 
 ## Answer
 
@@ -93,9 +100,7 @@ are refused with a way out. The opt-outs convert adds are one count, with the fi
 
 Done when:
 
-- **Each is a test, every advice carried out: waits on one thing.** `tests/test_convert_work_scripts.py` tests each of the 11 and carries out the refusals' advice, but no test sets
-  `external.table.purge` or the compression property in a script, so "To set it, add purge=... (or compression=...) to its SavedTable(...)" (`_why_not_a_property`) is carried out by none. That test is
-  still to write.
+- **Each is a test, every advice carried out:** holds, in `tests/test_convert_work_scripts.py`, the purge and compression lines among them.
 - **The made scripts make these forms:** holds, in `tests/test_convert_made_scripts.py`.
 - **The corpus, the Example projects and the gallery change only by 11's lines:** holds. The corpus and `example_projects/` are unchanged, and the Example projects page by one line. How-to 33 also
   explains its `# CONVERSION:` lines, as 11 took the printed ones away. The snapshots hold only hashes, so they can't show which text changed.

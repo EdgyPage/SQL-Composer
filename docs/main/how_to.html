@@ -155,7 +155,7 @@ says the type of each value it makes in a comment, such as <code># -&gt; Stateme
 scheduled_runs/ and warehouse.py.
 Open admin/onboarding.ipynb to add a source table. In the add_table cell,
 fill in connect(...) and the table name, then run that cell.
-To draw a query from rows you paste, run the SQLBuilder() cell in that notebook.
+To draw a query from CSV files or pasted rows, run its SQLBuilder() cell.
 To preview rows, fill in connect(...) in admin/workbench.ipynb.</pre>
 <p class="label">It writes 11 files</p>
 <pre class="file">admin/databases.py
@@ -453,7 +453,7 @@ Project.start()</pre>
 scheduled_runs/ and warehouse.py.
 Open admin/onboarding.ipynb to add a source table. In the add_table cell,
 fill in connect(...) and the table name, then run that cell.
-To draw a query from rows you paste, run the SQLBuilder() cell in that notebook.
+To draw a query from CSV files or pasted rows, run its SQLBuilder() cell.
 To preview rows, fill in connect(...) in admin/workbench.ipynb.</pre>
 <p class="label">It writes 11 files</p>
 <pre class="file">admin/databases.py
@@ -803,7 +803,7 @@ Project.start()</pre>
 scheduled_runs/ and warehouse.py.
 Open admin/onboarding.ipynb to add a source table. In the add_table cell,
 fill in connect(...) and the table name, then run that cell.
-To draw a query from rows you paste, run the SQLBuilder() cell in that notebook.
+To draw a query from CSV files or pasted rows, run its SQLBuilder() cell.
 To preview rows, fill in connect(...) in admin/workbench.ipynb.</pre>
 <p class="label">It writes 11 files</p>
 <pre class="file">admin/databases.py
@@ -1280,7 +1280,7 @@ Project.start()</pre>
 scheduled_runs/ and warehouse.py.
 Open admin/onboarding.ipynb to add a source table. In the add_table cell,
 fill in connect(...) and the table name, then run that cell.
-To draw a query from rows you paste, run the SQLBuilder() cell in that notebook.
+To draw a query from CSV files or pasted rows, run its SQLBuilder() cell.
 To preview rows, fill in connect(...) in admin/workbench.ipynb.</pre>
 <p class="label">It writes 11 files</p>
 <pre class="file">admin/databases.py
@@ -2015,7 +2015,7 @@ Project.start()</pre>
 scheduled_runs/ and warehouse.py.
 Open admin/onboarding.ipynb to add a source table. In the add_table cell,
 fill in connect(...) and the table name, then run that cell.
-To draw a query from rows you paste, run the SQLBuilder() cell in that notebook.
+To draw a query from CSV files or pasted rows, run its SQLBuilder() cell.
 To preview rows, fill in connect(...) in admin/workbench.ipynb.</pre>
 <p class="label">It writes 11 files</p>
 <pre class="file">admin/databases.py
@@ -2426,7 +2426,7 @@ Project.start()</pre>
 scheduled_runs/ and warehouse.py.
 Open admin/onboarding.ipynb to add a source table. In the add_table cell,
 fill in connect(...) and the table name, then run that cell.
-To draw a query from rows you paste, run the SQLBuilder() cell in that notebook.
+To draw a query from CSV files or pasted rows, run its SQLBuilder() cell.
 To preview rows, fill in connect(...) in admin/workbench.ipynb.</pre>
 <p class="label">It writes 11 files</p>
 <pre class="file">admin/databases.py
@@ -2883,7 +2883,7 @@ Project.start()</pre>
 scheduled_runs/ and warehouse.py.
 Open admin/onboarding.ipynb to add a source table. In the add_table cell,
 fill in connect(...) and the table name, then run that cell.
-To draw a query from rows you paste, run the SQLBuilder() cell in that notebook.
+To draw a query from CSV files or pasted rows, run its SQLBuilder() cell.
 To preview rows, fill in connect(...) in admin/workbench.ipynb.</pre>
 <p class="label">It writes 11 files</p>
 <pre class="file">admin/databases.py
@@ -4669,7 +4669,7 @@ Project.start()</pre>
 scheduled_runs/ and warehouse.py.
 Open admin/onboarding.ipynb to add a source table. In the add_table cell,
 fill in connect(...) and the table name, then run that cell.
-To draw a query from rows you paste, run the SQLBuilder() cell in that notebook.
+To draw a query from CSV files or pasted rows, run its SQLBuilder() cell.
 To preview rows, fill in connect(...) in admin/workbench.ipynb.</pre>
 <p class="label">It writes 11 files</p>
 <pre class="file">admin/databases.py
@@ -16360,7 +16360,7 @@ job_events = derived(&quot;job_events&quot;, statement(
         job_events_2.dt,
         AS(job_events_2.minutes / 60, &quot;hours&quot;),
     ),
-    # CONVERSION: reads_all_partitions=True, as the original did; check it
+    # CONVERSION: reads_all_partitions=True: check that it should read every Partition
     FROM(job_events_2, reads_all_partitions=True),
 ))
 e = AS(job_events, &quot;e&quot;)
@@ -16372,8 +16372,8 @@ run_hours = derived(&quot;run_hours&quot;, statement(
         e.hours,
     ),
     FROM(e),
-    # CONVERSION: many_matches=True, as the original did; check it
-    # CONVERSION: reads_all_partitions=True, as the original did; check it
+    # CONVERSION: many_matches=True: check that a row which matches several here should be repeated
+    # CONVERSION: reads_all_partitions=True: check that it should read every Partition
     LEFT_JOIN(o, ON=all_of(
         equals(e.job_id, o.job_id),
         equals(e.dt, o.dt),
@@ -16387,7 +16387,7 @@ def rows() -&gt; list[Clause]:
     return [
         SELECT(
             run_hours.job_id,
-            # CONVERSION: adds_up=True, as the original did; check it
+            # CONVERSION: adds_up=True: check that adding these values up makes sense
             AS(sum_of(run_hours.hours, adds_up=True), &quot;sum_of_hours&quot;),
         ),
         FROM(run_hours),
@@ -16546,7 +16546,7 @@ job_events = derived(&quot;job_events&quot;, statement(
         job_events_2.dt,
         AS(job_events_2.minutes / 60, &quot;hours&quot;),
     ),
-    # CONVERSION: reads_all_partitions=True, as the original did; check it
+    # CONVERSION: reads_all_partitions=True: check that it should read every Partition
     FROM(job_events_2, reads_all_partitions=True),
 ))
 e = AS(job_events, &quot;e&quot;)
@@ -16558,8 +16558,8 @@ run_hours = derived(&quot;run_hours&quot;, statement(
         e.hours,
     ),
     FROM(e),
-    # CONVERSION: many_matches=True, as the original did; check it
-    # CONVERSION: reads_all_partitions=True, as the original did; check it
+    # CONVERSION: many_matches=True: check that a row which matches several here should be repeated
+    # CONVERSION: reads_all_partitions=True: check that it should read every Partition
     LEFT_JOIN(o, ON=all_of(
         equals(e.job_id, o.job_id),
         equals(e.dt, o.dt),
@@ -16574,7 +16574,7 @@ def rows() -&gt; list[Clause]:
         SELECT(
             run_hours.job_id,
             run_hours.team,
-            # CONVERSION: adds_up=True, as the original did; check it
+            # CONVERSION: adds_up=True: check that adding these values up makes sense
             AS(sum_of(run_hours.hours, adds_up=True), &quot;sum_of_hours&quot;),
         ),
         FROM(run_hours),
@@ -16658,7 +16658,7 @@ job_events = derived(&quot;job_events&quot;, statement(
         job_events_2.dt,
         AS(job_events_2.minutes / 60, &quot;hours&quot;),
     ),
-    # CONVERSION: reads_all_partitions=True, as the original did; check it
+    # CONVERSION: reads_all_partitions=True: check that it should read every Partition
     FROM(job_events_2, reads_all_partitions=True),
 ))
 e = AS(job_events, &quot;e&quot;)
@@ -16670,8 +16670,8 @@ run_hours = derived(&quot;run_hours&quot;, statement(
         e.hours,
     ),
     FROM(e),
-    # CONVERSION: many_matches=True, as the original did; check it
-    # CONVERSION: reads_all_partitions=True, as the original did; check it
+    # CONVERSION: many_matches=True: check that a row which matches several here should be repeated
+    # CONVERSION: reads_all_partitions=True: check that it should read every Partition
     LEFT_JOIN(o, ON=all_of(
         equals(e.job_id, o.job_id),
         equals(e.dt, o.dt),
@@ -16686,7 +16686,7 @@ def rows() -&gt; list[Clause]:
         SELECT(
             run_hours.job_id,
             run_hours.team,
-            # CONVERSION: adds_up=True, as the original did; check it
+            # CONVERSION: adds_up=True: check that adding these values up makes sense
             AS(sum_of(run_hours.hours, adds_up=True), &quot;sum_of_hours&quot;),
         ),
         FROM(run_hours),
@@ -16763,7 +16763,7 @@ job_events = derived(&quot;job_events&quot;, statement(
         job_events_2.dt,
         AS(job_events_2.minutes / 60, &quot;hours&quot;),
     ),
-    # CONVERSION: reads_all_partitions=True, as the original did; check it
+    # CONVERSION: reads_all_partitions=True: check that it should read every Partition
     FROM(job_events_2, reads_all_partitions=True),
 ))
 e = AS(job_events, &quot;e&quot;)
@@ -16775,8 +16775,8 @@ run_hours = derived(&quot;run_hours&quot;, statement(
         e.hours,
     ),
     FROM(e),
-    # CONVERSION: many_matches=True, as the original did; check it
-    # CONVERSION: reads_all_partitions=True, as the original did; check it
+    # CONVERSION: many_matches=True: check that a row which matches several here should be repeated
+    # CONVERSION: reads_all_partitions=True: check that it should read every Partition
     LEFT_JOIN(o, ON=all_of(
         equals(e.job_id, o.job_id),
         equals(e.dt, o.dt),
@@ -16791,7 +16791,7 @@ def rows() -&gt; list[Clause]:
         SELECT(
             run_hours.job_id,
             run_hours.team,
-            # CONVERSION: adds_up=True, as the original did; check it
+            # CONVERSION: adds_up=True: check that adding these values up makes sense
             AS(sum_of(run_hours.hours, adds_up=True), &quot;sum_of_hours&quot;),
         ),
         FROM(run_hours),
@@ -16903,14 +16903,14 @@ Lineage state: no change since the last recording.</pre>
 
 SQLBuilder()</pre>
 <p>If the cell shows one line about ipywidgets in place of the controls, ask your workspace&#x27;s owner for that package. To make a table with it:</p>
-<ol start="1"><li>Under <strong>Your tables</strong>, type the database your tables are in. Two sample tables are there, job_runs and jobs: choose one at <strong>Table</strong>, then put your own name and rows in place of its own. Paste a few rows of each table, its column names first: each column&#x27;s type is read from them. <strong>Add a table</strong> gives you one more, and <strong>Take this table off</strong> removes one no step uses. To have a table&#x27;s columns and first rows read for you, first connect the notebook, with <code>from warehouse import connect, query</code> and <code>connect(...)</code>. Then run <code>SQLBuilder(query=query)</code> instead, type its name at <strong>Table to read</strong>, such as ops.job_runs, and press <strong>Read this table</strong>.</li><li>Under <strong>Your steps</strong>, choose what to start from, then press a button for each step: pick and rename columns, add a column with an Excel formula, filter, group and total, join another table, stack one, keep the first rows of each group, or compare a row with its group. Each shape reads the rows of the one before it. Answer its questions below the buttons:</li></ol>
+<ol start="1"><li>At <strong>Tables</strong>, give a few rows of each table. SQL Builder never reads your warehouse, so the rows come from CSV files or from what you paste. Name each file as its table is, such as ops.job_runs.csv, its column names on the first line. Press <strong>Upload a CSV</strong>, which puts the file in the folder <code>inputs/</code> beside your notebook, then tick its box. The two sample tables, job_runs and jobs, go when you tick your first file. If a file&#x27;s name gives no database, type it at <strong>The database they are in</strong>. To paste rows instead, press <strong>Add a table</strong> and put them at <strong>Its rows</strong>, the column names first. <strong>Take this table off</strong> removes one no step uses.</li><li>At <strong>Steps</strong>, choose what to start from, then press a button for each step: pick and rename columns, add a column with an Excel formula, filter, group and total, join another table, stack one, keep the first rows of each group, or compare a row with its group. Each shape reads the rows of the one before it. Answer its questions below the buttons:</li></ol>
 <ul><li><strong>Filter</strong> keeps the rows where all, or any, of its conditions are true. Type a text as it is, with no quotes. For a and (b or c), choose all, then press <strong>Add a group of conditions</strong>: b and c go in the group. For (a and b) or c, choose any: a and b go in it.</li><li><strong>Group and total</strong> gives a row for each value of the columns you tick, or one row of the whole table if you tick none. <strong>Add a total</strong> gives it one more, such as a count of rows.</li><li><strong>Join</strong> brings columns of another table beside your rows. Choose the table, then the columns that match, a pair on each line, such as job_id = job_id, then dt = day. <strong>Move match 2 up</strong> changes their order. Then choose which rows to keep, and tick the columns to bring.</li><li><strong>Stack</strong> puts the rows of another table, with the same columns, below yours: choose the table.</li><li><strong>Keep the first rows of each group</strong> gives the latest run of each job: tick job_id, order by dt, newest or largest first, and keep 1. If it says that rows tie, Hive may keep either: press <strong>Add a column to order by</strong> and choose one that tells them apart, such as run_id. Its Hive numbers each group&#x27;s rows, as n, in a query in brackets, then keeps the first.</li><li><strong>Compare with its group</strong> keeps every row, and adds a column: a running total, a rank, a row number, or the group&#x27;s total.</li></ul>
 <p>If you forgot a step, choose where it goes at <strong>Where it goes</strong> before you press its button. To put a shape earlier or later, choose it at <strong>Shape</strong>, then press <strong>Move up</strong> or <strong>Move down</strong>. If a shape then says it needs a column, do as it says, or press <strong>Undo</strong>, which takes back your last change.</p>
-<ol start="3"><li>Choose a shape at <strong>Shape</strong> to see the rows as they stand there. Go on until the last one gives the table you want.</li><li>Under <strong>The Hive</strong>, tick <strong>With LIMIT 100</strong>, copy the text from the box and run it in your database, to see the result on your real rows. A line starting with -- on top says what to put right first. With <code>SQLBuilder(query=query)</code>, <strong>Run the Hive</strong> does it for you.</li><li>To keep the result as a table, name it at <strong>The table you save is called</strong>, such as job_hours, and press <strong>Save as a table</strong>, which shows where the notebook is in a Project. It writes the files &quot;3. Convert it&quot; above does, in your Dev Database&#x27;s folder, and shows what convert_workbook says. <strong>Save the Formula workbook</strong> keeps the drawing too, as an Excel file beside the notebook, to open again later or to convert yourself. It doesn&#x27;t hold the database you typed, so give it again as <code>database=</code>:</li></ol>
-<pre class="python">onboarding.convert_workbook(&quot;job_hours.xlsx&quot;, database=&quot;ops&quot;, query=query)</pre>
-<p>The Hive SQL Builder shows is the one the conversion gives, as the same code writes both.</p>
+<ol start="3"><li>Choose a shape at <strong>Shape</strong> to see the rows as they stand there. Go on until the last one gives the table you want.</li><li>At <strong>SQL and rows</strong>, tick <strong>With LIMIT 100</strong>, copy the text from the box and run it in your database, to see the result on your real rows. A line starting with -- on top says what to put right first.</li><li>At <strong>Save</strong>, name the table at <strong>The table you save is called</strong>, such as job_hours, and press <strong>Save all</strong>. It writes three files to the folder <code>outputs/</code> beside your notebook: the SQL as job_hours.hql, the same as job_hours.txt, and the drawing as job_hours.xlsx. If a file is there already, it asks before it writes over it.</li><li>In admin/onboarding.ipynb, make a table of the .hql file:</li></ol>
+<pre class="python">onboarding.convert(&quot;job_hours&quot;, file=&quot;outputs/job_hours.hql&quot;, query=query)</pre>
+<p>To go on with the drawing later, press <strong>Open a Formula workbook</strong> and choose job_hours.xlsx. It doesn&#x27;t hold the database, so type that again. That file converts too, as &quot;3. Convert it&quot; above does, with <code>&quot;outputs/job_hours.xlsx&quot;</code> and <code>database=&quot;ops&quot;</code>.</p>
 <h5>Have Copilot draft the workbook</h5>
-<ol start="1"><li>In a new chat, attach the download&#x27;s copilot/formula_workbook.xlsx, an empty workbook whose Steps sheet says how to lay it out. Say what the table should hold, and ask Copilot to fill it in, each step a formula or a query. No numbered Copilot file is needed: those turn a finished workbook into Hive.</li><li>Run <code>SQLBuilder()</code> in a notebook cell, press <strong>Open a Formula workbook</strong>, and choose each shape at <strong>Shape</strong> in turn: its rows show whether the step does what you meant. Fix what doesn&#x27;t there. Then type a name of its own at <strong>The table you save is called</strong>, and press <strong>Save the Formula workbook</strong>. SQL Builder doesn&#x27;t open a workbook with a PivotTable: check one of those by its Workbook check.</li><li>Convert it, by the name of the file you saved, as &quot;3. Convert it&quot; above does.</li></ol>
+<ol start="1"><li>In a new chat, attach the download&#x27;s copilot/formula_workbook.xlsx, an empty workbook whose Steps sheet says how to lay it out. Say what the table should hold, and ask Copilot to fill it in, each step a formula or a query. No numbered Copilot file is needed: those turn a finished workbook into Hive.</li><li>Run <code>SQLBuilder()</code> in a notebook cell, press <strong>Open a Formula workbook</strong>, and choose each shape at <strong>Shape</strong> in turn: its rows show whether the step does what you meant. Fix what doesn&#x27;t there. Then type a name of its own at <strong>The table you save is called</strong>, and press <strong>Save as Excel</strong>, which writes it to <code>outputs/</code>. SQL Builder doesn&#x27;t open a workbook with a PivotTable: check one of those by its Workbook check.</li><li>Convert it, by <code>outputs/</code> and the name of the file you saved, as &quot;3. Convert it&quot; above does.</li></ol>
 <h4>Check it worked</h4>
 <p>The table&#x27;s files are side by side, its workbook&#x27;s own Hive among them:</p>
 <pre class="python">sorted(path.name for path in Path(&quot;tables/mart_dev&quot;).glob(&quot;job_hours.*&quot;))</pre>

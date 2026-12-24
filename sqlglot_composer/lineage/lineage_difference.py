@@ -25,11 +25,10 @@ from .. import html_page, unchecked
 from . import project_lineage
 from .effective_logic import (REFERENCE, SAVED_TABLE, SCHEDULED_RUN, WHOLE_TABLE, column_key,
                               each_column)
-from .graph import shortened
 from .lineage_state import (ADDED, BLOCK, INHERITED, OPAQUE, OWN, REMOVED, RETYPED,
                             ROOT_CHANGES, STATE_FILE, TOOLBOX, columns_at, read_rows)
 from ..core.refusals import refuse
-from ..core.shared import counted, in_words, items_of
+from ..core.shared import counted, in_words, items_of, shortened
 from ..project_log import LOG, writes_that_reached_a_table
 from ..unchecked import SENT
 

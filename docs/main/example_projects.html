@@ -220,7 +220,9 @@ convert added 1 opt-out to turn warnings off, so that each query builds. Check e
 Lineage state: 2 columns changed (2 added): project.export_lineage_difference() shows them.</pre>
 <div class="md"><h4>Convert a Formula workbook</h4>
 <p>A Formula workbook holds sample rows in Excel Tables. Table formulas, Power Query steps or PivotTables describe how to calculate the results.</p>
-<p>Run the cell below to draw your calculations in SQL Builder, from a few rows you paste. Its button <strong>Save as a table</strong> writes the result&#x27;s files for you. To convert the drawing yourself, or to open it again later, press <strong>Save the Formula workbook</strong>. To read a table&#x27;s rows and run the result too, run <code>SQLBuilder(query=query)</code> instead, after the import of <code>query</code> from <code>warehouse</code> and the <code>connect(...)</code> line that the Convert Hive cell has.</p></div>
+<p>Run the cell below to draw your calculations in SQL Builder. It needs no connection.</p>
+<p>1. At <strong>Tables</strong>, press <strong>Upload a CSV</strong> for each table, then tick its box. The file goes in <code>inputs/</code>, beside this notebook. Name each file as its table is, such as <code>ops.job_runs.csv</code>. You can paste the rows instead. 2. At <strong>Steps</strong>, add a shape for each step of the calculation and answer its questions. 3. At <strong>Save</strong>, press <strong>Save all</strong>. It writes the files to <code>outputs/</code>, beside this notebook. 4. To make a table, use the <code>.hql</code> file in the Convert Hive cell above, as in <code>onboarding.convert(&quot;job_teams&quot;, file=&quot;outputs/job_teams.hql&quot;, query=query)</code>.</p>
+<p>Open the <code>.xlsx</code> file in SQL Builder again to go on with the drawing.</p></div>
 <p class="label">Code cell 3</p><pre>import pathlib
 import sys
 
@@ -229,7 +231,7 @@ from sqlglot_composer import SQLBuilder
 
 SQLBuilder()</pre>
 <p class="label">It gives</p><pre class="out">&lt;SQL Builder: a notebook shows its controls here&gt;</pre>
-<div class="md"><p>To convert a workbook, from SQL Builder or from Copilot, save the Excel file beside this notebook in <code>admin/</code>. Give its file name and the Database its sample rows came from. This cell works without a connection. Check the column types it gets from the samples and each result&#x27;s <code>.py</code> and <code>.hql</code> in <code>tables/mart_dev/</code>.</p></div>
+<div class="md"><p>To convert a workbook, such as one from Copilot, save the Excel file beside this notebook in <code>admin/</code>. Give its file name, or <code>outputs/</code> and its name for one SQL Builder saved, and the Database its sample rows came from. This cell works without a connection. Check the column types it gets from the samples and each result&#x27;s <code>.py</code> and <code>.hql</code> in <code>tables/mart_dev/</code>.</p></div>
 <p class="label">Code cell 4</p><pre>import pathlib
 import sys
 
@@ -2420,7 +2422,9 @@ onboarding.convert(&quot;slow&quot;, hive, query=query, overwrite=OVERWRITE)
 <p class="muted">Not run: a cell above stopped, as Run All stops.</p>
 <div class="md"><h4>Convert a Formula workbook</h4>
 <p>A Formula workbook holds sample rows in Excel Tables. Table formulas, Power Query steps or PivotTables describe how to calculate the results.</p>
-<p>Run the cell below to draw your calculations in SQL Builder, from a few rows you paste. Its button <strong>Save as a table</strong> writes the result&#x27;s files for you. To convert the drawing yourself, or to open it again later, press <strong>Save the Formula workbook</strong>. To read a table&#x27;s rows and run the result too, run <code>SQLBuilder(query=query)</code> instead, after the import of <code>query</code> from <code>warehouse</code> and the <code>connect(...)</code> line that the Convert Hive cell has.</p></div>
+<p>Run the cell below to draw your calculations in SQL Builder. It needs no connection.</p>
+<p>1. At <strong>Tables</strong>, press <strong>Upload a CSV</strong> for each table, then tick its box. The file goes in <code>inputs/</code>, beside this notebook. Name each file as its table is, such as <code>ops.job_runs.csv</code>. You can paste the rows instead. 2. At <strong>Steps</strong>, add a shape for each step of the calculation and answer its questions. 3. At <strong>Save</strong>, press <strong>Save all</strong>. It writes the files to <code>outputs/</code>, beside this notebook. 4. To make a table, use the <code>.hql</code> file in the Convert Hive cell above, as in <code>onboarding.convert(&quot;job_teams&quot;, file=&quot;outputs/job_teams.hql&quot;, query=query)</code>.</p>
+<p>Open the <code>.xlsx</code> file in SQL Builder again to go on with the drawing.</p></div>
 <p class="label">Code cell 3</p><pre>import pathlib
 import sys
 
@@ -2429,7 +2433,7 @@ from sqlglot_composer import SQLBuilder
 
 SQLBuilder()</pre>
 <p class="muted">Not run: a cell above stopped, as Run All stops.</p>
-<div class="md"><p>To convert a workbook, from SQL Builder or from Copilot, save the Excel file beside this notebook in <code>admin/</code>. Give its file name and the Database its sample rows came from. This cell works without a connection. Check the column types it gets from the samples and each result&#x27;s <code>.py</code> and <code>.hql</code> in <code>tables/mart_dev/</code>.</p></div>
+<div class="md"><p>To convert a workbook, such as one from Copilot, save the Excel file beside this notebook in <code>admin/</code>. Give its file name, or <code>outputs/</code> and its name for one SQL Builder saved, and the Database its sample rows came from. This cell works without a connection. Check the column types it gets from the samples and each result&#x27;s <code>.py</code> and <code>.hql</code> in <code>tables/mart_dev/</code>.</p></div>
 <p class="label">Code cell 4</p><pre>import pathlib
 import sys
 

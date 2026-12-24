@@ -57,7 +57,7 @@ QUERY_START = {"starts_query": False, "reads_query": ""}
 QUERY_END = {"query_name": "", "fills_no_table": False}
 # What a change to a drawing may change, which Undo brings back.
 WORK = ("sources", "opened", "start", "shapes", "database", "names", "final", "keys",
-        "tables_to_keep", "files")
+        "tables_to_keep", "files", "left_without_rows")
 # The name of each kind of shape's M step in its Power Query, numbered when it repeats.
 STEP_NAMES = {"pick": "Picked", "filter": "Filtered", "group": "Grouped", "join": "Joined",
               "stack": "Stacked", "keep": "Kept", "compare": "Numbered"}
@@ -135,6 +135,7 @@ class Drawing:
         self.database = ""
         self.names: dict[str, dict[str, str]] = {}
         self.files: dict[str, SampleFile] = {}
+        self.left_without_rows = ""  # the only table, once its file was unticked
         self.final = "result"
         self.keys: tuple[str, PastedTable] | None = None  # an opened workbook's Keys
         self.tables_to_keep: list[KeptTable] = []
@@ -232,7 +233,7 @@ class Drawing:
         if without_rows:
             name = without_rows[0]
         else:
-            self._take_samples_off()
+            self._make_way()
             name = unused_name(file.table, self.sources)
         real = dict(self.names.get(name, {}))
         if file.database:
@@ -254,13 +255,18 @@ class Drawing:
         real = self.names.get(name, {})
         return _dotted(real.get("database") or self.database, real.get("table") or name)
 
-    def _take_samples_off(self) -> None:
-        """Take off the samples SQL Builder starts with, unless a shape is drawn, or their rows
-        were changed."""
+    def _make_way(self) -> None:
+        """Take off what the first file loaded takes the place of, unless a shape is drawn: the
+        samples SQL Builder starts with, but for rows that were changed, and the table left
+        without rows when its file was unticked."""
         if self.shapes:
             return
-        for name, rows in steps.SAMPLES:
-            if self.sources.get(name) == rows and name not in self.files:
+        going = [name for name, rows in steps.SAMPLES if self.sources.get(name) == rows]
+        left = self.left_without_rows
+        if left in self.sources and not self.table(left).rows:
+            going.append(left)
+        for name in going:
+            if name not in self.files:
                 del self.sources[name]
                 self.names.pop(name, None)
         if self.start not in self.sources:
@@ -282,6 +288,12 @@ class Drawing:
             lines.append(f"Type the database {in_words(without_database)} {are} in, at “The "
                          "database they are in”: a file's name can say it too, as "
                          "ops.job_runs.csv does.")
+        for name, file in self.files.items():
+            columns = self.table(name).columns
+            if len(columns) == 1:
+                lines.append(f"{file.path} gives one column, {columns[0]}. If it holds more, "
+                             "put commas, semicolons or tabs between them: in Excel, save it "
+                             "as CSV UTF-8 (Comma delimited).")
         by_table: dict[str, list[str]] = {}
         for name, file in self.files.items():
             by_table.setdefault(self._real_name(name).lower(), []).append(file.path)
@@ -322,6 +334,8 @@ class Drawing:
             setattr(self, by_table, {renamed if each == name else each: value
                                      for each, value in getattr(self, by_table).items()})
         self.start = renamed if self.start == name else self.start
+        if self.left_without_rows == name:
+            self.left_without_rows = renamed
         for shape in self.shapes:
             if shape.answers.get("other") == name:
                 shape.answers["other"] = renamed
@@ -335,6 +349,19 @@ class Drawing:
     def start_from(self, name: str) -> None:
         self.start = name
         self.remember()
+
+    def take_file_off(self, name: str) -> str:
+        """Take off the table loaded from a file, and give what to say of it. The only table
+        there is keeps its columns, so its shapes still work, and loses its rows."""
+        if len(self.sources) > 1:
+            self.take_table_off(name)
+            return ""
+        file = self.files.pop(name)
+        self.sources[name] = pasted_text(PastedTable(self.table(name).columns, []))
+        self.left_without_rows = name
+        self.remember()
+        return (f"Took off the rows of {file.path}. {name} is your only table, so its columns "
+                "stay, and the drawing has no rows until you tick a file.")
 
     def take_table_off(self, name: str) -> None:
         """Take off a table no shape uses."""

@@ -188,7 +188,7 @@ class Project:
         scheduled_runs/ and warehouse.py.
         Open admin/onboarding.ipynb to add a source table. In the add_table cell,
         fill in connect(...) and the table name, then run that cell.
-        To draw a query from rows you paste, run the SQLBuilder() cell in that notebook.
+        To draw a query from CSV files or pasted rows, run its SQLBuilder() cell.
         To preview rows, fill in connect(...) in admin/workbench.ipynb.
 
         In admin/onboarding.ipynb, choose one cell to add a table, convert Hive or a
@@ -803,7 +803,7 @@ def start() -> ProjectReport:
         f"scheduled_runs/ and {WAREHOUSE}.",
         "Open admin/onboarding.ipynb to add a source table. In the add_table cell,",
         "fill in connect(...) and the table name, then run that cell.",
-        "To draw a query from rows you paste, run the SQLBuilder() cell in that notebook.",
+        "To draw a query from CSV files or pasted rows, run its SQLBuilder() cell.",
         "To preview rows, fill in connect(...) in admin/workbench.ipynb.",
     ])
 

@@ -429,7 +429,9 @@ class SQLBuilder:
             loaded = [name for name, file in self.drawing.files.items()
                       if file.path == path.as_posix()]
             for name in loaded:
-                self.drawing.take_table_off(name)
+                done = self.drawing.take_file_off(name)
+                if done:
+                    self._say_done(done)
             return
         file, rows = files.sample_file_and_rows(path)
         self._table_shown = name = self.drawing.load_file(file, rows)

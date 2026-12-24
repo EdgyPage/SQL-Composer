@@ -10,7 +10,7 @@ import html
 from typing import NamedTuple
 
 from .. import html_page
-from ..core.shared import counted
+from ..core.shared import counted, shortened
 from . import steps
 from .drawing import Drawing, Shape
 
@@ -216,15 +216,10 @@ def _box_svg(box: _Box) -> str:
     for number, line in enumerate(box.lines):
         name, longest = (' class="l"', 26) if number == 0 else ("", 30)
         lines.append(f'<text x="8" y="{17 + number * LINE_HEIGHT}"{name}>'
-                     f"{html.escape(_cut_short(line, longest))}</text>")
+                     f"{html.escape(shortened(line, longest))}</text>")
     return (f'<g class="n {box.kind}{box.marks}" transform="translate({box.x},{box.y})">'
             f'<rect width="{BOX_WIDTH}" height="{BOX_HEIGHT}" rx="4"/>{"".join(lines)}'
             f"<title>{html.escape(': '.join(box.lines))}</title></g>")
-
-
-def _cut_short(text: str, most: int) -> str:
-    """Text of at most `most` characters, ending in … where it was cut."""
-    return text if len(text) <= most else text[:most - 1] + "…"
 
 
 def _arrow_svg(source: _Box, target: _Box) -> str:

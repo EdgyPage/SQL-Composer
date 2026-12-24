@@ -341,15 +341,14 @@ such as the one admin/onboarding.ipynb has for it, run:
 If the cell shows one line about ipywidgets in place of the controls, ask your workspace's owner
 for that package. To make a table with it:
 
-1. Under **Your tables**, type the database your tables are in. Two sample tables are there,
-   job_runs and jobs: choose one at **Table**, then put your own name and rows in place of its
-   own. Paste a few rows of each table, its column names first: each column's type is read from
-   them. **Add a table** gives you one more, and **Take this table off** removes one no step
-   uses. To have a table's columns and first rows read for you, first connect the notebook, with
-   `from warehouse import connect, query` and `connect(...)`. Then run `SQLBuilder(query=query)`
-   instead, type its name at **Table to read**, such as ops.job_runs, and press **Read this
-   table**.
-2. Under **Your steps**, choose what to start from, then press a button for each step: pick and
+1. At **Tables**, give a few rows of each table. SQL Builder never reads your warehouse, so the
+   rows come from CSV files or from what you paste. Name each file as its table is, such as
+   ops.job_runs.csv, its column names on the first line. Press **Upload a CSV**, which puts the
+   file in the folder `inputs/` beside your notebook, then tick its box. The two sample tables,
+   job_runs and jobs, go when you tick your first file. If a file's name gives no database, type
+   it at **The database they are in**. To paste rows instead, press **Add a table** and put them
+   at **Its rows**, the column names first. **Take this table off** removes one no step uses.
+2. At **Steps**, choose what to start from, then press a button for each step: pick and
    rename columns, add a column with an Excel formula, filter, group and total, join another
    table, stack one, keep the first rows of each group, or compare a row with its group. Each
    shape reads the rows of the one before it. Answer its questions below the buttons:
@@ -377,18 +376,20 @@ change.
 
 3. Choose a shape at **Shape** to see the rows as they stand there. Go on until the last one
    gives the table you want.
-4. Under **The Hive**, tick **With LIMIT 100**, copy the text from the box and run it in your
+4. At **SQL and rows**, tick **With LIMIT 100**, copy the text from the box and run it in your
    database, to see the result on your real rows. A line starting with -- on top says what to put
-   right first. With `SQLBuilder(query=query)`, **Run the Hive** does it for you.
-5. To keep the result as a table, name it at **The table you save is called**, such as
-   job_hours, and press **Save as a table**, which shows where the notebook is in a Project. It
-   writes the files "3. Convert it" above does, in your Dev Database's folder, and shows what
-   convert_workbook says. **Save the Formula workbook** keeps the drawing too, as an Excel file
-   beside the notebook, to open again later or to convert yourself. It doesn't hold the database you typed, so give it again as `database=`:
+   right first.
+5. At **Save**, name the table at **The table you save is called**, such as job_hours, and press
+   **Save all**. It writes three files to the folder `outputs/` beside your notebook: the SQL as
+   job_hours.hql, the same as job_hours.txt, and the drawing as job_hours.xlsx. If a file is there
+   already, it asks before it writes over it.
+6. In admin/onboarding.ipynb, make a table of the .hql file:
 
-       onboarding.convert_workbook("job_hours.xlsx", database="ops", query=query)
+       onboarding.convert("job_hours", file="outputs/job_hours.hql", query=query)
 
-The Hive SQL Builder shows is the one the conversion gives, as the same code writes both.
+To go on with the drawing later, press **Open a Formula workbook** and choose job_hours.xlsx. It
+doesn't hold the database, so type that again. That file converts too, as "3. Convert it" above
+does, with `"outputs/job_hours.xlsx"` and `database="ops"`.
 
 ### Have Copilot draft the workbook
 
@@ -399,9 +400,9 @@ The Hive SQL Builder shows is the one the conversion gives, as the same code wri
 2. Run `SQLBuilder()` in a notebook cell, press **Open a Formula workbook**, and choose each
    shape at **Shape** in turn: its rows show whether the step does what you meant. Fix what
    doesn't there. Then type a name of its own at **The table you save is called**, and press
-   **Save the Formula workbook**. SQL Builder doesn't open a workbook with a PivotTable: check
-   one of those by its Workbook check.
-3. Convert it, by the name of the file you saved, as "3. Convert it" above does.
+   **Save as Excel**, which writes it to `outputs/`. SQL Builder doesn't open a workbook with a
+   PivotTable: check one of those by its Workbook check.
+3. Convert it, by `outputs/` and the name of the file you saved, as "3. Convert it" above does.
 
 ## Check it worked
 

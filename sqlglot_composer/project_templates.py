@@ -306,19 +306,26 @@ onboarding.convert("slow", hive, query=query, overwrite=OVERWRITE)'''),
 A Formula workbook holds sample rows in Excel Tables. Table formulas, Power Query
 steps or PivotTables describe how to calculate the results.
 
-Run the cell below to draw your calculations in SQL Builder, from a few rows you
-paste. Its button **Save as a table** writes the result's files for you. To convert
-the drawing yourself, or to open it again later, press **Save the Formula workbook**.
-To read a table's rows and run the result too, run `SQLBuilder(query=query)` instead,
-after the import of `query` from `warehouse` and the `connect(...)` line that the
-Convert Hive cell has."""),
+Run the cell below to draw your calculations in SQL Builder. It needs no connection.
+
+1. At **Tables**, press **Upload a CSV** for each table, then tick its box. The file
+   goes in `inputs/`, beside this notebook. Name each file as its table is, such as
+   `ops.job_runs.csv`. You can paste the rows instead.
+2. At **Steps**, add a shape for each step of the calculation and answer its questions.
+3. At **Save**, press **Save all**. It writes the files to `outputs/`, beside this
+   notebook.
+4. To make a table, use the `.hql` file in the Convert Hive cell above, as in
+   `onboarding.convert("job_teams", file="outputs/job_teams.hql", query=query)`.
+
+Open the `.xlsx` file in SQL Builder again to go on with the drawing."""),
     ("code", f'''{_SQL_BUILDER_SETUP}
 
 SQLBuilder()'''),
-    ("markdown", """To convert a workbook, from SQL Builder or from Copilot, save the Excel file
-beside this notebook in `admin/`. Give its file name and the Database its sample
-rows came from. This cell works without a connection. Check the column types it
-gets from the samples and each result's `.py` and `.hql` in `tables/mart_dev/`."""),
+    ("markdown", """To convert a workbook, such as one from Copilot, save the Excel file
+beside this notebook in `admin/`. Give its file name, or `outputs/` and its name for one SQL
+Builder saved, and the Database its sample rows came from. This cell works without a
+connection. Check the column types it gets from the samples and each result's `.py`
+and `.hql` in `tables/mart_dev/`."""),
     ("code", f'''{_ONBOARDING_SETUP}
 
 OVERWRITE = {{}}

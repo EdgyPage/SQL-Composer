@@ -1,4 +1,5 @@
-"""No page a user reads names a call or a path Toolbox 8.0 took out. Toolbox 8.0, ticket 19.
+"""No page a user reads names a call or a path Toolbox 8.0 took out (Toolbox 8.0, ticket 19), or
+a call or a button SQL Builder no longer has (toolbox-9-build ticket 67).
 
 8.0 replaced 7.2's one-action admin notebooks with the Workflow notebooks in admin/workflows/,
 made every Conversion a batch whose index is admin/workflows/convert/<name>/, and took out
@@ -8,6 +9,7 @@ Example projects name them on purpose, to say what changed, and are not read her
 
 from __future__ import annotations
 
+import json
 import re
 from pathlib import Path
 
@@ -33,6 +35,11 @@ RETIRED = [
     *[f"admin/{name}.ipynb" for name in RETIRED_IN_8_0],
     "admin/conversions/", "finish_conversion", "conversion_notebook",
 ]
+# What SQL Builder had while it could read a warehouse; ADR 0020 says why it can't.
+RETIRED_FROM_SQL_BUILDER = (
+    "SQLBuilder(query", "Run the Hive", "Read this table", "Table to read", "Save as a table",
+    "Save the Formula workbook", "from rows you paste", "a few rows you paste",
+)
 
 
 @pytest.mark.parametrize("path", READ, ids=lambda path: path.relative_to(ROOT).as_posix())
@@ -40,3 +47,15 @@ def test_no_page_names_a_retired_call_or_path(path: Path) -> None:
     text = path.read_text(encoding="utf-8")
     named = [retired for retired in RETIRED if re.search(re.escape(retired), text)]
     assert named == [], f"{path.relative_to(ROOT).as_posix()} names what 8.0 took out"
+
+
+@pytest.mark.parametrize("path", [*READ, ROOT / "CHANGES.md"],
+                         ids=lambda path: path.relative_to(ROOT).as_posix())
+def test_no_page_teaches_what_sql_builder_no_longer_has(path: Path) -> None:
+    text = path.read_text(encoding="utf-8")
+    if path.suffix == ".ipynb":
+        cells = json.loads(text)["cells"]
+        text = "\n".join("".join(cell["source"]) for cell in cells)
+    # A line of prose may break inside a button's name.
+    text = " ".join(text.split())
+    assert [each for each in RETIRED_FROM_SQL_BUILDER if each in text] == []

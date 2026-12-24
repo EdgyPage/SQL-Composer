@@ -8,6 +8,7 @@ can be (ADR 0014). These tests read the Python it writes; tests/test_conversions
 from __future__ import annotations
 
 import re
+from pathlib import Path
 
 import pytest
 from conftest import toolbox_folder, toolbox_module
@@ -653,7 +654,18 @@ def test_an_opt_out_goes_on_the_call_its_refusal_names_marked(refusal: str, adde
     lines = logic.splitlines()
     at = lines.index(line)
     keyword = added.split(", ")[-1].split("=")[0]
-    assert lines[at - 1] == ("    " + converting.CONVERSION_MARK.format(keyword=keyword))
+    assert lines[at - 1] == (f"    # CONVERSION: {keyword}=True: check "
+                             f"{converting.WHAT_TO_CHECK[keyword]}")
+
+
+def test_each_opt_out_a_refusal_names_has_what_to_check() -> None:
+    toolbox = Path(converting.__file__).parents[1]
+    named = set()
+    for path in toolbox.rglob("*.py"):
+        text = path.read_text(encoding="utf-8")
+        for given in re.findall(r"opt_out=f?\"[^\"]*", text):
+            named.update(re.findall(r"(\w+)=True", given))
+    assert named and named <= set(converting.WHAT_TO_CHECK)
 
 
 def test_an_opt_out_already_there_or_named_by_no_refusal_is_none() -> None:

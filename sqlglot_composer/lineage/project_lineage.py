@@ -34,15 +34,15 @@ from .. import html_page, unchecked
 from ..core import kinds
 from ..core.clauses import Statement
 from .graph import (changed_in_python, hive_of, names_in_a_loop,
-                    run_values_of, scripts_commit, settings_lines, shortened, tables_read,
-                    tables_written, two_files)
+                    run_values_of, scripts_commit, settings_lines, tables_read, tables_written,
+                    two_files)
 from ..notebooks import PARAMETERS, SCHEDULED, first_line, read_cells
 from .. import project, scheduled_runs, saved_tables
 from ..project_files import SCHEDULED_RUN, TABLE_FOLDER, Registry
 from ..python_steps import PythonStep
 from ..core.refusals import refuse
 from ..core.run_values import stand_ins
-from ..core.shared import counted, in_words, python_literal
+from ..core.shared import counted, in_words, python_literal, shortened
 from ..unchecked import SessionSettings, UncheckedStatement, inline_code
 from ..project_shared import one_line_message
 from ..table_logic import load, run_logic, writes_of

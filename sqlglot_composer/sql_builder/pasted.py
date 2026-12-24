@@ -138,12 +138,19 @@ def _values_of(original: PastedTable | None, column: str, count: int
 
 
 def _pasted_cells(text: str) -> list[list[_Cell]]:
-    """The cells of the rows you paste. Rows copied from Excel have tabs between their column
-    names; CSV has commas."""
-    by_tabs = _separated_cells(text, "\t")
-    if by_tabs and len(by_tabs[0]) > 1:
-        return by_tabs
-    return _separated_cells(text, ",")
+    """The cells of the rows you paste, or of a CSV."""
+    return _separated_cells(text, separator_of(text))
+
+
+def separator_of(text: str) -> str:
+    """What stands between the cells of pasted text, by its first line: a tab, as in rows
+    copied from Excel, a comma, or a semicolon, as Excel saves a CSV where a comma is the
+    decimal sign. A comma where none of them does."""
+    for separator in ("\t", ",", ";"):
+        lines = _separated_cells(text, separator)
+        if lines and len(lines[0]) > 1:
+            return separator
+    return ","
 
 
 def _separated_cells(text: str, separator: str) -> list[list[_Cell]]:

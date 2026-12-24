@@ -4732,7 +4732,7 @@ ALTER TABLE mart.daily_runs SET TBLPROPERTIES (
 scheduled_runs/ and warehouse.py.
 Open admin/onboarding.ipynb to add a source table. In the add_table cell,
 fill in connect(...) and the table name, then run that cell.
-To draw a query from rows you paste, run the SQLBuilder() cell in that notebook.
+To draw a query from CSV files or pasted rows, run its SQLBuilder() cell.
 To preview rows, fill in connect(...) in admin/workbench.ipynb.</pre>
 <p>In admin/onboarding.ipynb, choose one cell to add a table, convert Hive or a Formula workbook, or compare a converted table. Before converting, fill in DEV in admin/databases.py. You can leave PROD unchanged.</p>
 <p>In admin/, open workbench.ipynb to see a table&#x27;s Hive, rows and lineage. Each notebook needs its own connection to read the warehouse. Open run_logs.ipynb to see how each Scheduled run went.</p>
