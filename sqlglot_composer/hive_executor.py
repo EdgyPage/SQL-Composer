@@ -6,8 +6,10 @@ warehouse and no file. It knows only part of Hive, so `run_on_executor` first wo
 Hive's own way, what it has no Python for: GROUPING SETS and ROLLUP, window functions, a
 grouped column beside an aggregate, an escaped LIKE, a CASE on one column, a CAST to text, and
 two reads of one table stacked with UNION ALL; and it compares text with a number as Hive
-does, reading the text as a number. A part it still can't run, such as a function
-it has no Python for, stops it with a MissingPart naming that part, never a guess.
+does, in a filter and on a join's keys, reading the text as a number. The functions it has are
+Hive 3.1.3's, by its source (`_HIVE_FUNCTIONS`): a half rounded up, a division by zero NULL for
+its own row, TRUE for a boolean as text. A part it still can't run, such as a function it has
+no Python for, stops it with a MissingPart naming that part, never a guess.
 
 Two places run Hive on it: the Workbook check (`workbooks/check.py`), over a Formula
 workbook's own Tables, and dev's Example database, over its own rows. Each gives the Hive day
@@ -20,6 +22,7 @@ import contextlib
 import datetime
 import decimal
 import functools
+import math
 import re
 from collections.abc import Callable, Iterator
 from typing import NamedTuple
@@ -37,6 +40,7 @@ from .core.writing import (
     qualified_hive,
     replace_text_in_arithmetic,
     sql_text,
+    typed_hive,
 )
 
 # The database the tables made while windows are worked out are held in, apart from any the
@@ -152,12 +156,171 @@ def _null_safe_equality(this: object, other: object) -> bool:
     return _hive_3_equality(this, other) is True
 
 
+# The executor's name for a = between two columns of a join, one text and one a number.
+_KEYS_EQUAL = "HIVE_KEYS_EQUAL"
 # The executor's comparisons, by its name for each, each comparing text and a number as Hive
 # does: taught to it each time it runs; and <=>, which it hasn't got.
 _HIVE_COMPARISONS: dict[str, Callable[..., object]] = {
     **{name: _compared_as_hive_compares(env.ENV[name])
        for name in ("NEQ", "GT", "GTE", "LT", "LTE", "BETWEEN", "IN")},
-    "EQ": _hive_3_equality, "NULLSAFEEQ": _null_safe_equality}
+    "EQ": _hive_3_equality, "NULLSAFEEQ": _null_safe_equality,
+    _KEYS_EQUAL: _hive_3_equality}
+
+
+def _hive_function_of(read: Callable[[object], object], work: Callable[..., object]
+                      ) -> Callable[..., object]:
+    """`work` on each value as `read` reads it, or NULL where any is NULL or is read so."""
+    def worked(*given: object) -> object:
+        values = [None if value is None else read(value) for value in given]
+        if any(value is None for value in values):
+            return None
+        return work(*values)
+    return worked
+
+
+def _hive_text(value: object) -> str:
+    """A value as Hive's functions of text read it: a boolean is TRUE or FALSE
+    (PrimitiveObjectInspectorConverter.TextConverter), any other value its own text."""
+    if isinstance(value, bool):
+        return str(value).upper()
+    return str(value)
+
+
+def _rounded(value: float | decimal.Decimal, places: float = 0) -> float | decimal.Decimal:
+    """Hive's ROUND: the number's shortest decimal, a half rounded up, away from zero
+    (RoundUtils: BigDecimal.valueOf(input).setScale(scale, RoundingMode.HALF_UP))."""
+    if not math.isfinite(value):
+        return value
+    shortest = decimal.Decimal(str(value))
+    if shortest.as_tuple().exponent >= -int(places):
+        return value
+    return type(value)(shortest.quantize(decimal.Decimal(1).scaleb(-int(places)),
+                                         decimal.ROUND_HALF_UP))
+
+
+def _floor(value: float, *_: object) -> int:
+    """Hive's FLOOR, as Java makes a whole number of it (GenericUDFFloor: (long)
+    Math.floor(input)): the largest there is for infinity, and 0 for NaN."""
+    if math.isnan(value):
+        return 0
+    if math.isinf(value):
+        return 2 ** 63 - 1 if value > 0 else -2 ** 63
+    return math.floor(value)
+
+
+def _square_root(value: float) -> float | None:
+    """Hive's SQRT, NULL below 0 (UDFSqrt)."""
+    return None if value < 0 else math.sqrt(value)
+
+
+def _divided(value: float, by: float) -> float | None:
+    """Hive's /, NULL for a division by zero (GenericUDFOPDivide), for its own row alone."""
+    return None if by == 0 else value / by
+
+
+def _remainder(value: float, by: float) -> float | None:
+    """Hive's %, as Java gives it: the sign of `value`, and NULL for a division by zero."""
+    if by == 0:
+        return None
+    rest = abs(value) % abs(by)
+    return -rest if value < 0 else rest
+
+
+def _positive_remainder(value: float, by: float) -> float | None:
+    """Hive's PMOD (GenericUDFPosMod: ((left % right) + right) % right), NULL for a division by
+    zero."""
+    if by == 0:
+        return None
+    return _remainder(_remainder(value, by) + by, by)
+
+
+def _power(base: float, exponent: float) -> float:
+    """Hive's POWER, Java's Math.pow, which never stops: infinity for 0 to a power below 0 or a
+    result too large, NaN for a number below 0 to a power that isn't whole."""
+    try:
+        return math.pow(base, exponent)
+    except ValueError:
+        return math.inf if base == 0 else math.nan
+    except OverflowError:
+        is_odd = float(exponent).is_integer() and exponent % 2 == 1
+        return -math.inf if base < 0 and is_odd else math.inf
+
+
+def _least_or_greatest_of(pick: Callable[[list[object]], object]) -> Callable[..., object]:
+    """Hive's LEAST or GREATEST, by `pick`: NULL where any value is (GenericUDFBaseNwayCompare),
+    text beside a number read as one. sqlglot may pass the values after the first as a list."""
+    def picked(first: object, *rest: object) -> object:
+        values = [first]
+        for each in rest:
+            values += each if isinstance(each, (list, tuple)) else [each]
+        if len({isinstance(value, str) for value in values if value is not None}) > 1:
+            values = [_number_or_value(value) for value in values]
+        return None if None in values else pick(values)
+    return picked
+
+
+def _part_of_text(value: object, start: int, length: int | None = None) -> str:
+    """Hive's SUBSTR (UDFSubstr): places count from 1, 0 is 1, and one below 0 counts back from
+    the end; empty text for a place past either end, or a length of 0 or less."""
+    text, start = _hive_text(value), int(start)
+    if abs(start) > len(text) or (length is not None and length <= 0):
+        return ""
+    if start > 0:
+        start -= 1
+    elif start < 0:
+        start += len(text)
+    return text[start:] if length is None else text[start:start + int(length)]
+
+
+def _joined_text(*parts: str) -> str:
+    return "".join(parts)
+
+
+def _reversed_text(text: str) -> str:
+    return text[::-1]
+
+
+def _without_outer_spaces(text: str, *_: object) -> str:
+    """Hive's TRIM, which takes off spaces alone, no tab or new line."""
+    return text.strip(" ")
+
+
+def _unchanged(value: object) -> object:
+    return value
+
+
+def _pattern_replaced(text: str, pattern: str, new: str, *_: object) -> str:
+    """Hive's REGEXP_REPLACE, for a replacement that is plain text, which Java and Python write
+    alike."""
+    if "$" in new or "\\" in new:
+        raise MissingPart("REGEXP_REPLACE with a $ or a backslash in its replacement")
+    return re.sub(pattern, new, text)
+
+
+def _cast(value: object, to: object) -> object:
+    """The executor's CAST, a boolean made text TRUE or FALSE, as Hive makes it."""
+    if isinstance(value, bool) and to in exp.DataType.TEXT_TYPES:
+        return _hive_text(value)
+    return env.cast(value, to)
+
+
+# Hive 3.1.3's functions as its source works each out, by the executor's name for each, taught
+# to it each time it runs: those it hasn't got, and those Python works out another way. LENGTH
+# is left as the executor has it, and TRIM takes text alone, since Hive refuses either of a
+# number (GenericUDFLength, GenericUDFBaseTrim).
+_HIVE_FUNCTIONS: dict[str, Callable[..., object]] = {
+    **{name: _hive_function_of(_number_or_value, work) for name, work in {
+        "ABS": abs, "ROUND": _rounded, "FLOOR": _floor, "SQRT": _square_root,
+        "PMOD": _positive_remainder, "POW": _power}.items()},
+    **{name: _hive_function_of(_hive_text, work) for name, work in {
+        "UPPER": str.upper, "LOWER": str.lower, "REVERSE": _reversed_text,
+        "CONCAT": _joined_text, "SAFECONCAT": _joined_text,
+        "REGEXPREPLACE": _pattern_replaced}.items()},
+    "TRIM": _hive_function_of(_unchanged, _without_outer_spaces),
+    "SUBSTRING": _hive_function_of(_unchanged, _part_of_text),
+    "LEAST": _least_or_greatest_of(min), "GREATEST": _least_or_greatest_of(max),
+    "CAST": _cast,
+}
 
 
 def _hive_calculation_of(calculate: Callable[..., object]) -> Callable[..., object]:
@@ -181,8 +344,9 @@ def _hive_aggregate_of(add_up: Callable[[list[object]], object]
 # The executor's arithmetic and its SUM and AVG, by its name for each, each reading text as a
 # number as Hive does: taught to it each time it runs.
 _HIVE_ARITHMETIC: dict[str, Callable[..., object]] = {
-    **{name: _hive_calculation_of(env.ENV[name])
-       for name in ("ADD", "SUB", "MUL", "DIV", "MOD")},
+    **{name: _hive_calculation_of(env.ENV[name]) for name in ("ADD", "SUB", "MUL")},
+    "DIV": _hive_function_of(_number_or_value, _divided),
+    "MOD": _hive_function_of(_number_or_value, _remainder),
     **{name: _hive_aggregate_of(env.ENV[name]) for name in ("SUM", "AVG")}}
 
 
@@ -206,13 +370,19 @@ def run_on_executor(tree: exp.Expression, schema: dict[str, dict[str, dict[str, 
             _work_out_grouping_sets(replace_text_in_arithmetic(tree)), schema)
         with _joined_tables_kept_apart(), _functions_taught({**_HIVE_COMPARISONS,
                                                              **_HIVE_ARITHMETIC,
+                                                             **_HIVE_FUNCTIONS,
                                                              **functions}):
             def run(query: exp.Expression) -> executed.Table:
                 spelled_out = _make_casts_plain(_spell_out_cases(_spell_out_likes(query)))
-                return executed_hive(_work_out_mixed_groups(spelled_out), schema, rows)
+                spelled_out = _spell_out_negatives(spelled_out)
+                spelled_out = _keys_compared_as_hive_does(spelled_out, schema, rows)
+                return executed_hive(_work_out_mixed_groups(spelled_out), schema,
+                                     _with_empty_tables(rows, schema))
             result = run(_work_out_windows(tree, schema, rows, run))
     except sqlglot.errors.ExecuteError as error:
         # The executor wraps what stops a step in an ExecuteError, raised from it.
+        if isinstance(error.__cause__, MissingPart):
+            raise error.__cause__ from None
         missing = _missing_function(tree, str(error))
         if missing is None:
             raise
@@ -234,6 +404,72 @@ def _functions_taught(functions: dict[str, Callable[..., object]]) -> Iterator[N
         env.ENV.update(had)
 
 
+# The type a column is given while a join's keys are looked at, where its rows hold both text
+# and numbers, as a workbook's may: none a workbook's Hive gives.
+_TEXT_AND_NUMBERS = "binary"
+
+
+def _keys_compared_as_hive_does(tree: exp.Expression,
+                                schema: dict[str, dict[str, dict[str, str]]],
+                                rows: dict[str, dict[str, list[dict[str, object]]]]
+                                ) -> exp.Expression:
+    """The query, with each = between a column of text and one of numbers written as a function
+    of the executor's, `_KEYS_EQUAL`, which compares them as a filter does (Toolbox 9, ticket
+    60). The executor finds a join's rows by looking up equal keys, and to Python '7' and 7
+    are never equal; a condition it can't look up, it works out for each pair of rows."""
+    if not tree.find(exp.Join):
+        return tree
+    types = {}
+    for database, tables in schema.items():
+        database_rows = rows.get(database, {})
+        types[database] = {name: _types_told_apart(columns, database_rows.get(name, []))
+                           for name, columns in tables.items()}
+    typed = typed_hive(tree.copy(), types)
+    changed = False
+    for equality in list(typed.find_all(exp.EQ)):
+        sides = (equality.this, equality.expression)
+        if all(side.find(exp.Column) for side in sides) and _is_text_beside_a_number(*sides):
+            equality.replace(exp.Anonymous(this=_KEYS_EQUAL,
+                                           expressions=[side.copy() for side in sides]))
+            changed = True
+    return typed if changed else tree
+
+
+def _types_told_apart(columns: dict[str, str], rows: list[dict[str, object]]) -> dict[str, str]:
+    """A table's column types, `_TEXT_AND_NUMBERS` where its rows hold both."""
+    types = dict(columns)
+    for column in columns:
+        is_text = {isinstance(row.get(column), str) for row in rows
+                   if row.get(column) is not None}
+        if len(is_text) > 1:
+            types[column] = _TEXT_AND_NUMBERS
+    return types
+
+
+def _is_text_beside_a_number(one: exp.Expression, other: exp.Expression) -> bool:
+    """Whether two typed parts may hold text and a number, which Python's == never matches."""
+    if one.is_type(_TEXT_AND_NUMBERS) or other.is_type(_TEXT_AND_NUMBERS):
+        return True
+    texts = [side.is_type(*exp.DataType.TEXT_TYPES) for side in (one, other)]
+    numbers = [side.is_type(*exp.DataType.NUMERIC_TYPES) for side in (one, other)]
+    return any(texts) and any(numbers)
+
+
+def _with_empty_tables(rows: dict[str, dict[str, list[dict[str, object]]]],
+                       schema: dict[str, dict[str, dict[str, str]]]
+                       ) -> dict[str, dict[str, list[dict[str, object]] | executed.Table]]:
+    """The rows as the executor takes them, a table with none given as its columns alone: the
+    executor reads a table's columns from its first row."""
+    given = {}
+    for database, tables in rows.items():
+        given[database] = {}
+        for name, table_rows in tables.items():
+            given[database][name] = table_rows
+            if not table_rows:
+                given[database][name] = executed.Table(tuple(schema[database][name]))
+    return given
+
+
 def _spell_out_likes(tree: exp.Expression) -> exp.Expression:
     """Rewrite each escaped LIKE, since sqlglot's executor ignores LIKE's backslash.
 
@@ -244,6 +480,16 @@ def _spell_out_likes(tree: exp.Expression) -> exp.Expression:
         pattern = like.expression
         if isinstance(pattern, exp.Literal) and pattern.is_string and "\\" in pattern.this:
             like.replace(_matching_text(like.this, pattern.this))
+    return tree
+
+
+def _spell_out_negatives(tree: exp.Expression) -> exp.Expression:
+    """Write each - before anything but a number as * -1, which the executor works out as Hive
+    does, NULL for NULL and text read as a number, where Python's own - would stop at either."""
+    for negative in reversed(list(tree.find_all(exp.Neg))):  # the innermost first
+        if not isinstance(negative.this, exp.Literal):
+            negative.replace(exp.Paren(this=exp.Mul(
+                this=negative.this.copy(), expression=exp.Literal.number(-1))))
     return tree
 
 

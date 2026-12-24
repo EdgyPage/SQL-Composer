@@ -56,7 +56,16 @@ from ..hive_executor import (
     run_on_executor,
 )
 from ..core.shared import counted, in_words, singular_or_plural
-from .formulas import MARK, PLAIN_NAME, hive_name, snake_case, tables_of
+from .formulas import (
+    MARK,
+    PAGE_ROWS_LABEL,  # noqa: F401 - the check's callers read it here
+    PLAIN_NAME,
+    hive_name,
+    is_empty_table,
+    snake_case,
+    tables_of,
+    tables_the_page_worked_out,
+)
 from .hive import workbook_hive
 from .pivot_hive import (
     PivotLevel,
@@ -81,9 +90,6 @@ from .reader import (
 from .totals import TOTAL_ROW
 from ..core.writing import read_hive
 
-# The line the builder writes on a workbook's Power Query sheet for each Table whose rows it
-# worked out itself, before that Table's name.
-PAGE_ROWS_LABEL = "Rows worked out by the builder, not by Excel (keep this line): "
 # How close two numbers must be to match: a relative 1e-9, and 1e-12 of zero, where a relative
 # test can't hold.
 RELATIVE = 1e-9
@@ -235,7 +241,7 @@ def check_workbook(workbook: Workbook, file: str, finals: list[FinalHive],
     over the workbook's own Tables, a table it names without a database read in `database`,
     and compared with the values Excel last stored, as the module docstring says."""
     marked = _marked_blanks(workbook)
-    worked_out_by_the_page = _tables_the_page_worked_out(workbook)
+    worked_out_by_the_page = tables_the_page_worked_out(workbook)
     checked: dict[str, CheckedFinal] = {}
     results: dict[str, _HiveRows] = {}
     for final in finals:
@@ -256,20 +262,17 @@ def check_workbook(workbook: Workbook, file: str, finals: list[FinalHive],
     for found in checked.values():
         if not (found.compared or found.not_checked or found.differences or found.unstored
                 or found.errors):
-            found.not_checked = ("the workbook holds no Table, Total Row or PivotTable "
-                                 f"of this name, {found.final.final}, whose cells it could "
-                                 "compare")
+            found.not_checked = _why_nothing_compared(found.final.final, workbook)
     return WorkbookCheck(file, list(checked.values()))
 
 
-def _tables_the_page_worked_out(workbook: Workbook) -> set[str]:
-    """Each Table whose rows the builder worked out, by its name in lower case."""
-    names = set()
-    for sheet in workbook.sheets:
-        for value in sheet.cells.values():
-            if isinstance(value, str) and value.startswith(PAGE_ROWS_LABEL):
-                names.add(value.removeprefix(PAGE_ROWS_LABEL).lower())
-    return names
+def _why_nothing_compared(final: str, workbook: Workbook) -> str:
+    """Why the check found no cell of a final to compare."""
+    table = tables_of(workbook).get(final.lower())
+    if table is not None and is_empty_table(table):
+        return "its Table in the workbook is empty, so there is no row to compare"
+    return ("the workbook holds no Table, Total Row or PivotTable of this name, "
+            f"{final}, whose cells it could compare")
 
 
 # --- Running a final over the workbook's rows ------------------------------------------------
@@ -354,7 +357,10 @@ def _stand_in_rows(table: Table) -> list[dict[str, object]]:
 
 
 def _rows_of_stored(table: Table) -> list[dict[str, object]]:
-    """A Table's rows as Excel last stored them, each by its columns' names."""
+    """A Table's rows as Excel last stored them, each by its columns' names: none for an empty
+    Table, whose one blank row stands for no row."""
+    if is_empty_table(table):
+        return []
     names = [_hive_column(column.header) for column in table.columns]
     count = 0
     if table.columns:

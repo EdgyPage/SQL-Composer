@@ -23,6 +23,7 @@ import sys
 import tempfile
 from dataclasses import dataclass, field
 from pathlib import Path
+from typing import Any, overload
 
 import pytest
 
@@ -145,8 +146,9 @@ checkBuilder();
 
 # A stand-in for the browser, with only what the page's script reaches: elements that hold
 # text, children and listeners, and a reader of the XML in an .xlsx file. WORK says what the
-# user opens, pastes, draws and changes; then the Save button's click saves it.
-BROWSER = r"""
+# user opens, pastes, draws and changes; then the Save button's click saves it. STAND_IN is
+# the browser alone, for a script of its own, as tests/test_one_copy.py's.
+STAND_IN = r"""
 const fs = require('fs');
 const [workPath, shownPath] = process.argv.slice(2);
 const {script, data, work} = JSON.parse(fs.readFileSync(workPath, 'utf-8'));
@@ -239,7 +241,8 @@ Object.assign(globalThis, {document: page, window: globalThis, DOMParser: XmlRea
   MouseEvent: class { constructor(type) { this.type = type; } },
   CustomEvent: class { constructor(type, more) { Object.assign(this, {type}, more); } }});
 URL.createObjectURL = blob => { saved = blob; return 'blob:saved'; };
-
+"""
+BROWSER = STAND_IN + r"""
 const USER = String.raw`
 return (async () => {
   if (work.open) {
@@ -347,26 +350,16 @@ def node_program() -> str:
     return node
 
 
-def run_page(page: str, work: Work) -> Shown:
-    """Do `work` on the page under node, click Save, and give what the page shows."""
-    node = node_program()
-    script = page.split("<script>", 1)[1].rsplit("</script>", 1)[0]
-    data = re.search(r'id="builder">(.*?)</script>', page, re.DOTALL)
-    assert data is not None
-    opened = list(work.opened) if work.opened else None
-    page_input = {"script": script, "data": data[1], "work": {
-        "open": opened, "sources": list(work.sources.items()),
-        "start": next(iter(work.sources), ""), "shapes": work.shapes, "final": work.final,
-        "formulas": work.formulas, "cells": work.cells, "renames": work.renames}}
-    with tempfile.TemporaryDirectory() as folder:
-        browser, asked, answered = (Path(folder) / name for name in
-                                    ("browser.js", "work.json", "shown.json"))
-        browser.write_text(BROWSER, encoding="utf-8")
-        asked.write_text(json.dumps(page_input), encoding="utf-8")
-        node_run = subprocess.run([node, str(browser), str(asked), str(answered)],
-                                  capture_output=True, text=True, encoding="utf-8")
-        assert node_run.returncode == 0, node_run.stderr
-        shown = json.loads(answered.read_text(encoding="utf-8"))
+def asked_of(work: Work) -> dict[str, object]:
+    """`work` as BROWSER reads it."""
+    return {"open": list(work.opened) if work.opened else None,
+            "sources": list(work.sources.items()), "start": next(iter(work.sources), ""),
+            "shapes": work.shapes, "final": work.final, "formulas": work.formulas,
+            "cells": work.cells, "renames": work.renames}
+
+
+def shown_of(shown: dict[str, Any]) -> Shown:
+    """What BROWSER wrote, as a Shown."""
     titles = [html.unescape(title) for title in
               re.findall(r"<title>(.*?)</title>", shown["drawing"], re.DOTALL)]
     return Shown(
@@ -375,6 +368,37 @@ def run_page(page: str, work: Work) -> Shown:
         needs=[line for line in titles + shown["sources"] if "still needs" in line.lower()],
         steps=[step and (step["columns"], step["rows"]) for step in shown["steps"]],
         saved=bytes(shown["saved"]) if shown["saved"] else None)
+
+
+@overload
+def run_page(page: str, work: Work) -> Shown: ...
+@overload
+def run_page(page: str, work: list[dict[str, object]], browser_script: str
+             ) -> list[dict[str, Any]]: ...
+def run_page(page: str, work: Work | list[dict[str, object]], browser_script: str = BROWSER
+             ) -> Shown | list[dict[str, Any]]:
+    """Do `work` on the page under node, click Save, and give what the page shows.
+
+    Another script on the same stand-in, STAND_IN and its own lines, is `browser_script`: its
+    `work` is a list as JSON holds it, one item a drawing, and so is what it gives back."""
+    node = node_program()
+    script = page.split("<script>", 1)[1].rsplit("</script>", 1)[0]
+    data = re.search(r'id="builder">(.*?)</script>', page, re.DOTALL)
+    assert data is not None
+    asked_for = asked_of(work) if isinstance(work, Work) else work
+    page_input = {"script": script, "data": data[1], "work": asked_for}
+    with tempfile.TemporaryDirectory() as folder:
+        browser, asked, answered = (Path(folder) / name for name in
+                                    ("browser.js", "work.json", "shown.json"))
+        browser.write_text(browser_script, encoding="utf-8")
+        asked.write_text(json.dumps(page_input), encoding="utf-8")
+        node_run = subprocess.run([node, str(browser), str(asked), str(answered)],
+                                  capture_output=True, text=True, encoding="utf-8")
+        assert node_run.returncode == 0, node_run.stderr
+        shown = json.loads(answered.read_text(encoding="utf-8"))
+    if isinstance(work, Work):
+        return shown_of(shown)
+    return shown
 
 
 def check_page() -> str:

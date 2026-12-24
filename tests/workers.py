@@ -51,6 +51,7 @@ GROUPS = {
         "pivot_hive_stand_in_hive",
     "tests/test_in_use_project.py::upgraded_copy": "in_use_upgraded",
     "tests/test_workbook_check.py::books": "workbook_check_saved",
+    "tests/test_one_copy.py::compared": "one_copy_compared",
 }
 
 

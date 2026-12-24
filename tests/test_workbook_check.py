@@ -285,15 +285,16 @@ def test_a_row_the_pivot_doesnt_show_is_never_beside_every_cell_matching() -> No
 
 def test_a_function_the_executor_cant_run_is_named_with_why() -> None:
     book = fixture("04_pivot_rows_columns")
-    floored = FinalHive("PivotTable1", "pivot", "SELECT job_id, dt, FLOOR(SUM(duration_mins)) "
-                        "AS sum_of_duration_mins FROM ops.job_runs GROUP BY job_id, dt")
-    found = checked(book, [floored])["PivotTable1"]
-    assert found.not_checked == "the check can't run FLOOR on this computer"
+    capitals = FinalHive("PivotTable1", "pivot", "SELECT job_id, dt, INITCAP(MAX(status)) "
+                         "AS sum_of_duration_mins FROM ops.job_runs GROUP BY job_id, dt")
+    found = checked(book, [capitals])["PivotTable1"]
+    assert found.not_checked == "the check can't run INITCAP on this computer"
     assert found.differences == []
-    assert ("pivot, from PivotTable \"PivotTable1\": not checked: the check can't run FLOOR on "
-            "this computer. To compare it by hand, run its table's preview() on your warehouse "
-            "and look for the same rows in the workbook, though the warehouse's rows may have "
-            "moved on.") in report_lines(check_workbook(book, "runs.xlsx", [floored], "ops"))
+    assert ("pivot, from PivotTable \"PivotTable1\": not checked: the check can't run INITCAP "
+            "on this computer. To compare it by hand, run its table's preview() on your "
+            "warehouse and look for the same rows in the workbook, though the warehouse's rows "
+            "may have moved on.") in report_lines(
+                check_workbook(book, "runs.xlsx", [capitals], "ops"))
 
 
 def test_a_value_column_the_hive_doesnt_give_is_said_once() -> None:

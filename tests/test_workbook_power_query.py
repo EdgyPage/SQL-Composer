@@ -252,7 +252,7 @@ def test_q6_add_transform_and_replace_a_column() -> None:
     ("Text.Upper([status])", "UPPER(status)"), ("Text.Lower([status])", "LOWER(status)"),
     ("Text.Trim([status])", "TRIM(status)"), ("Text.Length([status])", "LENGTH(status)"),
     ("Text.Start([status], 2)", "SUBSTR(status, 1, 2)"),
-    ("Text.End([status], 2)", "SUBSTR(status, -2)"),
+    ("Text.End([status], 2)", "REVERSE(SUBSTR(REVERSE(status), 1, 2))"),
     ("Text.Middle([status], 1, 2)", "SUBSTR(status, 2, 2)"),
     ("Text.Middle([status], [job_id], 2)", "SUBSTR(status, job_id + 1, 2)"),
     ('Text.Replace([status], "S", "s")', "REPLACE(status, 'S', 's')"),

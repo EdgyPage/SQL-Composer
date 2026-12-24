@@ -22,6 +22,8 @@ from .formulas import (
     FUNCTIONS,
     LEFT_ALONE,
     REFUSED,
+    TEXT_DATES,
+    TEXTS,
     Book,
     Note,
     Place,
@@ -32,6 +34,7 @@ from .formulas import (
     hive_name,
     identifier,
     is_own,
+    steps_kind,
     table_named,
     tables_of,
     this_row,
@@ -60,18 +63,23 @@ def column_total_hive(call: Call, place: Place) -> exp.Expression:
                             "12 lists")
     (column,) = call.args
     if call.name == "COUNT":
-        check_counts_numbers(table_named(column.table, place), column.column, "T1")
+        check_counts_numbers(table_named(column.table, place), column.column, "T1",
+                             place.query.book)
     return whole_table_total(column.table, [column.column], EXCEL_AGGREGATES[call.name],
                              place)
 
 
-def check_counts_numbers(table: Table, header: str, rule: str) -> None:
+def check_counts_numbers(table: Table, header: str, rule: str, book: Book) -> None:
     """Refuse an Excel count of numbers alone, COUNT or SUBTOTAL(102), of a typed column whose
     cells hold text: Hive's COUNT(v) counts every value (T1, T2)."""
     column = column_named(table, header)
     if column is None or column.kind != TYPED:
         return
-    if any(isinstance(cell, str) for cell in column.cells):
+    holds_text = any(isinstance(cell, str) for cell in column.cells)
+    kind = steps_kind(header, table, book)
+    if kind is not None:
+        holds_text = kind.holds in (TEXTS, TEXT_DATES)
+    if holds_text:
         raise Refused(rule, f"Excel's COUNT counts numbers alone, and {table.name}[{header}] "
                             "holds text, where Hive's COUNT counts every value that isn't "
                             "blank; for a count of the filled cells, use COUNTA (or "
@@ -170,7 +178,7 @@ def total_cells(table: Table, where: str, book: Book) -> list[exp.Expression]:
         if not isinstance(cell, str) or not cell.startswith("="):
             continue
         try:
-            total = subtotal_hive(read_formula(cell), table)
+            total = subtotal_hive(read_formula(cell), table, book)
         except Refused as refusal:
             book.notes.append(Note(REFUSED, refusal.rule, f"{where}[{column.header}]",
                                    f"NULL in its place: {refusal.why}"))
@@ -179,7 +187,7 @@ def total_cells(table: Table, where: str, book: Book) -> list[exp.Expression]:
     return totals
 
 
-def subtotal_hive(part: object, table: Table) -> exp.Expression:
+def subtotal_hive(part: object, table: Table, book: Book) -> exp.Expression:
     """A Total Row cell's SUBTOTAL(n, t[c]) as its aggregate of c (T2)."""
     if not isinstance(part, Call) or part.name != "SUBTOTAL" or len(part.args) != 2:
         raise Refused("T2", "a Total Row's total is a SUBTOTAL file 12 lists")
@@ -192,7 +200,7 @@ def subtotal_hive(part: object, table: Table) -> exp.Expression:
         raise Refused("T2", f"its SUBTOTAL reads no column of {table.name}")
     header = column_named(table, column.column).header
     if SUBTOTALS[int(number)] == "COUNT":
-        check_counts_numbers(table, header, "T2")
+        check_counts_numbers(table, header, "T2", book)
     return hive_call(EXCEL_AGGREGATES[SUBTOTALS[int(number)]], [column_hive(header)])
 
 

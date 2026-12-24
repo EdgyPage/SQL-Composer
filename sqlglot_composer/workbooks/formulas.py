@@ -46,7 +46,7 @@ from .formula_reader import (
     parts_of,
     read_formula,
 )
-from .reader import TYPED, Column, Piece, Table, Workbook, is_formula
+from .reader import POWER_QUERY, TYPED, Column, Piece, Table, Workbook, is_formula
 from ..core.writing import read_hive
 
 # What a Note is, in Copilot file 15's map's words.
@@ -57,6 +57,9 @@ REFUSED = "refused"
 LEFT_ALONE = "left alone"
 TO_FILL_IN = "to fill in"
 EXCEL_TABLE = "Excel Table"
+# The line the builder writes on a workbook's Power Query sheet for each Table whose rows it
+# worked out itself, before that Table's name.
+PAGE_ROWS_LABEL = "Rows worked out by the builder, not by Excel (keep this line): "
 # The two Tables of settings a Formula workbook holds (file 15's P10), by their names.
 PARAMETERS = "Parameters"
 KEYS = "Keys"
@@ -73,6 +76,10 @@ ARITHMETIC = {"+": exp.Add, "-": exp.Sub, "*": exp.Mul, "/": exp.Div}
 PRECEDENCE = {exp.Or: 1, exp.And: 2, exp.Not: 3, exp.EQ: 4, exp.NEQ: 4, exp.LT: 4, exp.GT: 4,
               exp.LTE: 4, exp.GTE: 4, exp.Is: 4, exp.Like: 4, exp.In: 4, exp.Add: 5,
               exp.Sub: 5, exp.Mul: 6, exp.Div: 6, exp.Neg: 7}
+# The last p1 letters of p0, the whole of a shorter text and none for 0, as RIGHT (F5) and
+# Text.End (file 12's Q7) give them: Hive's SUBSTR(x, -n) gives empty text for a shorter one,
+# and the whole text for 0.
+LAST_LETTERS = "REVERSE(SUBSTR(REVERSE(p0), 1, p1))"
 # The functions file 11's X1 refuses by name, with why.
 NAMED_REFUSALS = {
     "INDIRECT": "INDIRECT reads a cell by its address, which a table has no place for",
@@ -126,13 +133,15 @@ class Book:
     """What each formula of a workbook can read: the workbook, the database its sources are in
     (`<database>` for the person to fill in, N1), the function each name calls, how each piece
     is read in a FROM, by its Piece (a source as `<database>.<table>`, a step by its CTE's
-    name), and what the map names, as it is found."""
+    name), what the map names, as it is found, and what each Table's and query's columns hold,
+    by their names in the Hive (`table_kinds`)."""
 
     workbook: Workbook
     database: str
     functions: dict[str, Callable[[Call, Place], exp.Expression]]
     reads: dict[Piece, exp.Expression] = field(default_factory=dict)
     notes: list[Note] = field(default_factory=list)
+    kinds: dict[Piece, dict[str, ColumnKind]] = field(default_factory=dict)
 
 
 @dataclass
@@ -307,6 +316,236 @@ def free_alias(name: str, taken: set[str]) -> str:
     return f"{words[-1][0]}{number}"
 
 
+# --- What a column holds, by the step that makes it -----------------------------------------
+
+
+# What a column of a Table or of a query's rows holds, as `ColumnKind.holds` names it.
+NUMBERS = "number"
+TEXTS = "text"
+DATES = "date"  # a date, or its ISO text, as 2026-09-24
+TEXT_DATES = "text date"  # 8 digits of text, as 20260911 (file 11's M3)
+TRUTHS = "truth"
+NOTHING = ""  # no value to tell by
+
+
+@dataclass(frozen=True)
+class ColumnKind:
+    """What a column holds, NUMBERS, TEXTS, DATES, TEXT_DATES, TRUTHS or NOTHING; whether a row
+    of it can be blank; whether a text of it holds two spaces together inside it, which
+    Excel's TRIM joins and Hive's doesn't (F5); and whether it reads a table outside the
+    workbook, whose cells no step goes back to (file 12's M1).
+
+    A source Table's are read from its cells (`cells_kind`), and any other column's from the
+    Hive of the step that makes it (`hive_kind`), back to those cells: what stands in the Table
+    a query loads, the builder page's rows or an old load, never changes the Hive (Toolbox 9,
+    ticket 60)."""
+
+    holds: str = NOTHING
+    blank: bool = True
+    spaced: bool = False
+    outside: bool = False
+
+
+# sqlglot's names for Hive's functions, by what each gives, whatever it reads; and those it
+# reads as no function of its own, by their Hive names.
+_GIVES_NUMBER = (exp.Neg, exp.Add, exp.Sub, exp.Mul, exp.Div, exp.Round, exp.Abs, exp.Pow,
+                 exp.Sqrt, exp.Floor, exp.Ceil, exp.Length, exp.StrPosition, exp.Year,
+                 exp.Month, exp.Day, exp.Quarter, exp.DateDiff, exp.MonthsBetween,
+                 exp.DayOfWeek, exp.Sum, exp.Avg, exp.Count, exp.StddevSamp, exp.Variance,
+                 exp.RowNumber)
+_NUMBERS_BY_NAME = ("BROUND", "PMOD", "VAR_SAMP", "RANK")
+_GIVES_TEXT = (exp.Concat, exp.ConcatWs, exp.Substring, exp.Upper, exp.Lower, exp.Initcap,
+               exp.Trim, exp.Replace, exp.RegexpReplace, exp.Reverse, exp.TimeToStr)
+_GIVES_DATE = (exp.TsOrDsAdd, exp.TsOrDsToDate, exp.LastDay, exp.AddMonths, exp.NextDay,
+               exp.CurrentDate, exp.TimestampTrunc)
+_GIVES_TRUTH = (exp.EQ, exp.NEQ, exp.LT, exp.GT, exp.LTE, exp.GTE, exp.And, exp.Or, exp.Not,
+                exp.Is, exp.In, exp.Like, exp.Boolean)
+# A function giving NULL where nothing it reads is: a division by 0, a square root of a number
+# below 0, a spread of one value, and text read as a number.
+_NULL_OF_NO_BLANK = (exp.Div, exp.Sqrt, exp.StddevSamp, exp.Variance)
+# One that gives a value whatever it reads.
+_NEVER_NULL = (exp.Count, exp.RowNumber, exp.Is)
+
+
+def cells_kind(column: Column) -> ColumnKind:
+    """What a column holds by its cells, a typed column's values or Excel's results."""
+    values = [cell for cell in column.cells if cell is not None]
+    spaced = any(isinstance(value, str) and "  " in value.strip(" ") for value in values)
+    return ColumnKind(_values_hold(values), None in column.cells, spaced)
+
+
+def _values_hold(values: list[object]) -> str:
+    if not values:
+        return NOTHING
+    if all(isinstance(value, bool) for value in values):
+        return TRUTHS
+    if all(isinstance(value, (int, float)) and not isinstance(value, bool) for value in values):
+        return NUMBERS
+    if all(isinstance(value, str) and TEXT_DATE.fullmatch(value) for value in values):
+        return TEXT_DATES
+    if all(_is_date_value(value) for value in values):
+        return DATES
+    return TEXTS
+
+
+def hive_kind(expression: exp.Expression, column_kind: Callable[[exp.Column], ColumnKind],
+              filled: tuple[exp.Expression, ...] = ()) -> ColumnKind:
+    """What an expression of Hive gives, from what each column it reads holds, `column_kind`'s;
+    each of `filled` has no blank, as a WHERE keeps no row where it has."""
+    if expression in filled:
+        return replace(hive_kind(expression, column_kind), blank=False)
+    if isinstance(expression, (exp.Column, exp.Null, exp.Literal)):
+        return _leaf_kind(expression, column_kind)
+    if isinstance(expression, (exp.Window, exp.Paren)):
+        return hive_kind(expression.this, column_kind, filled)
+    if isinstance(expression, (exp.Case, exp.If)):
+        return _choice_kind(expression, column_kind, filled)
+    read = [hive_kind(part, column_kind, filled) for part in expression.iter_expressions()
+            if not isinstance(part, (exp.DataType, exp.Var))]
+    if isinstance(expression, exp.Coalesce):
+        return replace(either_kind(read), blank=all(kind.blank for kind in read))
+    blank = any(kind.blank for kind in read) or isinstance(expression, _NULL_OF_NO_BLANK)
+    if isinstance(expression, _NEVER_NULL):
+        blank = False
+    return ColumnKind(_function_gives(expression, read), blank,
+                      any(kind.spaced for kind in read), any(kind.outside for kind in read))
+
+
+def _leaf_kind(leaf: exp.Column | exp.Null | exp.Literal,
+               column_kind: Callable[[exp.Column], ColumnKind]) -> ColumnKind:
+    """What a column, NULL, a text or a number is."""
+    if isinstance(leaf, exp.Column):
+        return column_kind(leaf)
+    if isinstance(leaf, exp.Null):
+        return ColumnKind()
+    if leaf.is_string:
+        return cells_kind(Column("", TYPED, [leaf.this]))
+    return ColumnKind(NUMBERS, blank=False)
+
+
+def _choice_kind(choice: exp.Case | exp.If, column_kind: Callable[[exp.Column], ColumnKind],
+                 filled: tuple[exp.Expression, ...]) -> ColumnKind:
+    """What a CASE or an IF gives: what any of its values is, NULL where none is chosen."""
+    if isinstance(choice, exp.If):
+        values = [choice.args.get("true"), choice.args.get("false")]
+    else:
+        values = [when.args["true"] for when in choice.args["ifs"]]
+        values.append(choice.args.get("default"))
+    return either_kind([hive_kind(value or exp.Null(), column_kind, filled)
+                        for value in values])
+
+
+def either_kind(kinds: list[ColumnKind]) -> ColumnKind:
+    """What a column holds whose rows are from any of several: TEXTS where they differ; blank,
+    spaced or from outside the workbook where any is."""
+    found = {kind.holds for kind in kinds} - {NOTHING}
+    if not found:
+        holds = NOTHING
+    elif found == {DATES, TEXT_DATES}:
+        holds = DATES
+    elif len(found) > 1:
+        holds = TEXTS
+    else:
+        (holds,) = found
+    return ColumnKind(holds, any(kind.blank for kind in kinds),
+                      any(kind.spaced for kind in kinds), any(kind.outside for kind in kinds))
+
+
+def _function_gives(expression: exp.Expression, read: list[ColumnKind]) -> str:
+    """What a function or an operator gives, by its name; one giving what it reads, as MAX and
+    LEAST do, by that; a date made text is still a date."""
+    name = ""
+    if isinstance(expression, exp.Anonymous):
+        name = expression.name.upper()
+    elif isinstance(expression, exp.Func):
+        name = expression.sql_name()
+    if name in _NUMBERS_BY_NAME:
+        return NUMBERS
+    for holds, functions in ((NUMBERS, _GIVES_NUMBER), (TEXTS, _GIVES_TEXT),
+                             (DATES, _GIVES_DATE), (TRUTHS, _GIVES_TRUTH)):
+        if isinstance(expression, functions):
+            return holds
+    if isinstance(expression, exp.Cast):
+        if not expression.to.is_type(*exp.DataType.TEXT_TYPES):
+            return NUMBERS
+        if read[0].holds == DATES:
+            return DATES
+        return TEXTS
+    return either_kind(read).holds
+
+
+def is_empty_table(table: Table) -> bool:
+    """Whether a Table holds no row: Excel keeps one blank row in a Table with none."""
+    typed = [column for column in table.columns if column.kind == TYPED]
+    if table.loaded_by or not typed:
+        return False
+    return all(column.cells == [None] for column in typed)
+
+
+def tables_the_page_worked_out(workbook: Workbook) -> set[str]:
+    """Each Table whose rows the builder worked out, by its name in lower case."""
+    names = set()
+    for sheet in workbook.sheets:
+        for value in sheet.cells.values():
+            if isinstance(value, str) and value.startswith(PAGE_ROWS_LABEL):
+                names.add(value.removeprefix(PAGE_ROWS_LABEL).lower())
+    return names
+
+
+def steps_kind(header: str, table: Table, book: Book) -> ColumnKind | None:
+    """What a column of a Table a query loads holds, by the query's steps. None where no step
+    makes it, or where it goes back to a table outside the workbook: Excel's last load, the
+    cells in the Table, is then all there is to say (file 12's M1)."""
+    kinds = book.kinds.get(Piece(POWER_QUERY, table.loaded_by), {})
+    kind = kinds.get(hive_name(header))
+    if kind is None or kind.outside:
+        return None
+    return kind
+
+
+def table_kinds(table: Table, book: Book) -> dict[str, ColumnKind]:
+    """What each column of a Table holds, by its name in the Hive: from the step that makes it
+    where one does (`steps_kind`), else a typed column's from its cells, an empty Table's with
+    no blank; a formula column's once `table_query` has written it."""
+    piece = Piece(EXCEL_TABLE, table.name)
+    if piece in book.kinds:
+        return book.kinds[piece]
+    from_query = book.kinds.get(Piece(POWER_QUERY, table.loaded_by), {})
+    kinds = {}
+    for column in table.columns:
+        name = hive_name(column.header)
+        kind = steps_kind(column.header, table, book)
+        if kind is not None:
+            kinds[name] = kind
+        elif column.kind == TYPED:
+            # A column the query gives, but no step's, is one of a table outside the workbook.
+            kinds[name] = replace(cells_kind(column), outside=name in from_query)
+            if is_empty_table(table):
+                kinds[name] = ColumnKind(blank=False)
+    book.kinds[piece] = kinds
+    return kinds
+
+
+def kind_of_column(column: exp.Column, query: TableQuery) -> ColumnKind:
+    """What a column a Table's SELECT reads holds: its own Table's as `table_kinds` gives it, a
+    joined one's too, but blank where its LEFT JOIN finds no row."""
+    if column.table == query.alias:
+        return table_kinds(query.table, query.book).get(column.name, ColumnKind())
+    for join in query.joins:
+        if join.alias != column.table:
+            continue
+        if isinstance(join, Lookup):
+            kind = table_kinds(join.table, query.book).get(column.name, ColumnKind())
+            return replace(kind, blank=True)
+        return ColumnKind(NUMBERS)
+    return ColumnKind()
+
+
+def kind_in(expression: exp.Expression, place: Place) -> ColumnKind:
+    """What a part of a formula gives, as its Table's SELECT reads it."""
+    return hive_kind(expression, functools.partial(kind_of_column, query=place.query))
+
+
 # --- Hive from a rule's text ----------------------------------------------------------------
 
 
@@ -385,7 +624,22 @@ def table_query(table: Table, base: exp.Expression, book: Book) -> exp.Select:
     if not query.joins and isinstance(base, exp.Table):
         select = _without_alias(select, query.alias)
     book.notes += query.notes
+    for column in table.columns:
+        if column.kind != TYPED:
+            table_kinds(table, book)[hive_name(column.header)] = _formula_kind(column, query)
     return select
+
+
+def _formula_kind(column: Column, query: TableQuery) -> ColumnKind:
+    """What a formula column holds, by its Hive; a date where its formula is one Excel shows
+    as a date, whatever text the Hive makes it of."""
+    expression = query.written[column.header]
+    if expression is None:
+        return ColumnKind()
+    kind = hive_kind(expression, functools.partial(kind_of_column, query=query))
+    if is_date(ThisRow("", column.header), Place(query, column.header, [])):
+        return replace(kind, holds=DATES)
+    return kind
 
 
 def _select_column(column: Column, query: TableQuery) -> exp.Expression:
@@ -555,23 +809,34 @@ def _defined_name(name: str, names: dict[str, str]) -> str | None:
 
 def row_cell_hive(header: str, place: Place) -> exp.Expression:
     """A column of the row as a formula reads it (M1): as `this_row` gives it, but a typed
-    column with a blank in the workbook is COALESCE(x, 0), or COALESCE(x, '') for a column of
-    text, as Excel reads a blank, marked "blank"; inside an -IF(S) form or ISBLANK, which skip
-    a blank as SUM and AVG skip NULL, as it is."""
+    column with a blank in the workbook, or one a query's steps can leave blank, is
+    COALESCE(x, 0), or COALESCE(x, '') for a column of text, as Excel reads a blank, marked
+    "blank"; inside an -IF(S) form or ISBLANK, which skip a blank as SUM and AVG skip NULL, as
+    it is."""
     expression = this_row(header, place)
     column = column_named(place.query.table, header)
-    if place.blank_as_is or column.kind != TYPED or None not in column.cells:
+    if place.blank_as_is or column.kind != TYPED:
+        return expression
+    kind = typed_column_kind(column, place)
+    if not kind.blank:
         return expression
     blank: str | int = ""
-    if all(isinstance(cell, (int, float)) and not isinstance(cell, bool)
-           for cell in column.cells if cell is not None):
+    if kind.holds in (NUMBERS, NOTHING):
         blank = 0
     shown = "''" if blank == "" else "0"
+    has_blank = "has a blank in the workbook"
+    if steps_kind(header, place.query.table, place.query.book) is not None:
+        has_blank = "can be blank in its query's rows"
     place.marks.append(Note(MARK, "M1", f"{place.query.table.name}[{place.column}]",
-                            f"blank: {column.header} has a blank in the workbook, which Excel "
+                            f"blank: {column.header} {has_blank}, which Excel "
                             f"reads as {shown} and Hive as NULL, so it is "
                             f"COALESCE({hive_name(column.header)}, {shown})"))
     return hive_call("COALESCE", [expression, constant_hive(blank)])
+
+
+def typed_column_kind(column: Column, place: Place) -> ColumnKind:
+    """What a typed column of the formula's own Table holds."""
+    return table_kinds(place.query.table, place.query.book)[hive_name(column.header)]
 
 
 def this_row(header: str, place: Place) -> exp.Expression:
@@ -829,7 +1094,7 @@ def is_date(part: FormulaPart, place: Place) -> bool:
         if column is None:
             return False
         if column.kind == TYPED:
-            return _holds_dates(column)
+            return typed_column_kind(column, place).holds in (DATES, TEXT_DATES)
         formulas = [cell for cell in column.cells if is_formula(cell)]
         return bool(formulas) and _formula_is_date(formulas[0], place)
     if isinstance(part, Call):
@@ -846,11 +1111,6 @@ def _formula_is_date(formula: str, place: Place) -> bool:
         return False
 
 
-def _holds_dates(column: Column) -> bool:
-    values = [cell for cell in column.cells if cell is not None]
-    return bool(values) and all(_is_date_value(value) for value in values)
-
-
 def _is_date_value(value: object) -> bool:
     if isinstance(value, datetime.datetime):
         return True
@@ -864,15 +1124,10 @@ def as_date(part: FormulaPart, place: Place) -> exp.Expression:
     it is."""
     if isinstance(part, ThisRow) and is_own(part.table, place):
         column = column_named(place.query.table, part.column)
-        if column is not None and column.kind == TYPED and _holds_text_dates(column):
+        if column is not None and column.kind == TYPED and (
+                typed_column_kind(column, place).holds == TEXT_DATES):
             return text_date(row_cell_hive(part.column, place), column.header, place)
     return hive_of(part, place)
-
-
-def _holds_text_dates(column: Column) -> bool:
-    values = [cell for cell in column.cells if cell is not None]
-    return bool(values) and all(isinstance(value, str) and TEXT_DATE.fullmatch(value)
-                                for value in values)
 
 
 def text_date(column: exp.Expression, header: str, place: Place) -> exp.Expression:
@@ -925,7 +1180,7 @@ SAME_IN_HIVE = {
     "MOD": HiveTwin("PMOD", 2, 2), "INT": HiveTwin("FLOOR", 1, 1),
     "LEN": HiveTwin("LENGTH", 1, 1), "SUBSTITUTE": HiveTwin("REPLACE", 3, 3),
     "PROPER": HiveTwin("INITCAP", 1, 1), "UPPER": HiveTwin("UPPER", 1, 1),
-    "LOWER": HiveTwin("LOWER", 1, 1), "TRIM": HiveTwin("TRIM", 1, 1),
+    "LOWER": HiveTwin("LOWER", 1, 1),
     "IFERROR": HiveTwin("COALESCE", 2, 2), "IFNA": HiveTwin("COALESCE", 2, 2),
 }
 
@@ -938,14 +1193,23 @@ def _same_in_hive(call: Call, place: Place) -> exp.Expression:
     return hive_call(twin.name, [hive_of(arg, place) for arg in args])
 
 
+def condition_hive(part: FormulaPart, place: Place) -> exp.Expression:
+    """A part a formula reads as a condition: a number is `n <> 0`, as Excel reads it, since
+    Hive takes no number for one (F2)."""
+    condition = hive_of(part, place)
+    if kind_in(condition, place).holds == NUMBERS:
+        return binary(exp.NEQ, condition, exp.Literal.number("0"))
+    return condition
+
+
 def _and_hive(call: Call, place: Place) -> exp.Expression:
     """AND(a, b, c): `a AND b AND c` (F2)."""
-    return all_of([hive_of(arg, place) for arg in call_arguments(call, 1, 255)])
+    return all_of([condition_hive(arg, place) for arg in call_arguments(call, 1, 255)])
 
 
 def _or_hive(call: Call, place: Place) -> exp.Expression:
     """OR(a, b): `(a OR b)`, bracketed, as AND joins before OR (F2)."""
-    sides = [hive_of(arg, place) for arg in call_arguments(call, 1, 255)]
+    sides = [condition_hive(arg, place) for arg in call_arguments(call, 1, 255)]
     joined = sides[0]
     for side in sides[1:]:
         joined = binary(exp.Or, joined, side)
@@ -955,13 +1219,14 @@ def _or_hive(call: Call, place: Place) -> exp.Expression:
 def _not_hive(call: Call, place: Place) -> exp.Expression:
     """NOT(x): `NOT x` (F2)."""
     (part,) = call_arguments(call, 1, 1)
-    return exp.Not(this=operand_hive(hive_of(part, place), exp.Not))
+    return exp.Not(this=operand_hive(condition_hive(part, place), exp.Not))
 
 
 def _if_hive(call: Call, place: Place) -> exp.Expression:
     """IF as it is; with no third argument, FALSE where Excel gives it (F3)."""
     call_arguments(call, 2, 3)
-    parts = [hive_of(call.args[0], place), _if_value_hive(argument_given(call, 1), place)]
+    parts = [condition_hive(call.args[0], place),
+             _if_value_hive(argument_given(call, 1), place)]
     if len(call.args) == 3:
         parts.append(_if_value_hive(argument_given(call, 2), place))
     else:
@@ -983,7 +1248,8 @@ def _ifs_case_hive(call: Call, place: Place) -> exp.Expression:
         raise Refused("X1", "IFS has a condition with no value")
     case = exp.Case()
     for number in range(0, len(parts), 2):
-        case = case.when(hive_of(parts[number], place), hive_of(parts[number + 1], place))
+        case = case.when(condition_hive(parts[number], place),
+                         hive_of(parts[number + 1], place))
     return case
 
 
@@ -1016,22 +1282,56 @@ def _least_or_greatest(call: Call, place: Place) -> exp.Expression:
     return hive_call(name, [hive_of(part, place) for part in parts])
 
 
+def _trim_hive(call: Call, place: Place) -> exp.Expression:
+    """TRIM(x): `TRIM(REGEXP_REPLACE(x, ' +', ' '))` where the workbook's x holds two spaces
+    together inside a text, as Excel's TRIM joins them; else TRIM(x), marked, as Hive's takes
+    off outer spaces alone (F5)."""
+    (part,) = call_arguments(call, 1, 1)
+    text = hive_of(part, place)
+    if kind_in(text, place).spaced:
+        return rule_hive("TRIM(REGEXP_REPLACE(p0, ' +', ' '))", p0=text)
+    place.marks.append(Note(MARK, "F5", f"{place.query.table.name}[{place.column}]",
+                            "TRIM: Excel's also makes two spaces together inside a text one, "
+                            "and Hive's doesn't; the workbook's rows hold none"))
+    return hive_call("TRIM", [text])
+
+
+def check_text_place(name: str, part: FormulaPart, lowest: int, place: Place) -> None:
+    """Refuse a place or a count below `lowest` in LEFT, RIGHT or MID, where Excel gives
+    #VALUE!; one worked out for each row is marked, as Hive gives a text there (F5)."""
+    sign, number = 1, part
+    if isinstance(part, Negative):
+        sign, number = -1, part.operand
+    if isinstance(number, Constant) and isinstance(number.value, (int, float)):
+        if sign * number.value < lowest:
+            raise Refused("F5", f"{name} with {value_text(sign * number.value)} is #VALUE! in "
+                                "Excel")
+        return
+    place.marks.append(Note(MARK, "F5", f"{place.query.table.name}[{place.column}]",
+                            f"{name}: where a row's place or count is below {lowest}, Excel "
+                            "gives #VALUE! and Hive a text"))
+
+
 def _left_or_right(call: Call, place: Place) -> exp.Expression:
-    """LEFT(x, n): SUBSTR(x, 1, n); RIGHT(x, n): SUBSTR(x, -n); n is 1 when it is left out
-    (F5)."""
+    """LEFT(x, n): SUBSTR(x, 1, n); RIGHT(x, n): REVERSE(SUBSTR(REVERSE(x), 1, n)); n is 1 when
+    it is left out (F5)."""
     call_arguments(call, 1, 2)
     text = hive_of(call.args[0], place)
     count = exp.Literal.number("1")
     if argument_given(call, 1) is not None:
+        check_text_place(call.name, call.args[1], 0, place)
         count = hive_of(call.args[1], place)
     if call.name == "LEFT":
         return hive_call("SUBSTR", [text, exp.Literal.number("1"), count])
-    return rule_hive("SUBSTR(p0, -p1)", p0=text, p1=count)
+    return rule_hive(LAST_LETTERS, p0=text, p1=count)
 
 
 def _mid_hive(call: Call, place: Place) -> exp.Expression:
     """MID(x, s, n): SUBSTR(x, s, n) (F5)."""
-    return hive_call("SUBSTR", [hive_of(part, place) for part in call_arguments(call, 3, 3)])
+    parts = call_arguments(call, 3, 3)
+    check_text_place("MID", parts[1], 1, place)
+    check_text_place("MID", parts[2], 0, place)
+    return hive_call("SUBSTR", [hive_of(part, place) for part in parts])
 
 
 def _find_hive(call: Call, place: Place) -> exp.Expression:
@@ -1612,7 +1912,8 @@ def _compared_ifs(form: IfsForm, table: Table, place: Place) -> exp.Expression:
 def row_keys(place: Place) -> list[Column]:
     """The columns that tell a Table's rows apart, to match a total back to its row (I1): its
     Keys row's (V1), or else every typed column, said (V2). Refused where the workbook's rows
-    repeat on them, or one is blank in a row, as a total can't be matched back to that row."""
+    repeat on them, or one is blank in a row, as a total can't be matched back to that row;
+    marked where a query's steps make the rows, which the workbook can't show to repeat."""
     table = place.query.table
     keys = key_columns(table, place)
     if not keys:
@@ -1621,11 +1922,18 @@ def row_keys(place: Place) -> list[Column]:
                                 "no Keys row names its Table, so its total is matched back to "
                                 "each row on every typed column"))
     rows = list(zip(*[key.cells for key in keys], strict=True))
+    if any(steps_kind(key.header, table, place.query.book) for key in keys):
+        # What stands in a Table a query loads says nothing of the rows its steps give, so
+        # it can neither refuse the total nor clear it: the mark says when it is right.
+        rows = []
+        place.marks.append(Note(MARK, "I1", f"{table.name}[{place.column}]",
+                                f"its total is right only where no two rows of {table.name}'s "
+                                f"query share {in_words([key.header for key in keys])}"))
     if not keys or len(set(rows)) != len(rows):
         raise Refused("I1", f"its rows repeat on {in_words([key.header for key in keys])}, so "
                             "a total comparing rows with this one can't be matched back to one "
                             "row")
-    blank = [key.header for key in keys if None in key.cells]
+    blank = [key.header for key in keys if typed_column_kind(key, place).blank]
     if blank:
         raise Refused("I1", f"a row has a blank in {in_words(blank)}, so a total comparing "
                             "rows with this one can't be matched back to it")
@@ -1841,7 +2149,8 @@ FUNCTIONS: dict[str, Callable[[Call, Place], exp.Expression]] = {
     "AND": _and_hive, "OR": _or_hive, "NOT": _not_hive, "IF": _if_hive, "IFS": _ifs_case_hive,
     "SWITCH": _switch_hive, "ISBLANK": _isblank_hive, "MIN": _least_or_greatest,
     "MAX": _least_or_greatest, "LEFT": _left_or_right, "RIGHT": _left_or_right,
-    "MID": _mid_hive, "FIND": _find_hive, "SEARCH": _find_hive, "ISNUMBER": _isnumber_hive,
+    "TRIM": _trim_hive, "MID": _mid_hive, "FIND": _find_hive, "SEARCH": _find_hive,
+    "ISNUMBER": _isnumber_hive,
     "CONCATENATE": _concat_hive, "CONCAT": _concat_hive, "TEXTJOIN": _textjoin_hive,
     "VALUE": _value_hive, "YEAR": _date_part_hive, "MONTH": _date_part_hive,
     "DAY": _date_part_hive, "DATE": _date_hive, "TODAY": _today_hive,
