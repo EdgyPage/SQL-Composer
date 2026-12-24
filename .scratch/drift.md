@@ -549,6 +549,8 @@ any item is open.
 - [x] D538 | a290c97 | glossary | CONTEXT.md's **Database settings** says they are kept "under the same names in both", carried dev to prod name by name, "so a value missing from one of them is refused". `"stored_as"` (ticket 51) may now be in DEV or PROD alone (project_databases._check_the_same_names_in_both leaves it out) and is never swapped, as a promoted table keeps its file format. Add that exception to the entry. - fixed by 4e4e297
 - [x] D539 | b800874 | change-notes | CHANGES.md's 9.0 table "What each call is now" (lines 95 and 96) says 8.13's `project.export_project_lineage()` and `project.export_lineage_difference(...)` are now `lineage.export_project_lineage(project.root)` and `lineage.export_lineage_difference(project.root)`, but b800874 made both methods of the Project again, as its own "What's new" bullet, the README and the workbench say. Say in the table that both are called as before (or drop the two rows and add them to the sentence below the table that lists the calls called as before). - fixed by 6c0ca35
 - [x] D540 | 490bab5 | docstring | sqlglot_composer/onboarding/conversion.py, convert's docstring: "Where that might not save the same rows, convert stops" has exceptions it doesn't say: after a script empties its table or a Partition, convert writes the file and only prints that write() keeps old rows (Conversion's partitions_kept), as CHANGES.md's 9.0 line says; line to change: the "Several INSERTs into one table become one write()" sentences. - fixed by 3ab2d64
+- [x] D541 | be84e5f | glossary | CONTEXT.md's **Conversion** entry (lines 208-219) says "Each table the scripts write becomes a Saved table" and "A table the scripts write, then read, then write again keeps as its logic the write its readers saw; each write after it is noted as the state the next run reads"; since ticket 63 a later write is the next run's only where the table is kept by staging= or its rows come back from a table that read it (script_events.settle_reads), any other is part of the table's write(), with the earlier rows folded into the reader's WITH where needed, and a temporary or DROPped table nothing reads gets no file. Say so in both sentences. - fixed by dc1f69b
+- [x] D542 | be84e5f | change-notes | CHANGES.md's 9.0 bullet "convert follows what a script does to each table, step by step" says "A table it drops, empties or makes for one session starts each run with no rows, so its write() replaces them" and only "A temporary table nothing reads gets no file"; a DROPped table nothing reads gets no file either (ScriptEvents.settle, is_gone_at_the_end). Say "A temporary or dropped table nothing reads gets no file, and convert says so." - fixed by dc1f69b
 
 ## Reviewed commits
 
@@ -1450,3 +1452,6 @@ any item is open.
 - 490bab5: D540
 - e8515a9: clean
 - 3ab2d64: clean
+- be84e5f: D541, D542
+- 5026aaa: clean
+- dc1f69b: clean
