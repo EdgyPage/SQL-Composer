@@ -262,6 +262,8 @@ Tickets that share a file wait on each other through `Blocked by:`; a wave's tic
 
 - 28: 8.x's shell is deleted; `project.py` and `saved_tables.py` are 9's own, with a module-level `start()` and `upgrade()`; `check()` and the import say when a newer Toolbox last wrote the Project; a script or workbook is found from the Project's top too (dbd625d5, 206d3f90).
 
+- 49: 9's path is the only one; the Hive reader is in `onboarding/`, the workbook modules in `workbooks/`; an upgraded run given a START_FROM is refused before anything is sent (fba0285d).
+
 ## Resumed (2026-12-22)
 
 The user: "Examine the commits you were not responsible for and assess whether or not you need
