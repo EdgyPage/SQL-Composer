@@ -297,6 +297,8 @@ Tickets that share a file wait on each other through `Blocked by:`; a wave's tic
 - 66: a newest version by any type keeps its history, a day deleted and added again is one overwrite, and a backup, a rename, a view and a Database by a variable are read as Hive does (15949a09).
 - 67: SQL Builder reaches no warehouse; CSVs in from inputs/, SQL that convert takes, text and a workbook out to outputs/, on one screen (08762827).
 
+- 68: a drawing holds several named lines, each a CTE of its name; one may start from, join or stack another.
+
 ## Resumed (2026-12-22)
 
 The user: "Examine the commits you were not responsible for and assess whether or not you need

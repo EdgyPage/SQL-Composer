@@ -1,7 +1,7 @@
 # A drawing of several named lines
 
 Type: task
-Status: open
+Status: resolved
 Blocked by: 67
 Size: M
 
