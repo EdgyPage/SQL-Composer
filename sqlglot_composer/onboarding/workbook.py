@@ -44,7 +44,7 @@ def convert_workbook(file: str | Path, *, database: str = "default",
 
     A calculation that nothing else in the workbook reads is a final. In this example,
     PivotTable1 is a final. With DEV set to mart_dev, you get tables/mart_dev/teams_pivot.py
-    and teams_pivot.hql, with the original query and drawing beside them. Running the
+    and teams_pivot.hql, with the original query beside them. Running the
     exported Hive writes the rows to the warehouse. The workbook stays as you saved it.
     The Workbook check compares the workbook's own Hive and saved cells on this computer.
 

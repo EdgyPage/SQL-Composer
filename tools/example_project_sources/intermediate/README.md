@@ -42,8 +42,7 @@ Two were converted, each then written and compared with its original:
   `"fold"` keeps every team, a row for each job and team. Its two open Decisions, the tables
   the workbook's samples stand for, were answered `"keep"`.
 
-Beside each converted file are its original, `.original.hql`, its comparison, `.compare.md`, and
-its drawing, `.drawing.json`, which `admin/builder.html` opens.
+Beside each converted file are its original, `.original.hql`, and its comparison, `.compare.md`.
 
 Rows can come in late here, a bill a day or two after its day, so the three tables that count
 or add up rows per day write their last 3 days again each time, and a day written again
@@ -103,7 +102,6 @@ a Project of yours, it would give the Run day alone.
 | each `.hql` in `tables/mart_dev/` | the table's `export()`, in the workbench | nothing: it is the Hive the table sends, to read and commit. Edit the `.py` beside it, then export again |
 | `tables/mart_dev/team_failures.original.hql`, and the same for `job_hours` | the conversion | nothing: `onboarding.compare(...)` reads it |
 | `tables/mart_dev/team_failures.compare.md`, and the same for `job_hours` | `onboarding.compare(table, query=query)` | nothing |
-| `tables/mart_dev/team_failures.drawing.json`, and the same for `job_hours` | the conversion | nothing |
 | `tables/mart_dev/lineage/` | the table's `lineage()`, in the workbench | nothing: where each column comes from, as a page |
 | `tables/mart_prod/` | the table's `promote()` | nothing: edit the file in `tables/mart_dev/`, then promote it again |
 | `tables/reference_sheet.csv` | `project.refresh_reference_sheet()` | nothing: every column of every table |
@@ -114,7 +112,6 @@ a Project of yours, it would give the Run day alone.
 | `admin/onboarding.ipynb`, `admin/workbench.ipynb` | `start()` | each line `connect(...)`, and the table the workbench names |
 | `admin/job_hours.xlsx` | you, saved beside the onboarding notebook | nothing: converting leaves it as it is |
 | `admin/run_logs.ipynb` | `start()` | nothing: it puts the Run logs together in `admin/run_log.csv` |
-| `admin/builder.html` | `start()` | nothing: open it in your browser to draw a Formula workbook |
 | `admin/log.csv` | `start()`, then a line for each Project action and each Statement sent | nothing |
 | `admin/lineage/` | `lineage_state.csv` by each Project action, which records what each column holds; the pages by `export_project_lineage` and `export_lineage_difference` | nothing |
 | `admin/templates/` | `start()` | nothing: edit them to change what a new file starts with |

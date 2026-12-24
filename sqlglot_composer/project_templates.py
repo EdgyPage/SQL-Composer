@@ -237,6 +237,7 @@ import sys
 
 sys.path.insert(0, str(pathlib.Path.cwd().parent))  # the Project folder above admin/
 from sqlglot_composer import onboarding'''
+_SQL_BUILDER_SETUP = _ONBOARDING_SETUP.replace("import onboarding", "import SQLBuilder")
 _ONBOARDING_CONNECTION = f'''from warehouse import connect, query
 
 {CONNECT_PLACEHOLDER}'''
@@ -305,11 +306,19 @@ onboarding.convert("slow", hive, query=query, overwrite=OVERWRITE)'''),
 A Formula workbook holds sample rows in Excel Tables. Table formulas, Power Query
 steps or PivotTables describe how to calculate the results.
 
-[Open the builder](builder.html) to draw your calculations, or use a workbook from
-Copilot. Save the Excel file beside this notebook in `admin/`. Give its file name
-and the Database its sample rows came from. This cell works without a connection.
-Check the column types it gets from the samples and each result's `.py` and `.hql`
-in `tables/mart_dev/`."""),
+Run the cell below to draw your calculations in SQL Builder, from a few rows you
+paste. Its button **Save as a table** writes the result's files for you. To convert
+the drawing yourself, or to open it again later, press **Save the Formula workbook**.
+To read a table's rows and run the result too, run `SQLBuilder(query=query)` instead,
+after the import of `query` from `warehouse` and the `connect(...)` line that the
+Convert Hive cell has."""),
+    ("code", f'''{_SQL_BUILDER_SETUP}
+
+SQLBuilder()'''),
+    ("markdown", """To convert a workbook, from SQL Builder or from Copilot, save the Excel file
+beside this notebook in `admin/`. Give its file name and the Database its sample
+rows came from. This cell works without a connection. Check the column types it
+gets from the samples and each result's `.py` and `.hql` in `tables/mart_dev/`."""),
     ("code", f'''{_ONBOARDING_SETUP}
 
 OVERWRITE = {{}}

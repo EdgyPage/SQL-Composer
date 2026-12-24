@@ -15,12 +15,12 @@ from pathlib import Path
 
 import example_database
 import pytest
-import test_builder_page as builder
+import test_sql_builder as builder
 import test_change_column as column_changes
 import test_convert as hive_conversion
 import test_upgrades
+from builder_notebook import run_work
 from conftest import project_on_the_path
-from formula_workbook import saved
 from formula_workbook_examples import EXAMPLES_FOLDER
 from standing_in import recording_query
 
@@ -222,14 +222,12 @@ def test_a_workbooks_tables_take_the_dev_format(project: Path) -> None:
         check_line(stored_as_line(project, f"tables/mart_dev/{name}.py"), "PARQUET")
 
 
-def test_a_table_drawn_in_the_builder_takes_the_dev_format(project: Path) -> None:
+def test_a_table_drawn_in_sql_builder_takes_the_dev_format(project: Path) -> None:
     choose(project, dev="PARQUET", prod="PARQUET")
-    page = (project / "admin/builder.html").read_text(encoding="utf-8")
-    step = builder.steps_of(page)["pick"]
-    (project / "admin/drawing.xlsx").write_bytes(saved(builder.workbook_of("pick", step)))
+    drawn = run_work(builder.step_drawn("pick"))
+    (project / "admin/drawing.xlsx").write_bytes(drawn.workbook)
     onboarding.convert_workbook("drawing.xlsx", database="ops")
-    final = builder.STEPS["pick"][3]
-    check_line(stored_as_line(project, f"tables/mart_dev/{final}.py"), "PARQUET")
+    check_line(stored_as_line(project, "tables/mart_dev/result.py"), "PARQUET")
 
 
 # --- Both formats through each action ---------------------------------------------------------

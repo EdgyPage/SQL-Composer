@@ -295,7 +295,8 @@ def _power_query_tree(piece: Piece, role: str, book: Book) -> exp.Query | None:
     try:
         tree, notes = power_query_hive(piece.name, book)
     except Refused as refusal:
-        book.notes.append(Note(REFUSED, refusal.rule, where, f"left out: {refusal.why}"))
+        book.notes.append(Note(REFUSED, refusal.rule, where, f"left out: {refusal.why}",
+                               refusal.why))
         return None
     book.notes += notes
     return tree

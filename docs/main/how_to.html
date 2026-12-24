@@ -155,11 +155,10 @@ says the type of each value it makes in a comment, such as <code># -&gt; Stateme
 scheduled_runs/ and warehouse.py.
 Open admin/onboarding.ipynb to add a source table. In the add_table cell,
 fill in connect(...) and the table name, then run that cell.
-Open admin/builder.html in your browser without a warehouse connection.
+To draw a query from rows you paste, run the SQLBuilder() cell in that notebook.
 To preview rows, fill in connect(...) in admin/workbench.ipynb.</pre>
-<p class="label">It writes 12 files</p>
-<pre class="file">admin/builder.html
-admin/databases.py
+<p class="label">It writes 11 files</p>
+<pre class="file">admin/databases.py
 admin/log.csv
 admin/onboarding.ipynb
 admin/project_version.txt
@@ -177,12 +176,12 @@ project.tables</pre>
 <p>Done when it says <code>Started a Project</code>, and <code>project.tables</code> shows <code>[]</code>. Then step 6.</p>
 <h5>6. Know every file of a Project</h5>
 <p>Goal: know which call makes each file, and what you fill in. Besides the three things you made by hand, each file of a Project is made by a Project action: a call that changes the Project&#x27;s files, and is logged. Here is every file, the call that makes it, and what you fill in:</p>
-<ul><li><code>my_project/</code>, the Project&#x27;s folder: made by you, in your file explorer.</li><li><code>sqlglot_composer/</code>: copied in by you. You fill in nothing: never edit a file inside it.</li><li>start.ipynb, or any name you like, the notebook you run <code>Project.start()</code> from: made by you, in Jupyter. Keep it for trying things out, or delete it.</li><li><code>warehouse.py</code>: <code>Project.start()</code>. You fill in nothing: each notebook gives it your connection with <code>connect(...)</code>, in its first code cell, as step 8 shows.</li><li><code>tables/&lt;db&gt;/&lt;table&gt;.py</code>, one file for each table, in a folder named for its Database, the group of tables a name such as <code>ops</code> in <code>ops.jobs</code> names. For a source table, onboarding.add_table(&quot;ops.jobs&quot;, query) writes it from the warehouse, and you add its Key and your own names for its columns, as <a href="#add_your_tables_references">Add your source tables</a> shows. For a Saved table, a table your own Statements write, onboarding.add_table(&quot;mart_dev.job_days&quot;) makes it, and you fill in its <code>&lt;...&gt;</code> lines, as <a href="#save_a_table">Save a table</a> shows.</li><li><code>tables/&lt;db&gt;/&lt;table&gt;.hql</code>, beside a Saved table&#x27;s <code>.py</code>: the Hive its logic sends, written by the table&#x27;s export(). You fill in nothing: edit the <code>.py</code>, then export again.</li><li><code>tables/&lt;db&gt;/lineage/</code>, where each column of a Saved table comes from: the table&#x27;s lineage(). You fill in nothing.</li><li><code>tables/&lt;db&gt;/&lt;table&gt;.original.hql</code>, <code>&lt;table&gt;.drawing.json</code> and <code>&lt;table&gt;.compare.md</code>, beside a converted table: the Hive you gave onboarding.convert(...), its steps for the builder to draw, and what onboarding.compare(...) found, as <a href="#convert_someone_elses_hive">Convert someone else&#x27;s Hive</a> shows. You fill in nothing.</li><li>tables/reference_sheet.csv, every column of every table of the Project: <code>project.refresh_reference_sheet()</code>. You fill in nothing.</li><li><code>building_blocks/&lt;name&gt;.py</code>, a Building block: <code>project.new_block(&quot;&lt;name&gt;&quot;)</code>. You fill in its <code>&lt;...&gt;</code> and TODO lines, as <a href="#share_building_blocks">Share Building blocks</a> shows.</li><li><code>building_blocks/prod/&lt;name&gt;.py</code>, the prod copy of a Building block a promoted table imports: the table&#x27;s promote(). You fill in nothing: change the dev block and promote again.</li><li><code>scheduled_runs/&lt;name&gt;/&lt;name&gt;.ipynb</code>, a Scheduled run, a notebook an outside scheduler runs top to bottom: <code>project.new_scheduled_run(&quot;&lt;name&gt;&quot;)</code>. You fill in its connection, what it runs and its days, as <a href="#schedule_a_run">Schedule a run</a> shows. Each run adds to run_log.csv beside it.</li><li>admin/onboarding.ipynb, where a table comes into the Project: a cell each to add a table, to convert Hive or an Excel workbook, and to compare a converted table with its original: <code>Project.start()</code>. You fill in the cell you need, and run that one alone.</li><li>admin/workbench.ipynb, where you work on a table day to day: name any table, then run the cells that show its Hive, its rows and its lineage, and export it: <code>Project.start()</code>. You fill in your connection and the table&#x27;s name.</li><li>admin/builder.html, a page to open in your browser, where you draw a table&#x27;s logic as shapes and see its rows at each step: <code>Project.start()</code>. You fill in nothing; <a href="#convert_an_excel_workbook">Convert an Excel workbook</a> draws one.</li><li>admin/databases.py, the settings of your Dev Database, where you build and check tables, and your Prod Database, where others read your finished ones: <code>Project.start()</code>. You fill in DEV and PROD, as <a href="#set_your_database_settings">Set your Database settings</a> shows.</li><li>admin/run_logs.ipynb, which puts every Scheduled run&#x27;s log together in admin/run_log.csv: <code>Project.start()</code>. You fill in nothing.</li><li>admin/log.csv, a line for each Project action and each Statement sent to the warehouse: <code>Project.start()</code>, then each of them. You fill in nothing.</li><li>admin/project_version.txt, the Toolbox version that last wrote the Project: <code>Project.start()</code>, then <code>project.upgrade()</code>. You fill in nothing.</li><li><code>admin/upgrade_&lt;version&gt;.md</code>, what an Upgrade changed and what it leaves to you: <code>project.upgrade()</code>, once you copy in a newer Toolbox. You make each change it lists.</li><li><code>admin/templates/</code>, the Templates each new Saved table, Building block and Scheduled run starts from: <code>Project.start()</code>. Nothing, unless you want your team&#x27;s own shape.</li><li><code>admin/lineage/</code>, the Project&#x27;s lineage: lineage_state.csv, what each column of each table holds, which each action that changes a table adds to, and the pages <a href="#follow_lineage">Follow lineage</a> draws from it. You fill in nothing.</li><li><code>admin/removed/</code>, what you archive: a table&#x27;s remove() and <code>project.remove_block(...)</code> move files here rather than delete them, and an action that would replace a file moves the old one here first. To bring a file back, move it back.</li></ul>
+<ul><li><code>my_project/</code>, the Project&#x27;s folder: made by you, in your file explorer.</li><li><code>sqlglot_composer/</code>: copied in by you. You fill in nothing: never edit a file inside it.</li><li>start.ipynb, or any name you like, the notebook you run <code>Project.start()</code> from: made by you, in Jupyter. Keep it for trying things out, or delete it.</li><li><code>warehouse.py</code>: <code>Project.start()</code>. You fill in nothing: each notebook gives it your connection with <code>connect(...)</code>, in its first code cell, as step 8 shows.</li><li><code>tables/&lt;db&gt;/&lt;table&gt;.py</code>, one file for each table, in a folder named for its Database, the group of tables a name such as <code>ops</code> in <code>ops.jobs</code> names. For a source table, onboarding.add_table(&quot;ops.jobs&quot;, query) writes it from the warehouse, and you add its Key and your own names for its columns, as <a href="#add_your_tables_references">Add your source tables</a> shows. For a Saved table, a table your own Statements write, onboarding.add_table(&quot;mart_dev.job_days&quot;) makes it, and you fill in its <code>&lt;...&gt;</code> lines, as <a href="#save_a_table">Save a table</a> shows.</li><li><code>tables/&lt;db&gt;/&lt;table&gt;.hql</code>, beside a Saved table&#x27;s <code>.py</code>: the Hive its logic sends, written by the table&#x27;s export(). You fill in nothing: edit the <code>.py</code>, then export again.</li><li><code>tables/&lt;db&gt;/lineage/</code>, where each column of a Saved table comes from: the table&#x27;s lineage(). You fill in nothing.</li><li><code>tables/&lt;db&gt;/&lt;table&gt;.original.hql</code> and <code>&lt;table&gt;.compare.md</code>, beside a converted table: the Hive you gave onboarding.convert(...), and what onboarding.compare(...) found, as <a href="#convert_someone_elses_hive">Convert someone else&#x27;s Hive</a> shows. You fill in nothing.</li><li>tables/reference_sheet.csv, every column of every table of the Project: <code>project.refresh_reference_sheet()</code>. You fill in nothing.</li><li><code>building_blocks/&lt;name&gt;.py</code>, a Building block: <code>project.new_block(&quot;&lt;name&gt;&quot;)</code>. You fill in its <code>&lt;...&gt;</code> and TODO lines, as <a href="#share_building_blocks">Share Building blocks</a> shows.</li><li><code>building_blocks/prod/&lt;name&gt;.py</code>, the prod copy of a Building block a promoted table imports: the table&#x27;s promote(). You fill in nothing: change the dev block and promote again.</li><li><code>scheduled_runs/&lt;name&gt;/&lt;name&gt;.ipynb</code>, a Scheduled run, a notebook an outside scheduler runs top to bottom: <code>project.new_scheduled_run(&quot;&lt;name&gt;&quot;)</code>. You fill in its connection, what it runs and its days, as <a href="#schedule_a_run">Schedule a run</a> shows. Each run adds to run_log.csv beside it.</li><li>admin/onboarding.ipynb, where a table comes into the Project: a cell each to add a table, to draw one in SQL Builder, to convert Hive or an Excel workbook, and to compare a converted table with its original: <code>Project.start()</code>. You fill in the cell you need, and run that one alone.</li><li>admin/workbench.ipynb, where you work on a table day to day: name any table, then run the cells that show its Hive, its rows and its lineage, and export it: <code>Project.start()</code>. You fill in your connection and the table&#x27;s name.</li><li>admin/databases.py, the settings of your Dev Database, where you build and check tables, and your Prod Database, where others read your finished ones: <code>Project.start()</code>. You fill in DEV and PROD, as <a href="#set_your_database_settings">Set your Database settings</a> shows.</li><li>admin/run_logs.ipynb, which puts every Scheduled run&#x27;s log together in admin/run_log.csv: <code>Project.start()</code>. You fill in nothing.</li><li>admin/log.csv, a line for each Project action and each Statement sent to the warehouse: <code>Project.start()</code>, then each of them. You fill in nothing.</li><li>admin/project_version.txt, the Toolbox version that last wrote the Project: <code>Project.start()</code>, then <code>project.upgrade()</code>. You fill in nothing.</li><li><code>admin/upgrade_&lt;version&gt;.md</code>, what an Upgrade changed and what it leaves to you: <code>project.upgrade()</code>, once you copy in a newer Toolbox. You make each change it lists.</li><li><code>admin/templates/</code>, the Templates each new Saved table, Building block and Scheduled run starts from: <code>Project.start()</code>. Nothing, unless you want your team&#x27;s own shape.</li><li><code>admin/lineage/</code>, the Project&#x27;s lineage: lineage_state.csv, what each column of each table holds, which each action that changes a table adds to, and the pages <a href="#follow_lineage">Follow lineage</a> draws from it. You fill in nothing.</li><li><code>admin/removed/</code>, what you archive: a table&#x27;s remove() and <code>project.remove_block(...)</code> move files here rather than delete them, and an action that would replace a file moves the old one here first. To bring a file back, move it back.</li></ul>
 <p><code>tables/</code>, <code>building_blocks/</code> and <code>scheduled_runs/</code> hold nothing of yours yet. A Project action writes over nothing of yours unless you say so: one that finds a file there already stops, and says how to answer. The log&#x27;s first line is <code>Project.start()</code>&#x27;s own:</p>
 <pre class="python">import pandas as pd
 log = pd.read_csv(&quot;admin/log.csv&quot;)  # -&gt; DataFrame
 print(log[&quot;kind&quot;][0], &quot;-&quot;, log[&quot;what&quot;][0])</pre>
-<p class="label">Python prints</p><pre class="output">action - start: made admin/, tables/, building_blocks/, scheduled_runs/, admin/removed/, admin/lineage/, admin/templates/, tables/__init__.py, admin/databases.py, warehouse.py, admin/project_version.txt, admin/templates/saved_table.py, admin/templates/building_block.py, admin/templates/scheduled_run.py, admin/builder.html, admin/workbench.ipynb, admin/onboarding.ipynb, admin/run_logs.ipynb and admin/log.csv</pre>
+<p class="label">Python prints</p><pre class="output">action - start: made admin/, tables/, building_blocks/, scheduled_runs/, admin/removed/, admin/lineage/, admin/templates/, tables/__init__.py, admin/databases.py, warehouse.py, admin/project_version.txt, admin/templates/saved_table.py, admin/templates/building_block.py, admin/templates/scheduled_run.py, admin/workbench.ipynb, admin/onboarding.ipynb, admin/run_logs.ipynb and admin/log.csv</pre>
 <p>Done when the log&#x27;s first line starts action - start. Then step 7.</p>
 <h5>7. Read the warehouse.py start wrote</h5>
 <p>Goal: know how the Toolbox reaches your warehouse. The Toolbox never connects to anything itself. It writes Hive as text, and hands that text to a function in warehouse.py, which hands it to your connection to the warehouse. Your team&#x27;s library most likely gives you a connection with two calls: one that gives back rows, as a SELECT does, and one that gives back nothing, as a statement that changes a table does, such as a write or a CREATE TABLE. So warehouse.py holds <code>connect</code>, which takes your connection, and two functions over it:</p>
@@ -454,11 +453,10 @@ Project.start()</pre>
 scheduled_runs/ and warehouse.py.
 Open admin/onboarding.ipynb to add a source table. In the add_table cell,
 fill in connect(...) and the table name, then run that cell.
-Open admin/builder.html in your browser without a warehouse connection.
+To draw a query from rows you paste, run the SQLBuilder() cell in that notebook.
 To preview rows, fill in connect(...) in admin/workbench.ipynb.</pre>
-<p class="label">It writes 12 files</p>
-<pre class="file">admin/builder.html
-admin/databases.py
+<p class="label">It writes 11 files</p>
+<pre class="file">admin/databases.py
 admin/log.csv
 admin/onboarding.ipynb
 admin/project_version.txt
@@ -805,11 +803,10 @@ Project.start()</pre>
 scheduled_runs/ and warehouse.py.
 Open admin/onboarding.ipynb to add a source table. In the add_table cell,
 fill in connect(...) and the table name, then run that cell.
-Open admin/builder.html in your browser without a warehouse connection.
+To draw a query from rows you paste, run the SQLBuilder() cell in that notebook.
 To preview rows, fill in connect(...) in admin/workbench.ipynb.</pre>
-<p class="label">It writes 12 files</p>
-<pre class="file">admin/builder.html
-admin/databases.py
+<p class="label">It writes 11 files</p>
+<pre class="file">admin/databases.py
 admin/log.csv
 admin/onboarding.ipynb
 admin/project_version.txt
@@ -1283,11 +1280,10 @@ Project.start()</pre>
 scheduled_runs/ and warehouse.py.
 Open admin/onboarding.ipynb to add a source table. In the add_table cell,
 fill in connect(...) and the table name, then run that cell.
-Open admin/builder.html in your browser without a warehouse connection.
+To draw a query from rows you paste, run the SQLBuilder() cell in that notebook.
 To preview rows, fill in connect(...) in admin/workbench.ipynb.</pre>
-<p class="label">It writes 12 files</p>
-<pre class="file">admin/builder.html
-admin/databases.py
+<p class="label">It writes 11 files</p>
+<pre class="file">admin/databases.py
 admin/log.csv
 admin/onboarding.ipynb
 admin/project_version.txt
@@ -2019,11 +2015,10 @@ Project.start()</pre>
 scheduled_runs/ and warehouse.py.
 Open admin/onboarding.ipynb to add a source table. In the add_table cell,
 fill in connect(...) and the table name, then run that cell.
-Open admin/builder.html in your browser without a warehouse connection.
+To draw a query from rows you paste, run the SQLBuilder() cell in that notebook.
 To preview rows, fill in connect(...) in admin/workbench.ipynb.</pre>
-<p class="label">It writes 12 files</p>
-<pre class="file">admin/builder.html
-admin/databases.py
+<p class="label">It writes 11 files</p>
+<pre class="file">admin/databases.py
 admin/log.csv
 admin/onboarding.ipynb
 admin/project_version.txt
@@ -2431,11 +2426,10 @@ Project.start()</pre>
 scheduled_runs/ and warehouse.py.
 Open admin/onboarding.ipynb to add a source table. In the add_table cell,
 fill in connect(...) and the table name, then run that cell.
-Open admin/builder.html in your browser without a warehouse connection.
+To draw a query from rows you paste, run the SQLBuilder() cell in that notebook.
 To preview rows, fill in connect(...) in admin/workbench.ipynb.</pre>
-<p class="label">It writes 12 files</p>
-<pre class="file">admin/builder.html
-admin/databases.py
+<p class="label">It writes 11 files</p>
+<pre class="file">admin/databases.py
 admin/log.csv
 admin/onboarding.ipynb
 admin/project_version.txt
@@ -2889,11 +2883,10 @@ Project.start()</pre>
 scheduled_runs/ and warehouse.py.
 Open admin/onboarding.ipynb to add a source table. In the add_table cell,
 fill in connect(...) and the table name, then run that cell.
-Open admin/builder.html in your browser without a warehouse connection.
+To draw a query from rows you paste, run the SQLBuilder() cell in that notebook.
 To preview rows, fill in connect(...) in admin/workbench.ipynb.</pre>
-<p class="label">It writes 12 files</p>
-<pre class="file">admin/builder.html
-admin/databases.py
+<p class="label">It writes 11 files</p>
+<pre class="file">admin/databases.py
 admin/log.csv
 admin/onboarding.ipynb
 admin/project_version.txt
@@ -3622,7 +3615,7 @@ The columns that tell each step&#x27;s rows apart, as the Toolbox works them out
 
 ## Each shape of `mart_dev.daily_job_runs`
 
-Each table it reads, each Derived table, each join and each stack, as the builder draws them, and below, the Hive of each. On the page, click a shape to see its Hive.
+Each table it reads, each Derived table, each join and each stack, and below, the Hive of each. On the page, click a shape to see its Hive.
 
 ### Saved: `mart_dev.daily_job_runs`
 
@@ -3679,7 +3672,7 @@ Made by daily_job_runs.lineage() on 2026-09-25 09:00, from your scripts at commi
 <p class="note">It writes <code>tables/mart_dev/lineage/20260925-090000-daily_job_runs.html</code> too, a page to open in your browser.</p>
 <pre class="python">markdown_file.name  # -&gt; str</pre>
 <p class="label">Python shows</p><pre class="output">&#x27;20260925-090000-daily_job_runs.md&#x27;</pre>
-<p>Each call adds a pair, so the folder keeps the table&#x27;s history, oldest first. The page draws the Building block as a group of its own, named <code>&quot;runs_per_job&quot;</code> as the block names it: <code>&quot;failed_runs&quot;</code> is counted there, from <code>job_runs.status</code>, and copied into the table. Below, it draws the table&#x27;s shapes, each table it reads, each Derived table and each join, as the builder, admin/builder.html, draws them.</p>
+<p>Each call adds a pair, so the folder keeps the table&#x27;s history, oldest first. The page draws the Building block as a group of its own, named <code>&quot;runs_per_job&quot;</code> as the block names it: <code>&quot;failed_runs&quot;</code> is counted there, from <code>job_runs.status</code>, and copied into the table. Below, it draws the table&#x27;s shapes, each table it reads, each Derived table and each join.</p>
 <p>A table that reads another Saved table stops at it: team_day&#x27;s Lineage says its numbers come from mart_dev.daily_job_runs, and that table&#x27;s own Lineage says the rest. To see both in one page, give <code>export_lineage</code> the two writes, each in a variable named for it. logic.write() gives the Statement the file&#x27;s write() makes:</p>
 <pre class="python">write_daily = daily_job_runs.logic.write()  # -&gt; Statement
 write_team = project.table(&quot;mart_dev.team_day&quot;).logic.write()  # -&gt; Statement
@@ -4676,11 +4669,10 @@ Project.start()</pre>
 scheduled_runs/ and warehouse.py.
 Open admin/onboarding.ipynb to add a source table. In the add_table cell,
 fill in connect(...) and the table name, then run that cell.
-Open admin/builder.html in your browser without a warehouse connection.
+To draw a query from rows you paste, run the SQLBuilder() cell in that notebook.
 To preview rows, fill in connect(...) in admin/workbench.ipynb.</pre>
-<p class="label">It writes 12 files</p>
-<pre class="file">admin/builder.html
-admin/databases.py
+<p class="label">It writes 11 files</p>
+<pre class="file">admin/databases.py
 admin/log.csv
 admin/onboarding.ipynb
 admin/project_version.txt
@@ -5429,9 +5421,8 @@ Project.start()</pre>
 <h5>1. Start from the Project the story leaves</h5>
 <p>Goal: a Project to convert into, its Dev Database named. Work in your own Project. This page uses a copy of the Starter Example project, which the download&#x27;s Example projects page shows file by file, made in the folder the page runs in by <code>example_project(&quot;starter&quot;)</code>, a line you leave out in your own Project. Its admin/databases.py names its Dev Database, mart_dev, and the folder its tables go under; fill in yours, as <a href="#set_your_database_settings">Set your Database settings</a> shows, since convert puts each new table there:</p>
 <pre class="python">example_project(&quot;starter&quot;)</pre>
-<p class="label">It writes 40 files</p>
+<p class="label">It writes 39 files</p>
 <pre class="file">README.md
-admin/builder.html
 admin/databases.py
 admin/lineage/20260925-060000-project.html
 admin/lineage/20260925-060000-project.md
@@ -5493,7 +5484,6 @@ GROUP BY r.job_id</pre>
 <p class="label">Python prints</p><pre class="output">Wrote tables/mart_dev/minutes_by_job.py.
 Wrote tables/mart_dev/minutes_by_job.original.hql.
 Wrote tables/mart_dev/minutes_by_job.hql.
-Wrote tables/mart_dev/minutes_by_job.drawing.json.
 mart_dev.minutes_by_job: job_id looks like its Key, from the query, so convert wrote key=[&quot;job_id&quot;] in tables/mart_dev/minutes_by_job.py.
 Lineage state: 2 columns changed (2 added): project.export_lineage_difference() shows them.
 tables/mart_dev/minutes_by_job.py: its Decision line COLUMN_1_NAME waits on you (COLUMN_1_NAME = None  # Decision: Name the column for &quot;SUM(r.duration_mins)&quot;. Replace None with &quot;sum_duration_mins&quot; or your own name.). Edit that line. Use project.write_decision(...) only for fixed values.
@@ -5598,7 +5588,6 @@ def write() -&gt; Statement:
     return statement(INSERT_OVERWRITE(minutes_by_job), *rows())</pre>
 <p class="note">It writes <code>admin/lineage/lineage_state.csv</code> too.</p>
 <p class="note">It writes <code>admin/log.csv</code> too.</p>
-<p class="note">It writes <code>tables/mart_dev/minutes_by_job.drawing.json</code> too.</p>
 <p class="note">It writes <code>tables/mart_dev/minutes_by_job.hql</code> too.</p>
 <p class="note">It writes <code>tables/mart_dev/minutes_by_job.original.hql</code> too.</p>
 <p>It says what it wrote, which columns look like the Key, the columns whose values name one row, and each line that waits on you.</p>
@@ -5701,7 +5690,7 @@ def write() -&gt; Statement:
     &quot;&quot;&quot;Build the statement that saves the query&#x27;s rows in mart_dev.minutes_by_job.&quot;&quot;&quot;
     return statement(INSERT_OVERWRITE(minutes_by_job), *rows())</pre>
 <ul><li>KIND says what each write does to the rows before. convert works it out of the Hive: a SELECT alone is <code>&quot;rebuilt&quot;</code>, each write replacing the whole table. For an INSERT it is <code>&quot;history&quot;</code>, and WRITE says how: <code>&quot;replace_partition&quot;</code>, <code>&quot;append&quot;</code>, <code>&quot;new_rows&quot;</code> or <code>&quot;newest_version&quot;</code>.</li><li>A line ending <code># Decision:</code> with <code>None</code> on it waits on you: here the name of the SUM, and the day the Script tag stands for.</li><li>run_value is imported twice, and the order matters. Between the two imports, where the Script tags&#x27; Decision lines are, it saves your function; after the second, it calls the function and gives a Column. Keep each line where convert put it.</li><li>TAGS holds each Script tag&#x27;s answer by the tag&#x27;s name, and script_tag(...) puts it in the query.</li><li>The line that starts with r = AS gives ops.job_runs the short name your Hive gave it, r, so the file&#x27;s Hive says <code>ops.job_runs AS r</code>. Before it, r is only Python&#x27;s name for the table.</li><li>rows() is the query, one Toolbox function for each clause, and create(), preview() and write() use it, as in a table you write yourself.</li></ul>
-<p>Beside it are <code>minutes_by_job.hql</code>, the Hive your code writes; <code>minutes_by_job.original.hql</code>, the Hive you gave; and <code>minutes_by_job.drawing.json</code>, its steps as shapes. To see them drawn, open admin/builder.html in your browser and open that drawing in it.</p>
+<p>Beside it are <code>minutes_by_job.hql</code>, the Hive your code writes, and <code>minutes_by_job.original.hql</code>, the Hive you gave. To see its steps drawn, open the page the table&#x27;s lineage() writes.</p>
 <p>Done when you have found the two lines that wait. Then step 5.</p>
 <h5>5. Answer each Decision line</h5>
 <p>Goal: no line left at <code>None</code>. Type each answer over its <code>None</code> in the file, and save it:</p>
@@ -6250,17 +6239,14 @@ GROUP BY f.job_id;</pre>
 <p class="label">Python prints</p><pre class="output">Wrote tables/mart_dev/alerts_by_severity_ops_reports.py.
 Wrote tables/mart_dev/alerts_by_severity_ops_reports.original.hql.
 Wrote tables/mart_dev/alerts_by_severity_ops_reports.hql.
-Wrote tables/mart_dev/alerts_by_severity_ops_reports.drawing.json.
 mart_dev.alerts_by_severity_ops_reports: severity and dt look like its Key, from the query, so convert wrote key=[&quot;severity&quot;, &quot;dt&quot;] in tables/mart_dev/alerts_by_severity_ops_reports.py.
 Wrote tables/mart_dev/alerted_runs_ops_reports.py.
 Wrote tables/mart_dev/alerted_runs_ops_reports.original.hql.
 Wrote tables/mart_dev/alerted_runs_ops_reports.hql.
-Wrote tables/mart_dev/alerted_runs_ops_reports.drawing.json.
 mart_dev.alerted_runs_ops_reports: run_id and dt look like its Key, from the query, so convert wrote key=[&quot;run_id&quot;, &quot;dt&quot;] in tables/mart_dev/alerted_runs_ops_reports.py.
 Wrote tables/mart_dev/fail_history.py.
 Wrote tables/mart_dev/fail_history.original.hql.
 Wrote tables/mart_dev/fail_history.hql.
-Wrote tables/mart_dev/fail_history.drawing.json.
 mart_dev.fail_history: no column looks like its Key, from the query. If you know which columns tell its rows apart, add them as key=[...] in tables/mart_dev/fail_history.py.
 Lineage state: 9 columns changed (9 added): project.export_lineage_difference() shows them.
 tables/mart_dev/alerts_by_severity_ops_reports.py: its Decision line COLUMN_3_TYPE waits on you (COLUMN_3_TYPE = None  # Decision: Hive type for &quot;dt&quot;. Replace None with its type, such as &quot;bigint&quot;. Until then the table uses &quot;string&quot;.). Edit that line. Use project.write_decision(...) only for fixed values.
@@ -6271,18 +6257,15 @@ To replace each .hql with the Hive from its edited .py, run the matching call be
 project.table(&quot;mart_dev.alerts_by_severity_ops_reports&quot;).export()
 project.table(&quot;mart_dev.alerted_runs_ops_reports&quot;).export()
 project.table(&quot;mart_dev.fail_history&quot;).export()</pre>
-<p class="label">It writes 14 files</p>
+<p class="label">It writes 11 files</p>
 <pre class="file">admin/lineage/lineage_state.csv
 admin/log.csv
-tables/mart_dev/alerted_runs_ops_reports.drawing.json
 tables/mart_dev/alerted_runs_ops_reports.hql
 tables/mart_dev/alerted_runs_ops_reports.original.hql
 tables/mart_dev/alerted_runs_ops_reports.py
-tables/mart_dev/alerts_by_severity_ops_reports.drawing.json
 tables/mart_dev/alerts_by_severity_ops_reports.hql
 tables/mart_dev/alerts_by_severity_ops_reports.original.hql
 tables/mart_dev/alerts_by_severity_ops_reports.py
-tables/mart_dev/fail_history.drawing.json
 tables/mart_dev/fail_history.hql
 tables/mart_dev/fail_history.original.hql
 tables/mart_dev/fail_history.py</pre>
@@ -6291,13 +6274,12 @@ tables/mart_dev/fail_history.py</pre>
 <p>Run again, such as after the script changed, convert stops before it writes over any file. It writes nothing, lists every file at once, and prints an OVERWRITE for you to answer:</p>
 <pre class="python">onboarding.convert(&quot;minutes_by_job&quot;, file=&quot;minutes_by_job.hql&quot;, query=query, database=&quot;ops&quot;)</pre>
 <p class="label">Python stops with this message</p><pre class="refusal">FileExistsError:
-  What happened:  convert(&quot;minutes_by_job&quot;, ...) would write over tables/mart_dev/minutes_by_job.drawing.json, tables/mart_dev/minutes_by_job.hql, tables/mart_dev/minutes_by_job.original.hql and tables/mart_dev/minutes_by_job.py. It wrote nothing.
+  What happened:  convert(&quot;minutes_by_job&quot;, ...) would write over tables/mart_dev/minutes_by_job.hql, tables/mart_dev/minutes_by_job.original.hql and tables/mart_dev/minutes_by_job.py. It wrote nothing.
   Why it matters: The OVERWRITE dictionary below selects &quot;overwrite&quot; for each unanswered file. This moves the old file to admin/removed/ before replacing it. If you keep the .py and replace the .hql, convert exports the Hive from the .py you kept. A new .original.hql comes from the input script.
   Usual fix:      Copy the dictionary into your code before the call. Change &quot;overwrite&quot; to &quot;keep&quot; for each file you want to leave alone. Then run the call with overwrite=OVERWRITE.
   Opt-out:        Skip this call to leave everything as it is.
 
 OVERWRITE = {
-    &quot;tables/mart_dev/minutes_by_job.drawing.json&quot;: &quot;overwrite&quot;,
     &quot;tables/mart_dev/minutes_by_job.hql&quot;: &quot;overwrite&quot;,
     &quot;tables/mart_dev/minutes_by_job.original.hql&quot;: &quot;overwrite&quot;,
     &quot;tables/mart_dev/minutes_by_job.py&quot;: &quot;overwrite&quot;,
@@ -6310,7 +6292,6 @@ OVERWRITE = {
 <p class="label">Python prints</p><pre class="output">Moved tables/mart_dev/fail_history.py to admin/removed/20260925-090000-mart_dev.fail_history/.
 Moved tables/mart_dev/fail_history.hql to admin/removed/20260925-090000-mart_dev.fail_history/.
 Moved tables/mart_dev/fail_history.original.hql to admin/removed/20260925-090000-mart_dev.fail_history/.
-Moved tables/mart_dev/fail_history.drawing.json to admin/removed/20260925-090000-mart_dev.fail_history/.
 mart_dev.fail_history in the warehouse stays as it is.
 Lineage state: 3 columns changed (3 removed): project.export_lineage_difference() shows them.</pre>
 <p class="label">It writes admin/removed/20260925-090000-mart_dev.fail_history/fail_history.py</p>
@@ -6361,14 +6342,13 @@ def write() -&gt; UncheckedStatement:
     return unchecked_hive(&quot;WITH failed_runs AS (SELECT r.run_id, r.job_id, r.dt FROM ops.job_runs AS r WHERE r.dt = &#x27;2026-09-24&#x27; AND r.status = &#x27;FAILED&#x27;) INSERT INTO mart_dev.fail_history PARTITION(dt = &#x27;2026-09-24&#x27;) SELECT f.job_id, COUNT(*) AS fails FROM failed_runs AS f WHERE NOT f.job_id IN (SELECT h.job_id FROM mart_dev.fail_history AS h WHERE h.dt = &#x27;2026-09-24&#x27;) GROUP BY f.job_id&quot;)</pre>
 <p class="note">It writes <code>admin/lineage/lineage_state.csv</code> too.</p>
 <p class="note">It writes <code>admin/log.csv</code> too.</p>
-<p class="note">It writes <code>admin/removed/20260925-090000-mart_dev.fail_history/fail_history.drawing.json</code> too.</p>
 <p class="note">It writes <code>admin/removed/20260925-090000-mart_dev.fail_history/fail_history.hql</code> too.</p>
 <p class="note">It writes <code>admin/removed/20260925-090000-mart_dev.fail_history/fail_history.original.hql</code> too.</p>
 <p>The table in the warehouse, if you created it, stays: drop it first, as <a href="#change_and_clean_up_a_saved_table">Change and clean up a Saved table</a> shows.</p>
 <h4>Check it worked</h4>
 <p>The table&#x27;s files are side by side:</p>
 <pre class="python">sorted(path.name for path in Path(&quot;tables/mart_dev&quot;).glob(&quot;minutes_by_job.*&quot;))</pre>
-<p class="label">Python shows</p><pre class="output">[&#x27;minutes_by_job.compare.md&#x27;, &#x27;minutes_by_job.drawing.json&#x27;, &#x27;minutes_by_job.hql&#x27;, &#x27;minutes_by_job.original.hql&#x27;, &#x27;minutes_by_job.py&#x27;]</pre>
+<p class="label">Python shows</p><pre class="output">[&#x27;minutes_by_job.compare.md&#x27;, &#x27;minutes_by_job.hql&#x27;, &#x27;minutes_by_job.original.hql&#x27;, &#x27;minutes_by_job.py&#x27;]</pre>
 <p>Before you go on, check that:</p>
 <ul><li><code>project.check()</code> names no Decision line of the table;</li><li>the table&#x27;s <code>.compare.md</code> says Passed, or you have checked its rows yourself;</li><li>the <code>.hql</code> was exported after your last edit of the <code>.py</code>.</li></ul>
 <h4>Common mistakes</h4>
@@ -6414,9 +6394,8 @@ def write() -&gt; UncheckedStatement:
 <h5>1. Copy the Intermediate Example project</h5>
 <p>Goal: a Project to work in. A Project is your folder at work, in the Toolbox&#x27;s fixed layout, and an Example project is one made for the Example database&#x27;s tables, to read. Work in your own Project, at its top. This page works in a copy of the Intermediate Example project, which the download&#x27;s Example projects page shows file by file: <code>example_project(&quot;intermediate&quot;)</code> makes that copy in the folder the page runs in. It is a line of this page alone, not a Toolbox name, as <code>conn</code> is this page&#x27;s connection: in your own Project leave it out.</p>
 <pre class="python">example_project(&quot;intermediate&quot;)</pre>
-<p class="label">It writes 76 files</p>
+<p class="label">It writes 73 files</p>
 <pre class="file">README.md
-admin/builder.html
 admin/databases.py
 admin/job_hours.xlsx
 admin/lineage/20260925-060000-project.html
@@ -6452,7 +6431,6 @@ tables/mart_dev/job_day_facts.py
 tables/mart_dev/job_events_checks.hql
 tables/mart_dev/job_events_checks.py
 tables/mart_dev/job_hours.compare.md
-tables/mart_dev/job_hours.drawing.json
 tables/mart_dev/job_hours.hql
 tables/mart_dev/job_hours.original.hql
 tables/mart_dev/job_hours.py
@@ -6477,7 +6455,6 @@ tables/mart_dev/lineage/20260925-060000-team_failures.md
 tables/mart_dev/team_days.hql
 tables/mart_dev/team_days.py
 tables/mart_dev/team_failures.compare.md
-tables/mart_dev/team_failures.drawing.json
 tables/mart_dev/team_failures.hql
 tables/mart_dev/team_failures.original.hql
 tables/mart_dev/team_failures.py
@@ -6714,9 +6691,8 @@ run_query(wrong_day, query)  # -&gt; DataFrame</pre>
 <h5>1. Copy the Intermediate Example project</h5>
 <p>Goal: a Project to work in. A Project is your folder at work, in the Toolbox&#x27;s fixed layout, and an Example project is one made for the Example database&#x27;s tables, to read. Work in your own Project, at its top. This page works in a copy of the Intermediate Example project, which the download&#x27;s Example projects page shows file by file: <code>example_project(&quot;intermediate&quot;)</code> makes that copy in the folder the page runs in. It is a line of this page alone, not a Toolbox name, as <code>conn</code> is this page&#x27;s connection: in your own Project leave it out.</p>
 <pre class="python">example_project(&quot;intermediate&quot;)</pre>
-<p class="label">It writes 76 files</p>
+<p class="label">It writes 73 files</p>
 <pre class="file">README.md
-admin/builder.html
 admin/databases.py
 admin/job_hours.xlsx
 admin/lineage/20260925-060000-project.html
@@ -6752,7 +6728,6 @@ tables/mart_dev/job_day_facts.py
 tables/mart_dev/job_events_checks.hql
 tables/mart_dev/job_events_checks.py
 tables/mart_dev/job_hours.compare.md
-tables/mart_dev/job_hours.drawing.json
 tables/mart_dev/job_hours.hql
 tables/mart_dev/job_hours.original.hql
 tables/mart_dev/job_hours.py
@@ -6777,7 +6752,6 @@ tables/mart_dev/lineage/20260925-060000-team_failures.md
 tables/mart_dev/team_days.hql
 tables/mart_dev/team_days.py
 tables/mart_dev/team_failures.compare.md
-tables/mart_dev/team_failures.drawing.json
 tables/mart_dev/team_failures.hql
 tables/mart_dev/team_failures.original.hql
 tables/mart_dev/team_failures.py
@@ -7199,9 +7173,8 @@ run_query(first_runs, query)  # -&gt; DataFrame</pre>
 <h5>1. Copy the Intermediate Example project</h5>
 <p>Goal: a Project to work in. A Project is your folder at work, in the Toolbox&#x27;s fixed layout, and an Example project is one made for the Example database&#x27;s tables, to read. Work in your own Project, at its top. This page works in a copy of the Intermediate Example project, which the download&#x27;s Example projects page shows file by file: <code>example_project(&quot;intermediate&quot;)</code> makes that copy in the folder the page runs in. It is a line of this page alone, not a Toolbox name, as <code>conn</code> is this page&#x27;s connection: in your own Project leave it out.</p>
 <pre class="python">example_project(&quot;intermediate&quot;)</pre>
-<p class="label">It writes 76 files</p>
+<p class="label">It writes 73 files</p>
 <pre class="file">README.md
-admin/builder.html
 admin/databases.py
 admin/job_hours.xlsx
 admin/lineage/20260925-060000-project.html
@@ -7237,7 +7210,6 @@ tables/mart_dev/job_day_facts.py
 tables/mart_dev/job_events_checks.hql
 tables/mart_dev/job_events_checks.py
 tables/mart_dev/job_hours.compare.md
-tables/mart_dev/job_hours.drawing.json
 tables/mart_dev/job_hours.hql
 tables/mart_dev/job_hours.original.hql
 tables/mart_dev/job_hours.py
@@ -7262,7 +7234,6 @@ tables/mart_dev/lineage/20260925-060000-team_failures.md
 tables/mart_dev/team_days.hql
 tables/mart_dev/team_days.py
 tables/mart_dev/team_failures.compare.md
-tables/mart_dev/team_failures.drawing.json
 tables/mart_dev/team_failures.hql
 tables/mart_dev/team_failures.original.hql
 tables/mart_dev/team_failures.py
@@ -7863,9 +7834,8 @@ daily_totals(tables[&quot;ops.job_runs&quot;], averages, &quot;2026-09-23&quot;,
 <h5>1. Copy the Intermediate Example project</h5>
 <p>Goal: a Project to work in. A Project is your folder at work, in the Toolbox&#x27;s fixed layout, and an Example project is one made for the Example database&#x27;s tables, to read. Work in your own Project, at its top. This page works in a copy of the Intermediate Example project, which the download&#x27;s Example projects page shows file by file: <code>example_project(&quot;intermediate&quot;)</code> makes that copy in the folder the page runs in. It is a line of this page alone, not a Toolbox name, as <code>conn</code> is this page&#x27;s connection: in your own Project leave it out.</p>
 <pre class="python">example_project(&quot;intermediate&quot;)</pre>
-<p class="label">It writes 76 files</p>
+<p class="label">It writes 73 files</p>
 <pre class="file">README.md
-admin/builder.html
 admin/databases.py
 admin/job_hours.xlsx
 admin/lineage/20260925-060000-project.html
@@ -7901,7 +7871,6 @@ tables/mart_dev/job_day_facts.py
 tables/mart_dev/job_events_checks.hql
 tables/mart_dev/job_events_checks.py
 tables/mart_dev/job_hours.compare.md
-tables/mart_dev/job_hours.drawing.json
 tables/mart_dev/job_hours.hql
 tables/mart_dev/job_hours.original.hql
 tables/mart_dev/job_hours.py
@@ -7926,7 +7895,6 @@ tables/mart_dev/lineage/20260925-060000-team_failures.md
 tables/mart_dev/team_days.hql
 tables/mart_dev/team_days.py
 tables/mart_dev/team_failures.compare.md
-tables/mart_dev/team_failures.drawing.json
 tables/mart_dev/team_failures.hql
 tables/mart_dev/team_failures.original.hql
 tables/mart_dev/team_failures.py
@@ -8290,9 +8258,8 @@ run_query(with_dashes, query)  # -&gt; DataFrame</pre>
 <p>Goal: a Project to work in, with the snapshot table&#x27;s file already written. A Project is your folder at work, in the Toolbox&#x27;s fixed layout.</p>
 <p>Work in your own Project, at its top. This page works in a copy of the Intermediate Example project, which the download&#x27;s Example projects page shows file by file: <code>example_project(&quot;intermediate&quot;)</code> makes that copy in the folder the page runs in. It is a line of this page alone, not a Toolbox name, as <code>conn</code> is this page&#x27;s connection: in your own Project leave it out.</p>
 <pre class="python">example_project(&quot;intermediate&quot;)</pre>
-<p class="label">It writes 76 files</p>
+<p class="label">It writes 73 files</p>
 <pre class="file">README.md
-admin/builder.html
 admin/databases.py
 admin/job_hours.xlsx
 admin/lineage/20260925-060000-project.html
@@ -8328,7 +8295,6 @@ tables/mart_dev/job_day_facts.py
 tables/mart_dev/job_events_checks.hql
 tables/mart_dev/job_events_checks.py
 tables/mart_dev/job_hours.compare.md
-tables/mart_dev/job_hours.drawing.json
 tables/mart_dev/job_hours.hql
 tables/mart_dev/job_hours.original.hql
 tables/mart_dev/job_hours.py
@@ -8353,7 +8319,6 @@ tables/mart_dev/lineage/20260925-060000-team_failures.md
 tables/mart_dev/team_days.hql
 tables/mart_dev/team_days.py
 tables/mart_dev/team_failures.compare.md
-tables/mart_dev/team_failures.drawing.json
 tables/mart_dev/team_failures.hql
 tables/mart_dev/team_failures.original.hql
 tables/mart_dev/team_failures.py
@@ -8659,9 +8624,8 @@ run_query(runs_per_team_now, query)  # -&gt; DataFrame</pre>
 <p>Goal: a Project to work in, its tables described and its Building blocks written. A Project is your folder at work, in the Toolbox&#x27;s fixed layout.</p>
 <p>Work in your own Project, at its top. This page works in a copy of the Intermediate Example project, which the download&#x27;s Example projects page shows file by file: <code>example_project(&quot;intermediate&quot;)</code> makes that copy in the folder the page runs in. It is a line of this page alone, not a Toolbox name, as <code>conn</code> is this page&#x27;s connection: in your own Project leave it out.</p>
 <pre class="python">example_project(&quot;intermediate&quot;)</pre>
-<p class="label">It writes 76 files</p>
+<p class="label">It writes 73 files</p>
 <pre class="file">README.md
-admin/builder.html
 admin/databases.py
 admin/job_hours.xlsx
 admin/lineage/20260925-060000-project.html
@@ -8697,7 +8661,6 @@ tables/mart_dev/job_day_facts.py
 tables/mart_dev/job_events_checks.hql
 tables/mart_dev/job_events_checks.py
 tables/mart_dev/job_hours.compare.md
-tables/mart_dev/job_hours.drawing.json
 tables/mart_dev/job_hours.hql
 tables/mart_dev/job_hours.original.hql
 tables/mart_dev/job_hours.py
@@ -8722,7 +8685,6 @@ tables/mart_dev/lineage/20260925-060000-team_failures.md
 tables/mart_dev/team_days.hql
 tables/mart_dev/team_days.py
 tables/mart_dev/team_failures.compare.md
-tables/mart_dev/team_failures.drawing.json
 tables/mart_dev/team_failures.hql
 tables/mart_dev/team_failures.original.hql
 tables/mart_dev/team_failures.py
@@ -9180,9 +9142,8 @@ statement(
 <p>Goal: a Project to work in, its tables described. A Project is your folder at work, in the Toolbox&#x27;s fixed layout.</p>
 <p>Work in your own Project, at its top. This page works in a copy of the Intermediate Example project, which the download&#x27;s Example projects page shows file by file: <code>example_project(&quot;intermediate&quot;)</code> makes that copy in the folder the page runs in. It is a line of this page alone, not a Toolbox name, as <code>conn</code> is this page&#x27;s connection: in your own Project leave it out.</p>
 <pre class="python">example_project(&quot;intermediate&quot;)</pre>
-<p class="label">It writes 76 files</p>
+<p class="label">It writes 73 files</p>
 <pre class="file">README.md
-admin/builder.html
 admin/databases.py
 admin/job_hours.xlsx
 admin/lineage/20260925-060000-project.html
@@ -9218,7 +9179,6 @@ tables/mart_dev/job_day_facts.py
 tables/mart_dev/job_events_checks.hql
 tables/mart_dev/job_events_checks.py
 tables/mart_dev/job_hours.compare.md
-tables/mart_dev/job_hours.drawing.json
 tables/mart_dev/job_hours.hql
 tables/mart_dev/job_hours.original.hql
 tables/mart_dev/job_hours.py
@@ -9243,7 +9203,6 @@ tables/mart_dev/lineage/20260925-060000-team_failures.md
 tables/mart_dev/team_days.hql
 tables/mart_dev/team_days.py
 tables/mart_dev/team_failures.compare.md
-tables/mart_dev/team_failures.drawing.json
 tables/mart_dev/team_failures.hql
 tables/mart_dev/team_failures.original.hql
 tables/mart_dev/team_failures.py
@@ -9543,9 +9502,8 @@ per_day = run_query(invoice_sync_per_day, query)  # -&gt; DataFrame</pre>
 <p>Goal: a Project to work in, its tables described. A Project is your folder of scripts at work, in the Toolbox&#x27;s fixed layout; each table&#x27;s file describes that table.</p>
 <p>Work in your own Project, at its top. This page works in a copy of the Intermediate Example project, which the download&#x27;s Example projects page shows file by file: <code>example_project(&quot;intermediate&quot;)</code> makes that copy in the folder the page runs in. It is a line of this page alone, not a Toolbox name, as <code>conn</code> is this page&#x27;s connection: in your own Project leave it out.</p>
 <pre class="python">example_project(&quot;intermediate&quot;)</pre>
-<p class="label">It writes 76 files</p>
+<p class="label">It writes 73 files</p>
 <pre class="file">README.md
-admin/builder.html
 admin/databases.py
 admin/job_hours.xlsx
 admin/lineage/20260925-060000-project.html
@@ -9581,7 +9539,6 @@ tables/mart_dev/job_day_facts.py
 tables/mart_dev/job_events_checks.hql
 tables/mart_dev/job_events_checks.py
 tables/mart_dev/job_hours.compare.md
-tables/mart_dev/job_hours.drawing.json
 tables/mart_dev/job_hours.hql
 tables/mart_dev/job_hours.original.hql
 tables/mart_dev/job_hours.py
@@ -9606,7 +9563,6 @@ tables/mart_dev/lineage/20260925-060000-team_failures.md
 tables/mart_dev/team_days.hql
 tables/mart_dev/team_days.py
 tables/mart_dev/team_failures.compare.md
-tables/mart_dev/team_failures.drawing.json
 tables/mart_dev/team_failures.hql
 tables/mart_dev/team_failures.original.hql
 tables/mart_dev/team_failures.py
@@ -9879,9 +9835,8 @@ WHERE
 <p>Goal: a Project to work in, its tables described. A Project is your folder of scripts at work, in the Toolbox&#x27;s fixed layout; each table&#x27;s file describes that table.</p>
 <p>Work in your own Project, at its top. This page works in a copy of the Intermediate Example project, which the download&#x27;s Example projects page shows file by file: <code>example_project(&quot;intermediate&quot;)</code> makes that copy in the folder the page runs in. It is a line of this page alone, not a Toolbox name, as <code>conn</code> is this page&#x27;s connection: in your own Project leave it out.</p>
 <pre class="python">example_project(&quot;intermediate&quot;)</pre>
-<p class="label">It writes 76 files</p>
+<p class="label">It writes 73 files</p>
 <pre class="file">README.md
-admin/builder.html
 admin/databases.py
 admin/job_hours.xlsx
 admin/lineage/20260925-060000-project.html
@@ -9917,7 +9872,6 @@ tables/mart_dev/job_day_facts.py
 tables/mart_dev/job_events_checks.hql
 tables/mart_dev/job_events_checks.py
 tables/mart_dev/job_hours.compare.md
-tables/mart_dev/job_hours.drawing.json
 tables/mart_dev/job_hours.hql
 tables/mart_dev/job_hours.original.hql
 tables/mart_dev/job_hours.py
@@ -9942,7 +9896,6 @@ tables/mart_dev/lineage/20260925-060000-team_failures.md
 tables/mart_dev/team_days.hql
 tables/mart_dev/team_days.py
 tables/mart_dev/team_failures.compare.md
-tables/mart_dev/team_failures.drawing.json
 tables/mart_dev/team_failures.hql
 tables/mart_dev/team_failures.original.hql
 tables/mart_dev/team_failures.py
@@ -10330,9 +10283,8 @@ Duplicates in right:
 <p>Work in your own Project, at its top. This page works in a copy of the Intermediate Example project, which the download&#x27;s Example projects page shows file by file: <code>example_project(&quot;intermediate&quot;)</code> makes that copy in the folder the page runs in. It is a line of this page alone, not a Toolbox name, as <code>conn</code> is this page&#x27;s connection: in your own Project leave it out.</p>
 <pre class="python">from pathlib import Path
 example_project(&quot;intermediate&quot;)</pre>
-<p class="label">It writes 76 files</p>
+<p class="label">It writes 73 files</p>
 <pre class="file">README.md
-admin/builder.html
 admin/databases.py
 admin/job_hours.xlsx
 admin/lineage/20260925-060000-project.html
@@ -10368,7 +10320,6 @@ tables/mart_dev/job_day_facts.py
 tables/mart_dev/job_events_checks.hql
 tables/mart_dev/job_events_checks.py
 tables/mart_dev/job_hours.compare.md
-tables/mart_dev/job_hours.drawing.json
 tables/mart_dev/job_hours.hql
 tables/mart_dev/job_hours.original.hql
 tables/mart_dev/job_hours.py
@@ -10393,7 +10344,6 @@ tables/mart_dev/lineage/20260925-060000-team_failures.md
 tables/mart_dev/team_days.hql
 tables/mart_dev/team_days.py
 tables/mart_dev/team_failures.compare.md
-tables/mart_dev/team_failures.drawing.json
 tables/mart_dev/team_failures.hql
 tables/mart_dev/team_failures.original.hql
 tables/mart_dev/team_failures.py
@@ -11235,9 +11185,8 @@ result.to_dict(&quot;records&quot;) == most_first.to_dict(&quot;records&quot;)</
 <p>Goal: a Project to work in. An Example project is a Project made for the Example database&#x27;s tables, filled in, to read.</p>
 <p>Work in your own Project, at its top. This page works in a copy of the Intermediate Example project, which the download&#x27;s Example projects page shows file by file: <code>example_project(&quot;intermediate&quot;)</code> makes that copy in the folder the page runs in. It is a line of this page alone, not a Toolbox name, as <code>conn</code> is this page&#x27;s connection: in your own Project leave it out.</p>
 <pre class="python">example_project(&quot;intermediate&quot;)</pre>
-<p class="label">It writes 76 files</p>
+<p class="label">It writes 73 files</p>
 <pre class="file">README.md
-admin/builder.html
 admin/databases.py
 admin/job_hours.xlsx
 admin/lineage/20260925-060000-project.html
@@ -11273,7 +11222,6 @@ tables/mart_dev/job_day_facts.py
 tables/mart_dev/job_events_checks.hql
 tables/mart_dev/job_events_checks.py
 tables/mart_dev/job_hours.compare.md
-tables/mart_dev/job_hours.drawing.json
 tables/mart_dev/job_hours.hql
 tables/mart_dev/job_hours.original.hql
 tables/mart_dev/job_hours.py
@@ -11298,7 +11246,6 @@ tables/mart_dev/lineage/20260925-060000-team_failures.md
 tables/mart_dev/team_days.hql
 tables/mart_dev/team_days.py
 tables/mart_dev/team_failures.compare.md
-tables/mart_dev/team_failures.drawing.json
 tables/mart_dev/team_failures.hql
 tables/mart_dev/team_failures.original.hql
 tables/mart_dev/team_failures.py
@@ -11741,9 +11688,8 @@ Problems:
 <p>Goal: a Project to work in. An Example project is a Project made for the Example database&#x27;s tables, filled in, to read.</p>
 <p>Work in your own Project, at its top. This page works in a copy of the Intermediate Example project, which the download&#x27;s Example projects page shows file by file: <code>example_project(&quot;intermediate&quot;)</code> makes that copy in the folder the page runs in. It is a line of this page alone, not a Toolbox name, as <code>conn</code> is this page&#x27;s connection: in your own Project leave it out.</p>
 <pre class="python">example_project(&quot;intermediate&quot;)</pre>
-<p class="label">It writes 76 files</p>
+<p class="label">It writes 73 files</p>
 <pre class="file">README.md
-admin/builder.html
 admin/databases.py
 admin/job_hours.xlsx
 admin/lineage/20260925-060000-project.html
@@ -11779,7 +11725,6 @@ tables/mart_dev/job_day_facts.py
 tables/mart_dev/job_events_checks.hql
 tables/mart_dev/job_events_checks.py
 tables/mart_dev/job_hours.compare.md
-tables/mart_dev/job_hours.drawing.json
 tables/mart_dev/job_hours.hql
 tables/mart_dev/job_hours.original.hql
 tables/mart_dev/job_hours.py
@@ -11804,7 +11749,6 @@ tables/mart_dev/lineage/20260925-060000-team_failures.md
 tables/mart_dev/team_days.hql
 tables/mart_dev/team_days.py
 tables/mart_dev/team_failures.compare.md
-tables/mart_dev/team_failures.drawing.json
 tables/mart_dev/team_failures.hql
 tables/mart_dev/team_failures.original.hql
 tables/mart_dev/team_failures.py
@@ -12340,9 +12284,8 @@ rows = run_query(per_job_day, query)  # -&gt; DataFrame</pre>
 <p>Goal: a Project to work in. An Example project is a Project made for the Example database&#x27;s tables, filled in, to read.</p>
 <p>Work in your own Project, at its top. This page works in a copy of the Intermediate Example project, which the download&#x27;s Example projects page shows file by file: <code>example_project(&quot;intermediate&quot;)</code> makes that copy in the folder the page runs in. It is a line of this page alone, not a Toolbox name, as <code>conn</code> is this page&#x27;s connection: in your own Project leave it out.</p>
 <pre class="python">example_project(&quot;intermediate&quot;)</pre>
-<p class="label">It writes 76 files</p>
+<p class="label">It writes 73 files</p>
 <pre class="file">README.md
-admin/builder.html
 admin/databases.py
 admin/job_hours.xlsx
 admin/lineage/20260925-060000-project.html
@@ -12378,7 +12321,6 @@ tables/mart_dev/job_day_facts.py
 tables/mart_dev/job_events_checks.hql
 tables/mart_dev/job_events_checks.py
 tables/mart_dev/job_hours.compare.md
-tables/mart_dev/job_hours.drawing.json
 tables/mart_dev/job_hours.hql
 tables/mart_dev/job_hours.original.hql
 tables/mart_dev/job_hours.py
@@ -12403,7 +12345,6 @@ tables/mart_dev/lineage/20260925-060000-team_failures.md
 tables/mart_dev/team_days.hql
 tables/mart_dev/team_days.py
 tables/mart_dev/team_failures.compare.md
-tables/mart_dev/team_failures.drawing.json
 tables/mart_dev/team_failures.hql
 tables/mart_dev/team_failures.original.hql
 tables/mart_dev/team_failures.py
@@ -12827,9 +12768,8 @@ len(run_query(every_job, query))</pre>
 <h5>1. Start from the Intermediate Example project</h5>
 <p>Goal: a Project, your folder at work, holding a Saved table. Work in your own Project, at its top. This page works in a copy of the Intermediate Example project, which the download&#x27;s Example projects page shows file by file: <code>example_project(&quot;intermediate&quot;)</code> makes that copy in the folder the page runs in. It is a line of this page alone, not a Toolbox name, as <code>conn</code> is this page&#x27;s connection: in your own Project leave it out.</p>
 <pre class="python">example_project(&quot;intermediate&quot;)</pre>
-<p class="label">It writes 76 files</p>
+<p class="label">It writes 73 files</p>
 <pre class="file">README.md
-admin/builder.html
 admin/databases.py
 admin/job_hours.xlsx
 admin/lineage/20260925-060000-project.html
@@ -12865,7 +12805,6 @@ tables/mart_dev/job_day_facts.py
 tables/mart_dev/job_events_checks.hql
 tables/mart_dev/job_events_checks.py
 tables/mart_dev/job_hours.compare.md
-tables/mart_dev/job_hours.drawing.json
 tables/mart_dev/job_hours.hql
 tables/mart_dev/job_hours.original.hql
 tables/mart_dev/job_hours.py
@@ -12890,7 +12829,6 @@ tables/mart_dev/lineage/20260925-060000-team_failures.md
 tables/mart_dev/team_days.hql
 tables/mart_dev/team_days.py
 tables/mart_dev/team_failures.compare.md
-tables/mart_dev/team_failures.drawing.json
 tables/mart_dev/team_failures.hql
 tables/mart_dev/team_failures.original.hql
 tables/mart_dev/team_failures.py
@@ -13116,9 +13054,8 @@ admin.move_to_own_folder(job_events, query=query_at_work)</pre>
 <h5>1. Start from the Intermediate Example project</h5>
 <p>Goal: a Project, your folder at work, holding the tables to compare. Work in your own Project, at its top. This page works in a copy of the Intermediate Example project, which the download&#x27;s Example projects page shows file by file: <code>example_project(&quot;intermediate&quot;)</code> makes that copy in the folder the page runs in. It is a line of this page alone, not a Toolbox name, as <code>conn</code> is this page&#x27;s connection: in your own Project leave it out.</p>
 <pre class="python">example_project(&quot;intermediate&quot;)</pre>
-<p class="label">It writes 76 files</p>
+<p class="label">It writes 73 files</p>
 <pre class="file">README.md
-admin/builder.html
 admin/databases.py
 admin/job_hours.xlsx
 admin/lineage/20260925-060000-project.html
@@ -13154,7 +13091,6 @@ tables/mart_dev/job_day_facts.py
 tables/mart_dev/job_events_checks.hql
 tables/mart_dev/job_events_checks.py
 tables/mart_dev/job_hours.compare.md
-tables/mart_dev/job_hours.drawing.json
 tables/mart_dev/job_hours.hql
 tables/mart_dev/job_hours.original.hql
 tables/mart_dev/job_hours.py
@@ -13179,7 +13115,6 @@ tables/mart_dev/lineage/20260925-060000-team_failures.md
 tables/mart_dev/team_days.hql
 tables/mart_dev/team_days.py
 tables/mart_dev/team_failures.compare.md
-tables/mart_dev/team_failures.drawing.json
 tables/mart_dev/team_failures.hql
 tables/mart_dev/team_failures.original.hql
 tables/mart_dev/team_failures.py
@@ -13367,9 +13302,8 @@ rows_of(teams_today)</pre>
 <h5>1. Start from the Intermediate Example project</h5>
 <p>Goal: a Project, your folder at work, holding a Saved table. Work in your own Project, at its top. This page works in a copy of the Intermediate Example project, which the download&#x27;s Example projects page shows file by file: <code>example_project(&quot;intermediate&quot;)</code> makes that copy in the folder the page runs in. It is a line of this page alone, not a Toolbox name, as <code>conn</code> is this page&#x27;s connection: in your own Project leave it out.</p>
 <pre class="python">example_project(&quot;intermediate&quot;)</pre>
-<p class="label">It writes 76 files</p>
+<p class="label">It writes 73 files</p>
 <pre class="file">README.md
-admin/builder.html
 admin/databases.py
 admin/job_hours.xlsx
 admin/lineage/20260925-060000-project.html
@@ -13405,7 +13339,6 @@ tables/mart_dev/job_day_facts.py
 tables/mart_dev/job_events_checks.hql
 tables/mart_dev/job_events_checks.py
 tables/mart_dev/job_hours.compare.md
-tables/mart_dev/job_hours.drawing.json
 tables/mart_dev/job_hours.hql
 tables/mart_dev/job_hours.original.hql
 tables/mart_dev/job_hours.py
@@ -13430,7 +13363,6 @@ tables/mart_dev/lineage/20260925-060000-team_failures.md
 tables/mart_dev/team_days.hql
 tables/mart_dev/team_days.py
 tables/mart_dev/team_failures.compare.md
-tables/mart_dev/team_failures.drawing.json
 tables/mart_dev/team_failures.hql
 tables/mart_dev/team_failures.original.hql
 tables/mart_dev/team_failures.py
@@ -13662,9 +13594,8 @@ print(to_hive(repair))</pre>
 <h5>1. Start from the Intermediate Example project</h5>
 <p>Goal: a Project, your folder at work, to make the change in. Work in your own Project, at its top. This page works in a copy of the Intermediate Example project, which the download&#x27;s Example projects page shows file by file: <code>example_project(&quot;intermediate&quot;)</code> makes that copy in the folder the page runs in. It is a line of this page alone, not a Toolbox name, as <code>conn</code> is this page&#x27;s connection: in your own Project leave it out.</p>
 <pre class="python">example_project(&quot;intermediate&quot;)</pre>
-<p class="label">It writes 76 files</p>
+<p class="label">It writes 73 files</p>
 <pre class="file">README.md
-admin/builder.html
 admin/databases.py
 admin/job_hours.xlsx
 admin/lineage/20260925-060000-project.html
@@ -13700,7 +13631,6 @@ tables/mart_dev/job_day_facts.py
 tables/mart_dev/job_events_checks.hql
 tables/mart_dev/job_events_checks.py
 tables/mart_dev/job_hours.compare.md
-tables/mart_dev/job_hours.drawing.json
 tables/mart_dev/job_hours.hql
 tables/mart_dev/job_hours.original.hql
 tables/mart_dev/job_hours.py
@@ -13725,7 +13655,6 @@ tables/mart_dev/lineage/20260925-060000-team_failures.md
 tables/mart_dev/team_days.hql
 tables/mart_dev/team_days.py
 tables/mart_dev/team_failures.compare.md
-tables/mart_dev/team_failures.drawing.json
 tables/mart_dev/team_failures.hql
 tables/mart_dev/team_failures.original.hql
 tables/mart_dev/team_failures.py
@@ -14313,9 +14242,8 @@ Made by export_lineage on 2026-09-25 09:00, from your scripts at commit 1a2b3c4,
 <h5>1. Start from the Intermediate Example project</h5>
 <p>Goal: a Project, your folder at work, to write the Hive in. Work in your own Project, at its top. This page works in a copy of the Intermediate Example project, which the download&#x27;s Example projects page shows file by file: <code>example_project(&quot;intermediate&quot;)</code> makes that copy in the folder the page runs in. It is a line of this page alone, not a Toolbox name, as <code>conn</code> is this page&#x27;s connection: in your own Project leave it out.</p>
 <pre class="python">example_project(&quot;intermediate&quot;)</pre>
-<p class="label">It writes 76 files</p>
+<p class="label">It writes 73 files</p>
 <pre class="file">README.md
-admin/builder.html
 admin/databases.py
 admin/job_hours.xlsx
 admin/lineage/20260925-060000-project.html
@@ -14351,7 +14279,6 @@ tables/mart_dev/job_day_facts.py
 tables/mart_dev/job_events_checks.hql
 tables/mart_dev/job_events_checks.py
 tables/mart_dev/job_hours.compare.md
-tables/mart_dev/job_hours.drawing.json
 tables/mart_dev/job_hours.hql
 tables/mart_dev/job_hours.original.hql
 tables/mart_dev/job_hours.py
@@ -14376,7 +14303,6 @@ tables/mart_dev/lineage/20260925-060000-team_failures.md
 tables/mart_dev/team_days.hql
 tables/mart_dev/team_days.py
 tables/mart_dev/team_failures.compare.md
-tables/mart_dev/team_failures.drawing.json
 tables/mart_dev/team_failures.hql
 tables/mart_dev/team_failures.original.hql
 tables/mart_dev/team_failures.py
@@ -14560,9 +14486,8 @@ run_query(every_day, query)</pre>
 <h5>3. See that it needs an Upgrade</h5>
 <p>Goal: the version the Project is at, and the one you installed. In a new notebook in the Project&#x27;s folder, open the Project and check it. Work in your own Project, at its top. This page works in a copy of the Intermediate Example project, which the download&#x27;s Example projects page shows file by file: <code>example_project(&quot;intermediate&quot;)</code> makes that copy in the folder the page runs in. It is a line of this page alone, not a Toolbox name, as <code>conn</code> is this page&#x27;s connection: in your own Project leave it out.</p>
 <pre class="python">example_project(&quot;intermediate&quot;)</pre>
-<p class="label">It writes 76 files</p>
+<p class="label">It writes 73 files</p>
 <pre class="file">README.md
-admin/builder.html
 admin/databases.py
 admin/job_hours.xlsx
 admin/lineage/20260925-060000-project.html
@@ -14598,7 +14523,6 @@ tables/mart_dev/job_day_facts.py
 tables/mart_dev/job_events_checks.hql
 tables/mart_dev/job_events_checks.py
 tables/mart_dev/job_hours.compare.md
-tables/mart_dev/job_hours.drawing.json
 tables/mart_dev/job_hours.hql
 tables/mart_dev/job_hours.original.hql
 tables/mart_dev/job_hours.py
@@ -14623,7 +14547,6 @@ tables/mart_dev/lineage/20260925-060000-team_failures.md
 tables/mart_dev/team_days.hql
 tables/mart_dev/team_days.py
 tables/mart_dev/team_failures.compare.md
-tables/mart_dev/team_failures.drawing.json
 tables/mart_dev/team_failures.hql
 tables/mart_dev/team_failures.original.hql
 tables/mart_dev/team_failures.py
@@ -14730,9 +14653,8 @@ Lineage state: no change since the last recording.</pre>
 <h5>1. Start from the Intermediate Example project</h5>
 <p>Goal: a Project to work in. Work in your own Project, at its top. This page works in a copy of the Intermediate Example project, which the download&#x27;s Example projects page shows file by file: <code>example_project(&quot;intermediate&quot;)</code> makes that copy in the folder the page runs in. It is a line of this page alone, not a Toolbox name, as <code>conn</code> is this page&#x27;s connection: in your own Project leave it out.</p>
 <pre class="python">example_project(&quot;intermediate&quot;)</pre>
-<p class="label">It writes 76 files</p>
+<p class="label">It writes 73 files</p>
 <pre class="file">README.md
-admin/builder.html
 admin/databases.py
 admin/job_hours.xlsx
 admin/lineage/20260925-060000-project.html
@@ -14768,7 +14690,6 @@ tables/mart_dev/job_day_facts.py
 tables/mart_dev/job_events_checks.hql
 tables/mart_dev/job_events_checks.py
 tables/mart_dev/job_hours.compare.md
-tables/mart_dev/job_hours.drawing.json
 tables/mart_dev/job_hours.hql
 tables/mart_dev/job_hours.original.hql
 tables/mart_dev/job_hours.py
@@ -14793,7 +14714,6 @@ tables/mart_dev/lineage/20260925-060000-team_failures.md
 tables/mart_dev/team_days.hql
 tables/mart_dev/team_days.py
 tables/mart_dev/team_failures.compare.md
-tables/mart_dev/team_failures.drawing.json
 tables/mart_dev/team_failures.hql
 tables/mart_dev/team_failures.original.hql
 tables/mart_dev/team_failures.py
@@ -14828,7 +14748,6 @@ GROUP BY o.team, e.dt&quot;&quot;&quot;, query=query)</pre>
 <p class="label">Python prints</p><pre class="output">Wrote tables/mart_dev/team_fails.py.
 Wrote tables/mart_dev/team_fails.original.hql.
 Wrote tables/mart_dev/team_fails.hql.
-Wrote tables/mart_dev/team_fails.drawing.json.
 mart_dev.team_fails: team and dt look like its Key, from the query, so convert wrote key=[&quot;team&quot;, &quot;dt&quot;] in tables/mart_dev/team_fails.py.
 Lineage state: 3 columns changed (3 added): project.export_lineage_difference() shows them.</pre>
 <p class="label">It writes tables/mart_dev/team_fails.py</p>
@@ -14916,7 +14835,6 @@ def write() -&gt; Statement:
     return statement(INSERT_OVERWRITE(team_fails), *rows())</pre>
 <p class="note">It writes <code>admin/lineage/lineage_state.csv</code> too.</p>
 <p class="note">It writes <code>admin/log.csv</code> too.</p>
-<p class="note">It writes <code>tables/mart_dev/team_fails.drawing.json</code> too.</p>
 <p class="note">It writes <code>tables/mart_dev/team_fails.hql</code> too.</p>
 <p class="note">It writes <code>tables/mart_dev/team_fails.original.hql</code> too.</p>
 <p>Done when it names the file it wrote. Then step 4.</p>
@@ -15046,7 +14964,7 @@ Lineage state: no change since the last recording.</pre>
 <p>Done when the prod table is written. Then check it worked, below.</p>
 <h5>Each job, and its call</h5>
 <p>Bringing tables in, from admin/onboarding.ipynb:</p>
-<ul><li>Add a source table, one you read: <code>onboarding.add_table(&quot;ops.jobs&quot;, query)</code>. <a href="#add_your_tables_references">Add your source tables</a></li><li>Add a table of your own: <code>onboarding.add_table(&quot;mart_dev.job_days&quot;)</code>. <a href="#save_a_table">Save a table</a></li><li>Convert someone else&#x27;s Hive: <code>onboarding.convert(&quot;slow&quot;, file=&quot;slow.hql&quot;, query=query)</code>. <a href="#convert_someone_elses_hive">Convert someone else&#x27;s Hive</a></li><li>Draw a table, or convert a workbook: admin/builder.html, then <code>onboarding.convert_workbook(&quot;drawing.xlsx&quot;, database=&quot;ops&quot;)</code>. <a href="#convert_an_excel_workbook">Convert an Excel workbook</a></li><li>Compare a converted table with its original: onboarding.compare(table, query=query). It reads the table&#x27;s file as you last saved it.</li></ul>
+<ul><li>Add a source table, one you read: <code>onboarding.add_table(&quot;ops.jobs&quot;, query)</code>. <a href="#add_your_tables_references">Add your source tables</a></li><li>Add a table of your own: <code>onboarding.add_table(&quot;mart_dev.job_days&quot;)</code>. <a href="#save_a_table">Save a table</a></li><li>Convert someone else&#x27;s Hive: <code>onboarding.convert(&quot;slow&quot;, file=&quot;slow.hql&quot;, query=query)</code>. <a href="#convert_someone_elses_hive">Convert someone else&#x27;s Hive</a></li><li>Draw a table, or convert a workbook: <code>SQLBuilder()</code> in a notebook cell, then <code>onboarding.convert_workbook(&quot;drawing.xlsx&quot;, database=&quot;ops&quot;)</code>. <a href="#convert_an_excel_workbook">Convert an Excel workbook</a></li><li>Compare a converted table with its original: onboarding.compare(table, query=query). It reads the table&#x27;s file as you last saved it.</li></ul>
 <p>Working on a table, from admin/workbench.ipynb, with <code>table = project.table(&quot;mart_dev.job_days&quot;)</code>:</p>
 <ul><li>See its Hive, its rows and its lineage: table.hive(), table.preview(query), table.lineage().</li><li>Make it and write it: table.create(execute), table.write(execute).</li><li>Keep its Hive in a file: table.export().</li><li>Change its columns, or drop it: table.change(execute, add_columns={&quot;fails&quot;: &quot;bigint&quot;}). <a href="#change_and_clean_up_a_saved_table">Change and clean up a Saved table</a></li><li>Promote it: table.promote(). <a href="#keep_the_project_in_order">Keep the Project in order</a></li><li>Archive it: table.remove().</li></ul>
 <p>Working on the Project:</p>
@@ -15079,9 +14997,8 @@ sorted(path.as_posix() for path in Path(&quot;tables&quot;).glob(&quot;*/team_fa
 <p>Goal: a Project, your folder at work, whose settings to fill in. Work in your own Project, at its top. This page works in a copy of the Intermediate Example project, which the download&#x27;s Example projects page shows file by file: <code>example_project(&quot;intermediate&quot;)</code> makes that copy in the folder the page runs in. It is a line of this page alone, not a Toolbox name, as <code>conn</code> is this page&#x27;s connection: in your own Project leave it out.</p>
 <pre class="python">from pathlib import Path
 example_project(&quot;intermediate&quot;)</pre>
-<p class="label">It writes 76 files</p>
+<p class="label">It writes 73 files</p>
 <pre class="file">README.md
-admin/builder.html
 admin/databases.py
 admin/job_hours.xlsx
 admin/lineage/20260925-060000-project.html
@@ -15117,7 +15034,6 @@ tables/mart_dev/job_day_facts.py
 tables/mart_dev/job_events_checks.hql
 tables/mart_dev/job_events_checks.py
 tables/mart_dev/job_hours.compare.md
-tables/mart_dev/job_hours.drawing.json
 tables/mart_dev/job_hours.hql
 tables/mart_dev/job_hours.original.hql
 tables/mart_dev/job_hours.py
@@ -15142,7 +15058,6 @@ tables/mart_dev/lineage/20260925-060000-team_failures.md
 tables/mart_dev/team_days.hql
 tables/mart_dev/team_days.py
 tables/mart_dev/team_failures.compare.md
-tables/mart_dev/team_failures.drawing.json
 tables/mart_dev/team_failures.hql
 tables/mart_dev/team_failures.original.hql
 tables/mart_dev/team_failures.py
@@ -15408,9 +15323,8 @@ except ValueError as refused:
 <h5>1. Start from the Intermediate Example project</h5>
 <p>Goal: a Project with Saved tables for a run to write. A Saved table is one your own Statements write. Work in your own Project, at its top. This page works in a copy of the Intermediate Example project, which the download&#x27;s Example projects page shows file by file: <code>example_project(&quot;intermediate&quot;)</code> makes that copy in the folder the page runs in. It is a line of this page alone, not a Toolbox name, as <code>conn</code> is this page&#x27;s connection: in your own Project leave it out.</p>
 <pre class="python">example_project(&quot;intermediate&quot;)</pre>
-<p class="label">It writes 76 files</p>
+<p class="label">It writes 73 files</p>
 <pre class="file">README.md
-admin/builder.html
 admin/databases.py
 admin/job_hours.xlsx
 admin/lineage/20260925-060000-project.html
@@ -15446,7 +15360,6 @@ tables/mart_dev/job_day_facts.py
 tables/mart_dev/job_events_checks.hql
 tables/mart_dev/job_events_checks.py
 tables/mart_dev/job_hours.compare.md
-tables/mart_dev/job_hours.drawing.json
 tables/mart_dev/job_hours.hql
 tables/mart_dev/job_hours.original.hql
 tables/mart_dev/job_hours.py
@@ -15471,7 +15384,6 @@ tables/mart_dev/lineage/20260925-060000-team_failures.md
 tables/mart_dev/team_days.hql
 tables/mart_dev/team_days.py
 tables/mart_dev/team_failures.compare.md
-tables/mart_dev/team_failures.drawing.json
 tables/mart_dev/team_failures.hql
 tables/mart_dev/team_failures.original.hql
 tables/mart_dev/team_failures.py
@@ -15985,9 +15897,8 @@ log.done()  # the failed days, as days = [...], to paste into the Days cell</pre
 <h5>1. Start from the Intermediate Example project</h5>
 <p>Goal: a Project whose Saved tables read one another, with its Lineage state recorded. Work in your own Project, at its top. This page works in a copy of the Intermediate Example project, which the download&#x27;s Example projects page shows file by file: <code>example_project(&quot;intermediate&quot;)</code> makes that copy in the folder the page runs in. It is a line of this page alone, not a Toolbox name, as <code>conn</code> is this page&#x27;s connection: in your own Project leave it out.</p>
 <pre class="python">example_project(&quot;intermediate&quot;)</pre>
-<p class="label">It writes 76 files</p>
+<p class="label">It writes 73 files</p>
 <pre class="file">README.md
-admin/builder.html
 admin/databases.py
 admin/job_hours.xlsx
 admin/lineage/20260925-060000-project.html
@@ -16023,7 +15934,6 @@ tables/mart_dev/job_day_facts.py
 tables/mart_dev/job_events_checks.hql
 tables/mart_dev/job_events_checks.py
 tables/mart_dev/job_hours.compare.md
-tables/mart_dev/job_hours.drawing.json
 tables/mart_dev/job_hours.hql
 tables/mart_dev/job_hours.original.hql
 tables/mart_dev/job_hours.py
@@ -16048,7 +15958,6 @@ tables/mart_dev/lineage/20260925-060000-team_failures.md
 tables/mart_dev/team_days.hql
 tables/mart_dev/team_days.py
 tables/mart_dev/team_failures.compare.md
-tables/mart_dev/team_failures.drawing.json
 tables/mart_dev/team_failures.hql
 tables/mart_dev/team_failures.original.hql
 tables/mart_dev/team_failures.py
@@ -16316,17 +16225,16 @@ Not written since the change (admin/log.csv).
 </details>
 </div>
 <h4>Goal</h4>
-<p>Turn an Excel workbook&#x27;s calculations into your own code: its formulas, its Power Query and its PivotTable. <code>onboarding.convert_workbook</code> reads what reads what in the workbook. Each calculation that nothing else in it reads, here the PivotTable, is a final: it becomes a Saved table, a table your own Statements write, in one Python file, <code>tables/&lt;db&gt;/&lt;table&gt;.py</code>. The Workbook check then runs the table&#x27;s Hive on this computer, over the workbook&#x27;s own rows, and compares what it gives with the values the workbook shows. The workbook can be one your team already has, one you draw in the builder, admin/builder.html, or one Copilot drafts: each converts the same way.</p>
+<p>Turn an Excel workbook&#x27;s calculations into your own code: its formulas, its Power Query and its PivotTable. <code>onboarding.convert_workbook</code> reads what reads what in the workbook. Each calculation that nothing else in it reads, here the PivotTable, is a final: it becomes a Saved table, a table your own Statements write, in one Python file, <code>tables/&lt;db&gt;/&lt;table&gt;.py</code>. The Workbook check then runs the table&#x27;s Hive on this computer, over the workbook&#x27;s own rows, and compares what it gives with the values the workbook shows. The workbook can be one your team already has, one you draw in SQL Builder, in a notebook, or one Copilot drafts: each converts the same way.</p>
 <h4>When you&#x27;d use it</h4>
-<ul><li>If a report lives in an Excel workbook, with its data pasted into Tables, formulas in them, a Power Query and a PivotTable, convert the workbook as the steps below do. You needn&#x27;t rebuild it in another layout first.</li><li>If the logic is in nobody&#x27;s workbook or Hive yet, only in someone&#x27;s head, draw it in the builder, as &quot;Draw it in the builder&quot;, below, shows, looking at the rows after each step.</li><li>If the PivotTable has a slicer, a Report filter or items it hides, decide what the table keeps, as step 6 does: the selection as the workbook was last saved, or every value.</li><li>If Copilot helps you, have it draft a workbook and open that in the builder to check it, as &quot;Have Copilot draft the workbook&quot;, below, says.</li><li>If you want more from the table later than the workbook showed, change the table&#x27;s Python, never the workbook, which is a one-time way in.</li><li>If you have Hive, not a workbook, do <a href="#convert_someone_elses_hive">Convert someone else&#x27;s Hive</a>.</li></ul>
+<ul><li>If a report lives in an Excel workbook, with its data pasted into Tables, formulas in them, a Power Query and a PivotTable, convert the workbook as the steps below do. You needn&#x27;t rebuild it in another layout first.</li><li>If the logic is in nobody&#x27;s workbook or Hive yet, only in someone&#x27;s head, draw it in SQL Builder, as &quot;Draw it in SQL Builder&quot;, below, shows, looking at the rows after each step.</li><li>If the PivotTable has a slicer, a Report filter or items it hides, decide what the table keeps, as step 6 does: the selection as the workbook was last saved, or every value.</li><li>If Copilot helps you, have it draft a workbook and open that in SQL Builder to check it, as &quot;Have Copilot draft the workbook&quot;, below, says.</li><li>If you want more from the table later than the workbook showed, change the table&#x27;s Python, never the workbook, which is a one-time way in.</li><li>If you have Hive, not a workbook, do <a href="#convert_someone_elses_hive">Convert someone else&#x27;s Hive</a>.</li></ul>
 <h4>Steps</h4>
 <h5>1. Start from the Starter Example project</h5>
 <p>Goal: a Project to convert into. Work in your own Project, at its top. This page uses a copy of the Starter Example project, which the download&#x27;s Example projects page shows file by file, made in the folder the page runs in by <code>example_project(&quot;starter&quot;)</code>, a line you leave out in your own Project. Its admin/databases.py names its Dev Database, mart_dev, where the new table goes; fill in yours, as <a href="#set_your_database_settings">Set your Database settings</a> shows. <code>conn</code> is the connection: here the Example database&#x27;s, and in your own notebook your team&#x27;s:</p>
 <pre class="python">from pathlib import Path
 example_project(&quot;starter&quot;)</pre>
-<p class="label">It writes 40 files</p>
+<p class="label">It writes 39 files</p>
 <pre class="file">README.md
-admin/builder.html
 admin/databases.py
 admin/lineage/20260925-060000-project.html
 admin/lineage/20260925-060000-project.md
@@ -16388,7 +16296,6 @@ SHOW PARTITIONS listed 14 Partitions.
 Wrote tables/mart_dev/teams_pivot.py.
 Wrote tables/mart_dev/teams_pivot.original.hql.
 Wrote tables/mart_dev/teams_pivot.hql.
-Wrote tables/mart_dev/teams_pivot.drawing.json.
 mart_dev.teams_pivot: added FROM(job_events, reads_all_partitions=True), which turns a warning off, so the query builds. Check it at its # CONVERSION: line in tables/mart_dev/teams_pivot.py.
 mart_dev.teams_pivot: added LEFT_JOIN(o, many_matches=True), which turns a warning off, so the query builds. Check it at its # CONVERSION: line in tables/mart_dev/teams_pivot.py.
 mart_dev.teams_pivot: added LEFT_JOIN(o, reads_all_partitions=True), which turns a warning off, so the query builds. Check it at its # CONVERSION: line in tables/mart_dev/teams_pivot.py.
@@ -16550,7 +16457,6 @@ job_owners = Table(
 )</pre>
 <p class="note">It writes <code>admin/lineage/lineage_state.csv</code> too.</p>
 <p class="note">It writes <code>admin/log.csv</code> too.</p>
-<p class="note">It writes <code>tables/mart_dev/teams_pivot.drawing.json</code> too.</p>
 <p class="note">It writes <code>tables/mart_dev/teams_pivot.hql</code> too.</p>
 <p class="note">It writes <code>tables/mart_dev/teams_pivot.original.hql</code> too.</p>
 <p>The four lines that say &quot;added&quot; are not errors: each names an Opt-out convert wrote in the file so that the query builds, for you to check in step 5. <code>rule PF3, in Copilot file 24</code> says where the rule for a slicer is written, for whoever converts with Copilot; you don&#x27;t need it here.</p>
@@ -16580,7 +16486,6 @@ PIVOT_FILTER_1 = None</pre>
 <p class="label">Python prints</p><pre class="output">Wrote tables/mart_dev/job_hours.py.
 Wrote tables/mart_dev/job_hours.original.hql.
 Wrote tables/mart_dev/job_hours.hql.
-Wrote tables/mart_dev/job_hours.drawing.json.
 mart_dev.job_hours: added FROM(job_events, reads_all_partitions=True), which turns a warning off, so the query builds. Check it at its # CONVERSION: line in tables/mart_dev/job_hours.py.
 mart_dev.job_hours: added LEFT_JOIN(o, many_matches=True), which turns a warning off, so the query builds. Check it at its # CONVERSION: line in tables/mart_dev/job_hours.py.
 mart_dev.job_hours: added LEFT_JOIN(o, reads_all_partitions=True), which turns a warning off, so the query builds. Check it at its # CONVERSION: line in tables/mart_dev/job_hours.py.
@@ -16702,7 +16607,6 @@ def write() -&gt; Statement:
     return statement(INSERT_OVERWRITE(job_hours), *rows())</pre>
 <p class="note">It writes <code>admin/lineage/lineage_state.csv</code> too.</p>
 <p class="note">It writes <code>admin/log.csv</code> too.</p>
-<p class="note">It writes <code>tables/mart_dev/job_hours.drawing.json</code> too.</p>
 <p class="note">It writes <code>tables/mart_dev/job_hours.hql</code> too.</p>
 <p class="note">It writes <code>tables/mart_dev/job_hours.original.hql</code> too.</p>
 <p>What <code>filters=</code> takes for a field:</p>
@@ -16922,13 +16826,11 @@ def write() -&gt; Statement:
 <p class="label">Python prints</p><pre class="output">Moved tables/mart_dev/teams_pivot.py to admin/removed/20260925-090000-mart_dev.teams_pivot/.
 Moved tables/mart_dev/teams_pivot.hql to admin/removed/20260925-090000-mart_dev.teams_pivot/.
 Moved tables/mart_dev/teams_pivot.original.hql to admin/removed/20260925-090000-mart_dev.teams_pivot/.
-Moved tables/mart_dev/teams_pivot.drawing.json to admin/removed/20260925-090000-mart_dev.teams_pivot/.
 mart_dev.teams_pivot in the warehouse stays as it is.
 Lineage state: 2 columns changed (2 removed): project.export_lineage_difference() shows them.</pre>
 <p class="note">It writes <code>admin/removed/20260925-090000-mart_dev.teams_pivot/teams_pivot.py</code> too, line for line the same as <code>tables/mart_dev/teams_pivot.py</code> above.</p>
 <p class="note">It writes <code>admin/lineage/lineage_state.csv</code> too.</p>
 <p class="note">It writes <code>admin/log.csv</code> too.</p>
-<p class="note">It writes <code>admin/removed/20260925-090000-mart_dev.teams_pivot/teams_pivot.drawing.json</code> too.</p>
 <p class="note">It writes <code>admin/removed/20260925-090000-mart_dev.teams_pivot/teams_pivot.hql</code> too.</p>
 <p class="note">It writes <code>admin/removed/20260925-090000-mart_dev.teams_pivot/teams_pivot.original.hql</code> too.</p>
 <pre class="python">project.check()</pre>
@@ -17000,17 +16902,24 @@ Lineage state: no change since the last recording.</pre>
 <p>At work, <code>onboarding.compare(job_hours, query=query)</code> then compares the stored rows with the query the workbook gave, tables/mart_dev/job_hours.original.hql, and writes what it found in <code>job_hours.compare.md</code>: <a href="#convert_someone_elses_hive">Convert someone else&#x27;s Hive</a> shows one.</p>
 <p>compare, <code>project.check()</code> and the table&#x27;s own calls, such as hive(), each read the table&#x27;s file as you last saved it, so an edit needs no restart.</p>
 <p>Done when both run with no error. Then check it worked, below.</p>
-<h5>Draw it in the builder</h5>
-<p>The builder is a page in your Project, admin/builder.html. Open it from disk in your browser: it needs no connection, and sends nothing anywhere. To make a table with it:</p>
-<ol start="1"><li>Under <strong>Your tables</strong>, add each source table, and paste a few of its rows, its column names first. The builder reads each column&#x27;s type from them. Name it as the warehouse does, such as job_events.</li><li>Under <strong>Add a shape</strong>, choose what to start from and what to do: pick and rename columns, add a column with an Excel formula, filter, group and total, join another table, or stack one. Each shape is joined by a line to the one it reads.</li><li>Click a shape to see the rows as they stand there. Go on until the last one gives the table you want.</li><li>Under <strong>Save</strong>, name the table and save the Formula workbook in your Project&#x27;s <code>admin/</code> folder.</li><li>Convert it, as step 3 does, with the name you saved it by:</li></ol>
-<pre class="python">onboarding.convert_workbook(&quot;drawing.xlsx&quot;, database=&quot;ops&quot;, query=query)</pre>
-<p>The builder writes no Hive: the conversion does, and its Workbook check runs that Hive over the rows you pasted. To see a converted table drawn, open its <code>.drawing.json</code> in the builder, under <strong>Open a file</strong>: it shows each step beside its code, to read, not to change.</p>
+<h5>Draw it in SQL Builder</h5>
+<p>SQL Builder draws a query in a notebook, with the notebook&#x27;s own controls. In a cell of its own, such as the one admin/onboarding.ipynb has for it, run:</p>
+<pre class="python">from sqlglot_composer import SQLBuilder
+
+SQLBuilder()</pre>
+<p>If the cell shows one line about ipywidgets in place of the controls, ask your workspace&#x27;s owner for that package. To make a table with it:</p>
+<ol start="1"><li>Under <strong>Your tables</strong>, type the database your tables are in. Two sample tables are there, job_runs and jobs: choose one at <strong>Table</strong>, then put your own name and rows in place of its own. Paste a few rows of each table, its column names first: each column&#x27;s type is read from them. <strong>Add a table</strong> gives you one more, and <strong>Take this table off</strong> removes one no step uses. To have a table&#x27;s columns and first rows read for you, first connect the notebook, with <code>from warehouse import connect, query</code> and <code>connect(...)</code>. Then run <code>SQLBuilder(query=query)</code> instead, type its name at <strong>Table to read</strong>, such as ops.job_runs, and press <strong>Read this table</strong>.</li><li>Under <strong>Your steps</strong>, choose what to start from, then press a button for each step: pick and rename columns, add a column with an Excel formula, filter, group and total, join another table, stack one, keep the first rows of each group, or compare a row with its group. Each shape reads the rows of the one before it. Answer its questions below the buttons:</li></ol>
+<ul><li><strong>Filter</strong> keeps the rows where all, or any, of its conditions are true. Type a text as it is, with no quotes. For a and (b or c), choose all, then press <strong>Add a group of conditions</strong>: b and c go in the group. For (a and b) or c, choose any: a and b go in it.</li><li><strong>Group and total</strong> gives a row for each value of the columns you tick, or one row of the whole table if you tick none. <strong>Add a total</strong> gives it one more, such as a count of rows.</li><li><strong>Join</strong> brings columns of another table beside your rows. Choose the table, then the columns that match, a pair on each line, such as job_id = job_id, then dt = day. <strong>Move match 2 up</strong> changes their order. Then choose which rows to keep, and tick the columns to bring.</li><li><strong>Stack</strong> puts the rows of another table, with the same columns, below yours: choose the table.</li><li><strong>Keep the first rows of each group</strong> gives the latest run of each job: tick job_id, order by dt, newest or largest first, and keep 1. If it says that rows tie, Hive may keep either: press <strong>Add a column to order by</strong> and choose one that tells them apart, such as run_id. Its Hive numbers each group&#x27;s rows, as n, in a query in brackets, then keeps the first.</li><li><strong>Compare with its group</strong> keeps every row, and adds a column: a running total, a rank, a row number, or the group&#x27;s total.</li></ul>
+<p>If you forgot a step, choose where it goes at <strong>Where it goes</strong> before you press its button. To put a shape earlier or later, choose it at <strong>Shape</strong>, then press <strong>Move up</strong> or <strong>Move down</strong>. If a shape then says it needs a column, do as it says, or press <strong>Undo</strong>, which takes back your last change.</p>
+<ol start="3"><li>Choose a shape at <strong>Shape</strong> to see the rows as they stand there. Go on until the last one gives the table you want.</li><li>Under <strong>The Hive</strong>, tick <strong>With LIMIT 100</strong>, copy the text from the box and run it in your database, to see the result on your real rows. A line starting with -- on top says what to put right first. With <code>SQLBuilder(query=query)</code>, <strong>Run the Hive</strong> does it for you.</li><li>To keep the result as a table, name it at <strong>The table you save is called</strong>, such as job_hours, and press <strong>Save as a table</strong>, which shows where the notebook is in a Project. It writes the files &quot;3. Convert it&quot; above does, in your Dev Database&#x27;s folder, and shows what convert_workbook says. <strong>Save the Formula workbook</strong> keeps the drawing too, as an Excel file beside the notebook, to open again later or to convert yourself. It doesn&#x27;t hold the database you typed, so give it again as <code>database=</code>:</li></ol>
+<pre class="python">onboarding.convert_workbook(&quot;job_hours.xlsx&quot;, database=&quot;ops&quot;, query=query)</pre>
+<p>The Hive SQL Builder shows is the one the conversion gives, as the same code writes both.</p>
 <h5>Have Copilot draft the workbook</h5>
-<ol start="1"><li>In a new chat, attach the download&#x27;s copilot/formula_workbook.xlsx, an empty workbook whose Steps sheet says how to lay it out. Say what the table should hold, and ask Copilot to fill it in, each step a formula or a query. No numbered Copilot file is needed: those turn a finished workbook into Hive.</li><li>Open the workbook in the builder, under <strong>Open a file</strong>, and click through its shapes: their rows show whether each step does what you meant. Fix what doesn&#x27;t there, and save it. The builder doesn&#x27;t open a workbook with a PivotTable: check one of those by its Workbook check.</li><li>Convert it, as step 3 does.</li></ol>
+<ol start="1"><li>In a new chat, attach the download&#x27;s copilot/formula_workbook.xlsx, an empty workbook whose Steps sheet says how to lay it out. Say what the table should hold, and ask Copilot to fill it in, each step a formula or a query. No numbered Copilot file is needed: those turn a finished workbook into Hive.</li><li>Run <code>SQLBuilder()</code> in a notebook cell, press <strong>Open a Formula workbook</strong>, and choose each shape at <strong>Shape</strong> in turn: its rows show whether the step does what you meant. Fix what doesn&#x27;t there. Then type a name of its own at <strong>The table you save is called</strong>, and press <strong>Save the Formula workbook</strong>. SQL Builder doesn&#x27;t open a workbook with a PivotTable: check one of those by its Workbook check.</li><li>Convert it, by the name of the file you saved, as &quot;3. Convert it&quot; above does.</li></ol>
 <h4>Check it worked</h4>
 <p>The table&#x27;s files are side by side, its workbook&#x27;s own Hive among them:</p>
 <pre class="python">sorted(path.name for path in Path(&quot;tables/mart_dev&quot;).glob(&quot;job_hours.*&quot;))</pre>
-<p class="label">Python shows</p><pre class="output">[&#x27;job_hours.drawing.json&#x27;, &#x27;job_hours.hql&#x27;, &#x27;job_hours.original.hql&#x27;, &#x27;job_hours.py&#x27;]</pre>
+<p class="label">Python shows</p><pre class="output">[&#x27;job_hours.hql&#x27;, &#x27;job_hours.original.hql&#x27;, &#x27;job_hours.py&#x27;]</pre>
 <p>Before you go on, check that:</p>
 <ul><li>the Workbook check says every cell matches the workbook;</li><li><code>project.check()</code> names no Decision line of the table;</li><li>the preview of mart_dev.job_hours gives a row for each job and team.</li></ul>
 <h4>Common mistakes</h4>
@@ -17054,9 +16963,8 @@ Lineage state: no change since the last recording.</pre>
 <h5>1. Start from the Intermediate Example project</h5>
 <p>Goal: a Project whose tables read a table of days. Work in your own Project, at its top. This page works in a copy of the Intermediate Example project, which the download&#x27;s Example projects page shows file by file: <code>example_project(&quot;intermediate&quot;)</code> makes that copy in the folder the page runs in, a line you leave out in your own Project:</p>
 <pre class="python">example_project(&quot;intermediate&quot;)</pre>
-<p class="label">It writes 76 files</p>
+<p class="label">It writes 73 files</p>
 <pre class="file">README.md
-admin/builder.html
 admin/databases.py
 admin/job_hours.xlsx
 admin/lineage/20260925-060000-project.html
@@ -17092,7 +17000,6 @@ tables/mart_dev/job_day_facts.py
 tables/mart_dev/job_events_checks.hql
 tables/mart_dev/job_events_checks.py
 tables/mart_dev/job_hours.compare.md
-tables/mart_dev/job_hours.drawing.json
 tables/mart_dev/job_hours.hql
 tables/mart_dev/job_hours.original.hql
 tables/mart_dev/job_hours.py
@@ -17117,7 +17024,6 @@ tables/mart_dev/lineage/20260925-060000-team_failures.md
 tables/mart_dev/team_days.hql
 tables/mart_dev/team_days.py
 tables/mart_dev/team_failures.compare.md
-tables/mart_dev/team_failures.drawing.json
 tables/mart_dev/team_failures.hql
 tables/mart_dev/team_failures.original.hql
 tables/mart_dev/team_failures.py
@@ -17386,9 +17292,8 @@ pd.read_csv(&quot;run_log.csv&quot;, keep_default_na=False)[[&quot;run_day&quot;
 <h5>1. Start from the Intermediate Example project</h5>
 <p>Goal: a Project, your folder at work, holding Saved tables. Work in your own Project, at its top. This page works in a copy of the Intermediate Example project, which the download&#x27;s Example projects page shows file by file: <code>example_project(&quot;intermediate&quot;)</code> makes that copy in the folder the page runs in. It is a line of this page alone, not a Toolbox name, as <code>conn</code> is this page&#x27;s connection: in your own Project leave it out.</p>
 <pre class="python">example_project(&quot;intermediate&quot;)</pre>
-<p class="label">It writes 76 files</p>
+<p class="label">It writes 73 files</p>
 <pre class="file">README.md
-admin/builder.html
 admin/databases.py
 admin/job_hours.xlsx
 admin/lineage/20260925-060000-project.html
@@ -17424,7 +17329,6 @@ tables/mart_dev/job_day_facts.py
 tables/mart_dev/job_events_checks.hql
 tables/mart_dev/job_events_checks.py
 tables/mart_dev/job_hours.compare.md
-tables/mart_dev/job_hours.drawing.json
 tables/mart_dev/job_hours.hql
 tables/mart_dev/job_hours.original.hql
 tables/mart_dev/job_hours.py
@@ -17449,7 +17353,6 @@ tables/mart_dev/lineage/20260925-060000-team_failures.md
 tables/mart_dev/team_days.hql
 tables/mart_dev/team_days.py
 tables/mart_dev/team_failures.compare.md
-tables/mart_dev/team_failures.drawing.json
 tables/mart_dev/team_failures.hql
 tables/mart_dev/team_failures.original.hql
 tables/mart_dev/team_failures.py
@@ -18351,7 +18254,6 @@ Not recorded, its rows from before kept: mart_dev.job_hours: INSERT_OVERWRITE(jo
 Moved tables/mart_dev/job_hours.hql to admin/removed/20260925-090000-mart_dev.job_hours/.
 Moved tables/mart_dev/job_hours.original.hql to admin/removed/20260925-090000-mart_dev.job_hours/.
 Moved tables/mart_dev/job_hours.compare.md to admin/removed/20260925-090000-mart_dev.job_hours/.
-Moved tables/mart_dev/job_hours.drawing.json to admin/removed/20260925-090000-mart_dev.job_hours/.
 mart_dev.job_hours in the warehouse stays as it is.
 Lineage state: 3 columns changed (3 removed): project.export_lineage_difference() shows them.</pre>
 <p class="label">It writes admin/removed/20260925-090000-mart_dev.job_hours/job_hours.compare.md</p>
@@ -18371,7 +18273,6 @@ mart_dev.job_hours: the key (job_id, team) holds.</pre>
 <p class="note">It writes <code>admin/removed/20260925-090000-mart_dev.job_hours/job_hours.py</code> too, line for line the same as <code>tables/mart_dev/job_hours.py</code> above.</p>
 <p class="note">It writes <code>admin/lineage/lineage_state.csv</code> too.</p>
 <p class="note">It writes <code>admin/log.csv</code> too.</p>
-<p class="note">It writes <code>admin/removed/20260925-090000-mart_dev.job_hours/job_hours.drawing.json</code> too.</p>
 <p class="note">It writes <code>admin/removed/20260925-090000-mart_dev.job_hours/job_hours.hql</code> too.</p>
 <p class="note">It writes <code>admin/removed/20260925-090000-mart_dev.job_hours/job_hours.original.hql</code> too.</p>
 <p>A table of the same name can be added again, as if new.</p>

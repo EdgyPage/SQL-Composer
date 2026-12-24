@@ -928,7 +928,7 @@ def converted_files(tables: list[str]) -> list[str]:
     """Every file a Project keeps of converted tables, table by table."""
     paths = []
     for table in tables:
-        for end in (".py", ".hql", ".original.hql", ".drawing.json", ".compare.md"):
+        for end in (".py", ".hql", ".original.hql", ".compare.md"):
             paths.append(table_file(table, end))
     return paths
 

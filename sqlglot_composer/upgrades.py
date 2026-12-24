@@ -1396,16 +1396,6 @@ def _list_files_left_in_table_folders(upgrade: Upgrade, plan: _TablesFor9) -> No
                                        "the file wherever you like")
 
 
-def _has_another_builder(root: Path) -> bool:
-    """Whether the Project holds a builder page that isn't this Toolbox's. The page is the
-    Toolbox's own, which nobody edits, so the Upgrade writes it again."""
-    from . import builder_page, project  # project imports upgrades
-
-    path = root / project.BUILDER
-    return path.is_file() and path.read_text(
-        encoding="utf-8", errors="replace") != builder_page.builder_page()
-
-
 def to_9(upgrade: Upgrade) -> None:
     """Carry the 8.13 tables and admin folder into 9 without running a Project's code.
     project.upgrade() imports each new table file after this step, before it records 9.0.
@@ -1421,8 +1411,7 @@ def to_9(upgrade: Upgrade) -> None:
     originals = plan.originals + upgrade_admin.retired_files(root)
     if log_rows and (root / project.LOG).is_file():
         originals.append(project.LOG.as_posix())
-    if _has_another_builder(root):
-        originals.append(project.BUILDER.as_posix())
+    originals += project.builder_page_files(root)
     start_files = project.start_files()
     _check_paths_for_9(upgrade, plan, originals, start_files)
     upgrade.planned_tables = plan.made_from

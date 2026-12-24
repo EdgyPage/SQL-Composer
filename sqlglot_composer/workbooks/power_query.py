@@ -56,7 +56,7 @@ from .formulas import (
     ruled_out_by,
     table_kinds,
     tables_of,
-    tables_the_page_worked_out,
+    tables_sql_builder_worked_out,
     value_text,
     value_with_empty_text_as_null,
     window_order,
@@ -243,12 +243,12 @@ def rows_of(part: MPart, reading: Reading) -> Rows:
     if isinstance(part, MCall) and isinstance(part.function, MName):
         step = TABLE_STEPS.get(part.function.name)
         if step is None:
-            raise Refused("X1", f"{part.function.name} isn't a step file 12 lists")
+            raise Refused("X1", f"{part.function.name} isn't a step the Toolbox converts")
         rows = step(part.args, reading)
         if part.function.name not in ("Table.NestedJoin", "Table.RemoveColumns"):
             rows.exact = None
         return rows
-    raise Refused("X1", "a step gives no table file 12 reads")
+    raise Refused("X1", "a step gives no table the Toolbox reads")
 
 
 def named_rows(name: str, reading: Reading) -> Rows:
@@ -288,14 +288,15 @@ def navigated_rows(item: MItem, field_name: str, reading: Reading) -> Rows:
     selector = resolved(item.selector, reading)
     if not isinstance(target, MCall) or not isinstance(target.function, MName) or not (
             isinstance(selector, MRecord)):
-        raise Refused("X1", "it reads a table by a place file 12 doesn't list")
+        raise Refused("X1", "it reads a table by a place the Toolbox doesn't read")
     named = dict(selector.fields)
     if target.function.name == "Excel.CurrentWorkbook" and field_name == "Content":
         return table_read(text_of(named.get("Name"), reading), reading)
     if target.function.name in DATABASE_SOURCES and field_name == "Data":
         return outside_read(target, text_of(named.get("Item", named.get("Name")), reading),
                             reading)
-    raise Refused("X1", f"it reads {target.function.name}, a source file 12 doesn't list")
+    raise Refused("X1", f"it reads {target.function.name}, a source the Toolbox "
+                        "doesn't convert")
 
 
 def table_read(name: str, reading: Reading) -> Rows:
@@ -310,9 +311,9 @@ def table_read(name: str, reading: Reading) -> Rows:
     columns = {column.header: column_hive(column.header) for column in table.columns}
     samples = {column.header: list(column.cells) for column in table.columns}
     kinds = dict(table_kinds(table, reading.book))
-    if table.loaded_by and table.name.lower() in tables_the_page_worked_out(
+    if table.loaded_by and table.name.lower() in tables_sql_builder_worked_out(
             reading.book.workbook):
-        # The page's own rows are no sample: its query's steps are (Toolbox 9, ticket 60).
+        # SQL Builder's own rows are no sample: its query's steps are (Toolbox 9, ticket 60).
         samples = dict(finished_rows(query_reading(table.loaded_by, reading.book)).samples)
     elif table.loaded_by:
         kinds = {column: replace(kind, loaded=True) for column, kind in kinds.items()}
@@ -336,7 +337,7 @@ def outside_read(source: MCall, name: str, reading: Reading) -> Rows:
     its columns as the steps after it name them, marked (M1)."""
     if len(source.args) > 2:
         raise Refused("X1", f"{source.function.name} with a query of its own isn't a source "
-                            "file 12 lists")
+                            "the Toolbox converts")
     table = exp.Table(this=identifier(name), db=identifier(reading.book.database))
     reading.notes.append(Note(MARK, "M1", reading.where,
                               f"{source.function.name}: it reads {name}, a table outside the "
@@ -535,7 +536,7 @@ def constant_of(part: MPart | None, reading: Reading) -> object:
         return -part.operand.value
     if isinstance(part, MList):
         return [constant_of(item, reading) for item in part.items]
-    raise Refused("X1", "a step's argument is no constant file 12 reads")
+    raise Refused("X1", "a step's argument is no constant the Toolbox reads")
 
 
 def text_of(part: MPart | None, reading: Reading) -> str:
@@ -559,14 +560,14 @@ def names_of(part: MPart, reading: Reading) -> list[str]:
 def step_arguments(args: tuple[MPart, ...], fewest: int, most: int,
                    name: str) -> tuple[MPart, ...]:
     """A step's arguments, refused unless there are as many as file 12's form of it has."""
-    check_argument_count(name, len(args), fewest, most, "file 12")
+    check_argument_count(name, len(args), fewest, most)
     return args
 
 
 def each_body(part: MPart, name: str) -> MPart:
     """What an `each` gives."""
     if not isinstance(part, MEach):
-        raise Refused("X1", f"{name} without each isn't a form file 12 lists")
+        raise Refused("X1", f"{name} without each isn't a form the Toolbox converts")
     return part.body
 
 
@@ -581,7 +582,7 @@ def m_name(part: MPart, reading: Reading) -> str:
 def refuse_column(reading: Reading, column: str, refusal: Refused) -> exp.Expression:
     """NULL in place of a column a step makes, named with why (file 12's Terms)."""
     reading.notes.append(Note(REFUSED, refusal.rule, f"{reading.where}[{column}]",
-                              f"NULL in its place: {refusal.why}"))
+                              f"NULL in its place: {refusal.why}", refusal.why, refusal.slip))
     return exp.Null()
 
 
@@ -606,7 +607,7 @@ def scalar_hive(part: MPart, rows: Rows, reading: Reading,
                                 for each in (part.condition, part.value, part.otherwise)])
     if isinstance(part, MCall) and isinstance(part.function, MName):
         return m_call_hive(part, rows, reading, value)
-    raise Refused("X1", "a value no rule of file 12 lists")
+    raise Refused("X1", "a value the Toolbox doesn't convert")
 
 
 def leaf_hive(part: MValue | MField | MName, rows: Rows, reading: Reading,
@@ -631,7 +632,7 @@ def m_name_hive(part: MName, rows: Rows, reading: Reading,
     found = resolved(part, reading)
     if found != part:
         return scalar_hive(found, rows, reading, value)
-    raise Refused("X1", f"it reads {part.name}, which is no value file 12 lists")
+    raise Refused("X1", f"it reads {part.name}, which is no value the Toolbox reads")
 
 
 def m_operation_hive(part: MOperation, rows: Rows, reading: Reading,
@@ -708,13 +709,13 @@ def m_call_hive(call: MCall, rows: Rows, reading: Reading,
         year, month, day = (int(each) for each in constant_of(MList(call.args), reading))
         return exp.Literal.string(datetime.date(year, month, day).isoformat())
     if name not in M_TWINS:
-        raise Refused("X1", f"{name} is an M function file 12 doesn't list")
+        raise Refused("X1", f"{name} is an M function the Toolbox doesn't convert")
     args = {f"p{number}": scalar_hive(arg, rows, reading, value)
             for number, arg in enumerate(call.args)}
     for text in M_TWINS[name]:
         if len(set(re.findall(r"\bp\d\b", text))) == len(args):
             return folded_numbers(rule_hive(text, **args))
-    raise Refused("X1", f"{name} with {len(args)} arguments isn't a form file 12 lists")
+    raise Refused("X1", f"{name} with {len(args)} arguments isn't a form the Toolbox converts")
 
 
 def folded_numbers(expression: exp.Expression) -> exp.Expression:
@@ -752,7 +753,7 @@ def in_list_hive(call: MCall, rows: Rows, reading: Reading,
     listed, item = step_arguments(call.args, 2, 2, "List.Contains")
     if not isinstance(resolved(listed, reading), MList):
         raise Refused("Q4", "List.Contains of another table's column is a LEFT SEMI JOIN, "
-                            "which file 12 writes only as one of a SelectRows' conditions")
+                            "which is written only as one of a SelectRows' conditions")
     values = constant_of(listed, reading)
     return exp.In(this=scalar_hive(item, rows, reading, value),
                   expressions=[constant_hive(each) for each in values])
@@ -764,7 +765,7 @@ def combined_text_hive(call: MCall, rows: Rows, reading: Reading,
     parts, *separator = step_arguments(call.args, 1, 2, "Text.Combine")
     parts = resolved(parts, reading)
     if not isinstance(parts, MList):
-        raise Refused("X1", "Text.Combine of no list isn't a form file 12 lists")
+        raise Refused("X1", "Text.Combine of no list isn't a form the Toolbox converts")
     joiner = text_of(separator[0], reading) if separator else ""
     return hive_call("CONCAT_WS", [exp.Literal.string(joiner),
                                    *[scalar_hive(each, rows, reading, value)
@@ -775,12 +776,17 @@ def combined_text_hive(call: MCall, rows: Rows, reading: Reading,
 
 
 def select_rows(args: tuple[MPart, ...], reading: Reading) -> Rows:
-    """Table.SelectRows: its condition the WHERE, or after a Table.Group the HAVING, repeating
-    the aggregate (Q2); List.Contains(u[k], [k]) a LEFT SEMI JOIN, and with `not` G2's LeftAnti
-    (Q4)."""
+    """Table.SelectRows: its condition the WHERE, or after a Table.Group with a key the HAVING,
+    repeating the aggregate (Q2); List.Contains(u[k], [k]) a LEFT SEMI JOIN, and with `not`
+    G2's LeftAnti (Q4)."""
     table, condition = step_arguments(args, 2, 2, "Table.SelectRows")
     conditions = conjuncts(each_body(condition, "Table.SelectRows"))
-    rows = ready_rows(rows_of(table, reading), reading, {"where", "joins", "group", "distinct"})
+    rows = rows_of(table, reading)
+    allowed = {"where", "joins", "distinct"}
+    if rows.group:
+        # A HAVING needs a GROUP BY: with no key, the group is a query the filter reads.
+        allowed.add("group")
+    rows = ready_rows(rows, reading, allowed)
     if any(contains_join(each) is not None for each in conditions):
         rows = ready_rows(rows, reading, {"where", "joins"})
     for each in conditions:
@@ -980,7 +986,7 @@ def replace_value(args: tuple[MPart, ...], reading: Reading) -> Rows:
         elif kind == "Replacer.ReplaceValue":
             text = "IF(p0 = p1, p2, p0)"
         else:
-            raise Refused("X1", f"{kind} isn't a replacer file 12 lists")
+            raise Refused("X1", f"{kind} isn't a replacer the Toolbox converts")
         rows.columns[name] = rule_hive(text, p0=column, p1=constant_hive(old_value),
                                        p2=constant_hive(new_value))
     return rows
@@ -1054,7 +1060,7 @@ def aggregate_hive(part: MPart, rows: Rows, reading: Reading) -> exp.Expression:
         return binary(ARITHMETIC[part.operator], aggregate_hive(part.left, rows, reading),
                       aggregate_hive(part.right, rows, reading))
     if not isinstance(part, MCall) or not isinstance(part.function, MName):
-        raise Refused("X1", "a Table.Group aggregate file 12 doesn't list")
+        raise Refused("X1", "a Table.Group aggregate the Toolbox doesn't convert")
     name = part.function.name
     if name == "Table.RowCount" and part.args == (MName("_"),):
         return rule_hive("COUNT(*)")
@@ -1069,14 +1075,14 @@ def aggregate_hive(part: MPart, rows: Rows, reading: Reading) -> exp.Expression:
         return distinct_count(distinct.args[0], rows, reading)
     if name == "List.Median":
         raise Refused("X1", "List.Median has no Hive here")
-    raise Refused("X1", f"{name} in a Table.Group isn't an aggregate file 12 lists")
+    raise Refused("X1", f"{name} in a Table.Group isn't an aggregate the Toolbox converts")
 
 
 def group_column(part: MPart, rows: Rows) -> exp.Expression:
     """The column a group's aggregate reads, `[c]` or `_[c]`."""
     if isinstance(part, MField) and part.record in (None, MName("_")):
         return query_column(rows, part.name)
-    raise Refused("X1", "a Table.Group aggregate reads no column file 12 lists")
+    raise Refused("X1", "a Table.Group aggregate reads no column the Toolbox reads")
 
 
 def distinct_count(part: MPart, rows: Rows, reading: Reading) -> exp.Expression:
@@ -1124,7 +1130,7 @@ def nested_join(args: tuple[MPart, ...], reading: Reading) -> Rows:
     keys, other_keys = names_of(keys, reading), names_of(other_keys, reading)
     column, kind = text_of(name, reading), m_name(kind, reading).removeprefix("JoinKind.")
     if kind not in JOIN_KINDS or len(keys) != len(other_keys):
-        raise Refused("X1", f"a NestedJoin of JoinKind.{kind} isn't one file 12 lists")
+        raise Refused("X1", f"a NestedJoin of JoinKind.{kind} isn't one the Toolbox converts")
     settle_order(left, reading)
     settle_order(right, reading)
     exact = exact_join(left, right, keys, other_keys, kind)
@@ -1296,7 +1302,7 @@ def distinct_rows(args: tuple[MPart, ...], reading: Reading) -> Rows:
     table, *columns = step_arguments(args, 1, 2, "Table.Distinct")
     if columns:
         raise Refused("X1", "Table.Distinct with a column list keeps one row of each value of "
-                            "those columns, which file 12 doesn't write")
+                            "those columns, which the Toolbox doesn't write")
     rows = rows_of(table, reading)
     names = {name: column_hive(name) for name in rows.columns}
     if rows.exact is not None:
@@ -1374,7 +1380,7 @@ def pivot(args: tuple[MPart, ...], reading: Reading) -> Rows:
     if aggregate:
         function = m_name(aggregate[0], reading)
     if function not in PIVOT_AGGREGATES:
-        raise Refused("M2", f"Table.Pivot with {function} isn't one file 12 lists")
+        raise Refused("M2", f"Table.Pivot with {function} isn't one the Toolbox converts")
     shown = pivot_values(values, attribute, reading)
     keys = [name for name in rows.columns if name not in (attribute, value)]
     counted = exp.Literal.number("1") if function == "List.Count" else query_column(rows, value)
@@ -1418,7 +1424,7 @@ def pivot_values(part: MPart, attribute: str, reading: Reading) -> list[object]:
         if sample is None:
             raise Refused("M2", f"Table.Pivot of {attribute}, which has no sample")
         return [each for each in dict.fromkeys(sample) if each is not None]
-    raise Refused("M2", "Table.Pivot's values are no list file 12 reads")
+    raise Refused("M2", "Table.Pivot's values are no list the Toolbox reads")
 
 
 # --- Sorting (S1 to S3) ----------------------------------------------------------------------
@@ -1457,7 +1463,7 @@ def first_rows(args: tuple[MPart, ...], reading: Reading) -> Rows:
     table, count = step_arguments(args, 2, 2, "Table.FirstN")
     number = constant_of(count, reading)
     if not isinstance(number, int) or isinstance(number, bool):
-        raise Refused("X1", "Table.FirstN of no whole number isn't a form file 12 lists")
+        raise Refused("X1", "Table.FirstN of no whole number isn't a form the Toolbox converts")
     rows = ready_rows(rows_of(table, reading), reading, FACETS - {"limit"})
     rows.limit = number
     rows.order_used = bool(rows.order)

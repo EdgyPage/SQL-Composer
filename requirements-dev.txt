@@ -7,7 +7,8 @@
 # pytest, pytest-xdist, pytest-cov, ruff, coverage and openpyxl are for `dev` only; pytest-xdist
 # runs the suite on several cores, pytest-cov measures the nightly run's coverage
 # (.github/workflows/nightly.yml), coverage is read by tools/usage_report.py, and openpyxl builds
-# the empty Formula workbook, copilot/'s .xlsx.
+# the empty Formula workbook, copilot/'s .xlsx. ipywidgets gives SQL Builder its controls in a
+# notebook: a user may do without it, so requirements.txt doesn't ask for it.
 
 # sqlglot Composer's pin, the one CI runs. It supports sqlglot 30.19.0 up to (not including) 31.
 sqlglot==30.23.0
@@ -34,3 +35,10 @@ coverage==7.17.0
 openpyxl==3.1.5
 # what openpyxl needs in turn
 et-xmlfile==2.0.0
+ipywidgets==8.1.9
+# what ipywidgets needs in turn, but for what ipython needs
+comm==0.2.3
+ipython==9.19.1
+jupyterlab_widgets==3.0.17
+traitlets==5.16.1
+widgetsnbextension==4.0.16

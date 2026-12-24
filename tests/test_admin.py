@@ -2,7 +2,7 @@
 
 `project.start()` makes a Project on 9's layout in the folder you're working in: `tables/`,
 `building_blocks/`, `scheduled_runs/` and `admin/`, which keeps only `databases.py`, the
-version file, `removed/`, `lineage/`, `templates/`, `log.csv`, `builder.html` and
+version file, `removed/`, `lineage/`, `templates/`, `log.csv` and
 `workbench.ipynb`. The workbench is the one daily notebook (B9) where you connect, name a table,
 see its Hive, its rows and its lineage, and export it.
 `admin/log.csv` is the one log (B11), `when`, `kind`, `table`, `what`:
@@ -28,12 +28,11 @@ import pandas as pd
 import pytest
 
 from sqlglot_composer import (
-    TOOLBOX_VERSION, admin, builder_page, project, project_log, run_execute, run_query,
+    TOOLBOX_VERSION, admin, project, project_log, run_execute, run_query,
     unchecked_hive, upgrades,
 )
 from sqlglot_composer.notebooks import read_cells
 from sqlglot_composer.project import Project
-from sqlglot_composer.workbooks import formulas
 
 JOB_EVENTS_FILE = '''"""ops.job_events - one row per event of a run."""
 from sqlglot_composer.saved_tables import Table
@@ -121,33 +120,10 @@ def test_start_makes_what_admin_keeps(root: Path) -> None:
         assert (admin / file).is_file(), file
 
 
-def test_start_installs_the_builder_from_the_projects_toolbox(
-        root: Path, monkeypatch: pytest.MonkeyPatch) -> None:
-    functions = formulas.FUNCTIONS
-    monkeypatch.setitem(functions, "NEWLY_LEARNT", functions["ABS"])
-    project.start()
-    installed = root / "admin" / "builder.html"
-    assert installed.is_file()
-    assert installed.read_text(encoding="utf-8") == builder_page.builder_page()
-
-
-def test_start_adds_a_missing_builder(root: Path) -> None:
-    project.start()
-    installed = root / "admin" / "builder.html"
-    installed.unlink(missing_ok=True)
-
-    project.start()
-    assert installed.is_file()
-    assert installed.read_text(encoding="utf-8") == builder_page.builder_page()
-    assert "admin/builder.html" in _log(root)[-1]["what"]
-
-
-def test_start_keeps_an_existing_builder(root: Path) -> None:
-    project.start()
-    installed = root / "admin" / "builder.html"
-    installed.write_text("My own copy", encoding="utf-8")
-    project.start()
-    assert installed.read_text(encoding="utf-8") == "My own copy"
+def test_start_writes_no_builder_page_as_sql_builder_is_a_notebooks(root: Path) -> None:
+    said = str(project.start())
+    assert not [path for path in root.rglob("*") if "builder" in path.name]
+    assert "SQLBuilder()" in said and "builder.html" not in said
 
 
 def test_start_makes_nothing_9_cuts(root: Path) -> None:

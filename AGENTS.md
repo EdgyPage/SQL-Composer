@@ -123,7 +123,6 @@ which waves; its Notes and its Settled lines B1 to B14 hold the user's design an
   - 06's: which UPPER_CASE names count as Decision lines; friendlier refusals.
   - 11's: a glossary entry for Promotion; `promote` as a public name.
   - 18's: 8.x wording that the 9 calls still reach.
-  - 20's: the word "builder".
 - **Pushes.** Push `dev` or `toolbox-9` only when the user says so, after the drift review.
   Never push `main`.
 

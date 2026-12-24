@@ -4,14 +4,14 @@ from __future__ import annotations
 
 import ast
 import csv
-import json
 from pathlib import Path
 
 import pandas as pd
 import pytest
-import test_builder_page as builder
+import test_sql_builder as builder
 import test_convert as hive_conversion
 import test_workbook_check as workbook_check
+from builder_notebook import run_work
 from conftest import project_on_the_path, tree_state
 
 import example_database
@@ -81,16 +81,14 @@ def test_each_copilot_final_gives_the_rows_on_its_hive_sheet_without_a_connectio
 
 
 @pytest.mark.parametrize("kind", list(builder.STEPS))
-def test_the_projects_builder_step_becomes_a_saved_table(project: Path, kind: str) -> None:
-    page = Path("builder.html").read_text(encoding="utf-8")
-    step = builder.steps_of(page)[kind]
-    Path("drawing.xlsx").write_bytes(saved(builder.workbook_of(kind, step)))
+def test_each_shape_drawn_in_sql_builder_becomes_a_saved_table(
+        project: Path, kind: str) -> None:
+    Path("drawing.xlsx").write_bytes(run_work(builder.step_drawn(kind)).workbook)
 
     onboarding.convert_workbook("drawing.xlsx", database="ops")
 
-    _, _, _, final, hive = builder.STEPS[kind]
-    table = load_and_check_export(project, PROPOSALS.get(final, final))
-    check_preview(table, hive)
+    table = load_and_check_export(project, "result")
+    check_preview(table, builder.STEPS[kind][1])
 
 
 def test_a_final_with_no_decision_lines_still_names_its_workbook(project: Path) -> None:
@@ -125,8 +123,7 @@ def test_two_finals_share_a_source_and_are_logged_with_their_lineage(project: Pa
     for name in ("ok_runs", "ok_by_job"):
         original = (project / DEV / f"{name}.original.hql").read_text(encoding="utf-8")
         assert "FROM ops.job_runs" in original and "'SUCCESS'" in original
-        drawing = json.loads((project / DEV / f"{name}.drawing.json").read_text("utf-8"))
-        assert drawing["table"] == f"mart_dev.{name}" and drawing["arrows"]
+        assert not (project / DEV / f"{name}.drawing.json").exists()
     obsolete = {"workflows", "batches", "finished", "batch.md", "written.json",
                 "run_values.json", "references", "conversion", "checklist.md"}
     assert obsolete.isdisjoint(path.name for path in project.rglob("*"))
@@ -327,7 +324,7 @@ def test_batch_uses_the_same_team_for_the_partition_and_the_filter(project: Path
     # Keep the existing logic and inspect the new original before answering its Script tag.
     name = f"{DEV}/teams_pivot"
     choices = {f"{name}.py": "keep", f"{name}.hql": "keep",
-               f"{name}.drawing.json": "keep", f"{name}.original.hql": "overwrite"}
+               f"{name}.original.hql": "overwrite"}
     onboarding.convert_workbook(workbook, database="ops", overwrite=choices,
                                 filters={"PivotTable1": {"team": "batch"}})
 
@@ -519,7 +516,7 @@ def test_folding_after_a_table_per_value_says_how_to_take_out_each_one_left(
 
     with project_on_the_path(project, ("tables",)):
         overwrite = {f"{DEV}/runs_by_day{end}": "overwrite"
-                     for end in (".py", ".hql", ".original.hql", ".drawing.json")}
+                     for end in (".py", ".hql", ".original.hql")}
         onboarding.convert_workbook("runs.xlsx", database="ops", overwrite=overwrite,
                                     filters={"PivotTable1": {"status": "fold"}})
 

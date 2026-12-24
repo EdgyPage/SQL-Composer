@@ -13,8 +13,8 @@ search documents for Copilot are for. High level to bullet points." So each Work
 one call that does it, what it starts from and ends with, a few steps and a few tripping
 points; each links its how-to for the rest.
 
-- **The boxes** (`BOXES`) are the actions the README's "The Workflows" lists, and the builder,
-  the page a table can be drawn in. **What each says** (`PART_TEXTS`), **the hand-offs**
+- **The boxes** (`BOXES`) are the actions the README's "The Workflows" lists, and SQL Builder,
+  which a table can be drawn in. **What each says** (`PART_TEXTS`), **the hand-offs**
   (`HAND_OFFS`) and **the tripping points** (`TRIPPING_POINTS`) are written here by hand, the
   tripping points drawn from the usability rounds' findings in
   `.eval-local/usability/results.md`: what tripped a run, said as what to do.
@@ -61,7 +61,7 @@ class Box(NamedTuple):
 BOXES = (
     Box("add_table", "add_table", "a source table, or one of your own", 0, 0, "workflow",
         "add_your_tables_references"),
-    Box("builder", "the builder", "a page to draw a table's logic in", 0, 2, "excel",
+    Box("builder", "SQL Builder", "draw a table's logic, in a notebook", 0, 2, "excel",
         "convert_an_excel_workbook"),
     Box("convert", "convert", "someone else's Hive, into dev", 1, 1, "workflow",
         "convert_someone_elses_hive"),
@@ -111,16 +111,17 @@ PART_TEXTS: dict[str, PartText] = {
          "`table.write(execute)`."),
     ),
     "builder": PartText(
-        "A page in your Project to draw a table's logic in, as shapes joined by lines. You see "
-        "the rows after each step. It works from disk and reaches nothing off your computer.",
-        ("admin/builder.html",),
+        "Draws a table's logic in a notebook cell, as shapes joined by lines. You see the rows "
+        "and the Hive after each step.",
+        ("SQLBuilder()", "SQLBuilder(query=query)"),
         ("A few rows of each table you read, to paste in.",
          "Or a workbook Copilot drafted, to check by eye."),
-        ("A Formula workbook, which convert_workbook turns into a table.",),
-        ("Open the page in your browser, and paste a few rows of each table.",
+        ("The Hive, to copy and run.",
+         "Or a Formula workbook, which convert_workbook turns into a table."),
+        ("Run the call in a cell of its own, and paste a few rows of each table.",
          "Add a shape for each step: filter, join, group and total, a new column.",
-         "Click a shape to see the rows as they stand there.",
-         "Save the workbook in your Project's `admin/` folder."),
+         "Choose a shape to see the rows as they stand there.",
+         "Copy the Hive, or press **Save as a table** in a Project's notebook."),
     ),
     "convert": PartText(
         "Turns Hive someone else wrote into your own code: one file for each table it writes. "
@@ -131,7 +132,7 @@ PART_TEXTS: dict[str, PartText] = {
          "Your Dev Database, named in `admin/databases.py`.",
          "The tables the Hive reads: with `query=`, it adds a file for each one your Project "
          "lacks."),
-        ("`tables/mart_dev/slow.py`, with its Hive, the Hive you gave and its drawing beside "
+        ("`tables/mart_dev/slow.py`, with its Hive and the Hive you gave beside "
          "it.",
          "From several scripts, a file for each table they write, named after that table. A "
          "SELECT that writes no table takes its script's name. `nightly` names the call "
@@ -147,9 +148,8 @@ PART_TEXTS: dict[str, PartText] = {
         "for each result nothing else in the workbook reads. It then checks the Hive against "
         "the workbook's own values, on your computer.",
         ('onboarding.convert_workbook("costs.xlsx", database="ops", query=query)',),
-        ("A workbook whose data and formulas are in Excel Tables: your team's, the "
-         "builder's or "
-         "Copilot's.",
+        ("A workbook whose data and formulas are in Excel Tables: your team's, "
+         "SQL Builder's or Copilot's.",
          "The Database its rows came from, as `database=`."),
         ("A Saved table's file for each result, and the Workbook check's report.",),
         ("Run the call, and read the Workbook check at the end of what it prints. Without "
@@ -275,11 +275,12 @@ TRIPPING_POINTS: dict[str, tuple[str, ...]] = {
         "The file is there already? The call stops, so your edits are safe. Edit the file.",
     ),
     "builder": (
-        "It writes no Hive. Save the workbook, then convert it with convert_workbook.",
+        "One line about ipywidgets in place of the controls: ask your workspace's owner for "
+        "that package.",
+        "It reads your warehouse only with `query=query`, and only when you press a button.",
         "Paste each table's column names first, then its rows: the types are read from them.",
         "It doesn't open a workbook with a PivotTable: check one of those by the "
         "Workbook check.",
-        "A converted table's drawing opens to read, not to change.",
     ),
     "convert": (
         "Run again, it stops before it writes over any file, and prints an `OVERWRITE` "
@@ -579,7 +580,7 @@ def page_text() -> str:
                           for hand_off in HAND_OFFS]}
     legend = html_page.legend([
         ("workflow", "a Workflow: one call you make"),
-        ("excel", "the builder: a page in your Project"),
+        ("excel", "SQL Builder: a cell of a notebook"),
         (None, "an arrow: a hand-off, what one makes and the next starts from"),
         (None, "click a box for its call and tripping points")])
     body = ("<header><h1>The Workflows</h1>"

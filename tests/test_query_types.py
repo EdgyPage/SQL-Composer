@@ -318,6 +318,25 @@ def test_a_blank_truth_read_as_text_is_no_text(formula: str, excel: dict[object,
     assert beside_rows(formula).values == excel
 
 
+@pytest.mark.parametrize(("formula", "excel"), [
+    ('=[@gap]&"!"', {2: "!"}), ('="#"&[@id]&[@gap]', {2: "#2"}),
+    ('=CONCAT([@gap],"!")', {2: "!"}), ("=LEFT([@gap],1)", {2: ""}), ("=LEN([@gap])", {2: 0}),
+    ("=TRIM([@gap])", {2: ""})])
+@pytest.mark.parametrize("in_a_query", [True, False], ids=["a query's", "its own Table's"])
+def test_a_blank_number_read_as_text_is_no_text(
+        formula: str, excel: dict[object, object], in_a_query: bool) -> None:
+    if in_a_query:
+        given = beside_query(formula, "id gap", Book())
+    else:
+        given = beside_rows(formula)
+    assert {row: given.values[row] for row in excel} == excel
+
+
+def test_a_column_of_blanks_alone_joined_as_text_is_no_text() -> None:
+    given = beside_rows('=[@gap]&"!"', Book(rows=[[1, None], [2, None]], columns=["id", "gap"]))
+    assert given.values == {1: "!", 2: "!"}
+
+
 # --- 7. A date looked up, a blank asked for, MIN and MAX, and IF's condition -----------------
 
 

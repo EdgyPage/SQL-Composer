@@ -63,7 +63,7 @@ GONE_FROM_PROJECT = (
 )
 # What a user notices in 9 beside what moved, by a word its note can't do without.
 NOTICED = [
-    "admin/builder.html", "onboarding.convert_workbook(", "onboarding.compare(", "ORC",
+    "SQLBuilder(", "onboarding.convert_workbook(", "onboarding.compare(", "ORC",
     "PARQUET", ".create(execute)", "project.change_column(", "project.cancel_column_change()",
     "project.check()", "Loop cell", "CURRENT_DATE", "seed_copy",
 ]
@@ -149,7 +149,7 @@ def test_no_entry_of_the_glossary_speaks_of_8_x_s_layout() -> None:
 
 
 @pytest.mark.parametrize(("term", "says"), [
-    ("Builder", "admin/builder.html"),
+    ("SQL Builder", "SQLBuilder("),
     ("Workbench", "admin/workbench.ipynb"),
     ("Onboarding", "admin/onboarding.ipynb"),
     ("Source table", "tables/"),

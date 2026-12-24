@@ -438,8 +438,7 @@ paths, the HTML page first:
 Each call adds a pair, so the folder keeps the table's history, oldest first. The page draws the
 Building block as a group of its own, named `"runs_per_job"` as the block names it:
 `"failed_runs"` is counted there, from `job_runs.status`, and copied into the table. Below, it
-draws the table's shapes, each table it reads, each Derived table and each join, as the builder,
-admin/builder.html, draws them.
+draws the table's shapes, each table it reads, each Derived table and each join.
 
 A table that reads another Saved table stops at it: team_day's Lineage says its numbers come
 from mart_dev.daily_job_runs, and that table's own Lineage says the rest. To see both in one

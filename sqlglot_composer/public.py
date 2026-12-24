@@ -127,6 +127,7 @@ from .core.windows import (
 from .project_databases import database_settings
 from .project import Project
 from .scheduled_runs import with_result_names
+from .sql_builder.controls import SQLBuilder
 from .saved_tables import (SavedTable, Table, check_columns, script_tag_answers,
                        script_tag_function)
 
@@ -273,6 +274,8 @@ __all__ = [
     "run_log",
     # scheduled_runs.py
     "with_result_names",
+    # sql_builder/controls.py
+    "SQLBuilder",
     # upkeep.py
     "repair_partitions",
     "compute_statistics",

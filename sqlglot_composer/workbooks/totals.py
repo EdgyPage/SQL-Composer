@@ -15,7 +15,7 @@ from collections.abc import Callable
 from sqlglot import exp
 
 from ..core.lean_hive import lean_ctes, with_ctes
-from .formula_reader import Call, Constant, Refused, WholeColumn, read_formula
+from .formula_reader import Call, Constant, Refused, Slip, WholeColumn, read_formula
 from .formulas import (
     EXCEL_AGGREGATES,
     EXCEL_TABLE,
@@ -66,8 +66,8 @@ def column_total_hive(call: Call, place: Place) -> exp.Expression:
     if len(call.args) != 1 or not isinstance(call.args[0], WholeColumn):
         if call.name in FUNCTIONS:
             return FUNCTIONS[call.name](call, place)
-        raise Refused("T1", f"{call.name} of anything but one whole column isn't a form file "
-                            "12 lists")
+        raise Refused("T1", f"{call.name} of anything but one whole column isn't a form the "
+                            "Toolbox converts")
     (column,) = call.args
     if call.name == "COUNT":
         check_counts_numbers(table_named(column.table, place), column.column, "T1",
@@ -137,7 +137,8 @@ def other_table_column(table: Table, header: str) -> exp.Column:
     it; refused where it has none of that header."""
     column = column_named(table, header)
     if column is None:
-        raise Refused("X1", f"it reads {table.name}[{header}], which {table.name} doesn't have")
+        raise Refused("X1", f"it reads {table.name}[{header}], which {table.name} doesn't have",
+                      Slip(table.name, header))
     return column_hive(column.header)
 
 
@@ -194,7 +195,8 @@ def total_cells(table: Table, where: str, book: Book) -> list[exp.Expression]:
             total = subtotal_hive(read_formula(cell), table, book)
         except Refused as refusal:
             book.notes.append(Note(REFUSED, refusal.rule, f"{where}[{column.header}]",
-                                   f"NULL in its place: {refusal.why}"))
+                                   f"NULL in its place: {refusal.why}", refusal.why,
+                                   refusal.slip))
             total = exp.Null()
         totals.append(exp.alias_(total, identifier(column.header)))
     return totals
@@ -203,11 +205,11 @@ def total_cells(table: Table, where: str, book: Book) -> list[exp.Expression]:
 def subtotal_hive(part: object, table: Table, book: Book) -> exp.Expression:
     """A Total Row cell's SUBTOTAL(n, t[c]) as its aggregate of c (T2)."""
     if not isinstance(part, Call) or part.name != "SUBTOTAL" or len(part.args) != 2:
-        raise Refused("T2", "a Total Row's total is a SUBTOTAL file 12 lists")
+        raise Refused("T2", "a Total Row's total is a SUBTOTAL the Toolbox converts")
     code, column = part.args
     number = code.value if isinstance(code, Constant) else None
     if not isinstance(number, (int, float)) or int(number) not in SUBTOTALS:
-        raise Refused("T2", "its SUBTOTAL's number isn't one file 12 lists")
+        raise Refused("T2", "its SUBTOTAL's number isn't one the Toolbox converts")
     if not isinstance(column, WholeColumn) or column.table.lower() not in (
             "", table.name.lower()) or column_named(table, column.column) is None:
         raise Refused("T2", f"its SUBTOTAL reads no column of {table.name}")

@@ -4,7 +4,6 @@ from __future__ import annotations
 
 import ast
 import csv
-import json
 from collections.abc import Iterator
 from pathlib import Path
 from typing import NoReturn
@@ -90,13 +89,11 @@ def test_convert_writes_editable_logic_and_its_export_beside_it(
     assert exported.read_text(encoding="utf-8") == hive
 
 
-def test_a_column_named_logic_reaches_the_export_drawing_and_lineage_state(
+def test_a_column_named_logic_reaches_the_export_and_lineage_state(
         project: Path, warehouse: StandIn) -> None:
     onboarding.convert("slow", "SELECT job_id AS logic FROM ops.job_events", query=warehouse)
 
     assert "AS logic" in (project / f"{SLOW}.hql").read_text(encoding="utf-8")
-    drawing = json.loads((project / f"{SLOW}.drawing.json").read_text(encoding="utf-8"))
-    assert drawing["arrows"]
     with (project / STATE).open(encoding="utf-8", newline="") as state:
         columns = {(row["table"], row["column"]) for row in csv.DictReader(state)}
     assert ("mart_dev.slow", "logic") in columns
@@ -117,19 +114,15 @@ def test_export_of_an_existing_table_with_a_column_named_logic(project: Path) ->
     assert "logic INT" in path.with_suffix(".hql").read_text(encoding="utf-8")
 
 
-def test_convert_keeps_the_original_and_drawing_without_a_batch(
+def test_convert_keeps_the_original_and_writes_no_drawing_or_batch(
         project: Path, warehouse: StandIn) -> None:
     onboarding.convert("slow", HIVE, query=warehouse)
 
     assert (project / f"{SLOW}.original.hql").read_text(encoding="utf-8").strip() == HIVE
-    drawing = json.loads((project / f"{SLOW}.drawing.json").read_text(encoding="utf-8"))
-    assert drawing["table"] == "mart_dev.slow"
-    assert {(shape["kind"], shape["name"]) for shape in drawing["shapes"]} == {
-        ("table", "ops.job_events"), ("output", "mart_dev.slow")}
-    assert drawing["arrows"]
     obsolete = {"workflows", "batches", "finished", "batch.md", "written.json",
                 "run_values.json", "references", "conversion"}
     assert obsolete.isdisjoint(path.name for path in project.rglob("*"))
+    assert not list(project.rglob("*.drawing.json"))
     assert not list((project / "tables").rglob("*.ipynb"))
 
 
@@ -174,10 +167,10 @@ def test_the_original_final_query_can_run_after_its_staging_table_is_dropped(
     assert original.strip().endswith(";")
 
 
-def test_remove_archives_the_original_and_drawing_with_the_table(
+def test_remove_archives_the_original_with_the_table(
         project: Path, warehouse: StandIn) -> None:
     onboarding.convert("slow", HIVE, query=warehouse)
-    suffixes = ("py", "hql", "original.hql", "drawing.json")
+    suffixes = ("py", "hql", "original.hql")
     paths = [project / f"{SLOW}.{suffix}" for suffix in suffixes]
     before = {path.name: path.read_bytes() for path in paths}
 
@@ -225,7 +218,7 @@ def test_a_rename_refusal_names_the_script_table_without_a_batch(project: Path) 
 def test_a_conflict_on_the_last_table_stops_every_write_and_lists_each_answer(
         project: Path, warehouse: StandIn) -> None:
     (project / "tables/mart_dev").mkdir()
-    existing = [f"{SLOW}.{suffix}" for suffix in ("py", "hql", "drawing.json", "original.hql")]
+    existing = [f"{SLOW}.{suffix}" for suffix in ("py", "hql", "original.hql")]
     for path in existing:
         (project / path).write_bytes(b"# My edits\r\n")
     before = tree_state(project)
@@ -244,9 +237,9 @@ def test_keep_leaves_one_file_and_overwrite_archives_the_other_byte_for_byte(
         project: Path, warehouse: StandIn) -> None:
     (project / "tables/mart_dev").mkdir()
     kept = f"{SLOW}.hql"
-    replaced = f"{SLOW}.drawing.json"
+    replaced = f"{SLOW}.original.hql"
     (project / kept).write_bytes(b"-- My notes\r\n")
-    (project / replaced).write_bytes(b"{}\r\n")
+    (project / replaced).write_bytes(b"-- An older original\r\n")
     answers = {kept: "keep", replaced: "overwrite"}
 
     onboarding.convert("slow", HIVE, query=warehouse, overwrite=answers)
@@ -255,9 +248,8 @@ def test_keep_leaves_one_file_and_overwrite_archives_the_other_byte_for_byte(
     removed = project / "admin/removed"
     assert not list(removed.rglob(kept))
     [old] = removed.rglob(replaced)
-    assert old.read_bytes() == b"{}\r\n"
-    drawing = json.loads((project / replaced).read_text(encoding="utf-8"))
-    assert drawing["table"] == "mart_dev.slow"
+    assert old.read_bytes() == b"-- An older original\r\n"
+    assert (project / replaced).read_text(encoding="utf-8").strip() == HIVE
 
 
 def test_a_failed_lineage_recording_puts_the_files_and_archive_back_and_logs_the_failure(
@@ -355,7 +347,7 @@ def test_keeping_edited_python_exports_the_logic_as_kept(
     edited = path.read_bytes().replace(b"30", b"45")
     path.write_bytes(edited)
     answers = {f"{SLOW}.py": "keep", f"{SLOW}.original.hql": "keep",
-               f"{SLOW}.hql": "overwrite", f"{SLOW}.drawing.json": "overwrite"}
+               f"{SLOW}.hql": "overwrite"}
 
     onboarding.convert("slow", HIVE, overwrite=answers)
 
@@ -388,7 +380,7 @@ def test_keeping_every_file_still_names_the_decisions_to_answer(
     path.write_bytes(path.read_bytes().replace(b'KIND = "rebuilt"', b'KIND = "<choose>"'))
     capsys.readouterr()
     before = tree_state(project)
-    answers = {SLOW + end: "keep" for end in (".py", ".hql", ".original.hql", ".drawing.json")}
+    answers = {SLOW + end: "keep" for end in (".py", ".hql", ".original.hql")}
 
     onboarding.convert("slow", HIVE, overwrite=answers)
 
@@ -831,7 +823,6 @@ def test_create_without_rows_exports_an_empty_external_table(project: Path) -> N
     hive = path.read_text(encoding="utf-8")
     assert "CREATE EXTERNAL TABLE IF NOT EXISTS mart_dev.days_reports" in hive
     assert "INSERT" not in hive
-    assert path.with_suffix(".drawing.json").is_file()
 
 
 @pytest.mark.parametrize("name", ["write", "rows"])
@@ -1056,7 +1047,7 @@ def test_a_rename_in_capitals_names_the_table_in_small_letters(
 
 # --- Converting again takes every file the old logic made (ONB-5, ONB-8, ONB-9) ---------------
 
-FOUR_FILES = [f"{SLOW}.{suffix}" for suffix in ("py", "hql", "original.hql", "drawing.json")]
+THREE_FILES = [f"{SLOW}.{suffix}" for suffix in ("py", "hql", "original.hql")]
 
 
 @pytest.mark.parametrize("suffix", ["compare.md", "hivevars"])
@@ -1069,7 +1060,7 @@ def test_converting_again_archives_the_report_and_hivevars_of_the_old_logic(
     capsys.readouterr()
 
     onboarding.convert("slow", HIVE.replace("30", "45"),
-                       overwrite=dict.fromkeys(FOUR_FILES, "overwrite"))
+                       overwrite=dict.fromkeys(THREE_FILES, "overwrite"))
 
     assert not old.exists()
     [archived] = (project / "admin/removed").rglob(old.name)
@@ -1088,7 +1079,7 @@ def test_convert_writes_the_hivevars_that_export_would(
     lines[number:number + 1] = ["from sqlglot_composer import hivevar",
                                 'DAY = hivevar("DAY", default="2026-01-01")']
     path.write_text("\n".join(lines) + "\n", encoding="utf-8")
-    answers = dict.fromkeys(FOUR_FILES, "keep") | {f"{SLOW}.hql": "overwrite"}
+    answers = dict.fromkeys(THREE_FILES, "keep") | {f"{SLOW}.hql": "overwrite"}
 
     with project_on_the_path(project, ("tables",)):
         onboarding.convert("slow", QUOTED_TAG, overwrite=answers)

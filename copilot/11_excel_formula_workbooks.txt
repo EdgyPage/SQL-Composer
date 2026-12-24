@@ -56,7 +56,7 @@ for a PivotTable, 20.
   RIGHT(x, n): REVERSE(SUBSTR(REVERSE(x), 1, n)); in all three, n < 0 or s < 1: NULL; n or s
   from a column: marked. TRIM(x): TRIM(x), marked, or where the sample, `&` or SUBSTITUTE
   can leave inner double spaces, TRIM(REGEXP_REPLACE(x, ' +', ' ')); LEN or TRIM of a number n: of CAST(n AS
-  STRING), a blank '', marked; FIND(a, x): INSTR(x, a); SEARCH(a, x): INSTR(LOWER(x), LOWER(a));
+  STRING), marked; FIND(a, x): INSTR(x, a); SEARCH(a, x): INSTR(LOWER(x), LOWER(a));
   ISNUMBER(FIND(..)): INSTR(..) > 0; CONCATENATE: CONCAT;
   TEXTJOIN(",", TRUE, a, b): CONCAT_WS(',', a, b); VALUE(x): CAST(x AS DOUBLE).
 - **F6** DATE(2026,9,1): '2026-09-01'; TODAY(): CURRENT_DATE;
@@ -99,7 +99,7 @@ for a PivotTable, 20.
   OVER (PARTITION BY a ORDER BY d RANGE BETWEEN UNBOUNDED PRECEDING AND CURRENT ROW)`;
   COUNTIFS: COUNT(*). COUNTIFS(t[a], [@a], t[v], ">"&[@v])+1: `RANK() OVER
   (PARTITION BY a ORDER BY v DESC)`; with "<", ASC.
-- **I6** A window's ORDER BY and PARTITION BY read the source's columns, never an AS name.
+- **I6** A window reads the source's columns, no AS name; one window's, FROM (SELECT ..).
 
 ## Rules: a value typed over a formula
 
@@ -109,9 +109,9 @@ for a PivotTable, 20.
 ## Rules: marks, converted and named
 
 - **M1** A blank cell is NULL in Hive. Where the sample has a blank in a column a formula
-  reads, or its query's steps can leave one: COALESCE(x, 0), of text or dates COALESCE(x, ''),
-  of TRUE/FALSE COALESCE(x, FALSE), joined as text COALESCE(CAST(x AS STRING), ''); mark
-  "blank". In an -IF(S) form or ISBLANK, x as it is.
+  reads, or its query's steps can leave one: COALESCE(x, 0), text or dates COALESCE(x, ''),
+  TRUE/FALSE COALESCE(x, FALSE); a number or TRUE/FALSE as text:
+  COALESCE(CAST(x AS STRING), ''); mark "blank". In an -IF(S) form or ISBLANK, x as it is.
 - **M2** VLOOKUP or MATCH with TRUE or 1: the exact match; mark "approximate".
 - **M3** A date held as text, such as 20260911, that a formula makes or reads as a date
   (DATE(LEFT(..), ..), YEAR, d + n): `CONCAT(SUBSTR(dt, 1, 4), '-', SUBSTR(dt, 5, 2), '-',

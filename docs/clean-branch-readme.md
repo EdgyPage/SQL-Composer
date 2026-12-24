@@ -98,7 +98,7 @@ Started a Project in the folder you're working in: admin/, tables/, building_blo
 scheduled_runs/ and warehouse.py.
 Open admin/onboarding.ipynb to add a source table. In the add_table cell,
 fill in connect(...) and the table name, then run that cell.
-Open admin/builder.html in your browser without a warehouse connection.
+To draw a query from rows you paste, run the SQLBuilder() cell in that notebook.
 To preview rows, fill in connect(...) in admin/workbench.ipynb.
 >>> project = Project(".")
 ```
@@ -163,12 +163,10 @@ the notebook you run `Project.start()` from. `Project.start()` makes these:
   nothing. Only if your connection names its two calls other than `query(sql)` and `execute(sql)`
   do you edit it.
 - `tables/__init__.py`: an empty file, so Python can import your tables. You fill in nothing.
-- `admin/onboarding.ipynb`: a cell each to add a table, convert Hive, convert an Excel workbook and
-  compare a converted table with its original. You fill in the cell you need, and run that one.
+- `admin/onboarding.ipynb`: a cell each to add a table, convert Hive, draw a query in SQL Builder,
+  convert an Excel workbook and compare a converted table with its original. You fill in the cell you need, and run that one.
 - `admin/workbench.ipynb`: name any table, and see its Hive, its rows and its lineage, write it and
   export it. You fill in your connection and the table's name.
-- `admin/builder.html`: a page to open in your browser, where you draw a table's logic as shapes and
-  see its rows at each step. You fill in nothing.
 - `admin/databases.py`: `DEV` and `PROD`, your two Databases. You fill in each one's name and the
   folder its tables' files go under. New tables are stored as ORC, or as Parquet once you add
   `"stored_as": "PARQUET"`.
@@ -185,8 +183,8 @@ And these come as you work:
   `onboarding.add_table(...)`, `onboarding.convert(...)` or `onboarding.convert_workbook(...)`.
 - `tables/<db>/<table>.hql`, beside a Saved table's Python file: the Hive it sends, written
   by its `export()`. Read it and commit it; edit the Python file, never it.
-- `tables/<db>/<table>.original.hql`, `<table>.drawing.json` and `<table>.compare.md`, beside a
-  converted table: the Hive you gave, its steps for the builder to draw, and what the compare found.
+- `tables/<db>/<table>.original.hql` and `<table>.compare.md`, beside a converted table: the
+  Hive you gave, and what the compare found.
 - `tables/<db>/lineage/`: where each column of a Saved table comes from, by its `lineage()`.
 - `tables/<db>/<table>.hivevars`, beside a `.hql` that needs values: the values it was given.
 - `tables/reference_sheet.csv`: every column of every table, by `project.refresh_reference_sheet()`.
@@ -764,7 +762,6 @@ for you to read and approve.
 Wrote tables/mart_dev/minutes_by_job.py.
 Wrote tables/mart_dev/minutes_by_job.original.hql.
 Wrote tables/mart_dev/minutes_by_job.hql.
-Wrote tables/mart_dev/minutes_by_job.drawing.json.
 mart_dev.minutes_by_job: job_id looks like its Key, from the query, so convert wrote key=["job_id"] in tables/mart_dev/minutes_by_job.py.
 Lineage state: 2 columns changed (2 added): project.export_lineage_difference() shows them.
 tables/mart_dev/minutes_by_job.py: its Decision line COLUMN_1_NAME waits on you (COLUMN_1_NAME = None  # Decision: Name the column for "SUM(r.duration_mins)". Replace None with "sum_duration_mins" or your own name.). Edit that line. Use project.write_decision(...) only for fixed values.
@@ -822,8 +819,13 @@ writes the new one, and `"keep"` leaves it as it is. Give it back as `overwrite=
 does the same for a workbook whose data and formulas are in Excel Tables, with any Power Query and
 PivotTable reading them, and checks the Hive against the workbook's own values. `database=` names the
 Database the workbook's rows came from. To draw the logic
-instead, open `admin/builder.html`, paste a few rows of each table, add a shape for each step, and save
-the workbook: [Convert an Excel workbook](../docs/how_to.html#convert_an_excel_workbook).
+instead, use **SQL Builder**: run `SQLBuilder()` in a notebook cell, paste a few rows of each table,
+add a shape for each step, and copy the Hive it shows, or, to keep the result as a table, press
+**Save as a table**. `SQLBuilder(query=query)` can also read a table's rows for you, and run the
+result, each only when you press its button. For the latest run of each job, add **Keep the first rows
+of each group**; for a running total, a rank, a row number or the group's total beside every row, add
+**Compare with its group**. It needs the package `ipywidgets`, which the Toolbox itself doesn't:
+without it, the cell says what to ask your workspace's owner for: [Convert an Excel workbook](../docs/how_to.html#convert_an_excel_workbook).
 
 How-to: [Convert someone else's Hive](../docs/how_to.html#convert_someone_elses_hive).
 
@@ -1023,7 +1025,7 @@ About the files:
   time and ends with a Metric request, plain text for a chatbot that knows your databases to
   define the columns from.
 
-For logic nobody has written down yet, draw it in `admin/builder.html` first. Or have Copilot
+For logic nobody has written down yet, draw it in SQL Builder first, by running `SQLBuilder()`. Or have Copilot
 draft a **Formula workbook**, an Excel workbook whose Tables, formulas and queries say how to
 work the table out:
 
@@ -1031,8 +1033,10 @@ work the table out:
    Steps sheet says how to lay it out, say what the table should hold, and ask Copilot to fill
    it in. No Copilot file is needed for this: the numbered ones turn a finished workbook into
    Hive. Done when you have saved the workbook in your Project's `admin/` folder; then step 2.
-2. **Check it by eye.** Action: open `admin/builder.html` in your browser, and open the workbook in it.
-   It draws each step as a shape: click one to see its rows, and fix it there. Done when each step does
+2. **Check it by eye.** Action: run `SQLBuilder()` in a notebook cell, and press **Open a Formula
+   workbook**. It draws each step as a shape: choose one at **Shape** to see its rows, and fix it
+   there. If you changed anything, type a name of its own at **The table you save is called** and
+   press **Save the Formula workbook**: step 3 converts the file it names. Done when each step does
    what you meant; then step 3.
 3. **Convert it.** Action: run `onboarding.convert_workbook("drawing.xlsx", database="ops")`, with the
    workbook's name, as section 9 says. Done when its Workbook check says every cell matches.
@@ -1127,7 +1131,7 @@ lives in.
 - Import every name from `sqlglot_composer` itself, never from a file inside it.
 - Arithmetic isn't in it: a calculation uses Python's own `+ - * /` on columns, as in
   `job_runs.duration_mins / 60`.
-- The star import brings the 127 names listed here before the admin module.
+- The star import brings the 128 names listed here before the admin module.
 - Three parts of the Toolbox are imported by their own names, since the star import leaves them
   out: `from sqlglot_composer import admin, lineage, onboarding`. `onboarding` brings tables in,
   such as `onboarding.add_table(...)`; `lineage` draws the Project; and `admin` holds the changes

@@ -46,6 +46,7 @@ the job calls it:
 | The same, in a Table reference or its messages, each letter outside ASCII escaped | `shared.escaped_literal` |
 | A table's name split into its Database and its table | `shared.split_table_name` |
 | The day text writes, as 2026-09-24 or 20260924 does, or None | `shared.day_written` |
+| The day a value starts with, as Hive's day functions read one, a time after it left out, or None | `shared.day_read_from` |
 | A Hive variable's namespace and name: hivevar:run_day for `${run_day}`, hiveconf:run_day for a bare SET | `shared.name_with_namespace` |
 | Each variable in Hive text, however it is spelled | `shared.hive_variables_in` |
 | Each variable in Hive text that nothing sets, for a refusal or a printed line | `shared.unset_variables_in` |
@@ -136,7 +137,8 @@ or type checker holds them: the reviewer does.
   write a Formula workbook's Hive, `sqlglot_composer/core/lean_hive.py`, which keeps any query's
   CTEs lean, `sqlglot_composer/onboarding/pivot_filters.py`, which reads the Pivot filters Hive
   marks, and `sqlglot_composer/hive_executor.py` and `sqlglot_composer/workbooks/check.py`,
-  which run Hive on sqlglot's executor on this computer, for the Workbook check.
+  which run Hive on sqlglot's executor on this computer, for the Workbook check, and since 9
+  `sqlglot_composer/workbooks/builder_answers.py`, which answers SQL Builder.
 
 ## HTML pages
 
@@ -160,6 +162,8 @@ under it yet, and a new page is built from it.
   the module's `panel` and to the Markdown by `part_markdown`, never written twice.
 - **No inline `style=`.** A look is a class and a CSS rule. A script may set a size it works
   out, through `element.style`, but never a colour.
+- **A notebook's output.** What SQL Builder shows as HTML takes the module's tokens, boxes and
+  legend too, its CSS held to its own output by `scoped_style`, and holds no script.
 - **Offline.** A page loads nothing from outside its own file: no font, script, stylesheet or
   image fetched, as ADR 0004 asks of everything the Toolbox writes.
 - **Text escaped.** Every text a page shows from the user's code or the warehouse goes through

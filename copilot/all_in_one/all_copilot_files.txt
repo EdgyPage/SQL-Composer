@@ -1972,7 +1972,7 @@ for a PivotTable, 20.
   RIGHT(x, n): REVERSE(SUBSTR(REVERSE(x), 1, n)); in all three, n < 0 or s < 1: NULL; n or s
   from a column: marked. TRIM(x): TRIM(x), marked, or where the sample, `&` or SUBSTITUTE
   can leave inner double spaces, TRIM(REGEXP_REPLACE(x, ' +', ' ')); LEN or TRIM of a number n: of CAST(n AS
-  STRING), a blank '', marked; FIND(a, x): INSTR(x, a); SEARCH(a, x): INSTR(LOWER(x), LOWER(a));
+  STRING), marked; FIND(a, x): INSTR(x, a); SEARCH(a, x): INSTR(LOWER(x), LOWER(a));
   ISNUMBER(FIND(..)): INSTR(..) > 0; CONCATENATE: CONCAT;
   TEXTJOIN(",", TRUE, a, b): CONCAT_WS(',', a, b); VALUE(x): CAST(x AS DOUBLE).
 - **F6** DATE(2026,9,1): '2026-09-01'; TODAY(): CURRENT_DATE;
@@ -2015,7 +2015,7 @@ for a PivotTable, 20.
   OVER (PARTITION BY a ORDER BY d RANGE BETWEEN UNBOUNDED PRECEDING AND CURRENT ROW)`;
   COUNTIFS: COUNT(*). COUNTIFS(t[a], [@a], t[v], ">"&[@v])+1: `RANK() OVER
   (PARTITION BY a ORDER BY v DESC)`; with "<", ASC.
-- **I6** A window's ORDER BY and PARTITION BY read the source's columns, never an AS name.
+- **I6** A window reads the source's columns, no AS name; one window's, FROM (SELECT ..).
 
 ## Rules: a value typed over a formula
 
@@ -2025,9 +2025,9 @@ for a PivotTable, 20.
 ## Rules: marks, converted and named
 
 - **M1** A blank cell is NULL in Hive. Where the sample has a blank in a column a formula
-  reads, or its query's steps can leave one: COALESCE(x, 0), of text or dates COALESCE(x, ''),
-  of TRUE/FALSE COALESCE(x, FALSE), joined as text COALESCE(CAST(x AS STRING), ''); mark
-  "blank". In an -IF(S) form or ISBLANK, x as it is.
+  reads, or its query's steps can leave one: COALESCE(x, 0), text or dates COALESCE(x, ''),
+  TRUE/FALSE COALESCE(x, FALSE); a number or TRUE/FALSE as text:
+  COALESCE(CAST(x AS STRING), ''); mark "blank". In an -IF(S) form or ISBLANK, x as it is.
 - **M2** VLOOKUP or MATCH with TRUE or 1: the exact match; mark "approximate".
 - **M3** A date held as text, such as 20260911, that a formula makes or reads as a date
   (DATE(LEFT(..), ..), YEAR, d + n): `CONCAT(SUBSTR(dt, 1, 4), '-', SUBSTR(dt, 5, 2), '-',
@@ -2127,9 +2127,10 @@ a PivotTable file 20.
   Another query's name, as in `Table.Sort(q, ...)`, reads query q: a CTE, `WITH q AS
   (...)`, after each CTE q reads: a query, then the Table it loads, then a formula column
   reading that Table. `#date(2026, 9, 1)`: '2026-09-01'.
-- **Q2** Table.SelectRows: WHERE; after a Table.Group, HAVING, repeating the aggregate. M's
+- **Q2** Table.SelectRows: WHERE; after a Table.Group, HAVING, repeating the aggregate; with
+  no key, a WHERE on it in brackets. M's
   `<>` keeps a null, as Hive's doesn't: `(status <> 'TEST' OR status IS NULL)`; two columns:
-  `(a <> b OR (a IS NULL) <> (b IS NULL))`. `=` between two columns: `(a = b OR (a IS NULL
+  `(a <> b OR (a IS NULL) <> (b IS NULL))`. With `=`: `(a = b OR (a IS NULL
   AND b IS NULL))`. `[c] = null`: `c IS NULL`; `[c] <> null`: `c IS NOT NULL`. A number c
   beside "": CAST(c AS STRING).
 - **Q3** Text.Contains, StartsWith and EndsWith: the LIKE Terms gives, case kept, as M keeps
@@ -2138,8 +2139,8 @@ a PivotTable file 20.
   is in another table: `LEFT SEMI JOIN u ON u.k = t.k`; with `not`, G2's LeftAnti.
 - **Q5** Table.SelectColumns, RemoveColumns, RenameColumns, ReorderColumns: the SELECT list,
   in the last step's order; Table.DuplicateColumn(t, "c", "d"): `c, c AS d`.
-  TransformColumnTypes, Table.Buffer, Table.PromoteHeaders: nothing. Excel's step names,
-  such as "Changed Type", are only names: read the function each step calls.
+  TransformColumnTypes, Table.Buffer, Table.PromoteHeaders: nothing. Step names,
+  such as "Changed Type", say nothing: read the function.
 - **Q6** Table.AddColumn: an expression AS its name, `if c then a else b` as IF(c, a, b).
   Table.TransformColumns(t, {{"c", Text.Upper}}): UPPER(c) AS c. Table.ReplaceValue(t, null,
   0, Replacer.ReplaceValue, {"c"}): COALESCE(c, 0) AS c, in a CTE where a join follows; with "x", "y" and

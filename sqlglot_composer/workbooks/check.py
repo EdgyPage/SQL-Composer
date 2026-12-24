@@ -27,9 +27,9 @@ cell. A PivotTable's table holds its rows alone, each grand total and subtotal l
   rows are no longer the PivotTable's selection: the table is checked as converted, on the Hive
   it was converted from, and the report says so in a line. A table per value made beside the
   first stands for no final of the workbook, so it is not checked, and the report says why.
-- **A Table whose rows the builder worked out** isn't checked, nor is its Total Row: the rows
-  are that page's preview, not Excel's results (ADR 0019). The page names each such Table in a
-  line of its own on the workbook's Power Query sheet, which starts with PAGE_ROWS_LABEL.
+- **A Table whose rows SQL Builder worked out** isn't checked, nor is its Total Row: the rows
+  are its preview, not Excel's results (ADR 0019). It names each such Table in a line of its
+  own on the workbook's Power Query sheet, which starts with WORKED_OUT_LABEL.
 
 It never reads the warehouse, and never calls the user's `query`: the workbook's rows are an
 old sample, which the warehouse's rows have moved on from, so it compares the Hive with the
@@ -52,20 +52,19 @@ from ..hive_executor import (
     HIVE_DAYS,
     MissingPart,
     NtileWithNoParts,
-    day_read_from,
     reason_without_place,
     run_on_executor,
 )
-from ..core.shared import counted, in_words, singular_or_plural
+from ..core.shared import counted, day_read_from, in_words, singular_or_plural
 from .formulas import (
     MARK,
-    PAGE_ROWS_LABEL,  # noqa: F401 - the check's callers read it here
+    WORKED_OUT_LABEL,  # noqa: F401 - the check's callers read it here
     PLAIN_NAME,
     hive_name,
     is_empty_table,
     snake_case,
     tables_of,
-    tables_the_page_worked_out,
+    tables_sql_builder_worked_out,
 )
 from .hive import workbook_hive
 from .pivot_hive import (
@@ -113,10 +112,10 @@ NEXT = ("The Workbook check uses the Hive generated from the saved workbook befo
 # What the report says of a table it couldn't check: how to compare it by hand.
 BY_HAND = ("To compare it by hand, run its table's preview() on your warehouse and look for "
            "the same rows in the workbook, though the warehouse's rows may have moved on.")
-# Why a table the builder drew isn't checked, and what to look at in its place.
-BUILDER_PREVIEW = ("the builder worked its rows out as a preview, so there are no results of "
-                   "Excel's to compare. Nothing is wrong: look at the table's rows with its "
-                   "preview() on your warehouse")
+# Why a table SQL Builder drew isn't checked, and what to look at in its place.
+SQL_BUILDER_PREVIEW = ("SQL Builder worked its rows out as a preview, so there are no results "
+                       "of Excel's to compare. Nothing is wrong: look at the table's rows "
+                       "with its preview() on your warehouse")
 # What to do about a row the Hive gives that the workbook doesn't show.
 CHECK_IN_EXCEL = "check the calculation in Excel"
 
@@ -220,8 +219,13 @@ class WorkbookCheck:
     finals: list[CheckedFinal]
 
 
-class _NotRun(Exception):
-    """Why a final's Hive couldn't be run over the workbook's rows."""
+class NotRun(Exception):
+    """Why a final's Hive couldn't be run over the workbook's rows, and the part of it, such as
+    INITCAP, that the check has no way to run, or "" for another reason."""
+
+    def __init__(self, why: str, missing_part: str = "") -> None:
+        super().__init__(why)
+        self.missing_part = missing_part
 
 
 @dataclass
@@ -242,18 +246,18 @@ def check_workbook(workbook: Workbook, file: str, finals: list[FinalHive],
     over the workbook's own Tables, a table it names without a database read in `database`,
     and compared with the values Excel last stored, as the module docstring says."""
     marked = _marked_blanks(workbook)
-    worked_out_by_the_page = tables_the_page_worked_out(workbook)
+    worked_out_by_sql_builder = tables_sql_builder_worked_out(workbook)
     checked: dict[str, CheckedFinal] = {}
     results: dict[str, _HiveRows] = {}
     for final in finals:
         checked[final.final] = CheckedFinal(final, _workbook_name_of(final.final, workbook))
-        if final.final.removesuffix(TOTAL_ROW).lower() in worked_out_by_the_page:
-            checked[final.final].not_checked = BUILDER_PREVIEW
+        if final.final.removesuffix(TOTAL_ROW).lower() in worked_out_by_sql_builder:
+            checked[final.final].not_checked = SQL_BUILDER_PREVIEW
             continue
         try:
-            tree = _query_of(final.hive)
-            results[final.final] = _run_over_the_workbook(tree, workbook, database)
-        except _NotRun as why:
+            tree = query_of(final.hive)
+            results[final.final] = run_over_the_workbook(tree, workbook, database)
+        except NotRun as why:
             checked[final.final].not_checked = str(why)
             continue
         _compare_table_or_total(checked[final.final], tree, workbook,
@@ -279,21 +283,21 @@ def _why_nothing_compared(final: str, workbook: Workbook) -> str:
 # --- Running a final over the workbook's rows ------------------------------------------------
 
 
-def _query_of(hive: str) -> exp.Query:
+def query_of(hive: str) -> exp.Query:
     """The one query a final's Hive is, read by sqlglot."""
     try:
         trees = read_hive(hive)
     except sqlglot.errors.SqlglotError as error:
-        raise _NotRun(f"the check couldn't read its Hive: {reason_without_place(error)}"
+        raise NotRun(f"the check couldn't read its Hive: {reason_without_place(error)}"
                       ) from error
     queries = [tree for tree in trees if isinstance(tree, exp.Query)]
     if len(queries) != 1 or len(trees) != 1:
-        raise _NotRun(f"its Hive holds {counted(len(trees), 'statement')}, and the check runs "
+        raise NotRun(f"its Hive holds {counted(len(trees), 'statement')}, and the check runs "
                       "one query alone")
     return queries[0]
 
 
-def _run_over_the_workbook(tree: exp.Query, workbook: Workbook, database: str) -> _HiveRows:
+def run_over_the_workbook(tree: exp.Query, workbook: Workbook, database: str) -> _HiveRows:
     """A final's rows, its query run on sqlglot's executor over the workbook's Tables."""
     tree = tree.copy()
     schema: dict[str, dict[str, dict[str, str]]] = {}
@@ -305,23 +309,23 @@ def _run_over_the_workbook(tree: exp.Query, workbook: Workbook, database: str) -
             continue
         source = _table_standing_for(name, workbook)
         if source is None:
-            raise _NotRun(f"it reads {table.db or database}.{table.name}, which is no Table of "
+            raise NotRun(f"it reads {table.db or database}.{table.name}, which is no Table of "
                           "the workbook, so the workbook holds no rows to run it over")
         held = (table.db or database).lower()
         table.set("db", exp.to_identifier(held))
         table.set("this", exp.to_identifier(name))
-        schema.setdefault(held, {})[name] = _column_types(source)
+        schema.setdefault(held, {})[name] = column_types(source)
         rows.setdefault(held, {})[name] = _stand_in_rows(source)
     try:
         columns, found = run_on_executor(tree, schema, rows, WORKBOOK_FUNCTIONS)
     except MissingPart as missing:
-        raise _NotRun(f"the check can't run {missing.missing} on this computer"
-                      ) from missing
+        raise NotRun(f"the check can't run {missing.missing} on this computer",
+                     missing.missing) from missing
     except NtileWithNoParts as ntile:
-        raise _NotRun(f"its Hive splits each group into NTILE({ntile.parts}) parts, which "
+        raise NotRun(f"its Hive splits each group into NTILE({ntile.parts}) parts, which "
                       "Hive refuses too") from ntile
     except Exception as error:  # the check stops nothing: whatever stops the executor is named
-        raise _NotRun("the check couldn't run its Hive on this computer: "
+        raise NotRun("the check couldn't run its Hive on this computer: "
                       f"{reason_without_place(error)}") from error
     return _HiveRows([column.lower() for column in columns], found)
 
@@ -353,7 +357,7 @@ def _stand_in_rows(table: Table) -> list[dict[str, object]]:
     values as Excel last stored them, a day as its text, as Hive holds a date."""
     rows = []
     for stored in _rows_of_stored(table):
-        rows.append({name: _hive_value(value) for name, value in stored.items()})
+        rows.append({name: hive_value(value) for name, value in stored.items()})
     return rows
 
 
@@ -372,7 +376,7 @@ def _rows_of_stored(table: Table) -> list[dict[str, object]]:
     return rows
 
 
-def _hive_value(value: object) -> object:
+def hive_value(value: object) -> object:
     """A value the workbook saved, as Hive holds it: a day as its text, such as '2026-09-24', a
     time of day after it where it has one."""
     if isinstance(value, datetime.datetime) and value.time() == datetime.time():
@@ -382,11 +386,11 @@ def _hive_value(value: object) -> object:
     return value
 
 
-def _column_types(table: Table) -> dict[str, str]:
+def column_types(table: Table) -> dict[str, str]:
     """Each column's Hive type, by the values Excel stored in it."""
     types = {}
     for column in table.columns:
-        values = [_hive_value(value) for value in column.stored if value is not None]
+        values = [hive_value(value) for value in column.stored if value is not None]
         kind = "string"
         if values and all(isinstance(value, bool) for value in values):
             kind = "boolean"
@@ -700,7 +704,7 @@ def _as_compared(value: object) -> object:
     if _is_excel_error(value):
         return None
     if isinstance(value, datetime.datetime):
-        return _hive_value(value)
+        return hive_value(value)
     if isinstance(value, datetime.date):
         return value.isoformat()
     return value
@@ -770,7 +774,7 @@ def _final_lines(checked: CheckedFinal) -> list[str]:
     answers (_pivot_filter_lines)."""
     named = _named(checked)
     if checked.not_checked:
-        by_hand = "" if checked.not_checked == BUILDER_PREVIEW else f" {BY_HAND}"
+        by_hand = "" if checked.not_checked == SQL_BUILDER_PREVIEW else f" {BY_HAND}"
         return [f"{named}: not checked: {checked.not_checked}.{by_hand}",
                 *_pivot_filter_lines(checked)]
     if not (checked.differences or checked.errors):

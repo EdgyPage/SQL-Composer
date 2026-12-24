@@ -1,12 +1,11 @@
 """A table drawn as shapes: toolbox-9-build ticket 19 (planning 05, 10 Q2 and Q4).
 
-Each Saved table's steps, drawn read-only as the builder's shapes, from its Statement in
+Each Saved table's steps, drawn read-only as shapes, from its Statement in
 Python: each table it reads, each Derived table (a CTE), each join and each stack a shape, the
 table it saves the last, joined by arrows; an Unchecked statement one shape naming the tables
-it reads. `sqlglot_composer.lineage.export_table_drawing(root, name)` writes the drawing beside
-the table's file, `tables/<db>/<table>.drawing.json`, the file the builder opens; each shape's
-kind is a kind of box `html_page` draws, and the table's lineage page, `t.lineage()`, holds the
-same drawing. Every test drives a Project on disk the test writes.
+it reads. The table's lineage page, from its `lineage()`, shows the drawing and holds it, each
+shape's kind a kind of box `html_page` draws. Every test drives a Project on disk the test
+writes.
 """
 
 from __future__ import annotations
@@ -21,8 +20,8 @@ from typing import Any
 
 import pytest
 from conftest import toolbox_module
-from test_builder_page import FileChoices
-from test_html_page import text_shown
+
+from sqlglot_composer import Project
 
 JOB_EVENTS_FILE = '''"""ops.job_events - one row per event of a run."""
 from sqlglot_composer.saved_tables import Table
@@ -183,13 +182,15 @@ def _write(root: Path, relative: str, text: str) -> Path:
 
 
 def _drawing(root: Path, name: str) -> dict[str, Any]:
-    """The drawing export_table_drawing writes for the table `name`, read back from its file."""
-    lineage = importlib.import_module("sqlglot_composer.lineage")
-    path = lineage.export_table_drawing(root, name)
-    database, table = name.split(".")
-    assert Path(path).resolve() == (root / "tables" / database
-                                    / f"{table}.drawing.json").resolve()
-    drawing: dict[str, Any] = json.loads(Path(path).read_text(encoding="utf-8"))
+    """The drawing the table's lineage page holds, for the table `name`."""
+    table = Project(root).table(name)
+    html_file, _ = table.lineage()
+    page = Path(html_file).read_text(encoding="utf-8")
+    held = re.search(r'<script type="application/json" id="table-drawing">(.*?)</script>',
+                     page, re.DOTALL)
+    assert held is not None
+    assert not list((root / "tables").rglob("*.drawing.json"))
+    drawing: dict[str, Any] = json.loads(held.group(1))
     return drawing
 
 
@@ -216,7 +217,7 @@ def _reaches(drawing: dict[str, Any], start: dict[str, Any], end: dict[str, Any]
 # --- The drawing, from the table's Statement -------------------------------------------------
 
 
-def test_the_drawing_is_written_beside_the_tables_file_and_names_the_table(
+def test_the_tables_lineage_page_holds_a_drawing_that_names_the_table(
         project: Path) -> None:
     drawing = _drawing(project, "mart_dev.team_minutes")
 
@@ -287,37 +288,3 @@ def test_every_shape_is_a_kind_of_box_the_page_module_draws(project: Path) -> No
 
     assert drawn == {"table", "derived", "join", "stack", "output", "unchecked"}
     assert drawn <= set(kinds)
-
-
-# --- Opening the drawing in the builder (ticket 21, planning 10 Q1) -------------------------
-
-
-def test_the_builder_offers_to_open_the_exported_drawing(project: Path) -> None:
-    drawing = toolbox_module("lineage").export_table_drawing(project, "mart_dev.team_minutes")
-    page = toolbox_module("builder_page").builder_page()
-    assert any(drawing.name.endswith(choice) for choice in FileChoices(page).accepted)
-
-
-def test_the_builder_explains_that_a_drawing_is_read_only_and_shows_its_code() -> None:
-    page = toolbox_module("builder_page").builder_page()
-    words = text_shown(page.split("<script", 1)[0]).lower()
-    assert "drawing" in words
-    assert re.search(r"\bread[ -]only\b", words)
-    assert "code" in words
-    assert "<aside" in page
-
-
-# --- The table's lineage page shows it --------------------------------------------------------
-
-
-def test_the_tables_lineage_page_holds_its_drawing(project: Path) -> None:
-    drawing = _drawing(project, "mart_dev.team_minutes")
-    from tables.mart_dev.team_minutes import team_minutes  # type: ignore[import-not-found]
-
-    html_file, _ = team_minutes.lineage()
-
-    page = html_file.read_text(encoding="utf-8")
-    held = re.search(r'<script type="application/json" id="table-drawing">(.*?)</script>',
-                     page, re.DOTALL)
-    assert held is not None
-    assert json.loads(held.group(1)) == drawing

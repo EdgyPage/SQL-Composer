@@ -108,8 +108,8 @@ EXAMPLE_DATABASE_IMPORT = re.compile(
 # The copies with no stamp: a Copilot file, counted character by character, and the Formula
 # workbook and its examples, which aren't text.
 UNSTAMPED = (".txt", ".xlsx")
-# The copies that aren't text: the empty Formula workbook and its examples, which main can't
-# rebuild, since openpyxl, which builds them, is dev's alone.
+# The copies that aren't text: the empty Formula workbook and its examples, and SQL Builder's
+# empty workbook, which main can't rebuild, since openpyxl, which builds them, is dev's alone.
 BINARY = (".xlsx",)
 # The how-tos, which how_to.html is written from, and which the README lists.
 HOW_TOS = "worked_examples/how_to"
@@ -595,9 +595,12 @@ def build_folder(source: Path, into: Path, folder: str) -> dict[str, str]:
     for name in file_paths:
         if name == toolbox_registry.VERSION_FILE:
             continue
-        text = (source / folder / name).read_text(encoding="utf-8")
         (into / folder / name).parent.mkdir(parents=True, exist_ok=True)
-        (into / folder / name).write_text(text, encoding="utf-8", newline="\n")
+        if name.endswith(BINARY):
+            (into / folder / name).write_bytes((source / folder / name).read_bytes())
+        else:
+            text = (source / folder / name).read_text(encoding="utf-8")
+            (into / folder / name).write_text(text, encoding="utf-8", newline="\n")
         hashes[name] = git_hash((into / folder / name).read_bytes())
     bad_imports = toolbox_registry.imports_outside(into / folder)
     if bad_imports:

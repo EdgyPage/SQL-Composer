@@ -29,7 +29,7 @@ from conftest import (awaiting_its_rewrite, forget_the_projects_modules, project
 
 import sqlglot_composer
 from sqlglot_composer import (
-    builder_page, column_changes, project, run_log, set_admin_log, upgrade_driver,
+    column_changes, project, run_log, set_admin_log, upgrade_driver,
     upgrade_notebooks,
 )
 from sqlglot_composer.lineage import (
@@ -1549,40 +1549,64 @@ def test_a_recording_before_the_upgrade_says_what_records_a_table_gone(
     assert "run project.upgrade(), which records it as removed" in line
 
 
-def test_to_9_writes_an_older_builder_again_and_keeps_the_old_page(
-        starter_at_8_13: Path) -> None:
+def test_to_9_moves_a_builder_page_out_of_admin_and_keeps_it(starter_at_8_13: Path) -> None:
     builder = starter_at_8_13 / "admin/builder.html"
     older = b"<title>An older builder</title>\r\n"
     builder.write_bytes(older)
 
     step = _run_to_9(starter_at_8_13)
 
-    assert builder.read_text(encoding="utf-8") == builder_page.builder_page()
+    assert not builder.exists()
     assert (step.archive / "admin/builder.html").read_bytes() == older
-    assert "archived admin/builder.html, then replaced it" in step.checklist("8.13", str(NOW))
+    assert "admin/builder.html" in step.checklist("8.13", str(NOW))
 
 
-def test_to_9_leaves_this_toolboxs_own_builder_as_it_is(starter_at_8_13: Path) -> None:
-    builder = starter_at_8_13 / "admin/builder.html"
-    builder.write_text(builder_page.builder_page(), encoding="utf-8")
-    before = builder.read_bytes()
-
-    step = _run_to_9(starter_at_8_13)
-
-    assert builder.read_bytes() == before
-    assert not (step.archive / "admin/builder.html").exists()
-
-
-def test_an_upgrade_of_a_project_at_this_version_leaves_its_builder(
+def test_an_upgrade_of_a_project_at_9_moves_its_builder_page_to_removed(
         tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
-    monkeypatch.chdir(tmp_path)
+    root = tmp_path / "at_9"
+    root.mkdir()
+    monkeypatch.chdir(root)
     project.start()
-    builder = tmp_path / "admin/builder.html"
-    builder.write_text("An older page", encoding="utf-8")
+    page = {"builder.html": b"The page", "builder_files/toolbox.js": b"// the Toolbox",
+            "builder_files/pyodide.js": b"// Python for the page"}
+    for name, data in page.items():
+        path = root / "admin" / name
+        path.parent.mkdir(exist_ok=True)
+        path.write_bytes(data)
+    drawing = root / "tables/mart_dev/slow.drawing.json"
+    drawing.parent.mkdir(parents=True)
+    drawing.write_bytes(b"its steps")
 
+    said = str(project.upgrade())
+
+    assert not drawing.exists()
+    [moved] = (root / "admin/removed").glob("*/tables/mart_dev/slow.drawing.json")
+    assert moved.read_bytes() == b"its steps"
+    assert "tables/mart_dev/slow.drawing.json" in said
+    assert "admin/builder.html" in said and "SQLBuilder()" in said
+    assert not (root / "admin/builder.html").exists()
+    assert not (root / "admin/builder_files").exists()
+    kept = [path.read_bytes() for path in (root / "admin/removed").rglob("*") if path.is_file()]
+    assert set(page.values()) <= set(kept)
+    before = tree_state(root)
     project.upgrade()
+    assert tree_state(root) == before
 
-    assert builder.read_text(encoding="utf-8") == "An older page"
+
+def test_an_upgrade_of_a_project_at_9_moves_drawings_with_no_page_beside_them(
+        tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    root = tmp_path / "at_9"
+    root.mkdir()
+    monkeypatch.chdir(root)
+    project.start()
+    drawing = root / "tables/mart_dev/slow.drawing.json"
+    drawing.parent.mkdir(parents=True)
+    drawing.write_bytes(b"its steps")
+
+    said = str(project.upgrade())
+
+    assert not drawing.exists()
+    assert "tables/mart_dev/slow.drawing.json" in said and "builder.html" not in said
 
 
 @pytest.fixture
@@ -1689,7 +1713,7 @@ def test_to_9_installs_the_current_start_files_and_can_collate_run_logs(
     step = _run_to_9(copy)
 
     _check_scheduled_files(copy, runs, step.archive)
-    for relative in ("workbench.ipynb", "onboarding.ipynb", "run_logs.ipynb", "builder.html",
+    for relative in ("workbench.ipynb", "onboarding.ipynb", "run_logs.ipynb",
                      "templates/saved_table.py", "templates/scheduled_run.py",
                      "templates/building_block.py"):
         expected = (fresh / "admin" / relative).read_bytes()

@@ -29,16 +29,26 @@ FORMULA_TOKEN = re.compile(r"""
 COMPARISON_OPERATORS = ("=", "<>", "<", ">", "<=", ">=")
 
 
+@dataclass(frozen=True)
+class Slip:
+    """A slip of the keyboard a refusal most often is: the Table and the column it lacks; or,
+    with no Table, a column written without its brackets, `minutes` for `[@minutes]`."""
+
+    table: str
+    column: str
+
+
 # Never shown to the user as it is, so not refusals.refuse: workbooks/formulas.py turns each
 # into a Note of the map, NULL in the refused formula's place.
 class Refused(Exception):
     """A formula, or a part of one, with no Hive by file 11's rules: the rule that refuses it,
-    and why, in a few words."""
+    why, in a few words, and the slip it most often is, if any."""
 
-    def __init__(self, rule: str, why: str) -> None:
+    def __init__(self, rule: str, why: str, slip: Slip | None = None) -> None:
         super().__init__(why)
         self.rule = rule
         self.why = why
+        self.slip = slip
 
 
 # --- A formula, read into its tree ----------------------------------------------------------
@@ -297,7 +307,7 @@ class FormulaReader:
             part = self.comparison()
             self.closing()
             return part
-        raise Refused("X1", f"its formula holds {text}, which file 11 doesn't list")
+        raise Refused("X1", f"its formula holds {text}, which the Toolbox doesn't convert")
 
     def word(self, text: str) -> FormulaPart:
         """A word: a function called, TRUE or FALSE, or a name."""

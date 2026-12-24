@@ -363,8 +363,6 @@ def test_refresh_records_the_lineage_of_a_column_named_logic(root: Path) -> None
     with open(root / "admin/lineage/lineage_state.csv", encoding="utf-8", newline="") as rows:
         columns = [(row["table"], row["column"]) for row in csv.DictReader(rows)]
     assert ("mart_dev.job_days", "logic") in columns
-    drawing = lineage.export_table_drawing(root, "mart_dev.job_days")
-    assert "ops.job_events" in drawing.read_text(encoding="utf-8")
     lineage.export_project_lineage(root)
     page, = (root / "admin/lineage").glob("*-project.md")
     assert "- Reads: ops.job_events" in page.read_text(encoding="utf-8")

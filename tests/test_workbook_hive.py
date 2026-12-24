@@ -507,6 +507,31 @@ def test_i6_a_window_reads_the_source_never_a_name_as_made() -> None:
                "JOIN db.jobs AS j ON r.job_id = j.job_id")
 
 
+def test_i6_a_window_over_a_window_reads_it_from_a_query_in_brackets() -> None:
+    # Hive takes no window inside another, so the inner one is worked out first (I6).
+    ranked = "=COUNTIFS(job_runs[job_id],[@job_id],job_runs[dt],\">\"&[@dt])+1"
+    book = workbook(runs(
+        a=ranked, b="=SUMIFS(job_runs[a],job_runs[job_id],[@job_id])",
+        c="=RANK([@b],job_runs[b])", d="=[@a]*2"))
+    inner = (f"SELECT {RUN_COLUMNS}, RANK() OVER (PARTITION BY job_id ORDER BY dt DESC) AS a "
+             "FROM db.job_runs")
+    columns = ", ".join(f"r.{column}" for column in RUN_COLUMNS.split(", "))
+    middle = (f"SELECT {columns}, r.a, COALESCE(SUM(r.a) OVER (PARTITION BY r.job_id), 0) AS b "
+              f"FROM ({inner}) AS r")
+    check(book, f"SELECT {columns}, r.a, r.b, RANK() OVER (ORDER BY r.b DESC) AS c, r.a * 2 AS "
+                f"d FROM ({middle}) AS r")
+
+
+def test_i6_a_lookup_by_a_rank_reads_it_from_a_query_in_brackets() -> None:
+    # Hive takes no window in ON.
+    book = workbook({**runs(place="=RANK([@duration_mins],job_runs[duration_mins])",
+                            team="=XLOOKUP([@place],jobs[job_id],jobs[team])"), "jobs": JOBS})
+    columns = ", ".join(f"r.{column}" for column in RUN_COLUMNS.split(", "))
+    check(book, f"SELECT {columns}, r.place, j.team FROM (SELECT {RUN_COLUMNS}, RANK() OVER "
+                "(ORDER BY duration_mins DESC) AS place FROM db.job_runs) AS r LEFT JOIN "
+                "db.jobs AS j ON r.place = j.job_id")
+
+
 # --- File 11: a value typed over a formula ------------------------------------------------
 
 
@@ -607,7 +632,7 @@ def test_m5_a_defined_name_for_a_cell_is_its_value_and_said_to_move() -> None:
     ("=[@duration_mins]*Summary!$C$2", "Summary!C2, a cell outside a Table"),
     ("=DOUBLE([@job_id])", "DOUBLE is a defined name holding a formula"),
     ("=[@a]+1", "circular"),
-    ("=GESTEP([@job_id],1)", "GESTEP is a formula files 11 and 12 don't list"),
+    ("=GESTEP([@job_id],1)", "GESTEP is a formula the Toolbox doesn't convert"),
     ("=job_runs[duration_mins]", "spills an array"),
 ])
 def test_file_11_x1_a_refused_formula_is_null_as_its_header_and_named(formula: str,

@@ -1,14 +1,15 @@
 """One copy of the converter's rules (Toolbox 9, ticket 60).
 
-The builder page works out a preview, the Toolbox converts the workbook the page saves, and the
-Workbook check runs the Hive on sqlglot's executor. Three things are held here:
+The Toolbox converts the workbook SQL Builder saves, and the Workbook check runs the Hive
+on sqlglot's executor. SQL Builder shows both, by `workbooks/builder_answers.py`, and works
+nothing out itself (tickets 58 and 64). Three things are held here:
 
 - **Hive's own answers.** `HIVE_SAYS` lists what Hive 3.1.3 gives, each line with the place in
   its source that says so. `HIVE` writes those functions out as the source does, apart from the
   Toolbox: the third opinion. Both it and the check's executor are held to every line.
-- **The differential.** Each case of `CASES` is drawn on the page under node, saved and
-  converted. The check's executor must give the rows the third opinion gives, and the page's
-  preview must give them too, but for the cases `THE_PREVIEW_DIFFERS` lists, each with why.
+- **The differential.** Each case of `CASES` is drawn in SQL Builder, saved and
+  converted. The check's executor must give the rows the third opinion gives, and so must the
+  Toolbox's answer to SQL Builder, over the same pasted rows.
 - **The converter reads the steps.** What stands in a Table a query loads never changes the
   Hive; an empty Table is empty; and RIGHT, LEFT, MID, TRIM, AND and OR are Excel's.
 
@@ -23,16 +24,18 @@ from __future__ import annotations
 
 import datetime
 import inspect
+import json
 import math
 import re
 from collections.abc import Callable, Iterable
 from dataclasses import dataclass
 from decimal import ROUND_HALF_EVEN, ROUND_HALF_UP, Decimal
 from pathlib import Path
-from typing import Any
 
 import pytest
-from builder_browser import STAND_IN, run_page
+from builder_notebook import (
+    Work, blank, grouped, inside, keeping, run_work, with_column, with_value,
+)
 from random_chains import (
     JOIN_KINDS,
     MADE as CHAIN_COLUMNS,
@@ -43,12 +46,12 @@ from random_chains import (
 )
 from test_workbook_hive import workbook
 
-from sqlglot_composer.builder_page import builder_page
 from sqlglot_composer.core.shared import number_read_from
 from sqlglot_composer.core.writing import read_hive, sql_text
 from sqlglot_composer.hive_executor import run_on_executor
+from sqlglot_composer.workbooks.builder_answers import answer
 from sqlglot_composer.workbooks.check import (
-    PAGE_ROWS_LABEL,
+    WORKED_OUT_LABEL,
     WORKBOOK_FUNCTIONS,
     CheckedFinal,
     FinalHive,
@@ -332,7 +335,57 @@ def test_a_joins_keys_compare_as_a_filter_compares_them(join: str, text_first: b
     assert {row for row in joined if None not in row} == set(kept)
 
 
-# --- The differential: the page's preview, the check's executor and the third opinion --------
+# --- Windows, against rows worked out by hand ------------------------------------------------
+
+# Two groups and a blank one. In a, two rows tie on the day and one has none; v is text, some of
+# it no number.
+WINDOW_ROWS = held(
+    {"id": 1, "g": "a", "d": "2026-01-02", "n": 5, "v": "5"},
+    {"id": 2, "g": "a", "d": "2026-01-02", "n": 2.5, "v": "x"},
+    {"id": 3, "g": "a", "d": "2026-01-03", "n": None, "v": None},
+    {"id": 4, "g": "a", "d": None, "n": 1, "v": " 1 "},
+    {"id": 5, "g": None, "d": "2026-01-01", "n": None, "v": "x"},
+    {"id": 6, "g": None, "d": "2026-01-05", "n": 4, "v": "10"})
+SO_FAR = "RANGE BETWEEN UNBOUNDED PRECEDING AND CURRENT ROW"
+# Each window, and what Hive gives for the rows 1 to 6: a blank first where the order goes up
+# and last where it goes down, tied rows added together, and the blank group a group.
+WINDOWS: dict[str, tuple[str, list[object]]] = {
+    "a running total": (f"SUM(n) OVER (PARTITION BY g ORDER BY d {SO_FAR})",
+                        [8.5, 8.5, 8.5, 1, None, 4]),
+    "a running total, newest first": (
+        f"SUM(n) OVER (PARTITION BY g ORDER BY d DESC {SO_FAR})", [7.5, 7.5, None, 8.5, 4, 4]),
+    "a running total of every row": (f"SUM(n) OVER (ORDER BY d {SO_FAR})",
+                                     [8.5, 8.5, 8.5, 1, 1, 12.5]),
+    "a running total of text": (f"SUM(v) OVER (PARTITION BY g ORDER BY d {SO_FAR})",
+                                [6.0, 6.0, 6.0, 1.0, None, 10.0]),
+    "a rank": ("RANK() OVER (PARTITION BY g ORDER BY d DESC)", [2, 2, 1, 4, 2, 1]),
+    "a rank, oldest first": ("RANK() OVER (PARTITION BY g ORDER BY d)", [2, 2, 4, 1, 1, 2]),
+    "a rank of numbers": ("RANK() OVER (ORDER BY n DESC)", [1, 3, 5, 4, 5, 2]),
+    "a rank of text, by its letters": ("RANK() OVER (ORDER BY v)", [4, 5, 1, 2, 5, 3]),
+    "a row number, its ties settled": (
+        "ROW_NUMBER() OVER (PARTITION BY g ORDER BY d DESC, id DESC)", [3, 2, 1, 4, 2, 1]),
+    "a group's total": ("COALESCE(SUM(n) OVER (PARTITION BY g), 0)",
+                        [8.5, 8.5, 8.5, 8.5, 4, 4]),
+    "a group's average of text": ("AVG(v) OVER (PARTITION BY g)",
+                                  [3.0, 3.0, 3.0, 3.0, 10.0, 10.0]),
+}
+
+
+@pytest.mark.parametrize("window", list(WINDOWS))
+def test_a_window_gives_the_rows_worked_out_by_hand(window: str) -> None:
+    hive, expected = WINDOWS[window]
+    given = sorted(ran(f"SELECT id, {hive} AS x FROM ops.t", {"t": WINDOW_ROWS}))
+    assert [row[1] for row in given] == expected
+
+
+def test_a_window_adds_text_up_as_a_group_does() -> None:
+    whole = ran("SELECT SUM(v) AS x, AVG(v) AS y FROM ops.t", {"t": WINDOW_ROWS})
+    beside = ran("SELECT SUM(v) OVER () AS x, AVG(v) OVER () AS y FROM ops.t",
+                 {"t": WINDOW_ROWS})
+    assert set(beside) == set(whole)
+
+
+# --- The differential: the page's answer, the check's executor and the third opinion ---------
 
 
 @dataclass(frozen=True)
@@ -402,16 +455,20 @@ def pick(*columns: str) -> tuple[str, dict[str, object]]:
 
 
 def keep(column: str, comparison: str, value: str) -> tuple[str, dict[str, object]]:
-    return "filter", {"column": column, "comparison": comparison, "value": value}
+    return keeping("all", with_value(column, comparison, value))
 
 
 def group(key: str, aggregate: str, column: str) -> tuple[str, dict[str, object]]:
-    return "group", {"keys": [key], "name": "total", "aggregate": aggregate, "column": column}
+    return grouped([key], ("total", aggregate, column))
 
 
 def join(kind: str, key: str, other_key: str, *columns: str) -> tuple[str, dict[str, object]]:
     return "join", {"other": "other", "keys": [key], "other_keys": [other_key], "kind": kind,
                     "columns": list(columns)}
+
+
+COUNTS = grouped(["g"], ("runs", "Count rows", ""), ("kinds", "Count different values", "t"),
+                 ("total", "List.Sum", "v"), ("most", "List.Max", "v"))
 
 
 def differential_cases() -> list[Case]:
@@ -455,6 +512,21 @@ def differential_cases() -> list[Case]:
     cases += [Case(f"an empty table, {shape[0]}", {"rows": "id,n,t"}, [shape])
               for shape in (keep("n", ">", "0"), group("id", "List.Sum", "n"),
                             new_column("x", "[@n]+1"), pick("n"))]
+    either = keeping("any", with_column("n", ">", "m"), blank("late"))
+    cases += [Case(f"keep n {sign} m", one, [keeping("all", with_column("n", sign, "m"))])
+              for sign in ("=", "<>", ">", "<=")]
+    cases += [
+        Case("keep a blank", one, [keeping("all", blank("t"))]),
+        Case("keep no blank", one, [keeping("all", blank("n", is_blank=False))]),
+        Case("keep n > m or a blank late", one, [either]),
+        Case("keep d < 2 and (n <> m or a blank n)", one, [keeping(
+            "all", with_value("d", "<", "2"),
+            inside(with_column("n", "<>", "m"), blank("n")))]),
+        Case("counts and two totals by g", {"rows": GROUPS}, [COUNTS]),
+        Case("counts of the whole table", {"rows": GROUPS},
+             [("group", {**COUNTS[1], "keys": []})]),
+        Case("counts, then a filter of two totals", {"rows": GROUPS},
+             [COUNTS, keeping("any", with_column("runs", "=", "kinds"), blank("most"))])]
     cases += [
         Case("two filters", one, [keep("n", ">", "0"), keep("d", "<", "1")]),
         Case("a sum, then a filter", one,
@@ -468,86 +540,15 @@ def differential_cases() -> list[Case]:
 
 CASES = differential_cases()
 
-# Each case whose preview isn't what Hive gives, by why. The page's own JavaScript is wrong in
-# each: tickets 54 and 58 take it out. A new difference fails the test, and so does one listed
-# here that is gone.
-THE_PREVIEW_DIFFERS: dict[str, set[str]] = {
-    "it reads a blank as no value, where Excel and the Hive read 0 or empty text": {
-        "IF([@n]>0,[@m],[@d])", 'IF([@t]="","blank","full")', "IF([@n]=0,1,[@n])",
-        '[@n]&"!"', '[@d]&""', "[@n]=0", "[@n]<>0", "[@t]<[@u]", 'IF([@n]="","blank","full")'},
-    "it reads a blank as 0, where Excel and the Hive leave it out": {
-        "MIN([@n],[@m])", "MIN([@n],[@m],[@d])"},
-    'it reads a blank in a text function as the word "null"': {
-        "UPPER([@t])", "LOWER([@u])", "TRIM([@u])", "LEN([@t])", "LEFT([@t],2)", "LEFT([@u])",
-        "LEFT([@u],99)", "RIGHT([@t],2)", "RIGHT([@u],5)", "RIGHT([@u],99)", "MID([@t],2,2)",
-        "MID([@u],1,1)"},
-    "it compares no text with a number, where Hive reads the text as one": {
-        '[@n]="12"', '[@w]<>"abc"', "[@z]=12", "keep n <> abc",
-        *(f"{kind} on z and v" for kind in JOINS)},
-    "it adds blank text up as 0, where Hive gives NULL": {"[@t]+1", "[@t]/1"},
-    "it writes true and false, where Hive writes TRUE and FALSE": {
-        'CONCAT([@b],"-",[@z])', '[@b]&"!"', '[@b]&""', 'TRUE&""'},
-    "it writes a whole quotient with no decimal place, as Excel does; Hive writes 5.0": {
-        '[@w]/2&""', '[@w]/3&""'},
-    "it rounds the number as multiplied up, where Hive rounds its shortest decimal": {
-        "ROUND([@d],2)", "ROUND(1.005,2)", "ROUND([@w]*1.15,1)"},
-}
-
-# Every case, drawn and saved by one node process on tests/builder_browser.py's stand-in
-# browser. Each value goes out typed; a ? is {"unknown": true}.
-EACH_CASE = r"""
-const DRAWN = String.raw`
-return (async () => {
-  forget();
-  state.sources = work.sources.map(([name, csv]) => ({name, csv}));
-  state.start = work.sources[0][0];
-  state.shapes = work.shapes.map(([kind, answers]) => ({kind, answers}));
-  state.keys = null;
-  state.preserved = [];
-  document.getElementById('final-name').value = 'result';
-  const last = rowsAlong().at(-1);
-  saveWorkbook();
-  const typed = value => value === UNWORKED ? {unknown: true}
-    : typeof value === 'number' && !Number.isFinite(value) ? {number: String(value)} : value;
-  return {message: document.getElementById('message').textContent,
-    rows: last && last.rows.map(row => last.columns.map(column => typed(row[column])))};
-})();
-`;
-(async () => {
-  const run = new Function('work', 'forget', script + DRAWN);
-  const shown = [];
-  for (const one of work) {
-    const drawn = await run(one, () => { saved = null; });
-    drawn.saved = saved && [...new Uint8Array(await saved.arrayBuffer())];
-    shown.push(drawn);
-  }
-  fs.writeFileSync(shownPath, JSON.stringify(shown));
-  process.exit(0);
-})().catch(error => { console.error(error); process.exit(1); });
-"""
-
 
 @dataclass
 class Compared:
-    """What one case gave: the page's preview, the check's rows and the third opinion's, and
-    why a side has none."""
+    """What one case gave: the rows the Toolbox answers SQL Builder with, the check's rows
+    and the third opinion's, or why a side has none."""
 
-    preview: Rows
+    answer: Rows
     check: Rows | str
     hive: Rows | str
-
-
-def drawn(cases: list[Case]) -> list[dict[str, Any]]:
-    """What the page shows for each case, and the workbook it saves."""
-    work = [{"sources": list(case.sources.items()), "shapes": case.shapes} for case in cases]
-    return run_page(builder_page(), work, STAND_IN + EACH_CASE)
-
-
-def value_shown(value: object) -> object:
-    """A cell the preview shows, a number JSON can't hold given back; a ? stays a dict."""
-    if isinstance(value, dict) and "number" in value:
-        return float(value["number"].replace("Infinity", "inf"))
-    return value
 
 
 def source_tables(book: Workbook, sources: Iterable[str]) -> dict[str, Held]:
@@ -575,44 +576,45 @@ def ran_or_why(hive: str, tables: dict[str, Held], functions: Functions) -> Rows
 
 @pytest.fixture(scope="module")
 def compared() -> dict[str, Compared]:
-    """Every case of CASES, by its name or its formula's, drawn by the page, converted and
-    run both ways."""
+    """Every case of CASES, by its name or its formula's, drawn and saved,
+    converted, answered as SQL Builder asks for it, and run both ways."""
     found = {}
-    for case, shown in zip(CASES, drawn(CASES), strict=True):
-        assert shown["saved"], (case.name, shown["message"])
-        book = read_workbook(bytes(shown["saved"]))
-        texts = hive_texts(workbook_hive(book, database="ops"))
-        hive = texts.get("result") or texts["rows"]
+    for case in CASES:
+        file = run_work(Work(case.sources, case.shapes)).workbook
+        book = read_workbook(file)
+        hive = hive_texts(workbook_hive(book, database="ops"))["result"]
         tables = source_tables(book, case.sources)
-        preview = [tuple(value_shown(value) for value in row) for row in shown["rows"]]
+        given = json.loads(answer(file, json.dumps({"database": "ops"})))["finals"]["result"]
+        assert given["hive_text"] == hive, case.name
         check = ran_or_why(hive, tables, WORKBOOK_FUNCTIONS)
         # HIVE holds functions alone, so a drawing with no formula has one answer.
         formula = any(kind == "new_column" for kind, _ in case.shapes)
         hive_gives = ran_or_why(hive, tables, HIVE) if formula else check
+        answered = [tuple(NOT_IN_JSON.get(str(value), value) for value in row)
+                    for row in given["rows"]]
         if not case.formulas:
-            found[case.name] = Compared(preview, check, hive_gives)
+            found[case.name] = Compared(answered, check, hive_gives)
         for place, name in enumerate(case.formulas):
             column = place - len(case.formulas)
             found[name] = Compared(*(rows if isinstance(rows, str) else
                                      [(row[0], row[column]) for row in rows]
-                                     for rows in (preview, check, hive_gives)))
+                                     for rows in (answered, check, hive_gives)))
     return found
 
 
+# The numbers JSON has none for, by the text each is shown as.
+NOT_IN_JSON = {"NaN": math.nan, "Infinity": math.inf, "-Infinity": -math.inf}
+
+
 def rows_match(one: Rows, other: Rows) -> bool:
-    """Whether two sets of rows are the same in any order. A ? of the preview's is anything,
-    and a row of ? alone is one it couldn't tell whether to keep."""
+    """Whether two sets of rows are the same, in any order."""
     left = list(other)
-    # A row with a ? may match several rows, so the rows without one are matched first.
-    for row in sorted(one, key=lambda cells: any(isinstance(cell, dict) for cell in cells)):
-        for given in left:
-            if len(row) == len(given) and all(
-                    isinstance(a, dict) or is_same(a, b) for a, b in zip(row, given)):
-                left.remove(given)
-                break
-        else:
-            if not all(isinstance(cell, dict) for cell in row):
-                return False
+    for row in one:
+        same = [given for given in left if len(row) == len(given) and all(
+            is_same(a, b) for a, b in zip(row, given))]
+        if not same:
+            return False
+        left.remove(same[0])
     return not left
 
 
@@ -624,13 +626,10 @@ def test_the_check_gives_the_rows_hive_gives(compared: dict[str, Compared]) -> N
     assert differs == {}
 
 
-def test_the_preview_gives_the_rows_hive_gives_but_where_listed(
-        compared: dict[str, Compared]) -> None:
-    differs = {name for name, each in compared.items()
-               if isinstance(each.hive, str) or not rows_match(each.preview, each.hive)}
-    listed = set().union(*THE_PREVIEW_DIFFERS.values())
-    assert differs - listed == set(), "differs and not listed"
-    assert listed - differs == set(), "listed and no longer differs"
+def test_the_builder_shows_the_rows_hive_gives(compared: dict[str, Compared]) -> None:
+    differs = {name: (each.answer, each.hive) for name, each in compared.items()
+               if isinstance(each.hive, str) or not rows_match(each.answer, each.hive)}
+    assert differs == {}
 
 
 # --- The converter reads the steps, not what stands in the Table they load -------------------
@@ -711,11 +710,11 @@ STANDING: dict[str, list[object]] = {
 
 def made_table(made: Made, label: bool) -> Workbook:
     """The workbook holding `made`, with two rows in the Table its query loads; with `label`,
-    it says the page worked those rows out."""
+    it says SQL Builder worked those rows out."""
     rows = [[*made.columns, "x"],
             *[[None] * len(made.columns) + [made.formula] for _ in range(2)]]
     m = f"let\n    {SOURCE},\n    {SECOND},\n    {made.step}\nin\n    Made"
-    cells = (("Notes", "A1", PAGE_ROWS_LABEL + "made"),) if label else ()
+    cells = (("Notes", "A1", WORKED_OUT_LABEL + "made"),) if label else ()
     return workbook({"rows": STARTS_FROM, "other": OTHER_ROWS, "made": rows}, cells=cells,
                     queries=(("made", m),))
 

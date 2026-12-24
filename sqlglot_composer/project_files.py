@@ -97,9 +97,9 @@ SCHEDULED_RUN = FileKind(
 
 
 # How each file a Saved table can have beside the others ends, in tables/<db>/ (Toolbox 9):
-# its Python file, the Hive and Hivevars export() writes, the original convert read, compare's
-# report and the drawing. remove() moves them all, and convert those a new conversion replaces.
-TABLE_FILE_ENDS = (".py", ".hql", ".hivevars", ".original.hql", ".compare.md", ".drawing.json")
+# its Python file, the Hive and Hivevars export() writes, the original convert read, and
+# compare's report. remove() moves them all, and convert those a new conversion replaces.
+TABLE_FILE_ENDS = (".py", ".hql", ".hivevars", ".original.hql", ".compare.md")
 
 
 def table_stem(name: str) -> str:

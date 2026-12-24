@@ -59,6 +59,8 @@ PUBLIC_NAMES = [
     "to_hive", "show_hive", "set_load_limits",
     "GuardRefused", "LoadRefused",
     "export_lineage",
+    # Toolbox 9, toolbox-9-build ticket 64: SQL Builder, in a notebook.
+    "SQLBuilder",
     # Toolbox 5.0, ticket 03: Session settings, the Unchecked statement and the Admin log.
     "hive_settings", "unchecked_hive", "set_admin_log",
     # Toolbox 5.0, ticket 05: Joins.
@@ -135,8 +137,8 @@ def test_the_folder_holds_exactly_its_files() -> None:
 
 
 def test_the_public_names_are_the_decided_ones() -> None:
-    assert len(PUBLIC_NAMES) == 127
-    assert len(set(PUBLIC_NAMES)) == 127
+    assert len(PUBLIC_NAMES) == 128
+    assert len(set(PUBLIC_NAMES)) == 128
     assert sorted(sqlglot_composer.__all__) == sorted(PUBLIC_NAMES)
     for name in sqlglot_composer.__all__:
         assert hasattr(sqlglot_composer, name), name
@@ -429,9 +431,9 @@ def test_each_thing_moved_out_of_the_old_shell_has_one_home(name: str, home: str
 
 # Where toolbox-9-build ticket 49 puts each module that stood at the top only while 8.x's shell
 # read it. onboarding/ holds the one reader of someone else's Hive. workbooks/ holds the
-# workbook modules, as builder_page.py reads them too and may not import onboarding/.
-WORKBOOKS = ("check", "formula_reader", "formulas", "hive", "m_reader", "pivot_hive",
-             "power_query", "reader", "totals")
+# workbook modules, as sql_builder/ reads them too and may not import onboarding/.
+WORKBOOKS = ("builder_answers", "check", "formula_reader", "formulas", "hive", "m_reader",
+             "pivot_hive", "power_query", "reader", "totals")
 MOVED_IN_49 = {
     "onboarding_conversion.py": "onboarding/scripts.py",
     "onboarding_comparison.py": "onboarding/compared_rows.py",

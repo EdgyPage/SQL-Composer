@@ -57,7 +57,6 @@ each table is a History table: its file says `KIND = "history"` and
 | `admin/databases.py` | `start()` | `DEV` and `PROD`, the two Databases |
 | `admin/onboarding.ipynb`, `admin/workbench.ipynb` | `start()` | each line `connect(...)`, and the table the workbench names |
 | `admin/run_logs.ipynb` | `start()` | nothing: this Project has no Scheduled run yet |
-| `admin/builder.html` | `start()` | nothing: open it in your browser to draw a Formula workbook |
 | `admin/log.csv` | `start()`, then a line for each Project action and each Statement sent | nothing |
 | `admin/lineage/` | `lineage_state.csv` by each Project action, which records what each column holds; the page by `export_project_lineage` | nothing |
 | `admin/templates/` | `start()` | nothing: edit them to change what a new file starts with |

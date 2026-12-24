@@ -18,7 +18,6 @@ import datetime
 import html
 import inspect
 import itertools
-import json
 import os
 import re
 from collections.abc import Callable, Iterable, Mapping
@@ -1315,11 +1314,10 @@ def to_html(graph: Graph, parts: list[html_page.Part], title: str, about: list[s
 
 
 # --- A table drawn as shapes ------------------------------------------------------------------
-# Each Saved table's steps, drawn read-only as the builder's shapes. A
+# Each Saved table's steps, drawn read-only as shapes. A
 # shape is a dict, {"id", "kind", "name", "code"}, its kind a kind of box html_page.KINDS
-# draws; an arrow, {"from", "to"}, two shapes' ids. The drawing is written to
-# tables/<db>/<table>.drawing.json, the file the builder opens, and the table's lineage page,
-# from its lineage(), draws it too, each shape opening its Hive in the page's side panel.
+# draws; an arrow, {"from", "to"}, two shapes' ids. The table's lineage page, from its
+# lineage(), draws them, each shape opening its Hive in the page's side panel.
 
 # The drawing's id on the lineage page, where its JSON is held.
 TABLE_DRAWING_ID = "table-drawing"
@@ -1331,7 +1329,7 @@ _SHAPE_WORDS = {"table": "Table", "derived": "Derived table", "join": "Join",
 
 
 class TableDrawing(NamedTuple):
-    """A Saved table's steps as the builder's shapes: the table's name; its shapes, each
+    """A Saved table's steps as shapes: the table's name; its shapes, each
     {"id", "kind", "name", "code"}, with "sources" too for an Unchecked statement or a Python
     step, whose "code" says where it is, as it has no Hive, and "write" for each of several
     writes; and its arrows, each {"from", "to"}."""
@@ -1364,12 +1362,6 @@ class _Drawing:
         arrow = {"from": start, "to": end}
         if arrow not in self.drawn.arrows:
             self.drawn.arrows.append(arrow)
-
-
-def write_names(count: int) -> list[str]:
-    """Each of a table's `count` writes named by its place, as its drawing names them:
-    write()[0], write()[1] and on."""
-    return [f"write()[{index}]" for index in range(count)]
 
 
 def table_drawing(name: str,
@@ -1459,17 +1451,6 @@ def _draw_read_name(drawing: _Drawing, name: str) -> str:
     return drawing.tables[name]
 
 
-def write_table_drawing(file: Path, name: str,
-                        ordered: list[tuple[Statement | UncheckedStatement | PythonStep, str]]
-                        ) -> Path:
-    """Write the drawing of the Saved table `name`, whose file is `file`, from its writes in
-    `ordered`, each with its name, beside the file, as <table>.drawing.json: its path."""
-    path = file.with_suffix(".drawing.json")
-    text = json.dumps(table_drawing(name, ordered)._asdict(), ensure_ascii=False, indent=1)
-    path.write_text(text + "\n", encoding="utf-8")
-    return path
-
-
 # Sizes in the table's drawing on its lineage page, in pixels.
 _SHAPE_WIDTH = 190
 _SHAPE_HEIGHT = 34
@@ -1501,9 +1482,8 @@ def table_drawing_part(drawing: TableDrawing) -> html_page.Part:
     """The section of the table's drawing on its lineage page and in its Markdown twin: an
     entry for each shape, which the side panel shows when the shape is clicked."""
     entries: list[html_page.Piece | html_page.Part] = [html_page.Piece(html_page.TEXT, [
-        "Each table it reads, each Derived table, each join and each stack, as the builder "
-        "draws them, and below, the Hive of each. On the page, click a shape to see its "
-        "Hive."])]
+        "Each table it reads, each Derived table, each join and each stack, and below, the "
+        "Hive of each. On the page, click a shape to see its Hive."])]
     for shape in drawing.shapes:
         pieces = []
         if shape["kind"] == "python":
@@ -1558,7 +1538,7 @@ def _shape_column(shape_id: str, arrows: list[dict[str, str]], column: dict[str,
 def table_drawing_html(drawing: TableDrawing) -> str:
     """The table's drawing on its lineage page: a picture of its shapes, each a box as the
     lineage's are, which opens its entry in the side panel; and the drawing itself, held as
-    JSON for a script, such as the builder's, to read."""
+    JSON for a script to read."""
     places = _shape_places(drawing)
     pieces = []
     for arrow in drawing.arrows:
@@ -1839,7 +1819,7 @@ def write_lineage(ordered: list[tuple[Statement | UncheckedStatement | PythonSte
     sent before each Statement, in the same order. `made_by` names the call that writes with it:
     export_lineage, or a Saved table's lineage(). For lineage(), `title` is the table's name,
     and the page and its Markdown twin also show the table drawn as shapes, as
-    export_table_drawing draws it."""
+    table_drawing gives them."""
     markdown_path = html_path.with_suffix(".md")
     graph = build_graph(ordered)
     parts = report(graph, ordered, settings)

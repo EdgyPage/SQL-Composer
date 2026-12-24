@@ -35,9 +35,10 @@ a PivotTable file 20.
   Another query's name, as in `Table.Sort(q, ...)`, reads query q: a CTE, `WITH q AS
   (...)`, after each CTE q reads: a query, then the Table it loads, then a formula column
   reading that Table. `#date(2026, 9, 1)`: '2026-09-01'.
-- **Q2** Table.SelectRows: WHERE; after a Table.Group, HAVING, repeating the aggregate. M's
+- **Q2** Table.SelectRows: WHERE; after a Table.Group, HAVING, repeating the aggregate; with
+  no key, a WHERE on it in brackets. M's
   `<>` keeps a null, as Hive's doesn't: `(status <> 'TEST' OR status IS NULL)`; two columns:
-  `(a <> b OR (a IS NULL) <> (b IS NULL))`. `=` between two columns: `(a = b OR (a IS NULL
+  `(a <> b OR (a IS NULL) <> (b IS NULL))`. With `=`: `(a = b OR (a IS NULL
   AND b IS NULL))`. `[c] = null`: `c IS NULL`; `[c] <> null`: `c IS NOT NULL`. A number c
   beside "": CAST(c AS STRING).
 - **Q3** Text.Contains, StartsWith and EndsWith: the LIKE Terms gives, case kept, as M keeps
@@ -46,8 +47,8 @@ a PivotTable file 20.
   is in another table: `LEFT SEMI JOIN u ON u.k = t.k`; with `not`, G2's LeftAnti.
 - **Q5** Table.SelectColumns, RemoveColumns, RenameColumns, ReorderColumns: the SELECT list,
   in the last step's order; Table.DuplicateColumn(t, "c", "d"): `c, c AS d`.
-  TransformColumnTypes, Table.Buffer, Table.PromoteHeaders: nothing. Excel's step names,
-  such as "Changed Type", are only names: read the function each step calls.
+  TransformColumnTypes, Table.Buffer, Table.PromoteHeaders: nothing. Step names,
+  such as "Changed Type", say nothing: read the function.
 - **Q6** Table.AddColumn: an expression AS its name, `if c then a else b` as IF(c, a, b).
   Table.TransformColumns(t, {{"c", Text.Upper}}): UPPER(c) AS c. Table.ReplaceValue(t, null,
   0, Replacer.ReplaceValue, {"c"}): COALESCE(c, 0) AS c, in a CTE where a join follows; with "x", "y" and

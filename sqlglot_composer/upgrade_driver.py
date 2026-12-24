@@ -87,8 +87,10 @@ def upgrade_in(root: Path, toolbox: str) -> ProjectReport:
     start_from = _version_of_or_refuse(root, call, toolbox)
     versions = upgrades.steps_between(start_from, toolbox)
     if not versions:
+        moved = _move_builder_page_out(root, toolbox)
+        done = f"{moved} Nothing else to" if moved else "nothing to"
         return ProjectReport([f"The Project is at {toolbox} already, as this Toolbox is: "
-                              "nothing to upgrade."])
+                              f"{done} upgrade."])
     when = unchecked.now()
     lines = [] if put_back is None else [put_back]
     lines.append(f"Upgraded the Project from {start_from} to {toolbox}.")
@@ -123,6 +125,42 @@ def upgrade_in(root: Path, toolbox: str) -> ProjectReport:
             reports.append(step.checklist_path)
     lines.append(_checklists_line(reports))
     return ProjectReport(lines)
+
+
+def _move_builder_page_out(root: Path, toolbox: str) -> str:
+    """Move the page an earlier Toolbox 9 drew queries in, the files beside it, and the
+    drawings of tables only it read, into admin/removed/, in a Project already at this
+    version, and say so; "" where there is none."""
+    from . import project  # project imports this module
+
+    if upgrades.is_older(toolbox, than="9.0"):
+        return ""  # a Project of 8.x has no such page
+    page_files = project.builder_page_files(root)
+    if not page_files:
+        return ""
+    archive = root / "admin" / "removed" / (
+        f"{unchecked.now().strftime(unchecked.TIME_IN_A_NAME)}-builder")
+    step = upgrades.Upgrade(root, toolbox, archive, add_files_start_lacks, target=toolbox)
+    for relative in page_files:
+        step.retire(relative)
+    beside = root / "admin" / "builder_files"
+    for folder in [*sorted(beside.rglob("*"), reverse=True), beside]:
+        if folder.is_dir() and not any(folder.iterdir()):
+            folder.rmdir()
+    moved_to = archive.relative_to(root).as_posix()
+    project.log_action(root, "upgrade", "", f"moved {in_words(page_files)} to {moved_to}/")
+    drawings = [relative for relative in page_files if relative.startswith("tables/")]
+    said = []
+    if len(drawings) < len(page_files):
+        named = "admin/builder.html"
+        if named not in page_files:
+            named = "admin/builder_files/"
+        said.append(f"moved {named} and any files beside it to {moved_to}/, as you now draw a "
+                    "query in a notebook: run SQLBuilder() in a cell.")
+    if drawings:
+        said.append(f"moved {in_words(drawings)} to {moved_to}/, as nothing reads a "
+                    ".drawing.json now: a table's lineage() shows its steps drawn.")
+    return " Also ".join(said)
 
 
 def _decisions_waiting_count(root: Path) -> int:

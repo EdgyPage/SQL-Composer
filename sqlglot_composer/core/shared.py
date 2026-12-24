@@ -173,3 +173,14 @@ def day_written(text: str) -> datetime.date | None:
             except ValueError:
                 return None
     return None
+
+
+def day_read_from(value: object) -> datetime.date | None:
+    """The day a text such as '2026-09-24' starts with, or None for NULL and for a text that
+    writes none, such as '', which Hive's day functions read as NULL."""
+    if value is None:
+        return None
+    try:
+        return datetime.date.fromisoformat(str(value)[:10])
+    except ValueError:
+        return None

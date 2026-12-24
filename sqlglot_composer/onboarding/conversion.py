@@ -22,8 +22,6 @@ from ..core.shared import (
     split_table_name,
 )
 from ..core.tables import FILE_FORMATS
-from ..lineage import export_table_drawing
-from ..lineage.graph import write_table_drawing
 from ..project import NO_SUCH_TABLE, in_small_letters
 from ..project_files import TABLE_FILE_ENDS
 from ..project_log import SAID
@@ -85,7 +83,6 @@ def convert(name: str, hive: str | None = None, *, file: str | None = None,
     With database="ops", convert records ops in a comment at the top of .original.hql
     when a name like events needs it. That lets compare read FROM events as FROM ops.events.
     To keep a Staging table as its own file, pass staging={"ops.stage": "keep"}.
-    The .drawing.json beside each .py holds the steps and arrows for admin/builder.html.
 
     If a file exists, convert stops before writing. Copy the printed OVERWRITE dictionary,
     change "overwrite" to "keep" for each file to leave alone and run again with
@@ -149,7 +146,7 @@ def convert(name: str, hive: str | None = None, *, file: str | None = None,
     find open Decisions and each .hql older than its .py. The check needs no restart. For the
     example above, set table = project.table("mart_dev.slow") and run table.export() to
     refresh slow.hql.
-    Run table.lineage() and open the HTML path it returns to see the drawing.
+    Run table.lineage() and open the HTML path it returns to see its steps drawn.
     """
     name, database = in_small_letters(name), in_small_letters(database)
     call = f"convert({python_literal(name)}, ...)"
@@ -297,7 +294,7 @@ def _check_generated_name(original: str, name: str,
 
 
 def _table_paths(name: str) -> list[str]:
-    """The four files convert writes for a table, in the same order for checking and writing."""
+    """The three files convert writes for a table, in one order to check and to write."""
     path = Path(table_path(name))
     return [path.with_suffix(end).as_posix() for end in TABLE_FILE_ENDS
             if end not in OUT_OF_DATE_WITH]
@@ -698,7 +695,7 @@ class _ConversionTable:
              types: dict[str, dict[str, str]], query: Callable[[str], pd.DataFrame] | None
              ) -> list[str]:
         """Build from the newly written or kept .py, so its .hql matches export()."""
-        relative, hql, original, drawing = _table_paths(self.name)
+        relative, hql, original = _table_paths(self.name)
         root = opened.root
         lines = []
         change_lines: list[str] = []
@@ -718,7 +715,7 @@ class _ConversionTable:
         table = opened.table(self.name)
         if not isinstance(table, saved_tables.SavedTable) or table._name != self.name:
             refuse(what=f"{relative} doesn't define the Saved table {self.name}.",
-                   why="The export and drawing need this table's write().",
+                   why="The export needs this table's write().",
                    fix=f"Check the SavedTable call in {relative}, or choose to overwrite "
                    "that file when you convert again.", error=ValueError)
         types[self.name] = _known_types(table)
@@ -731,22 +728,9 @@ class _ConversionTable:
             lines.append(write_file(self.files, hql, text))
             self.files.keep((root / hql).with_suffix(".hivevars"))
             lines += saved_tables.write_table_hivevars(root / hql, hivevar_values)
-        if drawing in choices:
-            self.write_drawing(root, table)
-            lines.append(f"Wrote {drawing}.")
         if lines:
             self.files.log_lines.append((self.name, " ".join(lines)))
         return lines + change_lines
-
-    def write_drawing(self, root: Path, table: saved_tables.SavedTable) -> None:
-        """Write the drawing of the table's steps, of its preview() where its columns wait."""
-        relative, _, _, drawing = _table_paths(self.name)
-        self.files.keep(root / drawing)
-        if not saved_tables.needs_columns(table):
-            export_table_drawing(root, self.name)
-        else:
-            write_table_drawing(root / relative, self.name,
-                                [(table._logic.preview(), "preview()")])
 
     def write_python(self, opened: project.Project, types: dict[str, dict[str, str]],
                      query: Callable[[str], pd.DataFrame] | None

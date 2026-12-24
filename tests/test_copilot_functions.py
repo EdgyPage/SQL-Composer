@@ -3,10 +3,10 @@
 
 Each Excel file's source, in `tools/copilot_sources/`, holds a `{functions}` placeholder, on a
 line of its own, as `{functions}` or `{functions: ...}`. What `copilot_files.rendered` writes in
-its place is read from the conversion's tables when the file is written, as the builder's page
-is (tests/test_builder_page.py): a function the conversion learns reaches the file the next time
-it is written, and one it drops leaves it. The tables are found by name, wherever their module
-is.
+its place is read from the conversion's tables when the file is written, as SQL Builder's
+lists are (tests/test_sql_builder.py): a function the conversion learns reaches the file the
+next time it is written, and one it drops leaves it. The tables are found by name,
+wherever their module is.
 """
 
 from __future__ import annotations

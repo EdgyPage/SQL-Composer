@@ -342,7 +342,6 @@ Moved tables/mart_dev/job_hours.py to admin/removed/20260925-090000-mart_dev.job
 Moved tables/mart_dev/job_hours.hql to admin/removed/20260925-090000-mart_dev.job_hours/.
 Moved tables/mart_dev/job_hours.original.hql to admin/removed/20260925-090000-mart_dev.job_hours/.
 Moved tables/mart_dev/job_hours.compare.md to admin/removed/20260925-090000-mart_dev.job_hours/.
-Moved tables/mart_dev/job_hours.drawing.json to admin/removed/20260925-090000-mart_dev.job_hours/.
 mart_dev.job_hours in the warehouse stays as it is.
 Lineage state: 3 columns changed (3 removed): project.export_lineage_difference() shows them.
 

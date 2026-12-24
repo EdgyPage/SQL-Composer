@@ -79,7 +79,7 @@ Started a Project in the folder you're working in: admin/, tables/, building_blo
 scheduled_runs/ and warehouse.py.
 Open admin/onboarding.ipynb to add a source table. In the add_table cell,
 fill in connect(...) and the table name, then run that cell.
-Open admin/builder.html in your browser without a warehouse connection.
+To draw a query from rows you paste, run the SQLBuilder() cell in that notebook.
 To preview rows, fill in connect(...) in admin/workbench.ipynb.
 
 Then open it, by the path to its folder: `Project(".")` from a notebook in the folder itself, as
@@ -114,9 +114,8 @@ files, and is logged. Here is every file, the call that makes it, and what you f
   the table's export(). You fill in nothing: edit the `.py`, then export again.
 - `tables/<db>/lineage/`, where each column of a Saved table comes from: the table's
   lineage(). You fill in nothing.
-- `tables/<db>/<table>.original.hql`, `<table>.drawing.json` and `<table>.compare.md`, beside a
-  converted table: the Hive you gave onboarding.convert(...), its steps for the builder to
-  draw, and what onboarding.compare(...) found, as
+- `tables/<db>/<table>.original.hql` and `<table>.compare.md`, beside a converted table: the
+  Hive you gave onboarding.convert(...), and what onboarding.compare(...) found, as
   [Convert someone else's Hive](#convert_someone_elses_hive) shows. You fill in nothing.
 - tables/reference_sheet.csv, every column of every table of the Project:
   `project.refresh_reference_sheet()`. You fill in nothing.
@@ -129,14 +128,11 @@ files, and is logged. Here is every file, the call that makes it, and what you f
   and its days, as [Schedule a run](#schedule_a_run) shows. Each run adds to run_log.csv beside
   it.
 - admin/onboarding.ipynb, where a table comes into the Project: a cell each to add a table, to
-  convert Hive or an Excel workbook, and to compare a converted table with its original:
+  draw one in SQL Builder, to convert Hive or an Excel workbook, and to compare a converted table with its original:
   `Project.start()`. You fill in the cell you need, and run that one alone.
 - admin/workbench.ipynb, where you work on a table day to day: name any table, then run the
   cells that show its Hive, its rows and its lineage, and export it: `Project.start()`. You fill
   in your connection and the table's name.
-- admin/builder.html, a page to open in your browser, where you draw a table's logic as shapes
-  and see its rows at each step: `Project.start()`. You fill in nothing;
-  [Convert an Excel workbook](#convert_an_excel_workbook) draws one.
 - admin/databases.py, the settings of your Dev Database, where you build and check tables, and
   your Prod Database, where others read your finished ones: `Project.start()`. You fill in DEV
   and PROD, as [Set your Database settings](#set_your_database_settings) shows.
@@ -164,7 +160,7 @@ says how to answer. The log's first line is `Project.start()`'s own:
 >>> import pandas as pd
 >>> log = pd.read_csv("admin/log.csv")  # -> DataFrame
 >>> print(log["kind"][0], "-", log["what"][0])
-action - start: made admin/, tables/, building_blocks/, scheduled_runs/, admin/removed/, admin/lineage/, admin/templates/, tables/__init__.py, admin/databases.py, warehouse.py, admin/project_version.txt, admin/templates/saved_table.py, admin/templates/building_block.py, admin/templates/scheduled_run.py, admin/builder.html, admin/workbench.ipynb, admin/onboarding.ipynb, admin/run_logs.ipynb and admin/log.csv
+action - start: made admin/, tables/, building_blocks/, scheduled_runs/, admin/removed/, admin/lineage/, admin/templates/, tables/__init__.py, admin/databases.py, warehouse.py, admin/project_version.txt, admin/templates/saved_table.py, admin/templates/building_block.py, admin/templates/scheduled_run.py, admin/workbench.ipynb, admin/onboarding.ipynb, admin/run_logs.ipynb and admin/log.csv
 
 Done when the log's first line starts action - start. Then step 7.
 

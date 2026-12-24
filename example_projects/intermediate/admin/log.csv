@@ -1,5 +1,5 @@
 when,kind,table,what
-2026-09-25T06:00:00,action,,"start: made admin/, tables/, building_blocks/, scheduled_runs/, admin/removed/, admin/lineage/, admin/templates/, tables/__init__.py, admin/databases.py, warehouse.py, admin/project_version.txt, admin/templates/saved_table.py, admin/templates/building_block.py, admin/templates/scheduled_run.py, admin/builder.html, admin/workbench.ipynb, admin/onboarding.ipynb, admin/run_logs.ipynb and admin/log.csv"
+2026-09-25T06:00:00,action,,"start: made admin/, tables/, building_blocks/, scheduled_runs/, admin/removed/, admin/lineage/, admin/templates/, tables/__init__.py, admin/databases.py, warehouse.py, admin/project_version.txt, admin/templates/saved_table.py, admin/templates/building_block.py, admin/templates/scheduled_run.py, admin/workbench.ipynb, admin/onboarding.ipynb, admin/run_logs.ipynb and admin/log.csv"
 2026-09-25T06:00:00,sent,ops.job_events,DESCRIBE ops.job_events
 2026-09-25T06:00:00,sent,ops.job_events,SHOW PARTITIONS ops.job_events
 2026-09-25T06:00:00,action,ops.job_events,add_table: Wrote tables/ops/job_events.py.
@@ -24,7 +24,7 @@ when,kind,table,what
 2026-09-25T06:00:00,action,mart_dev.job_events_checks,add_table: Wrote tables/mart_dev/job_events_checks.py.
 2026-09-25T06:00:00,action,mart_dev.budget_overruns,add_table: Wrote tables/mart_dev/budget_overruns.py.
 2026-09-25T06:00:00,action,mart_dev.job_notes,add_table: Wrote tables/mart_dev/job_notes.py.
-2026-09-25T06:00:00,action,mart_dev.team_failures,convert: Wrote tables/mart_dev/team_failures.py. Wrote tables/mart_dev/team_failures.original.hql. Wrote tables/mart_dev/team_failures.hql. Wrote tables/mart_dev/team_failures.drawing.json.
+2026-09-25T06:00:00,action,mart_dev.team_failures,convert: Wrote tables/mart_dev/team_failures.py. Wrote tables/mart_dev/team_failures.original.hql. Wrote tables/mart_dev/team_failures.hql.
 2026-09-25T06:00:00,sent,,SET hive.exec.dynamic.partition=true
 2026-09-25T06:00:00,sent,,SET hive.exec.dynamic.partition.mode=nonstrict
 2026-09-25T06:00:00,sent,mart_dev.team_failures,"CREATE EXTERNAL TABLE IF NOT EXISTS mart_dev.team_failures (
@@ -216,7 +216,7 @@ GROUP BY
 HAVING
   COUNT(*) > 1
 LIMIT 20"
-2026-09-25T06:00:00,action,mart_dev.job_hours,convert_workbook: Wrote tables/mart_dev/job_hours.py. Wrote tables/mart_dev/job_hours.original.hql. Wrote tables/mart_dev/job_hours.hql. Wrote tables/mart_dev/job_hours.drawing.json.
+2026-09-25T06:00:00,action,mart_dev.job_hours,convert_workbook: Wrote tables/mart_dev/job_hours.py. Wrote tables/mart_dev/job_hours.original.hql. Wrote tables/mart_dev/job_hours.hql.
 2026-09-25T06:00:00,sent,mart_dev.job_hours,"CREATE EXTERNAL TABLE IF NOT EXISTS mart_dev.job_hours (
   job_id BIGINT,
   team STRING,

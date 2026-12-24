@@ -33,10 +33,9 @@ from typing import NamedTuple, NoReturn
 from .. import html_page, unchecked
 from ..core import kinds
 from ..core.clauses import Statement
-from .graph import (changed_in_python, hive_of, in_order, names_in_a_loop,
+from .graph import (changed_in_python, hive_of, names_in_a_loop,
                     run_values_of, scripts_commit, settings_lines, shortened, tables_read,
-                    tables_written, two_files, write_names,
-                    write_table_drawing)
+                    tables_written, two_files)
 from ..notebooks import PARAMETERS, SCHEDULED, first_line, read_cells
 from .. import project, scheduled_runs, saved_tables
 from ..project_files import SCHEDULED_RUN, TABLE_FOLDER, Registry
@@ -418,24 +417,6 @@ def table_files(root: Path, *, works_out_run_values: bool = False) -> TableFiles
             except Exception as error:  # noqa: BLE001
                 not_imported[name] = error
     return TableFiles(tables, not_imported, root)
-
-
-def export_file_drawing(root: Path, name: str) -> Path:
-    """Write the drawing of the Saved table `name` of the Project at `root`, from its table
-    file imported afresh, as the file is on disk now, beside that file: the drawing's path.
-    What Python had imported is put back after, as table_files puts it back. A source table,
-    with no write() to draw, is refused."""
-    call = "export_table_drawing()"
-    with project.files_read_afresh(root):
-        table = project.Project(root).table(name)
-        if not isinstance(table, saved_tables.SavedTable):
-            refuse(what=f"{call} has nothing to draw of {name}: it is a source table.",
-                   why="A table is drawn from its write(), and only a Saved table has one.",
-                   fix="Name a Saved table, one whose file calls SavedTable(...).",
-                   error=ValueError)
-        writes = writes_of(name, table._logic, call)
-        ordered = in_order(list(zip(writes, write_names(len(writes)))))
-        return write_table_drawing(table._logic.file_path(), name, ordered)
 
 
 def files_lineage(files: TableFiles, call: str) -> ProjectLineage:

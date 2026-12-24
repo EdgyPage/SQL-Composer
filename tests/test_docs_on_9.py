@@ -107,7 +107,6 @@ def test_readme_step_1_names_every_file_start_makes(new_project: Path) -> None:
     step = markdown_section(README, "1. Start a Project")
     made = [path.relative_to(new_project).as_posix() for path in new_project.rglob("*")
             if path.is_file() and "__pycache__" not in path.parts]
-    assert "admin/builder.html" in made
     assert sorted(path for path in made if path not in step) == []
 
 
@@ -207,8 +206,8 @@ def test_a_how_to_shows_each_call_of_9(call: str) -> None:
         f"no how-to's code calls {call}")
 
 
-def test_a_how_to_draws_a_table_in_the_builder_and_converts_its_workbook() -> None:
-    assert [path.stem for path in HOW_TOS if "admin/builder.html" in how_to_words(path)
+def test_a_how_to_draws_a_table_in_sql_builder_and_converts_its_workbook() -> None:
+    assert [path.stem for path in HOW_TOS if "SQLBuilder(" in how_to_words(path)
             and "onboarding.convert_workbook" in calls_shown(path)]
 
 

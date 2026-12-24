@@ -155,6 +155,8 @@ def test_the_project_holds_each_file_start_makes(
     monkeypatch.chdir(tmp_path)
     project.start()
     assert set(example_project.project_files(tmp_path)) <= set(kept_files(name))
+    assert not [path for path in kept_files(name)
+                if path.startswith("admin/builder") or path.endswith(".drawing.json")]
 
 
 @pytest.mark.parametrize("name", SAVED)

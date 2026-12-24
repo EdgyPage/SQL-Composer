@@ -140,13 +140,14 @@ are in `sqlglot_composer.onboarding`, and `admin/onboarding.ipynb` has a cell fo
 that runs each day, a table's file or a Scheduled run, imports it.
 _Avoid_: setup, import, ingestion, Workflow notebook
 
-**Builder**:
-The page in a Project where the user draws a table's logic as shapes joined by lines,
-`admin/builder.html`, over rows they paste in, seeing the rows as they stand after each shape. It
-opens from disk and reaches nothing. It writes no Hive: it saves a Formula workbook, which a
-Conversion turns into the table's file. It opens a Formula workbook, such as one Copilot drafted,
-to change, and a converted table's drawing to read.
-_Avoid_: designer, query editor, canvas, diagram tool
+**SQL Builder**:
+What a user draws a query in, in a notebook cell, with the notebook's own controls:
+`SQLBuilder()`. Over rows they paste, or that it reads through their query function when they
+press a button, they draw a table's logic as shapes, and see the rows and the Hive as they stand
+after each. It works out neither: a Conversion's own code gives both. It saves a Formula
+workbook, or the Saved table's file in a Project, and opens a Formula workbook, such as one
+Copilot drafted, to change.
+_Avoid_: the builder page, designer, query editor, canvas, diagram tool
 
 **Workbench**:
 The notebook the user works on any table from, `admin/workbench.ipynb`: they name a table, and
@@ -212,8 +213,8 @@ too: named as the user names the Conversion, or, with several scripts, for its s
 Each final of a Formula workbook, a result nothing else in the workbook reads, counts as a query
 alone: a Saved table named for its Table or its PivotTable.
 Each gets its table's file, whose Statement gives the same rows, with a Decision line for each
-thing only the user can decide, and beside it the Hive it was made from and its drawing, for the
-Builder. What no Toolbox function writes yet is left as Unchecked pieces, and each risk the
+thing only the user can decide, and beside it the Hive it was made from.
+What no Toolbox function writes yet is left as Unchecked pieces, and each risk the
 original took is marked `# CONVERSION:` for the user to check. A table the scripts write, then
 read, then write again gives each reader the rows it saw; a write after the last read is part of
 the table's own write, or, where the table is kept for the next run, is noted as the state that
@@ -330,7 +331,7 @@ _Avoid_: report, case, output script
 A Toolbox function named after one SQL clause - `SELECT`, `FROM`, `WHERE`, `GROUP_BY` - and
 written in SQL order. A Statement is made of them, given in that order. Each gives back a
 `Clause`, the name a type hint uses.
-_Avoid_: builder (the page a table is drawn in), chain, method
+_Avoid_: builder (SQL Builder is what a table is drawn in), chain, method
 
 **Column**:
 One column of a table, as an attribute of the table (`job_runs.status`), or a calculation
@@ -755,7 +756,7 @@ download's docs folder beside the Example gallery.
 _Avoid_: tutorial, guide, lesson, recipe
 
 **Workflows overview**:
-The page in the download's docs folder that shows every Workflow, and the Builder, as one
+The page in the download's docs folder that shows every Workflow, and SQL Builder, as one
 drawing: which leads into which, the call that does each, its steps in a few words, and the
 places people trip.
 Each Workflow's full walkthrough is its How-to.
@@ -768,7 +769,7 @@ _Avoid_: project gallery, sample projects page
 
 **Excel path**:
 The way from a Formula workbook to Saved tables: a person fills one in, Copilot drafts
-one, or they draw it in the Builder, and a Conversion reads the workbook itself, or Hive
+one, or they draw it in SQL Builder, and a Conversion reads the workbook itself, or Hive
 Copilot wrote from it, and makes the result the user's own code.
 _Avoid_: Excel workflow, spreadsheet import
 

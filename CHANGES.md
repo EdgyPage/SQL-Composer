@@ -5,8 +5,8 @@ What changed in each Toolbox version, in plain words. The newest version comes f
 ## 9.0
 
 9.0 has fewer parts. Each table is one Python file, each Workflow is one call you make, and
-two notebooks take the place of all the others but `admin/run_logs.ipynb`. A new page,
-`admin/builder.html`, draws a table's logic from rows you paste. The code of your tables'
+two notebooks take the place of all the others but `admin/run_logs.ipynb`. A new
+tool for a notebook, `SQLBuilder()`, draws a table's logic from rows you paste. The code of your tables'
 logic, its `statement(...)`, `SELECT(...)` and `WHERE(...)`, stays as you wrote it.
 
 ### To update from 8.10, 8.11, 8.12 or 8.13
@@ -29,7 +29,7 @@ logic, its `statement(...)`, `SELECT(...)` and `WHERE(...)`, stays as you wrote 
 - **Read `admin/upgrade_9.0.md`**: what it did, and a box for each change left to you, at a line
   marked `# UPGRADE 9.0:`. `project.check()` lists the marks left.
 - **What the Upgrade does**: it moves each table into its one file, its Hive unchanged, and
-  writes the two notebooks and the builder. What 9.0 has no use for goes to `admin/removed/`, in
+  writes the two notebooks. What 9.0 has no use for goes to `admin/removed/`, in
   a folder named for the Upgrade: nothing is deleted. It sends nothing to the warehouse. If a
   step fails, it puts your files back as they were.
 - **Your Scheduled runs stay at their paths**, in `scheduled_runs/`, so your scheduler keeps
@@ -119,12 +119,32 @@ that bring a table in come from `from sqlglot_composer import onboarding`.
 - **Decision lines.** What only you can decide waits in the table's file, as
   `COLUMN_1_NAME = None`. Type your answer over the `None`. `project.check()` names each one
   that waits, and the file it is in.
-- **The builder, `admin/builder.html`.** Open it in your browser, paste a few rows of each table,
-  and draw the logic as shapes: each shows its rows. Save the workbook, then
-  `onboarding.convert_workbook("drawing.xlsx", database="ops", query=query)` turns it into a
-  table. It also
-  opens a workbook Copilot drafted, and a converted table's drawing. It reaches nothing off
-  your computer.
+- **SQL Builder, in a notebook.** Run `SQLBuilder()` in a cell, paste a few rows of each table,
+  and draw the logic as shapes with the notebook's own controls. The Hive stands below the
+  drawing, to copy whole or with a LIMIT, and each shape shows the rows and the Hive up to it:
+  the Toolbox works them out, as it does for any workbook. Put a shape in between two others,
+  move one up or down, or take one out: the others keep your answers, and one that reads a
+  column no longer there says which shape had it. Undo and Redo go through every change. A
+  **Filter** takes several conditions, all or any of them, with groups inside, such as a and (b
+  or c). A **Group and total** gives any number of totals, for each key or the whole table.
+  A **Join** shows the columns it matches as pairs, in an order you can change.
+  **Keep the first rows of each group** gives, say, the latest run of each job, and says beside
+  the Hive, and in a comment on top of it, where rows tie. **Compare with its group** adds a
+  running total, a rank, a row number or the group's total to every row. With
+  `SQLBuilder(query=query)`, one button reads a table's columns and first rows in place of
+  pasting, and another runs the result with a LIMIT: nothing is sent until you press one, and
+  both only read. In a Project, **Save as a table** writes the drawing's files as
+  `onboarding.convert_workbook(...)` does. It saves a Formula workbook, and opens one, such as
+  Copilot drafted. It needs the package `ipywidgets`, which nothing else in the Toolbox does:
+  without it, the cell says what to ask your workspace's owner for. If your Project has
+  `admin/builder.html`, the page an earlier 9.0 drew in, or a `.drawing.json` beside a
+  table's file, `project.upgrade()` moves it to `admin/removed/`.
+- **A filter of one total of a whole table runs.** In a Formula workbook, a filter after a
+  Table.Group with no key was a HAVING with no GROUP BY, which Hive may refuse. It is now a
+  WHERE on the group, in brackets.
+- **A window over another window's column converts to Hive that runs.** In a Formula workbook, a
+  rank of a running total, say, reads that total from a query in brackets, as Hive takes no
+  window inside another, nor one in a join's ON.
 - **A workbook's Hive is closer to Excel.** `RIGHT` gives the whole of a text shorter than it
   asks for, `TRIM` joins two spaces together where your rows hold them and is marked where they
   don't, a number in `AND`, `OR` or `IF` is compared with 0, and an empty Table is read as no
@@ -135,7 +155,8 @@ that bring a table in come from `from sqlglot_composer import onboarding`.
   marked; and a total in a column named like the one it matches in another Table is no longer 0.
   A date or a number beside `""`, as `IF([@late]="",[@dt],[@late])` gives, stays a date or a
   number that may be blank; `AND`, `OR`, `MIN` and `MAX` leave out a blank cell; and a running
-  total is marked, not refused, where a query's step only might leave a blank.
+  total is marked, not refused, where a query's step only might leave a blank. A blank number
+  joined to a text, as `[@n]&"!"` joins one, is no text, as in Excel, where it was a 0.
   The Workbook check now runs `INT`, `SQRT`, `MOD` and `MIN` or `MAX` of cells,
   and rounds, divides and writes a date's month as Hive does.
 - **Each table drawn on its lineage page.** The page `table.lineage()` writes also shows the

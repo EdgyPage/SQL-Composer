@@ -858,8 +858,8 @@ def test_answering_some_files_stops_again_showing_the_answers_given_and_the_one_
         project: Path) -> None:
     convert(JOBS)
     before = tree_but_the_log(project)
-    files = [f"{DEV}/report.{end}" for end in ("py", "hql", "original.hql", "drawing.json")]
-    answers = dict.fromkeys(files[:3], "overwrite") | {files[1]: "keep"}
+    files = [f"{DEV}/report.{end}" for end in ("py", "hql", "original.hql")]
+    answers = dict.fromkeys(files[:2], "overwrite") | {files[1]: "keep"}
 
     with pytest.raises(FileExistsError) as stopped:
         convert(RUNS_OF_24, overwrite=answers)

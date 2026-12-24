@@ -2,16 +2,15 @@
 
 from __future__ import annotations
 
-import re
 import sys
 from pathlib import Path
 from types import ModuleType
 
 import example_database
 import pytest
-import test_builder_page as builder
+import test_sql_builder as builder
+from builder_notebook import run_work
 from conftest import project_on_the_path, run_admin_notebook
-from formula_workbook import saved
 from standing_in import stand_in_query
 from test_compare import ONE_RUN, report
 from test_project import DATABASES_FILE
@@ -69,30 +68,29 @@ def test_the_add_table_cell_reads_the_source_columns(notebook: Path, tmp_path: P
 def test_the_hive_cell_takes_one_overwrite_answer_per_file(
         notebook: Path, tmp_path: Path) -> None:
     cell = action_cell(notebook, "convert")
-    drawing_path = "tables/mart_dev/slow.drawing.json"
+    original_path = "tables/mart_dev/slow.original.hql"
     hive_path = "tables/mart_dev/slow.hql"
-    (tmp_path / drawing_path).parent.mkdir()
-    (tmp_path / drawing_path).write_bytes(b"{}\r\n")
+    (tmp_path / original_path).parent.mkdir()
+    (tmp_path / original_path).write_bytes(b"-- An older original\r\n")
     (tmp_path / hive_path).write_bytes(b"-- My old Hive\r\n")
     with pytest.raises(FileExistsError) as stopped:
         run_alone(notebook, cell)
-    assert drawing_path in str(stopped.value) and hive_path in str(stopped.value)
+    assert original_path in str(stopped.value) and hive_path in str(stopped.value)
 
-    answers = {drawing_path: "keep", hive_path: "overwrite"}
+    answers = {original_path: "keep", hive_path: "overwrite"}
     run_alone(notebook, cell.replace("OVERWRITE = {}", f"OVERWRITE = {answers!r}"))
-    assert (tmp_path / drawing_path).read_bytes() == b"{}\r\n"
+    assert (tmp_path / original_path).read_bytes() == b"-- An older original\r\n"
     assert (tmp_path / "tables/mart_dev/slow.py").is_file()
     assert "FROM ops.job_events" in (tmp_path / hive_path).read_text(encoding="utf-8")
 
 
-def test_the_builder_link_and_the_builder_or_copilot_workbook_cell(
+def test_sql_builders_cell_and_the_workbook_cell_after_it(
         notebook: Path, tmp_path: Path) -> None:
     text = "\n".join(text for kind, text in read_cells(notebook) if kind == "markdown")
     assert "Copilot" in text
-    assert re.search(r"\[[^\]\n]+\]\((?:\./)?builder\.html\)", text)
-    page = notebook.with_name("builder.html").read_text(encoding="utf-8")
-    step = builder.steps_of(page)["pick"]
-    workbook = saved(builder.workbook_of("pick", step))
+    code = "\n".join(text for kind, text in read_cells(notebook) if kind == "code")
+    assert "SQLBuilder(" in code and "builder.html" not in text
+    workbook = run_work(builder.step_drawn("pick")).workbook
     notebook.with_name("drawing.xlsx").write_bytes(workbook)
 
     run_alone(notebook, action_cell(notebook, "convert_workbook"))

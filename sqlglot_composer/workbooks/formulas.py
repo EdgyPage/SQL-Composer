@@ -40,6 +40,7 @@ from .formula_reader import (
     Operation,
     Percent,
     Refused,
+    Slip,
     TablePart,
     ThisRow,
     WholeColumn,
@@ -59,9 +60,9 @@ REFUSED = "refused"
 LEFT_ALONE = "left alone"
 TO_FILL_IN = "to fill in"
 EXCEL_TABLE = "Excel Table"
-# The line the builder writes on a workbook's Power Query sheet for each Table whose rows it
+# The line SQL Builder writes on a workbook's Power Query sheet for each Table whose rows it
 # worked out itself, before that Table's name.
-PAGE_ROWS_LABEL = "Rows worked out by the builder, not by Excel (keep this line): "
+WORKED_OUT_LABEL = "Rows worked out by SQL Builder, not by Excel (keep this line): "
 # The two Tables of settings a Formula workbook holds (file 15's P10), by their names.
 PARAMETERS = "Parameters"
 KEYS = "Keys"
@@ -100,7 +101,7 @@ NAMED_REFUSALS = {
     "SEQUENCE": "SEQUENCE spills an array over the sheet",
     "NETWORKDAYS": "NETWORKDAYS needs a calendar of working days",
     "LAMBDA": "a LAMBDA is a function of the workbook's own",
-    "LET": "LET names values inside a formula, which file 11 doesn't list",
+    "LET": "LET names values inside a formula, which the Toolbox doesn't convert",
 }
 # The -IF(S) forms (file 11's F9), each by the aggregate it is.
 # Excel's aggregates, each as Hive's: the one table file 11's -IF(S) forms and file 23's
@@ -127,6 +128,9 @@ class Note:
     rule: str
     where: str
     text: str
+    # Of a refusal, its reason alone, and the slip it most often is: SQL Builder's words.
+    why: str = field(default="", compare=False)
+    slip: Slip | None = field(default=None, compare=False)
 
 
 # --- What a formula reads ------------------------------------------------------------------
@@ -200,7 +204,8 @@ class TableQuery:
     """One Table's SELECT as it is written: the Table, the Book, the alias its FROM has, every
     alias taken in it, what its FROM reads, its joins, each formula column's Hive once written
     (None once refused),
-    the formula columns being written, for a loop between them, and what its map names."""
+    the formula columns being written, for a loop between them, what its map names, and the
+    formula columns its FROM has `made` already."""
 
     table: Table
     book: Book
@@ -211,6 +216,7 @@ class TableQuery:
     written: dict[str, exp.Expression | None] = field(default_factory=dict)
     writing: list[str] = field(default_factory=list)
     notes: list[Note] = field(default_factory=list)
+    made: tuple[str, ...] = ()
 
 
 @dataclass
@@ -352,7 +358,7 @@ class ColumnKind:
 
     A source Table's are read from its cells (`cells_kind`), and any other column's from the
     Hive of the step that makes it (`hive_kind`), back to those cells: what stands in the Table
-    a query loads, the builder page's rows or an old load, never changes the Hive (Toolbox 9,
+    a query loads, SQL Builder's rows or an old load, never changes the Hive (Toolbox 9,
     ticket 60)."""
 
     holds: str = NOTHING
@@ -729,13 +735,13 @@ def is_empty_table(table: Table) -> bool:
     return all(column.cells == [None] for column in typed)
 
 
-def tables_the_page_worked_out(workbook: Workbook) -> set[str]:
-    """Each Table whose rows the builder worked out, by its name in lower case."""
+def tables_sql_builder_worked_out(workbook: Workbook) -> set[str]:
+    """Each Table whose rows SQL Builder worked out, by its name in lower case."""
     names = set()
     for sheet in workbook.sheets:
         for value in sheet.cells.values():
-            if isinstance(value, str) and value.startswith(PAGE_ROWS_LABEL):
-                names.add(value.removeprefix(PAGE_ROWS_LABEL).lower())
+            if isinstance(value, str) and value.startswith(WORKED_OUT_LABEL):
+                names.add(value.removeprefix(WORKED_OUT_LABEL).lower())
     return names
 
 
@@ -868,23 +874,91 @@ def table_query(table: Table, base: exp.Expression, book: Book) -> exp.Select:
     what the Table reads (`<database>.<table>`, a step's CTE, or a query's or a summary's
     rows), each formula column by file 11's rule or `NULL AS` its header, and each join its
     formulas need. What its map names goes into the Book's notes."""
-    alias = free_alias(table.name, set())
-    query = TableQuery(table, book, alias, {alias}, base)
-    for column in table.columns:
-        if column.kind != TYPED and column.header not in query.written:
-            write_formula_column(column, query)
+    query = _formulas_written(table, base, book)
+    first = _windows_read_first(query)
+    while first:
+        query = _reading_windows_first(query, first)
+        first = _windows_read_first(query)
     columns = [_select_column(column, query) for column in table.columns]
-    _drop_unread_joins(query, columns)
-    select = exp.select(*columns).from_(_aliased(base, query.alias))
-    for join in query.joins:
-        select = select.join(_join_hive(join, query))
-    if not query.joins and isinstance(base, exp.Table):
-        select = _without_alias(select, query.alias)
+    select = _select_of(columns, query)
     book.notes += query.notes
     for column in table.columns:
         if column.kind != TYPED:
             table_kinds(table, book)[hive_name(column.header)] = _formula_kind(column, query)
     return select
+
+
+def _formulas_written(table: Table, base: exp.Expression, book: Book,
+                      made: tuple[str, ...] = ()) -> TableQuery:
+    """A Table's SELECT with each formula column written, but those `base` has already `made`,
+    each read by its name."""
+    alias = free_alias(table.name, set())
+    query = TableQuery(table, book, alias, {alias}, base, made=made)
+    query.written = {header: column_hive(header, alias) for header in made}
+    for column in table.columns:
+        if column.kind != TYPED and column.header not in query.written:
+            write_formula_column(column, query)
+    return query
+
+
+def _select_of(columns: list[exp.Expression], query: TableQuery) -> exp.Select:
+    """The SELECT of `columns`, with each join they read."""
+    _drop_unread_joins(query, columns)
+    select = exp.select(*columns).from_(_aliased(query.base, query.alias))
+    for join in query.joins:
+        select = select.join(_join_hive(join, query))
+    if not query.joins and isinstance(query.base, exp.Table):
+        select = _without_alias(select, query.alias)
+    return select
+
+
+def _windows_read_first(query: TableQuery) -> list[Column]:
+    """The formula columns whose window must be worked out before the rest: another column's
+    window reads it, as a rank of a running total does, or a join's key. Hive takes no window
+    inside a window, or in ON (I6)."""
+    read = _parts_with_no_window(query)
+    first = []
+    for column in query.table.columns:
+        expression = query.written.get(column.header)
+        if expression is None or not expression.find(exp.Window):
+            continue
+        reads_a_window = any(window.find_ancestor(exp.Window)
+                             for window in expression.find_all(exp.Window))
+        if not reads_a_window and any(expression in part.walk() for part in read):
+            first.append(column)
+    return first
+
+
+def _parts_with_no_window(query: TableQuery) -> list[exp.Expression]:
+    """Each part of the SELECT that Hive takes no window in: what a window reads, and what a
+    join matches on."""
+    parts: list[exp.Expression] = []
+    for expression in query.written.values():
+        windows = expression.find_all(exp.Window) if expression is not None else []
+        for window in windows:
+            parts += window.iter_expressions()
+    for join in query.joins:
+        if isinstance(join, Lookup):
+            parts.append(join.key)
+        elif isinstance(join, (Totals, PivotJoin)):
+            parts += [value for _, value in join.keys]
+    return parts
+
+
+def _reading_windows_first(query: TableQuery, first: list[Column]) -> TableQuery:
+    """The Table's SELECT written again, over rows that hold the columns of `first`, and those
+    made before them, already worked out."""
+    table, book = query.table, query.book
+    made = [column for column in table.columns
+            if column in first or column.header in query.made]
+    for column in first:
+        table_kinds(table, book)[hive_name(column.header)] = _formula_kind(column, query)
+    typed = [column for column in table.columns if column.kind == TYPED]
+    base = _select_of([_select_column(column, query) for column in [*typed, *made]], query)
+    again = _formulas_written(table, base, book, tuple(column.header for column in made))
+    places = {f"{table.name}[{column.header}]" for column in made}
+    again.notes = [note for note in query.notes if note.where in places] + again.notes
+    return again
 
 
 def _formula_kind(column: Column, query: TableQuery) -> ColumnKind:
@@ -1012,7 +1086,7 @@ def write_formula_column(column: Column, query: TableQuery) -> None:
     except Refused as refusal:
         query.written[column.header] = None
         query.notes.append(Note(REFUSED, refusal.rule, where, f"NULL in its place: "
-                                f"{refusal.why}"))
+                                f"{refusal.why}", refusal.why, refusal.slip))
         return
     finally:
         query.writing.pop()
@@ -1099,12 +1173,14 @@ def _mark_blank(column: Column, value: str, blank: str, place: Place) -> None:
 
 def text_operand_hive(part: FormulaPart, place: Place) -> exp.Expression:
     """A part of a formula that `&` or a text function reads: as its rule gives it, but this
-    row's cell of TRUE and FALSE that can be blank, which is no text there, is
+    row's cell of a number or of TRUE and FALSE that can be blank, which is no text there, is
     `COALESCE(CAST(x AS STRING), '')` (M1)."""
     if is_typed_cell(part, place):
         cell = cell_as_it_is(part, place)
         kind = kind_in(cell, place)
-        if kind.holds == TRUTHS and kind.blank:
+        # A column of blanks alone is read as numbers, as row_cell_hive reads it.
+        no_text = kind.holds in (NUMBERS, TRUTHS) or (kind.holds == NOTHING and not kind.empty)
+        if no_text and kind.blank:
             column = column_named(place.query.table, part.column)
             _mark_blank(column, f"CAST({hive_name(column.header)} AS STRING)", "''", place)
             return rule_hive("COALESCE(CAST(p0 AS STRING), '')", p0=cell)
@@ -1122,7 +1198,8 @@ def this_row(header: str, place: Place) -> exp.Expression:
     table = place.query.table
     column = column_named(table, header)
     if column is None:
-        raise Refused("X1", f"it reads [{header}], which {table.name} doesn't have")
+        raise Refused("X1", f"it reads [{header}], which {table.name} doesn't have",
+                      Slip(table.name, header))
     if column.kind == TYPED:
         return column_hive(column.header, place.query.alias)
     query = place.query
@@ -1229,7 +1306,7 @@ def _whole_column_hive(part: WholeColumn, place: Place) -> exp.Expression:
         table = table_named(part.table, place)
         if column_named(table, part.column) is None:
             raise Refused("X1", f"it reads {part.table}[{part.column}], which {part.table} "
-                                "doesn't have")
+                                "doesn't have", Slip(table.name, part.column))
         return column_hive(column_named(table, part.column).header)
     raise Refused("X1", f"it reads the whole column {part.table}[{part.column}], which "
                         "spills an array")
@@ -1238,7 +1315,7 @@ def _whole_column_hive(part: WholeColumn, place: Place) -> exp.Expression:
 def _call_hive(call: Call, place: Place) -> exp.Expression:
     write = place.query.book.functions.get(call.name)
     if write is None:
-        raise Refused("X1", f"{call.name} is a formula files 11 and 12 don't list")
+        raise Refused("X1", f"{call.name} is a formula the Toolbox doesn't convert")
     return write(call, place)
 
 
@@ -1250,7 +1327,8 @@ def _name_hive(part: Name, place: Place) -> exp.Expression:
         raise Refused("X1", f"it reads the whole Table {part.name}, which spills an array")
     refers_to = _defined_name(part.name, book.workbook.defined_names)
     if refers_to is None:
-        raise Refused("X1", f"it reads {part.name}, which the workbook doesn't define")
+        raise Refused("X1", f"it reads {part.name}, which the workbook doesn't define",
+                      Slip("", part.name))
     value = _cell_value(refers_to, book.workbook)
     if value is None:
         raise Refused("X1", f"{part.name} is a defined name holding a formula, {refers_to}")
@@ -1529,12 +1607,12 @@ def call_arguments(call: Call, fewest: int, most: int) -> tuple[FormulaPart, ...
     return call.args
 
 
-def check_argument_count(name: str, count: int, fewest: int, most: int,
-                         rules: str = "file 11") -> None:
-    """Refuse a call of `name` with `count` arguments unless `rules`' form of it, file 11's or
-    file 12's, takes as many."""
+def check_argument_count(name: str, count: int, fewest: int, most: int) -> None:
+    """Refuse a call of `name` with `count` arguments unless the form of it file 11 or file 12
+    lists takes as many."""
     if not fewest <= count <= most:
-        raise Refused("X1", f"{name} with {count} arguments isn't a form {rules} lists")
+        raise Refused("X1", f"{name} with {count} arguments isn't a form the Toolbox "
+                            "converts")
 
 
 def argument_given(call: Call, number: int) -> FormulaPart | None:
@@ -1703,7 +1781,7 @@ def _least_or_greatest(call: Call, place: Place) -> exp.Expression:
     parts = call_arguments(call, 1, 255)
     if len(parts) < 2 or any(isinstance(part, WholeColumn) for part in parts):
         raise Refused("T1", f"{call.name} of one value, or of a whole column beside other "
-                            "values, isn't a form files 11 and 12 list")
+                            "values, isn't a form the Toolbox converts")
     cells = [cell_as_it_is(part, place) for part in parts]
     kinds = [kind_in(cell, place) for cell in cells]
     if call.name == "MAX" and any(kind.holds == DATES for kind in kinds):
@@ -1741,17 +1819,12 @@ def text_hive(call: Call, place: Place) -> exp.Expression:
     """The one argument of LEN or TRIM as text: a number is `CAST(n AS STRING)`, as Hive 3's
     LENGTH and TRIM refuse one, marked, and a cell of it that can be blank is '' (F5)."""
     (part,) = call_arguments(call, 1, 1)
-    marks_before = len(place.marks)
     text = text_operand_hive(part, place)
-    if kind_in(text, place).holds != NUMBERS:
-        return text
-    if isinstance(part, ThisRow) and len(place.marks) > marks_before:
-        # The mark row_cell_hive made says a blank is read as 0, which has a length of 1.
-        place.marks.pop()
-        cell = rule_hive("CAST(p0 AS STRING)", p0=this_row(part.column, place))
-        text = hive_call("COALESCE", [cell, exp.Literal.string("")])
-    else:
+    if kind_in(text, place).holds == NUMBERS:
         text = rule_hive("CAST(p0 AS STRING)", p0=text)
+    elif not is_typed_cell(part, place) or (
+            kind_in(cell_as_it_is(part, place), place).holds != NUMBERS):
+        return text
     place.marks.append(Note(MARK, "F5", f"{place.query.table.name}[{place.column}]",
                             f"{call.name} of a number: read as text with CAST, a blank as "
                             "'', since Hive refuses a number there; Hive writes a whole "
@@ -1829,8 +1902,8 @@ def _isnumber_hive(call: Call, place: Place) -> exp.Expression:
     """ISNUMBER(FIND(..)) and ISNUMBER(SEARCH(..)): `INSTR(..) > 0` (F5)."""
     (part,) = call_arguments(call, 1, 1)
     if not isinstance(part, Call) or part.name not in ("FIND", "SEARCH"):
-        raise Refused("X1", "ISNUMBER of anything but FIND or SEARCH isn't a form file 11 "
-                            "lists")
+        raise Refused("X1", "ISNUMBER of anything but FIND or SEARCH isn't a form the "
+                            "Toolbox converts")
     return rule_hive("p0 > 0", p0=_find_hive(part, place))
 
 
@@ -1846,7 +1919,7 @@ def _textjoin_hive(call: Call, place: Place) -> exp.Expression:
     """TEXTJOIN(",", TRUE, a, b): CONCAT_WS(',', a, b) (F5)."""
     parts = call_arguments(call, 3, 255)
     if parts[1] != Constant(True):
-        raise Refused("X1", "TEXTJOIN keeping empty cells isn't a form file 11 lists")
+        raise Refused("X1", "TEXTJOIN keeping empty cells isn't a form the Toolbox converts")
     return hive_call("CONCAT_WS", [hive_of(parts[0], place),
                                    *[text_operand_hive(part, place) for part in parts[2:]]])
 
@@ -1881,7 +1954,7 @@ def _date_hive(call: Call, place: Place) -> exp.Expression:
     if text is not None:
         column = column_named(place.query.table, text.column)
         return text_date(row_cell_hive(text.column, place), column.header, place)
-    raise Refused("X1", "this form of DATE isn't one file 11 lists")
+    raise Refused("X1", "this form of DATE isn't one the Toolbox converts")
 
 
 def _split_text_date(year: FormulaPart, month: FormulaPart,
@@ -1912,8 +1985,8 @@ def _datedif_hive(call: Call, place: Place) -> exp.Expression:
     days = {"d": "DATEDIFF(p1, p0)", "m": "FLOOR(MONTHS_BETWEEN(p1, p0))",
             "y": "FLOOR(MONTHS_BETWEEN(p1, p0) / 12)"}
     if not isinstance(unit, Constant) or str(unit.value).lower() not in days:
-        raise Refused("X1", "DATEDIF in any unit but \"d\", \"m\" or \"y\" isn't a form file "
-                            "11 lists")
+        raise Refused("X1", "DATEDIF in any unit but \"d\", \"m\" or \"y\" isn't a form the "
+                            "Toolbox converts")
     return rule_hive(days[str(unit.value).lower()], p0=as_date(start, place),
                    p1=as_date(end, place))
 
@@ -1922,7 +1995,8 @@ def _eomonth_hive(call: Call, place: Place) -> exp.Expression:
     """EOMONTH(d, 0): LAST_DAY(d) (F6)."""
     day, months = call_arguments(call, 2, 2)
     if not is_number(months, 0):
-        raise Refused("X1", "EOMONTH of any month but d's own isn't a form file 11 lists")
+        raise Refused("X1", "EOMONTH of any month but d's own isn't a form the "
+                            "Toolbox converts")
     return hive_call("LAST_DAY", [as_date(day, place)])
 
 
@@ -1940,8 +2014,8 @@ def _weekday_hive(call: Call, place: Place) -> exp.Expression:
     """WEEKDAY(d): DAYOFWEEK(d), Sunday 1 in both (F6)."""
     call_arguments(call, 1, 2)
     if argument_given(call, 1) is not None and not is_number(call.args[1], 1):
-        raise Refused("X1", "WEEKDAY counting from any day but Sunday isn't a form file 11 "
-                            "lists")
+        raise Refused("X1", "WEEKDAY counting from any day but Sunday isn't a form the "
+                            "Toolbox converts")
     return hive_call("DAYOFWEEK", [as_date(call.args[0], place)])
 
 
@@ -1949,10 +2023,11 @@ def _text_hive(call: Call, place: Place) -> exp.Expression:
     """TEXT(d, "yyyy-mm"): DATE_FORMAT(d, 'yyyy-MM') (F6)."""
     day, shown = call_arguments(call, 2, 2)
     if not isinstance(shown, Constant) or not isinstance(shown.value, str):
-        raise Refused("X1", "TEXT with a format that isn't a text isn't a form file 11 lists")
+        raise Refused("X1", "TEXT with a format that isn't a text isn't a form the "
+                            "Toolbox converts")
     pattern = shown.value
     if re.search(r"[^ymd\-/. ,]", pattern.lower()) or not re.search(r"[ymd]", pattern.lower()):
-        raise Refused("X1", f"TEXT in the format {pattern} isn't one file 11 lists")
+        raise Refused("X1", f"TEXT in the format {pattern} isn't one the Toolbox converts")
     return hive_call("DATE_FORMAT", [as_date(day, place),
                                      exp.Literal.string(_hive_date_format(pattern.lower()))])
 
@@ -1982,7 +2057,8 @@ def _xlookup_hive(call: Call, place: Place) -> exp.Expression:
     parts = call_arguments(call, 3, 6)
     key, match, result = parts[:3]
     if argument_given(call, 4) is not None or argument_given(call, 5) is not None:
-        raise Refused("X1", "XLOOKUP with a match or search mode isn't a form file 11 lists")
+        raise Refused("X1", "XLOOKUP with a match or search mode isn't a form the "
+                            "Toolbox converts")
     if not isinstance(match, WholeColumn) or not isinstance(result, WholeColumn) or (
             match.table.lower() != result.table.lower()):
         raise Refused("X1", "XLOOKUP is read from two columns of one Table")
@@ -2019,7 +2095,7 @@ def _index_hive(call: Call, place: Place) -> exp.Expression:
     key, match = call_arguments(row, 2, 3)[:2]
     kind = argument_given(row, 2)
     if kind is not None and is_number(kind, -1):
-        raise Refused("X1", "MATCH with -1 isn't a form file 11 lists")
+        raise Refused("X1", "MATCH with -1 isn't a form the Toolbox converts")
     if kind is None or not is_number(kind, 0):
         _mark_approximate(place)
     if not isinstance(match, WholeColumn) or match.table.lower() != result.table.lower():
@@ -2042,10 +2118,11 @@ def lookup_hive(key: FormulaPart, table_name: str, match: str, result: str,
     if table.name.lower() == PARAMETERS.lower():
         return parameter_value(key, place)
     if is_own(table.name, place) or table.name.lower() == KEYS.lower():
-        raise Refused("X1", f"a lookup into {table.name} isn't a form file 11 lists")
+        raise Refused("X1", f"a lookup into {table.name} isn't a form the Toolbox converts")
     matched, wanted = column_named(table, match), column_named(table, result)
     if matched is None or wanted is None:
-        raise Refused("X1", f"its lookup reads a column {table.name} doesn't have")
+        raise Refused("X1", f"its lookup reads a column {table.name} doesn't have",
+                      Slip(table.name, match if matched is None else result))
     if Piece(EXCEL_TABLE, table.name) not in place.query.book.reads:
         raise Refused("X1", f"it reads {table.name}, which has no Hive")
     key_hive = hive_of(key, place)
@@ -2157,11 +2234,11 @@ def criteria_condition(column: exp.Expression, criteria: FormulaPart,
         return binary(exp.EQ, column, constant_hive(value))
     operator, text = re.fullmatch(r"(<>|<=|>=|<|>|=)?(.*)", value, re.DOTALL).groups()
     if "~" in text:
-        raise Refused("X1", "a criteria with ~ isn't a form file 11 lists")
+        raise Refused("X1", "a criteria with ~ isn't a form the Toolbox converts")
     if not text:
         if operator == "<>":
             return rule_hive("p0 IS NOT NULL", p0=column)
-        raise Refused("X1", "a criteria matching a blank isn't a form file 11 lists")
+        raise Refused("X1", "a criteria matching a blank isn't a form the Toolbox converts")
     if "*" in text or "?" in text:
         return _wildcard_condition(column, operator, text)
     literal = _criteria_literal(text)
@@ -2180,7 +2257,7 @@ def _criteria_value(criteria: FormulaPart, place: Place) -> object:
     expression = hive_of(criteria, place)
     if isinstance(expression, exp.Literal):
         return expression.this if expression.is_string else float(expression.this)
-    raise Refused("X1", "its criteria is no value file 11 lists")
+    raise Refused("X1", "its criteria is no value the Toolbox reads")
 
 
 def _criteria_literal(text: str) -> exp.Expression:
@@ -2193,7 +2270,7 @@ def _wildcard_condition(column: exp.Expression, operator: str | None,
                         text: str) -> exp.Expression:
     """A wildcard, "*ail*": `LOWER(s) LIKE '%ail%'`, as Excel ignores case (I4)."""
     if operator not in (None, "="):
-        raise Refused("X1", "a wildcard with a comparison isn't a form file 11 lists")
+        raise Refused("X1", "a wildcard with a comparison isn't a form the Toolbox converts")
     pattern = text.lower().replace("%", "\\%").replace("_", "\\_")
     pattern = pattern.replace("*", "%").replace("?", "_")
     return rule_hive("LOWER(p0) LIKE p1", p0=column, p1=exp.Literal.string(pattern))
@@ -2310,7 +2387,7 @@ def _joined_ifs(form: IfsForm, place: Place) -> exp.Expression:
     (F9)."""
     table = table_named(form.table, place)
     if table.name.lower() in (PARAMETERS.lower(), KEYS.lower()):
-        raise Refused("X1", f"an -IFS form over {table.name} isn't one file 11 lists")
+        raise Refused("X1", f"an -IFS form over {table.name} isn't one the Toolbox converts")
     if Piece(EXCEL_TABLE, table.name) not in place.query.book.reads:
         raise Refused("X1", f"it reads {table.name}, which has no Hive")
     rows = replace(place, row_table=table.name)
@@ -2318,7 +2395,7 @@ def _joined_ifs(form: IfsForm, place: Place) -> exp.Expression:
     for header, criteria in form.pairs:
         if column_named(table, header) is None:
             raise Refused("X1", f"it reads {table.name}[{header}], which {table.name} doesn't "
-                                "have")
+                                "have", Slip(table.name, header))
         if _this_row_compared(criteria) is not None:
             return _compared_ifs(form, table, place)
         column = column_named(table, header).header
@@ -2475,7 +2552,8 @@ def _paired_column(table: Table, header: str, own: bool) -> exp.Column:
     typed column alone, as its FROM holds no other."""
     column = column_named(table, header)
     if column is None:
-        raise Refused("X1", f"it reads {table.name}[{header}], which {table.name} doesn't have")
+        raise Refused("X1", f"it reads {table.name}[{header}], which {table.name} doesn't have",
+                      Slip(table.name, header))
     if own and column.kind != TYPED:
         raise Refused("I1", f"it compares rows of its own formula column {column.header} with "
                             "this row's, which the code writes only for a typed column")
@@ -2563,7 +2641,8 @@ def counted_rank_hive(form: IfsForm, place: Place) -> exp.Expression:
     """The rank a count plus 1 is, COUNTIFS(t[a], [@a], t[v], ">"&[@v])+1 or a SUMPRODUCT of
     the same conditions: `RANK() OVER (PARTITION BY a ORDER BY v DESC)`; with "<", ASC (I5)."""
     if not is_own(form.table, place):
-        raise Refused("X1", "a COUNTIFS rank over another Table isn't a form file 11 lists")
+        raise Refused("X1", "a COUNTIFS rank over another Table isn't a form the "
+                            "Toolbox converts")
     partitions, order = [], None
     for header, criteria in form.pairs:
         compared = _this_row_compared(criteria)
@@ -2573,8 +2652,8 @@ def counted_rank_hive(form: IfsForm, place: Place) -> exp.Expression:
         elif isinstance(criteria, ThisRow) and criteria.column.lower() == header.lower():
             partitions.append(this_row(header, place))
         else:
-            raise Refused("X1", "a COUNTIFS rank with any other criteria isn't a form file 11 "
-                                "lists")
+            raise Refused("X1", "a COUNTIFS rank with any other criteria isn't a form the "
+                                "Toolbox converts")
     if order is None:
         raise Refused("X1", "a COUNTIFS rank compares one column with this row's")
     return exp.Window(this=rule_hive("RANK()"), partition_by=partitions or None,
@@ -2621,7 +2700,7 @@ def _sumproduct_hive(call: Call, place: Place) -> exp.Expression:
             conditions.append(_product_condition(factor, rows))
     if len(values) > 1 or not conditions:
         raise Refused("T1", "SUMPRODUCT of whole columns beside conditions, or of no "
-                            "condition, isn't a form files 11 and 12 list")
+                            "condition, isn't a form the Toolbox converts")
     if values:
         total = hive_call("SUM", [exp.Case().when(all_of(conditions), values[0]).else_(
             exp.Literal.number("0"))])
@@ -2656,8 +2735,8 @@ def _sumproduct_form(call: Call, place: Place) -> IfsForm | None:
         elif not is_number(factor, 1):
             pairs.append(_sumproduct_pair(factor, table, place))
     if len(values) > 1:
-        raise Refused("T1", "SUMPRODUCT of whole columns beside conditions isn't a form files "
-                            "11 and 12 list")
+        raise Refused("T1", "SUMPRODUCT of whole columns beside conditions isn't a form the "
+                            "Toolbox converts")
     if values:
         return IfsForm("SUM", table.name, values[0], pairs)
     return IfsForm("COUNT", table.name, None, pairs)
@@ -2681,7 +2760,7 @@ def _sumproduct_pair(factor: FormulaPart, table: Table,
     column = column_named(table, whole.column)
     if column is None:
         raise Refused("X1", f"it reads {table.name}[{whole.column}], which {table.name} "
-                            "doesn't have")
+                            "doesn't have", Slip(table.name, whole.column))
     if isinstance(value, Constant) and _means_the_same_in_criteria(value.value):
         # I1's Hive keeps a blank for `<>` alone.
         if _can_be_blank(table, column, place) and (

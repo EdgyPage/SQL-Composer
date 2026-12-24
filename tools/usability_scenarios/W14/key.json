@@ -17,12 +17,10 @@
    "tables/mart_dev/owner_history.py",
    "tables/mart_dev/owner_history.hql",
    "tables/mart_dev/owner_history.original.hql",
-   "tables/mart_dev/owner_history.drawing.json",
    "tables/mart_dev/owner_history.compare.md",
    "tables/mart_dev/priority_history.py",
    "tables/mart_dev/priority_history.hql",
    "tables/mart_dev/priority_history.original.hql",
-   "tables/mart_dev/priority_history.drawing.json",
    "tables/mart_dev/priority_history.compare.md"
   ]
  }

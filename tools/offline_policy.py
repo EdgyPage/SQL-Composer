@@ -297,10 +297,6 @@ ALLOWED: tuple[Allowed, ...] = (
     Allowed("tools/how_to_page.py", "stand_ins_of", "dynamic code",
             "importlib.util.module_from_spec", HOW_TO_STAND_INS),
     # The tests.
-    Allowed("tests/builder_browser.py", "<module>", "process", "subprocess",
-            "imports subprocess, to run node"),
-    Allowed("tests/builder_browser.py", "run_page", "process", "subprocess.run",
-            "runs node on the builder page's own script, in a stand-in for a browser"),
     Allowed("tests/conftest.py", "toolbox_module", "dynamic code", "importlib.import_module",
             LOCAL_MODULES),
     Allowed("tests/test_example_projects.py", "<module>", "process", "subprocess",

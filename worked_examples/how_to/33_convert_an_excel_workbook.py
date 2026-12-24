@@ -10,7 +10,7 @@ calculation that nothing else in it reads, here the PivotTable, is a final: it b
 table, a table your own Statements write, in one Python file, `tables/<db>/<table>.py`. The
 Workbook check then runs the table's Hive on this computer, over the workbook's own rows, and
 compares what it gives with the values the workbook shows. The workbook can be one your team
-already has, one you draw in the builder, admin/builder.html, or one Copilot drafts: each
+already has, one you draw in SQL Builder, in a notebook, or one Copilot drafts: each
 converts the same way.
 
 ## When you'd use it
@@ -18,11 +18,11 @@ converts the same way.
 - If a report lives in an Excel workbook, with its data pasted into Tables, formulas in them, a
   Power Query and a PivotTable, convert the workbook as the steps below do. You needn't rebuild
   it in another layout first.
-- If the logic is in nobody's workbook or Hive yet, only in someone's head, draw it in the
-  builder, as "Draw it in the builder", below, shows, looking at the rows after each step.
+- If the logic is in nobody's workbook or Hive yet, only in someone's head, draw it in
+  SQL Builder, as "Draw it in SQL Builder", below, shows, looking at the rows after each step.
 - If the PivotTable has a slicer, a Report filter or items it hides, decide what the table
   keeps, as step 6 does: the selection as the workbook was last saved, or every value.
-- If Copilot helps you, have it draft a workbook and open that in the builder to check it, as
+- If Copilot helps you, have it draft a workbook and open that in SQL Builder to check it, as
   "Have Copilot draft the workbook", below, says.
 - If you want more from the table later than the workbook showed, change the table's Python,
   never the workbook, which is a one-time way in.
@@ -93,7 +93,6 @@ SHOW PARTITIONS listed 14 Partitions.
 Wrote tables/mart_dev/teams_pivot.py.
 Wrote tables/mart_dev/teams_pivot.original.hql.
 Wrote tables/mart_dev/teams_pivot.hql.
-Wrote tables/mart_dev/teams_pivot.drawing.json.
 mart_dev.teams_pivot: added FROM(job_events, reads_all_partitions=True), which turns a warning
     off, so the query builds. Check it at its # CONVERSION: line in
     tables/mart_dev/teams_pivot.py.
@@ -197,7 +196,6 @@ the table gets a name, and keeps every team, in a team column, in place of the s
 Wrote tables/mart_dev/job_hours.py.
 Wrote tables/mart_dev/job_hours.original.hql.
 Wrote tables/mart_dev/job_hours.hql.
-Wrote tables/mart_dev/job_hours.drawing.json.
 mart_dev.job_hours: added FROM(job_events, reads_all_partitions=True), which turns a warning off,
     so the query builds. Check it at its # CONVERSION: line in tables/mart_dev/job_hours.py.
 mart_dev.job_hours: added LEFT_JOIN(o, many_matches=True), which turns a warning off, so the
@@ -254,8 +252,6 @@ now:
 Moved tables/mart_dev/teams_pivot.py to admin/removed/20260925-090000-mart_dev.teams_pivot/.
 Moved tables/mart_dev/teams_pivot.hql to admin/removed/20260925-090000-mart_dev.teams_pivot/.
 Moved tables/mart_dev/teams_pivot.original.hql to
-    admin/removed/20260925-090000-mart_dev.teams_pivot/.
-Moved tables/mart_dev/teams_pivot.drawing.json to
     admin/removed/20260925-090000-mart_dev.teams_pivot/.
 mart_dev.teams_pivot in the warehouse stays as it is.
 Lineage state: 2 columns changed (2 removed): project.export_lineage_difference() shows them.
@@ -340,28 +336,66 @@ as you last saved it, so an edit needs no restart.
 
 Done when both run with no error. Then check it worked, below.
 
-### Draw it in the builder
+### Draw it in SQL Builder
 
-The builder is a page in your Project, admin/builder.html. Open it from disk in your browser: it
-needs no connection, and sends nothing anywhere. To make a table with it:
+SQL Builder draws a query in a notebook, with the notebook's own controls. In a cell of its own,
+such as the one admin/onboarding.ipynb has for it, run:
 
-1. Under **Your tables**, add each source table, and paste a few of its rows, its column names
-   first. The builder reads each column's type from them. Name it as the warehouse does, such as
-   job_events.
-2. Under **Add a shape**, choose what to start from and what to do: pick and rename columns, add
-   a column with an Excel formula, filter, group and total, join another table, or stack one.
-   Each shape is joined by a line to the one it reads.
-3. Click a shape to see the rows as they stand there. Go on until the last one gives the table
-   you want.
-4. Under **Save**, name the table and save the Formula workbook in your Project's `admin/`
-   folder.
-5. Convert it, as step 3 does, with the name you saved it by:
+    from sqlglot_composer import SQLBuilder
 
-       onboarding.convert_workbook("drawing.xlsx", database="ops", query=query)
+    SQLBuilder()
 
-The builder writes no Hive: the conversion does, and its Workbook check runs that Hive over the
-rows you pasted. To see a converted table drawn, open its `.drawing.json` in the builder, under
-**Open a file**: it shows each step beside its code, to read, not to change.
+If the cell shows one line about ipywidgets in place of the controls, ask your workspace's owner
+for that package. To make a table with it:
+
+1. Under **Your tables**, type the database your tables are in. Two sample tables are there,
+   job_runs and jobs: choose one at **Table**, then put your own name and rows in place of its
+   own. Paste a few rows of each table, its column names first: each column's type is read from
+   them. **Add a table** gives you one more, and **Take this table off** removes one no step
+   uses. To have a table's columns and first rows read for you, first connect the notebook, with
+   `from warehouse import connect, query` and `connect(...)`. Then run `SQLBuilder(query=query)`
+   instead, type its name at **Table to read**, such as ops.job_runs, and press **Read this
+   table**.
+2. Under **Your steps**, choose what to start from, then press a button for each step: pick and
+   rename columns, add a column with an Excel formula, filter, group and total, join another
+   table, stack one, keep the first rows of each group, or compare a row with its group. Each
+   shape reads the rows of the one before it. Answer its questions below the buttons:
+
+- **Filter** keeps the rows where all, or any, of its conditions are true. Type a text as it
+  is, with no quotes. For a and (b or c), choose all, then press **Add a group of
+  conditions**: b and c go in the group. For (a and b) or c, choose any: a and b go in it.
+- **Group and total** gives a row for each value of the columns you tick, or one row of the
+  whole table if you tick none. **Add a total** gives it one more, such as a count of rows.
+- **Join** brings columns of another table beside your rows. Choose the table, then the columns
+  that match, a pair on each line, such as job_id = job_id, then dt = day. **Move match 2 up**
+  changes their order. Then choose which rows to keep, and tick the columns to bring.
+- **Stack** puts the rows of another table, with the same columns, below yours: choose the table.
+- **Keep the first rows of each group** gives the latest run of each job: tick job_id, order
+  by dt, newest or largest first, and keep 1. If it says that rows tie, Hive may keep either:
+  press **Add a column to order by** and choose one that tells them apart, such as run_id. Its
+  Hive numbers each group's rows, as n, in a query in brackets, then keeps the first.
+- **Compare with its group** keeps every row, and adds a column: a running total, a rank, a
+  row number, or the group's total.
+
+If you forgot a step, choose where it goes at **Where it goes** before you press its button. To
+put a shape earlier or later, choose it at **Shape**, then press **Move up** or **Move down**. If
+a shape then says it needs a column, do as it says, or press **Undo**, which takes back your last
+change.
+
+3. Choose a shape at **Shape** to see the rows as they stand there. Go on until the last one
+   gives the table you want.
+4. Under **The Hive**, tick **With LIMIT 100**, copy the text from the box and run it in your
+   database, to see the result on your real rows. A line starting with -- on top says what to put
+   right first. With `SQLBuilder(query=query)`, **Run the Hive** does it for you.
+5. To keep the result as a table, name it at **The table you save is called**, such as
+   job_hours, and press **Save as a table**, which shows where the notebook is in a Project. It
+   writes the files "3. Convert it" above does, in your Dev Database's folder, and shows what
+   convert_workbook says. **Save the Formula workbook** keeps the drawing too, as an Excel file
+   beside the notebook, to open again later or to convert yourself. It doesn't hold the database you typed, so give it again as `database=`:
+
+       onboarding.convert_workbook("job_hours.xlsx", database="ops", query=query)
+
+The Hive SQL Builder shows is the one the conversion gives, as the same code writes both.
 
 ### Have Copilot draft the workbook
 
@@ -369,17 +403,19 @@ rows you pasted. To see a converted table drawn, open its `.drawing.json` in the
    Steps sheet says how to lay it out. Say what the table should hold, and ask Copilot to fill
    it in, each step a formula or a query. No numbered Copilot file is needed: those turn a
    finished workbook into Hive.
-2. Open the workbook in the builder, under **Open a file**, and click through its shapes: their
-   rows show whether each step does what you meant. Fix what doesn't there, and save it. The
-   builder doesn't open a workbook with a PivotTable: check one of those by its Workbook check.
-3. Convert it, as step 3 does.
+2. Run `SQLBuilder()` in a notebook cell, press **Open a Formula workbook**, and choose each
+   shape at **Shape** in turn: its rows show whether the step does what you meant. Fix what
+   doesn't there. Then type a name of its own at **The table you save is called**, and press
+   **Save the Formula workbook**. SQL Builder doesn't open a workbook with a PivotTable: check
+   one of those by its Workbook check.
+3. Convert it, by the name of the file you saved, as "3. Convert it" above does.
 
 ## Check it worked
 
 The table's files are side by side, its workbook's own Hive among them:
 
 >>> sorted(path.name for path in Path("tables/mart_dev").glob("job_hours.*"))
-['job_hours.drawing.json', 'job_hours.hql', 'job_hours.original.hql', 'job_hours.py']
+['job_hours.hql', 'job_hours.original.hql', 'job_hours.py']
 
 Before you go on, check that:
 

@@ -3,7 +3,7 @@ for each hand-off, and, for each, the one call that does it and its common tripp
 (Toolbox 8.7, ticket 07; toolbox-9-build ticket 30).
 
 In 9 a Workflow is one action the user calls, so the page draws the actions the README's
-"The Workflows" lists, and the builder, which draws a table for one of them. The page is
+"The Workflows" lists, and SQL Builder, which draws a table for one of them. The page is
 written by `tools/workflows_page.py`, built with the page module,
 `sqlglot_composer/html_page.py`. It is committed and ships beside the how-to page, so these
 tests read the committed copy, and one fails if writing it again would change it.
@@ -33,7 +33,7 @@ README = ROOT / "docs" / "clean-branch-readme.md"
 # Each box the page draws, with what its part gives to call, or to open.
 ACTIONS = {
     "add_table": "onboarding.add_table(",
-    "builder": "admin/builder.html",
+    "builder": "SQLBuilder(",
     "convert": "onboarding.convert(",
     "convert_workbook": "onboarding.convert_workbook(",
     "compare": "onboarding.compare(",

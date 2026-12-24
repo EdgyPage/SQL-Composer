@@ -38,7 +38,7 @@ from typing import NamedTuple
 
 import pandas as pd
 
-from . import TOOLBOX_VERSION, _PRODUCT, builder_page, checks, scheduled_runs, unchecked
+from . import TOOLBOX_VERSION, _PRODUCT, checks, scheduled_runs, unchecked
 from .core.describe import describe_table
 from .core.refusals import refuse
 from .core.run_values import stand_ins
@@ -132,7 +132,6 @@ TABLES_PACKAGE_TEXT = (
 # admin/workbench.ipynb, the one daily notebook (B9).
 WORKBENCH = Path("admin") / "workbench.ipynb"
 ONBOARDING = Path("admin") / "onboarding.ipynb"
-BUILDER = Path("admin") / "builder.html"
 # Collating the Run logs reads files alone and needs no warehouse connection.
 RUN_LOGS_ABOUT = """# Check the Run logs
 
@@ -189,7 +188,7 @@ class Project:
         scheduled_runs/ and warehouse.py.
         Open admin/onboarding.ipynb to add a source table. In the add_table cell,
         fill in connect(...) and the table name, then run that cell.
-        Open admin/builder.html in your browser without a warehouse connection.
+        To draw a query from rows you paste, run the SQLBuilder() cell in that notebook.
         To preview rows, fill in connect(...) in admin/workbench.ipynb.
 
         In admin/onboarding.ipynb, choose one cell to add a table, convert Hive or a
@@ -198,8 +197,7 @@ class Project:
 
         In admin/, open workbench.ipynb to see a table's Hive, rows and lineage. Each
         notebook needs its own connection to read the warehouse. Open run_logs.ipynb to see
-        how each Scheduled run went. Open builder.html to draw the steps of a Formula workbook
-        or see a table's drawing beside its code.
+        how each Scheduled run went.
 
         admin/ also gets project_version.txt, removed/, lineage/ and templates/ with the
         Templates you can edit for a Saved table, a Building block and a Scheduled run.
@@ -805,7 +803,7 @@ def start() -> ProjectReport:
         f"scheduled_runs/ and {WAREHOUSE}.",
         "Open admin/onboarding.ipynb to add a source table. In the add_table cell,",
         "fill in connect(...) and the table name, then run that cell.",
-        "Open admin/builder.html in your browser without a warehouse connection.",
+        "To draw a query from rows you paste, run the SQLBuilder() cell in that notebook.",
         "To preview rows, fill in connect(...) in admin/workbench.ipynb.",
     ])
 
@@ -838,9 +836,20 @@ def _start_notebooks() -> dict[Path, list[tuple[str, str]]]:
             Path("admin/run_logs.ipynb"): run_logs}
 
 
+def builder_page_files(root: Path) -> list[str]:
+    """Each file of the page Toolbox 9 first drew queries in, admin/builder.html and
+    admin/builder_files/, and each <table>.drawing.json beside a table's file, which only it
+    read, that the Project still holds. SQLBuilder() took its place, so an Upgrade moves them
+    out."""
+    admin = root / "admin"
+    paths = [admin / "builder.html", *sorted((admin / "builder_files").rglob("*")),
+             *sorted((root / "tables").glob("*/*.drawing.json"))]
+    return [path.relative_to(root).as_posix() for path in paths if path.is_file()]
+
+
 def start_files() -> list[Path]:
     """Every file start() offers to add, so an Upgrade can check their paths first."""
-    return [*(Path(name) for name in _start_texts()), BUILDER, *_start_notebooks(), LOG]
+    return [*map(Path, _start_texts()), *_start_notebooks(), LOG]
 
 
 def add_what_start_makes(root: Path, log_rows: Iterable[list[str]] = ()) -> list[str]:
@@ -856,9 +865,6 @@ def add_what_start_makes(root: Path, log_rows: Iterable[list[str]] = ()) -> list
         if not (root / relative).exists():
             (root / relative).write_text(text, encoding="utf-8")
             added.append(relative)
-    if not (root / BUILDER).exists():
-        (root / BUILDER).write_text(builder_page.builder_page(), encoding="utf-8")
-        added.append(BUILDER.as_posix())
     for path, cells in _start_notebooks().items():
         if not (root / path).exists():
             write_notebook(root / path, [cell_as_written(kind, text) for kind, text in cells])

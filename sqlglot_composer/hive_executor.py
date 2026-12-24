@@ -34,7 +34,12 @@ from sqlglot.executor import env
 from sqlglot.executor import table as executed
 from sqlglot.optimizer.scope import traverse_scope
 
-from .core.shared import is_written_as_a_number, number_read_from, whole_number_read_from
+from .core.shared import (
+    day_read_from,
+    is_written_as_a_number,
+    number_read_from,
+    whole_number_read_from,
+)
 from .core.writing import (
     executed_hive,
     optimized_hive,
@@ -78,17 +83,6 @@ def executor_counts_right() -> bool:
     check = executed_hive("SELECT COUNT(DISTINCT x) AS n FROM t", None,
                           {"t": [{"x": "a"}, {"x": "a"}, {"x": "b"}, {"x": None}]})
     return check.rows == [(2,)]
-
-
-def day_read_from(value: object) -> datetime.date | None:
-    """The day a text such as '2026-09-24' starts with, or None for NULL and for a text that
-    writes none, such as '', which Hive's day functions read as NULL."""
-    if value is None:
-        return None
-    try:
-        return datetime.date.fromisoformat(str(value)[:10])
-    except ValueError:
-        return None
 
 
 def _date_add(day: object, days: object, unit: object = None) -> str | None:
@@ -1159,10 +1153,8 @@ def _value_over_rows(window: _Worked, across: list[list[object]]) -> object:
     found = [one[this] for one in across if one[this] is not None]
     if not found:
         return None
-    if window.function == "Sum":
-        return sum(found)
-    if window.function == "Avg":
-        return sum(found) / len(found)
+    if window.function in ("Sum", "Avg"):
+        return _HIVE_ARITHMETIC[window.function.upper()](found)
     return min(found) if window.function == "Min" else max(found)
 
 

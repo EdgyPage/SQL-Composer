@@ -76,7 +76,6 @@ file too. `database=` names the Database of a table the Hive names without one:
 Wrote tables/mart_dev/minutes_by_job.py.
 Wrote tables/mart_dev/minutes_by_job.original.hql.
 Wrote tables/mart_dev/minutes_by_job.hql.
-Wrote tables/mart_dev/minutes_by_job.drawing.json.
 mart_dev.minutes_by_job: job_id looks like its Key, from the query, so convert wrote
     key=["job_id"] in tables/mart_dev/minutes_by_job.py.
 Lineage state: 2 columns changed (2 added): project.export_lineage_difference() shows them.
@@ -216,9 +215,9 @@ def write() -> Statement:
 - rows() is the query, one Toolbox function for each clause, and create(), preview() and
   write() use it, as in a table you write yourself.
 
-Beside it are `minutes_by_job.hql`, the Hive your code writes; `minutes_by_job.original.hql`,
-the Hive you gave; and `minutes_by_job.drawing.json`, its steps as shapes. To see them drawn,
-open admin/builder.html in your browser and open that drawing in it.
+Beside it are `minutes_by_job.hql`, the Hive your code writes, and
+`minutes_by_job.original.hql`, the Hive you gave. To see its steps drawn, open the page the
+table's lineage() writes.
 
 Done when you have found the two lines that wait. Then step 5.
 
@@ -437,19 +436,16 @@ The file `weekly.hql`, after you save it:
 Wrote tables/mart_dev/alerts_by_severity_ops_reports.py.
 Wrote tables/mart_dev/alerts_by_severity_ops_reports.original.hql.
 Wrote tables/mart_dev/alerts_by_severity_ops_reports.hql.
-Wrote tables/mart_dev/alerts_by_severity_ops_reports.drawing.json.
 mart_dev.alerts_by_severity_ops_reports: severity and dt look like its Key, from the query, so
     convert wrote key=["severity", "dt"] in tables/mart_dev/alerts_by_severity_ops_reports.py.
 Wrote tables/mart_dev/alerted_runs_ops_reports.py.
 Wrote tables/mart_dev/alerted_runs_ops_reports.original.hql.
 Wrote tables/mart_dev/alerted_runs_ops_reports.hql.
-Wrote tables/mart_dev/alerted_runs_ops_reports.drawing.json.
 mart_dev.alerted_runs_ops_reports: run_id and dt look like its Key, from the query, so convert
     wrote key=["run_id", "dt"] in tables/mart_dev/alerted_runs_ops_reports.py.
 Wrote tables/mart_dev/fail_history.py.
 Wrote tables/mart_dev/fail_history.original.hql.
 Wrote tables/mart_dev/fail_history.hql.
-Wrote tables/mart_dev/fail_history.drawing.json.
 mart_dev.fail_history: no column looks like its Key, from the query. If you know which columns
     tell its rows apart, add them as key=[...] in tables/mart_dev/fail_history.py.
 Lineage state: 9 columns changed (9 added): project.export_lineage_difference() shows them.
@@ -497,9 +493,8 @@ Traceback (most recent call last):
 ...
 FileExistsError:
   What happened:  convert("minutes_by_job", ...) would write over
-    tables/mart_dev/minutes_by_job.drawing.json, tables/mart_dev/minutes_by_job.hql,
-    tables/mart_dev/minutes_by_job.original.hql and tables/mart_dev/minutes_by_job.py. It wrote
-    nothing.
+    tables/mart_dev/minutes_by_job.hql, tables/mart_dev/minutes_by_job.original.hql and
+    tables/mart_dev/minutes_by_job.py. It wrote nothing.
   Why it matters: The OVERWRITE dictionary below selects "overwrite" for each unanswered file.
     This moves the old file to admin/removed/ before replacing it. If you keep the .py and
     replace the .hql, convert exports the Hive from the .py you kept. A new .original.hql comes
@@ -509,7 +504,6 @@ FileExistsError:
   Opt-out:        Skip this call to leave everything as it is.
 <BLANKLINE>
 OVERWRITE = {
-    "tables/mart_dev/minutes_by_job.drawing.json": "overwrite",
     "tables/mart_dev/minutes_by_job.hql": "overwrite",
     "tables/mart_dev/minutes_by_job.original.hql": "overwrite",
     "tables/mart_dev/minutes_by_job.py": "overwrite",
@@ -530,8 +524,6 @@ Moved tables/mart_dev/fail_history.py to admin/removed/20260925-090000-mart_dev.
 Moved tables/mart_dev/fail_history.hql to admin/removed/20260925-090000-mart_dev.fail_history/.
 Moved tables/mart_dev/fail_history.original.hql to
     admin/removed/20260925-090000-mart_dev.fail_history/.
-Moved tables/mart_dev/fail_history.drawing.json to
-    admin/removed/20260925-090000-mart_dev.fail_history/.
 mart_dev.fail_history in the warehouse stays as it is.
 Lineage state: 3 columns changed (3 removed): project.export_lineage_difference() shows them.
 
@@ -543,7 +535,7 @@ The table in the warehouse, if you created it, stays: drop it first, as
 The table's files are side by side:
 
 >>> sorted(path.name for path in Path("tables/mart_dev").glob("minutes_by_job.*"))
-['minutes_by_job.compare.md', 'minutes_by_job.drawing.json', 'minutes_by_job.hql',
+['minutes_by_job.compare.md', 'minutes_by_job.hql',
     'minutes_by_job.original.hql', 'minutes_by_job.py']
 
 Before you go on, check that:

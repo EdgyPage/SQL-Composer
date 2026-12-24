@@ -799,7 +799,7 @@ class SavedTable(Table):
                          *record_the_tables_lineage_state(root, f"{shown} {call}")]))
 
     def remove(self) -> None:
-        """Move the table's file, its exports, original Hive, compare report and drawing into
+        """Move the table's file, its exports, original Hive and compare report into
         admin/removed/<time>-<db>.<table>/, deleting nothing, then record the Project's
         Lineage state and say what it moved. The table in the warehouse stays as it is: drop
         it first with job_days.change(execute, drop_table=True). To bring the table back, move

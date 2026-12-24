@@ -58,7 +58,6 @@ gave you, each team's runs that failed per day. The action is `onboarding.conver
 Wrote tables/mart_dev/team_fails.py.
 Wrote tables/mart_dev/team_fails.original.hql.
 Wrote tables/mart_dev/team_fails.hql.
-Wrote tables/mart_dev/team_fails.drawing.json.
 mart_dev.team_fails: team and dt look like its Key, from the query, so convert wrote key=["team",
     "dt"] in tables/mart_dev/team_fails.py.
 Lineage state: 3 columns changed (3 added): project.export_lineage_difference() shows them.
@@ -121,7 +120,7 @@ Bringing tables in, from admin/onboarding.ipynb:
   table](#save_a_table)
 - Convert someone else's Hive: `onboarding.convert("slow", file="slow.hql", query=query)`.
   [Convert someone else's Hive](#convert_someone_elses_hive)
-- Draw a table, or convert a workbook: admin/builder.html, then
+- Draw a table, or convert a workbook: `SQLBuilder()` in a notebook cell, then
   `onboarding.convert_workbook("drawing.xlsx", database="ops")`.
   [Convert an Excel workbook](#convert_an_excel_workbook)
 - Compare a converted table with its original: onboarding.compare(table, query=query).

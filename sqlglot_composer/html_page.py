@@ -130,19 +130,29 @@ KINDS: dict[str, Kind] = {
     "unchanged": Kind("unchanged"),
 }
 
-# The CSS every page starts with, after its tokens.
-BASE_CSS = """\
-body{margin:0;font:14px system-ui,sans-serif;color:var(--ink);background:var(--page)}
-header{padding:12px 16px;border-bottom:1px solid var(--rule)} h1{font-size:18px;margin:0 0 6px}
-.key span{display:inline-block;margin-right:14px}
-.sw{display:inline-block;width:12px;height:12px;border:1px solid var(--box-edge);\
-vertical-align:-1px;margin-right:4px}
-main{padding:8px 16px 40px} .wrap{overflow-x:auto;border:1px solid var(--faint-rule)}
-svg{width:100%;height:auto;display:block}
+# The CSS of a drawing's boxes, their names and their arrows.
+BOX_CSS = """\
 .n rect{fill:var(--box);stroke:var(--box-edge)}
 .n text{font-size:11px;fill:var(--box-text);font-family:ui-monospace,monospace}\
  .n text.l{font:600 13px system-ui,sans-serif;fill:var(--ink)}
 .e{fill:none;stroke:var(--arrow);stroke-width:1.3}
+"""
+
+# The CSS of legend()'s swatches and their words.
+LEGEND_CSS = """\
+.key span{display:inline-block;margin-right:14px}
+.sw{display:inline-block;width:12px;height:12px;border:1px solid var(--box-edge);\
+vertical-align:-1px;margin-right:4px}
+"""
+
+# The CSS every page starts with, after its tokens.
+BASE_CSS = """\
+body{margin:0;font:14px system-ui,sans-serif;color:var(--ink);background:var(--page)}
+header{padding:12px 16px;border-bottom:1px solid var(--rule)} h1{font-size:18px;margin:0 0 6px}
+""" + LEGEND_CSS + """\
+main{padding:8px 16px 40px} .wrap{overflow-x:auto;border:1px solid var(--faint-rule)}
+svg{width:100%;height:auto;display:block}
+""" + BOX_CSS + """\
 pre{background:var(--code);padding:8px;overflow:auto} .muted{color:var(--muted)}
 table{border-collapse:collapse}\
  td,th{border:1px solid var(--rule);padding:4px 8px;text-align:left}
@@ -159,15 +169,16 @@ svg{cursor:grab} .n{cursor:pointer}
 def page(title: str, body: str, css: list[str], script: list[str]) -> str:
     """An HTML page, whole: titled `title`, its CSS the tokens, BASE_CSS and each kind's, then
     the pieces of `css` in order; `body` inside its <body>; then, if `script` has any piece,
-    one <script> holding each in order. `body` and each piece are written as given, so any
-    text in them is escaped already."""
+    one <script> holding each in order. `body` and each piece are written as given, so any text
+    in them is escaped already."""
     head = ('<!doctype html>\n<html><head><meta charset="utf-8">'
             f"<title>{html.escape(title)}</title><style>\n"
             + "\n".join([tokens_css(), BASE_CSS, kinds_css(), *css])
             + "\n</style></head><body>\n")
     if not script:
         return f"{head}{body}\n</body></html>\n"
-    return f"{head}{body}\n<script>\n" + "\n".join(script) + "\n</script></body></html>\n"
+    return (f"{head}{body}\n<script>\n" + "\n".join(script)
+            + "\n</script></body></html>\n")
 
 
 def tokens_css() -> str:
@@ -196,6 +207,26 @@ def kinds_css() -> str:
     return "\n".join(lines)
 
 
+def scoped_css(css: str, within: str) -> str:
+    """`css` held to what is inside `within`, a selector such as ".sql-builder", so a part of a
+    page that isn't this module's, such as a notebook's output, changes nothing around it.
+    Its tokens, `:root`'s, are `within`'s own."""
+    def scoped_rule(rule: re.Match[str]) -> str:
+        selectors = [selector.strip() for selector in rule[1].split(",")]
+        held = [within if selector == ":root" else f"{within} {selector}"
+                for selector in selectors]
+        return f"{','.join(held)}{{{rule[2]}}}\n"
+    return re.sub(r"([^{}]+)\{([^{}]*)\}", scoped_rule, css)
+
+
+def scoped_style(css: str, within: str) -> str:
+    """The <style> of HTML shown outside a page of this module's, held to what is inside
+    `within`: the tokens, a legend, a drawing's boxes and each kind's, then `css`, its
+    own."""
+    whole = "\n".join([tokens_css(), LEGEND_CSS, BOX_CSS, kinds_css(), css])
+    return f"<style>{scoped_css(whole, within)}</style>"
+
+
 def legend(entries: list[tuple[str | None, str]]) -> str:
     """The legend under a page's title: for each entry, the swatch of its kind, as KINDS names
     it, then its words; an entry whose kind is None is words alone, such as what the arrows
@@ -216,7 +247,7 @@ def script_json(data: object) -> str:
     return text.replace("<", "\\u003c").replace(">", "\\u003e").replace("&", "\\u0026")
 
 
-# Shared by the lineage graph and the builder when it opens a drawing.
+# Which column each box of a lineage graph stands in.
 COLUMN_NUMBERS_SCRIPT = """\
 // The column each item goes in, counting from 0: one column right of its furthest source.
 // sourcesOf(id) lists an item's sources. When sources go round in a loop, the item met again

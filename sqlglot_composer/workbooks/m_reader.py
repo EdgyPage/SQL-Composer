@@ -172,7 +172,8 @@ def m_tokens(m: str) -> list[tuple[str, str]]:
     for found in M_TOKEN.finditer(m):
         kind = found.lastgroup or "other"
         if kind == "other":
-            raise Refused("X1", f"its M holds {found.group()!r}, which isn't M file 12 reads")
+            raise Refused("X1", f"its M holds {found.group()!r}, which isn't M the "
+                                "Toolbox reads")
         if kind != "space":
             tokens.append((kind, found.group()))
     return tokens
@@ -233,7 +234,7 @@ class MReader:
             self.expect("else")
             return MIf(condition, value, self.expression())
         if word in ("try", "error"):
-            raise Refused("X1", f"M's {word} isn't a step file 12 lists")
+            raise Refused("X1", f"M's {word} isn't a step the Toolbox converts")
         return self.binary(1)
 
     def let(self) -> MLet:
@@ -270,7 +271,7 @@ class MReader:
             _, operator = self.take()
             part = MOperation(operator, part, self.binary(tightness + 1))
         if self.peek() in ("meta", "as", "is"):
-            raise Refused("X1", f"M's {self.peek()} isn't a step file 12 lists")
+            raise Refused("X1", f"M's {self.peek()} isn't a step the Toolbox converts")
         return part
 
     def unary(self) -> MPart:
@@ -385,8 +386,8 @@ class MReader:
             depth += {"(": 1, ")": -1}.get(self.tokens[self.at][1], 0)
             self.at += 1
         if self.peek() == "=>":
-            raise Refused("X1", "a function of the query's own, (x) => .., isn't a step file "
-                                "12 lists")
+            raise Refused("X1", "a function of the query's own, (x) => .., isn't a step the "
+                                "Toolbox converts")
         self.at = start
         part = self.expression()
         self.expect(")")
@@ -399,7 +400,7 @@ class MReader:
         while self.peek() != "}":
             items.append(self.expression())
             if self.peek() == "..":
-                raise Refused("X1", "a list of a range, {a..b}, isn't one file 12 lists")
+                raise Refused("X1", "a list of a range, {a..b}, isn't one the Toolbox converts")
             if self.peek() != ",":
                 break
             self.take()

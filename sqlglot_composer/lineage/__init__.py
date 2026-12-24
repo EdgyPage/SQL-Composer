@@ -6,18 +6,16 @@ lineage_difference.py shows what changed of it, and project_lineage.py draws the
 tables and what reads each.
 
 Each reads a Project's table files, `tables/<db>/<table>.py`, and builds its
-Scheduled runs as of today, through the four calls here:
+Scheduled runs as of today, through the three calls here:
 
 - record_lineage_state, which SavedTable.export() and each Project action already make for
   you, so you call it yourself only to record by hand;
 - export_lineage_difference, a page of what changed;
-- export_project_lineage, a page of the Project's tables and Scheduled runs;
-- export_table_drawing, which draws one Saved table's steps as the shapes of the builder,
-  the page admin/builder.html.
+- export_project_lineage, a page of the Project's tables and Scheduled runs.
 
 Each reads only the Project's files and never reaches the warehouse.
 
-Import these four calls from here; import everything else from the Toolbox's folder.
+Import these three calls from here; import everything else from the Toolbox's folder.
 """
 
 from __future__ import annotations
@@ -86,22 +84,3 @@ def export_project_lineage(root: Path) -> list[str]:
     with files_read_afresh(root):  # a write() may import a Building block as it runs
         lineage = files_lineage(table_files(root), call)
     return write_project_lineage(root, call, lineage)
-
-
-def export_table_drawing(root: Path, name: str) -> Path:
-    """Draw the steps of the Saved table `name`, such as "mart_dev.team_minutes", of the
-    Project at `root`, and give the path of the drawing it wrote.
-
-    The drawing is tables/<db>/<table>.drawing.json, beside the table's file, the file the
-    builder (the page admin/builder.html) opens, in the builder's shapes. Each table its
-    write() reads, each Derived table, each join and each stack is a shape, and arrows lead
-    from the tables it reads to the Saved table, at their end. An Unchecked statement is one
-    shape naming the tables it reads. The table's lineage page, from its lineage(), shows the
-    same drawing.
-
-    The table's file is imported afresh, as it is on disk now, whether the notebook has
-    imported it or not."""
-    # Not at the top: it imports saved_tables.py, which imports this folder, as above.
-    from .project_lineage import export_file_drawing
-
-    return export_file_drawing(root, name)

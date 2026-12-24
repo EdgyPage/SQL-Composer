@@ -641,7 +641,7 @@ Started a Project in the folder you're working in: admin/, tables/, building_blo
 scheduled_runs/ and warehouse.py.
 Open admin/onboarding.ipynb to add a source table. In the add_table cell,
 fill in connect(...) and the table name, then run that cell.
-Open admin/builder.html in your browser without a warehouse connection.
+To draw a query from rows you paste, run the SQLBuilder() cell in that notebook.
 To preview rows, fill in connect(...) in admin/workbench.ipynb.""")
     shown = how_to_page.how_to_html(how_to_page.read_how_to(path))
     files = re.search(r'<p class="label">It writes (\d+) files</p>\n<pre class="file">(.*?)'
@@ -843,7 +843,7 @@ Started a Project in the folder you're working in: admin/, tables/, building_blo
 scheduled_runs/ and warehouse.py.
 Open admin/onboarding.ipynb to add a source table. In the add_table cell,
 fill in connect(...) and the table name, then run that cell.
-Open admin/builder.html in your browser without a warehouse connection.
+To draw a query from rows you paste, run the SQLBuilder() cell in that notebook.
 To preview rows, fill in connect(...) in admin/workbench.ipynb.
 >>> from pathlib import Path
 >>> notebook = Path("scheduled_runs/little/little.ipynb")

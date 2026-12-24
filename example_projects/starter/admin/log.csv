@@ -1,5 +1,5 @@
 when,kind,table,what
-2026-09-25T06:00:00,action,,"start: made admin/, tables/, building_blocks/, scheduled_runs/, admin/removed/, admin/lineage/, admin/templates/, tables/__init__.py, admin/databases.py, warehouse.py, admin/project_version.txt, admin/templates/saved_table.py, admin/templates/building_block.py, admin/templates/scheduled_run.py, admin/builder.html, admin/workbench.ipynb, admin/onboarding.ipynb, admin/run_logs.ipynb and admin/log.csv"
+2026-09-25T06:00:00,action,,"start: made admin/, tables/, building_blocks/, scheduled_runs/, admin/removed/, admin/lineage/, admin/templates/, tables/__init__.py, admin/databases.py, warehouse.py, admin/project_version.txt, admin/templates/saved_table.py, admin/templates/building_block.py, admin/templates/scheduled_run.py, admin/workbench.ipynb, admin/onboarding.ipynb, admin/run_logs.ipynb and admin/log.csv"
 2026-09-25T06:00:00,sent,ops.jobs,DESCRIBE ops.jobs
 2026-09-25T06:00:00,action,ops.jobs,add_table: Wrote tables/ops/jobs.py.
 2026-09-25T06:00:00,sent,ops.job_runs,DESCRIBE ops.job_runs
