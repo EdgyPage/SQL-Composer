@@ -128,7 +128,7 @@ Recut 2026-12-19, as they fit (Notes), 33 in all; 34 added 2026-12-20 at the use
 - [34 A column carried down the chain, and backfilled](issues/34-a-column-carried-down-and-backfilled.md) (after 09, 12, 18, 22)
 - [53 An INSERT fills its table by place](issues/53-an-insert-fills-by-place.md) (after 50)
 - [54 The builder: shapes put in and moved](issues/54-shapes-put-in-and-moved.md) (after 53)
-- [55 The builder: fuller filters and groups](issues/55-fuller-filters-and-groups.md) (after 54)
+- [55 The builder: fuller filters and groups](issues/55-fuller-filters-and-groups.md) (after 54, and 57's answer)
 - [56 The builder: latest row, running total and rank](issues/56-rows-compared-with-their-group.md) (after 55)
 - [57 Prototype: live Hive in the browser](issues/57-prototype-live-hive-in-the-browser.md) (the user chooses)
 - [58 The Hive page, and the builder as a small site](issues/58-the-hive-page.md) (after 57; not held for 9.0)

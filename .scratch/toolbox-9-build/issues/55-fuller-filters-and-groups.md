@@ -2,7 +2,7 @@
 
 Type: task
 Status: open
-Blocked by: 54
+Blocked by: 54, and the answer of 57
 Size: M
 
 ## Question
@@ -38,3 +38,6 @@ The user, 2026-12-23: "no AND/OR in one filter, no comparing two columns, and no
   waits; what the tools under `tools/` write
 
 ## Comments
+
+- Coordinator, 2026-12-23: 57 is answered first. If the Toolbox runs in the page, the preview of these forms is their Hive run on the pasted rows, and
+  no JavaScript is written for it, as the user wants one version of the converter's rules.

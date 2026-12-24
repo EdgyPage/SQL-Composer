@@ -2,7 +2,7 @@
 
 Type: task
 Status: open
-Blocked by: 55
+Blocked by: 55, and the answer of 57
 Size: L
 
 ## Question
@@ -40,3 +40,5 @@ The user, 2026-12-23: "No window shape: there's no running total or 'latest row 
 - the how-to on converting a workbook, `docs/clean-branch-readme.md`, `CHANGES.md`, `docs/adr/0019-*`; what the tools under `tools/` write
 
 ## Comments
+
+- Coordinator, 2026-12-23: as 55, the preview waits on 57's answer, so that no window is worked out a second time in JavaScript.

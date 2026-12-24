@@ -15,6 +15,8 @@ The way 57 chose, built: an offline SQL composer in each Project.
 
 - It is not held for 9.0: a Project of 9.0 gets it by an Upgrade, in the version the user names, unless they ask for it in 9.0.
 - The Formula workbook stays what the builder saves, and `convert_workbook` what makes a table's file.
+- One version of every rule: the page's own formula, group, join and M reading in JavaScript is deleted as the Toolbox's takes its place, and a test
+  fails if the page holds a rule of its own again.
 - ADR 0019 is amended: what a page from disk can do, and why.
 
 ## Done when

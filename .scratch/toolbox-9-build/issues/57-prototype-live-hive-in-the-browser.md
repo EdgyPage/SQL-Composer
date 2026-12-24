@@ -16,6 +16,12 @@ mind this has to run in a browser. ... it'd be empowering to have the sql be rea
 another page that has sql conversion capabilities. It's also possible to have a small packet of html pages linked by an index file to have an
 offline website that keeps the size of the pages down."
 
+- **One converter, or no live Hive.** The user, 2026-12-23: "My primary concern with the builder is maintaining two versions of converter code.
+  If we could solve the drift issue, I'd think the design is worth it." So way 1 is the design; way 2 is measured only if way 1 fails, and is
+  built only if the user takes its drift knowingly. If neither will do, the builder stays as it is and the Hive is seen after convert.
+- **The preview is a second version too, today:** the page works out formulas, filters, groups and joins on the pasted rows in JavaScript, 21
+  functions and IF, apart from the Hive. With the Toolbox in the page, the preview is the drawing's own Hive run on those rows, by the executor
+  the Workbook check uses (`workbooks/check.py`), and that JavaScript goes. The prototype says if it can: its rows, and its seconds.
 - **No drift is the first test.** The Hive shown is the Toolbox's, or the page says it can't show it. No Hive rule is written by hand in
   JavaScript.
 - **Ready to run:** real database and table names, asked once for each pasted table; a Copy button; a Copy with a LIMIT, to explore; and the
