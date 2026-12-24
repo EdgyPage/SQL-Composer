@@ -1,12 +1,18 @@
 """A drawing of SQL Builder's: the tables pasted, the shapes drawn from them, what may follow
-what, and what each shape still needs (toolbox-9-build tickets 54 to 56, 58, 64 and 67;
+what, and what each shape still needs (toolbox-9-build tickets 54 to 56, 58, 64, 67 and 68;
 ADR 0019).
 
 `Drawing` knows no controls: `controls.py` draws them from it and calls it. It works out neither
-the Hive nor the rows: `workbook()` is the Formula workbook of the shapes, and `result()` what
-the conversion answers of it, by `workbooks/builder_answers.py`'s one call.
+the Hive nor the rows: `workbook()` is the Formula workbook of the shapes, and `answered()` what
+the conversion answers of a line, by `workbooks/builder_answers.py`'s one call.
 
-Shapes stand in a line. A New column is a formula on the Table the shapes before it give, and a
+Shapes stand in a line, which has a name and starts from a table or from another line. A drawing
+holds one line or more, each after those it reads. The controls work on one line at a time,
+`shown`, and so do `Drawing`'s `start` and `shapes` and what takes a shape's number;
+`on_line(name)` is the drawing with another line shown. In the workbook each line ends with a
+query of its name, and another line reads the Table that query fills.
+
+A New column is a formula on the Table the shapes before it give, and a
 run of other shapes makes one Power Query, which ends at the next formula. A workbook you open
 may have New columns that stand beside the line: they are on the Table a query fills, and the
 next query reads the query itself, without them.
@@ -18,6 +24,7 @@ import copy
 import functools
 import json
 import re
+from collections.abc import Callable
 from dataclasses import dataclass, field
 
 from ..core.hive_types import NUMBER_RANKS, hive_type_name
@@ -33,7 +40,7 @@ from ..workbooks.formula_reader import (
     parts_of,
     read_formula,
 )
-from ..workbooks.formulas import COMPARISONS
+from ..workbooks.formulas import COMPARISONS, KEYS, PARAMETERS
 from ..workbooks.power_query import JOIN_KINDS
 from . import steps
 from .pasted import (
@@ -56,12 +63,14 @@ from .workbook_file import FormulaColumn, WorkbookQuery, WorkbookTable, workbook
 QUERY_START = {"starts_query": False, "reads_query": ""}
 QUERY_END = {"query_name": "", "fills_no_table": False}
 # What a change to a drawing may change, which Undo brings back.
-WORK = ("sources", "opened", "start", "shapes", "database", "names", "final", "keys",
+WORK = ("sources", "opened", "lines", "database", "names", "result", "keys",
         "tables_to_keep", "files", "left_without_rows")
 # The name of each kind of shape's M step in its Power Query, numbered when it repeats.
 STEP_NAMES = {"pick": "Picked", "filter": "Filtered", "group": "Grouped", "join": "Joined",
               "stack": "Stacked", "keep": "Kept", "compare": "Numbered"}
 A_NAME = "a name of letters, digits and _"
+# What the conversion reads as a workbook's settings, never as rows.
+SETTINGS_NAMES = (KEYS, PARAMETERS)
 
 
 class CannotDraw(Exception):
@@ -90,6 +99,17 @@ class Shape:
     @property
     def is_query_step(self) -> bool:
         return steps.is_query_step(self.kind, self.answers)
+
+
+@dataclass
+class Line:
+    """One line of shapes: its name; `start`, the name of the pasted table or of the other line
+    whose rows its first shape reads; and its shapes, in order. A Join's or a Stack's answer
+    "other" names a table or a line too."""
+
+    name: str
+    start: str
+    shapes: list[Shape] = field(default_factory=list)
 
 
 @dataclass(frozen=True)
@@ -121,35 +141,220 @@ def _answered(workbook: bytes, asked: str) -> str:
 
 
 class Drawing:
-    """What is pasted and drawn: `sources`, each table's pasted text by its name; `start`, the
-    table the shapes start from; `shapes`; `database`, where every table is unless `names` gives
-    its real {"database", "table"}; `files`, the CSV of each table loaded from one, by the
-    table's name; and `final`, the name of the table the shapes give."""
+    """What is pasted and drawn: `sources`, each table's pasted text by its name; `lines`, in
+    the order each can read the ones before; `result`, the name of the line that is saved, and
+    of the table it gives; `shown`, the name of the line worked on, whose `start` and `shapes`
+    are the drawing's; `database`, where every table is unless `names` gives its real
+    {"database", "table"}; and `files`, the CSV of each table loaded from one, by the table's
+    name."""
 
     def __init__(self) -> None:
         self.sources: dict[str, str] = {}
         # Each table of a workbook opened, as it was, whose unchanged cells keep their values.
         self.opened: dict[str, PastedTable] = {}
-        self.start = ""
-        self.shapes: list[Shape] = []
+        self.lines = [Line("result", "")]
+        self.result = self.shown = "result"
         self.database = ""
         self.names: dict[str, dict[str, str]] = {}
         self.files: dict[str, SampleFile] = {}
         self.left_without_rows = ""  # the only table, once its file was unticked
-        self.final = "result"
         self.keys: tuple[str, PastedTable] | None = None  # an opened workbook's Keys
         self.tables_to_keep: list[KeptTable] = []
         # Each table as last read, with the rows and the opened table it was read from.
         self._read: dict[str, tuple[str, PastedTable | None, PastedTable]] = {}
         self.forget_changes()
 
+    # --- The lines ----------------------------------------------------------------------------
+
+    def line(self, name: str) -> Line:
+        [found] = [line for line in self.lines if line.name == name]
+        return found
+
+    @property
+    def start(self) -> str:
+        """What the line shown starts from: a table or another line."""
+        return self.line(self.shown).start
+
+    @start.setter
+    def start(self, name: str) -> None:
+        self.line(self.shown).start = name
+
+    @property
+    def shapes(self) -> list[Shape]:
+        """The shapes of the line shown."""
+        return self.line(self.shown).shapes
+
+    @shapes.setter
+    def shapes(self, shapes: list[Shape]) -> None:
+        self.line(self.shown).shapes = shapes
+
+    def on_line(self, name: str) -> Drawing:
+        """The same drawing, with the line `name` the one shown."""
+        there = copy.copy(self)
+        there.shown = name
+        return there
+
+    def is_line(self, name: str) -> bool:
+        """Whether a start, or a Join's or a Stack's table, is a line, not a table. A workbook
+        of formulas alone opens as one line named as its table, which no other line reads."""
+        return name not in self.sources and name in [line.name for line in self.lines]
+
+    def lines_read(self, name: str) -> list[str]:
+        """The other lines that line `name` reads: at its start, in a Join or a Stack, or in a
+        formula."""
+        return [read for read in self.on_line(name)._names_read() if self.is_line(read)]
+
+    def lines_behind(self, name: str) -> list[str]:
+        """Each line whose rows the line `name` needs, at any depth, and itself, in order."""
+        behind, waiting = {name}, [name]
+        while waiting:
+            read = set(self.lines_read(waiting.pop())) - behind
+            behind |= read
+            waiting += read
+        return [line.name for line in self.lines if line.name in behind]
+
+    def choose_line(self, name: str) -> None:
+        """Show the line `name`, to work on it: no change to the drawing."""
+        self.shown = self._now["shown"] = name
+
+    def add_line(self) -> None:
+        """Add a line with no shapes, which starts from a table, and show it. It is the one
+        saved, unless one that isn't the last was chosen for that."""
+        if len(self.lines) == 1:
+            self._name_the_only_line()
+        name = unused_name(f"line_{len(self.lines) + 1}", self._names_taken())
+        start = self.start if self.start in self.sources else [*self.sources, ""][0]
+        # A formula may name it already: then its line stands after this one.
+        self._change_what_is_read(functools.partial(self._append_line, Line(name, start)))
+        self.remember()
+
+    def _append_line(self, line: Line) -> None:
+        if self.result == self.lines[-1].name:
+            self.result = line.name
+        self.lines.append(line)
+        self.shown = line.name
+
+    def _name_the_only_line(self) -> None:
+        """See that a line alone has a name that others can read it by."""
+        [line] = self.lines
+        if line.name in self.opened:  # a workbook of formulas alone
+            line.name = self.result = self.shown = unused_name("result", self.sources)
+        self._check_line_name(line.name, line.name)
+
+    def _is_line_name(self, name: str, was: str) -> bool:
+        """Whether the line `was` can have this name. Excel gives no Table a name that starts
+        with a digit."""
+        others = [*self._names_taken(but=was), *SETTINGS_NAMES]
+        return is_plain(name) and not name[0].isdigit() and name_among(others, name) is None
+
+    def _names_taken(self, but: str = "") -> list[str]:
+        """The names of the tables and the lines, without the line `but`."""
+        return [*self.sources, *(line.name for line in self.lines if line.name != but)]
+
+    def _check_line_name(self, name: str, was: str) -> None:
+        if not self._is_line_name(name, was):
+            raise CannotDraw("A line's name must be letters, digits and _, not start with a "
+                             "digit, and not the name of a table at Tables or of another line, "
+                             "nor Keys or Parameters.")
+
+    def rename_line(self, name: str, renamed: str) -> None:
+        """Rename a line, and wherever another line reads it. A name only one line has is
+        checked when it is saved, as nothing reads it before."""
+        if len(self.lines) > 1:
+            self._check_line_name(renamed, name)
+        if self.is_line(name):
+            self._check_no_formula_names(name)
+        try:
+            self._change_what_is_read(functools.partial(self._give_line_name, name, renamed))
+        except CannotDraw as why:  # a formula waits for a line of the new name
+            raise CannotDraw(f"{why} Or give this line another name.") from None
+        self.remember(f"the name of line {self.lines.index(self.line(renamed))}")
+
+    def _check_no_formula_names(self, name: str) -> None:
+        """Refuse a new name for a table or a line that a formula names, its own line's too."""
+        for line in self.lines:
+            for number, shape in enumerate(line.shapes):
+                named = _tables_named(str(shape.answers.get("formula", "")))
+                if name_among(named, name) is not None:
+                    raise CannotDraw(f"The formula of {self._shape_of(line, number)}, names "
+                                     f"{name}. Change that formula first.")
+
+    def _give_line_name(self, name: str, renamed: str) -> None:
+        for line in self.lines:
+            line.start = renamed if self.is_line(name) and line.start == name else line.start
+            for shape in line.shapes:
+                if self.is_line(name) and shape.answers.get("other") == name:
+                    shape.answers["other"] = renamed
+        self.result = renamed if self.result == name else self.result
+        self.shown = renamed if self.shown == name else self.shown
+        self.line(name).name = renamed
+
+    def take_line_out(self, name: str) -> None:
+        """Take out a line nothing reads."""
+        if len(self.lines) == 1:
+            raise CannotDraw("This is your only line. Take its shapes out instead.")
+        readers = [line.name for line in self.lines if name in self.lines_read(line.name)]
+        if readers:
+            read = singular_or_plural(len(readers), "reads", "read")
+            raise CannotDraw(f"{in_words(readers)} {read} {name}. Have {in_words(readers)} "
+                             "read a table or another line first.")
+        self.lines = [line for line in self.lines if line.name != name]
+        last = self.lines[-1].name
+        self.result = last if self.result == name else self.result
+        self.shown = last if self.shown == name else self.shown
+        self.remember()
+
+    def save_line(self, name: str) -> None:
+        """Save the line `name`, in place of the one saved before."""
+        self.result = name
+        self.remember()
+
+    def _change_what_is_read(self, change: Callable[[], None]) -> None:
+        """Make a change to what a line reads or is called, and put each line after those it
+        reads; refused, with nothing changed, where lines would read each other in a circle."""
+        before = (copy.deepcopy(self.lines), self.result, self.shown)
+        change()
+        circles = [self._circle(line.name) for line in self.lines]
+        [circle, *_] = [*filter(None, [self._circle(self.shown), *circles]), []]
+        if circle:
+            self.lines, self.result, self.shown = before
+            links = in_words([f"{reader} would read {read}"
+                              for reader, read in zip(circle, [*circle[1:], circle[0]])])
+            raise CannotDraw(f"Lines can't read each other in a circle: {links}. Use a table, "
+                             f"or a line that doesn't read {circle[0]}.")
+        is_last_saved = self.result == self.lines[-1].name
+        in_order: list[Line] = []
+        while len(in_order) < len(self.lines):
+            placed = [line.name for line in in_order]
+            in_order.append([line for line in self.lines if line.name not in placed
+                             and set(self.lines_read(line.name)) <= set(placed)][0])
+        self.lines = in_order
+        if is_last_saved:
+            self.result = self.lines[-1].name
+
+    def _circle(self, name: str) -> list[str]:
+        """The lines from the line `name` back to itself, each read by the one before it, or
+        none where no line it reads reads it."""
+        paths = [[name]]
+        seen: set[str] = set()
+        while paths:
+            path = paths.pop(0)
+            for read in self.lines_read(path[-1]):
+                if read == name:
+                    return path
+                if read not in seen:
+                    seen.add(read)
+                    paths.append([*path, read])
+        return []
+
     # --- Undo and Redo ------------------------------------------------------------------------
 
     def _work(self) -> dict[str, object]:
-        """The work as it stands, which no later change to it changes. A table opened is never
-        changed, so it isn't copied."""
+        """The work as it stands, which no later change to it changes, and the line shown. A
+        table opened is never changed, so it isn't copied."""
         work = {name: copy.copy(getattr(self, name)) for name in WORK}
-        return work | {"shapes": copy.deepcopy(self.shapes), "names": copy.deepcopy(self.names)}
+        return work | {"lines": copy.deepcopy(self.lines), "names": copy.deepcopy(self.names),
+                       "shown": self.shown}
 
     def forget_changes(self) -> None:
         """Make the work as it stands the one Undo goes back to at most."""
@@ -163,8 +368,8 @@ class Drawing:
         what Redo can bring back. `typed_in` names the field it was typed in, if any: what is
         typed there one letter after another is one change."""
         work = self._work()
-        if work == self._now:
-            return
+        if work == self._now | {"shown": self.shown}:
+            return  # another line shown is no change
         if not typed_in or typed_in != self._typed_in:
             self._before.append(self._now)
         self._undone, self._now, self._typed_in = [], work, typed_in
@@ -215,8 +420,15 @@ class Drawing:
         """Paste another table's rows."""
         self._check_table_name(name)
         self.sources[name] = rows
-        self.start = self.start or name
+        self._start_where_nothing_is(name)
         self.remember()
+
+    def _start_where_nothing_is(self, name: str) -> None:
+        """Start from the table `name` each line that starts from none yet, or from one that is
+        there no more."""
+        for line in self.lines:
+            if line.start not in self.sources and not self.is_line(line.start):
+                line.start = name
 
     def load_file(self, file: SampleFile, rows: str) -> str:
         """Take a CSV's rows as if they were pasted, and give its table's name here. They fill
@@ -234,14 +446,14 @@ class Drawing:
             name = without_rows[0]
         else:
             self._make_way()
-            name = unused_name(file.table, self.sources)
+            name = self.unused_table_name(file.table)
         real = dict(self.names.get(name, {}))
         if file.database:
             real["database"] = file.database
         if name != file.table:
             real["table"] = file.table
         self.names[name], self.files[name], self.sources[name] = real, file, rows
-        self.start = self.start or name
+        self._start_where_nothing_is(name)
         self.remember()
         return name
 
@@ -259,7 +471,7 @@ class Drawing:
         """Take off what the first file loaded takes the place of, unless a shape is drawn: the
         samples SQL Builder starts with, but for rows that were changed, and the table left
         without rows when its file was unticked."""
-        if self.shapes:
+        if any(line.shapes for line in self.lines):
             return
         going = [name for name, rows in steps.SAMPLES if self.sources.get(name) == rows]
         left = self.left_without_rows
@@ -269,8 +481,7 @@ class Drawing:
             if name not in self.files:
                 del self.sources[name]
                 self.names.pop(name, None)
-        if self.start not in self.sources:
-            self.start = list(self.sources)[0] if self.sources else ""
+        self._start_where_nothing_is([*self.sources, ""][0])
 
     def take_new_rows(self, new_rows: dict[str, tuple[SampleFile, str]]) -> None:
         """Take the rows now in the CSVs of these tables, by each table's name."""
@@ -319,26 +530,38 @@ class Drawing:
         self.remember(f"the rows of {name}")
 
     def _check_table_name(self, name: str, renamed: str = "") -> None:
-        others = [each for each in self.sources if each != renamed]
-        if not is_plain(name) or name_among(others, name) is not None:
+        others = [each for each in self._names_beside_the_only_line() if each != renamed]
+        if not is_plain(name) or name_among([*others, *SETTINGS_NAMES], name) is not None:
+            or_line = " or a line's" if len(self.lines) > 1 else ""
             raise CannotDraw("A table's name must be letters, digits and _, and not another "
-                             "table's name.")
+                             f"table's{or_line} name, nor Keys or Parameters.")
+
+    def unused_table_name(self, base: str) -> str:
+        """`base`, or, where a table can't have that name, `base` with a number."""
+        return unused_name(base, [*self._names_beside_the_only_line(), *SETTINGS_NAMES])
+
+    def _names_beside_the_only_line(self) -> list[str]:
+        """The names a table can't have: the other tables', and the lines', but for a line
+        alone, whose name is checked when it is saved."""
+        return self._names_taken() if len(self.lines) > 1 else list(self.sources)
 
     def rename_table(self, name: str, renamed: str) -> None:
         """Rename a pasted table, and in each shape that joins or stacks it."""
         self._check_table_name(renamed, name)
+        self._check_no_formula_names(name)
         if name in self.files and not self.names.get(name, {}).get("table"):
             # The file still says which table its rows are of.
             self.names[name] = {**self.names.get(name, {}), "table": name}
         for by_table in ("sources", "opened", "names", "files"):
             setattr(self, by_table, {renamed if each == name else each: value
                                      for each, value in getattr(self, by_table).items()})
-        self.start = renamed if self.start == name else self.start
         if self.left_without_rows == name:
             self.left_without_rows = renamed
-        for shape in self.shapes:
-            if shape.answers.get("other") == name:
-                shape.answers["other"] = renamed
+        for line in self.lines:
+            line.start = renamed if line.start == name else line.start
+            for shape in line.shapes:
+                if shape.answers.get("other") == name:
+                    shape.answers["other"] = renamed
         self.remember()
 
     def set_real_name(self, name: str, part: str, typed: str) -> None:
@@ -347,7 +570,8 @@ class Drawing:
         self.remember(f"{part} of {name}")
 
     def start_from(self, name: str) -> None:
-        self.start = name
+        """Start the line shown from a table or another line."""
+        self._change_what_is_read(functools.partial(setattr, self, "start", name))
         self.remember()
 
     def take_file_off(self, name: str) -> str:
@@ -368,30 +592,29 @@ class Drawing:
         if len(self.sources) == 1:
             raise CannotDraw("This is your only table. Press Add a table, or load another "
                              "file, before you take it off.")
-        for number, shape in enumerate(self.shapes):
-            formula = str(shape.answers.get("formula", ""))
-            if shape.answers.get("other") == name or name in self._tables_read(formula):
-                raise CannotDraw(f"{self.shape_in_words(number)}, uses {name}. Take that shape "
-                                 "out, or have it use another table, first.")
-        if self.shapes and self.start == name:
-            raise CannotDraw(f"{self.shape_in_words(0)}, starts from {name}. Choose another "
-                             "table at Start from, or take your shapes out, first.")
+        for line in self.lines:
+            for number, shape in enumerate(line.shapes):
+                if shape.answers.get("other") == name or name in self._formula_reads(shape):
+                    raise CannotDraw(f"{self._shape_of(line, number)}, uses {name}. Take that "
+                                     "shape out, or have it use another table, first.")
+            if line.shapes and line.start == name:
+                raise CannotDraw(f"{self._shape_of(line, 0)}, starts from {name}. Choose "
+                                 "another table at Start from, or take your shapes out, first.")
         for by_table in (self.sources, self.opened, self.names, self.files):
             by_table.pop(name, None)
-        if self.start == name:
-            self.start = list(self.sources)[0]
+        self._start_where_nothing_is(list(self.sources)[0])
         self.remember()
 
+    def _formula_reads(self, shape: Shape) -> list[str]:
+        """The pasted tables and the lines a shape's formula reads, if it has one."""
+        return self._tables_read(str(shape.answers.get("formula", "")))
+
     def _tables_read(self, formula: str) -> list[str]:
-        """The pasted tables a formula reads, such as jobs in jobs[team]: the workbook holds
-        each one's rows."""
-        named = []
-        for part in _formula_parts(formula):
-            if isinstance(part, (WholeColumn, WholeTable, TablePart, ThisRow)):
-                named.append(part.table)
-            elif isinstance(part, Name):
-                named.append(part.name)
-        return [name for name in self.sources if name_among(named, name) is not None]
+        """The pasted tables and the other lines a formula reads, such as jobs in jobs[team]:
+        the workbook holds each one's rows."""
+        named = _tables_named(formula)
+        return [name for name in dict.fromkeys(self._names_taken(but=self.shown))
+                if name_among(named, name) is not None]
 
     # --- Shapes put in, answered, moved and taken out -----------------------------------------
 
@@ -405,11 +628,11 @@ class Drawing:
         shapes = [*self.shapes[:at], shape, *self.shapes[at:]]
         _check_order(shapes)
         _join_query(shape, shapes[at + 1:at + 2])
-        if shape.is_query_step and name_among(self.sources, self.final) is not None:
+        self.shapes = shapes
+        if shape.is_query_step and name_among(self.sources, self.shown) is not None:
             # A workbook of formulas alone was opened: a step makes its result a table of its
             # own.
-            self.final = unused_name("result", self.sources)
-        self.shapes = shapes
+            self.rename_line(self.shown, unused_name("result", self.sources))
         self.remember()
 
     def answer(self, number: int, answers: dict[str, object], typed_in: str = "") -> None:
@@ -417,8 +640,11 @@ class Drawing:
         shape = self.shapes[number]
         if "comparison" in answers:
             self._compare_by(number, str(answers["comparison"]), "name" in answers)
-        shape.answers.update(answers)
-        self.remember(f"{typed_in} of {number}" if typed_in else "")
+        if "other" in answers or "formula" in answers:
+            self._change_what_is_read(functools.partial(shape.answers.update, answers))
+        else:
+            shape.answers.update(answers)
+        self.remember(f"{typed_in} of {number} in {self.shown}" if typed_in else "")
 
     def _compare_by(self, number: int, comparison: str, is_named: bool) -> None:
         """Change what a Compare works out. A row number is a step of a query and the others are
@@ -525,13 +751,7 @@ class Drawing:
     def _number_columns(self, place: int, before: Rows) -> list[str]:
         """The columns that hold numbers, of those at `place`: by the Hive types the conversion
         gave them, or, where it gave none, by the values pasted into them."""
-        answer = self.result()
-        typed = []
-        if answer is not None and place:
-            typed = answer["shapes"][place - 1]["columns"] if answer["shapes"] else []
-        elif answer is not None:
-            typed = answer["tables"].get(self.start, [])
-        types = dict(typed)
+        types = dict(self._typed_columns_at(place))
         numbers = []
         for column in before.columns:
             pasted = [value for value in before.values.get(column, []) if value is not None]
@@ -544,6 +764,19 @@ class Drawing:
             if is_number:
                 numbers.append(column)
         return numbers
+
+    def _typed_columns_at(self, place: int) -> list[list[str]]:
+        """The columns at `place` with the Hive types the conversion gave them; none where it
+        gave none."""
+        if place == 0 and self.is_line(self.start):
+            there = self.on_line(self.start)
+            return there._typed_columns_at(len(there.shapes))
+        answer = self.answered()
+        if answer is None:
+            return []
+        if place == 0:
+            return answer["tables"].get(self.start, [])
+        return answer["shapes"][place - 1]["columns"] if answer["shapes"] else []
 
     # --- Where each shape reads its rows ------------------------------------------------------
 
@@ -559,17 +792,14 @@ class Drawing:
         return number if self.shapes[number].is_beside else self._place_before(number)
 
     def reads_shape(self, number: int) -> int | None:
-        """The shape whose rows shape `number` reads, or None for the table at the start."""
+        """The shape whose rows shape `number` reads, or None for the start."""
         place = self._input_place(number)
         return place - 1 if place else None
 
     def _columns_along(self) -> list[Rows | None]:
         """The columns at each place: None at the start where its table's names need a change,
-        and after an unfinished shape."""
-        along: list[Rows | None] = [None]
-        if self.start and not self.table_problems(self.start):
-            table = self.table(self.start)
-            along = [_pasted_values(table, table.columns)]
+        or its line isn't finished, and after an unfinished shape."""
+        along: list[Rows | None] = [self._rows_of(self.start)]
         for number, shape in enumerate(self.shapes):
             before = along[self._input_place(number)]
             after = None
@@ -577,6 +807,16 @@ class Drawing:
                 after = self._rows_after(shape, before)
             along.append(after)
         return along
+
+    def _rows_of(self, name: str) -> Rows | None:
+        """The columns of a table or of a line, or None while one of them needs something."""
+        if self.is_line(name):
+            there = self.on_line(name)
+            return there._columns_along()[-1] if there.shapes else None
+        if not name or self.table_problems(name):
+            return None
+        table = self.table(name)
+        return _pasted_values(table, table.columns)
 
     def _rows_after(self, shape: Shape, before: Rows) -> Rows:
         """The columns after a shape's step, each with the pasted values it can hold."""
@@ -590,9 +830,8 @@ class Drawing:
         elif shape.kind == "group":
             values = {key: before.values.get(key, []) for key in shape.answers["keys"]}
         elif shape.kind == "join":
-            brought = _pasted_values(self.table(shape.answers["other"]),
-                                     shape.answers["columns"])
-            values |= brought.values
+            brought = self._rows_of(shape.answers["other"]).values
+            values |= {column: brought.get(column, []) for column in shape.answers["columns"]}
         return Rows(columns, values)
 
     def columns_before(self, number: int) -> list[str]:
@@ -603,11 +842,18 @@ class Drawing:
     def _columns_at(self, place: int) -> list[str]:
         """The columns at a place, as far as the shapes before it say."""
         if place == 0:
-            return self.table(self.start).columns
+            return self.columns_of(self.start)
         shape = self.shapes[place - 1]
         columns = builder_answers.columns_after(
             shape.kind, shape.answers, self._columns_at(self._input_place(place - 1)))
         return [column for column in dict.fromkeys(columns) if column]
+
+    def columns_of(self, name: str) -> list[str]:
+        """The columns of a table or of a line, as far as its shapes say."""
+        if self.is_line(name):
+            there = self.on_line(name)
+            return there._columns_at(len(there.shapes))
+        return self.table(name).columns
 
     # --- What each shape still needs ----------------------------------------------------------
 
@@ -619,8 +865,11 @@ class Drawing:
         place = self._input_place(number)
         while place > 0 and along[self._input_place(place - 1)] is None:
             place = self._input_place(place - 1)
-        first = self.shape_in_words(place - 1) if place else f"the column names of {self.start}"
-        return [f"a fix to {first}, first"]
+        if place:
+            return [f"a fix to {self.shape_in_words(place - 1)}, first"]
+        if self.is_line(self.start):
+            return [f"a fix to the line {self.start}, first"]
+        return [f"a fix to the column names of {self.start}, first"]
 
     def _shape_problems(self, number: int, along: list[Rows | None]) -> list[str]:
         """What shape `number` still needs, the columns before it known."""
@@ -651,6 +900,11 @@ class Drawing:
         if not formula.strip():
             return [*problems, "write its formula"]
         problems += self._name_problems_of(self._tables_read(formula))
+        if (self.shown not in self.sources and not self._is_on_the_last_table(number)
+                and name_among(_tables_named(formula), self.shown) is not None):
+            problems.append(f"take {self.shown} out of its formula, as {self.shown} is what "
+                            "this line gives, made from this very column. For a total of the "
+                            "rows here, add a Compare with its group in its place")
         for column in _columns_in_formula(formula):
             if (name_among(columns, column) is None
                     and self._maker_on_the_same_rows(column, number) is None
@@ -658,19 +912,33 @@ class Drawing:
                 problems.append(self._gone_column(column, number, along))
         return problems
 
+    def _is_on_the_last_table(self, number: int) -> bool:
+        """Whether a New column stands on the Table of the line's own name, whose rows its
+        formula may then total: with no step of a query after it, and one before it or a query
+        that loads the start."""
+        has_step_before = any(shape.is_query_step for shape in self.shapes[:number])
+        has_step_after = any(shape.is_query_step for shape in self.shapes[number:])
+        return not has_step_after and (has_step_before or self._is_start_shared())
+
     def _name_problems_of(self, tables: list[str]) -> list[str]:
-        """A line for each of these pasted tables whose names need a change first."""
-        return [f"change the column names of {name}: the line under the box you paste its rows "
-                "into says which" for name in tables if self.table_problems(name)]
+        """What each of these pasted tables and lines needs before it can be read."""
+        problems = [f"a fix to the line {name}, first" for name in tables
+                    if self.is_line(name) and self._rows_of(name) is None]
+        return problems + [
+            f"change the column names of {name}: the line under the box you paste its rows "
+            "into says which" for name in tables
+            if name in self.sources and self.table_problems(name)]
 
     def _other_table_problems(self, number: int, along: list[Rows | None]) -> list[str]:
         """What a Join or a Stack still needs of the table it brings in."""
         shape = self.shapes[number]
         name = str(shape.answers["other"])
-        if name not in self.sources:
+        if name not in self.sources and not self.is_line(name):
             return [f"choose the table to {shape.kind}, as none is chosen yet"]
         problems = self._name_problems_of([name])
-        before, other = along[self._input_place(number)].columns, self.table(name).columns
+        if problems and self.is_line(name):
+            return problems
+        before, other = along[self._input_place(number)].columns, self.columns_of(name)
         if shape.kind == "stack":
             if before != other:
                 problems.append(f"{name}'s columns aren't those of the rows before, in order")
@@ -701,7 +969,8 @@ class Drawing:
             dropped = place - 1
             place = self._input_place(dropped)
         if column in along[place].columns:
-            had = f"{self.shape_in_words(place - 1)}," if place else f"The table {self.start}"
+            kind = "line" if self.is_line(self.start) else "table"
+            had = f"{self.shape_in_words(place - 1)}," if place else f"The {kind} {self.start}"
             new_name = None
             if self.shapes[dropped].kind == "pick":
                 new_name = steps.renames_of_kept(self.shapes[dropped].answers).get(column)
@@ -737,6 +1006,11 @@ class Drawing:
     def shape_in_words(self, number: int) -> str:
         """A shape in words, such as "Shape 2, Filter": its number, and what it does."""
         return f"Shape {number + 1}, {steps.STEP_OF[self.shapes[number].kind].label}"
+
+    def _shape_of(self, line: Line, number: int) -> str:
+        """A shape of any line in words, with its line's name where there are several."""
+        words = self.on_line(line.name).shape_in_words(number)
+        return f"{words}, of the line {line.name}" if len(self.lines) > 1 else words
 
     def notes(self, number: int) -> list[str]:
         """What is worth knowing of a shape that isn't wrong: whose rows it reads, the values
@@ -786,30 +1060,60 @@ class Drawing:
     # --- The workbook, and the conversion's answer --------------------------------------------
 
     def why_not_saved(self) -> str:
-        """Why the drawing can't be saved yet, or "" when it can. The Hive shows only where it
-        can."""
+        """Why the drawing can't be saved as a workbook yet, or "" when it can."""
+        return self._why_not_written([line.name for line in self.lines])
+
+    def why_no_sql(self) -> str:
+        """Why the saved line's SQL can't be shown yet, or "" when it can: it shows only where
+        it can be saved. A line it doesn't read may still be unfinished."""
+        return self._why_not_written(self.lines_behind(self.result))
+
+    def why_not_worked_out(self) -> str:
+        """Why the line shown can't be worked out whole yet, or "" when it can."""
+        return self._why_not_written(self.lines_behind(self.shown))
+
+    def _why_not_written(self, names: list[str]) -> str:
+        """Why these lines can't be written into a workbook yet, or "" when they can."""
+        for name in names:
+            why = self.on_line(name)._why_unfinished()
+            if why:
+                return why
+        [first, *_] = names
+        is_named_as_opened = (name_among([self.start], first) is not None
+                              and self.start in self.opened
+                              and not any(shape.is_query_step for shape in self.shapes))
+        if (len(self.lines) == 1 and not self._is_line_name(first, first)
+                and not is_named_as_opened):
+            return ("The name of the table you save must be letters, digits and _, not start "
+                    "with a digit, and not the name of a table at Tables, nor Keys or "
+                    "Parameters.")
+        try:
+            self._pieces(names)
+        except CannotDraw as why:
+            return str(why)
+        return ""
+
+    def _why_unfinished(self) -> str:
+        """What the line shown still needs, with where to give it, or "" where it is
+        finished."""
+        has_several = len(self.lines) > 1
+        if not self.shapes and has_several:
+            return (f"The line {self.shown} has no shape yet. Choose it at Line, under Steps, "
+                    "to add one or to take the line out.")
         if not self.shapes:
             return "Add a shape first: there is nothing to save yet."
         along = self._columns_along()
+        if along[0] is None and self.is_line(self.start):
+            return f"The line {self.shown} still needs a fix to the line {self.start}, first."
         if along[0] is None:
             return (f"The table {self.start} still needs a change to its column names: the "
                     "line under the box you paste its rows into says which.")
         for number in range(len(self.shapes)):
             if along[number + 1] is None:
                 problem = self._shape_problems(number, along)[0].removesuffix(".")
-                return (f"{self.shape_in_words(number)}, is unfinished. Choose it at Shape to "
-                        f"finish it. Still needs: {problem}.")
-        is_named_as_opened = (name_among([self.start], self.final) is not None
-                              and self.start in self.opened
-                              and not any(shape.is_query_step for shape in self.shapes))
-        is_pasted = name_among(self.sources, self.final) is not None
-        if not is_plain(self.final) or (is_pasted and not is_named_as_opened):
-            return ("The name of the table you save must be letters, digits and _, and not "
-                    "the name of a table at Tables.")
-        try:
-            self._pieces(self.final)
-        except CannotDraw as why:
-            return str(why)
+                where = "it at Line, then at Shape," if has_several else "it at Shape"
+                return (f"{self._shape_of(self.line(self.shown), number)}, is unfinished. "
+                        f"Choose {where} to finish it. Still needs: {problem}.")
         return ""
 
     def workbook(self) -> bytes:
@@ -818,24 +1122,30 @@ class Drawing:
         why = self.why_not_saved()
         if why:
             raise CannotDraw(why)
-        return workbook_file(*self._pieces(self.final, self.result()))
+        names = [line.name for line in self.lines]
+        answers = {name: self.on_line(name).answered() for name in names}
+        for answer in answers.values():
+            if answer["problem"]:
+                raise CannotDraw(answer["problem"])
+        return workbook_file(*self._pieces(names, answers), names, self.result)
 
-    def result(self) -> dict[str, object] | None:
-        """What the conversion answers of the drawing, as `builder_answers.answer` gives it;
-        while the drawing can't be saved, of its finished shapes alone, those before the first
-        unfinished one; None where none is finished."""
-        workbook = self._workbook_of_the_finished_shapes()
+    def answered(self) -> dict[str, object] | None:
+        """What the conversion answers of the line shown, with those it reads, as
+        `builder_answers.answer` gives it; while they can't be written, of its finished shapes
+        alone, those before the first unfinished one; None where none is finished."""
+        workbook = self._workbook_of_the_line()
         if workbook is None:
             return None
         asked = json.dumps({"database": self.database, "names": self.names})
         return json.loads(_answered(workbook, asked))
 
-    def _workbook_of_the_finished_shapes(self) -> bytes | None:
+    def _workbook_of_the_line(self) -> bytes | None:
         """The workbook to ask the conversion about, its queries' Tables with no rows worked
         out: the Hive reads none of them. A Total Row and values typed over formulas are left
-        out where the drawing can't be saved, as they may be what stops it."""
-        if not self.why_not_saved():
-            return workbook_file(*self._pieces(self.final))
+        out where the line can't be written, as they may be what stops it."""
+        behind = self.lines_behind(self.shown)
+        if not self._why_not_written(behind):
+            return workbook_file(*self._pieces(behind), behind, self.shown)
         along = self._columns_along()
         finished = 0
         while finished < len(self.shapes) and along[finished + 1] is not None:
@@ -843,8 +1153,14 @@ class Drawing:
         if along[0] is None or not finished:
             return None
         part = copy.copy(self)
-        part.shapes, part.tables_to_keep, part.keys = self.shapes[:finished], [], None
-        return workbook_file(*part._pieces(unused_name("result", self.sources)))
+        # Its own name where it can have it, as its formulas may read it.
+        name = self.shown if self._is_line_name(self.shown, self.shown) else "result"
+        cut = Line(unused_name(name, self._names_taken(but=self.shown)), self.start,
+                   self.shapes[:finished])
+        part.lines = [cut if line.name == self.shown else line for line in self.lines]
+        part.shown, part.tables_to_keep, part.keys = cut.name, [], None
+        behind = part.lines_behind(cut.name)
+        return workbook_file(*part._pieces(behind), behind, cut.name)
 
     def open_workbook(self, workbook: bytes) -> str:
         """Draw a Formula workbook's steps in place of what is drawn, and give what to tell the
@@ -854,14 +1170,8 @@ class Drawing:
             raise CannotDraw(answer["problem"])
         before = self._work()
         self._draw_opened(answer["drawing"])
-        along = self._columns_along()
-        unfinished = [number for number, after in enumerate(along[1:]) if after is None]
-        why = self.why_not_saved()
-        if unfinished or why:
-            if unfinished:
-                label = steps.STEP_OF[self.shapes[unfinished[0]].kind].label
-                why = (f"{label} needs a change. "
-                       + ". ".join(self.problems(unfinished[0])))
+        why = self._why_not_opened()
+        if why:
             now, typed_in = self._now, self._typed_in
             self._put_back(before)
             self._now, self._typed_in = now, typed_in
@@ -869,44 +1179,70 @@ class Drawing:
         self.remember()
         return str(answer["drawing"]["notice"])
 
+    def _why_not_opened(self) -> str:
+        """Why the drawing just opened can't be worked on, or "" where it can."""
+        names = [line.name for line in self.lines]
+        for name in names if len(names) > 1 else []:
+            if not self._is_line_name(name, name):
+                return (f"Give the query {name} a name of letters, digits and _ that doesn't "
+                        "start with a digit, isn't Keys or Parameters, and that no Table "
+                        "and no other query has.")
+        for name in names:
+            there = self.on_line(name)
+            for number, after in enumerate(there._columns_along()[1:]):
+                if after is None:
+                    label = steps.STEP_OF[there.shapes[number].kind].label
+                    return f"{label} needs a change. " + ". ".join(there.problems(number))
+        return self.why_not_saved()
+
     def _draw_opened(self, drawing: dict[str, object]) -> None:
         """Take a workbook's drawing, as `builder_answers.answer` gives it, as this one."""
-        self.shapes = [_opened_shape(shape) for shape in drawing["shapes"]]
-        # A query that reads the one before it, not the Table that one fills, leaves the New
-        # columns on that Table beside the line.
-        for number, shape in enumerate(self.shapes):
-            at = number - 1
-            while shape.reads_query and at >= 0 and not self.shapes[at].is_query_step:
-                self.shapes[at].is_beside = True
-                at -= 1
+        self.lines = [_opened_line(line) for line in drawing["lines"]]
+        self.result = self.shown = drawing["result"]
         self.opened = {table["name"]: _opened_table(table) for table in drawing["sources"]}
         self.sources = {name: pasted_text(table) for name, table in self.opened.items()}
-        self.start, self.names, self.files = drawing["start"], {}, {}
-        self.final = drawing["final_name"]
+        self.names, self.files = {}, {}
         self.keys = None
         if drawing["keys"] is not None:
             self.keys = (drawing["keys"]["name"], _opened_table(drawing["keys"]))
         self.tables_to_keep = []
         for table in drawing["tables_to_keep"]:
-            typed_over = [shape.opened_as for shape in self.shapes
+            typed_over = [shape.opened_as for shape in self._every_shape()
                           if shape.typed_over and shape.opened_on == table["name"]]
             self.tables_to_keep.append(KeptTable(table["name"], _opened_table(table),
                                                  table["totals"], typed_over))
 
     # --- What the drawing writes into the workbook --------------------------------------------
 
-    def _pieces(self, final: str, answer: dict[str, object] | None = None
+    def _pieces(self, names: list[str],
+                answers: dict[str, dict[str, object] | None] | None = None
                 ) -> tuple[list[WorkbookTable], list[WorkbookQuery]]:
-        """The Tables and the Power Queries of the finished shapes, which give the table
-        `final`. A New column goes on the Table before it. A run of other shapes makes one Power
-        Query, ending at the next formula or at the start of another query of the workbook
-        opened. `answer` gives the rows of each Table a query loads."""
-        along = self._columns_along()
-        tables = self._source_tables()
+        """The Tables and the Power Queries of these lines, all finished, and each after those
+        it reads. `answers` gives, by line, the rows of each Table a query loads."""
+        tables = self._source_tables(names)
         queries: list[WorkbookQuery] = []
-        taken = {*self.sources, final, *([self.keys[0]] if self.keys is not None else [])}
+        taken = {*self._names_taken(), *([self.keys[0]] if self.keys is not None else [])}
+        for name in names:
+            there = self.on_line(name)
+            there._write_line(tables, queries, taken, answers or {})
+        self._keep_what_was_opened(tables, is_part=len(names) < len(self.lines))
+        return tables, queries
+
+    def _write_line(self, tables: list[WorkbookTable], queries: list[WorkbookQuery],
+                    taken: set[str], answers: dict[str, dict[str, object] | None]) -> None:
+        """Add the Tables and the Power Queries of the line shown. A New column goes on the
+        Table before it. A run of other shapes makes one Power Query, ending at the next
+        formula or at the start of another query of the workbook opened. The last has the
+        line's name."""
+        along = self._columns_along()
+        count_before = len(queries)
+        answer = answers.get(self.shown)
         steps_drawn = [at for at, shape in enumerate(self.shapes) if shape.is_query_step]
-        current, pending = tables[0], []
+        [current] = [table for table in tables if table.name == self.start]
+        is_loaded = not self.shapes[0].is_query_step and self._is_start_shared()
+        if is_loaded:
+            current = self._start_loaded(tables, queries, taken, answers)
+        pending = []
         for number, shape in enumerate(self.shapes):
             columns = along[number + 1].columns
             if not shape.is_query_step:
@@ -915,11 +1251,9 @@ class Drawing:
             pending.append(number)
             if self._query_goes_on(number):
                 continue
-            name = final
+            name = self.shown
             if number != steps_drawn[-1]:
-                opened = [self.shapes[at].query_name for at in pending
-                          if self.shapes[at].query_name]
-                name = unused_name([f"{final}_{len(queries) + 1}", *opened][-1], taken)
+                name = self._name_between(pending, len(queries) - count_before + 1, taken)
             taken.add(name)
             queries.append(self._query_of(current.name, pending, name, along))
             current = WorkbookTable(name, list(columns), _rows_saved(answer, number, columns))
@@ -927,15 +1261,44 @@ class Drawing:
                     or not self._reads_query_itself(number + 1)):
                 tables.append(current)
             pending = []
-        if not steps_drawn and name_among([self.start], final) is None:
+        if not steps_drawn and not is_loaded and name_among([self.start], self.shown) is None:
             # New columns alone stand on the pasted Table: a query that loads it gives the
             # result the name you save it under.
-            queries.append(WorkbookQuery(
-                final, f"let\n    Source = {_table_in_m(current.name)}\nin\n    Source"))
-            tables.append(WorkbookTable(final, list(current.columns), _rows_saved(
+            queries.append(_query_of_a_whole_table(self.shown, current.name))
+            tables.append(WorkbookTable(self.shown, list(current.columns), _rows_saved(
                 answer, len(self.shapes) - 1, current.columns)))
-        self._keep_what_was_opened(tables)
-        return tables, queries
+
+    def _name_between(self, numbers: list[int], count: int, taken: set[str]) -> str:
+        """The name of the query of the shapes `numbers`, the line's query number `count`, which
+        isn't its last: the one it had in the workbook opened, or the line's with the number."""
+        opened = [self.shapes[at].query_name for at in numbers if self.shapes[at].query_name]
+        return unused_name([f"{self.shown}_{count}", *opened][-1], taken)
+
+    def _is_start_shared(self) -> bool:
+        """Whether another line has or reads the Table the line shown starts from, so that New
+        columns put on it would be that line's too."""
+        others = [line.name for line in self.lines if line.name != self.shown]
+        return self.is_line(self.start) or any(
+            self.start in self.on_line(name)._names_read() for name in others)
+
+    def _start_loaded(self, tables: list[WorkbookTable], queries: list[WorkbookQuery],
+                      taken: set[str], answers: dict[str, dict[str, object] | None]
+                      ) -> WorkbookTable:
+        """Add a query that gives the rows the line shown starts from as they are, and the Table
+        it fills, for the line's own New columns to stand on."""
+        name = self.shown
+        if any(shape.is_query_step for shape in self.shapes):
+            name = unused_name(f"{self.shown}_1", taken)
+        taken.add(name)
+        columns = self.columns_of(self.start)
+        if self.is_line(self.start):
+            last = len(self.line(self.start).shapes) - 1
+            rows = _rows_saved(answers.get(self.start), last, columns)
+        else:
+            rows = self.table(self.start).rows
+        queries.append(_query_of_a_whole_table(name, self.start))
+        tables.append(WorkbookTable(name, list(columns), rows))
+        return tables[-1]
 
     def _query_goes_on(self, number: int) -> bool:
         """Whether the query of shape `number` goes on with the shape after it."""
@@ -952,18 +1315,29 @@ class Drawing:
             self.shapes[number].reads_query != "" and before.is_query_step)
 
     def tables_read(self) -> list[str]:
-        """The pasted tables the drawing needs, the start first, with those read only in
-        formulas."""
+        """The pasted tables the line shown needs, and those it reads, each line's start
+        first."""
+        return self._tables_of(self.lines_behind(self.shown))
+
+    def _tables_of(self, lines: list[str]) -> list[str]:
+        read = []
+        for name in lines:
+            read += [each for each in self.on_line(name)._names_read() if each in self.sources]
+        return list(dict.fromkeys(read))
+
+    def _names_read(self) -> list[str]:
+        """The tables and the lines that the line shown reads, its start first, with those read
+        only in formulas."""
         read = [self.start]
         for shape in self.shapes:
             if "other" in shape.answers:
                 read.append(str(shape.answers["other"]))
-            read += self._tables_read(str(shape.answers.get("formula", "")))
+            read += self._formula_reads(shape)
         return list(dict.fromkeys(read))
 
-    def _source_tables(self) -> list[WorkbookTable]:
+    def _source_tables(self, lines: list[str]) -> list[WorkbookTable]:
         """The Tables of the workbook that hold pasted rows."""
-        tables = [(name, self.table(name)) for name in self.tables_read()]
+        tables = [(name, self.table(name)) for name in self._tables_of(lines)]
         return [WorkbookTable(name, list(table.columns), table.rows) for name, table in tables]
 
     def _query_of(self, source: str, numbers: list[int], name: str, along: list[Rows | None]
@@ -977,7 +1351,7 @@ class Drawing:
         if not self._reads_query_itself(numbers[0]):
             before = unused_name("Source", others)
             lines.append(f"    {before} = {_table_in_m(source)}")
-        lines += [f"    {other} = {_table_in_m(other)}" for other in others]
+        lines += [f"    {steps.m_name(other)} = {_table_in_m(other)}" for other in others]
         used = [before, *others]
         for number, shape in zip(numbers, shapes):
             written = steps.shape_written(shape.kind, shape.answers, before,
@@ -988,12 +1362,15 @@ class Drawing:
         listed = ",\n".join(lines)
         return WorkbookQuery(name, f"let\n{listed}\nin\n    {before}")
 
-    def _keep_what_was_opened(self, tables: list[WorkbookTable]) -> None:
+    def _keep_what_was_opened(self, tables: list[WorkbookTable], is_part: bool) -> None:
         """Keep the opened workbook's Total Rows, its Keys, and the values typed over formulas,
-        each on the very row it was typed on; refused where a change moved what they are of."""
+        each on the very row it was typed on; refused where a change moved what they are of. Of
+        some lines of the drawing alone, its `tables` keep theirs."""
         named = {table.name: table for table in tables}
         for opened in self.tables_to_keep:
             table = named.get(opened.name)
+            if table is None and is_part:
+                continue
             if opened.totals:
                 if table is None or not opened.totals.keys() <= set(table.columns):
                     raise CannotDraw(f"Keep {opened.name} and its columns for the Total Row.")
@@ -1007,14 +1384,23 @@ class Drawing:
         if self.keys is None:
             return
         name, keys = self.keys
-        for row in keys.rows:
+        rows = [row for row in keys.rows if not is_part or name_among(
+            named, str(row[keys.columns[0]] or "")) is not None]
+        for row in rows:
             _check_keys_row([row[column] for column in keys.columns[:2]], tables)
-        tables.append(WorkbookTable(name, list(keys.columns), keys.rows))
+        tables.append(WorkbookTable(name, list(keys.columns), rows))
+
+    def _every_shape(self) -> list[Shape]:
+        """The shapes of every line."""
+        shapes: list[Shape] = []
+        for line in self.lines:
+            shapes += line.shapes
+        return shapes
 
     def _is_typed_over_as_opened(self, table: WorkbookTable | None, opened: KeptTable,
                                  column: str) -> bool:
         """Whether an opened Table still has its formula column `column`, and its very rows."""
-        shapes = [shape for shape in self.shapes
+        shapes = [shape for shape in self._every_shape()
                   if (shape.opened_on, shape.opened_as) == (opened.name, column)]
         if table is None or not shapes or shapes[0].answers["name"] not in table.formulas:
             return False
@@ -1025,18 +1411,45 @@ class Drawing:
     # --- The Hive -----------------------------------------------------------------------------
 
     def finals(self) -> dict[str, dict[str, object]]:
-        """Each table the drawing makes, by name, with the conversion's result; none while the
-        drawing can't be saved."""
-        answer = None if self.why_not_saved() else self.result()
+        """Each table the saved line makes, by name, with the conversion's result; none while
+        it can't be saved."""
+        answer = None
+        if not self.why_no_sql():
+            answer = self.on_line(self.result).answered()
         return {} if answer is None else answer["finals"]
 
+    def lines_left_out(self) -> list[str]:
+        """The lines the saved one doesn't read, which its SQL leaves out."""
+        behind = self.lines_behind(self.result)
+        return [line.name for line in self.lines if line.name not in behind]
+
+    def tables_in_excel_file(self) -> list[str]:
+        """Each table the conversion makes of the whole workbook: a line's that no other line
+        reads. The one saved may not be among them."""
+        read: set[str] = set()
+        for line in self.lines:
+            read.update(self.lines_read(line.name))
+        made: list[str] = []
+        for line in self.lines:
+            if line.name not in read:
+                made += self.on_line(line.name).answered()["finals"]
+        return list(dict.fromkeys(made))
+
+    def why_not_converted(self) -> list[str]:
+        """What the conversion says where the saved line, finished, has no SQL."""
+        answer = self.on_line(self.result).answered()
+        return [line for line in [answer["problem"], *answer["refused"]] if line]
+
     def ties(self) -> list[str]:
-        """A line for each shape where rows tie and Hive may keep or number either."""
-        answer = self.result()
-        if answer is None:
-            return []
-        return [f"{self.shape_in_words(number)}: {after['tied']}"
-                for number, after in enumerate(answer["shapes"]) if after["tied"]]
+        """A sentence for each shape the saved line needs where rows tie and Hive may keep or
+        number either."""
+        tied = []
+        for name in self.lines_behind(self.result):
+            answer = self.on_line(name).answered()
+            shapes = answer["shapes"] if answer is not None else []
+            tied += [f"{self._shape_of(self.line(name), number)}: {after['tied']}"
+                     for number, after in enumerate(shapes) if after["tied"]]
+        return tied
 
     def hive_to_copy(self, is_limited: bool = False) -> str:
         """The Hive to copy, whole or with a LIMIT, or "" while there is none. What to put right
@@ -1055,7 +1468,7 @@ class Drawing:
         """The text of the .hql saved, which onboarding.convert reads: one SELECT, under a line
         that says what made it; refused while there is none, or a name in it is still to be
         given."""
-        why, finals = self.why_not_saved(), self.finals()
+        why, finals = self.why_no_sql(), self.finals()
         if why:
             raise CannotDraw(why)
         if len(finals) > 1:
@@ -1064,7 +1477,7 @@ class Drawing:
                              "Press Save as Excel to keep them all.")
         if not finals:
             raise CannotDraw(" ".join(["There is no SQL yet: a shape needs a change first.",
-                                       *self.result()["refused"]]))
+                                       *self.why_not_converted()]))
         [result] = finals.values()
         if result["to_put_right"]:
             raise CannotDraw(" ".join(result["to_put_right"]))
@@ -1217,6 +1630,17 @@ def _formula_parts(formula: str) -> list[object]:
         return []
 
 
+def _tables_named(formula: str) -> list[str]:
+    """Each name a formula reads as a table's, such as jobs in jobs[team]."""
+    named = []
+    for part in _formula_parts(formula):
+        if isinstance(part, (WholeColumn, WholeTable, TablePart, ThisRow)):
+            named.append(part.table)
+        elif isinstance(part, Name):
+            named.append(part.name)
+    return named
+
+
 def _columns_in_formula(formula: str) -> list[str]:
     """The columns of the same row a formula reads, each once."""
     return list(dict.fromkeys(part.column for part in _formula_parts(formula)
@@ -1302,6 +1726,11 @@ def _rows_saved(answer: dict[str, object] | None, number: int, columns: list[str
     return [dict(zip(columns, row)) for row in result["rows"]]
 
 
+def _query_of_a_whole_table(name: str, table: str) -> WorkbookQuery:
+    """The query `name`, which gives the Table `table` as it is."""
+    return WorkbookQuery(name, f"let\n    Source = {_table_in_m(table)}\nin\n    Source")
+
+
 def _table_in_m(name: str) -> str:
     """M that reads the workbook's Table `name`."""
     return f"Excel.CurrentWorkbook(){{[Name={steps.m_text(name)}]}}[Content]"
@@ -1334,6 +1763,18 @@ def _opened_shape(shape: dict[str, object]) -> Shape:
         opened.typed_over = {row: whole_if_whole(value) for row, value in shape["typed_over"]}
         opened.opened_on, opened.opened_as = shape["table"], shape["answers"]["name"]
     return opened
+
+
+def _opened_line(line: dict[str, object]) -> Line:
+    """A line as `builder_answers.py` gives it. A query that reads the one before it, not the
+    Table that one fills, leaves the New columns on that Table beside the line."""
+    shapes = [_opened_shape(shape) for shape in line["shapes"]]
+    for number, shape in enumerate(shapes):
+        at = number - 1
+        while shape.reads_query and at >= 0 and not shapes[at].is_query_step:
+            shapes[at].is_beside = True
+            at -= 1
+    return Line(line["name"], line["start"], shapes)
 
 
 def _opened_table(table: dict[str, object]) -> PastedTable:

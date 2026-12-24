@@ -55,6 +55,7 @@ from sqlglot_composer.workbooks.reader import (
     Workbook,
     read_workbook,
 )
+from sqlglot_composer.core.lean_hive import lean_ctes
 from sqlglot_composer.core.writing import read_hive, sql_text
 
 # Each Excel task whose workbook holds formulas alone: no Power Query, no Total Row and no
@@ -819,6 +820,54 @@ def test_h2_a_cte_selects_only_the_columns_read_after_it_never_a_star() -> None:
     (cte,) = read_hive(hive)[0].ctes
     assert cte.this.named_selects == ["job_id", "hours"]
     assert "*" not in hive
+
+
+# Each: a query, and the columns each of its CTEs keeps.
+LEAN = {
+    "a name read of another table": (
+        "WITH c AS (SELECT id, mins FROM t) SELECT r.mins FROM runs r JOIN c ON r.id = c.id",
+        [["id"]]),
+    "a name read of it by its alias": (
+        "WITH c AS (SELECT id, mins FROM t) SELECT X.mins FROM runs r JOIN c x ON r.id = x.id",
+        [["id", "mins"]]),
+    "a name with no table, where it may be either's": (
+        "WITH c AS (SELECT id, mins FROM t) SELECT mins FROM runs r JOIN c ON r.id = c.id",
+        [["id", "mins"]]),
+    "a name read inside another subquery": (
+        "WITH c AS (SELECT id, mins FROM t) SELECT c.id FROM c JOIN (SELECT mins FROM u) AS s "
+        "ON c.id = s.mins", [["id"]]),
+    "a name an inner query may read from outside it": (
+        "WITH c AS (SELECT id, mins FROM t) SELECT c.id FROM c WHERE EXISTS "
+        "(SELECT 1 FROM u WHERE u.id = mins)", [["id", "mins"]]),
+    "a name of a table of a database": (
+        "WITH c AS (SELECT id, mins FROM t) SELECT c.id FROM c JOIN ops.c d ON c.id = d.mins",
+        [["id"]]),
+    "each side of a stack": (
+        "WITH c AS (SELECT id, mins FROM t) SELECT id FROM c UNION ALL SELECT mins FROM u",
+        [["id"]]),
+    "through a CTE after it": (
+        "WITH c AS (SELECT id, mins, day FROM t), d AS (SELECT id, mins FROM c) "
+        "SELECT id FROM d", [["id"], ["id"]]),
+    "only counted": (
+        "WITH c AS (SELECT ROW_NUMBER() OVER (ORDER BY id) AS n, id, mins FROM t) "
+        "SELECT COUNT(*) AS n FROM c", [["id"]]),
+    "one row of totals, only counted": (
+        "WITH c AS (SELECT 'x' AS k, SUM(mins) AS mins FROM t) SELECT COUNT(*) AS n FROM c",
+        [["mins"]]),
+    "one row of totals, no total read": (
+        "WITH c AS (SELECT 'x' AS k, SUM(mins) AS mins, COUNT(*) AS n FROM t) SELECT k FROM c",
+        [["k", "mins"]]),
+    "a name its own ORDER BY reads": (
+        "WITH c AS (SELECT id, mins * 2 AS twice FROM t ORDER BY twice LIMIT 1) "
+        "SELECT id FROM c", [["id", "twice"]]),
+}
+
+
+@pytest.mark.parametrize("case", list(LEAN))
+def test_h2_a_column_is_read_from_the_table_it_is_of(case: str) -> None:
+    text, kept = LEAN[case]
+    query = lean_ctes(read_hive(text)[0])
+    assert [cte.this.named_selects for cte in query.ctes] == kept
 
 
 # --- The Worked patterns -----------------------------------------------------------------

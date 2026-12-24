@@ -130,6 +130,9 @@ that bring a table in come from `from sqlglot_composer import onboarding`.
   **Filter** takes several conditions, all or any of them, with groups inside, such as a and (b
   or c). A **Group and total** gives any number of totals, for each key or the whole table.
   A **Join** shows the columns it matches as pairs, in an order you can change.
+  **Add a line** works out a second result: each line of steps has a name, and starts from a table
+  or from another line, and a Join or a Stack takes either, so you can join two totals. In the SQL
+  a line is a query of its name after `WITH`.
   **Keep the first rows of each group** gives, say, the latest run of each job, and says beside
   the SQL, and in a comment on top of it, where rows tie. **Compare with its group** adds a
   running total, a rank, a row number or the group's total to every row. **Save
@@ -141,6 +144,15 @@ that bring a table in come from `from sqlglot_composer import onboarding`.
   without it, the cell says what to ask your workspace's owner for. If your Project has
   `admin/builder.html`, the page an earlier 9.0 drew in, or a `.drawing.json` beside a
   table's file, `project.upgrade()` moves it to `admin/removed/`.
+- **A step or a column named as another query is no longer read as that query.** In a Formula
+  workbook, a Power Query with a step, a column or a field named as another query, such as
+  `[mins]` beside a query `mins`, was taken to read that query: its Hive had a query it didn't
+  need, or the workbook was refused as a loop.
+- **A Formula workbook's Hive carries fewer columns.** A query after `WITH` kept a column where
+  another table's column of the same name was read, and every column where its rows were only
+  counted. It now keeps those read from it, or one column to count.
+- **Formula columns on a query that only loads a table read that table straight.** Their Hive had a
+  query in brackets around it that changed nothing.
 - **A filter of one total of a whole table runs.** In a Formula workbook, a filter after a
   Table.Group with no key was a HAVING with no GROUP BY, which Hive may refuse. It is now a
   WHERE on the group, in brackets.

@@ -827,7 +827,8 @@ you, and makes the folder if there is none. Add a shape for each step, then pres
 drawing as an Excel file. To make a table of it in your Project, give `onboarding.convert` the `.hql`
 file, with `file="outputs/job_teams.hql"`. SQL Builder never reads your warehouse. For the latest run of each job, add **Keep the first rows
 of each group**; for a running total, a rank, a row number or the group's total beside every row, add
-**Compare with its group**. It needs the package `ipywidgets`, which the Toolbox itself doesn't:
+**Compare with its group**. To work out two results and join them, press **Add a line**: a line of
+steps starts from a table or from another line, and a Join takes either. It needs the package `ipywidgets`, which the Toolbox itself doesn't:
 without it, the cell says what to ask your workspace's owner for: [Convert an Excel workbook](../docs/how_to.html#convert_an_excel_workbook).
 
 How-to: [Convert someone else's Hive](../docs/how_to.html#convert_someone_elses_hive).

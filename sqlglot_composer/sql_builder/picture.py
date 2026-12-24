@@ -1,18 +1,19 @@
 """What SQL Builder shows as HTML: the steps drawn as a picture, and rows as a table
-(toolbox-9-build ticket 64). The boxes, their colours and their arrows are html_page's, as the
-lineage pages', held to SQL Builder's own output so nothing else of the notebook changes. No
-script is in it, and every text that comes from you or your tables is escaped.
+(toolbox-9-build tickets 64 and 68). The boxes, their colours and their arrows are html_page's,
+as the lineage pages', held to SQL Builder's own output so nothing else of the notebook changes.
+No script is in it, and every text that comes from you or your tables is escaped.
 """
 
 from __future__ import annotations
 
 import html
+from dataclasses import dataclass
 from typing import NamedTuple
 
 from .. import html_page
 from ..core.shared import counted, shortened
 from . import steps
-from .drawing import Drawing, Shape
+from .drawing import Drawing, Line, Shape
 
 # How many boxes stand in a row, and their sizes and the gaps between them, in pixels.
 IN_A_ROW = 4
@@ -21,6 +22,13 @@ BOX_HEIGHT = 52
 LINE_HEIGHT = 14
 GAP = 40
 MARGIN = 12
+# Of several lines: how high a line's name is, how far apart the arrows between lines run down
+# the left, and how far each stands from the boxes it passes.
+NAME_HEIGHT = 20
+LANE = 8
+CLEAR = 10
+# How much of several lines is in sight at once: the rest scrolls.
+IN_SIGHT = 330
 # How many rows of a table are shown.
 ROWS_SHOWN = 50
 # What a Join's or a Stack's table is called while none is chosen.
@@ -33,6 +41,10 @@ div{color:var(--ink);background:var(--page);font:14px system-ui,sans-serif;line-
 svg{display:block;max-width:none} .drawn{overflow:auto;max-height:240px;padding:4px 0}
 .rows{overflow:auto;max-height:280px}
 .from-below{stroke-dasharray:4 3}
+.between{stroke:var(--box-edge)} .line-name{font-weight:600;fill:var(--ink)}
+.line-name.shown{text-decoration:underline} .several{max-height:330px}
+.from-its-end{display:flex;flex-direction:column-reverse;align-items:flex-start}
+.from-its-end svg{flex:none}
 .unfinished rect{stroke:var(--ink);stroke-width:2;stroke-dasharray:4 3}
 .chosen rect{stroke:var(--lit);stroke-width:3}
 table{border-collapse:collapse;font-size:12px;margin:6px 0}
@@ -84,41 +96,123 @@ def said_html(lines: list[str], is_done: bool) -> str:
 # --- The steps, drawn -------------------------------------------------------------------------
 
 
+@dataclass
+class _LineDrawn:
+    """One line of the drawing: the box it starts from, a box for each shape, the box of each
+    table or line a Join or a Stack brings in, by its shape's number, and the arrows between
+    them."""
+
+    start: _Box
+    shapes: list[_Box]
+    brought: dict[int, _Box]
+    arrows: list[str]
+
+    @property
+    def boxes(self) -> list[_Box]:
+        return [self.start, *self.shapes, *self.brought.values()]
+
+    @property
+    def bottom(self) -> int:
+        return max(box.y for box in self.boxes) + BOX_HEIGHT
+
+
 def picture_html(drawing: Drawing, chosen: int | None) -> str:
-    """The steps, drawn: the table they start from, a box for each shape, in rows read from left
-    to right, and each table a Join or a Stack brings in, below its shape. The box of the shape
-    chosen has a thick edge."""
-    start = _Box("table", [drawing.start, "the table you start from",
-                           counted(len(drawing.table(drawing.start).rows), "row")],
-                 MARGIN, MARGIN, 0)
-    tops = _tops_of_rows(drawing.shapes)
-    boxes = [_shape_box(drawing, number, tops, chosen) for number in range(len(drawing.shapes))]
-    drawn, arrows = [start, *boxes], []
+    """The steps, drawn, each line below those it reads: the table or the line it starts from, a
+    box for each shape, in rows read from left to right, and each table or line a Join or a
+    Stack brings in, below its shape. The box of the shape chosen, of the line shown, has a
+    thick edge. Of several lines, each has its name above it, that of the line shown underlined,
+    and an arrow goes from a line's end to each place that reads it."""
+    has_several = len(drawing.lines) > 1
+    left = MARGIN + (LANE * len(drawing.lines) + CLEAR if has_several else 0)
+    lines: dict[str, _LineDrawn] = {}
+    names, arrows, boxes, top = [], [], [], MARGIN
+    for line in drawing.lines:
+        if has_several:
+            mark = " shown" if line.name == drawing.shown else ""
+            names.append(f'<text class="line-name{mark}" x="{left}" y="{top + CLEAR}">'
+                         f"{html.escape(line.name)}</text>")
+            top += NAME_HEIGHT
+        drawn = _line_drawn(drawing.on_line(line.name), left, top,
+                            chosen if line.name == drawing.shown else None)
+        arrows += [*drawn.arrows, *_arrows_from_lines(line, drawn, lines)]
+        boxes += drawn.boxes
+        lines[line.name] = drawn
+        top = drawn.bottom + 2 * CLEAR + MARGIN
+    width = max(box.x for box in boxes) + BOX_WIDTH + MARGIN
+    height = max(box.y for box in boxes) + BOX_HEIGHT + MARGIN
+    kind = "drawn several" if has_several else "drawn"
+    if has_several and lines[drawing.shown].bottom > IN_SIGHT:
+        # Scrolled to its end, so the line worked on is in sight.
+        kind += " from-its-end"
+    legend = html_page.legend([("table", "a table you gave"), ("derived", "a step"),
+                               ("output", "the last step, the table you save")])
+    return shown_html(
+        legend, f'<div class="{kind}"><svg width="{width}" height="{height}" '
+        f'viewBox="0 0 {width} {height}">{"".join(names)}{"".join(arrows)}'
+        f'{"".join(_box_svg(box) for box in boxes)}</svg></div>')
+
+
+def _line_drawn(drawing: Drawing, left: int, top: int, chosen: int | None) -> _LineDrawn:
+    """The line `drawing` shows, its first box at `left` and `top`."""
+    kind, called = "table", "the table you start from"
+    if drawing.is_line(drawing.start):
+        kind, called = "derived", "the line you start from"
+        there = drawing.on_line(drawing.start)
+        rows = _result_in_words(there, len(there.shapes) - 1)
+    else:
+        rows = counted(len(drawing.table(drawing.start).rows), "row")
+    start = _Box(kind, [drawing.start, called, rows], left, top, 0)
+    tops = _tops_of_rows(drawing.shapes, top)
+    boxes = [_shape_box(drawing, number, left, tops, chosen)
+             for number in range(len(drawing.shapes))]
+    arrows, brought = [], {}
     for number, (shape, box) in enumerate(zip(drawing.shapes, boxes)):
         read = drawing.reads_shape(number)
         arrows.append(_arrow_svg(start if read is None else boxes[read], box))
         if "other" in shape.answers:
-            brought = "joined in" if shape.kind == "join" else "stacked in"
-            side = _Box("table", [str(shape.answers["other"]) or NO_TABLE, brought], box.x,
-                        tops[box.row] + BOX_HEIGHT + GAP, box.row)
-            drawn.append(side)
+            other = str(shape.answers["other"])
+            words = "joined in" if shape.kind == "join" else "stacked in"
+            side = brought[number] = _Box(
+                "derived" if drawing.is_line(other) else "table", [other or NO_TABLE, words],
+                box.x, tops[box.row] + BOX_HEIGHT + GAP, box.row)
             middle = box.x + BOX_WIDTH // 2
             arrows.append(f'<path class="e from-below" d="M{middle},{side.y} '
                           f'L{middle},{box.y + BOX_HEIGHT}"/>')
-    width = max(box.x for box in drawn) + BOX_WIDTH + MARGIN
-    height = max(box.y for box in drawn) + BOX_HEIGHT + MARGIN
-    legend = html_page.legend([("table", "a table you gave"), ("derived", "a step"),
-                               ("output", "the last step, the table you save")])
-    return shown_html(
-        legend, f'<div class="drawn"><svg width="{width}" height="{height}" '
-        f'viewBox="0 0 {width} {height}">{"".join(arrows)}'
-        f'{"".join(_box_svg(box) for box in drawn)}</svg></div>')
+    return _LineDrawn(start, boxes, brought, arrows)
 
 
-def _tops_of_rows(shapes: list[Shape]) -> list[int]:
-    """How far down each row of boxes stands: further below a row with a box below its line, a
-    table brought in or a New column beside the line."""
-    tops = [MARGIN]
+def _arrows_from_lines(line: Line, drawn: _LineDrawn, above: dict[str, _LineDrawn]
+                       ) -> list[str]:
+    """An arrow into each box of a line that is one of the lines `above` it: from the right of
+    that line's last box, below its boxes, down the left, each line in its own place there."""
+    arrows = []
+    names = list(above)
+    into = [(line.start, drawn.start, None)]
+    into += [(str(line.shapes[number].answers["other"]), box, number)
+             for number, box in drawn.brought.items()]
+    for name, box, number in into:
+        if name not in above:
+            continue
+        source = above[name]
+        last = [source.start, *source.shapes][-1]
+        right = last.x + BOX_WIDTH
+        down = MARGIN + LANE * names.index(name)
+        path = (f"M{right},{last.y + BOX_HEIGHT // 2} h{LANE} V{source.bottom + CLEAR} "
+                f"H{down} ")
+        if number is None:
+            # Into the left of the box the line starts from.
+            path += f"V{box.y + BOX_HEIGHT // 2} H{box.x} l-5,-4 m5,4 l-5,4"
+        else:
+            # Into the top of a box brought in, beside the arrow from it to its shape.
+            path += f"V{box.y - 2 * CLEAR} H{box.x + 2 * CLEAR} V{box.y} l-4,-5 m4,5 l4,-5"
+        arrows.append(f'<path class="e between" d="{path}"/>')
+    return arrows
+
+
+def _tops_of_rows(shapes: list[Shape], top: int) -> list[int]:
+    """How far down each row of a line's boxes stands, the first at `top`: further below a row
+    with a box below its line, a table brought in or a New column beside the line."""
+    tops = [top]
     for row in range(len(shapes) // IN_A_ROW):
         in_the_row = shapes[max(row * IN_A_ROW - 1, 0):(row + 1) * IN_A_ROW - 1]
         has_lower_box = any("other" in shape.answers or shape.is_beside for shape in in_the_row)
@@ -126,7 +220,8 @@ def _tops_of_rows(shapes: list[Shape]) -> list[int]:
     return tops
 
 
-def _shape_box(drawing: Drawing, number: int, tops: list[int], chosen: int | None) -> _Box:
+def _shape_box(drawing: Drawing, number: int, left: int, tops: list[int], chosen: int | None
+               ) -> _Box:
     shape, problems = drawing.shapes[number], drawing.problems(number)
     row, place = divmod(number + 1, IN_A_ROW)
     after = [each.is_beside for each in drawing.shapes[number + 1:]]
@@ -135,17 +230,17 @@ def _shape_box(drawing: Drawing, number: int, tops: list[int], chosen: int | Non
         drawing, number)
     marks = (" unfinished" if problems else "") + (" chosen" if number == chosen else "")
     label = f"{number + 1}. {steps.STEP_OF[shape.kind].label}"
-    return _Box("output" if is_last else "derived",
-                [label, summary(shape), counted_rows], MARGIN + place * (BOX_WIDTH + GAP),
+    return _Box("output" if is_last and drawing.shown == drawing.result else "derived",
+                [label, summary(shape), counted_rows], left + place * (BOX_WIDTH + GAP),
                 tops[row] + (BOX_HEIGHT + GAP if shape.is_beside else 0), row, marks)
 
 
 def _result_in_words(drawing: Drawing, number: int) -> str:
     """What a finished shape's box says of its result: how many rows it gives, or that it needs
     a change to be converted; "" where no row can be worked out."""
-    answer = drawing.result()
+    answer = drawing.answered()
     shapes = answer["shapes"] if answer is not None else []
-    if number >= len(shapes):
+    if not 0 <= number < len(shapes):
         return ""
     result = shapes[number]
     if result["refused"]:

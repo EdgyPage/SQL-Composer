@@ -20,6 +20,7 @@ import re
 from typing import NamedTuple
 
 from ..workbooks import builder_answers, power_query
+from ..workbooks.m_reader import KEYWORDS
 from .pasted import Rows, cell_value, is_same_type, unused_name, value_text
 
 # What a step writes into the workbook.
@@ -321,6 +322,14 @@ def m_text(name: object) -> str:
     return '"' + str(name).replace('"', '""') + '"'
 
 
+def m_name(name: str) -> str:
+    """The name of a step or a query as M writes it: in #"..." where M wouldn't read it as a
+    name alone, such as error or 2026_runs."""
+    if name in KEYWORDS or re.fullmatch(r"[A-Za-z_]\w*", name) is None:
+        return "#" + m_text(name)
+    return name
+
+
 def m_list(names: list[str]) -> str:
     """Names as an M list."""
     return "{" + ", ".join(m_text(name) for name in names) + "}"
@@ -352,7 +361,7 @@ def shape_written(kind: str, answers: dict[str, object], step_before: str, befor
               if asked not in (ROWS_BEFORE, FILLED_IN)}
     if kind in ("keep", "compare"):
         values |= _numbering_written(kind, answers, before.columns)
-    return _filled(template, {**values, "source": step_before})
+    return _filled(template, {**values, "source": m_name(step_before)})
 
 
 def _slot_written(asked: str, kind: str, answers: dict[str, object], slot: str, before: Rows
@@ -372,7 +381,7 @@ def _slot_written(asked: str, kind: str, answers: dict[str, object], slot: str, 
         orders = [f"{{{m_text(each['column'])}, {builder_answers.ORDERS[each['direction']]}}}"
                   for each in orders_of(kind, answers)]
         return "{" + ", ".join(orders) + "}"
-    return str(answer)
+    return m_name(str(answer)) if asked == OTHER_TABLE else str(answer)
 
 
 def _conditions_written(conditions: dict[str, object], before: Rows) -> str:

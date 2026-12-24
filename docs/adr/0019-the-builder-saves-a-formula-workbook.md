@@ -156,3 +156,27 @@ takes the page's place, planning 02's (c), and the page, its files and its tools
 - **The browser's clipboard is a script's to reach**, so the Hive is copied from a text box.
 - **Held by tests.** `tests/test_sql_builder.py` draws each drawing through the controls' own
   handlers and holds the Hive to the conversion's, byte for byte.
+
+## Amended again: several lines
+
+A drawing was one line of shapes, so Hive that makes two results and joins them couldn't be drawn.
+It was settled with the user, 2026-12-24: "yes, simply" (toolbox-9-build
+ticket 68).
+
+- **A drawing holds one or more lines, each named.** A line starts from a table or from another
+  line, and a Join or a Stack takes either. Lines that would read each other in a circle are
+  refused by name. The last is saved, unless another is chosen.
+- **A line is a query of its name, and another line reads the Table it fills,** as one Power Query
+  read another's Table before. So the conversion writes each line as a CTE, by its own rules,
+  and nothing here writes a CTE. A line's New columns stand on a Table no other line reads: where
+  another reads the same one, a query of the line's own loads it first.
+- **Two lines of text on the Power Query sheet say which queries end a line, and which line is
+  saved,** as nothing else in a workbook tells a line that starts another from one line of two
+  queries. A drawing of one line has neither, and saves the bytes it did before. A workbook made
+  elsewhere has neither: a query goes on with the line of the one it starts from, unless
+  something else reads that one too.
+- **The conversion is asked for one line at a time,** with the lines it reads, so a line still
+  unfinished stops only those that read it.
+- **The Excel file converts to each line no other line reads,** as any workbook does, not to the
+  line saved alone. Where that differs, the note after a save names the tables it makes, and says
+  that the `.hql` file is the way to a line another reads.

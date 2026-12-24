@@ -4404,7 +4404,7 @@ def statements() -&gt; list[Statement]:
 <pre class="python">SQLBuilder()</pre>
 <p class="label">Python shows</p>
 <pre class="output">&lt;SQL Builder: a notebook shows its controls here&gt;</pre>
-<p>At Tables, give a few rows of each table: tick a CSV file in the folder inputs, beside your notebook, or paste them. A file is named as its table, such as ops.job_runs.csv. At Steps, add a shape for each step, such as a Filter, a Join or a Group and total, and answer its questions: its rows, worked out on the rows you gave, stand beside them. At SQL and rows is the whole query. The SQL is Hive&#x27;s. With the database ops, a Group and total of the sample job_runs, with job_id alone ticked at Group by, gives:</p>
+<p>At Tables, give a few rows of each table: tick a CSV file in the folder inputs, beside your notebook, or paste them. A file is named as its table, such as ops.job_runs.csv. At Steps, add a shape for each step, such as a Filter, a Join or a Group and total, and answer its questions: its rows, worked out on the rows you gave, stand beside them. To work out two results and join them, add a line there: a line starts from a table or another line. At SQL and rows is the whole query. The SQL is Hive&#x27;s. With the database ops, a Group and total of the sample job_runs, with job_id alone ticked at Group by, gives:</p>
 <pre class="python">SELECT
   job_id,
   SUM(duration_mins) AS total

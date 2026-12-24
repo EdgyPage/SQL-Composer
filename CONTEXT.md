@@ -147,6 +147,13 @@ shows the rows and the SQL after each shape, worked out by a Conversion's own co
 Formula workbook too, and opens one, such as one Copilot drafted, to change.
 _Avoid_: the builder page, designer, query editor, canvas, diagram tool
 
+**Line**:
+One run of shapes in SQL Builder, with a name: it starts from a table or from another line, and a
+Join or a Stack in it takes either. A drawing holds one or more, and saves one of them, the last
+unless another is chosen. A line is a CTE of its name in the Hive, and a query of its name in the
+Formula workbook.
+_Avoid_: branch, track, chain, sub-drawing
+
 **Inputs folder**:
 The folder `inputs/` beside the notebook SQL Builder runs in, which holds a CSV of sample rows for
 each table, named as the table is: `ops.job_runs.csv` is ops.job_runs.

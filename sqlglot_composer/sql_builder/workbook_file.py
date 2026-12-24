@@ -20,7 +20,7 @@ from pathlib import Path
 from typing import NamedTuple
 from xml.etree import ElementTree
 
-from ..workbooks.formulas import WORKED_OUT_LABEL
+from ..workbooks.formulas import LINES_LABEL, SAVED_LINE_LABEL, WORKED_OUT_LABEL
 from .pasted import value_text
 
 XML_START = '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>\n'
@@ -85,10 +85,12 @@ def _namespace(element: ElementTree.Element) -> str:
     return element.tag.removeprefix("{").partition("}")[0]
 
 
-def workbook_file(tables: list[WorkbookTable], queries: list[WorkbookQuery]) -> bytes:
+def workbook_file(tables: list[WorkbookTable], queries: list[WorkbookQuery], lines: list[str],
+                  saved: str) -> bytes:
     """The workbook's file, the same bytes for the same drawing. A Power Query sheet holds each
     query's M below "Query <its name>:", and a line for each Table whose rows SQL Builder worked
-    out, so the Workbook check never takes them for Excel's."""
+    out, so the Workbook check never takes them for Excel's. Where the drawing has several
+    `lines`, it holds their names too, in order, and the one `saved`."""
     files = {}
     types = []
     for number, table in enumerate(tables, start=1):
@@ -102,7 +104,7 @@ def workbook_file(tables: list[WorkbookTable], queries: list[WorkbookQuery]) -> 
     if queries:
         sheets.append("Power Query")
         files[f"xl/worksheets/sheet{len(sheets)}.xml"] = _sheet_xml(
-            _query_cells(tables, queries), has_table=False)
+            _query_cells(tables, queries) + _line_cells(lines, saved), has_table=False)
     types += [(f"/xl/worksheets/sheet{number}.xml", "worksheet")
               for number in range(1, len(sheets) + 1)]
     files["xl/workbook.xml"] = _workbook_xml(sheets)
@@ -168,6 +170,13 @@ def _query_cells(tables: list[WorkbookTable], queries: list[WorkbookQuery]
     loaded = {each.name for each in queries}
     return cells + [[_Cell(WORKED_OUT_LABEL + table.name)] for table in tables
                     if table.name in loaded]
+
+
+def _line_cells(lines: list[str], saved: str) -> list[list[_Cell]]:
+    """What the Power Query sheet says of a drawing's lines: nothing of one alone."""
+    if len(lines) < 2:
+        return []
+    return [[_Cell(LINES_LABEL + ", ".join(lines))], [_Cell(SAVED_LINE_LABEL + saved)]]
 
 
 # --- Each part's XML --------------------------------------------------------------------------

@@ -1943,7 +1943,7 @@ def test_a_drawing_works_without_any_controls(without_ipywidgets: None) -> None:
     drawing.database = "ops"
     drawing.put_in("filter")
     drawing.answer(0, keep("mins", ">", "10")[1])
-    assert drawing.result()["finals"]["result"]["rows"] == [[1, 10, 12], [3, 11, 40]]
+    assert drawing.answered()["finals"]["result"]["rows"] == [[1, 10, 12], [3, 11, 40]]
     assert "mins > 10" in hive(drawing.workbook())["result"]
 
 

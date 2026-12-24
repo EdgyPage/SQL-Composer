@@ -1,4 +1,4 @@
-"""What the Toolbox answers SQL Builder (toolbox-9-build tickets 58, 64 and 67; ADR 0019).
+"""What the Toolbox answers SQL Builder (toolbox-9-build tickets 58, 64, 67 and 68; ADR 0019).
 
 SQL Builder works out neither the Hive nor the rows itself: `answer` is the one call it makes
 for them. It takes the workbook SQL Builder would save and gives, as JSON, the Hive of each
@@ -8,6 +8,8 @@ a guess. Asked with `open`, it gives a workbook's steps instead, for SQL Builder
 `_drawing_of` reads them from what `reader.py` and `m_reader.py` read, and refuses a workbook
 its shapes can't hold.
 
+A drawing is one or more lines of shapes, each named: a line's last query has its name, and
+another line may read it (`_lines_of`). The shapes answered for are those of the line saved.
 A shape's Hive is the conversion's own, of the workbook cut off after that shape
 (`_cut_off_after`), so nothing here writes Hive but the conversion. Two things are done to its
 trees: each source gets the database and table name you typed, and a `LIMIT 100` goes under the
@@ -46,9 +48,11 @@ from .formula_reader import (
 from .formulas import (
     COMPARISONS,
     KEYS,
+    LINES_LABEL,
     PARAMETERS,
     PLAIN_NAME,
     REFUSED,
+    SAVED_LINE_LABEL,
     IfsForm,
     Note,
     read_ifs,
@@ -130,8 +134,8 @@ def answer(workbook: bytes, asked: str) -> str:
     table: {"database", "table"}}}, or {"open": true}, for the steps to draw. The first gives
     `problem`, why the file couldn't be read, or ""; `refused`, what the converter refused;
     `tables`, each source's columns with their Hive types; `shapes`, a result for each shape
-    drawn, with `tied`, what to do where rows it numbers tie; and `finals`, a result for each
-    table the workbook makes, as `_result` gives one.
+    of the line saved, with `tied`, what to do where rows it numbers tie; and `finals`, a result
+    for each table the workbook makes, as `_result` gives one.
     The second gives `problem` and `drawing`."""
     request = json.loads(asked)
     problem, book = "", None
@@ -166,14 +170,14 @@ def _typed_columns(table: Table) -> list[list[str]]:
 
 
 def _shape_results(book: Workbook, names: _Names) -> list[dict[str, object]]:
-    """A result for each shape of the drawing, as things stand after it; none for a workbook
+    """A result for each shape of the line saved, as things stand after it; none for a workbook
     SQL Builder can't draw."""
     try:
         drawing = _drawing_of(book)
     except _CantDraw:
         return []
     results = []
-    for number in range(len(drawing.shapes)):
+    for number in range(len(drawing.saved_line.shapes)):
         cut_off, final = _cut_off_after(book, drawing, number)
         hive = workbook_hive(cut_off, database=names.database or DATABASE)
         results.append(_result(final, hive, cut_off, names)
@@ -185,7 +189,7 @@ def _tied_text(book: Workbook, drawing: _Drawing, number: int) -> str:
     """What to do where rows of one group tie, on the rows pasted, in the order shape `number`
     numbers them by, so that Hive may number either first; "" where none do, where the shape
     numbers no row, or where it can't be told."""
-    shape = drawing.shapes[number]
+    shape = drawing.saved_line.shapes[number]
     if not shape.query or shape.kind not in ("keep", "compare"):
         return ""
     cut_off, final = _cut_off_after(book, drawing, number, shape.source)
@@ -530,14 +534,22 @@ def _type_text(select: exp.Expression) -> str:
 
 def _cut_off_after(book: Workbook, drawing: _Drawing, number: int, step: str = ""
                    ) -> tuple[Workbook, str]:
-    """The workbook as it stood after shape `number`, and the table that shape gives: the
-    queries and formula columns after it left out, and its own query ending at its step, or at
-    `step`, an earlier one of that query."""
-    drawn = drawing.shapes[:number + 1]
+    """The workbook as it stood after shape `number` of the line saved, and the table that shape
+    gives: the queries and formula columns after it left out, with each line this one doesn't
+    read, and its own query ending at its step, or at `step`, an earlier one of that query."""
+    drawn = drawing.saved_line.shapes[:number + 1]
     last = drawn[-1]
-    formulas = {(shape.table, shape.answers["name"]) for shape in drawn
+    behind = drawing.lines_behind(drawing.result)
+    shapes_left = [*drawn]
+    for line in behind:
+        shapes_left += line.shapes
+    formulas = {(shape.table, shape.answers["name"]) for shape in shapes_left
                 if not shape.query}
-    queries_drawn = {shape.query for shape in drawn}
+    loaded_by = {table.name: table.loaded_by for table in tables_of(book).values()}
+    # A Table of the New columns drawn holds a query's rows, or typed ones: loaded by "".
+    queries_drawn = {shape.query or loaded_by[shape.table] for shape in drawn} - {""}
+    for line in behind:
+        queries_drawn.update(line.queries)
     queries = {query.name: replace(query) for query in book.queries
                if query.name in queries_drawn}
     pieces_left = {Piece(POWER_QUERY, name) for name in queries}
@@ -611,17 +623,71 @@ class _Shape:
 
 
 @dataclass
-class _Drawing:
-    """A workbook as SQL Builder draws it: its shapes in order, the Table they start from, each
-    source, the name of the table they give, and what to tell the person who opens it."""
+class _Line:
+    """One line of a drawing: its name, the Table or the other line it starts from, its shapes
+    in order, its queries and each other line it reads, by name."""
 
-    shapes: list[_Shape]
+    name: str
     start: str
+    shapes: list[_Shape]
+    queries: list[str] = field(default_factory=list)
+    lines_read: list[str] = field(default_factory=list)
+
+
+@dataclass
+class _QueryDrawn:
+    """One Power Query: its name; the Table its first step reads, or the other query it reads
+    straight, before the formulas on that query's Table; its steps, a shape each, none for a
+    query that gives a Table as it is; the New columns on the Table it fills; and each piece
+    that reads it or that Table, by name."""
+
+    name: str
+    source: str
+    is_straight: bool
+    steps: list[_Shape]
+    formulas: list[_Shape]
+    read_by: set[str]
+
+    @property
+    def shapes(self) -> list[_Shape]:
+        return self.steps + self.formulas
+
+    @property
+    def others(self) -> list[str]:
+        """Each table its Joins and Stacks bring in."""
+        return [str(shape.answers["other"]) for shape in self.steps
+                if "other" in shape.answers]
+
+
+@dataclass
+class _Drawing:
+    """A workbook as SQL Builder draws it: its lines, each after those it reads, the name of the
+    one it saves, each source, and what to tell the person who opens it."""
+
+    lines: list[_Line]
+    result: str
     sources: list[Table]
-    final_name: str
     keys: Table | None
     tables_to_keep: list[Table]  # each with a Total Row or values typed over its formulas
     notices: list[str]
+
+    def line(self, name: str) -> _Line:
+        [found] = [line for line in self.lines if line.name == name]
+        return found
+
+    @property
+    def saved_line(self) -> _Line:
+        return self.line(self.result)
+
+    def lines_behind(self, name: str) -> list[_Line]:
+        """Each other line that line `name` reads, at any depth."""
+        read, waiting = [], list(self.line(name).lines_read)
+        while waiting:
+            line = self.line(waiting.pop())
+            if line not in read:
+                read.append(line)
+                waiting += line.lines_read
+        return read
 
 
 def _opened(book: Workbook | None, problem: str) -> dict[str, object]:
@@ -632,12 +698,13 @@ def _opened(book: Workbook | None, problem: str) -> dict[str, object]:
         drawing = _drawing_of(book)
     except _CantDraw as why:
         return {"problem": str(why), "drawing": None}
-    shapes = [asdict(shape) for shape in drawing.shapes]
+    lines = [{"name": line.name, "start": line.start, "shapes": list(map(asdict, line.shapes))}
+             for line in drawing.lines]
     keys = None
     if drawing.keys is not None:
         keys = _table_shown(drawing.keys)
     return {"problem": "", "drawing": {
-        "shapes": shapes, "start": drawing.start, "final_name": drawing.final_name,
+        "lines": lines, "result": drawing.result,
         "sources": [_table_shown(table) for table in drawing.sources], "keys": keys,
         "tables_to_keep": [_table_shown(table) for table in drawing.tables_to_keep],
         "notice": " ".join(drawing.notices)}}
@@ -668,8 +735,8 @@ def _total_shown(total: object) -> dict[str, object]:
 
 
 def _drawing_of(book: Workbook) -> _Drawing:
-    """A workbook's steps as SQL Builder's shapes, joined by the Tables they read, not by the
-    order of its sheets; or why SQL Builder can't draw it."""
+    """A workbook's steps as SQL Builder's lines of shapes, joined by the Tables they read, not
+    by the order of its sheets; or why SQL Builder can't draw it."""
     _check_it_holds_only_what_can_be_drawn(book)
     tables = {table.name: table for table in tables_of(book).values()
               if not _is_blank_setting(table)}
@@ -677,61 +744,33 @@ def _drawing_of(book: Workbook) -> _Drawing:
     for name in list(tables):
         if name.lower() == KEYS.lower():
             keys = tables.pop(name)
-    result_name, whole_table = _table_given_whole(book)
-    queries = {}
-    if whole_table:
-        tables.pop(result_name)
-    else:
-        queries = {query.name: _query_shapes(query, book) for query in book.queries}
     sources = [table for table in tables.values() if not table.loaded_by]
     if not sources:
         raise _CantDraw("Put the source rows in an Excel Table with column names first.")
-    steps, start = _shapes_in_a_line(queries, tables)
-    if not start:
-        start = whole_table or sources[0].name
-        with_formulas = [table.name for table in sources if _formula_shapes(table)]
-        if with_formulas:
-            start = with_formulas[0]
-    others = [table for table in sources if table.name != start]
-    others_with_formulas = [table.name for table in others if _formula_shapes(table)]
-    if start not in [table.name for table in sources] or others_with_formulas:
-        raise _CantDraw(ONE_LINE)
-    typed = [column.header for column in tables[start].columns if column.kind == TYPED]
-    shapes = _with_the_columns_listed(_formula_shapes(tables[start]) + steps, typed)
-    final_name = result_name or start
+    queries = _queries_drawn(book, tables)
     if queries:
-        final_name = steps[_last_step(steps)].query
+        named, saved = _lines_named(book)
+        lines = _lines_of(queries, tables, named)
+        result = _line_saved(lines, saved)
+        _put_formulas_of_sources_first(lines, sources, queries, book)
+    else:
+        with_formulas = [table.name for table in sources if _formula_shapes(table)]
+        start = [*with_formulas, sources[0].name][0]
+        if len(with_formulas) > 1:
+            raise _CantDraw(FORMULAS_READ)
+        lines, result = [_Line(start, start, _formula_shapes(tables[start]))], start
+    _list_the_columns(lines, sources)
     tables_to_keep = [table for table in tables.values() if table.has_total_row
                       or _has_values_typed_over(table)]
-    return _Drawing(shapes, start, sources, final_name, keys, tables_to_keep,
-                    _notices(tables_to_keep))
-
-
-def _table_given_whole(book: Workbook) -> tuple[str, str]:
-    """The name of the workbook's one query and the Table it loads, where it does no more than
-    that, as SQL Builder writes one to name a result of New columns alone; else two empty
-    texts."""
-    if len(book.queries) != 1:
-        return "", ""
-    [query] = book.queries
-    try:
-        part = read_m(query.m)
-    except Refused:
-        return "", ""
-    loaded = [table for table in tables_of(book).values() if table.loaded_by == query.name]
-    if (not isinstance(part, MLet) or len(part.steps) != 1 or len(loaded) != 1
-            or _formula_shapes(loaded[0])):
-        return "", ""
-    [(step, written)] = part.steps
-    whole_table = _table_read(written)
-    if whole_table is None or part.result != MName(step):
-        return "", ""
-    return loaded[0].name, whole_table
+    return _Drawing(lines, result, sources, keys, tables_to_keep,
+                    _notices(tables_to_keep) + _notices_of_lines(lines, result))
 
 
 # What SQL Builder can draw, said of a workbook that holds more.
-ONE_LINE = ("Start with one Table. Each query must read the previous query or the Table it "
-            "fills. Put formula columns on the starting Table or a query result.")
+FORMULAS_READ = ("Put formula columns on a query's result, or on a Table that one query alone "
+                 "starts from: any other query that reads the Table would have them too.")
+READS_NO_TABLE = ("Each query must start from an Excel Table of the workbook, or from another "
+                  "query.")
 CONVERT_IT = "convert the original workbook with the Toolbox"
 
 
@@ -855,10 +894,11 @@ def _direction_compared(criteria: FormulaPart, header: str, table: str, signs: d
     return None
 
 
-def _with_the_columns_listed(shapes: list[_Shape], columns: list[str]) -> list[_Shape]:
-    """The shapes, those of the Table with `columns` first. A step that numbers rows may list
-    fewer columns, or another order, than those before it and its number: a Pick after it then
-    gives those listed."""
+def _with_the_columns_listed(shapes: list[_Shape], columns: list[str]
+                             ) -> tuple[list[_Shape], list[str]]:
+    """The shapes of a line that starts with `columns`, and the columns it gives. A step that
+    numbers rows may list fewer columns, or another order, than those before it and its number:
+    a Pick after it then gives those listed."""
     line: list[_Shape] = []
     of_the_query = columns
     for shape in shapes:
@@ -873,7 +913,7 @@ def _with_the_columns_listed(shapes: list[_Shape], columns: list[str]) -> list[_
             shape.is_last = shape.loads_no_table = False
         if shape.query:
             of_the_query = columns
-    return line
+    return line, columns
 
 
 def columns_after(kind: str, answers: dict[str, object], columns: list[str]) -> list[str]:
@@ -912,47 +952,124 @@ def _editable_formula(stored: str, table: str) -> str:
     return STORED_FORMULA.sub(typed, stored.removeprefix("="))
 
 
-def _shapes_in_a_line(queries: dict[str, list[_Shape]], tables: dict[str, Table]
-                      ) -> tuple[list[_Shape], str]:
-    """Each query's shapes, and the New columns on the Table it fills, from the first query to
-    the last, and the Table the first one reads; refused where the queries make no one line."""
-    read = {_first_source(shapes) for shapes in queries.values()}
-    last = [name for name in queries if name not in read]
-    if not queries:
-        return [], ""
-    if len(last) != 1:
-        raise _CantDraw(ONE_LINE)
-    shapes: list[_Shape] = []
-    name = last[0]
-    waiting = dict(queries)
-    while name in waiting:
-        steps = waiting.pop(name)
-        added = []
+def _queries_drawn(book: Workbook, tables: dict[str, Table]) -> dict[str, _QueryDrawn]:
+    """Each Power Query, by its name, after each query it reads."""
+    read_by: dict[str, set[str]] = {}
+    for piece, read in book.order.items():
+        for each in read:
+            if each.name != piece.name:
+                read_by.setdefault(each.name, set()).add(piece.name)
+    by_name = {query.name: query for query in book.queries}
+    queries = {}
+    for name in [piece.name for piece in book.order if piece.kind == POWER_QUERY]:
+        source, is_straight, steps = _query_shapes(by_name[name], book)
+        formulas = []
         if name in tables:
-            added = _formula_shapes(tables[name])
-        else:
+            formulas = _formula_shapes(tables[name])
+        elif steps:
             steps[-1].loads_no_table = True
-        if any(shape.typed_over for shape in added):
+        if any(shape.typed_over for shape in formulas):
             raise _CantDraw(f"The rows of {name} can change when its query changes. To keep "
                             f"values typed over formulas, {CONVERT_IT}.")
-        shapes = steps + added + shapes
-        source = _first_source(steps)
-        if source not in (waiting if steps[0].reads_query else tables):
-            raise _CantDraw(ONE_LINE)
-        name = source
-    if waiting:
-        raise _CantDraw(ONE_LINE)
-    return shapes, name
+        if source not in tables and source not in queries:
+            raise _CantDraw(READS_NO_TABLE)
+        queries[name] = _QueryDrawn(name, source, is_straight, steps, formulas,
+                                    read_by.get(name, set()))
+    return queries
 
 
-def _first_source(steps: list[_Shape]) -> str:
-    """The Table or query a query's first step reads."""
-    return steps[0].reads_query or steps[0].table
+def _lines_named(book: Workbook) -> tuple[list[str], str]:
+    """The names of the lines a workbook of SQL Builder's says it holds, in order, and the one
+    it saves; none, and "", where it says nothing, as with one line."""
+    names, saved = [], ""
+    for sheet in book.sheets:
+        for value in sheet.cells.values():
+            if isinstance(value, str) and value.startswith(LINES_LABEL):
+                names = value.removeprefix(LINES_LABEL).split(", ")
+            elif isinstance(value, str) and value.startswith(SAVED_LINE_LABEL):
+                saved = value.removeprefix(SAVED_LINE_LABEL)
+    return names, saved
 
 
-def _last_step(shapes: list[_Shape]) -> int:
-    """The place of the last shape that is a query's step."""
-    return max(at for at, shape in enumerate(shapes) if shape.query)
+def _lines_of(queries: dict[str, _QueryDrawn], tables: dict[str, Table], named: list[str]
+              ) -> list[_Line]:
+    """The queries as lines: a query goes on with the line of the one it starts from, where
+    nothing else reads that one and it isn't the end of a line `named`. Each line has its last
+    query's name."""
+    line_of: dict[str, _Line] = {}  # by its last query so far, a line after those it reads
+    for query in queries.values():
+        before = queries.get(query.source)
+        line = _Line(query.name, query.source, [])
+        if (before is not None and before.name not in named and before.name not in query.others
+                and before.read_by == {query.name}):
+            line = line_of.pop(before.name)
+            line.name = query.name
+        elif before is not None:
+            _read_as_a_line(query, before)
+        line.shapes += query.shapes
+        line.queries.append(query.name)
+        line_of[query.name] = line
+        for other in query.others:
+            if other not in tables and other not in queries:
+                raise _CantDraw(READS_NO_TABLE)
+    for name, line in line_of.items():
+        line.lines_read = [other for other in line_of
+                           if other != name and (
+                               queries[other].read_by & {line.start, *line.queries})]
+    return _in_the_order_named(list(line_of.values()), named)
+
+
+def _read_as_a_line(query: _QueryDrawn, before: _QueryDrawn) -> None:
+    """Have `query` start from the line that ends with the query `before`, whose New columns, if
+    any, it must read."""
+    if query.is_straight and before.formulas:
+        raise _CantDraw(f"{query.name} reads the query {before.name} without the formula "
+                        f"columns of its Table. Have it read the Table {before.name}, which "
+                        "has them.")
+    if query.steps:
+        query.steps[0].reads_query = ""
+
+
+def _in_the_order_named(lines: list[_Line], named: list[str]) -> list[_Line]:
+    """The lines as `named` lists them, any it doesn't last."""
+    by_name = {line.name: line for line in lines}
+    listed = [name for name in named if name in by_name]
+    return [by_name[name] for name in dict.fromkeys([*listed, *by_name])]
+
+
+def _line_saved(lines: list[_Line], saved: str) -> str:
+    """The name of the line to save: the one the workbook says, else the last."""
+    names = [line.name for line in lines]
+    return saved if saved in names else names[-1]
+
+
+def _put_formulas_of_sources_first(lines: list[_Line], sources: list[Table],
+                                   queries: dict[str, _QueryDrawn], book: Workbook) -> None:
+    """Put the New columns on a Table of typed rows at the front of the line that starts from
+    it, the one line that reads that Table."""
+    for table in sources:
+        shapes = _formula_shapes(table)
+        if not shapes:
+            continue
+        read_by = {piece.name for piece, read in book.order.items()
+                   if Piece(EXCEL_TABLE, table.name) in read}
+        starting = [line for line in lines if line.start == table.name]
+        if len(starting) != 1 or not read_by <= set(starting[0].queries):
+            raise _CantDraw(FORMULAS_READ)
+        starting[0].shapes[:0] = shapes
+
+
+def _list_the_columns(lines: list[_Line], sources: list[Table]) -> None:
+    """Give each line's shapes the columns before them, each line after those it reads."""
+    columns = {}
+    for table in sources:
+        columns[table.name] = [each.header for each in table.columns if each.kind == TYPED]
+    waiting = list(lines)
+    while waiting:
+        [line, *_] = [each for each in waiting if each.start in columns]
+        line.shapes, columns[line.name] = _with_the_columns_listed(
+            line.shapes, columns[line.start])
+        waiting.remove(line)
 
 
 def _notices(tables_to_keep: list[Table]) -> list[str]:
@@ -968,11 +1085,25 @@ def _notices(tables_to_keep: list[Table]) -> list[str]:
     return lines
 
 
+def _notices_of_lines(lines: list[_Line], result: str) -> list[str]:
+    """Which line's SQL is shown, where a workbook makes more than one table."""
+    read: set[str] = set()
+    for line in lines:
+        read.update(line.lines_read)
+    ends = [line.name for line in lines if line.name not in read]
+    if len(ends) < 2:
+        return []
+    return [f"It makes {in_words(ends)}. The SQL shown is that of {result}: choose another at "
+            "Save the line, under Save."]
+
+
 # --- A Power Query's steps, as shapes --------------------------------------------------------
 
 
-def _query_shapes(query: Query, book: Workbook) -> list[_Shape]:
-    """A Power Query's steps, a shape each, the Tables it reads named in their answers."""
+def _query_shapes(query: Query, book: Workbook) -> tuple[str, bool, list[_Shape]]:
+    """What a Power Query's first step reads, whether that is another query straight, and its
+    steps, a shape each, the Tables they read named in their answers. A query that gives a Table
+    as it is has none."""
     try:
         part = read_m(query.m)
     except Refused:
@@ -983,6 +1114,8 @@ def _query_shapes(query: Query, book: Workbook) -> list[_Shape]:
     sources = {step: table for step, table in reads.items() if table is not None}
     shapes: list[_Shape] = []
     steps = [(step, written) for step, written in part.steps if step not in sources]
+    if not steps and isinstance(part.result, MName) and part.result.name in sources:
+        return sources[part.result.name], False, []
     for step, written in _with_numbering_in_one_step(steps):
         try:
             source, shape = _step_shape(written)
@@ -991,7 +1124,8 @@ def _query_shapes(query: Query, book: Workbook) -> list[_Shape]:
             if not shapes:
                 _set_first_source(shape, source, sources, book)
             if "other" in shape.answers:
-                shape.answers["other"] = _source_table(str(shape.answers["other"]), sources)
+                shape.answers["other"] = _table_or_query_read(
+                    str(shape.answers["other"]), sources, book)
         except _NotAStep:
             raise _CantDraw(_undrawn(query, step)) from None
         shape.query, shape.step, shape.source = query.name, step, source
@@ -999,7 +1133,7 @@ def _query_shapes(query: Query, book: Workbook) -> list[_Shape]:
     if not shapes or part.result != MName(shapes[-1].step) or not RESULT_NAME.search(query.m):
         raise _CantDraw(_undrawn(query, ""))
     shapes[0].is_first = shapes[-1].is_last = True
-    return shapes
+    return shapes[0].reads_query or shapes[0].table, shapes[0].reads_query != "", shapes
 
 
 def _set_first_source(shape: _Shape, source: str, sources: dict[str, str],
@@ -1016,6 +1150,16 @@ def _source_table(step: str, sources: dict[str, str]) -> str:
     if step not in sources:
         raise _NotAStep
     return sources[step]
+
+
+def _table_or_query_read(step: str, sources: dict[str, str], book: Workbook) -> str:
+    """The Table a Join or a Stack brings in, one of a query's `sources`, or another query, by
+    its name, whose Table has no formula column of its own to leave out."""
+    is_query = step not in sources and step in [query.name for query in book.queries]
+    table = tables_of(book).get(step.lower())
+    if not is_query or (table is not None and _formula_shapes(table)):
+        return _source_table(step, sources)
+    return step
 
 
 def _undrawn(query: Query, step: str) -> str:

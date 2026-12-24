@@ -1,5 +1,5 @@
 """SQL Builder as a cell shows it: a notebook's own controls, ipywidgets', drawn from a
-`Drawing` (toolbox-9-build tickets 64 and 67; ADRs 0019 and 0020).
+`Drawing` (toolbox-9-build tickets 64, 67 and 68; ADRs 0019 and 0020).
 
 Each control's handler changes the drawing, or reads or writes a file, and then `redraw()` shows
 the drawing as it stands: no control holds an answer of its own. It reads CSVs and workbooks, by
@@ -63,12 +63,16 @@ HELP = (
     "order by the day, newest first, and keep 1 row. If a job can have two runs on one day, "
     "press “Add a column to order by” and choose run_id, so the same row is kept each time. "
     "Its SQL numbers each group's rows, as n, in a query in brackets, then keeps the first.",
+    "To work out two results and join them, press Add a line. Each line of steps has a name, "
+    "and starts from a table or from another line; a Join or a Stack takes either. In the SQL "
+    "a line is a query of its name after WITH. Choose the line to work on at Line, and the one "
+    "to save at Save the line, under Save.",
     "“Compare with its group” keeps every row and adds a column: a running total, a rank, a "
     "row number or the group's total.",
     "At SQL and rows, read the whole query and its rows: the SQL is Hive's. A line on top of "
-    "it that starts with -- says what to put right first. A name after WITH, such as "
-    "result_1 or one of your tables' own names, holds the rows up to one of your earlier "
-    "shapes.",
+    "it that starts with -- says what to put right first. A name after WITH that is none of "
+    "your lines', such as result_1 or one of your tables' own names, holds the rows up to one "
+    "of your earlier shapes.",
     "The rows shown are what the SQL gives on the rows you gave. ? is a value SQL Builder "
     "can't work out, with why below the rows.",
     "At Save, write your work to the folder outputs, beside this notebook. Close the notebook, "
@@ -89,9 +93,10 @@ class SQLBuilder:
     At Tables, give a few rows of each table: tick a CSV file in the folder inputs, beside your
     notebook, or paste them. A file is named as its table, such as ops.job_runs.csv. At Steps,
     add a shape for each step, such as a Filter, a Join or a Group and total, and answer its
-    questions: its rows, worked out on the rows you gave, stand beside them. At SQL and rows is
-    the whole query. The SQL is Hive's. With the database ops, a Group and total of the sample
-    job_runs, with job_id alone ticked at Group by, gives:
+    questions: its rows, worked out on the rows you gave, stand beside them. To work out two
+    results and join them, add a line there: a line starts from a table or another line. At SQL
+    and rows is the whole query. The SQL is Hive's. With the database ops, a Group and total of
+    the sample job_runs, with job_id alone ticked at Group by, gives:
 
         SELECT
           job_id,
@@ -116,7 +121,8 @@ class SQLBuilder:
             self.drawing.add_table(name, rows)
         self.drawing.forget_changes()
         self._table_shown = ""  # the table whose fields are shown
-        self._chosen: int | None = None  # the shape whose panel is open
+        self._line_shown = self.drawing.shown  # the line whose shapes the controls show
+        self._chosen: int | None = None  # the shape of it whose panel is open
         self._goes_at: int | None = None  # where a shape added goes, or None for the end
         self._folder = files.INPUTS  # the folder whose CSVs are listed
         self._listed: list[Path] = []
@@ -154,6 +160,8 @@ class SQLBuilder:
         parts = {
             "Tables": self.tables,
             "Steps": widgets.VBox([
+                _line([self._lines_controls,
+                       self._button("Add a line", self.drawing.add_line)]),
                 _line([self._start, self._goes, self._shape]), self._add_buttons,
                 self.panel]),
             "SQL and rows": self.hive, "Save": self._save_controls()}
@@ -203,6 +211,12 @@ class SQLBuilder:
              self._real_name])
 
     def _make_shape_controls(self) -> None:
+        self._line = self._choice("Line", self.drawing.choose_line)
+        self._line_name = self._text("The line's name", self._rename_line, width="260px")
+        # Shown once there are several lines: a line alone is the table saved, named at Save.
+        self._lines_controls = _line([
+            self._line, self._line_name,
+            self._button("Take this line out", self._take_line_out)])
         self._start = self._choice("Start from", self.drawing.start_from)
         self._goes = self._choice("Where it goes", self._choose_place)
         self._add_buttons = _line([
@@ -235,6 +249,7 @@ class SQLBuilder:
 
     def _save_controls(self) -> widgets.VBox:
         """What saves the drawing, and what opens one saved."""
+        self._saved_line = self._choice("Save the line", self.drawing.save_line)
         self._final = self._text("The table you save is called", self._name_final)
         self._opener = widgets.FileUpload(
             accept=WORKBOOK_FILE, description="Open a Formula workbook",
@@ -244,7 +259,7 @@ class SQLBuilder:
                  "Save as Excel": (WORKBOOK_FILE,),
                  "Save all": (SQL_FILE, TEXT_FILE, WORKBOOK_FILE)}
         return widgets.VBox([
-            self._final,
+            _line([self._saved_line, self._final]),
             _line([self._button(label, functools.partial(self._save, ends))
                    for label, ends in saves.items()]),
             widgets.HTML(shown_html(paragraph(
@@ -324,8 +339,15 @@ class SQLBuilder:
         self.drawing.remember("the database")
 
     def _name_final(self, typed: str) -> None:
-        self.drawing.final = typed.strip()
-        self.drawing.remember("the table saved")
+        self.drawing.rename_line(self.drawing.result, typed.strip())
+        self._line_shown = self.drawing.shown  # the same line, whose chosen shape stays
+
+    def _rename_line(self, typed: str) -> None:
+        self.drawing.rename_line(self.drawing.shown, typed.strip())
+        self._line_shown = self.drawing.shown
+
+    def _take_line_out(self) -> None:
+        self.drawing.take_line_out(self.drawing.shown)
 
     def _choose_table(self, name: str) -> None:
         self._table_shown = name
@@ -347,7 +369,7 @@ class SQLBuilder:
 
     def _add_table(self) -> None:
         name = f"table_{len(self.drawing.sources) + 1}"
-        self._table_shown = unused_name(name, self.drawing.sources)
+        self._table_shown = self.drawing.unused_table_name(name)
         self.drawing.add_table(self._table_shown, "column_a,column_b\n")
 
     def _choose_place(self, at: int) -> None:
@@ -356,6 +378,7 @@ class SQLBuilder:
     def _put_in(self, kind: str) -> None:
         at = self._goes.value
         self.drawing.put_in(kind, at)
+        self._line_shown = self.drawing.shown  # the same line, which this may rename
         self._chosen, self._goes_at = at, None
 
     def _choose_shape(self, number: int) -> None:
@@ -504,7 +527,7 @@ class SQLBuilder:
             content[WORKBOOK_FILE] = self.drawing.workbook()
         if SQL_FILE in ends or TEXT_FILE in ends:
             content[SQL_FILE] = content[TEXT_FILE] = self.drawing.sql_to_save().encode("utf-8")
-        name = self.drawing.final
+        name = self.drawing.result
         saved = {files.OUTPUTS / f"{name}{end}": content[end] for end in ends}
         self._write(saved, functools.partial(self._say_saved, list(saved)))
 
@@ -519,10 +542,26 @@ class SQLBuilder:
                              "query=query). If this is that notebook, leave the file where it "
                              f'is, and write file="{path.as_posix()}".')
             if path.suffix == WORKBOOK_FILE:
+                if self.drawing.lines_left_out():
+                    lines.append("The .xlsx file holds every line.")
+                lines += self._tables_converted()
                 lines.append("Open the .xlsx file here again to go on with the drawing. It "
                              "doesn't hold your tables' databases: type them again where the "
                              "SQL says <database>.")
         self._say_done("\n".join(lines))
+
+    def _tables_converted(self) -> list[str]:
+        """Which tables the whole Toolbox makes of the Excel file, where the line saved isn't
+        the only one: it makes each line no other line reads."""
+        saved, made = self.drawing.result, self.drawing.tables_in_excel_file()
+        if len(self.drawing.lines) == 1 or made in ([], [saved]):
+            return []
+        lines = [f"With the whole Toolbox, onboarding.convert_workbook makes {in_words(made)} "
+                 "from the .xlsx file: a table for each line no other line reads."]
+        if saved not in made:
+            lines.append(f"It doesn't make {saved}, which another line reads. For that table, "
+                         "press Save SQL and give them the .hql file.")
+        return lines
 
     def _write(self, content: dict[Path, bytes], then: Callable[[], None]) -> None:
         """Write these files, then do `then`. Where one is there already, write none, and ask
@@ -551,6 +590,8 @@ class SQLBuilder:
         if widgets is None:
             return
         self.drawing.remember()
+        if self._line_shown != self.drawing.shown:
+            self._line_shown, self._chosen, self._goes_at = self.drawing.shown, None, None
         if self._chosen is not None and self._chosen >= len(self.drawing.shapes):
             self._chosen = None
         self._is_showing = True
@@ -624,7 +665,12 @@ class SQLBuilder:
         drawing = self.drawing
         numbers = range(len(drawing.shapes))
         self.picture.value = picture_html(drawing, self._chosen)
-        _set_choices(self._start, [(name, name) for name in drawing.sources], drawing.start)
+        names = [line.name for line in drawing.lines]
+        for part in (self._lines_controls, self._saved_line):
+            part.layout.display = "none" if len(names) == 1 else ""
+        _set_choices(self._line, [(name, name) for name in names], drawing.shown)
+        self._line_name.value = drawing.shown
+        _set_choices(self._start, self._tables_and_lines(), drawing.start)
         places = [(f"Before {drawing.shape_in_words(at)}", at) for at in numbers]
         if self._goes_at is None or self._goes_at > len(numbers):
             self._goes_at = None
@@ -632,6 +678,13 @@ class SQLBuilder:
                      len(numbers) if self._goes_at is None else self._goes_at)
         _set_choices(self._shape, [(drawing.shape_in_words(at), at) for at in numbers],
                      self._chosen)
+
+    def _tables_and_lines(self) -> list[tuple[str, str]]:
+        """What the line shown may read: each table, then each other line."""
+        drawing = self.drawing
+        others = [line.name for line in drawing.lines if line.name != drawing.shown]
+        return [*((name, name) for name in drawing.sources),
+                *((f"{name} (a line)", name) for name in others)]
 
     def _show_panel(self) -> None:
         """The chosen shape's questions, asked again only where they changed, so a field typed
@@ -662,11 +715,13 @@ class SQLBuilder:
         without_rows = [drawing.no_rows_note(name) for name in drawing.tables_read()
                         if name in drawing.sources]
         shown += [paragraph(line) for line in without_rows if line]
-        answer = drawing.result()
+        answer = drawing.answered()
         shapes = answer["shapes"] if answer is not None else []
         if number < len(shapes):
             shown += ["<h3>The rows here</h3>", result_html(shapes[number])]
-            if number < len(drawing.shapes) - 1 and not drawing.why_not_saved():
+            is_in_sql_part = (number == len(drawing.shapes) - 1
+                              and drawing.shown == drawing.result)
+            if not is_in_sql_part and not drawing.why_not_worked_out():
                 shown += ["<h3>The SQL up to here</h3>", _block(shapes[number]["copy"])]
         written = drawing.written_in_workbook(number)
         if written:
@@ -677,9 +732,17 @@ class SQLBuilder:
 
     def _show_sql(self) -> None:
         drawing = self.drawing
-        self._final.value = drawing.final
+        self._final.value = drawing.result
+        _set_choices(self._saved_line, [(line.name, line.name) for line in drawing.lines],
+                     drawing.result)
         self._sql_text.value = drawing.hive_to_copy(self._limited.value)
-        why, shown = drawing.why_not_saved(), []
+        why, shown = drawing.why_no_sql(), []
+        left_out = drawing.lines_left_out()
+        if left_out:
+            shown.append(paragraph(
+                f"This is the SQL of the line {drawing.result}, which doesn't read "
+                f"{in_words(left_out)}. To save another line, choose it at Save the line, "
+                "under Save.", "muted"))
         if why:
             shown.append(paragraph(why))
         else:
@@ -690,7 +753,7 @@ class SQLBuilder:
                     shown.append(f"<h3>{html.escape(name)}</h3>")
                 shown.append(result_html(result))
             if not finals:
-                shown += [paragraph(line, "problem") for line in drawing.result()["refused"]]
+                shown += [paragraph(line, "problem") for line in drawing.why_not_converted()]
         self._sql_rows.value = shown_html(*shown)
 
     # --- A shape's questions ------------------------------------------------------------------
@@ -713,7 +776,7 @@ class SQLBuilder:
         shape = self.drawing.shapes[self._chosen]
         if asked in (steps.COLUMNS, steps.OTHER_COLUMNS):
             if asked == steps.OTHER_COLUMNS:
-                columns = self.drawing.table(shape.answers["other"]).columns
+                columns = self.drawing.columns_of(shape.answers["other"])
             return self._checkboxes(slot, columns)
         questions = {
             steps.KEY_PAIRS: self._pair_controls,
@@ -726,7 +789,7 @@ class SQLBuilder:
             name = "The new column's name" if asked == steps.NAME else "How many rows"
             return [self._text(name, functools.partial(self._answer, slot, name),
                                str(shape.answers[slot]))]
-        tables = [(each, each) for each in self.drawing.sources]
+        tables = self._tables_and_lines()
         if shape.answers.get("other") == "":
             tables.insert(0, (NO_TABLE, ""))
         name, choices = {
@@ -746,7 +809,7 @@ class SQLBuilder:
         """The columns a Join matches, a pair on each line: a column of the rows before, and the
         other table's that it equals. One pair always stays."""
         answers = self.drawing.shapes[self._chosen].answers
-        others = self.drawing.table(answers["other"]).columns
+        others = self.drawing.columns_of(answers["other"])
         pairs = steps.key_pairs(answers)
         shown = []
         for at, (key, other_key) in enumerate(pairs):

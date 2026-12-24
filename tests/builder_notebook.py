@@ -1,6 +1,6 @@
 """Use SQL Builder as a person does in a notebook, with no notebook open (toolbox-9-build
-tickets 64 and 67): its controls are set and pressed here, and each control's own handler does
-the rest.
+tickets 64, 67 and 68): its controls are set and pressed here, and each control's own handler
+does the rest.
 
 `run_work` pastes tables, draws shapes, changes them, reads what is shown and saves the
 workbook; `Shown` holds what the user would see. The seam is this:
@@ -21,11 +21,14 @@ workbook; `Shown` holds what the user would see. The seam is this:
   `outputs/`. Where a file is there already, one button shown, "Replace <each file's name>",
   replaces it; what is done in between takes that button away.
 - `sqlglot_composer/sql_builder/drawing.py`'s `Drawing` is the state, and knows no controls:
-  `sources`, each table's pasted text by its name; `start`; `shapes`, each with its `kind` and
-  `answers`; `database`; `names`, a table's real {"database", "table"}; `final`;
+  `sources`, each table's pasted text by its name; `lines`, each with its `name`, `start` and
+  `shapes`; `start` and `shapes`, those of the line `shown`, a shape with its `kind` and
+  `answers`; `database`; `names`, a table's real {"database", "table"}; `result`, the name of
+  the line saved;
   `add_table(name, rows)`; `change_rows(name, rows)`; `put_in(kind, at=None)`;
   `answer(number, answers)`, which changes those answers of a shape; `workbook()`, the
-  workbook's bytes; and `result()`, what `builder_answers.answer` gives of it, or None.
+  workbook's bytes; and `answered()`, what `builder_answers.answer` gives of the line shown, or
+  None.
 - "Table" chooses which pasted table "Its name", "Its rows" and the rest are of, "Add a table"
   chooses the one it adds, and "Shape" chooses a shape by its number, from 0, as a shape just
   added is chosen.
@@ -496,11 +499,11 @@ def what_is_shown(builder: Any, folder: Path, **earlier: Any) -> Shown:
     files = list(folder.glob("outputs/*.xlsx"))
     assert len(files) <= 1, files
     return Shown(
-        message=note_of(builder), final=drawing.final, tables=list(drawing.sources),
+        message=note_of(builder), final=drawing.result, tables=list(drawing.sources),
         shapes=[copy.deepcopy(shape.answers) for shape in drawing.shapes],
         kinds=[shape.kind for shape in drawing.shapes], picture=builder.picture.value,
         needs=[line for line in needs if "still needs" in line.lower()], hive=hive_shown,
-        panels=panels, copied=(copied[0], copied[1]), answer=drawing.result(),
+        panels=panels, copied=(copied[0], copied[1]), answer=drawing.answered(),
         saved=files[0].read_bytes() if files else None, **earlier)
 
 

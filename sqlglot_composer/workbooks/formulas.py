@@ -63,6 +63,10 @@ EXCEL_TABLE = "Excel Table"
 # The line SQL Builder writes on a workbook's Power Query sheet for each Table whose rows it
 # worked out itself, before that Table's name.
 WORKED_OUT_LABEL = "Rows worked out by SQL Builder, not by Excel (keep this line): "
+# What a Power Query sheet says of a drawing of several lines, before their names and before the
+# name of the one saved.
+LINES_LABEL = "Lines drawn in SQL Builder, in order (keep this line): "
+SAVED_LINE_LABEL = "The line SQL Builder saves (keep this line): "
 # The two Tables of settings a Formula workbook holds (file 15's P10), by their names.
 PARAMETERS = "Parameters"
 KEYS = "Keys"

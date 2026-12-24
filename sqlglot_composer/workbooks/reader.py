@@ -141,6 +141,16 @@ TYPED = "typed"
 FORMULA = "formula"
 # Excel's own number formats that show a date, by their ids.
 DATE_FORMATS = {*range(14, 23), *range(45, 48)}
+# M's text piece by piece: a name or a text in quotes, a comment, a name, a number, or one sign.
+M_TOKEN = re.compile(r'#?"(?:[^"]|"")*"|//[^\n]*|/\*.*?\*/|#?[A-Za-z_][\w.]*|\d[\w.]*|\S',
+                     re.DOTALL)
+M_NAME = re.compile(r"[A-Za-z_][\w.]*")
+# M's own words, which name nothing with no #"..." around them; and those a type's name
+# follows.
+M_WORDS = {"and", "as", "each", "else", "error", "false", "if", "in", "is", "let", "meta",
+           "not", "null", "nullable", "optional", "or", "otherwise", "then", "true", "try",
+           "type"}
+M_BEFORE_A_TYPE = {"as", "is", "nullable", "type"}
 # A query's label on a Power Query sheet, with its M in the cell below.
 QUERY_LABEL = re.compile(r"Query (.+):")
 # A query reading the workbook's Table or name `x`: Excel.CurrentWorkbook(){[Name="x"]}.
@@ -1615,28 +1625,70 @@ def _take_sheet_queries(sheets: list[Sheet]) -> list[tuple[str, str]]:
 # --- What reads what, and in what order -----------------------------------------------------
 
 
+def _m_tokens(m: str) -> list[str]:
+    """A query's M, piece by piece, its comments left out."""
+    return [token for token in M_TOKEN.findall(m) if not token.startswith(("//", "/*"))]
+
+
+def _m_name(token: str) -> str:
+    """The name a piece of M is, quoted (#"...") or not."""
+    if token.startswith('#"'):
+        return token[2:-1].replace('""', '"')
+    return token
+
+
 def _m_names(m: str) -> list[str]:
-    """Each name a query's M uses outside its strings and comments, quoted (#"...") or not."""
-    names, kept, at = [], [], 0
-    while at < len(m):
-        if m.startswith('#"', at):
-            end = _quoted_end(m, at + 1)
-            names.append(m[at + 2:end].replace('""', '"'))
-            kept.append(" ")
-            at = end + 1
-        elif m[at] == '"':
-            at = _quoted_end(m, at) + 1
-            kept.append(" ")
-        elif m.startswith("//", at):
-            end = m.find("\n", at)
-            at = len(m) if end < 0 else end
-        elif m.startswith("/*", at):
-            end = m.find("*/", at + 2)
-            at = len(m) if end < 0 else end + 2
-        else:
-            kept.append(m[at])
-            at += 1
-    return re.findall(r"(?<![\w.#])[A-Za-z_][\w.]*", "".join(kept)) + names
+    """Each name a query's M reads a step or another query by: not one of its own words, a
+    column's, such as [mins], a record's field's, such as [Name="runs"], or a type's."""
+    tokens = _m_tokens(m)
+    names = []
+    in_a_field = 0
+    for at, token in enumerate(tokens):
+        after = "".join(tokens[at + 1:at + 2])
+        if token == "[" and (in_a_field or _is_field_read(tokens, at)):
+            in_a_field += 1
+        elif token == "]" and in_a_field:
+            in_a_field -= 1
+        is_name = token.startswith('#"') or (
+            M_NAME.fullmatch(token) is not None and token not in M_WORDS)
+        before = tokens[at - 1] if at else ""
+        is_field_named = after == "=" and before == "["
+        if is_name and not in_a_field and not is_field_named and before not in M_BEFORE_A_TYPE:
+            names.append(_m_name(token))
+    return names
+
+
+def _is_field_read(tokens: list[str], at: int) -> bool:
+    """Whether the [ at `at` opens a column read, [mins] or [[a], [b]], not a record, which
+    gives each field a value."""
+    depth = 0
+    for token in tokens[at:]:
+        depth += (token == "[") - (token == "]")
+        if depth == 0:
+            return True
+        if token == "=" and depth == 1:
+            return False
+    return True
+
+
+def _steps_named(m: str) -> set[str]:
+    """The name of each step of a query's `let`. M reads such a name as the step, even where
+    another query has it too."""
+    tokens = _m_tokens(m)
+    named = set()
+    lets = brackets = 0
+    for before, token, after in zip(["", *tokens], tokens, [*tokens[1:], ""]):
+        if token in ("(", "[", "{"):
+            brackets += 1
+        elif token in (")", "]", "}"):
+            brackets -= 1
+        elif brackets == 0 and token == "let":
+            lets += 1
+        elif brackets == 0 and token == "in":
+            lets -= 1
+        elif (brackets, lets, after) == (0, 1, "=") and before in ("let", ","):
+            named.add(_m_name(token))
+    return named
 
 
 def _formulas_text(table: Table) -> str:
@@ -1708,8 +1760,9 @@ def _query_reads(query: Query, tables: dict[str, str], query_names: set[str]) ->
         other = tables.get(name.replace('""', '"').lower())
         if other:
             pieces.append(Piece(EXCEL_TABLE, other))
+    steps = _steps_named(query.m)
     pieces += [Piece(POWER_QUERY, name) for name in _m_names(query.m)
-               if name in query_names and name != query.name]
+               if name in query_names and name != query.name and name not in steps]
     return list(dict.fromkeys(pieces))
 
 

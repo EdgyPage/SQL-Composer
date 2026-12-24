@@ -575,6 +575,20 @@ def test_two_csvs_drawn_and_saved_become_a_table_that_holds_that_select(
     assert f"INSERT OVERWRITE TABLE mart_dev.good_runs\n{select};" in hql
 
 
+def test_two_lines_joined_become_a_table_too(project: Path) -> None:
+    builder = new_builder({"job_runs": RUNS})
+    set_to(builder, "The database they are in", "ops")
+    add_shapes(builder, grouped(["job_id"], ("mins", "List.Sum", "duration_mins")))
+    press(builder, "Add a line")
+    add_shapes(builder, FILTER, ("join", {**JOIN[1], "other": "result", "columns": ["mins"]}))
+    set_to(builder, "The table you save is called", "good_runs")
+    press(builder, "Save SQL")
+    convert_what_was_saved()
+    hql = (project / "tables/mart_dev/good_runs.hql").read_text("utf-8")
+    assert "WITH result AS (" in hql and "INSERT OVERWRITE TABLE mart_dev.good_runs" in hql
+    assert "LEFT JOIN result AS " in hql
+
+
 def test_the_excel_saved_opens_again_as_the_same_drawing(
         project: Path, handed_over: Any) -> None:
     again = SQLBuilder()
@@ -586,7 +600,7 @@ def test_the_excel_saved_opens_again_as_the_same_drawing(
         choose_shape(handed_over, number)
         choose_shape(again, number)
         assert words_of(again.panel) == words_of(handed_over.panel)
-    assert opened.start == drawn.start and opened.final == drawn.final
+    assert opened.start == drawn.start and opened.result == drawn.result
     for name in drawn.sources:
         assert opened.table(name) == drawn.table(name)
     assert sql_of(again) == sql_of(handed_over)

@@ -49,7 +49,7 @@ from .formulas import (
     table_query,
     tables_of,
 )
-from ..core.lean_hive import lean_ctes
+from ..core.lean_hive import ROW_PARTS, lean_ctes
 from .formula_reader import Refused
 from .pivot_hive import (
     PIVOT_FUNCTIONS,
@@ -275,10 +275,22 @@ def _table_tree(table: Table, book: Book) -> exp.Query | None:
         if all(column.kind == TYPED for column in table.columns) and not isinstance(
                 rows, exp.Table):
             return rows.copy()
-        return table_query(table, rows, book)
+        return table_query(table, _read_straight(rows), book)
     if is_summary(table):
         return table_query(table, summary_groups(table, book), book)
     return table_query(table, _database_table(table.name, book.database), book)
+
+
+def _read_straight(rows: exp.Expression) -> exp.Expression:
+    """What a query's `rows` are read from, where the query gives only columns of it as they
+    are, so a Table's formulas read it with no query around it; else the rows themselves."""
+    source = rows.args.get("from_")
+    if (not isinstance(rows, exp.Select) or source is None or rows.args.get("with_")
+            or not isinstance(source.this, exp.Table) or source.this.alias
+            or any(rows.args.get(part) for part in ROW_PARTS)
+            or any(not isinstance(each, exp.Column) or each.table for each in rows.selects)):
+        return rows
+    return source.this.copy()
 
 
 def _power_query_tree(piece: Piece, role: str, book: Book) -> exp.Query | None:
