@@ -16,6 +16,8 @@ Size: S
   refuse it. Look for the same loss in every form that takes a whole column beside this row's cell.
 - A column or table named by a reserved word, `select`, `group`, `from`, is not quoted, so its Hive can't be read back. Quote it as Hive does, by the
   one function the rest of the Toolbox quotes with.
+- `LEN([@n])` and `TRIM([@n])` of a number column: 60's builder says Hive 3 refuses LENGTH and TRIM of a number. Check it against what the repo holds of
+  Hive's source or manual; if it does, write the number as text first, as Excel shows it, or mark it.
 
 ## Done when
 
