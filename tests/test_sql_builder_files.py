@@ -1,0 +1,703 @@
+"""SQL Builder's files: sample rows in from CSVs, and what is drawn out as files
+(toolbox-9-build ticket 67).
+
+It stands alone. Its sample rows come from the Inputs folder, `inputs/` beside the notebook,
+from another folder, from an upload, or pasted; and it saves to the Outputs folder, `outputs/`,
+the SQL as a `.hql` that `onboarding.convert` takes, the same as a `.txt`, and the drawing as a
+Formula workbook. Nothing in it can reach a warehouse or a Project.
+
+Each test works in a folder of its own, as a notebook there would, through the controls and
+their handlers; `builder_notebook.py`'s docstring names each control. What is said is asked for
+in one line that holds every word given, wherever it is shown.
+"""
+
+from __future__ import annotations
+
+import ast
+import inspect
+import re
+from collections.abc import Iterator
+from pathlib import Path
+from typing import Any
+
+import pytest
+import test_convert as hive_conversion
+from builder_notebook import (
+    LABELS, SAMPLES, choose_shape, control, controls, fill, give_file, grouped, keeping,
+    keeping_first, markup_of, new_builder, note_of, open_workbook, press, set_to, shown_widgets,
+    with_value, words_of,
+)
+from conftest import example_database, tree_state
+
+from sqlglot_composer import SQLBuilder, onboarding
+
+ROOT = Path(__file__).resolve().parent.parent
+TOOLBOX = ROOT / "sqlglot_composer"
+# A Project started on disk, the test in its admin/, with the Dev Database mart_dev.
+project = hive_conversion.project
+
+RUNS = ("run_id,job_id,status,duration_mins\n1,10,SUCCESS,12\n2,10,FAILED,3\n"
+        "3,11,SUCCESS,40\n")
+JOBS = "job_id,job_name,team\n10,nightly_load,data\n11,billing_rollup,finance\n"
+TWO_TABLES = {"ops.job_runs.csv": RUNS, "ops.jobs.csv": JOBS}
+FILTER = keeping("all", with_value("status", "=", "SUCCESS"))
+JOIN = ("join", {"other": "jobs", "keys": ["job_id"], "other_keys": ["job_id"],
+                 "kind": "LeftOuter", "columns": ["team"]})
+SAVED_ENDS = {"Save SQL": ".hql", "Save as text": ".txt", "Save as Excel": ".xlsx"}
+UPLOAD = "Upload a CSV"
+
+
+@pytest.fixture
+def folder(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
+    """The notebook's folder, the test in it, in one that holds nothing else."""
+    beside = tmp_path / "work"
+    beside.mkdir()
+    monkeypatch.chdir(beside)
+    return beside
+
+
+def put_files(folder: Path, files: dict[str, str | bytes], inside: str = "inputs") -> None:
+    (folder / inside).mkdir(exist_ok=True)
+    for name, content in files.items():
+        data = content.encode("utf-8") if isinstance(content, str) else content
+        (folder / inside / name).write_bytes(data)
+
+
+def builder_with(folder: Path, files: dict[str, str | bytes]) -> Any:
+    """SQL Builder opened beside `files` in inputs/, each one ticked."""
+    put_files(folder, files)
+    builder = SQLBuilder()
+    for name in files:
+        set_to(builder, name, True)
+    return builder
+
+
+def add_shapes(builder: Any, *shapes: tuple[str, dict[str, Any]]) -> None:
+    for kind, answers in shapes:
+        press(builder, LABELS[kind])
+        fill(builder, kind, answers)
+
+
+def ready_to_save() -> Any:
+    """A drawing that can be saved as good_runs, over pasted rows."""
+    builder = new_builder({"job_runs": RUNS})
+    set_to(builder, "The database they are in", "ops")
+    set_to(builder, "The table you save is called", "good_runs")
+    add_shapes(builder, FILTER)
+    return builder
+
+
+def files_listed(builder: Any) -> dict[str, bool]:
+    """Each CSV listed, and whether its box is ticked."""
+    return {widget.description: widget.value for widget in shown_widgets(builder.whole)
+            if type(widget).__name__ == "Checkbox" and widget.description.endswith(".csv")}
+
+
+def holds(line: str, word: str) -> bool:
+    """Whether a line holds a word, in any case; ops.jobs.csv doesn't hold the file jobs.csv."""
+    not_a_part = r"(?<![\w.])" if word.endswith(".csv") else ""
+    return re.search(not_a_part + re.escape(word), line, re.IGNORECASE) is not None
+
+
+def says(builder: Any, *words: str) -> bool:
+    """Whether one line shown holds each of these words."""
+    lines = words_of(builder.whole).split("\n")
+    return any(all(holds(line, word) for word in words) for line in lines)
+
+
+def assert_refused(builder: Any, *words: str) -> None:
+    said = note_of(builder)
+    assert said.startswith("Not done. "), said
+    for word in words:
+        assert holds(said, word), said
+
+
+def sql_of(builder: Any) -> str:
+    return control(builder, "The SQL").value
+
+
+def replace_button(builder: Any) -> Any:
+    """The one button shown that replaces a file, or None."""
+    found = [widget for widget in shown_widgets(builder.whole)
+             if type(widget).__name__ == "Button" and widget.description.startswith("Replace ")]
+    assert len(found) <= 1, [each.description for each in found]
+    return found[0] if found else None
+
+
+def everything_in(folder: Path) -> set[str]:
+    return {path.relative_to(folder).as_posix() for path in folder.rglob("*")
+            if path.is_file()}
+
+
+# --- Sample rows from files -------------------------------------------------------------------
+
+
+def test_each_csv_of_the_inputs_folder_has_a_box_to_tick(folder: Path) -> None:
+    put_files(folder, {**TWO_TABLES, "notes.txt": "not a table"})
+    builder = SQLBuilder()
+    assert files_listed(builder) == {"ops.job_runs.csv": False, "ops.jobs.csv": False}
+    assert list(builder.drawing.sources) == list(SAMPLES)
+
+
+def test_a_files_name_is_its_tables(folder: Path) -> None:
+    builder = builder_with(folder, {"raw.runs.csv": RUNS, "ops.jobs.csv": JOBS})
+    assert list(builder.drawing.sources) == ["runs", "jobs"]  # the samples made way
+    set_to(builder, "Start from", "runs")
+    add_shapes(builder, JOIN)
+    assert "FROM raw.runs AS " in sql_of(builder)
+    assert "LEFT JOIN ops.jobs AS " in sql_of(builder)
+
+
+def test_a_table_loaded_from_a_file_has_its_rows(folder: Path) -> None:
+    builder = builder_with(folder, {"ops.jobs.csv": JOBS})
+    assert builder.drawing.table("jobs").rows == [
+        {"job_id": 10, "job_name": "nightly_load", "team": "data"},
+        {"job_id": 11, "job_name": "billing_rollup", "team": "finance"}]
+
+
+def test_files_with_no_database_in_their_names_ask_for_it_once(folder: Path) -> None:
+    builder = builder_with(folder, {
+        "job_runs.csv": RUNS, "jobs.csv": JOBS, "raw.costs.csv": "cost_id,cost\n10,2\n"})
+    assert says(builder, "database", "job_runs", "jobs")
+    set_to(builder, "The database they are in", "ops")
+    assert not says(builder, "database", "job_runs", "jobs")
+    to_costs = {"other": "costs", "keys": ["job_id"], "other_keys": ["cost_id"],
+                "kind": "LeftOuter", "columns": ["cost"]}
+    add_shapes(builder, JOIN, ("join", to_costs))
+    for name in ("ops.job_runs", "ops.jobs", "raw.costs"):
+        assert name in sql_of(builder)
+
+
+def test_an_unticked_files_table_goes(folder: Path) -> None:
+    builder = builder_with(folder, TWO_TABLES)
+    set_to(builder, "ops.jobs.csv", False)
+    assert list(builder.drawing.sources) == ["job_runs"]
+
+
+def test_a_file_a_shape_uses_stays_ticked_and_says_why(folder: Path) -> None:
+    builder = builder_with(folder, TWO_TABLES)
+    add_shapes(builder, JOIN)
+    set_to(builder, "ops.jobs.csv", False)
+    assert_refused(builder, "jobs", "Shape 1")
+    assert files_listed(builder)["ops.jobs.csv"]
+    assert "jobs" in builder.drawing.sources
+
+
+def test_changing_a_loaded_tables_rows_leaves_its_file(folder: Path) -> None:
+    builder = builder_with(folder, {"ops.jobs.csv": JOBS})
+    set_to(builder, "Its rows", "job_id,team\n10,mine\n")
+    assert (folder / "inputs/ops.jobs.csv").read_bytes() == JOBS.encode("utf-8")
+    assert builder.drawing.table("jobs").rows == [{"job_id": 10, "team": "mine"}]
+
+
+def test_a_file_saved_by_excel_starts_with_its_first_columns_name(folder: Path) -> None:
+    """Excel's "CSV UTF-8" puts a mark no one sees before the first name."""
+    builder = builder_with(folder, {"ops.jobs.csv": b"\xef\xbb\xbf" + JOBS.encode("utf-8")})
+    assert builder.drawing.table("jobs").columns == ["job_id", "job_name", "team"]
+
+
+def test_a_header_alone_is_a_table_whose_shapes_work(folder: Path) -> None:
+    builder = builder_with(folder, {"ops.job_runs.csv": "run_id,job_id,status\n"})
+    assert builder.drawing.table("job_runs").columns == ["run_id", "job_id", "status"]
+    assert builder.drawing.table("job_runs").rows == []
+    add_shapes(builder, FILTER)
+    assert "FROM ops.job_runs\nWHERE\n  status = 'SUCCESS'" in sql_of(builder)
+
+
+def test_a_table_with_no_rows_names_the_csv_that_would_fill_it(folder: Path) -> None:
+    builder = new_builder({"job_runs": "run_id,job_id,status"})
+    set_to(builder, "The database they are in", "ops")
+    add_shapes(builder, FILTER)
+    assert "ops.job_runs.csv" in words_of(builder.panel)
+
+
+def test_a_large_file_gives_its_first_rows_and_says_so(folder: Path) -> None:
+    lines = "".join(f"{number},x\n" for number in range(1, 30_001))
+    builder = builder_with(folder, {"ops.events.csv": f"event_id,kind\n{lines}"})
+    rows = builder.drawing.table("events").rows
+    assert 0 < len(rows) < 30_000
+    assert [row["event_id"] for row in rows] == list(range(1, len(rows) + 1))
+    beside_the_table = words_of(builder.tables).replace(",", "").lower()
+    assert f"first {len(rows)} rows" in beside_the_table
+
+
+def test_a_small_files_rows_are_all_there_and_nothing_says_otherwise(folder: Path) -> None:
+    builder = builder_with(folder, {"ops.jobs.csv": JOBS})
+    assert "first 2 rows" not in words_of(builder.tables)
+
+
+# --- Files it can't take, each said plainly ---------------------------------------------------
+
+
+@pytest.mark.parametrize(("content", "why"), [
+    (b"", "empty"), (b"PK\x03\x04\x00\x00\xff\xfe\x81\x8d", "text"),
+], ids=["an empty file", "no text"])
+def test_a_file_that_cannot_be_read_is_named_with_why_and_the_rest_load(
+        folder: Path, content: bytes, why: str) -> None:
+    put_files(folder, {"ops.bad.csv": content, **TWO_TABLES})
+    builder = SQLBuilder()
+    set_to(builder, "ops.bad.csv", True)
+    assert_refused(builder, "ops.bad.csv", why)
+    assert not files_listed(builder)["ops.bad.csv"]
+    for name in TWO_TABLES:
+        set_to(builder, name, True)
+    assert list(builder.drawing.sources) == ["job_runs", "jobs"]
+
+
+def test_a_file_gone_since_it_was_listed_is_said(folder: Path) -> None:
+    put_files(folder, TWO_TABLES)
+    builder = SQLBuilder()
+    (folder / "inputs/ops.jobs.csv").unlink()
+    set_to(builder, "ops.jobs.csv", True)
+    assert_refused(builder, "ops.jobs.csv")
+    assert "Errno" not in note_of(builder)
+
+
+@pytest.mark.parametrize("name", [
+    "ops.job-runs.csv", "my db.jobs.csv", "a.b.c.csv", "ops.select.csv"])
+def test_a_name_hive_cannot_take_is_said_with_what_to_rename(folder: Path, name: str) -> None:
+    put_files(folder, {name: RUNS})
+    builder = SQLBuilder()
+    set_to(builder, name, True)
+    assert_refused(builder, name, "rename")
+    assert not files_listed(builder)[name]
+    assert list(builder.drawing.sources) == list(SAMPLES)
+
+
+def test_a_second_file_for_one_table_is_refused_naming_both(folder: Path) -> None:
+    put_files(folder, {"ops.jobs.csv": JOBS, "jobs.csv": "job_id\n99\n"})
+    builder = SQLBuilder()
+    set_to(builder, "The database they are in", "ops")
+    set_to(builder, "ops.jobs.csv", True)
+    set_to(builder, "jobs.csv", True)
+    assert_refused(builder, "ops.jobs.csv", "jobs.csv")
+    assert files_listed(builder) == {"ops.jobs.csv": True, "jobs.csv": False}
+    assert list(builder.drawing.sources) == ["jobs"]
+
+
+def test_a_database_typed_that_makes_two_files_one_table_is_said(folder: Path) -> None:
+    builder = builder_with(folder, {"ops.jobs.csv": JOBS, "jobs.csv": "job_id\n99\n"})
+    assert not says(builder, "ops.jobs.csv", "jobs.csv")
+    set_to(builder, "The database they are in", "ops")
+    assert says(builder, "ops.jobs.csv", "jobs.csv")
+
+
+# --- The folder -------------------------------------------------------------------------------
+
+
+@pytest.mark.parametrize("is_there", [True, False], ids=["empty", "not there"])
+def test_an_inputs_folder_with_no_csv_says_what_to_put_where(
+        folder: Path, is_there: bool) -> None:
+    if is_there:
+        (folder / "inputs").mkdir()
+    builder = SQLBuilder()
+    assert files_listed(builder) == {}
+    assert says(builder, "no csv", "inputs")
+
+
+def test_the_folder_read_again_shows_a_new_file_and_new_rows(folder: Path) -> None:
+    builder = builder_with(folder, {"ops.jobs.csv": JOBS})
+    put_files(folder, {"ops.jobs.csv": JOBS + "12,weekly_report,data\n",
+                       "ops.job_runs.csv": RUNS})
+    assert "ops.job_runs.csv" not in files_listed(builder)
+    press(builder, "Read the folder again")
+    assert files_listed(builder) == {"ops.job_runs.csv": False, "ops.jobs.csv": True}
+    assert [row["job_id"] for row in builder.drawing.table("jobs").rows] == [10, 11, 12]
+
+
+def test_another_folders_files_are_listed(folder: Path) -> None:
+    put_files(folder, {"ops.jobs.csv": JOBS}, inside="samples")
+    builder = SQLBuilder()
+    set_to(builder, "Folder of CSV files", "samples")
+    assert files_listed(builder) == {"ops.jobs.csv": False}
+    set_to(builder, "ops.jobs.csv", True)
+    assert list(builder.drawing.sources) == ["jobs"]
+
+
+def test_a_folder_that_is_not_there_is_named(folder: Path) -> None:
+    builder = SQLBuilder()
+    set_to(builder, "Folder of CSV files", "nowhere")
+    assert says(builder, "nowhere", "no folder")
+
+
+# --- Upload -----------------------------------------------------------------------------------
+
+
+def test_an_uploaded_csv_goes_in_the_inputs_folder_and_is_listed(folder: Path) -> None:
+    builder = SQLBuilder()
+    give_file(builder, UPLOAD, "ops.jobs.csv", JOBS.encode("utf-8"))
+    assert (folder / "inputs/ops.jobs.csv").read_bytes() == JOBS.encode("utf-8")
+    assert "ops.jobs.csv" in files_listed(builder)
+    assert says(builder, "inputs/ops.jobs.csv")
+
+
+@pytest.mark.parametrize("name", [
+    "../stolen.csv", "../../stolen.csv", "deep/er/stolen.csv", "..\\stolen.csv",
+    "D:\\data\\stolen.csv"])
+def test_an_uploads_name_never_leads_out_of_the_inputs_folder(folder: Path, name: str) -> None:
+    builder = SQLBuilder()
+    give_file(builder, UPLOAD, name, JOBS.encode("utf-8"))
+    assert everything_in(folder.parent) <= {"work/inputs/stolen.csv"}
+
+
+def test_an_upload_replaces_a_file_only_after_a_second_press(folder: Path) -> None:
+    put_files(folder, {"ops.jobs.csv": JOBS})
+    builder = SQLBuilder()
+    give_file(builder, UPLOAD, "ops.jobs.csv", b"job_id\n99\n")
+    assert_refused(builder, "inputs/ops.jobs.csv")
+    assert (folder / "inputs/ops.jobs.csv").read_bytes() == JOBS.encode("utf-8")
+    assert "ops.jobs.csv" in replace_button(builder).description
+    replace_button(builder).click()
+    assert (folder / "inputs/ops.jobs.csv").read_bytes() == b"job_id\n99\n"
+
+
+def test_an_upload_that_is_no_csv_is_refused(folder: Path) -> None:
+    builder = SQLBuilder()
+    give_file(builder, UPLOAD, "jobs.xlsx", b"PK")
+    assert_refused(builder, "jobs.xlsx", "csv")
+    assert everything_in(folder) == set()
+
+
+def test_an_inputs_folder_that_cannot_be_written_is_said(folder: Path) -> None:
+    (folder / "inputs").write_text("a file in the folder's place", encoding="utf-8")
+    builder = SQLBuilder()
+    give_file(builder, UPLOAD, "ops.jobs.csv", JOBS.encode("utf-8"))
+    assert_refused(builder, "inputs")
+    assert "Errno" not in note_of(builder) and "WinError" not in note_of(builder)
+
+
+# --- What it saves ----------------------------------------------------------------------------
+
+
+@pytest.mark.parametrize("button", list(SAVED_ENDS))
+def test_each_button_saves_its_file_in_the_outputs_folder(folder: Path, button: str) -> None:
+    builder = ready_to_save()
+    assert not (folder / "outputs").exists()  # made when first needed
+    press(builder, button)
+    path = f"outputs/good_runs{SAVED_ENDS[button]}"
+    assert everything_in(folder) == {path}
+    assert note_of(builder).startswith("Done. ") and path in note_of(builder)
+
+
+def test_the_sql_saved_is_the_select_under_a_line_that_says_what_made_it(folder: Path) -> None:
+    builder = ready_to_save()
+    press(builder, "Save SQL")
+    first, _, rest = (folder / "outputs/good_runs.hql").read_text("utf-8").partition("\n")
+    assert first.startswith("--") and "SQL Builder" in first
+    assert rest.strip().removesuffix(";").strip() == sql_of(builder)
+
+
+def test_the_text_file_holds_the_same_sql(folder: Path) -> None:
+    builder = ready_to_save()
+    press(builder, "Save SQL")
+    press(builder, "Save as text")
+    assert ((folder / "outputs/good_runs.txt").read_bytes()
+            == (folder / "outputs/good_runs.hql").read_bytes())
+
+
+def test_the_sql_saved_is_whole_where_the_sql_shown_has_a_limit(folder: Path) -> None:
+    builder = ready_to_save()
+    set_to(builder, "With LIMIT 100", True)
+    press(builder, "Save SQL")
+    assert "LIMIT" not in (folder / "outputs/good_runs.hql").read_text("utf-8")
+
+
+def test_a_tie_is_said_in_the_sql_saved(folder: Path) -> None:
+    builder = ready_to_save()
+    add_shapes(builder, keeping_first(1, ["job_id"], ("status", "descending")))
+    set_to(builder, "Its rows", RUNS.replace("FAILED", "SUCCESS"))
+    press(builder, "Save SQL")
+    comments = (folder / "outputs/good_runs.hql").read_text("utf-8").partition("SELECT")[0]
+    assert "may keep either" in comments
+
+
+def test_save_all_writes_the_three_and_gives_the_line_to_hand_over(folder: Path) -> None:
+    builder = ready_to_save()
+    press(builder, "Save all")
+    paths = {f"outputs/good_runs{end}" for end in SAVED_ENDS.values()}
+    assert everything_in(folder) == paths
+    for path in paths:
+        assert path in note_of(builder)
+    assert ('onboarding.convert("good_runs", file="good_runs.hql", query=query)'
+            in note_of(builder))
+
+
+def test_a_file_there_already_is_replaced_only_by_a_second_press_that_names_it(
+        folder: Path) -> None:
+    put_files(folder, {"good_runs.hql": "-- My own SQL\n"}, inside="outputs")
+    mine = folder / "outputs/good_runs.hql"
+    builder = ready_to_save()
+    assert replace_button(builder) is None
+    press(builder, "Save SQL")
+    assert_refused(builder, "outputs/good_runs.hql")
+    press(builder, "Save SQL")
+    assert mine.read_text("utf-8") == "-- My own SQL\n"
+    assert replace_button(builder).description == "Replace good_runs.hql"
+    replace_button(builder).click()
+    assert sql_of(builder) in mine.read_text("utf-8")
+    assert replace_button(builder) is None
+
+
+def test_another_change_takes_the_replace_button_away(folder: Path) -> None:
+    put_files(folder, {"good_runs.hql": "-- My own SQL\n"}, inside="outputs")
+    builder = ready_to_save()
+    press(builder, "Save SQL")
+    set_to(builder, "The table you save is called", "other_runs")
+    assert replace_button(builder) is None
+
+
+def test_save_all_asks_once_for_every_file_there(folder: Path) -> None:
+    mine = {"good_runs.hql": "-- My own SQL\n", "good_runs.xlsx": "my own workbook"}
+    put_files(folder, mine, inside="outputs")
+    before = tree_state(folder)
+    builder = ready_to_save()
+    press(builder, "Save all")
+    assert_refused(builder, *mine)
+    assert tree_state(folder) == before
+    asked = replace_button(builder).description
+    assert all(name in asked for name in mine) and "good_runs.txt" not in asked
+    replace_button(builder).click()
+    assert everything_in(folder) == {f"outputs/good_runs{end}" for end in SAVED_ENDS.values()}
+    for name, content in mine.items():
+        assert (folder / "outputs" / name).read_bytes() != content.encode("utf-8")
+
+
+@pytest.mark.parametrize("button", [*SAVED_ENDS, "Save all"])
+def test_an_unfinished_drawing_saves_nothing(folder: Path, button: str) -> None:
+    builder = new_builder({"job_runs": RUNS})
+    press(builder, "Filter")
+    press(builder, button)
+    assert_refused(builder, "unfinished")
+    assert everything_in(folder) == set() and not (folder / "outputs").exists()
+
+
+def test_sql_with_no_database_is_not_saved_and_asks_for_it(folder: Path) -> None:
+    """convert reads no `<database>`, so such a file would be of no use to it."""
+    builder = ready_to_save()
+    set_to(builder, "The database they are in", "")
+    press(builder, "Save SQL")
+    assert_refused(builder, "database", "job_runs")
+    assert everything_in(folder) == set()
+
+
+@pytest.mark.parametrize("button", [*SAVED_ENDS, "Save all"])
+def test_an_outputs_folder_that_cannot_be_written_is_said(folder: Path, button: str) -> None:
+    (folder / "outputs").write_text("a file in the folder's place", encoding="utf-8")
+    builder = ready_to_save()
+    press(builder, button)
+    assert_refused(builder, "outputs")
+    assert "Errno" not in note_of(builder) and "WinError" not in note_of(builder)
+    assert [shape.kind for shape in builder.drawing.shapes] == ["filter"]
+
+
+# --- Handed to the person with the whole Toolbox ----------------------------------------------
+
+
+@pytest.fixture
+def handed_over(project: Path) -> Iterator[Any]:
+    """SQL Builder in a Project's admin/, its drawing of two CSVs saved whole."""
+    builder = builder_with(Path.cwd(), TWO_TABLES)
+    add_shapes(builder, FILTER, JOIN)
+    set_to(builder, "The table you save is called", "good_runs")
+    press(builder, "Save all")
+    yield builder
+
+
+def convert_what_was_saved() -> None:
+    onboarding.convert("good_runs", file="outputs/good_runs.hql",
+                       query=example_database().query)
+
+
+def test_two_csvs_drawn_and_saved_become_a_table_that_holds_that_select(
+        project: Path, handed_over: Any) -> None:
+    convert_what_was_saved()
+    select = sql_of(handed_over)
+    assert "FROM ops.job_runs AS " in select and "LEFT JOIN ops.jobs AS " in select
+    hql = (project / "tables/mart_dev/good_runs.hql").read_text("utf-8")
+    assert f"INSERT OVERWRITE TABLE mart_dev.good_runs\n{select};" in hql
+
+
+def test_the_excel_saved_opens_again_as_the_same_drawing(
+        project: Path, handed_over: Any) -> None:
+    again = SQLBuilder()
+    open_workbook(again, Path("outputs/good_runs.xlsx").read_bytes())
+    set_to(again, "The database they are in", "ops")
+    drawn, opened = handed_over.drawing, again.drawing
+    assert [shape.kind for shape in opened.shapes] == [shape.kind for shape in drawn.shapes]
+    for number in range(len(drawn.shapes)):
+        choose_shape(handed_over, number)
+        choose_shape(again, number)
+        assert words_of(again.panel) == words_of(handed_over.panel)
+    assert opened.start == drawn.start and opened.final == drawn.final
+    for name in drawn.sources:
+        assert opened.table(name) == drawn.table(name)
+    assert sql_of(again) == sql_of(handed_over)
+
+
+def test_saving_again_leaves_the_table_and_converting_again_asks_first(
+        project: Path, handed_over: Any) -> None:
+    convert_what_was_saved()
+    before = tree_state(project / "tables")
+    choose_shape(handed_over, 0)
+    set_to(handed_over, "Condition 1: value", "FAILED")
+    press(handed_over, "Save SQL")
+    replace_button(handed_over).click()
+    assert "'FAILED'" in Path("outputs/good_runs.hql").read_text("utf-8")
+    with pytest.raises(FileExistsError, match="good_runs"):
+        convert_what_was_saved()
+    assert tree_state(project / "tables") == before
+
+
+# --- It stands alone --------------------------------------------------------------------------
+
+# What asks a warehouse, or works on a Project.
+OUT_OF_REACH = ("warehouse", "project", "onboarding", "lineage", "admin", "schedule",
+                "saved_tables", "table_files", "running", "core/describe", "core/tables")
+
+
+def imported_from(path: Path) -> set[Path]:
+    """The Toolbox's own files that a file of it imports, at its top or inside a function."""
+    found = set()
+    for node in ast.walk(ast.parse(path.read_text(encoding="utf-8"))):
+        if not isinstance(node, ast.ImportFrom) or not node.level:
+            continue
+        base = path.parents[node.level - 1].joinpath(*(node.module or "").split("."))
+        for each in (base, *(base / alias.name for alias in node.names)):
+            if each.with_suffix(".py").is_file():
+                found.add(each.with_suffix(".py"))
+    return found
+
+
+def test_no_import_leads_from_sql_builder_to_a_warehouse_or_a_project() -> None:
+    reached: set[Path] = set()
+    to_read = set((TOOLBOX / "sql_builder").glob("*.py"))
+    while to_read:
+        path = to_read.pop()
+        reached.add(path)
+        to_read |= imported_from(path) - reached
+    names = sorted(path.relative_to(TOOLBOX).as_posix() for path in reached)
+    assert "workbooks/builder_answers.py" in names  # so the imports were followed
+    assert [name for name in names if name.startswith(OUT_OF_REACH)] == []
+
+
+def test_sql_builder_takes_no_query_and_names_none() -> None:
+    assert list(inspect.signature(SQLBuilder).parameters) == []
+    named = set()
+    for path in (TOOLBOX / "sql_builder").glob("*.py"):
+        for node in ast.walk(ast.parse(path.read_text(encoding="utf-8"))):
+            named |= {getattr(node, part, None) for part in ("id", "arg", "attr")}
+    assert named & {"query", "_query", "execute", "_execute", "connect", "rows_read"} == set()
+
+
+def test_no_control_offers_the_warehouse_or_a_projects_table(project: Path) -> None:
+    builder = SQLBuilder()
+    assert [name for name in ("Table to read", "Read this table", "Run the Hive", "Run the SQL",
+                              "Save as a table") if controls(builder, name)] == []
+
+
+# --- On one screen ----------------------------------------------------------------------------
+
+PARTS = ["Tables", "Steps", "SQL and rows", "Save"]
+
+
+def tabs_of(builder: Any) -> list[Any]:
+    return [widget for widget in shown_widgets(builder.whole) if type(widget).__name__ == "Tab"]
+
+
+def on_screen(widget: Any) -> Iterator[Any]:
+    """`widget` and what it shows now: of tabs, the open one's alone."""
+    if getattr(getattr(widget, "layout", None), "display", None) == "none":
+        return
+    yield widget
+    inside = getattr(widget, "children", ())
+    if type(widget).__name__ == "Tab":
+        inside = inside[widget.selected_index:widget.selected_index + 1]
+    for child in inside:
+        yield from on_screen(child)
+
+
+def each_screen(builder: Any) -> Iterator[list[Any]]:
+    """What is on screen with each tab open in turn, or all of it where there are none."""
+    tabs = tabs_of(builder)
+    assert len(tabs) <= 1
+    for number in range(len(tabs[0].children)) if tabs else [None]:
+        if number is not None:
+            tabs[0].selected_index = number
+        yield list(on_screen(builder.whole))
+
+
+def test_the_picture_and_undo_stay_above_the_four_parts(folder: Path) -> None:
+    builder = ready_to_save()
+    headings = [line for line in words_of(builder.whole).split("\n") if line in PARTS]
+    titles = [title for tab in tabs_of(builder) for title in tab.titles]
+    assert PARTS in (headings, titles)
+    parts = [builder.tables, builder.panel, builder.hive, control(builder, "Save all")]
+    stays = [builder.picture, control(builder, "Undo"), control(builder, "Redo")]
+    for screen in each_screen(builder):
+        first_part = min(screen.index(part) for part in parts if part in screen)
+        assert all(each in screen and screen.index(each) < first_part for each in stays)
+        assert builder.note in screen
+
+
+def test_a_shapes_rows_stand_beside_its_questions(folder: Path) -> None:
+    builder = ready_to_save()
+    choose_shape(builder, 0)
+    question = control(builder, "Condition 1: value")
+
+    def has_rows(widget: Any) -> bool:
+        return any("<table" in str(getattr(each, "value", ""))
+                   for each in shown_widgets(widget))
+
+    side_by_side = [
+        box for box in shown_widgets(builder.whole)
+        if type(box).__name__ in ("HBox", "GridBox")
+        and any(question in shown_widgets(side) and not has_rows(side) for side in box.children)
+        and any(has_rows(side) for side in box.children)]
+    assert side_by_side != []
+
+
+def test_the_same_rows_are_on_screen_once(folder: Path) -> None:
+    builder = ready_to_save()
+    add_shapes(builder, ("new_column", {"name": "x", "formula": "[@duration_mins]*7"}))
+    times = [sum(getattr(widget, "value", "").count(">280<") for widget in screen
+                 if type(widget).__name__.startswith("HTML"))
+             for screen in each_screen(builder)]
+    assert max(times) == 1
+
+
+# --- It says SQL, not Hive --------------------------------------------------------------------
+
+
+def said_when(state: str) -> Any:
+    """SQL Builder with something to say of a drawing."""
+    builder = ready_to_save()
+    if state == "rows that tie":
+        add_shapes(builder, keeping_first(1, ["job_id"], ("status", "descending")))
+        set_to(builder, "Its rows", RUNS.replace("FAILED", "SUCCESS"))
+    elif state in ("a refused formula", "a value not worked out"):
+        formula = "NOW()" if state == "a refused formula" else "PROPER([@status])"
+        add_shapes(builder, ("new_column", {"name": "x", "formula": formula}))
+    elif state == "an unfinished shape":
+        press(builder, "Join")
+    elif state == "no database":
+        set_to(builder, "The database they are in", "")
+    elif state == "a database refused":
+        set_to(builder, "The database they are in", "my db")
+    elif state == "a shape in the middle":
+        add_shapes(builder, grouped(["job_id"], ("n", "Count rows", "")))
+        choose_shape(builder, 0)
+    elif state == "saved":
+        press(builder, "Save all")
+    return builder
+
+
+@pytest.mark.parametrize("state", [
+    "drawn", "rows that tie", "a refused formula", "a value not worked out",
+    "an unfinished shape", "no database", "a database refused", "a shape in the middle",
+    "saved"])
+def test_a_person_reads_sql_and_hive_only_once_in_the_help(folder: Path, state: str) -> None:
+    builder = said_when(state)
+    shown = [line for line in words_of(builder.whole).split("\n") if "Hive" in line]
+    assert len(shown) == 1 and "the SQL is Hive's" in shown[0], shown
+    assert shown[0].count("Hive") == 1
+    assert "How SQL Builder works" in markup_of(builder)

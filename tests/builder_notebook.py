@@ -1,15 +1,25 @@
 """Use SQL Builder as a person does in a notebook, with no notebook open (toolbox-9-build
-ticket 64): its controls are set and pressed here, and each control's own handler does the rest.
+tickets 64 and 67): its controls are set and pressed here, and each control's own handler does
+the rest.
 
 `run_work` pastes tables, draws shapes, changes them, reads what is shown and saves the
 workbook; `Shown` holds what the user would see. The seam is this:
 
-- `sqlglot_composer.SQLBuilder(query=None)` holds a `drawing`, and the boxes a person sees, each
-  an ipywidgets widget: `whole`, all of it; `picture`, the steps drawn; `tables`, the tables
-  pasted; `panel`, the chosen shape's questions, its rows and its Hive; `hive`, the Hive of the
-  result and its rows; and `note`, what the last thing pressed or opened has to say, or
+- `sqlglot_composer.SQLBuilder()` holds a `drawing`, and the boxes a person sees, each an
+  ipywidgets widget: `whole`, all of it; `picture`, the steps drawn; `tables`, the tables, from
+  files or pasted; `panel`, the chosen shape's questions, its rows and its SQL; `hive`, the SQL
+  of the result and its rows; and `note`, what the last thing pressed or opened has to say, or
   nothing. `redraw()` shows the drawing as it stands. It starts with the samples job_runs and
-  jobs.
+  jobs, which go when the first file is loaded and nothing is drawn on them.
+- The picture, Undo and Redo stay on top, above the parts "Tables", "Steps", "SQL and rows" and
+  "Save", each a tab's title or a heading.
+- Each CSV of the Inputs folder, `inputs/` beside the notebook, has a checkbox named as the
+  file: ticked, its table is loaded; unticked, it is taken off. "Folder of CSV files" is
+  another folder to list, "Read the folder again" a button, and "Upload a CSV" puts a file in
+  `inputs/`.
+- "Save SQL", "Save as text", "Save as Excel" and "Save all" write to the Outputs folder,
+  `outputs/`. Where a file is there already, one button shown, "Replace <each file's name>",
+  replaces it; what is done in between takes that button away.
 - `sqlglot_composer/sql_builder/drawing.py`'s `Drawing` is the state, and knows no controls:
   `sources`, each table's pasted text by its name; `start`; `shapes`, each with its `kind` and
   `answers`; `database`; `names`, a table's real {"database", "table"}; `final`;
@@ -135,11 +145,11 @@ def markup_of(builder: Any) -> str:
 # --- What a person does -----------------------------------------------------------------------
 
 
-def new_builder(tables: dict[str, str], query: Any = None) -> Any:
+def new_builder(tables: dict[str, str]) -> Any:
     """SQL Builder with `tables` pasted in place of its samples, the first the start."""
     from sqlglot_composer import SQLBuilder
 
-    builder = SQLBuilder(query=query) if query else SQLBuilder()
+    builder = SQLBuilder()
     first, second = SAMPLES
     take_table_off(builder, second)
     (name, rows), *others = tables.items()
@@ -168,9 +178,13 @@ def take_table_off(builder: Any, name: str) -> None:
 
 
 def open_workbook(builder: Any, workbook: bytes) -> None:
-    control(builder, "Open a Formula workbook").value = ({
-        "name": "opened.xlsx", "type": "", "size": len(workbook),
-        "content": memoryview(workbook),
+    give_file(builder, "Open a Formula workbook", "opened.xlsx", workbook)
+
+
+def give_file(builder: Any, name: str, file: str, content: bytes) -> None:
+    """Choose a file on this computer in the upload control called `name`."""
+    control(builder, name).value = ({
+        "name": file, "type": "", "size": len(content), "content": memoryview(content),
         "last_modified": datetime.datetime(2026, 9, 24, tzinfo=datetime.UTC)},)
 
 
@@ -477,9 +491,9 @@ def what_is_shown(builder: Any, folder: Path, **earlier: Any) -> Shown:
     copied = []
     for limited in (False, True):
         set_to(builder, "With LIMIT 100", limited)
-        copied.append(control(builder, "The Hive").value)
-    press(builder, "Save the Formula workbook")
-    files = list(folder.glob("*.xlsx"))
+        copied.append(control(builder, "The SQL").value)
+    press(builder, "Save as Excel")
+    files = list(folder.glob("outputs/*.xlsx"))
     assert len(files) <= 1, files
     return Shown(
         message=note_of(builder), final=drawing.final, tables=list(drawing.sources),

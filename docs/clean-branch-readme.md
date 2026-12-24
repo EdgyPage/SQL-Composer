@@ -819,10 +819,13 @@ writes the new one, and `"keep"` leaves it as it is. Give it back as `overwrite=
 does the same for a workbook whose data and formulas are in Excel Tables, with any Power Query and
 PivotTable reading them, and checks the Hive against the workbook's own values. `database=` names the
 Database the workbook's rows came from. To draw the logic
-instead, use **SQL Builder**: run `SQLBuilder()` in a notebook cell, paste a few rows of each table,
-add a shape for each step, and copy the Hive it shows, or, to keep the result as a table, press
-**Save as a table**. `SQLBuilder(query=query)` can also read a table's rows for you, and run the
-result, each only when you press its button. For the latest run of each job, add **Keep the first rows
+instead, use **SQL Builder**: run `SQLBuilder()` in a notebook cell, and give a few rows
+of each table: put CSV files in the folder `inputs/` beside the notebook, each named as its table,
+such as `ops.job_runs.csv`, and tick them, or paste the rows. **Upload a CSV** puts a file there for
+you, and makes the folder if there is none. Add a shape for each step, then press
+**Save all**. It writes to the folder `outputs/`: the SQL as a `.hql` file, the same as text, and the
+drawing as an Excel file. To make a table of it in your Project, give `onboarding.convert` the `.hql`
+file, with `file="outputs/job_teams.hql"`. SQL Builder never reads your warehouse. For the latest run of each job, add **Keep the first rows
 of each group**; for a running total, a rank, a row number or the group's total beside every row, add
 **Compare with its group**. It needs the package `ipywidgets`, which the Toolbox itself doesn't:
 without it, the cell says what to ask your workspace's owner for: [Convert an Excel workbook](../docs/how_to.html#convert_an_excel_workbook).
@@ -1036,10 +1039,10 @@ work the table out:
 2. **Check it by eye.** Action: run `SQLBuilder()` in a notebook cell, and press **Open a Formula
    workbook**. It draws each step as a shape: choose one at **Shape** to see its rows, and fix it
    there. If you changed anything, type a name of its own at **The table you save is called** and
-   press **Save the Formula workbook**: step 3 converts the file it names. Done when each step does
+   press **Save as Excel**: step 3 converts the file it names, in `outputs/`. Done when each step does
    what you meant; then step 3.
 3. **Convert it.** Action: run `onboarding.convert_workbook("drawing.xlsx", database="ops")`, with the
-   workbook's name, as section 9 says. Done when its Workbook check says every cell matches.
+   workbook's name, as section 9 says, or `outputs/` and its name if you saved it from SQL Builder. Done when its Workbook check says every cell matches.
 
 ## Update
 

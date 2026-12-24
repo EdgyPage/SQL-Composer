@@ -6,7 +6,8 @@ Status: accepted 2026-12-20, built by Toolbox 9 (toolbox-9-build ticket 20); pla
 the rows in JavaScript. "Amended: the Toolbox runs in the page", below, says what changed; where
 the text before it differs, it holds. Amended again 2026-12-24 (ticket 64): the page is gone, and
 SQL Builder, in a notebook, does its work. "Amended again: SQL Builder, in a notebook", at the
-end, holds over all before it; the text above it says why the page was built as it was.
+end, holds over all before it; the text above it says why the page was built as it was. Amended by ADR 0020 (ticket 67): SQL
+Builder reaches no warehouse and no Project, and saves its Hive as a file too.
 
 Toolbox 9 adds the builder, the path a user takes in place of an LLM: one HTML page, opened from
 disk, where they paste a few rows of each source table as CSV and draw their logic as shapes

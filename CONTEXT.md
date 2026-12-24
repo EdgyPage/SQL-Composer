@@ -141,13 +141,22 @@ that runs each day, a table's file or a Scheduled run, imports it.
 _Avoid_: setup, import, ingestion, Workflow notebook
 
 **SQL Builder**:
-What a user draws a query in, in a notebook cell, with the notebook's own controls:
-`SQLBuilder()`. Over rows they paste, or that it reads through their query function when they
-press a button, they draw a table's logic as shapes, and see the rows and the Hive as they stand
-after each. It works out neither: a Conversion's own code gives both. It saves a Formula
-workbook, or the Saved table's file in a Project, and opens a Formula workbook, such as one
-Copilot drafted, to change.
+The controls a person draws one query with in a notebook, over sample rows from files or pasted,
+and saves as Hive that `convert` takes: `SQLBuilder()`. It reads nothing from a warehouse. It
+shows the rows and the SQL after each shape, worked out by a Conversion's own code. It saves a
+Formula workbook too, and opens one, such as one Copilot drafted, to change.
 _Avoid_: the builder page, designer, query editor, canvas, diagram tool
+
+**Inputs folder**:
+The folder `inputs/` beside the notebook SQL Builder runs in, which holds a CSV of sample rows for
+each table, named as the table is: `ops.job_runs.csv` is ops.job_runs.
+_Avoid_: data folder, samples folder, uploads
+
+**Outputs folder**:
+The folder `outputs/` beside the notebook SQL Builder runs in, which it makes when it first saves:
+the SQL as a `.hql` that `convert` takes, the same as a `.txt`, and the drawing as a Formula
+workbook.
+_Avoid_: exports, results folder, downloads
 
 **Workbench**:
 The notebook the user works on any table from, `admin/workbench.ipynb`: they name a table, and

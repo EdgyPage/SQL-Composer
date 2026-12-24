@@ -150,6 +150,9 @@ def test_no_entry_of_the_glossary_speaks_of_8_x_s_layout() -> None:
 
 @pytest.mark.parametrize(("term", "says"), [
     ("SQL Builder", "SQLBuilder("),
+    ("SQL Builder", "reads nothing from a warehouse"),
+    ("Inputs folder", "inputs/"),
+    ("Outputs folder", "outputs/"),
     ("Workbench", "admin/workbench.ipynb"),
     ("Onboarding", "admin/onboarding.ipynb"),
     ("Source table", "tables/"),

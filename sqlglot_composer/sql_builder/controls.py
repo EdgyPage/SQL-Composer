@@ -1,40 +1,39 @@
 """SQL Builder as a cell shows it: a notebook's own controls, ipywidgets', drawn from a
-`Drawing` (toolbox-9-build ticket 64; ADR 0019).
+`Drawing` (toolbox-9-build tickets 64 and 67; ADRs 0019 and 0020).
 
-Each control's handler changes the drawing, or asks the warehouse through your `query`, and then
-`redraw()` shows the drawing as it stands: no control holds an answer of its own. Nothing is
-sent to the warehouse until you press a button, and then only a DESCRIBE or a SELECT with a
-LIMIT. Without ipywidgets, or in a notebook that shows no controls, one line says what to ask
-for.
+Each control's handler changes the drawing, or reads or writes a file, and then `redraw()` shows
+the drawing as it stands: no control holds an answer of its own. It reads CSVs and workbooks, by
+`files.py`, and writes to `inputs/` and `outputs/`, beside the notebook, alone, over no file
+until a second press that names it. Nothing here reaches a warehouse or a Project. Without
+ipywidgets, or in a notebook that shows no controls, one line says what to ask for.
 """
 
 from __future__ import annotations
 
-import contextlib
 import copy
 import functools
 import html
-import io
-import tempfile
 from collections.abc import Callable
 from pathlib import Path
-
-import pandas as pd
+from typing import NamedTuple
 
 try:
     import ipywidgets as widgets
 except ImportError:  # a user may have none: SQLBuilder says what to ask for
     widgets = None
 
-from ..core.shared import split_table_name
-from ..project_log import enclosing_project_folder
-from ..project_shared import is_a_table_name
+from ..core.shared import in_words, singular_or_plural
 from ..workbooks import builder_answers, formulas, power_query
-from . import steps
+from . import files, steps
 from .drawing import CannotDraw, Drawing, new_condition, new_order
-from .pasted import rows_read, unused_name
+from .pasted import unused_name
 from .picture import (
-    NO_TABLE, paragraph, picture_html, result_html, rows_html, said_html, shown_html,
+    NO_TABLE,
+    paragraph,
+    picture_html,
+    result_html,
+    said_html,
+    shown_html,
     style_html,
 )
 
@@ -55,38 +54,44 @@ CONDITIONS_HELP = (
     "add a condition, is not blank.")
 GONE = " (not there now)"  # after a chosen column that isn't among the choices any more
 HELP = (
-    "Paste a few rows of each table, as CSV or as copied from Excel, its column names on the "
-    "first line. job_runs and jobs are samples: put your own names and rows in their place.",
-    "Add a shape for each step, such as a Filter. Each reads the rows of the one before it. "
-    "Choose a shape at Shape to answer its questions and to see its rows and its Hive.",
+    "At Tables, give a few rows of each table: tick a CSV file of the folder inputs, beside "
+    "this notebook, or paste rows, as CSV or as copied from Excel, the column names on the "
+    "first line. job_runs and jobs are samples, which go when you tick your first file.",
+    "At Steps, add a shape for each step, such as a Filter. Each reads the rows of the one "
+    "before it. Choose a shape at Shape to answer its questions, with its rows beside them.",
     "For the latest run of each job, add “Keep the first rows of each group”: tick job_id, "
     "order by the day, newest first, and keep 1 row. If a job can have two runs on one day, "
     "press “Add a column to order by” and choose run_id, so the same row is kept each time. "
-    "Its Hive numbers each group's rows, as n, in a query in brackets, then keeps the first.",
+    "Its SQL numbers each group's rows, as n, in a query in brackets, then keeps the first.",
     "“Compare with its group” keeps every row and adds a column: a running total, a rank, a "
     "row number or the group's total.",
-    "Type the database your tables are in, then copy the Hive and run it. A line on top of it "
-    "that starts with -- says what to put right first. A name after WITH, such as result_1 or "
-    "one of your tables' own names, holds the rows up to one of your earlier shapes.",
-    "The rows shown are what the Hive gives on the rows pasted. ? is a value SQL Builder can't "
-    "work out, with why below the rows.",
-    "Close the notebook, and what you haven't saved is gone. Save the Formula workbook to open "
-    "it here again.",
+    "At SQL and rows, read the whole query and its rows: the SQL is Hive's. A line on top of "
+    "it that starts with -- says what to put right first. A name after WITH, such as "
+    "result_1 or one of your tables' own names, holds the rows up to one of your earlier "
+    "shapes.",
+    "The rows shown are what the SQL gives on the rows you gave. ? is a value SQL Builder "
+    "can't work out, with why below the rows.",
+    "At Save, write your work to the folder outputs, beside this notebook. Close the notebook, "
+    "and what you haven't saved is gone. Open the Excel file you saved to go on with it.",
 )
+# What each file saved is, by its end.
+SQL_FILE, TEXT_FILE, WORKBOOK_FILE = ".hql", ".txt", ".xlsx"
 
 
 class SQLBuilder:
-    """Draw a query as steps in a notebook, and copy its Hive.
+    """Draw a query as steps in a notebook, and save its SQL.
 
     In a cell of its own, run
 
     >>> SQLBuilder()
     <SQL Builder: a notebook shows its controls here>
 
-    Paste a few rows of each table, add a shape for each step, such as a Filter, a Join or a
-    Group and total, and answer its questions. After each step you see its rows, worked out on
-    the rows you pasted, and its Hive. Copy the Hive from the box The Hive. With the database
-    ops typed, a Group and total of the sample job_runs, by job_id, gives:
+    At Tables, give a few rows of each table: tick a CSV file in the folder inputs, beside your
+    notebook, or paste them. A file is named as its table, such as ops.job_runs.csv. At Steps,
+    add a shape for each step, such as a Filter, a Join or a Group and total, and answer its
+    questions: its rows, worked out on the rows you gave, stand beside them. At SQL and rows is
+    the whole query. The SQL is Hive's. With the database ops, a Group and total of the sample
+    job_runs, with job_id alone ticked at Group by, gives:
 
         SELECT
           job_id,
@@ -95,36 +100,36 @@ class SQLBuilder:
         GROUP BY
           job_id
 
-    Give it your query function, which warehouse.py holds in a Project, and it can read a table
-    for you and run the result:
+    At Save, write it to the folder outputs, beside your notebook: the SQL as a .hql file,
+    which onboarding.convert makes a table of in a Project, the same as a .txt file, and the
+    drawing as an Excel file, which SQL Builder opens again.
 
-    >>> SQLBuilder(query=query)
-    <SQL Builder: a notebook shows its controls here>
-
-    It calls query only when you press a button, and only to read: a DESCRIBE, or a SELECT with
-    a LIMIT. In a Project's notebook, "Save as a table" writes the drawing as a Saved table's
-    files, as onboarding.convert_workbook does.
+    It reads and writes those files alone: it never asks your warehouse for anything.
 
     The controls are the notebook's own, from the package ipywidgets. Without it, the cell shows
     one line that says what to ask for.
     """
 
-    def __init__(self, query: Callable[[str], pd.DataFrame] | None = None) -> None:
+    def __init__(self) -> None:
         self.drawing = Drawing()
         for name, rows in steps.SAMPLES:
             self.drawing.add_table(name, rows)
         self.drawing.forget_changes()
-        self._query = query
-        self._table_shown = ""  # the pasted table whose fields are shown
-        self._project = enclosing_project_folder(Path.cwd())
+        self._table_shown = ""  # the table whose fields are shown
         self._chosen: int | None = None  # the shape whose panel is open
         self._goes_at: int | None = None  # where a shape added goes, or None for the end
-        self._last_run: tuple[str, str] = ("", "")  # the Hive last run, and its rows as HTML
-        # The bytes of each workbook saved here, by its path, so no other file is written over.
-        self._saved: dict[Path, bytes] = {}
+        self._folder = files.INPUTS  # the folder whose CSVs are listed
+        self._listed: list[Path] = []
+        self._why_no_files = ""  # why there are none
+        # What was asked for but would write over a file: the files, and what to do once they
+        # are written. Any other thing pressed or typed forgets it.
+        self._replace_on_offer: _Replacement | None = None
+        # What was on offer when the last thing was pressed, which Replace writes.
+        self._replace_pressed: _Replacement | None = None
         self._is_showing = False
         if widgets is not None:
             self._make_controls()
+            self._list_files()
             self.redraw()
 
     def __repr__(self) -> str:
@@ -139,33 +144,42 @@ class SQLBuilder:
     # --- The controls that stay ---------------------------------------------------------------
 
     def _make_controls(self) -> None:
-        self.note, self.picture = widgets.HTML(), widgets.HTML()
+        self.note = widgets.HTML()
+        self.picture = widgets.HTML(layout=widgets.Layout(overflow="auto"))
+        self._replace = self._button("Replace", self._replace_files)
+        self._make_file_controls()
         self._make_table_controls()
         self._make_shape_controls()
-        self._make_hive_controls()
-        opener = widgets.FileUpload(accept=".xlsx", description="Open a Formula workbook",
-                                    layout=widgets.Layout(width="auto"))
-        self._on_change(opener, self._open_workbook)
-        final = [self._final, self._button("Save the Formula workbook", self._save)]
-        if self._project is not None:
-            final.append(self._button("Save as a table", self._save_as_a_table))
-        # The one note stands in each part, so it is seen where the button pressed is.
+        self._make_sql_controls()
+        parts = {
+            "Tables": self.tables,
+            "Steps": widgets.VBox([
+                _line([self._start, self._goes, self._shape]), self._add_buttons,
+                self.panel]),
+            "SQL and rows": self.hive, "Save": self._save_controls()}
+        tabs = widgets.Tab(list(parts.values()))
+        for at, title in enumerate(parts):
+            tabs.set_title(at, title)
+        # The picture and what was last said stay in sight above whichever part is open.
         self.whole = widgets.VBox([
             widgets.HTML(style_html() + shown_html("<h2>SQL Builder</h2>", _help_html())),
-            self.picture, widgets.HBox([
-                self._button("Undo", self.drawing.undo),
-                self._button("Redo", self.drawing.redo)]), self.note,
-            _heading("1. Your tables"), self.tables,
-            _heading("2. Your steps"), self._start, self._goes, self._add_buttons,
-            self.note, self._shape, self.panel,
-            _heading("3. The Hive"), self.hive,
-            _heading("4. Keep it"), _line(final), self.note,
-            widgets.HTML(shown_html(paragraph(
-                "Opening a workbook replaces the tables and shapes here. Undo brings them "
-                "back.", "muted"))), _line([opener])])
+            self.picture,
+            _line([self._button("Undo", self.drawing.undo),
+                   self._button("Redo", self.drawing.redo), self.note, self._replace]),
+            tabs])
+
+    def _make_file_controls(self) -> None:
+        """The CSVs of a folder, each with a box to tick, and what adds one."""
+        self._folder_typed = self._text("Folder of CSV files", self._change_folder)
+        self._boxes = _line([])
+        self._files_notes_box = widgets.HTML()
+        self._upload = widgets.FileUpload(accept=files.CSV_END, description="Upload a CSV",
+                                          layout=widgets.Layout(width="auto"))
+        self._on_change(self._upload, self._upload_file)
 
     def _make_table_controls(self) -> None:
-        """The tables pasted: one database for all, then the chosen table's fields."""
+        """The tables: the files, with one database for all, beside the chosen table's
+        fields."""
         self._database = self._text("The database they are in", self._set_database,
                                     placeholder="such as ops")
         self._table = self._choice("Table", self._choose_table)
@@ -179,19 +193,14 @@ class SQLBuilder:
             "Its database, if another", functools.partial(self._set_real_name, "database"))
         self._real_name = self._text(
             "Its name there, if another", functools.partial(self._set_real_name, "table"))
-        buttons = [self._button("Take this table off", self._take_table_off),
-                   self._button("Add a table", self._add_table)]
-        reading = []
-        if self._query is not None:
-            self._to_read = widgets.Text(
-                description="Table to read", placeholder="ops.job_runs", style=_label_style(),
-                continuous_update=False)
-            reading = [_line([self._to_read,
-                              self._button("Read this table", self._read_table)])]
-        self.tables = widgets.VBox([
-            self._database, *reading, _line([self._table, *buttons]), self._table_name,
-            self._table_rows, self._table_needs,
-            _line([self._real_database, self._real_name])])
+        self.tables = _side_by_side(
+            [self._folder_typed, self._boxes, self._files_notes_box,
+             _line([self._button("Read the folder again", self._read_folder_again),
+                    self._upload]), self._database],
+            [_line([self._table, self._button("Take this table off", self._take_table_off),
+                    self._button("Add a table", self._add_table)]),
+             self._table_name, self._table_rows, self._table_needs, self._real_database,
+             self._real_name])
 
     def _make_shape_controls(self) -> None:
         self._start = self._choice("Start from", self.drawing.start_from)
@@ -207,22 +216,45 @@ class SQLBuilder:
         self._moves = _line([
             self._up, self._down, self._button("Take this shape out", self._take_out)])
         self._after = widgets.HTML()
-        self.panel = widgets.VBox([self._heading, self._questions, self._moves, self._after])
+        # Long questions scroll in their own column, none of them squeezed, so the picture
+        # stays in sight.
+        for part in (self._heading, self._questions, self._moves):
+            part.layout.flex = "0 0 auto"
+        self.panel = _side_by_side([self._heading, self._questions, self._moves],
+                                   [self._after], max_height="380px")
 
-    def _make_hive_controls(self) -> None:
+    def _make_sql_controls(self) -> None:
         self._limited = widgets.Checkbox(
             description=f"With LIMIT {builder_answers.ROWS_TO_EXPLORE}", indent=False)
         self._on_change(self._limited, _nothing_more)
-        self._hive_text = widgets.Textarea(
-            description="The Hive", style=_label_style(),
-            layout=widgets.Layout(width="95%", height="260px"))
-        self._hive_rows = widgets.HTML()
+        self._sql_text = widgets.Textarea(
+            description="The SQL", style=_label_style(),
+            layout=widgets.Layout(width="95%", height="280px"))
+        self._sql_rows = widgets.HTML()
+        self.hive = _side_by_side([self._limited, self._sql_text], [self._sql_rows])
+
+    def _save_controls(self) -> widgets.VBox:
+        """What saves the drawing, and what opens one saved."""
         self._final = self._text("The table you save is called", self._name_final)
-        shown = [self._limited, self._hive_text, self._hive_rows]
-        if self._query is not None:
-            self._last_run_rows = widgets.HTML()
-            shown += [self._button("Run the Hive", self._run), self._last_run_rows]
-        self.hive = widgets.VBox(shown)
+        self._opener = widgets.FileUpload(
+            accept=WORKBOOK_FILE, description="Open a Formula workbook",
+            layout=widgets.Layout(width="auto"))
+        self._on_change(self._opener, self._open_workbook)
+        saves = {"Save SQL": (SQL_FILE,), "Save as text": (TEXT_FILE,),
+                 "Save as Excel": (WORKBOOK_FILE,),
+                 "Save all": (SQL_FILE, TEXT_FILE, WORKBOOK_FILE)}
+        return widgets.VBox([
+            self._final,
+            _line([self._button(label, functools.partial(self._save, ends))
+                   for label, ends in saves.items()]),
+            widgets.HTML(shown_html(paragraph(
+                "Each goes in the folder outputs, beside this notebook: the SQL as a .hql "
+                "file, which is plain text, the same SQL as a .txt file, for a computer that "
+                "doesn't open .hql, and the drawing with its rows as an Excel file. Save all "
+                "writes the three.", "muted"), paragraph(
+                "Opening a workbook replaces the tables and shapes here. Undo brings them "
+                "back.", "muted"))),
+            _line([self._opener])])
 
     # --- Making a control ---------------------------------------------------------------------
 
@@ -231,6 +263,7 @@ class SQLBuilder:
         if self._is_showing:
             return  # redraw() set the control, not the user
         self.note.value = ""
+        self._replace_pressed, self._replace_on_offer = self._replace_on_offer, None
         try:
             act(*given)
         except CannotDraw as why:
@@ -279,7 +312,8 @@ class SQLBuilder:
             choices.append((f"{chosen}{GONE}", chosen))
         field = widgets.Dropdown(options=choices, value=chosen, description=label,
                                  tooltip=tooltip or label, style=_label_style(),
-                                 layout=widgets.Layout(width="max-content", max_width="100%"))
+                                 layout=widgets.Layout(width="max-content",
+                                                       max_width="calc(100% - 4px)"))
         self._on_change(field, act)
         return field
 
@@ -374,12 +408,80 @@ class SQLBuilder:
             del items[item]
         self._answer("conditions", "", conditions)
 
-    # --- Files, and the warehouse -------------------------------------------------------------
+    # --- Files in -----------------------------------------------------------------------------
 
-    def _open_workbook(self, files: tuple[dict[str, object], ...]) -> None:
-        if not files:
+    def _list_files(self) -> None:
+        """Look again at which CSVs the folder holds."""
+        self._listed, self._why_no_files = [], ""
+        try:
+            self._listed = files.csv_files(self._folder)
+        except CannotDraw as why:
+            self._why_no_files = str(why)
+
+    def _change_folder(self, typed: str) -> None:
+        # Windows' "Copy as path" puts a path in quotes.
+        self._folder = Path(typed.strip().strip('"') or files.INPUTS)
+        self._list_files()
+
+    def _tick_file(self, path: Path, is_ticked: bool) -> None:
+        """Load a CSV's table, or take it off."""
+        if not is_ticked:
+            loaded = [name for name, file in self.drawing.files.items()
+                      if file.path == path.as_posix()]
+            for name in loaded:
+                self.drawing.take_table_off(name)
             return
-        [file] = files
+        file, rows = files.sample_file_and_rows(path)
+        self._table_shown = name = self.drawing.load_file(file, rows)
+        if name != file.table:
+            self._say_done(f"Loaded {path.name}. It is called {name} here, as there is another "
+                           f"table {file.table}.")
+
+    def _read_folder_again(self) -> None:
+        """List the folder's CSVs again, and read those loaded from it again."""
+        self._list_files()
+        listed = [path.as_posix() for path in self._listed]
+        self._read_again([file.path for file in self.drawing.files.values()
+                          if file.path in listed or Path(file.path).parent == self._folder])
+
+    def _read_again(self, paths: list[str]) -> None:
+        """Read these files again where a table is loaded from them, and say which. A file that
+        can't be read any more leaves its table as it is."""
+        read, refused = {}, []
+        for name, file in self.drawing.files.items():
+            if file.path not in paths:
+                continue
+            try:
+                read[name] = files.sample_file_and_rows(Path(file.path))
+            except CannotDraw as why:
+                refused.append(f"{why} The rows of {name} stay as they were.")
+        self.drawing.take_new_rows(read)
+        if refused:
+            self._say_not_done(*refused)
+        elif read:
+            self._say_done(f"Read again: {in_words([file.path for file, _ in read.values()])}. "
+                           "Undo brings back the rows as they were.")
+
+    def _upload_file(self, chosen: tuple[dict[str, object], ...]) -> None:
+        """Put a CSV of the person's computer in the Inputs folder."""
+        if not chosen:
+            return
+        [file] = chosen
+        path = files.path_for_upload(str(file["name"]))
+        self._write({path: bytes(file["content"])}, functools.partial(self._say_uploaded, path))
+
+    def _say_uploaded(self, path: Path) -> None:
+        self._folder = files.INPUTS
+        self._list_files()
+        if path.as_posix() in [file.path for file in self.drawing.files.values()]:
+            self._read_again([path.as_posix()])
+            return
+        self._say_done(f"Saved {path.as_posix()}. Tick its box to load it.")
+
+    def _open_workbook(self, chosen: tuple[dict[str, object], ...]) -> None:
+        if not chosen:
+            return
+        [file] = chosen
         try:
             notice = self.drawing.open_workbook(bytes(file["content"]))
         except CannotDraw as why:
@@ -391,99 +493,54 @@ class SQLBuilder:
                        "new workbook from these steps and the Tables they use: it leaves out "
                        f"formatting, notes and unused sheets, so keep the original. {notice}")
 
-    def _save(self) -> None:
-        path = self._save_workbook()
-        self._say_done(f"Saved {path.name} in this notebook's folder. Open it here again, or "
-                       "convert it with onboarding.convert_workbook, as any Formula workbook.")
+    # --- Files out ----------------------------------------------------------------------------
 
-    def _save_workbook(self) -> Path:
-        """Save the drawing in the notebook's folder, over no file but one saved here."""
-        workbook = self.drawing.workbook()
-        path = Path.cwd() / f"{self.drawing.final}.xlsx"
-        if path.exists() and path.read_bytes() != self._saved.get(path):
-            raise CannotDraw(f"{path.name} is in this folder already, and isn't as SQL Builder "
-                             "saved it here, so it was left as it is. Give your table another "
-                             "name, or move that file, then save again.")
-        path.write_bytes(workbook)
-        self._saved[path] = workbook
-        return path
+    def _save(self, ends: tuple[str, ...]) -> None:
+        """Save the drawing in the Outputs folder, as a file for each of `ends`."""
+        content = {}
+        if WORKBOOK_FILE in ends:
+            content[WORKBOOK_FILE] = self.drawing.workbook()
+        if SQL_FILE in ends or TEXT_FILE in ends:
+            content[SQL_FILE] = content[TEXT_FILE] = self.drawing.sql_to_save().encode("utf-8")
+        name = self.drawing.final
+        saved = {files.OUTPUTS / f"{name}{end}": content[end] for end in ends}
+        self._write(saved, functools.partial(self._say_saved, list(saved)))
 
-    def _save_as_a_table(self) -> None:
-        """Write the drawing's Saved table into the Project, by convert_workbook, from the
-        workbook as it stands."""
-        # Not at the top: onboarding/ imports the Project's modules, which are read before this.
-        from ..onboarding import convert_workbook
+    def _say_saved(self, paths: list[Path]) -> None:
+        lines = [f"Saved {in_words([path.as_posix() for path in paths])}."]
+        for path in paths:
+            if path.suffix == SQL_FILE:
+                lines.append("To make it a table, give the .hql file to the person with the "
+                             "whole Toolbox. With it beside their Project's notebook, "
+                             "onboarding.ipynb, they run there: "
+                             f'onboarding.convert("{path.stem}", file="{path.name}", '
+                             "query=query). If this is that notebook, leave the file where it "
+                             f'is, and write file="{path.as_posix()}".')
+            if path.suffix == WORKBOOK_FILE:
+                lines.append("Open the .xlsx file here again to go on with the drawing. It "
+                             "doesn't hold your tables' databases: type them again where the "
+                             "SQL says <database>.")
+        self._say_done("\n".join(lines))
 
-        workbook = self.drawing.workbook()
-        self._check_ready_to_run()
-        printed = io.StringIO()
-        with tempfile.TemporaryDirectory() as folder:
-            path = Path(folder) / f"{self.drawing.final}.xlsx"
-            path.write_bytes(workbook)
-            try:
-                with contextlib.redirect_stdout(printed):
-                    convert_workbook(path, database=self.drawing.database or "default",
-                                     sources=self._real_sources(), query=self._query)
-            except Exception as error:  # a refusal, or what the warehouse says: shown whole
-                self._say_not_done(str(error))
-                return
-        self._say_done(printed.getvalue())
+    def _write(self, content: dict[Path, bytes], then: Callable[[], None]) -> None:
+        """Write these files, then do `then`. Where one is there already, write none, and ask
+        for a second press first."""
+        there = [path for path in content if path.exists()]
+        if there:
+            self._replace_on_offer = _Replacement(content, then, [path.name for path in there])
+            listed = in_words([path.as_posix() for path in there])
+            are = singular_or_plural(len(there), "is", "are")
+            raise CannotDraw(f"{listed} {are} there already. Press "
+                             f"{self._replace_on_offer.label} to write over what is there, "
+                             "or use another name.")
+        files.write_files(content)
+        then()
 
-    def _real_sources(self) -> dict[str, str]:
-        """Each table the drawing reads under another name in the database, as convert_workbook
-        takes it: {"ops.runs": "raw.job_runs"}."""
-        database = self.drawing.database or "default"
-        sources = {}
-        for name in self.drawing.tables_read():
-            given = self.drawing.names.get(name, {})
-            proposed = f"{database}.{name}".lower()
-            real = f"{given.get('database') or database}.{given.get('table') or name}".lower()
-            if real != proposed:
-                sources[proposed] = real
-        return sources
-
-    def _check_ready_to_run(self) -> None:
-        """Refuse to go on while the Hive still needs a name, such as its database."""
-        why = self.drawing.why_not_saved()
-        lines = []
-        for result in self.drawing.finals().values():
-            lines += result["to_put_right"]
-        if why or lines:
-            raise CannotDraw(why or " ".join(dict.fromkeys(lines)))
-        if not self.drawing.finals():
-            raise CannotDraw("There is no Hive yet: a shape needs a change first.")
-
-    def _read_table(self) -> None:
-        """Read a table's columns and first rows, in place of pasting them."""
-        name = self._to_read.value.strip()
-        if not is_a_table_name(name):
-            raise CannotDraw("Type the table to read as database.table, such as ops.job_runs.")
-        try:
-            rows = rows_read(name, self._query)
-        except Exception as error:  # whatever the warehouse says, the user sees it
-            self._say_not_done(f"{name} couldn't be read.", str(error))
-            return
-        database, table = split_table_name(name)
-        shown = unused_name(table, self.drawing.sources)
-        self.drawing.add_table_read(shown, rows, {"database": database, "table": table})
-        self._table_shown = shown
-        self._say_done(f"Read {name}: its columns and first rows are here as {shown}.")
-
-    def _run(self) -> None:
-        """Run the Hive with a LIMIT, and show its rows."""
-        self._check_ready_to_run()
-        shown = []
-        try:
-            for name, result in self.drawing.finals().items():
-                frame = self._query(result["limited"])
-                columns = [[str(column), ""] for column in frame.columns]
-                rows = [list(row) for row in frame.itertuples(index=False, name=None)]
-                shown += [f"<h3>{html.escape(name)}, from your warehouse</h3>",
-                          rows_html(columns, rows)]
-        except Exception as error:  # whatever the warehouse says, the user sees it
-            self._say_not_done("The Hive couldn't be run.", str(error))
-            return
-        self._last_run = (self.drawing.hive_to_copy(), shown_html(*shown))
+    def _replace_files(self) -> None:
+        """Write what waited for this second press."""
+        if self._replace_pressed is not None:
+            files.write_files(self._replace_pressed.content)
+            self._replace_pressed.then()
 
     # --- Showing the drawing ------------------------------------------------------------------
 
@@ -496,12 +553,49 @@ class SQLBuilder:
             self._chosen = None
         self._is_showing = True
         try:
+            self._show_files()
             self._show_tables()
             self._show_steps()
             self._show_panel()
-            self._show_hive()
+            self._show_sql()
+            self._show_replace()
+            # Emptied, so that the same file chosen again is a change.
+            self._upload.value = self._opener.value = ()
         finally:
             self._is_showing = False
+
+    def _show_replace(self) -> None:
+        """The button that writes over files, shown only while it is on offer."""
+        if self._replace_on_offer is None:
+            label, display = "", "none"
+        else:
+            label, display = self._replace_on_offer.label, ""
+        self._replace.description = label
+        self._replace.tooltip = label
+        self._replace.layout.display = display
+
+    def _show_files(self) -> None:
+        """The folder's CSVs, each ticked while its table is loaded, and what they need."""
+        self._folder_typed.value = self._folder.as_posix()
+        if [box.description for box in self._boxes.children] != [
+                path.name for path in self._listed]:
+            self._boxes.children = [widgets.Checkbox(
+                description=path.name, indent=False,
+                layout=widgets.Layout(width="auto", margin="0 14px 0 0"))
+                for path in self._listed]
+            for box, path in zip(self._boxes.children, self._listed):
+                self._on_change(box, functools.partial(self._tick_file, path))
+        loaded = [file.path for file in self.drawing.files.values()]
+        for box, path in zip(self._boxes.children, self._listed):
+            box.value = path.as_posix() in loaded
+        lines = [paragraph("Tick each file whose rows you want.", "muted")]
+        if self._why_no_files:
+            lines = [paragraph(self._why_no_files)]
+        lines += [paragraph(line, "problem") for line in self.drawing.file_notes()]
+        lines += [paragraph(f"{name}: the first {files.ROWS_READ:,} rows of {file.path} alone, "
+                            "as the file has more.")
+                  for name, file in self.drawing.files.items() if file.is_cut]
+        self._files_notes_box.value = shown_html(*lines)
 
     def _show_tables(self) -> None:
         drawing = self.drawing
@@ -519,6 +613,9 @@ class SQLBuilder:
         lines = [paragraph(f"Columns: {', '.join(drawing.table(name).columns)}", "muted")]
         lines += [paragraph(f"Still needs: {problem}", "problem")
                   for problem in drawing.table_problems(name)]
+        no_rows_note = drawing.no_rows_note(name)
+        if no_rows_note:
+            lines.append(paragraph(no_rows_note))
         self._table_needs.value = shown_html(*lines)
 
     def _show_steps(self) -> None:
@@ -540,7 +637,8 @@ class SQLBuilder:
         number = self._chosen
         self._moves.layout.display = "none" if number is None else ""
         if number is None:
-            words = "Choose a shape to see its questions, its rows and its Hive."
+            words = ("Press a shape above to add it, or choose one at Shape to see its "
+                     "questions.")
             self._heading.value = shown_html(paragraph(words, "muted"))
             self._questions.children, self._after.value = (), ""
             return
@@ -553,28 +651,32 @@ class SQLBuilder:
         self._after.value = shown_html(*self._after_html(number))
 
     def _after_html(self, number: int) -> list[str]:
-        """What stands after a shape: what it still needs, its rows, and the Hive up to there,
-        which for the last shape is the Hive below."""
+        """What stands after a shape: what it still needs, its rows, and the SQL up to
+        there, which for the last shape is the SQL and rows part's."""
         drawing = self.drawing
         shown = [paragraph(line) for line in drawing.notes(number)]
         shown += [paragraph(f"Still needs: {problem}", "problem")
                   for problem in drawing.problems(number)]
+        without_rows = [drawing.no_rows_note(name) for name in drawing.tables_read()
+                        if name in drawing.sources]
+        shown += [paragraph(line) for line in without_rows if line]
         answer = drawing.result()
         shapes = answer["shapes"] if answer is not None else []
         if number < len(shapes):
             shown += ["<h3>The rows here</h3>", result_html(shapes[number])]
             if number < len(drawing.shapes) - 1 and not drawing.why_not_saved():
-                shown += ["<h3>The Hive up to here</h3>", _block(shapes[number]["copy"])]
+                shown += ["<h3>The SQL up to here</h3>", _block(shapes[number]["copy"])]
         written = drawing.written_in_workbook(number)
         if written:
-            shown.append("<details><summary>What it writes into the workbook</summary>"
+            shown.append("<details><summary>The Excel formula or Power Query it writes into "
+                         "the workbook</summary>"
                          f"{_block(written)}</details>")
         return shown
 
-    def _show_hive(self) -> None:
+    def _show_sql(self) -> None:
         drawing = self.drawing
         self._final.value = drawing.final
-        self._hive_text.value = drawing.hive_to_copy(self._limited.value)
+        self._sql_text.value = drawing.hive_to_copy(self._limited.value)
         why, shown = drawing.why_not_saved(), []
         if why:
             shown.append(paragraph(why))
@@ -587,10 +689,7 @@ class SQLBuilder:
                 shown.append(result_html(result))
             if not finals:
                 shown += [paragraph(line, "problem") for line in drawing.result()["refused"]]
-        self._hive_rows.value = shown_html(*shown)
-        if self._query is not None:
-            hive, rows = self._last_run
-            self._last_run_rows.value = rows if hive == drawing.hive_to_copy() else ""
+        self._sql_rows.value = shown_html(*shown)
 
     # --- A shape's questions ------------------------------------------------------------------
 
@@ -885,6 +984,20 @@ class SQLBuilder:
         self._answer("number", "", {"name": name, "keeps": keeps})
 
 
+class _Replacement(NamedTuple):
+    """What waits for a second press, as a file is there already: what to write, by its path,
+    what to do then, and the names of the files there."""
+
+    content: dict[Path, bytes]
+    then: Callable[[], None]
+    names: list[str]
+
+    @property
+    def label(self) -> str:
+        """What the button that writes over them says."""
+        return f"Replace {in_words(self.names)}"
+
+
 # --- What the controls are made of ------------------------------------------------------------
 
 
@@ -902,14 +1015,21 @@ def _label_style() -> dict[str, str]:
     return {"description_width": "initial"}
 
 
-def _heading(words: str) -> widgets.HTML:
-    return widgets.HTML(shown_html(f"<h2>{words}</h2>"))
-
-
 def _line(controls: list[widgets.Widget]) -> widgets.HBox:
     """Controls side by side, going on below where there is no more room."""
     return widgets.HBox(controls, layout=widgets.Layout(flex_flow="row wrap",
                                                         align_items="center"))
+
+
+def _side_by_side(left: list[widgets.Widget], right: list[widgets.Widget],
+                  max_height: str | None = None) -> widgets.HBox:
+    """Two columns of controls, the right one below the left in a narrow window. One taller
+    than `max_height` scrolls."""
+    half = {"flex": "1 1 380px", "min_width": "0", "max_height": max_height,
+            "overflow": "auto" if max_height else None}
+    return widgets.HBox([widgets.VBox(left, layout=widgets.Layout(**half)),
+                         widgets.VBox(right, layout=widgets.Layout(**half))],
+                        layout=widgets.Layout(flex_flow="row wrap"))
 
 
 def _worded(value: str, words: str) -> tuple[str, str]:
@@ -945,7 +1065,7 @@ def _visible_parts(controls: list[widgets.Widget] | tuple[widgets.Widget, ...]
 
 
 def _block(text: str) -> str:
-    """Text kept as it is written, such as Hive."""
+    """Text kept as it is written, such as SQL."""
     return f"<pre>{html.escape(text)}</pre>"
 
 
