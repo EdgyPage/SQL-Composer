@@ -37,10 +37,11 @@ a PivotTable file 20.
   ADD_MONTHS(a, 12 * b); Date.Day DAY; Date.EndOfMonth LAST_DAY; Date.Month MONTH;
   Date.StartOfMonth(a): CAST(TRUNC(a, 'MM') AS STRING); Date.Year YEAR; Number.Abs ABS;
   Number.Mod PMOD; Number.Round BROUND; Number.RoundDown FLOOR; Number.RoundUp CEIL;
-  Text.End(a, b): SUBSTR(a, -b); Text.Length LENGTH; Text.Lower LOWER; Text.Middle(a, b, c):
-  SUBSTR(a, b + 1, c); Text.Proper INITCAP; Text.Replace REPLACE; Text.Start(a, b):
-  SUBSTR(a, 1, b); Text.Trim TRIM; Text.Upper UPPER; Text.Contains(c, "x"): c LIKE '%x%';
-  Text.StartsWith(c, "x"): c LIKE 'x%'; Text.EndsWith(c, "x"): c LIKE '%x'.
+  Text.End(a, b): REVERSE(SUBSTR(REVERSE(a), 1, b)); Text.Length LENGTH; Text.Lower LOWER;
+  Text.Middle(a, b, c): SUBSTR(a, b + 1, c); Text.Proper INITCAP; Text.Replace REPLACE;
+  Text.Start(a, b): SUBSTR(a, 1, b); Text.Trim TRIM; Text.Upper UPPER; Text.Contains(c,
+  "x"): c LIKE '%x%'; Text.StartsWith(c, "x"): c LIKE 'x%'; Text.EndsWith(c, "x"): c LIKE
+  '%x'.
   In Table.Group: List.Sum SUM, List.Max MAX, List.Min MIN, List.Average AVG,
   List.StandardDeviation STDDEV_SAMP.
 

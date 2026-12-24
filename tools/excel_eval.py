@@ -499,6 +499,17 @@ def _repeat(text: object, times: object) -> str:
     return str(text) * int(times)
 
 
+def _reverse(text: object) -> str:
+    """Hive's REVERSE: the text's characters, last first."""
+    return str(text)[::-1]
+
+
+def _regexp_replace(text: object, pattern: object, new: object) -> str:
+    """Hive's REGEXP_REPLACE, for a pattern Java and Python read alike and a `new` with no
+    group in it."""
+    return re.sub(str(pattern), lambda _: str(new), str(text))
+
+
 # Hive's functions SQLite lacks, by the name each has in the stand-in Hive. Each gives NULL for
 # a NULL argument, as Hive's does.
 HIVE_FUNCTIONS: dict[str, Callable[..., object]] = {
@@ -512,6 +523,8 @@ HIVE_FUNCTIONS: dict[str, Callable[..., object]] = {
     "HIVE_DATE_FORMAT": _date_format,
     "HIVE_INITCAP": _initcap,
     "HIVE_REPEAT": _repeat,
+    "REVERSE": _reverse,
+    "REGEXP_REPLACE": _regexp_replace,
 }
 
 

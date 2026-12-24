@@ -249,8 +249,12 @@ class MReader:
     def step(self) -> tuple[str, MPart]:
         """One step of a `let`: its name, quoted or not, and its expression."""
         kind, text = self.take()
+        if kind == "number" and self.peek_kind() == "word":
+            text += self.peek()  # a Table's name starting with a digit, such as 2024_jobs
         if kind not in ("word", "quoted") or text in KEYWORDS:
-            raise Refused("X1", f"its M names a step {text}, which isn't a name")
+            raise Refused("X1", f"its M names a step {text}, which M doesn't read as a name. "
+                                f"If it stands for Table {text}, rename that Table in Excel; "
+                                f"if it is only a step's name, write it as #\"{text}\"")
         self.expect("=")
         name = text
         if kind == "quoted":

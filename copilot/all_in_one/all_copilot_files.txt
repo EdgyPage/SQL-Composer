@@ -1937,7 +1937,7 @@ files 15 (the steps), 12, 23 and, for a PivotTable, 20.
 ## Terms
 
 - `[@units]`, `[@[Unit Price]]` and `sales[[#This Row],[units]]` name a column of the same
-  row; `sales[units]` the whole column. `_xlfn.` is only Excel's prefix: read past it.
+  row; `sales[units]` the whole column. Read past `_xlfn.`.
 - **Mark**: a formula converted where Excel and Hive can differ, named in the map.
 
 ## Rules: names in the Hive
@@ -1953,21 +1953,23 @@ files 15 (the steps), 12, 23 and, for a PivotTable, 20.
 ## Rules: formulas
 
 - Functions:
-  Same: ABS, LOWER, POWER, ROUND, SQRT, TRIM, UPPER. Renamed: IFERROR and IFNA COALESCE, INT
+  Same: ABS, LOWER, POWER, ROUND, SQRT, UPPER. Renamed: IFERROR and IFNA COALESCE, INT
   FLOOR, LEN LENGTH, MOD PMOD, PROPER INITCAP, SUBSTITUTE REPLACE. By a rule: AND,
   AVERAGEIF, AVERAGEIFS, CONCAT, CONCATENATE, COUNTIF, COUNTIFS, DATE, DATEDIF, DAY, EDATE,
   EOMONTH, FIND, IF, IFS, INDEX, ISBLANK, ISNUMBER, LEFT, MAX, MAXIFS, MID, MIN, MINIFS,
   MONTH, NOT, OR, RANK, RANK.EQ, RIGHT, SEARCH, SUMIF, SUMIFS, SUMPRODUCT, SWITCH, TEXT,
-  TEXTJOIN, TODAY, VALUE, VLOOKUP, WEEKDAY, XLOOKUP, YEAR.
+  TEXTJOIN, TODAY, TRIM, VALUE, VLOOKUP, WEEKDAY, XLOOKUP, YEAR.
 - **F1** `+ - * /`, IF, YEAR, MONTH, DAY as they are; `^` POWER; `&` CONCAT(a, b).
-- **F2** AND(a, b, c): `a AND b AND c`; OR(a, b): `(a OR b)`, as AND joins first;
-  NOT(x): `NOT x`.
+- **F2** AND(a, b, c): `a AND b AND c`; OR(a, b): `(a OR b)`;
+  NOT(x): `NOT x`. A number as condition, IF too: `n <> 0`.
 - **F3** IFS(c1, v1, c2, v2): `CASE WHEN c1 THEN v1 WHEN c2 THEN v2 END`.
   SWITCH(x, "a", 1, 0): `CASE x WHEN 'a' THEN 1 ELSE 0 END`.
 - **F4** XLOOKUP's 4th argument, v: COALESCE(x, v). ISBLANK(x): x IS NULL. MIN(a, b),
   MAX(a, b) of one row's cells: LEAST and GREATEST.
-- **F5** LEFT(x, n): SUBSTR(x, 1, n); RIGHT(x, n): SUBSTR(x, -n); MID(x, s, n): SUBSTR(x, s,
-  n); FIND(a, x): INSTR(x, a); SEARCH(a, x): INSTR(LOWER(x), LOWER(a));
+- **F5** LEFT(x, n): SUBSTR(x, 1, n); MID(x, s, n): SUBSTR(x, s, n);
+  RIGHT(x, n): REVERSE(SUBSTR(REVERSE(x), 1, n)); in all three, n < 0 or s < 1: NULL; n or s
+  from a column: marked. TRIM(x): TRIM(x), marked, or where the sample has inner double
+  spaces, TRIM(REGEXP_REPLACE(x, ' +', ' ')); FIND(a, x): INSTR(x, a); SEARCH(a, x): INSTR(LOWER(x), LOWER(a));
   ISNUMBER(FIND(..)): INSTR(..) > 0; CONCATENATE: CONCAT;
   TEXTJOIN(",", TRUE, a, b): CONCAT_WS(',', a, b); VALUE(x): CAST(x AS DOUBLE).
 - **F6** DATE(2026,9,1): '2026-09-01'; TODAY(): CURRENT_DATE;
@@ -1981,11 +1983,11 @@ files 15 (the steps), 12, 23 and, for a PivotTable, 20.
   `CAST(NEXT_DAY(DATE_ADD(d, 7 * -1), 'MO') AS STRING)`.
 - **F8** XLOOKUP(k, t[a], t[b]), VLOOKUP(k, t, n, FALSE), INDEX(t[b], MATCH(k, t[a], 0)):
   `LEFT JOIN t ON k = t.a`, then t.b. XLOOKUP("rate", Parameters[name], Parameters[value]):
-  its value, typed in; the map says it won't follow a change.
+  its value; mapped: it won't follow a change.
 - **F9** SUMIFS(t[v], t[a], [@a], t[s], "x") over its own Table: `SUM(CASE WHEN s = 'x' THEN
   v END) OVER (PARTITION BY a)`. Over another Table: LEFT JOIN `(SELECT a, SUM(v) AS total
   FROM t WHERE s = 'x' GROUP BY a)`; several grouped on t's a: one join, each `SUM(CASE WHEN
-  s = 'x' THEN v END)`. Either way COALESCE(.., 0): Excel gives 0 for no match.
+  s = 'x' THEN v END)`. Either way COALESCE(.., 0), as Excel gives.
   COUNTIFS: COUNT(*), MAXIFS: MAX, MINIFS: MIN, each with COALESCE too; AVERAGEIFS: AVG,
   left NULL. SUMIF(t[a], [@a], t[v]), AVERAGEIF and COUNTIF: the -IFS form, one match.
 - **F10** RANK.EQ(x, t[x]) or RANK: `RANK() OVER (ORDER BY x DESC)`; with 1 as a third
@@ -1994,49 +1996,47 @@ files 15 (the steps), 12, 23 and, for a PivotTable, 20.
 ## Rules: conditions in an -IF(S) form
 
 - **I1** "x": `s = 'x'`; ">10", ">=", "<", "<=": that comparison; "<>x": `(s <> 'x' OR s IS
-  NULL)`, as Excel counts a blank there; "<>" alone: `s IS NOT NULL`; ">="&[@d]: against
+  NULL)`; "<>" alone: `s IS NOT NULL`; ">="&[@d]: against
   this row's typed d (and a typed t[d] over its own Table); refused where rows repeat or hold
-  a blank on their Keys (V1, V2).
-- **I2** Every condition of one -IFS form holds at once: join them with AND, two on one
-  column too. Two -IFS forms added that differ in
-  one value only: one form, `s IN ('x', 'y')`.
+  a blank on their Keys (V1, V2); a query's rows may repeat: marked.
+- **I2** Join one -IFS form's conditions with AND, two on one column too. Two -IFS forms
+  added that differ in one value only: one form, `s IN ('x', 'y')`.
 - **I3** SUMPRODUCT over conditions: `*` is AND; `+` is OR where both can't hold at once, or
   written `((..)+(..)>0)`. SUMPRODUCT((t[s]="x")*(t[v]>5)*t[v]): `SUM(CASE WHEN s = 'x' AND
   v > 5 THEN v ELSE 0 END)`; with no column to add, as `(..)*1`: `COUNT(CASE WHEN .. THEN 1
-  END)`. Over its own Table, each row shows the same total: `SUM(...) OVER ()`.
+  END)`. Over its own Table: `SUM(...) OVER ()`.
 - **I4** A wildcard, "*ail*" or "f*": `LOWER(s) LIKE '%ail%'`, `'f%'`.
 - **I5** `t[d], "<="&[@d]` over its own Table is a running total, ties included: `SUM(v)
   OVER (PARTITION BY a ORDER BY d RANGE BETWEEN UNBOUNDED PRECEDING AND CURRENT ROW)`;
   COUNTIFS the same with COUNT(*). COUNTIFS(t[a], [@a], t[v], ">"&[@v])+1: `RANK() OVER
   (PARTITION BY a ORDER BY v DESC)`; with "<", ASC.
-- **I6** A window's ORDER BY and PARTITION BY read the source's columns,
-  never a name the same SELECT makes with AS.
+- **I6** A window's ORDER BY and PARTITION BY read the source's columns, never an AS name.
 
 ## Rules: a value typed over a formula
 
 - **V1** A CASE on its row, matched on the columns its Keys row names, as W1.
-- **V2** No Keys row for it: match every typed column of the row, and say so.
+- **V2** No Keys row: match every typed column, and say so.
 
 ## Rules: marks, converted and named
 
 - **M1** A blank cell: Excel reads it as 0 or "", Hive as NULL. Where the sample has a blank
-  in a column a formula reads, COALESCE(x, 0) or COALESCE(x, ''), mark "blank". Inside an
-  -IF(S) form or ISBLANK, the column as it is: they skip a blank.
+  in a column a formula reads, or its query's steps can leave one, COALESCE(x, 0) or
+  COALESCE(x, ''), mark "blank". In an -IF(S) form or ISBLANK, x as it is.
 - **M2** VLOOKUP or MATCH with TRUE or 1: the exact match; mark "approximate".
 - **M3** A date held as text, such as 20260911, that a formula makes or reads as a date
   (DATE(LEFT(..), MID(..), RIGHT(..)), YEAR, DATEDIF, a date plus days, TEXT):
   `CONCAT(SUBSTR(dt, 1, 4), '-', SUBSTR(dt, 5, 2), '-',
   SUBSTR(dt, 7, 2))` inside that formula's Hive; mark "text date". **A column no formula
-  reads as a date stays as it is**: shown, compared in -IFS or ordered on, `dt` is `dt`.
-- **M4** A lookup whose key repeats in the looked-up Table's sample: Excel takes the first
-  match, a LEFT JOIN every one: write it, mark "repeated key".
+  reads as a date stays as it is**: shown, compared in -IFS or ordered on.
+- **M4** A lookup's key repeats in its Table's sample: Excel takes the first match, a LEFT
+  JOIN every one: write it, mark "repeated key".
 - **M5** A defined name for a cell outside a Table: its value; say to move it to Parameters.
 
 ## Rules: refused, NULL in its place, and named
 
 - **X1** Any function files 11, 12 and 23 don't list, such as INDIRECT, OFFSET, RAND, MEDIAN,
   NETWORKDAYS, FILTER and other spilled arrays; a cell outside a Table that isn't a defined
-  name, by its address, such as C2; a LAMBDA, or a defined name holding a formula; a formula
+  name, by its address; a LAMBDA, or a defined name holding a formula; a formula
   reading its own column, named "circular"; ROW(), the row before, anything on the sheet's
   row order. Left alone, named: charts, cells outside a Table.
 
@@ -2066,7 +2066,7 @@ Self-check: Every column has a name; the final SELECT is the target's columns in
 
 - [ ] **C1** Each formula column is in its final's SELECT, or `NULL AS` its header.
 - [ ] **C2** Each value typed over a formula is a CASE on its Keys row; a text date is
-  converted only inside a formula that reads it as a date.
+  converted only where M3 says.
 - [ ] **C3** Each COALESCE this file asks for is there, and each mark is named.
 - [ ] **C4** No AND(, OR( or NOT( is left.
 
@@ -2111,10 +2111,11 @@ a PivotTable file 20.
   ADD_MONTHS(a, 12 * b); Date.Day DAY; Date.EndOfMonth LAST_DAY; Date.Month MONTH;
   Date.StartOfMonth(a): CAST(TRUNC(a, 'MM') AS STRING); Date.Year YEAR; Number.Abs ABS;
   Number.Mod PMOD; Number.Round BROUND; Number.RoundDown FLOOR; Number.RoundUp CEIL;
-  Text.End(a, b): SUBSTR(a, -b); Text.Length LENGTH; Text.Lower LOWER; Text.Middle(a, b, c):
-  SUBSTR(a, b + 1, c); Text.Proper INITCAP; Text.Replace REPLACE; Text.Start(a, b):
-  SUBSTR(a, 1, b); Text.Trim TRIM; Text.Upper UPPER; Text.Contains(c, "x"): c LIKE '%x%';
-  Text.StartsWith(c, "x"): c LIKE 'x%'; Text.EndsWith(c, "x"): c LIKE '%x'.
+  Text.End(a, b): REVERSE(SUBSTR(REVERSE(a), 1, b)); Text.Length LENGTH; Text.Lower LOWER;
+  Text.Middle(a, b, c): SUBSTR(a, b + 1, c); Text.Proper INITCAP; Text.Replace REPLACE;
+  Text.Start(a, b): SUBSTR(a, 1, b); Text.Trim TRIM; Text.Upper UPPER; Text.Contains(c,
+  "x"): c LIKE '%x%'; Text.StartsWith(c, "x"): c LIKE 'x%'; Text.EndsWith(c, "x"): c LIKE
+  '%x'.
   In Table.Group: List.Sum SUM, List.Max MAX, List.Min MIN, List.Average AVG,
   List.StandardDeviation STDDEV_SAMP.
 

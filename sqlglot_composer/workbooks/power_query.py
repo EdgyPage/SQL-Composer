@@ -21,7 +21,7 @@ import datetime
 import copy
 import re
 from collections.abc import Callable
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 
 from sqlglot import exp
 
@@ -31,22 +31,29 @@ from .formulas import (
     ARITHMETIC,
     COMPARISONS,
     EXCEL_TABLE,
+    LAST_LETTERS,
     MARK,
     REFUSED,
+    TEXTS,
     Book,
+    ColumnKind,
     Note,
     all_of,
     binary,
     check_argument_count,
     column_hive,
     constant_hive,
+    either_kind,
     free_alias,
     hive_call,
+    hive_kind,
     hive_name,
     identifier,
     operand_hive,
     rule_hive,
+    table_kinds,
     tables_of,
+    tables_the_page_worked_out,
     value_text,
     window_order,
 )
@@ -80,7 +87,7 @@ FACETS = {"where", "joins", "group", "distinct", "window", "limit"}
 M_TWINS = {
     "Text.Upper": ("UPPER(p0)",), "Text.Lower": ("LOWER(p0)",), "Text.Trim": ("TRIM(p0)",),
     "Text.Length": ("LENGTH(p0)",), "Text.Start": ("SUBSTR(p0, 1, p1)",),
-    "Text.End": ("SUBSTR(p0, -p1)",),
+    "Text.End": (LAST_LETTERS,),
     "Text.Middle": ("SUBSTR(p0, p1 + 1)", "SUBSTR(p0, p1 + 1, p2)"),
     "Text.Replace": ("REPLACE(p0, p1, p2)",), "Text.Proper": ("INITCAP(p0)",),
     "Number.Round": ("BROUND(p0)", "BROUND(p0, p1)"), "Number.RoundDown": ("FLOOR(p0)",),
@@ -123,8 +130,9 @@ class Rows:
     GROUP BY (None where it doesn't group), HAVING, a sort not yet written (S1 to S3) and
     whether a FirstN or an index used it, LIMIT and DISTINCT; each column of tables not yet
     expanded; each column's sample, where it is a Table's column; a UNION, INTERSECT or EXCEPT
-    a later step reads in brackets; and a NestedJoin on every column, which a Table.Distinct
-    makes INTERSECT or EXCEPT (G3)."""
+    a later step reads in brackets; a NestedJoin on every column, which a Table.Distinct
+    makes INTERSECT or EXCEPT (G3); and what each column its FROM and joins read holds, by the
+    alias it is read after, "" for none, and its name in the Hive."""
 
     name: str
     source: exp.Expression | None
@@ -144,6 +152,7 @@ class Rows:
     samples: dict[str, list[object]] = field(default_factory=dict)
     set_query: exp.Query | None = None
     exact: tuple[str, exp.Query, exp.Query] | None = None
+    reads: dict[str, dict[str, ColumnKind]] = field(default_factory=dict)
 
 
 @dataclass
@@ -170,13 +179,15 @@ class Reading:
 
 
 def power_query_hive(name: str, book: Book) -> tuple[exp.Query, list[Note]]:
-    """Power Query `name`'s rows as Hive, by file 12's rules, and what its map names; refused
-    (Refused) where it reads the web or a step that can't be written leaves no right rows."""
+    """Power Query `name`'s rows as Hive, by file 12's rules, and what its map names, what its
+    columns hold added to the Book's `kinds`; refused (Refused) where it reads the web or a
+    step that can't be written leaves no right rows."""
     reading = query_reading(name, book)
     web = web_source(reading.query.m)
     if web is not None:
         raise Refused("X1", f"{web} reads the web, so the query is left out")
     rows = finished_rows(reading)
+    book.kinds[Piece(POWER_QUERY, name)] = column_kinds(rows)
     return select_of(rows), reading.notes
 
 
@@ -294,7 +305,12 @@ def table_read(name: str, reading: Reading) -> Rows:
         raise Refused("Q1", f"it reads Table {table.name}, which has no Hive")
     columns = {column.header: column_hive(column.header) for column in table.columns}
     samples = {column.header: list(column.cells) for column in table.columns}
-    return Rows(table.name, read.copy(), columns, samples=samples)
+    if table.loaded_by and table.name.lower() in tables_the_page_worked_out(
+            reading.book.workbook):
+        # The page's own rows are no sample: its query's steps are (Toolbox 9, ticket 60).
+        samples = dict(finished_rows(query_reading(table.loaded_by, reading.book)).samples)
+    return Rows(table.name, read.copy(), columns, samples=samples,
+                reads={"": table_kinds(table, reading.book)})
 
 
 def query_read(name: str, book: Book) -> Rows:
@@ -305,7 +321,8 @@ def query_read(name: str, book: Book) -> Rows:
         raise Refused("Q1", f"it reads Power Query {name}, which has no Hive")
     given = finished_rows(query_reading(name, book))
     columns = {column: column_hive(column) for column in given.columns}
-    return Rows(name, read.copy(), columns, samples=dict(given.samples))
+    return Rows(name, read.copy(), columns, samples=dict(given.samples),
+                reads={"": column_kinds(given)})
 
 
 def outside_read(source: MCall, name: str, reading: Reading) -> Rows:
@@ -319,6 +336,52 @@ def outside_read(source: MCall, name: str, reading: Reading) -> Rows:
                               f"{source.function.name}: it reads {name}, a table outside the "
                               f"workbook, as {reading.book.database}.{hive_name(name)}"))
     return Rows(name, table, {}, all_known=False)
+
+
+# --- What a query's columns hold -------------------------------------------------------------
+
+
+def column_kinds(rows: Rows) -> dict[str, ColumnKind]:
+    """What each column of the rows holds, by its name in the Hive: read from the Hive that
+    gives it, back to the Tables the query reads (`hive_kind`). A table outside the workbook
+    is the one source `reads` says nothing of."""
+    def read(column: exp.Column) -> ColumnKind:
+        if column.table not in rows.reads:
+            return ColumnKind(outside=True)
+        return rows.reads[column.table].get(column.name, ColumnKind())
+
+    filled = tuple(filled_expressions([*rows.where, *rows.having]))
+    return {hive_name(name): hive_kind(expression, read, filled)
+            for name, expression in rows.columns.items()}
+
+
+def filled_expressions(conditions: list[exp.Expression]) -> list[exp.Expression]:
+    """Each expression that has no blank in a row all the conditions keep: one that IS NOT
+    NULL, or that is compared, as a comparison with NULL keeps no row."""
+    filled = []
+    for condition in conditions:
+        if isinstance(condition, (exp.And, exp.Paren)):
+            filled += filled_expressions(list(condition.iter_expressions()))
+        elif isinstance(condition, exp.Not) and isinstance(condition.this, exp.Is):
+            filled.append(condition.this.this)
+        elif isinstance(condition, (exp.EQ, exp.LT, exp.GT, exp.LTE, exp.GTE)):
+            filled += [condition.this, condition.expression]
+        elif isinstance(condition, (exp.In, exp.Like)):
+            filled.append(condition.this)
+    return filled
+
+
+def add_read_columns(rows: Rows, other: Rows, blank: bool) -> None:
+    """Add what the columns of `other`, a table joined to `rows`, hold; with `blank`, blank
+    where the join finds no row of it."""
+    for alias, kinds in other.reads.items():
+        rows.reads[alias] = dict(kinds)
+        if blank:
+            rows.reads[alias] = blank_kinds(kinds)
+
+
+def blank_kinds(kinds: dict[str, ColumnKind]) -> dict[str, ColumnKind]:
+    return {name: replace(kind, blank=True) for name, kind in kinds.items()}
 
 
 # --- The SELECT a query's rows are -----------------------------------------------------------
@@ -401,7 +464,8 @@ def wrapped_rows(rows: Rows, reading: Reading) -> Rows:
     settle_order(rows, reading)
     query = select_of(rows)
     columns = {name: column_hive(name) for name in rows.columns}
-    return Rows(rows.name, query, columns, samples=dict(rows.samples))
+    return Rows(rows.name, query, columns, samples=dict(rows.samples),
+                reads={"": column_kinds(rows)})
 
 
 def settle_order(rows: Rows, reading: Reading) -> None:
@@ -422,6 +486,8 @@ def qualify(rows: Rows, avoid: set[str]) -> None:
         rows.alias = free_alias(rows.name, rows.taken | avoid)
     rows.taken.add(rows.alias)
     alias = rows.alias
+    if "" in rows.reads:
+        rows.reads[alias] = rows.reads.pop("")
 
     def put(node: exp.Expression) -> exp.Expression:
         if isinstance(node, exp.Column) and not node.table:
@@ -745,6 +811,7 @@ def add_contains_join(rows: Rows, condition: MPart, reading: Reading) -> None:
     other = ready_rows(rows_of(column.record, reading), reading, set())
     alias_other(rows, other, other.name)
     other_key = query_column(other, column.name)
+    add_read_columns(rows, other, blank=isinstance(condition, MNot))
     on = binary(exp.EQ, other_key, scalar_hive(key, rows, reading))
     if isinstance(condition, MNot):
         rows.joins.append(exp.Join(this=from_hive(other), side="LEFT", on=on))
@@ -1080,7 +1147,9 @@ def joined_rows(base: Rows, other: Rows, keys: list[str], other_keys: list[str],
     on = all_of([binary(exp.EQ, query_column(base, key), query_column(other, other_key))
                  for key, other_key in zip(keys, other_keys, strict=True)])
     join = exp.Join(this=from_hive(other), on=on)
+    add_read_columns(base, other, blank=kind != "Inner")
     if kind == "FullOuter":
+        base.reads = {alias: blank_kinds(kinds) for alias, kinds in base.reads.items()}
         join.set("side", "FULL")
         join.set("kind", "OUTER")
     elif kind != "Inner":
@@ -1135,6 +1204,7 @@ def cross_column(rows: Rows, column: str, body: MPart, reading: Reading) -> Rows
     other = ready_rows(rows_of(body, reading), reading, set())
     settle_order(other, reading)
     alias_other(rows, other, column)
+    add_read_columns(rows, other, blank=False)
     rows.joins.append(exp.Join(this=from_hive(other), kind="CROSS"))
     rows.nested[column] = Nested(other.columns, dict(other.samples))
     return rows
@@ -1153,6 +1223,7 @@ def combine(args: tuple[MPart, ...], reading: Reading) -> Rows:
         settle_order(part, reading)
         parts.append(ready_rows(part, reading, FACETS - {"limit"}))
     names: list[str] = []
+    stacked_kinds = [column_kinds(part) for part in parts]
     samples: dict[str, list[object]] = {}
     for part in parts:
         if not part.all_known:
@@ -1164,8 +1235,11 @@ def combine(args: tuple[MPart, ...], reading: Reading) -> Rows:
     for part in parts:
         part.columns = {name: lined_up_column(part, name) for name in names}
         stacked = combined_query(stacked, select_of(part))
+    kinds = {}
+    for name in map(hive_name, names):
+        kinds[name] = either_kind([each.get(name, ColumnKind()) for each in stacked_kinds])
     return Rows("union", None, {name: column_hive(name) for name in names},
-                samples=samples, set_query=stacked)
+                samples=samples, set_query=stacked, reads={"": kinds})
 
 
 def lined_up_column(rows: Rows, name: str) -> exp.Expression:
@@ -1195,7 +1269,8 @@ def distinct_rows(args: tuple[MPart, ...], reading: Reading) -> Rows:
         operation, first, second = rows.exact
         query = exp.intersect(first, second) if operation == "INTERSECT" else exp.except_(
             first, second)
-        return Rows(rows.name, None, names, samples=rows.samples, set_query=query)
+        return Rows(rows.name, None, names, samples=rows.samples, set_query=query,
+                    reads={"": column_kinds(rows)})
     if isinstance(rows.set_query, exp.Union) and not rows.set_query.args.get("distinct"):
         stacked = rows.set_query
         while isinstance(stacked, exp.Union):
@@ -1231,6 +1306,7 @@ def unpivoted_rows(args: tuple[MPart, ...], reading: Reading, others: bool) -> R
     kept = [name for name in rows.columns if (name in named) == others]
     turned = [name for name in rows.columns if (name in named) != others]
     attribute, value = text_of(attribute, reading), text_of(value, reading)
+    kinds_before = column_kinds(rows)
     stacked = None
     for name in turned:
         part = copy.deepcopy(rows)
@@ -1242,8 +1318,12 @@ def unpivoted_rows(args: tuple[MPart, ...], reading: Reading, others: bool) -> R
     if stacked is None:
         raise Refused("X1", "Table.Unpivot turns no column into rows")
     names = [*kept, attribute, value]
+    kinds = {hive_name(name): kinds_before[hive_name(name)] for name in kept}
+    kinds[hive_name(attribute)] = ColumnKind(TEXTS, blank=False)
+    kinds[hive_name(value)] = replace(
+        either_kind([kinds_before[hive_name(name)] for name in turned]), blank=False)
     return Rows(rows.name, None, {name: column_hive(name) for name in names},
-                set_query=stacked)
+                set_query=stacked, reads={"": kinds})
 
 
 def pivot(args: tuple[MPart, ...], reading: Reading) -> Rows:

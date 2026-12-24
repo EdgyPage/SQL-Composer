@@ -247,8 +247,9 @@ def test_f5_the_text_functions() -> None:
          "=PROPER([@job_name])", '=CONCATENATE([@job_name],"-",[@job_id])',
          '=TEXTJOIN("/",TRUE,[@job_name],[@job_id])', '=VALUE([@job_id]&"0")',
          "=UPPER(TRIM([@job_name]))"]]})
-    check(book, "SELECT job_id, job_name, SUBSTR(job_name, 1, 3) AS a, SUBSTR(job_name, "
-               "-4) AS b, SUBSTR(job_name, 2, 3) AS c, LENGTH(job_name) AS d, "
+    check(book, "SELECT job_id, job_name, SUBSTR(job_name, 1, 3) AS a, "
+               "REVERSE(SUBSTR(REVERSE(job_name), 1, 4)) AS b, "
+               "SUBSTR(job_name, 2, 3) AS c, LENGTH(job_name) AS d, "
                "INSTR(job_name, '_') AS e, INSTR(LOWER(job_name), 'load') > 0 AS f, "
                "REPLACE(job_name, '_', ' ') AS g, INITCAP(job_name) AS h, "
                "CONCAT(job_name, '-', job_id) AS i, CONCAT_WS('/', job_name, job_id) AS "
