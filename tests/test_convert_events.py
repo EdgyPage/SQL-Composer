@@ -236,7 +236,7 @@ def test_a_day_dropped_then_filled_from_its_rows_keeps_old_rows_only_where_there
     printed = convert(case)
 
     [line] = lines_that_empty(printed, TABLE)
-    assert "If its SELECT gives no rows, your script empties that Partition" in line
+    assert "if its SELECT gives no rows, your script empties the Partition it fills" in line
     assert _check_nothing_is_silent(project, case, printed) == ("9999" in query)
 
 
@@ -530,10 +530,10 @@ SAME_PARTITION = {
     "its_columns_in_another_order": (TEAMS, (
         f"{OVER} PARTITION (dt='2026-09-23', team='a') {OF_23};\n"
         f"{INTO} PARTITION (team='a', dt='2026-09-23') {OF_24};")),
-    "two_hivevars_of_one_value": (MINUTES, (
-        "SET hivevar:first=2026-09-23;\nSET hivevar:second=2026-09-23;\n"
+    "one_hivevar_in_both": (MINUTES, (
+        "SET hivevar:first=2026-09-23;\n"
         f"{OVER} PARTITION (dt='${{hivevar:first}}') {OF_23};\n"
-        f"{INTO} PARTITION (dt='${{hivevar:second}}') {OF_24};")),
+        f"{INTO} PARTITION (dt='${{hivevar:first}}') {OF_24};")),
 }
 
 
@@ -543,6 +543,23 @@ def test_no_line_warns_of_two_partitions_where_the_script_fills_one(
     printed = _check_the_rows(project, one_file(*SAME_PARTITION[name]))
 
     assert lines_that_empty(printed, TABLE) == []
+
+
+def test_two_hivevars_of_one_value_are_refused_with_one_variable_to_write_in_both(
+        project: Path) -> None:
+    """They fill one Partition on this run alone: the next may give the two other days."""
+    script = ("SET hivevar:first=2026-09-23;\nSET hivevar:second=2026-09-23;\n"
+              f"{OVER} PARTITION (dt='${{hivevar:first}}') {OF_23};\n"
+              f"{INTO} PARTITION (dt='${{hivevar:second}}') {OF_24};")
+
+    with pytest.raises(ValueError) as refused:
+        convert(one_file(MINUTES, script))
+
+    for named in ("given.hql line 3", "given.hql line 4",
+                  "write the same value in both, as in PARTITION (dt='${hivevar:first}')"):
+        assert named in str(refused.value)
+    _check_the_rows(project, one_file(MINUTES, script.replace(
+        "'${hivevar:second}'", "'${hivevar:first}'")))
 
 
 # --- Values kept as written ------------------------------------------------------------------

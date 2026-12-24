@@ -748,14 +748,14 @@ def test_each_table_of_a_state_based_script_keeps_the_write_its_readers_saw(
 
     # The stage's logic is its load, never its fill from main, so the two don't read each other.
     assert reads("stage_rep") == {"rep.changes"}
-    # The view reads main as it was before this run wrote it.
-    assert reads("newest_rep") == {"mart_dev.stage_rep", "rep.main"}
-    assert reads("main_rep") == {"mart_dev.stage_rep", "mart_dev.newest_rep",
-                                 "mart_dev.main_rep"}
+    # A view reads what its table holds when it is read, so it reads main in dev.
+    assert reads("newest_rep") == {"mart_dev.stage_rep", "mart_dev.main_rep"}
+    # main's write read the view before it changed main, so it holds the view's rows of then.
+    assert reads("main_rep") == {"mart_dev.stage_rep", "mart_dev.main_rep"}
     assert line_of(project, "stage_rep", "KIND =").startswith(f'KIND = "{kind}"')
     # Only the tables read as they were get a source's file.
     assert {path.stem for path in (project / "tables/rep").glob("*.py")} - {"__init__"} == {
-        "changes", "main"}
+        "changes"}
 
 
 # --- Script tags ---------------------------------------------------------------------------

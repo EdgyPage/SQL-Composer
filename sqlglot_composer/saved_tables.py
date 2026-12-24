@@ -521,6 +521,9 @@ class SavedTable(Table):
             given = {}
             if isinstance(settings, SessionSettings):
                 given = variables_set_by(settings._lines)
+            if not given:
+                # As it is, so that run_query sees the Project's log has its line already.
+                return run_query(read, send)
 
             def query_filled_in(hive: str) -> pd.DataFrame:
                 """Your query gives back rows, and a SET line gives none, so none is sent: the

@@ -266,10 +266,6 @@ ONE_WRITE = {
         "WHERE dt = '2026-09-24'\n"
         f"{OVER} PARTITION (dt='2026-09-23', team='b') SELECT job_id, duration_mins "
         "WHERE dt = '2026-09-23';")),
-    "a_day_set_by_a_hivevar_then_the_same_day": Case(MINUTES, (
-        "SET hivevar:day=2026-09-24;\n"
-        f"{OVER} PARTITION (dt='${{hivevar:day}}') {SUMMED};\n"
-        f"{OVER} {D24} (mins, job_id) SELECT MAX(duration_mins), job_id {OF_24} {BY_JOB};")),
     "an_append_the_same_day_replaces": Case(MINUTES, (
         f"{INTO} {D24} {SUMMED};\n"
         f"{OVER} {D24} (mins, job_id) SELECT MAX(duration_mins), job_id {OF_24} {BY_JOB};")),
@@ -335,6 +331,11 @@ REFUSED = {
     "an_insert_that_may_read_the_day_just_written": Case(MINUTES, (
         f"{OVER} {D24} {SUMMED};\n{OVER} {D23} (mins, job_id) "
         f"SELECT MAX(mins), job_id FROM {ORIGINAL} WHERE dt >= '2026-09-20' GROUP BY job_id;")),
+    # One Partition on this run alone, as the SET line's day is another on the next.
+    "a_day_set_by_a_hivevar_then_the_same_day": Case(MINUTES, (
+        "SET hivevar:day=2026-09-24;\n"
+        f"{OVER} PARTITION (dt='${{hivevar:day}}') {SUMMED};\n"
+        f"{OVER} {D24} (mins, job_id) SELECT MAX(duration_mins), job_id {OF_24} {BY_JOB};")),
     "an_append_of_a_union_to_another_day": Case(MINUTES, (
         f"{OVER} {D24} {SUMMED};\n{INTO} {D23} (mins, job_id) SELECT duration_mins, job_id "
         f"{OF_23} UNION ALL SELECT job_id, duration_mins {OF_24};")),

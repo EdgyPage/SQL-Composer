@@ -42,13 +42,19 @@ from ..core.script_tags import (
     tags_in,
 )
 from ..core.shared import (
+    HIVE_VARIABLE,
+    OF_A_BARE_SET,
     counted,
     escaped_literal,
+    hive_variables_in,
     in_words,
+    name_with_namespace,
     python_literal,
     singular_or_plural,
     split_table_name,
     unchecked_expression_text,
+    unset_variables_in,
+    with_variables_filled_in,
 )
 from ..core.writing import (
     name_in_hive, read_hive, replace_text_in_arithmetic, sql_text, typed_hive,
@@ -1745,6 +1751,21 @@ def selects_stacked(query: exp.Expression) -> list[exp.Select]:
     return [query] if isinstance(query, exp.Select) else []
 
 
+def always_gives_a_row(select: exp.Select) -> bool:
+    """Whether a SELECT gives a row whatever its tables hold: one of aggregates alone, with no
+    GROUP BY, HAVING or LIMIT, or one that reads no table."""
+    if any(select.args.get(part) for part in ("group", "having", "limit", "offset", "qualify",
+                                              "laterals")):
+        return False
+    if select.args.get("from_") is None:
+        return select.args.get("where") is None
+    for item in select.expressions:
+        for found in item.find_all(exp.AggFunc):
+            if found.find_ancestor(exp.Window, exp.Select) is select:
+                return True
+    return False
+
+
 def gives_one_each(query: exp.Expression, names: list[str]) -> bool:
     """Whether each SELECT of a query gives one column for each of `names`, with no star."""
     selects = selects_stacked(query)
@@ -2036,6 +2057,34 @@ def setting_given(line: str) -> tuple[str, str] | None:
     return found[1].strip(), re.sub(r"\s--[^\n]*", "", found[2]).strip()
 
 
+def variable_set(line: str) -> tuple[str, str] | None:
+    """The variable a SET line gives a value, by its namespace and name, and the value as the
+    line writes it; None for any other Hive, and for SET name;, which only shows its value."""
+    setting = setting_given(line)
+    if setting is None or "=" not in line:
+        return None
+    return name_with_namespace(setting[0], OF_A_BARE_SET), setting[1]
+
+
+def _variables_in_quotes(text: str) -> set[str]:
+    """Each variable Hive reads inside quotes, by its namespace and name, and each one the SET
+    line of such a variable reads."""
+    found: set[str] = set()
+    settings = []
+    for _, piece in split_statements(text):
+        setting = variable_set(piece)
+        if setting is not None:
+            settings.append(setting)
+            continue
+        for part in _QUOTED_OR_COMMENT.finditer(piece):
+            if part[0][0] in "'\"":
+                found |= hive_variables_in(part[0]).keys()
+    for name, value in reversed(settings):
+        if name in found:
+            found |= hive_variables_in(value).keys()
+    return found
+
+
 def _keep_settings(parsed: list[exp.Expression], text: str, result: ConvertedQuery,
                    table_file: bool) -> list[exp.Expression]:
     """Keep each SET line's value as the line writes it, including its tags, and return the
@@ -2050,9 +2099,12 @@ def _keep_settings(parsed: list[exp.Expression], text: str, result: ConvertedQue
             lines.append(piece)
             name, value = setting
             result.settings[name] = value
+    in_quotes = _variables_in_quotes(text)
     for line in lines if table_file else []:
+        # A SET value goes where its variable stands, so quotes around that are the tag's too.
+        setting = variable_set(line)
         for tag in tags_in(line):
-            result.note_tag(tag.name, tag.quoted)
+            result.note_tag(tag.name, tag.quoted or setting[0] in in_quotes)
     if sets:
         result.findings.append(Finding(
             # A Command notes no line, so the first SET is found in the text.
@@ -2205,6 +2257,21 @@ TRUNCATED = "nothing: the write after it replaces every row"
 PARTITIONED = "nothing: write() adds each Partition it writes"
 PARTITION_DROPPED = "nothing: write() replaces each Partition it fills"
 PASSED_OVER = "nothing: it writes no rows"
+DELETED = "nothing: write() replaces each Partition it fills, with the rows DELETE leaves"
+PROPERTIES_SET = "nothing: the Saved table's properties= gives them"
+RENAMED = "nothing: the Saved table has this name from the start"
+# Statements that change no table's rows, which not every sqlglot reads.
+_READ_PAST = re.compile(r"\s*(ADD\s+(?:JAR|FILE|ARCHIVE)S?|CREATE\s+(?:DATABASE|SCHEMA)"
+                        r"|DESC(?:RIBE)?)\b", re.IGNORECASE)
+# An INSERT that fills a Partition only where the table hasn't it.
+_ONLY_IF_NOT_THERE = re.compile(
+    r"\bPARTITION\s*\([^)]*\)(?P<condition>\s*IF\s+NOT\s+EXISTS)\b", re.IGNORECASE)
+# A name a variable gives a part of, such as ${hivevar:src}.orders or sales_${env}, or all of,
+# after a word a table's or a Database's name follows.
+_WORD_WITH_A_VARIABLE = re.compile(
+    r"(?P<before>\b(?:FROM|JOIN|INTO|TABLE|VIEW|EXISTS|USE)\s+)?"
+    r"(?P<word>(?:[\w`.]|\$\{[^{}]+\})*\$\{[^{}]+\}(?:[\w`.]|\$\{[^{}]+\})*)",
+    re.IGNORECASE)
 # What a table a write reads holds in its tree's meta: the id of the statement that read it,
 # where that write's query was folded into another; and whether it is read as it was before the
 # batch.
@@ -2248,6 +2315,8 @@ class BatchStatement:
     # The Newest-version write convert found its write to be, and made its query the new rows
     # alone (Toolbox 8.11, ticket 03); None for any other.
     newest: NewestVersion | None = None
+    # Its tree with the rows the table holds, while `tree` is a Newest-version write's.
+    tree_with_history: exp.Expression | None = None
     # What the target's .original.hql holds where the script's text wouldn't do alone: one
     # INSERT of a shared FROM, with that FROM and WITH; a statement after a USE, its tables
     # named with their Database; or a CREATE ... LIKE, with the columns it takes.
@@ -2275,47 +2344,36 @@ class BatchStatement:
         return f"{self.script} line {self.line + self.lines_below}"
 
 
+# What a ; or a -- inside means nothing in: text in quotes, a name in backticks and a comment.
+_QUOTED_OR_COMMENT = re.compile(
+    r"""'(?:\\.|[^'\\])*(?:'|\Z)|"(?:\\.|[^"\\])*(?:"|\Z)|`[^`]*(?:`|\Z)"""
+    r"""|(?P<comment>--[^\n]*|/\*.*?(?:\*/|\Z))|;""", re.DOTALL)
+
+
 def split_statements(text: str) -> list[tuple[int, str]]:
     """Each statement of a script, with the line it starts on: the text between semicolons
-    that aren't inside quotes or a -- comment, empty ones left out."""
-    found = []
-    start, quote, in_comment = 0, "", False
-    for at, letter in enumerate(text):
-        if in_comment:
-            in_comment = letter != "\n"
-        elif quote:
-            if letter == quote:
-                quote = ""
-        elif letter in "'\"`":
-            quote = letter
-        elif text.startswith("--", at):
-            in_comment = True
-        elif letter == ";":
-            found.append((start, text[start:at]))
-            start = at + 1
-    found.append((start, text[start:]))
-    statements = []
-    for begins, piece in found:
-        if not _without_comments(piece).strip():
-            continue
-        skipped, kept = _from_its_first_line(piece)
-        statements.append((text.count("\n", 0, begins) + skipped + 1, kept))
+    that aren't inside quotes or a comment, from its first word, empty ones left out."""
+    text_alone = without_comments(text)
+    ends = [found.start() for found in _QUOTED_OR_COMMENT.finditer(text) if found[0] == ";"]
+    statements, start = [], 0
+    for end in [*ends, len(text)]:
+        written = text_alone[start:end]
+        if written.strip():
+            first = start + len(written) - len(written.lstrip())
+            statements.append((text.count("\n", 0, first) + 1, text[first:end].strip()))
+        start = end + 1
     return statements
 
 
-def _from_its_first_line(piece: str) -> tuple[int, str]:
-    """A statement's text from its first line that isn't blank or a comment, and how many
-    lines came before that one."""
-    lines = piece.split("\n")
-    skipped = 0
-    while not _without_comments(lines[skipped]).strip():
-        skipped += 1
-    return skipped, "\n".join(lines[skipped:]).strip()
+def without_comments(text: str) -> str:
+    """Hive text with each letter of a comment made a space, so every other keeps its place."""
 
+    def blank(found: re.Match[str]) -> str:
+        if found["comment"] is None:
+            return found[0]
+        return re.sub(r"[^\n]", " ", found[0])
 
-def _without_comments(text: str) -> str:
-    """Hive text with each -- comment taken out, to tell an empty statement."""
-    return re.sub(r"--[^\n]*", "", text)
+    return _QUOTED_OR_COMMENT.sub(blank, text)
 
 
 def batch_statements(scripts: list[tuple[str, str]], database: str,
@@ -2333,16 +2391,14 @@ def batch_statements(scripts: list[tuple[str, str]], database: str,
     8.10). Any other query among other statements writes nothing, and is listed as Hive.
     `described` gives a table as DESCRIBE does, for an INSERT whose table no script creates.
     After a USE, a table named without its database is in the one it names."""
-    statements = []
+    statements: list[BatchStatement] = []
     for script, text in scripts:
-        in_use = database
-        for line, piece in split_statements(text):
-            read = _read_statements(script, line, piece, in_use, database)
-            statements += read
-            if isinstance(read[0].tree, exp.Use):
-                in_use = read[0].tree.this.name.lower()
+        statements += _statements_of(script, text, database)
     _give_likes_their_columns(statements, database, described)
+    for script, _ in scripts:
+        _give_last_names(statements, script, database)
     _fill_tables_by_place(statements, described)
+    _check_deletes(statements, described)
     queries = [each for each in statements if each.kind == QUERY]
     rest = [each for each in statements if each.kind != QUERY and not _writes_nothing(each)]
     alone = len(queries) == 1 and not rest and query_table is not None
@@ -2370,11 +2426,279 @@ def batch_statements(scripts: list[tuple[str, str]], database: str,
     return statements
 
 
+def _statements_of(script: str, text: str, database: str) -> list[BatchStatement]:
+    """Each statement of one script, a name its SET lines give a part of filled in."""
+    statements = []
+    in_use, given = database, {}
+    for line, piece in split_statements(text):
+        setting = variable_set(piece)
+        if setting is not None:
+            given[setting[0]] = with_variables_filled_in(setting[1], given)
+        filled_in = piece
+        if setting_given(piece) is None:
+            filled_in = _with_names_filled_in(piece, given, f"{script} line {line}")
+            filled_in = _filled_each_run(filled_in, script, line, statements, in_use, database)
+        read = _read_statements(script, line, filled_in, in_use, database)
+        for each in read:
+            if filled_in != piece and each.hive_alone is None:
+                each.hive_alone = filled_in
+        statements += read
+        if isinstance(read[0].tree, exp.Use):
+            in_use = read[0].tree.this.name.lower()
+    return statements
+
+
+def _filled_each_run(hive: str, script: str, line: int, earlier: list[BatchStatement],
+                     in_use: str, database: str) -> str:
+    """An INSERT with no IF NOT EXISTS after its PARTITION(...), where the statements before it
+    in its script, `earlier`, always take that Partition out, so each run fills it. Refused
+    where the Partition may be there. Any other statement as it is."""
+    found = _ONLY_IF_NOT_THERE.search(without_comments(hive))
+    if found is None:
+        return hive
+    each_run = hive[:found.start("condition")] + hive[found.end("condition"):]
+    insert = _read_statement(script, line, each_run, in_use, database)
+    if insert.kind == INSERT and _has_no_partition_yet(insert, earlier):
+        return each_run
+    raise ConversionRefused(
+        f"{script} line {line} fills its Partition IF NOT EXISTS, so only the first time. "
+        "A table's write() replaces its Partition each time",
+        what="can't write a Partition only if it isn't there",
+        fix="In a copy of the script, take out IF NOT EXISTS, if a run again may replace "
+        "the Partition. Then convert the copy")
+
+
+def _has_no_partition_yet(insert: BatchStatement, earlier: list[BatchStatement]) -> bool:
+    """Whether the statements before an INSERT drop its table, or the one Partition it fills,
+    with nothing after that which may add the Partition again."""
+    filled = static_partition(insert)
+    # A SET line between the two may give the same variable another day.
+    is_same_day = True
+    for each in reversed(earlier):
+        if each.table == insert.table and each.note == DROPPED:
+            return True
+        if each.table == insert.table and each.note == PARTITION_DROPPED:
+            if is_same_day and any(dropped.items() <= filled.items()
+                                   for dropped in _partitions_dropped(each)):
+                return True
+        elif each.kind == SETTING:
+            is_same_day = False
+        elif (each.kind == OTHER or each.note in (PARTITIONED, RENAMED)
+              or (each.table == insert.table and each.kind in WRITES)):
+            return False
+    return False
+
+
+def _partitions_dropped(statement: BatchStatement) -> list[dict[str, str]]:
+    """Each PARTITION(...) an ALTER TABLE ... DROP PARTITION names by its values alone, as its
+    columns and each value's Hive."""
+    named = []
+    for dropped in statement.tree.find_all(exp.DropPartition):
+        for partition in dropped.expressions:
+            conditions = partition.expressions
+            if all(isinstance(each, exp.EQ) for each in conditions):
+                named.append({each.this.name.lower(): sql_text(each.expression)
+                              for each in conditions})
+    return named
+
+
+def _with_names_filled_in(hive: str, given: dict[str, str], where: str) -> str:
+    """A statement with each variable that is a name, or part of one, written as its value, as
+    ${hivevar:src}.orders is sales.orders after SET hivevar:src=sales: the Toolbox keeps each
+    table by its name. One in quotes, or alone where a value goes, stays. Refused where no SET
+    line gives one."""
+
+    def blank(found: re.Match[str]) -> str:
+        return " " * len(found[0]) if found[0][0] in "'\"-/" else found[0]
+
+    names_alone = _QUOTED_OR_COMMENT.sub(blank, hive)
+    for found in reversed(list(_WORD_WITH_A_VARIABLE.finditer(names_alone))):
+        word = found["word"]
+        rest = HIVE_VARIABLE.sub("", word)
+        if not found["before"] and not re.match(r"[`.]*[A-Za-z_]", rest):
+            continue
+        for name, written in unset_variables_in(word, given).items():
+            raise ConversionRefused(
+                f"{where} names {word}, and no SET line above it gives {written} a value",
+                what="can't tell the name of a table",
+                fix=f"In a copy of the script, add SET {name}=... above that statement, with "
+                "the name it runs with. Then convert the copy")
+        hive = (hive[:found.start("word")] + with_variables_filled_in(word, given)
+                + hive[found.end("word"):])
+    return hive
+
+
+# --- A table built under another name, then renamed ------------------------------------------
+
+
+def _give_last_names(statements: list[BatchStatement], script: str, database: str) -> None:
+    """Have each table a script builds under a temporary name, then renames, be built under its
+    last name, as in the usual swap: CREATE TABLE new, DROP TABLE jobs, RENAME new TO jobs.
+    Refused where the script doesn't build the table it renames, and keeps it, or reads the
+    table of the last name once the new one is begun."""
+    own = [each for each in statements if each.script == script]
+    for place, renaming in enumerate(own):
+        if renaming.note != RENAMED:
+            continue
+        renamed = full_table_name(renaming.tree.find(exp.AlterRename).this, database)
+        old, before = renaming.table, own[:place]
+        begun = [number for number, each in enumerate(before)
+                 if each.table == old and each.kind in MAKES]
+        if not begun:
+            _check_is_dropped(renaming, renamed, own[place + 1:])
+            continue
+        first = before[begun[0]]
+        for each in before[begun[0]:]:
+            if each.kind in WRITES and each.table != old and renamed in each.reads:
+                raise ConversionRefused(
+                    f"{each.where()} reads {renamed} as it was, after {first.where()} begins "
+                    f"the table {renaming.where()} puts in its place",
+                    what=f"can't build {renamed} under its own name",
+                    fix=f"In a copy of the script, move the statement at {each.where()} above "
+                    f"{first.where()}. Then convert the copy")
+        for each in before:
+            if each.kind == NOTHING and each.table in (old, renamed):
+                is_property = each.note == PROPERTIES_SET and each.table == old
+                if not is_property:
+                    each.note = PASSED_OVER
+            _name_again(each, old, renamed, database)
+        _start_with_no_rows(statements, first, renaming, before)
+
+
+def _check_is_dropped(renaming: BatchStatement, renamed: str,
+                      later: list[BatchStatement]) -> None:
+    """Refuse a RENAME of a table the script doesn't build, unless it drops it afterwards and
+    reads it nowhere, as a swap does with the table it takes away."""
+    is_read = any(renamed in each.reads for each in later)
+    if is_read or not any(each.table == renamed and each.note == DROPPED for each in later):
+        raise ConversionRefused(
+            f"{renaming.where()} renames {renaming.table}, which the script doesn't build, to "
+            f"{renamed}", what="can't rename a table for you",
+            fix=f"In a copy of the script, to keep the old rows, write CREATE TABLE {renamed} "
+            f"AS SELECT * FROM {renaming.table} in place of that line. If you don't need them, "
+            "leave the line out. Then convert the copy")
+
+
+def _name_again(statement: BatchStatement, old: str, new: str, database: str) -> None:
+    """Have a statement name the table `new` wherever it names `old`."""
+    if statement.tree is None:
+        return
+    named = [table for table in tables_named(statement.tree)
+             if full_table_name(table, database) == old]
+    new_database, short = split_table_name(new)
+    for table in named:
+        _keep_its_short_name(table)
+        table.set("db", exp.to_identifier(new_database))
+        table.set("this", exp.to_identifier(short))
+    if statement.table == old:
+        statement.table = new
+    if named and statement.kind in WRITES:
+        statement.reads = tables_it_reads(statement.tree, statement.table, database)
+    if named and statement.kind in MAKES:
+        statement.hive_alone = tags_as_written(sql_text(statement.tree))
+
+
+def _start_with_no_rows(statements: list[BatchStatement], first: BatchStatement,
+                        renaming: BatchStatement, before: list[BatchStatement]) -> None:
+    """Have the first write of a table built under another name replace every row, as the
+    RENAME does: a table with Partitions is dropped there instead, as an INSERT OVERWRITE keeps
+    the Partitions it doesn't fill."""
+    writes = [each for each in before if each.table == first.table and each.kind in WRITES]
+    if not writes or writes[0].kind != INSERT:
+        return
+    if not insert_partitions(writes[0]):
+        writes[0].tree.set("overwrite", True)
+        return
+    [tree] = trees_of(f"DROP TABLE IF EXISTS {first.table}")
+    dropped = BatchStatement(first.script, first.line, renaming.text, tree, NOTHING,
+                             first.table, note=DROPPED)
+    statements.insert(statements.index(first), dropped)
+
+
+# --- A DELETE --------------------------------------------------------------------------------
+
+
+def _check_deletes(statements: list[BatchStatement],
+                   described: Callable[[str], Description | None] | None) -> None:
+    """Refuse a DELETE of some rows of a Partition, or of a table, showing the INSERT OVERWRITE
+    that leaves the others. One of whole Partitions is a DROP PARTITION of them."""
+    for each in statements:
+        where = each.tree.args.get("where") if each.note == DELETED else None
+        if where is None:
+            continue
+        known = known_table(statements, each.table)
+        if known is None and described is not None:
+            known = described(each.table)
+        partitions = known.partitioned_by if known is not None else []
+        for write in writes_to(statements, each.table):
+            partitions = partitions or insert_partitions(write)
+        conditions = [where.this]
+        if isinstance(where.this, exp.And):
+            conditions = list(where.this.flatten())
+        rows = [condition for condition in conditions
+                if not _is_of_partitions(condition, partitions)]
+        if rows:
+            _refuse_a_delete(each, conditions, rows, known, partitions)
+
+
+def _is_of_partitions(condition: exp.Expression, partitions: list[str]) -> bool:
+    """Whether a condition compares one partition column with something that isn't a column."""
+    columns = [column.name.lower() for column in condition.find_all(exp.Column)
+               if tag_name(column.name) is None]
+    return (isinstance(condition, (*_COMPARISONS, exp.In, exp.Between))
+            and len(columns) == 1 and columns[0] in partitions
+            and condition.find(exp.Select) is None)
+
+
+def _refuse_a_delete(delete: BatchStatement, conditions: list[exp.Expression],
+                     rows: list[exp.Expression], known: Description | None,
+                     partitions: list[str]) -> None:
+    """Refuse a DELETE of some rows, `rows` its conditions on them, with the way out."""
+    days = {}
+    for condition in conditions:
+        if condition not in rows and isinstance(condition, exp.EQ):
+            column, value = condition.this, condition.expression
+            if not isinstance(column, exp.Column) or tag_name(column.name) is not None:
+                column, value = value, column
+            days[column.name.lower()] = tags_as_written(sql_text(value))
+    kept_day = [tags_as_written(sql_text(each)) for each in conditions if each not in rows]
+    deleted = " AND ".join(tags_as_written(sql_text(each)) for each in rows)
+    columns = known.columns if known is not None else []
+    columns = [name for name in columns if name not in partitions]
+    is_one_partition = bool(days) and set(days) == set(partitions)
+    selected = ", ".join(columns) or "..."
+    partition_filled = drop_advice = ""
+    if is_one_partition:
+        named = ", ".join(f"{name}={days[name]}" for name in partitions)
+        partition_filled = f" PARTITION ({named})"
+    elif partitions:
+        partition_filled = f" PARTITION ({', '.join(partitions)})"
+        selected = ", ".join([selected, *partitions])
+        drop_advice = (". Where a Partition has no row left to keep, take it out with ALTER "
+                       f"TABLE {delete.table} DROP PARTITION (...)")
+    keeps = " AND ".join([*kept_day, f"NOT ({deleted})"])
+    compared: dict[str, None] = {}
+    for each in rows:
+        names = (column.name.lower() for column in each.find_all(exp.Column))
+        compared.update(dict.fromkeys(names))
+    any_is_null = " OR ".join(f"{name_in_hive(name)} IS NULL" for name in compared)
+    raise ConversionRefused(
+        f"{delete.where()} takes out some rows and keeps others beside them, and a table's "
+        "write() can only replace rows, never delete some",
+        what=f"can't delete rows of {delete.table}",
+        fix=f"In a copy of the script, write the rows to keep instead: INSERT OVERWRITE TABLE "
+        f"{delete.table}{partition_filled} SELECT {selected} FROM {delete.table} WHERE "
+        f"{keeps}. If the table has rows where {any_is_null}, DELETE keeps them, but "
+        f"NOT ({deleted}) takes them out. To keep them, write (NOT ({deleted}) OR "
+        f"{any_is_null}) in its place{drop_advice}. Then convert the copy")
+
+
 def _writes_nothing(statement: BatchStatement) -> bool:
     """Whether a statement changes no table's rows: a SET, or one read past, such as a USE,
     SHOW, ANALYZE or MSCK REPAIR."""
     return statement.kind == SETTING or (
-        statement.kind == NOTHING and statement.note in (PARTITIONED, PASSED_OVER))
+        statement.kind == NOTHING
+        and statement.note in (PARTITIONED, PASSED_OVER, PROPERTIES_SET, RENAMED))
 
 
 def _give_likes_their_columns(statements: list[BatchStatement], database: str,
@@ -2793,6 +3117,11 @@ def _read_statement(script: str, line: int, text: str, in_use: str,
                     database: str) -> BatchStatement:
     """One statement, read by sqlglot where it can be, and sorted by what it does."""
     unread = ""
+    passed_over = _READ_PAST.match(without_comments(text))
+    if passed_over is not None:
+        tree = exp.Command(this=passed_over[1].upper(),
+                           expression=text[passed_over.end():].strip())
+        return BatchStatement(script, line, text, tree, NOTHING, note=PASSED_OVER)
     try:
         # sqlglot reads no PURGE after a DROP PARTITION, which skips the trash alone.
         trees = trees_of(re.sub(r"(?is)\A(\s*ALTER\s.*\))\s*PURGE\s*\Z", r"\1", text),
@@ -2882,31 +3211,49 @@ def _create_kind(tree: exp.Expression) -> str:
     return OTHER
 
 
+# The note of each statement a Saved table does itself, by what its tree is or holds.
+_NOTES_OF_NOTHING = {exp.Drop: DROPPED, exp.TruncateTable: TRUNCATED, exp.Delete: DELETED,
+                     exp.AlterRename: RENAMED, exp.AlterSet: PROPERTIES_SET,
+                     exp.DropPartition: PARTITION_DROPPED}
+
+
 def _why_nothing(tree: exp.Expression) -> str:
     """Why a statement a Saved table does itself becomes nothing, as batch.md says it."""
-    if isinstance(tree, exp.Drop):
-        return DROPPED
-    if isinstance(tree, exp.TruncateTable):
-        return TRUNCATED
-    if tree.find(exp.DropPartition):
-        return PARTITION_DROPPED
+    for kind, note in _NOTES_OF_NOTHING.items():
+        if tree.find(kind):
+            return note
     if isinstance(tree, exp.Alter) or _is_command(tree, "MSCK"):
         return PARTITIONED
     return PASSED_OVER
 
 
 def _is_one_a_saved_table_does(tree: exp.Expression) -> bool:
-    """Whether a statement is one a Saved table does itself, a DROP or TRUNCATE of a table, an
-    ADD or DROP PARTITION, or MSCK REPAIR; or one that writes no rows, USE, SHOW or ANALYZE."""
-    if isinstance(tree, (exp.Drop, exp.TruncateTable)):
+    """Whether a statement is one a Saved table does itself, a DROP or TRUNCATE of a table, a
+    DELETE, an ADD or DROP PARTITION, a RENAME, a SET TBLPROPERTIES, or MSCK REPAIR; or one
+    that writes no rows, USE, SHOW or ANALYZE."""
+    if isinstance(tree, (exp.Drop, exp.TruncateTable, exp.Delete)):
         return isinstance(target_of(tree), exp.Table)
     if isinstance(tree, exp.Alter):
+        if properties_set(tree) or isinstance(tree.args["actions"][0], exp.AlterRename):
+            return True
         added = re.search(r"\bADD\s+(IF\s+NOT\s+EXISTS\s+)?PARTITION\b", sql_text(tree),
                           re.IGNORECASE)
         return added is not None or tree.find(exp.DropPartition) is not None
     if isinstance(tree, (exp.Use, exp.Show, exp.Analyze)):
         return True
     return any(_is_command(tree, word) for word in ("MSCK", "SHOW", "ANALYZE"))
+
+
+def properties_set(tree: exp.Expression) -> dict[str, str]:
+    """The table properties an ALTER TABLE ... SET TBLPROPERTIES sets, and each one's value."""
+    if not isinstance(tree, exp.Alter):
+        return {}
+    found = {}
+    for action in tree.args["actions"]:
+        if isinstance(action, exp.AlterSet):
+            for each in action.find_all(exp.Property):
+                found[each.this.name] = each.args["value"].name
+    return found
 
 
 def target_of(tree: exp.Expression) -> exp.Expression | None:
@@ -2934,15 +3281,17 @@ def full_table_name(table: exp.Expression | None, database: str) -> str | None:
 def tables_it_reads(tree: exp.Expression, written: str | None, database: str) -> list[str]:
     """Each table a statement reads, once, in order: every table it names but the one it
     writes and its CTEs."""
+    named = [full_table_name(table, database) for table in tables_named(tree)]
+    return [name for name in dict.fromkeys(named) if name != written]
+
+
+def tables_named(tree: exp.Expression) -> list[exp.Table]:
+    """Each place a statement names a table: the one it writes, and each it reads but its own
+    CTEs, which a name with no Database may be."""
     derived = {cte.alias_or_name.lower() for cte in tree.find_all(exp.CTE)}
-    read = []
-    for table in tree.find_all(exp.Table):
-        if not table.db and table.name.lower() in derived:
-            continue
-        name = full_table_name(table, database)
-        if name != written:
-            read.append(name)
-    return list(dict.fromkeys(read))
+    target = target_of(tree) if isinstance(tree, (exp.Insert, exp.Create)) else None
+    return [table for table in tree.find_all(exp.Table)
+            if table is target or table.db or table.name.lower() not in derived]
 
 
 def _create_note(tree: exp.Expression) -> str:
@@ -2950,6 +3299,14 @@ def _create_note(tree: exp.Expression) -> str:
     if tree.args.get("kind") == "VIEW":
         return "was a view"
     return TEMPORARY if makes_a_temporary_table(tree) else ""
+
+
+def is_a_view(statement: BatchStatement) -> bool:
+    """Whether a statement makes a view, whose rows are what its tables hold when it is read,
+    unlike a materialized one's."""
+    tree = statement.tree
+    return (isinstance(tree, exp.Create) and tree.args.get("kind") == "VIEW"
+            and tree.find(exp.MaterializedProperty) is None)
 
 
 def makes_a_temporary_table(tree: exp.Expression) -> bool:
@@ -3201,7 +3558,7 @@ def reads_itself(statement: BatchStatement, database: str) -> bool:
 def reads_of_its_own(statement: BatchStatement, database: str) -> list[exp.Table]:
     """Each read, in a write, of the table it writes."""
     target = target_of(statement.tree)
-    return [table for table in statement.tree.find_all(exp.Table)
+    return [table for table in tables_named(statement.tree)
             if table is not target and full_table_name(table, database) == statement.table]
 
 
@@ -3216,9 +3573,9 @@ def names_by_then(ordered: list[BatchStatement], statement: BatchStatement,
                   names: dict[str, str]) -> dict[str, str]:
     """The tables a statement reads as their copies in dev: each the batch makes before it,
     and the one it writes. A table it reads that the batch writes only later is read as it
-    was."""
-    before = {each.table for each in ordered[:ordered.index(statement)]
-              if each.kind in MAKES}
+    was, but by a view, which is read after that."""
+    earlier = ordered if is_a_view(statement) else ordered[:ordered.index(statement)]
+    before = {each.table for each in earlier if each.kind in MAKES}
     return {table: dev for table, dev in names.items()
             if table in before or table == statement.table}
 
@@ -3235,7 +3592,7 @@ def with_dev_names(statement: BatchStatement, names: dict[str, str], database: s
                           r"(?![\w`])", dev, text, flags=re.IGNORECASE)
         return text
     tree = statement.tree.copy()
-    for table in list(tree.find_all(exp.Table)):
+    for table in tables_named(tree):
         dev = names.get(full_table_name(table, database))
         if dev is not None and not table.meta.get(AS_IT_WAS):
             _keep_its_short_name(table)
@@ -3697,9 +4054,8 @@ def fold_staging(statements: list[BatchStatement], choices: dict[str, str],
             unfoldable.append(table)
             continue
         for reader in readers:
-            reads = [each for each in reader.tree.find_all(exp.Table)
-                     if full_table_name(each, database) == table]
-            fold_rows_into(reader, reads, rows, database)
+            for reads in _reads_by_reader(reader, table, database):
+                fold_rows_into(reader, reads, rows, database)
             reader.folded.append(writer)
         read_by = [reader.table or "a query" for reader in readers]
         note = FOLDED.format(readers=in_words(read_by))
@@ -3711,6 +4067,17 @@ def fold_staging(statements: list[BatchStatement], choices: dict[str, str],
                 each.kind, each.note, each.reads = NOTHING, note, []
         folded.append(table)
     return list(reversed(folded)), list(reversed(unfoldable))
+
+
+def _reads_by_reader(statement: BatchStatement, table: str, database: str
+                     ) -> list[list[exp.Table]]:
+    """Each read of a table in a statement, those of one folded into it apart: a view gives
+    each the rows its tables hold then."""
+    reads: dict[int | None, list[exp.Table]] = {}
+    for each in tables_named(statement.tree):
+        if full_table_name(each, database) == table:
+            reads.setdefault(each.meta.get(READ_AT), []).append(each)
+    return list(reads.values())
 
 
 def _is_foldable_into(reader: BatchStatement, table: str, query: exp.Expression) -> bool:
@@ -3732,11 +4099,18 @@ def fold_rows_into(reader: BatchStatement, reads: list[exp.Table], rows: exp.Ins
     the statement reads, again. A name the statement's CTEs have already is numbered."""
     short = reads[0].name.lower()
     tree = reader.tree
+    read_at, rows = reads[0].meta.get(READ_AT), rows.copy()
+    for table in rows.find_all(exp.Table) if read_at is not None else []:
+        table.meta.setdefault(READ_AT, read_at)
     taken = {cte.alias_or_name.lower() for cte in tree.find_all(exp.CTE)}
     name, number = short, 1
     while name in taken:
         number += 1
         name = f"{short}_{number}"
+    folded_names = {cte.alias_or_name.lower() for cte in rows.find_all(exp.CTE)}
+    read_here = [id(each) for each in reads]
+    others = [table for table in tables_named(tree) if id(table) not in read_here]
+    _tell_apart_from_ctes([*others, *tables_named(rows)], {name, *folded_names}, database)
     for each in reads:
         alias = each.args.get("alias")
         _keep_its_short_name(each)
@@ -3744,7 +4118,6 @@ def fold_rows_into(reader: BatchStatement, reads: list[exp.Table], rows: exp.Ins
             alias = exp.TableAlias(this=exp.to_identifier(short))
         each.replace(exp.Table(this=exp.to_identifier(name), alias=alias))
     query = rows.expression.copy()
-    folded_names = {cte.alias_or_name.lower() for cte in rows.find_all(exp.CTE)}
     number = 2
     while {f"{each}_{number}" for each in folded_names} & {*taken, name}:
         number += 1
@@ -3769,6 +4142,15 @@ def fold_rows_into(reader: BatchStatement, reads: list[exp.Table], rows: exp.Ins
     reader.reads = tables_it_reads(tree, writes, database)
 
 
+def _tell_apart_from_ctes(tables: list[exp.Table], ctes: set[str], database: str) -> None:
+    """Have each table with no Database written that is named as a CTE to come name its own, so
+    the statement still reads the table."""
+    for table in tables:
+        if not table.db and table.name.lower() in ctes:
+            _keep_its_short_name(table)
+            table.set("db", exp.to_identifier(database))
+
+
 def query_of(write: BatchStatement) -> exp.Expression | None:
     """The query of a write: an INSERT's, a CREATE ... AS's, or the one it is; None for one
     sqlglot can't read."""
@@ -3779,10 +4161,12 @@ def query_of(write: BatchStatement) -> exp.Expression | None:
 
 def query_written(write: BatchStatement) -> exp.Insert:
     """A write as an INSERT of its query, the Partition it fixes too, each table it reads
-    marked as read by it, so a statement its query is folded into reads each as it did."""
+    marked as read by it, so a statement its query is folded into reads each as it did. What a
+    view reads isn't marked: it is read when the view is."""
     tree = write.tree.copy()
     for table in tree.find_all(exp.Table):
-        table.meta.setdefault(READ_AT, id(write))
+        if not is_a_view(write):
+            table.meta.setdefault(READ_AT, id(write))
         table.meta.pop(SETTLED, None)
     if isinstance(tree, exp.Insert):
         return tree
@@ -3893,6 +4277,7 @@ def make_newest_version_writes(statements: list[BatchStatement], database: str) 
         keeper = _keeper_of(each, database)
         if keeper is None:
             continue
+        each.tree_with_history = each.tree.copy()
         _leave_the_new_rows(keeper)
         _without_unread_ctes(each.tree)
         each.tree = _without_pass_throughs(each.tree)

@@ -1,7 +1,8 @@
-"""`ByPlaceHive`, the oracle of `tests/test_convert_by_place.py`, `tests/test_convert_events.py`
-and `tests/test_convert_made_scripts.py`: tables of plain rows, filled by place as Hive fills
+"""`ByPlaceHive`, the oracle of the tests that run a script beside its Conversion, such as
+`tests/test_convert_work_scripts.py`: tables of plain rows, filled by place as Hive fills
 them, each SELECT answered by sqlite3. Each statement of a script changes the tables in turn: a
-DROP, a TRUNCATE, a Partition emptied, a CREATE, an INSERT. It reads the Hive it is given with
+DROP, a TRUNCATE, a DELETE, a Partition emptied, a CREATE, a RENAME, an INSERT. A view holds its
+SELECT, so its rows are always what its tables hold then. It reads the Hive it is given with
 sqlglot, so it stands here, apart from the shared tests, which import no library themselves."""
 
 from __future__ import annotations
@@ -61,7 +62,40 @@ SOURCES = {
          (15, 71, 35, 85, "b", "2026-09-24")]),
     "raw.names": Held({"job_id": "bigint", "job_name": "string"}, {},
                       [(71, "n1"), (72, "n2"), (73, "n3"), (74, "n4")]),
+    # An order changes from one day to the next, so its newest version is the later day's.
+    "sales.orders": Held(
+        {"order_id": "bigint", "customer_id": "bigint", "region": "string", "amount": "bigint",
+         "ver": "bigint", "updated_at": "string"},
+        {"dt": "string"},
+        [(1, 1, "N", 10, 1, "2026-09-23 01", "2026-09-23"),
+         (2, 2, "S", 20, 1, "2026-09-23 02", "2026-09-23"),
+         (3, 3, "N", 40, 1, "2026-09-23 03", "2026-09-23"),
+         (1, 1, "N", 15, 2, "2026-09-24 01", "2026-09-24"),
+         (4, 2, "S", 50, 1, "2026-09-24 02", "2026-09-24"),
+         (5, 4, "E", 70, 1, "2026-09-24 03", "2026-09-24")]),
+    "sales.customers": Held({"customer_id": "bigint", "customer_name": "string"}, {},
+                            [(1, "Ann"), (2, "Bo"), (3, "Cy")]),
+    "sales.refunds": Held({"order_id": "bigint", "amount": "bigint"}, {"dt": "string"},
+                          [(1, 3, "2026-09-24"), (2, 21, "2026-09-23")]),
 }
+
+# Statements that change no rows.
+CHANGES_NOTHING = re.compile(
+    r"(?is)\s*(SHOW|MSCK|ANALYZE|DESCRIBE|DESC|ADD\s+JAR|CREATE\s+(DATABASE|SCHEMA)|"
+    r"ALTER\s+TABLE\s+\S+\s+SET\s+TBLPROPERTIES)\s")
+QUOTED = r"'(?:\\.|[^'\\])*'" + '|"(?:\\\\.|[^"\\\\])*"'
+
+
+def statements_in(hive: str) -> list[str]:
+    """Each statement of the text, its comments taken out: a `;` in quotes or in a comment ends
+    none."""
+    found = [""]
+    for part in re.finditer(rf"(?s){QUOTED}|--[^\n]*|/\*.*?\*/|.", hive):
+        if part[0] == ";":
+            found.append("")
+        elif not part[0].startswith(("--", "/*")):
+            found[-1] += part[0]
+    return [each for each in found if each.strip()]
 
 
 class ByPlaceHive:
@@ -73,6 +107,8 @@ class ByPlaceHive:
         # Each SET value of the session, by its namespace and name: a bare SET is a hiveconf.
         self.variables: dict[str, str] = {}
         self.temporary: set[str] = set()
+        # Each view's SELECT, and the database its bare names are in.
+        self.views: dict[str, tuple[exp.Expression, str]] = {}
         self.database = "default"
 
     def new_session(self) -> None:
@@ -92,20 +128,46 @@ class ByPlaceHive:
     def execute(self, hive: str) -> None:
         # A Key, as Hive declares it: sqlglot can't read it, and Hive checks none.
         hive = re.sub(r",\s*PRIMARY KEY \([^)]*\) DISABLE NOVALIDATE", "", hive)
-        for text in re.sub(r"(?m)^\s*--.*$", "", hive).split(";"):
+        for text in statements_in(hive):
             setting = re.fullmatch(r"(?is)\s*SET\s+(?:(hivevar|hiveconf):)?([\w.]+)\s*=(.*)",
                                    text)
             if setting:
                 name = f"{setting[1] or 'hiveconf'}:{setting[2]}".lower()
                 self.variables[name] = self._filled_in(setting[3].strip())
-            elif text.strip() and not re.match(r"(?i)\s*(SHOW|MSCK|ANALYZE)\s", text):
-                self._run(sqlglot.parse_one(self._filled_in(text), read="hive"))
+            elif not CHANGES_NOTHING.match(text):
+                self._run_text(self._filled_in(text))
+                self._look_at_the_views()
+
+    def _run_text(self, text: str) -> None:
+        # sqlglot reads neither a DROP PARTITION's PURGE nor an INSERT's IF NOT EXISTS.
+        text = re.sub(r"(?i)\)\s*PURGE\s*$", ")", text)
+        if_there_is_none = re.compile(r"(?i)(PARTITION\s*\([^)]*\))\s*IF\s+NOT\s+EXISTS")
+        if re.match(r"(?i)\s*INSERT\s", text) and if_there_is_none.search(text):
+            tree = sqlglot.parse_one(if_there_is_none.sub(r"\1", text), read="hive")
+            held, filled, replaced = self._rows_to_insert(tree)
+            if not any(held.partition_of(row) in replaced for row in held.rows):
+                self._land(held, filled, replaced)
+            return
+        self._run(sqlglot.parse_one(text, read="hive"))
+
+    def _look_at_the_views(self) -> None:
+        """Have each view hold what its SELECT gives now; one whose table is gone is as it
+        was."""
+        used = self.database
+        for name, (query, self.database) in self.views.items():
+            with contextlib.suppress(KeyError):
+                self.tables[name].rows = self._select(query)[1]
+        self.database = used
 
     def _run(self, tree: exp.Expression) -> None:
         if isinstance(tree, exp.Create):
             self._create(tree)
         elif isinstance(tree, (exp.Drop, exp.TruncateTable, exp.Alter)):
             self._take_out(tree)
+        elif isinstance(tree, exp.Delete):
+            self._delete(tree)
+        elif isinstance(tree, exp.Select):
+            self._select(tree)
         elif isinstance(tree, exp.Use):
             self.database = tree.this.name.lower()
         elif isinstance(tree, exp.MultitableInserts):
@@ -127,12 +189,24 @@ class ByPlaceHive:
         if isinstance(tree, exp.Drop):
             for table in tree.args.get("tables") or [tree.this]:
                 self.tables.pop(self._full_name(table), None)
+                self.views.pop(self._full_name(table), None)
         elif isinstance(tree, exp.TruncateTable):
             for table in tree.expressions:
                 self._empty(table, tree.args.get("partition"))
         for dropped in tree.find_all(exp.DropPartition):
             for partition in dropped.expressions:
                 self._empty(tree.this, partition)
+        for renamed in tree.find_all(exp.AlterRename):
+            self.tables[self._full_name(renamed.this)] = self.tables.pop(
+                self._full_name(tree.this))
+
+    def _delete(self, tree: exp.Delete) -> None:
+        """Keep the rows its WHERE isn't true of, as where it gives NULL."""
+        where = tree.args.get("where")
+        meets = where.this.copy() if where is not None else exp.true()
+        kept = exp.select("*").from_(tree.this.copy()).where(
+            exp.func("COALESCE", exp.paren(meets), exp.false()).not_())
+        self.tables[self._full_name(tree.this)].rows = self._select(kept)[1]
 
     def _full_name(self, table: exp.Expression) -> str:
         return f"{table.db or self.database}.{table.name}".lower()
@@ -170,6 +244,8 @@ class ByPlaceHive:
             assert [*data, *partitions] == names, "The oracle wants the Partition columns last"
             self.tables[name] = Held(dict.fromkeys(data, ""), dict.fromkeys(partitions, ""),
                                      rows)
+            if tree.kind == "VIEW":
+                self.views[name] = (tree.expression.copy(), self.database)
             return
         self.tables[name] = Held(_types(tree.this.expressions), _types(partitioned))
 

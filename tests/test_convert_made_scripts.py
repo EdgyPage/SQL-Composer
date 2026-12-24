@@ -7,6 +7,10 @@ and the converted code beside it, twice, over tables that already hold rows. A s
 three ways: the same rows; the same once a printed line about the difference is carried out; or
 a refusal. A difference no line names fails, and so does a block of seeds with more than a third
 refused.
+
+A third of the scripts take their day from a SET line, which moves between the two runs, and a
+temporary table may have no database. Seeds of their own make a newest version, by a version of
+each type: of the table and the new day, in one statement or through a table built beside it.
 """
 
 from __future__ import annotations
@@ -29,7 +33,10 @@ from sqlglot_composer import Project
 # Four blocks of seeds, so four workers share them. A few seeds make a short script another
 # made: over 400 differ.
 BLOCKS, IN_A_BLOCK = 4, 105
+NEWEST_BLOCKS, NEWEST_IN_A_BLOCK = 2, 24
 DAYS = ["2026-09-23", "2026-09-24"]
+# The day of a script that takes it from a SET line, whose value is each run's day in turn.
+SET_DAY, MOVING_DAY = "SET hivevar:d=@DAY@;", "${hivevar:d}"
 NAMES = ["team_x.stg", "team_x.minutes", "team_x.totals"]
 SAME, NAMED, REFUSED, WRONG = "same rows", "a line names it", "refused", "wrong"
 
@@ -60,6 +67,7 @@ class _Made:
 class _File:
     """One file of a made script: its lines, and the tables it fills or empties, and reads."""
 
+    days: list[str]
     lines: list[str] = field(default_factory=list)
     changes: set[str] = field(default_factory=set)
     reads: set[str] = field(default_factory=set)
@@ -71,6 +79,8 @@ def _made_tables(rng: random.Random) -> list[_Made]:
         # The last table is what the script is for: it stays, and the others may only pass on.
         is_last = name == NAMES[-1]
         kind = "kept" if is_last else rng.choice(["kept", "kept", "temporary", "dropped last"])
+        if kind == "temporary" and rng.random() < 0.6:
+            name = name.partition(".")[2]
         tables.append(_Made(
             name, has_days=kind != "temporary" and rng.random() < 0.6,
             is_there_before=kind == "kept" and rng.random() < 0.7,
@@ -118,9 +128,9 @@ def _make_it(rng: random.Random, table: _Made, file: _File) -> None:
 def _add_a_write(rng: random.Random, table: _Made, tables: list[_Made], file: _File) -> None:
     if table.has_days and rng.random() < 0.15:
         written = " PARTITION (dt)"
-        query = _select(rng, table, tables, file, rng.choice(DAYS), with_day=True)
+        query = _select(rng, table, tables, file, rng.choice(file.days), with_day=True)
     else:
-        day = rng.choice(DAYS)
+        day = rng.choice(file.days)
         written = _partition(table, day)
         query = _select(rng, table, tables, file, day, with_day=False)
     verb = table.verb
@@ -133,7 +143,7 @@ def _add_a_write(rng: random.Random, table: _Made, tables: list[_Made], file: _F
 
 def _add_an_emptying(rng: random.Random, table: _Made, file: _File) -> None:
     file.changes.add(table.name)
-    partition = _partition(table, rng.choice([*DAYS, "2026-09-20"]))
+    partition = _partition(table, rng.choice([*file.days, "2026-09-20"]))
     if partition and rng.random() < 0.7:
         file.lines.append(rng.choice([
             f"TRUNCATE TABLE {table.name}{partition};",
@@ -174,11 +184,15 @@ def _made_case(seed: int) -> Case:
     rng = random.Random(seed)
     tables = _made_tables(rng)
     before = "\n".join(table.create() for table in tables if table.is_there_before)
-    first, second = _File(), _File()
+    is_moving = rng.random() < 0.35
+    days = [MOVING_DAY] if is_moving else DAYS
+    starts = [SET_DAY] if is_moving else []
+    first, second = _File(days, [*starts]), _File(days, [*starts])
+    runs = tuple(DAYS) if is_moving else ()
     if rng.random() < 0.7:
         _fill_file(rng, tables, first, tables)
         _clear_up(rng, tables, first)
-        return Case(before, {"given.hql": "\n".join(first.lines)})
+        return Case(before, {"given.hql": "\n".join(first.lines)}, days=runs)
 
     # The second file fills the same tables again, or only the last, from those the first fills.
     is_split = len(tables) > 1 and rng.random() < 0.6
@@ -192,8 +206,41 @@ def _made_case(seed: int) -> Case:
     provider, reader = "\n".join(first.lines), "\n".join(second.lines)
     if second.reads and not second.changes & (first.changes | first.reads):
         # Only what it reads puts the first file first, so convert is given it last.
-        return Case(before, {"a.hql": reader, "b.hql": provider}, ran_first="b.hql")
-    return Case(before, {"a.hql": provider, "b.hql": reader})
+        return Case(before, {"a.hql": reader, "b.hql": provider}, ran_first="b.hql",
+                    days=runs)
+    return Case(before, {"a.hql": provider, "b.hql": reader}, days=runs)
+
+
+# The type of a newest version's column, and what of raw.runs fills it.
+VERSION_TYPES = {"BIGINT": "run_id", "INT": "run_id", "STRING": "dt", "TIMESTAMP": "dt",
+                 "DATE": "dt"}
+
+
+def _newest_case(seed: int) -> Case:
+    """The newest version of each job, of the table's own rows and one day's more, run on one
+    day, then the next."""
+    rng = random.Random(seed)
+    # Text is what the Toolbox can't prove an order of, so more seeds have it.
+    kind = rng.choice([*VERSION_TYPES, "STRING", "STRING"])
+    name = NAMES[-1]
+    columns = "job_id, mins, version"
+    before = f"CREATE TABLE {name} (job_id BIGINT, mins BIGINT, version {kind});"
+    own = rng.choice([f"SELECT {columns} FROM {name}", f"SELECT * FROM {name}"])
+    # Without one run, no job has two rows of a day, so no two versions tie.
+    more = (f"SELECT job_id, mins, {VERSION_TYPES[kind]} AS version FROM raw.runs "
+            f"WHERE dt='{MOVING_DAY}' AND run_id <> 15")
+    order = rng.choice(["version DESC", "version DESC, mins DESC", "u.version DESC"])
+    newest = (f"SELECT {columns} FROM (SELECT u.*, ROW_NUMBER() OVER (PARTITION BY job_id "
+              f"ORDER BY {order}) AS rn FROM ({own} UNION ALL {more}) u) x WHERE rn = 1")
+    beside = rng.choice(["", "", "newest", "team_x.newest"])
+    if not beside:
+        script = f"INSERT OVERWRITE TABLE {name} {newest};"
+    else:
+        makes = "CREATE TEMPORARY TABLE" if beside == "newest" else "CREATE TABLE"
+        script = (f"DROP TABLE IF EXISTS {beside};\n{makes} {beside} AS {newest};\n"
+                  f"INSERT OVERWRITE TABLE {name} SELECT {columns} FROM {beside};\n"
+                  f"DROP TABLE {beside};")
+    return Case(before, {"given.hql": f"{SET_DAY}\n{script}"}, days=tuple(DAYS))
 
 
 # --- Each script run -------------------------------------------------------------------------
@@ -232,14 +279,36 @@ def _shown(seed: int, case: Case, why: str) -> str:
     return f"seed {seed}, over\n{case.before}\n{files}\n{why}"
 
 
+def test_a_third_of_the_seeds_move_their_day_and_some_tables_have_no_database() -> None:
+    cases = [_made_case(seed) for seed in range(BLOCKS * IN_A_BLOCK)]
+
+    assert sum(bool(case.days) for case in cases) * 4 > len(cases)
+    assert sum("CREATE TEMPORARY TABLE stg" in str(case) for case in cases) > 15
+
+
 @pytest.mark.parametrize("block", range(BLOCKS))
 def test_a_made_script_gives_its_rows_or_convert_says_why_not(
         tmp_path: Path, monkeypatch: pytest.MonkeyPatch, block: int,
         record_property: Callable[[str, object], None]) -> None:
+    seeds = range(block * IN_A_BLOCK, (block + 1) * IN_A_BLOCK)
+    _check_the_cases(tmp_path, monkeypatch, {seed: _made_case(seed) for seed in seeds},
+                     record_property)
+
+
+@pytest.mark.parametrize("block", range(NEWEST_BLOCKS))
+def test_a_made_newest_version_keeps_the_history_it_reads(
+        tmp_path: Path, monkeypatch: pytest.MonkeyPatch, block: int,
+        record_property: Callable[[str, object], None]) -> None:
+    seeds = range(block * NEWEST_IN_A_BLOCK, (block + 1) * NEWEST_IN_A_BLOCK)
+    _check_the_cases(tmp_path, monkeypatch, {seed: _newest_case(seed) for seed in seeds},
+                     record_property)
+
+
+def _check_the_cases(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, cases: dict[int, Case],
+                     record_property: Callable[[str, object], None]) -> None:
     ended: Counter[str] = Counter({SAME: 0, NAMED: 0, REFUSED: 0, WRONG: 0})
     wrong, refused = [], []
-    for seed in range(block * IN_A_BLOCK, (block + 1) * IN_A_BLOCK):
-        case = _made_case(seed)
+    for seed, case in cases.items():
         try:
             how, why = _run_in_a_project(tmp_path / str(seed), monkeypatch, case)
         except Exception as error:  # any crash is this seed's fault, and the others still run
@@ -254,4 +323,4 @@ def test_a_made_script_gives_its_rows_or_convert_says_why_not(
     record_property("how the scripts ended", counts)
 
     assert not wrong, "\n\n".join([counts, *wrong[:3]])
-    assert len(refused) * 3 <= IN_A_BLOCK, "\n\n".join([counts, *refused[:3]])
+    assert len(refused) * 3 <= len(cases), "\n\n".join([counts, *refused[:3]])
