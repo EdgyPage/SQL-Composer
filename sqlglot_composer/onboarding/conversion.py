@@ -6,6 +6,7 @@ import re
 import warnings
 from collections.abc import Callable
 from dataclasses import dataclass, field
+from functools import partial
 from pathlib import Path
 from typing import NoReturn
 
@@ -17,7 +18,8 @@ from .converting import BatchStatement
 from ..core.describe import INPUT_FORMATS, Description
 from ..core.refusals import refuse
 from ..core.shared import (
-    escaped_literal, in_words, items_of, python_literal, singular_or_plural, split_table_name,
+    counted, escaped_literal, in_words, items_of, python_literal, singular_or_plural,
+    split_table_name,
 )
 from ..core.tables import FILE_FORMATS
 from ..lineage import export_table_drawing
@@ -34,7 +36,8 @@ from .files import (
 )
 from ..decision_types import TableKind, TableWrite, location_under
 from .scripts import (
-    MOST_OPT_OUTS, conversion_columns, conversion_plan, fold_staging_tables, hive_given,
+    MOST_OPT_OUTS, conversion_columns, conversion_plan, described_table, fold_staging_tables,
+    hive_given,
     proposed_keys_of_write, scripts_beside_the_notebook, scripts_given, target_columns,
 )
 from ..project_databases import database_name, dev_database, file_format_of, location_root
@@ -158,7 +161,10 @@ def convert(name: str, hive: str | None = None, *, file: str | None = None,
     scripts = _conversion_scripts(call, root, hive, file, files)
     try:
         target = f"{database}.{name}"
-        statements = converting.batch_statements(scripts, database, target)
+        described = None
+        if query is not None:
+            described = partial(described_table, query=query)
+        statements = converting.batch_statements(scripts, database, target, described)
         choices = {in_small_letters(table): choice for table, choice in (staging or {}).items()}
         fold_staging_tables(call, statements, choices, database)
         queries = [each for each in statements if each.kind != converting.SETTING]
@@ -555,6 +561,11 @@ def _known_types(table: saved_tables.Table) -> dict[str, str]:
     return {name: kind or "" for name, kind in table._columns.items()}
 
 
+def _moves_in_words(moves: list[tuple[str, str]]) -> str:
+    """Each value and the column its place gave it, such as "its day went to dt"."""
+    return in_words([f"its {name} went to {column}" for name, column in moves])
+
+
 @dataclass
 class _ConversionTable:
     """One original table and the statements that make it in Dev."""
@@ -586,11 +597,13 @@ class _ConversionTable:
         """What the table's file does differently from its scripts, and the Key it gives."""
         relative = table_path(self.name)
         original = Path(relative).with_suffix(".original.hql").name
-        next_run, replaced = converting.writes_left_out(self.ordered, self.original)
+        next_run, replaced = converting.writes_left_out(self.ordered, self.original,
+                                                        self.database)
         lines = [f"{self.name}: left out the write at {each.where()}, whose rows only the "
                  f"script's next run reads. {original} still has it." for each in next_run]
         lines += [f"{self.name}: left out the write at {each.where()}, as a later INSERT "
                   f"OVERWRITE replaces its rows. {original} still has it." for each in replaced]
+        lines += self.what_places_changed()
         scripts_format = self.scripts_format()
         if scripts_format and scripts_format not in FILE_FORMATS:
             chosen = file_format_of(self.files.root, split_table_name(self.name)[0])
@@ -611,6 +624,36 @@ class _ConversionTable:
             lines.append(f"{self.name}: no column looks like its Key, from the query. If you "
                          "know which columns tell its rows apart, add them as key=[...] in "
                          f"{relative}.")
+        return lines
+
+    def what_places_changed(self) -> list[str]:
+        """Each value an INSERT or a UNION put in another column than its name says, a DESCRIBE
+        answer its INSERTs don't fit, and each Partition one write keeps where the script's own
+        empties it."""
+        pieces = converting.pieces_of(self.ordered, self.original, self.database)
+        lines = []
+        for each in converting.with_folded(pieces):
+            if each.names_elsewhere:
+                lines.append(f"{self.name}: Hive fills a table by place, not by name, so in "
+                             f"the INSERT at {each.where()} "
+                             f"{_moves_in_words(each.names_elsewhere)}. "
+                             "convert did the same. Check that the script meant it.")
+            if each.names_in_unions:
+                lines.append(f"{self.name}: Hive joins a UNION's branches by place, not by "
+                             f"name, so at {each.where()} "
+                             f"{_moves_in_words(each.names_in_unions)}. "
+                             "convert did the same. Check that the script meant it.")
+        lines += [f"{self.name}: the INSERT at {each.where()} doesn't fit the columns DESCRIBE "
+                  f"gives {self.original}: {', '.join(each.misfit)}. So convert named the "
+                  "table's columns from your script alone. Check that each value is in the "
+                  "column you mean." for each in self.ordered
+                  if each.table == self.original and each.misfit]
+        partitions_written = {str(converting.static_partition(each)) for each in pieces}
+        if self.converted.write == "INSERT_OVERWRITE" and len(partitions_written) > 1:
+            lines.append(f"{self.name}: its {counted(len(pieces), 'INSERT')} are one write. "
+                         "It replaces only the Partitions its rows fall in. If one of its "
+                         "SELECTs gives no rows, your script empties that Partition, but "
+                         "write() leaves its old rows there.")
         return lines
 
     def scripts_format(self) -> str:
@@ -683,7 +726,7 @@ class _ConversionTable:
         what exported_hive gives of the file written."""
         root = opened.root
         order = converting.without_next_run_writes(self.ordered, self.original)
-        pieces = converting.pieces_of(converting.writes_to(order, self.original))
+        pieces = converting.pieces_of(order, self.original, self.database)
         relative = table_path(self.name)
         if not pieces:
             write_file(self.files, relative, self.create_alone(root))
@@ -748,13 +791,16 @@ class _ConversionTable:
         relative = table_path(self.name)
         first = pieces[0]
         settings = converting.settings_before(first, order)
+        known_target = converting.known_table(order, self.original)
+        converting.write_stars_by_place(pieces, known_target, types)
         hive = converting.write_of_pieces(self.original, pieces, order, self.names,
                                           self.database)
         columns, partitions = self.first_columns(order, first, types, query)
         known = {name: list(fields) for name, fields in types.items()}
         known[self.name] = list(columns)
         target = None
-        if converting.create_of(order, self.original) is not None:
+        created = converting.create_of(order, self.original)
+        if created is not None or first.described is not None:
             target = target_columns(columns, partitions, pieces)
         self.converted = converting.convert_query(
             settings + hive, known.get, self.database, saved_table=self.name, target=target,

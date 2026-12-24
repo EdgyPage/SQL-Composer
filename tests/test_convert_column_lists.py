@@ -150,9 +150,11 @@ def test_a_fixed_partition_with_an_unnamed_column_names_the_created_column(
 
 
 def test_a_query_kept_whole_leaves_no_name_decision_nothing_reads(project: Path) -> None:
-    """Its named columns differ from the CREATE TABLE's, so it stays Hive, filled by place."""
-    code = _converted(project, f"{CREATE}INSERT OVERWRITE TABLE team_x.minutes {FIXED} "
-                               f"SELECT job_id AS other, SUM(duration_mins) {ONE_DAY};")
+    """No Clause function writes OFFSET, so it stays Hive, filled by place."""
+    code = _converted(project, (
+        f"{CREATE}INSERT OVERWRITE TABLE team_x.minutes {FIXED} SELECT job_id AS other, "
+        "SUM(duration_mins) FROM ops.job_runs "
+        "WHERE dt = '2026-09-24' GROUP BY job_id LIMIT 100 OFFSET 0;"))
 
     assert "unchecked_hive" in code
     assert code.count("COLUMN_1_NAME") != 1

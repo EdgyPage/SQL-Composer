@@ -334,3 +334,17 @@ def test_every_file_you_had_is_kept_as_it_was(upgraded: tuple[str, Path]) -> Non
         if not (stays or added_to or (path, content) in archived):
             lost.append(path)
     assert lost == []
+
+
+def test_the_checklist_names_how_many_decisions_still_wait(copy: Path) -> None:
+    """Its "For you to do" says it when any wait, as project.check() lists them."""
+    with project_on_the_path(copy, test_upgrades.PROJECT_MODULES):
+        checked = project.Project(copy).check().lines
+    waiting = len([line for line in checked
+                   if "its Decision line" in line and "waits on" in line])
+    checklist = (copy / "admin/upgrade_9.0.md").read_text(encoding="utf-8")
+    to_do = checklist.split("## For you to do")[1]
+
+    named = re.search(r"\b(\d+) Decisions?\b", to_do)
+    assert int(named[1] if named else 0) == waiting
+    assert not (waiting and "nothing changed by hand" in to_do)

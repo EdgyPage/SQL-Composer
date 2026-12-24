@@ -13,6 +13,7 @@ import pytest
 import test_convert as hive_conversion
 from conftest import project_on_the_path
 from standing_in import recording_query, stand_in_query
+from workflow_warehouse import Warehouse
 
 import example_database
 from sqlglot_composer import Project, onboarding, project as project_module
@@ -853,3 +854,145 @@ def test_compare_refuses_a_file_that_no_longer_imports_and_sends_nothing(
 
     assert "tables/mart_dev/slow.py" in str(refused.value)
     assert sent == []
+
+
+# --- Partitions and columns paired by place (toolbox-9-build ticket 53) -----------------------
+
+BY_PLACE = "mart_dev.m_team_x"
+A_DAY = "PARTITION (dt = '2026-09-24')"
+OF_THE_DAY = "FROM ops.job_runs WHERE dt = '2026-09-24' GROUP BY job_id"
+# The two SELECT items, as convert writes them in the table's file.
+_BOTH_SELECTED = ('            job_runs.job_id,\n'
+                  '            AS(sum_of(job_runs.duration_mins), "mins"),\n')
+TWO_COLUMNS = "CREATE TABLE team_x.m (job_id BIGINT, mins BIGINT) PARTITIONED BY (dt STRING)"
+
+
+def _compared_by_place(project: Path, create: str, insert: str,
+                       edits: dict[str, str] | None = None, *,
+                       create_in_script: bool = True) -> str:
+    """The compare's report, once the script and the converted table, edited, each ran."""
+    insert = f"INSERT OVERWRITE TABLE team_x.m {insert}"
+    onboarding.convert("m", f"{create};\n{insert};" if create_in_script else insert,
+                       query=example_database.query)
+    path = project / "tables/mart_dev/m_team_x.py"
+    code = path.read_text(encoding="utf-8")
+    for old, new in (edits or {}).items():
+        assert old in code
+        code = code.replace(old, new)
+    path.write_text(code, encoding="utf-8")
+    table = Project(project).table(BY_PLACE)
+    warehouse = Warehouse()
+    warehouse.execute("SET hive.exec.dynamic.partition.mode=nonstrict")
+    for hive in (create, insert):
+        warehouse.execute(hive)
+    table.create(warehouse.execute)
+    table.write(warehouse.execute)
+
+    onboarding.compare(table, query=warehouse.query)
+
+    return report(project, "m_team_x")
+
+
+def test_a_compare_reads_an_int_partitions_value_as_an_int(project: Path) -> None:
+    printed_report = _compared_by_place(
+        project, "CREATE TABLE team_x.m (job_id BIGINT, mins BIGINT) PARTITIONED BY (day INT)",
+        f"PARTITION (day = 20260924) SELECT job_id, SUM(duration_mins) AS mins {OF_THE_DAY}")
+
+    assert "Passed:" in printed_report and "20260924" in printed_report
+
+
+def test_a_compares_latest_partition_is_the_highest_number_not_the_last_text(
+        project: Path) -> None:
+    printed_report = _compared_by_place(
+        project, "CREATE TABLE team_x.m (job_id BIGINT) PARTITIONED BY (run INT)",
+        "PARTITION (run) SELECT job_id, run_id AS run FROM ops.job_runs")
+
+    runs = example_database.query("SELECT run_id FROM ops.job_runs")["run_id"]
+    assert max(runs) != int(max(map(str, runs)))
+    assert re.search(rf"Passed: compared on run = '?{max(runs)}\b", printed_report)
+
+
+def test_a_compare_pairs_a_partition_column_renamed_in_the_file(project: Path) -> None:
+    printed_report = _compared_by_place(
+        project, TWO_COLUMNS,
+        f"{A_DAY} SELECT job_id, SUM(duration_mins) AS mins {OF_THE_DAY}",
+        {'"dt"': '"day"'})
+
+    assert "Passed:" in printed_report and "its dt is day" in printed_report
+
+
+def test_a_compare_names_each_column_of_the_originals_it_left_out(project: Path) -> None:
+    printed_report = _compared_by_place(
+        project, "CREATE TABLE team_x.m (job_id BIGINT, mins BIGINT, note STRING) "
+                 "PARTITIONED BY (dt STRING)",
+        f"{A_DAY} SELECT job_id, SUM(duration_mins) AS mins, 'a' AS note {OF_THE_DAY}",
+        {'        "note": "string",\n': "",
+         '            AS(unchecked_column("\'a\'"), "note"),\n': ""})
+
+    assert "Passed:" in printed_report
+    assert re.search(r"\bnote\b[^\n]*\b(wasn't|not) compared", printed_report)
+
+
+def test_a_compare_pairs_by_place_the_names_a_select_gave_the_other_way_round(
+        project: Path) -> None:
+    printed_report = _compared_by_place(
+        project, TWO_COLUMNS, f"{A_DAY} SELECT job_id AS mins, SUM(duration_mins) {OF_THE_DAY}",
+        create_in_script=False)
+
+    assert "Passed:" in printed_report
+    assert "its job_id is mins" in printed_report
+    assert "its mins is sum_duration_mins" in printed_report
+
+
+def test_a_compare_never_pairs_two_renamed_and_moved_columns_the_wrong_way_round(
+        project: Path) -> None:
+    """It pairs them rightly, or says it can't tell them apart and compares nothing."""
+    printed_report = _compared_by_place(
+        project, TWO_COLUMNS,
+        f"{A_DAY} SELECT job_id, SUM(duration_mins) AS mins {OF_THE_DAY}",
+        {'        "job_id": "bigint",\n        "mins": "bigint",\n':
+             '        "minutes": "bigint",\n        "job": "bigint",\n',
+         'key=["job_id", "dt"]': 'key=["job", "dt"]',
+         _BOTH_SELECTED:
+             '            AS(sum_of(job_runs.duration_mins), "minutes"),\n'
+             '            AS(job_runs.job_id, "job"),\n'})
+
+    assert "Failed:" not in printed_report and "its job_id is minutes" not in printed_report
+    assert "Not compared:" in printed_report or "its job_id is job" in printed_report
+
+
+def test_a_compare_says_it_guessed_the_pairs_of_columns_renamed_in_the_file(
+        project: Path) -> None:
+    printed_report = _compared_by_place(
+        project, TWO_COLUMNS,
+        f"{A_DAY} SELECT job_id, SUM(duration_mins) AS mins {OF_THE_DAY}",
+        {'        "job_id": "bigint",\n        "mins": "bigint",\n':
+             '        "job": "bigint",\n        "minutes": "bigint",\n',
+         'key=["job_id", "dt"]': 'key=["job", "dt"]',
+         _BOTH_SELECTED:
+             '            AS(job_runs.job_id, "job"),\n'
+             '            AS(sum_of(job_runs.duration_mins), "minutes"),\n'})
+
+    assert "Passed:" in printed_report
+    assert "its job_id is job" in printed_report and "its mins is minutes" in printed_report
+    assert "guess" in printed_report
+
+
+def test_a_compare_reads_a_partitions_escaped_value_as_it_is(project: Path) -> None:
+    """SHOW PARTITIONS lists a: as a%3A, so its %XX escapes are undone before it is compared."""
+    insert = ("INSERT OVERWRITE TABLE team_x.m PARTITION (dt) SELECT job_id, "
+              "CONCAT('a:', dt) AS dt FROM ops.job_runs")
+    create = "CREATE TABLE team_x.m (job_id BIGINT) PARTITIONED BY (dt STRING)"
+    onboarding.convert("m", f"{create};\n{insert};", query=example_database.query)
+    asked = []
+
+    def query(hive: str) -> pd.DataFrame:
+        asked.append(hive)
+        if hive.startswith("SHOW PARTITIONS"):
+            return pd.DataFrame({"partition": ["dt=a%3A2026-09-24"]})
+        return example_database.query(hive)
+
+    onboarding.compare(Project(project).table(BY_PLACE), query=query)
+
+    assert "dt = 'a:2026-09-24'" in report(project, "m_team_x")
+    assert not [hive for hive in asked if "%3A" in hive]
