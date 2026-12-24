@@ -35,3 +35,37 @@ By the coordinator.
 - `sqlglot_composer/onboarding/`, `upgrade_*.py`, `upgrades.py`, `project.py`; `tests/`; docs, `CHANGES.md`; what the tools write
 
 ## Comments
+
+- 2026-12-24, built in one go on `claude/t9-70-upgrade`, from 66's code at 83c1909e. `onboarding/older_conversions.py` reads each batch the Upgrade to 9 archived as `convert` reads
+  one now, and compares three things: the script's events, the older `in_dev.hql`, and the table's `write()` today. Where the file no longer does what the older convert made, the user
+  changed it, and it isn't named. The tests were written after the code, not before.
+- **Named**, beside Settled's list: rows of a write the script takes out again, and rows read from a staging table before its last fill. A prod copy is named too, its fix `promote()`.
+  Settled by a table made again by 9's convert, or by `RIGHT_AS_IT_IS = True` in its file.
+- **Not named:** a table with no Partitions that its script overwrites and then empties at its end. Its rows stay until its next write, which replaces them; 9's convert prints that.
+  Nor can a value in another column be seen where the script has no CREATE TABLE: 8.10 kept no DESCRIBE answer.
+- `.original.hql` is not read back: it leaves out DROP and TRUNCATE, so it can't say whether a table adds or replaces, and only 9's own reader has written one.
+- **The registry's rule changed:** nothing outside `onboarding/` could import it, and the check must. `tools/toolbox_registry.py`'s `READS_ONBOARDING` lets `upgrade_driver.py` import that one
+  module, with a test. The file isn't in Files: for the coordinator to accept.
+- **Found on the way, and fixed:** the Upgrade stopped on any table 8.10 converted that reads its own rows, as its logic says `orders = mart_dev.orders` ("two meanings").
+- Frozen: `tests/converted_by_8_10/project.json`, one Project made by 8.10's Toolbox from `main`, 22 batches and one prod copy, its admin notebooks and the Table notebooks' other cells left out.
+- Outside Files: `tests/workers.py`'s line for the fixture; `docs/main/how_to.html` and `docs/main/examples.html`, by their tools. Changed of 66's: `convert`'s first steps are now
+  `statements_to_convert`, `settle_reads` calls `mark_next_runs`, `keep_the_history` calls `read_history_again`, and two helpers of `conversion.py` lost their underscore. No behaviour changed.
+- Tried in the scratch folder: 176 made scripts converted by 8.10, upgraded, and run by the oracle. Each table that differed was named, unchecked or read one that was, but for the case above and one table 8.10 never made.
+- 2026-12-24, after an attack on the commit: eleven faults, all real, all fixed, in `older_conversions.py` but for one new reader in `converting.py`, `selects_with_unknown_stars`.
+  1. *A swap between two joined tables' columns of one name:* each column is compared with the table it is from, by name, or by its place in the FROM where a table is read twice or is a query.
+  2. *A wrong UNION branch another branch hid:* each branch is compared with its own, also in a UNION inside another query. Where the file has other SELECTs than its script and they disagree, the
+     table is said to be unchecked.
+  3. *Two batches of one table:* it is judged by the batch whose Hive its logic was built from, by the hash the batch recorded; of two with the same Hive, by the last in the log; else unchecked.
+  4. *`SELECT *`:* written out from the Project's table files, as `convert` does from DESCRIBE; unchecked where they can't be.
+  5. *No CREATE TABLE:* the table is said to be unchecked, with the DESCRIBE to run and the order that makes it right. **So every table filled by an INSERT whose script doesn't create it gets a line**,
+     right or wrong, unless the INSERT lists its columns, it has one column, the Project has the original's own file, or 8.x's compare step found the original's rows in it. This replaces the second half of "Not named" above.
+  6. *A byte order mark* is left out of what is compared. 7. *A script added to, or changed past its first words,* is one that has changed: each statement must be listed in batch.md, and each write must be in
+     the script as `statement.hql` has it. 8. *USE:* the record is matched by the table's short name, and the call gives `rename=`, so the same file is made again. A table read from the wrong Database
+     because of the USE is named too. 9. *RENAME:* the line says what it is renamed to, and gives the call.
+  10. *A swap mended in other words:* no line once the column reads what the script's does.
+  11. *Time:* a check run again in the same notebook reads only what changed. 60 converted tables: 1.3 s, and 1.0 s without the check, where it was 2.7 s and 1.0 to 1.1 s. The first check
+     of a notebook still reads every script, in 2.9 s. Kept in memory alone, as the check writes no file.
+- The neighbours tried: one table joined to itself, CTEs and subqueries joined, a staging table joined, `n.*` in a join, a `*` in one branch, two UNIONs in one query, NVL and IF, a filter changed by hand beside a
+  swap. Each wrong table was named or said to be unchecked, and no right one was called wrong. Following each call gave the script's rows, but for two: the table made under its last name does once the old file is
+  deleted, as its line says, and one with a Script tag has no value to run on. The 176 made scripts again: no line was lost, and the only new ones, 32, are of fault 5. The oracle can't run 3 of them.
+- Frozen again: `tests/converted_by_8_10/project.json` now has 42 batches and `admin_log.md`, made the same way.

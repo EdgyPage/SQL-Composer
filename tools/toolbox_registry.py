@@ -36,7 +36,8 @@ EXAMPLE_DATABASE = "example_database"
 # The only files that may import sqlglot, by their paths in the folder: writing.py writes Hive
 # with it, engine.py checks it, onboarding/converting.py reads someone else's Hive with it, for
 # a Conversion (Toolbox 7.2, ticket 05), onboarding/script_events.py what its scripts do to each
-# table (toolbox-9-build ticket 63), and onboarding/pivot_filters.py the Pivot filters Hive
+# table (toolbox-9-build ticket 63), onboarding/older_conversions.py the write() an older
+# convert made of them (ticket 70), and onboarding/pivot_filters.py the Pivot filters Hive
 # marks; workbooks/ writes a Formula workbook's Hive as its trees: hive.py, formulas.py,
 # power_query.py, totals.py and, for its PivotTables, pivot_hive.py; core/lean_hive.py keeps any
 # query's CTEs lean (Toolbox 8.9, tickets 04 to 07); hive_executor.py runs Hive on sqlglot's own
@@ -45,7 +46,7 @@ EXAMPLE_DATABASE = "example_database"
 # both (toolbox-9-build ticket 58).
 LIBRARY_FILES = ("core/writing.py", "core/engine.py", "core/lean_hive.py", "hive_executor.py",
                  "onboarding/converting.py", "onboarding/pivot_filters.py",
-                 "onboarding/script_events.py",
+                 "onboarding/older_conversions.py", "onboarding/script_events.py",
                  "workbooks/builder_answers.py", "workbooks/check.py", "workbooks/formulas.py",
                  "workbooks/hive.py", "workbooks/pivot_hive.py", "workbooks/power_query.py",
                  "workbooks/totals.py")
@@ -66,8 +67,13 @@ LINEAGE_FILES = ("__init__.py", "effective_logic.py", "graph.py", "lineage_diffe
 # one reader of someone else's Hive, converting.py (ticket 49).
 ONBOARDING = "onboarding"
 ONBOARDING_FILES = ("__init__.py", "adding.py", "compared_rows.py", "comparison.py",
-                    "conversion.py", "converting.py", "files.py", "pivot_filters.py",
-                    "script_events.py", "scripts.py", "workbook.py", "workbook_conversion.py")
+                    "conversion.py", "converting.py", "files.py", "older_conversions.py",
+                    "pivot_filters.py", "script_events.py", "scripts.py", "workbook.py",
+                    "workbook_conversion.py")
+# The one import of onboarding/ from outside it: the Upgrade to 9 and project.check() read
+# again the scripts an older convert turned into tables (toolbox-9-build ticket 70), inside a
+# function, as onboarding/ imports the Project.
+READS_ONBOARDING = ("upgrade_driver.py", ".onboarding.older_conversions")
 # A Formula workbook read, written as Hive and checked (toolbox-9-build ticket 49). It is apart
 # from onboarding/ as SQL Builder reads it too, and it may not import onboarding/.
 WORKBOOKS = "workbooks"
@@ -92,8 +98,8 @@ SUBFOLDERS = {CORE: CORE_FILES, LINEAGE: LINEAGE_FILES, ONBOARDING: ONBOARDING_F
               WORKBOOKS: WORKBOOKS_FILES}
 # The .py files at the folder's top. saved_tables.py and project.py, a table's file and a
 # Project in 9 (toolbox-9-build 04, 06; ADR 0018), import what every shell file may. Nothing
-# outside onboarding/ may import it, and the upgrade_*.py files hold what only the Upgrade
-# needs of 8.x.
+# outside onboarding/ may import it, but for READS_ONBOARDING, and the upgrade_*.py files hold
+# what only the Upgrade needs of 8.x.
 PYTHON_FILES = ("__init__.py", "admin.py", "checks.py", "column_changes.py",
                 "comparisons.py", "decision_types.py", "hive_executor.py", "html_page.py",
                 "notebooks.py", "project.py", "project_databases.py",
@@ -159,7 +165,8 @@ def imports_outside(folder: Path) -> list[str]:
     """Each import in the Toolbox's folder and every subfolder of it that `may_import`
     refuses, as "<file> imports <name>", such as "core/clauses.py imports sqlglot", and each
     import of its own folder in the workbook reader, which is loaded alone, as
-    "workbooks/reader.py imports .<name>". Nothing outside onboarding/ imports it."""
+    "workbooks/reader.py imports .<name>". Nothing outside onboarding/ imports it, but for
+    READS_ONBOARDING."""
     found = []
     for path in sorted(folder.rglob("*.py")):
         if "__pycache__" in path.parts:
@@ -170,6 +177,8 @@ def imports_outside(folder: Path) -> list[str]:
                   if name.split(".")[0] not in allowed]
         if path.relative_to(folder).parts[0] != ONBOARDING:
             for name in _imported_relatively(path):
+                if (named, name) == READS_ONBOARDING:
+                    continue
                 if named == WORKBOOK_READER or name.lstrip(".").split(".")[0] == ONBOARDING:
                     found.append(f"{named} imports {name}")
     return found

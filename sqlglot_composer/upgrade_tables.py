@@ -715,9 +715,29 @@ def _check_one_meaning(reference: str, logic: str, name: str) -> None:
                 "other_name`)")
 
 
+def _without_its_own_name_again(logic: str, name: str) -> str:
+    """The logic without the line an older convert wrote for a table whose query reads the
+    table itself, such as `orders = mart_dev.orders`: in one file with the table, the name is
+    the table's already."""
+    database, table = split_table_name(name)
+    tree = _upgrade_tree(logic, name)
+    again = {}
+    imports_database = False
+    for node in tree.body:
+        if isinstance(node, ast.ImportFrom) and node.module == "references":
+            imports_database |= any(alias.name == database and not alias.asname
+                                    for alias in node.names)
+        assignment = one_assignment(node)
+        if assignment and assignment[0] == table and (
+                ast.unparse(assignment[1]) == f"{database}.{table}"):
+            again[node] = ""
+    return edited_python(logic, again) if imports_database and again else logic
+
+
 def table_text(reference: str, logic: str, name: str, names: dict[str, str],
                root: Path) -> str:
     """The file with the description, imports, Table or SavedTable, Decisions and logic."""
+    logic = _without_its_own_name_again(logic, name)
     _check_one_meaning(reference, logic, name)
     text = reference.rstrip() + "\n\n" + logic
     _upgrade_tree(text, name)

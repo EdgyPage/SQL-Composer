@@ -206,6 +206,17 @@ def test_no_other_toolbox_file_imports_onboarding(tmp_path: Path) -> None:
         "lineage/graph.py imports ..onboarding", "project.py imports .onboarding"]
 
 
+def test_the_upgrade_alone_reads_older_conversions_from_onboarding(tmp_path: Path) -> None:
+    """Toolbox-9-build ticket 70: one file, and one module of onboarding/."""
+    reads = "def f():\n    from .onboarding.{} import x\n"
+    (tmp_path / "upgrade_driver.py").write_text(
+        reads.format("older_conversions") + reads.format("conversion"), encoding="utf-8")
+    (tmp_path / "project.py").write_text(reads.format("older_conversions"), encoding="utf-8")
+    assert toolbox_registry.imports_outside(tmp_path) == [
+        "project.py imports .onboarding.older_conversions",
+        "upgrade_driver.py imports .onboarding.conversion"]
+
+
 # The engine, settled in toolbox-9-build ticket 02's first phase from the registry: the modules
 # that turn the user's logic into Hive (planning 08 Q1), and every one of the folder's files
 # they import at their top, so the engine stands whole in core/; the Decisions module, which

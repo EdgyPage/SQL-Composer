@@ -755,8 +755,7 @@ class ScriptEvents:
         if newest and len(pieces) == 1:
             self._keeps_newest_itself.add(table)
         for each in newest:
-            each.tree, each.newest = each.tree_with_history, None
-            each.reads = converting.tables_it_reads(each.tree, table, self.database)
+            converting.read_history_again(each, self.database)
         del self._effects[table]
         for each in newest:
             self._settle_write(each, {})
@@ -859,6 +858,10 @@ class ScriptEvents:
                 if each.is_whole()
                 or each.by.kind not in WRITES and not state.is_refilled(each.region)]
         return [*kept, *state.unsure]
+
+    def partitions_kept(self, table: str) -> list[Emptying]:
+        """Each emptying of a table's Partitions that write() leaves as they were."""
+        return self._kept_though_emptied(table)
 
     def lines_of_rows_kept(self, table: str, name: str, types: dict[str, str]) -> list[str]:
         """What convert prints of rows the script takes out and write() leaves there, and what
@@ -1408,13 +1411,18 @@ def settle_reads(ordered: list[BatchStatement], database: str, kept: list[str]) 
     the rows its script gives it. `kept` names the staging tables the user keeps as tables:
     each is what its readers read, so a write after them all is the next run's. Gives the
     lines convert prints of each table nothing reads, for which it writes none."""
+    mark_next_runs(ordered, kept)
+    events = ScriptEvents(ordered, database)
+    events.settle()
+    return events.unread_lines
+
+
+def mark_next_runs(ordered: list[BatchStatement], kept: list[str]) -> None:
+    """Mark each write that only the script's next run reads, as settle_reads says."""
     for table in dict.fromkeys(each.table for each in ordered if each.kind in WRITES):
         for each in converting.writes_after_their_readers(ordered, table):
             if table in kept or _reads_back(ordered, each):
                 each.is_for_next_run = True
-    events = ScriptEvents(ordered, database)
-    events.settle()
-    return events.unread_lines
 
 
 def _reads_back(ordered: list[BatchStatement], write: BatchStatement) -> bool:

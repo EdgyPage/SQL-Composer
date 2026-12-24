@@ -1104,6 +1104,11 @@ What an Upgrade does:
 - It makes each change that needs no judgement, keeping the file as it was in the folder
   admin/removed/, and marks each one it leaves for you with an `# UPGRADE <version>:` comment at
   the line. `project.check()` lists the marks left.
+- The 9 step reads each script your tables were converted from again, and lists under For you to do each
+  table that doesn't do what its script does, such as adding rows where the script replaces them, and
+  each it couldn't check. Each line says what goes wrong and gives the `onboarding.convert(...)` call that
+  makes the table again. If a table is right as it is, add the line `RIGHT_AS_IT_IS = True` to its file.
+  `project.check()` lists the rest.
 - If a step fails, it puts the Project's files back as they were.
 - It never touches the warehouse, and never moves, renames or deletes a file under `scheduled_runs/`.
 

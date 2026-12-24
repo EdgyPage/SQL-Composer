@@ -92,6 +92,22 @@ wrote, moved or archived. **For you to do** has a box for each change only you c
 line marked `# UPGRADE <version>:`. Make the change, delete the mark, and tick the box.
 `project.check()` names each mark left.
 
+A box can also name a table you converted with an older Toolbox. Some scripts came out wrong:
+the table adds rows where its script replaces them, say, so each run doubles them. The Upgrade
+to 9 reads each script again, beside the table's file, and says what goes wrong:
+
+- If the table is wrong, run the call to convert that the line gives, in
+  admin/onboarding.ipynb. It stops before it writes over a file, and shows the answers to run
+  it with.
+- If the table is right as it is, add the line `RIGHT_AS_IT_IS = True` to its file.
+- If the line says its script has no CREATE TABLE, run the DESCRIBE it names in your warehouse.
+  If the columns come in the order the line gives, the table is right. If they don't, it is
+  wrong.
+- If the line says the table wasn't checked for another reason, compare it with its script
+  yourself, then do one of the first two.
+
+`project.check()` names each of these tables until you have.
+
 Done when no box is left to tick. Then step 6.
 
 ### 6. Find your files in 9's layout
@@ -164,7 +180,9 @@ Import each table from its file: `from tables.ops.jobs import jobs`.
 
 ### Deleting admin/removed/ too soon
 
-It holds your 8.x files as they were. Keep it until every table and Scheduled run has run on 9.
+It holds your 8.x files as they were, and the scripts your tables were converted from, which
+`project.check()` reads to name each table that came out wrong. Keep it until every table and
+Scheduled run has run on 9, and `project.check()` names no converted table.
 
 ### A version the Upgrade can't read
 

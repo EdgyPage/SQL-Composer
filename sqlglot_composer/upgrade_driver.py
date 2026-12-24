@@ -15,6 +15,7 @@ from .core.refusals import (
     callers_frame, refuse, warn_newer_toolbox_needed, warn_upgrade_needed,
 )
 from .core.shared import in_words, split_table_name
+from .core.tables import Table
 from .notebooks import write_notebook
 from .project_databases import DATABASES, DATABASES_TEXT
 from .project_files import LOGIC_OF, table_notebook, working_folder
@@ -114,6 +115,7 @@ def upgrade_in(root: Path, toolbox: str) -> ProjectReport:
                 lines += broken_lines
                 _record_upgrade_to_9(step, start_from)
                 step.decisions_waiting = _decisions_waiting_count(root)
+                step.tables_to_settle = _older_conversion_lines(root)
             step.finish(upgraded_from, when.strftime(unchecked.TIME_SHOWN))
             if not to_9:
                 marked = [f"marked {mark}" for mark in step.marks]
@@ -172,6 +174,26 @@ def _decisions_waiting_count(root: Path) -> int:
     for path in project.Project(root)._table_files():
         waiting += len(project.open_decision_lines(path, path.name))
     return waiting
+
+
+def _older_conversion_lines(root: Path) -> list[str]:
+    """What older_conversion_lines says of the upgraded Project's tables."""
+    from .lineage.project_lineage import table_files
+
+    with warehouse_closed_for_upgrade():
+        return older_conversion_lines(root, table_files(root).tables)
+
+
+def older_conversion_lines(root: Path, tables: list[Table]) -> list[str]:
+    """A line for each of these tables that a Toolbox before 9 converted into something else
+    than its script, or that can't be checked against it, until you settle it. Only a Project
+    this Upgrade carried to 9 holds what they were converted from."""
+    if not any((root / "admin" / "removed").glob("*-upgrade_9.0")):
+        return []
+    # onboarding/ imports the Project, which imports this file.
+    from .onboarding.older_conversions import lines_to_settle
+
+    return lines_to_settle(root, tables)
 
 
 def _error_line(error: Exception) -> str:

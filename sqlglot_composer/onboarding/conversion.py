@@ -174,19 +174,11 @@ def convert(name: str, hive: str | None = None, *, file: str | None = None,
     table_path(f"{dev}.{name}")
     scripts = _conversion_scripts(call, root, hive, file, files)
     try:
-        target = f"{database}.{name}"
         described = None
         if query is not None:
             described = partial(described_table, query=query)
-        statements = converting.batch_statements(scripts, database, target, described)
         choices = {in_small_letters(table): choice for table, choice in (staging or {}).items()}
-        fold_staging_tables(call, statements, choices, database)
-        queries = [each for each in statements if each.kind != converting.SETTING]
-        if len(queries) == 1 and queries[0].note.startswith(converting.UNREAD):
-            first = queries[0]
-            if re.match(r"\s*SELECT\b", first.text, re.IGNORECASE):
-                first.kind, first.table = converting.QUERY, target
-        check_conversion_statements(statements)
+        statements = statements_to_convert(call, scripts, database, name, choices, described)
         new_names = {in_small_letters(table): in_small_letters(new)
                      for table, new in (rename or {}).items()}
         _, ordered = conversion_plan(call, statements, dev, new_names)
@@ -199,6 +191,24 @@ def convert(name: str, hive: str | None = None, *, file: str | None = None,
             print("\n".join(unread_lines))
     except converting.ConversionRefused as why:
         refuse(what=f"{call} {why.what}.", why=f"{why}.", fix=f"{why.fix}.", error=ValueError)
+
+
+def statements_to_convert(call: str, scripts: list[tuple[str, str]], database: str, name: str,
+                          staging: dict[str, str],
+                          described: Callable[[str], Description | None] | None
+                          ) -> list[BatchStatement]:
+    """The scripts' statements, each Staging table folded or kept as `staging` says, refused
+    where one can't be converted. A query alone writes the table `name`."""
+    target = f"{database}.{name}"
+    statements = converting.batch_statements(scripts, database, target, described)
+    fold_staging_tables(call, statements, staging, database)
+    queries = [each for each in statements if each.kind != converting.SETTING]
+    if len(queries) == 1 and queries[0].note.startswith(converting.UNREAD):
+        first = queries[0]
+        if re.match(r"\s*SELECT\b", first.text, re.IGNORECASE):
+            first.kind, first.table = converting.QUERY, target
+    check_conversion_statements(statements)
+    return statements
 
 
 def _check_tables_given(argument: str, given: object, example: str) -> None:
@@ -607,7 +617,7 @@ def _known_types(table: saved_tables.Table) -> dict[str, str]:
     return {name: kind or "" for name, kind in table._columns.items()}
 
 
-def _moves_in_words(moves: list[tuple[int, str, str]]) -> str:
+def moves_in_words(moves: list[tuple[int, str, str]]) -> str:
     """Each value and the column its place gave it, with its UNION's branch where it has one,
     such as "in branch 2 of its UNION, its day went to dt"."""
     by_branch: dict[int, list[str]] = {}
@@ -692,11 +702,11 @@ class _ConversionTable:
             if each.names_elsewhere:
                 lines.append(f"{self.name}: Hive fills a table by position, not by name, so in "
                              f"the INSERT at {each.where()}, "
-                             f"{_moves_in_words(each.names_elsewhere)}. {meant}")
+                             f"{moves_in_words(each.names_elsewhere)}. {meant}")
             if each.names_in_unions:
                 lines.append(f"{self.name}: Hive joins a UNION's branches by position, not by "
                              f"name, so at {each.where()}, "
-                             f"{_moves_in_words(each.names_in_unions)}. {meant}")
+                             f"{moves_in_words(each.names_in_unions)}. {meant}")
         lines += [f"{self.name}: DESCRIBE gives {self.original} the columns "
                   f"{in_words(each.misfit)}, and the INSERT at {each.where()} doesn't fit "
                   f"them: {each.why_it_misfits}. So convert took the columns from your script "
@@ -760,7 +770,7 @@ class _ConversionTable:
     def reference_of(self, original: str, dev: str, variable: str) -> list[str]:
         """A Table reference of a table in dev, by the original's columns, as Python."""
         source = project.Project(self.files.root).table(original)
-        arguments = [python_literal(dev), f"columns={_dict_as_python(_known_types(source))}"]
+        arguments = [python_literal(dev), f"columns={dict_as_python(_known_types(source))}"]
         if source._partitioned_by:
             arguments.append(f"partitioned_by={python_literal(source._partitioned_by)}")
         return ["from sqlglot_composer import Table",
@@ -1088,7 +1098,7 @@ class _ConversionTable:
                       in self.events.properties_set(self.original).items()
                       if not _why_not_a_property(name, value, stored_as)}
         if properties:
-            lines.append(f"    properties={_dict_as_python(properties)},")
+            lines.append(f"    properties={dict_as_python(properties)},")
         return "\n".join([*lines, ")", "", ""])
 
     def names_read(self, columns: list[str]) -> list[str]:
@@ -1109,7 +1119,7 @@ class _ConversionTable:
                 f"    return create_table({short}, may_exist=True)\n")
 
 
-def _dict_as_python(values: dict[str, str]) -> str:
+def dict_as_python(values: dict[str, str]) -> str:
     """A dict of text written as Python on one line, as a Table reference writes text."""
     pairs = [f"{escaped_literal(name)}: {escaped_literal(value)}"
              for name, value in values.items()]

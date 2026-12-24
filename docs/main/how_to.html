@@ -14576,6 +14576,9 @@ project = Project(&quot;.&quot;)</pre>
 <p>Done when it names your Toolbox&#x27;s version. Then step 5.</p>
 <h5>5. Read each checklist</h5>
 <p>Goal: know what it did, and what it left to you. Read each file it names, oldest version first, such as admin/upgrade_8.12.md, then admin/upgrade_9.0.md. <strong>Done for you</strong> lists each file it wrote, moved or archived. <strong>For you to do</strong> has a box for each change only you can make, at a line marked <code># UPGRADE &lt;version&gt;:</code>. Make the change, delete the mark, and tick the box. <code>project.check()</code> names each mark left.</p>
+<p>A box can also name a table you converted with an older Toolbox. Some scripts came out wrong: the table adds rows where its script replaces them, say, so each run doubles them. The Upgrade to 9 reads each script again, beside the table&#x27;s file, and says what goes wrong:</p>
+<ul><li>If the table is wrong, run the call to convert that the line gives, in admin/onboarding.ipynb. It stops before it writes over a file, and shows the answers to run it with.</li><li>If the table is right as it is, add the line <code>RIGHT_AS_IT_IS = True</code> to its file.</li><li>If the line says its script has no CREATE TABLE, run the DESCRIBE it names in your warehouse. If the columns come in the order the line gives, the table is right. If they don&#x27;t, it is wrong.</li><li>If the line says the table wasn&#x27;t checked for another reason, compare it with its script yourself, then do one of the first two.</li></ul>
+<p><code>project.check()</code> names each of these tables until you have.</p>
 <p>Done when no box is left to tick. Then step 6.</p>
 <h5>6. Find your files in 9&#x27;s layout</h5>
 <p>Goal: know where each thing of 8.x went. In 9 each table is one Python file, and there are no notebooks to fill in for each job:</p>
@@ -14600,7 +14603,7 @@ Lineage state: no change since the last recording.</pre>
 <h5>Importing from references</h5>
 <p><code>from references import ops</code> stops in 9, in a notebook of your own the Upgrade doesn&#x27;t know. Import each table from its file: <code>from tables.ops.jobs import jobs</code>.</p>
 <h5>Deleting admin/removed/ too soon</h5>
-<p>It holds your 8.x files as they were. Keep it until every table and Scheduled run has run on 9.</p>
+<p>It holds your 8.x files as they were, and the scripts your tables were converted from, which <code>project.check()</code> reads to name each table that came out wrong. Keep it until every table and Scheduled run has run on 9, and <code>project.check()</code> names no converted table.</p>
 <h5>A version the Upgrade can&#x27;t read</h5>
 <p>If admin/project_version.txt is missing or blank, restore it from your copy of the Project: a guessed version could make the Upgrade skip a step. If it names a newer version than your Toolbox, copy in that Toolbox instead.</p>
 <h4>Next</h4>

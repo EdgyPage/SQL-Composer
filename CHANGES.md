@@ -28,6 +28,16 @@ logic, its `statement(...)`, `SELECT(...)` and `WHERE(...)`, stays as you wrote 
   Toolbox 8.10.
 - **Read `admin/upgrade_9.0.md`**: what it did, and a box for each change left to you, at a line
   marked `# UPGRADE 9.0:`. `project.check()` lists the marks left.
+- **Tables an older `convert` got wrong are named there too.** Through 8.13, `convert` turned some
+  scripts into a `write()` that did something else: it added rows where the script replaces them, put a
+  value in another column, kept Partitions the script empties, read the original table for good, or
+  changed a SET value. The Upgrade reads each script again, from `admin/removed/`, and names each table that
+  still does so, with what goes wrong and the call that makes it again. It also names each table it
+  couldn't check, such as one whose script has no CREATE TABLE: Hive fills columns by position, and
+  nothing in the Project says their order. `project.check()` repeats both until the table is made again, or until its file says
+  `RIGHT_AS_IT_IS = True`.
+- **A converted table that reads its own rows now upgrades.** The Upgrade stopped at the line convert
+  wrote for it, such as `orders = mart_dev.orders`, saying the name had two meanings.
 - **What the Upgrade does**: it moves each table into its one file, its Hive unchanged, and
   writes the two notebooks. What 9.0 has no use for goes to `admin/removed/`, in
   a folder named for the Upgrade: nothing is deleted. It sends nothing to the warehouse. If a

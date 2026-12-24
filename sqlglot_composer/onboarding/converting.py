@@ -3055,6 +3055,17 @@ def _selects_written_out(piece: BatchStatement, types: dict[str, dict[str, str]]
     return written_out
 
 
+def selects_with_unknown_stars(piece: BatchStatement, types: dict[str, dict[str, str]]
+                               ) -> list[exp.Select]:
+    """Each SELECT of a write whose `*` stands for columns `types` doesn't tell."""
+    written_out = _selects_written_out(piece, types)
+    unknown = []
+    for select in piece.tree.find_all(exp.Select):
+        if any(map(is_star, select.expressions)) and id(select) not in written_out:
+            unknown.append(select)
+    return unknown
+
+
 def _write_stars_out(selects: list[exp.Select], written_out: dict[int, exp.Select],
                      filled: list[str] | None) -> None:
     """Write the `*` of each SELECT out where one of them doesn't name its columns as `filled`,
@@ -4295,6 +4306,13 @@ def make_newest_version_writes(statements: list[BatchStatement], database: str) 
         each.tree = _without_pass_throughs(each.tree)
         each.reads = tables_it_reads(each.tree, each.table, database)
         each.newest = NewestVersion(keeper.key, keeper.version, keeper.why)
+
+
+def read_history_again(write: BatchStatement, database: str) -> None:
+    """Give a Newest-version write its script's whole query back, which reads the rows its
+    table holds."""
+    write.tree, write.newest = write.tree_with_history, None
+    write.reads = tables_it_reads(write.tree, write.table, database)
 
 
 def _keeper_of(statement: BatchStatement, database: str) -> _Keeper | None:

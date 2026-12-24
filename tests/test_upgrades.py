@@ -255,6 +255,8 @@ def test_the_example_projects_of_each_version_since_8_10_upgrade_straight_into_t
     reports = [f"admin/upgrade_{version}.md" for version in steps]
     assert [report for report in reports if not (copy / report).is_file()] == []
     assert said[-1].endswith(f"{in_words(reports)}.")
+    # Each table convert made of an Example project's scripts does what its script does.
+    assert "RIGHT_AS_IT_IS" not in (copy / reports[-1]).read_text(encoding="utf-8")
 
 
 def upgrade_whole(copy: Path, monkeypatch: pytest.MonkeyPatch) -> str:

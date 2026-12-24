@@ -69,7 +69,9 @@ from .project_shared import (
     run_for_each_name, table_name_from_file, this_toolbox_version,
 )
 from .table_files import write_reference_sheet
-from .upgrade_driver import other_version_line, put_back_unfinished_upgrade, upgrade_in
+from .upgrade_driver import (
+    older_conversion_lines, other_version_line, put_back_unfinished_upgrade, upgrade_in,
+)
 from .upgrade_notebooks import ADMIN_NOTEBOOKS
 
 # How a warehouse says a table isn't there: Hive's "Table not found", also its error 10001,
@@ -538,6 +540,9 @@ class Project:
         Then come an unfinished column change and any `# UPGRADE` comments left in
         your files. The check skips the copies in `admin/removed/`. It also lists:
 
+        - each table a Toolbox before 9 converted that doesn't do what its script does, with
+          what goes wrong and the call that makes it again, and each it couldn't check, until
+          its file says RIGHT_AS_IT_IS = True;
         - open Decision lines, the settings in a table's file that wait for your answer, and a
           KIND or WRITE that isn't one of its values, with the values it takes;
         - a blank such as <LOCATION> left in a table's settings, or one such as
@@ -590,6 +595,7 @@ class Project:
         with files_read_afresh(self.root):
             files = project_lineage.table_files(self.root)
             unbuilt_and_loop_lines = self._unbuilt_and_loop_lines(files)
+            converted_lines = older_conversion_lines(self.root, files.tables)
         # Whatever stops a table's file, the other tables are still checked.
         import_lines = [f"{table_file_path(name)} doesn't import, so nothing in it was "
                         f"checked: {type(error).__name__}: {one_line_message(error)}. Fix "
@@ -600,7 +606,7 @@ class Project:
             upgrade_lines.append(version_line)
         # What is left half done comes first.
         lines = (upgrade_lines + column_changes.pending_lines(self.root)
-                 + upgrades.marks_in(self.root, upgrades.MARK_LINE)
+                 + upgrades.marks_in(self.root, upgrades.MARK_LINE) + converted_lines
                  + decision_lines + _changed_workbook_lines(changed_choices) + hql_lines
                  + saved_tables.edited_prod_copy_lines(self.root)
                  + import_lines + unbuilt_and_loop_lines

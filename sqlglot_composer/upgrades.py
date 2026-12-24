@@ -132,6 +132,8 @@ class Upgrade:
         self._add_what_start_lacks = add_what_start_lacks
         # How many Decision lines wait on you once the step to 9 is done.
         self.decisions_waiting = 0
+        # A line for each table an older convert made that its script doesn't bear out.
+        self.tables_to_settle: list[str] = []
 
     def add_what_start_makes(self) -> None:
         """Add each folder, admin notebook and Template project.start() makes that the Project
@@ -258,6 +260,11 @@ class Upgrade:
 
     def report_line(self) -> str:
         """What project.upgrade() says of this step, once it has run."""
+        if self.tables_to_settle:
+            tables = counted(len(self.tables_to_settle), "converted table")
+            return (f"{self.version}: {tables} to check, as an older Toolbox converted "
+                    f"{singular_or_plural(len(self.tables_to_settle), 'it', 'them')}. Start "
+                    f"with For you to do in {self.checklist_path}.")
         if not self.marks and self.decisions_waiting:
             waiting = singular_or_plural(self.decisions_waiting, "waits", "wait")
             return (f"{self.version}: {counted(self.decisions_waiting, 'Decision')} still "
@@ -285,6 +292,12 @@ class Upgrade:
             lines += ["", f"Each file it changed or marked is kept as it was in "
                       f"{self.archive.relative_to(self.root).as_posix()}/."]
         lines += ["", "## For you to do", ""]
+        if self.tables_to_settle:
+            lines += ["Each table below was converted by an older Toolbox, and its file "
+                      "doesn't do what its script does, or couldn't be checked against it. "
+                      "project.check() names each one until it is settled.", ""]
+            lines += [f"- [ ] {line}" for line in self.tables_to_settle]
+            lines.append("")
         if self.decisions_waiting:
             waiting = singular_or_plural(self.decisions_waiting, "waits", "wait")
             lines += [f"{counted(self.decisions_waiting, 'Decision')} still {waiting} on you. "
@@ -305,7 +318,7 @@ class Upgrade:
                       "its box here by writing [x] for [ ]. Run project.check() to find "
                       "any marks left in your files.", ""]
             lines += [f"- [ ] {mark}" for mark in self.marks]
-        elif not self.decisions_waiting:
+        elif not self.decisions_waiting and not self.tables_to_settle:
             lines.append(f"Nothing: {self.version} needs nothing changed by hand.")
         return "\n".join(lines) + "\n"
 
