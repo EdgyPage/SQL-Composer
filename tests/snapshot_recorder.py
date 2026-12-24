@@ -68,6 +68,8 @@ FILE_ERROR = re.compile(r"\b\w+Error: \[(Errno|WinError) \d+\] [^:'\n]+")
 # that name it has made, which depends on the tests' order.
 TEMP_FOLDER_NAME = re.compile(r"((?<=')test_\w*?)\d+(?=')")
 FIRST_FOLDER = re.compile(r"(<tmp>/+test_\w*?)\d+(?!\w)")
+# A folder tempfile made, first in a path: its name ends in eight characters taken at random.
+RANDOM_FOLDER = re.compile(r"(<tmp>/+tmp)[a-z0-9_]{8}(?!\w)")
 # The kinds of text that are prose a user reads, where a time or an address can change run to
 # run; Hive and rows are kept exactly.
 PROSE = frozenset({"message", "printed", "report"})
@@ -86,6 +88,7 @@ def text_as_kept(kind: str, text: str) -> str:
     text = TEMP_PATH.sub(lambda path: path.group().replace("\\\\", "/").replace("\\", "/"),
                          text)
     text = FIRST_FOLDER.sub(r"\1<number>", text)
+    text = RANDOM_FOLDER.sub(r"\1<random>", text)
     if kind in PROSE:
         text = ADDRESS.sub("<address>", TIME.sub("<time>", text))
         text = TEMP_FOLDER_NAME.sub(r"\1<number>", FILE_ERROR.sub("<file error>", text))

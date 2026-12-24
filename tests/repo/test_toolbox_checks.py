@@ -185,6 +185,7 @@ def test_the_workbook_reader_may_import_the_standard_library_alone(tmp_path: Pat
     """copilot/workbook_text.py loads it alone, by the folder's path (Toolbox 8.9, ticket 01):
     pandas, or a file of its own folder, would stop the script."""
     reader = toolbox_registry.WORKBOOK_READER
+    (tmp_path / reader).parent.mkdir(exist_ok=True)
     (tmp_path / reader).write_text(
         "import re\nimport pandas\nfrom . import shared\nfrom .tables import Column\n",
         encoding="utf-8")
@@ -426,6 +427,96 @@ def test_each_thing_moved_out_of_the_old_shell_has_one_home(name: str, home: str
     assert homes[0].startswith(home)
 
 
+# Where toolbox-9-build ticket 49 puts each module that stood at the top only while 8.x's shell
+# read it. onboarding/ holds the one reader of someone else's Hive. workbooks/ holds the
+# workbook modules, as builder_page.py reads them too and may not import onboarding/.
+WORKBOOKS = ("check", "formula_reader", "formulas", "hive", "m_reader", "pivot_hive",
+             "power_query", "reader", "totals")
+MOVED_IN_49 = {
+    "onboarding_conversion.py": "onboarding/scripts.py",
+    "onboarding_comparison.py": "onboarding/compared_rows.py",
+    "converting.py": "onboarding/converting.py",
+    "pivot_filters.py": "onboarding/pivot_filters.py",
+    "workbook_conversion.py": "onboarding/workbook_conversion.py",
+    **{f"workbook_{name}.py": f"workbooks/{name}.py" for name in WORKBOOKS},
+}
+
+
+@pytest.mark.parametrize(("before", "now"), MOVED_IN_49.items(), ids=MOVED_IN_49)
+def test_a_module_that_moved_is_in_its_folder_alone(before: str, now: str) -> None:
+    assert not (FOLDER / before).exists()
+    assert (FOLDER / now).is_file()
+    assert now in toolbox_registry.PATHS
+
+
+@pytest.mark.parametrize("folder", toolbox_registry.SUBFOLDERS)
+def test_each_subfolder_holds_exactly_its_files(folder: str) -> None:
+    present = {path.name for path in (FOLDER / folder).iterdir() if path.name != "__pycache__"}
+    assert present == set(toolbox_registry.SUBFOLDERS[folder])
+
+
+def test_workbooks_holds_the_workbook_modules_alone() -> None:
+    assert sorted(toolbox_registry.SUBFOLDERS.get("workbooks", ())) == sorted(
+        ["__init__.py", *(f"{name}.py" for name in WORKBOOKS)])
+    assert toolbox_registry.WORKBOOK_READER == "workbooks/reader.py"
+
+
+# Each name ticket 49 moves by itself, with the one file that defines it. TAG, NAME and SOURCE,
+# 8.x's Decisions too, are left out: other modules have constants of those names.
+NAMES_MOVED_IN_49 = {
+    "answered_tags": "saved_tables.py",
+    # Where 8.x kept a batch, which only the Upgrade reads.
+    **dict.fromkeys(("WORKFLOWS_FOLDER", "BATCHES", "BATCH_RECORD", "FINISHED"),
+                    "upgrade_files.py"),
+    # The words of 8.x's Decisions, which only the Upgrade reads.
+    **dict.fromkeys(("LOCATION", "KEY", "GUESSED_TYPE", "COLUMN_NAME", "PIVOT_FILTER",
+                     "TABLE_KIND", "TABLE_WRITE", "TABLE_VERSION", "SEED_LIMIT", "FILL_IN",
+                     "DECISIONS_NAME", "ANSWERS", "ANSWERED_KINDS"), "upgrade_workflows.py"),
+}
+
+
+@pytest.mark.parametrize(("name", "home"), NAMES_MOVED_IN_49.items(), ids=NAMES_MOVED_IN_49)
+def test_a_name_that_moved_is_defined_in_its_new_file_alone(name: str, home: str) -> None:
+    assert _homes_of(name) == [home]
+
+
+def test_the_batches_have_no_module_of_their_own() -> None:
+    assert not (FOLDER / "conversion_batches.py").exists()
+
+
+def test_the_templates_are_9s_and_8_xs_are_the_upgrades() -> None:
+    assert _homes_of("START_TEMPLATES") == []
+    assert _homes_of("TEMPLATES") == ["project_templates.py", "upgrade_templates.py"]
+    assert set(toolbox_module("project_templates").TEMPLATES) == {
+        "saved_table", "building_block", "scheduled_run"}
+
+
+# The flags that told 8.x's shell from 9 (the review's O6): each is gone, and what 9 gave it is
+# the only way.
+FLAGS_OF_TWO_PRODUCTS = {"for_batch", "every_batch", "batch", "table_files", "from_files"}
+
+
+def test_no_function_takes_a_flag_that_told_8_x_from_9() -> None:
+    taking = []
+    for path in toolbox_files():
+        for node in ast.walk(ast.parse(path.read_text(encoding="utf-8"))):
+            if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef)):
+                taken = {each.arg for each in ast.walk(node.args) if isinstance(each, ast.arg)}
+                taking += [f"{path.relative_to(FOLDER).as_posix()} {node.name}: {flag}"
+                           for flag in sorted(taken & FLAGS_OF_TWO_PRODUCTS)]
+    assert taking == []
+
+
+def test_a_scheduled_run_is_always_built_in_a_project() -> None:
+    """With no Project, the build read 8.x's registry."""
+    tree = ast.parse((FOLDER / "scheduled_runs.py").read_text(encoding="utf-8"))
+    without = [f"{node.name}: {each.arg}" for node in ast.walk(tree)
+               if isinstance(node, ast.FunctionDef)
+               for each in ast.walk(node.args) if isinstance(each, ast.arg) and each.annotation
+               and re.search(r"\bProject \| None", ast.unparse(each.annotation))]
+    assert without == []
+
+
 def test_a_core_file_is_held_to_what_it_may_import(tmp_path: Path) -> None:
     """A file in core/ is read as one at the top is: sqlglot in writing.py, not in
     clauses.py."""
@@ -447,11 +538,11 @@ def test_a_toolbox_module_is_found_by_name_wherever_it_is() -> None:
 
 
 def test_only_the_file_the_registry_names_loads_the_workbook_reader() -> None:
-    stem = toolbox_registry.WORKBOOK_READER.removesuffix(".py")
+    stem = Path(toolbox_registry.WORKBOOK_READER).stem
     loading = []
     for folder in ("copilot", "tools", "worked_examples", toolbox_registry.EXAMPLE_DATABASE):
         for path in sorted((ROOT / folder).rglob("*.py")):
-            if stem in [name.split(".")[0] for name in _imports_of(path)]:
+            if stem in [name.split(".")[-1] for name in _imports_of(path)]:
                 loading.append(path.relative_to(ROOT).as_posix())
     assert loading == [toolbox_registry.WORKBOOK_READER_LOADED_BY]
 

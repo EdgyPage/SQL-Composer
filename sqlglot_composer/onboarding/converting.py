@@ -30,8 +30,8 @@ import sqlglot
 from sqlglot import exp
 from sqlglot.optimizer.scope import Scope, traverse_scope
 
-from .core.engine import sort_array_class
-from .core.script_tags import (
+from ..core.engine import sort_array_class
+from ..core.script_tags import (
     TAG,
     misshapen_tag_line,
     readable_tags,
@@ -40,7 +40,7 @@ from .core.script_tags import (
     tags_as_written,
     tags_in,
 )
-from .core.shared import (
+from ..core.shared import (
     escaped_literal,
     in_words,
     python_literal,
@@ -48,8 +48,8 @@ from .core.shared import (
     split_table_name,
     unchecked_expression_text,
 )
-from .core.writing import read_hive, replace_text_in_arithmetic, sql_text, typed_hive
-from .decision_types import TableKind, TableWrite
+from ..core.writing import read_hive, replace_text_in_arithmetic, sql_text, typed_hive
+from ..decision_types import TableKind, TableWrite
 
 # An IN list with at least this many values becomes a named constant.
 LONG_LIST = 4
@@ -2085,12 +2085,11 @@ def _without_comments(text: str) -> str:
 
 
 def batch_statements(scripts: list[tuple[str, str]], database: str,
-                     query_table: str | None = None,
-                     named_for_files: bool = False) -> list[BatchStatement]:
+                     query_table: str | None = None) -> list[BatchStatement]:
     """Each statement of each script, `scripts` as (its name, its text), in the order given:
     what it is, what it writes and what it reads. A table named without its database is in
     `database`. A query alone, the only statement but SET lines, writes `query_table`; of
-    several scripts, or of one with `named_for_files`, as a workbook's finals are, a script
+    several scripts, a script
     that holds one query alone, but SET lines, writes the table named for the script,
     <database>.<its file's name>. A script's Final query, its last query when only SET lines
     and DROPs follow it, as of its Staging tables, writes a table named as a query alone is:
@@ -2102,10 +2101,9 @@ def batch_statements(scripts: list[tuple[str, str]], database: str,
             statements += _read_statements(script, line, piece, database)
     queries = [each for each in statements if each.kind == QUERY]
     rest = [each for each in statements if each.kind not in (SETTING, QUERY)]
-    alone = (len(queries) == 1 and not rest and query_table is not None
-             and not named_for_files)
-    # Of several scripts, or a workbook's finals, each query is named for its script.
-    for_its_script = len(scripts) > 1 or named_for_files
+    alone = len(queries) == 1 and not rest and query_table is not None
+    # Of several scripts, each query is named for its script.
+    for_its_script = len(scripts) > 1
     for each in queries:
         each.table = None
         if alone:
@@ -3544,8 +3542,7 @@ UNNAMED_NAME = re.compile(r"_c\d+")
 class NamedColumn:
     """One column a query leaves with no name, a Decision of its table: its key, "_c1" for one
     the query gives itself, "run_counts._c1" for one a CTE or a sub-query gives, by its name;
-    its expression, as the Hive wrote it; and its name, the one answered, else the one
-    proposed."""
+    its expression, as the Hive wrote it; and the name proposed for it."""
 
     key: str
     expression: str
@@ -3556,42 +3553,37 @@ class NamedColumn:
 @dataclass
 class ColumnsNamed:
     """A query's Hive with each column it left with no name named, and each read of one
-    named again; each such column, as a NamedColumn; each answer naming one as another
-    column beside it is named already, such as "_c1: job_id"; and each column the query
-    itself gives that is named again, old name by new, such as {"_c1": "runs"}, for what
-    names its columns, such as its Table reference."""
+    named again; each such column, as a NamedColumn; and each column the query itself gives
+    that is named again, old name by new, such as {"_c1": "runs"}, for what names its
+    columns, such as its table's file."""
 
     hive: str
     columns: list[NamedColumn]
-    taken: list[str]
     renamed: dict[str, str] = field(default_factory=dict)
 
 
-def columns_named(hive: str, names: dict[str, str] | None = None,
-                  tables: dict[str, dict[str, str]] | None = None,
-                  target: list[str] | None = None) -> ColumnsNamed:
+def columns_named(hive: str, target: list[str] | None = None) -> ColumnsNamed:
     """Hive with each column its query leaves with no name named, which Hive would name _c0,
-    _c1 and so on by its place: by `names`, each by its key, as NamedColumn says, else by a
-    name proposed, from the function and the column it reads, such as sum_duration_mins, or,
-    for the query's own columns, the column of `target`, the table it writes, at its place,
-    as Hive fills a table by place. Each proposal is unique among the columns beside it. Each
-    read of a column named so is named again, and so is each read of a column of a table
-    `tables` names, by its name, each old name by the new. The SET lines before the query are
-    kept as they are; Hive sqlglot can't read is given back as it is, with no column named."""
+    _c1 and so on by its place: by a name proposed, from the function and the column it reads,
+    such as sum_duration_mins, or, for the query's own columns, the column of `target`, the
+    table it writes, at its place, as Hive fills a table by place. Each proposal is unique
+    among the columns beside it. Each read of a column named so is named again. The SET lines
+    before the query are kept as they are; Hive sqlglot can't read is given back as it is,
+    with no column named."""
     settings, query = _settings_and_query(hive)
     try:
         trees = read_hive(query)
         if len(trees) != 1:
-            return ColumnsNamed(hive, [], [])
+            return ColumnsNamed(hive, [])
         scopes = traverse_scope(trees[0])
     except sqlglot.errors.SqlglotError:
-        return ColumnsNamed(hive, [], [])
-    naming = _ColumnNaming(names or {}, tables or {}, target)
+        return ColumnsNamed(hive, [])
+    naming = _ColumnNaming({}, target)
     for scope in scopes:
         naming.name_in(scope)
     if not naming.changed:
-        return ColumnsNamed(hive, naming.columns, naming.taken)
-    return ColumnsNamed(settings + sql_text(trees[0]), naming.columns, naming.taken,
+        return ColumnsNamed(hive, naming.columns)
+    return ColumnsNamed(settings + sql_text(trees[0]), naming.columns,
                         naming.own_renamed)
 
 
@@ -3625,7 +3617,7 @@ def _add_column_decisions(whole: exp.Expression, converter: _Converter,
             if _full_name(table, converter.database) == full:
                 table.meta["output_names"] = {
                     name: f"{module}.{value}" for name, value in source.output_names.items()}
-    naming = _ColumnNaming({}, renamed, target, table_file=True)
+    naming = _ColumnNaming(renamed, target, table_file=True)
     for scope in traverse_scope(tree):
         naming.name_in(scope)
     result.name_decisions = naming.columns
@@ -3641,16 +3633,14 @@ class _ColumnNaming:
     first, as columns_named says: `renamed` keeps each scope's columns named again, old name
     by new, by its query's id, for the scopes reading it, and `own_renamed` the query's own."""
 
-    def __init__(self, names: dict[str, str], tables: dict[str, dict[str, str]],
-                 target: list[str] | None, *, table_file: bool = False) -> None:
+    def __init__(self, tables: dict[str, dict[str, str]], target: list[str] | None, *,
+                 table_file: bool = False) -> None:
         self.table_file = table_file
-        self.names = names
         self.tables = {table.lower(): renamed for table, renamed in tables.items()}
         self.target = target
         self.renamed: dict[int, dict[str, str]] = {}
         self.own_renamed: dict[str, str] = {}
         self.columns: list[NamedColumn] = []
-        self.taken: list[str] = []
         self.changed = False
 
     def name_in(self, scope: Scope) -> None:
@@ -3669,9 +3659,8 @@ class _ColumnNaming:
         target = None
         if scope.is_root and self.target is not None and len(self.target) == len(items):
             target = self.target
-        fills_by_place = target is not None or any(prefix + name in self.names for name in was)
         to_name = {place for place, item in enumerate(items)
-                   if _is_to_be_named(item, was[place], fills_by_place)}
+                   if _is_to_be_named(item, was[place], target is not None)}
         renamed = _named_again(items, was, to_name)
         taken = {_hive_name(items[place], place).lower()
                  for place in range(len(items)) if place not in to_name}
@@ -3727,7 +3716,7 @@ class _ColumnNaming:
         """Name one column a SELECT gives with no name, at `place`, by `key`, `shown` as the
         query wrote it, written as Hive, and add its name to `taken`, the names beside it:
         the name."""
-        name = self.name_of(key, item, place, target, taken)
+        name = self.name_of(item, place, target, taken)
         taken.add(name.lower())
         alias = exp.alias_(item.copy(), name)
         decision = ""
@@ -3739,15 +3728,9 @@ class _ColumnNaming:
         self.changed = True
         return name
 
-    def name_of(self, key: str, item: exp.Expression, place: int, target: list[str] | None,
+    def name_of(self, item: exp.Expression, place: int, target: list[str] | None,
                 taken: set[str]) -> str:
-        """The name of one column with no name: the one answered, kept in `taken` where
-        another column beside it has it already; else the one proposed, unique beside them."""
-        answered = self.names.get(key)
-        if answered is not None:
-            if answered.lower() in taken:
-                self.taken.append(f"{key}: {answered}")
-            return answered
+        """The name proposed for one column with no name, unique beside those in `taken`."""
         if target is not None:
             proposal = target[place]
         else:
@@ -3783,9 +3766,8 @@ def _hive_name(item: exp.Expression, place: int) -> str:
 
 def _is_to_be_named(item: exp.Expression, name: str, fills_by_place: bool) -> bool:
     """Whether a column a SELECT gives, named `name` by Hive, is one to name: a calculation
-    with no alias; or, where the query fills a table's columns by place, its target's known or
-    a column of it answered so, a column of a table it reads that has no name of its own, as
-    its _c1."""
+    with no alias; or, where the query fills a known table's columns by place, a column of a
+    table it reads that has no name of its own, as its _c1."""
     if isinstance(item, exp.Alias):
         return False
     if isinstance(item, exp.Column):

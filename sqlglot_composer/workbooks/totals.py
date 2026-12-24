@@ -2,7 +2,7 @@
 rules T1 to T4 (Toolbox 8.9, ticket 05; ADR 0016).
 
 `WHOLE_COLUMN_FUNCTIONS` writes a formula's total of a whole column, `SUM(t[v])`, as a window
-over every row of its own Table, or another Table's total (T1); `workbook_hive.py` puts them
+over every row of its own Table, or another Table's total (T1); `workbooks/hive.py` puts them
 beside file 11's functions. `total_row_finals` writes each Table's Total Row as a final of its
 own, reading the Table's final as a CTE (T2), or none where the person said no one needs it
 (T3); the Table's own final holds only its rows (T4).
@@ -14,9 +14,9 @@ from collections.abc import Callable
 
 from sqlglot import exp
 
-from .core.lean_hive import lean_ctes, with_ctes
-from .workbook_formula_reader import Call, Constant, Refused, WholeColumn, read_formula
-from .workbook_formulas import (
+from ..core.lean_hive import lean_ctes, with_ctes
+from .formula_reader import Call, Constant, Refused, WholeColumn, read_formula
+from .formulas import (
     EXCEL_AGGREGATES,
     EXCEL_TABLE,
     FUNCTIONS,
@@ -37,7 +37,7 @@ from .workbook_formulas import (
     this_row,
     totals_read,
 )
-from .workbook_reader import TYPED, Piece, Table, Workbook
+from .reader import TYPED, Piece, Table, Workbook
 
 # What a Table's Total Row's final is named after (file 15's P9, file 12's T2).
 TOTAL_ROW = " (Total Row)"

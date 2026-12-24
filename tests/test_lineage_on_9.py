@@ -956,7 +956,7 @@ def statements() -> dict[str, Statement]:
                LOOP_CELL.format(keywords='run_values={"the_day": RUN_DATE}'))
 
     built, printed = toolbox_module("project_lineage").built_run_of(
-        started, "weekly", "the test", from_files=True)
+        started, "weekly", "the test")
 
     assert [step.name for step in built.steps] == ["events"]
     assert "job_events.dt = '2026-09-20'" in printed

@@ -184,10 +184,10 @@ READ_OUTSIDE_THE_TOOLBOX = {
     "core/describe.py StandIn": "the stand-in warehouse the tests and tools ask",
     "core/describe.py _lookup_name": "StandIn's own",
     "hive_executor.py executor_counts_right": "dev's Example database's executor",
-    "workbook_hive.py map_text": "the Formula workbook examples' tool",
-    "workbook_hive.py NOTE_HEADINGS": "map_text's own",
-    "workbook_hive.py _piece_shown": "map_text's own",
-    "workbook_hive.py _sources_shown": "map_text's own",
+    "workbooks/hive.py map_text": "the Formula workbook examples' tool",
+    "workbooks/hive.py NOTE_HEADINGS": "map_text's own",
+    "workbooks/hive.py _piece_shown": "map_text's own",
+    "workbooks/hive.py _sources_shown": "map_text's own",
 }
 
 

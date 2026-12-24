@@ -23,20 +23,20 @@ EXCEL_FILES = ("11", "12", "15", "20", "21", "22", "23", "24")
 PLACEHOLDER = re.compile(r"^\{functions[^}\n]*\}$", re.MULTILINE)
 # The conversion's tables, each a dict by what Excel or Power Query calls the thing, by module.
 TABLES = {
-    "workbook_formulas": ("FUNCTIONS", "SAME_IN_HIVE", "IFS_FORMS", "EXCEL_AGGREGATES"),
-    "workbook_totals": ("WHOLE_COLUMN_FUNCTIONS",),
-    "workbook_power_query": ("TABLE_STEPS", "M_TWINS", "LIKE_PATTERNS", "LIST_AGGREGATES"),
-    "workbook_pivot_hive": ("AGGREGATES", "SQUARED", "OVER_THE_ROWS", "DATE_GROUPS",
+    "formulas": ("FUNCTIONS", "SAME_IN_HIVE", "IFS_FORMS", "EXCEL_AGGREGATES"),
+    "totals": ("WHOLE_COLUMN_FUNCTIONS",),
+    "power_query": ("TABLE_STEPS", "M_TWINS", "LIKE_PATTERNS", "LIST_AGGREGATES"),
+    "pivot_hive": ("AGGREGATES", "SQUARED", "OVER_THE_ROWS", "DATE_GROUPS",
                             "FILTER_RULES", "PIVOT_FUNCTIONS"),
 }
 # The tables whose every name a file lists, for the four files that give each function's Hive.
 LISTED = {
-    "11": (("workbook_formulas", "FUNCTIONS"),),
-    "12": (("workbook_power_query", "TABLE_STEPS"), ("workbook_power_query", "M_TWINS"),
-           ("workbook_power_query", "LIKE_PATTERNS"),
-           ("workbook_power_query", "LIST_AGGREGATES"), ("workbook_power_query", "JOIN_KINDS")),
-    "20": (("workbook_pivot_hive", "AGGREGATES"), ("workbook_pivot_hive", "SQUARED")),
-    "23": (("workbook_totals", "WHOLE_COLUMN_FUNCTIONS"),),
+    "11": (("formulas", "FUNCTIONS"),),
+    "12": (("power_query", "TABLE_STEPS"), ("power_query", "M_TWINS"),
+           ("power_query", "LIKE_PATTERNS"),
+           ("power_query", "LIST_AGGREGATES"), ("power_query", "JOIN_KINDS")),
+    "20": (("pivot_hive", "AGGREGATES"), ("pivot_hive", "SQUARED")),
+    "23": (("totals", "WHOLE_COLUMN_FUNCTIONS"),),
 }
 # A function each of those files lists, which the conversion has now.
 DROPPED = {"11": "PROPER", "12": "Text.Proper", "20": "StdDevp", "23": "STDEV.S"}

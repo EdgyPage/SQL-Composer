@@ -1,7 +1,7 @@
 """A Formula workbook given to a Conversion (Toolbox 8.9, ticket 07; ADR 0016).
 
 `workbook_finals` gives what the Conversion needs of it: each final's Hive, as
-`workbook_hive.py` writes it with the batch's database filled in, under the name of the Saved
+`workbooks/hive.py` writes it with the batch's database filled in, under the name of the Saved
 table it becomes; what the workbook's map says of each final, in plain words, for that
 table's checklist; what it says of no one final, for batch.md; each source a final reads, a
 Table of typed rows or a plain range, whose database table is a Decision of its table (ticket
@@ -33,8 +33,8 @@ from dataclasses import dataclass, field, replace
 from pathlib import Path
 from typing import NoReturn
 
-from .core.refusals import refuse
-from .workbook_formulas import (
+from ..core.refusals import refuse
+from ..workbooks.formulas import (
     KEYS,
     LEFT_ALONE,
     MARK,
@@ -48,7 +48,7 @@ from .workbook_formulas import (
     snake_case,
     tables_of,
 )
-from .workbook_hive import (
+from ..workbooks.hive import (
     DATABASE,
     SETTINGS,
     WorkbookHive,
@@ -56,7 +56,7 @@ from .workbook_hive import (
     is_summary,
     workbook_hive,
 )
-from .workbook_pivot_hive import (
+from ..workbooks.pivot_hive import (
     DEFAULT_NAME,
     ConvertedPivotFilter,
     pivot_filters,
@@ -64,7 +64,7 @@ from .workbook_pivot_hive import (
     pivot_table_names,
     range_table_name,
 )
-from .workbook_reader import (
+from ..workbooks.reader import (
     EXCEL_TABLE,
     PIVOT_TABLE,
     RANGE,

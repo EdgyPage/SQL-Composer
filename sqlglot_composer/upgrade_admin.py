@@ -13,7 +13,7 @@ import re
 from pathlib import Path
 from typing import NoReturn
 
-from . import project, project_files, project_templates, unchecked
+from . import project, project_files, unchecked
 from .core.refusals import refuse
 from .core.shared import in_words
 from .project_files import project_log
@@ -22,6 +22,7 @@ from .upgrade_files import (
     SCAN_REPORT, SENT_HEADER, STATEMENT, batch_folders,
 )
 from .upgrade_notebooks import ADMIN_NOTEBOOKS, notebook_path
+from .upgrade_templates import TEMPLATES
 from .upgrade_workflows import CONVERT, NEW_TABLE, WORKFLOWS
 
 
@@ -31,7 +32,7 @@ def retired_files(root: Path) -> list[str]:
     files = [root / project_files.REGISTRY, root / PROMOTED,
              root / unchecked.SENT, project_log(root)]
     files += [admin / f"{name}.ipynb" for name in ADMIN_NOTEBOOKS]
-    files += [admin / "templates" / f"{name}.py" for name in project_templates.TEMPLATES]
+    files += [admin / "templates" / f"{name}.py" for name in TEMPLATES]
     files += [notebook_path(root, flow) for flow in WORKFLOWS]
     files += _conversion_files(root)
     references = root / project_files.REFERENCE.folder
@@ -48,7 +49,7 @@ def _conversion_files(root: Path) -> list[Path]:
     """
     files = []
     sources = []
-    for batch in batch_folders(root, include_stopped=True):
+    for batch in batch_folders(root):
         files += sorted(batch.rglob("*"))
         index = batch / BATCH_LIST
         if index.is_file():

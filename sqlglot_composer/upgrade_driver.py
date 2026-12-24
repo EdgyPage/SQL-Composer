@@ -20,13 +20,13 @@ from .project_databases import DATABASES, DATABASES_TEXT
 from .project_files import LOGIC_OF, table_notebook, working_folder
 from .project_log import project_on_either_layout
 from .project_shared import ProjectReport, log_call, one_line_message, this_toolbox_version
-from .project_templates import TEMPLATES
 from .running import warehouse_closed_for_upgrade
 from .table_logic import run_logic
 from .upgrade_files import SENT_HEADER
 from .upgrade_notebooks import (
     ADMIN_NOTEBOOKS, WORKFLOW_PATH_LINES, admin_notebook_cells, notebook_cells, notebook_path,
 )
+from .upgrade_templates import TEMPLATES
 from .upgrade_workflows import WORKFLOWS
 
 # The folders and the file start() makes, which a Project has and a folder about to be one

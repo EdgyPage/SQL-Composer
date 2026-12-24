@@ -11,8 +11,9 @@ from typing import NoReturn
 
 import pandas as pd
 
-from .. import converting, pivot_filters, project, saved_tables, workbook_conversion
-from ..converting import BatchStatement
+from . import converting, pivot_filters, workbook_conversion
+from .. import project, saved_tables
+from .converting import BatchStatement
 from ..core.describe import INPUT_FORMATS, Description
 from ..core.refusals import refuse
 from ..core.shared import (
@@ -32,7 +33,7 @@ from .files import (
     given_file, project_folder, put_back_written_files, record_lineage, table_path, write_file,
 )
 from ..decision_types import TableKind, TableWrite, location_under
-from ..onboarding_conversion import (
+from .scripts import (
     MOST_OPT_OUTS, conversion_columns, conversion_plan, fold_staging_tables, hive_given,
     proposed_keys_of_write, scripts_beside_the_notebook, scripts_given, target_columns,
 )
@@ -725,7 +726,7 @@ class _ConversionTable:
         if not all(columns.values()):
             self.guessed_types.add(self.original)
 
-    def first_columns(self, root: Path, order: list[BatchStatement], first: BatchStatement,
+    def first_columns(self, order: list[BatchStatement], first: BatchStatement,
                       types: dict[str, dict[str, str]],
                       query: Callable[[str], pd.DataFrame] | None
                       ) -> tuple[dict[str, str], list[str]]:
@@ -734,7 +735,7 @@ class _ConversionTable:
         doesn't."""
         reads_own = any(converting.reads_itself(each, self.database)
                         for each in converting.writes_to(order, self.original))
-        return conversion_columns(root, self.original, order, first, None,
+        return conversion_columns(self.original, order, first, None,
                                   query if reads_own else None, types)
 
     def write_query(self, opened: project.Project, order: list[BatchStatement],
@@ -749,7 +750,7 @@ class _ConversionTable:
         settings = converting.settings_before(first, order)
         hive = converting.write_of_pieces(self.original, pieces, order, self.names,
                                           self.database)
-        columns, partitions = self.first_columns(root, order, first, types, query)
+        columns, partitions = self.first_columns(order, first, types, query)
         known = {name: list(fields) for name, fields in types.items()}
         known[self.name] = list(columns)
         target = None
@@ -845,7 +846,7 @@ class _ConversionTable:
                     preview = table._logic.preview()
                     to_hive(preview)
                     columns, partitions = conversion_columns(
-                        root, self.original, self.ordered, first, preview, query, types)
+                        self.original, self.ordered, first, preview, query, types)
                     columns = self.columns_in_order(columns, partitions)
                     self.note_guessed_types(columns)
                     keys = proposed_keys_of_write(

@@ -128,21 +128,17 @@ def write_building_block(root: Path, name: str, call: str, *,
                           "fill in its <...> and TODO lines."])
 
 
-def check_no_block_imports(root: Path, name: str, call: str, *, table_files: bool = False
-                           ) -> None:
+def check_no_block_imports(root: Path, name: str, call: str) -> None:
     """Refuse to archive a Building block while another file imports it."""
-    importers = _importers(root, name, table_files)
+    importers = _importers(root, name)
     if importers:
-        fix = f"Take the import of {name} out of each, and what reads it, then remove it."
-        if table_files:
-            fix = (f"In each file, replace the code that uses {name} and remove its import. "
-                   f"Then run {call} again.")
         refuse(
             what=f"{call}: {in_words(importers)} still "
             f"{singular_or_plural(len(importers), 'imports', 'import')} "
             f"{BUILDING_BLOCK.shown(name)}.",
             why="Without the Building block, each would stop at its import.",
-            fix=fix,
+            fix=f"In each file, replace the code that uses {name} and remove its import. "
+            f"Then run {call} again.",
             error=ValueError,
         )
 
@@ -168,16 +164,13 @@ def check_block_name(name: object, call: str) -> None:
         )
 
 
-def _importers(root: Path, name: str, table_files: bool) -> list[str]:
-    """Each file that imports the Building block `name`. In 9, check the table files and
-    Scheduled runs in place of the Table notebooks. Check other Building blocks in both."""
+def _importers(root: Path, name: str) -> list[str]:
+    """Each file that imports the Building block `name`: table files, Scheduled runs and
+    other Building blocks."""
     imports = re.compile(rf"\bbuilding_blocks\.{name}\b"
                          rf"|\bfrom\s+building_blocks\s+import\b[^\n]*\b{name}\b")
-    if table_files:
-        files = sorted((root / TABLE_FOLDER.folder).glob("*/*.py"))
-        files += sorted((root / SCHEDULED_RUN.folder).glob("*/*.ipynb"))
-    else:
-        files = sorted((root / TABLE_FOLDER.folder).glob("*/*.ipynb"))
+    files = sorted((root / TABLE_FOLDER.folder).glob("*/*.py"))
+    files += sorted((root / SCHEDULED_RUN.folder).glob("*/*.ipynb"))
     files += [block for block in sorted((root / BUILDING_BLOCK.folder).glob("*.py"))
               if block.stem != name]
     found = []
@@ -187,22 +180,20 @@ def _importers(root: Path, name: str, table_files: bool) -> list[str]:
             code = [text for kind, text in cells if kind == "code"]
         else:
             code = [path.read_text(encoding="utf-8")]
-        if any(_imports_block(text, name, imports, table_files) for text in code):
+        if any(_imports_block(text, name, imports) for text in code):
             found.append(path.relative_to(root).as_posix())
     return found
 
 
-def _imports_block(text: str, name: str, imports: re.Pattern[str], table_files: bool) -> bool:
-    """Check Python imports in 9, including imports split over lines. Keep the text search
-    for 8 and for unfinished files that don't parse yet."""
-    if table_files:
-        from . import project  # project.py imports this file
+def _imports_block(text: str, name: str, imports: re.Pattern[str]) -> bool:
+    """Check Python's imports, including those split over lines. Keep the text search for an
+    unfinished file that doesn't parse yet."""
+    from . import project  # project.py imports this file
 
-        try:
-            return f"{BUILDING_BLOCK.folder}.{name}" in project.modules_imported(text)
-        except SyntaxError:
-            pass
-    return bool(imports.search(text))
+    try:
+        return f"{BUILDING_BLOCK.folder}.{name}" in project.modules_imported(text)
+    except SyntaxError:
+        return bool(imports.search(text))
 
 
 def write_scheduled_run_notebook(root: Path, name: str, call: str, *,

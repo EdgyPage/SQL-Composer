@@ -602,6 +602,25 @@ def test_main_writes_a_workbooks_text_with_nothing_but_python(clean: Path,
         fixture.with_suffix(".txt").read_text(encoding="utf-8"))
 
 
+def test_the_workbook_script_needs_only_the_workbooks_folder_beside_it(tmp_path: Path) -> None:
+    """ADR 0016: the reader works alone. Only copilot/workbook_text.py and the Toolbox's
+    workbooks/ are copied, with nothing else of the Toolbox."""
+    script = tmp_path / toolbox_registry.WORKBOOK_READER_LOADED_BY
+    script.parent.mkdir()
+    shutil.copy(ROOT / toolbox_registry.WORKBOOK_READER_LOADED_BY, script)
+    workbooks = Path(toolbox_registry.FOLDER) / "workbooks"
+    shutil.copytree(ROOT / workbooks, tmp_path / workbooks,
+                    ignore=shutil.ignore_patterns("__pycache__"))
+    fixture = ROOT / "tests" / "fixtures" / "workbook_text" / "01_query_table_formula"
+    shutil.copy(fixture.with_suffix(".xlsx"), tmp_path / "costs.xlsx")
+    done = export_clean.fresh_python(
+        tmp_path, "import sys; sys.modules['sqlglot'] = None; import workbook_text; "
+        "sys.exit(workbook_text.main(['costs.xlsx']))", path=str(script.parent))
+    assert (done.returncode, done.stderr) == (0, "")
+    assert (tmp_path / "costs.txt").read_text(encoding="utf-8") == (
+        fixture.with_suffix(".txt").read_text(encoding="utf-8"))
+
+
 def _range_of(folder: str) -> dict[str, str]:
     """A folder's engine.py's version constants, such as {"_LOWEST": "30.19.0"}."""
     text = (ROOT / folder / "core" / "engine.py").read_text(encoding="utf-8")

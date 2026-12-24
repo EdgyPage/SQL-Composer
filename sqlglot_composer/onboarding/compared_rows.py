@@ -1,8 +1,5 @@
 """A table compared with its original: the Partition to compare them on, the two queries, and
 the results compare.md keeps.
-
-It is outside onboarding/ as saved_tables.py reads it too, and nothing outside that folder may
-import from it: ticket 49 of .scratch/toolbox-9-build/ settles where it goes.
 """
 
 from __future__ import annotations
@@ -13,21 +10,16 @@ from typing import NamedTuple
 
 import pandas as pd
 
-from . import unchecked
-from .comparisons import compare_with_original
-from .core.clauses import FROM, SELECT, statement
-from .core.conditions import all_of, equals
-from .core.script_tags import tag_name
-from .core.shared import counted, in_words, possessive, singular_or_plural, split_table_name
-from .core.tables import Table, Verdict, all_columns, check_key
-from .project_files import file_text
+from .. import unchecked
+from ..comparisons import compare_with_original
+from ..core.clauses import FROM, SELECT, statement
+from ..core.conditions import all_of, equals
+from ..core.shared import counted, in_words, possessive, singular_or_plural, split_table_name
+from ..core.tables import Table, Verdict, all_columns, check_key
+from ..project_files import file_text
+from ..saved_tables import FAILED, NOT_COMPARED, PASSED
 
-PASSED = "Passed: "
-FAILED = "Failed: "
 COMPARED_AT = "Compared at "
-# A result of a compare that wasn't sent, as a query alone whose value only the user's program
-# fills (Toolbox 8.10, ticket 03): why, then when it was checked.
-NOT_COMPARED = "Not compared: "
 CHECKED_AT = "Checked at "
 # Each result compare.md keeps, one for each Partition compared, starts on a line of its own:
 # "## dt = '2026-09-24'", or "## Every row" for a table compared whole.
@@ -151,23 +143,6 @@ def original_table_heading_and_query(table: Table, original: str,
             name = f"{originals[name]} AS {name}"
         names.append(name)
     return heading, f"SELECT {', '.join(names)} FROM {original}"
-
-
-def answered_tags(tags: dict[str, object]) -> list[str]:
-    """The NAME of each Script tag a table's TAGS answers: each but those still holding the
-    tag itself."""
-    return [name for name, answer in tags.items()
-            if not (isinstance(answer, str) and tag_name(answer) is not None)]
-
-
-def hivevars_set_by(lines: list[str]) -> dict[str, str]:
-    """The Hivevars a table's session settings give, without sending the SET lines."""
-    found = {}
-    for line in lines:
-        setting, _, value = line.removeprefix("SET ").partition("=")
-        if setting.startswith("hivevar:"):
-            found[setting.removeprefix("hivevar:")] = value
-    return found
 
 
 def _not_compared_text(why: str) -> str:

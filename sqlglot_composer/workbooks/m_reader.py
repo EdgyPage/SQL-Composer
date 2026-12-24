@@ -6,7 +6,7 @@ call such as `Table.SelectRows(Source, each [status] = "SUCCESS")`, a list `{1, 
 `[Name="job_runs"]`, a column of the row `[status]`, a table's item `x{[Name="t"]}` or field
 `x[Content]`, `each`, `if .. then .. else`, and M's operators in M's order. What M has beyond
 these, a function of its own (`(x) => ..`), `try`, `error` and `meta`, is refused, as file 12's
-Terms refuse a step no rule lists. `workbook_power_query.py` writes each step as Hive.
+Terms refuse a step no rule lists. `workbooks/power_query.py` writes each step as Hive.
 """
 
 from __future__ import annotations
@@ -14,7 +14,7 @@ from __future__ import annotations
 import re
 from dataclasses import dataclass
 
-from .workbook_formula_reader import Refused
+from .formula_reader import Refused
 
 # The pieces of M, as `m_tokens` reads them, in the order they are tried: a column of the row
 # in brackets, such as `[status]` or `[Unit Price]`, is one piece, as M allows a space in it.

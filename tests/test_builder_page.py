@@ -37,14 +37,14 @@ from excel_eval_tasks import jobs_table, runs_table, table
 from formula_workbook import ExcelTable, FormulaWorkbook, saved
 from offline_policy import external_references, findings_in
 
-from sqlglot_composer.workbook_check import (
+from sqlglot_composer.workbooks.check import (
     CheckedFinal,
     FinalHive,
     check_workbook,
     report_lines,
 )
-from sqlglot_composer.workbook_hive import hive_texts, workbook_hive
-from sqlglot_composer.workbook_reader import read_workbook
+from sqlglot_composer.workbooks.hive import hive_texts, workbook_hive
+from sqlglot_composer.workbooks.reader import read_workbook
 
 ROOT = Path(__file__).resolve().parent.parent
 # Where each Project holds the page (the build map's B7).
@@ -170,34 +170,34 @@ def test_each_step_saves_a_workbook_the_conversion_turns_into_the_hive_expected(
 
 
 def test_the_formula_field_takes_each_function_the_conversion_reads(page: str) -> None:
-    formulas = toolbox_module("workbook_formulas")
+    formulas = toolbox_module("formulas")
     assert set(embedded(page)["functions"]) == set(formulas.FUNCTIONS)
 
 
 def test_a_function_the_conversion_learns_reaches_the_page_when_it_is_generated(
         monkeypatch: pytest.MonkeyPatch) -> None:
-    formulas = toolbox_module("workbook_formulas")
+    formulas = toolbox_module("formulas")
     monkeypatch.setitem(formulas.FUNCTIONS, "NEWLY_LEARNT", formulas.FUNCTIONS["ABS"])
     assert "NEWLY_LEARNT" in embedded(builder_page().builder_page())["functions"]
 
 
 def test_the_filter_offers_the_conversions_comparisons(page: str) -> None:
-    formulas = toolbox_module("workbook_formulas")
+    formulas = toolbox_module("formulas")
     assert embedded(page)["comparisons"] == list(formulas.COMPARISONS)
 
 
 def test_group_and_total_offers_the_conversions_aggregates(page: str) -> None:
-    power_query = toolbox_module("workbook_power_query")
+    power_query = toolbox_module("power_query")
     assert embedded(page)["aggregates"] == list(power_query.LIST_AGGREGATES)
 
 
 def test_the_join_offers_the_conversions_join_kinds(page: str) -> None:
-    power_query = toolbox_module("workbook_power_query")
+    power_query = toolbox_module("power_query")
     assert embedded(page)["join_kinds"] == list(power_query.JOIN_KINDS)
 
 
 def test_the_formula_field_takes_the_conversions_date_letters(page: str) -> None:
-    formulas = toolbox_module("workbook_formulas")
+    formulas = toolbox_module("formulas")
     assert embedded(page)["date_letters"] == [excel for excel, _ in formulas.DATE_LETTERS]
 
 

@@ -125,12 +125,12 @@ or type checker holds them: the reviewer does.
   to keep the Toolbox's import order, with a comment saying which. In the Toolbox, sqlglot's
   types are named only in the files that may import it, `tools/toolbox_registry.py`'s
   `LIBRARY_FILES`: `sqlglot_composer/core/writing.py`, `sqlglot_composer/core/engine.py` and
-  `sqlglot_composer/converting.py`, and since 8.9 `sqlglot_composer/workbook_hive.py`,
-  `sqlglot_composer/workbook_formulas.py`, `sqlglot_composer/workbook_power_query.py`,
-  `sqlglot_composer/workbook_totals.py` and `sqlglot_composer/workbook_pivot_hive.py`, which
+  `sqlglot_composer/onboarding/converting.py`, and since 8.9 `sqlglot_composer/workbooks/hive.py`,
+  `sqlglot_composer/workbooks/formulas.py`, `sqlglot_composer/workbooks/power_query.py`,
+  `sqlglot_composer/workbooks/totals.py` and `sqlglot_composer/workbooks/pivot_hive.py`, which
   write a Formula workbook's Hive, `sqlglot_composer/core/lean_hive.py`, which keeps any query's
-  CTEs lean, `sqlglot_composer/pivot_filters.py`, which reads the Pivot filters Hive
-  marks, and `sqlglot_composer/hive_executor.py` and `sqlglot_composer/workbook_check.py`,
+  CTEs lean, `sqlglot_composer/onboarding/pivot_filters.py`, which reads the Pivot filters Hive
+  marks, and `sqlglot_composer/hive_executor.py` and `sqlglot_composer/workbooks/check.py`,
   which run Hive on sqlglot's executor on this computer, for the Workbook check.
 
 ## HTML pages

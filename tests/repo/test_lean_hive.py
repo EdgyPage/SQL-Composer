@@ -46,8 +46,8 @@ from sqlglot import exp
 
 import formula_workbook
 from excel_eval_tasks import TASKS
-from sqlglot_composer.workbook_hive import workbook_hive
-from sqlglot_composer.workbook_reader import LoopError, read_workbook
+from sqlglot_composer.workbooks.hive import workbook_hive
+from sqlglot_composer.workbooks.reader import LoopError, read_workbook
 
 ROOT = Path(__file__).resolve().parents[2]
 FIXTURES = ROOT / "tests" / "fixtures" / "workbook_text"

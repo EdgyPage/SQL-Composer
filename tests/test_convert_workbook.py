@@ -20,10 +20,10 @@ from formula_workbook import ExcelTable, FormulaWorkbook, saved
 from formula_workbook_examples import EXAMPLES, EXAMPLES_FOLDER
 from pivot_tables import Pivot, Slicer, Top, Value
 from sqlglot_composer import (
-    Project, UncheckedStatement, check_table_reference, converting, onboarding, run_query,
-    to_hive,
+    Project, UncheckedStatement, check_table_reference, onboarding, run_query, to_hive,
 )
 from sqlglot_composer.core.describe import StandIn
+from sqlglot_composer.onboarding import converting
 from sqlglot_composer.onboarding.conversion import save_conversion
 from sqlglot_composer.saved_tables import SavedTable, Table
 from workflow_warehouse import Warehouse

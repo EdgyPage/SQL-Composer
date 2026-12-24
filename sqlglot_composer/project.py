@@ -52,7 +52,7 @@ from .project_log import (  # noqa: F401 - other files read the log's names from
     ACTION, KNOWN_BY, LOG, LOG_COLUMNS, SENT, LoggedSend, enclosing_project_folder, log_action,
     logged_sends, project_on_either_layout,
 )
-from .project_templates import ONBOARDING_CELLS, START_TEMPLATES, WORKBENCH_CELLS
+from .project_templates import ONBOARDING_CELLS, TEMPLATES, WORKBENCH_CELLS
 from .schedule import logs
 from . import column_changes, saved_tables, upgrades
 from .lineage import (
@@ -313,8 +313,7 @@ class Project:
                        fix="Check the name, or leave it out to rebuild the whole sheet.",
                        error=FileNotFoundError)
             paths = [path]
-        report = write_reference_sheet(self.root, REFERENCE_SHEET, paths, name,
-                                       table_files=True)
+        report = write_reference_sheet(self.root, REFERENCE_SHEET, paths, name)
         log_action(self.root, "refresh_reference_sheet", name or "", " ".join(report))
         return ProjectReport(report)
 
@@ -362,7 +361,7 @@ class Project:
                    why="Removing a Building block moves its file into admin/removed/.",
                    fix="Check the file name in building_blocks/ and give it without .py.",
                    error=FileNotFoundError)
-        check_no_block_imports(self.root, name, call, table_files=True)
+        check_no_block_imports(self.root, name, call)
         moved = BUILDING_BLOCK.archive(self.root, name, unchecked.now())
         log_action(self.root, "remove_block", "", f"moved {shown} to {moved}")
         return ProjectReport([f"Moved {shown} to {moved}."])
@@ -626,7 +625,7 @@ class Project:
         """A line for each blank left in a Building block that a table's file imports, or that
         another such block does. One no table imports yet waits on no one."""
         template = self.root / "admin" / "templates" / "building_block.py"
-        texts = [START_TEMPLATES["building_block"]]
+        texts = [TEMPLATES["building_block"]]
         if template.is_file():
             texts.append(template.read_text(encoding="utf-8"))
         template_blanks = set(PLACEHOLDER_WORD.findall("\n".join(texts)))
@@ -833,7 +832,7 @@ def _start_texts() -> dict[str, str]:
             DATABASES.as_posix(): DATABASES_TEXT, WAREHOUSE: WAREHOUSE_TEXT,
             upgrades.PROJECT_VERSION.as_posix():
             upgrades.PROJECT_VERSION_TEXT.format(version=TOOLBOX_VERSION),
-            **{f"admin/templates/{name}.py": text for name, text in START_TEMPLATES.items()}}
+            **{f"admin/templates/{name}.py": text for name, text in TEMPLATES.items()}}
 
 
 def _start_notebooks() -> dict[Path, list[tuple[str, str]]]:

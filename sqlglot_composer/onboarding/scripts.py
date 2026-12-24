@@ -1,8 +1,5 @@
 """What a Conversion reads and plans: the scripts it is given, their Hive, each staging table
 folded or kept, and each table's columns and proposed Keys.
-
-Only onboarding/ reads it: ticket 49 of .scratch/toolbox-9-build/ folds it into
-onboarding/conversion.py.
 """
 
 from __future__ import annotations
@@ -15,14 +12,13 @@ from typing import NoReturn
 import pandas as pd
 
 from . import converting
-from .core import describe, keys
-from .core.clauses import Statement
-from .core.refusals import refuse
-from .core.shared import in_words, python_literal
-from .decision_types import TableWrite
-from .project_files import working_folder
-from .table_files import types_by_reference
-from .unchecked import UncheckedStatement
+from ..core import describe, keys
+from ..core.clauses import Statement
+from ..core.refusals import refuse
+from ..core.shared import in_words, python_literal
+from ..decision_types import TableWrite
+from ..project_files import working_folder
+from ..unchecked import UncheckedStatement
 
 
 def scripts_in(folder: Path) -> list[Path]:
@@ -213,16 +209,16 @@ def proposed_keys_of_write(built: Statement | UncheckedStatement | None, partiti
     return proposed_keys(built, partitions)
 
 
-def conversion_columns(root: Path, table: str, ordered: list[converting.BatchStatement],
+def conversion_columns(table: str, ordered: list[converting.BatchStatement],
                        first: converting.BatchStatement,
                        statement: Statement | UncheckedStatement | None,
                        query: Callable[[str], pd.DataFrame] | None,
-                       reference_types: dict[str, dict[str, str]] | None = None
+                       types: dict[str, dict[str, str]]
                        ) -> tuple[dict[str, str], list[str]]:
     """A batch table's columns and types, and its partition columns: its CREATE's when the
     batch has one; else its query's, each type the query doesn't tell taken from DESCRIBE of
     the original, through your query, and "" for each neither tells. A query kept whole as
-    Hive tells its types from the Project's Table references."""
+    Hive tells its types from `types`, each of the Project's tables' columns."""
     create = converting.create_of(ordered, table)
     if create is not None:
         return converting.created_columns(create)
@@ -233,9 +229,7 @@ def conversion_columns(root: Path, table: str, ordered: list[converting.BatchSta
     else:
         # A Statement that didn't build, or one kept whole as Hive: the names its SELECT
         # gives, typed from the tables it reads.
-        if reference_types is None:
-            reference_types = types_by_reference(root)
-        columns = converting.typed_selected_columns(first, reference_types)
+        columns = converting.typed_selected_columns(first, types)
     partitions = converting.insert_partitions(first)
     for column in partitions:
         columns.setdefault(column, "")

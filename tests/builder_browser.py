@@ -28,8 +28,8 @@ import pytest
 
 from sqlglot_composer.builder_page import builder_page
 from sqlglot_composer.html_page import script_json
-from sqlglot_composer.workbook_hive import hive_texts, workbook_hive
-from sqlglot_composer.workbook_reader import read_workbook
+from sqlglot_composer.workbooks.hive import hive_texts, workbook_hive
+from sqlglot_composer.workbooks.reader import read_workbook
 
 EXAMPLES = Path("copilot/examples")
 # A change a user can make to one formula in each. The corresponding Hive changes in 02's

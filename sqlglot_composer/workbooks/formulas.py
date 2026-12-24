@@ -3,17 +3,17 @@
 
 A formula is read as the workbook saves it, `=job_runs[[#This Row],[duration_mins]]/60`, or as
 a person types it, `=[@duration_mins]/60`, into a small tree of its parts (`read_formula`, in
-`workbook_formula_reader.py`). Each part is then written as sqlglot's tree of the Hive that
+`workbooks/formula_reader.py`). Each part is then written as sqlglot's tree of the Hive that
 file 11's rule with its ID gives: converted (F1 to F10, I1 to I6, V1, V2), converted with its
 mark (M1 to M5), or refused (X1), NULL in its place and named, with the names in the Hive
 written as N1 and N2 say.
 `table_query` writes one Table's SELECT: each typed column read from what the Table reads, each
 formula column by its rule, and each lookup and total it needs as a join.
 
-`workbook_hive.py` gives each piece its role and puts each final together from these. Each
+`workbooks/hive.py` gives each piece its role and puts each final together from these. Each
 function a formula calls is written by its entry in the Book's `functions`, which starts as
 `FUNCTIONS` here: a file adding more (file 23's whole-column totals, GETPIVOTDATA) gives its
-own entries, which `workbook_hive.py` puts beside these.
+own entries, which `workbooks/hive.py` puts beside these.
 """
 
 from __future__ import annotations
@@ -26,8 +26,8 @@ from dataclasses import dataclass, field, replace
 
 from sqlglot import exp
 
-from .core.shared import in_words
-from .workbook_formula_reader import (
+from ..core.shared import in_words
+from .formula_reader import (
     AnyOf,
     Call,
     CellAddress,
@@ -46,8 +46,8 @@ from .workbook_formula_reader import (
     parts_of,
     read_formula,
 )
-from .workbook_reader import TYPED, Column, Piece, Table, Workbook, is_formula
-from .core.writing import read_hive
+from .reader import TYPED, Column, Piece, Table, Workbook, is_formula
+from ..core.writing import read_hive
 
 # What a Note is, in Copilot file 15's map's words.
 WRITTEN_IN = "written in"
@@ -175,7 +175,7 @@ class PivotJoin:
     """A LEFT JOIN of a PivotTable's rows on the fields a GETPIVOTDATA names, each matched to
     the Hive of the item it names, or a CROSS JOIN where it names none: its alias, the
     `pivot_rows` it joins, the pivot's CTE or the query of one of its totals
-    (`workbook_pivot_hive.py`)."""
+    (`workbooks/pivot_hive.py`)."""
 
     alias: str
     pivot_rows: exp.Expression
@@ -525,7 +525,7 @@ def _formula_column_hive(column: Column, place: Place) -> exp.Expression:
 def check_named_refusals(part: FormulaPart, place: Place) -> None:
     """Refuse a formula holding anything file 11's X1 refuses by name, before the rest of it
     is read: the first such part it writes names it. A GETPIVOTDATA's cell of its pivot only
-    says which pivot it reads, so it isn't refused (`workbook_pivot_hive.py`, PG1)."""
+    says which pivot it reads, so it isn't refused (`workbooks/pivot_hive.py`, PG1)."""
     names = place.query.book.workbook.defined_names
     calls = [each for each in parts_of(part) if isinstance(each, Call)]
     # Each GETPIVOTDATA's own cell of its pivot, by the part it is in the tree (id), so the same

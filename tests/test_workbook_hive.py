@@ -1,7 +1,7 @@
 """A Formula workbook's Hive, written by the Toolbox (Toolbox 8.9, ticket 04; ADR 0016).
 
-`sqlglot_composer/workbook_hive.py` gives each piece its role as Copilot file 15's P1 to P11
-and R1 to R3 do, and writes each final's query; `sqlglot_composer/workbook_formulas.py`
+`sqlglot_composer/workbooks/hive.py` gives each piece its role as Copilot file 15's P1 to P11
+and R1 to R3 do, and writes each final's query; `sqlglot_composer/workbooks/formulas.py`
 writes each formula as file 11's rule with its ID does. Each test names the rule it holds, so
 ticket 13 can tie every ID to its test: its formula gives the Hive the rule gives, compared as
 sqlglot writes both. File 15's and file 11's Worked patterns are each a test, and every
@@ -27,8 +27,9 @@ from openpyxl.workbook.defined_name import DefinedName
 import excel_eval
 import formula_workbook
 from excel_eval_tasks import BY_ID
-from sqlglot_composer import workbook_formulas, workbook_hive
-from sqlglot_composer.workbook_formulas import (
+from sqlglot_composer.workbooks import formulas as workbook_formulas
+from sqlglot_composer.workbooks import hive as workbook_hive
+from sqlglot_composer.workbooks.formulas import (
     LEFT_ALONE,
     MARK,
     REFUSED,
@@ -37,7 +38,7 @@ from sqlglot_composer.workbook_formulas import (
     WRITTEN_IN,
     Note,
 )
-from sqlglot_composer.workbook_hive import (
+from sqlglot_composer.workbooks.hive import (
     FINAL,
     LEFT_OUT,
     LOADS,
@@ -47,7 +48,7 @@ from sqlglot_composer.workbook_hive import (
     SUMMARY_FINAL,
     WorkbookHive,
 )
-from sqlglot_composer.workbook_reader import (
+from sqlglot_composer.workbooks.reader import (
     EXCEL_TABLE,
     LoopError,
     Piece,

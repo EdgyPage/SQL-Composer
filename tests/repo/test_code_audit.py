@@ -310,6 +310,14 @@ def test_the_repos_memo_is_kept_where_git_and_both_readers_skip() -> None:
     assert folder in code_audit.offline_policy.NOT_READ
 
 
+def test_the_toolboxs_one_audited_site_is_the_workbook_readers() -> None:
+    """The entry follows its file, and no other is allowed (toolbox-9-build ticket 49, the
+    user's word of 2026-12-23)."""
+    assert [(entry.file, entry.kind, entry.holds) for entry in code_audit.AUDITED
+            if entry.file.startswith("sqlglot_composer/")] == [
+        ("sqlglot_composer/workbooks/reader.py", "encoded payload", "imports base64")]
+
+
 def test_a_clean_workbook_is_not_found(tmp_path: Path) -> None:
     with zipfile.ZipFile(tmp_path / "w.xlsx", "w") as written:
         written.writestr("xl/workbook.xml", "<workbook/>")

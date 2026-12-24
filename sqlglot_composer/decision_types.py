@@ -1,5 +1,5 @@
-"""The Decision types and texts: each kind of Decision, a table's kind, how it is written, a
-Pivot filter's answer, and what a file holds in place of an answer.
+"""The Decision types: a table's kind, how it is written, a Pivot filter's answer, and what a
+file holds in place of an answer.
 
 It isn't for you to call. The engine's own, which a Table reference is written with, are in
 core/tables.py.
@@ -12,31 +12,6 @@ import re
 from enum import StrEnum
 
 from .core.shared import split_table_name
-
-LOCATION = "location"
-KEY = "key"
-GUESSED_TYPE = "guessed type"
-COLUMN_NAME = "column name"
-TAG = "tag"
-NAME = "name"
-SOURCE = "source"
-PIVOT_FILTER = "Pivot filter"
-TABLE_KIND = "table kind"
-TABLE_WRITE = "table write"
-TABLE_VERSION = "version column"
-SEED_LIMIT = "seed limit"
-# What check() and step 1's report write for each answer still to give, in the DECISIONS
-# they print to paste: an answer left so is no answer.
-FILL_IN = "<FILL IN>"
-# The decisions cell's name, as a Workflow's notebook holds it.
-DECISIONS_NAME = "DECISIONS"
-# The kinds the decisions cell answers, each by its name there; a placeholder is filled in by
-# hand.
-ANSWERS = {LOCATION: "location", KEY: "key", GUESSED_TYPE: "types", COLUMN_NAME: "columns",
-           TAG: "tags", NAME: "name",
-           SOURCE: "sources", PIVOT_FILTER: "pivot_filters", TABLE_KIND: "kind",
-           TABLE_WRITE: "write", TABLE_VERSION: "version", SEED_LIMIT: "seed"}
-ANSWERED_KINDS = tuple(ANSWERS)
 
 
 class PivotFilterAnswer(StrEnum):
@@ -73,10 +48,6 @@ class TableWrite(StrEnum):
     NEWEST_VERSION = "newest_version"
 
 
-# The decisions cell's answer that leaves out the table of a script's Final query, its last
-# query, or keeps it (Toolbox 8.10, ticket 11): False leaves it out, True keeps it. Never open,
-# as a table no answer leaves out is kept, it is written into the batch's record, not a line.
-KEEP = "keep"
 PLACEHOLDER_WORD = re.compile(r"<[A-Z][A-Z_]*>")
 # What an 8.x Table reference holds for a Saved table's columns until they are written from its
 # logic.

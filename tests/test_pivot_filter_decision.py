@@ -20,16 +20,16 @@ import pytest
 from excel_eval_tasks import runs_table
 from formula_workbook import FormulaWorkbook, saved
 from pivot_tables import Pivot, Top, Value
-from sqlglot_composer.pivot_filters import (
+from sqlglot_composer.onboarding.pivot_filters import (
     answer_problem, layer_counts, layers_in_words, pivot_filter_keys, pivot_filters_in,
     table_slices,
 )
-from sqlglot_composer.workbook_hive import hive_texts, workbook_hive
-from sqlglot_composer.workbook_pivot_hive import (
+from sqlglot_composer.workbooks.hive import hive_texts, workbook_hive
+from sqlglot_composer.workbooks.pivot_hive import (
     HIDDEN_ITEMS, REPORT_FILTER, SLICER, TIMELINE, TOP_FILTER, ConvertedPivotFilter,
     pivot_filters,
 )
-from sqlglot_composer.workbook_reader import read_workbook
+from sqlglot_composer.workbooks.reader import read_workbook
 
 FIXTURES = Path(__file__).resolve().parent / "fixtures" / "workbook_text"
 STATUSES = ("FAILED", "SUCCESS", "TEST", None)

@@ -11,13 +11,13 @@ from pathlib import Path
 
 from . import unchecked
 from .core.refusals import refuse
-from .core.shared import counted, in_words, python_literal, singular_or_plural, split_table_name
+from .core.shared import counted, in_words, python_literal, split_table_name
 from .core.tables import Table
 from .decision_types import has_columns_written
 from .notebooks import read_cells_if_readable
 from .project_files import (
-    BUILDING_BLOCK, REFERENCE, SCHEDULED_RUN, TABLE_FOLDER, project_folder, table_references,
-    table_stem, working_folder,
+    BUILDING_BLOCK, REFERENCE, SCHEDULED_RUN, TABLE_FOLDER, project_folder, table_stem,
+    working_folder,
 )
 from .project_shared import table_name_from_file, unrecorded_lines
 
@@ -163,27 +163,16 @@ def _logic_naming_column(root: Path, t: Table, column: str) -> list[str]:
     return found
 
 
-def types_by_reference(root: Path) -> dict[str, dict[str, str]]:
-    """Each Table reference's columns and types, by its table's name."""
-    types = {}
-    for path in table_references(root):
-        read = read_reference(path)
-        if read is not None:
-            _, _, _, values = read
-            types[values["name"]] = dict(values["columns"])
-    return types
-
-
-def write_reference_sheet(root: Path, sheet: Path, paths: list[Path], name: str | None, *,
-                          table_files: bool = False) -> list[str]:
+def write_reference_sheet(root: Path, sheet: Path, paths: list[Path], name: str | None
+                          ) -> list[str]:
     """Write the Reference sheet from the given paths, replacing just one table's rows
-    when named. In 9, read table files (Table or SavedTable) in place of Table references."""
+    when named."""
     now = unchecked.now().strftime(unchecked.TIME_SHOWN)
     rows_before = [] if name is None else _reference_sheet_rows(root / sheet)
     had_rows = any(row["table"] == name for row in rows_before)
     rows, left_out = [], []
     for path in paths:
-        table_rows = _reference_rows(path, now, table_file=table_files)
+        table_rows = _reference_rows(path, now)
         if not table_rows:
             left_out.append(path.relative_to(root).as_posix())
         else:
@@ -200,25 +189,17 @@ def write_reference_sheet(root: Path, sheet: Path, paths: list[Path], name: str 
     report = [f"Wrote {sheet.as_posix()}: {counted(len(rows), 'row')}, "
               f"{counted(tables, 'table')}."]
     if left_out:
-        report.append(_left_out_of_sheet(left_out, table_files, had_rows))
+        report.append(_left_out_of_sheet(left_out, had_rows))
     return report
 
 
-def _left_out_of_sheet(files: list[str], table_files: bool, had_rows: bool) -> str:
+def _left_out_of_sheet(files: list[str], had_rows: bool) -> str:
     """What to check in files whose columns the Reference sheet couldn't read."""
-    if table_files:
-        kept = " The sheet kept this table's previous rows." if had_rows else ""
-        return (f"The Reference sheet left out {in_words(files)}.{kept} "
-                "Fill in every <...> and check that both names match the file. "
-                'For example, in tables/ops/jobs.py write jobs = Table("ops.jobs", ...) '
-                'or jobs = SavedTable("ops.jobs", ...). Then refresh again.')
-    until_then = "."
-    if had_rows:
-        until_then = ", and its rows from before are kept until then."
-    return ("Left out, since "
-            f"{singular_or_plural(len(files), 'it', 'each')} can't be read "
-            f"yet: {', '.join(files)}. Fill in every <...> in it, and check it "
-            f"holds a Table(...) call, then refresh again{until_then}")
+    kept = " The sheet kept this table's previous rows." if had_rows else ""
+    return (f"The Reference sheet left out {in_words(files)}.{kept} "
+            "Fill in every <...> and check that both names match the file. "
+            'For example, in tables/ops/jobs.py write jobs = Table("ops.jobs", ...) '
+            'or jobs = SavedTable("ops.jobs", ...). Then refresh again.')
 
 
 def _reference_sheet_rows(path: Path) -> list[dict[str, str]]:
@@ -271,7 +252,7 @@ def read_reference(path: Path, *, table_file: bool = False
 
 
 def _table_call(tree: ast.Module, table: str | None) -> tuple[str, ast.Call] | None:
-    """The first top-level Table assignment, or the named Table or SavedTable in 9."""
+    """The first top-level Table assignment, or the Table or SavedTable named `table`."""
     calls = ("Table", "SavedTable") if table is not None else ("Table",)
     for target, value in _simple_assignments(tree):
         if table is not None and target != table:
@@ -293,12 +274,12 @@ def reference_columns(path: Path) -> tuple[str, dict[str, str]] | None:
     return values["name"], {column: kind or "" for column, kind in values["columns"].items()}
 
 
-def _reference_rows(path: Path, now: str, *, table_file: bool
+def _reference_rows(path: Path, now: str
                     ) -> list[dict[str, object]] | None:
     """The Reference sheet's rows for one file, read without running it. Take the columns
-    from Table(...) or, in 9, SavedTable(...) and the Aliases that read one column.
+    from Table(...) or SavedTable(...) and the Aliases that read one column.
     Return None for a file that doesn't parse or doesn't give its columns yet."""
-    read = read_reference(path, table_file=table_file)
+    read = read_reference(path, table_file=True)
     if read is None:
         return None
     tree, variable, _, values = read

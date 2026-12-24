@@ -30,7 +30,7 @@ import offline_policy
 from excel_eval_tasks import BY_ID, COVERAGE, TASKS, ExcelTask, pivot_filter
 from formula_workbook import as_text, build, saved
 from pivot_tables import Pivot, Timeline, caption
-from sqlglot_composer.workbook_reader import PivotCell, read_workbook
+from sqlglot_composer.workbooks.reader import PivotCell, read_workbook
 import example_database
 
 # A table of the Example database, as a reference names it: ops.job_runs.

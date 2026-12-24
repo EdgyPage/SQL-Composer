@@ -63,14 +63,9 @@ import merge_copilot_files  # noqa: E402
 import toolbox_registry  # noqa: E402
 
 import sqlglot_composer  # noqa: E402
-from sqlglot_composer import (  # noqa: E402
-    admin,
-    workbook_formulas,
-    workbook_pivot_hive,
-    workbook_power_query,
-    workbook_totals,
-)
+from sqlglot_composer import admin  # noqa: E402
 from sqlglot_composer.core.shared import in_words  # noqa: E402
+from sqlglot_composer.workbooks import formulas, pivot_hive, power_query, totals  # noqa: E402
 
 SOURCES = ROOT / "tools" / "copilot_sources"
 COPILOT = ROOT / "copilot"
@@ -202,10 +197,10 @@ def _by_hive(functions: Iterable[tuple[str, str]]) -> str:
 def _formulas_listed() -> str:
     """File 11's functions: those Hive has too, by its name for each, then those a rule of the
     file writes."""
-    twins = dict(sorted(workbook_formulas.SAME_IN_HIVE.items()))
+    twins = dict(sorted(formulas.SAME_IN_HIVE.items()))
     same = [name for name, twin in twins.items() if twin.name == name]
     renamed = [(name, twin.name) for name, twin in twins.items() if twin.name != name]
-    ruled = sorted(name for name in workbook_formulas.FUNCTIONS if name not in twins)
+    ruled = sorted(name for name in formulas.FUNCTIONS if name not in twins)
     return (f"Same: {', '.join(same)}. Renamed: {_by_hive(renamed)}. By a rule: "
             f"{', '.join(ruled)}.")
 
@@ -235,21 +230,21 @@ def _m_twin(name: str, forms: tuple[str, ...]) -> str:
 
 def _ifs_forms_listed() -> str:
     """The functions that total only the rows matching their criteria, by name."""
-    return ", ".join(workbook_formulas.IFS_FORMS) + "."
+    return ", ".join(formulas.IFS_FORMS) + "."
 
 
 def _power_query_listed() -> str:
     """File 12's functions, a line for each sort: the steps, each a function of Table; the kinds
     of its NestedJoin; those of a row's values, each with its Hive; the tests of a text, each
     with its LIKE; and the aggregates of a Table.Group."""
-    steps = ", ".join(sorted(map(_without_module, workbook_power_query.TABLE_STEPS)))
+    steps = ", ".join(sorted(map(_without_module, power_query.TABLE_STEPS)))
     twins = "; ".join(_m_twin(name, forms)
-                      for name, forms in sorted(workbook_power_query.M_TWINS.items()))
+                      for name, forms in sorted(power_query.M_TWINS.items()))
     likes = "; ".join(f'{name}(c, "x"): c LIKE \'{before}x{after}\'' for name, (before, after)
-                      in workbook_power_query.LIKE_PATTERNS.items())
-    aggregates = _by_hive(workbook_power_query.LIST_AGGREGATES.items())
+                      in power_query.LIKE_PATTERNS.items())
+    aggregates = _by_hive(power_query.LIST_AGGREGATES.items())
     return "\n".join((f"Of Table: {steps}.",
-                      f"By JoinKind: {', '.join(workbook_power_query.JOIN_KINDS)}.",
+                      f"By JoinKind: {', '.join(power_query.JOIN_KINDS)}.",
                       f"By its Hive: {twins}; {likes}.",
                       f"In Table.Group: {aggregates}."))
 
@@ -257,18 +252,18 @@ def _power_query_listed() -> str:
 def _pivot_values_listed() -> str:
     """File 20's Values, each with its Hive aggregate, a variance as its deviation squared."""
     squared = [(name, f"POWER({deviation}(x), 2)")
-               for name, deviation in sorted(workbook_pivot_hive.SQUARED.items())]
-    return _by_hive([*sorted(workbook_pivot_hive.AGGREGATES.items()), *squared]) + "."
+               for name, deviation in sorted(pivot_hive.SQUARED.items())]
+    return _by_hive([*sorted(pivot_hive.AGGREGATES.items()), *squared]) + "."
 
 
 def _pivot_filters_listed() -> str:
     """The kinds of Pivot filter the conversion reads, by name."""
-    return ", ".join(workbook_pivot_hive.FILTER_RULES) + "."
+    return ", ".join(pivot_hive.FILTER_RULES) + "."
 
 
 def _pivot_filter_rules_listed() -> str:
     """The kinds of Pivot filter the conversion reads, each with its rule."""
-    rules = [f"{kind} {rule}" for kind, rule in workbook_pivot_hive.FILTER_RULES.items()]
+    rules = [f"{kind} {rule}" for kind, rule in pivot_hive.FILTER_RULES.items()]
     return ", ".join(rules) + "."
 
 
@@ -280,14 +275,14 @@ def _pivot_totals_listed() -> str:
     """File 21's Values that add up over a converted pivot's rows, each with the Toolbox's
     function that totals it."""
     return _by_hive((name, f"`{TOOLBOX_TOTALS[hive]}`") for name, hive
-                    in workbook_pivot_hive.OVER_THE_ROWS.items()) + "."
+                    in pivot_hive.OVER_THE_ROWS.items()) + "."
 
 
 def _whole_columns_listed() -> str:
     """File 23's functions of a whole column, each with its Hive aggregate; the one of several
     columns, which has none of its own, by name."""
-    aggregates = workbook_formulas.EXCEL_AGGREGATES
-    functions = sorted(workbook_totals.WHOLE_COLUMN_FUNCTIONS)
+    aggregates = formulas.EXCEL_AGGREGATES
+    functions = sorted(totals.WHOLE_COLUMN_FUNCTIONS)
     listed = _by_hive((name, aggregates[name]) for name in functions if name in aggregates)
     products = [name for name in functions if name not in aggregates]
     return listed + (f"; of a product, {in_words(products)}." if products else ".")

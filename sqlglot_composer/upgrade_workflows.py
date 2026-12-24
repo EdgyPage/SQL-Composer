@@ -1,16 +1,103 @@
 """Each Workflow of Toolbox 8.13 as its notebook says it: its steps, each with its call and its
-cell's text, and its names cell's inputs.
+cell's text, its names cell's inputs, and the kinds of Decision its decisions cell answered.
 
 The Upgrade writes the notebooks from these; no step runs in Toolbox 9.
 """
 
 from __future__ import annotations
 
-from .decision_types import ANSWERED_KINDS, KEY, LOCATION
-from .upgrade_notebooks import (
-    DECISION, FILE_STEP, PERMISSION, RUN_THE_CHECK_CELL, RUN_UP_TO_DECISIONS, Input, Step,
-    Workflow,
-)
+from dataclasses import dataclass
+
+# The kinds of 8.x's Decisions, each by the name its decisions cell gave it.
+LOCATION = "location"
+KEY = "key"
+GUESSED_TYPE = "guessed type"
+COLUMN_NAME = "column name"
+TAG = "tag"
+NAME = "name"
+SOURCE = "source"
+PIVOT_FILTER = "Pivot filter"
+TABLE_KIND = "table kind"
+TABLE_WRITE = "table write"
+TABLE_VERSION = "version column"
+SEED_LIMIT = "seed limit"
+# What check() and step 1's report write for each answer still to give, in the DECISIONS
+# they print to paste: an answer left so is no answer.
+FILL_IN = "<FILL IN>"
+# The decisions cell's name, as a Workflow's notebook holds it.
+DECISIONS_NAME = "DECISIONS"
+# The kinds the decisions cell answers, each by its name there; a placeholder is filled in by
+# hand.
+ANSWERS = {LOCATION: "location", KEY: "key", GUESSED_TYPE: "types", COLUMN_NAME: "columns",
+           TAG: "tags", NAME: "name",
+           SOURCE: "sources", PIVOT_FILTER: "pivot_filters", TABLE_KIND: "kind",
+           TABLE_WRITE: "write", TABLE_VERSION: "version", SEED_LIMIT: "seed"}
+ANSWERED_KINDS = tuple(ANSWERS)
+
+FILE_STEP = "file step"
+PERMISSION = "permission"
+DECISION = "decision"
+# How a decision step's text opens: run the cell under it, which says what to answer.
+RUN_THE_CHECK_CELL = ("Run the cell below, `project.check()`: it names each open Decision and "
+                      "prints a whole `DECISIONS` to paste over the decisions cell's")
+FIDDLING = "fiddling"
+# The headings of the intended path's two run cells, and of the steps' own cells below them.
+RUN_UP_TO_DECISIONS = "Run up to your Decisions"
+RUN_THE_REST = "Run the rest"
+STEP_BY_STEP = "Step by step"
+
+
+@dataclass(frozen=True)
+class Input:
+    """One start material a Workflow's notebook asks for in its names cell: its variable's
+    name, its value until the user fills it in, what to write there, and whether filling it in
+    starts the Workflow, as naming the tables does."""
+
+    name: str
+    empty: object
+    about: str
+    starts: bool = False
+
+
+@dataclass(frozen=True)
+class Step:
+    """One step of a Workflow: what it is, its kind, what it needs and makes, and the call that
+    does it, if one does, as its notebook writes it. The Upgrade writes only its text."""
+
+    name: str
+    kind: str
+    needs: tuple[str, ...]
+    makes: tuple[str, ...]
+    call: str = ""
+    # Whether project.do_next() runs it for the user, as its cell says.
+    do_next_runs: bool = False
+    # A decision step's kinds of Decision, which you answer in the decisions cell.
+    decides: tuple[str, ...] = ()
+    # Its cell's text, for the person who runs it: what it is for, what to do, and what says
+    # it is done, which step_cell writes as its Goal, Action and Done when.
+    goal: str = ""
+    action: str = ""
+    done_when: str = ""
+
+
+@dataclass(frozen=True)
+class Workflow:
+    """A Workflow: its name, its start materials, its end artifacts, its steps in order, and
+    the inputs its notebook's names cell asks for."""
+
+    name: str
+    start_materials: tuple[str, ...]
+    end_artifacts: tuple[str, ...]
+    steps: tuple[Step, ...]
+    inputs: tuple[Input, ...] = ()
+    about: str = ""
+    # The names in admin/databases.py it reads, which check() asks for once it is started.
+    databases: tuple[str, ...] = ()
+    # What its notebook's last cell gives project.run_workflow, by name.
+    run_with: tuple[str, ...] = ("query", "execute")
+    # Its notebook's Self-check: what holds once its last step is done, each a line.
+    checks: tuple[str, ...] = ()
+
 
 # How a dev write step's text opens, since its Seed runs first (Toolbox 8.10): what
 # project.seed_tables does.

@@ -40,6 +40,7 @@ from .core.shared import (
     counted, escaped_literal, in_words, items_of, python_literal, singular_or_plural,
     split_table_name,
 )
+from .core.script_tags import tag_name
 from .core.tables import FILE_FORMATS, PURGE, Column, python_text
 from .core.tables import Table as TableReference
 from .core.writing import tag_value_problem
@@ -57,9 +58,6 @@ from .running import (
 from .schedule import logs
 from .unchecked import SessionSettings, UncheckedStatement, hive_settings
 from .decision_types import location_under
-from .onboarding_comparison import (
-    FAILED, NOT_COMPARED, PASSED, answered_tags, hivevars_set_by,
-)
 from .project_making import PROD_BLOCKS_PACKAGE
 from .project_shared import (
     NOT_RECORDED, PLACEHOLDER, one_line_message, table_name_from_file,
@@ -1252,6 +1250,13 @@ def _package_of(root: Path, file: Path) -> str:
     return ".".join(file.relative_to(root).parent.parts)
 
 
+# How a result in a converted table's .compare.md starts: its rows matched, they differed, or it
+# was never sent, as a value only the user's program fills was missing.
+PASSED = "Passed: "
+FAILED = "Failed: "
+NOT_COMPARED = "Not compared: "
+
+
 def _lines_on_its_compare(root: Path, file: Path, name: str) -> list[str]:
     """A line saying a converted table's compare failed, that there is none yet, or that it
     couldn't check every Partition asked for; no line for a table with no .original.hql to
@@ -1758,6 +1763,23 @@ def building_a_run() -> Iterator[None]:
         yield
     finally:
         _BUILDING_A_RUN = before
+
+
+def answered_tags(tags: dict[str, object]) -> list[str]:
+    """The NAME of each Script tag a table's TAGS answers: each but those still holding the
+    tag itself."""
+    return [name for name, answer in tags.items()
+            if not (isinstance(answer, str) and tag_name(answer) is not None)]
+
+
+def hivevars_set_by(lines: list[str]) -> dict[str, str]:
+    """The Hivevars a table's session settings give, without sending the SET lines."""
+    found = {}
+    for line in lines:
+        setting, _, value = line.removeprefix("SET ").partition("=")
+        if setting.startswith("hivevar:"):
+            found[setting.removeprefix("hivevar:")] = value
+    return found
 
 
 class Logic:

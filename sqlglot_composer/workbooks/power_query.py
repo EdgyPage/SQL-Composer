@@ -1,17 +1,17 @@
 """A Formula workbook's Power Queries written as Hive, by Copilot file 12's rules (Toolbox 8.9,
 ticket 05; ADR 0016).
 
-A query's M is read into its tree (`read_m`, in `workbook_m_reader.py`), then each step it gives
-is written into the SELECT it builds (`Rows`): a filter into its WHERE, or its HAVING after a
-group (Q2 to Q4), a column step into its columns (Q5 to Q7), a group, a join, a stack, a sort
-(G1 to G5, S1 to S3), each by its rule's ID. A step goes into the SELECT the step before it
-built while the rows allow, so a filter stays with the table it reads and a chain of steps that
-rename or add a column is one SELECT; where they don't, as a filter after a FirstN, that SELECT
-is read in brackets. A step file 12 doesn't list is refused: NULL in place of a column it
-makes, or else the query left out, each named with why (file 12's Terms, X1).
+A query's M is read into its tree (`read_m`, in `workbooks/m_reader.py`), then each step it
+gives is written into the SELECT it builds (`Rows`): a filter into its WHERE, or its HAVING
+after a group (Q2 to Q4), a column step into its columns (Q5 to Q7), a group, a join, a stack,
+a sort (G1 to G5, S1 to S3), each by its rule's ID. A step goes into the SELECT the step before
+it built while the rows allow, so a filter stays with the table it reads and a chain of steps
+that rename or add a column is one SELECT; where they don't, as a filter after a FirstN, that
+SELECT is read in brackets. A step file 12 doesn't list is refused: NULL in place of a column
+it makes, or else the query left out, each named with why (file 12's Terms, X1).
 
-`power_query_hive` gives a query's SELECT, which `workbook_hive.py` puts in its place; file 12's
-whole-column totals and Total Rows are `workbook_totals.py`'s.
+`power_query_hive` gives a query's SELECT, which `workbooks/hive.py` puts in its place; file
+12's whole-column totals and Total Rows are `workbooks/totals.py`'s.
 """
 
 from __future__ import annotations
@@ -25,9 +25,9 @@ from dataclasses import dataclass, field
 
 from sqlglot import exp
 
-from .core.shared import in_words
-from .workbook_formula_reader import Refused
-from .workbook_formulas import (
+from ..core.shared import in_words
+from .formula_reader import Refused
+from .formulas import (
     ARITHMETIC,
     COMPARISONS,
     EXCEL_TABLE,
@@ -50,7 +50,7 @@ from .workbook_formulas import (
     value_text,
     window_order,
 )
-from .workbook_m_reader import (
+from .m_reader import (
     MCall,
     MEach,
     MField,
@@ -67,7 +67,7 @@ from .workbook_m_reader import (
     MValue,
     read_m,
 )
-from .workbook_reader import POWER_QUERY, Piece, Query
+from .reader import POWER_QUERY, Piece, Query
 
 # A source outside the workbook that file 12's M1 reads the table of: a database, by its M.
 DATABASE_SOURCES = ("Sql.Database", "Oracle.Database", "PostgreSQL.Database", "MySQL.Database")

@@ -5,11 +5,10 @@ TableLogic, and what its write() gives, as the Statements to send.
 from __future__ import annotations
 
 import ast
-import contextlib
 import functools
 import inspect
 import sys
-from collections.abc import Callable, Iterator
+from collections.abc import Callable
 from pathlib import Path
 from typing import TYPE_CHECKING, NoReturn
 
@@ -29,35 +28,19 @@ if TYPE_CHECKING:  # saved_tables.py imports this file, so its name is for the h
 
 # The folders of a Project whose modules a logic cell imports, read again by each load.
 OWN_MODULES = ("references", "building_blocks")
-# What a Statement a logic function gave is marked with while project.build_run calls a
-# Scheduled run's statements() (Toolbox 8.6): the function's name, which names a SELECT in its
-# list. _MARKING holds an entry while it does.
+# What with_result_names marks a Statement a table file's function gave with: the function's
+# name, which names a SELECT in the list a Scheduled run's statements() gives.
 LOGIC_FUNCTION = "_logic_function"
-_MARKING: list[bool] = []
-
-
-@contextlib.contextmanager
-def logic_functions_marked() -> Iterator[None]:
-    """While the block runs, each function of the logic load gives marks each Statement it
-    gives with its name, LOGIC_FUNCTION; outside it, load gives each function as it is."""
-    _MARKING.append(True)
-    try:
-        yield
-    finally:
-        _MARKING.pop()
 
 
 class TableLogic:
     """A Table notebook's or a Conversion's logic, as load gives it: each function its logic
-    cell defines, by its name, such as write; while a Scheduled run is built, each marking
-    the Statements it gives with its name."""
+    cell defines, by its name, such as write."""
 
     def __init__(self, name: str, functions: dict[str, Callable[..., object]]) -> None:
         self._name = name
         self._functions = functions
         for function_name, function in functions.items():
-            if _MARKING and inspect.isfunction(function):
-                function = marking_what_it_gives(function_name, function)
             setattr(self, function_name, function)
 
     def __repr__(self) -> str:

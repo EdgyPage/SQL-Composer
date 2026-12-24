@@ -23,8 +23,8 @@ from pathlib import Path
 
 import pytest
 
-from sqlglot_composer import workbook_reader
-from sqlglot_composer.workbook_reader import (Grouping, Piece, PivotCell, PivotFilter,
+from sqlglot_composer.workbooks import reader as workbook_reader
+from sqlglot_composer.workbooks.reader import (Grouping, Piece, PivotCell, PivotFilter,
                                               PivotLine, PivotTable, PivotValue, ReportFilter,
                                               Slicer, Timeline, Workbook)
 

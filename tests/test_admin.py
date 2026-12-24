@@ -29,10 +29,11 @@ import pytest
 
 from sqlglot_composer import (
     TOOLBOX_VERSION, admin, builder_page, project, project_log, run_execute, run_query,
-    unchecked_hive, upgrades, workbook_formulas,
+    unchecked_hive, upgrades,
 )
 from sqlglot_composer.notebooks import read_cells
 from sqlglot_composer.project import Project
+from sqlglot_composer.workbooks import formulas
 
 JOB_EVENTS_FILE = '''"""ops.job_events - one row per event of a run."""
 from sqlglot_composer.saved_tables import Table
@@ -122,7 +123,7 @@ def test_start_makes_what_admin_keeps(root: Path) -> None:
 
 def test_start_installs_the_builder_from_the_projects_toolbox(
         root: Path, monkeypatch: pytest.MonkeyPatch) -> None:
-    functions = workbook_formulas.FUNCTIONS
+    functions = formulas.FUNCTIONS
     monkeypatch.setitem(functions, "NEWLY_LEARNT", functions["ABS"])
     project.start()
     installed = root / "admin" / "builder.html"

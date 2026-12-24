@@ -9,17 +9,18 @@ from pathlib import Path
 
 import pandas as pd
 
-from .. import converting, pivot_filters, project, workbook_check
-from .. import workbook_conversion
+from . import converting, pivot_filters, workbook_conversion
+from .. import project
 from ..core.refusals import refuse
 from ..core.shared import escaped_literal, in_words, python_literal, split_table_name
 from ..project import in_small_letters
-from ..workbook_conversion import WorkbookFinal
-from ..workbook_pivot_hive import ConvertedPivotFilter
+from .workbook_conversion import WorkbookFinal
+from ..workbooks import check
+from ..workbooks.pivot_hive import ConvertedPivotFilter
 from .conversion import check_conversion_statements, converted_from_line, save_conversion
 from .files import given_file, project_folder, table_path
 from ..decision_types import PivotFilterAnswer
-from ..onboarding_conversion import conversion_plan
+from .scripts import conversion_plan
 from ..project_databases import dev_database
 
 
@@ -96,7 +97,7 @@ def convert_workbook(file: str | Path, *, database: str = "default",
         # Even a batch INSERT already has its final Dev name.
         table_names = {table: split_table_name(table)[1] for table in plan.decisions}
         names, ordered = conversion_plan(call, plan.statements, dev, table_names)
-        checked = workbook_check.check_workbook(book, path.name, plan.checks, database)
+        checked = check.check_workbook(book, path.name, plan.checks, database)
         left_behind = _leftover_table_lines(root, dev, converted.finals, list(names.values()))
         save_conversion(root, ordered, names, database, query, overwrite, call,
                         samples=plan.samples, workbook_decisions=plan.decisions)
@@ -106,7 +107,7 @@ def convert_workbook(file: str | Path, *, database: str = "default",
                fix="Check the calculation in a copy of the workbook and convert the copy.",
                error=ValueError)
     notes = list(dict.fromkeys(plan.notes))
-    report = workbook_check.report_lines(checked)
+    report = check.report_lines(checked)
     print("\n".join([*notes, *left_behind, *report]))
 
 
@@ -167,7 +168,7 @@ class _WorkbookPlan:
     statements: list[converting.BatchStatement] = field(default_factory=list)
     samples: dict[str, dict[str, str]] = field(default_factory=dict)
     decisions: dict[str, str] = field(default_factory=dict)
-    checks: list[workbook_check.FinalHive] = field(default_factory=list)
+    checks: list[check.FinalHive] = field(default_factory=list)
     notes: list[str] = field(default_factory=list)
     # What this conversion was called with, to show the call for another choice.
     call_keywords: dict[str, object] = field(default_factory=dict)
@@ -196,7 +197,7 @@ class _WorkbookPlan:
         self.notes += _tables_choice_note(final, keyed, filters)
         first, *beside = slices
         changed = pivot_filters.answered_since_converted(keyed, filters, slices[first])
-        self.checks.append(workbook_check.FinalHive(final.final, first, final.hive,
+        self.checks.append(check.FinalHive(final.final, first, final.hive,
                                                     as_converted=changed, beside=tuple(beside)))
 
 
@@ -263,7 +264,7 @@ def _workbook_query(final: WorkbookFinal, table: str,
     if batches:
         [query] = converting.batch_statements([(script, hive)], database, table)
         hive = converting.insert_hive(query, {table: table}, database, overwrite=True)
-    hive = pivot_filters.hive_answered(hive, answers, pretty=True)
+    hive = pivot_filters.hive_answered(hive, answers)
     statements = converting.batch_statements([(script, hive)], database, table)
     if batches:
         [write] = statements

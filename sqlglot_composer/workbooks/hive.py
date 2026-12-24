@@ -4,7 +4,7 @@
 P1 to P11 and R1 to R3 give it (`piece_roles`), and writes each final's query as sqlglot's
 tree: its sources as `<database>.<table>`, each step it reads as a CTE, after each CTE that
 step reads, and its columns in its Table's order, each formula by file 11's rule
-(`workbook_formulas.py`). What it gives back, a WorkbookHive, holds each final's query and a
+(`workbooks/formulas.py`). What it gives back, a WorkbookHive, holds each final's query and a
 list of what the map names, in file 15's map's words: each value written in, each value typed
 over a formula, each mark, each refusal, each thing left alone and each `<...>` to fill in.
 `map_text` writes that map as file 15's Output does.
@@ -13,8 +13,8 @@ A loop (P11) never reaches here: the reader refuses a workbook whose pieces read
 one, naming each link.
 
 Where each kind of piece's Hive comes from is one function each, below: a Table's
-(`_table_tree`), a Power Query's (`_power_query_tree`, by `workbook_power_query.py`, file 12's
-rules), a Total Row's (`total_row_finals`, in `workbook_totals.py`, file 23's T2 to T4), and
+(`_table_tree`), a Power Query's (`_power_query_tree`, by `workbooks/power_query.py`, file 12's
+rules), a Total Row's (`total_row_finals`, in `workbooks/totals.py`, file 23's T2 to T4), and
 any other kind's (`_piece_tree`), so a file writing more of them, such as PivotTables, plugs in
 there, and adds the functions a formula may call to `_functions`. Each final keeps in its CTEs
 only the columns something after them reads (`lean_ctes`, in `lean_hive.py`).
@@ -27,8 +27,8 @@ from dataclasses import dataclass
 
 from sqlglot import exp
 
-from .core.shared import counted, in_words
-from .workbook_formulas import (
+from ..core.shared import counted, in_words
+from .formulas import (
     FUNCTIONS,
     KEYS,
     LEFT_ALONE,
@@ -49,16 +49,16 @@ from .workbook_formulas import (
     table_query,
     tables_of,
 )
-from .core.lean_hive import lean_ctes
-from .workbook_formula_reader import Refused
-from .workbook_pivot_hive import (
+from ..core.lean_hive import lean_ctes
+from .formula_reader import Refused
+from .pivot_hive import (
     PIVOT_FUNCTIONS,
     add_pivot_total_notes,
     add_range_read,
     write_pivot_query,
 )
-from .workbook_power_query import power_query_hive, web_source
-from .workbook_reader import (
+from .power_query import power_query_hive, web_source
+from .reader import (
     EXCEL_TABLE,
     PIVOT_TABLE,
     POWER_QUERY,
@@ -69,8 +69,8 @@ from .workbook_reader import (
     Workbook,
     coordinate,
 )
-from .workbook_totals import TOTAL_ROW, WHOLE_COLUMN_FUNCTIONS, total_row_finals
-from .core.writing import sql_text
+from .totals import TOTAL_ROW, WHOLE_COLUMN_FUNCTIONS, total_row_finals
+from ..core.writing import sql_text
 
 # Each piece's role, in file 15's words.
 SOURCE = "source"
@@ -189,7 +189,7 @@ def workbook_hive(workbook: Workbook, database: str = DATABASE,
 def _functions() -> dict[str, Callable[[Call, Place], exp.Expression]]:
     """The function each name a formula calls is written by: file 11's (`FUNCTIONS`), file
     12's whole-column totals (T1) and GETPIVOTDATA, which reads a pivot
-    (`workbook_pivot_hive.py`); a file writing more adds its own here. A copy, so adding them
+    (`workbooks/pivot_hive.py`); a file writing more adds its own here. A copy, so adding them
     never changes `FUNCTIONS`, which holds file 11's alone."""
     return {**FUNCTIONS, **WHOLE_COLUMN_FUNCTIONS, **PIVOT_FUNCTIONS}
 
@@ -246,7 +246,7 @@ def _with_steps(tree: exp.Query, piece: Piece, roles: dict[Piece, str],
 def _piece_tree(piece: Piece, role: str, book: Book) -> exp.Query | None:
     """A step's or a final's query, by its piece's kind; None where it has none: refused and
     named, or a range a pivot reads, read as the Table it would be, in place
-    (`workbook_pivot_hive.py`)."""
+    (`workbooks/pivot_hive.py`)."""
     if piece.kind == EXCEL_TABLE:
         return _table_tree(tables_of(book.workbook)[piece.name.lower()], book)
     if piece.kind == POWER_QUERY:
@@ -329,7 +329,7 @@ def summary_groups(table: Table, book: Book) -> exp.Query:
 def _left_alone(workbook: Workbook, roles: dict[Piece, str]) -> list[Note]:
     """Each thing the conversion leaves alone, named (file 11's X1, file 15's P8): each query
     that loads nothing and nothing reads, each chart, and the cells outside a Table holding a
-    number, a date or a formula. A PivotTable converts (`workbook_pivot_hive.py`)."""
+    number, a date or a formula. A PivotTable converts (`workbooks/pivot_hive.py`)."""
     notes = [Note(LEFT_ALONE, "P8", f"Power Query \"{piece.name}\"",
                   "it loads nothing and nothing reads it: left out")
              for piece, role in roles.items() if role == LEFT_OUT]

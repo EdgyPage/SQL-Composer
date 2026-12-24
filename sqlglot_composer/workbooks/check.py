@@ -48,17 +48,17 @@ from dataclasses import dataclass, field
 import sqlglot
 from sqlglot import exp
 
-from .hive_executor import (
+from ..hive_executor import (
     HIVE_DAYS,
     MissingPart,
     NtileWithNoParts,
     reason_without_place,
     run_on_executor,
 )
-from .core.shared import counted, in_words, singular_or_plural
-from .workbook_formulas import MARK, PLAIN_NAME, hive_name, snake_case, tables_of
-from .workbook_hive import workbook_hive
-from .workbook_pivot_hive import (
+from ..core.shared import counted, in_words, singular_or_plural
+from .formulas import MARK, PLAIN_NAME, hive_name, snake_case, tables_of
+from .hive import workbook_hive
+from .pivot_hive import (
     PivotLevel,
     own_level,
     pivot_of,
@@ -67,7 +67,7 @@ from .workbook_pivot_hive import (
     value_captioned,
     value_column_name,
 )
-from .workbook_reader import (
+from .reader import (
     FORMULA,
     RANGE,
     TYPED,
@@ -78,8 +78,8 @@ from .workbook_reader import (
     Workbook,
     is_formula,
 )
-from .workbook_totals import TOTAL_ROW
-from .core.writing import read_hive
+from .totals import TOTAL_ROW
+from ..core.writing import read_hive
 
 # The line the builder writes on a workbook's Power Query sheet for each Table whose rows it
 # worked out itself, before that Table's name.

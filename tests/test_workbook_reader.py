@@ -1,4 +1,4 @@
-"""sqlglot_composer/workbook_reader.py, the one reader of an Excel workbook (Toolbox 8.9,
+"""sqlglot_composer/workbooks/reader.py, the one reader of an Excel workbook (Toolbox 8.9,
 ticket 01; ADR 0016).
 
 It reads a workbook as Excel saves it, with nothing but Python, and gives back data: each
@@ -18,8 +18,8 @@ import openpyxl
 import pytest
 from openpyxl.worksheet.table import Table as OpenpyxlTable
 
-from sqlglot_composer import workbook_reader
-from sqlglot_composer.workbook_reader import Column, Piece, Query, Table, Workbook
+from sqlglot_composer.workbooks import reader as workbook_reader
+from sqlglot_composer.workbooks.reader import Column, Piece, Query, Table, Workbook
 
 ROOT = Path(__file__).resolve().parent.parent
 FIXTURES = ROOT / "tests" / "fixtures" / "workbook_text"

@@ -1,7 +1,7 @@
 """A Formula workbook's PivotTables written as Hive, by the Toolbox (Toolbox 8.9, ticket 06; ADR
 0016).
 
-Each pivot the workbook reader reads (`workbook_reader.PivotTable`) is one query, written as
+Each pivot the workbook reader reads (`reader.PivotTable`) is one query, written as
 sqlglot's tree by the rules below, each with its ID, which Copilot file 20 gives the same Hive
 by: its Row and Column fields the GROUP BY, a Column field written as rows, never a column per
 item, so a new item flows in; each value its aggregate, Show Values As a window over it; each
@@ -101,9 +101,9 @@ from dataclasses import dataclass
 
 from sqlglot import exp
 
-from .core.lean_hive import lean_ctes
-from .core.shared import in_words, singular_or_plural
-from .workbook_formula_reader import (
+from ..core.lean_hive import lean_ctes
+from ..core.shared import in_words, singular_or_plural
+from .formula_reader import (
     Call,
     Constant,
     FormulaPart,
@@ -114,7 +114,7 @@ from .workbook_formula_reader import (
     parts_of,
     read_formula,
 )
-from .workbook_formulas import (
+from .formulas import (
     ARITHMETIC,
     LEFT_ALONE,
     MARK,
@@ -137,7 +137,7 @@ from .workbook_formulas import (
     tables_of,
     window_order,
 )
-from .workbook_reader import (
+from .reader import (
     AUTOMATIC,
     CONSOLIDATION,
     DATA_CONNECTION,
@@ -160,7 +160,7 @@ from .workbook_reader import (
     is_formula,
     piece_name,
 )
-from .core.writing import sql_text
+from ..core.writing import sql_text
 
 # Excel's default name for a pivot (PN2).
 DEFAULT_NAME = re.compile(r"PivotTable\d*")
@@ -222,8 +222,8 @@ class ConvertedPivotFilter:
     for a value filter, the value it is `ranked_by` and whether it keeps the `bottom` ones.
 
     A Conversion keeps each for the table it ends up in, `final` then that table's name in
-    dev (`pivot_filters.py`). Read from a script's Hive, Copilot's, `field_values` is the
-    workbook's when the batch holds the workbook too, and else empty: Hive holds no pivot
+    dev (`onboarding/pivot_filters.py`). Read from a script's Hive, Copilot's, `field_values`
+    is the workbook's when the batch holds the workbook too, and else empty: Hive holds no pivot
     cache, so ticket 08's Decision counts no tables for it then."""
 
     final: str
@@ -1256,5 +1256,5 @@ def _pivot_join(piece: Piece, pivot_rows: exp.Expression,
 
 
 # The functions a formula may call that read a pivot, beside file 11's
-# (`workbook_hive._functions`).
+# (`hive._functions`).
 PIVOT_FUNCTIONS = {"GETPIVOTDATA": getpivotdata_hive}

@@ -908,7 +908,7 @@ def test_8_13_leaves_a_run_logs_notebook_you_made(
 
 def test_8_13_writes_the_scheduled_run_template_as_8_12_wrote_it_again(
         tmp_path: Path, monkeypatch: pytest.MonkeyPatch, pinned: None) -> None:
-    templates = toolbox_module("project_templates").TEMPLATES
+    templates = toolbox_module("upgrade_templates").TEMPLATES
     copy = _copy_of_8_12(tmp_path)
     _upgraded(copy, monkeypatch)
     assert ((copy / SCHEDULED_RUN_TEMPLATE).read_text(encoding="utf-8")

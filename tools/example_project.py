@@ -433,8 +433,9 @@ def _finish_conversion(folder: Path, table: str, one_row: str, answers: dict[str
     it and compare it with its original: the table `original`, which its own Hive, `hive`,
     wrote at work, or with none, as for a workbook, the workbook's query. The warehouse is the
     stand-in, which keeps what is written."""
-    from sqlglot_composer import converting, hive_settings, onboarding, run_execute, to_hive
+    from sqlglot_composer import hive_settings, onboarding, run_execute, to_hive
     from sqlglot_composer.core.shared import split_table_name
+    from sqlglot_composer.onboarding import converting
     from workflow_warehouse import Warehouse
 
     dev_name = f"mart_dev.{table}"

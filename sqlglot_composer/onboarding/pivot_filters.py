@@ -3,7 +3,7 @@
 A Pivot filter's condition carries the mark Copilot file 24 has Copilot write above it,
 `-- Pivot filter: <kind> <field>`, and that the code path writes after it, `/* Pivot filter:
 <kind> <field> */`. `pivot_filters_in` reads either into the record the workbook's Pivot
-filters give, `workbook_pivot_hive.ConvertedPivotFilter`, so both paths reach one Decision
+filters give, `pivot_hive.ConvertedPivotFilter`, so both paths reach one Decision
 (ticket 08).
 """
 
@@ -17,10 +17,10 @@ import sqlglot
 from sqlglot import exp
 
 from .converting import python_of_literal
-from .core.script_tags import readable_tags, tags_as_written
-from .core.shared import counted, in_words
-from .workbook_formulas import snake_case
-from .workbook_pivot_hive import (
+from ..core.script_tags import readable_tags, tags_as_written
+from ..core.shared import counted, in_words
+from ..workbooks.formulas import snake_case
+from ..workbooks.pivot_hive import (
     FILTER_RULES,
     HIDDEN_ITEMS,
     ITEM_RANK,
@@ -28,8 +28,8 @@ from .workbook_pivot_hive import (
     TOP_FILTER,
     ConvertedPivotFilter,
 )
-from .core.writing import read_hive, sql_text
-from .decision_types import PivotFilterAnswer
+from ..core.writing import read_hive, sql_text
+from ..decision_types import PivotFilterAnswer
 
 _FILTER_KINDS = "|".join(map(re.escape, FILTER_RULES))
 PIVOT_FILTER_MARK = re.compile(rf"\s*Pivot filter: (?P<kind>{_FILTER_KINDS}) (?P<field>.+?)\s*")
@@ -458,16 +458,14 @@ def answer_problem(text: str, written: ConvertedPivotFilter,
 
 
 def hive_answered(text: str,
-                  answered: list[tuple[ConvertedPivotFilter, PivotFilterAnswer, object]],
-                  pretty: bool = False, every_batch: bool = False) -> str:
+                  answered: list[tuple[ConvertedPivotFilter, PivotFilterAnswer, object]]
+                  ) -> str:
     """Hive with each Pivot filter's condition rewritten as its answer says, `answered`
     giving each filter, its answer and, for "tables", the one value its table holds: "fold"
     drops the condition and adds its column to the outputs and the GROUP BY; "batch" holds the
-    column to a Script tag, `<PARM="STATUS"/>`, and writes the Partition of that value, or,
-    with `every_batch`, gives every batch's rows together, as "fold" does but its column last,
-    as a Partition's is, for the compare step to read; "tables" holds it to its value; "keep"
-    leaves it. Each statement written as Hive, laid out over lines when `pretty`; the text as
-    it is where every answer keeps."""
+    column to a Script tag, `<PARM="STATUS"/>`, and writes the Partition of that value;
+    "tables" holds it to its value; "keep" leaves it. Each statement is written as Hive, laid
+    out over lines; the text as it is where every answer keeps."""
     if all(answer == PivotFilterAnswer.KEEP for _, answer, _ in answered):
         return text
     trees = _hive_trees(text)
@@ -475,9 +473,9 @@ def hive_answered(text: str,
         for tree in trees:
             found = _condition_in(tree, written)
             if answer != PivotFilterAnswer.KEEP and found is not None:
-                _answer_in(tree, *found, written, answer, value, every_batch)
+                _answer_in(tree, *found, written, answer, value)
                 break
-    return tags_as_written(";\n".join(sql_text(tree, pretty=pretty) for tree in trees))
+    return tags_as_written(";\n".join(sql_text(tree, pretty=True) for tree in trees))
 
 
 def _hive_trees(text: str) -> list[exp.Expression]:
@@ -550,22 +548,19 @@ def _group_names(select: exp.Select) -> list[str]:
 
 
 def _answer_in(tree: exp.Expression, select: exp.Select, condition: exp.Expression,
-               written: ConvertedPivotFilter, answer: PivotFilterAnswer, value: object,
-               every_batch: bool) -> None:
+               written: ConvertedPivotFilter, answer: PivotFilterAnswer, value: object) -> None:
     """Rewrite one Pivot filter's condition, in the query `select` of the statement `tree`,
-    as `answer` says, as hive_answered does, `every_batch` too; a mark the WHERE itself held
-    is taken off."""
+    as `answer` says, as hive_answered does; a mark the WHERE itself held is taken off."""
     column = _field_column(condition, written.field)
     where = select.args["where"]
     mark = f" Pivot filter: {written.kind} {written.field} "
     where.comments = [each for each in where.comments or [] if each.strip() != mark.strip()]
-    batch = answer == PivotFilterAnswer.BATCH
-    if answer == PivotFilterAnswer.FOLD or (batch and every_batch):
+    if answer == PivotFilterAnswer.FOLD:
         _update_ranking_filters(where, condition, None)
         _drop_condition(select, condition)
-        _add_to_grain(select, column, last=batch)
+        _add_to_grain(select, column)
         return
-    if batch:
+    if answer == PivotFilterAnswer.BATCH:
         place = _tag_place(written)
         rewritten = exp.EQ(this=column.copy(), expression=place)
         _add_static_partition(tree, column.name, place.copy())
@@ -604,16 +599,15 @@ def _drop_condition(select: exp.Select, condition: exp.Expression) -> None:
         select.set("where", None)
 
 
-def _add_to_grain(select: exp.Select, column: exp.Column, last: bool) -> None:
+def _add_to_grain(select: exp.Select, column: exp.Column) -> None:
     """Add a column to what one row of a query is: to its outputs, before its first
-    aggregate, or `last`, as a Partition's column is; and to its GROUP BY where it
-    aggregates; each where it isn't already."""
+    aggregate, and to its GROUP BY where it aggregates; each where it isn't already."""
     name = column.name.lower()
     projections = list(select.expressions)
     if name not in [each.alias_or_name.lower() for each in projections]:
         at = len(projections)
         for number, each in enumerate(projections):
-            if not last and each.find(exp.AggFunc, exp.Window) is not None:
+            if each.find(exp.AggFunc, exp.Window) is not None:
                 at = number
                 break
         select.set("expressions", [*projections[:at], column.copy(), *projections[at:]])

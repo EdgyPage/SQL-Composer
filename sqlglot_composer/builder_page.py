@@ -13,7 +13,7 @@ What the page offers is written when it is generated, from the conversion's own 
 (planning 09 Q1), so it can't offer what the conversion can't convert: the steps, each with the
 template it fills to write its step into the workbook, an M step of a Power Query (M is Power
 Query's formula language) or a formula column's formula; the functions its formula field
-takes, `workbook_formulas.FUNCTIONS`; and the comparisons, aggregates, join kinds and date
+takes, `formulas.FUNCTIONS`; and the comparisons, aggregates, join kinds and date
 letters its fields offer. A new function the conversion learns reaches the page the next
 time it is generated. A new step lands in the conversion first, then here, as a row of STEPS.
 
@@ -27,14 +27,8 @@ from __future__ import annotations
 
 from typing import NamedTuple
 
-from . import (
-    builder_open,
-    html_page,
-    workbook_check,
-    workbook_formulas,
-    workbook_power_query,
-    workbook_reader,
-)
+from . import builder_open, html_page
+from .workbooks import check, formulas, power_query, reader
 
 # What a step writes into the workbook.
 QUERY = "query"  # an M step of a Power Query, which loads its result into a Table
@@ -165,15 +159,15 @@ def builder_data() -> dict[str, object]:
     return {
         "steps": [step_data(step) for step in STEPS],
         "select_columns": SELECT_COLUMNS,
-        "functions": sorted(workbook_formulas.FUNCTIONS),
-        "comparisons": list(workbook_formulas.COMPARISONS),
-        "aggregates": list(workbook_power_query.LIST_AGGREGATES),
-        "join_kinds": list(workbook_power_query.JOIN_KINDS),
+        "functions": sorted(formulas.FUNCTIONS),
+        "comparisons": list(formulas.COMPARISONS),
+        "aggregates": list(power_query.LIST_AGGREGATES),
+        "join_kinds": list(power_query.JOIN_KINDS),
         "join_kind_words": JOIN_KIND_WORDS,
-        "date_letters": [excel for excel, _ in workbook_formulas.DATE_LETTERS],
-        "date_formats": sorted(workbook_reader.DATE_FORMATS),
-        "plain_name": workbook_formulas.PLAIN_NAME.pattern,
-        "page_rows_label": workbook_check.PAGE_ROWS_LABEL,
+        "date_letters": [excel for excel, _ in formulas.DATE_LETTERS],
+        "date_formats": sorted(reader.DATE_FORMATS),
+        "plain_name": formulas.PLAIN_NAME.pattern,
+        "page_rows_label": check.PAGE_ROWS_LABEL,
         "box_kinds": list(html_page.KINDS),
         "samples": [{"name": name, "csv": rows} for name, rows in SAMPLES],
     }

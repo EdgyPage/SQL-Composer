@@ -9,7 +9,7 @@ two reads of one table stacked with UNION ALL; and it compares text with a numbe
 does, reading the text as a number. A part it still can't run, such as a function
 it has no Python for, stops it with a MissingPart naming that part, never a guess.
 
-Two places run Hive on it: the Workbook check (`workbook_check.py`), over a Formula
+Two places run Hive on it: the Workbook check (`workbooks/check.py`), over a Formula
 workbook's own Tables, and dev's Example database, over its own rows. Each gives the Hive day
 functions and any others it needs as `functions`, taught to the executor only while it runs.
 """

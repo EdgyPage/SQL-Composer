@@ -12,7 +12,7 @@ so a name one of those others defines, used in the # scheduled cell, is refused,
 it there. A run that can't be built, as one with a <...> left, is shown on the page with why,
 never raised.
 
-In Toolbox 9 files_lineage draws the page, from the table files and from each
+files_lineage draws the page, from the table files and from each
 scheduled_runs/<name>/ notebook, which built_runs builds. There no Run value is worked out: each
 gives a stand-in, and your warehouse.py's query and execute are refused, so nothing is read.
 """
@@ -72,7 +72,7 @@ def _warnings_silenced() -> Iterator[None]:
 # --- A Scheduled run, built from outside its notebook -----------------------------------------
 
 
-def built_run_of(root: Path, name: str, call: str, *, from_files: bool = False
+def built_run_of(root: Path, name: str, call: str
                  ) -> tuple[scheduled_runs.BuiltRun, str]:
     """The Scheduled run `name` of the Project at `root`, built as its notebook's
     project.build_run(...) call builds it, as of today, and what the build printed, sending
@@ -84,8 +84,8 @@ def built_run_of(root: Path, name: str, call: str, *, from_files: bool = False
     is sent; the # scheduled cell; and the first call of project.build_run after it, with its
     run_values= and leave_out= as written. It runs from the run's folder, as a scheduler runs
     the notebook, so build_run finds the notebook there. A Run value is worked out now, through
-    the connection of the notebook you call this from. With `from_files`, for a Project of 9,
-    the lines that make its Project, such as project = Project(root), are run too.
+    the connection of the notebook you call this from. The lines that make its Project, such as
+    project = Project(root), are run too.
 
     Since, of the cells above the # scheduled cell, the # parameters cell runs, but of the
     others only the imports, a constant or a function one of those others defines isn't
@@ -109,7 +109,7 @@ def built_run_of(root: Path, name: str, call: str, *, from_files: bool = False
             error=FileNotFoundError,
         )
     source, not_run = _build_source(read_cells(notebook, shown=shown, call=call), shown, call,
-                                    root if from_files else None)
+                                    root)
     printed = io.StringIO()
     try:
         with contextlib.chdir(folder), contextlib.redirect_stdout(printed):
@@ -137,15 +137,15 @@ def _refuse_a_name_not_run(name: str, shown: str, call: str) -> NoReturn:
 
 
 def _build_source(cells: list[tuple[str, str]], shown: str, call: str,
-                  root: Path | None) -> tuple[str, set[str]]:
+                  root: Path) -> tuple[str, set[str]]:
     """The code built_run_of runs, from a Scheduled run's cells: the parameters cell, the
     imports of each other code cell above the # scheduled cell, that cell, then the Build
     cell's call, its built run named _BUILT; and each name those other cells define but for
     their imports, which isn't run. An import that fails is passed over, as one of a
     connection module the cell's own lines put on Python's path, such as team_connection,
     whose sys.path.append isn't run: the build needs no connection, and a name the
-    # scheduled cell does need is then refused by name, as one those lines define is. Given
-    `root`, a Project of 9's folder, the lines that make its Project are run too."""
+    # scheduled cell does need is then refused by name, as one those lines define is. The
+    lines that make its Project are run too, for the Project at `root`."""
     numbered = [(number, text) for number, (kind, text) in enumerate(cells, start=1)
                 if kind == "code"]
     scheduled = [place for place, (_, text) in enumerate(numbered)
@@ -171,9 +171,7 @@ def _build_source(cells: list[tuple[str, str]], shown: str, call: str,
                 cell_texts.append(_tried(ast.get_source_segment(text, node) or ""))
                 project_names.classes.extend(_project_classes(node))
                 continue
-            project_line = ""
-            if root is not None:
-                project_line = _rewrite_project_line(node, root, project_names)
+            project_line = _rewrite_project_line(node, root, project_names)
             if project_line:
                 cell_texts.append(project_line)
             else:
@@ -301,7 +299,7 @@ def built_runs(root: Path, call: str) -> dict[str, scheduled_runs.BuiltRun | Exc
         with (stand_ins(), _warnings_silenced(), project.files_read_afresh(root),
               _warehouse_closed(root)):
             try:
-                built[name], _ = built_run_of(root, name, call, from_files=True)
+                built[name], _ = built_run_of(root, name, call)
             # Whatever stops a run's build is told of it alone, never raised.
             except Exception as error:  # noqa: BLE001
                 built[name] = error
@@ -474,7 +472,7 @@ def files_lineage(files: TableFiles, call: str) -> ProjectLineage:
               *(read for read, _ in arrows)}
     return ProjectLineage(sorted(tables), own_files, reads, arrows, runs.writers, loop,
                           _tables_reading_themselves(statements), runs.sections, passed_over,
-                          _writes_of_each_table(writes + runs.writes), FILE_LABEL)
+                          _writes_of_each_table(writes + runs.writes))
 
 
 def what_loops(loop: list[str], reads: Mapping[str, Sequence[str]]) -> str:
@@ -520,7 +518,7 @@ class RunSection(NamedTuple):
 
 class TableWrite(NamedTuple):
     """One Statement that writes a table, as the table's section shows it: what sends it, such
-    as "its Table folder" or "the Scheduled run weekly", each once; the Statement; and the
+    as "its table file" or "the Scheduled run weekly", each once; the Statement; and the
     Session settings sent before it."""
 
     by: list[str]
@@ -529,16 +527,15 @@ class TableWrite(NamedTuple):
 
 
 class ProjectLineage(NamedTuple):
-    """What the page draws: every table, each a box, in name order; those with a Table folder;
+    """What the page draws: every table, each a box, in name order; those with a table file;
     the tables each table a write of the Project writes reads, by the table written; each
     arrow, from a table to a table whose write reads it; each table a Scheduled run writes,
     with the runs that write it; each table in a loop; each table whose write reads it, a
-    Self-read, which is never a loop; each Scheduled run; each Table folder passed over, with
-    why; the Statements that write each table, by the table; and what a box with a Table
-    folder, or in Toolbox 9 a table file, says it is."""
+    Self-read, which is never a loop; each Scheduled run; each table file passed over, with
+    why; and the Statements that write each table, by the table."""
 
     tables: list[str]
-    table_folders: list[str]
+    own_files: list[str]
     reads: dict[str, list[str]]
     arrows: list[tuple[str, str]]
     writers: dict[str, list[str]]
@@ -547,38 +544,6 @@ class ProjectLineage(NamedTuple):
     runs: list[RunSection]
     passed_over: dict[str, Exception]
     writes: dict[str, list[TableWrite]]
-    own_label: str = TABLE_FOLDER.label
-
-
-def project_lineage(root: Path, call: str) -> ProjectLineage:
-    """The Project's lineage: its Table folders' writes, each Scheduled run built, sending
-    nothing, and the tables both read and write."""
-    registry = Registry(root)
-    project = project_tables(registry, call)
-    statements = list(project.writes)
-    writes = [TableWrite(["its Table folder"], statement, _settings_of(project.settings, table))
-              for statement, table in project.writes]
-    built_by_name: dict[str, scheduled_runs.BuiltRun | Exception] = {}
-    for name in registry.in_force(SCHEDULED_RUN):
-        try:
-            with _warnings_silenced():
-                built_by_name[name], _ = built_run_of(root, name, call)
-        # Whatever stops a run's build is shown on the page, never raised.
-        except Exception as error:  # noqa: BLE001
-            built_by_name[name] = error
-    runs = _drawn_runs(built_by_name)
-    statements += runs.statements
-    reads = reads_of_each_table(statements)
-    arrows: list[tuple[str, str]] = []
-    for written, read in reads.items():
-        arrows += [(table, written) for table in read]
-    table_folders = registry.in_force(TABLE_FOLDER)
-    tables = {*table_folders, *reads}
-    for table, _ in arrows:
-        tables.add(table)
-    return ProjectLineage(sorted(tables), table_folders, reads, arrows, runs.writers,
-                          project.loop, _tables_reading_themselves(statements), runs.sections,
-                          project.passed_over, _writes_of_each_table(writes + runs.writes))
 
 
 class _DrawnRuns(NamedTuple):
@@ -600,7 +565,7 @@ def _drawn_runs(built_by_name: dict[str, scheduled_runs.BuiltRun | Exception]) -
         if isinstance(built, Exception):
             drawn.sections.append(RunSection(name, [], built))
             continue
-        steps = built.passed_over + built.steps
+        steps = built.steps
         headings = [step.heading(number, len(steps))
                     for number, step in enumerate(steps, start=1)]
         drawn.sections.append(RunSection(name, headings, None))
@@ -688,22 +653,16 @@ def _reached_from(table: str, arrows: list[tuple[str, str]]) -> set[str]:
 
 def _kind_label(lineage: ProjectLineage, table: str) -> str:
     """What a table is, as its box and the Tables list say it."""
-    if table in lineage.table_folders:
-        return lineage.own_label
+    if table in lineage.own_files:
+        return FILE_LABEL
     if table in lineage.reads:  # a write of the Project writes it
-        return _saved_alone(lineage)
+        return SAVED_ALONE
     return READ_ONLY
 
 
-# What a box says of a Saved table with no Table folder, and of a table only read.
-SAVED_ALONE = "Saved table with no Table folder"
+# What a box says of a Saved table with no table file, and of a table only read.
+SAVED_ALONE = f"Saved table with no {FILE_LABEL}"
 READ_ONLY = "read, not written here"
-
-
-def _saved_alone(lineage: ProjectLineage) -> str:
-    """What a Saved table with no file or folder of its own is called: SAVED_ALONE, or in
-    Toolbox 9, where a table's place is its file, a Saved table with no table file."""
-    return SAVED_ALONE.replace(TABLE_FOLDER.label, lineage.own_label)
 
 
 def _box_lines(lineage: ProjectLineage, table: str) -> list[str]:
@@ -727,7 +686,7 @@ def _box_classes(lineage: ProjectLineage, table: str) -> list[str]:
     Scheduled run writing it and one for a loop."""
     what = _kind_label(lineage, table)
     marks = ["saved"]
-    if what == lineage.own_label:
+    if what == FILE_LABEL:
         marks = ["folder"]
     elif what == READ_ONLY:
         marks = ["read"]
@@ -832,17 +791,16 @@ def _runs_part(lineage: ProjectLineage) -> html_page.Part:
     return html_page.Part("runs", 2, "Scheduled runs", pieces)
 
 
-# What both files say of a Run value in a Project of 9, where none is worked out.
+# What both files say of a Run value, where none is worked out.
 STAND_INS_SHOWN = ("Making this page reads nothing from the warehouse, so no Run value is "
                    "worked out: the Hive shows a stand-in for each, such as 1970-01-01 for a "
                    "date.")
 
 
 def _page_about(lineage: ProjectLineage) -> list[str]:
-    """What both files say under the title: ABOUT, then, in a Project of 9, what stands for a
-    Run value, then the two files, and what a click on the page shows."""
-    stand_ins_note = [STAND_INS_SHOWN] if lineage.own_label == FILE_LABEL else []
-    return [ABOUT, *stand_ins_note,
+    """What both files say under the title: ABOUT, then what stands for a Run value,
+    then the two files, and what a click on the page shows."""
+    return [ABOUT, STAND_INS_SHOWN,
             two_files("the table's section, with the Hive that writes it")]
 
 
@@ -992,16 +950,13 @@ def to_html(lineage: ProjectLineage, footer: str) -> str:
 # --- Writing the files ------------------------------------------------------------------------
 
 
-def write_project_lineage(root: Path, call: str, lineage: ProjectLineage | None = None
-                          ) -> list[str]:
+def write_project_lineage(root: Path, call: str, lineage: ProjectLineage) -> list[str]:
     """Write the Project's lineage into admin/lineage/, as an HTML page and a Markdown twin,
     named by the time, such as admin/lineage/20261109-093000-project.html: what
     project.export_project_lineage says it did, a line each. `lineage` is what the page
-    draws; left out, it is worked out from the Project's Table folders and Scheduled runs."""
+    draws."""
     from .. import VERSION  # the folder's __init__ sets it once every file is imported
 
-    if lineage is None:
-        lineage = project_lineage(root, call)
     when = unchecked.now()
     footer = (f"Made by {call} on {when:%Y-%m-%d %H:%M}, from your scripts at commit "
               f"{scripts_commit(root)}, with {VERSION}.")
@@ -1043,10 +998,12 @@ font-weight:600}
 pre{white-space:pre-wrap}"""
 
 # The legend under the title: each kind of box, by its class in html_page.KINDS, as
-# _box_classes gives them, then what an arrow means and what the mouse and keyboard do.
+# _box_classes gives them, then what an arrow means and what the mouse and keyboard do. Its
+# first two lines keep the words the pages already made hold, so each page is written again
+# byte for byte; a box itself says FILE_LABEL or SAVED_ALONE.
 LEGEND = [
     ("folder", "table with a Table folder"),
-    ("saved", SAVED_ALONE),
+    ("saved", "Saved table with no Table folder"),
     ("read", READ_ONLY),
     ("shared", "⚠ written by more than one Scheduled run"),
     ("loop", "in a loop"),

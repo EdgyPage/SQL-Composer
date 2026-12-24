@@ -502,7 +502,7 @@ def _run_columns(name: str, built: scheduled_runs.BuiltRun, written: set[str],
     write's of a table with no Table folder or table file; a write the build added from one of
     those is that table's own, recorded there."""
     found = []
-    for step in built.passed_over + built.steps:
+    for step in built.steps:
         if kinds.kind(step.statement) == kinds.READ:
             result = step.result or step.name
             found += _statement_columns(step.statement, f"{name}.{result}", SCHEDULED_RUN)

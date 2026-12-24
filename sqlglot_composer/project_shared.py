@@ -89,11 +89,11 @@ def unrecorded_lines(root: Path, recorded_by: str) -> list[str]:
             if line.startswith(NOT_RECORDED)]
 
 
-def log_call(project: Path, call: str, tables: list[str], files: list[str], frame: FrameType,
-             skipped: tuple[str, ...] | list[str] = (), result: str = "worked") -> None:
+def log_call(project: Path, call: str, tables: list[str], files: list[str], frame: FrameType
+             ) -> None:
     """Add a Project action's entry to the Project's Admin log: when, the call, the tables it
-    names, what it did to which files, what it skipped and why, the script and its commit, and
-    whether it worked. An action refused before it changes anything isn't logged."""
+    names, what it did to which files, the script and its commit, and that it worked. An action
+    refused before it changes anything isn't logged."""
     from .lineage.graph import calling_file  # lineage imports what imports this
 
     when = unchecked.now().strftime(unchecked.TIME_SHOWN)
@@ -101,9 +101,7 @@ def log_call(project: Path, call: str, tables: list[str], files: list[str], fram
     if tables:
         lines.append(f"- Tables named: {', '.join(tables)}")
     lines.append(f"- Files: {'; '.join(files) or 'none changed'}")
-    if skipped:
-        lines.append(f"- Skipped: {'; '.join(skipped)}")
-    lines += [script_line(calling_file(frame)), f"- Result: {result}", ""]
+    lines += [script_line(calling_file(frame)), "- Result: worked", ""]
     write_entry(project_log(project), lines)
 
 
@@ -131,11 +129,11 @@ def names_in_list(names: object, call: str) -> list[str]:
 
 
 def run_for_each_name(names: object, call: str, action: Callable[..., ProjectReport],
-                      *fixed: object, more: str = "") -> ProjectReport:
+                      *fixed: object) -> ProjectReport:
     """Run `action` for one name, or for each of a list of them in turn, with the `fixed`
     arguments after it, and give one report: each line once, in the order first given. A name
     refused stops the rest: the refusal gains a note naming the names done before it, which
-    stay done, and the call that runs the rest, `more` (the call's other arguments) included.
+    stay done, and the call that runs the rest.
     Anything but a list or tuple goes to `action` as it is, which refuses what isn't a name in
     its own words."""
     if not isinstance(names, (list, tuple)):
@@ -146,13 +144,13 @@ def run_for_each_name(names: object, call: str, action: Callable[..., ProjectRep
         try:
             report = action(name, *fixed)
         except Exception as error:
-            error.add_note(_stopped_batch_note(call, listed[:number], listed[number:], more))
+            error.add_note(_stopped_batch_note(call, listed[:number], listed[number:]))
             raise
         lines += report.lines
     return ProjectReport(list(dict.fromkeys(lines)))
 
 
-def _stopped_batch_note(call: str, done: list[str], rest: list[str], more: str) -> str:
+def _stopped_batch_note(call: str, done: list[str], rest: list[str]) -> str:
     """What a refusal in the middle of a batch adds: what was done before it, and the call that
     runs the rest once its fix is made."""
     if done:
@@ -161,13 +159,13 @@ def _stopped_batch_note(call: str, done: list[str], rest: list[str], more: str) 
         kept = "Nothing was done before it."
     remaining = ", ".join(python_literal(name) for name in rest)
     return (f"{call} stopped at {python_literal(rest[0])}. {kept} Run the rest: "
-            f"{call}([{remaining}]{more})")
+            f"{call}([{remaining}])")
 
 
-def project_action_call(function: str, name: object, more: str = "") -> str:
+def project_action_call(function: str, name: object) -> str:
     """A Project action's call, as its notebook writes it, such as
     project.new_block("runs_per_job")."""
-    return f"project.{function}({python_literal(name)}{more})"
+    return f"project.{function}({python_literal(name)})"
 
 
 def table_name_parts(name: object, call: str) -> tuple[str, str, str]:

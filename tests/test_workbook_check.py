@@ -1,6 +1,6 @@
 """The Workbook check (Toolbox 8.9, ticket 09; ADR 0016; CONTEXT.md's Workbook check).
 
-`sqlglot_composer/workbook_check.py` runs each final's Hive on sqlglot's executor, on this
+`sqlglot_composer/workbooks/check.py` runs each final's Hive on sqlglot's executor, on this
 computer, each `<database>.<table>` it reads standing for the workbook's rows of that Table (a
 plain range's for a range), and compares its rows with the values Excel last stored: a Table's
 cells, formulas' results among them, a Total Row's, and a pivot's body cells, never its
@@ -23,16 +23,16 @@ from pathlib import Path
 
 import pytest
 
-from sqlglot_composer.workbook_check import (
+from sqlglot_composer.workbooks.check import (
     CheckedFinal,
     FinalHive,
     check_workbook,
     is_same,
     report_lines,
 )
-from sqlglot_composer.workbook_formulas import snake_case
-from sqlglot_composer.workbook_hive import hive_texts, workbook_hive
-from sqlglot_composer.workbook_reader import Table, Workbook, read_workbook
+from sqlglot_composer.workbooks.formulas import snake_case
+from sqlglot_composer.workbooks.hive import hive_texts, workbook_hive
+from sqlglot_composer.workbooks.reader import Table, Workbook, read_workbook
 
 ROOT = Path(__file__).resolve().parent.parent
 

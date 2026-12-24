@@ -10,9 +10,18 @@ import json
 import re
 from pathlib import Path
 
-from .conversion_batches import BATCHES, BATCH_RECORD, FINISHED, WORKFLOWS_FOLDER
 from .notebooks import read_cells
 from .project_files import REFERENCE, TABLE_FOLDER, file_text, table_notebook, table_stem
+
+# Each Workflow's folder in a Project.
+WORKFLOWS_FOLDER = Path("admin") / "workflows"
+# The batches' folder, the convert Workflow's, and a batch's record: the tables it made and each
+# file it wrote, with its hash.
+BATCHES = WORKFLOWS_FOLDER / "convert"
+BATCH_RECORD = "written.json"
+# A batch's folder once the compare step has compared every table it made, passed or not,
+# which check names done.
+FINISHED = "finished"
 
 RUN_VALUE_MARK = "  # a Run value, for TAGS or SEED"
 # A batch's index: what each statement became.
@@ -41,14 +50,10 @@ def promoted_record(root: Path) -> dict[str, dict[str, object]]:
 SENT_HEADER = "time,kind,tables,script\n"
 
 
-def batch_folders(root: Path, *, include_stopped: bool = False) -> list[Path]:
-    """Each folder in convert/ or its finished/ holding batch.md or written.json.
-
-    The Upgrade also archives a batch that stopped with only stopped.json.
-    """
-    records = [BATCH_LIST, BATCH_RECORD]
-    if include_stopped:
-        records.append(STOPPED_RECORD)
+def batch_folders(root: Path) -> list[Path]:
+    """Each folder in convert/ or its finished/ holding batch.md or written.json,
+    or, for a batch that stopped, stopped.json alone."""
+    records = [BATCH_LIST, BATCH_RECORD, STOPPED_RECORD]
     found = []
     for folder in (root / BATCHES, root / BATCHES / FINISHED):
         if not folder.is_dir():

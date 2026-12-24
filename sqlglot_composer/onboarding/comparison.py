@@ -7,7 +7,8 @@ from pathlib import Path
 
 import pandas as pd
 
-from .. import converting, project, project_log, saved_tables
+from . import converting
+from .. import project, project_log, saved_tables
 from ..core.refusals import need_warehouse_call, refuse
 from ..core.run_values import HIVEVAR_IN_HIVE, Hivevar, filled_query, tag_value_as_hive
 from ..core.script_tags import tags_in
@@ -15,9 +16,10 @@ from ..core.shared import in_words, python_literal
 from ..core.tables import TABLE_NAME
 from .conversion import DATABASE_WORD, ORIGINAL_DATABASE
 from .files import project_file, project_folder, put_back_written_files, table_path
-from ..onboarding_comparison import (
-    ComparedRows, answered_tags, compare_table_rows, hivevars_set_by, original_query_heading,
-    original_table_heading_and_query, write_compare_md,
+from ..saved_tables import answered_tags, hivevars_set_by
+from .compared_rows import (
+    ComparedRows, compare_table_rows, original_query_heading, original_table_heading_and_query,
+    write_compare_md,
 )
 
 

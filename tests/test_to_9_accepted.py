@@ -31,7 +31,7 @@ import importlib
 import json
 import re
 import shutil
-from collections.abc import Iterator
+from collections.abc import Callable, Iterator
 from pathlib import Path
 
 import example_database
@@ -242,6 +242,60 @@ def test_every_in_use_scheduled_run_gives_the_same_rows_and_sends_the_same_write
                                      recorded[run]["parameters"])
         after[run] = {"results": results, "sent": sent}
     assert after == before
+
+
+def sends_kept(monkeypatch: pytest.MonkeyPatch) -> list[str]:
+    """Each Hive the Example database is sent from now on, through query or execute."""
+    sent: list[str] = []
+    for name in ("query", "execute"):
+        send = getattr(example_database, name)
+
+        def keep_and_send(hive: str, send: Callable[[str], object] = send) -> object:
+            sent.append(hive)
+            return send(hive)
+
+        monkeypatch.setattr(example_database, name, keep_and_send)
+    return sent
+
+
+@pytest.mark.parametrize("upgraded", [IN_USE], indirect=True)
+def test_an_upgraded_run_passes_over_an_empty_start_from(
+        copy: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    """8.x's parameters cell has START_FROM, which 9 has no use for: "" sends the whole run."""
+    sent = sends_kept(monkeypatch)
+    notebook = copy / "scheduled_runs" / "team_costs" / "team_costs.ipynb"
+    without = run_as_a_scheduler(notebook, {})
+    whole = list(sent)
+    sent.clear()
+    assert run_as_a_scheduler(notebook, {"START_FROM": ""}) == without
+    assert whole
+    assert sent == whole
+
+
+@pytest.mark.parametrize("given_by", ["the scheduler", "the parameters cell"])
+@pytest.mark.parametrize("upgraded", [IN_USE], indirect=True)
+def test_an_upgraded_run_given_a_start_from_is_refused_before_anything_is_sent(
+        copy: Path, given_by: str, monkeypatch: pytest.MonkeyPatch) -> None:
+    """In 8.x it left out the writes before the table it names. Sent whole, an append before
+    it would add its rows again."""
+    sent = sends_kept(monkeypatch)
+    notebook = copy / "scheduled_runs" / "team_costs" / "team_costs.ipynb"
+    parameters = {"START_FROM": "mart_dev.budgets_per_job"}
+    if given_by == "the parameters cell":
+        text = notebook.read_text(encoding="utf-8")
+        empty = 'START_FROM: str = \\"\\"'
+        assert text.count(empty) == 1
+        notebook.write_text(
+            text.replace(empty, 'START_FROM: str = \\"mart_dev.budgets_per_job\\"'),
+            encoding="utf-8")
+        parameters = {}
+    with pytest.raises(ValueError, match="START_FROM") as refused:
+        run_as_a_scheduler(notebook, parameters)
+    assert sent == []
+    said = str(refused.value)
+    assert "mart_dev.budgets_per_job" in said
+    assert "log.done()" in said
+    assert "days = [" in said
 
 
 # --- Every file -------------------------------------------------------------------------------

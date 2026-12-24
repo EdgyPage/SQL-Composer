@@ -4,7 +4,7 @@ ADR 0016).
 `read_formula` reads a formula as the workbook saves it, `=job_runs[[#This Row],[x]]/60`, or
 as a person types it, `=[@x]/60`, into its parts, Excel's operators in Excel's order: a
 Constant, one row's column (ThisRow), a whole column or Table, a Call, an Operation and the
-rest. `parts_of` walks a tree. `workbook_formulas.py` writes each part as Hive; a formula that
+rest. `parts_of` walks a tree. `workbooks/formulas.py` writes each part as Hive; a formula that
 can't be read is refused, as `Refused` says.
 """
 
@@ -29,7 +29,7 @@ FORMULA_TOKEN = re.compile(r"""
 COMPARISON_OPERATORS = ("=", "<>", "<", ">", "<=", ">=")
 
 
-# Never shown to the user as it is, so not refusals.refuse: workbook_formulas.py turns each
+# Never shown to the user as it is, so not refusals.refuse: workbooks/formulas.py turns each
 # into a Note of the map, NULL in the refused formula's place.
 class Refused(Exception):
     """A formula, or a part of one, with no Hive by file 11's rules: the rule that refuses it,

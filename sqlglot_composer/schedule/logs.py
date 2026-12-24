@@ -99,8 +99,8 @@ def failed_run_day(row: dict[str, str], about: str = "") -> str:
     return line
 
 
-# The Run days whose `with log.day(day):` block is running: inside one, a failed run prints
-# no START_FROM, as log.done()'s days = [...] is the one way to run the day again.
+# The Run days whose `with log.day(day):` block is running: inside one, a run names the rows it
+# gives back as results[day], not results.
 RUN_DAYS_OPEN: list[datetime.date] = []
 
 

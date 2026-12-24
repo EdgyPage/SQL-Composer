@@ -34,19 +34,20 @@ from .notebooks import (read_cells, read_cells_if_readable,
 from .project_templates import CONNECT_LINES, CONNECT_PLACEHOLDER
 from .core.refusals import refuse
 from .core.shared import counted
-from .conversion_batches import BATCHES, BATCH_RECORD, FINISHED
 from .project_files import PROJECT_PARTS, REFERENCE, UNFINISHED, FilesBefore, project_log
 from .project_shared import record_after_a_change
 from .table_files import REFERENCE_SHEET
 from .upgrade_files import (
-    FRESH, PROMOTED, content_hash, dev_code_hash, promoted_record, reference_hash,
+    BATCHES, BATCH_RECORD, FINISHED, FRESH, PROMOTED, content_hash, dev_code_hash,
+    promoted_record, reference_hash,
 )
 from .upgrade_notebooks import (
-    DECISIONS, DECISIONS_CELL, WORKFLOW_PATH_LINES, Workflow, admin_notebook_cells,
-    given_inputs, input_line, inputs_cell, notebook_cells, notebook_path, step_name_of,
+    DECISIONS_CELL, WORKFLOW_PATH_LINES, admin_notebook_cells, given_inputs, input_line,
+    inputs_cell, notebook_cells, notebook_path, step_name_of,
 )
 from .upgrade_tables import WRITE_COMMENT, WRITE_START
-from .upgrade_workflows import WORKFLOWS
+from .upgrade_templates import TEMPLATES
+from .upgrade_workflows import DECISIONS_NAME, WORKFLOWS, Workflow
 
 PROJECT_VERSION = Path("admin") / "project_version.txt"
 FIRST_UPGRADABLE = "8.10"
@@ -577,8 +578,6 @@ def _write_templates_again(upgrade: Upgrade, before: dict[str, str], mark: str) 
     """Write again each Template still as the version before wrote it, its hash in `before`,
     and mark each you changed with `mark`; one already as this Toolbox writes it is left as it
     is."""
-    from .project_templates import TEMPLATES  # it is read here, when the step runs
-
     for name, digest in before.items():
         relative = f"admin/templates/{name}.py"
         path = upgrade.root / relative
@@ -652,9 +651,9 @@ def _decisions_cell_answered(path: Path) -> str | None:
     cells = read_cells_if_readable(path) if path.is_file() else None
     for kind, text in cells or []:
         lines = text.split("\n")
-        decisions = f"{DECISIONS} ="
+        decisions = f"{DECISIONS_NAME} ="
         if kind == "code" and any(line.startswith(decisions) for line in lines):
-            if lines[0].startswith(f"{DECISIONS} = {{}}  #"):
+            if lines[0].startswith(f"{DECISIONS_NAME} = {{}}  #"):
                 return None
             return text
     return None

@@ -20,9 +20,10 @@ import test_convert as hive_conversion
 from conftest import project_on_the_path, unconnected_query
 
 import example_database
-from sqlglot_composer import Project, converting, onboarding, to_hive
+from sqlglot_composer import Project, onboarding, to_hive
 from sqlglot_composer.core.describe import StandIn
 from sqlglot_composer.decision_types import TableKind, TableWrite, location_under
+from sqlglot_composer.onboarding import converting
 from sqlglot_composer.saved_tables import SavedTable, Table
 
 project = hive_conversion.project

@@ -1,6 +1,6 @@
 """The admin notebooks and Workflow notebooks as Toolbox 8.13 wrote them, which the Upgrade's
-steps to 8.13 write: a Workflow's and a step's shape, each cell's text, and what a notebook's
-names cell and decisions cell hold. upgrade_workflows.py holds each Workflow's own text.
+steps to 8.13 write: each cell's text, and what a notebook's names cell and decisions cell
+hold. upgrade_workflows.py holds a Workflow's shape and each Workflow's own text.
 """
 
 from __future__ import annotations
@@ -8,85 +8,18 @@ from __future__ import annotations
 import ast
 import json
 import re
-from dataclasses import dataclass
 from pathlib import Path
 
-from .conversion_batches import WORKFLOWS_FOLDER
 from .core.run_values import hivevar
-from .decision_types import DECISIONS_NAME, FILL_IN
 from .notebooks import cell_as_written
 from .project_files import file_text
 from .project_templates import CONNECT_LINES
 from .table_logic import run_logic
-
-FILE_STEP = "file step"
-PERMISSION = "permission"
-DECISION = "decision"
-# How a decision step's text opens: run the cell under it, which says what to answer.
-RUN_THE_CHECK_CELL = ("Run the cell below, `project.check()`: it names each open Decision and "
-                      "prints a whole `DECISIONS` to paste over the decisions cell's")
-FIDDLING = "fiddling"
-# The headings of the intended path's two run cells, and of the steps' own cells below them.
-RUN_UP_TO_DECISIONS = "Run up to your Decisions"
-RUN_THE_REST = "Run the rest"
-STEP_BY_STEP = "Step by step"
-
-
-@dataclass(frozen=True)
-class Input:
-    """One start material a Workflow's notebook asks for in its names cell: its variable's
-    name, its value until the user fills it in, what to write there, and whether filling it in
-    starts the Workflow, as naming the tables does."""
-
-    name: str
-    empty: object
-    about: str
-    starts: bool = False
-
-
-@dataclass(frozen=True)
-class Step:
-    """One step of a Workflow: what it is, its kind, what it needs and makes, and the call that
-    does it, if one does, as its notebook writes it. The Upgrade writes only its text."""
-
-    name: str
-    kind: str
-    needs: tuple[str, ...]
-    makes: tuple[str, ...]
-    call: str = ""
-    # Whether project.do_next() runs it for the user, as its cell says.
-    do_next_runs: bool = False
-    # A decision step's kinds of Decision, which you answer in the decisions cell.
-    decides: tuple[str, ...] = ()
-    # Its cell's text, for the person who runs it: what it is for, what to do, and what says
-    # it is done, which step_cell writes as its Goal, Action and Done when.
-    goal: str = ""
-    action: str = ""
-    done_when: str = ""
-
-
-@dataclass(frozen=True)
-class Workflow:
-    """A Workflow: its name, its start materials, its end artifacts, its steps in order, and
-    the inputs its notebook's names cell asks for."""
-
-    name: str
-    start_materials: tuple[str, ...]
-    end_artifacts: tuple[str, ...]
-    steps: tuple[Step, ...]
-    inputs: tuple[Input, ...] = ()
-    about: str = ""
-    # The names in admin/databases.py it reads, which check() asks for once it is started.
-    databases: tuple[str, ...] = ()
-    # What its notebook's last cell gives project.run_workflow, by name.
-    run_with: tuple[str, ...] = ("query", "execute")
-    # Its notebook's Self-check: what holds once its last step is done, each a line.
-    checks: tuple[str, ...] = ()
-
-
-# The decisions cell's name, the code cell beside the names cell of a Workflow whose step
-# waits on Decisions.
-DECISIONS = DECISIONS_NAME
+from .upgrade_files import WORKFLOWS_FOLDER
+from .upgrade_workflows import (
+    DECISION, DECISIONS_NAME, FIDDLING, FILE_STEP, FILL_IN, PERMISSION, RUN_THE_REST,
+    RUN_UP_TO_DECISIONS, STEP_BY_STEP, Input, Step, Workflow,
+)
 
 
 def notebook_path(root: Path, workflow: Workflow) -> Path:
@@ -106,7 +39,7 @@ def input_line(given: Input, value: object) -> str:
 
 # The decisions cell of a Workflow whose step waits on Decisions.
 DECISIONS_CELL = (
-    f"{DECISIONS} = {{}}  # your answer to each open Decision, by the table's name as\n"
+    f"{DECISIONS_NAME} = {{}}  # your answer to each open Decision, by the table's name as\n"
     "# project.check() writes it, such as\n"
     '# {"mart_dev.weekly_ops": {"key": ["job_id"], "types": {"fails": "bigint"},\n'
     '#                          "tags": {"PERIOD_END": "\'2026-10-31\'"}}}\n'
@@ -255,7 +188,7 @@ def terms_cell_lines(workflow: Workflow, text: str) -> list[str]:
                      "holds this Workflow's inputs, the start materials you fill in once, each "
                      "with what to write in its comment; each step's call reads them.")
     if any(step.decides for step in workflow.steps):
-        lines.append(f"- **Decisions cell**: `{DECISIONS}`, the code cell after the names "
+        lines.append(f"- **Decisions cell**: `{DECISIONS_NAME}`, the code cell after the names "
                      "cell, where you answer each open Decision a step waits on, by the "
                      "table's name.")
     if reads_straight_down(workflow):
@@ -451,7 +384,7 @@ def given_inputs(root: Path, workflow: Workflow) -> dict[str, object]:
         lines = source.split("\n")
         if any(line.startswith(first_line) for line in lines):
             given.update(plain_assignments(source, names))
-        elif any(line.startswith(f"{DECISIONS} =") for line in lines):
+        elif any(line.startswith(f"{DECISIONS_NAME} =") for line in lines):
             given.update(_decisions_assignment(root, source))
     return given
 
@@ -467,9 +400,10 @@ def _decisions_assignment(root: Path, source: str) -> dict[str, object]:
     imported = _project_imports(root, tree)
     for node in tree.body:
         if (isinstance(node, ast.Assign) and len(node.targets) == 1
-                and isinstance(node.targets[0], ast.Name) and node.targets[0].id == DECISIONS):
+                and isinstance(node.targets[0], ast.Name)
+                and node.targets[0].id == DECISIONS_NAME):
             try:
-                return {DECISIONS: _value_of(node.value, imported)}
+                return {DECISIONS_NAME: _value_of(node.value, imported)}
             except ValueError:
                 return {}
     return {}

@@ -4,7 +4,7 @@ for ticket 17's rules).
 Hive works a CTE out each time it is read, so a final's query should carry in each CTE only the
 columns something after it reads, and read no CTE that only passes rows on. `lean_ctes` does
 both to any query's tree, whatever wrote it: a Formula workbook's Table, Power Query, Total Row
-or pivot (`workbook_hive.py`, `workbook_totals.py`). It changes no row: a column is left out
+or pivot (`workbooks/hive.py`, `workbooks/totals.py`). It changes no row: a column is left out
 only where nothing of its name is read after its CTE, and a CTE whose rows its columns decide,
 a DISTINCT or a UNION, is kept whole.
 """
