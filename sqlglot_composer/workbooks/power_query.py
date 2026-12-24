@@ -33,8 +33,10 @@ from .formulas import (
     EXCEL_TABLE,
     LAST_LETTERS,
     MARK,
+    NUMBERS,
     REFUSED,
     TEXTS,
+    TRUTHS,
     Book,
     ColumnKind,
     Note,
@@ -51,10 +53,12 @@ from .formulas import (
     identifier,
     operand_hive,
     rule_hive,
+    ruled_out_by,
     table_kinds,
     tables_of,
     tables_the_page_worked_out,
     value_text,
+    value_with_empty_text_as_null,
     window_order,
 )
 from .m_reader import (
@@ -305,12 +309,14 @@ def table_read(name: str, reading: Reading) -> Rows:
         raise Refused("Q1", f"it reads Table {table.name}, which has no Hive")
     columns = {column.header: column_hive(column.header) for column in table.columns}
     samples = {column.header: list(column.cells) for column in table.columns}
+    kinds = dict(table_kinds(table, reading.book))
     if table.loaded_by and table.name.lower() in tables_the_page_worked_out(
             reading.book.workbook):
         # The page's own rows are no sample: its query's steps are (Toolbox 9, ticket 60).
         samples = dict(finished_rows(query_reading(table.loaded_by, reading.book)).samples)
-    return Rows(table.name, read.copy(), columns, samples=samples,
-                reads={"": table_kinds(table, reading.book)})
+    elif table.loaded_by:
+        kinds = {column: replace(kind, loaded=True) for column, kind in kinds.items()}
+    return Rows(table.name, read.copy(), columns, samples=samples, reads={"": kinds})
 
 
 def query_read(name: str, book: Book) -> Rows:
@@ -343,32 +349,21 @@ def outside_read(source: MCall, name: str, reading: Reading) -> Rows:
 
 def column_kinds(rows: Rows) -> dict[str, ColumnKind]:
     """What each column of the rows holds, by its name in the Hive: read from the Hive that
-    gives it, back to the Tables the query reads (`hive_kind`). A table outside the workbook
-    is the one source `reads` says nothing of."""
+    gives it, back to the Tables the query reads (`kind_in_rows`)."""
+    return {hive_name(name): kind_in_rows(expression, rows)
+            for name, expression in rows.columns.items()}
+
+
+def kind_in_rows(expression: exp.Expression, rows: Rows) -> ColumnKind:
+    """What an expression over the rows gives, where their WHERE and HAVING keep one. A table
+    outside the workbook is the one source `reads` says nothing of."""
     def read(column: exp.Column) -> ColumnKind:
         if column.table not in rows.reads:
             return ColumnKind(outside=True)
         return rows.reads[column.table].get(column.name, ColumnKind())
 
-    filled = tuple(filled_expressions([*rows.where, *rows.having]))
-    return {hive_name(name): hive_kind(expression, read, filled)
-            for name, expression in rows.columns.items()}
-
-
-def filled_expressions(conditions: list[exp.Expression]) -> list[exp.Expression]:
-    """Each expression that has no blank in a row all the conditions keep: one that IS NOT
-    NULL, or that is compared, as a comparison with NULL keeps no row."""
-    filled = []
-    for condition in conditions:
-        if isinstance(condition, (exp.And, exp.Paren)):
-            filled += filled_expressions(list(condition.iter_expressions()))
-        elif isinstance(condition, exp.Not) and isinstance(condition.this, exp.Is):
-            filled.append(condition.this.this)
-        elif isinstance(condition, (exp.EQ, exp.LT, exp.GT, exp.LTE, exp.GTE)):
-            filled += [condition.this, condition.expression]
-        elif isinstance(condition, (exp.In, exp.Like)):
-            filled.append(condition.this)
-    return filled
+    ruled_out = frozenset().union(*map(ruled_out_by, [*rows.where, *rows.having]))
+    return hive_kind(expression, read, ruled_out)
 
 
 def add_read_columns(rows: Rows, other: Rows, blank: bool) -> None:
@@ -656,10 +651,22 @@ def m_operation_hive(part: MOperation, rows: Rows, reading: Reading,
     if operator == "&":
         return hive_call("CONCAT", [left, right])
     if operator in ("=", "<>"):
+        if isinstance(part.right, MValue):
+            left = value_to_compare_with(left, part.right, rows)
+        elif isinstance(part.left, MValue):
+            right = value_to_compare_with(right, part.left, rows)
         return equality_hive(part, left, right)
     if operator in COMPARISONS:
         return binary(COMPARISONS[operator], left, right)
     return binary(ARITHMETIC[operator], left, right)
+
+
+def value_to_compare_with(value: exp.Expression, other: MValue, rows: Rows) -> exp.Expression:
+    """A value M compares with a constant: beside "", a number, or TRUE or FALSE, as text,
+    `CAST(n AS STRING)`, since M finds the two different and Hive's compare of them is NULL."""
+    if other.value == "" and kind_in_rows(value, rows).holds in (NUMBERS, TRUTHS):
+        return rule_hive("CAST(p0 AS STRING)", p0=value)
+    return value
 
 
 def equality_hive(part: MOperation, left: exp.Expression,
@@ -1052,7 +1059,10 @@ def aggregate_hive(part: MPart, rows: Rows, reading: Reading) -> exp.Expression:
     if name == "Table.RowCount" and part.args == (MName("_"),):
         return rule_hive("COUNT(*)")
     if name in LIST_AGGREGATES and len(part.args) == 1:
-        return hive_call(LIST_AGGREGATES[name], [group_column(part.args[0], rows)])
+        column = group_column(part.args[0], rows)
+        if name in ("List.Max", "List.Min"):
+            column = value_with_empty_text_as_null(column, kind_in_rows(column, rows))
+        return hive_call(LIST_AGGREGATES[name], [column])
     distinct = part.args[0] if len(part.args) == 1 else None
     if name == "List.Count" and isinstance(distinct, MCall) and (
             distinct.function == MName("List.Distinct")) and len(distinct.args) == 1:
@@ -1138,6 +1148,10 @@ def joined_rows(base: Rows, other: Rows, keys: list[str], other_keys: list[str],
         allowed.add("where")
     base = ready_rows(base, reading, allowed)
     other = ready_rows(other, reading, set())
+    if kind == "FullOuter" and not is_blank_with_its_rows(base):
+        base = wrapped_rows(base, reading)
+    if kind != "Inner" and not is_blank_with_its_rows(other):
+        other = wrapped_rows(other, reading)
     if kind.startswith("Right"):
         if not base.alias:
             base.alias = free_alias(column, base.taken)
@@ -1158,6 +1172,26 @@ def joined_rows(base: Rows, other: Rows, keys: list[str], other_keys: list[str],
     if kind.endswith("Anti"):
         base.where.append(rule_hive("p0 IS NULL", p0=query_column(other, other_keys[0])))
     return base, other.columns
+
+
+def is_blank_with_its_rows(rows: Rows) -> bool:
+    """Whether each column of the rows is NULL where a join finds none of them, as M's is: a
+    column read as it is, or worked out from one, but not a value put in place of a blank,
+    `COALESCE(n, 0)`, which would fill the join's own blanks too."""
+    return all(_is_null_of_nulls(each) for each in rows.columns.values())
+
+
+def _is_null_of_nulls(expression: exp.Expression) -> bool:
+    """Whether an expression is NULL where every column it reads is."""
+    if isinstance(expression, (exp.Column, exp.Null)):
+        return True
+    if isinstance(expression, (exp.Literal, exp.Boolean, exp.If, exp.Case, exp.Is, exp.And,
+                               exp.Or, exp.ConcatWs, exp.Window, exp.Var, exp.DataType)):
+        return False
+    parts = [_is_null_of_nulls(part) for part in expression.iter_expressions()]
+    if isinstance(expression, exp.Coalesce):
+        return all(parts)
+    return any(parts)
 
 
 def exact_join(left: Rows, right: Rows, keys: list[str], other_keys: list[str],
@@ -1329,7 +1363,8 @@ def unpivoted_rows(args: tuple[MPart, ...], reading: Reading, others: bool) -> R
 def pivot(args: tuple[MPart, ...], reading: Reading) -> Rows:
     """Table.Pivot: a `SUM(CASE WHEN severity = 'high' THEN 1 END) AS high` column per value in
     the sample, THEN v to add up v, NULL where none, GROUP BY the other columns; marked
-    "pivot", its columns now fixed (M2)."""
+    "pivot", its columns now fixed, and those of Excel's last load where a query makes the
+    values, as no step says them (M2)."""
     table, values, attribute, value, *aggregate = step_arguments(args, 4, 5, "Table.Pivot")
     rows = rows_of(table, reading)
     settle_order(rows, reading)
@@ -1350,11 +1385,25 @@ def pivot(args: tuple[MPart, ...], reading: Reading) -> Rows:
         columns[value_text(each)] = hive_call(PIVOT_AGGREGATES[function], [case])
     rows.group = [query_column(rows, key) for key in keys]
     rows.columns = columns
+    from_where = "in the sample"
+    if is_list_of_a_load(values, reading):
+        from_where = "in Excel's last load of the query that makes it"
     reading.notes.append(Note(MARK, "M2", reading.where,
-                              f"pivot: a column for each value of {attribute} in the sample, "
+                              f"pivot: a column for each value of {attribute} {from_where}, "
                               f"{in_words([value_text(each) for each in shown])}; its columns "
                               "are now fixed, so a new value won't get one"))
     return rows
+
+
+def is_list_of_a_load(part: MPart, reading: Reading) -> bool:
+    """Whether a Table.Pivot's values are List.Distinct(t[c]) of a column a query loads, whose
+    values are the rows Excel last loaded."""
+    part = resolved(part, reading)
+    if not isinstance(part, MCall):
+        return False
+    column = part.args[0]
+    kinds = column_kinds(rows_of(column.record, reading))
+    return kinds.get(hive_name(column.name), ColumnKind()).loaded
 
 
 def pivot_values(part: MPart, attribute: str, reading: Reading) -> list[object]:

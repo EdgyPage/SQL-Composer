@@ -1916,9 +1916,9 @@ Self-check: Every column has a name; the final SELECT is the target's columns in
 
 # Copilot file 11: each Excel formula's Hive (sqlglot Composer 9.0)
 
-**Beside file 15's steps: find each formula in Patterns, write its rule's Hive.**
+**Beside file 15's steps: write each formula's Hive by its rule.**
 
-Objective: write each formula of a workbook as Hive giving the same values.
+Objective: Hive giving each formula's values.
 Load this file when converting a workbook, with files 15 (steps), 12, 23 and,
 for a PivotTable, 20.
 
@@ -1960,16 +1960,18 @@ for a PivotTable, 20.
   MONTH, NOT, OR, RANK, RANK.EQ, RIGHT, SEARCH, SUMIF, SUMIFS, SUMPRODUCT, SWITCH, TEXT,
   TEXTJOIN, TODAY, TRIM, VALUE, VLOOKUP, WEEKDAY, XLOOKUP, YEAR.
 - **F1** `+ - * /`, IF, YEAR, MONTH, DAY as they are; `^` POWER; `&` CONCAT(a, b).
-- **F2** AND(a, b, c): `a AND b AND c`; OR(a, b): `(a OR b)`;
-  NOT(x): `NOT x`. A number as condition, IF too: `n <> 0`.
+- **F2** AND(a, b, c): `a AND b AND c`, a blank n left out: `COALESCE(n <> 0, TRUE)`;
+  OR(a, b): `(a OR b)`; NOT(x): `NOT x`. A number as condition, IF too: `n <> 0`; a date:
+  `d IS NOT NULL`.
 - **F3** IFS(c1, v1, c2, v2): `CASE WHEN c1 THEN v1 WHEN c2 THEN v2 END`.
   SWITCH(x, "a", 1, 0): `CASE x WHEN 'a' THEN 1 ELSE 0 END`.
-- **F4** XLOOKUP's 4th argument, v: COALESCE(x, v). ISBLANK(x): x IS NULL. MIN(a, b),
-  MAX(a, b) of one row's cells: LEAST and GREATEST.
+- **F4** XLOOKUP's 4th argument, v: COALESCE(x, v). ISBLANK(x), and x="" of a number: x IS NULL.
+  MIN(a, b), MAX(a, b) of a row's cells: LEAST and GREATEST, a blank b left out: LEAST(a,
+  COALESCE(b, a)), 0 where all are.
 - **F5** LEFT(x, n): SUBSTR(x, 1, n); MID(x, s, n): SUBSTR(x, s, n);
   RIGHT(x, n): REVERSE(SUBSTR(REVERSE(x), 1, n)); in all three, n < 0 or s < 1: NULL; n or s
-  from a column: marked. TRIM(x): TRIM(x), marked, or where the sample has inner double
-  spaces, TRIM(REGEXP_REPLACE(x, ' +', ' ')); LEN or TRIM of a number n: of CAST(n AS
+  from a column: marked. TRIM(x): TRIM(x), marked, or where the sample, `&` or SUBSTITUTE
+  can leave inner double spaces, TRIM(REGEXP_REPLACE(x, ' +', ' ')); LEN or TRIM of a number n: of CAST(n AS
   STRING), a blank '', marked; FIND(a, x): INSTR(x, a); SEARCH(a, x): INSTR(LOWER(x), LOWER(a));
   ISNUMBER(FIND(..)): INSTR(..) > 0; CONCATENATE: CONCAT;
   TEXTJOIN(",", TRUE, a, b): CONCAT_WS(',', a, b); VALUE(x): CAST(x AS DOUBLE).
@@ -1999,7 +2001,7 @@ for a PivotTable, 20.
 - **I1** "x": `s = 'x'`; ">10", ">=", "<", "<=": that comparison; "<>x": `(s <> 'x' OR s IS
   NULL)`; "<>" alone: `s IS NOT NULL`; ">="&[@d]: against
   this row's typed d (and a typed t[d] over its own Table); refused where rows repeat or hold
-  a blank on their Keys (V1, V2); a query's rows may repeat: marked.
+  a blank on their Keys (V1, V2); a query's rows may: marked.
 - **I2** An -IFS form's conditions: AND, two on one column too. Two -IFS forms
   added, differing in one value: one form, `s IN ('x', 'y')`.
 - **I3** SUMPRODUCT over conditions: `*` is AND; `+` is OR where both can't hold at once, or
@@ -2022,33 +2024,32 @@ for a PivotTable, 20.
 
 ## Rules: marks, converted and named
 
-- **M1** A blank cell: Excel reads it as 0 or "", Hive as NULL. Where the sample has a blank
-  in a column a formula reads, or its query's steps can leave one, COALESCE(x, 0) or
-  COALESCE(x, ''), mark "blank". In an -IF(S) form or ISBLANK, x as it is.
+- **M1** A blank cell is NULL in Hive. Where the sample has a blank in a column a formula
+  reads, or its query's steps can leave one: COALESCE(x, 0), of text or dates COALESCE(x, ''),
+  of TRUE/FALSE COALESCE(x, FALSE), joined as text COALESCE(CAST(x AS STRING), ''); mark
+  "blank". In an -IF(S) form or ISBLANK, x as it is.
 - **M2** VLOOKUP or MATCH with TRUE or 1: the exact match; mark "approximate".
 - **M3** A date held as text, such as 20260911, that a formula makes or reads as a date
-  (DATE(LEFT(..), ..), YEAR, DATEDIF, d + n, TEXT):
-  `CONCAT(SUBSTR(dt, 1, 4), '-', SUBSTR(dt, 5, 2), '-',
-  SUBSTR(dt, 7, 2))` there; mark "text date". **A column no formula
-  reads as a date stays as it is**: shown, compared in -IFS or ordered on.
-- **M4** A lookup's key repeats in its Table's sample: Excel takes the first, a LEFT
+  (DATE(LEFT(..), ..), YEAR, d + n): `CONCAT(SUBSTR(dt, 1, 4), '-', SUBSTR(dt, 5, 2), '-',
+  SUBSTR(dt, 7, 2))` there; mark "text date". **A column no formula reads as a date stays as
+  it is**.
+- **M4** A lookup's key repeats in its sample: Excel takes the first, a LEFT
   JOIN every one: mark "repeated key".
-- **M5** A defined name for a cell outside a Table: its value; say to move it to Parameters.
+- **M5** A defined name for a cell outside a Table: its value; say to move it.
 
 ## Rules: refused, NULL in its place, and named
 
-- **X1** Any function files 11, 12 and 23 don't list, such as INDIRECT, OFFSET, RAND, MEDIAN,
-  NETWORKDAYS, FILTER and other spilled arrays; a cell outside a Table that isn't a defined
-  name, by its address; a LAMBDA; a defined name's formula; a formula
-  reading its own column, named "circular"; ROW(), the row before, or
-  sheet order. Left alone, named: charts, cells outside a Table.
+- **X1** Any function files 11, 12 and 23 don't list, such as INDIRECT, FILTER; a cell
+  outside a Table that isn't a defined name, by its address; a LAMBDA; a defined name's
+  formula; a formula reading its own column, named "circular"; ROW(), the row before, or sheet
+  order. Left alone, named: charts, cells outside a Table.
 
 ## Worked patterns
 
 ### W1: a formula typed over in one row
 
-Table job_runs (run_id, duration_mins) adds hours `=[@duration_mins]/60`, typed over
-as 9 where run_id is 103; Keys: job_runs, run_id.
+job_runs (run_id, duration_mins) adds hours `=[@duration_mins]/60`, typed over as 9 where
+run_id is 103; Keys: job_runs, run_id.
 
 ```sql
 SELECT run_id, duration_mins,
@@ -2068,19 +2069,17 @@ Self-check: Every column has a name; the final SELECT is the target's columns in
 ## Self-check
 
 - [ ] **C1** Each formula column is in its final's SELECT, or `NULL AS` its header.
-- [ ] **C2** Each value typed over a formula is a CASE on its Keys row; a text date
-  converts only where M3 says.
-- [ ] **C3** Each COALESCE this file asks for is there, and each mark is named.
+- [ ] **C2** Each value typed over a formula is a CASE on its Keys row.
+- [ ] **C3** Each COALESCE asked for is there, each mark named.
 - [ ] **C4** No AND(, OR( or NOT( is left.
 
 ===== 12_excel_power_query.txt =====
 
 # Copilot file 12: Power Query into Hive (sqlglot Composer 9.0)
 
-**Use this file as reference while you follow file 15's steps: find each Power Query step
-in Patterns, then write the Hive its rule gives.**
+**Beside file 15's steps: write each step's Hive by its rule.**
 
-Objective: write each Power Query of an Excel workbook as the Hive that gives the same rows.
+Objective: write each Power Query of a workbook as Hive giving its rows.
 Load this file when the user attaches a workbook and asks for its calculations as Hive, with
 file 15 (the steps, the map and the reply), file 11 (formulas), for a total file 23, and for
 a PivotTable file 20.
@@ -2101,7 +2100,7 @@ a PivotTable file 20.
 ## Terms
 
 - **M**: Power Query's language: a `let` of named steps, each reading the one before; `in`
-  names the one it gives.
+  names its result.
 - A step or function in no rule or list here, or that X1 names, is refused: NULL in each
   column it makes, or the query left out, named with why.
 - What is converted, by its rule or the Hive given here, unless X1 names it:
@@ -2131,7 +2130,8 @@ a PivotTable file 20.
 - **Q2** Table.SelectRows: WHERE; after a Table.Group, HAVING, repeating the aggregate. M's
   `<>` keeps a null, as Hive's doesn't: `(status <> 'TEST' OR status IS NULL)`; two columns:
   `(a <> b OR (a IS NULL) <> (b IS NULL))`. `=` between two columns: `(a = b OR (a IS NULL
-  AND b IS NULL))`. `[c] = null`: `c IS NULL`; `[c] <> null`: `c IS NOT NULL`.
+  AND b IS NULL))`. `[c] = null`: `c IS NULL`; `[c] <> null`: `c IS NOT NULL`. A number c
+  beside "": CAST(c AS STRING).
 - **Q3** Text.Contains, StartsWith and EndsWith: the LIKE Terms gives, case kept, as M keeps
   it. `not`: NOT.
 - **Q4** List.Contains({1, 3}, [c]): `c IN (1, 3)`. List.Contains(u[k], [k]), a row whose k
@@ -2142,7 +2142,7 @@ a PivotTable file 20.
   such as "Changed Type", are only names: read the function each step calls.
 - **Q6** Table.AddColumn: an expression AS its name, `if c then a else b` as IF(c, a, b).
   Table.TransformColumns(t, {{"c", Text.Upper}}): UPPER(c) AS c. Table.ReplaceValue(t, null,
-  0, Replacer.ReplaceValue, {"c"}): COALESCE(c, 0) AS c; with "x", "y" and
+  0, Replacer.ReplaceValue, {"c"}): COALESCE(c, 0) AS c, in a CTE where a join follows; with "x", "y" and
   Replacer.ReplaceText: REPLACE(c, 'x', 'y') AS c; with Replacer.ReplaceValue and a value:
   `IF(c = 'x', 'y', c) AS c`, the whole cell matched.
 - **Q7** A Text., Number. or Date. function: the Hive Terms gives, as M counts text from 0
@@ -2182,7 +2182,7 @@ a PivotTable file 20.
   "Sql.Database".
 - **M2** Table.Pivot: a `SUM(CASE WHEN severity = 'high' THEN 1 END) AS high` column per value
   in the sample, THEN 1 to count, THEN v to add up v, NULL where none; mark "pivot": its
-  columns are now fixed.
+  columns are now fixed, of a query's column at Excel's last load.
 - **X1** Refused, and named: Web.Contents or any web source (that query left out); a native
   `[Query=..]`; Table.AddIndexColumn with no Sort before it; Table.FillDown and FillUp;
   Table.Distinct with a column list; List.Median.
@@ -3255,7 +3255,8 @@ column such as SUM(t[v]), with file 15 (the steps, the map and the reply), file 
   AVERAGE AVG, COUNT and COUNTA COUNT, MAX MAX, MIN MIN, STDEV.S STDDEV_SAMP, SUM SUM, VAR.S
   VAR_SAMP; of a product, SUMPRODUCT.
   Another Table's column: CROSS JOIN its total. COUNT, or T2's
-  102, of a text column: refused, as Excel's counts numbers.
+  102, of a text column: refused, as Excel's counts numbers. COUNT, MIN or MAX of a formula
+  column of numbers or "", as `=IF([@n]>0,[@n],"")` gives: of CAST(v AS DOUBLE).
 - **T2** A Total Row is a final of its own, `<Table> (Total Row)`: one row, a column for each
   cell holding a total, in the Table's order, none for an empty cell or a label such as
   "Total", reading the Table's final query as a CTE that selects only the columns totalled.

@@ -28,7 +28,8 @@ column such as SUM(t[v]), with file 15 (the steps, the map and the reply), file 
   `SUM(a * b) OVER ()`, and so on, each function by its Hive:
 {functions: whole_columns}
   Another Table's column: CROSS JOIN its total. COUNT, or T2's
-  102, of a text column: refused, as Excel's counts numbers.
+  102, of a text column: refused, as Excel's counts numbers. COUNT, MIN or MAX of a formula
+  column of numbers or "", as `=IF([@n]>0,[@n],"")` gives: of CAST(v AS DOUBLE).
 - **T2** A Total Row is a final of its own, `<Table> (Total Row)`: one row, a column for each
   cell holding a total, in the Table's order, none for an empty cell or a label such as
   "Total", reading the Table's final query as a CTE that selects only the columns totalled.
