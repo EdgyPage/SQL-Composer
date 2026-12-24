@@ -551,6 +551,7 @@ any item is open.
 - [x] D540 | 490bab5 | docstring | sqlglot_composer/onboarding/conversion.py, convert's docstring: "Where that might not save the same rows, convert stops" has exceptions it doesn't say: after a script empties its table or a Partition, convert writes the file and only prints that write() keeps old rows (Conversion's partitions_kept), as CHANGES.md's 9.0 line says; line to change: the "Several INSERTs into one table become one write()" sentences. - fixed by 3ab2d64
 - [x] D541 | be84e5f | glossary | CONTEXT.md's **Conversion** entry (lines 208-219) says "Each table the scripts write becomes a Saved table" and "A table the scripts write, then read, then write again keeps as its logic the write its readers saw; each write after it is noted as the state the next run reads"; since ticket 63 a later write is the next run's only where the table is kept by staging= or its rows come back from a table that read it (script_events.settle_reads), any other is part of the table's write(), with the earlier rows folded into the reader's WITH where needed, and a temporary or DROPped table nothing reads gets no file. Say so in both sentences. - fixed by dc1f69b
 - [x] D542 | be84e5f | change-notes | CHANGES.md's 9.0 bullet "convert follows what a script does to each table, step by step" says "A table it drops, empties or makes for one session starts each run with no rows, so its write() replaces them" and only "A temporary table nothing reads gets no file"; a DROPped table nothing reads gets no file either (ScriptEvents.settle, is_gone_at_the_end). Say "A temporary or dropped table nothing reads gets no file, and convert says so." - fixed by dc1f69b
+- [x] D543 | a0e558a | standing-docs | CLAUDE.md's Checks section says requirements.txt's pins are held by a test "to the libraries `tools/toolbox_registry.py` lets the Toolbox import". The registry now also lets sql_builder/controls.py import ipywidgets (CONTROLS_LIBRARY), which requirements.txt leaves out on purpose and only requirements-dev.txt pins: the sentence should name that optional library as the exception. - fixed by ba18b46
 
 ## Reviewed commits
 
@@ -1455,3 +1456,6 @@ any item is open.
 - be84e5f: D541, D542
 - 5026aaa: clean
 - dc1f69b: clean
+- a0e558a: D543
+- b1fc19c: clean
+- ba18b46: clean
