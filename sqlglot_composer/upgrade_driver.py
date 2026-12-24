@@ -111,6 +111,7 @@ def upgrade_in(root: Path, toolbox: str) -> ProjectReport:
                 step.changed += broken_lines
                 lines += broken_lines
                 _record_upgrade_to_9(step, start_from)
+                step.decisions_waiting = _decisions_waiting_count(root)
             step.finish(upgraded_from, when.strftime(unchecked.TIME_SHOWN))
             if not to_9:
                 marked = [f"marked {mark}" for mark in step.marks]
@@ -122,6 +123,17 @@ def upgrade_in(root: Path, toolbox: str) -> ProjectReport:
             reports.append(step.checklist_path)
     lines.append(_checklists_line(reports))
     return ProjectReport(lines)
+
+
+def _decisions_waiting_count(root: Path) -> int:
+    """How many Decision lines of the upgraded Project's tables wait on you, as
+    project.check() lists them."""
+    from . import project
+
+    waiting = 0
+    for path in project.Project(root)._table_files():
+        waiting += len(project.open_decision_lines(path, path.name))
+    return waiting
 
 
 def _error_line(error: Exception) -> str:

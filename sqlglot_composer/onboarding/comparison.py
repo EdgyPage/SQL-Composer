@@ -19,8 +19,8 @@ from .scripts import described_columns
 from .files import project_file, project_folder, put_back_written_files, table_path
 from ..saved_tables import answered_tags, hivevars_set_by
 from .compared_rows import (
-    ComparedRows, columns_renamed, compare_table_rows, original_query_heading,
-    original_table_heading_and_query, write_compare_md,
+    ColumnPairs, ComparedRows, compare_table_rows, not_compared_for_guesses,
+    original_query_heading, original_table_heading_and_query, paired_columns, write_compare_md,
 )
 
 
@@ -47,8 +47,9 @@ def compare(table: saved_tables.SavedTable, *,
     - If the script creates or writes a different table, compare reads that table's
       stored rows. It sorts the Partition names both tables share and checks the last
       one. For example, team=ops comes after team=data. Without Partitions it checks
-      every row. If the script doesn't name that table's columns, compare asks for them
-      with DESCRIBE and pairs them with yours in order.
+      every row. If the script has no CREATE for that table, compare asks for its columns
+      with DESCRIBE. It pairs them with yours by place, not by name. If you renamed a
+      column in the .py file, it guesses the pair from the order, and says so.
     - For a SELECT alone or a single write to the Dev table itself, compare runs only
       the query. It fills each Script tag automatically from its Decision line in
       slow.py and calls each Run value function at comparison time. Leave the
@@ -118,22 +119,13 @@ def _compare_original(table: saved_tables.SavedTable, file: Path,
         database, _, text = text.removeprefix(ORIGINAL_DATABASE).partition("\n")
         if not DATABASE_WORD.fullmatch(database):
             raise converting.ConversionRefused("the Database in the first line is invalid")
-    target, text, created = converting.comparison_target(file.name, text, database, dev)
-    if target is not None:
-        if not TABLE_NAME.fullmatch(target):
+    original = converting.comparison_target(file.name, text, database, dev)
+    if original.table is not None:
+        if not TABLE_NAME.fullmatch(original.table):
             raise converting.ConversionRefused("the original needs a Database and table name")
-        unpaired = ""
-        if text:
-            named = converting.columns_named(text, target=list(table._columns)).renamed
-        else:
-            # Hive fills a table by place, whatever its SELECT calls the columns: where the
-            # script doesn't name them, the original does. When it can't, its read says why.
-            created = created or list(described_columns(target, query))
-            named, unpaired = columns_renamed(target, created, table)
-        heading, hive = original_table_heading_and_query(table, target, named,
-                                                         has_names=not text)
-        result = compare_table_rows(table, query, target, hive, unpaired, None)
+        heading, result = _compare_original_table(table, original, query)
         return heading, result, answered_tags(tags)
+    text = original.text
     named = {}
     hive, unfilled = _query_from_decisions(table, text, tags)
     partition = None
@@ -145,6 +137,33 @@ def _compare_original(table: saved_tables.SavedTable, file: Path,
     heading = original_query_heading(dev, file.name, named)
     result = compare_table_rows(table, query, None, hive, unfilled, partition)
     return heading, result, []
+
+
+def _compare_original_table(table: saved_tables.SavedTable,
+                            original: converting.ComparisonTarget,
+                            query: Callable[[str], pd.DataFrame]) -> tuple[str, ComparedRows]:
+    """Compare with the original's stored rows, each of its columns paired with the Saved
+    table's its place fills. Where its Hive doesn't list its columns, DESCRIBE does."""
+    if original.text:
+        named = converting.columns_named(original.text, target=list(table._columns)).renamed
+        found = {*named, *(name.lower() for name in table._columns)}
+        left_out = [name for name in original.created if name not in found]
+        pairs = ColumnPairs(named, left_out=left_out)
+    else:
+        # When the original can't be described, its read says why.
+        theirs = original.created or list(described_columns(original.table, query))
+        pairs = paired_columns(original.table, theirs or original.listed, original.selected,
+                               table)
+    heading, hive = original_table_heading_and_query(table, original.table, pairs,
+                                                     has_names=not original.text)
+    result = compare_table_rows(table, query, original.table, hive, pairs.unpaired, None,
+                                pairs.named)
+    unsure = not_compared_for_guesses(table, pairs, result)
+    if unsure is None:
+        return heading, result
+    # The pairs may be wrong, so the report doesn't say them.
+    heading, _ = original_table_heading_and_query(table, original.table, ColumnPairs({}))
+    return heading, unsure
 
 
 def _query_from_decisions(table: saved_tables.SavedTable, hive: str, tags: dict[str, object]

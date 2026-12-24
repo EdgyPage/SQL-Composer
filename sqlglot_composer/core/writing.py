@@ -301,7 +301,7 @@ def _hive_type(text: str) -> exp.DataType:
 # --- Names ---------------------------------------------------------------------------------
 
 
-def _identifier(name: str) -> exp.Identifier:
+def name_in_hive(name: str) -> exp.Identifier:
     """A name as Hive needs it: in backticks only when it isn't a plain word."""
     return exp.to_identifier(name, quoted=not plain_name(name))
 
@@ -312,7 +312,7 @@ def _hive_table(name: str, database: str | None = None,
 
     A write passes the PARTITION(...) it fills, which Hive writes after the name.
     """
-    return exp.Table(this=_identifier(name), db=_identifier(database) if database else None,
+    return exp.Table(this=name_in_hive(name), db=name_in_hive(database) if database else None,
                      partition=partition)
 
 
@@ -548,10 +548,10 @@ def _call_tables_by_their_names(tree: exp.Expression) -> None:
             # has only the name it is given.
             own = read.name if isinstance(read, exp.Table) else name
             if own != name and own not in sources:
-                read.set("alias", exp.TableAlias(this=_identifier(own)))
+                read.set("alias", exp.TableAlias(this=name_in_hive(own)))
                 for column in scope.columns:
                     if column.table == name:
-                        column.set("table", _identifier(own))
+                        column.set("table", name_in_hive(own))
         if len(sources) == 1:
             renamed = _renamed_outputs(scope.expression)
             for column in scope.columns:
@@ -593,9 +593,9 @@ def rows_compared(call: str, statement_hive: str, original: str, columns: list[s
     listed = ", ".join(numbered)
 
     def side(name: str, in_statement: int, in_original: int) -> str:
-        picked = ", ".join(f"{name}.{sql_text(_identifier(column))} AS {number}"
+        picked = ", ".join(f"{name}.{sql_text(name_in_hive(column))} AS {number}"
                            for column, number in zip(columns, numbered))
-        where = " AND ".join(f"{name}.{sql_text(_identifier(column))} = {value}"
+        where = " AND ".join(f"{name}.{sql_text(name_in_hive(column))} = {value}"
                              for column, value in kept)
         return (f"SELECT {picked}, {in_statement} AS in_statement, {in_original} AS "
                 f"in_original FROM {name}" + (f" WHERE {where}" if where else ""))
@@ -626,8 +626,8 @@ def rows_compared(call: str, statement_hive: str, original: str, columns: list[s
         f"FROM totals LEFT JOIN differing ON totals.joined = differing.joined"
     )
     tree = sqlglot.parse_one(text, read=_DIALECT)
-    sides = [exp.CTE(this=ours, alias=exp.TableAlias(this=_identifier("from_statement"))),
-             exp.CTE(this=theirs, alias=exp.TableAlias(this=_identifier("from_original")))]
+    sides = [exp.CTE(this=ours, alias=exp.TableAlias(this=name_in_hive("from_statement"))),
+             exp.CTE(this=theirs, alias=exp.TableAlias(this=name_in_hive("from_original")))]
     with_ = tree.args.get("with_")
     with_.set("expressions", around_ours + around_theirs + sides + with_.expressions)
     return _written_back(tree, call, "the original")
@@ -648,7 +648,7 @@ def _bound_reads(query: exp.Expression, bounded: list[tuple[str, str, str]]
         if name not in wanted or name in own:
             continue
         # Each value is the Toolbox's own Hive, written by literal(), read back.
-        where = exp.and_(*[exp.EQ(this=exp.Column(this=_identifier(column)),
+        where = exp.and_(*[exp.EQ(this=exp.Column(this=name_in_hive(column)),
                                   expression=sqlglot.parse_one(value, read=_DIALECT))
                            for column, value in wanted[name]])
         table = exp.Table(this=read.this.copy(), db=read.args["db"].copy() if read.db else None)
@@ -656,7 +656,7 @@ def _bound_reads(query: exp.Expression, bounded: list[tuple[str, str, str]]
         inner.set("from_", exp.From(this=table))
         inner.set("where", exp.Where(this=where))
         read.replace(exp.Subquery(this=inner, alias=exp.TableAlias(
-            this=_identifier(read.alias or read.name))))
+            this=name_in_hive(read.alias or read.name))))
     return query
 
 
@@ -673,7 +673,7 @@ def _hoisted(query: exp.Expression, prefix: str) -> tuple[exp.Expression, list[e
         _point_reads_at_new_names(body, renamed)
         name = derived_table.alias.lower()
         renamed[name] = f"{prefix}_{name}"
-        moved.append(exp.CTE(this=body, alias=exp.TableAlias(this=_identifier(renamed[name]))))
+        moved.append(exp.CTE(this=body, alias=exp.TableAlias(this=name_in_hive(renamed[name]))))
     _point_reads_at_new_names(query, renamed)
     return query, moved
 
@@ -685,8 +685,8 @@ def _point_reads_at_new_names(query: exp.Expression, renamed: dict[str, str]) ->
         name = table.name.lower()
         if table.args.get("db") is None and name in renamed:
             called = table.alias or table.name
-            table.set("this", _identifier(renamed[name]))
-            table.set("alias", exp.TableAlias(this=_identifier(called)))
+            table.set("this", name_in_hive(renamed[name]))
+            table.set("alias", exp.TableAlias(this=name_in_hive(called)))
 
 
 # Where a bracket changes nothing whatever it holds: around a whole condition, a column to
@@ -740,10 +740,10 @@ def _sqlglot_column(node: Node) -> exp.Column:
     """A column, by its name, and its table's when it is named with one; "*", every column
     of that table, as in new_rows.*."""
     if node.name == "*":
-        return exp.Column(this=exp.Star(), table=_identifier(node.table))
+        return exp.Column(this=exp.Star(), table=name_in_hive(node.table))
     if node.table:
-        return exp.column(_identifier(node.name), table=_identifier(node.table))
-    return exp.column(_identifier(node.name))
+        return exp.column(name_in_hive(node.name), table=name_in_hive(node.table))
+    return exp.column(name_in_hive(node.name))
 
 
 def _sqlglot_literal(node: Node) -> exp.Expression:
@@ -800,7 +800,7 @@ def _sqlglot_table(node: Node) -> exp.Expression:
     table = _hive_table(node.name, node.parts.get("db"),
                         partition=None if partition is None else to_sqlglot(partition))
     alias = node.parts.get("alias")
-    return table if alias is None else exp.alias_(table, _identifier(alias), table=True)
+    return table if alias is None else exp.alias_(table, name_in_hive(alias), table=True)
 
 
 # How sqlglot holds each join the Toolbox writes: its side and its kind.
@@ -825,7 +825,7 @@ def _sqlglot_select(node: Node) -> exp.Select:
     """A SELECT, each clause only when the Statement has it."""
     tree = exp.Select(expressions=_all_built(node, "outputs"))
     if node.parts.get("broadcast"):
-        broadcast = [_identifier(name) for name in node.parts["broadcast"]]
+        broadcast = [name_in_hive(name) for name in node.parts["broadcast"]]
         tree.set("hint", exp.Hint(expressions=[exp.Anonymous(this="MAPJOIN",
                                                              expressions=broadcast)]))
     if node.parts.get("distinct"):
@@ -899,9 +899,9 @@ def _sqlglot_create(node: Node) -> exp.Create:
         partition = exp.Schema(expressions=_all_built(node, "partitioned_by"))
         properties.append(exp.PartitionedByProperty(this=partition))
     if node.parts["bucketed_by"]:
-        sorted_by = [exp.column(_identifier(name)) for name in node.parts["sorted_by"]]
+        sorted_by = [exp.column(name_in_hive(name)) for name in node.parts["sorted_by"]]
         properties.append(exp.ClusteredByProperty(
-            expressions=[exp.column(_identifier(name)) for name in node.parts["bucketed_by"]],
+            expressions=[exp.column(name_in_hive(name)) for name in node.parts["bucketed_by"]],
             sorted_by=sorted_by or None, buckets=exp.Literal.number(node.parts["buckets"])))
     properties.append(exp.FileFormatProperty(this=exp.Var(this=node.parts["stored_as"])))
     properties.append(exp.LocationProperty(this=exp.Literal.string(node.parts["location"])))
@@ -910,7 +910,7 @@ def _sqlglot_create(node: Node) -> exp.Create:
     columns = _all_built(node, "columns")
     if node.parts["key"]:
         # The Key, which DISABLE NOVALIDATE has Hive keep without ever checking it.
-        key = [_identifier(name) for name in node.parts["key"]]
+        key = [name_in_hive(name) for name in node.parts["key"]]
         columns.append(exp.PrimaryKey(expressions=key, options=["DISABLE NOVALIDATE"]))
     schema = exp.Schema(this=_built(node, "target"), expressions=columns)
     return exp.Create(kind="TABLE", this=schema,
@@ -934,7 +934,7 @@ def _sqlglot_analyze(node: Node) -> exp.Command:
     """ANALYZE TABLE ... COMPUTE STATISTICS, held as a Command, text sqlglot writes as given."""
     sql = f"TABLE {sql_text(_built(node, 'target'))} COMPUTE STATISTICS"
     if node.parts["columns"]:
-        sql += " FOR COLUMNS " + ", ".join(sql_text(_identifier(name))
+        sql += " FOR COLUMNS " + ", ".join(sql_text(name_in_hive(name))
                                            for name in node.parts["columns"])
     return exp.Command(this="ANALYZE", expression=sql)
 
@@ -1247,7 +1247,7 @@ def _sqlglot_ordered(node: Node) -> exp.Ordered:
 
 def _sqlglot_alias(node: Node) -> exp.Alias:
     """A value with the name AS gives it."""
-    return exp.alias_(_built(node, "this"), _identifier(node.parts["alias"]))
+    return exp.alias_(_built(node, "this"), name_in_hive(node.parts["alias"]))
 
 
 def _sqlglot_cast(node: Node) -> exp.Cast:
@@ -1268,18 +1268,18 @@ def _sqlglot_hive_function(node: Node) -> exp.Expression:
 def _sqlglot_subquery(node: Node) -> exp.Subquery:
     """A SELECT in brackets read as a table, AS its name."""
     return exp.Subquery(this=_built(node, "this"),
-                        alias=exp.TableAlias(this=_identifier(node.parts["alias"])))
+                        alias=exp.TableAlias(this=name_in_hive(node.parts["alias"])))
 
 
 def _sqlglot_cte(node: Node) -> exp.CTE:
     """A Derived table, as WITH holds it: its name, then AS (...)."""
     return exp.CTE(this=_built(node, "this"),
-                   alias=exp.TableAlias(this=_identifier(node.parts["alias"])))
+                   alias=exp.TableAlias(this=name_in_hive(node.parts["alias"])))
 
 
 def _sqlglot_column_def(node: Node) -> exp.ColumnDef:
     """A column of CREATE TABLE: its name and its type."""
-    return exp.ColumnDef(this=_identifier(node.name), kind=_hive_type(node.parts["type"]))
+    return exp.ColumnDef(this=name_in_hive(node.name), kind=_hive_type(node.parts["type"]))
 
 
 _REPLAY = {

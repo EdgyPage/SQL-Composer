@@ -33,7 +33,7 @@ from .notebooks import (read_cells, read_cells_if_readable,
                         write_cell_text, write_notebook)
 from .project_templates import CONNECT_LINES, CONNECT_PLACEHOLDER
 from .core.refusals import refuse
-from .core.shared import counted
+from .core.shared import counted, singular_or_plural
 from .project_files import PROJECT_PARTS, REFERENCE, UNFINISHED, FilesBefore, project_log
 from .project_shared import record_after_a_change
 from .table_files import REFERENCE_SHEET
@@ -130,6 +130,8 @@ class Upgrade:
         # mark above it in the same place moves it down.
         self._marks: list[list[str | int | None]] = []
         self._add_what_start_lacks = add_what_start_lacks
+        # How many Decision lines wait on you once the step to 9 is done.
+        self.decisions_waiting = 0
 
     def add_what_start_makes(self) -> None:
         """Add each folder, admin notebook and Template project.start() makes that the Project
@@ -256,6 +258,11 @@ class Upgrade:
 
     def report_line(self) -> str:
         """What project.upgrade() says of this step, once it has run."""
+        if not self.marks and self.decisions_waiting:
+            waiting = singular_or_plural(self.decisions_waiting, "waits", "wait")
+            return (f"{self.version}: {counted(self.decisions_waiting, 'Decision')} still "
+                    f"{waiting} on you. List them with print(project.check()), as "
+                    f"{self.checklist_path} says.")
         if not self.marks:
             return (f"{self.version}: nothing to change by hand. {self.checklist_path} lists "
                     "what it did.")
@@ -278,6 +285,11 @@ class Upgrade:
             lines += ["", f"Each file it changed or marked is kept as it was in "
                       f"{self.archive.relative_to(self.root).as_posix()}/."]
         lines += ["", "## For you to do", ""]
+        if self.decisions_waiting:
+            waiting = singular_or_plural(self.decisions_waiting, "waits", "wait")
+            lines += [f"{counted(self.decisions_waiting, 'Decision')} still {waiting} on you. "
+                      "Run print(project.check()) to list each line, then answer it in its "
+                      "table's .py file.", ""]
         if self.marks:
             lines += [f"Look for `# UPGRADE {self.version}:`. Count notebook cells from 1, "
                       "including text cells.", ""]
@@ -293,7 +305,7 @@ class Upgrade:
                       "its box here by writing [x] for [ ]. Run project.check() to find "
                       "any marks left in your files.", ""]
             lines += [f"- [ ] {mark}" for mark in self.marks]
-        else:
+        elif not self.decisions_waiting:
             lines.append(f"Nothing: {self.version} needs nothing changed by hand.")
         return "\n".join(lines) + "\n"
 

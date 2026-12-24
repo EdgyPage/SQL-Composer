@@ -1,0 +1,254 @@
+[
+ {
+  "lens": "lists",
+  "cases": 137,
+  "faults": [
+   {
+    "title": "ORDER BY a table column is changed to sort by an unnamed CAST or a text literal, so LIMIT keeps other rows",
+    "severity": "wrong data",
+    "hive": "CREATE TABLE team_x.minutes (job_id BIGINT, mins BIGINT, note STRING) PARTITIONED BY (dt STRING);\nINSERT OVERWRITE TABLE team_x.minutes PARTITION (dt = '2026-09-24') (note, job_id, mins) SELECT CAST(run_id AS STRING), job_id, cost FROM raw.runs WHERE dt = '2026-09-23' ORDER BY run_id DESC LIMIT 3;\n-- same with: (note, job_id, mins) SELECT 'cost', job_id, mins FROM raw.runs WHERE dt = '2026-09-24' ORDER BY cost LIMIT 3;",
+    "expected": "The CAST has no alias, so Hive has no output column called run_id and sorts by the table's numeric run_id: runs 10, 9, 8. Likewise 'cost' is a text value, not a column, so ORDER BY cost sorts by the table's cost.",
+    "actual": "convert writes ORDER_BY(descending(\"note\")), a sort by the text: ORDER BY note DESC. Running the original SELECT and the exported .hql's SELECT in sqlite over the same rows gave run_ids 10, 9, 8 for the original and 9, 8, 7 for the converted. The literal case writes ORDER_BY(\"note\"), where note is the constant 'cost': the original kept jobs 4, 5, 1 and the converted 1, 1, 2. With GROUP BY and ORDER BY run_id LIMIT 3 it kept runs 1, 10, 2 in place of 1, 2, 3. No Decision or REVIEWED line appears. The repo's stand-in warehouse calls these equal, as its engine makes the same mistake. The same CREATE TABLE with the INSERT's list left out keeps ORDER BY run_id.",
+    "where": "sqlglot_composer/onboarding/converting.py, _select_named_by_its_list: `was = [item.alias_or_name.lower() ...]`. sqlglot's alias_or_name gives a Cast its inner column's name and a Literal its text.",
+    "fix": "Take an old output name only from an exp.Alias or a bare exp.Column. Give every other item no name, so it matches nothing in by_name or by_expression."
+   },
+   {
+    "title": "HAVING x IN (SELECT x FROM other) has the subquery's own column rewritten, so the filter is always true",
+    "severity": "wrong data",
+    "hive": "CREATE TABLE team_x.minutes (job_id BIGINT, mins BIGINT) PARTITIONED BY (dt STRING);\nINSERT OVERWRITE TABLE team_x.minutes PARTITION (dt = '2026-09-24') (mins, job_id) SELECT SUM(r.mins) AS total, r.job_id FROM raw.runs r WHERE r.dt = '2026-09-24' GROUP BY r.job_id HAVING job_id IN (SELECT job_id FROM raw.names WHERE job_name IN ('n1','n2'));",
+    "expected": "Only jobs 1 and 2 are written. The original SELECT in sqlite gives (237, 1) and (234, 2).",
+    "actual": "The file holds ... HAVING r.job_id IN (SELECT r.job_id FROM raw.names WHERE job_name IN ('n1', 'n2')). The inner job_id now reads the outer table, so every group passes. In sqlite the converted SELECT gives all 5 jobs. It is an Unchecked statement with REVIEWED = None, but that line's reason (no function writes IN (SELECT ...)) doesn't say the subquery was changed.",
+    "where": "sqlglot_composer/onboarding/converting.py, _read_outputs_again: clause.find_all(exp.Column) goes into subqueries",
+    "fix": "Skip any column whose nearest enclosing exp.Query lies inside the clause, i.e. a column of a subquery."
+   },
+   {
+    "title": "An INSERT OVERWRITE with a list and no PARTITION clause, on a partitioned table, is read as replacing the whole table",
+    "severity": "wrong data",
+    "hive": "-- team_x.minutes is (job_id, mins) PARTITIONED BY (dt), in the warehouse that query= reaches\nINSERT OVERWRITE TABLE team_x.minutes (dt, mins, job_id) SELECT dt, mins, job_id FROM raw.runs WHERE dt = '2026-09-24';",
+    "expected": "From my knowledge of Hive, not run here: Hive 3 and later make the PARTITION clause optional, so dt is dynamic and only 2026-09-24 is replaced. The days 23 and 25 stay.",
+    "actual": "With no CREATE TABLE in the script, though the query= warehouse holds the table partitioned by dt, the dev table is made with no Partition. Its write() replaced everything: the seeded rows of 23 and 25 were gone, 11 rows in place of 15. With the CREATE TABLE in the script the rows are right (15), but the file says KIND = \"rebuilt\"  # its INSERT OVERWRITE names no Partition, so it replaces the whole table, which is untrue of a table PARTITIONED BY (dt). The same KIND and WRITE are proposed for the INSERT with no list, so this fault isn't only the list's.",
+    "where": "sqlglot_composer/onboarding/converting.py, _kind_of_insert, which reads only insert_partitions(insert), and the partitions chosen for the table in onboarding/conversion.py and scripts.py",
+    "fix": "Where the CREATE TABLE or DESCRIBE says the table is partitioned, treat an INSERT with no PARTITION clause as filling every partition column from its rows: the same KIND, WRITE and partitioned_by as PARTITION (dt)."
+   },
+   {
+    "title": "A partial list with a fixed Partition loses its list when the table is known only from DESCRIBE, and write() can't run",
+    "severity": "crash",
+    "hive": "-- team_x.minutes is (job_id, mins, note) PARTITIONED BY (dt), in the warehouse that query= reaches; no CREATE TABLE in the script\nINSERT OVERWRITE TABLE team_x.minutes PARTITION (dt = '2026-09-24') (mins, job_id) SELECT mins, job_id FROM raw.runs WHERE dt = '2026-09-24';",
+    "expected": "The dev table has note, left NULL, and write() keeps the list (mins, job_id), as it does when the CREATE TABLE is in the script (that case ran and gave the right rows).",
+    "actual": "The dev table gets columns mins, job_id, dt, note (note after the partition column). write() is INSERT OVERWRITE TABLE mart_dev.minutes_team_x PARTITION(dt = '2026-09-24') SELECT mins AS mins, job_id AS job_id FROM ..., with no list: 2 columns for a table with 3 to fill. The stand-in warehouse failed with IndexError: tuple index out of range; Hive should refuse the column count. INSERT INTO did the same, as did a list of one column.",
+    "where": "sqlglot_composer/onboarding/converting.py, _columns_in_order takes the first INSERT's list as the whole table, so _fill_by_place strips it; then scripts.py conversion_columns adds the other columns from DESCRIBE",
+    "fix": "Read the DESCRIBE answer before lining up the lists, and use its order. Where it holds a column the list leaves out, keep the list. Put added columns before the partition columns."
+   },
+   {
+    "title": "convert stops with a bare IndexError on a number past the SELECT's columns",
+    "severity": "crash",
+    "hive": "CREATE TABLE team_x.minutes (job_id BIGINT, mins BIGINT) PARTITIONED BY (dt STRING);\nINSERT OVERWRITE TABLE team_x.minutes PARTITION (dt = '2026-09-24') (mins, job_id) SELECT cost, job_id FROM raw.runs WHERE dt = '2026-09-24' DISTRIBUTE BY 10;\n-- also ORDER BY 3, and SELECT SUM(mins), job_id ... GROUP BY 3",
+    "expected": "DISTRIBUTE BY 10 is a constant, so it converts or is kept as Hive. ORDER BY 3 or GROUP BY 3 with two columns is a typing slip, and gets a refusal that names the statement and the number.",
+    "actual": "IndexError: list index out of range, a raw Python traceback from _fill_by_place, for all three. It names no script or line.",
+    "where": "sqlglot_composer/onboarding/converting.py, _sort_by_names (names[int(...) - 1]) and _group_by_expressions (items[int(...) - 1])",
+    "fix": "Refuse with ConversionRefused when the number isn't from 1 to the count of columns. As I understand Hive, only ORDER BY and GROUP BY read a number as a place, so leave numbers in SORT BY, DISTRIBUTE BY and CLUSTER BY alone."
+   },
+   {
+    "title": "Numbers inside ROLLUP(2, 3) or GROUPING SETS ((2), (2, 3)) stay while the SELECT's columns are reordered",
+    "severity": "minor",
+    "hive": "CREATE TABLE team_x.minutes (job_id BIGINT, mins BIGINT, note STRING) PARTITIONED BY (dt STRING);\nINSERT OVERWRITE TABLE team_x.minutes PARTITION (dt = '2026-09-24') (mins, job_id, note) SELECT SUM(mins), job_id, team FROM raw.runs WHERE dt = '2026-09-24' GROUP BY ROLLUP(2, 3);",
+    "expected": "2 and 3 still mean job_id and team, as GROUP BY 2, 3 WITH ROLLUP does (that one was rewritten to GROUP BY team, job_id or job_id by name, correctly).",
+    "actual": "The file holds SELECT job_id AS job_id, SUM(mins) AS mins, team AS note ... GROUP BY ROLLUP (2, 3), where 2 is now the SUM. GROUP BY 2, 3 GROUPING SETS ((2), (2, 3)) became GROUP BY job_id, team GROUPING SETS ((2), (2, 3)). Both are Unchecked with REVIEWED = None, whose reason is 'rollup(2, 3) was given 2' or that the sets name other columns, not that the places moved. I read the Hive only: the stand-in can't run either, and I haven't confirmed that Hive reads numbers in these forms as places.",
+    "where": "sqlglot_composer/onboarding/converting.py, _group_by_expressions, which reads only group.expressions",
+    "fix": "Rewrite the numbers in the group's rollup, cube and grouping_sets too, or refuse the statement."
+   }
+  ]
+ },
+ {
+  "lens": "several",
+  "cases": 77,
+  "faults": [
+   {
+    "title": "Two INSERTs that name their Partition columns in different orders put the second's values in the wrong Partition columns",
+    "severity": "wrong data",
+    "hive": "CREATE TABLE team_x.minutes (job_id BIGINT, mins BIGINT) PARTITIONED BY (team STRING, dt STRING);\nINSERT OVERWRITE TABLE team_x.minutes PARTITION (team='a', dt='2026-09-24') (mins, job_id) SELECT SUM(duration_mins), job_id FROM ops.job_runs WHERE dt='2026-09-24' GROUP BY job_id;\nINSERT OVERWRITE TABLE team_x.minutes PARTITION (dt='2026-09-23', team='b') (job_id, mins) SELECT job_id, SUM(duration_mins) FROM ops.job_runs WHERE dt='2026-09-23' GROUP BY job_id;",
+    "expected": "The second INSERT's rows go to team='b', dt='2026-09-23', e.g. (1, 17, 'b', '2026-09-23'), and replace the rows already in that Partition.",
+    "actual": "The second piece is written as '2026-09-23' AS team, 'b' AS dt. The rows land as (1, 17, '2026-09-23', 'b') and the old row (902, 2, 'b', '2026-09-23') stays. It converts as a normal Statement with no warning. The same happens with no lists, with no CREATE TABLE, and in a FROM x INSERT ... INSERT ...",
+    "where": "sqlglot_composer/onboarding/converting.py, stacked_hive: each piece's PARTITION values are added in that piece's own order, then every column is renamed by place from the first piece's names",
+    "fix": "Add each piece's fixed Partition values in one order for all pieces, the table's partition order (or the first piece's), before renaming by place."
+   },
+   {
+    "title": "A fixed Partition stacked with one that is part fixed, part filled from rows swaps the two Partition columns",
+    "severity": "wrong data",
+    "hive": "CREATE TABLE team_x.minutes (job_id BIGINT, mins BIGINT) PARTITIONED BY (team STRING, dt STRING);\nINSERT OVERWRITE TABLE team_x.minutes PARTITION (team='a', dt='2026-09-24') (mins, job_id) SELECT SUM(duration_mins), job_id FROM ops.job_runs WHERE dt='2026-09-24' GROUP BY job_id;\nINSERT INTO TABLE team_x.minutes PARTITION (team='a', dt) (job_id, dt, mins) SELECT job_id, dt, SUM(duration_mins) FROM ops.job_runs WHERE dt='2026-09-23' GROUP BY job_id, dt;",
+    "expected": "The second INSERT's rows are team='a', dt='2026-09-23', e.g. (1, 17, 'a', '2026-09-23').",
+    "actual": "The second piece gives job_runs.dt AS team, 'a' AS dt, so the rows land as (1, 17, '2026-09-23', 'a'). No warning. An INSERT OVERWRITE with PARTITION (team='b', dt) as the second write does the same. Both statements name the Partition columns in the table's own order, so this is ordinary Hive.",
+    "where": "sqlglot_composer/onboarding/converting.py, stacked_hive: the fixed value is added after the dynamic partition column the SELECT already gives, then renamed by place",
+    "fix": "Put each fixed value at its Partition column's place in the table's order, before any dynamic partition columns that follow it, then line the pieces up."
+   },
+   {
+    "title": "Two INSERT OVERWRITEs with PARTITION (dt) for different days: the first is dropped and convert says it was replaced",
+    "severity": "wrong data",
+    "hive": "CREATE TABLE team_x.minutes (job_id BIGINT, mins BIGINT) PARTITIONED BY (dt STRING);\nINSERT OVERWRITE TABLE team_x.minutes PARTITION (dt) (mins, dt, job_id) SELECT duration_mins, dt, job_id FROM ops.job_runs WHERE dt='2026-09-23';\nINSERT OVERWRITE TABLE team_x.minutes PARTITION (dt) (dt, job_id, mins) SELECT dt, job_id, duration_mins FROM ops.job_runs WHERE dt='2026-09-24';",
+    "expected": "Both days are written: a dynamic INSERT OVERWRITE replaces only the Partitions its own rows fall in. On an empty table, 9 rows.",
+    "actual": "Only the 2026-09-24 INSERT is converted: 4 rows, with 2026-09-23 missing. convert prints an untrue line: \"left out the write at minutes.hql line 2, as a later INSERT OVERWRITE replaces its rows.\" The same with no lists.",
+    "where": "sqlglot_composer/onboarding/converting.py, pieces_of: writes are grouped by static_partition alone, so every dynamic write shares the key () and a later overwrite counts as replacing the earlier one. The message is from the writes_left_out result.",
+    "fix": "Treat a later overwrite as replacing an earlier one only when it has no PARTITION, or both give every Partition column the same fixed value. Otherwise refuse, or keep both and add a Decision."
+   },
+   {
+    "title": "A later INSERT OVERWRITE of a day an earlier INSERT already filled is stacked, so the day's rows are doubled",
+    "severity": "wrong data",
+    "hive": "CREATE TABLE team_x.minutes (job_id BIGINT, mins BIGINT) PARTITIONED BY (dt STRING);\nINSERT OVERWRITE TABLE team_x.minutes PARTITION (dt) (dt, mins, job_id) SELECT dt, SUM(duration_mins), job_id FROM ops.job_runs GROUP BY dt, job_id;\nINSERT OVERWRITE TABLE team_x.minutes PARTITION (dt='2026-09-24') (mins, job_id) SELECT SUM(duration_mins), job_id FROM ops.job_runs WHERE dt='2026-09-24' GROUP BY job_id;",
+    "expected": "The second INSERT replaces 2026-09-24: each job once on that day, 7 rows with the seeded old day.",
+    "actual": "10 rows: every 2026-09-24 row is there twice, as the two queries are joined with UNION ALL. No warning. The same with no lists; with INSERT INTO PARTITION (dt='2026-09-24') followed by a dynamic INSERT OVERWRITE that covers that day; and with PARTITION (dt='${hivevar:day}') followed by PARTITION (dt='2026-09-24') when day is SET to 2026-09-24.",
+    "where": "sqlglot_composer/onboarding/converting.py, pieces_of: Partitions are compared by the text of their fixed values, so a dynamic one, or a hivevar with the same value, never matches",
+    "fix": "Where a later overwrite may cover an earlier write's Partition (one is dynamic, or its value is a hivevar or Script tag that differs in text), refuse or add a Decision. Fill SET hivevar values in before comparing."
+   },
+   {
+    "title": "An INSERT INTO one day after an INSERT OVERWRITE of another replaces the first day's existing rows",
+    "severity": "wrong data",
+    "hive": "CREATE TABLE team_x.minutes (job_id BIGINT, mins BIGINT) PARTITIONED BY (dt STRING);\nINSERT OVERWRITE TABLE team_x.minutes PARTITION (dt='2026-09-24') (mins, job_id) SELECT SUM(duration_mins), job_id FROM ops.job_runs WHERE dt='2026-09-24' GROUP BY job_id;\nINSERT INTO TABLE team_x.minutes PARTITION (dt='2026-09-23') (job_id, mins) SELECT job_id, SUM(duration_mins) FROM ops.job_runs WHERE dt='2026-09-23' GROUP BY job_id;",
+    "expected": "Rows already in 2026-09-23 stay and the new ones are added. With (902, 2, '2026-09-23') there before, it is still there after.",
+    "actual": "One INSERT OVERWRITE ... PARTITION(dt) covers both days, so (902, 2, '2026-09-23') is deleted: 7 rows, not 8. WRITE = \"replace_partition\" and nothing printed mentions the INSERT INTO. The same with no lists, and when both INSERTs use PARTITION (dt).",
+    "where": "sqlglot_composer/onboarding/converting.py, stacked_hive, which takes the first piece's INSERT for all, and proposed_table_write, which reads only the first write",
+    "fix": "Stack an INSERT INTO under an OVERWRITE only when it goes to a Partition an earlier piece overwrites. Otherwise refuse, or leave WRITE an open Decision that says which day is appended to."
+   },
+   {
+    "title": "An INSERT OVERWRITE of one day after an INSERT INTO another becomes an append, so its day grows on each run",
+    "severity": "wrong data",
+    "hive": "CREATE TABLE team_x.minutes (job_id BIGINT, mins BIGINT) PARTITIONED BY (dt STRING);\nINSERT INTO TABLE team_x.minutes PARTITION (dt='2026-09-23') (job_id, mins) SELECT job_id, SUM(duration_mins) FROM ops.job_runs WHERE dt='2026-09-23' GROUP BY job_id;\nINSERT OVERWRITE TABLE team_x.minutes PARTITION (dt='2026-09-24') (mins, job_id) SELECT SUM(duration_mins), job_id FROM ops.job_runs WHERE dt='2026-09-24' GROUP BY job_id;",
+    "expected": "2026-09-24 is replaced each run. After two runs: 9 rows, with 2026-09-24 held once.",
+    "actual": "One INSERT INTO ... PARTITION(dt) is written with WRITE = \"append\". After two runs there are 12 rows, with 2026-09-24 twice, and an old row on that day (903, 3) is kept. No warning. The same with no lists.",
+    "where": "sqlglot_composer/onboarding/converting.py, stacked_hive (first piece's INSERT used for all) and proposed_table_write",
+    "fix": "As for the case above: pieces that mix INTO and OVERWRITE across Partitions can't be one write, so refuse or ask."
+   },
+   {
+    "title": "An INSERT that reads the day the INSERT before it just wrote gets that day's old rows",
+    "severity": "wrong data",
+    "hive": "CREATE TABLE team_x.minutes (job_id BIGINT, mins BIGINT) PARTITIONED BY (dt STRING);\nINSERT OVERWRITE TABLE team_x.minutes PARTITION (dt='2026-09-24') (mins, job_id) SELECT SUM(duration_mins), job_id FROM ops.job_runs WHERE dt='2026-09-24' GROUP BY job_id;\nINSERT OVERWRITE TABLE team_x.minutes PARTITION (dt='2026-09-23') (mins, job_id) SELECT mins, job_id FROM team_x.minutes WHERE dt='2026-09-24';",
+    "expected": "2026-09-23 is a copy of the new 2026-09-24 rows: (1, 50), (2, 20), (3, 30).",
+    "actual": "Both are stacked in one statement, so the second reads the table before the first has written. 2026-09-23 gets only the old row (903, 3). No warning. The same with no lists.",
+    "where": "sqlglot_composer/onboarding/converting.py, write_of_pieces and stacked_hive: no check that a later piece reads the table an earlier piece writes",
+    "fix": "When a piece after the first reads its own table, refuse, or build it from the earlier piece's query."
+   },
+   {
+    "title": "TRUNCATE then INSERT INTO a Partition converts to a write that never empties the other Partitions",
+    "severity": "wrong data",
+    "hive": "CREATE TABLE team_x.minutes (job_id BIGINT, mins BIGINT) PARTITIONED BY (dt STRING);\nTRUNCATE TABLE team_x.minutes;\nINSERT INTO TABLE team_x.minutes PARTITION (dt='2026-09-24') (mins, job_id) SELECT SUM(duration_mins), job_id FROM ops.job_runs WHERE dt='2026-09-24' GROUP BY job_id;",
+    "expected": "Only 2026-09-24's 3 rows are left. An older row (9, 9, '2026-09-20') is gone.",
+    "actual": "KIND = \"rebuilt\"  # its script empties it first, then writes it whole. But write() is INSERT OVERWRITE ... PARTITION(dt = '2026-09-24'), so (9, 9, '2026-09-20') stays: 4 rows. The same with no list, and with two INSERT INTOs after the TRUNCATE. It shows once the day in the script changes between runs.",
+    "where": "sqlglot_composer/onboarding/converting.py, write_of_pieces (truncated only makes the first piece an OVERWRITE) and proposed_table_kind",
+    "fix": "For a partitioned table a TRUNCATE precedes, tell the user write() replaces only the Partitions it fills, or have the table emptied first."
+   },
+   {
+    "title": "With no CREATE TABLE, a list that leaves out a column gives a write() Hive refuses",
+    "severity": "crash",
+    "hive": "INSERT OVERWRITE TABLE team_x.minutes PARTITION (dt='2026-09-24') (mins) SELECT duration_mins FROM ops.job_runs WHERE dt='2026-09-24';\n(team_x.minutes is in the warehouse as job_id BIGINT, mins BIGINT, PARTITIONED BY (dt STRING), and convert is given query=)",
+    "expected": "job_id is NULL and mins is filled, as Hive does, or a refusal. With the CREATE TABLE in the script, the write keeps its (job_id) list and gives the right rows.",
+    "actual": "DESCRIBE adds job_id to the Saved table, but the list is taken off: write() is INSERT OVERWRITE TABLE mart_dev.minutes_team_x PARTITION(dt = '2026-09-24') SELECT duration_mins AS mins .... That gives 1 column for 2, which Hive refuses; my stand-in for Hive stopped on it. The file also lists dt between mins and job_id. Two INSERTs that list the same part of the columns do the same. It is an Unchecked statement with an open REVIEWED line, but that line says only \"it leaves out job_id\".",
+    "where": "sqlglot_composer/onboarding/converting.py, _columns_in_order takes the lists themselves as the whole table when there is no CREATE, so _fill_by_place removes the list; conversion_columns in onboarding/scripts.py then adds DESCRIBE's columns",
+    "fix": "Read the table's columns with DESCRIBE before taking a list off, and keep the list, or select NULL for each column left out, when it names only some of them."
+   },
+   {
+    "title": "The refusal for lists that can't be lined up asks for a CREATE TABLE and full lists the script already has",
+    "severity": "untrue message",
+    "hive": "CREATE TABLE team_x.minutes (job_id BIGINT, mins BIGINT) PARTITIONED BY (dt STRING);\nINSERT OVERWRITE TABLE team_x.minutes PARTITION (dt='2026-09-24') (mins, job_id) SELECT SUM(duration_mins), job_id FROM ops.job_runs WHERE dt='2026-09-24' GROUP BY job_id;\nINSERT INTO TABLE team_x.minutes PARTITION (dt='2026-09-23') (mins, job_id) SELECT duration_mins, job_id FROM ops.job_runs WHERE dt='2026-09-23' UNION ALL SELECT job_id, duration_mins FROM ops.job_runs WHERE dt='2026-09-24';",
+    "expected": "The reason one INSERT of this shape gives alone: its query doesn't give one column for each, in one SELECT.",
+    "actual": "\"the columns they list can't be lined up. Put the table's CREATE TABLE in the script, and list every column in each INSERT that lists any.\" Both are already so. The real cause is the UNION ALL, which it never names.",
+    "where": "sqlglot_composer/onboarding/converting.py, _fill_by_place swallows the ConversionRefused (\"The Conversion of this INSERT says why\"), but with several INSERTs _check_columns_line_up speaks first",
+    "fix": "In _check_columns_line_up, call _select_named_by_its_list on each INSERT that still has a list, so its own refusal is raised first."
+   },
+   {
+    "title": "WRITE says append where the only write kept is an INSERT OVERWRITE",
+    "severity": "untrue message",
+    "hive": "CREATE TABLE team_x.minutes (job_id BIGINT, mins BIGINT) PARTITIONED BY (dt STRING);\nINSERT INTO TABLE team_x.minutes PARTITION (dt='2026-09-24') (mins, job_id) SELECT SUM(duration_mins), job_id FROM ops.job_runs WHERE dt='2026-09-24' GROUP BY job_id;\nINSERT OVERWRITE TABLE team_x.minutes PARTITION (dt='2026-09-24') (mins, job_id) SELECT MAX(duration_mins), job_id FROM ops.job_runs WHERE dt='2026-09-24' GROUP BY job_id;",
+    "expected": "WRITE = \"replace_partition\", as write() is INSERT_OVERWRITE(minutes_team_x, partition={\"dt\": \"2026-09-24\"}).",
+    "actual": "The rows are right, but the file says WRITE = \"append\"  # its INSERT INTO adds every row it gives, and KIND's reason is \"its INSERT INTO adds rows to the ones it holds\". That INSERT INTO is the write convert left out.",
+    "where": "sqlglot_composer/onboarding/converting.py, proposed_table_write and proposed_table_kind read writes_to(...)[0], not the first of pieces_of(...)",
+    "fix": "Propose KIND and WRITE from the writes that are kept, pieces_of(writes)[0]."
+   }
+  ]
+ },
+ {
+  "lens": "compare",
+  "cases": 46,
+  "faults": [
+   {
+    "title": "With the CREATE TABLE in the script, an INSERT with no list is filled by the SELECT's names, not by place: rows land in the wrong column and the wrong Partition",
+    "severity": "wrong data",
+    "hive": "b12: CREATE TABLE team_x.m (job_id BIGINT) PARTITIONED BY (dt STRING, st STRING);\nSET hive.exec.dynamic.partition.mode=nonstrict;\nINSERT OVERWRITE TABLE team_x.m PARTITION (dt, st) SELECT job_id, status AS st, dt FROM ops.job_runs WHERE status IS NOT NULL;\n\nb10: CREATE TABLE team_x.m (job_id BIGINT, mins BIGINT) PARTITIONED BY (dt STRING);\nINSERT OVERWRITE TABLE team_x.m PARTITION (dt='2026-09-24') SELECT job_id AS mins, SUM(duration_mins) AS job_id FROM ops.job_runs WHERE dt='2026-09-24' GROUP BY job_id;\n\nc15: CREATE TABLE team_x.m (first_run BIGINT, last_run BIGINT, job_id BIGINT) PARTITIONED BY (dt STRING);\nINSERT OVERWRITE TABLE team_x.m PARTITION (dt='2026-09-24') SELECT MAX(run_id) AS last_run, MIN(run_id) AS first_run, job_id FROM ops.job_runs WHERE dt='2026-09-24' GROUP BY job_id;",
+    "expected": "Hive fills by place. b12: Partitions such as dt=SUCCESS/st=2026-09-23. b10: job_id 1, mins 50. c15: job 1 has first_run 104, last_run 101.",
+    "actual": "b12: the dev table holds Partitions such as dt=2026-09-23/st=SUCCESS. b10: it holds job_id 50, mins 1, with the Key proposed as (mins, dt). c15: first_run 101, last_run 104. b9 (SELECT run_id AS mins, job_id AS dt, dt AS job_id, PARTITION (dt)) writes Partitions dt=1, 2 and 3 where Hive writes the two days. The file has no Decision or comment about it: b10 and c15 have no open Decision at all, and b9 and b12 only the usual KIND one. A later compare fails with 'different rows' or 'no Partition in common' and doesn't say why. When the names are a permutation of the table's, the INSERT_OVERWRITE Guard reorders by name.",
+    "where": "sqlglot_composer/onboarding/converting.py:2192 _fill_listed_columns_by_place, which handles only an INSERT with a list. An INSERT with none keeps its SELECT's names, and INSERT_OVERWRITE(...) then puts them in order by name.",
+    "fix": "When a CREATE TABLE gives the order, treat an INSERT with no list as if it listed the created columns in order, fixed Partition columns left out: name each SELECT column by its place with _select_named_by_its_list. At least do so, or refuse, where a SELECT name is another column's name in the table."
+   },
+   {
+    "title": "UNION ALL branches are matched by name, so a branch with its names in another order has its values swapped",
+    "severity": "wrong data",
+    "hive": "c12: CREATE TABLE team_x.m (job_id BIGINT, mins BIGINT) PARTITIONED BY (dt STRING);\nINSERT OVERWRITE TABLE team_x.m PARTITION (dt='2026-09-24') SELECT job_id, SUM(duration_mins) AS mins FROM ops.job_runs WHERE dt='2026-09-24' GROUP BY job_id UNION ALL SELECT SUM(duration_mins) AS mins, job_id FROM ops.job_runs WHERE dt='2026-09-24' GROUP BY job_id;\n\nd2: CREATE TABLE team_x.m AS SELECT run_id AS first_id, job_id AS second_id FROM ops.job_runs WHERE dt='2026-09-24' UNION ALL SELECT job_id AS second_id, run_id AS first_id FROM ops.job_runs WHERE dt='2026-09-24';\n\nd4: CREATE TABLE team_x.m (job_id BIGINT) PARTITIONED BY (dt STRING, st STRING);\nSET hive.exec.dynamic.partition.mode=nonstrict;\nINSERT OVERWRITE TABLE team_x.m PARTITION (dt, st) SELECT job_id, dt, status AS st FROM ops.job_runs WHERE status='FAILED' UNION ALL SELECT job_id, status AS st, dt FROM ops.job_runs WHERE status='TEST';",
+    "expected": "Hive's UNION ALL pairs branches by place and takes the first branch's names. c12's second branch gives (50,1), (20,2), (30,3). d4's TEST row goes in dt=TEST/st=2026-09-23.",
+    "actual": "The generated Hive rewrites the second branch as SELECT job_id, SUM(duration_mins) AS mins, so c12 holds (1,50), (2,20) and (3,30) twice. d2 holds each (run_id, job_id) row twice. d4's TEST row lands in dt=2026-09-23/st=TEST, and onboarding.compare still says 'passed', because it checks only the one Partition both tables hold. Nothing in the file says the branch was reordered.",
+    "where": "sqlglot_composer/onboarding/converting.py, where a query's exp.Union becomes a Stack whose branches the Toolbox lines up by name",
+    "fix": "In convert, name every later branch's columns by place from the first branch before building the Stack, as Hive does, or refuse when a branch's names are the first's in another order."
+   },
+   {
+    "title": "With no CREATE TABLE, a dynamic Partition column is taken from the SELECT column of that name, not the last one",
+    "severity": "wrong data",
+    "hive": "b8: SET hive.exec.dynamic.partition.mode=nonstrict;\nINSERT OVERWRITE TABLE team_x.m PARTITION (dt) SELECT run_id AS mins, job_id AS dt, dt AS job_id FROM ops.job_runs;\n(the original is team_x.m (job_id, mins) PARTITIONED BY (dt))\n\nb11: SET hive.exec.dynamic.partition.mode=nonstrict;\nINSERT OVERWRITE TABLE team_x.m PARTITION (dt, st) SELECT job_id, status AS st, dt FROM ops.job_runs WHERE status IS NOT NULL;",
+    "expected": "Hive fills the PARTITION columns from the SELECT's last columns, in order. b8's Partitions are dt=2026-09-23 and dt=2026-09-24. b11's are such as dt=SUCCESS/st=2026-09-23.",
+    "actual": "b8's dev table has Partitions dt=1, dt=2 and dt=3, with the day in job_id. b11's has dt=2026-09-23/st=SUCCESS. No Decision or note mentions it. No CREATE TABLE is needed to know this rule. Related, a2: SELECT job_id AS mins, SUM(duration_mins) AS job_id with a fixed Partition gives a dev table whose mins holds the job ids, although convert's query could DESCRIBE the original.",
+    "where": "sqlglot_composer/onboarding/scripts.py:215 conversion_columns, and the INSERT_OVERWRITE it feeds",
+    "fix": "Name the last N SELECT columns after the N dynamic Partition columns, in PARTITION(...) order. For the others, use DESCRIBE's order when query can reach the original."
+   },
+   {
+    "title": "compare can't check a table with an INT Partition column, and tells the user to pass a value compare doesn't take",
+    "severity": "crash",
+    "hive": "d1: CREATE TABLE team_x.m (job_id BIGINT, mins BIGINT) PARTITIONED BY (day INT);\nINSERT OVERWRITE TABLE team_x.m PARTITION (day=20260924) SELECT job_id, SUM(duration_mins) AS mins FROM ops.job_runs WHERE dt='2026-09-24' GROUP BY job_id;\nthen onboarding.compare(table, query=query)",
+    "expected": "passed, on day = 20260924: both tables held the same three rows.",
+    "actual": "failed, couldn't compare: compare_with_original(..., partition=...) compares m_team_x.day, an int column, with '20260924'. Its Usual fix is 'Pass a value of the column's own type, such as 42', but the user never passed one and onboarding.compare has no partition argument. Also, the latest Partition is picked by sorting text: c13, with r INT holding 95 to 104, chose r = '99' as 'the latest Partition both hold', not 104.",
+    "where": "sqlglot_composer/onboarding/compared_rows.py:310 _partition_to_compare, lines 325 and 332",
+    "fix": "Turn each value SHOW PARTITIONS lists into its column's own type, from table._columns, before sorting and before passing it to compare_with_original and check_key."
+   },
+   {
+    "title": "A renamed Partition column can never be compared, and the message contradicts itself",
+    "severity": "untrue message",
+    "hive": "c4: CREATE TABLE team_x.m (job_id BIGINT, mins BIGINT) PARTITIONED BY (dt STRING);\nINSERT OVERWRITE TABLE team_x.m PARTITION (dt='2026-09-24') SELECT job_id, SUM(duration_mins) AS mins FROM ops.job_runs WHERE dt='2026-09-24' GROUP BY job_id;\nwith dt renamed to day in the converted file. c5 (dynamic) and c6 (a listed INSERT with no CREATE) give the same.",
+    "expected": "dt is paired with day, as the report's heading says, and the rows, which are the same, pass on that day. Or 'not compared', naming the rename as the reason.",
+    "actual": "failed, no Partition in common: mart_dev.m_team_x's last is day=2026-09-24, and team_x.m's dt=2026-09-24. The same report says 'its dt is day'. Both tables hold that day with equal rows.",
+    "where": "sqlglot_composer/onboarding/compared_rows.py:310 _partition_to_compare, called by compare_table_rows, which isn't given the pairs columns_renamed found",
+    "fix": "Pass the named pairs in, and rename the columns in the original's SHOW PARTITIONS values before looking for the Partitions in common."
+   },
+   {
+    "title": "compare passes and says the rows are the same when the original has a column the copy lacks",
+    "severity": "untrue message",
+    "hive": "b2: INSERT OVERWRITE TABLE team_x.m PARTITION (dt='2026-09-24') SELECT job_id, SUM(duration_mins) AS mins, 'a' AS note FROM ops.job_runs WHERE dt='2026-09-24' GROUP BY job_id;\nThe original is team_x.m (job_id, mins, note) PARTITIONED BY (dt). note was taken out of the converted file, from its columns and its SELECT.",
+    "expected": "A pass that names the column left out, such as 'team_x.m also has note, which wasn't compared'.",
+    "actual": "passed, on dt = '2026-09-24'. The report says 'The Statement and the original give the same rows where dt = '2026-09-24': 3 rows each', and never mentions note, although compare had just read it with DESCRIBE.",
+    "where": "sqlglot_composer/onboarding/compared_rows.py:131, columns_renamed: 'if not theirs or not new: return {}, \"\"' drops the columns only the original has",
+    "fix": "When old isn't empty and new is, give the names back and have the summary and the report's heading say which of the original's columns weren't compared."
+   },
+   {
+    "title": "With no CREATE TABLE, a Partition column the SELECT names otherwise, or a list that leaves out a column, gives a table its own write can't fill",
+    "severity": "crash",
+    "hive": "b6: SET hive.exec.dynamic.partition.mode=nonstrict;\nINSERT OVERWRITE TABLE team_x.m PARTITION (dt) SELECT job_id, SUM(duration_mins) AS mins, dt AS day FROM ops.job_runs GROUP BY job_id, dt;\n\nb1: INSERT OVERWRITE TABLE team_x.m PARTITION (dt='2026-09-24') (job_id, mins) SELECT job_id, SUM(duration_mins) FROM ops.job_runs WHERE dt='2026-09-24' GROUP BY job_id;\n(the original also has note STRING)\n\nb5: b6's shape on a table named with reserved words, PARTITION (`date`), with SELECT job_id, SUM(duration_mins), dt",
+    "expected": "b6: columns job_id and mins, Partition dt, filled by the SELECT's last column. b1: note left NULL, as Hive does and as the same script with its CREATE TABLE converts (c9).",
+    "actual": "b6 creates (job_id, mins, day) PARTITIONED BY (dt), then writes 3 values into 4 columns. b1 creates (job_id, mins, note), and its kept Hive has lost the INSERT's list, so it gives 2 values for 3 columns. b5 does as b6. Each write stopped in the stand-in with 'tuple index out of range'; Hive refuses a column count that differs. The file does carry an open REVIEWED Decision, but its reason, 'it leaves out dt', isn't true of b6: its last column is dt.",
+    "where": "sqlglot_composer/onboarding/scripts.py:238 conversion_columns, which adds each Partition column beside the SELECT's own, and the DESCRIBE loop after it, which adds every other column; and conversion.py's Hive kept whole, which drops the list",
+    "fix": "Name the last SELECT columns after the dynamic Partition columns before working out the table's columns. Keep the INSERT's list in Hive kept whole, or select NULL for each column it leaves out."
+   },
+   {
+    "title": "The compare report pairs renamed columns wrongly when their order differs, then fails equal rows",
+    "severity": "untrue message",
+    "hive": "c1: INSERT OVERWRITE TABLE team_x.m PARTITION (dt='2026-09-24') SELECT job_id AS mins, SUM(duration_mins) FROM ops.job_runs WHERE dt='2026-09-24' GROUP BY job_id;\n(the original is team_x.m (job_id, mins), with no CREATE TABLE in the script)\n\nc3: a CREATE TABLE and a plain INSERT, with job_id renamed job and mins renamed minutes in the converted file, and minutes listed before job",
+    "expected": "c1: paired by place, job_id with mins and mins with sum_duration_mins, and passed, as the rows are the same by place. c3: either the right pairs, or 'not compared' because two renamed columns can't be told apart.",
+    "actual": "c1: 'its job_id is sum_duration_mins', failed, 3 rows differ. c3: 'its job_id is minutes and its mins is job', failed, 3 rows differ. In both, the dev rows are right and the pairs the report states are wrong.",
+    "where": "sqlglot_composer/onboarding/compared_rows.py:122 columns_renamed",
+    "fix": "When the names come from DESCRIBE because the script has none, pair every column by its place in the SELECT, not only those whose names differ. When two or more are renamed, say in the failure that the pairs were guessed from the order of the columns in the file."
+   },
+   {
+    "title": "The Upgrade says nothing needs changing by hand while check() lists four Decisions waiting",
+    "severity": "minor",
+    "hive": "No Hive: tests/upgrade_from/8.10/starter copied out, then project.upgrade() and project.check()",
+    "expected": "The checklist's 'For you to do' names the open KIND lines it carried over, or points to project.check().",
+    "actual": "admin/upgrade_9.0.md ends 'Nothing: 9.0 needs nothing changed by hand.', and upgrade() prints '9.0: nothing to change by hand'. check() then lists KIND waiting in alerts_per_job, alerts_per_severity, daily_job_runs and team_day. The rest of the Upgrade held for starter and intermediate: with each KIND answered (by editing the line in starter, and by write_decision as history and as rebuilt in both), check() was clear but for intermediate's two scheduled-run marks, every create() and write() ran twice, each table's rows equalled those of 8.10's own .hql, a seeded older Partition was kept, and each export matched.",
+    "where": "sqlglot_composer/upgrades.py:297",
+    "fix": "When the upgraded Project has open Decision lines, list them, or say 'run project.check(): N Decisions still wait on you'."
+   }
+  ]
+ }
+]

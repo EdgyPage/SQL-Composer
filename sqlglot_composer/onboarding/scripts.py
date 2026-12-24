@@ -155,14 +155,22 @@ def conversion_plan(call: str, statements: list[converting.BatchStatement], dev:
                "other, change the queries so one can run first.", error=ValueError)
 
 
+def described_table(table: str, query: Callable[[str], pd.DataFrame]
+                    ) -> describe.Description | None:
+    """What DESCRIBE gives of a table, through your query; None when it fails, as it does for a
+    table that isn't there."""
+    try:
+        return describe.describe_table(table, query, f"DESCRIBE {table}")
+    # The original may not be there to DESCRIBE: its columns are then left to the caller.
+    except Exception:  # noqa: BLE001
+        return None
+
+
 def described_columns(table: str, query: Callable[[str], pd.DataFrame]) -> dict[str, str]:
     """The columns and types DESCRIBE gives of a table, through your query; none when it
-    fails, as it does for a table that isn't there."""
-    try:
-        return describe.describe_table(table, query, f"DESCRIBE {table}").columns
-    # The original may not be there to DESCRIBE: its types are then left to the caller.
-    except Exception:  # noqa: BLE001
-        return {}
+    fails."""
+    found = described_table(table, query)
+    return {} if found is None else found.columns
 
 
 def target_columns(columns: dict[str, str], partitions: list[str],
@@ -219,12 +227,15 @@ def conversion_columns(table: str, ordered: list[converting.BatchStatement],
                        types: dict[str, dict[str, str]]
                        ) -> tuple[dict[str, str], list[str]]:
     """A batch table's columns and types, and its partition columns: its CREATE's when the
-    batch has one; else its query's, each type the query doesn't tell taken from DESCRIBE of
-    the original, through your query, and "" for each neither tells. A query kept whole as
+    batch has one, or DESCRIBE's of the original its INSERT fills; else its query's, each type
+    the query doesn't tell taken from DESCRIBE, through your query, and "" for each neither
+    tells. A query kept whole as
     Hive tells its types from `types`, each of the Project's tables' columns."""
     create = converting.create_of(ordered, table)
     if create is not None:
         return converting.created_columns(create)
+    if first.described is not None:
+        return first.described.columns, first.described.partitioned_by
     columns: dict[str, str] = {}
     if isinstance(statement, Statement):
         for column, column_name in statement._outputs:

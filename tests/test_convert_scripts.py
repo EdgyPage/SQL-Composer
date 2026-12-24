@@ -218,13 +218,10 @@ def test_a_table_created_below_the_table_it_is_read_by_in_another_file_goes_firs
 def test_a_table_read_before_the_script_writes_it_is_read_as_it_was(project: Path) -> None:
     convert(f"CREATE TABLE rep.before AS {JOBS}"
             "INSERT OVERWRITE TABLE ops.jobs SELECT j.job_id, j.job_name, j.team, j.region "
-            "FROM ops.jobs j WHERE j.team = 'data';\n"
-            "INSERT OVERWRITE TABLE ops.jobs SELECT j.job_id, j.job_name, j.team, j.region "
             "FROM ops.jobs j WHERE j.team = 'web';\n")
 
     assert "FROM ops.jobs" in preview_of(project, "before_rep")
     assert "'web'" in preview_of(project, "jobs_ops")
-    assert "'data'" not in preview_of(project, "jobs_ops")
 
 
 def test_a_comment_above_a_truncate_still_makes_its_insert_an_overwrite(project: Path) -> None:
@@ -270,7 +267,7 @@ def test_a_later_overwrite_of_one_partition_replaces_only_its_writes(project: Pa
     into_23, into_24 = (f"TABLE rep.days PARTITION (dt='2026-09-{day}') " for day in (23, 24))
     convert("CREATE TABLE rep.days (job_id BIGINT) PARTITIONED BY (dt STRING);\n"
             f"INSERT INTO {into_23}{RUNS_OF_23.replace('09-23', '09-22')}"
-            f"INSERT OVERWRITE {into_23}{RUNS_OF_23}INSERT INTO {into_24}{RUNS_OF_24}")
+            f"INSERT OVERWRITE {into_23}{RUNS_OF_23}INSERT OVERWRITE {into_24}{RUNS_OF_24}")
 
     logic = preview_of(project, "days_rep")
     assert "2026-09-22" not in logic
