@@ -10,12 +10,16 @@ from __future__ import annotations
 import datetime
 import json
 import re
+from collections.abc import Collection, Mapping
 
 # A Hive variable, such as ${hivevar:run_day}, which Hive fills in from a SET line sent first.
 # In an Unchecked expression's text it is Hive, never a {name} placeholder, written as it is or
 # with its braces doubled, ${{hivevar:run_day}}, as the Conversion wrote it before 8.4: the
 # variable's name, hivevar:run_day, is group 1 when they are doubled and group 2 when not.
 HIVE_VARIABLE = re.compile(r"\$\{\{([^{}]+)\}\}|\$\{([^{}]+)\}")
+# The namespace of a name written with none: a bare SET is a hiveconf's, a bare ${name} a
+# hivevar's.
+OF_A_BARE_SET, OF_A_BARE_VARIABLE = "hiveconf", "hivevar"
 
 # A number written as text, as Hive reads text to compare it with a number: '3', '-2.5',
 # '1e3', with spaces before or after it; its digits and spaces ASCII's alone.
@@ -73,8 +77,8 @@ def split_table_name(name: str) -> tuple[str, str]:
 
 def with_article(noun: str) -> str:
     """The noun with "a" before it, or "an" when it starts with a vowel: "a list", "an
-    object"."""
-    if noun[0] in "aeiou":
+    object", "an ALTER TABLE"."""
+    if noun[0].lower() in "aeiou":
         return f"an {noun}"
     return f"a {noun}"
 
@@ -84,6 +88,40 @@ def unchecked_expression_text(hive: str) -> str:
     a brace is, "'[a-z]{{2}}'", but each Hive variable written as it is, ${hivevar:run_day}."""
     doubled = hive.replace("{", "{{").replace("}", "}}")
     return HIVE_VARIABLE.sub(r"${\1\2}", doubled)
+
+
+def name_with_namespace(name: str, bare: str) -> str:
+    """A variable's name after its namespace, such as hivevar:run_day; `bare` is the namespace
+    of a name written with none."""
+    namespace, _, short = name.rpartition(":")
+    return f"{(namespace or bare).lower()}:{short}"
+
+
+def hive_variables_in(text: str) -> dict[str, str]:
+    """Each variable in Hive text, by its namespace and name, such as hivevar:run_day, and as
+    the text writes it."""
+    return {name_with_namespace(found[1] or found[2], OF_A_BARE_VARIABLE): found[0]
+            for found in HIVE_VARIABLE.finditer(text)}
+
+
+def with_variables_filled_in(text: str, given: Mapping[str, str]) -> str:
+    """Hive text with each variable `given` holds, by its namespace and name, written as its
+    value, as Hive fills it in: ${run_day} and ${hivevar:run_day} alike."""
+
+    def value(found: re.Match[str]) -> str:
+        name = name_with_namespace(found[1] or found[2], OF_A_BARE_VARIABLE)
+        return given.get(name, found[0])
+
+    return HIVE_VARIABLE.sub(value, text)
+
+
+def unset_variables_in(text: str, given: Collection[str]) -> dict[str, str]:
+    """Each hivevar and hiveconf in Hive text that `given`, the names SET lines give a value,
+    leaves out, as hive_variables_in gives it. One with a dot in its name is a setting of
+    Hive's own, which Hive knows."""
+    return {name: written for name, written in hive_variables_in(text).items()
+            if name.startswith(("hivevar:", "hiveconf:"))
+            and name not in given and "." not in name}
 
 
 def possessive(name: str) -> str:

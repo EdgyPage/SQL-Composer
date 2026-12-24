@@ -1,11 +1,14 @@
-"""`ByPlaceHive`, the oracle of `tests/test_convert_by_place.py`: tables of plain rows, filled
-by place as Hive fills them, each SELECT answered by sqlite3. It reads the Hive it is given with
+"""`ByPlaceHive`, the oracle of `tests/test_convert_by_place.py`, `tests/test_convert_events.py`
+and `tests/test_convert_made_scripts.py`: tables of plain rows, filled by place as Hive fills
+them, each SELECT answered by sqlite3. Each statement of a script changes the tables in turn: a
+DROP, a TRUNCATE, a Partition emptied, a CREATE, an INSERT. It reads the Hive it is given with
 sqlglot, so it stands here, apart from the shared tests, which import no library themselves."""
 
 from __future__ import annotations
 
 import contextlib
 import itertools
+import operator
 import re
 import sqlite3
 from dataclasses import dataclass, field
@@ -18,6 +21,8 @@ from sqlglot_composer import Table
 from sqlglot_composer.core import describe
 
 Row = tuple[object, ...]
+# How sqlite3 compares a column of each type, so an INT's 9 equals '09', as in Hive.
+AFFINITIES = {"string": "TEXT", "bigint": "INTEGER", "int": "INTEGER"}
 
 
 @dataclass
@@ -65,54 +70,117 @@ class ByPlaceHive:
     def __init__(self) -> None:
         self.tables = {name: Held(held.data, held.partitions, list(held.rows))
                        for name, held in SOURCES.items()}
-        self.hivevars: dict[str, str] = {}
+        # Each SET value of the session, by its namespace and name: a bare SET is a hiveconf.
+        self.variables: dict[str, str] = {}
+        self.temporary: set[str] = set()
+        self.database = "default"
 
-    def _settings_read(self, hive: str) -> str:
-        """`hive` with its SET lines taken out, and each Hivevar's value in its place."""
-        for name, value in re.findall(r"(?im)^\s*SET\s+hivevar:(\w+)\s*=\s*([^;\n]*)", hive):
-            self.hivevars[name] = value.strip()
-        for name, value in self.hivevars.items():
-            hive = hive.replace(f"${{hivevar:{name}}}", value)
-        hive = re.sub(r"(?im)^\s*SET\s[^;\n]*(;|$)", "", hive)
-        # A Key, as Hive declares it: sqlglot can't read it, and Hive checks none.
-        return re.sub(r",\s*PRIMARY KEY \([^)]*\) DISABLE NOVALIDATE", "", hive)
+    def new_session(self) -> None:
+        """What a new Hive session starts without: SET values, temporary tables and a USE."""
+        for name in self.temporary:
+            self.tables.pop(name, None)
+        self.temporary, self.variables, self.database = set(), {}, "default"
+
+    def _filled_in(self, hive: str) -> str:
+        """`hive` with each variable's value in its place; one nothing sets stays as text."""
+
+        def value(found: re.Match[str]) -> str:
+            return self.variables.get(f"{found[1] or 'hivevar'}:{found[2]}".lower(), found[0])
+
+        return re.sub(r"\$\{(?:(\w+):)?([\w.]+)\}", value, hive)
 
     def execute(self, hive: str) -> None:
-        for tree in sqlglot.parse(self._settings_read(hive), read="hive"):
-            if isinstance(tree, exp.Create):
-                self._create(tree)
-            elif isinstance(tree, exp.TruncateTable):
-                for table in tree.expressions:
-                    self.tables[_full_name(table)].rows = []
-            elif isinstance(tree, exp.MultitableInserts):
-                for insert in tree.expressions:
-                    each = insert.copy()
-                    each.expression.from_(tree.args["source"].copy(), copy=False)
-                    self._insert(each)
-            elif isinstance(tree, exp.Insert):
-                self._insert(tree)
-            elif tree is not None:
-                raise AssertionError(f"The oracle doesn't run {tree.sql('hive')}")
+        # A Key, as Hive declares it: sqlglot can't read it, and Hive checks none.
+        hive = re.sub(r",\s*PRIMARY KEY \([^)]*\) DISABLE NOVALIDATE", "", hive)
+        for text in re.sub(r"(?m)^\s*--.*$", "", hive).split(";"):
+            setting = re.fullmatch(r"(?is)\s*SET\s+(?:(hivevar|hiveconf):)?([\w.]+)\s*=(.*)",
+                                   text)
+            if setting:
+                name = f"{setting[1] or 'hiveconf'}:{setting[2]}".lower()
+                self.variables[name] = self._filled_in(setting[3].strip())
+            elif text.strip() and not re.match(r"(?i)\s*(SHOW|MSCK|ANALYZE)\s", text):
+                self._run(sqlglot.parse_one(self._filled_in(text), read="hive"))
+
+    def _run(self, tree: exp.Expression) -> None:
+        if isinstance(tree, exp.Create):
+            self._create(tree)
+        elif isinstance(tree, (exp.Drop, exp.TruncateTable, exp.Alter)):
+            self._take_out(tree)
+        elif isinstance(tree, exp.Use):
+            self.database = tree.this.name.lower()
+        elif isinstance(tree, exp.MultitableInserts):
+            # Hive reads the shared FROM once, before any INSERT of it lands.
+            filled = []
+            for insert in tree.expressions:
+                each = insert.copy()
+                each.expression.from_(tree.args["source"].copy(), copy=False)
+                filled.append(self._rows_to_insert(each))
+            for each in filled:
+                self._land(*each)
+        elif isinstance(tree, exp.Insert):
+            self._land(*self._rows_to_insert(tree))
+        else:
+            raise AssertionError(f"The oracle doesn't run {tree.sql('hive')}")
+
+    def _take_out(self, tree: exp.Expression) -> None:
+        """Drop or empty what a DROP, a TRUNCATE or an ALTER TABLE .. DROP PARTITION names."""
+        if isinstance(tree, exp.Drop):
+            for table in tree.args.get("tables") or [tree.this]:
+                self.tables.pop(self._full_name(table), None)
+        elif isinstance(tree, exp.TruncateTable):
+            for table in tree.expressions:
+                self._empty(table, tree.args.get("partition"))
+        for dropped in tree.find_all(exp.DropPartition):
+            for partition in dropped.expressions:
+                self._empty(tree.this, partition)
+
+    def _full_name(self, table: exp.Expression) -> str:
+        return f"{table.db or self.database}.{table.name}".lower()
+
+    def _empty(self, table: exp.Expression, partition: exp.Expression | None) -> None:
+        """Take out the rows of the Partitions that meet every comparison given, or all with
+        none."""
+        held = self.tables[self._full_name(table)]
+        asked = []
+        for each in partition.expressions if partition else []:
+            name = each.this.name.lower()
+            value = as_type(each.expression.to_py(), held.columns[name])
+            asked.append((_COMPARED[type(each)], list(held.columns).index(name), value))
+        held.rows = [row for row in held.rows
+                     if not all(meets(row[place], value) for meets, place, value in asked)]
 
     def _create(self, tree: exp.Create) -> None:
+        target = tree.this.this if isinstance(tree.this, exp.Schema) else tree.this
+        name = self._full_name(target)
+        if tree.find(exp.TemporaryProperty):
+            self.temporary.add(name)
+        if name in self.tables and tree.expression is None:
+            return
+        like = tree.find(exp.LikeProperty)
+        if like is not None:
+            other = self.tables[self._full_name(like.this)]
+            self.tables[name] = Held(dict(other.data), dict(other.partitions))
+            return
+        partitioned = [column for found in tree.find_all(exp.PartitionedByProperty)
+                       for column in found.this.expressions]
         if tree.expression is not None:
             names, rows = self._select(tree.expression)
-            self.tables[_full_name(tree.this)] = Held(dict.fromkeys(names, ""), {}, rows)
+            partitions = [column.name.lower() for column in partitioned]
+            data = [column for column in names if column not in partitions]
+            assert [*data, *partitions] == names, "The oracle wants the Partition columns last"
+            self.tables[name] = Held(dict.fromkeys(data, ""), dict.fromkeys(partitions, ""),
+                                     rows)
             return
-        name = _full_name(tree.this.this)
-        partitions = {}
-        for found in tree.find_all(exp.PartitionedByProperty):
-            partitions.update(_types(found.this))
-        if name not in self.tables:
-            self.tables[name] = Held(_types(tree.this), partitions)
+        self.tables[name] = Held(_types(tree.this.expressions), _types(partitioned))
 
-    def _insert(self, tree: exp.Insert) -> None:
+    def _rows_to_insert(self, tree: exp.Insert) -> tuple[Held, list[Row], set[Row]]:
+        """The table an INSERT fills, the rows it adds and the Partitions it replaces."""
         listed: list[str] = []
         target = tree.this
         if isinstance(target, exp.Schema):
             listed = [column.name.lower() for column in target.expressions]
             target = target.this
-        held = self.tables[_full_name(target)]
+        held = self.tables[self._full_name(target)]
         clause = target.args.get("partition") or tree.args.get("partition")
         fixed: dict[str, object] = {}
         dynamic = [] if clause else list(held.partitions)
@@ -134,14 +202,18 @@ class ByPlaceHive:
             values = {**dict(zip(places, row, strict=True)), **fixed}
             filled.append(tuple(as_type(values.get(column), kind)
                                 for column, kind in held.columns.items()))
+        replaced: set[Row] = set()
         if tree.args.get("overwrite"):
             replaced = {held.partition_of(row) for row in filled}
             if not dynamic:
                 # A fixed Partition, or a table with none, is emptied even by no rows.
                 replaced = {tuple(as_type(fixed[column], kind)
                                   for column, kind in held.partitions.items())}
-            held.rows = [row for row in held.rows if held.partition_of(row) not in replaced]
-        held.rows = held.rows + filled
+        return held, filled, replaced
+
+    def _land(self, held: Held, filled: list[Row], replaced: set[Row]) -> None:
+        kept = [row for row in held.rows if held.partition_of(row) not in replaced]
+        held.rows = kept + filled
 
     def _select(self, query: exp.Expression) -> tuple[list[str], list[Row]]:
         tree = _grouping_sets_as_unions(query.copy())
@@ -151,17 +223,19 @@ class ByPlaceHive:
             for table in list(tree.find_all(exp.Table)):
                 if not table.db and table.name.lower() in derived:
                     continue
-                name = _full_name(table)
+                name = self._full_name(table)
                 stored = name.replace(".", "__")
                 if name not in loaded:
                     loaded.add(name)
                     held = self.tables[name]
-                    columns = ", ".join(f'"{column}" {"TEXT" if kind == "string" else ""}'
+                    columns = ", ".join(f'"{column}" {AFFINITIES.get(kind, "")}'
                                         for column, kind in held.columns.items())
                     database.execute(f'CREATE TABLE "{stored}" ({columns})')
                     marks = ", ".join("?" * len(held.columns))
                     database.executemany(f'INSERT INTO "{stored}" VALUES ({marks})', held.rows)
                 table.replace(exp.to_table(stored).as_(table.alias or table.name))
+            for column in tree.find_all(exp.Column):
+                column.set("db", None)
             for select in tree.find_all(exp.Select):
                 for only_spreads in ("distribute", "sort", "cluster"):
                     select.set(only_spreads, None)
@@ -180,13 +254,14 @@ class ByPlaceHive:
         return describe.StandIn(*known).answer(hive)
 
 
-def _full_name(table: exp.Expression) -> str:
-    return f"{table.db}.{table.name}".lower()
+# How DROP PARTITION compares a partition column with a value.
+_COMPARED = {exp.EQ: operator.eq, exp.NEQ: operator.ne, exp.LT: operator.lt,
+             exp.LTE: operator.le, exp.GT: operator.gt, exp.GTE: operator.ge}
 
 
-def _types(schema: exp.Expression) -> dict[str, str]:
+def _types(columns: list[exp.Expression]) -> dict[str, str]:
     return {column.name.lower(): column.args["kind"].sql("hive").lower()
-            for column in schema.expressions if isinstance(column, exp.ColumnDef)}
+            for column in columns if isinstance(column, exp.ColumnDef)}
 
 
 def as_type(value: object, kind: str) -> object:

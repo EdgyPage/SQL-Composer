@@ -10,14 +10,14 @@ import pandas as pd
 from . import converting
 from .. import project, project_log, saved_tables
 from ..core.refusals import need_warehouse_call, refuse
-from ..core.run_values import HIVEVAR_IN_HIVE, Hivevar, filled_query, tag_value_as_hive
+from ..core.run_values import Hivevar, filled_query, tag_value_as_hive
 from ..core.script_tags import tags_in
-from ..core.shared import in_words, python_literal
+from ..core.shared import hive_variables_in, in_words, python_literal
 from ..core.tables import TABLE_NAME
 from .conversion import DATABASE_WORD, ORIGINAL_DATABASE
 from .scripts import described_columns
 from .files import project_file, project_folder, put_back_written_files, table_path
-from ..saved_tables import answered_tags, hivevars_set_by
+from ..saved_tables import answered_tags, variables_set_by
 from .compared_rows import (
     ColumnPairs, ComparedRows, compare_table_rows, not_compared_for_guesses,
     original_query_heading, original_table_heading_and_query, paired_columns, write_compare_md,
@@ -179,18 +179,20 @@ def _query_from_decisions(table: saved_tables.SavedTable, hive: str, tags: dict[
     try:
         hive = _run_values_in_place(hive, tags)
         settings = table._logic.session_settings
-        hivevars = {}
-        if settings is not None and HIVEVAR_IN_HIVE.search(hive) is not None:
-            hivevars = hivevars_set_by(settings()._lines)
-        filled, unfilled = filled_query(hive, tags, {}, hivevars, table._name)
+        variables = {}
+        if settings is not None and hive_variables_in(hive):
+            variables = variables_set_by(settings()._lines)
+        filled, unfilled = filled_query(hive, tags, {}, variables, table._name)
     except Exception as error:  # noqa: BLE001 - the user's Run value can raise anything
         return "", (f"check the Run value in {file} and run onboarding.compare again. "
                     f"{error}")
     if unfilled:
-        unset = [match.group() for match in HIVEVAR_IN_HIVE.finditer(unfilled)]
+        unset = hive_variables_in(unfilled)
         if unset:
-            return "", (f"no SET line gives {in_words(unset)}. In {file}, set the value in "
-                        "session_settings() and run onboarding.compare again")
+            lines = in_words([f"SET {name}=..." for name in unset])
+            return "", (f"no SET line gives {in_words(list(unset.values()))}. In {file}, set "
+                        f"the value in session_settings(), as {lines} does, and run "
+                        "onboarding.compare again")
         return "", f"check the Decisions in {file}. {unfilled}"
     # A Hivevar can have a Script tag of its own on its SET line.
     remaining = [project.decision_tag(tag.name) for tag in tags_in(filled)]

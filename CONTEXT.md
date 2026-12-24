@@ -373,7 +373,8 @@ folds one, its query a Derived table in each table that reads it, or keeps it a 
 its own, as the user chooses: folded is proposed for a temporary or DROPped one. A view a
 statement after it reads is offered for folding the same way, as is a table one INSERT fills
 and the script fills again for the next run, folded into the Newest-version write its new rows
-came through.
+came through. Where a script fills a table again between two queries that read it, a Conversion
+folds the rows the first query read into that query.
 _Avoid_: temp table, scratch table, intermediate table
 
 **Window**:

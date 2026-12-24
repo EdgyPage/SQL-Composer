@@ -11,7 +11,7 @@ from typing import NoReturn
 
 import pandas as pd
 
-from . import converting
+from . import converting, script_events
 from ..core import describe, keys
 from ..core.clauses import Statement
 from ..core.refusals import refuse
@@ -147,7 +147,7 @@ def conversion_plan(call: str, statements: list[converting.BatchStatement], dev:
                 f"rename= names {in_words(unknown)}, which the scripts don't create or write: "
                 "name each as its database and table, such as ops_reports.weekly_events")
         return (converting.dev_names(statements, dev, rename),
-                converting.in_batch_order(statements))
+                script_events.in_batch_order(statements))
     except converting.ConversionRefused as why:
         refuse(what=f"{call} couldn't name the Saved tables or order their writes.",
                why=f"{why}.",
@@ -174,15 +174,16 @@ def described_columns(table: str, query: Callable[[str], pd.DataFrame]) -> dict[
 
 
 def target_columns(columns: dict[str, str], partitions: list[str],
-                   pieces: list[converting.BatchStatement]) -> list[str] | None:
+                   first: converting.BatchStatement, *, one_partition: bool
+                   ) -> list[str] | None:
     """The columns a batch table's write fills, in order, each partition column last, as Hive
     fills them by place: what names its query's columns with no name (ticket 02). None where
     they are its query's own, as one of them is named as Hive names a column with no name."""
     names = [*columns, *[column for column in partitions if column not in columns]]
     if any(converting.UNNAMED_NAME.fullmatch(name) for name in names):
         return None
-    # One INSERT gives a fixed Partition its value outside its SELECT; stacked ones, inside.
-    fixed = converting.static_partition(pieces[0]) if len(pieces) == 1 else {}
+    # INSERTs of one Partition give its value outside their SELECTs; others stacked, inside.
+    fixed = converting.static_partition(first) if one_partition else {}
     return [name for name in names if name not in fixed]
 
 

@@ -159,6 +159,21 @@ def test_a_statement_with_no_hivevar_is_sent_alone() -> None:
     assert len(sent) == 1
 
 
+def test_run_query_fills_in_the_same_hivevar_written_with_no_namespace() -> None:
+    sent: list[str] = []
+
+    def query(hive: str) -> pd.DataFrame:
+        sent.append(hive)
+        return pd.DataFrame()
+
+    day = tag_text(hivevar("DAY", default="2026-09-24"))
+    run_query(unchecked_hive(f"SELECT '{day}' AS day, '${{DAY}}' AS again, '${{hiveconf:DAY}}' "
+                             "AS other"), query)
+
+    assert sent == ["SELECT '2026-09-24' AS day, '2026-09-24' AS again, '${hiveconf:DAY}' "
+                    "AS other"]
+
+
 def test_run_query_writes_each_value_in_its_place() -> None:
     sent: list[str] = []
 

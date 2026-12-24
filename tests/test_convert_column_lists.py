@@ -143,7 +143,7 @@ def test_a_fixed_partition_with_an_unnamed_column_names_the_created_column(
     code = _converted(project, f"{CREATE}{insert} team_x.minutes {FIXED} "
                                f"SELECT job_id, SUM(duration_mins) {ONE_DAY};")
 
-    assert 'COLUMN_1_NAME or "mins": "bigint"' in code
+    assert '"mins": "bigint"' in code and "COLUMN_1_NAME" not in code
     assert "unchecked_hive" not in code and "REVIEWED" not in code
     pd.testing.assert_frame_equal(_rows_after_its_write(project), _rows_meant(),
                                   check_dtype=False)

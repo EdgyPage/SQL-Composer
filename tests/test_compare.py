@@ -475,7 +475,8 @@ def test_the_compare_pairs_your_own_column_name_with_the_created_tables(project:
         f"PARTITION (dt) {minutes.format(alias=',')};", query=example_database.query)
     opened = Project(project)
     dev = "mart_dev.failed_minutes_team_x"
-    opened.write_decision(dev, "COLUMN_1_NAME", "minutes")
+    path = project / "tables/mart_dev/failed_minutes_team_x.py"
+    path.write_text(path.read_text("utf-8").replace('"mins"', '"minutes"'), "utf-8")
     days = ["dt=2026-09-24"]
     query, sent = partitioned_warehouse(
         {dev: days, "team_x.failed_minutes": days},
@@ -608,6 +609,94 @@ def test_an_unanswered_tag_names_its_escaped_decision_line(project: Path) -> Non
     text = report(project, "slow")
     assert "Not compared:" in text and "SCRIPT_TAG_1" in text
     assert r'<PARM="n\u00famero"/>' in text
+
+
+# Each spelling of a variable, after the SET line that gives it. A bare SET is a hiveconf's.
+SPELLINGS = [("SET hivevar:day=2026-09-24", "${day}"),
+             ("SET hivevar:day=2026-09-24", "${hivevar:day}"),
+             ("SET hiveconf:day=2026-09-24", "${hiveconf:day}"),
+             ("SET day=2026-09-24", "${hiveconf:day}")]
+
+
+@pytest.mark.parametrize(("setting", "variable"), SPELLINGS)
+def test_each_spelling_of_a_variable_a_set_line_gives_is_filled_in_as_hive_fills_it(
+        project: Path, setting: str, variable: str) -> None:
+    """In the compare's query and the preview's, as neither sends the SET line."""
+    onboarding.convert("slow", f"{setting};\nSELECT run_id, job_id FROM ops.job_runs "
+                       f"WHERE dt = '{variable}'", query=example_database.query)
+    table = Project(project).table("mart_dev.slow")
+    query, sent = recording_query({"mart_dev.slow": ONE_RUN})
+
+    onboarding.compare(table, query=query)
+    rows = table.preview(query)
+
+    comparison, preview = sent
+    assert "dt = '2026-09-24'" in comparison and "dt = '2026-09-24'" in preview
+    assert "${" not in comparison + preview
+    assert len(rows) == 4
+    check_logged_reads(project, "mart_dev.slow", sent)
+
+
+@pytest.mark.parametrize(("setting", "variable"), SPELLINGS)
+def test_a_variable_in_the_partition_an_original_writes_is_filled_in(
+        project: Path, setting: str, variable: str) -> None:
+    """The original writes Dev itself, as a workbook's does, so its query is compared, in the
+    Partition it names."""
+    opened = workbook_for_team_data(project)
+    dev = "mart_dev.teams_pivot"
+    path = project / "tables/mart_dev/teams_pivot.py"
+    original = path.with_suffix(".original.hql")
+    value = variable.replace("day", "chosen")
+    hive = original.read_text(encoding="utf-8").replace("""'<PARM="TEAM"/>'""", f"'{value}'")
+    assert value in hive and re.search(rf"PARTITION\s*\(team ?= ?'{re.escape(value)}'\)", hive)
+    original.write_text(hive, encoding="utf-8")
+    name = setting.removeprefix("SET ").partition("=")[0].replace("day", "chosen")
+    path.write_text(path.read_text(encoding="utf-8") + (
+        "\n\ndef session_settings() -> SessionSettings:\n"
+        '    """The value of the original\'s variable."""\n'
+        f'    return hive_settings("own", sets={{"own": {{"{name}": "data"}}}})\n'
+    ).replace("def session", "from sqlglot_composer import SessionSettings, hive_settings\n\n\n"
+              "def session", 1), encoding="utf-8")
+    rows = ("SELECT d.job_id, 0 AS sum_of_hours, 'data' AS team "
+            "FROM ops.job_runs d WHERE d.run_id = 102")
+    query, sent = partitioned_warehouse({dev: ["team=data", "team=ops"]}, {dev: rows})
+
+    with project_on_the_path(project, ("tables",)):
+        onboarding.compare(opened.table(dev), query=query)
+
+    assert not [hive for hive in sent if "${" in hive]
+    assert "team = 'data'" in report(project, "teams_pivot")
+
+
+@pytest.mark.parametrize(("setting", "variable", "to_set"), [
+    ("", "${day}", "SET hivevar:day=..."),
+    ("", "${hiveconf:day}", "SET hiveconf:day=..."),
+    ("SET day=2026-09-24;\n", "${day}", "SET hivevar:day=..."),
+], ids=["bare", "hiveconf", "a_bare_set_and_a_bare_variable"])
+def test_a_variable_nothing_sets_is_named_by_compare_and_not_sent(
+        project: Path, setting: str, variable: str, to_set: str) -> None:
+    onboarding.convert("slow", f"{setting}SELECT run_id, job_id FROM ops.job_runs "
+                       f"WHERE dt = '{variable}'", query=example_database.query)
+    query, sent = recording_query({"mart_dev.slow": ONE_RUN})
+
+    onboarding.compare(Project(project).table("mart_dev.slow"), query=query)
+
+    assert not sent
+    text = report(project, "slow")
+    assert f"Not compared: no SET line gives {variable}" in text and to_set in text
+
+
+def test_a_set_lines_value_that_reads_another_variable_is_filled_in(project: Path) -> None:
+    onboarding.convert("slow", (
+        "SET hivevar:month=2026-09;\nSET hivevar:day=${month}-24;\n"
+        "SELECT run_id, job_id FROM ops.job_runs WHERE dt = '${day}'"),
+        query=example_database.query)
+    query, sent = recording_query({"mart_dev.slow": ONE_RUN})
+
+    onboarding.compare(Project(project).table("mart_dev.slow"), query=query)
+
+    [comparison] = sent
+    assert "dt = '2026-09-24'" in comparison
 
 
 @pytest.mark.parametrize("missing", ["hivevar", "value"])
@@ -891,6 +980,27 @@ def _compared_by_place(project: Path, create: str, insert: str,
     onboarding.compare(table, query=warehouse.query)
 
     return report(project, "m_team_x")
+
+
+@pytest.mark.parametrize(("setting", "variable"), SPELLINGS)
+def test_a_table_written_by_a_variables_day_is_compared_in_that_partition(
+        project: Path, setting: str, variable: str) -> None:
+    """The original and the converted write() each fill the day the SET line gives."""
+    insert = (f"{setting};\nINSERT OVERWRITE TABLE team_x.m PARTITION (dt='{variable}') "
+              "SELECT job_id, SUM(duration_mins) AS mins FROM ops.job_runs "
+              f"WHERE dt = '{variable}' GROUP BY job_id")
+    onboarding.convert("m", f"{TWO_COLUMNS};\n{insert};", query=example_database.query)
+    table = Project(project).table(BY_PLACE)
+    original, ours = Warehouse(), Warehouse()
+    original.execute(f"{TWO_COLUMNS};\n{insert}")
+    ours.tables["team_x.m"] = original.tables["team_x.m"]
+    table.create(ours.execute)
+    table.write(ours.execute)
+
+    onboarding.compare(table, query=ours.query)
+
+    text = report(project, "m_team_x")
+    assert "Passed:" in text and "dt = '2026-09-24'" in text
 
 
 def test_a_compare_reads_an_int_partitions_value_as_an_int(project: Path) -> None:

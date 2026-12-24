@@ -35,7 +35,8 @@ LIBRARY = "sqlglot"
 EXAMPLE_DATABASE = "example_database"
 # The only files that may import sqlglot, by their paths in the folder: writing.py writes Hive
 # with it, engine.py checks it, onboarding/converting.py reads someone else's Hive with it, for
-# a Conversion (Toolbox 7.2, ticket 05), and onboarding/pivot_filters.py the Pivot filters Hive
+# a Conversion (Toolbox 7.2, ticket 05), onboarding/script_events.py what its scripts do to each
+# table (toolbox-9-build ticket 63), and onboarding/pivot_filters.py the Pivot filters Hive
 # marks; workbooks/ writes a Formula workbook's Hive as its trees: hive.py, formulas.py,
 # power_query.py, totals.py and, for its PivotTables, pivot_hive.py; core/lean_hive.py keeps any
 # query's CTEs lean (Toolbox 8.9, tickets 04 to 07); hive_executor.py runs Hive on sqlglot's own
@@ -43,6 +44,7 @@ EXAMPLE_DATABASE = "example_database"
 # Workbook check (ticket 09).
 LIBRARY_FILES = ("core/writing.py", "core/engine.py", "core/lean_hive.py", "hive_executor.py",
                  "onboarding/converting.py", "onboarding/pivot_filters.py",
+                 "onboarding/script_events.py",
                  "workbooks/check.py", "workbooks/formulas.py", "workbooks/hive.py",
                  "workbooks/pivot_hive.py", "workbooks/power_query.py", "workbooks/totals.py")
 # The engine (Toolbox 9, toolbox-9-build ticket 02; planning 08 Q1): the files that turn the
@@ -63,7 +65,7 @@ LINEAGE_FILES = ("__init__.py", "effective_logic.py", "graph.py", "lineage_diffe
 ONBOARDING = "onboarding"
 ONBOARDING_FILES = ("__init__.py", "adding.py", "compared_rows.py", "comparison.py",
                     "conversion.py", "converting.py", "files.py", "pivot_filters.py",
-                    "scripts.py", "workbook.py", "workbook_conversion.py")
+                    "script_events.py", "scripts.py", "workbook.py", "workbook_conversion.py")
 # A Formula workbook read, written as Hive and checked (toolbox-9-build ticket 49). It is apart
 # from onboarding/ as the builder reads it too: onboarding/ imports the Project, which imports
 # the builder.
