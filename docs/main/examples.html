@@ -4399,23 +4399,20 @@ def statements() -&gt; list[Statement]:
 </section>
 <section class="entry" id="SQLBuilder">
 <h3><code>SQLBuilder</code></h3>
-<p class="why">Draw a query as steps in a notebook, and copy its Hive.</p>
+<p class="why">Draw a query as steps in a notebook, and save its SQL.</p>
 <p>In a cell of its own, run</p>
 <pre class="python">SQLBuilder()</pre>
 <p class="label">Python shows</p>
 <pre class="output">&lt;SQL Builder: a notebook shows its controls here&gt;</pre>
-<p>Paste a few rows of each table, add a shape for each step, such as a Filter, a Join or a Group and total, and answer its questions. After each step you see its rows, worked out on the rows you pasted, and its Hive. Copy the Hive from the box The Hive. With the database ops typed, a Group and total of the sample job_runs, by job_id, gives:</p>
+<p>At Tables, give a few rows of each table: tick a CSV file in the folder inputs, beside your notebook, or paste them. A file is named as its table, such as ops.job_runs.csv. At Steps, add a shape for each step, such as a Filter, a Join or a Group and total, and answer its questions: its rows, worked out on the rows you gave, stand beside them. At SQL and rows is the whole query. The SQL is Hive&#x27;s. With the database ops, a Group and total of the sample job_runs, with job_id alone ticked at Group by, gives:</p>
 <pre class="python">SELECT
   job_id,
   SUM(duration_mins) AS total
 FROM ops.job_runs
 GROUP BY
   job_id</pre>
-<p>Give it your query function, which warehouse.py holds in a Project, and it can read a table for you and run the result:</p>
-<pre class="python">SQLBuilder(query=query)</pre>
-<p class="label">Python shows</p>
-<pre class="output">&lt;SQL Builder: a notebook shows its controls here&gt;</pre>
-<p>It calls query only when you press a button, and only to read: a DESCRIBE, or a SELECT with a LIMIT. In a Project&#x27;s notebook, &quot;Save as a table&quot; writes the drawing as a Saved table&#x27;s files, as onboarding.convert_workbook does.</p>
+<p>At Save, write it to the folder outputs, beside your notebook: the SQL as a .hql file, which onboarding.convert makes a table of in a Project, the same as a .txt file, and the drawing as an Excel file, which SQL Builder opens again.</p>
+<p>It reads and writes those files alone: it never asks your warehouse for anything.</p>
 <p>The controls are the notebook&#x27;s own, from the package ipywidgets. Without it, the cell shows one line that says what to ask for.</p>
 <p class="names">Toolbox names used: <code>SQLBuilder</code></p>
 </section>

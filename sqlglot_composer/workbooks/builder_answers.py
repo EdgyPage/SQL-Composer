@@ -1,4 +1,4 @@
-"""What the Toolbox answers SQL Builder (toolbox-9-build tickets 58 and 64; ADR 0019).
+"""What the Toolbox answers SQL Builder (toolbox-9-build tickets 58, 64 and 67; ADR 0019).
 
 SQL Builder works out neither the Hive nor the rows itself: `answer` is the one call it makes
 for them. It takes the workbook SQL Builder would save and gives, as JSON, the Hive of each
@@ -210,12 +210,12 @@ def _tied_text(book: Workbook, drawing: _Drawing, number: int) -> str:
     listed = in_words([each["column"] for each in shape.answers["order"]])
     settle = "To settle it, add another column to order by, such as an ID."
     count = int(shape.answers.get("count", 0))
-    tied = f"In the rows you pasted, some rows of one group tie on {listed}"
+    tied = f"In the rows you gave, some rows of one group tie on {listed}"
     if any(place <= count < place + rows - 1 for place, rows in places):
-        return f"{tied}, and not all of them can be kept: Hive may keep either. {settle}"
+        return f"{tied}, and not all of them can be kept: the SQL may keep either. {settle}"
     is_shown = shape.kind == "compare" or shape.answers["number"]["keeps"]
     if is_shown and any(rows > 1 and (not count or place <= count) for place, rows in places):
-        return f"{tied}: Hive may number either first. {settle}"
+        return f"{tied}: the SQL may number either first. {settle}"
     return ""
 
 
@@ -281,7 +281,7 @@ def _refusal_text(note: Note, book: Workbook) -> str:
     column no table has is said to be that, with the nearest name, as it is most often a slip
     of the keyboard; and a column typed with no brackets is shown with them."""
     table, _, column = note.where.rstrip("]").partition("[")
-    why = " ".join((note.why or note.text).split())
+    why = _reason_with_sql_for_hive(" ".join((note.why or note.text).split()))
     if not column:
         return (f"The Toolbox can't convert {table}: {why}. Change the shape that writes it, "
                 "or take it out.")
@@ -300,6 +300,13 @@ def _refusal_text(note: Note, book: Workbook) -> str:
             "use.")
 
 
+def _reason_with_sql_for_hive(why: str) -> str:
+    """A refusal's reason as SQL Builder says it: the SQL, where the conversion says Hive."""
+    for hive, sql in (("a Hive table", "a table"), ("no Hive", "no SQL"), ("Hive", "the SQL")):
+        why = why.replace(hive, sql)
+    return why
+
+
 def _nearest_text(typed: str, headers: list[str]) -> str:
     """Which of a table's columns `typed` may stand for, or all of them where none is near."""
     by_lower = {header.lower(): header for header in headers}
@@ -315,7 +322,7 @@ def _columns_to_fill_in(tree: exp.Query) -> list[str]:
     if not columns:
         return []
     listed = in_words(list(dict.fromkeys(columns)))
-    return [f"Before you run it, write each column's real name in place of {listed}."]
+    return [f"Before you use the SQL, write each column's real name in place of {listed}."]
 
 
 # --- The real database and name of each source -----------------------------------------------
@@ -367,17 +374,18 @@ class _Names:
 
     def _lines(self, without_database: list[str], refused: list[str]) -> list[str]:
         lines = []
-        rule = ("use letters, digits and _, starting with a letter or _, and not a word Hive "
-                "keeps for itself, such as select")
+        rule = ("use letters, digits and _, starting with a letter or _, and not a word of "
+                "SQL's own, such as select")
         if without_database and self.is_refused:
-            lines.append(f"Before you run it, type another database for "
+            lines.append(f"Before you use the SQL, type another database for "
                          f"{in_words(without_database)}: {rule}.")
         elif without_database:
             are = singular_or_plural(len(without_database), "is", "are")
-            lines.append(f"Before you run it, type the database {in_words(without_database)} "
-                         f"{are} in, at \"The database they are in\".")
+            lines.append("Before you use the SQL, type the database "
+                         f"{in_words(without_database)} {are} in, at "
+                         "\"The database they are in\", under Tables.")
         if refused:
-            lines.append(f"Before you run it, type {in_words(refused)}: {rule}.")
+            lines.append(f"Before you use the SQL, type {in_words(refused)}: {rule}.")
         return lines
 
 
@@ -422,7 +430,7 @@ def _worked_out(tree: exp.Query, book: Workbook) -> _WorkedOut:
     why = ""
     if unknown:
         why = (f"? is a value SQL Builder can't work out, in {in_words(unknown)}: "
-               f"{reasons[unknown[0]]}. Run the Hive to see it.")
+               f"{reasons[unknown[0]]}. Run the SQL to see it.")
     return _WorkedOut(columns, rows, unknown, why)
 
 
@@ -468,8 +476,8 @@ def _reason_text(why: NotRun) -> str:
     """Why the check couldn't run a query, as SQL Builder says it: the function it hasn't got,
     and never the words of a Python error."""
     if why.missing_part:
-        return f"it can't run {why.missing_part}, which the Hive uses"
-    return "SQL Builder can't run this Hive on the rows you pasted"
+        return f"it can't run {why.missing_part}, which the SQL uses"
+    return "SQL Builder can't run this SQL on the rows you gave"
 
 
 def _json_value(value: object) -> object:

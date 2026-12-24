@@ -101,7 +101,7 @@ STEPS = (
          {"source": (ROWS_BEFORE, "The rows before"),
           "other": (OTHER_TABLE, "The other table, whose columns you want beside these rows"),
           "keys": (KEY_PAIRS, "The columns to match on, a pair on each line: a column of the "
-                              "rows before, and the other table's column it equals. The Hive "
+                              "rows before, and the other table's column it equals. The SQL "
                               "matches them in this order"),
           "other_keys": (OTHER_KEYS, ""),
           "kind": (JOIN_KIND, "Which rows to keep"),

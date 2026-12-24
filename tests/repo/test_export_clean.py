@@ -470,7 +470,8 @@ def test_every_path_the_readme_names_is_on_main(clean: Path) -> None:
     Example projects page, which shows each by its path (Toolbox 8.7, ticket 13). A path inside
     a Project its steps make, such as `tables/ops/jobs.py`, is one the Example projects hold,
     made by the same calls. No Example project holds the folder remove() makes, nor 8.x's log,
-    which the Update section names."""
+    which the Update section names, nor SQL Builder's two folders, made beside the notebook that
+    runs it."""
     held = export_clean.files_in(clean)
     examples = ROOT / "example_projects"
     started = [path.relative_to(examples).as_posix() for path in examples.rglob("*")
@@ -478,7 +479,7 @@ def test_every_path_the_readme_names_is_on_main(clean: Path) -> None:
     shown = re.findall(r'<h3 id="\w+/([^"]+)">',
                        (clean / "docs" / "example_projects.html").read_text(encoding="utf-8"))
     on_main = [*held, *shown, *started, "admin/removed/",
-               "admin/admin_log.md"]
+               "admin/admin_log.md", "inputs/", "outputs/"]
     folders = {f"{folder}/" for path in on_main for folder in
                ("/".join(path.split("/")[:end]) for end in range(1, path.count("/") + 1))}
     # The README is .github/README.md: a path going up one folder starts at main's top.

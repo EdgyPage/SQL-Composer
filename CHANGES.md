@@ -6,7 +6,7 @@ What changed in each Toolbox version, in plain words. The newest version comes f
 
 9.0 has fewer parts. Each table is one Python file, each Workflow is one call you make, and
 two notebooks take the place of all the others but `admin/run_logs.ipynb`. A new
-tool for a notebook, `SQLBuilder()`, draws a table's logic from rows you paste. The code of your tables'
+tool for a notebook, `SQLBuilder()`, draws a table's logic from a few sample rows. The code of your tables'
 logic, its `statement(...)`, `SELECT(...)` and `WHERE(...)`, stays as you wrote it.
 
 ### To update from 8.10, 8.11, 8.12 or 8.13
@@ -119,23 +119,25 @@ that bring a table in come from `from sqlglot_composer import onboarding`.
 - **Decision lines.** What only you can decide waits in the table's file, as
   `COLUMN_1_NAME = None`. Type your answer over the `None`. `project.check()` names each one
   that waits, and the file it is in.
-- **SQL Builder, in a notebook.** Run `SQLBuilder()` in a cell, paste a few rows of each table,
-  and draw the logic as shapes with the notebook's own controls. The Hive stands below the
-  drawing, to copy whole or with a LIMIT, and each shape shows the rows and the Hive up to it:
-  the Toolbox works them out, as it does for any workbook. Put a shape in between two others,
+- **SQL Builder, in a notebook.** Run `SQLBuilder()` in a cell, give a few rows of each table,
+  and draw the logic as shapes with the notebook's own controls. The rows come from CSV files in
+  the folder `inputs/` beside your notebook, each named as its table, such as
+  `ops.job_runs.csv`, or you paste them. The drawing stays on top, over four tabs: Tables, Steps,
+  SQL and rows, and Save. Each shape shows its rows beside its questions, and the SQL up to it:
+  the Toolbox works them out from the rows you gave. Put a shape in between two others,
   move one up or down, or take one out: the others keep your answers, and one that reads a
   column no longer there says which shape had it. Undo and Redo go through every change. A
   **Filter** takes several conditions, all or any of them, with groups inside, such as a and (b
   or c). A **Group and total** gives any number of totals, for each key or the whole table.
   A **Join** shows the columns it matches as pairs, in an order you can change.
   **Keep the first rows of each group** gives, say, the latest run of each job, and says beside
-  the Hive, and in a comment on top of it, where rows tie. **Compare with its group** adds a
-  running total, a rank, a row number or the group's total to every row. With
-  `SQLBuilder(query=query)`, one button reads a table's columns and first rows in place of
-  pasting, and another runs the result with a LIMIT: nothing is sent until you press one, and
-  both only read. In a Project, **Save as a table** writes the drawing's files as
-  `onboarding.convert_workbook(...)` does. It saves a Formula workbook, and opens one, such as
-  Copilot drafted. It needs the package `ipywidgets`, which nothing else in the Toolbox does:
+  the SQL, and in a comment on top of it, where rows tie. **Compare with its group** adds a
+  running total, a rank, a row number or the group's total to every row. **Save
+  all** writes to the folder `outputs/`: the SQL as a `.hql` file, which
+  `onboarding.convert("job_teams", file="outputs/job_teams.hql", query=query)` makes a table of;
+  the same as text; and the drawing as an Excel file, a Formula workbook, which it opens again. It
+  writes over a file only after a second press that names it. It never reads your warehouse, so a
+  person with no connection can use it. It needs the package `ipywidgets`, which nothing else in the Toolbox does:
   without it, the cell says what to ask your workspace's owner for. If your Project has
   `admin/builder.html`, the page an earlier 9.0 drew in, or a `.drawing.json` beside a
   table's file, `project.upgrade()` moves it to `admin/removed/`.

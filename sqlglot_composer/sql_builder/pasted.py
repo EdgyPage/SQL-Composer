@@ -1,33 +1,21 @@
-"""The rows you paste into SQL Builder, or it reads for you, as a table of values
-(toolbox-9-build tickets 58 and 64).
+"""The rows you paste into SQL Builder, or it reads from a CSV, as a table of values
+(toolbox-9-build tickets 58, 64 and 67).
 
 `pasted_table` reads the text you paste, CSV or rows copied from Excel, its column names on the
-first line; `pasted_text` writes a table back as such text; and `rows_read` gives a warehouse
-table's columns and its first rows as such text, through your own `query`. A cell in double
-quotes is text, and so are digits with a leading zero, or too many for a number to hold, such as
-an ID.
+first line; and `pasted_text` writes a table back as such text. A cell in double quotes is text,
+and so are digits with a leading zero, or too many for a number to hold, such as an ID.
 """
 
 from __future__ import annotations
 
 import re
 import unicodedata
-from collections.abc import Callable, Iterable
+from collections.abc import Iterable
 from dataclasses import dataclass, field
 from decimal import Decimal
 
-import pandas as pd
-
-from ..core.describe import describe_table
-from ..core.hive_types import STRING_TYPES, hive_type_name
-from ..core.refusals import refuse
-from ..core.tables import table_node
-from ..core.trees import plain_name
-from ..core.writing import hive_text
 from ..workbooks.formulas import PLAIN_NAME
 
-# How many of a warehouse table's rows are read, to work on.
-ROWS_READ = 20
 # The largest whole number a cell of Excel holds exactly, as a float does.
 LARGEST_WHOLE = 2 ** 53 - 1
 
@@ -279,44 +267,3 @@ def _csv_cell(value: str | int | float | bool | None) -> str:
     if looks_like_another or re.search(r'[",\t\r\n]', text):
         return '"' + text.replace('"', '""') + '"'
     return text
-
-
-# --- A table of the warehouse, read -----------------------------------------------------------
-
-
-def rows_read(name: str, query: Callable[[str], pd.DataFrame]) -> str:
-    """The columns of the warehouse's table `name`, such as "ops.job_runs", and its first rows,
-    as pasted text: a DESCRIBE and a SELECT with a LIMIT, sent through your own `query`."""
-    call = f"SQLBuilder, reading {name},"
-    columns = describe_table(name, query, call).columns
-    listed = ",\n  ".join(column if plain_name(column) else f"`{column}`" for column in columns)
-    frame = query(f"SELECT\n  {listed}\nFROM {hive_text(table_node(name))}\nLIMIT {ROWS_READ}")
-    if not isinstance(frame, pd.DataFrame) or len(frame.columns) != len(columns):
-        refuse(what=f"{call} got no DataFrame with a column for each of the table's.",
-               why="It shows the rows under the columns DESCRIBE lists.",
-               fix="Make your query return the warehouse's answer as a DataFrame, as "
-               "run_query(...) needs too.", error=ValueError)
-    texts = {column for column, hive_type in columns.items()
-             if hive_type_name(hive_type).split("(")[0] in STRING_TYPES}
-    rows = []
-    for row in frame.itertuples(index=False, name=None):
-        rows.append({column: _value_read(value, column in texts)
-                     for column, value in zip(columns, row)})
-    return pasted_text(PastedTable(list(columns), rows))
-
-
-def _value_read(value: object, is_text: bool) -> str | int | float | bool | None:
-    """One value pandas gives, as a pasted cell holds it: a blank for NaN and NaT, and a whole
-    number for the float pandas makes of one in a column with blanks."""
-    if value is None or (pd.api.types.is_scalar(value) and pd.isna(value)):
-        return None
-    if hasattr(value, "item"):
-        value = value.item()  # numpy's own number, as Python's
-    if is_text:
-        return str(value)
-    if isinstance(value, Decimal):
-        read = cell_value(format(value, "f"))
-        return str(value) if read is None else read
-    if isinstance(value, (bool, int, float)):
-        return whole_if_whole(value)
-    return str(value)

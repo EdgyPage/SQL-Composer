@@ -69,8 +69,7 @@ ONBOARDING_FILES = ("__init__.py", "adding.py", "compared_rows.py", "comparison.
                     "conversion.py", "converting.py", "files.py", "pivot_filters.py",
                     "script_events.py", "scripts.py", "workbook.py", "workbook_conversion.py")
 # A Formula workbook read, written as Hive and checked (toolbox-9-build ticket 49). It is apart
-# from onboarding/ as SQL Builder reads it too, and only its button "Save as a table" may call
-# onboarding/.
+# from onboarding/ as SQL Builder reads it too, and it may not import onboarding/.
 WORKBOOKS = "workbooks"
 WORKBOOKS_FILES = ("__init__.py", "builder_answers.py", "check.py", "formula_reader.py",
                    "formulas.py", "hive.py", "m_reader.py", "pivot_hive.py", "power_query.py",
@@ -81,10 +80,10 @@ SCHEDULE_FILES = ("__init__.py", "backfill.py", "logs.py", "template.py")
 # SQL Builder, in a notebook (toolbox-9-build ticket 64; ADR 0019). `empty.xlsx`, which
 # `tools/sql_builder_workbook.py` writes, holds the names of an Excel file's formats.
 SQL_BUILDER = "sql_builder"
-SQL_BUILDER_FILES = ("__init__.py", "controls.py", "drawing.py", "empty.xlsx", "pasted.py",
-                     "picture.py", "steps.py", "workbook_file.py")
+SQL_BUILDER_FILES = ("__init__.py", "controls.py", "drawing.py", "empty.xlsx", "files.py",
+                     "pasted.py", "picture.py", "steps.py", "workbook_file.py")
 # The one file that draws a notebook's controls: it may import ipywidgets, which a user may do
-# without, and, for "Save as a table", onboarding/.
+# without.
 CONTROLS_FILE = "sql_builder/controls.py"
 CONTROLS_LIBRARY = "ipywidgets"
 # Each subfolder of the folder, with its files.
@@ -93,8 +92,8 @@ SUBFOLDERS = {CORE: CORE_FILES, LINEAGE: LINEAGE_FILES, ONBOARDING: ONBOARDING_F
               WORKBOOKS: WORKBOOKS_FILES}
 # The .py files at the folder's top. saved_tables.py and project.py, a table's file and a
 # Project in 9 (toolbox-9-build 04, 06; ADR 0018), import what every shell file may. Nothing
-# outside onboarding/ may import it, but for CONTROLS_FILE, and the upgrade_*.py files hold
-# what only the Upgrade needs of 8.x.
+# outside onboarding/ may import it, and the upgrade_*.py files hold what only the Upgrade
+# needs of 8.x.
 PYTHON_FILES = ("__init__.py", "admin.py", "checks.py", "column_changes.py",
                 "comparisons.py", "decision_types.py", "hive_executor.py", "html_page.py",
                 "notebooks.py", "project.py", "project_databases.py",
@@ -160,8 +159,7 @@ def imports_outside(folder: Path) -> list[str]:
     """Each import in the Toolbox's folder and every subfolder of it that `may_import`
     refuses, as "<file> imports <name>", such as "core/clauses.py imports sqlglot", and each
     import of its own folder in the workbook reader, which is loaded alone, as
-    "workbooks/reader.py imports .<name>". Nothing outside onboarding/ imports it, but for
-    CONTROLS_FILE."""
+    "workbooks/reader.py imports .<name>". Nothing outside onboarding/ imports it."""
     found = []
     for path in sorted(folder.rglob("*.py")):
         if "__pycache__" in path.parts:
@@ -170,7 +168,7 @@ def imports_outside(folder: Path) -> list[str]:
         allowed = sys.stdlib_module_names | may_import(named) | {"__future__"}
         found += [f"{named} imports {name}" for name in _imported(path)
                   if name.split(".")[0] not in allowed]
-        if path.relative_to(folder).parts[0] != ONBOARDING and named != CONTROLS_FILE:
+        if path.relative_to(folder).parts[0] != ONBOARDING:
             for name in _imported_relatively(path):
                 if named == WORKBOOK_READER or name.lstrip(".").split(".")[0] == ONBOARDING:
                     found.append(f"{named} imports {name}")

@@ -1,5 +1,6 @@
 """A drawing of SQL Builder's: the tables pasted, the shapes drawn from them, what may follow
-what, and what each shape still needs (toolbox-9-build tickets 54 to 56, 58 and 64; ADR 0019).
+what, and what each shape still needs (toolbox-9-build tickets 54 to 56, 58, 64 and 67;
+ADR 0019).
 
 `Drawing` knows no controls: `controls.py` draws them from it and calls it. It works out neither
 the Hive nor the rows: `workbook()` is the Formula workbook of the shapes, and `result()` what
@@ -20,6 +21,7 @@ import re
 from dataclasses import dataclass, field
 
 from ..core.hive_types import NUMBER_RANKS, hive_type_name
+from ..core.shared import counted, in_words, singular_or_plural
 from ..workbooks import builder_answers
 from ..workbooks.formula_reader import (
     Name,
@@ -55,7 +57,7 @@ QUERY_START = {"starts_query": False, "reads_query": ""}
 QUERY_END = {"query_name": "", "fills_no_table": False}
 # What a change to a drawing may change, which Undo brings back.
 WORK = ("sources", "opened", "start", "shapes", "database", "names", "final", "keys",
-        "tables_to_keep")
+        "tables_to_keep", "files")
 # The name of each kind of shape's M step in its Power Query, numbered when it repeats.
 STEP_NAMES = {"pick": "Picked", "filter": "Filtered", "group": "Grouped", "join": "Joined",
               "stack": "Stacked", "keep": "Kept", "compare": "Numbered"}
@@ -90,6 +92,17 @@ class Shape:
         return steps.is_query_step(self.kind, self.answers)
 
 
+@dataclass(frozen=True)
+class SampleFile:
+    """The CSV a table's rows came from: its path, the database its name gives, "" for none,
+    the table it is of, and whether the file has more rows than were read."""
+
+    path: str
+    database: str
+    table: str
+    is_cut: bool = False
+
+
 @dataclass
 class KeptTable:
     """A table of the workbook opened that a save must keep: its name, its columns and rows as
@@ -110,7 +123,8 @@ def _answered(workbook: bytes, asked: str) -> str:
 class Drawing:
     """What is pasted and drawn: `sources`, each table's pasted text by its name; `start`, the
     table the shapes start from; `shapes`; `database`, where every table is unless `names` gives
-    its real {"database", "table"}; and `final`, the name of the table the shapes give."""
+    its real {"database", "table"}; `files`, the CSV of each table loaded from one, by the
+    table's name; and `final`, the name of the table the shapes give."""
 
     def __init__(self) -> None:
         self.sources: dict[str, str] = {}
@@ -120,6 +134,7 @@ class Drawing:
         self.shapes: list[Shape] = []
         self.database = ""
         self.names: dict[str, dict[str, str]] = {}
+        self.files: dict[str, SampleFile] = {}
         self.final = "result"
         self.keys: tuple[str, PastedTable] | None = None  # an opened workbook's Keys
         self.tables_to_keep: list[KeptTable] = []
@@ -202,12 +217,90 @@ class Drawing:
         self.start = self.start or name
         self.remember()
 
-    def add_table_read(self, name: str, rows: str, real: dict[str, str]) -> None:
-        """Take a table read from the warehouse as if its rows were pasted, with its `real`
-        {"database", "table"}."""
-        self._check_table_name(name)
-        self.names[name] = real
-        self.add_table(name, rows)
+    def load_file(self, file: SampleFile, rows: str) -> str:
+        """Take a CSV's rows as if they were pasted, and give its table's name here. They fill
+        a table of that name that has none; else they are a new table, and the samples, with
+        nothing drawn on them, make way for the first."""
+        database = file.database or self.database
+        for name, loaded in self.files.items():
+            if self._is_table(name, database, file.table):
+                raise CannotDraw(f"{loaded.path} and {file.path} are both rows of the table "
+                                 f"{file.table}, and it takes one file. Untick {loaded.path} "
+                                 "first to load the other.")
+        without_rows = [name for name in self.sources if not self.table(name).rows
+                        and self._is_table(name, database, file.table)]
+        if without_rows:
+            name = without_rows[0]
+        else:
+            self._take_samples_off()
+            name = unused_name(file.table, self.sources)
+        real = dict(self.names.get(name, {}))
+        if file.database:
+            real["database"] = file.database
+        if name != file.table:
+            real["table"] = file.table
+        self.names[name], self.files[name], self.sources[name] = real, file, rows
+        self.start = self.start or name
+        self.remember()
+        return name
+
+    def _is_table(self, name: str, database: str, table: str) -> bool:
+        """Whether the table here called `name` is `table` of `database`, in any case."""
+        return self._real_name(name).lower() == _dotted(database, table).lower()
+
+    def _real_name(self, name: str) -> str:
+        """A table's own name, such as ops.job_runs, or job_runs while its database isn't
+        known."""
+        real = self.names.get(name, {})
+        return _dotted(real.get("database") or self.database, real.get("table") or name)
+
+    def _take_samples_off(self) -> None:
+        """Take off the samples SQL Builder starts with, unless a shape is drawn, or their rows
+        were changed."""
+        if self.shapes:
+            return
+        for name, rows in steps.SAMPLES:
+            if self.sources.get(name) == rows and name not in self.files:
+                del self.sources[name]
+                self.names.pop(name, None)
+        if self.start not in self.sources:
+            self.start = list(self.sources)[0] if self.sources else ""
+
+    def take_new_rows(self, new_rows: dict[str, tuple[SampleFile, str]]) -> None:
+        """Take the rows now in the CSVs of these tables, by each table's name."""
+        for name, (file, rows) in new_rows.items():
+            self.files[name], self.sources[name] = file, rows
+        self.remember()
+
+    def file_notes(self) -> list[str]:
+        """What the files loaded still need: a database their names don't give, and one file
+        alone for each table."""
+        lines = []
+        without_database = [name for name in self.files if "." not in self._real_name(name)]
+        if without_database:
+            are = singular_or_plural(len(without_database), "is", "are")
+            lines.append(f"Type the database {in_words(without_database)} {are} in, at “The "
+                         "database they are in”: a file's name can say it too, as "
+                         "ops.job_runs.csv does.")
+        by_table: dict[str, list[str]] = {}
+        for name, file in self.files.items():
+            by_table.setdefault(self._real_name(name).lower(), []).append(file.path)
+        for table, paths in by_table.items():
+            if len(paths) > 1:
+                lines.append(f"{in_words(paths)} are both rows of the table {table}. Untick "
+                             "one of them.")
+        return lines
+
+    def no_rows_note(self, name: str) -> str:
+        """Which CSV would fill a table with no rows, or "" for a table that has some."""
+        if self.table(name).rows:
+            return ""
+        if name in self.files:
+            return (f"{name} has no rows, as {self.files[name].path} holds its column names "
+                    "alone. Add rows to that file, then press Read the folder again.")
+        return (f"{name} has no rows. To see some here, put them in a file named "
+                f"{self._real_name(name)}.csv in inputs/, beside this notebook, and tick it at "
+                "Tables, or paste them there.")
 
     def change_rows(self, name: str, rows: str) -> None:
         self.sources[name] = rows
@@ -222,7 +315,10 @@ class Drawing:
     def rename_table(self, name: str, renamed: str) -> None:
         """Rename a pasted table, and in each shape that joins or stacks it."""
         self._check_table_name(renamed, name)
-        for by_table in ("sources", "opened", "names"):
+        if name in self.files and not self.names.get(name, {}).get("table"):
+            # The file still says which table its rows are of.
+            self.names[name] = {**self.names.get(name, {}), "table": name}
+        for by_table in ("sources", "opened", "names", "files"):
             setattr(self, by_table, {renamed if each == name else each: value
                                      for each, value in getattr(self, by_table).items()})
         self.start = renamed if self.start == name else self.start
@@ -243,7 +339,8 @@ class Drawing:
     def take_table_off(self, name: str) -> None:
         """Take off a table no shape uses."""
         if len(self.sources) == 1:
-            raise CannotDraw("This is your only table. Add another before you take it off.")
+            raise CannotDraw("This is your only table. Press Add a table, or load another "
+                             "file, before you take it off.")
         for number, shape in enumerate(self.shapes):
             formula = str(shape.answers.get("formula", ""))
             if shape.answers.get("other") == name or name in self._tables_read(formula):
@@ -252,7 +349,7 @@ class Drawing:
         if self.shapes and self.start == name:
             raise CannotDraw(f"{self.shape_in_words(0)}, starts from {name}. Choose another "
                              "table at Start from, or take your shapes out, first.")
-        for by_table in (self.sources, self.opened, self.names):
+        for by_table in (self.sources, self.opened, self.names, self.files):
             by_table.pop(name, None)
         if self.start == name:
             self.start = list(self.sources)[0]
@@ -642,7 +739,7 @@ class Drawing:
             maker = self._maker_on_the_same_rows(column, number + 1)
             if name_among(before, column) is None and maker is not None:
                 lines.append(f"{self.shape_in_words(maker)}, makes {column} on the same rows, "
-                             "so the Hive has it. To see it in the rows here too, press Move "
+                             "so the SQL has it. To see it in the rows here too, press Move "
                              "down until this shape comes after that one.")
         return lines
 
@@ -680,8 +777,8 @@ class Drawing:
                               and not any(shape.is_query_step for shape in self.shapes))
         is_pasted = name_among(self.sources, self.final) is not None
         if not is_plain(self.final) or (is_pasted and not is_named_as_opened):
-            return ("The name of the table you save must be letters, digits and _, and not a "
-                    "pasted table's name.")
+            return ("The name of the table you save must be letters, digits and _, and not "
+                    "the name of a table at Tables.")
         try:
             self._pieces(self.final)
         except CannotDraw as why:
@@ -757,7 +854,7 @@ class Drawing:
                 at -= 1
         self.opened = {table["name"]: _opened_table(table) for table in drawing["sources"]}
         self.sources = {name: pasted_text(table) for name, table in self.opened.items()}
-        self.start, self.names = drawing["start"], {}
+        self.start, self.names, self.files = drawing["start"], {}, {}
         self.final = drawing["final_name"]
         self.keys = None
         if drawing["keys"] is not None:
@@ -926,6 +1023,29 @@ class Drawing:
         if not any(texts):
             return ""
         return "\n".join([*(f"-- {line}" for line in self.ties()), "\n\n".join(texts)])
+
+    def sql_to_save(self) -> str:
+        """The text of the .hql saved, which onboarding.convert reads: one SELECT, under a line
+        that says what made it; refused while there is none, or a name in it is still to be
+        given."""
+        why, finals = self.why_not_saved(), self.finals()
+        if why:
+            raise CannotDraw(why)
+        if len(finals) > 1:
+            raise CannotDraw(f"This drawing makes {counted(len(finals), 'table')}, "
+                             f"{in_words(list(finals))}, and a .hql file holds the SQL of one. "
+                             "Press Save as Excel to keep them all.")
+        if not finals:
+            raise CannotDraw(" ".join(["There is no SQL yet: a shape needs a change first.",
+                                       *self.result()["refused"]]))
+        [result] = finals.values()
+        if result["to_put_right"]:
+            raise CannotDraw(" ".join(result["to_put_right"]))
+        return f"-- Made by SQL Builder.\n{self.hive_to_copy()};\n"
+
+
+def _dotted(database: str, table: str) -> str:
+    return f"{database}.{table}" if database else table
 
 
 # --- A shape's answers ------------------------------------------------------------------------

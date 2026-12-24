@@ -112,16 +112,17 @@ PART_TEXTS: dict[str, PartText] = {
     ),
     "builder": PartText(
         "Draws a table's logic in a notebook cell, as shapes joined by lines. You see the rows "
-        "and the Hive after each step.",
-        ("SQLBuilder()", "SQLBuilder(query=query)"),
-        ("A few rows of each table you read, to paste in.",
+        "and the SQL after each step. It never reads your warehouse.",
+        ("SQLBuilder()",),
+        ("A few rows of each table you read: CSV files in `inputs/`, or pasted.",
          "Or a workbook Copilot drafted, to check by eye."),
-        ("The Hive, to copy and run.",
-         "Or a Formula workbook, which convert_workbook turns into a table."),
-        ("Run the call in a cell of its own, and paste a few rows of each table.",
+        ("The SQL as a `.hql` file in `outputs/`, which convert turns into a table.",
+         "The drawing as a Formula workbook, which SQL Builder opens again."),
+        ("Run the call in a cell of its own, and tick each table's CSV file, such as "
+         "`inputs/ops.job_runs.csv`, or paste its rows.",
          "Add a shape for each step: filter, join, group and total, a new column.",
          "Choose a shape to see the rows as they stand there.",
-         "Copy the Hive, or press **Save as a table** in a Project's notebook."),
+         "Press **Save all**, then give the `.hql` file to `onboarding.convert`."),
     ),
     "convert": PartText(
         "Turns Hive someone else wrote into your own code: one file for each table it writes. "
@@ -244,6 +245,7 @@ class HandOff(NamedTuple):
 HAND_OFFS = (
     HandOff("add_table", "convert", "a file for each table the Hive reads"),
     HandOff("add_table", "promote", "a table of your own, written in dev"),
+    HandOff("builder", "convert", "the `.hql` file you saved in it"),
     HandOff("builder", "convert_workbook", "the workbook you saved in it"),
     HandOff("convert", "compare", "a converted table, written in dev"),
     HandOff("convert_workbook", "compare", "a converted table, written in dev"),
@@ -277,8 +279,10 @@ TRIPPING_POINTS: dict[str, tuple[str, ...]] = {
     "builder": (
         "One line about ipywidgets in place of the controls: ask your workspace's owner for "
         "that package.",
-        "It reads your warehouse only with `query=query`, and only when you press a button.",
-        "Paste each table's column names first, then its rows: the types are read from them.",
+        "Name each CSV file as its table, `ops.job_runs.csv`: a file named `job_runs.csv` asks "
+        "for its Database.",
+        "Each table's first line is its column names, in a file or pasted: the types are read "
+        "from the rows under it.",
         "It doesn't open a workbook with a PivotTable: check one of those by the "
         "Workbook check.",
     ),

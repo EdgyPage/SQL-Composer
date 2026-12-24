@@ -11,7 +11,6 @@ from typing import NamedTuple
 
 from .. import html_page
 from ..core.shared import counted
-from ..lineage.graph import shortened
 from . import steps
 from .drawing import Drawing, Shape
 
@@ -31,7 +30,8 @@ SCOPE = "sql-builder"
 
 CSS = """\
 div{color:var(--ink);background:var(--page);font:14px system-ui,sans-serif;line-height:1.4}
-svg{display:block;max-width:none} .drawn{overflow-x:auto;padding:4px 0}
+svg{display:block;max-width:none} .drawn{overflow:auto;max-height:240px;padding:4px 0}
+.rows{overflow:auto;max-height:280px}
 .from-below{stroke-dasharray:4 3}
 .unfinished rect{stroke:var(--ink);stroke-width:2;stroke-dasharray:4 3}
 .chosen rect{stroke:var(--lit);stroke-width:3}
@@ -107,7 +107,7 @@ def picture_html(drawing: Drawing, chosen: int | None) -> str:
                           f'L{middle},{box.y + BOX_HEIGHT}"/>')
     width = max(box.x for box in drawn) + BOX_WIDTH + MARGIN
     height = max(box.y for box in drawn) + BOX_HEIGHT + MARGIN
-    legend = html_page.legend([("table", "a table you pasted"), ("derived", "a step"),
+    legend = html_page.legend([("table", "a table you gave"), ("derived", "a step"),
                                ("output", "the last step, the table you save")])
     return shown_html(
         legend, f'<div class="drawn"><svg width="{width}" height="{height}" '
@@ -216,10 +216,15 @@ def _box_svg(box: _Box) -> str:
     for number, line in enumerate(box.lines):
         name, longest = (' class="l"', 26) if number == 0 else ("", 30)
         lines.append(f'<text x="8" y="{17 + number * LINE_HEIGHT}"{name}>'
-                     f"{html.escape(shortened(line, longest))}</text>")
+                     f"{html.escape(_cut_short(line, longest))}</text>")
     return (f'<g class="n {box.kind}{box.marks}" transform="translate({box.x},{box.y})">'
             f'<rect width="{BOX_WIDTH}" height="{BOX_HEIGHT}" rx="4"/>{"".join(lines)}'
             f"<title>{html.escape(': '.join(box.lines))}</title></g>")
+
+
+def _cut_short(text: str, most: int) -> str:
+    """Text of at most `most` characters, ending in … where it was cut."""
+    return text if len(text) <= most else text[:most - 1] + "…"
 
 
 def _arrow_svg(source: _Box, target: _Box) -> str:
@@ -259,7 +264,8 @@ def rows_html(columns: list[list[str]], rows: list[list[object]]) -> str:
     count = counted(len(rows), "row")
     if len(rows) > ROWS_SHOWN:
         count += f", the first {ROWS_SHOWN} shown"
-    return f'{paragraph(count, "muted")}<table><tr>{header}</tr>{"".join(lines)}</table>'
+    return (f'{paragraph(count, "muted")}'
+            f'<div class="rows"><table><tr>{header}</tr>{"".join(lines)}</table></div>')
 
 
 def _shown_value(value: object) -> str:

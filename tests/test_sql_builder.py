@@ -1,7 +1,7 @@
 """SQL Builder, in a notebook (toolbox-9-build ticket 64, ADR 0019).
 
 A person pastes a few rows of each table, draws their logic as shapes with a notebook's own
-controls, and copies the Hive, or saves the drawing as a Formula workbook the Toolbox converts.
+controls, and copies the Hive, or saves it, and the drawing as a Formula workbook.
 The Hive and the rows shown are the Toolbox's: nothing is worked out a second time.
 
 `builder_notebook.py`'s `run_work` does each piece of work through the controls and their
@@ -11,7 +11,7 @@ the panels as well, question by question. Rows the tests expect are worked out b
 `rows_after`, an evaluator of its own.
 
 After them: the tie, the text in quotes and the other things a reader of the page stumbled on;
-the calls sent with `query`; "Save as a table" in a Project; and a Python without ipywidgets.
+and a Python without ipywidgets. Files in and out are `test_sql_builder_files.py`'s.
 """
 
 from __future__ import annotations
@@ -20,14 +20,12 @@ import importlib
 import json
 import re
 import sys
-from collections.abc import Callable, Iterator
+from collections.abc import Iterator
 from io import BytesIO
 from pathlib import Path
 from zipfile import ZipFile
 
-import pandas as pd
 import pytest
-import test_convert as hive_conversion
 from builder_notebook import (
     EDITS, LABELS, SAMPLES, Shown, Work, blank, compared, control, controls, fill, grouped,
     hive, inside, keeping, keeping_first, markup_of, new_builder, note_of, open_workbook, press,
@@ -48,8 +46,6 @@ from sqlglot_composer.workbooks.hive import hive_texts, workbook_hive
 from sqlglot_composer.workbooks.reader import read_workbook
 
 ROOT = Path(__file__).resolve().parent.parent
-# A Project started on disk, the test in its admin/, with the Dev Database mart_dev.
-project = hive_conversion.project
 # What names a Copilot file or a rule of one, which no message may.
 RULE_CODES = re.compile(r"\bfiles? \d+|\([A-Z]\d+\)|\brule [A-Z]?\d+")
 
@@ -921,13 +917,13 @@ def test_a_keep_takes_its_number_out_under_a_name_no_column_has() -> None:
 
 
 @pytest.mark.parametrize(("shape", "words"), [
-    (keeping_first(1, ["job"], NEWEST), "Hive may keep either"),
+    (keeping_first(1, ["job"], NEWEST), "may keep either"),
     (keeping_first(2, ["job"], NEWEST), ""),  # both of the rows that tie are kept
-    (keeping_first(2, ["job"], NEWEST, number="place"), "Hive may number either first"),
+    (keeping_first(2, ["job"], NEWEST, number="place"), "may number either first"),
     (keeping_first(1, ["job"], OLDEST), ""),  # the rows that tie are both left out
     (keeping_first(1, ["job"], OLDEST, number="place"), ""),
     (keeping_first(1, ["job"], NEWEST, ("id", "ascending")), ""),
-    (compared("x", "row number", ["job"], NEWEST), "Hive may number either first"),
+    (compared("x", "row number", ["job"], NEWEST), "may number either first"),
     (compared("x", "row number", ["job"], NEWEST, ("id", "ascending")), ""),
 ])
 def test_rows_that_tie_are_said_where_hive_may_choose(
@@ -1187,7 +1183,7 @@ def test_no_hive_shows_under_a_name_save_refuses() -> None:
     shown = run_work(Work({"runs": RUNS}, [keep("mins", ">", "10")], final="Runs"))
     assert shown.saved is None
     assert shown.hive and "SELECT" not in shown.hive
-    assert "not a pasted table's name" in shown.hive
+    assert "not the name of a table at Tables" in shown.hive
     assert "40" in shown.panels[0] and "SELECT" not in shown.panels[0]
 
 
@@ -1585,7 +1581,7 @@ def test_a_table_may_change_the_case_of_its_own_name() -> None:
 def test_the_table_to_save_is_not_named_as_a_pasted_one_in_other_letters() -> None:
     shown = run_work(Work({"runs": RUNS}, [keep("mins", ">", "10")], final="Runs"))
     assert shown.saved is None
-    assert "not a pasted table's name" in shown.message
+    assert "not the name of a table at Tables" in shown.message
 
 
 # --- What a pasted cell or header is read as (B21-5, B21-7) ----------------------------------
@@ -1733,7 +1729,7 @@ def test_a_joins_columns_are_shown_as_pairs_whose_order_can_be_changed() -> None
     press(builder, "Move match 2 up")
     assert matches_shown(builder) == [("job_id", "job_id"), ("dt", "day")]
     assert "job_id = job_id, then dt = day" in builder.picture.value
-    hive_shown = control(builder, "The Hive").value
+    hive_shown = control(builder, "The SQL").value
     assert "r.job_id = j.job_id AND r.dt = j.day" in " ".join(hive_shown.split())
     press(builder, "Undo")
     assert matches_shown(builder) == [("dt", "day"), ("job_id", "job_id")]
@@ -1768,7 +1764,7 @@ def test_a_new_join_or_stack_starts_with_no_table_and_says_so(label: str, asked:
     assert f"choose the table to {label.lower()}" in words_of(builder.panel)
     assert "no table chosen yet" in builder.picture.value
     assert "is unfinished" in words_of(builder.hive)
-    assert control(builder, "The Hive").value == ""
+    assert control(builder, "The SQL").value == ""
     # What the table answers isn't asked before there is one.
     assert controls(builder, "Match 1: column before") == []
 
@@ -1780,15 +1776,15 @@ def test_good_news_and_a_refusal_start_with_their_word_and_look_apart(
         tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.chdir(tmp_path)
     builder = new_builder({"runs": RUNS})
-    press(builder, "Save the Formula workbook")
+    press(builder, "Save as Excel")
     refused = builder.note.value
     assert note_of(builder).startswith("Not done. ") and 'class="refused"' in refused
     press(builder, "Filter")
     fill(builder, *keep("mins", ">", "10"))
-    press(builder, "Save the Formula workbook")
-    assert note_of(builder).startswith("Done. Saved result.xlsx")
+    press(builder, "Save as Excel")
+    assert note_of(builder).startswith("Done. Saved outputs/result.xlsx")
     assert 'class="done"' in builder.note.value and "refused" not in builder.note.value
-    saved = (tmp_path / "result.xlsx").read_bytes()
+    saved = (tmp_path / "outputs/result.xlsx").read_bytes()
     open_workbook(builder, b"not a workbook")
     assert note_of(builder).startswith("Not done. Could not open opened.xlsx")
     open_workbook(builder, saved)
@@ -1839,7 +1835,7 @@ def test_a_tie_is_said_beside_the_hive_and_on_top_of_the_copy() -> None:
     shown = run_work(Work({"ranked": RANKED}, [tied, new_column("more", "[@id]*2")]))
     place = "Shape 1, Keep the first rows of each group"
     for text in (shown.hive, *shown.copied):
-        assert place in text and "Hive may keep either" in text
+        assert place in text and "may keep either" in text
     for text in shown.copied:
         comments, _, _ = text.partition("SELECT")
         assert place in comments
@@ -1881,28 +1877,7 @@ def test_a_filter_after_a_group_of_the_whole_table_is_a_query_around_it() -> Non
     assert none_left.answer["finals"]["result"]["rows"] == []
 
 
-# --- The workbook, saved beside the notebook and opened again ---------------------------------
-
-
-def test_a_save_leaves_a_file_it_did_not_write_as_it_is(
-        tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
-    monkeypatch.chdir(tmp_path)
-    mine = tmp_path / "result.xlsx"
-    mine.write_bytes(b"My own workbook")
-    builder = new_builder({"runs": RUNS})
-    press(builder, "Filter")
-    fill(builder, *keep("mins", ">", "10"))
-    press(builder, "Save the Formula workbook")
-    assert mine.read_bytes() == b"My own workbook"
-    assert "result.xlsx" in note_of(builder)
-
-    set_to(builder, "The table you save is called", "long_runs")
-    press(builder, "Save the Formula workbook")
-    first = (tmp_path / "long_runs.xlsx").read_bytes()
-    set_to(builder, "Condition 1: value", "20")
-    press(builder, "Save the Formula workbook")
-    again = (tmp_path / "long_runs.xlsx").read_bytes()
-    assert again != first and "mins > 20" in hive(again)["long_runs"]
+# --- A workbook opened ------------------------------------------------------------------------
 
 
 def test_a_file_that_is_no_workbook_is_said_and_the_drawing_stays() -> None:
@@ -1912,179 +1887,6 @@ def test_a_file_that_is_no_workbook_is_said_and_the_drawing_stays() -> None:
     assert "opened.xlsx" in note_of(builder)
     assert [shape.kind for shape in builder.drawing.shapes] == ["filter"]
     assert list(builder.drawing.sources) == ["runs"]
-
-
-# --- With `query`: a table read, and the result run -------------------------------------------
-
-READS_ONLY = re.compile(r"(?:--[^\n]*\n)*(?:SELECT|WITH|DESCRIBE|SHOW)\s", re.IGNORECASE)
-ASKS_THE_WAREHOUSE = ("Table to read", "Read this table", "Run the Hive")
-
-
-def recorded(rows: dict[str, list[object]], types: dict[str, str]
-             ) -> tuple[Callable[[str], pd.DataFrame], list[str]]:
-    """A `query` that answers DESCRIBE with `types` and all else with `rows`, and what it was
-    sent."""
-    sent: list[str] = []
-
-    def query(sql: str) -> pd.DataFrame:
-        sent.append(sql)
-        if sql.lstrip().upper().startswith("DESCRIBE"):
-            return pd.DataFrame({"col_name": list(types), "data_type": list(types.values()),
-                                 "comment": [""] * len(types)})
-        return pd.DataFrame(rows)
-
-    return query, sent
-
-
-CODES = {"code": ["12", "007"], "mins": [12.0, float("nan")], "note": ["a, b", None]}
-CODE_TYPES = {"code": "string", "mins": "bigint", "note": "string"}
-
-
-def test_without_query_nothing_offers_to_ask_the_warehouse() -> None:
-    builder = new_builder({"runs": RUNS})
-    assert [name for name in ASKS_THE_WAREHOUSE if controls(builder, name)] == []
-
-
-def test_query_is_called_only_when_a_button_is_pressed() -> None:
-    query, sent = recorded(CODES, CODE_TYPES)
-    builder = new_builder({"runs": RUNS}, query)
-    press(builder, "Filter")
-    fill(builder, *keep("mins", ">", "10"))
-    set_to(builder, "The database they are in", "ops")
-    set_to(builder, "Table to read", "raw.codes")
-    assert sent == []
-
-
-def test_a_table_is_read_with_its_columns_types_and_a_few_rows() -> None:
-    query, sent = recorded(CODES, CODE_TYPES)
-    builder = new_builder({"runs": RUNS}, query)
-    set_to(builder, "Table to read", "raw.codes")
-    press(builder, "Read this table")
-
-    assert sent and [sql for sql in sent if not READS_ONLY.match(sql)] == []
-    for sql in sent:
-        assert "raw.codes" in sql
-        assert sql.lstrip().upper().startswith("DESCRIBE") or re.search(r"LIMIT \d+\s*$", sql)
-    assert list(builder.drawing.sources) == ["runs", "codes"]
-
-    set_to(builder, "Start from", "codes")
-    press(builder, "Filter")
-    fill(builder, *keep("code", "=", "12"))
-    # Its text stays text, and its real database is known.
-    assert "FROM raw.codes" in control(builder, "The Hive").value
-    assert "code = '12'" in control(builder, "The Hive").value
-    book = read_workbook(builder.drawing.workbook())
-    codes = next(each for sheet in book.sheets for each in sheet.tables
-                 if each.name == "codes")
-    assert {column.header: column.stored for column in codes.columns} == {
-        "code": ["12", "007"], "mins": [12, None], "note": ["a, b", None]}
-
-
-@pytest.mark.parametrize("typed", [
-    "", "codes", "raw.codes; DROP TABLE raw.codes", "raw.codes WHERE 1 = 1", "raw.codes -- x",
-    "a.b.c",
-])
-def test_what_is_no_tables_name_is_never_sent(typed: str) -> None:
-    query, sent = recorded(CODES, CODE_TYPES)
-    builder = new_builder({"runs": RUNS}, query)
-    set_to(builder, "Table to read", typed)
-    press(builder, "Read this table")
-    assert sent == [] and list(builder.drawing.sources) == ["runs"]
-    assert "database.table" in note_of(builder)
-
-
-def test_the_result_is_run_with_a_limit_and_its_rows_shown() -> None:
-    query, sent = recorded({"run_id": [987654]}, {})
-    builder = new_builder({"runs": RUNS}, query)
-    set_to(builder, "The database they are in", "ops")
-    press(builder, "Filter")
-    fill(builder, *keep("mins", ">", "10"))
-    press(builder, "Run the Hive")
-    [sql] = sent
-    assert READS_ONLY.match(sql) and sql.endswith("\nLIMIT 100")
-    assert "mins > 10" in sql
-    assert "987654" in words_of(builder.hive)
-
-
-@pytest.mark.parametrize(("database", "value"), [("ops", ""), ("", "10")],
-                         ids=["an unfinished shape", "no database"])
-def test_what_is_not_ready_is_not_run_and_says_why(database: str, value: str) -> None:
-    query, sent = recorded(CODES, CODE_TYPES)
-    builder = new_builder({"runs": RUNS}, query)
-    set_to(builder, "The database they are in", database)
-    press(builder, "Filter")
-    if value:
-        fill(builder, *keep("mins", ">", value))
-    for button in controls(builder, "Run the Hive"):
-        if not button.disabled:
-            button.click()
-    assert sent == []
-    assert ("unfinished" if database else "database") in (
-        words_of(builder.hive) + note_of(builder)).lower()
-
-
-@pytest.mark.parametrize("button", ["Read this table", "Run the Hive"])
-def test_what_the_warehouse_refuses_is_shown_and_the_drawing_stays(button: str) -> None:
-    def query(sql: str) -> pd.DataFrame:
-        raise RuntimeError("Table not found: raw.gone")
-
-    builder = new_builder({"runs": RUNS}, query)
-    set_to(builder, "The database they are in", "ops")
-    set_to(builder, "Table to read", "raw.gone")
-    press(builder, "Filter")
-    fill(builder, *keep("mins", ">", "10"))
-    press(builder, button)
-    assert "Table not found: raw.gone" in note_of(builder)
-    assert [shape.kind for shape in builder.drawing.shapes] == ["filter"]
-
-
-# --- In a Project: Save as a table ------------------------------------------------------------
-
-
-def test_outside_a_project_nothing_offers_to_save_a_table(
-        tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
-    monkeypatch.chdir(tmp_path)
-    assert controls(new_builder({"runs": RUNS}), "Save as a table") == []
-
-
-def ready_to_save(tables: dict[str, str]) -> object:
-    builder = new_builder(tables)
-    set_to(builder, "The database they are in", "ops")
-    set_to(builder, "The table you save is called", "good_runs")
-    press(builder, "Filter")
-    fill(builder, "filter", STEPS["filter"][0])
-    return builder
-
-
-def test_save_as_a_table_writes_the_files_convert_workbook_writes(project: Path) -> None:
-    builder = ready_to_save(EXAMPLE_TABLES)
-    press(builder, "Save as a table")
-    hql = (project / "tables/mart_dev/good_runs.hql").read_text(encoding="utf-8")
-    assert "INSERT OVERWRITE TABLE mart_dev.good_runs" in hql
-    assert "status = 'SUCCESS'" in hql and "FROM ops.job_runs" in hql
-    assert "SavedTable(" in (project / "tables/mart_dev/good_runs.py").read_text("utf-8")
-    assert (project / "tables/ops/job_runs.py").is_file()
-    assert "tables/mart_dev/good_runs.py" in note_of(builder)
-
-
-def test_save_as_a_table_reads_a_tables_real_name(project: Path) -> None:
-    builder = ready_to_save(EXAMPLE_TABLES)
-    set_to(builder, "Table", "job_runs")
-    set_to(builder, "Its database, if another", "raw")
-    set_to(builder, "Its name there, if another", "runs")
-    press(builder, "Save as a table")
-    hql = (project / "tables/mart_dev/good_runs.hql").read_text(encoding="utf-8")
-    assert "FROM raw.runs" in hql and "ops.job_runs" not in hql
-
-
-def test_save_as_a_table_leaves_a_file_that_is_there(project: Path) -> None:
-    mine = project / "tables/mart_dev/good_runs.py"
-    mine.parent.mkdir(parents=True, exist_ok=True)
-    mine.write_text("# My own logic\n", encoding="utf-8")
-    builder = ready_to_save(EXAMPLE_TABLES)
-    press(builder, "Save as a table")
-    assert mine.read_text(encoding="utf-8") == "# My own logic\n"
-    assert "tables/mart_dev/good_runs.py" in note_of(builder)
 
 
 # --- A Python without ipywidgets, and a notebook that shows no controls -----------------------

@@ -163,9 +163,9 @@ def _row_cell(table: WorkbookTable, column: str, at: int,
 def _query_cells(tables: list[WorkbookTable], queries: list[WorkbookQuery]
                  ) -> list[list[_Cell]]:
     cells = []
-    for query in queries:
-        cells += [[_Cell(f"Query {query.name}:")], [_Cell(query.m)], []]
-    loaded = {query.name for query in queries}
+    for each in queries:
+        cells += [[_Cell(f"Query {each.name}:")], [_Cell(each.m)], []]
+    loaded = {each.name for each in queries}
     return cells + [[_Cell(WORKED_OUT_LABEL + table.name)] for table in tables
                     if table.name in loaded]
 
