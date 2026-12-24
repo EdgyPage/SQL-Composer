@@ -1,7 +1,7 @@
 # The builder: fuller filters and groups
 
 Type: task
-Status: open
+Status: superseded by 64
 Blocked by: 54, and the answer of 57
 Size: M
 
@@ -41,3 +41,4 @@ The user, 2026-12-23: "no AND/OR in one filter, no comparing two columns, and no
 
 - Coordinator, 2026-12-23: 57 is answered first. If the Toolbox runs in the page, the preview of these forms is their Hive run on the pasted rows, and
   no JavaScript is written for it, as the user wants one version of the converter's rules.
+- 2026-12-24: built on `claude/t9-58-builder` for the page; ticket 64 carries it into the notebook, which takes the page's place on the user's word.

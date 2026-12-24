@@ -1,7 +1,7 @@
 # The builder runs the Toolbox
 
 Type: task
-Status: open
+Status: superseded by 64
 Blocked by: nothing
 Size: L
 
@@ -71,3 +71,5 @@ anything to main that breaks the offline policy". By the coordinator, from 57's 
 
 - The prototype: `prototype/toolbox-9-57`, commit b358e96c; read it with `git show b358e96c --stat`. Its ways round what a browser refuses are
   proven: take them. The site it built is in `.eval-local/builder-prototype/`.
+- 2026-12-24: it worked, with one converter, in three browsers, but asked the offline policy for exceptions and brought 8 MB of Python. The user chose a notebook
+  instead: everyone it is for can open the workspace. Never merged; the branch is kept until 64 lands.

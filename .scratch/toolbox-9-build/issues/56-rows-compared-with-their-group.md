@@ -1,7 +1,7 @@
 # The builder: latest row, running total and rank
 
 Type: task
-Status: open
+Status: superseded by 64
 Blocked by: 55, and the answer of 57
 Size: L
 
@@ -42,3 +42,4 @@ The user, 2026-12-23: "No window shape: there's no running total or 'latest row 
 ## Comments
 
 - Coordinator, 2026-12-23: as 55, the preview waits on 57's answer, so that no window is worked out a second time in JavaScript.
+- 2026-12-24: built on `claude/t9-58-builder` for the page; ticket 64 carries it into the notebook, which takes the page's place on the user's word.

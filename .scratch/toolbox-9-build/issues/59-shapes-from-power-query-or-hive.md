@@ -2,7 +2,7 @@
 
 Type: task
 Status: open
-Blocked by: 57, and 58 if the user chooses the Toolbox in the page
+Blocked by: 65
 Size: L
 
 ## Question
@@ -44,3 +44,4 @@ By the coordinator:
 - A beginner pastes a query of theirs, changes one filter and copies the new Hive (the beginner reader).
 
 ## Comments
+- 2026-12-24: it is the notebook's now (64), where Python reads M and Hive itself; the words on the page are out of date.

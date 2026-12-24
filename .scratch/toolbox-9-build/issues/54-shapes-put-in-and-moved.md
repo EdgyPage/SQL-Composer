@@ -1,7 +1,7 @@
 # The builder: shapes put in and moved
 
 Type: task
-Status: open
+Status: superseded by 64
 Blocked by: 53
 Size: M
 
@@ -34,3 +34,4 @@ The user, 2026-12-23: "Add these features ... No inserting or reordering: new sh
 - the how-to on converting a workbook, `docs/clean-branch-readme.md`, `CHANGES.md`, `docs/adr/0019-*`; what the tools under `tools/` write
 
 ## Comments
+- 2026-12-24: built on `claude/t9-58-builder` for the page; ticket 64 carries it into the notebook, which takes the page's place on the user's word.
