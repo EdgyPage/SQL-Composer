@@ -14,21 +14,33 @@ Workbook check runs the Hive on sqlglot's executor. Three things are held here:
 
 The rows a query runs over are the source Tables', as a warehouse would hold them: this file
 gives them to the executor itself, and never reads the check's own stand-ins for them.
+
+- **Random chains** (ticket 62). Queries of random steps, from fixed seeds, and formulas beside
+  them give the rows `random_chains.py`'s own evaluator gives.
 """
 
 from __future__ import annotations
 
 import datetime
+import inspect
 import math
 import re
 from collections.abc import Callable, Iterable
 from dataclasses import dataclass
-from decimal import ROUND_HALF_UP, Decimal
+from decimal import ROUND_HALF_EVEN, ROUND_HALF_UP, Decimal
 from pathlib import Path
 from typing import Any
 
 import pytest
 from builder_browser import STAND_IN, run_page
+from random_chains import (
+    JOIN_KINDS,
+    MADE as CHAIN_COLUMNS,
+    OTHER_ROWS as CHAIN_OTHER,
+    TYPED_ROWS,
+    Chain,
+    random_chain,
+)
 from test_workbook_hive import workbook
 
 from sqlglot_composer.builder_page import builder_page
@@ -87,6 +99,12 @@ def rounded(value: float, places: float = 0) -> float:
     return int(given) if isinstance(value, int) else float(given)
 
 
+def rounded_to_even(value: float, places: float = 0) -> float:
+    step = Decimal(1).scaleb(-int(places))
+    given = (Decimal(repr(value)) / step).quantize(Decimal(1), rounding=ROUND_HALF_EVEN) * step
+    return int(given) if isinstance(value, int) else float(given)
+
+
 def positive_remainder(left: float, right: float) -> float | None:
     if right == 0:
         return None
@@ -113,12 +131,23 @@ def part_of_text(value: object, start: int, length: int | None = None) -> str:
     return text[begin:] if length is None else text[begin:begin + int(length)]
 
 
-def days_between(end: object, start: object, *_: object) -> int | None:
+def day_read_from(value: object, *_: object) -> datetime.date | None:
+    """The day a text or a date holds, or NULL where a text holds none."""
     try:
-        days = [datetime.date.fromisoformat(str(day)[:10]) for day in (end, start)]
+        return datetime.date.fromisoformat(str(value)[:10])
     except ValueError:
         return None
-    return (days[0] - days[1]).days
+
+
+def days_between(end: object, start: object, *_: object) -> int | None:
+    days = day_read_from(end), day_read_from(start)
+    return None if None in days else (days[0] - days[1]).days
+
+
+def date_written(value: object, pattern: str, *_: object) -> str | None:
+    """DATE_FORMAT's text, its pattern as sqlglot reads it: 'yyyy-MM' is '%Y-%mstrict'."""
+    day = day_read_from(value)
+    return None if day is None else day.strftime(pattern.replace("strict", ""))
 
 
 def picked(pick: Callable[[list[object]], object]) -> Callable[..., object]:
@@ -135,11 +164,13 @@ HIVE: Functions = {
     **WORKBOOK_FUNCTIONS,
     "ABS": of_numbers(abs), "FLOOR": of_numbers(lambda x, *_: math.floor(x)),
     "SQRT": of_numbers(lambda x: None if x < 0 else math.sqrt(x)),
-    "ROUND": of_numbers(rounded), "PMOD": of_numbers(positive_remainder),
+    "ROUND": of_numbers(rounded), "BROUND": of_numbers(rounded_to_even),
+    "TIMETOSTR": null_if_any(date_written), "PMOD": of_numbers(positive_remainder),
     "POW": of_numbers(power), "DIV": of_numbers(lambda a, b: None if b == 0 else a / b),
     "LEAST": picked(min), "GREATEST": picked(max),
     "UPPER": of_texts(str.upper), "LOWER": of_texts(str.lower),
     "TRIM": of_texts(lambda text, *_: text.strip(" ")), "LENGTH": of_texts(len),
+    "REPLACE": of_texts(str.replace), "TSORDSTODATE": null_if_any(day_read_from),
     "SUBSTRING": null_if_any(part_of_text), "DATEDIFF": null_if_any(days_between),
     "CONCAT": of_texts(lambda *parts: "".join(parts)),
     "SAFECONCAT": of_texts(lambda *parts: "".join(parts)),
@@ -148,6 +179,9 @@ HIVE: Functions = {
 # What Hive 3.1.3 gives for an expression on the row a, b, and the line of its source that says
 # so, read at the tag rel/release-3.1.3.
 ROUND = "RoundUtils: BigDecimal.valueOf(input).setScale(scale, RoundingMode.HALF_UP)"
+BROUND = "RoundUtils: BigDecimal.valueOf(input).setScale(scale, RoundingMode.HALF_EVEN)"
+DATE_FORMAT = "GenericUDFDateFormat: new SimpleDateFormat(fmtStr), formatter.format(date)"
+DATEDIFF = "GenericUDFDateDiff: if (start == null || end == null) return null"
 DIVIDE = "GenericUDFOPDivide: if (right.get() == 0.0) return null"
 FLOOR = "GenericUDFFloor: (long) Math.floor(input.get())"
 SQUARE_ROOT = "UDFSqrt: if (a.get() < 0) return null"
@@ -165,6 +199,17 @@ HIVE_SAYS: list[tuple[str, object, object, object, str]] = [
     ("ROUND(a, b)", 1.005, 2, 1.01, ROUND),
     ("ROUND(a, b)", 5, -1, 10, ROUND),
     ("ROUND(a)", 0.5, None, 1.0, ROUND),
+    ("BROUND(a, b)", 2.5, 0, 2.0, BROUND),
+    ("BROUND(a, b)", 3.5, 0, 4.0, BROUND),
+    ("BROUND(a, b)", 0.125, 2, 0.12, BROUND),
+    ("BROUND(a, b)", -2.5, 0, -2.0, BROUND),
+    ("BROUND(a)", 1.5, None, 2.0, BROUND),
+    ("DATE_FORMAT(a, 'yyyy-MM')", "2026-09-24", None, "2026-09", DATE_FORMAT),
+    ("DATE_FORMAT(a, 'yyyy-MM-dd')", "2026-09-04", None, "2026-09-04", DATE_FORMAT),
+    ("DATEDIFF(a, b)", "2026-09-30", "2026-09-24", 6, DATEDIFF),
+    ("DATEDIFF(a, b)", "2026-09-30", None, None, DATEDIFF),
+    ("DATEDIFF(a, b)", "", "2026-09-24", None, "GenericUDFDateDiff: a text it can't parse is "
+     "null"),
     ("a / b", 6, 0, None, DIVIDE),
     ("a / b", 6, 4, 1.5, DIVIDE),
     ("FLOOR(a)", -0.5, None, -1, FLOOR),
@@ -429,7 +474,9 @@ CASES = differential_cases()
 THE_PREVIEW_DIFFERS: dict[str, set[str]] = {
     "it reads a blank as no value, where Excel and the Hive read 0 or empty text": {
         "IF([@n]>0,[@m],[@d])", 'IF([@t]="","blank","full")', "IF([@n]=0,1,[@n])",
-        '[@n]&"!"', '[@d]&""', "[@n]=0", "[@n]<>0", "[@t]<[@u]"},
+        '[@n]&"!"', '[@d]&""', "[@n]=0", "[@n]<>0", "[@t]<[@u]", 'IF([@n]="","blank","full")'},
+    "it reads a blank as 0, where Excel and the Hive leave it out": {
+        "MIN([@n],[@m])", "MIN([@n],[@m],[@d])"},
     'it reads a blank in a text function as the word "null"': {
         "UPPER([@t])", "LOWER([@u])", "TRIM([@u])", "LEN([@t])", "LEFT([@t],2)", "LEFT([@u])",
         "LEFT([@u],99)", "RIGHT([@t],2)", "RIGHT([@u],5)", "RIGHT([@u],99)", "MID([@t],2,2)",
@@ -906,6 +953,71 @@ def test_a_table_named_as_m_reads_a_word_converts_or_is_refused_by_name(name: st
     else:
         refused = [note.text for note in converted.notes if note.kind == REFUSED]
         assert any(f"Table {name}" in text for text in refused), refused
+
+
+# --- Random chains of steps, against an evaluator apart from the Toolbox's --------------------
+
+CHAINS = 200
+# How many chains share a workbook, each its own query and Table, as saving one is slow.
+CHAINS_IN_A_BOOK = 25
+
+
+def chain_book(chains: dict[str, Chain]) -> Workbook:
+    """A workbook of several chains, each a query and the Table it loads, by its name. What the
+    query loads is blank, so no Hive can come from it."""
+    made_columns = [formula for formula, _ in CHAIN_COLUMNS.values()]
+    tables = {"rows": [[*TYPED_ROWS[0], *CHAIN_COLUMNS],
+                       *([*row.values(), *made_columns] for row in TYPED_ROWS)],
+              "other": [list(CHAIN_OTHER[0]), *(list(row.values()) for row in CHAIN_OTHER)]}
+    for name, chain in chains.items():
+        columns = list(chain.rows[0])
+        formulas = [formula.text for formula in chain.formulas]
+        tables[name] = [[*columns, *(f"x{number}" for number in range(len(formulas)))],
+                        *([None] * len(columns) + formulas for _ in range(2))]
+    return workbook(tables, queries=tuple(
+        (name, chain.query()) for name, chain in chains.items()))
+
+
+@pytest.fixture(scope="module")
+def chain_hives() -> dict[int, str]:
+    """The Hive of each random chain, by its seed, "" where there is none. It is written without
+    the snapshot's recorder, which holds what a user sees, never a random query."""
+    hives = {}
+    for first in range(0, CHAINS, CHAINS_IN_A_BOOK):
+        seeds = range(first, min(first + CHAINS_IN_A_BOOK, CHAINS))
+        book = chain_book({f"chain_{seed}": random_chain(seed) for seed in seeds})
+        given = workbook_hive(book, database="ops")
+        for seed in seeds:
+            tree = given.finals.get(f"chain_{seed}")
+            hives[seed] = "" if tree is None else inspect.unwrap(sql_text)(tree)
+    return hives
+
+
+def is_excels(given: Rows, excel: Rows) -> bool:
+    """Whether the rows are Excel's in any order, a blank and an empty text the same."""
+    def as_blank(rows: Rows) -> Rows:
+        return [tuple(None if value == "" else value for value in row) for row in rows]
+    return len(given) == len(excel) and rows_match(as_blank(given), as_blank(excel))
+
+
+@pytest.mark.parametrize("seed", range(CHAINS))
+def test_a_random_chain_gives_excels_rows(seed: int, chain_hives: dict[int, str]) -> None:
+    chain, hive = random_chain(seed), chain_hives[seed]
+    assert hive, f"no Hive for\n{chain.query()}"
+    given = ran(hive, {"rows": held(*TYPED_ROWS), "other": held(*CHAIN_OTHER)}, HIVE)
+    excel = chain.excels_rows()
+    shown = "\n".join([chain.query(), *(each.text for each in chain.formulas), hive])
+    assert is_excels(given, excel), f"{shown}\nExcel {excel}\nHive  {given}"
+
+
+def test_the_random_chains_hold_what_broke_the_converter() -> None:
+    chains = [random_chain(seed) for seed in range(CHAINS)]
+    queries = "\n".join(chain.query() for chain in chains)
+    assert [kind for kind in JOIN_KINDS if f"JoinKind.{kind})" not in queries] == []
+    values = [value for chain in chains for row in chain.rows for value in row.values()]
+    assert {None, "", "2026-09-24"} <= set(values)
+    assert " / 4" in queries
+    assert any("/[@" in each.text for chain in chains for each in chain.formulas)
 
 
 # --- The Copilot files teach what the converter writes ---------------------------------------

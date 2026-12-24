@@ -133,8 +133,11 @@ that bring a table in come from `from sqlglot_composer import onboarding`.
   does, no longer compares the column with itself; a Table or column named by a word Hive
   reserves, such as `group`, is in backticks; `LEN` or `TRIM` of a number reads it as text,
   marked; and a total in a column named like the one it matches in another Table is no longer 0.
+  A date or a number beside `""`, as `IF([@late]="",[@dt],[@late])` gives, stays a date or a
+  number that may be blank; `AND`, `OR`, `MIN` and `MAX` leave out a blank cell; and a running
+  total is marked, not refused, where a query's step only might leave a blank.
   The Workbook check now runs `INT`, `SQRT`, `MOD` and `MIN` or `MAX` of cells,
-  and rounds and divides as Hive does.
+  and rounds, divides and writes a date's month as Hive does.
 - **Each table drawn on its lineage page.** The page `table.lineage()` writes also shows the
   table's logic as shapes, each table it reads, join and stack a box, with arrows to the table
   it makes. Click a box to read its part.

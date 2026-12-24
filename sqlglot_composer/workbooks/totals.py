@@ -25,6 +25,7 @@ from .formulas import (
     TEXT_DATES,
     TEXTS,
     Book,
+    ColumnKind,
     Note,
     Place,
     binary,
@@ -35,10 +36,13 @@ from .formulas import (
     identifier,
     is_own,
     steps_kind,
+    table_kinds,
     table_named,
     tables_of,
     this_row,
     totals_read,
+    value_with_empty_text_as_null,
+    whole_column_kind,
 )
 from .reader import TYPED, Piece, Table, Workbook
 
@@ -46,6 +50,9 @@ from .reader import TYPED, Piece, Table, Workbook
 TOTAL_ROW = " (Total Row)"
 # A Total Row's SUBTOTAL, by its function number, as the Excel aggregate it is (file 12's T2).
 SUBTOTALS = {109: "SUM", 101: "AVERAGE", 102: "COUNT", 103: "COUNTA", 104: "MAX", 105: "MIN"}
+
+# Excel's aggregates that leave out a "" where Hive's of a column of text would read it.
+NUMBERS_ALONE = ("COUNT", "MIN", "MAX")
 
 
 # --- A whole column's total in a formula (T1) ------------------------------------------------
@@ -66,16 +73,17 @@ def column_total_hive(call: Call, place: Place) -> exp.Expression:
         check_counts_numbers(table_named(column.table, place), column.column, "T1",
                              place.query.book)
     return whole_table_total(column.table, [column.column], EXCEL_AGGREGATES[call.name],
-                             place)
+                             place, call.name in NUMBERS_ALONE)
 
 
 def check_counts_numbers(table: Table, header: str, rule: str, book: Book) -> None:
     """Refuse an Excel count of numbers alone, COUNT or SUBTOTAL(102), of a typed column whose
-    cells hold text: Hive's COUNT(v) counts every value (T1, T2)."""
+    cells hold text: Hive's COUNT(v) counts every value (T1, T2). A "" beside numbers is a
+    blank, which `value_with_empty_text_as_null` leaves out."""
     column = column_named(table, header)
     if column is None or column.kind != TYPED:
         return
-    holds_text = any(isinstance(cell, str) for cell in column.cells)
+    holds_text = any(isinstance(cell, str) and cell != "" for cell in column.cells)
     kind = steps_kind(header, table, book)
     if kind is not None:
         holds_text = kind.holds in (TEXTS, TEXT_DATES)
@@ -96,10 +104,11 @@ def sumproduct_total_hive(call: Call, place: Place) -> exp.Expression:
     return whole_table_total(columns[0].table, [each.column for each in columns], "SUM", place)
 
 
-def whole_table_total(table_name: str, headers: list[str], aggregate: str,
-                      place: Place) -> exp.Expression:
+def whole_table_total(table_name: str, headers: list[str], aggregate: str, place: Place,
+                      numbers_alone: bool = False) -> exp.Expression:
     """An aggregate of a Table's whole columns, multiplied: over its own Table a window over
-    every row, `SUM(v) OVER ()`; over another, its total, a CROSS JOIN (T1)."""
+    every row, `SUM(v) OVER ()`; over another, its total, a CROSS JOIN (T1). With
+    `numbers_alone`, a "" beside a column's numbers is left out."""
     table = table_named(table_name, place)
     if is_own(table_name, place):
         values = [this_row(header, place) for header in headers]
@@ -107,6 +116,10 @@ def whole_table_total(table_name: str, headers: list[str], aggregate: str,
         if Piece(EXCEL_TABLE, table.name) not in place.query.book.reads:
             raise Refused("X1", f"it reads {table.name}, which has no Hive")
         values = [other_table_column(table, header) for header in headers]
+    if numbers_alone:
+        columns = [column_named(table, header) for header in headers]
+        values = [value_with_empty_text_as_null(value, whole_column_kind(table, column, place))
+                  for value, column in zip(values, columns, strict=True)]
     product = values[0]
     for each in values[1:]:
         product = binary(exp.Mul, product, each)
@@ -201,7 +214,11 @@ def subtotal_hive(part: object, table: Table, book: Book) -> exp.Expression:
     header = column_named(table, column.column).header
     if SUBTOTALS[int(number)] == "COUNT":
         check_counts_numbers(table, header, "T2", book)
-    return hive_call(EXCEL_AGGREGATES[SUBTOTALS[int(number)]], [column_hive(header)])
+    value = column_hive(header)
+    if SUBTOTALS[int(number)] in NUMBERS_ALONE:
+        kind = table_kinds(table, book).get(hive_name(header), ColumnKind())
+        value = value_with_empty_text_as_null(value, kind)
+    return hive_call(EXCEL_AGGREGATES[SUBTOTALS[int(number)]], [value])
 
 
 def over_its_table(query: exp.Query, table: Table,

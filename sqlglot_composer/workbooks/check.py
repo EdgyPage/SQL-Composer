@@ -52,6 +52,7 @@ from ..hive_executor import (
     HIVE_DAYS,
     MissingPart,
     NtileWithNoParts,
+    day_read_from,
     reason_without_place,
     run_on_executor,
 )
@@ -122,19 +123,19 @@ CHECK_IN_EXCEL = "check the calculation in Excel"
 
 def _to_date(day: object, *_: object) -> datetime.date | None:
     """Hive's to_date, which YEAR, MONTH and DAY read a day through: the day of a text such as
-    '2026-09-24', or of a date."""
-    if day is None:
-        return None
+    '2026-09-24', or of a date; NULL for a text that writes none, such as ''."""
     if isinstance(day, datetime.date):
         return datetime.date(day.year, day.month, day.day)
-    return datetime.date.fromisoformat(str(day)[:10])
+    return day_read_from(day)
 
 
 def _date_format(day: object, pattern: object, *_: object) -> str | None:
-    """Hive's date_format, its pattern as sqlglot reads it, such as '%b' for 'MMM'."""
-    if day is None or pattern is None:
+    """Hive's date_format, its pattern as sqlglot reads it, such as '%b' for 'MMM', and
+    '%mstrict' for 'MM', its word for a month of two digits."""
+    found = _to_date(day)
+    if found is None or pattern is None:
         return None
-    return day.strftime(str(pattern))
+    return found.strftime(str(pattern).replace("strict", ""))
 
 
 def _quarter(day: object) -> int | None:

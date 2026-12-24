@@ -29,6 +29,7 @@ from typing import NamedTuple
 
 import sqlglot
 from sqlglot import exp
+from sqlglot.executor import context as executor_context
 from sqlglot.executor import env
 from sqlglot.executor import table as executed
 from sqlglot.optimizer.scope import traverse_scope
@@ -79,13 +80,24 @@ def executor_counts_right() -> bool:
     return check.rows == [(2,)]
 
 
+def day_read_from(value: object) -> datetime.date | None:
+    """The day a text such as '2026-09-24' starts with, or None for NULL and for a text that
+    writes none, such as '', which Hive's day functions read as NULL."""
+    if value is None:
+        return None
+    try:
+        return datetime.date.fromisoformat(str(value)[:10])
+    except ValueError:
+        return None
+
+
 def _date_add(day: object, days: object, unit: object = None) -> str | None:
     """Hive's date_add and date_sub, which sqlglot's executor reads as one function, TsOrDsAdd:
     the day, as text such as '2026-09-24', moved on by a number of days. `unit`, DAY, is what
     the executor passes beside the two."""
-    if day is None or days is None:
+    start = day_read_from(day)
+    if start is None or days is None:
         return None
-    start = datetime.date.fromisoformat(str(day)[:10])
     return (start + datetime.timedelta(days=int(days))).isoformat()
 
 
@@ -93,13 +105,13 @@ def _next_day(day: object, weekday: object) -> str | None:
     """Hive's next_day, which week_start writes: the first day after the given one, as text,
     that falls on the named day of the week, such as 'MO', 'MON' or 'MONDAY' in any case, or
     NULL for a name Hive doesn't know."""
-    if day is None or weekday is None:
+    start = day_read_from(day)
+    if start is None or weekday is None:
         return None
     named = [number for number, names in enumerate(_HIVE_WEEKDAY_NAMES)
              if str(weekday).upper() in names]
     if not named:
         return None
-    start = datetime.date.fromisoformat(str(day)[:10])
     # From 1 to 7 days on: a day already on the named weekday moves on a whole week.
     ahead = (named[0] - start.weekday() - 1) % 7 + 1
     return (start + datetime.timedelta(days=ahead)).isoformat()
@@ -189,13 +201,25 @@ def _hive_text(value: object) -> str:
 def _rounded(value: float | decimal.Decimal, places: float = 0) -> float | decimal.Decimal:
     """Hive's ROUND: the number's shortest decimal, a half rounded up, away from zero
     (RoundUtils: BigDecimal.valueOf(input).setScale(scale, RoundingMode.HALF_UP))."""
+    return _rounded_by(value, places, decimal.ROUND_HALF_UP)
+
+
+def _rounded_by(value: float | decimal.Decimal, places: float,
+                rounding: str) -> float | decimal.Decimal:
+    """A number rounded to `places`, a half as `rounding`, one of decimal's, says."""
     if not math.isfinite(value):
         return value
     shortest = decimal.Decimal(str(value))
     if shortest.as_tuple().exponent >= -int(places):
         return value
-    return type(value)(shortest.quantize(decimal.Decimal(1).scaleb(-int(places)),
-                                         decimal.ROUND_HALF_UP))
+    return type(value)(shortest.quantize(decimal.Decimal(1).scaleb(-int(places)), rounding))
+
+
+def _rounded_to_even(value: float | decimal.Decimal, places: float = 0
+                     ) -> float | decimal.Decimal:
+    """Hive's BROUND: the number's shortest decimal, a half rounded to the even digit
+    (RoundUtils: BigDecimal.valueOf(input).setScale(scale, RoundingMode.HALF_EVEN))."""
+    return _rounded_by(value, places, decimal.ROUND_HALF_EVEN)
 
 
 def _floor(value: float, *_: object) -> int:
@@ -298,9 +322,12 @@ def _pattern_replaced(text: str, pattern: str, new: str, *_: object) -> str:
 
 
 def _cast(value: object, to: object) -> object:
-    """The executor's CAST, a boolean made text TRUE or FALSE, as Hive makes it."""
+    """The executor's CAST, a boolean made text TRUE or FALSE, and a text made a DOUBLE NULL
+    where it writes no number, as Hive makes them."""
     if isinstance(value, bool) and to in exp.DataType.TEXT_TYPES:
         return _hive_text(value)
+    if to == exp.DataType.Type.DOUBLE:
+        value = _number_or_value(value)
     return env.cast(value, to)
 
 
@@ -310,7 +337,8 @@ def _cast(value: object, to: object) -> object:
 # number (GenericUDFLength, GenericUDFBaseTrim).
 _HIVE_FUNCTIONS: dict[str, Callable[..., object]] = {
     **{name: _hive_function_of(_number_or_value, work) for name, work in {
-        "ABS": abs, "ROUND": _rounded, "FLOOR": _floor, "SQRT": _square_root,
+        "ABS": abs, "ROUND": _rounded, "BROUND": _rounded_to_even,
+        "FLOOR": _floor, "SQRT": _square_root,
         "PMOD": _positive_remainder, "POW": _power}.items()},
     **{name: _hive_function_of(_hive_text, work) for name, work in {
         "UPPER": str.upper, "LOWER": str.lower, "REVERSE": _reversed_text,
@@ -368,10 +396,8 @@ def run_on_executor(tree: exp.Expression, schema: dict[str, dict[str, dict[str, 
         # are told apart; text in arithmetic is read first, before sqlglot works out any of it.
         tree = _stacked_reads_told_apart(
             _work_out_grouping_sets(replace_text_in_arithmetic(tree)), schema)
-        with _joined_tables_kept_apart(), _functions_taught({**_HIVE_COMPARISONS,
-                                                             **_HIVE_ARITHMETIC,
-                                                             **_HIVE_FUNCTIONS,
-                                                             **functions}):
+        taught = {**_HIVE_COMPARISONS, **_HIVE_ARITHMETIC, **_HIVE_FUNCTIONS, **functions}
+        with _joined_tables_kept_apart(), _mixed_groups_sorted(), _functions_taught(taught):
             def run(query: exp.Expression) -> executed.Table:
                 spelled_out = _make_casts_plain(_spell_out_cases(_spell_out_likes(query)))
                 spelled_out = _spell_out_negatives(spelled_out)
@@ -684,16 +710,17 @@ def _grouped_in_two_steps(select: exp.Select, name: str) -> exp.Select:
 
 
 def _make_casts_plain(tree: exp.Expression) -> exp.Expression:
-    """Make each CAST to text a plain one, which is all sqlglot's executor knows.
+    """Make each CAST to text or to a DOUBLE a plain one, which is all sqlglot's executor
+    knows.
 
     sqlglot reads Hive's CAST as a TRY_CAST, since Hive gives NULL for a value it can't cast.
-    Any value can be made text, so a CAST to text is the same plain, and the executor gets as
-    far as what it really lacks, such as month_start's TRUNC. A CAST to any other type stays
-    as it is, so the executor says it has no CAST rather than failing on a value Hive makes
-    NULL.
+    Any value can be made text, so a CAST to text is the same plain, and `_cast` gives NULL
+    for a text that is no DOUBLE, so the executor gets as far as what it really lacks, such as
+    month_start's TRUNC. A CAST to any other type stays as it is, so the executor says it has
+    no CAST rather than failing on a value Hive makes NULL.
     """
     for cast in list(tree.find_all(exp.TryCast)):
-        if cast.to.is_type(*exp.DataType.TEXT_TYPES):
+        if cast.to.is_type(*exp.DataType.TEXT_TYPES, exp.DataType.Type.DOUBLE):
             cast.replace(exp.Cast(this=cast.this, to=cast.args["to"]))
     return tree
 
@@ -762,6 +789,27 @@ def _joined_tables_kept_apart() -> Iterator[None]:
         yield
     finally:
         executed.Table.add_columns = real
+
+
+@contextlib.contextmanager
+def _mixed_groups_sorted() -> Iterator[None]:
+    """While it lasts, the executor groups by a column holding numbers and "", as IF(n > 0, n,
+    '') gives, which Hive holds as text. It sorts rows to group them, and Python orders no
+    text beside a number: here such values sort by their type first, so equal ones meet."""
+    real = executor_context.Context.sort
+
+    def sort(context: executor_context.Context, key: object) -> None:
+        def sort_key(row: tuple[object, ...]) -> list[tuple[bool, bool, object]]:
+            context.set_row(row)
+            return [(value is None, isinstance(value, str), value)
+                    for value in context.eval_tuple(key)]
+        context.table.rows.sort(key=sort_key)
+
+    executor_context.Context.sort = sort
+    try:
+        yield
+    finally:
+        executor_context.Context.sort = real
 
 
 # What each window function reads, by sqlglot's name for it: the places of the rows in their
