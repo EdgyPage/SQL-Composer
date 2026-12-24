@@ -29,7 +29,7 @@ class PivotFilterAnswer(StrEnum):
 class TableKind(StrEnum):
     """Each kind a Saved table is (Toolbox 8.10), by what each write does to the rows already
     there: a Rebuilt table is replaced whole by each write; a History table keeps them, each
-    write adding rows or replacing some, such as one day's Partition, so it needs a Seed."""
+    write adding rows or replacing some, such as one day's Partition."""
 
     REBUILT = "rebuilt"
     HISTORY = "history"

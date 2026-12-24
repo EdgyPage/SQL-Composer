@@ -2017,6 +2017,86 @@ def test_upgrade_to_9_needs_a_supported_recorded_version(
     assert tree_state(copy) == before
 
 
+TEAM_DAY = "mart.team_day"
+KIND_START = "KIND = None  # TODO: nothing proposed: "
+
+
+def _lines_waiting(copy: Path, decision: str) -> list[str]:
+    """What check() says of one Decision line of the upgraded mart.team_day."""
+    return [line for line in project.Project(copy).check().lines
+            if line.startswith(f"tables/mart/team_day.py: its Decision line {decision} waits")]
+
+
+@pytest.mark.parametrize("decision, line, answer", [
+    ("KIND", "", "history"),
+    ("WRITE", "WRITE = None  # TODO: nothing proposed: its write makes the table", "append"),
+    ("VERSION", "VERSION = None  # TODO: nothing proposed: no column looks like it", "run_id"),
+])
+def test_an_answer_closes_a_decision_the_upgrade_to_9_carried_open(
+        tmp_path: Path, monkeypatch: pytest.MonkeyPatch, pinned: None,
+        decision: str, line: str, answer: str) -> None:
+    copy = _copy_of_8_10(tmp_path)
+    reference = copy / "references/mart__team_day.py"
+    text = reference.read_text(encoding="utf-8")
+    assert KIND_START in text
+    if line:
+        text = text.replace(KIND_START, f"{line}\n{KIND_START}")
+        reference.write_text(text, encoding="utf-8")
+    _upgrade_with_9(copy, monkeypatch)
+    [waiting] = _lines_waiting(copy, decision)
+    assert "Edit that line." in waiting and "TODO" not in waiting
+
+    project.Project(copy).write_decision(TEAM_DAY, decision, answer)
+
+    assert _lines_waiting(copy, decision) == []
+
+
+@pytest.mark.parametrize("decision, lines", [
+    ("KIND", ['KIND = "history"  # TODO: proposed history: its INSERT OVERWRITE replaces '
+              "each Partition it writes"]),
+    ("COLUMN_NAMES", ["COLUMN_NAMES = {",
+                      '    "_c1": "mins",  # TODO: proposed for SUM(r.duration_mins)',
+                      '    "_c2": "runs",  # TODO: proposed for COUNT(*)', "}"]),
+])
+def test_a_proposal_the_upgrade_to_9_carried_is_accepted_as_check_says(
+        tmp_path: Path, monkeypatch: pytest.MonkeyPatch, pinned: None,
+        decision: str, lines: list[str]) -> None:
+    copy = _copy_of_8_10(tmp_path)
+    reference = copy / "references/mart__team_day.py"
+    kept = [line for line in reference.read_text(encoding="utf-8").split("\n")
+            if not line.startswith(KIND_START)]
+    at = kept.index("# --- Aliases " + "-" * 78)
+    reference.write_text("\n".join([*kept[:at], *lines, "", *kept[at:]]), encoding="utf-8")
+    _upgrade_with_9(copy, monkeypatch)
+    [waiting] = _lines_waiting(copy, decision)
+    assert "To accept its value, delete each # TODO: comment on it." in waiting
+
+    written = copy / "tables/mart/team_day.py"
+    text = written.read_text(encoding="utf-8")
+    written.write_text(re.sub(r"  # TODO: proposed .*", "", text), encoding="utf-8")
+
+    assert _lines_waiting(copy, decision) == []
+
+
+def test_to_9_says_a_scheduled_runs_own_comments_are_of_8(
+        tmp_path: Path, monkeypatch: pytest.MonkeyPatch, pinned: None) -> None:
+    copy = _copy_of_8_12(tmp_path, "intermediate")
+    _upgrade_with_9(copy, monkeypatch)
+    [said] = [line for line in _checklist(copy, "9.0").splitlines()
+              if "comments and steps inside each Scheduled run" in line]
+    assert "admin/templates/scheduled_run.py" in said
+    assert "from tables.<db>.<table> import <table>" in said
+    assert 'START_FROM as ""' in said
+
+
+def test_to_9_says_nothing_of_scheduled_runs_where_there_are_none(
+        tmp_path: Path, monkeypatch: pytest.MonkeyPatch, pinned: None) -> None:
+    copy = _copy_of_8_12(tmp_path)
+    assert not (copy / "scheduled_runs").exists()
+    _upgrade_with_9(copy, monkeypatch)
+    assert "inside each Scheduled run" not in _checklist(copy, "9.0")
+
+
 def test_check_in_9_lists_upgrade_marks_after_unfinished_column_changes(tmp_path: Path) -> None:
     # check() reads a folder as a Project only when it holds tables/.
     (tmp_path / "tables").mkdir()

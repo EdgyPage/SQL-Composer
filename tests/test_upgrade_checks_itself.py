@@ -568,6 +568,16 @@ def test_check_says_how_a_project_from_before_8_10_gets_to_9(an_8_9_project: Pat
     assert "First copy in Toolbox 8.10" in said
 
 
+def test_the_upgrade_of_a_project_from_before_8_10_says_both_runs(an_8_9_project: Path
+                                                                  ) -> None:
+    with pytest.raises(ValueError, match="First copy in Toolbox 8.10") as refused:
+        sqlglot_composer.Project(an_8_9_project).upgrade()
+    said = str(refused.value)
+    assert "from sqlglot_composer import project'" in said
+    assert "from sqlglot_composer import Project'" in said
+    assert "backup" not in said
+
+
 def test_the_import_warning_says_nothing_of_a_project_made_before_8_0(
         starter: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.chdir(starter)

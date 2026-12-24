@@ -68,7 +68,6 @@ from .core.tables import (
     table_node,
 )
 from .core.trees import Node, combined
-from .table_files import write_column_changed
 
 
 # --- Pieces every Admin statement shares ------------------------------------------------------
@@ -659,7 +658,9 @@ def change_column(t: Table, column: str, *, name: str | None = None,
     # Built before the new type is checked, so a type Hive hasn't got is refused as one.
     change = change_column_statement(t, column, new_name, new_type, call)
     _check_new_type(t, column, new_name, new_type, call)
-    change._admin_about += write_column_changed(t, column, new_name, new_type, call)
+    line = f"{python_literal(new_name)}: {python_literal(new_type)}"
+    change._admin_about.append(
+        f"Change the column's line in the table's columns= to match: {line}.")
     return change
 
 

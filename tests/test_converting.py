@@ -45,7 +45,6 @@ def test_a_query_becomes_a_statement_of_clause_functions() -> None:
         "    LIMIT(5),\n"
         ")")
     assert done.tables == ["ops.job_runs"]
-    assert done.databases == {"ops"}
 
 
 def test_a_table_read_under_its_own_name_needs_no_alias() -> None:

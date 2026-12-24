@@ -12,6 +12,7 @@ from typing import NoReturn
 import pytest
 from conftest import project_on_the_path, tree_state
 
+import example_database
 from sqlglot_composer import (
     AS, FROM, SELECT, Project, Statement, UncheckedStatement, compare_hive, onboarding,
     run_log, statement, to_hive,
@@ -402,6 +403,23 @@ def test_a_whole_unchecked_query_names_the_type_its_functions_return(project: Pa
     assert logic.preview.__annotations__["return"] is type(logic.preview())
     code = (project / f"{SLOW}.py").read_text(encoding="utf-8")
     assert "def converted() -> UncheckedStatement:" in code
+
+
+@pytest.mark.parametrize("answer, column", [(None, "sum_duration_mins"), ("mins", "mins")])
+def test_the_reference_sheet_reads_a_columns_name_from_its_decision_line(
+        project: Path, answer: str | None, column: str) -> None:
+    onboarding.convert("slow", "SELECT job_id, SUM(duration_mins) FROM ops.job_runs "
+                       "GROUP BY job_id", query=example_database.query)
+    opened = Project(project)
+    opened.write_decision("mart_dev.slow", "COLUMN_1_NAME", answer)
+
+    report = opened.refresh_reference_sheet()
+
+    assert "left out" not in repr(report)
+    with (project / "tables/reference_sheet.csv").open(encoding="utf-8", newline="") as sheet:
+        rows = [(row["column"], row["type"]) for row in csv.DictReader(sheet)
+                if row["table"] == "mart_dev.slow"]
+    assert rows == [("job_id", "bigint"), (column, "bigint")]
 
 
 def test_a_guessed_type_waits_for_an_answer_and_the_table_imports(

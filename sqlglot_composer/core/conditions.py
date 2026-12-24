@@ -113,8 +113,7 @@ def days_between(first_day: datetime.date | int | str,
 
 
 # While as_of runs, its day, which today() and today_in() give whatever their offset or zone:
-# only the run's today changes, never the logic. A Seed runs a History table's write as of
-# each past day this way (Toolbox 8.10).
+# only the run's today changes, never the logic. A catch-up loop runs each of its days this way.
 _DAYS_RUN_AS_OF: list[datetime.date] = []
 
 
@@ -127,9 +126,8 @@ def as_of(day: datetime.date | int | str) -> Iterator[None]:
     datetime.date(2026, 9, 1)
 
     The day is read by as_day. Each Run value's function that starts from today() or
-    today_in() counts from that day, and so does last_n_days. A Seed runs a write as of a past
-    day this way, and a catch-up loop runs each of its days so. An as_of inside another gives
-    its own day until it ends.
+    today_in() counts from that day, and so does last_n_days. A catch-up loop runs each of its
+    days this way. An as_of inside another gives its own day until it ends.
     """
     _DAYS_RUN_AS_OF.append(as_day(day))
     try:

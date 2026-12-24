@@ -12,8 +12,6 @@ from .. import project, saved_tables
 from ..core import describe
 from ..core.refusals import need_warehouse_call, refuse
 from ..core.shared import counted, escaped_literal, python_literal, split_table_name
-from ..core.tables import table_node
-from ..core.writing import hive_text
 from ..decision_types import location_under
 from ..project_databases import database_name, file_format_of, location_root
 from .files import (
@@ -138,7 +136,7 @@ def source_from_warehouse(name: str, path: Path, query: Callable[[str], pd.DataF
                    descriptions=source.descriptions)
     lines = []
     if source.partitioned_by:
-        hive = f"SHOW PARTITIONS {hive_text(table_node(name))}"
+        hive = describe.show_partitions(name)
         listed = describe.printed_answer(logged_query, hive, call)
         lines.append(f"SHOW PARTITIONS listed {counted(len(listed), 'Partition')}.")
     return source, lines

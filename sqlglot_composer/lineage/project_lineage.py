@@ -706,11 +706,11 @@ def _error_text(error: Exception) -> str:
 
 # What both files say first, under the title.
 ABOUT = ("Made by `project.export_project_lineage()`, run by hand. Each box is a table: one "
-         "with its own file, a Saved table with no file of its own, or one read but not "
-         "written here. An arrow runs from a table to each table whose write reads it. Each "
-         "box names the Scheduled runs that write its table, and one more than one writes is "
-         "marked ⚠; that is shown, never refused. A loop, tables each waiting on another, is "
-         "drawn red.")
+         "with its own file; a Saved table with no file of its own, which a Scheduled run or "
+         "another table's `write()` writes; or one read but not written here. An arrow runs "
+         "from a table to each table whose write reads it. Each box names the Scheduled runs "
+         "that write its table, and one more than one writes is marked ⚠; that is shown, never "
+         "refused. A loop, tables each waiting on another, is drawn red.")
 
 
 def _loop_note(lineage: ProjectLineage) -> str:
@@ -796,7 +796,7 @@ STAND_INS_SHOWN = ("Making this page reads nothing from the warehouse, so no Run
                    "date.")
 
 
-def _page_about(lineage: ProjectLineage) -> list[str]:
+def _page_about() -> list[str]:
     """What both files say under the title: ABOUT, then what stands for a Run value,
     then the two files, and what a click on the page shows."""
     return [ABOUT, STAND_INS_SHOWN,
@@ -807,7 +807,7 @@ def to_markdown(lineage: ProjectLineage, footer: str) -> str:
     """The Markdown twin, text alone: its title, what it shows, the loop, each table's
     section, the Scheduled runs, then the footer. Its drawing is on the HTML page only."""
     lines = ["# Lineage: the Project", ""]
-    for line in _page_about(lineage):
+    for line in _page_about():
         lines += [line, ""]
     if lineage.loop:
         lines += [f"> **{_loop_note(lineage)}**", ""]
@@ -925,7 +925,7 @@ def to_html(lineage: ProjectLineage, footer: str) -> str:
         loop = f'<p class="loopnote">{html.escape(_loop_note(lineage))}</p>'
     drawing = _drawing(lineage)
     intro = "".join(f"<p>{html_page.inline_html(line)}</p>"
-                    for line in _page_about(lineage))
+                    for line in _page_about())
     runs = html_page.part_html(_runs_part(lineage))
     body = (f"<header><h1>Lineage: the Project</h1>{intro}{html_page.legend(LEGEND)}"
             f'<details class="runs"><summary>What each Scheduled run sends</summary>{runs}'

@@ -14,8 +14,11 @@ from .. import unchecked
 from ..comparisons import compare_with_original
 from ..core.clauses import FROM, SELECT, statement
 from ..core.conditions import all_of, equals
+from ..core.describe import show_partitions
 from ..core.shared import counted, in_words, possessive, singular_or_plural, split_table_name
-from ..core.tables import Table, Verdict, all_columns, check_key
+from ..core.tables import Table, Verdict, all_columns, check_key, table_node
+from ..core.trees import Node
+from ..core.writing import hive_text
 from ..project_files import file_text
 from ..saved_tables import FAILED, NOT_COMPARED, PASSED
 
@@ -116,33 +119,53 @@ def _legacy_comparison_rows(dev: str, original: str) -> str:
     return f"Below, the Statement is {dev}'s rows, and the original {original}'s."
 
 
-def _column_pairs(named: dict[str, str]) -> str:
-    """Pair only the outputs with their new names. Names inside WITH stay out."""
+def columns_renamed(created: list[str], columns: list[str]) -> dict[str, str]:
+    """Each column of the original's CREATE TABLE the Saved table names otherwise, with its
+    name there: those only one of the two has, paired in order. None when they don't pair."""
+    ours = {column.lower() for column in columns}
+    theirs = {column.lower() for column in created}
+    old = [column for column in created if column.lower() not in ours]
+    new = [column for column in columns if column.lower() not in theirs]
+    if len(old) != len(new):
+        return {}
+    return dict(zip(old, new))
+
+
+def _column_pairs(named: dict[str, str], *, you_renamed: bool = False) -> str:
+    """Pair only the outputs with their new names. Names inside WITH stay out. With
+    `you_renamed`, the original names each column itself."""
     pairs = [f"its {key} is {name}" for key, name in named.items() if "." not in key]
     if not pairs:
         return ""
+    if you_renamed:
+        return (" Each column you renamed is compared with the original's: "
+                f"{in_words(pairs)}.")
     return (" Each column the query gives no name is compared with the one named "
             f"for it, as your answers named them: {in_words(pairs)}.")
 
 
 def original_table_heading_and_query(table: Table, original: str,
-                                     named: dict[str, str] | None = None) -> tuple[str, str]:
-    """Read the original table's own column names, giving each the name the user chose."""
+                                     named: dict[str, str] | None = None, *,
+                                     you_renamed: bool = False) -> tuple[str, str]:
+    """Read the original table's own column names, giving each the name the user chose. Quote
+    a name that is a word of Hive's own."""
     dev = table._name
     if named is None:
         rows = _legacy_comparison_rows(dev, original)
     else:
         rows = (f"Below, the Statement is {possessive(dev)} rows, "
-                f"and the original {possessive(original)}." + _column_pairs(named))
+                f"and the original {possessive(original)}."
+                + _column_pairs(named, you_renamed=you_renamed))
     heading = f"# {dev} against {original}\n\n{rows}"
     originals = {new: old for old, new in (named or {}).items()}
     names = []
     for column in all_columns(table):
-        name = column._name
-        if name in originals:
-            name = f"{originals[name]} AS {name}"
+        name = hive_text(Node("Column", name=column._name))
+        if column._name in originals:
+            old = hive_text(Node("Column", name=originals[column._name]))
+            name = f"{old} AS {name}"
         names.append(name)
-    return heading, f"SELECT {', '.join(names)} FROM {original}"
+    return heading, f"SELECT {', '.join(names)} FROM {hive_text(table_node(original))}"
 
 
 def _not_compared_text(why: str) -> str:
@@ -343,7 +366,7 @@ def _holds(partitions: list[str], given: dict[str, object]) -> bool:
 def _partitions_listed(query: Callable[[str], pd.DataFrame], table: str) -> list[str]:
     """A table's Partitions as SHOW PARTITIONS lists them, through your query, such as
     dt=2026-09-24."""
-    return [str(each) for each in query(f"SHOW PARTITIONS {table}").iloc[:, 0]]
+    return [str(each) for each in query(show_partitions(table)).iloc[:, 0]]
 
 
 def partition_in_words(partition: dict[str, object]) -> str:

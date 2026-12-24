@@ -110,6 +110,13 @@ def describe_table(name: str, query: object, call: str, formatted: bool = False)
     return description_from_printed(name, printed_answer(query, hive, call))
 
 
+def show_partitions(name: str) -> str:
+    """SHOW PARTITIONS of the table `name`, a word of Hive's own quoted, as in ops.`order`."""
+    from .tables import table_node  # here, not at the top: tables.py imports this file
+
+    return f"SHOW PARTITIONS {hive_text(table_node(name))}"
+
+
 def printed_answer(query: object, hive: str, call: str) -> pd.DataFrame:
     """What the warehouse prints for `hive`, a DESCRIBE or a SHOW, sent through `query`: an
     answer that can't be read is refused."""

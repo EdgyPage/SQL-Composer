@@ -259,14 +259,15 @@ def _version_of_or_refuse(root: Path, call: str, toolbox: str) -> str:
             error=ValueError,
         )
     if not upgrades.is_upgradable(have):
+        fix = "Restore the version file from a backup of this Project."
+        if is_before_the_first_upgradable(have):
+            fix = _advice_before_8_10(toolbox)
         refuse(
             what=f"{call}: {upgrades.PROJECT_VERSION.as_posix()} says {have!r}, which isn't a "
             f"version an Upgrade starts from.",
             why=f"An Upgrade carries a Project from {upgrades.FIRST_UPGRADABLE} on, and reads "
             "where to start from that file.",
-            fix="If the version is invalid, restore the version file from a backup of "
-            "this Project. If the recorded version is before 8.10, use Toolbox 8.10 "
-            "to bring the Project to 8.10 first.",
+            fix=fix,
             error=ValueError,
         )
     if upgrades.is_older(toolbox, than=have):

@@ -708,7 +708,10 @@ class SavedTable(Table):
         lines_printed += still_open
         if still_open:
             lines_printed.append("The prod copy has the same open Decision lines. Answer them "
-                                 "in the dev file, then run promote() again.")
+                                 "in the dev file, then run promote() again. Until you do, "
+                                 "the prod copy's create() and write() still send what it "
+                                 "holds: only an unanswered Script tag or COLUMNS line stops "
+                                 "them.")
         lines_printed += _lines_on_its_compare(root, file, self._name)
         lines_printed += _scheduled_runs_to_change(root, self._name, prod_name)
         lines_printed += _record_the_prod_copys_lineage_state(this_project, prod_name, copies)

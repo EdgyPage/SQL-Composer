@@ -463,6 +463,49 @@ def test_the_compare_pairs_an_unnamed_column_with_its_answer(
     check_logged_reads(project, dev, sent)
 
 
+def test_the_compare_pairs_your_own_column_name_with_the_created_tables(project: Path) -> None:
+    minutes = ("SELECT job_id, SUM(duration_mins) {alias} dt FROM ops.job_runs "
+               "GROUP BY job_id, dt")
+    onboarding.convert(
+        "minutes", "CREATE TABLE team_x.failed_minutes (job_id BIGINT, mins BIGINT) "
+        "PARTITIONED BY (dt STRING);\nINSERT OVERWRITE TABLE team_x.failed_minutes "
+        f"PARTITION (dt) {minutes.format(alias=',')};", query=example_database.query)
+    opened = Project(project)
+    dev = "mart_dev.failed_minutes_team_x"
+    opened.write_decision(dev, "COLUMN_1_NAME", "minutes")
+    days = ["dt=2026-09-24"]
+    query, sent = partitioned_warehouse(
+        {dev: days, "team_x.failed_minutes": days},
+        {dev: minutes.format(alias="AS minutes,"),
+         "team_x.failed_minutes": minutes.format(alias="AS mins,")})
+
+    onboarding.compare(opened.table(dev), query=query)
+
+    assert any("mins AS minutes" in hive for hive in sent)
+    text = report(project, "failed_minutes_team_x")
+    assert "Passed:" in text
+    assert ("Each column you renamed is compared with the original's: its mins is minutes."
+            in text)
+
+
+def test_the_compare_quotes_names_that_are_words_of_hives_own(project: Path) -> None:
+    onboarding.convert(
+        "orders", "CREATE TABLE ops.`order` (`date` BIGINT, job_id BIGINT) "
+        "PARTITIONED BY (dt STRING);\nINSERT OVERWRITE TABLE ops.`order` PARTITION (dt) "
+        "SELECT run_id AS `date`, job_id, dt FROM ops.job_runs;", query=example_database.query)
+    [file] = (project / "tables/mart_dev").glob("order*.py")
+    sent: list[str] = []
+
+    def query(hive: str) -> pd.DataFrame:
+        sent.append(hive)
+        return pd.DataFrame({"partition": ["dt=2026-09-24"]})
+
+    onboarding.compare(Project(project).table(f"mart_dev.{file.stem}"), query=query)
+
+    assert "SHOW PARTITIONS ops.`order`" in sent
+    assert "FROM ops.`order`" in sent[-1] and "`date`" in sent[-1]
+
+
 def test_partition_results_last_until_replaced_or_the_table_is_written(project: Path) -> None:
     onboarding.convert("days", DAILY, query=example_database.query)
     dev = "mart_dev.failed_reports"

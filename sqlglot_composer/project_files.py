@@ -47,8 +47,6 @@ class FileKind(NamedTuple):
 
     # What the registry's kind column holds for it, such as "table_folder".
     kind: str
-    # What a message calls it, such as "Table folder".
-    label: str
     # The Project's folder it is in, such as "tables".
     folder: str
     # True for a folder, such as a Table folder; False for a .py file.
@@ -87,15 +85,15 @@ def new_archive_path(root: Path, name: str, when: datetime.datetime) -> Path:
 
 
 TABLE_FOLDER = FileKind(
-    kind="table_folder", label="Table folder", folder="tables", is_folder=True)
+    kind="table_folder", folder="tables", is_folder=True)
 REFERENCE = FileKind(
-    kind="reference", label="Table reference", folder="references", is_folder=False)
+    kind="reference", folder="references", is_folder=False)
 BUILDING_BLOCK = FileKind(
-    kind="building_block", label="Building block", folder="building_blocks", is_folder=False)
+    kind="building_block", folder="building_blocks", is_folder=False)
 # A Scheduled run's folder, holding the notebook an outside scheduler runs (Toolbox 8.6), named
 # as the run is, such as scheduled_runs/weekly/ holding weekly.ipynb.
 SCHEDULED_RUN = FileKind(
-    kind="scheduled_run", label="Scheduled run", folder="scheduled_runs", is_folder=True)
+    kind="scheduled_run", folder="scheduled_runs", is_folder=True)
 
 
 # How each file a Saved table can have beside the others ends, in tables/<db>/ (Toolbox 9):

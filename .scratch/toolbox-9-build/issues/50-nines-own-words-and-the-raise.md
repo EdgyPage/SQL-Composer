@@ -85,6 +85,31 @@ O8 and H10 of the [review](../reports/review-of-waves-7-to-14.md); D3 of the [au
 - **Suite fixes, 2026-12-23.** `ABOUT` in `project_lineage.py` is wrapped again, its text the same; `set_admin_log`'s first line is under 80
   characters, and the gallery is written again; `test_admin_alters.py` expects `change_column`'s reworded line. Every other failure was the
   snapshot not knowing the ticket's new texts, which the whole-suite phase writes.
+- **Fixes after the review of 28, 49 and 50 as one, 2026-12-23.** Two findings weren't real: standards-5 and upgrade-4. Each other one, by its id:
+  - standards-1: `change_column` adds its one line itself; `write_column_changed`, what only it used and `unrecorded_lines` are gone.
+    standards-2, 3 and 4: the unread parameter of `_page_about`, `*fixed`, `restore_template` and `FileKind.label` are gone.
+  - standards-6: `core/describe.py`'s `show_partitions` is the one that writes SHOW PARTITIONS, with a row in `docs/agents/standards.md`; a
+    compare quotes the original's table and columns too, so one named `ops.order` compares.
+  - spec-1: `as_of` and `TableKind` no longer name a Seed.
+  - reader-1: the help of `hivevar` and `script_tag` says to add `hivevar` to the file's import.
+  - reader-2: the Reference sheet reads a column's name from its Decision line, or the name proposed, and an answered `COLUMNS` line, which
+    failed the same way; with `COLUMNS` still None the table is left out, and the message says to answer it.
+  - reader-3: `project.upgrade()` refuses a version before 8.10 with both imports and both runs, as `check()` says them.
+  - reader-4: the README's Update names the 8.10 export's commit, read from `git log main`. reader-5: `CHANGES.md` says where 8.13's other
+    admin notebooks went, and that `run_logs.ipynb` stays.
+  - upgrade-1: the Upgrade writes a carried `= None  # TODO: nothing proposed` as `# Decision:`, so an answer closes it (KIND, WRITE and
+    VERSION tried on 8.10); where 8.x proposed a value, `check()` says to delete the TODO comment to accept it. 8.x's Key is a `key=`
+    argument, not a Decision line, so `check()` never lists it.
+  - upgrade-2: the import's Warning says 8.x's notebooks may fail until the Upgrade; `CHANGES.md` and how-to 28 say to pause the scheduler.
+    upgrade-3: how-to 28 says the first export rewrites the `.hql`'s top comment. upgrade-6: the checklist says a Scheduled run's own
+    comments are 8.x's, and what 9 does instead.
+  - upgrade-5: for CREATE TABLE plus INSERT, a compare pairs the columns only one of the two tables has, in order, so a table whose
+    columns you moved still compares by name; compare.md says which it paired.
+  - The reader's stop 4: the lineage page says a Saved table with no file of its own is one a Scheduled run or another table's `write()`
+    writes. Stop 7: tried on an open KIND, WRITE, column name and tag. The prod copy's `create()` and `write()` are sent as it stands; only an
+    unanswered Script tag or `COLUMNS` line stops them, and `promote()` says so.
+  - `logic()` no longer writes `from references import`; `ConvertedQuery.databases`, which only it read, is gone. The corpus is the same at the pin.
+  - The generated files are written again; the snapshot's new texts are the whole-suite phase's.
 
 ## Answer
 

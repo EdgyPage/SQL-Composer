@@ -134,8 +134,7 @@ class ConvertedQuery:
     # Saved table's write() can put its INSERT before them.
     clauses: list[str] | None = None
     names: set[str] = field(default_factory=set)  # the Toolbox names it uses
-    databases: set[str] = field(default_factory=set)  # the Databases it imports
-    # With a file per table, import each source from its own module instead.
+    # In a table's file, the import of each source from its own file.
     table_imports: list[str] = field(default_factory=list)
     source_aliases: set[str] = field(default_factory=set)
     findings: list[Finding] = field(default_factory=list)
@@ -188,7 +187,6 @@ class ConvertedQuery:
                        | ({"SessionSettings", "hive_settings"} if self.settings else set()))
         lines.append("from sqlglot_composer import (\n"
                      + "".join(f"    {name},\n" for name in names) + ")")
-        lines += [f"from references import {database}" for database in sorted(self.databases)]
         lines += self.table_imports
         lines.append("")
         before, inside = self._bindings()
@@ -845,9 +843,8 @@ class _Converter:
             self.result.source_aliases.add(variable)
 
     def add_source_import(self, full: str, name: str, variable: str) -> str:
-        """The Table reference in a notebook or a table file, before any AS alias."""
+        """The Table reference before any AS alias: in a table's file, by its import."""
         if self.saved_table is None:
-            self.result.databases.add(split_table_name(full)[0])
             return full
         if full == self.saved_table:
             return name
@@ -1937,7 +1934,7 @@ def _convert_clauses(converter: _Converter, whole: exp.Expression, target: list[
     except Unconvertible as why:
         # What was converted before it stopped is no use to the Unchecked statement.
         result.clauses, result.assignments, result.constants = None, [], []
-        result.names, result.databases = set(), set()
+        result.names = set()
         # An INSERT still fills its table by place. Keep its output names and the
         # Decisions they read, even though no Python clauses could be built.
         result.table_imports = decision_imports
@@ -2826,10 +2823,12 @@ def _comparison_sources(tree: exp.Expression) -> list[exp.Table]:
     return sources
 
 
-def comparison_target(file: str, text: str, database: str, dev: str) -> tuple[str | None, str]:
+def comparison_target(file: str, text: str, database: str, dev: str
+                      ) -> tuple[str | None, str, list[str]]:
     """The one original warehouse table, or the one query or write to Dev itself.
     For a warehouse table, keep its CREATE AS to pair unnamed columns with the
-    Saved table's. Only a query or a write to Dev needs its Script tags filled."""
+    Saved table's, or give the columns its CREATE TABLE lists, partition columns last.
+    Only a query or a write to Dev needs its Script tags filled."""
     try:
         statements = batch_statements([(file, text)], database, dev)
     except sqlglot.errors.SqlglotError as error:
@@ -2846,14 +2845,25 @@ def comparison_target(file: str, text: str, database: str, dev: str) -> tuple[st
     if target is None:
         raise ConversionRefused("the original needs a table name")
     if target.lower() != dev.lower():
-        for each in pieces:
-            if each.kind == CREATE_AS and not isinstance(each.tree.this, exp.Schema):
-                return target, readable_tags(each.text)
-        return target, ""
+        text, columns = _names_the_original_gives(pieces, target)
+        return target, text, columns
     writes = writes_to(pieces, target)
     if len(writes) != 1:
         raise ConversionRefused(f"there must be one query to compare with {dev}")
-    return None, writes[0].text
+    return None, writes[0].text, []
+
+
+def _names_the_original_gives(pieces: list[BatchStatement], target: str
+                              ) -> tuple[str, list[str]]:
+    """What names the columns of the original table: the CREATE AS that makes it, or, with
+    none, the columns its CREATE TABLE lists."""
+    for each in pieces:
+        if each.kind == CREATE_AS and not isinstance(each.tree.this, exp.Schema):
+            return readable_tags(each.text), []
+    create = create_of(pieces, target)
+    if create is None:
+        return "", []
+    return "", list(created_columns(create)[0])
 
 
 def comparison_query(hive: str, dev: str, database: str, partitions: list[str]

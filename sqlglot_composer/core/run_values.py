@@ -24,11 +24,11 @@ from contextlib import contextmanager
 from dataclasses import dataclass, field
 from typing import NamedTuple, NoReturn
 
-from .describe import printed_answer
+from .describe import printed_answer, show_partitions
 from .refusals import callers_frame, refuse, warn_run_value_failed
 from .script_tags import SCRIPT_TAG, check_tag_value, tag_name, tags_in
 from .shared import day_written, escaped_literal, in_words, singular_or_plural, with_article
-from .tables import Column, Table, literal, python_text, table_node
+from .tables import Column, Table, literal, python_text
 from .trees import Node
 from .writing import hive_text, tag_value_problem
 
@@ -492,7 +492,8 @@ def hivevar(name: str, *, default: str | Callable[[], object]) -> Hivevar:
     Hive runs, from the value it is given then. The Script tag stays as it is: you answer it
     with hivevar(...) in place of the Hive text or the Run value's function, on the tag's
     Decision line in the table's .py file, as in
-    PERIOD_END = hivevar("PERIOD_END", default="'2026-09-24'"), which TAGS reads.
+    PERIOD_END = hivevar("PERIOD_END", default="'2026-09-24'"), which TAGS reads. Add hivevar
+    to that file's import from sqlglot_composer too.
     Which to choose: a Run value is worked out when the Statement is built and written into the
     Hive; a Hivevar leaves ${hivevar:NAME} in the Hive, filled in by the Toolbox's SET line
     when the Toolbox sends it, and by your scheduler when it runs the write() steps of the .hql
@@ -782,9 +783,7 @@ def _newest_or_oldest_partition(call: str, column: Column,
     table = column._table if isinstance(column, Column) else None
     if table is None or column._name not in table._partitioned_by:
         _refuse_not_a_partition_column(call, column, table)
-    # Quoted as Hive needs, for a table named by one of its own words, such as ops.order.
-    listed = printed_answer(query, f"SHOW PARTITIONS {hive_text(table_node(table._name))}",
-                            call)
+    listed = printed_answer(query, show_partitions(table._name), call)
     note_read(table._name, table, column._name)
     values = []
     for row in listed.itertuples(index=False):

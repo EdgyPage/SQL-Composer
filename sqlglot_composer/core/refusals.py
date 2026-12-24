@@ -608,8 +608,8 @@ def warn_upgrade_needed(have: str, toolbox: str, fix: str) -> None:
     message = "sqlglot_composer on import:" + four_part_message(
         what=f"The Project was last written by Toolbox {have}, and this Toolbox is {toolbox}.",
         why="A newer Toolbox may change what your files need, and an Upgrade makes those "
-        "changes, or marks them for you. The import worked, and your notebooks still run "
-        "meanwhile: this only warns.",
+        "changes, or marks them for you. The import worked, but notebooks and Scheduled runs "
+        "an older Toolbox made may fail until you upgrade.",
         fix=fix,
         opt_out="none - it shows at each import until the Project is upgraded.",
     )

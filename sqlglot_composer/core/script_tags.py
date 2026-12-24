@@ -221,13 +221,13 @@ def script_tag(text: str | Callable[[], object] | Hivevar) -> Column:
     or '${hivevar:period_end}', a Hive variable your warehouse fills in when the query runs,
     in quotes when it holds a date; a Run value's function, such as period_end, written in
     your Project, which script_tag calls each time the Statement is built; or
-    hivevar("PERIOD_END", default="'2026-09-24'"), a Hivevar whose SET line the Toolbox sends
-    for you before the Statement (help(hivevar)), where '${hivevar:period_end}' written by
-    hand as text is one whose SET line you send yourself. What a Run value gives is
-    written as Hive: a datetime.date as '2026-09-24', a number as it is, TRUE or FALSE, and
-    text as the Hive it is. One that fails leaves `<PERIOD_END failed>` in the value's
-    place, with a Warning saying why, so show_hive still shows the rest; run_query and
-    run_execute refuse to send it.
+    hivevar("PERIOD_END", default="'2026-09-24'"), with hivevar added to the file's import, a
+    Hivevar whose SET line the Toolbox sends for you before the Statement (help(hivevar)),
+    where '${hivevar:period_end}' written by hand as text is one whose SET line you send
+    yourself. What a Run value gives is written as Hive: a datetime.date as '2026-09-24', a
+    number as it is, TRUE or FALSE, and text as the Hive it is. One that fails leaves
+    `<PERIOD_END failed>` in the value's place, with a Warning saying why, so show_hive still
+    shows the rest; run_query and run_execute refuse to send it.
 
     You answer each tag on its Decision line in the table's .py file, as in
     PERIOD_END = "'2026-09-24'", which TAGS reads; answering again changes it.

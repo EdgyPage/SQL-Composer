@@ -20,6 +20,10 @@ WAREHOUSE = "warehouse.py"
 BLOCK_TEMPLATE = "building_block"
 # The Template a Scheduled run's notebook is made from (Toolbox 8.6).
 SCHEDULED_RUN_TEMPLATE = "scheduled_run"
+# What a refusal says when a Template of admin/templates/ is missing.
+_RESTORE_TEMPLATE = ("From the Project's top folder, run "
+                     "`from sqlglot_composer import Project` and then `Project.start()`. "
+                     "It adds only what the Project is missing and writes over nothing.")
 WAREHOUSE_TEXT = r'''"""warehouse - connect, which takes your connection, and its two calls.
 
 Why: every notebook in the Project reaches the warehouse through query and execute, so a change
@@ -109,11 +113,10 @@ def _refuse(what: str, why: str, fix: str, error: type[Exception]) -> NoReturn:
 '''
 
 
-def write_building_block(root: Path, name: str, call: str, *,
-                         restore_template: str | None = None) -> ProjectReport:
+def write_building_block(root: Path, name: str, call: str) -> ProjectReport:
     """Make a Building block from the Project's Template after checking its name."""
     shown = BUILDING_BLOCK.shown(name)
-    template = _project_template(root, BLOCK_TEMPLATE, call, "Building block", restore_template)
+    template = _project_template(root, BLOCK_TEMPLATE, call, "Building block")
     # A Template from before 7.0 also has <BLOCK_NAME>, the name in quotes.
     fills = {"<BLOCK>": name, "<BLOCK_NAME>": python_literal(name)}
     try:
@@ -196,32 +199,25 @@ def _imports_block(text: str, name: str, imports: re.Pattern[str]) -> bool:
         return bool(imports.search(text))
 
 
-def write_scheduled_run_notebook(root: Path, name: str, call: str, *,
-                                 restore_template: str | None = None) -> None:
+def write_scheduled_run_notebook(root: Path, name: str, call: str) -> None:
     """Make a new folder and notebook from the Project's own Scheduled run Template."""
     folder = SCHEDULED_RUN.path(root, name)
-    template = _project_template(root, SCHEDULED_RUN_TEMPLATE, call, "Scheduled run",
-                                 restore_template)
+    template = _project_template(root, SCHEDULED_RUN_TEMPLATE, call, "Scheduled run")
     text = filled_template(template, {"<NAME>": name})
     folder.mkdir(parents=True)
     write_notebook(folder / f"{name}.ipynb", template_cells(text))
 
 
-def _project_template(root: Path, name: str, call: str, kind: str,
-                      restore_template: str | None) -> str:
+def _project_template(root: Path, name: str, call: str, kind: str) -> str:
     """Read the Project's own Template, or say how to put it back."""
     template = root / "admin" / "templates" / f"{name}.py"
     if not template.is_file():
-        if restore_template is None:
-            restore_template = ("Put it back with Project.start(), run again in this Project: "
-                                "it adds only what start() makes and the Project is missing, "
-                                "and writes over nothing.")
         subject = with_article(kind)
         refuse(
             what=f"{call}: there is no admin/templates/{name}.py to make it from.",
             why=f"{subject[0].upper()}{subject[1:]} is made from the Project's own Template, "
             "which start() wrote into admin/templates/.",
-            fix=restore_template,
+            fix=_RESTORE_TEMPLATE,
             error=FileNotFoundError,
         )
     return template.read_text(encoding="utf-8")

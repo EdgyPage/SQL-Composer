@@ -18,8 +18,8 @@ from .conversion import DATABASE_WORD, ORIGINAL_DATABASE
 from .files import project_file, project_folder, put_back_written_files, table_path
 from ..saved_tables import answered_tags, hivevars_set_by
 from .compared_rows import (
-    ComparedRows, compare_table_rows, original_query_heading, original_table_heading_and_query,
-    write_compare_md,
+    ComparedRows, columns_renamed, compare_table_rows, original_query_heading,
+    original_table_heading_and_query, write_compare_md,
 )
 
 
@@ -116,14 +116,16 @@ def _compare_original(table: saved_tables.SavedTable, file: Path,
         database, _, text = text.removeprefix(ORIGINAL_DATABASE).partition("\n")
         if not DATABASE_WORD.fullmatch(database):
             raise converting.ConversionRefused("the Database in the first line is invalid")
-    target, text = converting.comparison_target(file.name, text, database, dev)
+    target, text, created = converting.comparison_target(file.name, text, database, dev)
     if target is not None:
         if not TABLE_NAME.fullmatch(target):
             raise converting.ConversionRefused("the original needs a Database and table name")
-        named = {}
         if text:
             named = converting.columns_named(text, target=list(table._columns)).renamed
-        heading, hive = original_table_heading_and_query(table, target, named)
+        else:
+            named = columns_renamed(created, list(table._columns))
+        heading, hive = original_table_heading_and_query(table, target, named,
+                                                         you_renamed=bool(created))
         result = compare_table_rows(table, query, target, hive, "", None)
         return heading, result, answered_tags(tags)
     named = {}

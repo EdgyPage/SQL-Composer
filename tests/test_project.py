@@ -258,6 +258,24 @@ def test_refreshing_one_table_keeps_the_other_rows_and_leaves_out_unfinished_edi
     assert _read_sheet(root) == refreshed
 
 
+def test_the_reference_sheet_waits_for_the_columns_line_then_reads_it(root: Path) -> None:
+    Project.start()
+    waiting = ("from sqlglot_composer import SavedTable\n"
+               "COLUMNS = None  # Decision: Give each output a name and Hive type\n"
+               'job_days = SavedTable("mart_dev.job_days", '
+               'columns=COLUMNS or {"<fill in COLUMNS>": None})\n')
+    _write(root, "tables/mart_dev/job_days.py", waiting)
+    project = Project(root)
+    assert "answer a COLUMNS line" in repr(project.refresh_reference_sheet())
+    assert _read_sheet(root) == []
+
+    project.write_decision("mart_dev.job_days", "COLUMNS", {"job_id": "bigint"})
+    project.refresh_reference_sheet()
+
+    assert [(row["column"], row["type"]) for row in _read_sheet(root)] == [
+        ("job_id", "bigint")]
+
+
 def test_refreshing_a_list_keeps_each_report_and_all_the_tables(root: Path) -> None:
     Project.start()
     _write(root, "tables/ops/job_events.py", JOB_EVENTS_FILE)

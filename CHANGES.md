@@ -5,15 +5,16 @@ What changed in each Toolbox version, in plain words. The newest version comes f
 ## 9.0
 
 9.0 has fewer parts. Each table is one Python file, each Workflow is one call you make, and
-two notebooks take the place of all the others. A new page, `admin/builder.html`, draws a
-table's logic from rows you paste. The code of your tables' logic, its `statement(...)`,
-`SELECT(...)` and `WHERE(...)`, stays as you wrote it.
+two notebooks take the place of all the others but `admin/run_logs.ipynb`. A new page,
+`admin/builder.html`, draws a table's logic from rows you paste. The code of your tables'
+logic, its `statement(...)`, `SELECT(...)` and `WHERE(...)`, stays as you wrote it.
 
 ### To update from 8.10, 8.11, 8.12 or 8.13
 
 - **Save your Project first**: commit it, or copy its folder.
 - **Delete the old `sqlglot_composer` folder, copy in 9.0's**, as the README's Update says, and
-  **restart your notebook's kernel**.
+  **restart your notebook's kernel**. If a scheduler runs your Scheduled runs, pause it until
+  `project.upgrade()` has run: they fail in between.
 - **Run `project.upgrade()` once**, in a new notebook in the Project's folder:
 
   ```python
@@ -47,6 +48,7 @@ table's logic from rows you paste. The code of your tables' logic, its `statemen
 | A Table notebook's `.hql` | beside the table's file, `tables/mart_dev/team_days.hql` |
 | The Workflow notebooks in `admin/workflows/` that brought tables in | `admin/onboarding.ipynb`, a cell for each |
 | The other Workflow notebooks in `admin/workflows/` | one call each, in the next table |
+| The other notebooks in `admin/`, such as `admin/run_tables.ipynb` | one call each, in the next table; `admin/run_logs.ipynb` stays |
 | `DECISIONS`, the answers in a Workflow notebook | a Decision line in the table's file, such as `KIND = "history"` |
 | `admin/sent.csv` | `admin/log.csv` |
 | `admin/admin_log.md` | `admin/log.csv` |

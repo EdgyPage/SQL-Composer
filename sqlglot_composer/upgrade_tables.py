@@ -9,6 +9,7 @@ from __future__ import annotations
 import ast
 import io
 import keyword
+import re
 import symtable
 import tokenize
 from collections.abc import Iterator
@@ -55,6 +56,9 @@ KIND_COMMENT = (
     "# day's Partition, so the table needs its past rows loaded first, its Seed. Answer",
     '# "kind" in the decisions cell: "proposed" accepts the kind proposed below.',
 )
+# A Decision 8.13 proposed nothing for, as in KIND = None  # TODO: nothing proposed: <why>. 9
+# marks it # Decision:, so an answer closes it whatever its comment goes on to say.
+NOTHING_PROPOSED = re.compile(r"[A-Z][A-Z0-9_]* = None  # TODO: nothing proposed: ")
 WRITE_START = "WRITE = "
 WRITE_COMMENT = (
     '# How each write adds its rows: "append" adds every row it gives; "replace_partition"',
@@ -528,7 +532,9 @@ def rewrite_reference_imports(tree: ast.Module, names: dict[str, str], file: str
 
 
 def _current_comments(text: str, name: str) -> str:
-    """Remove only generated directions, never a line inside the user's strings."""
+    """Remove only generated directions, and mark a Decision nothing was proposed for as 9
+    does. Never change a line inside the user's strings."""
+    from . import project  # project imports upgrades
     from .upgrades import WRITE_COMMENT_8_10
 
     blocks = (KIND_COMMENT, WRITE_COMMENT, WRITE_COMMENT_8_10,
@@ -545,6 +551,8 @@ def _current_comments(text: str, name: str) -> str:
         if token.type != tokenize.COMMENT:
             continue
         index = token.start[0] - 1
+        if NOTHING_PROPOSED.match(lines[index]):
+            lines[index] = lines[index].replace("# TODO:", project.OPEN_DECISION, 1)
         if lines[index] == ("# each table it reads, such as: "
                             "from references.ops__job_runs import job_runs"):
             omitted.add(index)

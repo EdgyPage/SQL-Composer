@@ -39,7 +39,8 @@ Done when the Project is committed or copied. Then step 2.
 
 Goal: the new Toolbox in place of the old. In the Project's folder, delete the old
 `sqlglot_composer` folder, copy the new one in, whole, and restart the kernel of each open
-notebook.
+notebook. If a scheduler runs your Scheduled runs, pause it until `project.upgrade()` has run:
+they fail in between.
 
 Done when sqlglot_composer/version.txt holds the new version. Then step 3.
 
@@ -121,8 +122,10 @@ Done when you have found one of your own tables' files. Then step 7.
 ### 7. Check that each table says what it said
 
 Goal: proof that your logic came through. Open admin/workbench.ipynb, fill in its connect(...),
-name a table and run its cells: its Hive is the Hive its 8.x notebook gave. This page checks
-one:
+name a table and run its cells: its Hive is the Hive its 8.x notebook gave. The first export
+after an Upgrade from 8.x rewrites the comment at the top of the `.hql`, which named the old
+notebook, so yours prints False. This page's Project was made with 9.0, so its check prints
+True:
 
 >>> text = Path("tables/mart_dev/team_days.hql").read_text(encoding="utf-8")
 >>> project.table("mart_dev.team_days").export()
@@ -132,7 +135,7 @@ Lineage state: no change since the last recording.
 >>> Path("tables/mart_dev/team_days.hql").read_text(encoding="utf-8") == text
 True
 
-Done when an export changes nothing in the `.hql`. Then check it worked, below.
+Done when nothing below that comment changed. Then check it worked, below.
 
 ## Check it worked
 

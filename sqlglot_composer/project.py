@@ -123,9 +123,6 @@ FOLDERS = ("admin", TABLES, BLOCKS, "scheduled_runs")
 # pages in lineage/, and the Templates you may edit in templates/.
 ADMIN_FOLDERS = ("removed", "lineage", "templates")
 START_FOLDERS = [*FOLDERS, *(f"admin/{name}" for name in ADMIN_FOLDERS)]
-_RESTORE_TEMPLATE = ("From the Project's top folder, run "
-                     "`from sqlglot_composer import Project` and then `Project.start()`. "
-                     "It adds only what the Project is missing and writes over nothing.")
 # With a file of this name, tables/ is the Project's own package. Without it, Python would
 # import an installed package named tables, such as PyTables, in its place.
 TABLES_PACKAGE = Path(TABLES) / "__init__.py"
@@ -334,8 +331,7 @@ class Project:
         """Make and log one Building block."""
         call = project_action_call("new_block", name)
         check_block_name(name, call)
-        report = write_building_block(self.root, name, call,
-                                      restore_template=_RESTORE_TEMPLATE)
+        report = write_building_block(self.root, name, call)
         log_action(self.root, "new_block", "", f"made {BUILDING_BLOCK.shown(name)}")
         return report
 
@@ -387,8 +383,7 @@ class Project:
                    why="Each Scheduled run has its own folder and keeps its Run log there.",
                    fix=f"Open {shown}{name}.ipynb or choose a new name for this run.",
                    error=FileExistsError)
-        write_scheduled_run_notebook(self.root, name, call,
-                                     restore_template=_RESTORE_TEMPLATE)
+        write_scheduled_run_notebook(self.root, name, call)
         log_action(self.root, "new_scheduled_run", "", f"made {shown}{name}.ipynb")
         return ProjectReport([f"Made {shown}{name}.ipynb.",
                               "Fill in your connection, Statements and Run days."])
@@ -1133,8 +1128,11 @@ def open_decision_lines(path: Path, relative: str) -> list[str]:
     found = []
     for name, node, value in _decision_lines(tree):
         if _is_open(node, value, text):
-            found.append(f"{relative}: its Decision line {name} waits on you "
-                         f"({source_lines[node.lineno - 1].strip()}). {answer}")
+            line = (f"{relative}: its Decision line {name} waits on you "
+                    f"({source_lines[node.lineno - 1].strip()}). {answer}")
+            if _holds_a_proposal(node, value, text):
+                line += " To accept its value, delete each # TODO: comment on it."
+            found.append(line)
     return found
 
 
@@ -1145,6 +1143,15 @@ def _is_open(node: ast.stmt, value: ast.expr, text: str) -> bool:
                   and any(OPEN_DECISION in line for line in written))
     return (unanswered or _has_placeholder(value, text)
             or any(_TODO.search(line) for line in written))
+
+
+def _holds_a_proposal(node: ast.stmt, value: ast.expr, text: str) -> bool:
+    """Whether an open Decision line has a value already, as 8.x proposed one, and only its
+    TODO: keeps it open."""
+    written = text.splitlines()[node.lineno - 1:node.end_lineno or node.lineno]
+    is_none = isinstance(value, ast.Constant) and value.value is None
+    return (not is_none and not _has_placeholder(value, text)
+            and any(_TODO.search(line) for line in written))
 
 
 def _parsed_or_none(text: str) -> ast.Module | None:

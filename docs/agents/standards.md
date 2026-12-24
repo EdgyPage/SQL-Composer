@@ -55,6 +55,7 @@ the job calls it:
 | The one type Hive 3 gives values together: a CASE's, a COALESCE's, a stacked column's | `hive_types.common_type` |
 | Whether Hive orders a type's values: every type but an array, a map and a struct | `hive_types.is_ordered` |
 | Each text in +, -, *, / or % written as the number Hive 3 reads it as, or NULL | `writing.replace_text_in_arithmetic` |
+| SHOW PARTITIONS of a table, a name that is one of Hive's own words quoted | `describe.show_partitions` |
 | A refusal, with its four parts | `refusals.refuse` |
 
 A new recurring job gets a row here and its function there, in the same change. Before writing

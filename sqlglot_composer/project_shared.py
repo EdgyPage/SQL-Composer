@@ -81,14 +81,6 @@ def record_after_a_change(root: Path, recorded_by: str, by_upgrade: bool = False
                 "that is fixed, project.refresh_reference_sheet() records it."]
 
 
-def unrecorded_lines(root: Path, recorded_by: str) -> list[str]:
-    """The line a Project action adds when the recording of the Lineage state at its end, as
-    `recorded_by`, failed, in a list; none when it worked, since a recording that works adds
-    nothing to what an action prints."""
-    return [line for line in record_after_a_change(root, recorded_by)
-            if line.startswith(NOT_RECORDED)]
-
-
 def log_call(project: Path, call: str, tables: list[str], files: list[str], frame: FrameType
              ) -> None:
     """Add a Project action's entry to the Project's Admin log: when, the call, the tables it
@@ -128,21 +120,20 @@ def names_in_list(names: object, call: str) -> list[str]:
     return list(names)
 
 
-def run_for_each_name(names: object, call: str, action: Callable[..., ProjectReport],
-                      *fixed: object) -> ProjectReport:
-    """Run `action` for one name, or for each of a list of them in turn, with the `fixed`
-    arguments after it, and give one report: each line once, in the order first given. A name
-    refused stops the rest: the refusal gains a note naming the names done before it, which
-    stay done, and the call that runs the rest.
+def run_for_each_name(names: object, call: str, action: Callable[..., ProjectReport]
+                      ) -> ProjectReport:
+    """Run `action` for one name, or for each of a list of them in turn, and give one report:
+    each line once, in the order first given. A name refused stops the rest: the refusal gains
+    a note naming the names done before it, which stay done, and the call that runs the rest.
     Anything but a list or tuple goes to `action` as it is, which refuses what isn't a name in
     its own words."""
     if not isinstance(names, (list, tuple)):
-        return action(names, *fixed)
+        return action(names)
     listed = names_in_list(names, call)
     lines: list[str] = []
     for number, name in enumerate(listed):
         try:
-            report = action(name, *fixed)
+            report = action(name)
         except Exception as error:
             error.add_note(_stopped_batch_note(call, listed[:number], listed[number:]))
             raise

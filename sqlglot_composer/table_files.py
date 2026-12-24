@@ -5,21 +5,15 @@ each says, the Reference sheet of every table's columns, and a column's line wri
 from __future__ import annotations
 
 import ast
+import copy
 import csv
-import re
 from pathlib import Path
 
 from . import unchecked
 from .core.refusals import refuse
-from .core.shared import counted, in_words, python_literal, split_table_name
-from .core.tables import Table
+from .core.shared import counted, in_words, python_literal
 from .decision_types import has_columns_written
-from .notebooks import read_cells_if_readable
-from .project_files import (
-    BUILDING_BLOCK, REFERENCE, SCHEDULED_RUN, TABLE_FOLDER, project_folder, table_stem,
-    working_folder,
-)
-from .project_shared import table_name_from_file, unrecorded_lines
+from .project_shared import table_name_from_file
 
 # The Reference sheet: one row per column of every Table reference in references/.
 REFERENCE_SHEET = Path("references") / "reference_sheet.csv"
@@ -28,93 +22,6 @@ REFERENCE_SHEET = Path("references") / "reference_sheet.csv"
 # Key's columns, and the column's Aliases and description.
 SHEET_COLUMNS = ["table", "column", "type", "partition", "in_key", "aliases",
                  "description", "exported_at"]
-
-
-def files_holding_logic(root: Path) -> list[Path]:
-    """Each file of the Project that holds a table's logic, in path order: each Table notebook
-    and its Hive, each Building block, and each Scheduled run and its Hive."""
-    return sorted([*root.glob(f"{TABLE_FOLDER.folder}/*/*.ipynb"),
-                   *root.glob(f"{TABLE_FOLDER.folder}/*/*.hql"),
-                   *root.glob(f"{BUILDING_BLOCK.folder}/*.py"),
-                   *root.glob(f"{SCHEDULED_RUN.folder}/*/*.ipynb"),
-                   *root.glob(f"{SCHEDULED_RUN.folder}/*/*.hql")])
-
-
-def write_column_changed(t: Table, column: str, name: str, column_type: str,
-                         call: str) -> list[str]:
-    """For admin.change_column, as `call`: in the Project you're working in, write the
-    column's line in the table's Table reference again, as `name` of `column_type`, the column
-    named so in the rest of its Table(...) call and in its Aliases too, and record the Lineage
-    state; then name each notebook, Building block and Scheduled run whose logic names the old
-    column, writing none. A line saying each, for show_hive to print; outside a Project, the
-    line to write by hand."""
-    line = f"{python_literal(name)}: {python_literal(column_type)}"
-    root = project_folder(working_folder())
-    if root is None or not REFERENCE.path(root, table_stem(t._name)).is_file():
-        return [f"Change the column's line in the table's columns= to match: {line}."]
-    path = REFERENCE.path(root, table_stem(t._name))
-    shown = REFERENCE.shown(table_stem(t._name))
-    text = path.read_text(encoding="utf-8")
-    written = _reference_with_column_changed(text, t, column, name, column_type)
-    if written is None and f"{python_literal(name)}:" in text:
-        lines = [f"{shown}'s line for {name} is there already: check it says {line}."]
-    elif written is None:
-        lines = [f"{shown} has no line for {column} in its columns: change it by hand, its "
-                 f"line as {line}."]
-    else:
-        path.write_text(written, encoding="utf-8")
-        lines = [f"Wrote {shown}'s line for {column} again, as {line}, so it matches the "
-                 "table once this is sent.", *unrecorded_lines(root, call)]
-    naming = _logic_naming_column(root, t, column)
-    if naming:
-        lines.append(f"{in_words(naming)} name {column} in their logic, which this doesn't "
-                     "change: change each by hand, or its next run stops at the old name.")
-    return lines
-
-
-def _reference_with_column_changed(text: str, t: Table, column: str, name: str,
-                                   column_type: str) -> str | None:
-    """A Table reference's text with `column` written as `name` of `column_type`: its key and
-    value in columns=, each item naming it in the Table(...) call's other lists, such as key=,
-    and each Alias naming it, as daily_runs.runs; None when columns= has no key `column`."""
-    call = _table_call_in(text, t._name)
-    if call is None:
-        return None
-    data = text.encode("utf-8")
-    starts = [0]
-    for line in data.splitlines(keepends=True):
-        starts.append(starts[-1] + len(line))
-    edits = []
-    is_in_columns = False
-    for argument in call.keywords:
-        constants = column_constants(argument, column, name, column_type)
-        if argument.arg == "columns" and constants:
-            is_in_columns = True
-        for constant, written in constants:
-            edits.append((starts[constant.lineno - 1] + constant.col_offset,
-                          starts[constant.end_lineno - 1] + constant.end_col_offset, written))
-    if not is_in_columns:
-        return None
-    for start, end, written in sorted(edits, reverse=True):
-        data = data[:start] + written.encode("utf-8") + data[end:]
-    variable = re.escape(split_table_name(t._name)[1])
-    return re.sub(rf"(?<![\w.])({variable})\.{re.escape(column)}(?!\w)", rf"\1.{name}",
-                  data.decode("utf-8"))
-
-
-def _table_call_in(text: str, name: str) -> ast.Call | None:
-    """The Table(...) call of a Table reference's text that makes the table `name`, or None."""
-    try:
-        tree = ast.parse(text)
-    except SyntaxError:
-        return None
-    for node in ast.walk(tree):
-        is_table = (isinstance(node, ast.Call) and isinstance(node.func, ast.Name)
-                    and node.func.id == "Table")
-        if is_table and node.args and isinstance(node.args[0], ast.Constant) and (
-                node.args[0].value == name):
-            return node
-    return None
 
 
 def column_constants(keyword: ast.keyword, column: str, name: str, column_type: str
@@ -135,32 +42,6 @@ def column_constants(keyword: ast.keyword, column: str, name: str, column_type: 
         return [(item, python_literal(name)) for item in value.elts
                 if isinstance(item, ast.Constant) and item.value == column]
     return []
-
-
-def _logic_naming_column(root: Path, t: Table, column: str) -> list[str]:
-    """Each Table notebook, Building block and Scheduled run of the Project whose code names
-    the column of `t`: as daily_runs.runs or mart.daily_runs.runs, or, in the table's own
-    notebook, which writes it, by its name in quotes. By their paths in the Project."""
-    database, short = split_table_name(t._name)
-    attribute = re.compile(rf"(?<![\w.])(?:{re.escape(database)}\.)?{re.escape(short)}\."
-                           rf"{re.escape(column)}(?!\w)")
-    quoted = re.compile(rf"([\"']){re.escape(column)}\1")
-    own = TABLE_FOLDER.path(root, table_stem(t._name))
-    found = []
-    for path in files_holding_logic(root):
-        if path.suffix == ".hql":
-            # The Hive 8.x wrote from the notebook beside it.
-            continue
-        code = path.read_text(encoding="utf-8")
-        if path.suffix == ".ipynb":
-            cells = read_cells_if_readable(path)
-            if cells is None:
-                # A notebook Jupyter can't open, which the search passes over.
-                continue
-            code = "\n".join(text for kind, text in cells if kind == "code")
-        if attribute.search(code) or (path.parent == own and quoted.search(code)):
-            found.append(path.relative_to(root).as_posix())
-    return found
 
 
 def write_reference_sheet(root: Path, sheet: Path, paths: list[Path], name: str | None
@@ -197,7 +78,8 @@ def _left_out_of_sheet(files: list[str], had_rows: bool) -> str:
     """What to check in files whose columns the Reference sheet couldn't read."""
     kept = " The sheet kept this table's previous rows." if had_rows else ""
     return (f"The Reference sheet left out {in_words(files)}.{kept} "
-            "Fill in every <...> and check that both names match the file. "
+            "Fill in every <...>, answer a COLUMNS line still None, and check that both names "
+            "match the file. "
             'For example, in tables/ops/jobs.py write jobs = Table("ops.jobs", ...) '
             'or jobs = SavedTable("ops.jobs", ...). Then refresh again.')
 
@@ -227,6 +109,8 @@ def read_reference(path: Path, *, table_file: bool = False
     """Read a Table reference or table file without running it. Give its tree, the name
     assigned the table, the call's arguments and its values written out. In 9 the assignment
     and table must match the file, so an unfinished copy can't replace another table's rows.
+    A Decision line's name is read as its value, as importing the file does: a column written
+    COLUMN_1_NAME or "sum_minutes" is the answer, or the proposed name until there is one.
     Return None if the file doesn't parse or the name and columns aren't written out."""
     try:
         tree = ast.parse(path.read_text(encoding="utf-8"))
@@ -239,8 +123,10 @@ def read_reference(path: Path, *, table_file: bool = False
     arguments = dict(zip(("name", "columns"), table_call.args))
     arguments |= {given.arg: given.value for given in table_call.keywords
                   if given.arg is not None}
+    decisions = _DecisionsRead(dict(_simple_assignments(tree)))
     try:
-        values = {argument: ast.literal_eval(node) for argument, node in arguments.items()
+        values = {argument: ast.literal_eval(decisions.visit(copy.deepcopy(node)))
+                  for argument, node in arguments.items()
                   if argument in ("name", "columns", "partitioned_by", "key", "descriptions")}
     except ValueError:
         return None
@@ -249,6 +135,38 @@ def read_reference(path: Path, *, table_file: bool = False
     if table_file and values["name"] != table_name_from_file(path):
         return None
     return tree, variable, arguments, values
+
+
+class _DecisionsRead(ast.NodeTransformer):
+    """Write a Decision line's value in place of its name, and the value `or` gives in place
+    of a choice such as COLUMN_1_NAME or "sum_minutes"."""
+
+    def __init__(self, assigned: dict[str, ast.expr]) -> None:
+        self.assigned = assigned
+
+    def visit_Name(self, node: ast.Name) -> ast.expr:
+        value = self.assigned.get(node.id)
+        return node if value is None or not _is_written_out(value) else value
+
+    def visit_BoolOp(self, node: ast.BoolOp) -> ast.expr:
+        self.generic_visit(node)
+        if not isinstance(node.op, ast.Or):
+            return node
+        for value in node.values:
+            if not _is_written_out(value):
+                return node
+            if ast.literal_eval(value):
+                return value
+        return node.values[-1]
+
+
+def _is_written_out(value: ast.expr) -> bool:
+    """Whether a value is one written in the file, such as "mins" or {"job_id": "bigint"}."""
+    try:
+        ast.literal_eval(value)
+    except ValueError:
+        return False
+    return True
 
 
 def _table_call(tree: ast.Module, table: str | None) -> tuple[str, ast.Call] | None:
@@ -284,6 +202,9 @@ def _reference_rows(path: Path, now: str
         return None
     tree, variable, _, values = read
     if not has_columns_written(path.read_text(encoding="utf-8")):
+        return None
+    # convert's stand-in for the columns, until its COLUMNS line is answered.
+    if any(column.startswith("<") for column in values["columns"]):
         return None
     assigned = _simple_assignments(tree)
     aliases: dict[str, list[str]] = {}

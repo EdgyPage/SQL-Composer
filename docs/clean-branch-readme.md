@@ -1046,8 +1046,9 @@ Goal: the new Toolbox copied in, and your Project carried to its version.
 - If the file is missing, blank or holds an invalid version, restore it from a backup of
   this Project and read it again. Guessing a version can leave out a step the Project needs.
 - If it records a version before 8.10, use the Toolbox 8.10 download and its Update
-  instructions first. Once the file records 8.10, follow the steps below with the newest
-  download.
+  instructions first. To get it, open this branch's commit history, open the commit named
+  `sqlglot Composer 8.10, exported 2026-11-29 17:37`, and download the files at that commit as a
+  zip. Once the file records 8.10, follow the steps below with the newest download.
 - If it records 8.10 or later, use the newest download right away. One Upgrade runs every
   step between your Project's version and the new one.
 

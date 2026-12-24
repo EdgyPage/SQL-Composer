@@ -327,6 +327,7 @@ def _mark_run_code(upgrade: upgrades.Upgrade, relative: str, number: int | None,
 def rewrite_runs(upgrade: upgrades.Upgrade, names: dict[str, str]) -> None:
     """Keep every file in its original folder, including a run's Python helpers."""
     folder = upgrade.root / SCHEDULED_RUN.folder
+    is_any_rewritten = False
     for path in sorted(folder.rglob("*")):
         if not path.is_file() or path.suffix not in (".ipynb", ".py"):
             continue
@@ -336,6 +337,7 @@ def rewrite_runs(upgrade: upgrades.Upgrade, names: dict[str, str]) -> None:
         for cell in cells:
             written = imports.rewrite(cell)
             if written != cell.text:
+                is_any_rewritten = True
                 if cell.number is None:
                     source = written
                     if path.read_bytes().startswith(b"\xef\xbb\xbf"):
@@ -345,3 +347,8 @@ def rewrite_runs(upgrade: upgrades.Upgrade, names: dict[str, str]) -> None:
                     upgrade.rewrite_cells(relative, {cell.number: written},
                                           f"rewrote {relative}, cell {cell.number}")
             _mark_run_code(upgrade, relative, cell.number, written, imports)
+    if is_any_rewritten:
+        upgrade.changed.append(
+            "left the comments and steps inside each Scheduled run as they were. They describe "
+            "8.x. For 9, read admin/templates/scheduled_run.py, import a table with from "
+            'tables.<db>.<table> import <table>, and leave START_FROM as "".')
