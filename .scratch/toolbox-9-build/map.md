@@ -132,14 +132,18 @@ Recut 2026-12-19, as they fit (Notes), 33 in all; 34 added 2026-12-20 at the use
 - [56 The builder: latest row, running total and rank](issues/56-rows-compared-with-their-group.md) (after 55)
 - [57 Prototype: live Hive in the browser](issues/57-prototype-live-hive-in-the-browser.md) (the user chooses)
 - [58 The builder runs the Toolbox](issues/58-the-builder-runs-the-toolbox.md) (on its own branch; the user chooses when it lands)
-- [59 The builder both ways: shapes from Power Query or Hive](issues/59-shapes-from-power-query-or-hive.md) (after 65; not held for 9.0)
 - [60 The converter reads the steps, not the page's guesses](issues/60-the-converter-reads-steps-not-guesses.md)
 - [61 Two silent faults in a workbook's Hive](issues/61-two-silent-faults-in-formulas.md) (after 60)
 - [62 A query's types, after the attack on 60](issues/62-a-querys-types-after-the-attack.md) (after 61)
 - [63 What a script does to its table, step by step](issues/63-what-a-script-does-to-its-table.md) (after 53)
 - [64 SQL Builder, in a notebook](issues/64-the-builder-in-a-notebook.md) (in place of the page, 54 to 56 and 58)
-- [65 SQL Builder, a folder of its own](issues/65-sql-builder-a-folder-of-its-own.md) (after 63, 64)
-- [33 The usability round, and toolbox-9 into dev](issues/33-the-usability-round-and-the-merge.md) (after 32, 63, 64, 65)
+- [66 Scripts as they are at work](issues/66-scripts-as-they-are-at-work.md) (after 63)
+- [67 SQL Builder stands alone: files in, files out](issues/67-sql-builder-stands-alone.md) (after 64)
+- [65 SQL Builder, a folder of its own](issues/65-sql-builder-a-folder-of-its-own.md) (after 66, 67)
+- [68 A drawing of several named lines](issues/68-a-drawing-of-several-lines.md) (after 67)
+- [59 SQL in, shapes out](issues/59-shapes-from-power-query-or-hive.md) (after 65, 68)
+- [69 Any workbook: its Hive, and a drawing where one fits](issues/69-any-workbook-its-hive-and-a-drawing-where-one-fits.md) (after 59)
+- [33 The usability round, and toolbox-9 into dev](issues/33-the-usability-round-and-the-merge.md) (last)
 - [42 One import: 9's final names](issues/42-one-import.md) (after 27)
 - [43 A Project of 9 that knows itself](issues/43-the-project-knows-itself.md) (after 27)
 - [44 A table's file kept true: edits, promotion and the Run day](issues/44-a-tables-file-kept-true.md) (after 27)
@@ -284,6 +288,8 @@ Tickets that share a file wait on each other through `Blocked by:`; a wave's tic
 - 53: convert fills a table by position, as Hive does, by one function; its oracle runs script and code apart (7e8f106c, 490bab5f). What a script does to its table in order is 63's.
 
 - 60 to 62: a query's column takes its type and its blanks from the steps that made it; the Workbook check's executor does what Hive 3.1.3 does; 200 random chains run against an evaluator apart (1fe987a9, a5fa0e43, a91544be).
+
+- 63: convert reads what a script does to each table, in order, in `onboarding/script_events.py`, and KIND, WRITE and the refusals come from it; a variable is filled in as Hive does by one function (8a77915b).
 
 ## Resumed (2026-12-22)
 

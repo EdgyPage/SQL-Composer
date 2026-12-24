@@ -1,0 +1,27 @@
+# Any workbook: its Hive, and a drawing where one fits
+
+Type: task
+Status: open
+Blocked by: 59
+Size: M
+
+## Question
+
+Some workbooks convert but can't be drawn, as one with a PivotTable. The user, 2026-12-24: "I would like the drawing if possible, but if it's prohibitive to develop then no."
+
+## Settled
+
+- **Opening any Formula workbook shows the Hive of each result,** to read, copy and save as SQL Builder saves, with what the conversion refused or marked, in plain words.
+- **A PivotTable is drawn where the shapes say it:** a Report or Pivot filter is a Filter, its fields and values a Group, a running total, a rank or a % of a group's total a "Compare with its group". Of the
+  evaluations' 49, 21 are a Filter and a Group alone. The drawing is made from the pivot's Hive by 59's reader, so nothing reads a pivot twice, and passes 59's check.
+- **The rest show Hive alone,** saying why in one line: calculated items, bins, a Top 10, a base item.
+
+## Done when
+
+- Each of the 49 gives its Hive as `convert_workbook` does, byte for byte, and a drawing that passes the check or the line that says why not. The test says how many of each.
+
+## Files
+
+- `sqlglot_composer/sql_builder/`, `tests/`, docs, `CHANGES.md`; what the tools write
+
+## Comments

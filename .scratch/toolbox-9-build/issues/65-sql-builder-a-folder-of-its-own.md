@@ -2,7 +2,7 @@
 
 Type: task
 Status: open
-Blocked by: 63, 64
+Blocked by: 66, 67
 Size: M
 
 ## Question
@@ -26,7 +26,7 @@ The nested one, by the coordinator, as there is then one copy of each file, and 
 - **Its own first page:** `README.md`, `requirements.txt` (sqlglot, pandas, ipywidgets), `LICENSE`, and the version, the Toolbox's, in its own `version.txt`, a test holding the
   two the same. The import check of the Toolbox reads the folder as it does the others; alone, the folder checks itself.
 - **The export to main carries it** as part of the Toolbox. Making the other repo, and copying the folder there, is the user's step, in three lines of the README.
-- Later, ticket 59's Hive reader goes in here.
+- The Hive reader of 59 goes in here. With no warehouse in it (67), the folder needs about 25 files.
 
 ## Done when
 
