@@ -70,3 +70,10 @@ The user's OK to download Pyodide's core from its GitHub release, into the proto
 ## Comments
 - Coordinator, 2026-12-23: the user OK'd the download, and it is started beside 53, as it is throwaway and touches none of its files. The core's
   SHA-256 matches the one its GitHub release gives. 59 rests on its answer: way 1 would also read Hive and M in the page.
+- **The user's go-ahead, 2026-12-23, overnight:** "you have permission to build out a builder and get it working so long as you don't need to
+  download anything else or add anything to main that breaks the offline policy." So way 1, if the prototype holds, is built without waiting
+  for a choice. Its limits:
+  - Nothing more is downloaded. `main` is not exported or touched.
+  - No entry is added to `ALLOWED` or `AUDITED` on this word: it names neither. What the site needs there is written down for the user.
+  - Pyodide's files are not committed or pushed, as a push can't be taken back and the audit would need an entry. They stay on this computer, the
+    build takes their folder as an argument, and without them the builder works as it does today and says what is missing.

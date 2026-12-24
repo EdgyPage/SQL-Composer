@@ -26,3 +26,10 @@ The way 57 chose, built: an offline SQL composer in each Project.
 - The rest written when 57 is answered.
 
 ## Comments
+- **The user's go-ahead, 2026-12-23, overnight:** "you have permission to build out a builder and get it working so long as you don't need to
+  download anything else or add anything to main that breaks the offline policy." So way 1, if the prototype holds, is built without waiting
+  for a choice. Its limits:
+  - Nothing more is downloaded. `main` is not exported or touched.
+  - No entry is added to `ALLOWED` or `AUDITED` on this word: it names neither. What the site needs there is written down for the user.
+  - Pyodide's files are not committed or pushed, as a push can't be taken back and the audit would need an entry. They stay on this computer, the
+    build takes their folder as an argument, and without them the builder works as it does today and says what is missing.
