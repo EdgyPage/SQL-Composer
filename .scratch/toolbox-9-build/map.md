@@ -264,6 +264,8 @@ Tickets that share a file wait on each other through `Blocked by:`; a wave's tic
 
 - 49: 9's path is the only one; the Hive reader is in `onboarding/`, the workbook modules in `workbooks/`; an upgraded run given a START_FROM is refused before anything is sent (fba0285d).
 
+- 50: 9 names only its own calls, held by `tests/repo/test_calls_named.py`, and is 9.0; the joint review of 28, 49 and 50 is fixed, and what convert does with an INSERT's columns by place is 53's (eb558a5e, 32180d71, 8757550b).
+
 ## Resumed (2026-12-22)
 
 The user: "Examine the commits you were not responsible for and assess whether or not you need

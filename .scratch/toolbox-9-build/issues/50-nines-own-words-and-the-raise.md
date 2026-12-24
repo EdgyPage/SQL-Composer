@@ -1,7 +1,7 @@
 # 9's own words, and the raise
 
 Type: task
-Status: open
+Status: resolved
 Blocked by: 49
 Size: M
 User-facing: yes
@@ -134,5 +134,5 @@ Done when, line by line:
 - The code review and the beginner reader over 28, 49 and 50 as one: ran on 2026-12-23. Its findings, and what was done for each, are in the
   Comments, with the beginner reader's stops 4 and 7 and `converting.py`'s `logic()`, all settled.
 
-Still waiting: the snapshots written again for the fixes' new texts by a whole-suite run, and the Copilot and Excel evaluations' held-out
-tasks, which the session runs once.
+The snapshots are written again for the fixes' new texts, both whole suites green. The Copilot and Excel evaluations' held-out
+tasks are ticket 32's, after ticket 53.
