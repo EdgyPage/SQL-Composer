@@ -439,11 +439,10 @@ def _table_total(level: PivotLevel, values: list[PivotValue], table: str) -> exp
     fields = [column_hive(name) for name in (*level.rows, *level.columns)]
     columns: list[exp.Expression] = [field.copy() for field in fields]
     for value in values:
-        named = exp.Identifier(this=value_column_name(value), quoted=False)
+        named = identifier(value_column_name(value))
         total = hive_call(OVER_THE_ROWS[value.summary], [exp.Column(this=named.copy())])
         columns.append(exp.alias_(total, named))
-    select = exp.select(*columns).from_(exp.Table(this=exp.Identifier(this=table,
-                                                                      quoted=False)))
+    select = exp.select(*columns).from_(exp.Table(this=identifier(table)))
     if fields:
         select = select.group_by(*fields)
     return select
@@ -558,8 +557,7 @@ def add_range_read(piece: Piece, book: Book) -> None:
     the database table it samples proposed, a Decision of the table reading it; and name it in
     the map."""
     name = range_table_name(piece, book.workbook)
-    book.reads[piece] = exp.Table(this=exp.Identifier(this=name, quoted=False),
-                                  db=exp.Identifier(this=book.database, quoted=False))
+    book.reads[piece] = exp.Table(this=identifier(name), db=identifier(book.database))
     book.notes.append(Note(MARK, "PS3", piece_name(piece),
                            f"read as the Table it would be, {name}: the database table it "
                            "samples is proposed as that, a Decision of its table"))
@@ -708,7 +706,7 @@ def _value_column(pivot: PivotTable, value: PivotValue, level: PivotLevel,
         notes.append(Note(REFUSED, refusal.rule, f"{final_name}[{value.caption}]",
                           f"NULL in its place: {refusal.why}"))
         shown = exp.Null()
-    return exp.alias_(shown, exp.Identifier(this=value_column_name(value), quoted=False))
+    return exp.alias_(shown, identifier(value_column_name(value)))
 
 
 def value_aggregate(pivot: PivotTable, value: PivotValue) -> exp.Expression:
@@ -917,7 +915,7 @@ def _calculated_item_columns(pivot: PivotTable, keys: dict[str, exp.Expression],
                     notes.append(Note(REFUSED, refusal.rule, f"{final_name}[{item}]",
                                       f"NULL in its place: {refusal.why}"))
                     item_value = exp.Null()
-                named = exp.Identifier(this=column, quoted=False)
+                named = identifier(column)
                 columns.append(exp.alias_(item_value, named))
     return columns
 
@@ -1140,7 +1138,7 @@ def _top_condition(pivot: PivotTable, top: ConvertedPivotFilter,
     value = value_captioned(pivot, top.ranked_by)
     order = window_order(value_aggregate(pivot, value), descending=not top.bottom)
     rank_column = exp.alias_(_windowed(hive_call("RANK", []), [], order),
-                             exp.Identifier(this=ITEM_RANK, quoted=False))
+                             identifier(ITEM_RANK))
     ranked = exp.select(_key_column(top.field, key), rank_column).from_(source_read.copy())
     if conditions:
         ranked = ranked.where(all_of([condition.copy() for condition in conditions]))

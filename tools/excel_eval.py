@@ -507,7 +507,7 @@ def _reverse(text: object) -> str:
 def _regexp_replace(text: object, pattern: object, new: object) -> str:
     """Hive's REGEXP_REPLACE, for a pattern Java and Python read alike and a `new` with no
     group in it."""
-    return re.sub(str(pattern), lambda _: str(new), str(text))
+    return re.sub(str(pattern), str(new).replace("\\", r"\\"), str(text))
 
 
 # Hive's functions SQLite lacks, by the name each has in the stand-in Hive. Each gives NULL for

@@ -543,7 +543,7 @@ def test_file_11_m1_a_blank_is_coalesced_wherever_read_but_in_an_ifs_form_or_isb
     book = workbook(tables)
     check(book, f"SELECT {RUN_COLUMNS}, COALESCE(duration_mins, 0) * 60 AS secs, "
                "CONCAT(COALESCE(status, ''), '!') AS label, COUNT(CASE WHEN status = "
-               "'FAILED' THEN 1 END) OVER () AS failed, status IS NULL AS none, "
+               "'FAILED' THEN 1 END) OVER () AS failed, status IS NULL AS `none`, "
                "COALESCE(status, '') AS copy, UPPER(COALESCE(status, '')) AS upper, "
                "job_id / COALESCE(duration_mins, 0) AS per FROM db.job_runs")
     assert rules_of(book, MARK) == ["M1"] * 5

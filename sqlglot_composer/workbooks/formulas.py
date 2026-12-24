@@ -47,6 +47,7 @@ from .formula_reader import (
     read_formula,
 )
 from .reader import POWER_QUERY, TYPED, Column, Piece, Table, Workbook, is_formula
+from ..core.trees import plain_name
 from ..core.writing import read_hive
 
 # What a Note is, in Copilot file 15's map's words.
@@ -70,6 +71,8 @@ ISO_DATE = re.compile(r"\d{4}-\d{2}-\d{2}")
 TEXT_DATE = re.compile(r"(19|20)\d{2}(0[1-9]|1[0-2])(0[1-9]|[12]\d|3[01])")
 COMPARISONS = {"=": exp.EQ, "<>": exp.NEQ, "<": exp.LT, ">": exp.GT, "<=": exp.LTE,
                ">=": exp.GTE}
+# Each comparison as it reads with its two sides swapped: `5 < v` is `v > 5`.
+SWAPPED = {"=": "=", "<>": "<>", "<": ">", ">": "<", "<=": ">=", ">=": "<="}
 ARITHMETIC = {"+": exp.Add, "-": exp.Sub, "*": exp.Mul, "/": exp.Div}
 # How tightly each of Hive's operators holds its sides, so a side is bracketed only where it
 # must be: `(a + b) * c`, never `a + (b * c)`.
@@ -269,9 +272,11 @@ def snake_case(name: str) -> str:
 
 
 def identifier(name: str) -> exp.Identifier:
-    """The Hive identifier of a name as `hive_name` writes it, never quoted, so a `<...>`
-    stays one for the person to fill in."""
-    return exp.Identifier(this=hive_name(name), quoted=False)
+    """The Hive identifier of a name as `hive_name` writes it: in backticks where Hive can't
+    take it as it is, such as `select`, but a `<...>` never is, as the person fills it in."""
+    written = hive_name(name)
+    to_fill_in = written.startswith("<")
+    return exp.Identifier(this=written, quoted=not to_fill_in and not plain_name(written))
 
 
 def column_hive(header: str, alias: str = "") -> exp.Column:
@@ -1030,14 +1035,16 @@ def _concatenated(part: FormulaPart) -> list[FormulaPart]:
 
 def _pattern_hive(part: Operation, place: Place) -> exp.Expression | None:
     """The Hive of an operation one of file 11's patterns names, or None for any other: two
-    -IFS forms added (I2), a COUNTIFS plus 1 (I5), the first of a month or the Monday of a
-    week (F7), and a date's days (F6)."""
+    -IFS forms added (I2), a COUNTIFS or a SUMPRODUCT plus 1 (I5), the first of a month or the
+    Monday of a week (F7), and a date's days (F6)."""
     if part.operator == "+":
         merged = merged_ifs(part)
         if merged is not None:
             return hive_of(merged, place)
-        if is_number(part.right, 1) and _is_countifs_rank(part.left):
-            return countifs_rank(part.left, place)
+        if is_number(part.right, 1):
+            ranked = _ranked_form(part.left, place)
+            if ranked is not None:
+                return counted_rank_hive(ranked, place)
         first = _month_or_week_start(part, place)
         if first is not None:
             return first
@@ -1190,6 +1197,8 @@ def _same_in_hive(call: Call, place: Place) -> exp.Expression:
     divide by 0 is NULL (F4); LEN as LENGTH, SUBSTITUTE as REPLACE, PROPER as INITCAP (F5)."""
     twin = SAME_IN_HIVE[call.name]
     args = call_arguments(call, twin.fewest, twin.most)
+    if call.name == "LEN":
+        return hive_call(twin.name, [text_hive(call, place)])
     return hive_call(twin.name, [hive_of(arg, place) for arg in args])
 
 
@@ -1282,12 +1291,33 @@ def _least_or_greatest(call: Call, place: Place) -> exp.Expression:
     return hive_call(name, [hive_of(part, place) for part in parts])
 
 
+def text_hive(call: Call, place: Place) -> exp.Expression:
+    """The one argument of LEN or TRIM as text: a number is `CAST(n AS STRING)`, as Hive 3's
+    LENGTH and TRIM refuse one, marked, and a cell of it that can be blank is '' (F5)."""
+    (part,) = call_arguments(call, 1, 1)
+    marks_before = len(place.marks)
+    text = hive_of(part, place)
+    if kind_in(text, place).holds != NUMBERS:
+        return text
+    if isinstance(part, ThisRow) and len(place.marks) > marks_before:
+        # The mark row_cell_hive made says a blank is read as 0, which has a length of 1.
+        place.marks.pop()
+        cell = rule_hive("CAST(p0 AS STRING)", p0=this_row(part.column, place))
+        text = hive_call("COALESCE", [cell, exp.Literal.string("")])
+    else:
+        text = rule_hive("CAST(p0 AS STRING)", p0=text)
+    place.marks.append(Note(MARK, "F5", f"{place.query.table.name}[{place.column}]",
+                            f"{call.name} of a number: read as text with CAST, a blank as "
+                            "'', since Hive refuses a number there; Hive writes a whole "
+                            "number of a DOUBLE column as 2.0, where Excel shows 2"))
+    return text
+
+
 def _trim_hive(call: Call, place: Place) -> exp.Expression:
     """TRIM(x): `TRIM(REGEXP_REPLACE(x, ' +', ' '))` where the workbook's x holds two spaces
     together inside a text, as Excel's TRIM joins them; else TRIM(x), marked, as Hive's takes
-    off outer spaces alone (F5)."""
-    (part,) = call_arguments(call, 1, 1)
-    text = hive_of(part, place)
+    off outer spaces alone; a number as text (F5)."""
+    text = text_hive(call, place)
     if kind_in(text, place).spaced:
         return rule_hive("TRIM(REGEXP_REPLACE(p0, ' +', ' '))", p0=text)
     place.marks.append(Note(MARK, "F5", f"{place.query.table.name}[{place.column}]",
@@ -1658,7 +1688,11 @@ def _ifs_form_hive(call: Call, place: Place) -> exp.Expression:
     """An -IF(S) form: over its own Table, a window, PARTITION BY each column matched on this
     row's (F9), ordered on one compared with this row's for a running total (I5); over another,
     a LEFT JOIN of its totals by group (F9). COALESCE(.., 0) but for AVERAGEIFS."""
-    form = read_ifs(call)
+    return _form_hive(read_ifs(call), place)
+
+
+def _form_hive(form: IfsForm, place: Place) -> exp.Expression:
+    """An -IF(S) form, once read, over its own Table or another."""
     as_is = replace(place, blank_as_is=True)
     if is_own(form.table, place):
         return _window_ifs(form, as_is)
@@ -1866,14 +1900,15 @@ def totals_read(table: Table, keys: list[tuple[str, exp.Expression]],
         if where is not None:
             total = _aggregate_of_kept_rows(total, where)
     name = hive_name(place.column)
-    taken = {each.alias for each in join.totals}
+    # A total named like a column it is grouped on would be read as that column.
+    taken = {each.alias.lower() for each in join.totals}
+    taken |= {hive_name(header).lower() for header, _ in keys}
     number = 2
-    while name in taken:
+    while name.lower() in taken:
         name = f"{hive_name(place.column).strip('<>')}_{number}"
         number += 1
-    join.totals.append(exp.alias_(total, exp.Identifier(this=name, quoted=False)))
-    read = exp.Column(this=exp.Identifier(this=name, quoted=False),
-                      table=exp.Identifier(this=join.alias))
+    join.totals.append(exp.alias_(total, identifier(name)))
+    read = column_hive(name, join.alias)
     if zero_for_none:
         return hive_call("COALESCE", [read, exp.Literal.number("0")])
     return read
@@ -1894,7 +1929,7 @@ def _compared_ifs(form: IfsForm, table: Table, place: Place) -> exp.Expression:
     total = rule_hive("COUNT(*)")
     if form.value is not None:
         total = hive_call(form.aggregate, [_paired_column(table, form.value, own)])
-    name = exp.Identifier(this=hive_name(place.column), quoted=False)
+    name = identifier(place.column)
     groups = [column_hive(key.header, "k") for key in keys]
     read = query.base if own else query.book.reads[Piece(EXCEL_TABLE, table.name)]
     totals = exp.select(*groups, exp.alias_(total, name)).from_(_aliased(query.base, "k"))
@@ -2014,15 +2049,41 @@ def _added(part: FormulaPart) -> list[FormulaPart]:
     return [part]
 
 
-def _is_countifs_rank(part: FormulaPart) -> bool:
-    return isinstance(part, Call) and part.name == "COUNTIFS" and any(
-        _this_row_compared(criteria) is not None for criteria in part.args[1::2])
+def _ranked_form(part: FormulaPart, place: Place) -> IfsForm | None:
+    """The -IFS form of a count that is a rank once 1 is added (I5): a COUNTIFS comparing a
+    column with this row's, or a SUMPRODUCT that is one RANK() writes; None for any other."""
+    if not isinstance(part, Call):
+        return None
+    if part.name == "COUNTIFS" and any(_this_row_compared(criteria) is not None
+                                       for criteria in part.args[1::2]):
+        return read_ifs(part)
+    if part.name == "SUMPRODUCT":
+        form = _sumproduct_form(part, place)
+        if form is not None and _is_rank_form(form, place):
+            return form
+    return None
 
 
-def countifs_rank(call: Call, place: Place) -> exp.Expression:
-    """COUNTIFS(t[a], [@a], t[v], ">"&[@v])+1: `RANK() OVER (PARTITION BY a ORDER BY v DESC)`;
-    with "<", ASC (I5)."""
-    form = read_ifs(call)
+def _is_rank_form(form: IfsForm, place: Place) -> bool:
+    """Whether a count over its own Table compares one column, ">" or "<", with this row's cell
+    of it, and matches each other on this row's own."""
+    comparisons = 0
+    for header, criteria in form.pairs:
+        compared = _this_row_compared(criteria)
+        cell = criteria
+        if compared is not None:
+            comparisons += 1
+            operator, cell = compared
+            if operator not in ("<", ">"):
+                return False
+        if not _is_matched_cell(cell, header, place):
+            return False
+    return form.value is None and is_own(form.table, place) and comparisons == 1
+
+
+def counted_rank_hive(form: IfsForm, place: Place) -> exp.Expression:
+    """The rank a count plus 1 is, COUNTIFS(t[a], [@a], t[v], ">"&[@v])+1 or a SUMPRODUCT of
+    the same conditions: `RANK() OVER (PARTITION BY a ORDER BY v DESC)`; with "<", ASC (I5)."""
     if not is_own(form.table, place):
         raise Refused("X1", "a COUNTIFS rank over another Table isn't a form file 11 lists")
     partitions, order = [], None
@@ -2066,10 +2127,12 @@ def _sumproduct_hive(call: Call, place: Place) -> exp.Expression:
     """SUMPRODUCT over conditions, its arguments multiplied: `*` is AND, `+` OR where both
     can't hold, or written `((..)+(..)>0)`; with a column to add `SUM(CASE WHEN .. THEN v ELSE
     0 END)`, with none `COUNT(CASE WHEN .. THEN 1 END)`; over its own Table `.. OVER ()`, over
-    another a CROSS JOIN of its total (I3). Of whole columns alone, file 23's T1."""
-    factors = []
-    for product in call_arguments(call, 1, 255):
-        factors += _multiplied(product)
+    another a CROSS JOIN of its total; one comparing with this row's cell, its -IFS form (I3).
+    Of whole columns alone, file 23's T1."""
+    form = _sumproduct_form(call, place)
+    if form is not None:
+        return _form_hive(form, place)
+    factors = _sumproduct_factors(call)
     table = _sumproduct_table(factors, place)
     rows = replace(place, row_table=table.name)
     conditions, values = [], []
@@ -2090,6 +2153,102 @@ def _sumproduct_hive(call: Call, place: Place) -> exp.Expression:
     if is_own(table.name, place):
         return exp.Window(this=total, over="OVER")
     return totals_read(table, [], None, total, False, place)
+
+
+def _sumproduct_factors(call: Call) -> list[FormulaPart]:
+    """Each part a SUMPRODUCT multiplies, whether by `*` or as an argument of its own."""
+    factors = []
+    for product in call_arguments(call, 1, 255):
+        factors += _multiplied(product)
+    return factors
+
+
+def _sumproduct_form(call: Call, place: Place) -> IfsForm | None:
+    """A SUMPRODUCT whose conditions read this row's cells as the -IFS form that keeps the same
+    rows, SUMPRODUCT((t[a]=[@a])*(t[v]>[@v])) as COUNTIFS(t[a], [@a], t[v], ">"&[@v]), so a
+    whole column is never compared with itself; None where it reads none (I3)."""
+    if not any(isinstance(part, ThisRow) for part in parts_of(call)):
+        return None
+    factors = _sumproduct_factors(call)
+    table = _sumproduct_table(factors, place)
+    values, pairs = [], []
+    for factor in factors:
+        if isinstance(factor, WholeColumn):
+            values.append(factor.column)
+        elif not is_number(factor, 1):
+            pairs.append(_sumproduct_pair(factor, table, place))
+    if len(values) > 1:
+        raise Refused("T1", "SUMPRODUCT of whole columns beside conditions isn't a form files "
+                            "11 and 12 list")
+    if values:
+        return IfsForm("SUM", table.name, values[0], pairs)
+    return IfsForm("COUNT", table.name, None, pairs)
+
+
+def _sumproduct_pair(factor: FormulaPart, table: Table,
+                     place: Place) -> tuple[str, FormulaPart]:
+    """One condition of a SUMPRODUCT that reads this row's cells, as an -IFS form's column and
+    criteria: `t[v]>[@v]` as t[v], ">"&[@v]. Refused for any other shape, and where a blank,
+    which Excel reads here as 0 or "" and Hive's compares skip, would change it."""
+    unlisted = Refused("I3", "beside this row's cell, each SUMPRODUCT condition is one whole "
+                             "column compared with a cell of this row, a number or a text; "
+                             "try COUNTIFS or SUMIFS in the workbook")
+    if not isinstance(factor, Operation) or factor.operator not in COMPARISONS:
+        raise unlisted
+    operator, whole, value = factor.operator, factor.left, factor.right
+    if isinstance(value, WholeColumn):
+        operator, whole, value = SWAPPED[operator], value, whole
+    if not isinstance(whole, WholeColumn):
+        raise unlisted
+    column = column_named(table, whole.column)
+    if column is None:
+        raise Refused("X1", f"it reads {table.name}[{whole.column}], which {table.name} "
+                            "doesn't have")
+    if isinstance(value, Constant) and _means_the_same_in_criteria(value.value):
+        # I1's Hive keeps a blank for `<>` alone.
+        if _can_be_blank(table, column, place) and (
+                _keeps_a_blank(operator, value.value) != (operator == "<>")):
+            raise Refused("I3", f"{table.name}[{column.header}] can be blank, which SUMPRODUCT "
+                                "compares as 0 or an empty text and Hive doesn't; fill the "
+                                "blanks, or use COUNTIFS or SUMIFS in the workbook, which "
+                                "skip them")
+        return column.header, Constant(operator + value_text(value.value))
+    if not isinstance(value, ThisRow) or not is_own(value.table, place):
+        raise unlisted
+    if _can_be_blank(table, column, place) or kind_in(this_row(value.column, place),
+                                                      place).blank:
+        raise Refused("I3", f"{table.name}[{column.header}] or this row's {value.column} can "
+                            "be blank, which SUMPRODUCT compares as 0 or an empty text and "
+                            "Hive doesn't; fill the blanks, or use COUNTIFS or SUMIFS in the "
+                            "workbook, which skip them")
+    if operator == "=":
+        return column.header, value
+    return column.header, Operation("&", Constant(operator), value)
+
+
+def _means_the_same_in_criteria(value: object) -> bool:
+    """Whether a value means the same after `=` as in an -IFS criteria: a number, or a text
+    that is no number, holds no wildcard and starts with no comparison."""
+    if isinstance(value, str):
+        has_no_sign = re.fullmatch(r"[^<>=*?~][^*?~]*", value) is not None
+        return has_no_sign and _criteria_literal(value).is_string
+    return isinstance(value, (int, float)) and not isinstance(value, bool)
+
+
+def _keeps_a_blank(operator: str, value: str | float) -> bool:
+    """Whether a blank cell, compared with a value in Excel, holds: it is 0 beside a number,
+    and beside a text an empty one, below every other as 0 is below 1."""
+    number = 1 if isinstance(value, str) else value
+    return {"=": number == 0, "<>": number != 0, "<": 0 < number, ">": 0 > number,
+            "<=": 0 <= number, ">=": 0 >= number}[operator]
+
+
+def _can_be_blank(table: Table, column: Column, place: Place) -> bool:
+    """Whether a row of a Table, the formula's own or another, can be blank in a column."""
+    if is_own(table.name, place):
+        return kind_in(this_row(column.header, place), place).blank
+    return table_kinds(table, place.query.book).get(hive_name(column.header),
+                                                    ColumnKind()).blank
 
 
 def _sumproduct_table(factors: list[FormulaPart], place: Place) -> Table:

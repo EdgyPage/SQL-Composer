@@ -358,10 +358,10 @@ DRAWN: dict[str, tuple[Work, dict[str, str]]] = {
              [keep("mins", ">", "10"), new_column("more", "[@mins]+1"),
               join("Result_1", "team")]), {
             "result": "WITH result_1_2 AS (\n  SELECT\n    r.run_id,\n    r.job_id,\n"
-                      "    r.mins,\n    r.mins + 1 AS more\n  FROM (\n    SELECT\n"
+                      "    r.mins,\n    r.mins + 1 AS `more`\n  FROM (\n    SELECT\n"
                       "      run_id,\n      job_id,\n      mins\n    FROM ops.runs\n    WHERE\n"
                       "      mins > 10\n  ) AS r\n)\nSELECT\n  r.run_id,\n  r.job_id,\n"
-                      "  r.mins,\n  r.more,\n  j.team\nFROM result_1_2 AS r\n"
+                      "  r.mins,\n  r.`more`,\n  j.team\nFROM result_1_2 AS r\n"
                       "LEFT JOIN ops.Result_1 AS j\n  ON r.job_id = j.job_id"}),
     "a column named in other letters": (
         Work({"runs": RUNS}, [new_column("twice", "[@MINS]*2")]), {
