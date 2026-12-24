@@ -15,11 +15,12 @@ import contextlib
 import csv
 import datetime
 import re
-from collections.abc import Callable
+from collections.abc import Callable, Mapping
 from pathlib import Path
 from typing import NamedTuple
 
 from .core.refusals import refuse
+from .core.shared import with_variables_filled_in
 from .project_files import REGISTRY, UNFINISHED, nearest_folder_holding, open_csv_log
 
 # The one log of a Project (B11), and the file a folder is a Project of 9 by.
@@ -90,14 +91,17 @@ def logged_sends(table_file: Path, table: str, send: Callable[[str], object]
 class LoggedSend:
     """A query or execute in a started Project. Log each send before it reaches Hive, and one
     that fails again after it, as "send: failed, with RuntimeError: the reason". Given a
-    `run_day`, send and log that day in place of Hive's own today."""
+    `run_day`, send and log that day in place of Hive's own today, and given `variables`,
+    each one's value where the Hive reads it."""
 
     def __init__(self, root: Path, table: str, send: Callable[[str], object],
-                 run_day: datetime.date | None = None) -> None:
+                 run_day: datetime.date | None = None,
+                 variables: Mapping[str, str] | None = None) -> None:
         self.root = root
         self.table = table
         self.send = send
         self.run_day = run_day
+        self.variables = variables or {}
 
     def __call__(self, hive: str) -> object:
         if not (self.root / LOG).is_file():
@@ -110,6 +114,8 @@ class LoggedSend:
             )
         if self.run_day is not None:
             hive = with_today(hive, self.run_day)
+        if self.variables:
+            hive = with_variables_filled_in(hive, self.variables)
         _log_line(self.root, SENT, self.table, hive)
         try:
             return self.send(hive)
@@ -151,12 +157,28 @@ def sends_as_of(day: datetime.date | None, send: Callable[[str], object]
         return send
     if isinstance(send, LoggedSend):
         # Still a LoggedSend, which is how a send says the Project's log has its line already.
-        return LoggedSend(send.root, send.table, send.send, day)
+        return LoggedSend(send.root, send.table, send.send, day, send.variables)
 
     def send_as_of_day(hive: str) -> object:
         return send(with_today(hive, day))
 
     return send_as_of_day
+
+
+def sends_filled_in(variables: Mapping[str, str], send: Callable[[str], object]
+                    ) -> Callable[[str], object]:
+    """Give back your query, `send`, sending each Statement with the value SET lines give each
+    of `variables` in place of it: a query gives back rows, so no SET line goes before it. As
+    it is when they give none."""
+    if not variables:
+        return send
+    if isinstance(send, LoggedSend):
+        return LoggedSend(send.root, send.table, send.send, send.run_day, variables)
+
+    def send_filled_in(hive: str) -> object:
+        return send(with_variables_filled_in(hive, variables))
+
+    return send_filled_in
 
 
 def _log_line(root: Path, kind: str, table: str, what: str) -> None:

@@ -303,6 +303,34 @@ def test_a_preview_adds_a_sent_line(root: Path) -> None:
     assert lines[0]["table"] == "mart_dev.job_totals"
 
 
+def test_a_preview_with_a_set_variable_logs_once_what_it_sent(root: Path) -> None:
+    # Your query gives back rows, so the SET line isn't sent: its value stands in the Hive,
+    # and the log's one line holds the Hive as sent, under the table's own name.
+    project.start()
+    in_file = JOB_TOTALS_FILE.replace(
+        "from sqlglot_composer import FROM,",
+        "from sqlglot_composer import unchecked_hive, hive_settings, FROM,").replace(
+        "def preview() -> Statement:\n    return statement(SELECT(job_events.job_id), "
+        "FROM(job_events))\n",
+        "def session_settings():\n    return hive_settings('own', sets={'own': "
+        "{'hivevar:day': '2026-09-24'}})\n\n\ndef preview():\n    return "
+        "unchecked_hive(\"SELECT job_id FROM ops.job_events WHERE dt = '${hivevar:day}'\")\n")
+    assert "session_settings" in in_file
+    _write(root, "tables/ops/job_events.py", JOB_EVENTS_FILE)
+    _write(root, "tables/mart_dev/job_totals.py", in_file)
+    sent: list[str] = []
+
+    def query(hive: str) -> pd.DataFrame:
+        sent.append(hive)
+        return pd.DataFrame({"job_id": [1]})
+
+    Project(root).table("mart_dev.job_totals").preview(query)
+    lines = [line for line in _log(root) if line["kind"] == "sent"]
+    assert [(line["table"], line["what"]) for line in lines] == [
+        ("mart_dev.job_totals", sent[0])]
+    assert "dt = '2026-09-24'" in sent[0]
+
+
 def test_a_table_outside_a_started_project_sends_and_logs_nothing(root: Path) -> None:
     table = _with_a_table(root).table("mart_dev.job_totals")
     sent: list[str] = []

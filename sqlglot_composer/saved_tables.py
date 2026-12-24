@@ -507,7 +507,7 @@ class SavedTable(Table):
 
     def preview(self, query: Callable[[str], pd.DataFrame]) -> pd.DataFrame:
         """The rows the file's preview() reads, through your query, as run_query gives them. A
-        Script tag's answer that would match no row, or a Hivevar nothing sets, stops it before
+        Script tag's answer that would match no row, or a variable nothing sets, stops it before
         anything is sent. A Script tag you have yet to answer doesn't stop it: the tag, such as
         <PARM="DAY"/>, is sent as the text it is."""
         with table_read_afresh(self, "preview(query)") as table:
@@ -517,17 +517,11 @@ class SavedTable(Table):
             session_settings = logic.session_settings
             settings = session_settings() if session_settings is not None else None
             logic.check_hivevars_set([read], settings)
-            send = _logged_sends(table, query)
             given = {}
             if isinstance(settings, SessionSettings):
                 given = variables_set_by(settings._lines)
-
-            def query_filled_in(hive: str) -> pd.DataFrame:
-                """Your query gives back rows, and a SET line gives none, so none is sent: the
-                value each gives a variable is written in its place."""
-                return send(with_variables_filled_in(hive, given))
-
-            return run_query(read, query_filled_in)
+            send = _logged_sends(table, query)
+            return run_query(read, project_log.sends_filled_in(given, send))
 
     def create(self, execute: Callable[[str], None]) -> None:
         """Make the table in the warehouse, before its first write, then say what to run next.
