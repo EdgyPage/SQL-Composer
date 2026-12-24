@@ -17,15 +17,18 @@ O8 and H10 of the [review](../reports/review-of-waves-7-to-14.md); D3 of the [au
 ## Done when
 
 - Every call a message, docstring, page or notebook names exists in 9: a test reads them all.
-- The raise to 9.0 asked of the user before `sqlglot_composer/version.txt` changes; then it reads 9.0,
+- The raise to 9.0, which the user OK'd on 2026-12-23: `sqlglot_composer/version.txt` reads 9.0,
   every generated file written again, and `tests/test_upgrades.py` holds the step.
 - The code review and the beginner reader run over tickets 28, 49 and 50 as one.
 
 ## Files
 
-- `sqlglot_composer/`
-- `sqlglot_composer/version.txt`
-- `docs/main/`
+- `sqlglot_composer/`, and `sqlglot_composer/version.txt` last
+- `tests/`, `tests/snapshot/` apart, and `tests/upgrade_from/` where the raise asks for it
+- `tools/`, with what each tool writes: `docs/main/`, `copilot/`, `example_projects/`, `tests/hive_corpus/`
+- `worked_examples/`, `docs/clean-branch-readme.md`, `CHANGES.md`, `CONTEXT.md`, `AGENTS.md`, `docs/agents/`, `docs/usability-loop.md`,
+  `docs/copilot-eval.md`
+- in `CLAUDE.md`, only a sentence on the Toolbox's version or layout that the raise makes untrue
 
 ## Comments
 
@@ -43,3 +46,6 @@ O8 and H10 of the [review](../reports/review-of-waves-7-to-14.md); D3 of the [au
     nobody edits it (B21-10, the coordinator's). A Project at this version whose page differs is left alone.
   - The beginner reader's stops still open in the reports of 40, 43, 44, 45 and 52, where one is a wrong or missing instruction.
 - After the code review and the beginner reader, the session runs the Copilot and Excel evaluations' held-out tasks once.
+- Coordinator: `main` is never exported here, and nothing is pushed. The Upgrade's step for 9.0 is `to_9`, which is there; `VERSION`'s own
+  tests, such as "the version before is frozen", then speak of 8.13. An 8.10 Project that upgrades is at 9.0, and `check()` says nothing
+  about versions. The suite needs 9.0 everywhere at once, so make the raise in the implement phase, not after it.
