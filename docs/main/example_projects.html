@@ -7700,7 +7700,7 @@ ops.region_costs.job_id&quot;,ops.region_budgets.job_id;ops.region_budgets.regio
 2026-09-25 07:00:00,,tables/mart_dev/job_day_facts.py export(),9.0,events_per_job,,building_block,own,,,,,948a1fd5e893e806,,
 </pre></details></section>
 <section class="file"><h3 id="intermediate/admin/log.csv"><code>admin/log.csv</code></h3>
-<details><summary>Show its 427 lines</summary><pre>when,kind,table,what
+<details><summary>Show its 428 lines</summary><pre>when,kind,table,what
 2026-09-25T06:00:00,action,,&quot;start: made admin/, tables/, building_blocks/, scheduled_runs/, admin/removed/, admin/lineage/, admin/templates/, tables/__init__.py, admin/databases.py, warehouse.py, admin/project_version.txt, admin/templates/saved_table.py, admin/templates/building_block.py, admin/templates/scheduled_run.py, admin/builder.html, admin/workbench.ipynb, admin/onboarding.ipynb, admin/run_logs.ipynb and admin/log.csv&quot;
 2026-09-25T06:00:00,sent,ops.job_events,DESCRIBE ops.job_events
 2026-09-25T06:00:00,sent,ops.job_events,SHOW PARTITIONS ops.job_events
@@ -7774,6 +7774,7 @@ SELECT
   p.fails,
   p.dt
 FROM per_team AS p&quot;
+2026-09-25T06:00:00,sent,mart_dev.team_failures,DESCRIBE ops_reports.team_failures
 2026-09-25T06:00:00,sent,mart_dev.team_failures,SHOW PARTITIONS mart_dev.team_failures
 2026-09-25T06:00:00,sent,mart_dev.team_failures,SHOW PARTITIONS ops_reports.team_failures
 2026-09-25T06:00:00,sent,mart_dev.team_failures,&quot;WITH from_statement AS (
@@ -10999,7 +11000,7 @@ def null_counts() -&gt; Statement:
 
 The Statement reads mart_dev.job_hours&#x27; rows as stored in the warehouse. The original is what the query returns when you compare.
 
-&lt;!-- admin/log.csv write 41 at 2026-09-25T06:00:00 --&gt;
+&lt;!-- admin/log.csv write 42 at 2026-09-25T06:00:00 --&gt;
 
 ## Every row
 

@@ -155,7 +155,7 @@ def conversion_plan(call: str, statements: list[converting.BatchStatement], dev:
                "other, change the queries so one can run first.", error=ValueError)
 
 
-def _described_columns(table: str, query: Callable[[str], pd.DataFrame]) -> dict[str, str]:
+def described_columns(table: str, query: Callable[[str], pd.DataFrame]) -> dict[str, str]:
     """The columns and types DESCRIBE gives of a table, through your query; none when it
     fails, as it does for a table that isn't there."""
     try:
@@ -165,14 +165,17 @@ def _described_columns(table: str, query: Callable[[str], pd.DataFrame]) -> dict
         return {}
 
 
-def target_columns(columns: dict[str, str], partitions: list[str]) -> list[str] | None:
+def target_columns(columns: dict[str, str], partitions: list[str],
+                   pieces: list[converting.BatchStatement]) -> list[str] | None:
     """The columns a batch table's write fills, in order, each partition column last, as Hive
     fills them by place: what names its query's columns with no name (ticket 02). None where
     they are its query's own, as one of them is named as Hive names a column with no name."""
     names = [*columns, *[column for column in partitions if column not in columns]]
     if any(converting.UNNAMED_NAME.fullmatch(name) for name in names):
         return None
-    return names
+    # One INSERT gives a fixed Partition its value outside its SELECT; stacked ones, inside.
+    fixed = converting.static_partition(pieces[0]) if len(pieces) == 1 else {}
+    return [name for name in names if name not in fixed]
 
 
 def proposed_keys(built: Statement | UncheckedStatement | None,
@@ -234,7 +237,7 @@ def conversion_columns(table: str, ordered: list[converting.BatchStatement],
     for column in partitions:
         columns.setdefault(column, "")
     if query is not None and (not columns or "" in columns.values()):
-        for column, kind in _described_columns(table, query).items():
+        for column, kind in described_columns(table, query).items():
             if columns.get(column, "") == "":
                 columns[column] = kind
     return columns, partitions

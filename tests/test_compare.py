@@ -51,7 +51,7 @@ def check_logged_reads(root: Path, dev: str, sent: list[str]) -> None:
                  if row["kind"] == "sent" and row["table"] == dev]
     assert reads == sent
     for hive in sent:
-        assert hive.split()[0].upper() in {"WITH", "SELECT", "SHOW"}
+        assert hive.split()[0].upper() in {"WITH", "SELECT", "SHOW", "DESCRIBE"}
         assert not re.search(r"\b(SET|CREATE|INSERT|DROP|TRUNCATE|ALTER)\b", hive, re.I)
         assert "<PARM=" not in hive
 
@@ -431,7 +431,9 @@ INSERT OVERWRITE TABLE reports.passed SELECT r.run_id WHERE r.status = 'SUCCESS'
 
         onboarding.compare(opened.table(dev), query=query)
 
-        [comparison] = sent
+        # The script has no CREATE TABLE, so the original is asked for its columns first.
+        [asked, comparison] = sent
+        assert asked == f"DESCRIBE reports.{name}"
         assert f"reports.{name}" in comparison and dev in comparison
         assert "Passed:" in report(project, f"{name}_reports")
         check_logged_reads(project, dev, sent)
@@ -484,8 +486,8 @@ def test_the_compare_pairs_your_own_column_name_with_the_created_tables(project:
     assert any("mins AS minutes" in hive for hive in sent)
     text = report(project, "failed_minutes_team_x")
     assert "Passed:" in text
-    assert ("Each column you renamed is compared with the original's: its mins is minutes."
-            in text)
+    assert ("Each column with another name here is compared with the original's: its mins is "
+            "minutes.") in text
 
 
 def test_the_compare_quotes_names_that_are_words_of_hives_own(project: Path) -> None:

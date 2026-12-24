@@ -1136,6 +1136,18 @@ def open_decision_lines(path: Path, relative: str) -> list[str]:
     return found
 
 
+def open_kind_note(reason: str) -> str:
+    """The comment of a KIND line that waits on the user, `reason` why nothing is proposed."""
+    return f'{OPEN_DECISION} Choose "rebuilt" or "history" because {reason}.'
+
+
+def open_write_note() -> str:
+    """The comment of a WRITE line that waits on the user."""
+    choices = in_words([python_literal(choice) for choice in TableWrite], "or")
+    return (f"{OPEN_DECISION} Choose {choices}. Changing WRITE leaves write() unchanged. "
+            "Edit write() to match.")
+
+
 def _is_open(node: ast.stmt, value: ast.expr, text: str) -> bool:
     """Whether a Decision line still waits on the user."""
     written = text.splitlines()[node.lineno - 1:node.end_lineno or node.lineno]

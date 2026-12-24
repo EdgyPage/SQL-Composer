@@ -15,6 +15,7 @@ from ..core.script_tags import tags_in
 from ..core.shared import in_words, python_literal
 from ..core.tables import TABLE_NAME
 from .conversion import DATABASE_WORD, ORIGINAL_DATABASE
+from .scripts import described_columns
 from .files import project_file, project_folder, put_back_written_files, table_path
 from ..saved_tables import answered_tags, hivevars_set_by
 from .compared_rows import (
@@ -46,7 +47,8 @@ def compare(table: saved_tables.SavedTable, *,
     - If the script creates or writes a different table, compare reads that table's
       stored rows. It sorts the Partition names both tables share and checks the last
       one. For example, team=ops comes after team=data. Without Partitions it checks
-      every row.
+      every row. If the script doesn't name that table's columns, compare asks for them
+      with DESCRIBE and pairs them with yours in order.
     - For a SELECT alone or a single write to the Dev table itself, compare runs only
       the query. It fills each Script tag automatically from its Decision line in
       slow.py and calls each Run value function at comparison time. Leave the
@@ -120,20 +122,24 @@ def _compare_original(table: saved_tables.SavedTable, file: Path,
     if target is not None:
         if not TABLE_NAME.fullmatch(target):
             raise converting.ConversionRefused("the original needs a Database and table name")
+        unpaired = ""
         if text:
             named = converting.columns_named(text, target=list(table._columns)).renamed
         else:
-            named = columns_renamed(created, list(table._columns))
+            # Hive fills a table by place, whatever its SELECT calls the columns: where the
+            # script doesn't name them, the original does. When it can't, its read says why.
+            created = created or list(described_columns(target, query))
+            named, unpaired = columns_renamed(target, created, table)
         heading, hive = original_table_heading_and_query(table, target, named,
-                                                         you_renamed=bool(created))
-        result = compare_table_rows(table, query, target, hive, "", None)
+                                                         has_names=not text)
+        result = compare_table_rows(table, query, target, hive, unpaired, None)
         return heading, result, answered_tags(tags)
     named = {}
     hive, unfilled = _query_from_decisions(table, text, tags)
     partition = None
     if not unfilled:
-        hive, partition = converting.comparison_query(hive, dev, database,
-                                                      table._partitioned_by)
+        hive, partition = converting.comparison_query(
+            hive, dev, database, list(table._columns), table._partitioned_by)
         columns = converting.columns_named(hive, target=list(table._columns))
         hive, named = columns.hive, columns.renamed
     heading = original_query_heading(dev, file.name, named)

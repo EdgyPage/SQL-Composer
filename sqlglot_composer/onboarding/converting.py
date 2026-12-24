@@ -1689,16 +1689,7 @@ def _note_insert(node: exp.Insert, result: ConvertedQuery, text: str) -> exp.Exp
     wrote = f"its {result.write.replace('_', ' ')} {sql_text(table)}"
     query = node.expression
     if result.insert_columns:
-        # Hive fills the listed columns from the SELECT's by position: the SELECT names them.
-        if (not isinstance(query, exp.Select)
-                or len(query.expressions) != len(result.insert_columns)):
-            raise ConversionRefused(f"its INSERT lists the columns "
-                                    f"{', '.join(result.insert_columns)}, and its query "
-                                    "doesn't give one column for each, in one SELECT")
-        query = query.copy()
-        named = [exp.alias_(item.unalias(), name)
-                 for item, name in zip(query.expressions, result.insert_columns)]
-        query.set("expressions", named)
+        query = _select_named_by_its_list(node)
         wrote += (f", naming the columns {', '.join(result.insert_columns)}, which its SELECT "
                   "now names,")
     # The line of the table it writes, which is INSERT's: a WITH before it starts the node.
@@ -1706,6 +1697,77 @@ def _note_insert(node: exp.Insert, result: ConvertedQuery, text: str) -> exp.Exp
                                    f"{wrote} becomes your own Saved table's write, "
                                    f"{result.write}(...), with the same partitions"))
     return query
+
+
+def _select_named_by_its_list(insert: exp.Insert) -> exp.Select:
+    """The SELECT of an INSERT that lists its table's columns, each column it gives named as
+    the list has it, since Hive fills the listed columns from the SELECT's by position. What
+    sorts, groups or filters by a name or a number the SELECT gave reads the same column
+    still. Refused where the two don't pair one for one, or where a listed name would change
+    what the query sorts or filters by."""
+    names = [one.name for one in insert.this.expressions]
+    query = insert.expression
+    has_one_each = isinstance(query, exp.Select) and len(query.expressions) == len(names)
+    if not has_one_each or any(_is_star(item) for item in query.expressions):
+        raise ConversionRefused(f"its INSERT lists the columns {', '.join(names)}, and its "
+                                "query doesn't give one column for each, in one SELECT")
+    query = query.copy()
+    items = [item.unalias() for item in query.expressions]
+    was = [item.alias_or_name.lower() for item in query.expressions]
+    _group_by_expressions(query, items)
+    by_expression = dict(zip(was, items, strict=True))
+    _read_outputs_again(query.args.get("having"), by_expression, names)
+    by_name = {old: exp.column(name) for old, name in zip(was, names, strict=True)}
+    for clause in ("order", "sort", "cluster", "distribute"):
+        _read_outputs_again(query.args.get(clause), by_name, names)
+        _sort_by_names(query.args.get(clause), names)
+    query.set("expressions", [exp.alias_(item.copy(), name)
+                              for item, name in zip(items, names, strict=True)])
+    return query
+
+
+def _group_by_expressions(query: exp.Select, items: list[exp.Expression]) -> None:
+    """Write each number in GROUP BY, as in GROUP BY 1, as the SELECT's column at that place."""
+    group = query.args.get("group")
+    if group is None:
+        return
+    for each in list(group.expressions):
+        if isinstance(each, exp.Literal) and each.is_int:
+            item = items[int(each.name) - 1]
+            if isinstance(item, exp.Literal):
+                raise ConversionRefused("its GROUP BY names a column that is one fixed value "
+                                        "by its number. Take that number out")
+            each.replace(item.copy())
+
+
+def _sort_by_names(clause: exp.Expression | None, names: list[str]) -> None:
+    """Write each number in ORDER BY, as in ORDER BY 1 DESC, as the name listed there."""
+    if clause is None:
+        return
+    for each in list(clause.expressions):
+        number = each.this if isinstance(each, exp.Ordered) else each
+        if isinstance(number, exp.Literal) and number.is_int:
+            number.replace(exp.column(names[int(number.name) - 1]))
+
+
+def _read_outputs_again(clause: exp.Expression | None, written: dict[str, exp.Expression],
+                        names: list[str]) -> None:
+    """In a clause that can read the SELECT's own columns, such as ORDER BY, write each one it
+    names as `written` has it. A column of the tables, named as the list now names another,
+    is refused. An aggregate and a window read the tables' columns alone."""
+    if clause is None:
+        return
+    listed = {name.lower() for name in names}
+    for column in list(clause.find_all(exp.Column)):
+        if column.table or column.find_ancestor(exp.AggFunc, exp.Window) is not None:
+            continue
+        name = column.name.lower()
+        if name in written:
+            column.replace(written[name].copy())
+        elif name in listed:
+            raise ConversionRefused(f"its INSERT lists {name}, and its query sorts or filters "
+                                    f"by another {name}. Give the query's own columns the "
+                                    "names the INSERT lists")
 
 
 def _note_what_it_reads(converter: _Converter, whole: exp.Expression,
@@ -2032,6 +2094,9 @@ class BatchStatement:
     # For a shared FROM, text keeps the script and its line breaks. This INSERT alone
     # keeps the shared FROM and WITH for the target's .original.hql.
     single_insert: str | None = None
+    # The columns its INSERT listed, in the order its tree now fills them: the names the table
+    # it writes has. Its text keeps the list as written.
+    listed_columns: list[str] = field(default_factory=list)
 
     def where(self) -> str:
         """Its script and its line there, such as "daily.hql line 3"."""
@@ -2096,6 +2161,7 @@ def batch_statements(scripts: list[tuple[str, str]], database: str,
     for script, text in scripts:
         for line, piece in split_statements(text):
             statements += _read_statements(script, line, piece, database)
+    _fill_listed_columns_by_place(statements)
     queries = [each for each in statements if each.kind == QUERY]
     rest = [each for each in statements if each.kind not in (SETTING, QUERY)]
     alone = len(queries) == 1 and not rest and query_table is not None
@@ -2121,6 +2187,65 @@ def batch_statements(scripts: list[tuple[str, str]], database: str,
         else:
             each.reads = _tables_it_reads(each.tree, None, database)
     return statements
+
+
+def _fill_listed_columns_by_place(statements: list[BatchStatement]) -> None:
+    """Have each INSERT that lists its columns, as in INSERT INTO t (mins, job_id) SELECT ...,
+    give them by name in the table's own order, and take its list off, so that it reads as an
+    INSERT with none. One whose list and table can't be lined up keeps its list."""
+    lists = [each for each in statements
+             if each.kind == INSERT and isinstance(each.tree.this, exp.Schema)]
+    for table in dict.fromkeys(each.table for each in lists):
+        order = _columns_in_order(statements, table)
+        for each in lists:
+            if each.table == table:
+                _fill_by_place(each, order)
+
+
+def _columns_in_order(statements: list[BatchStatement], table: str) -> list[str]:
+    """A table's columns in their order, as the statement that makes it says, or, with none,
+    as its first INSERT lists them, partition columns last. [] where its INSERTs don't all
+    list the same columns, so nothing says the order."""
+    for each in statements:
+        if each.table == table and each.kind == CREATE:
+            return list(created_columns(each)[0])
+        if each.table == table and each.kind == CREATE_AS:
+            return selected_columns(each)
+    inserts = [each for each in statements if each.table == table and each.kind == INSERT]
+    if not all(isinstance(each.tree.this, exp.Schema) for each in inserts):
+        return []
+    partitions = insert_partitions(inserts[0])
+    listed = [_columns_listed(each) for each in inserts]
+    first = [column for column in listed[0] if column not in partitions]
+    if any(set(columns) - set(partitions) != set(first) for columns in listed):
+        return []
+    return first + partitions
+
+
+def _columns_listed(insert: BatchStatement) -> list[str]:
+    """The columns an INSERT lists after its table's name."""
+    return [one.name.lower() for one in insert.tree.this.expressions]
+
+
+def _fill_by_place(insert: BatchStatement, order: list[str]) -> None:
+    """Have one INSERT's SELECT give the columns it lists in the table's `order`, with no list.
+    One that leaves out a column of the table, or doesn't list its own one for one, is left."""
+    fixed = static_partition(insert)
+    columns = [column for column in order if column not in fixed]
+    listed = _columns_listed(insert)
+    if sorted(listed) != sorted(columns):
+        return
+    try:
+        query = _select_named_by_its_list(insert.tree)
+    except ConversionRefused:
+        return  # The Conversion of this INSERT says why.
+    by_name = dict(zip(listed, query.expressions, strict=True))
+    query.set("expressions", [by_name[column] for column in columns])
+    tree = insert.tree.copy()
+    tree.set("this", tree.this.this)
+    tree.set("expression", query)
+    insert.tree = tree
+    insert.listed_columns = columns
 
 
 def _script_query_table(query: BatchStatement, statements: list[BatchStatement],
@@ -2578,6 +2703,7 @@ def stacked_hive(texts: list[str]) -> str:
     named as a CTE of a piece before it is named <name>_<its piece's number>, and its piece
     reads it so."""
     inserts = [_trees_of(text)[0] for text in texts]
+    _check_columns_line_up(inserts)
     static_values = [_static_values(each) for each in inserts]
     ctes: list[exp.CTE] = []
     queries = []
@@ -2612,6 +2738,16 @@ def stacked_hive(texts: list[str]) -> str:
     if ctes:
         first.set("with_", exp.With(expressions=ctes))
     return tags_as_written(sql_text(first))
+
+
+def _check_columns_line_up(inserts: list[exp.Expression]) -> None:
+    """Refuse to stack an INSERT that still lists its columns: a Stack would fill by place."""
+    if any(isinstance(each.this, exp.Schema) for each in inserts):
+        table = exp.table_name(_target(inserts[0]))
+        raise ConversionRefused(
+            f"several INSERTs write {table}, and the columns they list can't be lined up. Put "
+            "the table's CREATE TABLE in the script, and list every column in each INSERT "
+            "that lists any")
 
 
 def _ctes_taken_off(insert: exp.Expression, query: exp.Expression, taken: set[str],
@@ -2651,7 +2787,7 @@ def _read_by_new_names(tree: exp.Expression, renamed: dict[str, str]) -> None:
 
 def _static_values(insert: exp.Expression) -> dict[str, exp.Expression]:
     """An INSERT's PARTITION(...) values, by column."""
-    partition = insert.this.args.get("partition")
+    partition = _target(insert).args.get("partition")
     if partition is None:
         return {}
     values = {}
@@ -2856,18 +2992,21 @@ def comparison_target(file: str, text: str, database: str, dev: str
 def _names_the_original_gives(pieces: list[BatchStatement], target: str
                               ) -> tuple[str, list[str]]:
     """What names the columns of the original table: the CREATE AS that makes it, or, with
-    none, the columns its CREATE TABLE lists."""
+    none, the columns its CREATE TABLE or each INSERT lists. ("", []) when nothing does."""
     for each in pieces:
         if each.kind == CREATE_AS and not isinstance(each.tree.this, exp.Schema):
             return readable_tags(each.text), []
     create = create_of(pieces, target)
-    if create is None:
-        return "", []
-    return "", list(created_columns(create)[0])
+    if create is not None:
+        return "", list(created_columns(create)[0])
+    if all(each.listed_columns for each in pieces):
+        first = pieces[0]
+        return "", list(dict.fromkeys([*first.listed_columns, *insert_partitions(first)]))
+    return "", []
 
 
-def comparison_query(hive: str, dev: str, database: str, partitions: list[str]
-                     ) -> tuple[str, dict[str, object] | None]:
+def comparison_query(hive: str, dev: str, database: str, columns: list[str],
+                     partitions: list[str]) -> tuple[str, dict[str, object] | None]:
     """Just the query of a converted SELECT or a write to Dev itself. An INSERT can
     supply a Partition outside the SELECT, as a workbook does for the chosen team.
     Compare those rows in that Partition, even when a newer Partition exists."""
@@ -2878,10 +3017,16 @@ def comparison_query(hive: str, dev: str, database: str, partitions: list[str]
     if len(trees) != 1:
         raise ConversionRefused("the filled query must be a single statement")
     [tree] = trees
+    if isinstance(tree, exp.Insert) and isinstance(tree.this, exp.Schema):
+        insert = BatchStatement("", 0, hive, tree, INSERT)
+        _fill_by_place(insert, columns)
+        tree = insert.tree
+        if isinstance(tree.this, exp.Schema):
+            raise ConversionRefused(f"its INSERT lists columns that don't pair with {dev}'s")
     query = _query_against_dev(tree, dev, database)
     _check_comparison_selects(query)
     chosen = None
-    if isinstance(tree, exp.Insert) and tree.this.args.get("partition"):
+    if isinstance(tree, exp.Insert) and _target(tree).args.get("partition"):
         chosen = _add_compare_partition(tree, query, partitions)
     for source in _comparison_sources(query):
         if _full_name(source, database) == dev.lower():
@@ -2921,7 +3066,7 @@ def _add_compare_partition(insert: exp.Insert, query: exp.Expression, partitions
     """Include the literal values from PARTITION(...) as columns of the SELECT."""
     values = _static_values(insert)
     if (not isinstance(query, exp.Select) or not values or set(values) != set(partitions)
-            or len(insert.this.args["partition"].expressions) != len(values)):
+            or len(_target(insert).args["partition"].expressions) != len(values)):
         raise ConversionRefused("the INSERT needs one fixed value for each partition column")
     chosen = {}
     for name, value in values.items():
@@ -3036,7 +3181,7 @@ def insert_partitions(statement: BatchStatement) -> list[str]:
     """The columns an INSERT's PARTITION(...) names, in order: none for another statement."""
     if statement.kind != INSERT:
         return []
-    partition = statement.tree.this.args.get("partition")
+    partition = _target(statement.tree).args.get("partition")
     if partition is None:
         return []
     return [(part.this if isinstance(part, exp.EQ) else part).name.lower()

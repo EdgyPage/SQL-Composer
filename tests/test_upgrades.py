@@ -2045,6 +2045,12 @@ def test_an_answer_closes_a_decision_the_upgrade_to_9_carried_open(
     _upgrade_with_9(copy, monkeypatch)
     [waiting] = _lines_waiting(copy, decision)
     assert "Edit that line." in waiting and "TODO" not in waiting
+    if decision == "KIND":
+        assert ('KIND = None  # Decision: Choose "rebuilt" or "history" because its INSERT '
+                "OVERWRITE fills dt") in waiting
+    if decision == "WRITE":
+        assert ('Choose "append", "replace_partition", "new_rows" or "newest_version".'
+                in waiting)
 
     project.Project(copy).write_decision(TEAM_DAY, decision, answer)
 

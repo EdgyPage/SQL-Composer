@@ -755,7 +755,7 @@ class _ConversionTable:
         known[self.name] = list(columns)
         target = None
         if converting.create_of(order, self.original) is not None:
-            target = target_columns(columns, partitions)
+            target = target_columns(columns, partitions, pieces)
         self.converted = converting.convert_query(
             settings + hive, known.get, self.database, saved_table=self.name, target=target,
             earlier=self.earlier, keep_because=keep_because)
@@ -935,10 +935,11 @@ def _conversion_fields(columns: dict[str, str], converted: converting.ConvertedQ
                  f"    columns=COLUMNS or {{{marker}: None}},"])
     pending = []
     fields = ["    columns={"]
-    if converted.name_decisions:
+    name_decisions = _name_decisions_read(columns, converted)
+    if name_decisions:
         pending.append("# For NAME, count only unnamed SELECT items, including those in WITH.")
         pending.append("# For TYPE, count every column in the Saved table, in order.")
-    for proposed in converted.name_decisions:
+    for proposed in name_decisions:
         pending.append(f"{proposed.decision} = None  {project.OPEN_DECISION} Name the "
                        f"column for {escaped_literal(proposed.expression)}. Replace None with "
                        f"{escaped_literal(proposed.name)} or your own name.")
@@ -959,6 +960,19 @@ def _conversion_fields(columns: dict[str, str], converted: converting.ConvertedQ
     return pending, [*fields, "    },"]
 
 
+def _name_decisions_read(columns: dict[str, str], converted: converting.ConvertedQuery
+                         ) -> list[converting.NamedColumn]:
+    """The Decisions on a column's name the file reads. In a query kept whole as Hive only the
+    table's columns can read one, and none does where a CREATE TABLE names them."""
+    if not converted.kept_whole:
+        return converted.name_decisions
+    read = set()
+    for column in columns:
+        decision, _, _ = converted.output_names.get(column, "").partition(" or ")
+        read.add(decision)
+    return [each for each in converted.name_decisions if each.decision in read]
+
+
 def _kind_and_write(kind: TableKind | None, reason: str,
                     write: TableWrite | None, why: str) -> str:
     """The proposals for the table's Decision lines."""
@@ -966,12 +980,10 @@ def _kind_and_write(kind: TableKind | None, reason: str,
     why = " ".join(why.splitlines())
     kind_note = f"# {reason}"
     if kind is None:
-        kind_note = f'{project.OPEN_DECISION} Choose "rebuilt" or "history" because {reason}.'
+        kind_note = project.open_kind_note(reason)
     write_note = ""
     if kind == TableKind.HISTORY and write is None:
-        choices = in_words([python_literal(choice) for choice in TableWrite], "or")
-        write_note = (f"  {project.OPEN_DECISION} Choose {choices}. "
-                      "Changing WRITE leaves write() unchanged. Edit write() to match.")
+        write_note = f"  {project.open_write_note()}"
     elif why:
         write_note = f"  # {why}"
     return (f"KIND = {python_literal(kind)}  {kind_note}\n"

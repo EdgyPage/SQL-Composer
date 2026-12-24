@@ -72,6 +72,7 @@ SELECT
   p.fails,
   p.dt
 FROM per_team AS p"
+2026-09-25T06:00:00,sent,mart_dev.team_failures,DESCRIBE ops_reports.team_failures
 2026-09-25T06:00:00,sent,mart_dev.team_failures,SHOW PARTITIONS mart_dev.team_failures
 2026-09-25T06:00:00,sent,mart_dev.team_failures,SHOW PARTITIONS ops_reports.team_failures
 2026-09-25T06:00:00,sent,mart_dev.team_failures,"WITH from_statement AS (

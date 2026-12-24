@@ -119,26 +119,42 @@ def _legacy_comparison_rows(dev: str, original: str) -> str:
     return f"Below, the Statement is {dev}'s rows, and the original {original}'s."
 
 
-def columns_renamed(created: list[str], columns: list[str]) -> dict[str, str]:
-    """Each column of the original's CREATE TABLE the Saved table names otherwise, with its
-    name there: those only one of the two has, paired in order. None when they don't pair."""
-    ours = {column.lower() for column in columns}
-    theirs = {column.lower() for column in created}
-    old = [column for column in created if column.lower() not in ours]
-    new = [column for column in columns if column.lower() not in theirs]
-    if len(old) != len(new):
-        return {}
-    return dict(zip(old, new))
+def columns_renamed(original: str, theirs: list[str], table: Table
+                    ) -> tuple[dict[str, str], str]:
+    """Each column of the original table, of those `theirs` lists, the Saved table names
+    otherwise, with its name there: those only one of the two has, paired in order. Where the
+    Saved table has one with none to pair, no pairs, and what to do. `theirs` is empty where
+    nothing says the original's columns."""
+    columns = list(table._columns)
+    old = _only_in_the_first(theirs, columns)
+    new = _only_in_the_first(columns, theirs)
+    if not theirs or not new:
+        return {}, ""
+    if len(old) == len(new):
+        return dict(zip(old, new, strict=True)), ""
+    only_theirs = ""
+    if old:
+        only_theirs = f"only {original} has {in_words(old)}, and "
+    file = f"{split_table_name(table._name)[1]}.py"
+    return {}, (f"{only_theirs}only {table._name} has {in_words(new)}, so its columns don't "
+                f"pair with the original's. In {file}, give the table the original's columns, "
+                "then run onboarding.compare again")
 
 
-def _column_pairs(named: dict[str, str], *, you_renamed: bool = False) -> str:
+def _only_in_the_first(columns: list[str], others: list[str]) -> list[str]:
+    """The columns `others` lacks, whatever the case of a name, as Hive reads one."""
+    lower = {column.lower() for column in others}
+    return [column for column in columns if column.lower() not in lower]
+
+
+def _column_pairs(named: dict[str, str], *, has_names: bool = False) -> str:
     """Pair only the outputs with their new names. Names inside WITH stay out. With
-    `you_renamed`, the original names each column itself."""
+    `has_names`, the original names each column itself."""
     pairs = [f"its {key} is {name}" for key, name in named.items() if "." not in key]
     if not pairs:
         return ""
-    if you_renamed:
-        return (" Each column you renamed is compared with the original's: "
+    if has_names:
+        return (" Each column with another name here is compared with the original's: "
                 f"{in_words(pairs)}.")
     return (" Each column the query gives no name is compared with the one named "
             f"for it, as your answers named them: {in_words(pairs)}.")
@@ -146,7 +162,7 @@ def _column_pairs(named: dict[str, str], *, you_renamed: bool = False) -> str:
 
 def original_table_heading_and_query(table: Table, original: str,
                                      named: dict[str, str] | None = None, *,
-                                     you_renamed: bool = False) -> tuple[str, str]:
+                                     has_names: bool = False) -> tuple[str, str]:
     """Read the original table's own column names, giving each the name the user chose. Quote
     a name that is a word of Hive's own."""
     dev = table._name
@@ -155,7 +171,7 @@ def original_table_heading_and_query(table: Table, original: str,
     else:
         rows = (f"Below, the Statement is {possessive(dev)} rows, "
                 f"and the original {possessive(original)}."
-                + _column_pairs(named, you_renamed=you_renamed))
+                + _column_pairs(named, has_names=has_names))
     heading = f"# {dev} against {original}\n\n{rows}"
     originals = {new: old for old, new in (named or {}).items()}
     names = []

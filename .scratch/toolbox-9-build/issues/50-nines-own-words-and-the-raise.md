@@ -110,6 +110,12 @@ O8 and H10 of the [review](../reports/review-of-waves-7-to-14.md); D3 of the [au
     unanswered Script tag or `COLUMNS` line stops them, and `promote()` says so.
   - `logic()` no longer writes `from references import`; `ConvertedQuery.databases`, which only it read, is gone. The corpus is the same at the pin.
   - The generated files are written again; the snapshot's new texts are the whole-suite phase's.
+  - Four older faults met on the way, fixed 2026-12-23. (1) An INSERT that lists its columns is read as the same INSERT in the table's own order
+    with no list, so its Partition is seen and it isn't proposed "rebuilt"; `tests/test_convert_column_lists.py` runs each converted write and
+    reads the rows. Two INSERTs that can't be lined up are refused, and so is a list whose name would change what the query sorts by.
+    (2) A fixed Partition with an unnamed column converts, its Decision proposing the CREATE TABLE's name; a query kept whole keeps no
+    name Decision nothing reads. (3) Where the script doesn't name the original's columns, a compare asks with DESCRIBE and pairs them, or
+    says which don't pair. (4) A carried KIND or WRITE line lists its choices, as convert's does.
 
 ## Answer
 
@@ -125,9 +131,8 @@ Done when, line by line:
 
 - Every call named exists in 9: holds.
 - The raise to 9.0: holds; `tests/test_upgrades.py` passes with the step, `to_9`.
-- The code review and the beginner reader over 28, 49 and 50 as one: **waits**. Both ran on this ticket's change alone (from 77cfa9c2).
-  28 and 49 each had a code review of their own; neither has a beginner reader report. One run of each over the three remains.
+- The code review and the beginner reader over 28, 49 and 50 as one: ran on 2026-12-23. Its findings, and what was done for each, are in the
+  Comments, with the beginner reader's stops 4 and 7 and `converting.py`'s `logic()`, all settled.
 
-Also waiting: the Copilot and Excel evaluations' held-out tasks, which the session runs once after those two; and the user's word on
-the beginner reader's stops 4 and 7. `converting.py`'s `logic()` still writes `from references import` for a query with no Saved table,
-which only tests read.
+Still waiting: the snapshots written again for the fixes' new texts by a whole-suite run, and the Copilot and Excel evaluations' held-out
+tasks, which the session runs once.
