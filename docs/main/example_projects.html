@@ -215,8 +215,8 @@ onboarding.convert(&quot;slow&quot;, hive, query=query, overwrite=OVERWRITE)
 <p class="label">It prints</p><pre class="out">Wrote tables/mart_dev/slow.py.
 Wrote tables/mart_dev/slow.original.hql.
 Wrote tables/mart_dev/slow.hql.
-mart_dev.slow: added FROM(job_events, reads_all_partitions=True), which turns a warning off, so the query builds. Check it at its # CONVERSION: line in tables/mart_dev/slow.py.
 mart_dev.slow: no column looks like its Key, from the query. If you know which columns tell its rows apart, add them as key=[...] in tables/mart_dev/slow.py.
+convert added 1 opt-out to turn warnings off, so that each query builds. Check each at its # CONVERSION: line in tables/mart_dev/slow.py.
 Lineage state: 2 columns changed (2 added): project.export_lineage_difference() shows them.</pre>
 <div class="md"><h4>Convert a Formula workbook</h4>
 <p>A Formula workbook holds sample rows in Excel Tables. Table formulas, Power Query steps or PivotTables describe how to calculate the results.</p>

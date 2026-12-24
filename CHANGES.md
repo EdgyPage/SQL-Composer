@@ -201,6 +201,15 @@ that bring a table in come from `from sqlglot_composer import onboarding`.
   when the first fill adds to rows already there, convert stops and names the lines. In a copy of
   the script, put the first fill's SELECT, in brackets, where the query reads the table, or, if
   the query should read every row, move it below the last fill. Then convert the copy.
+- **convert takes more of a script as it is.** A DELETE of whole Partitions, a table built under
+  another name and then renamed, a Database named by a variable, as in `${hivevar:src}.orders`,
+  and a view made before its table is filled all convert. It reads past ADD JAR, CREATE DATABASE
+  and DESCRIBE. A property the script sets with ALTER TABLE goes in `properties=`. A write that
+  keeps the newest row of each Key keeps the rows the table holds, whatever type its version is.
+- **Fewer lines from convert, and code to copy that is right whichever day you run it.** The
+  opt-outs it adds are one count, with the files to check. In the code you copy, a value a SET line
+  or a Script tag gives is `"..."`, and convert names the value to write there. If a table reads an original your script writes later,
+  convert says so and shows the import that reads yours.
 - **An unanswered Script tag is never sent.** `table.create(execute)`, `table.write(execute)` and
   a Scheduled run refuse it, and name its line. A write() also refuses a `${name}`,
   `${hivevar:name}` or `${hiveconf:name}` that no SET line gives a value. `table.preview(query)`

@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import csv
 import logging
+import re
 from pathlib import Path
 
 import pandas as pd
@@ -209,14 +210,18 @@ INSERT OVERWRITE TABLE rep.teams SELECT j.job_id FROM ops.jobs j WHERE j.team = 
     assert not lines_with(printed, "given.hql line 2")
 
 
-def test_convert_names_each_opt_out_it_added(
+def test_convert_counts_the_opt_outs_it_added_and_the_file_names_each(
         project: Path, capsys: pytest.CaptureFixture[str]) -> None:
     onboarding.convert("slow", "SELECT r.run_id, a.alert_id FROM ops.job_runs r "
                        "JOIN ops.run_alerts a ON a.dt = r.dt", query=example_database.query)
 
     printed = capsys.readouterr().out
-    assert lines_with(printed, "mart_dev.slow", "reads_all_partitions=True")
-    assert lines_with(printed, "mart_dev.slow", "many_matches=True")
+    code = (project / f"{SLOW}.py").read_text(encoding="utf-8")
+    added = re.findall(r"# CONVERSION: (\w+=True)", code)
+    assert {"reads_all_partitions=True", "many_matches=True"} <= set(added)
+    assert "=True" not in printed
+    [line] = lines_with(printed, "# CONVERSION:")
+    assert re.search(rf"\b{len(added)}\b", line) and "slow.py" in line
 
 
 def test_convert_names_no_change_in_hive_it_kept_as_it_was(

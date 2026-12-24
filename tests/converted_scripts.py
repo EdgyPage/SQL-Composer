@@ -1,5 +1,5 @@
-"""Scripts and their Conversions, run side by side: what `test_convert_events.py` and
-`test_convert_made_scripts.py` share.
+"""Scripts and their Conversions, run side by side: what `test_convert_events.py`,
+`test_convert_work_scripts.py` and `test_convert_made_scripts.py` share.
 
 `Case` holds the tables there before the script and the script's own files. `convert` turns it
 into a Project's tables, and `differences` runs both: the oracle, `ByPlaceHive`, runs the
@@ -12,9 +12,15 @@ says is true. Two lines do, and each is carried out before the rows are compared
 
 - the script empties Partitions write() keeps: the line shows the call to admin.drop_partitions
   to run before or after each write(), and it is run as printed; where it leaves a value to
-  write, "...", the Partitions the script left empty are dropped in its place;
+  write, "...", the value the line names is written there, or, where it names none the script
+  gives, the Partitions the script left empty are dropped in its place;
 - the script empties the table after its last write: the line says it empties it and that
   "write() doesn't", and the table is emptied after the last write().
+
+A case with `days` is run on one day, then the next: @DAY@ in its files is the day. convert is
+given the first day's script, or, `tagged`, one with a Script tag in the day's place. Before
+each run the converted files' day is changed where a user changes it, in the SET value or the
+tag's answer; the lines convert printed stay as they were.
 """
 
 from __future__ import annotations
@@ -24,8 +30,9 @@ import contextlib
 import io
 import itertools
 import re
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from pathlib import Path
+from typing import Any
 
 from sqlglot_checks.by_place_hive import ByPlaceHive, Held, Row, as_type
 
@@ -33,26 +40,46 @@ import sqlglot_composer
 from sqlglot_composer import Project, Statement, admin, onboarding, run_execute
 
 IN_PARTITIONS = {"dt": ["2026-09-20", "2026-09-23", "2026-09-24", "2026-09-25"],
-                 "team": ["a", "b"], "mth": [8, 9], "month": ["2026-08", "2026-09"]}
+                 "team": ["a", "b"], "mth": [8, 9], "month": ["2026-08", "2026-09"],
+                 "country": ["US", "CA"]}
+TAG = '<PARM="DAY"/>'
 
 
 @dataclass
 class Case:
     """The CREATE TABLEs of the tables that hold rows before the script runs, and the script's
     files, by name, in the order convert is given them. `ran_first` names a file that runs
-    before the others, as they read what it writes."""
+    before the others, as they read what it writes. `written_in_turn` names the converted
+    tables in the order they are written, where it isn't each after those it reads."""
 
     before: str
     files: dict[str, str]
     ran_first: str = ""
+    days: tuple[str, ...] = ()
+    tagged: bool = False
+    written_in_turn: tuple[str, ...] = ()
 
     def in_the_order_run(self) -> list[str]:
         names = sorted(self.files, key=lambda name: name != self.ran_first)
         return [self.files[name] for name in names]
 
+    def on_each_run(self) -> list[Case]:
+        """The case as each of its two runs has it, its day written in."""
+        return [self._with(day) for day in self.days] or [self, self]
 
-def one_file(before: str, script: str) -> Case:
-    return Case(before, {"given.hql": script})
+    def as_converted(self) -> Case:
+        """The case as convert is given it."""
+        if self.tagged:
+            return self._with(TAG)
+        return self.on_each_run()[0]
+
+    def _with(self, day: str) -> Case:
+        return replace(self, files={name: text.replace("@DAY@", day)
+                                    for name, text in self.files.items()})
+
+
+def one_file(before: str, script: str, **more: Any) -> Case:
+    return Case(before, {"given.hql": script}, **more)
 
 
 def new_name(original: str) -> str:
@@ -78,6 +105,7 @@ def _with_rows(case: Case) -> ByPlaceHive:
 def convert(case: Case, *, described: bool = True, database: str = "default") -> str:
     """Convert the case in the Project folder's admin/, and give back what convert printed.
     With `described`, DESCRIBE answers for the tables there before the script."""
+    case = case.as_converted()
     hive = _with_rows(case) if described else ByPlaceHive()
     printed = io.StringIO()
     with contextlib.redirect_stdout(printed):
@@ -102,6 +130,11 @@ def lines_that_empty(printed: str, original: str) -> list[str]:
 def calls_printed(printed: str, dev: str, when: str) -> list[str]:
     """The Python convert shows under each line about a converted table, to run `when`,
     "before" its write() or "after"."""
+    return [calls for _, calls in lines_with_calls(printed, dev, when)]
+
+
+def lines_with_calls(printed: str, dev: str, when: str) -> list[tuple[str, str]]:
+    """Each such line with the Python under it."""
     found, lines = [], printed.splitlines()
     for number, line in enumerate(lines):
         code = []
@@ -111,8 +144,36 @@ def calls_printed(printed: str, dev: str, when: str) -> list[str]:
             code.append(each.removeprefix("    "))
         is_before = "just before each write()" in line
         if line.startswith(f"{dev}: ") and code and is_before == (when == "before"):
-            found.append("\n".join(code))
+            found.append((line, "\n".join(code)))
     return found
+
+
+def with_values_written(line: str, calls: str, values: dict[str, str]) -> str:
+    """`calls` with each "..." filled in with the value its line names, one for all or one for
+    each in turn; as they were where the line names none of `values`."""
+    named = re.findall(r"\$\{[^}]+\}|<PARM=\"\w+\"/>", line.partition('In place of "..."')[2])
+    if not named or not set(named) <= set(values):
+        return calls
+    places = calls.count('"..."')
+    if len(named) == 1:
+        named *= places
+    assert len(named) == places, f"{line}\n{calls}"
+    for name in named:
+        calls = calls.replace('"..."', f'"{values[name]}"', 1)
+    return calls
+
+
+def values_of(case: Case, day: str) -> dict[str, str]:
+    """The value of each variable the script's SET lines give, and of its Script tag, each as
+    the script may name it."""
+    values = {TAG: day}
+    for text in case.files.values():
+        for space, name, value in re.findall(
+                r"(?im)^\s*SET\s+(?:(hivevar|hiveconf):)?(\w+)\s*=\s*([^;\n]+?)\s*;", text):
+            values[f"${{{(space or 'hiveconf').lower()}:{name}}}"] = value
+            if space.lower() == "hivevar":
+                values[f"${{{name}}}"] = value
+    return values
 
 
 def _drops_asked(calls: str, project: Project) -> list[Statement]:
@@ -152,6 +213,30 @@ def _file_of(project: Path, name: str) -> Path:
     return project / f"tables/{name.replace('.', '/')}.py"
 
 
+def answer_shown(code: str) -> str:
+    """The date a Script tag's Decision line shows as its answer, quotes and all."""
+    # Before the comment is the answer, once there is one.
+    [line] = [line.partition("  # Decision: Script tag")[2] for line in code.splitlines()
+              if "  # Decision: Script tag" in line]
+    [shown] = re.findall(r"""\"('?)2026-09-24'?\"""", line)
+    return f"{shown}{{day}}{shown}"
+
+
+def write_the_day(project: Path, case: Case, day: str) -> None:
+    """Change each converted file's day where the user does: its SET value, or the answer of
+    the Script tag, written as its Decision line shows."""
+    for path in (project / "tables/mart_dev").glob("*.py"):
+        code = path.read_text(encoding="utf-8")
+        if case.tagged and "  # Decision: Script tag" in code:
+            answer = answer_shown(code).format(day=day)
+            code = re.sub(r"(?m)^(\w+) = \S+(?=  # Decision: Script tag)",
+                          lambda found, answer=answer: f'{found[1]} = "{answer}"', code)
+        for other in case.days:
+            code = re.sub(rf'("(?:hivevar:|hiveconf:)?\w+": "){other}"',
+                          lambda found: f'{found[1]}{day}"', code)
+        path.write_text(code, encoding="utf-8")
+
+
 def _tables_made(project: Path) -> list[str]:
     """Each converted table that has a write(), after those its write() reads."""
     files = sorted((project / "tables/mart_dev").glob("*.py"))
@@ -177,18 +262,21 @@ class _BothRuns:
     def __init__(self, project: Path, case: Case) -> None:
         self.project = project
         self.case = case
+        self.day = ""
         self.script_ran = _with_rows(case)
         self.sources = set(ByPlaceHive().tables)
-        # What the converted code reads: the sources, and never a table the script fills.
+        # What the converted code reads: the sources, and each table there before the script,
+        # which no converted code ever writes.
         self.ours = ByPlaceHive()
         opened = Project(project)
-        self.tables = {name: opened.table(name) for name in _tables_made(project)}
+        self.tables = {name: opened.table(name)
+                       for name in case.written_in_turn or _tables_made(project)}
         for name, held in self.script_ran.tables.items():
             dev = new_name(name)
             if name in self.sources:
                 continue
+            self.ours.tables[name] = Held(held.data, held.partitions, list(held.rows))
             if dev not in self.tables:
-                self.ours.tables[name] = Held(held.data, held.partitions, list(held.rows))
                 continue
             with contextlib.redirect_stdout(io.StringIO()):
                 self._create(dev)
@@ -225,12 +313,21 @@ class _BothRuns:
     def _run_calls(self, dev: str, printed: str, when: str) -> None:
         """Run the calls printed for a converted table to run `when`, "before" its write() or
         "after"."""
-        for calls in calls_printed(printed, dev, when):
+        for line, printed_calls in lines_with_calls(printed, dev, when):
+            calls = with_values_written(line, printed_calls, values_of(self.case, self.day))
             if '"..."' in calls:
                 self._drop_partitions(dev)
             else:
                 for drop in _drops_asked(calls, Project(self.project)):
                     run_execute(drop, self.ours.execute)
+
+    def on(self, case: Case, day: str) -> None:
+        """Take up one run's own script, and its day."""
+        self.case, self.day = case, day
+        if day:
+            write_the_day(self.project, case, day)
+            opened = Project(self.project)
+            self.tables = {name: opened.table(name) for name in self.tables}
 
     def run_once(self, carried_out: dict[str, str], printed: str) -> None:
         for script in self.case.in_the_order_run():
@@ -253,8 +350,9 @@ class _BothRuns:
 
     def _is_only_read(self, name: str) -> bool:
         """Whether no statement of the script writes, makes or empties a table."""
-        changes = re.compile(rf"\b(?:TABLE|INTO)\s+(?:IF\s+(?:NOT\s+)?EXISTS\s+)?"
-                             rf"{re.escape(name)}\b", re.IGNORECASE)
+        written = re.escape(name).replace(r"default\.", r"(?:default\.)?")
+        changes = re.compile(rf"\b(?:TABLE|INTO|VIEW)\s+(?:IF\s+(?:NOT\s+)?EXISTS\s+)?"
+                             rf"{written}\b", re.IGNORECASE)
         return not any(changes.search(script) for script in self.case.files.values())
 
     def what_differs(self, printed: str) -> list[str]:
@@ -280,8 +378,12 @@ def _in_words(rows: list[Row]) -> list[tuple[str, ...]]:
 
 
 def _differs(project: Path, case: Case, printed: str, carried_out: dict[str, str]) -> list[str]:
+    if case.days:
+        write_the_day(project, case, case.days[0])
     both = _BothRuns(project, case)
-    for run in ("first", "second"):
+    days = case.days or ("", "")
+    for run, day, on_the_day in zip(("first", "second"), days, case.on_each_run(), strict=True):
+        both.on(on_the_day, day)
         both.run_once(carried_out, printed)
         found = both.what_differs(printed)
         if found:
@@ -313,6 +415,16 @@ def silent_differences(project: Path, case: Case, printed: str) -> tuple[list[st
     return plain, False
 
 
+def differences_with_the_calls_run(project: Path, case: Case, printed: str) -> list[str]:
+    """Each table whose rows differ from its script's once the calls convert shows are run with
+    each write(), needed or not."""
+    shown = {f"mart_dev.{path.stem}": "calls run"
+             for path in (project / "tables/mart_dev").glob("*.py")
+             if lines_with_calls(printed, f"mart_dev.{path.stem}", "before")}
+    assert shown, f"No call to run with each write():\n{printed}"
+    return _differs(project, case, printed, shown)
+
+
 def _ways_to_carry_out(project: Path, printed: str) -> dict[str, list[str]]:
     """What each printed line that says the script empties a table may ask, by table."""
     ways: dict[str, list[str]] = {}
@@ -333,8 +445,8 @@ def _ways_to_carry_out(project: Path, printed: str) -> dict[str, list[str]]:
 def rows_after(case: Case) -> dict[str, list[tuple[str, ...]]]:
     """The rows each table of the script holds after two runs of it."""
     hive = _with_rows(case)
-    for _ in range(2):
-        for script in case.in_the_order_run():
+    for on_the_day in case.on_each_run():
+        for script in on_the_day.in_the_order_run():
             hive.new_session()
             hive.execute(script)
     hive.new_session()

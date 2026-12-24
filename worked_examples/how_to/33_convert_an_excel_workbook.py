@@ -93,17 +93,10 @@ SHOW PARTITIONS listed 14 Partitions.
 Wrote tables/mart_dev/teams_pivot.py.
 Wrote tables/mart_dev/teams_pivot.original.hql.
 Wrote tables/mart_dev/teams_pivot.hql.
-mart_dev.teams_pivot: added FROM(job_events, reads_all_partitions=True), which turns a warning
-    off, so the query builds. Check it at its # CONVERSION: line in
-    tables/mart_dev/teams_pivot.py.
-mart_dev.teams_pivot: added LEFT_JOIN(o, many_matches=True), which turns a warning off, so the
-    query builds. Check it at its # CONVERSION: line in tables/mart_dev/teams_pivot.py.
-mart_dev.teams_pivot: added LEFT_JOIN(o, reads_all_partitions=True), which turns a warning off,
-    so the query builds. Check it at its # CONVERSION: line in tables/mart_dev/teams_pivot.py.
-mart_dev.teams_pivot: added sum_of(run_hours.hours, adds_up=True), which turns a warning off, so
-    the query builds. Check it at its # CONVERSION: line in tables/mart_dev/teams_pivot.py.
 mart_dev.teams_pivot: job_id looks like its Key, from the query, so convert wrote key=["job_id"]
     in tables/mart_dev/teams_pivot.py.
+convert added 4 opt-outs to turn warnings off, so that each query builds. Check each at its
+    # CONVERSION: line in tables/mart_dev/teams_pivot.py.
 Lineage state: 11 columns changed (11 added): project.export_lineage_difference() shows them.
 tables/mart_dev/teams_pivot.py: its Decision line NAME waits on you (NAME = None  # Decision:
     Replace None with "keep" to accept this proposal. mart_dev.teams_pivot is proposed because
@@ -141,9 +134,9 @@ The Workbook check of job_hours.xlsx ran the Hive of each table the workbook gav
 mart_dev.teams_pivot, from PivotTable "PivotTable1": every cell matches the workbook, 2 cells
     compared.
 
-The four lines that say "added" are not errors: each names an Opt-out convert wrote in the file so
-that the query builds, for you to check in step 5. `rule PF3, in Copilot file 24` says where the
-rule for a slicer is written, for whoever converts with Copilot; you don't need it here.
+The line "convert added 4 opt-outs" is not an error: it counts the Opt-outs convert wrote in the
+file so that the query builds, for you to check in step 5. `rule PF3, in Copilot file 24` says
+where the rule for a slicer is written, for whoever converts with Copilot; you don't need it here.
 
 Done when it says `Wrote tables/mart_dev/teams_pivot.py.` Then step 4.
 
@@ -178,9 +171,15 @@ PIVOT_FILTER_1 = None
 - SOURCE_1 and SOURCE_2: the warehouse table each of the workbook's Tables stands for.
 - PIVOT_FILTER_1: what to do with the slicer, which keeps the data team alone.
 
-A `# CONVERSION:` comment marks a line to check: the workbook reads every row it has, so the
-Hive reads every Partition, a day's rows each, of the table. Filter the days there before you
-write it on a big table.
+A `# CONVERSION:` comment marks a line to check. This file has three kinds:
+
+- `reads_all_partitions=True`: the workbook reads every row it has, so the Hive reads every
+  Partition, a day's rows each, of the table. Filter the days there before you write it on a big
+  table.
+- `many_matches=True`, on the join to job_owners: a run that matches two rows there is counted
+  twice. Check that job_owners has one row for each job and day.
+- `adds_up=True`, on the sum of hours: the Toolbox refuses to add up a division, as most can't be.
+  Check that this one can: hours are minutes / 60, and minutes add up, so hours do.
 
 Done when you have read each Decision line's comment in the file. Then step 6.
 
@@ -196,16 +195,10 @@ the table gets a name, and keeps every team, in a team column, in place of the s
 Wrote tables/mart_dev/job_hours.py.
 Wrote tables/mart_dev/job_hours.original.hql.
 Wrote tables/mart_dev/job_hours.hql.
-mart_dev.job_hours: added FROM(job_events, reads_all_partitions=True), which turns a warning off,
-    so the query builds. Check it at its # CONVERSION: line in tables/mart_dev/job_hours.py.
-mart_dev.job_hours: added LEFT_JOIN(o, many_matches=True), which turns a warning off, so the
-    query builds. Check it at its # CONVERSION: line in tables/mart_dev/job_hours.py.
-mart_dev.job_hours: added LEFT_JOIN(o, reads_all_partitions=True), which turns a warning off, so
-    the query builds. Check it at its # CONVERSION: line in tables/mart_dev/job_hours.py.
-mart_dev.job_hours: added sum_of(run_hours.hours, adds_up=True), which turns a warning off, so
-    the query builds. Check it at its # CONVERSION: line in tables/mart_dev/job_hours.py.
 mart_dev.job_hours: job_id and team look like its Key, from the query, so convert wrote
     key=["job_id", "team"] in tables/mart_dev/job_hours.py.
+convert added 4 opt-outs to turn warnings off, so that each query builds. Check each at its
+    # CONVERSION: line in tables/mart_dev/job_hours.py.
 Lineage state: 3 columns changed (3 added): project.export_lineage_difference() shows them.
 tables/mart_dev/job_hours.py: its Decision line SOURCE_1 waits on you (SOURCE_1 = None  #
     Decision: Replace None with "keep" to accept this proposal. job_events of job_hours.xlsx

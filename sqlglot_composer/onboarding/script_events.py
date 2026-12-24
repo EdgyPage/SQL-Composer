@@ -23,8 +23,8 @@ from sqlglot import exp
 from ..core.hive_types import NUMBER_RANKS
 from ..core.script_tags import is_filled_in_later, tag_name, tags_as_written
 from ..core.shared import (
-    OF_A_BARE_SET, counted, day_written, hive_variables_in,
-    in_words, name_with_namespace, number_read_from, possessive, python_literal,
+    day_written, hive_variables_in,
+    in_words, number_read_from, possessive, python_literal,
     singular_or_plural, split_table_name, unset_variables_in, with_article,
     with_variables_filled_in,
 )
@@ -32,10 +32,10 @@ from ..core.writing import sql_text
 from ..decision_types import TableKind, TableWrite
 from . import converting
 from .converting import (
-    AS_IT_WAS, CREATE, CREATE_AS, DROPPED, FOLDED, INSERT, MAKES, NOTHING, ONE_FROM,
-    PARTITION_DROPPED, QUERY, READ_AT, SETTING, SETTLED, TRUNCATED, WRITES, BatchStatement,
-    ConversionRefused, insert_partitions, is_overwrite, names_given_by, selects_stacked,
-    static_partition,
+    AS_IT_WAS, CREATE, CREATE_AS, DELETED, DROPPED, FOLDED, INSERT, MAKES, NOTHING, ONE_FROM,
+    PARTITION_DROPPED, PROPERTIES_SET, QUERY, READ_AT, SETTING, SETTLED, TRUNCATED, WRITES,
+    BatchStatement, ConversionRefused, insert_partitions, is_overwrite, names_given_by,
+    selects_stacked, static_partition,
 )
 
 # --- The order the statements run in ---------------------------------------------------------
@@ -132,7 +132,9 @@ def tables_in_order(ordered: list[BatchStatement]) -> list[str]:
         for number, each in enumerate(ordered):
             if each.kind in WRITES and each.table == table and not each.is_for_next_run:
                 for read in each.reads:
-                    if first_made.get(read, number) < number:
+                    is_made_before = first_made.get(read, number) < number
+                    is_made_for_a_view = converting.is_a_view(each) and read in first_made
+                    if is_made_before or is_made_for_a_view:
                         place(read, (*waiting, table))
         placed.append(table)
 
@@ -145,28 +147,58 @@ def tables_in_order(ordered: list[BatchStatement]) -> list[str]:
 
 
 @dataclass(frozen=True)
+class PartitionValue:
+    """A value a partition column is compared with, with no quotes: `text`, its SET values
+    filled in; as the script writes it; and `by_variables`, the same with each variable of
+    another's value written as that other one, so two written alike move together."""
+
+    text: str
+    written: str
+    by_variables: str
+
+    def moves(self) -> bool:
+        """Whether another run may give it another value: it holds a variable or a tag."""
+        return is_filled_in_later(self.written)
+
+    def is_one_only_now(self, other: PartitionValue) -> bool:
+        """Whether a comparison with another holds only while a SET line gives its value."""
+        return (self.moves() or other.moves()) and self.by_variables != other.by_variables
+
+
+@dataclass(frozen=True)
 class Condition:
     """What one partition column is held to: how it compares, as sqlglot's class of it, or None
-    where that can't be read; the values, SET values filled in, with no quotes, or, where how
-    is None, the condition as Hive; and the column's type, "" where nothing tells it."""
+    where that can't be read; the values, or, where how is None, the condition as Hive; and the
+    column's type, "" where nothing tells it."""
 
     column: str
     how: type[exp.Expression] | None
-    values: tuple[str, ...]
+    values: tuple[PartitionValue, ...]
     kind: str
 
-    def holds_for(self, value: str) -> bool | None:
-        """Whether a Partition with this value meets it; None where the text doesn't tell."""
-        if self.how in (exp.EQ, exp.In) and value in self.values:
+    def holds_for(self, value: PartitionValue) -> bool | None:
+        """Whether a Partition with this value meets it, on this run and the next; None where
+        the text doesn't tell, or it does only while a SET line gives the value it does."""
+        if self.how is None:
+            return None
+        found = [self._holds_beside(value, other) for other in self.values]
+        if True in found:
             return True
-        if self.how is None or any(is_filled_in_later(text) for text in (value, *self.values)):
+        return None if None in found else False
+
+    def _holds_beside(self, value: PartitionValue, other: PartitionValue) -> bool | None:
+        """The same, beside one of its values."""
+        if self.how in (exp.EQ, exp.In) and value.text == other.text:
+            return None if value.is_one_only_now(other) else True
+        if is_filled_in_later(value.text) or is_filled_in_later(other.text):
             return None
         if self.how in (exp.EQ, exp.In):
-            looks_alike = not self.kind and any(
-                number_read_from(value) is not None
-                and number_read_from(value) == number_read_from(other) for other in self.values)
+            number = number_read_from(value.text)
+            looks_alike = (not self.kind and number is not None
+                           and number == number_read_from(other.text))
             return None if looks_alike else False
-        return _compared_in_order(value, self.how, self.values[0], self.kind)
+        holds = _compared_in_order(value.text, self.how, other.text, self.kind)
+        return None if holds and value.is_one_only_now(other) else holds
 
 
 _IN_ORDER = {exp.LT: "<", exp.LTE: "<=", exp.GT: ">", exp.GTE: ">="}
@@ -211,7 +243,7 @@ class Region:
 
     conditions: tuple[Condition, ...] = ()
 
-    def values(self) -> dict[str, str]:
+    def values(self) -> dict[str, PartitionValue]:
         """The value of each column held to one."""
         return {each.column: each.values[0] for each in self.conditions if each.how is exp.EQ}
 
@@ -230,14 +262,22 @@ class Region:
         return any(each.column in values and each.holds_for(values[each.column]) is False
                    for each in other.conditions)
 
+    def is_one_only_now(self, other: Region) -> bool:
+        """Whether these are the other's Partitions on this run alone, by a SET value."""
+        values, others = self.values(), other.values()
+        return (values.keys() == others.keys()
+                and all(value.text == others[column].text for column, value in values.items())
+                and any(value.is_one_only_now(others[column])
+                        for column, value in values.items()))
+
     def in_words(self) -> str:
         signs = {**_IN_ORDER, exp.EQ: "="}
         parts = []
         for each in self.conditions:
             if each.how is None:
-                parts += each.values
+                parts.append(each.values[0].written)
                 continue
-            values = ", ".join(f"'{value}'" for value in each.values)
+            values = ", ".join(f"'{value.written}'" for value in each.values)
             parts.append(f"{each.column} {signs.get(each.how, 'IN')} {values}".rstrip())
         return ", ".join(parts)
 
@@ -248,7 +288,32 @@ def _is_a_value(node: exp.Expression) -> bool:
             or isinstance(node, exp.Column) and tag_name(node.name) is not None)
 
 
-def _conditions_of(node: exp.Expression, kinds: dict[str, str], given: dict[str, str],
+@dataclass
+class SetValues:
+    """What the SET lines before a statement give each variable, by its namespace and name: its
+    value, and that value with each variable it holds left in it, or else the variable."""
+
+    values: dict[str, str] = field(default_factory=dict)
+    by_variables: dict[str, str] = field(default_factory=dict)
+
+    def add(self, setting: str) -> None:
+        """Take in a SET line."""
+        name, value = converting.variable_set(setting)
+        by_variables = f"${{{name}}}"
+        if is_filled_in_later(value):
+            by_variables = with_variables_filled_in(value, self.by_variables)
+        self.values[name] = with_variables_filled_in(value, self.values)
+        self.by_variables[name] = by_variables
+
+    def partition_value(self, hive: str, kind: str) -> PartitionValue:
+        """A partition column's value, as the statement writes it."""
+        return PartitionValue(
+            _as_hive_keeps_it(with_variables_filled_in(hive, self.values), kind),
+            _as_hive_keeps_it(hive, kind),
+            _as_hive_keeps_it(with_variables_filled_in(hive, self.by_variables), kind))
+
+
+def _conditions_of(node: exp.Expression, kinds: dict[str, str], given: SetValues,
                    called: str = "") -> list[Condition]:
     """What a comparison of a column with plain values holds it to; a BETWEEN's two. [] for any
     other, or for a column of another table than the one `called` so."""
@@ -261,9 +326,8 @@ def _conditions_of(node: exp.Expression, kinds: dict[str, str], given: dict[str,
             return []
         name = column.name.lower()
         kind = kinds.get(name, "")
-        written = tuple(_as_hive_keeps_it(with_variables_filled_in(sql_text(each), given), kind)
-                        for each in values)
-        return [Condition(name, how, written, kind)]
+        return [Condition(name, how, tuple(given.partition_value(sql_text(each), kind)
+                                           for each in values), kind)]
 
     if isinstance(node, exp.Between):
         return [*condition(node.this, exp.GTE, [node.args["low"]]),
@@ -345,11 +409,17 @@ class TableState:
             kept.append(each)
             are_named = is_fixed and _fills_one_partition(each.write)
             is_sure = are_named and each.region.is_apart(fill.region)
-            if not is_sure and self.refusal is None:
-                self.refusal = _refusal_to_stack(
-                    each.write, fill.write, f"{fill.write.where()} may replace rows "
-                    f"{each.write.where()} writes, and the script doesn't show whether it does",
-                    _fix_by_joining_or_taking_out(each.write, fill.write))
+            if is_sure or self.refusal is not None:
+                continue
+            why = (f"{fill.write.where()} may replace rows {each.write.where()} writes, and "
+                   "the script doesn't show whether it does")
+            fix = _fix_by_joining_or_taking_out(each.write, fill.write)
+            if are_named and each.region.is_one_only_now(fill.region):
+                why = (f"On this run, {each.region.in_words()} and "
+                       f"{fill.region.in_words()} are one Partition, but on another run "
+                       "they can be two")
+                fix = f"{_fix_by_one_value(each.region, fill.region)}. Or, {fix}"
+            self.refusal = _refusal_to_stack(each.write, fill.write, why, fix)
         self.fills = kept
         if is_fixed:
             self.emptied.append(Emptying(fill.write, fill.region))
@@ -372,6 +442,13 @@ class TableState:
         the one its rows fall in, which it leaves as it was only where it has no rows."""
         return any(_fills_one_partition(each.write) and region.is_within(each.region)
                    or _is_one_partition(each) and region.is_within(each.rows)
+                   for each in self.fills)
+
+    def always_has_rows(self, region: Region) -> bool:
+        """Whether a fill gives these Partitions a row whatever its SELECT reads."""
+        return any(region.is_within(each.rows) and _is_one_partition(each)
+                   and any(map(converting.always_gives_a_row,
+                               selects_stacked(converting.query_of(each.write))))
                    for each in self.fills)
 
     def fills_in(self, region: Region) -> list[Fill]:
@@ -419,6 +496,12 @@ class ScriptEvents:
                 and (each.script, each.line, each.text)
                 == (before.script, before.line, before.text))
             self._places[id(each)] = self._places[id(before)] if is_of_one_from else number
+        # The tables each view reads in its script, and the place they are read at: after their
+        # last write, as whoever reads the view then finds those rows.
+        self._read_by_view = {id(each): each.reads for each in ordered
+                              if converting.is_a_view(each) and each.kind in WRITES}
+        self._read_places = {id(each): self._place_after_its_tables(each) for each in ordered
+                             if id(each) in self._read_by_view}
         self._by_id = {id(each): each for each in ordered}
         self._effects: dict[str, TableEffect] = {}
         self._kinds: dict[str, dict[str, str]] = {}
@@ -427,18 +510,36 @@ class ScriptEvents:
         # What convert prints of each table `settle` found no write to read.
         self.unread_lines: list[str] = []
 
+    def _place_after_its_tables(self, view: BatchStatement) -> int:
+        """The place just after the last write of a table a view reads, itself or through
+        another view, or its own where none comes later."""
+        place, waiting, seen = self._places[id(view)], list(view.reads), {view.table}
+        while waiting:
+            table = waiting.pop()
+            if table in seen:
+                continue
+            seen.add(table)
+            for each in converting.writes_to(self.ordered, table):
+                if converting.is_a_view(each):
+                    waiting += each.reads
+                elif not each.is_for_next_run:
+                    place = max(place, self._places[id(each)] + 1)
+        return place
+
     # --- What a statement does ---
+
+    def _set_before(self, statement: BatchStatement) -> SetValues:
+        """What the SET lines before a statement, in its script, give."""
+        given = SetValues()
+        for each in self._earlier_in_script(statement):
+            if each.kind == SETTING and converting.variable_set(each.text) is not None:
+                given.add(each.text)
+        return given
 
     def values_set_before(self, statement: BatchStatement) -> dict[str, str]:
         """The value each SET line before a statement, in its script, gives, by its namespace
         and name."""
-        given: dict[str, str] = {}
-        for each in self._earlier_in_script(statement):
-            if each.kind == SETTING and "=" in each.text:  # SET name; only shows its value
-                name, value = converting.setting_given(each.text)
-                given[name_with_namespace(name, OF_A_BARE_SET)] = with_variables_filled_in(
-                    value, given)
-        return given
+        return self._set_before(statement).values
 
     def _earlier_in_script(self, statement: BatchStatement) -> list[BatchStatement]:
         """The statements before one in the same script."""
@@ -460,16 +561,22 @@ class ScriptEvents:
     def _region_named(self, partition: exp.Expression, statement: BatchStatement) -> Region:
         """The Partitions a PARTITION(...) of a TRUNCATE or a DROP PARTITION names."""
         conditions = []
-        kinds, given = self._kinds_of(statement.table), self.values_set_before(statement)
         for part in partition.expressions:
-            conditions += (_conditions_of(part, kinds, given)
-                           or [Condition(part.find(exp.Column).name.lower(), None,
-                                         (sql_text(part),), "")])
+            conditions += self._held_to(part, statement)
         return Region(tuple(conditions))
+
+    def _held_to(self, part: exp.Expression, statement: BatchStatement) -> list[Condition]:
+        """What one condition on a statement's Partitions holds a column to, kept as Hive where
+        it compares one with no plain value."""
+        found = _conditions_of(part, self._kinds_of(statement.table),
+                               self._set_before(statement))
+        hive = sql_text(part)
+        return found or [Condition(part.find(exp.Column).name.lower(), None,
+                                   (PartitionValue(hive, hive, hive),), "")]
 
     def _regions_emptied(self, statement: BatchStatement) -> list[Region]:
         """The Partitions a statement that isn't a write empties: all of its table, for a DROP,
-        a TRUNCATE or a CREATE TEMPORARY TABLE; none for any other."""
+        a TRUNCATE, a DELETE with no WHERE or a CREATE TEMPORARY TABLE; none for any other."""
         if statement.kind == CREATE:
             is_new = converting.makes_a_temporary_table(statement.tree)
             return [Region()] if is_new else []
@@ -480,6 +587,11 @@ class ScriptEvents:
             for dropped in statement.tree.find_all(exp.DropPartition):
                 partitions += dropped.expressions
             return [self._region_named(partition, statement) for partition in partitions]
+        if statement.note == DELETED:
+            conditions = []
+            for each in _each_condition(statement.tree.args.get("where")):
+                conditions += self._held_to(each, statement)
+            return [Region(tuple(conditions))]
         partition = statement.tree.args.get("partition")
         if statement.note == TRUNCATED and partition is not None:
             return [self._region_named(partition, statement)]
@@ -487,10 +599,9 @@ class ScriptEvents:
 
     def _region_written(self, write: BatchStatement) -> Region:
         """The Partitions a write's PARTITION(...) gives a value."""
-        kinds, given = self._kinds_of(write.table), self.values_set_before(write)
+        kinds, given = self._kinds_of(write.table), self._set_before(write)
         return Region(tuple(
-            Condition(name, exp.EQ, (_as_hive_keeps_it(with_variables_filled_in(value, given),
-                                                       kinds.get(name, "")),),
+            Condition(name, exp.EQ, (given.partition_value(value, kinds.get(name, "")),),
                       kinds.get(name, ""))
             for name, value in static_partition(write).items()))
 
@@ -503,32 +614,32 @@ class ScriptEvents:
         for column in insert_partitions(write):
             if column in static_partition(write):
                 continue
-            values = [self._value_given(select, column, write)
+            kind = self._kinds_of(write.table).get(column, "")
+            values = [self._value_given(select, column, kind, write)
                       for select in selects_stacked(query)]
             if values and None not in values:
                 how = exp.EQ if len(set(values)) == 1 else exp.In
-                kind = self._kinds_of(write.table).get(column, "")
-                from_rows.append(Condition(column, how, tuple(
-                    _as_hive_keeps_it(value, kind) for value in dict.fromkeys(values)), kind))
+                from_rows.append(Condition(column, how, tuple(dict.fromkeys(values)), kind))
         return Region((*named.conditions, *from_rows))
 
-    def _value_given(self, select: exp.Select, column: str,
-                     write: BatchStatement) -> str | None:
-        """The one value a SELECT gives a column in every row, or None."""
+    def _value_given(self, select: exp.Select, column: str, kind: str,
+                     write: BatchStatement) -> PartitionValue | None:
+        """The one value a SELECT gives a column, of a type `kind`, in every row, or None."""
         items = [item.unalias() for item, name
                  in zip(select.expressions, names_given_by(select), strict=True)
                  if name.lower() == column]
         if len(items) != 1:
             return None
-        given = self.values_set_before(write)
+        given = self._set_before(write)
         [item] = items
         if isinstance(item, exp.Literal):
-            return with_variables_filled_in(sql_text(item), given)
+            return given.partition_value(sql_text(item), kind)
         if not isinstance(item, exp.Column):
             return None
         for each in _each_condition(select.args.get("where")):
             if isinstance(each, exp.EQ) and each.this == item:
-                found = _conditions_of(each, {}, given, item.table.lower())
+                found = _conditions_of(each, {item.name.lower(): kind}, given,
+                                       item.table.lower())
                 return found[0].values[0] if found else None
         return None
 
@@ -580,8 +691,21 @@ class ScriptEvents:
         return self._state_after(table, [each for each in self._events_of(table)
                                          if self._is_before(each, at)])
 
-    def _is_before(self, statement: BatchStatement, other: BatchStatement) -> bool:
-        return self._places[id(statement)] < self._places[id(other)]
+    def _is_before(self, statement: BatchStatement, reader: BatchStatement) -> bool:
+        """Whether a statement runs before another reads its tables."""
+        place = self._read_places.get(id(reader), self._places[id(reader)])
+        return self._places[id(statement)] < place
+
+    def _shows_the_same_rows(self, view: BatchStatement, at: BatchStatement) -> bool:
+        """Whether a view's tables hold the same when a statement reads it as after their last
+        write, when the view is written in dev."""
+        for table in self._read_by_view[id(view)]:
+            for each in self._events_of(table):
+                if self._is_before(each, at) != self._is_before(each, view):
+                    return False
+                if id(each) in self._read_by_view and not self._shows_the_same_rows(each, at):
+                    return False
+        return True
 
     def effect_on(self, table: str) -> TableEffect:
         """What the scripts do to a table in all. Refused, naming both writes, where one write
@@ -619,6 +743,19 @@ class ScriptEvents:
         """The writes to one table its Saved table's write stacks, in the order they run: each
         but those a later one, or a TRUNCATE before it, replaces whole."""
         return self.effect_on(table).pieces()
+
+    def keep_the_history(self, table: str) -> bool:
+        """Have each Newest-version write of a table read its own rows again, as its script
+        does, where the Toolbox can't make that write; whether there was one. Its other reads
+        are worked out as before."""
+        newest = [each for each in self.pieces_of(table) if each.newest is not None]
+        for each in newest:
+            each.tree, each.newest = each.tree_with_history, None
+            each.reads = converting.tables_it_reads(each.tree, table, self.database)
+        del self._effects[table]
+        for each in newest:
+            self._settle_write(each, {})
+        return bool(newest)
 
     def fills_one_partition(self, table: str) -> bool:
         """Whether every piece of a table's write names one and the same Partition."""
@@ -691,16 +828,16 @@ class ScriptEvents:
             readers = [names.get(each.table, each.table) for each in self.ordered
                        if write in each.folded]
             # The later INSERT OVERWRITE is the write() itself, so it needs no line named.
-            replaces = "a later INSERT OVERWRITE replaces"
+            replaces, out = "a later INSERT OVERWRITE replaces", ""
             if by.kind not in WRITES:
-                replaces = f"the {_verb_of(by)} at {by.where()} takes out"
+                replaces, out = f"the {_verb_of(by)} at {by.where()} takes", " out"
             if readers:
                 lines.append(f"{name}: left out the query at {write.where()}. It is in the "
                              f"WITH of {in_words(list(dict.fromkeys(readers)))} instead, which "
-                             f"reads its rows before {replaces} them. {still}")
+                             f"reads its rows before {replaces} them{out}. {still}")
             else:
                 lines.append(f"{name}: left out the write at {write.where()}, as {replaces} "
-                             f"its rows. {still}")
+                             f"its rows{out}. {still}")
         return lines
 
     def _kept_though_emptied(self, table: str) -> list[Emptying]:
@@ -764,24 +901,24 @@ class ScriptEvents:
 
     def _line_of_no_rows(self, table: str, name: str, partitions: dict[str, str]) -> list[str]:
         """That a SELECT with no rows leaves its Partition as it was, where the script's own
-        empties it: write() fills its Partitions from its rows."""
+        empties it: write() fills its Partitions from its rows. A SELECT that gives a row
+        whatever it reads, such as a COUNT(*) alone, needs no line."""
         effect = self.effect_on(table)
         refilled = [each for each in effect.state.emptied
-                    if each not in self._kept_though_emptied(table)]
+                    if each not in self._kept_though_emptied(table)
+                    and not effect.state.always_has_rows(each.region)]
         if not refilled or not effect.replaces or self.fills_one_partition(table):
             return []
         pieces = effect.pieces()
-        are_one, no_rows = "its write", "its SELECT gives no rows"
-        if len(pieces) > 1:
-            are_one = f"its {counted(len(pieces), 'INSERT')} are one write, which"
-            no_rows = "one of its SELECTs gives no rows"
-        how = _BEFORE
+        no_rows = singular_or_plural(len(pieces), "its SELECT", "one of its SELECTs")
+        when = "just before each write()"
         if any(converting.reads_itself(each, self.database) for each in pieces):
-            how = _AFTER_NO_ROWS
+            when = "after a write() that gave it no rows"
         calls = _drop_calls(name, [_drop_of(each.region, partitions) for each in refilled])
-        return [f"{name}: {are_one} replaces only the Partitions its rows fall in. If "
-                f"{no_rows}, your script empties that Partition, but write() leaves its old "
-                f"rows there. To empty it too, drop it {how}{calls}"]
+        return [f"{name}: if {no_rows} gives no rows, your script empties the Partition it "
+                "fills, but write() leaves its old rows there. To empty it too, run these "
+                "admin.drop_partitions lines in the notebook that runs table.write(execute), "
+                f"{when}{calls}"]
 
     def _line_of_last_emptying(self, name: str, effect: TableEffect,
                                partitions: dict[str, str]) -> str:
@@ -804,6 +941,39 @@ class ScriptEvents:
                 "in write() and in the import, or INSERT INTO to INSERT OVERWRITE where "
                 'write() holds Hive, then set KIND = "rebuilt" and WRITE = None in the same '
                 "file.")
+
+    def originals_read_for_good(self, table: str) -> dict[str, BatchStatement]:
+        """Each table a table's write reads in the original, as its script reads it before it
+        writes it, though it has rows of its own in dev; with the statement that reads it."""
+        found: dict[str, BatchStatement] = {}
+        for write in self.pieces_of(table):
+            for read in converting.tables_named(write.tree) if write.tree is not None else []:
+                name = converting.full_table_name(read, self.database)
+                if read.meta.get(AS_IT_WAS) and self.pieces_of(name):
+                    at = self._by_id.get(read.meta.get(READ_AT, id(write)), write)
+                    found.setdefault(name, at)
+        return found
+
+    def reads_through_others(self, table: str, wanted: str) -> bool:
+        """Whether a table's write reads `wanted` in dev, itself or through others it reads."""
+        waiting, seen = [table], set()
+        while waiting:
+            each = waiting.pop()
+            if each in seen:
+                continue
+            seen.add(each)
+            for write in self.pieces_of(each):
+                waiting += [name for name, _ in self._reads_of(write, settled=True)]
+        return wanted in seen
+
+    def properties_set(self, table: str) -> dict[str, tuple[str, BatchStatement]]:
+        """Each table property the scripts' ALTERs set, with its last value and the ALTER."""
+        found = {}
+        for each in self.ordered:
+            if each.table == table and each.note == PROPERTIES_SET:
+                for name, value in converting.properties_set(each.tree).items():
+                    found[name] = (value, each)
+        return found
 
     # --- KIND and WRITE ---
 
@@ -873,14 +1043,12 @@ class ScriptEvents:
         if write.tree is None:
             return found
         written = {each.table for each in self.ordered if each.kind in WRITES}
-        derived = {cte.alias_or_name.lower() for cte in write.tree.find_all(exp.CTE)}
         target = converting.target_of(write.tree) if write.kind != QUERY else None
-        for table in write.tree.find_all(exp.Table):
+        for table in converting.tables_named(write.tree):
             name = converting.full_table_name(table, self.database)
-            is_a_cte = not table.db and table.name.lower() in derived
             is_asked_for = (table.meta.get(SETTLED, False) == settled
                             and not table.meta.get(AS_IT_WAS))
-            if table is not target and not is_a_cte and name in written and is_asked_for:
+            if table is not target and name in written and is_asked_for:
                 key = (name, table.meta.get(READ_AT, id(write)))
                 found.setdefault(key, []).append(table)
         return found
@@ -893,7 +1061,7 @@ class ScriptEvents:
         join = read.parent
         if isinstance(join, exp.Join) and join.side not in ("RIGHT", "FULL"):
             clauses.append(join.args.get("on"))
-        conditions, given = [], self.values_set_before(at)
+        conditions, given = [], self._set_before(at)
         for clause in clauses:
             for each in _each_condition(clause):
                 conditions += _conditions_of(each, self._kinds_of(table), given,
@@ -1004,6 +1172,10 @@ class ScriptEvents:
                 raise
             return False
         state = self._state_before(table, at)
+        for each in state.fills:
+            is_a_view = id(each.write) in self._read_by_view
+            if is_a_view and not self._shows_the_same_rows(each.write, at):
+                return False
         for region in regions:
             held = [each.write for each in state.fills_in(region)]
             if held != [each.write for each in effect.state.fills_in(region)]:
@@ -1098,9 +1270,12 @@ class ScriptEvents:
         reader.folded += [each.write for each in fills if each.write not in reader.folded]
 
     def _can_be_folded(self, write: BatchStatement) -> bool:
-        """Whether a write's query alone gives the rows it writes, each column named."""
-        if (write.tree is None or write.newest is not None
-                or converting.reads_itself(write, self.database)):
+        """Whether a write's query gives the rows it writes, each column named, what it reads
+        of its own table being rows its script wrote there before it."""
+        if write.tree is None or write.newest is not None:
+            return False
+        if (converting.reads_itself(write, self.database)
+                and not self._is_changed_before(write.table, write)):
             return False
         selects = selects_stacked(converting.query_of(write))
         return bool(selects) and all(names_given_by(selects[0]))
@@ -1122,8 +1297,10 @@ class ScriptEvents:
             first = before[-1]
         last = after[-1] if after else first
         short = split_table_name(table)[1]
-        ways = [f"if {at.where()} should read every row the scripts leave in {table}, move "
-                f"that statement below {last.where()}"]
+        ways = []
+        changed = f"after {first.where()} changes it"
+        if last is not first:
+            changed = f"between {first.where()} and {last.where()}, which both change it"
         names = f"Give its columns the names {table} has"
         if fills:
             selects = singular_or_plural(len(fills), "the SELECT", "the SELECTs")
@@ -1139,13 +1316,15 @@ class ScriptEvents:
             query = f"(SELECT {_selected_with_partitions(filled)} FROM ...)"
             ways.insert(0, f"if {at.where()} should find no rows in {table}, as your script "
                         f"does now, replace {table} there with the SELECT at {filled.where()}, "
-                        f"in brackets, as in FROM (SELECT * FROM {query} n WHERE 1 = 0) "
-                        f"{short}. That SELECT is there only to give the columns, and WHERE "
-                        f"1 = 0 keeps every row out. {names}")
+                        "in brackets and with a WHERE that keeps every row out, as in FROM "
+                        f"(SELECT * FROM {query} n WHERE 1 = 0) {short}. That SELECT is there "
+                        f"only to give the columns. {names}")
+        if after or not ways:
+            ways.append(f"if {at.where()} should read every row the scripts leave in {table}, "
+                        f"move that statement below {last.where()}")
         return ConversionRefused(
-            f"{at.where()} reads {table} between {first.where()} and {last.where()}, which "
-            f"both change it. {possessive(table)} write() is one Statement, so no other table "
-            "can read what it holds in between",
+            f"{at.where()} reads {table} {changed}. {possessive(table)} write() is one "
+            "Statement, so no other table can read what it holds in between",
             what=f"can't give {at.where()} the rows it reads",
             fix=f"In a copy of the script, {'. Or, '.join(ways)}. Then convert the copy")
 
@@ -1161,10 +1340,13 @@ class ScriptEvents:
         earlier, later = replacing.write, adding.write
         if self.ordered.index(later) < self.ordered.index(earlier):
             earlier, later = later, earlier
+        fix = _fix_to_replace_or_add(replacing, adding, by)
+        if replacing.region.is_one_only_now(adding.region):
+            fix = f"{_fix_by_one_value(replacing.region, adding.region)}. Or, {fix}"
         raise _refusal_to_stack(
             earlier, later, f"{replacing.write.where()} {replaces}, and {adding.write.where()} "
             "adds to the rows already in the Partitions it fills. One Statement can't do both",
-            _fix_to_replace_or_add(replacing, adding, by))
+            fix)
 
     def _fix_by_reading_its_query(self, earlier: Fill, later: BatchStatement) -> str:
         """The way out where a later write reads the rows of an earlier one, then what is left
@@ -1244,9 +1426,23 @@ def _each_condition(clause: exp.Expression | None) -> list[exp.Expression]:
     return list(condition.flatten()) if isinstance(condition, exp.And) else [condition]
 
 
-def _values_by_column(region: Region) -> tuple[tuple[str, str], ...]:
-    """Each column a Region holds to one value, with it, in the columns' order by name."""
-    return tuple(sorted(region.values().items()))
+def _fix_by_one_value(region: Region, other: Region) -> str:
+    """The way out where two writes' Partitions are one on this run and are meant to be on each:
+    both by the variable of either."""
+    others = other.values()
+    named = [value if value.moves() else others[column]
+             for column, value in region.values().items()]
+    partition = ", ".join(f"{column}='{value.written}'"
+                          for column, value in zip(region.values(), named, strict=True))
+    return ("if the two always are one Partition, write the same value in both, as in "
+            f"PARTITION ({partition})")
+
+
+def _values_by_column(region: Region) -> tuple[tuple[str, str, str], ...]:
+    """Each column a Region holds to one value, with it, as it is now and by what moves it, in
+    the columns' order by name."""
+    return tuple(sorted((column, value.text, value.by_variables)
+                        for column, value in region.values().items()))
 
 
 # --- The call that drops Partitions ----------------------------------------------------------
@@ -1256,8 +1452,7 @@ _BEFORE = ("with admin.drop_partitions just before each write(). Put these lines
            "that runs table.write(execute), just above that call")
 _AFTER = ("with admin.drop_partitions after each write(), once the tables that read it are "
           "written. Run these lines then, in the notebook that runs table.write(execute)")
-_AFTER_NO_ROWS = ("with admin.drop_partitions after a write() that gave it no rows. Run these "
-                  "lines then, in the notebook that runs table.write(execute)")
+
 _FUNCTIONS = {"=": "equals", "<>": "not_equals", "<": "less_than", "<=": "at_most",
               ">": "more_than", ">=": "at_least"}
 _TEXT_TYPES = ("", "string", "varchar", "char")
@@ -1316,8 +1511,8 @@ def _all_but_filled(fills: list[Fill], partitions: dict[str, str]) -> list[_Comp
         value = each.rows.values().get(next(iter(partitions)))
         if len(partitions) > 1 or value is None:
             return _one_by_one(partitions)
-        [condition] = each.rows.conditions
-        comparisons.append(_compared("<>", condition.column, value, partitions))
+        [column] = partitions
+        comparisons.append(_compared("<>", column, value, partitions))
     return list(dict.fromkeys(comparisons))
 
 
@@ -1333,7 +1528,7 @@ def _drop_of(region: Region, partitions: dict[str, str]) -> list[_Comparison]:
                                          partitions))
             continue
         # A condition that can't be read is kept as Hive: dt < DATE_ADD(CURRENT_DATE, -30).
-        _, sign, value = f"{each.values[0]}  ".split(" ", 2)
+        _, sign, value = f"{each.values[0].written}  ".split(" ", 2)
         if sign not in _FUNCTIONS:
             return _one_by_one(partitions)
         comparisons.append(_Comparison(_FUNCTIONS[sign], each.column, _YOURS_TO_WRITE,
@@ -1341,33 +1536,40 @@ def _drop_of(region: Region, partitions: dict[str, str]) -> list[_Comparison]:
     return comparisons
 
 
-def _compared(sign: str, column: str, value: str, partitions: dict[str, str]) -> _Comparison:
-    """A partition column beside a value of its script."""
-    if is_filled_in_later(value):
-        return _Comparison(_FUNCTIONS[sign], column, _YOURS_TO_WRITE, f"the value of {value}")
-    if _is_a_number(partitions.get(column, "")) and number_read_from(value) is not None:
-        return _Comparison(_FUNCTIONS[sign], column, value)
-    return _Comparison(_FUNCTIONS[sign], column, python_literal(value))
+def _compared(sign: str, column: str, value: PartitionValue, partitions: dict[str, str]
+              ) -> _Comparison:
+    """A partition column beside a value of its script: one a SET line or a tag gives is left
+    to write, as the lines are copied once and it is another on another run."""
+    if value.moves():
+        return _Comparison(_FUNCTIONS[sign], column, _YOURS_TO_WRITE,
+                           f"the value {value.written} has on the run you are doing")
+    if _is_a_number(partitions.get(column, "")) and number_read_from(value.text) is not None:
+        return _Comparison(_FUNCTIONS[sign], column, value.text)
+    return _Comparison(_FUNCTIONS[sign], column, python_literal(value.text))
 
 
 def _drop_calls(name: str, drops: list[list[_Comparison]]) -> str:
     """The lines to copy that drop Partitions of the table `name`, each of `drops` with a call
     of its own, after what the user is to write in them, if anything."""
-    wheres, functions, to_write = [], set(), []
-    for comparisons in drops:
-        conditions = ", ".join(each.as_python() for each in comparisons)
-        wheres.append(f"[{conditions}]" if len(comparisons) > 1 else conditions)
+    calls, functions, to_write = [], set(), []
+    for comparisons in dict.fromkeys(map(tuple, drops)):
+        where = ", ".join(each.as_python() for each in comparisons)
+        if len(comparisons) > 1:
+            where = f"[{where}]"
+        calls.append(f"run_execute(admin.drop_partitions(table, where={where}), execute)")
         functions |= {each.function for each in comparisons}
         to_write += [each.to_write for each in comparisons if each.to_write]
     fill_in = ""
-    if to_write:
-        fill_in = f'. In place of "...", write {in_words(list(dict.fromkeys(to_write)))}'
+    if len(set(to_write)) == 1:
+        fill_in = f'. In place of "...", write {to_write[0]}'
+    elif to_write:
+        fill_in = ('. In place of "...", write, from the first to the last, '
+                   f"{in_words(to_write)}")
     imports = ", ".join(["admin", *sorted(functions), "run_execute"])
-    calls = [f"run_execute(admin.drop_partitions(table, where={where}), execute)"
-             for where in dict.fromkeys(wheres)]
     lines = ["from sqlglot_composer import " + imports,
              f"table = project.table({python_literal(name)})", *calls]
     return f"{fill_in}:\n" + "\n".join(f"    {line}" for line in lines)
+
 
 
 # --- In words --------------------------------------------------------------------------------
@@ -1376,7 +1578,8 @@ def _drop_calls(name: str, drops: list[list[_Comparison]]) -> str:
 _STORED_OUTSIDE = "a Final query's rows are stored outside the script, as a table that grows"
 # How a script empties a table before its first write, by its statement's note, for the reason
 # it is proposed Rebuilt; and the reason when that write is a CREATE ... AS or a query alone.
-_EMPTIED_FIRST = {DROPPED: "drops it first", TRUNCATED: "empties it first"}
+_EMPTIED_FIRST = {DROPPED: "drops it first", TRUNCATED: "empties it first",
+                  DELETED: "empties it first"}
 _NO_WRITE_TO_DECIDE = "nothing to answer: only a History table has a WRITE"
 _THEN_WHOLE = ", then writes it whole"
 _WRITTEN_WHOLE = {CREATE_AS: "its CREATE ... AS writes it whole",
@@ -1387,14 +1590,14 @@ def _verb_of(statement: BatchStatement) -> str:
     """A statement as its script names it: TRUNCATE, INSERT OVERWRITE."""
     if statement.note == PARTITION_DROPPED:
         return "ALTER TABLE ... DROP PARTITION"
-    names = {DROPPED: "DROP TABLE", TRUNCATED: "TRUNCATE"}
+    names = {DROPPED: "DROP TABLE", TRUNCATED: "TRUNCATE", DELETED: "DELETE"}
     if statement.kind == INSERT:
         return "INSERT OVERWRITE"
     return names.get(statement.note, "CREATE TABLE")
 
 
 def _empties_in_words(statement: BatchStatement) -> str:
-    if statement.note == TRUNCATED:
+    if statement.note in (TRUNCATED, DELETED):
         return "empties the whole table"
     if statement.note == DROPPED:
         return "drops the whole table"
