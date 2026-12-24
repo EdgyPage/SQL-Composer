@@ -143,6 +143,7 @@ Recut 2026-12-19, as they fit (Notes), 33 in all; 34 added 2026-12-20 at the use
 - [68 A drawing of several named lines](issues/68-a-drawing-of-several-lines.md) (after 67)
 - [59 SQL in, shapes out](issues/59-shapes-from-power-query-or-hive.md) (after 65, 68)
 - [69 Any workbook: its Hive, and a drawing where one fits](issues/69-any-workbook-its-hive-and-a-drawing-where-one-fits.md) (after 59)
+- [70 The Upgrade checks the tables an older convert made](issues/70-the-upgrade-checks-converted-tables.md) (after 66)
 - [33 The usability round, and toolbox-9 into dev](issues/33-the-usability-round-and-the-merge.md) (last)
 - [42 One import: 9's final names](issues/42-one-import.md) (after 27)
 - [43 A Project of 9 that knows itself](issues/43-the-project-knows-itself.md) (after 27)
