@@ -124,7 +124,8 @@ it with `py -3.13 -m venv .venv`, then `.venv/Scripts/python -m pip install -r
 requirements-dev.txt`, which pins what dev tests on. Run every Python command of the repo, its
 tools and tests, with `.venv/Scripts/python`, never a bare `python`. `requirements.txt` is what a
 user installs: the same pins, which a test holds to `requirements-dev.txt` and to the libraries
-`tools/toolbox_registry.py` lets the Toolbox import.
+`tools/toolbox_registry.py` lets the Toolbox import, but for `ipywidgets`, which only SQL Builder
+uses and the Toolbox works without, so only `requirements-dev.txt` pins it.
 
 The suite runs on pytest-xdist (Toolbox 8.7, ticket 03): `pyproject.toml`'s `-n auto --dist
 loadgroup` runs the whole suite on up to 8 workers and a narrower run, such as one file, in one
