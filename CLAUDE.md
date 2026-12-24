@@ -190,7 +190,7 @@ In Toolbox 9 a Project's admin folder, as `example_projects/intermediate/admin/`
 three notebooks: workbench.ipynb, the daily one; onboarding.ipynb, which adds, converts and
 compares tables; and run_logs.ipynb, which gathers the Run logs. Beside them are databases.py,
 the Dev and Prod Database settings; log.csv, one line for each Project action and each Statement
-sent; builder.html; project_version.txt;
+sent; project_version.txt;
 templates/; removed/, where a removed or replaced file goes, nothing deleted; and lineage/, the
 Project lineage, the Lineage difference and lineage_state.csv, the Lineage state, which each
 Project action that changes a table and each table's `export()` add to. Each table is one file, `tables/<db>/<table>.py`. A

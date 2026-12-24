@@ -292,6 +292,8 @@ Tickets that share a file wait on each other through `Blocked by:`; a wave's tic
 
 - 63: convert reads what a script does to each table, in order, in `onboarding/script_events.py`, and KIND, WRITE and the refusals come from it; a variable is filled in as Hive does by one function (8a77915b).
 
+- 64: SQL Builder runs in a notebook on the Toolbox's own conversion, and takes the page's place; 57's way was never merged (a0e558aa).
+
 ## Resumed (2026-12-22)
 
 The user: "Examine the commits you were not responsible for and assess whether or not you need
