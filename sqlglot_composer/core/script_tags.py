@@ -22,6 +22,7 @@ from dataclasses import dataclass
 from typing import TYPE_CHECKING
 
 from .refusals import refuse
+from .shared import HIVE_VARIABLE
 from .tables import Column, python_text
 from .trees import Node
 from .writing import tag_value_problem
@@ -67,6 +68,12 @@ def tags_in(text: str) -> list[FoundTag]:
             found.append(FoundTag(match.group(1), match.start(), match.end(), line,
                                   quoted=around is not None))
     return found
+
+
+def is_filled_in_later(text: str) -> bool:
+    """Whether a value's text holds a Hive variable or a Script tag, so that nothing here tells
+    the value."""
+    return HIVE_VARIABLE.search(text) is not None or TAG.search(text) is not None
 
 
 def _tags_masked(text: str, matches: list[re.Match[str]]) -> str:

@@ -24,6 +24,7 @@ from sqlglot_composer import Project, onboarding, to_hive
 from sqlglot_composer.core.describe import StandIn
 from sqlglot_composer.decision_types import TableKind, TableWrite, location_under
 from sqlglot_composer.onboarding import converting
+from sqlglot_composer.onboarding.script_events import ScriptEvents
 from sqlglot_composer.saved_tables import SavedTable, Table
 
 project = hive_conversion.project
@@ -283,7 +284,7 @@ def test_writes_whose_ctes_share_a_name_stack_each_reading_its_own(project: Path
             "WHERE a.dt = '2026-09-24') SELECT x.run_id, x.alert_id AS n FROM x;\n")
 
     rows = example_database.query(preview_of(project, "ev_rep"))
-    each = [example_database.query(f"SELECT t.run_id, t.{n} AS n, t.dt FROM ops.{table} t "
+    each = [example_database.query(f"SELECT t.run_id, t.{n} AS n FROM ops.{table} t "
                                    "WHERE t.dt = '2026-09-24'")
             for table, n in (("job_runs", "job_id"), ("run_alerts", "alert_id"))]
     expected = pd.concat(each)
@@ -291,17 +292,20 @@ def test_writes_whose_ctes_share_a_name_stack_each_reading_its_own(project: Path
         expected.itertuples(index=False, name=None))
 
 
-def test_inserts_before_a_read_stack_and_the_overwrite_after_it_is_left_out(
+def test_a_read_between_inserts_and_the_overwrite_after_them_is_refused_naming_each(
         project: Path) -> None:
-    convert(f"INSERT INTO TABLE rep.events {RUNS_OF_24}"
-            "INSERT INTO TABLE rep.events SELECT a.run_id FROM ops.run_alerts a "
-            "WHERE a.dt = '2026-09-24';\n"
-            "CREATE TABLE rep.counted AS SELECT e.job_id, COUNT(*) AS n FROM rep.events e "
-            "GROUP BY e.job_id;\n"
-            f"INSERT OVERWRITE TABLE rep.events {RUNS_OF_23}")
+    """The read sees the rows held before the run too, which the last write replaces."""
+    with pytest.raises(ValueError) as refusal:
+        convert(f"INSERT INTO TABLE rep.events {RUNS_OF_24}"
+                "INSERT INTO TABLE rep.events SELECT a.run_id FROM ops.run_alerts a "
+                "WHERE a.dt = '2026-09-24';\n"
+                "CREATE TABLE rep.counted AS SELECT e.job_id, COUNT(*) AS n FROM rep.events e "
+                "GROUP BY e.job_id;\n"
+                f"INSERT OVERWRITE TABLE rep.events {RUNS_OF_23}")
 
-    logic = preview_of(project, "events_rep")
-    assert "UNION ALL" in logic and "2026-09-23" not in logic
+    message = str(refusal.value)
+    assert "rep.events" in message
+    assert all(f"given.hql line {line}" in message for line in (1, 2, 3, 4))
 
 
 def test_a_tables_read_of_itself_doesnt_keep_the_write_a_later_overwrite_replaces(
@@ -476,7 +480,8 @@ def test_the_users_six_staging_tables_fold_with_a_name_proposed_for_each_column(
     assert not re.search(r"\b_c\d\b", preview_of(project, "job_day_health_mart"))
     waiting = re.findall(r"^COLUMN_\d+_NAME = None", code_of(project, "job_day_health_mart"),
                          re.MULTILINE)
-    assert len(waiting) == 10  # each column the script left with no name
+    # Each column a staging table left with no name: the CREATE names the final's own.
+    assert len(waiting) == 5
 
 
 def test_a_name_proposed_for_a_column_is_one_the_table_hasnt_already(project: Path) -> None:
@@ -879,8 +884,8 @@ def test_only_a_query_after_a_statement_that_writes_a_table_is_a_final_query() -
     alone = converting.batch_statements([("t.hql", JOBS)], "ops", "mart.t")
 
     assert converting.is_final_query(final[-1]) and final[-1].table == "mart.t"
-    assert converting.proposed_table_kind(final, "mart.t", "ops")[0] == TableKind.HISTORY
-    assert converting.proposed_table_write(final, "mart.t", "ops")[0] == TableWrite.NEW_ROWS
+    assert ScriptEvents(final, "ops").proposed_kind("mart.t")[0] == TableKind.HISTORY
+    assert ScriptEvents(final, "ops").proposed_write("mart.t")[0] == TableWrite.NEW_ROWS
     assert not converting.is_final_query(alone[0])
-    assert converting.proposed_table_kind(alone, "mart.t", "ops")[0] == TableKind.REBUILT
-    assert converting.proposed_table_write(alone, "mart.t", "ops") == (None, "")
+    assert ScriptEvents(alone, "ops").proposed_kind("mart.t")[0] == TableKind.REBUILT
+    assert ScriptEvents(alone, "ops").proposed_write("mart.t") == (None, "")

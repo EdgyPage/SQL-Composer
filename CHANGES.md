@@ -170,8 +170,20 @@ that bring a table in come from `from sqlglot_composer import onboarding`.
   leaves the same rows. Otherwise convert stops, names the two lines and says what to change. The
   exception is a Partition the script empties and gives no rows: write() leaves its old rows there,
   and convert prints that it may.
+- **convert follows what a script does to each table, step by step.** A table it drops, empties or
+  makes for one session starts each run with no rows, so its write() replaces them. A Partition it
+  empties, then adds to, is replaced. Where write() keeps rows the script takes out, convert
+  prints the lines that take them out too. A temporary table nothing reads gets no file, and
+  convert says so.
+- **A table filled twice, with a query reading it in between.** Each query gets the rows the table
+  held when it read them, where convert can put them in that query's `WITH`. Where it can't, as
+  when the first fill adds to rows already there, convert stops and names the lines. In a copy of
+  the script, put the first fill's SELECT, in brackets, where the query reads the table, or, if
+  the query should read every row, move it below the last fill. Then convert the copy.
 - **An unanswered Script tag is never sent.** `table.create(execute)`, `table.write(execute)` and
-  a Scheduled run refuse it, and name its line.
+  a Scheduled run refuse it, and name its line. A write() also refuses a `${name}`,
+  `${hivevar:name}` or `${hiveconf:name}` that no SET line gives a value. `table.preview(query)`
+  and `onboarding.compare` write the value the table's own SET lines give in its place.
 - **ORC or PARQUET, as you choose.** `stored_as="ORC"` or `stored_as="PARQUET"` in a table's file
   says how it is stored, and a script's own choice is kept when you convert it.
 - **One log.** `admin/log.csv` has a line for each action and each Statement sent, those that

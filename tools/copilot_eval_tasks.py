@@ -566,9 +566,10 @@ GROUP BY r.job_id;
 """
 FAILED_DAY_MINS = JOB_DAY_MINS.replace(
     "WHERE r.dt = '2026-09-24'\n", "WHERE r.dt = '2026-09-24' AND r.status = 'FAILED'\n")
-# Turn 1 of T85: total_mins left with no name, so convert asks for one.
-UNNAMED_DAY_MINS = JOB_DAY_MINS.replace("SUM(r.duration_mins) AS total_mins",
-                                        "SUM(r.duration_mins)")
+# Turn 1 of T85: total_mins left with no name, and no CREATE TABLE to give it, so convert asks
+# for one.
+UNNAMED_DAY_MINS = JOB_DAY_MINS.partition(";\n\n")[2].replace(
+    "SUM(r.duration_mins) AS total_mins", "SUM(r.duration_mins)")
 JOB_RUN_COUNTS = '''from sqlglot_composer import AS, FROM, GROUP_BY, SELECT, WHERE, \
 count_rows, equals, statement
 from tables.ops.job_runs import job_runs

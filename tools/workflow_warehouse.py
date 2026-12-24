@@ -8,7 +8,8 @@ answers the Hive a Workflow sends: CREATE TABLE (with its columns, or AS a query
 OVERWRITE and INSERT INTO (a Partition given or filled from the rows, a FROM with several
 INSERTs, and Hive's WITH ... INSERT), DROP TABLE, TRUNCATE and ALTER TABLE ... DROP PARTITION,
 ADD COLUMNS and CHANGE COLUMN; SET keeps a Session setting for the session's later statements,
-and each ${hivevar:name} a SET hivevar:name line set is filled in, as Hive fills it; MSCK REPAIR
+and each variable a SET line set, ${name}, ${hivevar:name} or ${hiveconf:name}, is filled in, as
+Hive fills it; MSCK REPAIR
 or ANALYZE changes nothing here. A table named without its database is in `database`.
 
 As Hive does, it refuses an INSERT that fills every Partition column from its rows unless
@@ -33,9 +34,14 @@ import example_database
 from example_database import executor
 from sqlglot_composer import Table
 from sqlglot_composer.core import describe
+from sqlglot_composer.core.shared import with_variables_filled_in
 
 # Hive's default, which refuses a write whose every Partition column comes from its rows.
 DYNAMIC_MODE = "hive.exec.dynamic.partition.mode"
+
+
+# A SET line of a hiveconf, by its name: a bare SET is one.
+_BARE_SET = re.compile(r"(?im)^\s*SET\s+(?:hiveconf:)?([\w.]+)\s*=([^;\n]*)")
 
 
 def _parsed_quietly(hive: str) -> list[exp.Expression | None]:
@@ -79,6 +85,8 @@ class Warehouse:
         self.settings: dict[str, str] = {}
         # Each SET hivevar:NAME line's value, by NAME as written.
         self.hivevars: dict[str, str] = {}
+        # Each value a SET name= or SET hiveconf:name= line gives, by that name.
+        self.hiveconfs: dict[str, str] = {}
         # Each Hive execute was given, in turn: a dry run adds none.
         self.executed: list[str] = []
 
@@ -136,6 +144,9 @@ class Warehouse:
         self.executed.append(hive)
         # A Key, as Hive declares it: sqlglot can't read it, and the stand-in checks no Key.
         hive = re.sub(r",\s*PRIMARY KEY \([^)]*\) DISABLE NOVALIDATE", "", hive)
+        # As written: sqlglot reads 2026-09-24 as a sum.
+        for name, value in _BARE_SET.findall(hive):
+            self.hiveconfs[name] = value.strip()
         for tree in _parsed_quietly(hive):
             if tree is None:
                 continue
@@ -147,16 +158,16 @@ class Warehouse:
                     self.hivevars[name.strip().removeprefix("hivevar:")] = value.strip()
                 continue
             written = tree.sql(dialect="hive")
-            if "${hivevar:" in written:
+            if "${" in written:
                 tree = sqlglot.parse_one(self._filled_in(written), read="hive")
             self._execute_one(tree)
 
     def _filled_in(self, hive: str) -> str:
-        """`hive` with each ${hivevar:NAME} a SET hivevar:NAME line set filled in, as Hive
-        fills it; one no line set is left as written, as Hive leaves it."""
-        for name, value in self.hivevars.items():
-            hive = hive.replace(f"${{hivevar:{name}}}", value)
-        return hive
+        """`hive` with each variable a SET line set filled in, as Hive fills it; one no line
+        set is left as written, as Hive leaves it."""
+        hivevars = {f"hivevar:{name}": value for name, value in self.hivevars.items()}
+        hiveconfs = {f"hiveconf:{name}": value for name, value in self.hiveconfs.items()}
+        return with_variables_filled_in(hive, {**hivevars, **hiveconfs})
 
     def _execute_one(self, tree: exp.Expression) -> None:
         if isinstance(tree, exp.Query):

@@ -12,13 +12,13 @@ from typing import NoReturn
 
 import pandas as pd
 
-from . import converting, pivot_filters, workbook_conversion
+from . import converting, pivot_filters, script_events, workbook_conversion
 from .. import project, saved_tables
 from .converting import BatchStatement
 from ..core.describe import INPUT_FORMATS, Description
 from ..core.refusals import refuse
 from ..core.shared import (
-    counted, escaped_literal, in_words, items_of, python_literal, singular_or_plural,
+    escaped_literal, in_words, items_of, python_literal, singular_or_plural,
     split_table_name,
 )
 from ..core.tables import FILE_FORMATS
@@ -182,8 +182,14 @@ def convert(name: str, hive: str | None = None, *, file: str | None = None,
         check_conversion_statements(statements)
         new_names = {in_small_letters(table): in_small_letters(new)
                      for table, new in (rename or {}).items()}
-        names, ordered = conversion_plan(call, statements, dev, new_names)
-        save_conversion(root, ordered, names, database, query, overwrite, call)
+        _, ordered = conversion_plan(call, statements, dev, new_names)
+        unread_lines = script_events.settle_reads(ordered, database, [
+            table for table, choice in choices.items() if choice == converting.KEEP])
+        names = converting.dev_names(statements, dev, new_names)
+        if names:
+            save_conversion(root, ordered, names, database, query, overwrite, call)
+        if unread_lines:
+            print("\n".join(unread_lines))
     except converting.ConversionRefused as why:
         refuse(what=f"{call} {why.what}.", why=f"{why}.", fix=f"{why.fix}.", error=ValueError)
 
@@ -345,11 +351,13 @@ def save_conversion(root: Path, ordered: list[BatchStatement], names: dict[str, 
                 *_files_out_of_date(root, list(names.values()), choices)])
             types = _add_conversion_sources(opened, files, sources, query, call, lines,
                                             samples or {})
+            events = script_events.ScriptEvents(ordered, database)
+            events.note_reads()
             earlier = {}
             guessed_types: set[str] = set()
-            for original in converting.tables_in_order(ordered):
+            for original in script_events.tables_in_order(ordered):
                 workbook_decision_lines = workbook_decisions.get(names[original])
-                table = _ConversionTable(original, ordered, names, database, files,
+                table = _ConversionTable(original, ordered, names, database, events, files,
                                          workbook_decision_lines, earlier, guessed_types)
                 try:
                     lines += table.save(opened, choices, types, query)
@@ -549,7 +557,7 @@ DATABASE_WORD = re.compile("[A-Za-z0-9_]+")
 def _original_text(writes: list[BatchStatement], database: str) -> str:
     """Keep a shared FROM with just this table's INSERT. Only unqualified names
     need their Database."""
-    statements = [each.single_insert or converting.original_hive(each, database)
+    statements = [converting.original_hive(each, database)
                   for each in writes]
     text = ";\n".join(statements) + ";\n"
     if (text.startswith(ORIGINAL_DATABASE)
@@ -586,6 +594,7 @@ class _ConversionTable:
     ordered: list[BatchStatement]
     names: dict[str, str]
     database: str
+    events: script_events.ScriptEvents
     files: WrittenFiles
     workbook_decision_lines: str | None
     earlier: dict[str, converting.ConvertedQuery]
@@ -595,6 +604,7 @@ class _ConversionTable:
     # What convert says of the table: each opt-out it added, and the Key it found.
     opt_outs: list[str] = field(default_factory=list)
     key: list[str] = field(default_factory=list)
+    unset_variables: dict[str, str] = field(default_factory=dict)
 
     @property
     def name(self) -> str:
@@ -605,17 +615,13 @@ class _ConversionTable:
         return any(self.original in each.reads and each.table != self.original
                    for each in self.ordered if each.kind in converting.WRITES)
 
-    def what_changed(self) -> list[str]:
-        """What the table's file does differently from its scripts, and the Key it gives."""
+    def what_changed(self, types: dict[str, str]) -> list[str]:
+        """What the table's file, whose columns have these `types`, does differently from its
+        scripts, and the Key it gives."""
         relative = table_path(self.name)
         original = Path(relative).with_suffix(".original.hql").name
-        next_run, replaced = converting.writes_left_out(self.ordered, self.original,
-                                                        self.database)
-        lines = [f"{self.name}: left out the write at {each.where()}, whose rows only the "
-                 f"script's next run reads. {original} still has it." for each in next_run]
-        lines += [f"{self.name}: left out the write at {each.where()}, as a later INSERT "
-                  f"OVERWRITE replaces its rows. {original} still has it." for each in replaced]
-        lines += self.what_places_changed()
+        lines = self.events.lines_of_left_out(self.original, self.names, original)
+        lines += self.what_places_changed(types)
         scripts_format = self.scripts_format()
         if scripts_format and scripts_format not in FILE_FORMATS:
             chosen = file_format_of(self.files.root, split_table_name(self.name)[0])
@@ -638,10 +644,10 @@ class _ConversionTable:
                          f"{relative}.")
         return lines
 
-    def what_places_changed(self) -> list[str]:
+    def what_places_changed(self, types: dict[str, str]) -> list[str]:
         """Each value an INSERT or a UNION put in another column than its name says, a DESCRIBE
-        answer its INSERTs don't fit, and what partitions_kept says."""
-        pieces = converting.pieces_of(self.ordered, self.original, self.database)
+        answer its INSERTs don't fit, the rows write() keeps, and each variable nothing sets."""
+        pieces = self.events.pieces_of(self.original)
         lines = []
         meant = ("convert did the same. If your script didn't mean that, reorder that SELECT "
                  "in a copy of the script and convert the copy.")
@@ -661,26 +667,16 @@ class _ConversionTable:
                   "and convert the copy. If the table has changed since, check columns= in "
                   f"{table_path(self.name)}." for each in self.ordered
                   if each.table == self.original and each.misfit]
-        return lines + self.partitions_kept(pieces)
-
-    def partitions_kept(self, pieces: list[BatchStatement]) -> list[str]:
-        """Where the one write keeps a Partition's rows that the script's own empties, and what
-        gives the script's result."""
-        if self.converted.write != "INSERT_OVERWRITE":
-            return []
-        truncate = converting.truncate_write_skips(self.ordered, pieces) if pieces else None
-        if truncate is not None:
-            return [f"{self.name}: your script empties the whole table at {truncate.where()}, "
-                    "but write() replaces only the Partitions it fills and keeps the others. "
-                    "For your script's result, drop the table's Partitions with "
-                    "admin.drop_partitions before each write()."]
-        partitions_written = {str(converting.static_partition(each)) for each in pieces}
-        if len(partitions_written) < 2:
-            return []
-        return [f"{self.name}: its {counted(len(pieces), 'INSERT')} are one write, which "
-                "replaces only the Partitions its rows fall in. If one of its SELECTs gives no "
-                "rows, your script empties that Partition, but write() leaves its old rows "
-                "there. To empty it too, drop it with admin.drop_partitions."]
+        lines += self.events.lines_of_rows_kept(self.original, self.name, types)
+        for setting, variable in self.unset_variables.items():
+            line = f"SET {setting}=..."
+            if ":" not in variable:
+                line = f"{line}, which {variable} reads,"
+            lines.append(f"{self.name}: no SET line in your script gives {variable} a value, "
+                         f"so write() refuses to run. In your copy of the script, add {line} "
+                         "above that statement, with the value it runs with, then convert it "
+                         "again.")
+        return lines
 
     def scripts_format(self) -> str:
         """The file format the scripts' CREATE of the table gives: "ORC" or "PARQUET", another
@@ -707,13 +703,13 @@ class _ConversionTable:
         lines = []
         change_lines: list[str] = []
         export = None
-        if relative in choices:
+        writes_python = relative in choices
+        if writes_python:
             logged = None
             if query is not None:
                 logged = project.logged_sends(root / relative, self.name, query)
             export = self.write_python(opened, types, logged)
             lines.append(f"Wrote {relative}.")
-            change_lines = self.what_changed()
         if original in choices:
             writes = [each for each in self.ordered
                       if each.table == self.original and each.kind in converting.MAKES]
@@ -726,6 +722,8 @@ class _ConversionTable:
                    fix=f"Check the SavedTable call in {relative}, or choose to overwrite "
                    "that file when you convert again.", error=ValueError)
         types[self.name] = _known_types(table)
+        if writes_python:
+            change_lines = self.what_changed(types[self.name])
         if hql in choices:
             if export is None:
                 export = saved_tables.exported_hive(table)
@@ -734,16 +732,21 @@ class _ConversionTable:
             self.files.keep((root / hql).with_suffix(".hivevars"))
             lines += saved_tables.write_table_hivevars(root / hql, hivevar_values)
         if drawing in choices:
-            self.files.keep(root / drawing)
-            if not saved_tables.needs_columns(table):
-                export_table_drawing(root, self.name)
-            else:
-                write_table_drawing(root / relative, self.name,
-                                    [(table._logic.preview(), "preview()")])
+            self.write_drawing(root, table)
             lines.append(f"Wrote {drawing}.")
         if lines:
             self.files.log_lines.append((self.name, " ".join(lines)))
         return lines + change_lines
+
+    def write_drawing(self, root: Path, table: saved_tables.SavedTable) -> None:
+        """Write the drawing of the table's steps, of its preview() where its columns wait."""
+        relative, _, _, drawing = _table_paths(self.name)
+        self.files.keep(root / drawing)
+        if not saved_tables.needs_columns(table):
+            export_table_drawing(root, self.name)
+        else:
+            write_table_drawing(root / relative, self.name,
+                                [(table._logic.preview(), "preview()")])
 
     def write_python(self, opened: project.Project, types: dict[str, dict[str, str]],
                      query: Callable[[str], pd.DataFrame] | None
@@ -751,15 +754,14 @@ class _ConversionTable:
         """First infer the columns from the script, then take the preview's exact types. Gives
         what exported_hive gives of the file written."""
         root = opened.root
-        order = converting.without_next_run_writes(self.ordered, self.original)
-        pieces = converting.pieces_of(order, self.original, self.database)
+        pieces = self.events.pieces_of(self.original)
         relative = table_path(self.name)
         if not pieces:
             write_file(self.files, relative, self.create_alone(root))
             return saved_tables.exported_hive(opened.table(self.name))
         first = pieces[0]
         if first.tree is None:
-            settings = converting.settings_before(first, order)
+            settings = self.events.settings_before(first)
             self.converted = converting.unread_query(first.text, settings, first.note)
             decisions_text = 'KIND = "rebuilt"\nWRITE = None'
             whole = f"INSERT OVERWRITE TABLE {self.name}\n{first.text}"
@@ -768,7 +770,7 @@ class _ConversionTable:
             write_file(self.files, relative, text)
             return saved_tables.exported_hive(opened.table(self.name))
         types = self.types_by_original_name(types)
-        return self.write_query(opened, order, pieces, types, query)
+        return self.write_query(opened, pieces, types, query)
 
     def types_by_original_name(self, types: dict[str, dict[str, str]]
                                ) -> dict[str, dict[str, str]]:
@@ -795,7 +797,7 @@ class _ConversionTable:
         if not all(columns.values()):
             self.guessed_types.add(self.original)
 
-    def first_columns(self, order: list[BatchStatement], first: BatchStatement,
+    def first_columns(self, first: BatchStatement,
                       types: dict[str, dict[str, str]],
                       query: Callable[[str], pd.DataFrame] | None
                       ) -> tuple[dict[str, str], list[str]]:
@@ -803,11 +805,11 @@ class _ConversionTable:
         query that reads its own table needs them now, so DESCRIBE tells what the script
         doesn't."""
         reads_own = any(converting.reads_itself(each, self.database)
-                        for each in converting.writes_to(order, self.original))
-        return conversion_columns(self.original, order, first, None,
+                        for each in self.events.pieces_of(self.original))
+        return conversion_columns(self.original, self.ordered, first, None,
                                   query if reads_own else None, types)
 
-    def write_query(self, opened: project.Project, order: list[BatchStatement],
+    def write_query(self, opened: project.Project,
                     pieces: list[BatchStatement], types: dict[str, dict[str, str]],
                     query: Callable[[str], pd.DataFrame] | None, keep_because: str = ""
                     ) -> tuple[str, dict[str, str], str]:
@@ -816,26 +818,23 @@ class _ConversionTable:
         root = opened.root
         relative = table_path(self.name)
         first = pieces[0]
-        settings = converting.settings_before(first, order)
-        known_target = converting.known_table(order, self.original)
+        settings = self.events.settings_before(first)
+        known_target = converting.known_table(self.ordered, self.original)
         converting.write_stars_by_place(pieces, known_target, types)
-        hive = converting.write_of_pieces(self.original, pieces, order, self.names,
-                                          self.database)
-        columns, partitions = self.first_columns(order, first, types, query)
+        hive = self.events.write_of_pieces(self.original, self.names)
+        self.unset_variables = self.events.unset_variables(self.original, hive)
+        columns, partitions = self.first_columns(first, types, query)
         known = {name: list(fields) for name, fields in types.items()}
         known[self.name] = list(columns)
-        target = None
-        created = converting.create_of(order, self.original)
-        if created is not None or first.described is not None:
-            target = target_columns(columns, partitions, pieces)
+        target = self.columns_filled(first, columns, partitions)
         self.converted = converting.convert_query(
             settings + hive, known.get, self.database, saved_table=self.name, target=target,
             earlier=self.earlier, keep_because=keep_because)
         _check_query_inputs(first, self.converted)
         columns = self.columns_in_order(columns, partitions)
         self.note_guessed_types(columns)
-        kind, reason = converting.proposed_table_kind(order, self.original, self.database)
-        write, why = converting.proposed_write_of(order, first, self.database)
+        kind, reason = self.events.proposed_kind(self.original)
+        write, why = self.events.proposed_write(self.original)
         decisions_text = _kind_and_write(kind, reason, write, why)
         if self.workbook_decision_lines is not None:
             decisions_text += self.workbook_decision_lines
@@ -862,7 +861,18 @@ class _ConversionTable:
         path.unlink()
         saved_tables.forget_written_modules([path])
         self.opt_outs, self.key = [], []
-        return self.write_query(opened, order, pieces, types, query, because)
+        return self.write_query(opened, pieces, types, query, because)
+
+    def columns_filled(self, first: BatchStatement, columns: dict[str, str],
+                       partitions: list[str]) -> list[str] | None:
+        """The table's columns its query fills by place, where a CREATE or DESCRIBE names
+        them."""
+        if (converting.create_of(self.ordered, self.original) is None
+                and first.described is None):
+            return None
+        return target_columns(
+            columns, partitions, first,
+            one_partition=self.events.fills_one_partition(self.original))
 
     def columns_in_order(self, columns: dict[str, str], partitions: list[str]
                          ) -> dict[str, str]:
@@ -906,7 +916,7 @@ class _ConversionTable:
         """Build the actual file's preview and export. Mark each opt-out the logic needs."""
         root = opened.root
         path = root / table_path(self.name)
-        write, _ = converting.proposed_write_of(self.ordered, first, self.database)
+        write, _ = self.events.proposed_write(self.original)
         checked_columns = False
         for _ in range(MOST_OPT_OUTS):
             try:
@@ -967,15 +977,18 @@ class _ConversionTable:
         lines = [*decisions_text, f"{short} = SavedTable(",
                  f"    {escaped_literal(self.name)},", *fields]
         if partitions:
-            lines.append(f"    partitioned_by={escaped_literal(partitions)},")
+            lines.append(f"    partitioned_by=[{', '.join(self.names_read(partitions))}],")
         if keys:
-            names = [self.converted.output_names.get(key, escaped_literal(key))
-                     for key in keys[0]]
-            lines.append(f"    key=[{', '.join(names)}],")
+            lines.append(f"    key=[{', '.join(self.names_read(keys[0]))}],")
         lines.append(f'    stored_as={escaped_literal(stored_as)},  '
                      '# "ORC" or "PARQUET": choose before create()')
         lines.append(f"    location={escaped_literal(location)},")
         return "\n".join([*lines, ")", "", ""])
+
+    def names_read(self, columns: list[str]) -> list[str]:
+        """Each column's name as the file's code gives it: a Decision's, where one names it."""
+        return [self.converted.output_names.get(column, escaped_literal(column))
+                for column in columns]
 
     def create_alone(self, root: Path) -> str:
         """A CREATE with no INSERT has just one step and no rows to preview."""

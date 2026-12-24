@@ -27,7 +27,10 @@ from typing import NamedTuple, NoReturn
 from .describe import printed_answer, show_partitions
 from .refusals import callers_frame, refuse, warn_run_value_failed
 from .script_tags import SCRIPT_TAG, check_tag_value, tag_name, tags_in
-from .shared import day_written, escaped_literal, in_words, singular_or_plural, with_article
+from .shared import (
+    day_written, escaped_literal, in_words, singular_or_plural, unset_variables_in,
+    with_article, with_variables_filled_in,
+)
 from .tables import Column, Table, literal, python_text
 from .trees import Node
 from .writing import hive_text, tag_value_problem
@@ -669,10 +672,11 @@ def last_hivevar_values() -> dict[str, str]:
 
 
 def filled_query(text: str, tags: dict[str, object], given: dict[str, object],
-                 hivevars: dict[str, str], written: str) -> tuple[str, str]:
+                 variables: dict[str, str], written: str) -> tuple[str, str]:
     """A query alone's Hive, `text`, as its script wrote it, filled in so it reads what its
     dev table, `written`, read: each Script tag with its answer in `tags`, its table's TAGS,
-    and each Hivevar with its value in `hivevars`, by NAME, the SET lines its notebook sends.
+    and each Hive variable with its value in `variables`, by its namespace and name, such as
+    hivevar:run_day, which the SET lines its session_settings() sends give.
     A tag answered by a Run value's function, or by a Hivevar whose default is one, gets what
     `given` holds for that function, the value recorded when the table was written: the
     function isn't called again. Gives the filled Hive and "", or "" and why it can't be
@@ -699,15 +703,12 @@ def filled_query(text: str, tags: dict[str, object], given: dict[str, object],
         return "", (f'its <PARM="{tag}"/> is answered by {function}(), whose value when '
                     f"{written} was written isn't recorded: write {written} again, then "
                     "compare it")
-    unset = [f"${{hivevar:{name}}}" for name in dict.fromkeys(HIVEVAR_IN_HIVE.findall(text))
-             if name not in hivevars]
+    unset = list(unset_variables_in(text, variables).values())
     if unset:
         return "", (f"it holds {in_words(unset)}, which only your program fills: no SET line "
                     "in its notebook's session_settings() gives "
                     f"{singular_or_plural(len(unset), 'it', 'them')}")
-    for name, value in hivevars.items():
-        text = text.replace(f"${{hivevar:{name}}}", value)
-    return text, ""
+    return with_variables_filled_in(text, variables), ""
 
 
 def tag_value_as_hive(given: object, *, quoted: bool) -> str:

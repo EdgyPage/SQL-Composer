@@ -80,6 +80,12 @@ def unnamed(hive: str) -> str:
     return re.sub(r" AS (?!\n)\w+", "", hive)
 
 
+def unnamed_team_fails() -> str:
+    """T74's reference with no names, and no CREATE TABLE, which would give convert them."""
+    _, _, insert = BY_ID["T74"].reference.partition(";\n\n")
+    return unnamed(insert)
+
+
 def test_hive_with_a_calculation_left_unnamed_is_not_convertible() -> None:
     found = issues(UNNAMED_DAY_MINS)
     # convert leaves a Decision line, COLUMN_1_NAME, quoting what the column works out.
@@ -97,7 +103,7 @@ def test_hive_reading_a_table_in_no_database_is_an_issue_not_a_crash() -> None:
 
 
 def test_a_convertible_task_fails_hive_with_no_names_and_says_why() -> None:
-    result = one("T74", fenced(unnamed(BY_ID["T74"].reference), "sql"))
+    result = one("T74", fenced(unnamed_team_fails(), "sql"))
     assert set(result.behaviors) == {CONVERTIBLE}
     assert result.correct and not result.passed
 
@@ -247,7 +253,7 @@ def test_a_round_may_name_its_tasks_across_objectives() -> None:
 
 def test_the_report_names_the_tasks_failing_each_check() -> None:
     results = copilot_eval.scored_pairs([
-        ("T74", fenced(unnamed(BY_ID["T74"].reference), "sql")),
+        ("T74", fenced(unnamed_team_fails(), "sql")),
         ("T81", fenced(BY_ID["T81"].reference) + "One. Two. Three. Four.\n"),
         ("T80", fenced(BY_ID["T80"].reference)),
     ])

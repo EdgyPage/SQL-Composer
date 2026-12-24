@@ -2,7 +2,8 @@
 
 The tests directly in `tests/` test the Toolbox through its public names, so they don't import
 sqlglot themselves. `tests/sqlglot_checks/` holds what tests sqlglot itself, and the oracle of
-`test_convert_by_place.py`, `by_place_hive.py`, which reads Hive with sqlglot. `tests/repo/`
+`test_convert_by_place.py`, `test_convert_events.py` and `test_convert_made_scripts.py`,
+`by_place_hive.py`, which reads Hive with sqlglot. `tests/repo/`
 holds the checks on the repo, and `tests/journeys/` the end-to-end tests of each Workflow, whose
 stand-in warehouse, `tools/workflow_warehouse.py`, reads the Hive it is sent with sqlglot.
 pytest imports every file under `tests/` by its name alone, so no two may share one.

@@ -24,7 +24,7 @@ import functools
 import importlib.util
 import re
 import sys
-from collections.abc import Callable, Iterable, Iterator
+from collections.abc import Callable, Collection, Iterable, Iterator
 from pathlib import Path
 from typing import Any, NamedTuple, NoReturn
 
@@ -35,10 +35,11 @@ from .core import kinds
 from .core.clauses import FROM, SELECT, WHERE, Statement, statement
 from .core.conditions import Condition, equals
 from .core.refusals import refuse
-from .core.run_values import HIVEVAR_IN_HIVE, Hivevar, latest_partition
+from .core.run_values import Hivevar, latest_partition
 from .core.shared import (
-    counted, escaped_literal, in_words, items_of, python_literal, singular_or_plural,
-    split_table_name,
+    OF_A_BARE_SET, counted, escaped_literal, hive_variables_in, in_words, items_of,
+    name_with_namespace, python_literal, singular_or_plural, split_table_name,
+    unset_variables_in, with_variables_filled_in,
 )
 from .core.script_tags import tag_name
 from .core.tables import FILE_FORMATS, PURGE, Column, python_text
@@ -513,9 +514,20 @@ class SavedTable(Table):
             logic = table._logic
             logic.check_answers()
             read = logic.preview()
-            settings = logic.session_settings
-            logic.check_hivevars_set([read], settings() if settings is not None else None)
-            return run_query(read, _logged_sends(table, query))
+            session_settings = logic.session_settings
+            settings = session_settings() if session_settings is not None else None
+            logic.check_hivevars_set([read], settings)
+            send = _logged_sends(table, query)
+            given = {}
+            if isinstance(settings, SessionSettings):
+                given = variables_set_by(settings._lines)
+
+            def query_filled_in(hive: str) -> pd.DataFrame:
+                """Your query gives back rows, and a SET line gives none, so none is sent: the
+                value each gives a variable is written in its place."""
+                return send(with_variables_filled_in(hive, given))
+
+            return run_query(read, query_filled_in)
 
     def create(self, execute: Callable[[str], None]) -> None:
         """Make the table in the warehouse, before its first write, then say what to run next.
@@ -545,7 +557,9 @@ class SavedTable(Table):
             _check_location_filled_in(table, shown)
             table._logic.check_tags_answered()
             made = table._logic.create()
-            table._logic.check_hivevars_set([made], None)
+            # You send the SET line of a variable in location= first, as help(Table) says.
+            table._logic.check_hivevars_set(
+                [made], None, set_first=hive_variables_in(table._location or ""))
             _check_makes_the_external_table(table._name, shown, made)
             run_execute(made, _logged_sends(table, execute))
             created_as = _format_created(root, table._name)
@@ -1779,13 +1793,15 @@ def answered_tags(tags: dict[str, object]) -> list[str]:
             if not (isinstance(answer, str) and tag_name(answer) is not None)]
 
 
-def hivevars_set_by(lines: list[str]) -> dict[str, str]:
-    """The Hivevars a table's session settings give, without sending the SET lines."""
-    found = {}
+def variables_set_by(lines: list[str]) -> dict[str, str]:
+    """The value each SET line of a table's session settings gives, without sending it, by its
+    variable's namespace and name, such as hiveconf:run_day for SET run_day=2026-09-24. One
+    that reads a variable set before it has that one's value in place."""
+    found: dict[str, str] = {}
     for line in lines:
-        setting, _, value = line.removeprefix("SET ").partition("=")
-        if setting.startswith("hivevar:"):
-            found[setting.removeprefix("hivevar:")] = value
+        name, _, value = line.removeprefix("SET ").partition("=")
+        found[name_with_namespace(name.strip(), OF_A_BARE_SET)] = with_variables_filled_in(
+            value, found)
     return found
 
 
@@ -1900,28 +1916,33 @@ class Logic:
         return problems
 
     def hivevar_problems(self, sent: Iterable[Statement | UncheckedStatement | PythonStep],
-                         settings: SessionSettings | None) -> list[str]:
-        """Each Hivevar the Statements `sent` hold that neither hivevar(...) nor a SET line of
-        `settings` gives a value, which Hive would leave as the text it is."""
-        given = {}
+                         settings: SessionSettings | None,
+                         set_first: Collection[str] = ()) -> list[str]:
+        """Each variable the Statements `sent` hold, a Hivevar or a hiveconf, such as
+        ${hivevar:run_day}, ${run_day} or ${hiveconf:run_day}, that neither hivevar(...) nor a
+        SET line of `settings` gives a value, which Hive would leave as the text it is.
+        `set_first` names those whose SET lines you send yourself, each as hivevar:run_day."""
+        given = {*set_first}
         if isinstance(settings, SessionSettings):  # anything else is refused when it is sent
-            given = hivevars_set_by(settings._lines)
-        unset = []
+            given.update(variables_set_by(settings._lines))
+        unset: dict[str, str] = {}
         for each in sent:
             if kinds.kind(each) in (None, kinds.PYTHON, kinds.SETTINGS):
                 continue
-            known = {*given, *hivevar_values(each)}
-            unset += [name for name in HIVEVAR_IN_HIVE.findall(to_hive(each))
-                      if name not in known]
-        return [f"Nothing sets ${{hivevar:{name}}}, so Hive would read it as text: write "
-                f"the value where ${{hivevar:{name}}} stands in {self._file_path()}, or give "
-                f"it one with SET hivevar:{name}=... in session_settings()"
-                for name in dict.fromkeys(unset)]
+            known = {*given, *[f"hivevar:{name}" for name in hivevar_values(each)]}
+            for name, written in unset_variables_in(to_hive(each), known).items():
+                unset.setdefault(name, written)
+        return [f"Nothing sets {written}, so Hive would read it as text: write the value "
+                f"where {written} stands in {self._file_path()}, or give it one with SET "
+                f"{name}=... in session_settings()"
+                for name, written in unset.items()]
 
     def check_hivevars_set(self, sent: Iterable[Statement | UncheckedStatement | PythonStep],
-                           settings: SessionSettings | None) -> None:
-        """Refuse to send Hive holding a Hivevar that nothing gives a value."""
-        self._refuse_to_send(self.hivevar_problems(sent, settings))
+                           settings: SessionSettings | None,
+                           set_first: Collection[str] = ()) -> None:
+        """Refuse to send Hive holding a variable that nothing gives a value, but for those of
+        `set_first`, as hivevar_problems says."""
+        self._refuse_to_send(self.hivevar_problems(sent, settings, set_first))
 
     def _refuse_to_send(self, problems: list[str]) -> None:
         """Refuse to send Hive that would run and match no row, for each of `problems`."""

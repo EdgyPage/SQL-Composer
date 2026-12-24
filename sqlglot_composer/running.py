@@ -40,7 +40,7 @@ from .core.refusals import (
 )
 from .project_files import BUILDING_BLOCK, TABLE_FOLDER
 from .core.run_values import HIVEVAR_IN_HIVE, note_read, refuse_failed_run_values
-from .core.shared import counted, in_words
+from .core.shared import counted, in_words, with_variables_filled_in
 from .core.stacking import STACK_HOW
 from .core.tables import (
     Column,
@@ -621,11 +621,10 @@ def send_hivevars(s: Statement | UncheckedStatement, execute: Callable[[str], No
 
 def with_hivevar_values(s: Statement | UncheckedStatement, text: str) -> str:
     """`text`, the Hive sent for a Statement through your query, with each Hivevar a
-    hivevar(...) answer put there written as its value: your query gives back rows, and a SET
-    line gives none."""
-    for name, value in hivevar_values(s).items():
-        text = text.replace(f"${{hivevar:{name}}}", value)
-    return text
+    hivevar(...) answer put there written as its value, wherever the text reads it: your query
+    gives back rows, and a SET line gives none."""
+    return with_variables_filled_in(
+        text, {f"hivevar:{name}": value for name, value in hivevar_values(s).items()})
 
 
 def admin_notes(s: Statement) -> list[str]:

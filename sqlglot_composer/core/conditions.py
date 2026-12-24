@@ -27,7 +27,7 @@ from .tables import (
     python_text,
     type_family,
 )
-from .script_tags import is_built_of_values
+from .script_tags import is_built_of_values, is_filled_in_later
 from .trees import Node, combined, has_aggregate
 from .writing import hive_text
 
@@ -399,6 +399,8 @@ def _is_comparable_pair(low: object, high: object) -> bool:
     """Whether between's two ends compare as Hive compares them: two numbers, two dates, or
     two strings, which Hive compares as text, as Python does."""
     if isinstance(low, bool) or isinstance(high, bool):
+        return False
+    if any(isinstance(end, str) and is_filled_in_later(end) for end in (low, high)):
         return False
     for kind in (int, float, datetime.date, str):
         if isinstance(low, kind) and isinstance(high, kind):

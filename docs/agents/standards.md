@@ -46,6 +46,10 @@ the job calls it:
 | The same, in a Table reference or its messages, each letter outside ASCII escaped | `shared.escaped_literal` |
 | A table's name split into its Database and its table | `shared.split_table_name` |
 | The day text writes, as 2026-09-24 or 20260924 does, or None | `shared.day_written` |
+| A Hive variable's namespace and name: hivevar:run_day for `${run_day}`, hiveconf:run_day for a bare SET | `shared.name_with_namespace` |
+| Each variable in Hive text, however it is spelled | `shared.hive_variables_in` |
+| Each variable in Hive text that nothing sets, for a refusal or a printed line | `shared.unset_variables_in` |
+| Hive text with each variable's value in its place, as Hive fills it in | `shared.with_variables_filled_in` |
 | Hive written as an Unchecked expression's text: each brace doubled, a Hive variable as it is | `shared.unchecked_expression_text` |
 | One thing or a list of them, as a list: a list's or a tuple's items, or the thing alone | `shared.items_of` |
 | A list with its repeats dropped, in order | `list(dict.fromkeys(items))`, Python's own |
