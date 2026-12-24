@@ -133,7 +133,8 @@ def convert(name: str, hive: str | None = None, *, file: str | None = None,
     table's first column. convert does the same, and prints each value that is named as one
     of the table's columns and went to another. Several INSERTs into one table become one
     write(). Where that might not save the same rows, convert stops, names both lines and
-    says how to change the script.
+    says how to change the script. If only old rows in other Partitions differ, as when the
+    script empties the table first, convert prints that write() keeps them and goes on.
 
     An Unchecked statement keeps the Hive as text. The Toolbox's Guards, the checks it makes
     before sending, do not check it.
