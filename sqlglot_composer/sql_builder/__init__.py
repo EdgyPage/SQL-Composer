@@ -9,4 +9,34 @@ files saved; `workbook_file.py`, the Formula workbook's file; and `picture.py`, 
 The Hive and the rows are the conversion's, from `workbooks/builder_answers.py`: nothing here
 writes Hive. It stands alone: nothing here, nor anything it imports, reaches a warehouse or a
 Project.
+
+`core/` and `workbooks/` are the parts the rest of the Toolbox imports from here too, and
+`checks.py` the check of the folder an import begins with, with the two functions below.
 """
+
+from __future__ import annotations
+
+from typing import NoReturn
+
+
+def _four_part_message(what: str, why: str, fix: str, opt_out: str | None) -> str:
+    """The one shape every refusal and Warning message has, and every import stop too.
+
+    It lives here, not in refusals.py, because the import self-check needs it before any
+    other file in the folder can be trusted, or even found.
+    """
+    if opt_out is None:
+        opt_out = "none - this one can't be switched off."
+    return (
+        f"\n  What happened:  {what}"
+        f"\n  Why it matters: {why}"
+        f"\n  Usual fix:      {fix}"
+        f"\n  Opt-out:        {opt_out}"
+    )
+
+
+def _stop(what: str, why: str, fix: str, folder: str) -> NoReturn:
+    """Stop the import of `folder`, the one you imported, with the four-part message. No import
+    stop can be switched off."""
+    raise ImportError(f"{folder} stopped on import:"
+                      + _four_part_message(what=what, why=why, fix=fix, opt_out=None))

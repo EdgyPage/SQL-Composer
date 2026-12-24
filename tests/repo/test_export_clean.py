@@ -43,7 +43,8 @@ SHIPPED = f"sqlglot Composer {VERSION}, exported 2026-10-02 14:05"
 
 
 def dev_toolbox_files() -> list[str]:
-    """Each file of dev's Toolbox folder by its path in it, such as "core/writing.py"."""
+    """Each file of dev's Toolbox folder by its path in it, such as
+    "sql_builder/core/writing.py"."""
     folder = ROOT / "sqlglot_composer"
     return sorted(path.relative_to(folder).as_posix() for path in folder.rglob("*")
                   if path.is_file() and "__pycache__" not in path.parts)
@@ -277,11 +278,11 @@ def test_every_page_in_docs_is_reachable_from_the_readme(clean: Path) -> None:
 
 def test_a_toolbox_file_importing_what_work_lacks_is_refused(tmp_path: Path) -> None:
     source = dev_copy(tmp_path / "dev")
-    writing = source / "sqlglot_composer" / "core" / "writing.py"
+    writing = source / "sqlglot_composer" / "sql_builder" / "core" / "writing.py"
     writing.write_text(writing.read_text(encoding="utf-8") + "\nimport requests  # noqa\n",
                        encoding="utf-8")
     with pytest.raises(export_clean.ExportRefused,
-                       match="sqlglot_composer/core/writing.py imports requests"):
+                       match="sqlglot_composer/sql_builder/core/writing.py imports requests"):
         export_clean.build(source, tmp_path / "clean", WHEN, COMMIT)
 
 
@@ -613,7 +614,7 @@ def test_the_workbook_script_needs_only_the_workbooks_folder_beside_it(tmp_path:
     script = tmp_path / toolbox_registry.WORKBOOK_READER_LOADED_BY
     script.parent.mkdir()
     shutil.copy(ROOT / toolbox_registry.WORKBOOK_READER_LOADED_BY, script)
-    workbooks = Path(toolbox_registry.FOLDER) / "workbooks"
+    workbooks = Path(toolbox_registry.FOLDER) / toolbox_registry.WORKBOOKS
     shutil.copytree(ROOT / workbooks, tmp_path / workbooks,
                     ignore=shutil.ignore_patterns("__pycache__"))
     fixture = ROOT / "tests" / "fixtures" / "workbook_text" / "01_query_table_formula"
@@ -628,7 +629,7 @@ def test_the_workbook_script_needs_only_the_workbooks_folder_beside_it(tmp_path:
 
 def _range_of(folder: str) -> dict[str, str]:
     """A folder's engine.py's version constants, such as {"_LOWEST": "30.19.0"}."""
-    text = (ROOT / folder / "core" / "engine.py").read_text(encoding="utf-8")
+    text = (ROOT / folder / "sql_builder" / "core" / "engine.py").read_text(encoding="utf-8")
     return {name: ".".join(numbers.replace(" ", "").split(","))
             for name, numbers in re.findall(r"^(_\w+) = \(([\d, ]+)\)$", text, re.MULTILINE)}
 
@@ -646,7 +647,8 @@ def test_the_readme_says_what_the_toolbox_needs_as_its_engine_checks_it() -> Non
         (ROOT / export_clean.README_TEMPLATE).read_text(encoding="utf-8").split())
     sql = _range_of("sqlglot_composer")
     python = re.search(r"^_PYTHON_NEEDED = \((\d+), (\d+)\)$",
-                       (ROOT / "sqlglot_composer" / "checks.py").read_text(encoding="utf-8"),
+                       (ROOT / "sqlglot_composer" / "sql_builder" / "checks.py").read_text(
+                           encoding="utf-8"),
                        re.MULTILINE).groups()
     assert f"The Toolbox needs Python {'.'.join(python)} or newer" in template
     assert (f"any sqlglot from {sql['_LOWEST']} up to (not including) "

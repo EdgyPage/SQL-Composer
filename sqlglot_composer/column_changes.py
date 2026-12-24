@@ -28,9 +28,10 @@ from .core import conditions, describe, kinds
 from .core.clauses import Statement, derived_tables
 from .core.refusals import refuse
 from .core.run_values import as_day, stand_ins
-from .core.shared import escaped_literal, in_words, items_of, possessive, python_literal
+from .sql_builder.core.shared import (escaped_literal, in_words, items_of, possessive,
+                                      python_literal)
 from .core.tables import TABLE_NAME, Table, _same_type, is_unchecked
-from .core.trees import SIMPLE_NAME, is_hive_type
+from .sql_builder.core.trees import SIMPLE_NAME, is_hive_type
 from .lineage import graph, project_lineage
 from .notebooks import read_cells_if_readable
 from .project_files import REMOVED, SCHEDULED_RUN, new_archive_path

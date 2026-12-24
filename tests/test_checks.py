@@ -16,7 +16,7 @@ import pytest
 
 import export_clean
 import toolbox_registry
-from sqlglot_composer import checks
+from sqlglot_composer.sql_builder import checks
 
 PRODUCT = "sqlglot Composer"
 IMPORTING = "pasted"

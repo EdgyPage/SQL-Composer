@@ -23,7 +23,7 @@ from .core.tables import (
     partitions_named,
     table_node,
 )
-from .core.trees import Node
+from .sql_builder.core.trees import Node
 
 
 # What compute_statistics does with a partition column its partition= doesn't name, for the

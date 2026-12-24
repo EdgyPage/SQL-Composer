@@ -21,14 +21,15 @@ import re
 from dataclasses import dataclass
 from pathlib import Path
 
-from .. import html_page, unchecked
+from .. import unchecked
+from ..sql_builder import html_page
 from . import project_lineage
 from .effective_logic import (REFERENCE, SAVED_TABLE, SCHEDULED_RUN, WHOLE_TABLE, column_key,
                               each_column)
 from .lineage_state import (ADDED, BLOCK, INHERITED, OPAQUE, OWN, REMOVED, RETYPED,
                             ROOT_CHANGES, STATE_FILE, TOOLBOX, columns_at, read_rows)
 from ..core.refusals import refuse
-from ..core.shared import counted, in_words, items_of, shortened
+from ..sql_builder.core.shared import counted, in_words, items_of, shortened
 from ..project_log import LOG, writes_that_reached_a_table
 from ..unchecked import SENT
 

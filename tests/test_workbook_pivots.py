@@ -23,10 +23,11 @@ from pathlib import Path
 
 import pytest
 
-from sqlglot_composer.workbooks import reader as workbook_reader
-from sqlglot_composer.workbooks.reader import (Grouping, Piece, PivotCell, PivotFilter,
-                                              PivotLine, PivotTable, PivotValue, ReportFilter,
-                                              Slicer, Timeline, Workbook)
+from sqlglot_composer.sql_builder.workbooks import reader as workbook_reader
+from sqlglot_composer.sql_builder.workbooks.reader import (Grouping, Piece, PivotCell,
+                                                           PivotFilter, PivotLine, PivotTable,
+                                                           PivotValue, ReportFilter, Slicer,
+                                                           Timeline, Workbook)
 
 ROOT = Path(__file__).resolve().parent.parent
 sys.path[:0] = [str(ROOT / "tools")]

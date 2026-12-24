@@ -315,7 +315,8 @@ def test_the_toolboxs_one_audited_site_is_the_workbook_readers() -> None:
     user's word of 2026-12-23)."""
     assert [(entry.file, entry.kind, entry.holds) for entry in code_audit.AUDITED
             if entry.file.startswith("sqlglot_composer/")] == [
-        ("sqlglot_composer/workbooks/reader.py", "encoded payload", "imports base64")]
+        ("sqlglot_composer/sql_builder/workbooks/reader.py", "encoded payload",
+         "imports base64")]
 
 
 def test_a_clean_workbook_is_not_found(tmp_path: Path) -> None:

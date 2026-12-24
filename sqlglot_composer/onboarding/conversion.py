@@ -17,7 +17,7 @@ from .. import project, saved_tables
 from .converting import BatchStatement
 from ..core.describe import INPUT_FORMATS, Description
 from ..core.refusals import refuse
-from ..core.shared import (
+from ..sql_builder.core.shared import (
     counted, escaped_literal, in_words, items_of, python_literal, singular_or_plural,
     split_table_name,
 )

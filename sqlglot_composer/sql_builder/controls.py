@@ -22,8 +22,8 @@ try:
 except ImportError:  # a user may have none: SQLBuilder says what to ask for
     widgets = None
 
-from ..core.shared import in_words, singular_or_plural
-from ..workbooks import builder_answers, formulas, power_query
+from .core.shared import in_words, singular_or_plural
+from .workbooks import builder_answers, formulas, power_query
 from . import files, steps
 from .drawing import CannotDraw, Drawing, new_condition, new_order
 from .pasted import unused_name

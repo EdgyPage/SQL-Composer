@@ -27,10 +27,10 @@ from .core.conditions import Condition
 from .core.keys import Found, Keys
 from .core.refusals import callers_frame, refuse, warn_at_callers_line
 from .core.run_values import last_hivevar_values
-from .core.shared import HIVE_VARIABLE, in_words, python_literal
+from .sql_builder.core.shared import HIVE_VARIABLE, in_words, python_literal
 from .core.tables import Column, Table, UncheckedSelect, python_text
-from .core.trees import SIMPLE_NAME, Node
-from .core.writing import (
+from .sql_builder.core.trees import SIMPLE_NAME, Node
+from .sql_builder.core.writing import (
     ExpressionFacts,
     SelectFacts,
     read_unchecked_expression,

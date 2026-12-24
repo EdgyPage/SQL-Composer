@@ -20,15 +20,15 @@ from dataclasses import dataclass, field
 
 from sqlglot import exp
 
-from ..core.hive_types import NUMBER_RANKS
+from ..sql_builder.core.hive_types import NUMBER_RANKS
 from ..core.script_tags import is_filled_in_later, tag_name, tags_as_written
-from ..core.shared import (
+from ..sql_builder.core.shared import (
     day_written, hive_variables_in,
     in_words, number_read_from, possessive, python_literal,
     singular_or_plural, split_table_name, unset_variables_in, with_article,
     with_variables_filled_in,
 )
-from ..core.writing import sql_text
+from ..sql_builder.core.writing import sql_text
 from ..decision_types import TableKind, TableWrite
 from . import converting
 from .converting import (

@@ -13,10 +13,10 @@ from ..core import conditions, kinds
 from ..core.calculations import count_rows
 from ..core.clauses import AS, FROM, SELECT, Statement, derived, derived_tables, statement
 from ..core.refusals import refuse
-from ..core.shared import day_written, escaped_literal, in_words
+from ..sql_builder.core.shared import day_written, escaped_literal, in_words
 from ..core.tables import Table, _same_type, is_unchecked
-from ..core.trees import Node, and_parts
-from ..core.writing import hive_text
+from ..sql_builder.core.trees import Node, and_parts
+from ..sql_builder.core.writing import hive_text
 from ..lineage import effective_logic, graph
 from ..python_steps import PythonStep
 from ..running import run_query, statements_within, to_hive

@@ -24,11 +24,11 @@ from test_workbook_hive import workbook
 from excel_eval_tasks import runs_table
 from formula_workbook import FormulaWorkbook, saved
 from pivot_tables import Pivot, Value
-from sqlglot_composer.core.writing import read_hive
-from sqlglot_composer.workbooks.check import FinalHive, check_workbook
-from sqlglot_composer.workbooks.formulas import MARK, REFUSED, Note
-from sqlglot_composer.workbooks.hive import hive_texts, workbook_hive
-from sqlglot_composer.workbooks.reader import read_workbook
+from sqlglot_composer.sql_builder.core.writing import read_hive
+from sqlglot_composer.sql_builder.workbooks.check import FinalHive, check_workbook
+from sqlglot_composer.sql_builder.workbooks.formulas import MARK, REFUSED, Note
+from sqlglot_composer.sql_builder.workbooks.hive import hive_texts, workbook_hive
+from sqlglot_composer.sql_builder.workbooks.reader import read_workbook
 from workbook_hive_read_back import why_not_read_back
 
 Row = dict[str, object]

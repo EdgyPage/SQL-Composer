@@ -25,7 +25,7 @@ from . import graph
 from .effective_logic import (REFERENCE, SAVED_TABLE, SCHEDULED_RUN, ColumnLogic, ProjectLogic,
                               column_key, each_column)
 from ..project_files import BUILDING_BLOCK, REGISTRY, Registry
-from ..core.shared import counted, in_words, split_table_name
+from ..sql_builder.core.shared import counted, in_words, split_table_name
 from ..project_log import ACTION, logged_rows
 
 # The Lineage state, in a Project, and its columns, in the order the file holds them.

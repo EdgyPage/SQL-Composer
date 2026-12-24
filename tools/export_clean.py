@@ -417,8 +417,8 @@ def outside_allowlist(paths: list[str]) -> list[str]:
         parts = path.split("/")
         return (path == README or path in AS_DEV_HOLDS
                 or (len(parts) == 2 and parts[0] == toolbox_registry.FOLDER)
-                or (len(parts) == 3 and parts[0] == toolbox_registry.FOLDER
-                    and parts[1] in toolbox_registry.SUBFOLDERS)
+                or (len(parts) > 2 and parts[0] == toolbox_registry.FOLDER
+                    and "/".join(parts[1:-1]) in toolbox_registry.SUBFOLDERS)
                 or (len(parts) == 2 and parts[0] == DOCS and parts[1] in toolbox_registry.PAGES)
                 or (len(parts) > 4 and parts[:2] == [DOCS, EXAMPLE_PROJECTS]
                     and parts[-2] == "lineage" and path.endswith(".html"))
@@ -541,8 +541,9 @@ def entries_in(folder: Path) -> list[str]:
 
 
 def file_paths_in(folder: Path) -> list[str]:
-    """Each file in a Toolbox folder, by its posix path in it, such as "core/writing.py",
-    walking every subfolder however deep, but for Python's __pycache__."""
+    """Each file in a Toolbox folder, by its posix path in it, such as
+    "sql_builder/core/writing.py", walking every subfolder however deep, but for Python's
+    __pycache__."""
     paths = []
     for name in entries_in(folder):
         if (folder / name).is_dir():
@@ -579,7 +580,7 @@ def refuse_subfolders_without_init(file_paths: list[str], folder: str) -> None:
 def build_folder(source: Path, into: Path, folder: str) -> dict[str, str]:
     """Copy one Toolbox folder into `into` as dev holds it, all but its version.txt, which
     `build` writes, check its imports, and return each file's git hash by its path in the
-    folder, such as "core/writing.py"."""
+    folder, such as "sql_builder/core/writing.py"."""
     file_paths = file_paths_in(source / folder)
     refuse_subfolders_without_init(file_paths, folder)
     unlisted = [f"{folder}/{name}" for name in file_paths

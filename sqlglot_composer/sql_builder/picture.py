@@ -10,8 +10,8 @@ import html
 from dataclasses import dataclass
 from typing import NamedTuple
 
-from .. import html_page
-from ..core.shared import counted, shortened
+from . import html_page
+from .core.shared import counted, shortened
 from . import steps
 from .drawing import Drawing, Line, Shape
 

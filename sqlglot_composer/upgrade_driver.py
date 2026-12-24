@@ -14,7 +14,7 @@ from . import unchecked, upgrade_tables, upgrades
 from .core.refusals import (
     callers_frame, refuse, warn_newer_toolbox_needed, warn_upgrade_needed,
 )
-from .core.shared import in_words, split_table_name
+from .sql_builder.core.shared import in_words, split_table_name
 from .notebooks import write_notebook
 from .project_databases import DATABASES, DATABASES_TEXT
 from .project_files import LOGIC_OF, table_notebook, working_folder

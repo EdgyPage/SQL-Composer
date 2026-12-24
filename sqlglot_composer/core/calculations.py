@@ -12,12 +12,12 @@ import datetime
 from typing import TYPE_CHECKING
 
 from .conditions import Condition
-from .hive_types import common_type
+from ..sql_builder.core.hive_types import common_type
 from .refusals import (
     guard_unsafe_regrouping,
     refuse,
 )
-from .shared import with_article
+from ..sql_builder.core.shared import with_article
 from .tables import (
     FRACTIONS,
     WHOLE_NUMBERS,
@@ -29,7 +29,7 @@ from .tables import (
     type_family,
     value_family,
 )
-from .trees import (
+from ..sql_builder.core.trees import (
     HIVE_AGGREGATES,
     HIVE_FUNCTION_ARGUMENTS,
     SIMPLE_NAME,
@@ -42,7 +42,7 @@ from .trees import (
     numbers_rows,
     string,
 )
-from .writing import check_writable_call
+from ..sql_builder.core.writing import check_writable_call
 
 if TYPE_CHECKING:
     from .windows import Window  # here only: windows.py imports this file

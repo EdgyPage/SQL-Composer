@@ -1,13 +1,14 @@
 """A Formula workbook's Hive, written by the Toolbox (Toolbox 8.9, ticket 04; ADR 0016).
 
-`sqlglot_composer/workbooks/hive.py` gives each piece its role as Copilot file 15's P1 to P11
-and R1 to R3 do, and writes each final's query; `sqlglot_composer/workbooks/formulas.py`
-writes each formula as file 11's rule with its ID does. Each test names the rule it holds, so
-ticket 13 can tie every ID to its test: its formula gives the Hive the rule gives, compared as
-sqlglot writes both. File 15's and file 11's Worked patterns are each a test, and every
-formula-only task of the Excel evaluation (`tools/excel_eval_tasks.py`), its workbook read from
-the file `formula_workbook.saved` gives, passes the evaluation's own scorer: its rows on the
-stand-in Hive, its map, the tables it reads, and each name.
+`sqlglot_composer/sql_builder/workbooks/hive.py` gives each piece its role as Copilot file 15's
+P1 to P11 and R1 to R3 do, and writes each final's query;
+`sqlglot_composer/sql_builder/workbooks/formulas.py` writes each formula as file 11's rule with
+its ID does. Each test names the rule it holds, so ticket 13 can tie every ID to its test: its
+formula gives the Hive the rule gives, compared as sqlglot writes both. File 15's and file 11's
+Worked patterns are each a test, and every formula-only task of the Excel evaluation
+(`tools/excel_eval_tasks.py`), its workbook read from the file `formula_workbook.saved` gives,
+passes the evaluation's own scorer: its rows on the stand-in Hive, its map, the tables it reads,
+and each name.
 """
 
 from __future__ import annotations
@@ -27,9 +28,9 @@ from openpyxl.workbook.defined_name import DefinedName
 import excel_eval
 import formula_workbook
 from excel_eval_tasks import BY_ID
-from sqlglot_composer.workbooks import formulas as workbook_formulas
-from sqlglot_composer.workbooks import hive as workbook_hive
-from sqlglot_composer.workbooks.formulas import (
+from sqlglot_composer.sql_builder.workbooks import formulas as workbook_formulas
+from sqlglot_composer.sql_builder.workbooks import hive as workbook_hive
+from sqlglot_composer.sql_builder.workbooks.formulas import (
     LEFT_ALONE,
     MARK,
     REFUSED,
@@ -38,7 +39,7 @@ from sqlglot_composer.workbooks.formulas import (
     WRITTEN_IN,
     Note,
 )
-from sqlglot_composer.workbooks.hive import (
+from sqlglot_composer.sql_builder.workbooks.hive import (
     FINAL,
     LEFT_OUT,
     LOADS,
@@ -48,15 +49,15 @@ from sqlglot_composer.workbooks.hive import (
     SUMMARY_FINAL,
     WorkbookHive,
 )
-from sqlglot_composer.workbooks.reader import (
+from sqlglot_composer.sql_builder.workbooks.reader import (
     EXCEL_TABLE,
     LoopError,
     Piece,
     Workbook,
     read_workbook,
 )
-from sqlglot_composer.core.lean_hive import lean_ctes
-from sqlglot_composer.core.writing import read_hive, sql_text
+from sqlglot_composer.sql_builder.core.lean_hive import lean_ctes
+from sqlglot_composer.sql_builder.core.writing import read_hive, sql_text
 
 # Each Excel task whose workbook holds formulas alone: no Power Query, no Total Row and no
 # whole-column total, which are file 12's, scored by tests/test_workbook_power_query.py.

@@ -10,7 +10,7 @@ import re
 from pathlib import Path
 
 from .core.refusals import refuse
-from .core.shared import in_words, python_literal, singular_or_plural, with_article
+from .sql_builder.core.shared import in_words, python_literal, singular_or_plural, with_article
 from .notebooks import read_cells_if_readable, template_cells, write_notebook
 from .project_files import BUILDING_BLOCK, SCHEDULED_RUN, TABLE_FOLDER
 from .project_shared import ProjectReport, filled_template

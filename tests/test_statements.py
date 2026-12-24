@@ -53,7 +53,7 @@ from sqlglot_composer import (
     week_start,
 )
 from sqlglot_composer import admin, writing
-from sqlglot_composer.core.trees import HIVE_FUNCTION_ARGUMENTS
+from sqlglot_composer.sql_builder.core.trees import HIVE_FUNCTION_ARGUMENTS
 from example_database import job_runs, jobs, run_alerts
 
 DAYS = between(job_runs.dt, "2026-09-23", "2026-09-24")

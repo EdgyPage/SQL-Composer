@@ -130,7 +130,7 @@ from sqlglot_composer import (  # noqa: E402
 )
 from sqlglot_composer.lineage import graph as lineage  # noqa: E402
 from sqlglot_composer.core.clauses import Statement  # noqa: E402
-from sqlglot_composer.core.shared import items_of  # noqa: E402
+from sqlglot_composer.sql_builder.core.shared import items_of  # noqa: E402
 from sqlglot_composer.core.tables import Table  # noqa: E402
 from example_gallery import (  # noqa: E402
     FILTER_SCRIPT,

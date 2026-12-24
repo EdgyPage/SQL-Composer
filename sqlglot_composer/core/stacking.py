@@ -29,9 +29,9 @@ from .clauses import (
     stack_steps,
 )
 from .conditions import Condition
-from .hive_types import common_type
+from ..sql_builder.core.hive_types import common_type
 from .refusals import refuse
-from .shared import counted
+from ..sql_builder.core.shared import counted
 from .tables import (
     Column,
     Table,
@@ -41,7 +41,7 @@ from .tables import (
     readable,
     type_family,
 )
-from .trees import Node, number
+from ..sql_builder.core.trees import Node, number
 
 # How each Stack is written in Hive.
 STACK_HOW = {"UNION_ALL": "UNION ALL", "UNION": "UNION", "INTERSECT": "INTERSECT",

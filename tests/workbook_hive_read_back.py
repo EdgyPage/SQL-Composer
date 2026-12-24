@@ -13,9 +13,9 @@ import functools
 import inspect
 import re
 
-from sqlglot_composer.core import writing
-from sqlglot_composer.core.trees import plain_name
-from sqlglot_composer.workbooks.hive import WorkbookHive
+from sqlglot_composer.sql_builder.core import writing
+from sqlglot_composer.sql_builder.core.trees import plain_name
+from sqlglot_composer.sql_builder.workbooks.hive import WorkbookHive
 
 TO_FILL_IN = re.compile(r"<(\w+)>")
 

@@ -17,12 +17,12 @@ from ..core.clauses import FROM, SELECT, statement
 from ..core.conditions import all_of, equals
 from ..core.describe import show_partitions
 from ..core.run_values import HIVE_DEFAULT_PARTITION, listed_text
-from ..core.shared import (
+from ..sql_builder.core.shared import (
     counted, in_words, possessive, python_literal, singular_or_plural, split_table_name,
 )
 from ..core.tables import Table, Verdict, all_columns, check_key, table_node
-from ..core.trees import Node
-from ..core.writing import hive_text
+from ..sql_builder.core.trees import Node
+from ..sql_builder.core.writing import hive_text
 from ..project_files import file_text
 from ..saved_tables import FAILED, NOT_COMPARED, PASSED
 

@@ -15,7 +15,7 @@ from typing import NoReturn
 
 from . import project, project_files, unchecked
 from .core.refusals import refuse
-from .core.shared import in_words
+from .sql_builder.core.shared import in_words
 from .project_files import project_log
 from .upgrade_files import (
     BATCH_LIST, CHECKLIST, COMPARED, CONVERSION, IN_DEV, PIVOT_FILTER_RECORD, PROMOTED,

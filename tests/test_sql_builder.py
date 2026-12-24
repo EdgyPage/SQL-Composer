@@ -36,14 +36,14 @@ from conftest import toolbox_module
 from excel_eval_tasks import runs_table, table
 from formula_workbook import ExcelTable, FormulaWorkbook, saved
 
-from sqlglot_composer.workbooks.check import (
+from sqlglot_composer.sql_builder.workbooks.check import (
     CheckedFinal,
     FinalHive,
     check_workbook,
     report_lines,
 )
-from sqlglot_composer.workbooks.hive import hive_texts, workbook_hive
-from sqlglot_composer.workbooks.reader import read_workbook
+from sqlglot_composer.sql_builder.workbooks.hive import hive_texts, workbook_hive
+from sqlglot_composer.sql_builder.workbooks.reader import read_workbook
 
 ROOT = Path(__file__).resolve().parent.parent
 # What names a Copilot file or a rule of one, which no message may.

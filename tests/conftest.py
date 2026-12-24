@@ -95,7 +95,7 @@ def toolbox_module(name: str = "") -> ModuleType:
     toolbox_module()  # the folder is imported first, so its import self-check runs first
     for folder, names in registry.SUBFOLDERS.items():
         if f"{name.split('.')[0]}.py" in names:
-            return importlib.import_module(f"{FOLDER}.{folder}.{name}")
+            return importlib.import_module(f"{FOLDER}.{folder.replace('/', '.')}.{name}")
     return importlib.import_module(f"{FOLDER}.{name}")
 
 

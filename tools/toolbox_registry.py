@@ -2,8 +2,9 @@
 
 From 6.0 the Toolbox is this one folder (ADR 0008 and ADR 0009). It holds every function a user
 calls, the import self-check, `version.txt`, the one place its version is written, and since
-Toolbox 9 one subfolder, `CORE`, the engine, which holds `writing.py`, which writes a Statement
-as Hive with sqlglot, and `engine.py`, which checks sqlglot.
+Toolbox 9 its subfolders, `SUBFOLDERS`: `CORE`, the engine, and `SQL_BUILDER`, which holds what
+the engine stands on too, `writing.py`, which writes a Statement as Hive with sqlglot, and
+`engine.py`, which checks sqlglot (toolbox-9-build ticket 65).
 
 The Example database is not in it: since Toolbox 8.7 (ticket 12) it is dev's alone, the package
 `EXAMPLE_DATABASE` beside the folder, which no Toolbox file imports.
@@ -43,20 +44,21 @@ EXAMPLE_DATABASE = "example_database"
 # executor, on this computer, and workbooks/check.py runs a workbook's finals on it, the
 # Workbook check (ticket 09); and workbooks/builder_answers.py answers SQL Builder with
 # both (toolbox-9-build ticket 58).
-LIBRARY_FILES = ("core/writing.py", "core/engine.py", "core/lean_hive.py", "hive_executor.py",
+LIBRARY_FILES = ("sql_builder/core/writing.py", "sql_builder/core/engine.py",
+                 "sql_builder/core/lean_hive.py", "sql_builder/hive_executor.py",
                  "onboarding/converting.py", "onboarding/pivot_filters.py",
                  "onboarding/script_events.py",
-                 "workbooks/builder_answers.py", "workbooks/check.py", "workbooks/formulas.py",
-                 "workbooks/hive.py", "workbooks/pivot_hive.py", "workbooks/power_query.py",
-                 "workbooks/totals.py")
+                 "sql_builder/workbooks/builder_answers.py", "sql_builder/workbooks/check.py",
+                 "sql_builder/workbooks/formulas.py", "sql_builder/workbooks/hive.py",
+                 "sql_builder/workbooks/pivot_hive.py", "sql_builder/workbooks/power_query.py",
+                 "sql_builder/workbooks/totals.py")
 # The engine (Toolbox 9, toolbox-9-build ticket 02; planning 08 Q1): the files that turn the
-# user's logic into Hive, and every file of the folder they import at their top, in the
-# subfolder CORE. The shell, every other file, stays at the folder's top.
+# user's logic into Hive, in the subfolder CORE. What they stand on that SQL Builder stands on
+# too is SQL_BUILDER_CORE's. The shell, every other file, stays at the folder's top.
 CORE = "core"
 CORE_FILES = ("__init__.py", "calculations.py", "clauses.py", "conditions.py", "describe.py",
-              "engine.py", "hive_types.py", "joins.py", "keys.py", "kinds.py", "lean_hive.py",
-              "refusals.py", "run_values.py", "script_tags.py", "shared.py", "stacking.py",
-              "tables.py", "trees.py", "windows.py", "writing.py")
+              "joins.py", "keys.py", "kinds.py", "refusals.py", "run_values.py",
+              "script_tags.py", "stacking.py", "tables.py", "windows.py")
 # Lineage (toolbox-9-build ticket 18): the Lineage state, the Lineage difference, the Project
 # lineage page and the lineage of a Statement, graph.py, in the subfolder LINEAGE.
 LINEAGE = "lineage"
@@ -68,9 +70,9 @@ ONBOARDING = "onboarding"
 ONBOARDING_FILES = ("__init__.py", "adding.py", "compared_rows.py", "comparison.py",
                     "conversion.py", "converting.py", "files.py", "pivot_filters.py",
                     "script_events.py", "scripts.py", "workbook.py", "workbook_conversion.py")
-# A Formula workbook read, written as Hive and checked (toolbox-9-build ticket 49). It is apart
-# from onboarding/ as SQL Builder reads it too, and it may not import onboarding/.
-WORKBOOKS = "workbooks"
+# A Formula workbook read, written as Hive and checked (toolbox-9-build ticket 49). It is in
+# sql_builder/ as SQL Builder reads it too, and it may not import onboarding/.
+WORKBOOKS = "sql_builder/workbooks"
 WORKBOOKS_FILES = ("__init__.py", "builder_answers.py", "check.py", "formula_reader.py",
                    "formulas.py", "hive.py", "m_reader.py", "pivot_hive.py", "power_query.py",
                    "reader.py", "totals.py")
@@ -80,23 +82,27 @@ SCHEDULE_FILES = ("__init__.py", "backfill.py", "logs.py", "template.py")
 # SQL Builder, in a notebook (toolbox-9-build ticket 64; ADR 0019). `empty.xlsx`, which
 # `tools/sql_builder_workbook.py` writes, holds the names of an Excel file's formats.
 SQL_BUILDER = "sql_builder"
-SQL_BUILDER_FILES = ("__init__.py", "controls.py", "drawing.py", "empty.xlsx", "files.py",
-                     "pasted.py", "picture.py", "steps.py", "workbook_file.py")
+SQL_BUILDER_FILES = ("__init__.py", "checks.py", "controls.py", "drawing.py", "empty.xlsx",
+                     "files.py", "hive_executor.py", "html_page.py", "pasted.py", "picture.py",
+                     "steps.py", "workbook_file.py")
+# What the engine and SQL Builder both stand on (toolbox-9-build ticket 65).
+SQL_BUILDER_CORE = "sql_builder/core"
+SQL_BUILDER_CORE_FILES = ("__init__.py", "engine.py", "hive_types.py", "lean_hive.py",
+                          "shared.py", "trees.py", "writing.py")
 # The one file that draws a notebook's controls: it may import ipywidgets, which a user may do
 # without.
 CONTROLS_FILE = "sql_builder/controls.py"
 CONTROLS_LIBRARY = "ipywidgets"
-# Each subfolder of the folder, with its files.
+# Each subfolder of the folder, by its path in it, with its files.
 SUBFOLDERS = {CORE: CORE_FILES, LINEAGE: LINEAGE_FILES, ONBOARDING: ONBOARDING_FILES,
               SCHEDULE: SCHEDULE_FILES, SQL_BUILDER: SQL_BUILDER_FILES,
-              WORKBOOKS: WORKBOOKS_FILES}
+              SQL_BUILDER_CORE: SQL_BUILDER_CORE_FILES, WORKBOOKS: WORKBOOKS_FILES}
 # The .py files at the folder's top. saved_tables.py and project.py, a table's file and a
 # Project in 9 (toolbox-9-build 04, 06; ADR 0018), import what every shell file may. Nothing
 # outside onboarding/ may import it, and the upgrade_*.py files hold what only the Upgrade
 # needs of 8.x.
-PYTHON_FILES = ("__init__.py", "admin.py", "checks.py", "column_changes.py",
-                "comparisons.py", "decision_types.py", "hive_executor.py", "html_page.py",
-                "notebooks.py", "project.py", "project_databases.py",
+PYTHON_FILES = ("__init__.py", "admin.py", "column_changes.py", "comparisons.py",
+                "decision_types.py", "notebooks.py", "project.py", "project_databases.py",
                 "project_files.py", "project_log.py", "project_making.py", "project_shared.py",
                 "project_templates.py", "public.py", "python_steps.py", "running.py",
                 "saved_tables.py", "scheduled_runs.py", "table_files.py", "table_logic.py",
@@ -108,14 +114,14 @@ PYTHON_FILES = ("__init__.py", "admin.py", "checks.py", "column_changes.py",
 # Copilot chat with nothing but Python, so it loads the reader alone, by its folder's path,
 # never through the Toolbox's __init__.py, which checks sqlglot: the reader may import the
 # standard library alone, and nothing of its own folder.
-WORKBOOK_READER = "workbooks/reader.py"
+WORKBOOK_READER = "sql_builder/workbooks/reader.py"
 WORKBOOK_READER_LOADED_BY = "copilot/workbook_text.py"
 # The one file that says which Toolbox version the folder is (ADR 0013). On dev it holds the
 # version alone; the export adds when it was exported, from which commit, and each file's hash.
 VERSION_FILE = "version.txt"
 # Every name one listing of the folder's top shows: its own files and, though not files, its
 # subfolders. PATHS, below, names the files inside them as well.
-FILES = PYTHON_FILES + (VERSION_FILE, *SUBFOLDERS)
+FILES = PYTHON_FILES + (VERSION_FILE, *(name for name in SUBFOLDERS if "/" not in name))
 # Every file the folder holds, by its path in the folder, such as "core/writing.py": the list
 # the export checks the folder against: version.txt and each file it hashes.
 PATHS = PYTHON_FILES + (VERSION_FILE,)
@@ -159,7 +165,8 @@ def imports_outside(folder: Path) -> list[str]:
     """Each import in the Toolbox's folder and every subfolder of it that `may_import`
     refuses, as "<file> imports <name>", such as "core/clauses.py imports sqlglot", and each
     import of its own folder in the workbook reader, which is loaded alone, as
-    "workbooks/reader.py imports .<name>". Nothing outside onboarding/ imports it."""
+    "sql_builder/workbooks/reader.py imports .<name>". Nothing outside onboarding/
+    imports it."""
     found = []
     for path in sorted(folder.rglob("*.py")):
         if "__pycache__" in path.parts:

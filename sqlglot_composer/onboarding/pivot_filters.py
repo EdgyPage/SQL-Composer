@@ -18,9 +18,9 @@ from sqlglot import exp
 
 from .converting import python_of_literal
 from ..core.script_tags import readable_tags, tags_as_written
-from ..core.shared import counted, in_words
-from ..workbooks.formulas import snake_case
-from ..workbooks.pivot_hive import (
+from ..sql_builder.core.shared import counted, in_words
+from ..sql_builder.workbooks.formulas import snake_case
+from ..sql_builder.workbooks.pivot_hive import (
     FILTER_RULES,
     HIDDEN_ITEMS,
     ITEM_RANK,
@@ -28,7 +28,7 @@ from ..workbooks.pivot_hive import (
     TOP_FILTER,
     ConvertedPivotFilter,
 )
-from ..core.writing import read_hive, sql_text
+from ..sql_builder.core.writing import read_hive, sql_text
 from ..decision_types import PivotFilterAnswer
 
 _FILTER_KINDS = "|".join(map(re.escape, FILTER_RULES))

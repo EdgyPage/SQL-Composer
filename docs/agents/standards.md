@@ -30,10 +30,11 @@ reader can judge.
 
 ## One way per job
 
-Each recurring job of the Toolbox has one function, in `sqlglot_composer/core/shared.py` but for the
-refusal, in `sqlglot_composer/core/refusals.py`, and Hive's common type and whether Hive orders a
-type, in `sqlglot_composer/core/hive_types.py`, which knows Hive's types, and every place that does
-the job calls it:
+Each recurring job of the Toolbox has one function, in
+`sqlglot_composer/sql_builder/core/shared.py` but for the refusal, in
+`sqlglot_composer/core/refusals.py`, and Hive's common type and whether Hive orders a type, in
+`sqlglot_composer/sql_builder/core/hive_types.py`, which knows Hive's types, and every place
+that does the job calls it:
 
 | Job | The one function |
 |---|---|
@@ -126,20 +127,24 @@ or type checker holds them: the reviewer does.
   helper checks itself; once it is checked, the code hints the checked type.
 - A public function hints what the user should pass, by its public name where it has one:
   `help()` shows the signature to the beginner.
-- Code a user copies names only public names, imported from `sqlglot_composer` itself, and has no
-  `from __future__ import annotations`.
+- Code a user copies names only public names, imported from `sqlglot_composer` itself, and has
+  no `from __future__ import annotations`.
 - An import used only by a hint goes under `if TYPE_CHECKING:` only to break an import cycle or
   to keep the Toolbox's import order, with a comment saying which. In the Toolbox, sqlglot's
   types are named only in the files that may import it, `tools/toolbox_registry.py`'s
-  `LIBRARY_FILES`: `sqlglot_composer/core/writing.py`, `sqlglot_composer/core/engine.py` and
-  `sqlglot_composer/onboarding/converting.py`, and since 8.9 `sqlglot_composer/workbooks/hive.py`,
-  `sqlglot_composer/workbooks/formulas.py`, `sqlglot_composer/workbooks/power_query.py`,
-  `sqlglot_composer/workbooks/totals.py` and `sqlglot_composer/workbooks/pivot_hive.py`, which
-  write a Formula workbook's Hive, `sqlglot_composer/core/lean_hive.py`, which keeps any query's
-  CTEs lean, `sqlglot_composer/onboarding/pivot_filters.py`, which reads the Pivot filters Hive
-  marks, and `sqlglot_composer/hive_executor.py` and `sqlglot_composer/workbooks/check.py`,
-  which run Hive on sqlglot's executor on this computer, for the Workbook check, and since 9
-  `sqlglot_composer/workbooks/builder_answers.py`, which answers SQL Builder.
+  `LIBRARY_FILES`: `sqlglot_composer/sql_builder/core/writing.py`,
+  `sqlglot_composer/sql_builder/core/engine.py` and `sqlglot_composer/onboarding/converting.py`,
+  and since 8.9 `sqlglot_composer/sql_builder/workbooks/hive.py`,
+  `sqlglot_composer/sql_builder/workbooks/formulas.py`,
+  `sqlglot_composer/sql_builder/workbooks/power_query.py`,
+  `sqlglot_composer/sql_builder/workbooks/totals.py` and
+  `sqlglot_composer/sql_builder/workbooks/pivot_hive.py`, which write a Formula workbook's Hive,
+  `sqlglot_composer/sql_builder/core/lean_hive.py`, which keeps any query's CTEs lean,
+  `sqlglot_composer/onboarding/pivot_filters.py`, which reads the Pivot filters Hive marks, and
+  `sqlglot_composer/sql_builder/hive_executor.py` and
+  `sqlglot_composer/sql_builder/workbooks/check.py`, which run Hive on sqlglot's executor on
+  this computer, for the Workbook check, and since 9
+  `sqlglot_composer/sql_builder/workbooks/builder_answers.py`, which answers SQL Builder.
 
 ## HTML pages
 
@@ -150,10 +155,11 @@ overview and the Example projects page; `docs/main/how_to.html` and `docs/main/e
 (main's `docs/`), which `tools/how_to_page.py` and `tools/example_gallery.py` write, aren't
 under it yet, and a new page is built from it.
 
-- **One page module.** Each page it builds comes from `sqlglot_composer/html_page.py`'s
-  `page`, from its colour tokens, its base CSS and each kind's CSS. A page adds its own CSS
-  and script as pieces after the module's, and takes what another page needs too from the module: a piece
-  two pages need moves into the module, extended there, never copied into a second page.
+- **One page module.** Each page it builds comes from
+  `sqlglot_composer/sql_builder/html_page.py`'s `page`, from its colour tokens, its base CSS and
+  each kind's CSS. A page adds its own CSS and script as pieces after the module's, and takes
+  what another page needs too from the module: a piece two pages need moves into the module,
+  extended there, never copied into a second page.
 - **Colours only through named tokens.** A colour is written once, in the module's `COLOURS`;
   CSS names it as `var(--name)`, and the legend's swatches are made from `KINDS`, which names
   tokens. A new kind of box is a row of `KINDS`; a palette change is an edit to `COLOURS`
@@ -193,12 +199,12 @@ one points at the ticket that decided it.
 ## A Formula workbook's two paths say the same
 
 A Formula workbook converts two ways, by Copilot loaded with the Excel files (15, 11, 12; 23
-for a total; 20 for a PivotTable and 24 for its Pivot filters) and by the Toolbox's code, and neither is the other's reference (ADR
-0016). So a rule changes in the code and in its Copilot file in one commit: the code, the
-rule's line, and the test of the code named for its ID. `tests/repo/test_rules_tied_to_tests.py`
-holds that every rule ID has a test naming it and every ID a test names is a file's; the
-reviewer judges that the code and the line give the same Hive. A change to one path alone, or
-a line that says less than the code does, is a finding.
+for a total; 20 for a PivotTable and 24 for its Pivot filters) and by the Toolbox's code, and
+neither is the other's reference (ADR 0016). So a rule changes in the code and in its Copilot
+file in one commit: the code, the rule's line, and the test of the code named for its ID.
+`tests/repo/test_rules_tied_to_tests.py` holds that every rule ID has a test naming it and every
+ID a test names is a file's; the reviewer judges that the code and the line give the same Hive.
+A change to one path alone, or a line that says less than the code does, is a finding.
 
 ## Nothing reaches the network
 

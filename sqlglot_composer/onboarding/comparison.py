@@ -12,7 +12,7 @@ from .. import project, project_log, saved_tables
 from ..core.refusals import need_warehouse_call, refuse
 from ..core.run_values import Hivevar, filled_query, tag_value_as_hive
 from ..core.script_tags import tags_in
-from ..core.shared import hive_variables_in, in_words, python_literal
+from ..sql_builder.core.shared import hive_variables_in, in_words, python_literal
 from ..core.tables import TABLE_NAME
 from .conversion import DATABASE_WORD, ORIGINAL_DATABASE
 from .scripts import described_columns

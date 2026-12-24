@@ -149,9 +149,8 @@ def record_each_printed(kind: type) -> None:
 def install(toolbox: Callable[[str], ModuleType], basetemp: str) -> None:
     """Record at each place the Toolbox makes what a user sees, once per run."""
     temp_folders.extend([basetemp, tempfile.gettempdir()])
-    package = toolbox("")
     for module, name, kind, text_of in (
-        (package, "_four_part_message", "message", str),
+        (toolbox("sql_builder"), "_four_part_message", "message", str),
         (toolbox("writing"), "sql_text", "hive", str),
         (importlib.import_module("example_database"), "query", "rows", rows_as_text),
     ):

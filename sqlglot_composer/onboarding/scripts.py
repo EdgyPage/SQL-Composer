@@ -15,7 +15,7 @@ from . import converting, script_events
 from ..core import describe, keys
 from ..core.clauses import Statement
 from ..core.refusals import refuse
-from ..core.shared import in_words, python_literal
+from ..sql_builder.core.shared import in_words, python_literal
 from ..decision_types import TableWrite
 from ..project_files import working_folder
 from ..unchecked import UncheckedStatement

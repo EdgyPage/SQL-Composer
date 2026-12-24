@@ -9,7 +9,7 @@ from pathlib import Path
 
 from .. import project, saved_tables, unchecked
 from ..core.refusals import refuse
-from ..core.shared import in_words, python_literal, split_table_name
+from ..sql_builder.core.shared import in_words, python_literal, split_table_name
 from ..core.tables import TABLE_NAME
 from ..lineage import record_lineage_state
 from ..lineage.lineage_state import STATE_FILE

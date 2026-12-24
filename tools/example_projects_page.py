@@ -68,7 +68,7 @@ from how_to_page import project_on_the_path, times_pinned  # noqa: E402
 from notebook_runner import code_cells  # noqa: E402
 from workbook_text import workbook_text  # noqa: E402
 
-from sqlglot_composer import html_page  # noqa: E402
+from sqlglot_composer.sql_builder import html_page  # noqa: E402
 from sqlglot_composer.core import conditions  # noqa: E402
 
 PAGE_PATH = ROOT / toolbox_registry.DOCS_ON_DEV / "example_projects.html"

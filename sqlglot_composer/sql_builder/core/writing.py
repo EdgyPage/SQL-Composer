@@ -21,7 +21,7 @@ from sqlglot.optimizer.annotate_types import annotate_types
 from sqlglot.optimizer.qualify import qualify
 
 from .engine import sort_array_class
-from .refusals import four_part_message, refuse
+from ...core.refusals import four_part_message, refuse
 from .shared import number_read_from, singular_or_plural, unchecked_expression_text
 from .trees import (
     ARITHMETIC,

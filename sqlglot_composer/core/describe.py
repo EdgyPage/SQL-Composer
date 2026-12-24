@@ -22,9 +22,9 @@ from typing import TYPE_CHECKING
 import pandas as pd
 
 from .refusals import kind_name, need_warehouse_call, refuse
-from .shared import split_table_name
-from .trees import SIMPLE_NAME
-from .writing import hive_text
+from ..sql_builder.core.shared import split_table_name
+from ..sql_builder.core.trees import SIMPLE_NAME
+from ..sql_builder.core.writing import hive_text
 
 if TYPE_CHECKING:  # tables.py imports this file
     from .tables import Table

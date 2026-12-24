@@ -11,7 +11,7 @@ from pathlib import Path
 
 from . import unchecked
 from .core.refusals import refuse
-from .core.shared import counted, in_words, python_literal
+from .sql_builder.core.shared import counted, in_words, python_literal
 from .decision_types import has_columns_written
 from .project_shared import table_name_from_file
 

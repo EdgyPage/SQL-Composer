@@ -90,7 +90,7 @@ import pandas as pd
 
 from sqlglot_composer.core.describe import StandIn
 from sqlglot_composer.core.refusals import refuse
-from sqlglot_composer.core.shared import in_words
+from sqlglot_composer.sql_builder.core.shared import in_words
 from sqlglot_composer.core.tables import Table
 from sqlglot_composer.unchecked import SAID
 

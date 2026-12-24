@@ -72,7 +72,8 @@ def parts_of(message: str) -> tuple[str, ...]:
     found = FOUR_PARTS.fullmatch(message)
     assert found, message
     what, why, fix, opt_out = found.groups()
-    written = toolbox_module()._four_part_message(what=what, why=why, fix=fix, opt_out=None)
+    written = toolbox_module("sql_builder")._four_part_message(what=what, why=why, fix=fix,
+                                                               opt_out=None)
     assert message == written
     return what, why, fix, opt_out
 

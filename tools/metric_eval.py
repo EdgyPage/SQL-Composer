@@ -70,7 +70,7 @@ from metric_eval_tasks import (  # noqa: E402
 )
 
 import example_database  # noqa: E402
-from sqlglot_composer.core.shared import counted  # noqa: E402
+from sqlglot_composer.sql_builder.core.shared import counted  # noqa: E402
 
 FILE_19 = ROOT / "copilot" / "19_metric_request.txt"
 

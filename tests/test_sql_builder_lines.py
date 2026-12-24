@@ -30,9 +30,9 @@ from excel_eval_tasks import runs_table, table
 from formula_workbook import ExcelTable, FormulaWorkbook, saved
 
 from sqlglot_composer import SQLBuilder
-from sqlglot_composer.core.writing import read_hive
-from sqlglot_composer.workbooks.hive import hive_texts, workbook_hive
-from sqlglot_composer.workbooks.reader import read_workbook
+from sqlglot_composer.sql_builder.core.writing import read_hive
+from sqlglot_composer.sql_builder.workbooks.hive import hive_texts, workbook_hive
+from sqlglot_composer.sql_builder.workbooks.reader import read_workbook
 
 RUNS = ("run_id,job_id,status,mins\n1,10,SUCCESS,12\n2,10,FAILED,3\n3,11,SUCCESS,40\n"
         "4,12,FAILED,7")

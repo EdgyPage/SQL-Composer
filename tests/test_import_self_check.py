@@ -21,7 +21,7 @@ import pytest
 import export_clean
 import sqlglot_composer
 import toolbox_registry
-from sqlglot_composer import checks
+from sqlglot_composer.sql_builder import checks
 from conftest import FOLDER, PRODUCT, import_stop, toolbox_folder
 
 TOOLBOX = toolbox_folder()
@@ -86,7 +86,7 @@ def test_an_extra_file_stops_the_import(tmp_path: Path) -> None:
 
 
 def test_a_missing_refusals_file_still_says_what_is_missing(tmp_path: Path) -> None:
-    """The four-part message is built in the folder's __init__.py, so it works without
+    """The four-part message is built in sql_builder/__init__.py, so it works without
     refusals.py."""
     def missing(copy: Path) -> None:
         exported(copy)
@@ -110,9 +110,10 @@ def test_the_folder_holds_no_page() -> None:
 
 
 def test_a_folder_missing_what_checks_it_stops_the_import(tmp_path: Path) -> None:
-    assert import_copy(tmp_path, lambda copy: (copy / "checks.py").unlink()).endswith(
+    assert import_copy(tmp_path, lambda copy: (copy / "sql_builder" / "checks.py"
+                                             ).unlink()).endswith(
         import_stop(
-            what=f"checks.py is missing from the {FOLDER} folder.",
+            what=f"sql_builder/checks.py is missing from the {FOLDER} folder.",
             why="The folder checks itself when it is imported, and can't without that file.",
             fix=f"Delete the {FOLDER} folder, then copy the whole folder in again from the "
             "download.",
@@ -164,7 +165,8 @@ def edited(*names: str) -> Callable[[Path], None]:
     return change
 
 
-@pytest.mark.parametrize("odd", ["core/writing.py", "core/tables.py", "core/clauses.py"])
+@pytest.mark.parametrize("odd", ["sql_builder/core/writing.py", "core/tables.py",
+                                 "core/clauses.py"])
 def test_a_file_that_differs_from_the_download_only_warns(tmp_path: Path, odd: str) -> None:
     printed = import_copy(tmp_path, edited(odd))
     assert "Traceback" not in printed
@@ -178,15 +180,16 @@ def test_a_file_that_differs_from_the_download_only_warns(tmp_path: Path, odd: s
 
 
 def test_every_file_that_differs_is_named_in_one_warning(tmp_path: Path) -> None:
-    printed = import_copy(tmp_path, edited("core/writing.py", "core/engine.py"))
+    printed = import_copy(tmp_path, edited("core/tables.py", "sql_builder/core/engine.py"))
     assert printed.count("What happened:") == 1
-    assert "What happened:  core/engine.py, core/writing.py differ from the" in printed
+    assert ("What happened:  core/tables.py, sql_builder/core/engine.py differ from the"
+            in printed)
 
 
 def test_a_copy_saved_with_windows_line_endings_matches(tmp_path: Path) -> None:
     def windows(copy: Path) -> None:
         exported(copy)
-        path = copy / "core" / "writing.py"
+        path = copy / "sql_builder" / "core" / "writing.py"
         path.write_bytes(path.read_bytes().replace(b"\r\n", b"\n").replace(b"\n", b"\r\n"))
 
     assert import_copy(tmp_path, windows) == ""

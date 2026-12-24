@@ -1,13 +1,14 @@
 """A Formula workbook's Power Queries, whole-column totals and Total Rows written as Hive by the
 Toolbox (Toolbox 8.9, ticket 05; ADR 0016).
 
-`sqlglot_composer/workbooks/power_query.py` writes each query's M, read by
-`workbooks/m_reader.py`, as Copilot file 12's rule with its ID does. Each test names the rule it
-holds, so ticket 13 can tie every ID to its test: its M, formula or Total Row gives the Hive the
-rule gives, compared as sqlglot writes both. File 12's Worked patterns are each a test, so are
-the three workbooks of saved queries in `tests/fixtures/workbook_text/`, and every Excel task
-with a Power Query, a whole-column total or a Total Row (`tools/excel_eval_tasks.py`), its
-workbook read from the file `formula_workbook.saved` gives, passes the evaluation's own scorer.
+`sqlglot_composer/sql_builder/workbooks/power_query.py` writes each query's M, read by
+`sql_builder/workbooks/m_reader.py`, as Copilot file 12's rule with its ID does. Each test names
+the rule it holds, so ticket 13 can tie every ID to its test: its M, formula or Total Row gives
+the Hive the rule gives, compared as sqlglot writes both. File 12's Worked patterns are each a
+test, so are the three workbooks of saved queries in `tests/fixtures/workbook_text/`, and every
+Excel task with a Power Query, a whole-column total or a Total Row
+(`tools/excel_eval_tasks.py`), its workbook read from the file `formula_workbook.saved` gives,
+passes the evaluation's own scorer.
 """
 
 from __future__ import annotations
@@ -36,12 +37,13 @@ from test_workbook_hive import (
 import excel_eval
 import formula_workbook
 from excel_eval_tasks import TASKS
-from sqlglot_composer.workbooks import hive as workbook_hive
-from sqlglot_composer.workbooks.formulas import LEFT_ALONE, MARK, REFUSED
-from sqlglot_composer.workbooks.hive import STEP
-from sqlglot_composer.workbooks.m_reader import MCall, MField, MLet, MName, MValue, read_m
-from sqlglot_composer.workbooks.reader import LoopError, Workbook, read_workbook
-from sqlglot_composer.core.writing import sql_text
+from sqlglot_composer.sql_builder.workbooks import hive as workbook_hive
+from sqlglot_composer.sql_builder.workbooks.formulas import LEFT_ALONE, MARK, REFUSED
+from sqlglot_composer.sql_builder.workbooks.hive import STEP
+from sqlglot_composer.sql_builder.workbooks.m_reader import (MCall, MField, MLet, MName, MValue,
+                                                             read_m)
+from sqlglot_composer.sql_builder.workbooks.reader import LoopError, Workbook, read_workbook
+from sqlglot_composer.sql_builder.core.writing import sql_text
 
 # Each Excel task whose workbook holds a Power Query, a whole-column total or a Total Row:
 # every task ticket 04's formula tasks leave, but the pivot tasks (ticket 10), which ticket 14

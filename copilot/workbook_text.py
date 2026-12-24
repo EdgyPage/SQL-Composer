@@ -34,9 +34,9 @@ that order.
 A loop, such as a query reading a Table whose formulas read that query's own Table, has no
 such order. The script names each link of it, writes nothing, and exits with 1.
 
-It reads the workbook with the Toolbox's own reader, sqlglot_composer/workbooks/reader.py:
-keep the sqlglot_composer folder beside the copilot folder that holds this script, as the
-download holds them. It needs nothing installed but Python, reads only the workbook you name,
+It reads the workbook with the Toolbox's own reader,
+sqlglot_composer/sql_builder/workbooks/reader.py: keep the sqlglot_composer folder beside the
+copilot folder that holds this script, as the download holds them. It needs nothing installed but Python, reads only the workbook you name,
 and writes only the .txt beside it. It runs nothing the workbook holds.
 """
 
@@ -47,10 +47,10 @@ import zipfile
 from pathlib import Path
 from xml.etree import ElementTree
 
-# The reader is loaded alone, from the Toolbox's workbooks/ folder beside this one, and never
-# through the Toolbox's own import, which needs sqlglot; workbooks/ is on the path only while it
-# loads.
-WORKBOOKS = str(Path(__file__).resolve().parent.parent / "sqlglot_composer" / "workbooks")
+# The reader is loaded alone, from the Toolbox's sql_builder/workbooks/, and never through the
+# Toolbox's own import, which needs sqlglot; workbooks/ is on the path only while it loads.
+WORKBOOKS = str(Path(__file__).resolve().parent.parent / "sqlglot_composer" / "sql_builder"
+                / "workbooks")
 sys.path.insert(0, WORKBOOKS)
 try:
     import reader as workbook_reader
@@ -59,7 +59,7 @@ try:
                         Workbook)
 except ModuleNotFoundError:
     sys.exit("workbook_text.py can't find the workbook reader, "
-             "sqlglot_composer/workbooks/reader.py.\n"
+             "sqlglot_composer/sql_builder/workbooks/reader.py.\n"
              "Why: it reads your workbook with the Toolbox's reader, which it looks for in "
              f"{WORKBOOKS}.\n"
              "Usual fix: put the download's whole sqlglot_composer folder beside the "

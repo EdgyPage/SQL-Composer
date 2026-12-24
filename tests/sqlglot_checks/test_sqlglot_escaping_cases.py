@@ -18,7 +18,7 @@ import pytest
 import sqlglot
 from sqlglot import exp
 
-from sqlglot_composer.core.trees import HIVE_ESCAPES
+from sqlglot_composer.sql_builder.core.trees import HIVE_ESCAPES
 from escaping_cases import (
     CONTROL_CHARACTER_LABELS,
     IDENTIFIER_CASES,

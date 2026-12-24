@@ -14,7 +14,7 @@ from ..core import conditions
 from ..core.conditions import as_of
 from ..core.refusals import refuse
 from ..core.run_values import as_day
-from ..core.shared import counted, python_literal, singular_or_plural
+from ..sql_builder.core.shared import counted, python_literal, singular_or_plural
 from ..lineage.graph import caller_folder, calling_file
 from ..project_files import REGISTRY, SCHEDULED_RUN
 from ..project_log import LOG

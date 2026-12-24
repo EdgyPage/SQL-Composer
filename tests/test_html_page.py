@@ -4,13 +4,13 @@ ticket 05.
 
 export_lineage, a Saved table's lineage() and lineage.export_project_lineage each write an HTML
 page and its Markdown twin, and so, since Toolbox 8.8, does
-lineage.export_lineage_difference. Each page is built from `sqlglot_composer/html_page.py`,
-which holds the colour tokens, each written once, the base CSS, the legend, the drawing's script
-and the side panel's. The tests read the pages the four exports write, and the Toolbox's own
-files:
-no colour is written outside the token table, no page has an inline style, every page loads
-nothing from outside itself, and every page comes from the one module. Since ticket 06, a click
-on a box opens a panel, and each line of a page's Markdown twin is on its HTML page too.
+lineage.export_lineage_difference. Each page is built from
+`sqlglot_composer/sql_builder/html_page.py`, which holds the colour tokens, each written once,
+the base CSS, the legend, the drawing's script and the side panel's. The tests read the pages
+the four exports write, and the Toolbox's own files: no colour is written outside the token
+table, no page has an inline style, every page loads nothing from outside itself, and every page
+comes from the one module. Since ticket 06, a click on a box opens a panel, and each line of a
+page's Markdown twin is on its HTML page too.
 """
 
 from __future__ import annotations
@@ -49,7 +49,7 @@ TOKEN_USE = re.compile(r"var\(--([\w-]+)\)")
 
 
 def html_page() -> ModuleType:
-    """The page module, sqlglot_composer/html_page.py."""
+    """The page module, sqlglot_composer/sql_builder/html_page.py."""
     return toolbox_module("html_page")
 
 
@@ -159,11 +159,11 @@ def path_in_the_toolbox(path: Path) -> str:
 
 def token_table_lines() -> range:
     """The lines of html_page.py that the token table, COLOURS, takes up."""
-    tree = ast.parse((TOOLBOX / "html_page.py").read_text(encoding="utf-8"))
+    tree = ast.parse((TOOLBOX / "sql_builder" / "html_page.py").read_text(encoding="utf-8"))
     for node in tree.body:
         if isinstance(node, ast.AnnAssign | ast.Assign) and "COLOURS" in ast.unparse(node):
             return range(node.lineno, node.end_lineno + 1)
-    raise AssertionError("html_page.py has no COLOURS")
+    raise AssertionError("sql_builder/html_page.py has no COLOURS")
 
 
 # --- The token table --------------------------------------------------------------------------

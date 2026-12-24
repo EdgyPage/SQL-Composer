@@ -13,7 +13,7 @@ keyword on one of your own calls.
 
 Every message has four parts: what happened, why it matters, the usual fix, and the opt-out as
 code to paste, or none. `four_part_message` builds all of them, so they all read the same way,
-and so do the stops of the import self-check in checks.py.
+and so do the stops of the import self-check in sql_builder/checks.py.
 
 In a Scheduled run's own cell (Toolbox 8.6), while project.build_run calls its statements(),
 a Guard tripped by the run's own notebook's code only warns, with a GuardWarning, and the build
@@ -38,11 +38,11 @@ from typing import NamedTuple, NoReturn
 
 import pandas as pd
 
-# The one function that builds every four-part message. It lives in __init__.py, since the
-# import self-check needs it before this file can be trusted.
+# The one function that builds every four-part message. It lives in sql_builder/__init__.py,
+# since the import self-check needs it before this file can be trusted.
 from .. import _FOLDER
-from .. import _four_part_message as four_part_message
-from .shared import in_words, possessive, with_article
+from ..sql_builder import _four_part_message as four_part_message
+from ..sql_builder.core.shared import in_words, possessive, with_article
 
 
 class GuardRefused(Exception):
@@ -656,7 +656,10 @@ def callers_frame() -> FrameType:
     import machinery, which a warning at import passes through, isn't anyone's line, and is
     passed over too."""
     core_folder = os.path.dirname(os.path.abspath(__file__))
-    toolbox = {core_folder, os.path.dirname(core_folder)}  # core/, and the folder it is in
+    top = os.path.dirname(core_folder)
+    # core/, the folder it is in, and what both take from sql_builder/.
+    toolbox = {core_folder, top, os.path.join(top, "sql_builder"),
+               os.path.join(top, "sql_builder", "core")}
     frame = sys._getframe(1)
     while frame.f_back is not None and (
             os.path.dirname(os.path.abspath(frame.f_code.co_filename)) in toolbox
