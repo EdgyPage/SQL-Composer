@@ -17,7 +17,9 @@ from ..core.clauses import FROM, SELECT, statement
 from ..core.conditions import all_of, equals
 from ..core.describe import show_partitions
 from ..core.run_values import HIVE_DEFAULT_PARTITION, listed_text
-from ..core.shared import counted, in_words, possessive, singular_or_plural, split_table_name
+from ..core.shared import (
+    counted, in_words, possessive, python_literal, singular_or_plural, split_table_name,
+)
 from ..core.tables import Table, Verdict, all_columns, check_key, table_node
 from ..core.trees import Node
 from ..core.writing import hive_text
@@ -202,9 +204,22 @@ def not_compared_for_guesses(table: Table, pairs: ColumnPairs, result: ComparedR
     file = f"{split_table_name(table._name)[1]}.py"
     why = (f"{file} names {in_words(new)} where the original has {in_words(pairs.guessed)}. "
            "compare guessed which is which from their order, and the rows differ that way, so "
-           f"the guess or the rows may be wrong. In {file}, give those columns the original's "
-           "names everywhere it uses them, then run onboarding.compare again")
+           f"the guess or the rows may be wrong. {_renamed_as_the_original(table, new, file)}")
     return ComparedRows(f"not compared: {why}", result.section, _not_compared_text(why))
+
+
+def _renamed_as_the_original(table: Table, columns: list[str], file: str) -> str:
+    """How to give a Saved table's `columns` the original's names, in the warehouse and in its
+    file, for compare to pair them by name; and that yours can come back."""
+    if any(column in table._partitioned_by for column in columns):
+        return (f"In {file}, give those columns the original's names everywhere it uses them. "
+                "Hive can't rename a partition column, so drop the table with "
+                "table.change(execute, drop_table=True), create and write it again, then run "
+                "onboarding.compare again")
+    rename = ", ".join(f'{python_literal(column)}: "..."' for column in columns)
+    return (f"Give each the original's name with table.change(execute, rename={{{rename}}}), "
+            f"and use those names in {file}'s query. Then run onboarding.compare again. Once "
+            "it passes, you can rename the columns back the same way")
 
 
 def _only_in_the_first(columns: list[str], others: list[str]) -> list[str]:
@@ -332,7 +347,7 @@ def _compare_warnings(results: list[str], answered: list[str]) -> list[str]:
         warnings.append(warning)
     if any(result.startswith(NOT_COMPARED) for result in results):
         warnings.append("Warning: no rows were checked for the result marked Not compared. "
-                        "Check the Decisions below and run onboarding.compare again.")
+                        "Do what that result says, then run onboarding.compare again.")
     return warnings
 
 

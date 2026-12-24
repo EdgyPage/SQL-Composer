@@ -161,10 +161,12 @@ that bring a table in come from `from sqlglot_composer import onboarding`.
 - **Conversions say what they did.** Each names every write it left out, every calculation that
   may give other rows, and the columns that look like the Key. Hive the Toolbox can't write is
   kept as it was, for you to read and answer `REVIEWED = True`, and the tables beside it convert.
-- **convert fills a table by place, as Hive does.** Where an INSERT's SELECT names its columns
-  in another order than the table's, each value goes where your script put it, and convert says
-  which went where. Several INSERTs into one table become one write only where it leaves the same
-  rows. Otherwise convert stops and names the two lines.
+- **convert fills a table by position, not by name, as Hive does.** Where an INSERT's SELECT
+  names its columns in another order than the table's, each value goes where your script put it,
+  and convert says which went where. Several INSERTs into one table become one write only where it
+  leaves the same rows. Otherwise convert stops, names the two lines and says what to change. The
+  exception is a Partition the script empties and gives no rows: write() leaves its old rows there,
+  and convert prints that it may.
 - **An unanswered Script tag is never sent.** `table.create(execute)`, `table.write(execute)` and
   a Scheduled run refuse it, and name its line.
 - **ORC or PARQUET, as you choose.** `stored_as="ORC"` or `stored_as="PARQUET"` in a table's file

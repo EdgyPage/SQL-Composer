@@ -119,12 +119,20 @@ def _lines_of_the_inserts(script: str) -> list[str]:
 
 def _check_the_refusal(refusal: pytest.ExceptionInfo[ValueError] | ValueError, case: Case,
                        way: str) -> None:
-    """The refusal names both INSERTs' lines and both ways out, and asks for nothing the script
-    already has."""
+    """The refusal names both INSERTs' lines and a way out that would work, and asks for nothing
+    the script already has."""
     message = str(refusal.value if isinstance(refusal, pytest.ExceptionInfo) else refusal)
     for line in _lines_of_the_inserts(_script(case, way)):
         assert re.search(rf"\b{line}\b", message), message
-    assert "UNION ALL" in message and "take out" in message.lower(), message
+    ways_out = message.split("Usual fix:")[1]
+    replaces = {" OVERWRITE " in line for line in case.script.splitlines()
+                if line.startswith("INSERT")}
+    if ORIGINAL in case.script.split(";\n")[-1].split("SELECT", 1)[1]:
+        assert f"reads {ORIGINAL}, as in FROM (SELECT" in ways_out, message
+    elif len(replaces) == 2:
+        assert "INSERT OVERWRITE" in ways_out and "make both INSERT INTO" in ways_out, message
+    else:
+        assert "UNION ALL" in ways_out and "take out" in ways_out, message
     if way == "create":
         assert "CREATE TABLE" not in message, message
 
@@ -367,10 +375,16 @@ def test_a_number_past_the_last_column_is_refused_with_its_line(
     with pytest.raises(ValueError, match=r"\b3\b") as refusal:
         _converted(project, case, "create")
 
-    assert re.search(r"\bline [2-5]\b", str(refusal.value)), refusal.value
+    # Its own line in the script, and no other: the CREATE TABLE is line 1, the INSERT 2 to 5.
+    assert re.findall(r"\bline (\d+)", str(refusal.value)) == ["5"], refusal.value
 
 
 # --- What the file and convert say -----------------------------------------------------------
+
+
+def _remove_the_files(project: Path) -> None:
+    for file in (project / "tables/mart_dev").glob(f"{SHORT}*"):
+        file.unlink()
 
 
 def _decision(code: str, name: str) -> str:
@@ -393,8 +407,7 @@ def test_an_overwrite_with_no_partition_clause_isnt_said_to_replace_the_whole_ta
         code = _converted(project, Case(MINUTES, (
             f"{NONSTRICT}{OVER} {clause} SELECT job_id, mins, dt {RAW_24};")), "create")
         decisions.append((_decision(code, "KIND"), _decision(code, "WRITE")))
-        for file in (project / "tables/mart_dev").glob(f"{SHORT}*"):
-            file.unlink()
+        _remove_the_files(project)
 
     assert decisions[0] == decisions[1]
 
@@ -409,14 +422,63 @@ def test_after_a_truncate_the_reason_says_what_write_replaces(project: Path, mor
 
     if re.search(r"OVERWRITE TABLE \S+ PARTITION", " ".join(sent)):
         reasons = _decision(code, "KIND") + _decision(code, "WRITE")
-        assert "whole" not in reasons and "Partition" in reasons
+        assert "whole" not in _decision(code, "WRITE") and "Partition" in reasons
+
+
+@pytest.mark.parametrize(("insert", "kind", "write"), [
+    (f"{INTO} {D24} {SUMMED}", "history", "replace_partition"),
+    (f"{NONSTRICT}{INTO} PARTITION (dt) SELECT job_id, mins, dt {RAW_24}", "rebuilt", None),
+], ids=["fixed", "from_its_rows"])
+def test_convert_says_write_keeps_the_partitions_a_truncate_empties(
+        project: Path, capsys: pytest.CaptureFixture[str], insert: str, kind: str,
+        write: str | None) -> None:
+    """A Rebuilt table is one each write replaces whole, which a fixed Partition's isn't; and
+    a WRITE of None says it doesn't wait on the user."""
+    code = _converted(project, Case(MINUTES, f"TRUNCATE TABLE {ORIGINAL};\n{insert};"),
+                      "create")
+
+    assert _decision(code, "KIND").startswith(f'KIND = "{kind}"')
+    assert "Partition" in _decision(code, "KIND")
+    if write is None:
+        assert _decision(code, "WRITE").startswith("WRITE = None  # nothing to answer")
+    else:
+        assert _decision(code, "WRITE").startswith(f'WRITE = "{write}"')
+    [line] = [line for line in capsys.readouterr().out.splitlines() if "empties" in line]
+    assert "given.hql line 2" in line and "admin.drop_partitions" in line
+
+
+def test_a_truncated_tables_partitions_dropped_first_as_convert_says_give_the_scripts_rows(
+        project: Path) -> None:
+    case = Case(MINUTES, f"TRUNCATE TABLE {ORIGINAL};\n{INTO} {D24} {SUMMED};")
+    _converted(project, case, "create")
+    script_ran, ours = ByPlaceHive(), ByPlaceHive()
+    for hive in (script_ran, ours):
+        hive.execute(case.create)
+        held = hive.tables[ORIGINAL]
+        held.rows = _rows_already_in(held)
+    table = Project(project).table(DEV)
+    table.create(ours.execute)
+    ours.tables[DEV].rows = []  # each Partition dropped, as the printed line asks
+
+    script_ran.execute(case.script)
+    table.write(ours.execute)
+
+    assert _in_words(ours.tables[DEV].rows) == _in_words(script_ran.tables[ORIGINAL].rows)
+
+
+def test_convert_says_an_empty_select_leaves_its_partitions_old_rows(
+        project: Path, capsys: pytest.CaptureFixture[str]) -> None:
+    _converted(project, Case(MINUTES, f"{OVER} {D24} {SUMMED};\n{OVER} {D23} {SUMMED_23};"),
+               "create")
+
+    [line] = [line for line in capsys.readouterr().out.splitlines() if "empties" in line]
+    assert "leaves its old rows there" in line and "admin.drop_partitions" in line
 
 
 @pytest.mark.parametrize(("name", "value", "column"), [
     ("two_columns_named_the_other_way_round", "mins", "job_id"),
     ("the_first_and_last_run_swapped", "last_run", "first_run"),
     ("two_partition_columns_named_the_other_way_round", "st", "dt"),
-    ("a_partition_column_the_select_names_otherwise", "day", "dt"),
 ])
 def test_convert_prints_which_value_went_where_when_a_name_disagrees_with_its_place(
         project: Path, capsys: pytest.CaptureFixture[str], name: str, value: str,
@@ -424,8 +486,8 @@ def test_convert_prints_which_value_went_where_when_a_name_disagrees_with_its_pl
     _converted(project, ONE_INSERT[name], "create")
 
     printed = [line for line in capsys.readouterr().out.splitlines()
-            if re.search(r"\bplace\b", line)]
-    assert len(printed) == 1
+               if "by position, not by name" in line]
+    assert len(printed) == 1 and "didn't mean" in printed[0]
     assert re.search(rf"\b{value}\b", printed[0]) and re.search(rf"\b{column}\b", printed[0])
 
 
@@ -444,8 +506,8 @@ def test_convert_prints_where_a_unions_later_branch_put_its_values(
     onboarding.convert("minutes", script, query=ByPlaceHive().query)
 
     [line] = [line for line in capsys.readouterr().out.splitlines()
-              if re.search(r"\bplace\b", line)]
-    assert "UNION" in line and "second_id went to first_id" in line
+              if "by position, not by name" in line]
+    assert "in branch 2 of its UNION" in line and "second_id went to first_id" in line
 
 
 def test_convert_says_so_when_an_insert_doesnt_fit_the_described_table(
@@ -454,16 +516,159 @@ def test_convert_says_so_when_an_insert_doesnt_fit_the_described_table(
     code = _converted(project, Case(NOTED, f"{OVER} {D24} SELECT job_id, mins {RAW_24};"),
                       "describe")
 
-    assert "job_id" in code
+    # The script's columns alone, the partition column last, and no Decision on another.
+    assert _columns_of(code) == ["job_id", "mins", "dt"] and "note" not in code
+    assert "REVIEWED" not in code
     [line] = [line for line in capsys.readouterr().out.splitlines() if "DESCRIBE" in line]
-    assert "line 1" in line and "job_id, mins, note, dt" in line
+    assert "line 1" in line and "job_id, mins, note and dt" in line
+    assert "gives 2 values, and Hive needs 3, for job_id, mins and note" in line
+    assert "convert the copy" in line
 
 
-def test_convert_prints_nothing_of_places_when_every_name_agrees(
+def _columns_of(code: str) -> list[str]:
+    return re.findall(r'^        "(\w+)": "', code, re.MULTILINE)
+
+
+def test_convert_names_a_listed_column_the_described_table_doesnt_have(
         project: Path, capsys: pytest.CaptureFixture[str]) -> None:
-    _converted(project, Case(MINUTES, f"{OVER} {D24} SELECT job_id, mins {RAW_24};"), "create")
+    code = _converted(project, Case(MINUTES, (
+        f"{NONSTRICT}{OVER} PARTITION (dt) (dt, cost, job_id) SELECT dt, cost, job_id "
+        f"{RAW_24};")), "describe")
 
-    assert not re.search(r"\bplace\b", capsys.readouterr().out)
+    assert _columns_of(code) == ["cost", "job_id", "dt"]
+    assert "fills cost, which the table doesn't have" in capsys.readouterr().out
+
+
+def test_convert_names_the_union_branch_whose_values_went_elsewhere(
+        project: Path, capsys: pytest.CaptureFixture[str]) -> None:
+    _converted(project, ONE_INSERT["a_union_whose_second_branch_swaps_its_names"], "create")
+
+    [line] = [line for line in capsys.readouterr().out.splitlines() if "by position" in line]
+    assert ("in branch 2 of its UNION, its mins went to job_id and its job_id went to mins"
+            in line)
+    assert "branch 1" not in line
+
+
+@pytest.mark.parametrize("insert", [
+    f"{D24} SELECT job_id, mins {RAW_24}",
+    f"{D24} SELECT run_id, cost {RAW_24}",
+    f"{D24} (mins, job_id) SELECT cost, run_id {RAW_24}",
+    f"PARTITION (dt) SELECT job_id, mins, dt AS day {RAW_24}",
+], ids=["agree", "a_sources_own", "a_sources_own_in_a_list", "an_alias"])
+def test_convert_prints_nothing_of_positions_where_no_table_column_went_to_another(
+        project: Path, capsys: pytest.CaptureFixture[str], insert: str) -> None:
+    _converted(project, Case(MINUTES, f"{NONSTRICT}{OVER} {insert};"), "create")
+
+    assert "by position" not in capsys.readouterr().out
+
+
+def test_convert_names_only_the_table_column_that_went_to_another(
+        project: Path, capsys: pytest.CaptureFixture[str]) -> None:
+    _converted(project, Case(MINUTES, (
+        f"{OVER} {D24} (mins, job_id) SELECT job_id, cost {RAW_24};")), "create")
+
+    printed = capsys.readouterr().out
+    assert "its job_id went to mins" in printed and "cost went" not in printed
+
+
+# --- What a refusal says to do, done ---------------------------------------------------------
+
+DAY_23 = f"SELECT job_id, duration_mins {OF_23}"
+DAY_24 = f"SELECT job_id, duration_mins {OF_24}"
+TWO_DYNAMIC = (f"SELECT job_id, duration_mins, dt {OF_23}",
+               f"SELECT job_id, duration_mins, dt {OF_24}")
+
+
+def _refusal_of(project: Path, script: str) -> str:
+    with pytest.raises(ValueError) as refusal:
+        _converted(project, Case(MINUTES, script), "create")
+    return str(refusal.value)
+
+
+def test_a_replacing_and_an_adding_insert_are_named_and_either_choice_converts(
+        project: Path) -> None:
+    message = _refusal_of(project, f"{OVER} {D23} {DAY_23};\n{INTO} {D24} {DAY_24};")
+
+    assert "given.hql line 2 replaces" in message and "given.hql line 3 adds" in message
+    assert "make both INSERT OVERWRITE" in message and "make both INSERT INTO" in message
+    assert "UNION ALL" not in message
+    # The Hive was read: the refusal is of the two together, not of one statement.
+    assert "couldn't read" not in message and "that statement" not in message
+    for verb in (OVER, INTO):
+        case = Case(MINUTES, f"{verb} {D23} {DAY_23};\n{verb} {D24} {DAY_24};")
+        _converted(project, case, "create")
+        _check_the_rows(project, case, "create")
+        _remove_the_files(project)
+
+
+@pytest.mark.parametrize("later", [OVER, INTO])
+def test_the_union_all_a_refusal_shows_converts(project: Path, later: str) -> None:
+    first, second = TWO_DYNAMIC
+    message = _refusal_of(project, (
+        f"{NONSTRICT}{OVER} PARTITION (dt) {first};\n{later} PARTITION (dt) {second};"))
+
+    assert (f"{OVER} PARTITION (dt) SELECT ..., dt FROM ... UNION ALL SELECT ..., dt FROM ..., "
+            "with dt last in each SELECT") in message
+    case = Case(MINUTES, f"{NONSTRICT}{OVER} PARTITION (dt) {first} UNION ALL {second};")
+    _converted(project, case, "create")
+    _check_the_rows(project, case, "create")
+
+
+def test_a_union_all_a_refusal_shows_gives_each_fixed_value_as_a_column(project: Path) -> None:
+    message = _refusal_of(project, (
+        f"{NONSTRICT}{OVER} PARTITION (dt) {TWO_DYNAMIC[0]};\n{OVER} {D24} {DAY_24};"))
+
+    assert "UNION ALL SELECT ..., '2026-09-24' AS dt FROM ..." in message
+
+
+def test_a_read_of_the_earlier_rows_put_in_brackets_as_its_refusal_says_converts(
+        project: Path) -> None:
+    script = (f"{OVER} {D23} {DAY_23};\n{OVER} {D24} SELECT job_id, mins FROM {ORIGINAL} "
+              "WHERE dt = '2026-09-23';")
+    message = _refusal_of(project, script)
+
+    assert "FROM (SELECT ..., '2026-09-23' AS dt FROM ...) m" in message
+    query = f"(SELECT job_id, duration_mins AS mins, '2026-09-23' AS dt {OF_23}) m"
+    case = Case(MINUTES, script.replace(f"FROM {ORIGINAL} ", f"FROM {query} "))
+    _converted(project, case, "create")
+    _check_the_rows(project, case, "create")
+    ran = ByPlaceHive()
+    ran.execute(MINUTES)
+    ran.execute(script)
+    ours = ByPlaceHive()
+    ours.execute(MINUTES)
+    ours.execute(case.script)
+    assert _in_words(ran.tables[ORIGINAL].rows) == _in_words(ours.tables[ORIGINAL].rows)
+
+
+@pytest.mark.parametrize(("first", "second", "choice"), [
+    (INTO, INTO, ""), (OVER, INTO, "make both INSERT OVERWRITE"),
+    (INTO, OVER, "make both INSERT OVERWRITE")], ids=["add", "replace_add", "add_replace"])
+def test_a_read_of_the_earlier_rows_says_what_is_left_to_choose(
+        project: Path, first: str, second: str, choice: str) -> None:
+    message = _refusal_of(project, (
+        f"{first} {D23} {DAY_23};\n{second} {D24} SELECT job_id, mins FROM {ORIGINAL} "
+        "WHERE dt = '2026-09-23';"))
+
+    left = message.split("no other rows of the table.")[1]
+    assert (choice in left) if choice else left.split("Opt-out")[0].strip() == (
+        "Then convert the copy.")
+
+
+def test_a_truncated_partition_beside_an_append_names_its_own_choice(project: Path) -> None:
+    message = _refusal_of(project, (
+        f"TRUNCATE TABLE {ORIGINAL} {D23};\n{INTO} {D23} {DAY_23};\n{INTO} {D24} {DAY_24};"))
+
+    assert "given.hql line 3 fills a Partition a TRUNCATE empties first" in message
+    assert "take out the TRUNCATE" in message and "given.hql line 4 adds" in message
+
+
+def test_inserts_of_one_from_are_named_by_their_own_lines(project: Path) -> None:
+    message = _refusal_of(project, (
+        f"FROM ops.job_runs\n{OVER} {D23} SELECT job_id, duration_mins\n"
+        f"{INTO} {D24} SELECT job_id, duration_mins;"))
+
+    assert "given.hql line 3 replaces" in message and "given.hql line 4 adds" in message
 
 
 # --- Scripts made from a fixed seed ----------------------------------------------------------

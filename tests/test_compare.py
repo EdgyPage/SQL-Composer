@@ -961,6 +961,36 @@ def test_a_compare_never_pairs_two_renamed_and_moved_columns_the_wrong_way_round
     assert "Not compared:" in printed_report or "its job_id is job" in printed_report
 
 
+def test_columns_renamed_back_as_a_compare_not_sure_of_its_guesses_says_are_compared(
+        project: Path, capsys: pytest.CaptureFixture[str]) -> None:
+    insert = f"{A_DAY} SELECT job_id, SUM(duration_mins) AS mins {OF_THE_DAY}"
+    printed_report = _compared_by_place(project, TWO_COLUMNS, insert, {
+        '        "job_id": "bigint",\n        "mins": "bigint",\n':
+            '        "minutes": "bigint",\n        "job": "bigint",\n',
+        'key=["job_id", "dt"]': 'key=["job", "dt"]',
+        _BOTH_SELECTED: '            AS(sum_of(job_runs.duration_mins), "minutes"),\n'
+                        '            AS(job_runs.job_id, "job"),\n'})
+    assert 'table.change(execute, rename={"minutes": "...", "job": "..."})' in printed_report
+    assert "rename the columns back the same way" in printed_report
+    assert "Do what that result says" in printed_report
+    warehouse = Warehouse()
+    warehouse.execute("SET hive.exec.dynamic.partition.mode=nonstrict")
+    for hive in (TWO_COLUMNS, f"INSERT OVERWRITE TABLE team_x.m {insert}"):
+        warehouse.execute(hive)
+    table = Project(project).table(BY_PLACE)
+    table.create(warehouse.execute)
+    table.write(warehouse.execute)
+
+    table.change(warehouse.execute, rename={"minutes": "mins", "job": "job_id"})
+    path = project / "tables/mart_dev/m_team_x.py"
+    code = path.read_text(encoding="utf-8")
+    path.write_text(code.replace('"minutes"', '"mins"').replace('"job"', '"job_id"'),
+                    encoding="utf-8")
+    onboarding.compare(Project(project).table(BY_PLACE), query=warehouse.query)
+
+    assert "Passed:" in report(project, "m_team_x")
+
+
 def test_a_compare_says_it_guessed_the_pairs_of_columns_renamed_in_the_file(
         project: Path) -> None:
     printed_report = _compared_by_place(

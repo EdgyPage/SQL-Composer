@@ -48,7 +48,7 @@ def compare(table: saved_tables.SavedTable, *,
       stored rows. It sorts the Partition names both tables share and checks the last
       one. For example, team=ops comes after team=data. Without Partitions it checks
       every row. If the script has no CREATE for that table, compare asks for its columns
-      with DESCRIBE. It pairs them with yours by place, not by name. If you renamed a
+      with DESCRIBE. It pairs them with yours by position, not by name. If you renamed a
       column in the .py file, it guesses the pair from the order, and says so.
     - For a SELECT alone or a single write to the Dev table itself, compare runs only
       the query. It fills each Script tag automatically from its Decision line in

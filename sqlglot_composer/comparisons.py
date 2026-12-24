@@ -477,7 +477,8 @@ def _rows_verdict(result: pd.DataFrame, columns: list[str], where: str, call: st
             what=f"{call}: your query gave back {counted(len(result.columns), 'column')} and "
             f"{counted(len(result), 'row')}, where the comparison gives "
             f"{wanted} columns and at least 1 row.",
-            why="It reads the counts and the rows that differ from what comes back, by place.",
+            why="It reads the counts and the rows that differ from what comes back, by "
+            "position.",
             fix="Make your query return the warehouse's answer as it is, every column and row.",
             error=ValueError,
         )

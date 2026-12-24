@@ -47,7 +47,8 @@ By the coordinator, 2026-12-23. The spec asks that a Conversion writes the rows 
 - `tests/test_convert_by_place.py` holds an oracle apart from the Toolbox's own engine and names: it runs a script's INSERTs under Hive's
   by-place rules (sqlite3, from the standard library, runs each SELECT; the test itself places the columns and replaces the Partitions),
   runs the converted `create()` and `write()` the same way, both over a table that already holds rows, twice, and compares every row.
-- Each case of the three agents is in it, by its Hive, with the right rows or a refusal that names the way out; and generated scripts beside
+- Each case of the three agents is in it, by its Hive, with the right rows, a refusal that names the way out, or a printed line that says
+  so and what gives the script's rows (amended 2026-12-24, by the coordinator, for a TRUNCATE before an INSERT INTO one Partition); and generated scripts beside
   them, from a fixed seed: column order, names that agree or not, lists, fixed, dynamic and part-fixed Partitions, UNION ALL and two
   INSERTs, with never a silent difference.
 - Each compare case has its test in `tests/test_compare.py`.
@@ -103,6 +104,24 @@ By the coordinator, 2026-12-23. The spec asks that a Conversion writes the rows 
   by a whole-suite run with `SNAPSHOT_WRITE=1` on its own sqlglot. No outside edit is left undone.
 - Finish phase: three of the reader's scripts converted again. Stop 7 is still so: a UNION's swapped second branch is told as the INSERT's. Stop 6's contradiction
   didn't come back for a SELECT that gives one value too few: the file has only the script's columns.
+- 2026-12-24, the reader's stops and the questions left, settled by the coordinator. Tests are in `tests/test_convert_by_place.py` and
+  `tests/test_compare.py`; no Copilot file, how-to, gallery, Example project or corpus text changed.
+  - 1: an INSERT that replaces beside one that adds has its own refusal: each by its line, and the choice, both INSERT OVERWRITE or both INSERT INTO.
+    Where they may fill the same Partition, the first choice is one INSERT OVERWRITE with UNION ALL instead, as two overwrites would be refused again.
+    UNION ALL advice shows `PARTITION (dt)` and dt last, with the user's own table and values. Tests do what the refusals say, and it converts.
+  - 2 and 3: a refusal of two writes says it can't turn the two into one, by line, and its way out is under "Usual fix".
+  - 4: one edit, with an example. It no longer asks for a UNION ALL that isn't needed, so Settled's two ways out come only where the read isn't the one reason.
+  - 5: one line number, the script's own. In a FROM with several INSERTs each INSERT is named by its own line too.
+  - 6: a fault. DESCRIBE's answer filled in the types the script left open and added the table's other columns too. Now the file has the script's columns alone,
+    Partition columns last, so there is no Decision about a column it leaves out; the line says what doesn't fit and what to do.
+  - 7: the line names the UNION's branch. 8: only a value named as another of the table's columns is printed. 9: "by position, not by name", and what to do.
+  - 10: the line names `admin.drop_partitions`; `CHANGES.md` has the exception. The two INSERTs stay one write.
+  - 11: convert prints that the script empties the whole table and that dropping the Partitions before each write() gives its rows. Where each INSERT names its
+    Partition, KIND is now "history" and WRITE "replace_partition", as `CONTEXT.md` has it: write() replaces some Partitions. Where the rows choose them, KIND stays
+    "rebuilt", its reason says what write() keeps, and WRITE says there is nothing to answer.
+  - 12: "by position, not by name"; it already said when compare guesses. 13: rename the columns with `table.change(execute, rename=...)`, which a test does, and
+    back again after; the warning no longer points at Decisions that aren't there. 14: done before; nothing left. The `convert` docstring says both things.
+  - The snapshots know none of the new texts yet: the whole-suite phase writes them.
 
 ## Answer
 
@@ -115,12 +134,10 @@ column it left out. The Upgrade's checklist counts the Decisions still waiting.
 Done when, line by line:
 
 - The oracle: holds. `tests/test_convert_by_place.py` runs both sides twice over a table that holds rows; the oracle itself is in `tests/sqlglot_checks/by_place_hive.py`.
-- Each case of the three agents, and the made scripts: holds but for one. A TRUNCATE, then an INSERT INTO one Partition, is neither given the script's rows nor refused:
-  write() keeps the other Partitions, which the script empties. As Settled asks, KIND's reason says so, and the test checks that reason, not the rows. convert prints
-  nothing of it. It waits on the user: whether the reason is enough.
+- Each case of the three agents, and the made scripts: holds, as amended. After a TRUNCATE, an INSERT INTO one Partition is one write that keeps the other Partitions,
+  which the script empties; convert prints that and what gives the script's rows, and KIND's reason agrees.
 - Each compare case has its test: holds, in `tests/test_compare.py`; the checklist's is in `tests/test_to_9_accepted.py`.
 - The hive corpus keeps its bytes at both sqlglots: holds. Neither corpus file changed, nor did the Example projects or the gallery.
 
-Also waiting on the user: two overwrites of different fixed days stay one write, though a SELECT that gives no rows leaves its day's old rows, where Hive empties it
-(convert prints that); and the beginner reader's stops left as they were, first of them stop 1, as an OVERWRITE of one day and an INTO of another can't be joined in
-one INSERT and still give the script's rows, which is what the refusal advises.
+Two overwrites of different fixed days stay one write, though a SELECT that gives no rows leaves its day's old rows, where Hive empties it: convert prints that, and
+`CHANGES.md` names the exception. The beginner reader's stops are settled, as the last Comment says.

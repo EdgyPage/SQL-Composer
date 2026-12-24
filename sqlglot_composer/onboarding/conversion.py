@@ -129,6 +129,12 @@ def convert(name: str, hive: str | None = None, *, file: str | None = None,
     one comparing a bigint column with a string column, is left out and named, and the tables
     beside it convert.
 
+    Hive fills a table by position, not by name: the first value a SELECT gives goes to the
+    table's first column. convert does the same, and prints each value that is named as one
+    of the table's columns and went to another. Several INSERTs into one table become one
+    write(). Where that might not save the same rows, convert stops, names both lines and
+    says how to change the script.
+
     An Unchecked statement keeps the Hive as text. The Toolbox's Guards, the checks it makes
     before sending, do not check it.
     convert keeps a query this way when the Toolbox can't read or write it, and the REVIEWED
@@ -178,10 +184,7 @@ def convert(name: str, hive: str | None = None, *, file: str | None = None,
         names, ordered = conversion_plan(call, statements, dev, new_names)
         save_conversion(root, ordered, names, database, query, overwrite, call)
     except converting.ConversionRefused as why:
-        refuse(what=f"{call} couldn't read the Hive as a table's query or write.",
-               why=f"{why}.",
-               fix="Check that statement in a copy of the script, then convert the copy.",
-               error=ValueError)
+        refuse(what=f"{call} {why.what}.", why=f"{why}.", fix=f"{why.fix}.", error=ValueError)
 
 
 def _check_tables_given(argument: str, given: object, example: str) -> None:
@@ -561,9 +564,17 @@ def _known_types(table: saved_tables.Table) -> dict[str, str]:
     return {name: kind or "" for name, kind in table._columns.items()}
 
 
-def _moves_in_words(moves: list[tuple[str, str]]) -> str:
-    """Each value and the column its place gave it, such as "its day went to dt"."""
-    return in_words([f"its {name} went to {column}" for name, column in moves])
+def _moves_in_words(moves: list[tuple[int, str, str]]) -> str:
+    """Each value and the column its place gave it, with its UNION's branch where it has one,
+    such as "in branch 2 of its UNION, its day went to dt"."""
+    by_branch: dict[int, list[str]] = {}
+    for branch, name, column in moves:
+        by_branch.setdefault(branch, []).append(f"its {name} went to {column}")
+    parts = []
+    for branch, went in by_branch.items():
+        where = f"in branch {branch} of its UNION, " if branch else ""
+        parts.append(f"{where}{in_words(went)}")
+    return "; ".join(parts)
 
 
 @dataclass
@@ -628,33 +639,47 @@ class _ConversionTable:
 
     def what_places_changed(self) -> list[str]:
         """Each value an INSERT or a UNION put in another column than its name says, a DESCRIBE
-        answer its INSERTs don't fit, and each Partition one write keeps where the script's own
-        empties it."""
+        answer its INSERTs don't fit, and what partitions_kept says."""
         pieces = converting.pieces_of(self.ordered, self.original, self.database)
         lines = []
+        meant = ("convert did the same. If your script didn't mean that, reorder that SELECT "
+                 "in a copy of the script and convert the copy.")
         for each in converting.with_folded(pieces):
             if each.names_elsewhere:
-                lines.append(f"{self.name}: Hive fills a table by place, not by name, so in "
-                             f"the INSERT at {each.where()} "
-                             f"{_moves_in_words(each.names_elsewhere)}. "
-                             "convert did the same. Check that the script meant it.")
+                lines.append(f"{self.name}: Hive fills a table by position, not by name, so in "
+                             f"the INSERT at {each.where()}, "
+                             f"{_moves_in_words(each.names_elsewhere)}. {meant}")
             if each.names_in_unions:
-                lines.append(f"{self.name}: Hive joins a UNION's branches by place, not by "
-                             f"name, so at {each.where()} "
-                             f"{_moves_in_words(each.names_in_unions)}. "
-                             "convert did the same. Check that the script meant it.")
-        lines += [f"{self.name}: the INSERT at {each.where()} doesn't fit the columns DESCRIBE "
-                  f"gives {self.original}: {', '.join(each.misfit)}. So convert named the "
-                  "table's columns from your script alone. Check that each value is in the "
-                  "column you mean." for each in self.ordered
+                lines.append(f"{self.name}: Hive joins a UNION's branches by position, not by "
+                             f"name, so at {each.where()}, "
+                             f"{_moves_in_words(each.names_in_unions)}. {meant}")
+        lines += [f"{self.name}: DESCRIBE gives {self.original} the columns "
+                  f"{in_words(each.misfit)}, and the INSERT at {each.where()} doesn't fit "
+                  f"them: {each.why_it_misfits}. So convert took the columns from your script "
+                  "alone. If the table is right, correct the INSERT in a copy of the script "
+                  "and convert the copy. If the table has changed since, check columns= in "
+                  f"{table_path(self.name)}." for each in self.ordered
                   if each.table == self.original and each.misfit]
+        return lines + self.partitions_kept(pieces)
+
+    def partitions_kept(self, pieces: list[BatchStatement]) -> list[str]:
+        """Where the one write keeps a Partition's rows that the script's own empties, and what
+        gives the script's result."""
+        if self.converted.write != "INSERT_OVERWRITE":
+            return []
+        truncate = converting.truncate_write_skips(self.ordered, pieces) if pieces else None
+        if truncate is not None:
+            return [f"{self.name}: your script empties the whole table at {truncate.where()}, "
+                    "but write() replaces only the Partitions it fills and keeps the others. "
+                    "For your script's result, drop the table's Partitions with "
+                    "admin.drop_partitions before each write()."]
         partitions_written = {str(converting.static_partition(each)) for each in pieces}
-        if self.converted.write == "INSERT_OVERWRITE" and len(partitions_written) > 1:
-            lines.append(f"{self.name}: its {counted(len(pieces), 'INSERT')} are one write. "
-                         "It replaces only the Partitions its rows fall in. If one of its "
-                         "SELECTs gives no rows, your script empties that Partition, but "
-                         "write() leaves its old rows there.")
-        return lines
+        if len(partitions_written) < 2:
+            return []
+        return [f"{self.name}: its {counted(len(pieces), 'INSERT')} are one write, which "
+                "replaces only the Partitions its rows fall in. If one of its SELECTs gives no "
+                "rows, your script empties that Partition, but write() leaves its old rows "
+                "there. To empty it too, drop it with admin.drop_partitions."]
 
     def scripts_format(self) -> str:
         """The file format the scripts' CREATE of the table gives: "ORC" or "PARQUET", another

@@ -248,10 +248,13 @@ def conversion_columns(table: str, ordered: list[converting.BatchStatement],
     for column in partitions:
         columns.setdefault(column, "")
     if query is not None and (not columns or "" in columns.values()):
+        # The names stay the script's: a column only the warehouse's table has isn't written.
+        names_given = bool(set(columns) - set(partitions))
         for column, kind in described_columns(table, query).items():
-            if columns.get(column, "") == "":
-                columns[column] = kind
-    return columns, partitions
+            if column in columns or not names_given:
+                columns[column] = columns.get(column) or kind
+    own = {name: kind for name, kind in columns.items() if name not in partitions}
+    return {**own, **{name: columns[name] for name in partitions}}, partitions
 
 
 def hive_given(call: str, hive: object, file: object) -> str:
