@@ -207,7 +207,7 @@ A Project action that reads Hive someone else wrote, one query or one or more sc
 Formula workbook, and writes the user's own code for it. Each table the scripts write becomes a
 Saved table in the user's Dev Database, named <table>_<its database> unless the user renames it,
 and what reads it after its write reads that copy; a Staging table may instead be folded into
-the tables that read it. A query alone, and a script's Final query, each become a Saved table
+the tables that read it, and a temporary or dropped table that nothing reads becomes none. A query alone, and a script's Final query, each become a Saved table
 too: named as the user names the Conversion, or, with several scripts, for its script's file.
 Each final of a Formula workbook, a result nothing else in the workbook reads, counts as a query
 alone: a Saved table named for its Table or its PivotTable.
@@ -215,8 +215,9 @@ Each gets its table's file, whose Statement gives the same rows, with a Decision
 thing only the user can decide, and beside it the Hive it was made from and its drawing, for the
 Builder. What no Toolbox function writes yet is left as Unchecked pieces, and each risk the
 original took is marked `# CONVERSION:` for the user to check. A table the scripts write, then
-read, then write again keeps as its logic the write its readers saw; each write after it is
-noted as the state the next run reads. Scripts that read each other's tables are converted
+read, then write again gives each reader the rows it saw; a write after the last read is part of
+the table's own write, or, where the table is kept for the next run, is noted as the state that
+run reads. Scripts that read each other's tables are converted
 together, in one call, ordered by what reads what.
 _Avoid_: migration, port, translation, import, upgrade, batch
 

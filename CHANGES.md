@@ -173,8 +173,8 @@ that bring a table in come from `from sqlglot_composer import onboarding`.
 - **convert follows what a script does to each table, step by step.** A table it drops, empties or
   makes for one session starts each run with no rows, so its write() replaces them. A Partition it
   empties, then adds to, is replaced. Where write() keeps rows the script takes out, convert
-  prints the lines that take them out too. A temporary table nothing reads gets no file, and
-  convert says so.
+  prints the lines that take them out too. A temporary or dropped table nothing reads gets no
+  file, and convert says so.
 - **A table filled twice, with a query reading it in between.** Each query gets the rows the table
   held when it read them, where convert can put them in that query's `WITH`. Where it can't, as
   when the first fill adds to rows already there, convert stops and names the lines. In a copy of
