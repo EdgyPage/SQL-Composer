@@ -1,10 +1,10 @@
 # Copilot file 11: each Excel formula's Hive (sqlglot Composer 9.0)
 
-**Beside file 15's steps: find each formula in Patterns and write the Hive its rule gives.**
+**Beside file 15's steps: find each formula in Patterns, write its rule's Hive.**
 
-Objective: write each formula of an Excel workbook as the Hive giving the same values.
-Load this file when asked for a workbook's calculations as Hive, with
-files 15 (the steps), 12, 23 and, for a PivotTable, 20.
+Objective: write each formula of a workbook as Hive giving the same values.
+Load this file when converting a workbook, with files 15 (steps), 12, 23 and,
+for a PivotTable, 20.
 
 ## Patterns: when the formula has X, look up Y
 
@@ -26,8 +26,8 @@ files 15 (the steps), 12, 23 and, for a PivotTable, 20.
 
 ## Rules: names in the Hive
 
-- **N1** Write the database as `<database>`. Keep a Table name or header that is a plain
-  name (letters, digits, `_`) as it is.
+- **N1** Write the database as `<database>`. Keep a plain Table name or header
+  (letters, digits, `_`) as it is; a word Hive reserves, `select`, in backticks.
 - **N2** Write any other in snake case in brackets: header `Unit Price` is `<unit_price>`,
   Table `Sales Data` is `<database>.<sales_data>`, each a `<...>` for the user to fill in.
 - **Only what's asked**: give back each touched cell or script whole, other lines unchanged; rename or reorder nothing.
@@ -53,11 +53,12 @@ files 15 (the steps), 12, 23 and, for a PivotTable, 20.
 - **F5** LEFT(x, n): SUBSTR(x, 1, n); MID(x, s, n): SUBSTR(x, s, n);
   RIGHT(x, n): REVERSE(SUBSTR(REVERSE(x), 1, n)); in all three, n < 0 or s < 1: NULL; n or s
   from a column: marked. TRIM(x): TRIM(x), marked, or where the sample has inner double
-  spaces, TRIM(REGEXP_REPLACE(x, ' +', ' ')); FIND(a, x): INSTR(x, a); SEARCH(a, x): INSTR(LOWER(x), LOWER(a));
+  spaces, TRIM(REGEXP_REPLACE(x, ' +', ' ')); LEN or TRIM of a number n: of CAST(n AS
+  STRING), a blank '', marked; FIND(a, x): INSTR(x, a); SEARCH(a, x): INSTR(LOWER(x), LOWER(a));
   ISNUMBER(FIND(..)): INSTR(..) > 0; CONCATENATE: CONCAT;
   TEXTJOIN(",", TRUE, a, b): CONCAT_WS(',', a, b); VALUE(x): CAST(x AS DOUBLE).
 - **F6** DATE(2026,9,1): '2026-09-01'; TODAY(): CURRENT_DATE;
-  d + n, d - n: DATE_ADD(d, n), DATE_SUB(d, n); a date minus a date, b - a: DATEDIFF(b, a);
+  d + n, d - n: DATE_ADD(d, n), DATE_SUB(d, n); dates, b - a: DATEDIFF(b, a);
   DATEDIF(a, b, "d"): DATEDIFF(b, a), "m": FLOOR(MONTHS_BETWEEN(b, a)), "y":
   FLOOR(MONTHS_BETWEEN(b, a) / 12); EOMONTH(d, 0): LAST_DAY(d); EDATE(d, n): ADD_MONTHS(d,
   n), marked: a month's end stays one; WEEKDAY(d): DAYOFWEEK(d); TEXT(d, "yyyy-mm"):
@@ -71,11 +72,11 @@ files 15 (the steps), 12, 23 and, for a PivotTable, 20.
 - **F9** SUMIFS(t[v], t[a], [@a], t[s], "x") over its own Table: `SUM(CASE WHEN s = 'x' THEN
   v END) OVER (PARTITION BY a)`. Over another Table: LEFT JOIN `(SELECT a, SUM(v) AS total
   FROM t WHERE s = 'x' GROUP BY a)`; several grouped on t's a: one join, each `SUM(CASE WHEN
-  s = 'x' THEN v END)`. Either way COALESCE(.., 0), as Excel gives.
+  s = 'x' THEN v END)`. Either way COALESCE(.., 0).
   COUNTIFS: COUNT(*), MAXIFS: MAX, MINIFS: MIN, each with COALESCE too; AVERAGEIFS: AVG,
-  left NULL. SUMIF(t[a], [@a], t[v]), AVERAGEIF and COUNTIF: the -IFS form, one match.
-- **F10** RANK.EQ(x, t[x]) or RANK: `RANK() OVER (ORDER BY x DESC)`; with 1 as a third
-  argument, ASC.
+  left NULL. SUMIF, AVERAGEIF, COUNTIF: the -IFS form.
+- **F10** RANK.EQ(x, t[x]) or RANK: `RANK() OVER (ORDER BY x DESC)`; a third argument
+  of 1: ASC.
 
 ## Rules: conditions in an -IF(S) form
 
@@ -83,16 +84,18 @@ files 15 (the steps), 12, 23 and, for a PivotTable, 20.
   NULL)`; "<>" alone: `s IS NOT NULL`; ">="&[@d]: against
   this row's typed d (and a typed t[d] over its own Table); refused where rows repeat or hold
   a blank on their Keys (V1, V2); a query's rows may repeat: marked.
-- **I2** Join one -IFS form's conditions with AND, two on one column too. Two -IFS forms
-  added that differ in one value only: one form, `s IN ('x', 'y')`.
+- **I2** An -IFS form's conditions: AND, two on one column too. Two -IFS forms
+  added, differing in one value: one form, `s IN ('x', 'y')`.
 - **I3** SUMPRODUCT over conditions: `*` is AND; `+` is OR where both can't hold at once, or
   written `((..)+(..)>0)`. SUMPRODUCT((t[s]="x")*(t[v]>5)*t[v]): `SUM(CASE WHEN s = 'x' AND
-  v > 5 THEN v ELSE 0 END)`; with no column to add, as `(..)*1`: `COUNT(CASE WHEN .. THEN 1
-  END)`. Over its own Table: `SUM(...) OVER ()`.
+  v > 5 THEN v ELSE 0 END)`; with none to add, `(..)*1`: `COUNT(CASE WHEN .. THEN 1
+  END)`. Over its own Table: `SUM(...) OVER ()`. With [@a], its -IFS form:
+  (t[a]=[@a])*(t[v]>[@v]) as COUNTIFS(t[a], [@a], t[v], ">"&[@v]), with +1 I5's RANK();
+  a blank in a or v, or another shape: refused.
 - **I4** A wildcard, "*ail*" or "f*": `LOWER(s) LIKE '%ail%'`, `'f%'`.
 - **I5** `t[d], "<="&[@d]` over its own Table is a running total, ties included: `SUM(v)
   OVER (PARTITION BY a ORDER BY d RANGE BETWEEN UNBOUNDED PRECEDING AND CURRENT ROW)`;
-  COUNTIFS the same with COUNT(*). COUNTIFS(t[a], [@a], t[v], ">"&[@v])+1: `RANK() OVER
+  COUNTIFS: COUNT(*). COUNTIFS(t[a], [@a], t[v], ">"&[@v])+1: `RANK() OVER
   (PARTITION BY a ORDER BY v DESC)`; with "<", ASC.
 - **I6** A window's ORDER BY and PARTITION BY read the source's columns, never an AS name.
 
@@ -108,31 +111,31 @@ files 15 (the steps), 12, 23 and, for a PivotTable, 20.
   COALESCE(x, ''), mark "blank". In an -IF(S) form or ISBLANK, x as it is.
 - **M2** VLOOKUP or MATCH with TRUE or 1: the exact match; mark "approximate".
 - **M3** A date held as text, such as 20260911, that a formula makes or reads as a date
-  (DATE(LEFT(..), MID(..), RIGHT(..)), YEAR, DATEDIF, a date plus days, TEXT):
+  (DATE(LEFT(..), ..), YEAR, DATEDIF, d + n, TEXT):
   `CONCAT(SUBSTR(dt, 1, 4), '-', SUBSTR(dt, 5, 2), '-',
-  SUBSTR(dt, 7, 2))` inside that formula's Hive; mark "text date". **A column no formula
+  SUBSTR(dt, 7, 2))` there; mark "text date". **A column no formula
   reads as a date stays as it is**: shown, compared in -IFS or ordered on.
-- **M4** A lookup's key repeats in its Table's sample: Excel takes the first match, a LEFT
-  JOIN every one: write it, mark "repeated key".
+- **M4** A lookup's key repeats in its Table's sample: Excel takes the first, a LEFT
+  JOIN every one: mark "repeated key".
 - **M5** A defined name for a cell outside a Table: its value; say to move it to Parameters.
 
 ## Rules: refused, NULL in its place, and named
 
 - **X1** Any function files 11, 12 and 23 don't list, such as INDIRECT, OFFSET, RAND, MEDIAN,
   NETWORKDAYS, FILTER and other spilled arrays; a cell outside a Table that isn't a defined
-  name, by its address; a LAMBDA, or a defined name holding a formula; a formula
-  reading its own column, named "circular"; ROW(), the row before, anything on the sheet's
-  row order. Left alone, named: charts, cells outside a Table.
+  name, by its address; a LAMBDA; a defined name's formula; a formula
+  reading its own column, named "circular"; ROW(), the row before, or
+  sheet order. Left alone, named: charts, cells outside a Table.
 
 ## Worked patterns
 
 ### W1: a formula typed over in one row
 
-Table job_runs (run_id, job_id, duration_mins) adds hours `=[@duration_mins]/60`, typed over
+Table job_runs (run_id, duration_mins) adds hours `=[@duration_mins]/60`, typed over
 as 9 where run_id is 103; Keys: job_runs, run_id.
 
 ```sql
-SELECT run_id, job_id, duration_mins,
+SELECT run_id, duration_mins,
   CASE WHEN run_id = 103 THEN 9 ELSE duration_mins / 60 END AS hours
 FROM <database>.job_runs
 ```
@@ -149,7 +152,7 @@ Self-check: Every column has a name; the final SELECT is the target's columns in
 ## Self-check
 
 - [ ] **C1** Each formula column is in its final's SELECT, or `NULL AS` its header.
-- [ ] **C2** Each value typed over a formula is a CASE on its Keys row; a text date is
-  converted only where M3 says.
+- [ ] **C2** Each value typed over a formula is a CASE on its Keys row; a text date
+  converts only where M3 says.
 - [ ] **C3** Each COALESCE this file asks for is there, and each mark is named.
 - [ ] **C4** No AND(, OR( or NOT( is left.

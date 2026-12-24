@@ -463,6 +463,26 @@ def nothing_a_user_sees_changed(snapshot_known: set[str] | None) -> Iterator[Non
                     + "\n\n".join(unknown[:3]), pytrace=False)
 
 
+@pytest.fixture(scope="session")
+def read_back_module() -> ModuleType:
+    """tests/workbook_hive_read_back.py, keeping each Hive the converter gives. Imported here,
+    as it imports the Toolbox."""
+    module = importlib.import_module("workbook_hive_read_back")
+    module.install()
+    return module
+
+
+@pytest.fixture(autouse=True)
+def every_workbook_hive_reads_back(read_back_module: ModuleType) -> Iterator[None]:
+    """Every Hive the converter gives in a test reads back, its names in backticks where Hive
+    needs them (Toolbox 9, ticket 61)."""
+    yield
+    faults = read_back_module.take_faults()
+    if faults:
+        pytest.fail("The converter gave Hive that can't be read back:\n\n"
+                    + "\n\n".join(faults[:3]), pytrace=False)
+
+
 # --- The suite on many cores (Toolbox 8.7, ticket 03; tests/workers.py) ----------------------
 
 

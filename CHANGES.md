@@ -129,7 +129,11 @@ that bring a table in come from `from sqlglot_composer import onboarding`.
   asks for, `TRIM` joins two spaces together where your rows hold them and is marked where they
   don't, a number in `AND`, `OR` or `IF` is compared with 0, and an empty Table is read as no
   row. What a query's column holds comes from the query's steps, never from the rows in the
-  Table it loads. The Workbook check now runs `INT`, `SQRT`, `MOD` and `MIN` or `MAX` of cells,
+  Table it loads. `SUMPRODUCT` comparing a column with this row's cell, as a rank in a group
+  does, no longer compares the column with itself; a Table or column named by a word Hive
+  reserves, such as `group`, is in backticks; `LEN` or `TRIM` of a number reads it as text,
+  marked; and a total in a column named like the one it matches in another Table is no longer 0.
+  The Workbook check now runs `INT`, `SQRT`, `MOD` and `MIN` or `MAX` of cells,
   and rounds and divides as Hive does.
 - **Each table drawn on its lineage page.** The page `table.lineage()` writes also shows the
   table's logic as shapes, each table it reads, join and stack a box, with arrows to the table
