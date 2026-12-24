@@ -2,7 +2,7 @@
 
 Type: prototype
 Status: open
-Blocked by: 56
+Blocked by: nothing
 Size: M
 
 ## Question
@@ -62,3 +62,5 @@ way above.
 The user's OK to download Pyodide's core from its GitHub release, into the prototype alone.
 
 ## Comments
+- Coordinator, 2026-12-23: the user OK'd the download, and it is started beside 53, as it is throwaway and touches none of its files. The core's
+  SHA-256 matches the one its GitHub release gives. 59 rests on its answer: way 1 would also read Hive and M in the page.
