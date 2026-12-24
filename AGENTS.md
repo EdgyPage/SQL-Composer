@@ -68,8 +68,8 @@ pip install -r requirements-dev.txt`). Never link one, and never use a bare `git
 
 ## 4. Where the work stands (2026-12-22)
 
-**Toolbox 8.13** is built and on `dev`. It will never be exported: `main` goes from 8.10
-straight to 9.
+**The Toolbox is at 9.0**, raised at ticket 50 on the user's OK. 8.13 was never exported:
+`main` goes from 8.10 straight to 9.
 
 **Toolbox 9 is being built** on `toolbox-9`, each green wave merged into `dev`. Waves 1 to 14
 went into `dev` early, on 2026-12-21. A review of 7 to 14 opened tickets 35 to 41, which come
@@ -116,7 +116,7 @@ which waves; its Notes and its Settled lines B1 to B14 hold the user's design an
 
 **Waiting on the user** (don't decide these yourself):
 
-- **The raise to 9, at ticket 28.** Never raise the version without the user's OK.
+- **Any later raise of the version.** Never raise it without the user's OK.
 - **The beginner readers' open stops.** Each is in a report in the reports folder named above,
   and in the ticket's Comments. Notable ones:
   - 05's: a column named `logic`.

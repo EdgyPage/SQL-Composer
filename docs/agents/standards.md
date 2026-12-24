@@ -64,7 +64,7 @@ a helper, look here: "use the table's function" is a finding.
 
 - A function that only returns a value is named for what it returns: `refusal_text`,
   `kept_and_dropped_rows`, `body_lines`. One that acts (writes a file, sends, refuses, changes
-  what it is given) starts with a verb: `write_notebook`, `refuse`, `add_references`.
+  what it is given) starts with a verb: `write_notebook`, `refuse`, `add_table`.
 - A name says what its value is, with no word left to guess: not `_held`, `_said`, `_plain`,
   `_kept` or `_ran`, but what is held, said or kept.
 - A prefix means one thing everywhere: `read_` reads a file; `check_` returns nothing and

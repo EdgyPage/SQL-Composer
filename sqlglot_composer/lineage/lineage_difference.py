@@ -5,10 +5,10 @@ difference(...) reads the rows of admin/lineage/lineage_state.csv and gives back
 each table whose columns changed since a recording, each column's own change with its logic
 before and after, each inherited change with its chain down to the change it comes from, the
 Building blocks that changed, what an Upgrade's recording found apart from the rest, and when
-each changed Saved table was next written, from admin/sent.csv, or in Toolbox 9 the sent rows
-of admin/log.csv. write_difference(...) writes it
-as an HTML page and its Markdown twin into admin/lineage/, as
-project.export_lineage_difference() asks. Nothing here reaches the warehouse.
+each changed Saved table was next written, from the sent rows of admin/log.csv, or of 8.x's
+admin/sent.csv. write_difference(...) writes it as an HTML page and its Markdown twin into
+admin/lineage/, as project.export_lineage_difference() asks. Nothing here reaches the
+warehouse.
 """
 
 from __future__ import annotations
@@ -55,7 +55,7 @@ BLOCK_CAUSE = f"{BLOCK}:"
 class SentRows:
     """When each table was written: `rows`, each with its `time` and its `tables`, oldest
     first, as admin/sent.csv holds them, and `file`, the file they were read from, as the page
-    names it, admin/sent.csv or, in Toolbox 9, admin/log.csv."""
+    names it, admin/log.csv, or 8.x's admin/sent.csv."""
 
     rows: list[dict[str, str]]
     file: str = SENT.as_posix()
@@ -840,7 +840,7 @@ def read_sent(root: Path) -> SentRows:
 
 
 def read_log_sent(root: Path) -> SentRows:
-    """Each write that reached a table, by the Project's admin/log.csv (Toolbox 9), oldest
+    """Each write that reached a table, by the Project's admin/log.csv, oldest
     first, in admin/sent.csv's shape, its time and its table; none without the file."""
     return SentRows([{"time": write.when, "tables": write.table}
                      for write in writes_that_reached_a_table(root)], LOG.as_posix())

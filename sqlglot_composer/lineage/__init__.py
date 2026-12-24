@@ -5,7 +5,7 @@ Project really holds, lineage_state.py records it in admin/lineage/lineage_state
 lineage_difference.py shows what changed of it, and project_lineage.py draws the Project's
 tables and what reads each.
 
-In Toolbox 9 each reads a Project's table files, `tables/<db>/<table>.py`, and builds its
+Each reads a Project's table files, `tables/<db>/<table>.py`, and builds its
 Scheduled runs as of today, through the four calls here:
 
 - record_lineage_state, which SavedTable.export() and each Project action already make for

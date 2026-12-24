@@ -16,7 +16,7 @@ execute make below, and the names connect checks for, ("query", "execute"), to y
 connection's two calls share one session, so a Session setting sent through execute holds for
 what is sent after it; and let each raise when the warehouse reports a failure, since the
 Toolbox knows a step failed only when your connection raises. Keep it importing nothing from
-references/, building_blocks/ or tables/, so any notebook or script of yours can import it.
+building_blocks/ or tables/, so any notebook or script of yours can import it.
 """
 
 from typing import NoReturn

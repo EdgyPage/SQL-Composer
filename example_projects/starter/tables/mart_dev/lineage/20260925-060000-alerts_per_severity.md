@@ -85,4 +85,4 @@ GROUP BY
 
 ---
 
-Made by alerts_per_severity.lineage() on 2026-09-25 06:00, from your scripts at commit nogit, with sqlglot Composer 8.13.
+Made by alerts_per_severity.lineage() on 2026-09-25 06:00, from your scripts at commit nogit, with sqlglot Composer 9.0.

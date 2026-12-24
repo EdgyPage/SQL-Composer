@@ -601,23 +601,6 @@ def warn_run_value_failed(call: str, failed: str, in_its_place: str, name: str) 
     warn_at_callers_line(message, RunValueWarning)
 
 
-def warn_run_values_not_recorded(table: str, record: str, failed: str) -> None:
-    """Warn that `table` was written but what its Run values gave couldn't be recorded in
-    `record`, its tables/<table>/conversion/run_values.json, saying why, `failed`: the run
-    goes on, since the write happened, and only the table's compare may lack those values."""
-    message = four_part_message(
-        what=f"{table} was written, but what its Run values gave couldn't be recorded in "
-        f"{record}: {failed}.",
-        why="That file only tells the convert Workflow's compare which values the write used, "
-        "so the run goes on: the table is written, and the statements after it run. Its "
-        "compare may not fill this write's values.",
-        fix=f"If the file can't be opened or written, make {record} a file you can write; if "
-        "it can't be read, delete it. Then write the table again before you compare it.",
-        opt_out="none - this one can't be switched off.",
-    )
-    warn_at_callers_line(message, RunValueWarning)
-
-
 def warn_upgrade_needed(have: str, toolbox: str, fix: str) -> None:
     """Warn, as the Toolbox is imported in a Project an older Toolbox last wrote, that the
     Project needs an Upgrade, `fix` saying how. It only warns: a Statement run in a notebook

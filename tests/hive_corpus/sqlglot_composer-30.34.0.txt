@@ -3625,7 +3625,7 @@ ALTER TABLE mart.daily_runs CHANGE COLUMN runs run_count BIGINT CASCADE
 -- A new name can be undone: change run_count back the same way.
 -- A new type can't be undone: Hive 3 refuses to make it the old one again.
 -- Check first: DESCRIBE mart.daily_runs lists the table's columns and their types now.
--- Change the column in its Table reference to match, its line as "run_count": "bigint".
+-- Change the column's line in the table's columns= to match: "run_count": "bigint".
 ALTER TABLE mart.daily_runs CHANGE COLUMN runs run_count BIGINT CASCADE;
 
 == doc:admin.check_the_copy
@@ -16102,7 +16102,7 @@ ALTER TABLE mart.admin_runs CHANGE COLUMN runs run_count BIGINT CASCADE
 -- table does.
 -- A new name can be undone: change run_count back the same way.
 -- Check first: DESCRIBE mart.admin_runs lists the table's columns and their types now.
--- Change the column in its Table reference to match, its line as "run_count": "bigint".
+-- Change the column's line in the table's columns= to match: "run_count": "bigint".
 ALTER TABLE mart.admin_runs CHANGE COLUMN runs run_count BIGINT CASCADE;
 
 == edge:admin:change_column:type
@@ -16113,7 +16113,7 @@ ALTER TABLE mart.admin_runs CHANGE COLUMN runs runs BIGINT
 -- from int. No file is written: Hive changes the table's definition alone.
 -- A new type can't be undone: Hive 3 refuses to make it the old one again.
 -- Check first: DESCRIBE mart.admin_runs lists the table's columns and their types now.
--- Change the column in its Table reference to match, its line as "runs": "bigint".
+-- Change the column's line in the table's columns= to match: "runs": "bigint".
 ALTER TABLE mart.admin_runs CHANGE COLUMN runs runs BIGINT;
 
 == edge:admin:change_column:name_and_type
@@ -16131,8 +16131,7 @@ ALTER TABLE mart.admin_runs CHANGE COLUMN runs run_count DECIMAL(20, 2) CASCADE
 -- A new name can be undone: change run_count back the same way.
 -- A new type can't be undone: Hive 3 refuses to make it the old one again.
 -- Check first: DESCRIBE mart.admin_runs lists the table's columns and their types now.
--- Change the column in its Table reference to match, its line as "run_count":
--- "decimal(20,2)".
+-- Change the column's line in the table's columns= to match: "run_count": "decimal(20,2)".
 ALTER TABLE mart.admin_runs CHANGE COLUMN runs run_count DECIMAL(20, 2) CASCADE;
 
 == edge:admin:change_column:refused:narrower

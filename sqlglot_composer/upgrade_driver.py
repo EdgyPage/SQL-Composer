@@ -299,8 +299,11 @@ def is_before_the_first_upgradable(have: str | None) -> bool:
 def _advice_before_8_10(toolbox: str) -> str:
     """How a Project from before 8.10 gets to this Toolbox."""
     first = upgrades.FIRST_UPGRADABLE
-    return (f"First copy in Toolbox {first}, its sqlglot_composer folder into the Project, and "
-            f"run project.upgrade(). Then copy in Toolbox {toolbox} the same way and run "
+    return (f"First copy in Toolbox {first}, its sqlglot_composer folder into the Project in "
+            "place of the old one, restart the kernel, and run "
+            "'from sqlglot_composer import project' and project.upgrade(). Then copy in "
+            f"Toolbox {toolbox} the same way, restart the kernel again, and run "
+            "'from sqlglot_composer import Project', 'project = Project(\".\")' and "
             "project.upgrade().")
 
 

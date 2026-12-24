@@ -28,7 +28,6 @@ import tempfile
 from collections.abc import Callable
 from dataclasses import dataclass, field
 from pathlib import Path
-from unittest import mock
 
 import openpyxl
 from openpyxl.worksheet.table import Table as ExcelTable
@@ -43,18 +42,12 @@ from workflow_warehouse import SavedWarehouse  # noqa: E402
 
 import example_database  # noqa: E402
 import sqlglot_composer  # noqa: E402
-from sqlglot_composer import Project, lineage, notebooks, onboarding, project  # noqa: E402
-from sqlglot_composer.upgrades import is_older  # noqa: E402
+from sqlglot_composer import Project, lineage, notebooks, onboarding  # noqa: E402
 
 FOLDER = usability_loop.SCENARIOS
 DEV, PROD = "mart_dev", "team_prod"
 # The folder each Database's tables go under, as DATABASES_SAID gives it.
 LOCATION_ROOT = "/data/team"
-# The version H2 upgrades to: this Toolbox's, or 9.0 until its version is raised to it, as
-# tests/test_upgrades.py tries the Upgrade to 9 before the raise.
-UPGRADES_TO = sqlglot_composer.TOOLBOX_VERSION
-if is_older(UPGRADES_TO, than="9.0"):
-    UPGRADES_TO = "9.0"
 
 
 def table_file(table: str, end: str = ".py") -> str:
@@ -1140,7 +1133,8 @@ def held_out_workflow_scenarios() -> dict[str, Built]:
                 f"change it asks for made. {DATABASES_SAID}")],
             "project": "tests/upgrade_from/8.10/starter"},
             key=lambda: {
-                "files": [{"path": "admin/project_version.txt", "holds": [UPGRADES_TO]},
+                "files": [{"path": "admin/project_version.txt",
+                           "holds": [sqlglot_composer.TOOLBOX_VERSION]},
                           {"path": "admin/databases.py", "holds": [f'"{DEV}"']},
                           {"path": "admin/workbench.ipynb"}, {"path": "admin/log.csv"},
                           {"path": table_file("mart.daily_job_runs")},
@@ -1595,9 +1589,7 @@ def without_upgrade_marks(text: str) -> str:
 def reference_h2(root: Path, warehouse: SavedWarehouse) -> None:
     """H2's end: the Project upgraded, its Dev Database the one the job names, and each line the
     Upgrade marked taken out once done."""
-    with (mock.patch.object(sqlglot_composer, "TOOLBOX_VERSION", UPGRADES_TO),
-          mock.patch.object(project, "TOOLBOX_VERSION", UPGRADES_TO)):
-        Project(root).upgrade()
+    Project(root).upgrade()
     # In the Starter project 8.10 left, DEV is set to mart. H2 asks for mart_dev.
     fill_in(root / "admin" / "databases.py", {'"mart"': f'"{DEV}"'})
     fill_in_the_databases(root)

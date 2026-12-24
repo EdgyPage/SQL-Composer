@@ -50,9 +50,9 @@ body.panel-open #panel{flex:0 0 40%;max-width:640px;margin-top:0;position:sticky
 .n:focus{outline:none} .n:focus-visible rect{stroke:var(--ink);stroke-width:3}
 @media (max-width:800px){body.panel-open main{display:block} body.panel-open #panel{position:static;max-height:none;max-width:none;margin-top:12px}}
 </style></head><body>
-<header><h1>Lineage: the Project</h1><p>Made by <code>project.export_project_lineage()</code>, run by hand. Each box is a table: one with a Table folder, a Saved table with none, or one read but not written here. An arrow runs from a table to each table whose write reads it. Each box names the Scheduled runs that write its table, and one more than one writes is marked ⚠; that is shown, never refused. A loop, tables each waiting on another, is drawn red.</p><p>Making this page reads nothing from the warehouse, so no Run value is worked out: the Hive shows a stand-in for each, such as 1970-01-01 for a date.</p><p>Written as two files side by side, named alike: an HTML page, which draws the lineage, and a Markdown twin, the same sections as text, with no drawing. On the page, click a box, or press Tab until it is outlined and press Enter, to light up every box that feeds it and every box it feeds, and to open a panel on the right: the table&#x27;s section, with the Hive that writes it. Escape, or a click on empty space, closes it.</p><div class="key">
-<span><i class="sw folder"></i>table with a Table folder</span>
-<span><i class="sw saved"></i>Saved table with no Table folder</span>
+<header><h1>Lineage: the Project</h1><p>Made by <code>project.export_project_lineage()</code>, run by hand. Each box is a table: one with its own file, a Saved table with no file of its own, or one read but not written here. An arrow runs from a table to each table whose write reads it. Each box names the Scheduled runs that write its table, and one more than one writes is marked ⚠; that is shown, never refused. A loop, tables each waiting on another, is drawn red.</p><p>Making this page reads nothing from the warehouse, so no Run value is worked out: the Hive shows a stand-in for each, such as 1970-01-01 for a date.</p><p>Written as two files side by side, named alike: an HTML page, which draws the lineage, and a Markdown twin, the same sections as text, with no drawing. On the page, click a box, or press Tab until it is outlined and press Enter, to light up every box that feeds it and every box it feeds, and to open a panel on the right: the table&#x27;s section, with the Hive that writes it. Escape, or a click on empty space, closes it.</p><div class="key">
+<span><i class="sw folder"></i>table with its own file</span>
+<span><i class="sw saved"></i>Saved table with no file of its own</span>
 <span><i class="sw read"></i>read, not written here</span>
 <span><i class="sw shared"></i>⚠ written by more than one Scheduled run</span>
 <span><i class="sw loop"></i>in a loop</span>
@@ -60,20 +60,20 @@ body.panel-open #panel{flex:0 0 40%;max-width:640px;margin-top:0;position:sticky
 </div><details class="runs"><summary>What each Scheduled run sends</summary><div class="part" id="runs"><h2>Scheduled runs</h2><div class="part" id="run-0"><h3>daily_team</h3><p>What it sends, in order:</p><ul><li>1 of 1: team_day</li></ul></div><div class="part" id="run-1"><h3>weekly_team</h3><p>What it sends, in order:</p><ul><li>1 of 4: mart_prod.job_day_costs (read by mart_prod.team_days)</li><li>2 of 4: mart_prod.job_day_facts (read by mart_prod.team_days)</li><li>3 of 4: mart_prod.team_days (read by week_totals)</li><li>4 of 4: week_totals</li></ul></div></div></details></header>
 
 <main>
-<div class="wrap"><svg viewBox="-10 -10 930 536"><path class="e" data-a="box-table-13" data-b="box-table-0" d="M250,128 C290,128 290,20 330,20"/><path class="e" data-a="box-table-14" data-b="box-table-0" d="M250,182 C290,182 290,20 330,20"/><path class="e" data-a="box-table-14" data-b="box-table-1" d="M250,182 C290,182 290,74 330,74"/><path class="e" data-a="box-table-11" data-b="box-table-2" d="M250,20 C290,20 290,128 330,128"/><path class="e" data-a="box-table-12" data-b="box-table-2" d="M250,74 C290,74 290,128 330,128"/><path class="e" data-a="box-table-11" data-b="box-table-3" d="M250,20 C290,20 290,182 330,182"/><path class="e" data-a="box-table-11" data-b="box-table-4" d="M250,20 C290,20 290,236 330,236"/><path class="e" data-a="box-table-12" data-b="box-table-4" d="M250,74 C290,74 290,236 330,236"/><path class="e" data-a="box-table-12" data-b="box-table-5" d="M250,74 C290,74 290,290 330,290"/><path class="e" data-a="box-table-15" data-b="box-table-5" d="M250,236 C290,236 290,290 330,290"/><path class="e" data-a="box-table-1" data-b="box-table-6" d="M580,74 C620,74 620,20 660,20"/><path class="e" data-a="box-table-2" data-b="box-table-6" d="M580,128 C620,128 620,20 660,20"/><path class="e" data-a="box-table-11" data-b="box-table-7" d="M250,20 C290,20 290,344 330,344"/><path class="e" data-a="box-table-12" data-b="box-table-7" d="M250,74 C290,74 290,344 330,344"/><path class="e" data-a="box-table-14" data-b="box-table-8" d="M250,182 C290,182 290,405 330,405"/><path class="e" data-a="box-table-11" data-b="box-table-9" d="M250,20 C290,20 290,474 330,474"/><path class="e" data-a="box-table-12" data-b="box-table-9" d="M250,74 C290,74 290,474 330,474"/><path class="e" data-a="box-table-8" data-b="box-table-10" d="M580,405 C620,405 620,81 660,81"/><path class="e" data-a="box-table-9" data-b="box-table-10" d="M580,474 C620,474 620,81 660,81"/><g class="n folder" id="box-table-0" tabindex="0" role="button" data-parts="table-0" transform="translate(330,0)"><rect width="250" height="40" rx="4"/><text x="8" y="17" class="l">mart_dev.budget_overruns</text><text x="8" y="32">table file</text><title>mart_dev.budget_overruns
-table file</title></g><g class="n folder" id="box-table-1" tabindex="0" role="button" data-parts="table-1" transform="translate(330,54)"><rect width="250" height="40" rx="4"/><text x="8" y="17" class="l">mart_dev.job_day_costs</text><text x="8" y="32">table file</text><title>mart_dev.job_day_costs
-table file</title></g><g class="n folder" id="box-table-2" tabindex="0" role="button" data-parts="table-2" transform="translate(330,108)"><rect width="250" height="40" rx="4"/><text x="8" y="17" class="l">mart_dev.job_day_facts</text><text x="8" y="32">table file</text><title>mart_dev.job_day_facts
-table file</title></g><g class="n folder" id="box-table-3" tabindex="0" role="button" data-parts="table-3" transform="translate(330,162)"><rect width="250" height="40" rx="4"/><text x="8" y="17" class="l">mart_dev.job_events_checks</text><text x="8" y="32">table file</text><title>mart_dev.job_events_checks
-table file</title></g><g class="n folder" id="box-table-4" tabindex="0" role="button" data-parts="table-4" transform="translate(330,216)"><rect width="250" height="40" rx="4"/><text x="8" y="17" class="l">mart_dev.job_hours</text><text x="8" y="32">table file</text><title>mart_dev.job_hours
-table file</title></g><g class="n folder" id="box-table-5" tabindex="0" role="button" data-parts="table-5" transform="translate(330,270)"><rect width="250" height="40" rx="4"/><text x="8" y="17" class="l">mart_dev.job_notes</text><text x="8" y="32">table file</text><title>mart_dev.job_notes
-table file</title></g><g class="n folder" id="box-table-6" tabindex="0" role="button" data-parts="table-6" transform="translate(660,0)"><rect width="250" height="40" rx="4"/><text x="8" y="17" class="l">mart_dev.team_days</text><text x="8" y="32">table file</text><title>mart_dev.team_days
-table file</title></g><g class="n folder" id="box-table-7" tabindex="0" role="button" data-parts="table-7" transform="translate(330,324)"><rect width="250" height="40" rx="4"/><text x="8" y="17" class="l">mart_dev.team_failures</text><text x="8" y="32">table file</text><title>mart_dev.team_failures
-table file</title></g><g class="n folder" id="box-table-8" tabindex="0" role="button" data-parts="table-8" transform="translate(330,378)"><rect width="250" height="55" rx="4"/><text x="8" y="17" class="l">mart_prod.job_day_costs</text><text x="8" y="32">table file</text><text x="8" y="47">written by weekly_team</text><title>mart_prod.job_day_costs
-table file
-written by weekly_team</title></g><g class="n folder" id="box-table-9" tabindex="0" role="button" data-parts="table-9" transform="translate(330,447)"><rect width="250" height="55" rx="4"/><text x="8" y="17" class="l">mart_prod.job_day_facts</text><text x="8" y="32">table file</text><text x="8" y="47">written by weekly_team</text><title>mart_prod.job_day_facts
-table file
-written by weekly_team</title></g><g class="n folder" id="box-table-10" tabindex="0" role="button" data-parts="table-10" transform="translate(660,54)"><rect width="250" height="55" rx="4"/><text x="8" y="17" class="l">mart_prod.team_days</text><text x="8" y="32">table file</text><text x="8" y="47">written by weekly_team</text><title>mart_prod.team_days
-table file
+<div class="wrap"><svg viewBox="-10 -10 930 536"><path class="e" data-a="box-table-13" data-b="box-table-0" d="M250,128 C290,128 290,20 330,20"/><path class="e" data-a="box-table-14" data-b="box-table-0" d="M250,182 C290,182 290,20 330,20"/><path class="e" data-a="box-table-14" data-b="box-table-1" d="M250,182 C290,182 290,74 330,74"/><path class="e" data-a="box-table-11" data-b="box-table-2" d="M250,20 C290,20 290,128 330,128"/><path class="e" data-a="box-table-12" data-b="box-table-2" d="M250,74 C290,74 290,128 330,128"/><path class="e" data-a="box-table-11" data-b="box-table-3" d="M250,20 C290,20 290,182 330,182"/><path class="e" data-a="box-table-11" data-b="box-table-4" d="M250,20 C290,20 290,236 330,236"/><path class="e" data-a="box-table-12" data-b="box-table-4" d="M250,74 C290,74 290,236 330,236"/><path class="e" data-a="box-table-12" data-b="box-table-5" d="M250,74 C290,74 290,290 330,290"/><path class="e" data-a="box-table-15" data-b="box-table-5" d="M250,236 C290,236 290,290 330,290"/><path class="e" data-a="box-table-1" data-b="box-table-6" d="M580,74 C620,74 620,20 660,20"/><path class="e" data-a="box-table-2" data-b="box-table-6" d="M580,128 C620,128 620,20 660,20"/><path class="e" data-a="box-table-11" data-b="box-table-7" d="M250,20 C290,20 290,344 330,344"/><path class="e" data-a="box-table-12" data-b="box-table-7" d="M250,74 C290,74 290,344 330,344"/><path class="e" data-a="box-table-14" data-b="box-table-8" d="M250,182 C290,182 290,405 330,405"/><path class="e" data-a="box-table-11" data-b="box-table-9" d="M250,20 C290,20 290,474 330,474"/><path class="e" data-a="box-table-12" data-b="box-table-9" d="M250,74 C290,74 290,474 330,474"/><path class="e" data-a="box-table-8" data-b="box-table-10" d="M580,405 C620,405 620,81 660,81"/><path class="e" data-a="box-table-9" data-b="box-table-10" d="M580,474 C620,474 620,81 660,81"/><g class="n folder" id="box-table-0" tabindex="0" role="button" data-parts="table-0" transform="translate(330,0)"><rect width="250" height="40" rx="4"/><text x="8" y="17" class="l">mart_dev.budget_overruns</text><text x="8" y="32">table with its own file</text><title>mart_dev.budget_overruns
+table with its own file</title></g><g class="n folder" id="box-table-1" tabindex="0" role="button" data-parts="table-1" transform="translate(330,54)"><rect width="250" height="40" rx="4"/><text x="8" y="17" class="l">mart_dev.job_day_costs</text><text x="8" y="32">table with its own file</text><title>mart_dev.job_day_costs
+table with its own file</title></g><g class="n folder" id="box-table-2" tabindex="0" role="button" data-parts="table-2" transform="translate(330,108)"><rect width="250" height="40" rx="4"/><text x="8" y="17" class="l">mart_dev.job_day_facts</text><text x="8" y="32">table with its own file</text><title>mart_dev.job_day_facts
+table with its own file</title></g><g class="n folder" id="box-table-3" tabindex="0" role="button" data-parts="table-3" transform="translate(330,162)"><rect width="250" height="40" rx="4"/><text x="8" y="17" class="l">mart_dev.job_events_checks</text><text x="8" y="32">table with its own file</text><title>mart_dev.job_events_checks
+table with its own file</title></g><g class="n folder" id="box-table-4" tabindex="0" role="button" data-parts="table-4" transform="translate(330,216)"><rect width="250" height="40" rx="4"/><text x="8" y="17" class="l">mart_dev.job_hours</text><text x="8" y="32">table with its own file</text><title>mart_dev.job_hours
+table with its own file</title></g><g class="n folder" id="box-table-5" tabindex="0" role="button" data-parts="table-5" transform="translate(330,270)"><rect width="250" height="40" rx="4"/><text x="8" y="17" class="l">mart_dev.job_notes</text><text x="8" y="32">table with its own file</text><title>mart_dev.job_notes
+table with its own file</title></g><g class="n folder" id="box-table-6" tabindex="0" role="button" data-parts="table-6" transform="translate(660,0)"><rect width="250" height="40" rx="4"/><text x="8" y="17" class="l">mart_dev.team_days</text><text x="8" y="32">table with its own file</text><title>mart_dev.team_days
+table with its own file</title></g><g class="n folder" id="box-table-7" tabindex="0" role="button" data-parts="table-7" transform="translate(330,324)"><rect width="250" height="40" rx="4"/><text x="8" y="17" class="l">mart_dev.team_failures</text><text x="8" y="32">table with its own file</text><title>mart_dev.team_failures
+table with its own file</title></g><g class="n folder" id="box-table-8" tabindex="0" role="button" data-parts="table-8" transform="translate(330,378)"><rect width="250" height="55" rx="4"/><text x="8" y="17" class="l">mart_prod.job_day_costs</text><text x="8" y="32">table with its own file</text><text x="8" y="47">written by weekly_team</text><title>mart_prod.job_day_costs
+table with its own file
+written by weekly_team</title></g><g class="n folder" id="box-table-9" tabindex="0" role="button" data-parts="table-9" transform="translate(330,447)"><rect width="250" height="55" rx="4"/><text x="8" y="17" class="l">mart_prod.job_day_facts</text><text x="8" y="32">table with its own file</text><text x="8" y="47">written by weekly_team</text><title>mart_prod.job_day_facts
+table with its own file
+written by weekly_team</title></g><g class="n folder" id="box-table-10" tabindex="0" role="button" data-parts="table-10" transform="translate(660,54)"><rect width="250" height="55" rx="4"/><text x="8" y="17" class="l">mart_prod.team_days</text><text x="8" y="32">table with its own file</text><text x="8" y="47">written by weekly_team</text><title>mart_prod.team_days
+table with its own file
 written by weekly_team</title></g><g class="n read" id="box-table-11" tabindex="0" role="button" data-parts="table-11" transform="translate(0,0)"><rect width="250" height="40" rx="4"/><text x="8" y="17" class="l">ops.job_events</text><text x="8" y="32">read, not written here</text><title>ops.job_events
 read, not written here</title></g><g class="n read" id="box-table-12" tabindex="0" role="button" data-parts="table-12" transform="translate(0,54)"><rect width="250" height="40" rx="4"/><text x="8" y="17" class="l">ops.job_owners</text><text x="8" y="32">read, not written here</text><title>ops.job_owners
 read, not written here</title></g><g class="n read" id="box-table-13" tabindex="0" role="button" data-parts="table-13" transform="translate(0,108)"><rect width="250" height="40" rx="4"/><text x="8" y="17" class="l">ops.region_budgets</text><text x="8" y="32">read, not written here</text><title>ops.region_budgets
@@ -81,7 +81,7 @@ read, not written here</title></g><g class="n read" id="box-table-14" tabindex="
 read, not written here</title></g><g class="n read" id="box-table-15" tabindex="0" role="button" data-parts="table-15" transform="translate(0,216)"><rect width="250" height="40" rx="4"/><text x="8" y="17" class="l">ops.team_notes</text><text x="8" y="32">read, not written here</text><title>ops.team_notes
 read, not written here</title></g></svg></div>
 <aside id="panel" aria-label="What the box you clicked holds"><button type="button" class="close" hidden>Close</button><div id="panel-box"></div>
-<div class="part" id="table-0"><h2><code>mart_dev.budget_overruns</code></h2><ul><li>What it is: table file</li><li>Reads: ops.region_budgets, ops.region_costs</li><li>Read by: no table</li><li>Written by Scheduled runs: none</li></ul><h3>Hive as submitted by its table file</h3><div class="hive"><button type="button" class="copy">Copy</button><pre>INSERT OVERWRITE TABLE mart_dev.budget_overruns PARTITION(region = &#x27;eu&#x27;)
+<div class="part" id="table-0"><h2><code>mart_dev.budget_overruns</code></h2><ul><li>What it is: table with its own file</li><li>Reads: ops.region_budgets, ops.region_costs</li><li>Read by: no table</li><li>Written by Scheduled runs: none</li></ul><h3>Hive as submitted by its table file</h3><div class="hive"><button type="button" class="copy">Copy</button><pre>INSERT OVERWRITE TABLE mart_dev.budget_overruns PARTITION(region = &#x27;eu&#x27;)
 SELECT
   region_costs.job_id,
   region_budgets.budget_cents,
@@ -108,7 +108,7 @@ WHERE
 GROUP BY
   region_costs.job_id,
   region_budgets.budget_cents</pre></div></div>
-<div class="part" id="table-1"><h2><code>mart_dev.job_day_costs</code></h2><ul><li>What it is: table file</li><li>Reads: ops.region_costs</li><li>Read by: mart_dev.team_days</li><li>Written by Scheduled runs: none</li></ul><h3>Hive as submitted by its table file</h3><ul><li>Session settings dynamic_partitions, sent before it: SET hive.exec.dynamic.partition=true; SET hive.exec.dynamic.partition.mode=nonstrict</li></ul><div class="hive"><button type="button" class="copy">Copy</button><pre>WITH costs_per_job AS (
+<div class="part" id="table-1"><h2><code>mart_dev.job_day_costs</code></h2><ul><li>What it is: table with its own file</li><li>Reads: ops.region_costs</li><li>Read by: mart_dev.team_days</li><li>Written by Scheduled runs: none</li></ul><h3>Hive as submitted by its table file</h3><ul><li>Session settings dynamic_partitions, sent before it: SET hive.exec.dynamic.partition=true; SET hive.exec.dynamic.partition.mode=nonstrict</li></ul><div class="hive"><button type="button" class="copy">Copy</button><pre>WITH costs_per_job AS (
   SELECT
     region_costs.job_id,
     SUM(region_costs.cost_cents) AS cost_cents,
@@ -138,7 +138,7 @@ SELECT
   costs_per_job.cost_cents,
   costs_per_job.dt
 FROM costs_per_job</pre></div></div>
-<div class="part" id="table-2"><h2><code>mart_dev.job_day_facts</code></h2><ul><li>What it is: table file</li><li>Reads: ops.job_events, ops.job_owners</li><li>Read by: mart_dev.team_days</li><li>Written by Scheduled runs: none</li></ul><h3>Hive as submitted by its table file</h3><ul><li>Session settings dynamic_partitions, sent before it: SET hive.exec.dynamic.partition=true; SET hive.exec.dynamic.partition.mode=nonstrict</li></ul><div class="hive"><button type="button" class="copy">Copy</button><pre>WITH events_per_job AS (
+<div class="part" id="table-2"><h2><code>mart_dev.job_day_facts</code></h2><ul><li>What it is: table with its own file</li><li>Reads: ops.job_events, ops.job_owners</li><li>Read by: mart_dev.team_days</li><li>Written by Scheduled runs: none</li></ul><h3>Hive as submitted by its table file</h3><ul><li>Session settings dynamic_partitions, sent before it: SET hive.exec.dynamic.partition=true; SET hive.exec.dynamic.partition.mode=nonstrict</li></ul><div class="hive"><button type="button" class="copy">Copy</button><pre>WITH events_per_job AS (
   SELECT
     job_events.job_id,
     job_events.dt,
@@ -170,7 +170,7 @@ LEFT JOIN ops.job_owners AS job_owners
   ON job_owners.job_id = events_per_job.job_id
   AND job_owners.dt = events_per_job.dt
   AND job_owners.dt BETWEEN &#x27;2026-09-22&#x27; AND &#x27;2026-09-24&#x27;</pre></div></div>
-<div class="part" id="table-3"><h2><code>mart_dev.job_events_checks</code></h2><ul><li>What it is: table file</li><li>Reads: ops.job_events</li><li>Read by: no table</li><li>Written by Scheduled runs: none</li></ul><h3>Hive as submitted by its table file</h3><ul><li>Session settings dynamic_partitions, sent before it: SET hive.exec.dynamic.partition=true; SET hive.exec.dynamic.partition.mode=nonstrict</li></ul><div class="hive"><button type="button" class="copy">Copy</button><pre>INSERT OVERWRITE TABLE mart_dev.job_events_checks PARTITION(dt)
+<div class="part" id="table-3"><h2><code>mart_dev.job_events_checks</code></h2><ul><li>What it is: table with its own file</li><li>Reads: ops.job_events</li><li>Read by: no table</li><li>Written by Scheduled runs: none</li></ul><h3>Hive as submitted by its table file</h3><ul><li>Session settings dynamic_partitions, sent before it: SET hive.exec.dynamic.partition=true; SET hive.exec.dynamic.partition.mode=nonstrict</li></ul><div class="hive"><button type="button" class="copy">Copy</button><pre>INSERT OVERWRITE TABLE mart_dev.job_events_checks PARTITION(dt)
 SELECT
   COUNT(*) AS row_count,
   job_events.dt
@@ -179,7 +179,7 @@ WHERE
   job_events.dt = &#x27;2026-09-24&#x27;
 GROUP BY
   job_events.dt</pre></div></div>
-<div class="part" id="table-4"><h2><code>mart_dev.job_hours</code></h2><ul><li>What it is: table file</li><li>Reads: ops.job_events, ops.job_owners</li><li>Read by: no table</li><li>Written by Scheduled runs: none</li></ul><h3>Hive as submitted by its table file</h3><div class="hive"><button type="button" class="copy">Copy</button><pre>WITH job_events AS (
+<div class="part" id="table-4"><h2><code>mart_dev.job_hours</code></h2><ul><li>What it is: table with its own file</li><li>Reads: ops.job_events, ops.job_owners</li><li>Read by: no table</li><li>Written by Scheduled runs: none</li></ul><h3>Hive as submitted by its table file</h3><div class="hive"><button type="button" class="copy">Copy</button><pre>WITH job_events AS (
   SELECT
     job_events.job_id,
     job_events.event_type,
@@ -206,7 +206,7 @@ FROM run_hours
 GROUP BY
   run_hours.job_id,
   run_hours.team</pre></div></div>
-<div class="part" id="table-5"><h2><code>mart_dev.job_notes</code></h2><ul><li>What it is: table file</li><li>Reads: ops.job_owners, ops.team_notes</li><li>Read by: no table</li><li>Written by Scheduled runs: none</li></ul><h3>Hive as submitted by its table file</h3><div class="hive"><button type="button" class="copy">Copy</button><pre>INSERT OVERWRITE TABLE mart_dev.job_notes
+<div class="part" id="table-5"><h2><code>mart_dev.job_notes</code></h2><ul><li>What it is: table with its own file</li><li>Reads: ops.job_owners, ops.team_notes</li><li>Read by: no table</li><li>Written by Scheduled runs: none</li></ul><h3>Hive as submitted by its table file</h3><div class="hive"><button type="button" class="copy">Copy</button><pre>INSERT OVERWRITE TABLE mart_dev.job_notes
 SELECT
   job_owners.job_id,
   team_notes.team,
@@ -217,7 +217,7 @@ JOIN ops.job_owners AS job_owners
   ON job_owners.team = team_notes.team
   AND job_owners.dt = team_notes.written_on
   AND job_owners.dt BETWEEN &#x27;2026-09-11&#x27; AND &#x27;2026-09-24&#x27;</pre></div></div>
-<div class="part" id="table-6"><h2><code>mart_dev.team_days</code></h2><ul><li>What it is: table file</li><li>Reads: mart_dev.job_day_costs, mart_dev.job_day_facts</li><li>Read by: no table</li><li>Written by Scheduled runs: none</li></ul><h3>Hive as submitted by its table file</h3><ul><li>Session settings dynamic_partitions, sent before it: SET hive.exec.dynamic.partition=true; SET hive.exec.dynamic.partition.mode=nonstrict</li></ul><div class="hive"><button type="button" class="copy">Copy</button><pre>INSERT OVERWRITE TABLE mart_dev.team_days PARTITION(dt)
+<div class="part" id="table-6"><h2><code>mart_dev.team_days</code></h2><ul><li>What it is: table with its own file</li><li>Reads: mart_dev.job_day_costs, mart_dev.job_day_facts</li><li>Read by: no table</li><li>Written by Scheduled runs: none</li></ul><h3>Hive as submitted by its table file</h3><ul><li>Session settings dynamic_partitions, sent before it: SET hive.exec.dynamic.partition=true; SET hive.exec.dynamic.partition.mode=nonstrict</li></ul><div class="hive"><button type="button" class="copy">Copy</button><pre>INSERT OVERWRITE TABLE mart_dev.team_days PARTITION(dt)
 SELECT
   job_day_facts.team,
   SUM(job_day_facts.events) AS events,
@@ -235,7 +235,7 @@ WHERE
 GROUP BY
   job_day_facts.dt,
   job_day_facts.team</pre></div></div>
-<div class="part" id="table-7"><h2><code>mart_dev.team_failures</code></h2><ul><li>What it is: table file</li><li>Reads: ops.job_events, ops.job_owners</li><li>Read by: no table</li><li>Written by Scheduled runs: none</li></ul><h3>Hive as submitted by its table file</h3><ul><li>Session settings dynamic_partitions, sent before it: SET hive.exec.dynamic.partition=true; SET hive.exec.dynamic.partition.mode=nonstrict</li></ul><div class="hive"><button type="button" class="copy">Copy</button><pre>WITH ev AS (
+<div class="part" id="table-7"><h2><code>mart_dev.team_failures</code></h2><ul><li>What it is: table with its own file</li><li>Reads: ops.job_events, ops.job_owners</li><li>Read by: no table</li><li>Written by Scheduled runs: none</li></ul><h3>Hive as submitted by its table file</h3><ul><li>Session settings dynamic_partitions, sent before it: SET hive.exec.dynamic.partition=true; SET hive.exec.dynamic.partition.mode=nonstrict</li></ul><div class="hive"><button type="button" class="copy">Copy</button><pre>WITH ev AS (
   SELECT
     e.job_id,
     e.dt,
@@ -265,7 +265,7 @@ SELECT
   p.fails,
   p.dt
 FROM per_team AS p</pre></div></div>
-<div class="part" id="table-8"><h2><code>mart_prod.job_day_costs</code></h2><ul><li>What it is: table file</li><li>Reads: ops.region_costs</li><li>Read by: mart_prod.team_days</li><li>Written by Scheduled runs: weekly_team</li></ul><h3>Hive as submitted by its table file and the Scheduled run weekly_team</h3><ul><li>Session settings dynamic_partitions, sent before it: SET hive.exec.dynamic.partition=true; SET hive.exec.dynamic.partition.mode=nonstrict</li></ul><div class="hive"><button type="button" class="copy">Copy</button><pre>WITH costs_per_job AS (
+<div class="part" id="table-8"><h2><code>mart_prod.job_day_costs</code></h2><ul><li>What it is: table with its own file</li><li>Reads: ops.region_costs</li><li>Read by: mart_prod.team_days</li><li>Written by Scheduled runs: weekly_team</li></ul><h3>Hive as submitted by its table file and the Scheduled run weekly_team</h3><ul><li>Session settings dynamic_partitions, sent before it: SET hive.exec.dynamic.partition=true; SET hive.exec.dynamic.partition.mode=nonstrict</li></ul><div class="hive"><button type="button" class="copy">Copy</button><pre>WITH costs_per_job AS (
   SELECT
     region_costs.job_id,
     SUM(region_costs.cost_cents) AS cost_cents,
@@ -295,7 +295,7 @@ SELECT
   costs_per_job.cost_cents,
   costs_per_job.dt
 FROM costs_per_job</pre></div></div>
-<div class="part" id="table-9"><h2><code>mart_prod.job_day_facts</code></h2><ul><li>What it is: table file</li><li>Reads: ops.job_events, ops.job_owners</li><li>Read by: mart_prod.team_days</li><li>Written by Scheduled runs: weekly_team</li></ul><h3>Hive as submitted by its table file and the Scheduled run weekly_team</h3><ul><li>Session settings dynamic_partitions, sent before it: SET hive.exec.dynamic.partition=true; SET hive.exec.dynamic.partition.mode=nonstrict</li></ul><div class="hive"><button type="button" class="copy">Copy</button><pre>WITH events_per_job AS (
+<div class="part" id="table-9"><h2><code>mart_prod.job_day_facts</code></h2><ul><li>What it is: table with its own file</li><li>Reads: ops.job_events, ops.job_owners</li><li>Read by: mart_prod.team_days</li><li>Written by Scheduled runs: weekly_team</li></ul><h3>Hive as submitted by its table file and the Scheduled run weekly_team</h3><ul><li>Session settings dynamic_partitions, sent before it: SET hive.exec.dynamic.partition=true; SET hive.exec.dynamic.partition.mode=nonstrict</li></ul><div class="hive"><button type="button" class="copy">Copy</button><pre>WITH events_per_job AS (
   SELECT
     job_events.job_id,
     job_events.dt,
@@ -327,7 +327,7 @@ LEFT JOIN ops.job_owners AS job_owners
   ON job_owners.job_id = events_per_job.job_id
   AND job_owners.dt = events_per_job.dt
   AND job_owners.dt BETWEEN &#x27;2026-09-22&#x27; AND &#x27;2026-09-24&#x27;</pre></div></div>
-<div class="part" id="table-10"><h2><code>mart_prod.team_days</code></h2><ul><li>What it is: table file</li><li>Reads: mart_prod.job_day_costs, mart_prod.job_day_facts</li><li>Read by: no table</li><li>Written by Scheduled runs: weekly_team</li></ul><h3>Hive as submitted by its table file and the Scheduled run weekly_team</h3><ul><li>Session settings dynamic_partitions, sent before it: SET hive.exec.dynamic.partition=true; SET hive.exec.dynamic.partition.mode=nonstrict</li></ul><div class="hive"><button type="button" class="copy">Copy</button><pre>INSERT OVERWRITE TABLE mart_prod.team_days PARTITION(dt)
+<div class="part" id="table-10"><h2><code>mart_prod.team_days</code></h2><ul><li>What it is: table with its own file</li><li>Reads: mart_prod.job_day_costs, mart_prod.job_day_facts</li><li>Read by: no table</li><li>Written by Scheduled runs: weekly_team</li></ul><h3>Hive as submitted by its table file and the Scheduled run weekly_team</h3><ul><li>Session settings dynamic_partitions, sent before it: SET hive.exec.dynamic.partition=true; SET hive.exec.dynamic.partition.mode=nonstrict</li></ul><div class="hive"><button type="button" class="copy">Copy</button><pre>INSERT OVERWRITE TABLE mart_prod.team_days PARTITION(dt)
 SELECT
   job_day_facts.team,
   SUM(job_day_facts.events) AS events,
@@ -352,7 +352,7 @@ GROUP BY
 <div class="part" id="table-15"><h2><code>ops.team_notes</code></h2><ul><li>What it is: read, not written here</li><li>Reads: no table</li><li>Read by: mart_dev.job_notes</li><li>Written by Scheduled runs: none</li></ul></div>
 </aside>
 </main>
-<footer>Made by export_project_lineage() on 2026-09-25 06:00, from your scripts at commit nogit, with sqlglot Composer 8.13, not exported (dev).</footer>
+<footer>Made by export_project_lineage() on 2026-09-25 06:00, from your scripts at commit nogit, with sqlglot Composer 9.0, not exported (dev).</footer>
 <script>
 // The drawing's script, shared by every page that draws boxes and arrows: it makes the
 // picture zoom, pan and light up a path. It is plain JavaScript that any browser runs, with

@@ -11,7 +11,7 @@ it as it converts any batch's.
 
 A final's table is named for it: a Table's name, or a pivot's (PN1), in snake case. Two names
 are proposed, each a Decision of its table, the table made under the proposal until the
-person answers "name" in the decisions cell: a pivot keeping Excel's default name, named for
+person gives another in names=: a pivot keeping Excel's default name, named for
 its sheet (PN2); and a final named as a database table the batch reads, as a Table with
 formula columns over its own rows is, `<name>_report`. A Total Row is named for its Table's
 table, `job_runs_report_total_row`, and renamed with it; a pivot's totals are no table of
@@ -19,8 +19,8 @@ their own (file 20's PL1). Converted again, a batch keeps the name each final's 
 
 A source's database table is proposed from its name, `<database>.<name>`: a Table's name in
 lower case, which is its snake case, or a range's defined name or sheet in snake case (PS3),
-so a Table needn't be named as the warehouse names its table. The person answers "sources"
-with the table it samples, such as `{"ops.table1": "ops.job_runs"}`, each in any database.
+so a Table needn't be named as the warehouse names its table. The person gives in
+sources= the table it samples, such as `{"ops.table1": "ops.job_runs"}`, each in any database.
 Where DESCRIBE finds no table of the name proposed, its Table reference is written from the
 source's own rows, so the final converts before the answer.
 """

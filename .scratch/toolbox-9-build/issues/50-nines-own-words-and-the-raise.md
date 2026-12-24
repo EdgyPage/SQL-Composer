@@ -49,3 +49,60 @@ O8 and H10 of the [review](../reports/review-of-waves-7-to-14.md); D3 of the [au
 - Coordinator: `main` is never exported here, and nothing is pushed. The Upgrade's step for 9.0 is `to_9`, which is there; `VERSION`'s own
   tests, such as "the version before is frozen", then speak of 8.13. An 8.10 Project that upgrades is at 9.0, and `check()` says nothing
   about versions. The suite needs 9.0 everywhere at once, so make the raise in the implement phase, not after it.
+- **Tests phase, 2026-12-23.** The seams are each text the Toolbox shows and each page, read as text, and the Upgrade on the frozen Projects.
+  `tests/repo/test_calls_named.py`, through its reader `tests/calls_named.py`: each call, keyword, import and `help(...)` a message, docstring, page
+  or notebook names exists in 9; no message or help names a part of 8.x ("Table reference" is allowed, as the README's Terms explain it), or explains
+  two versions at once; each admin notebook a message names is one `Project.start()` makes. The Upgrade's own modules may name 8.13's calls;
+  `CHANGES.md`'s 9.0 section is held by `tests/test_notes_on_9.py`. `test_off_the_old_shell.py`: its `STILL_TAUGHT` is gone, so nothing teaches
+  `project.start()` or "the `project` module". The raise: `test_the_newest_upgrade_step_is_this_versions`,
+  `test_the_toolboxs_version_is_the_newest_section_of_the_change_notes`, `test_the_example_projects_are_at_this_version` (passes until the raise).
+- For the implementer: `tests/upgrade_from/9.0/` isn't made, as a raise freezes only the version before, 8.13, which is there. Each older Project
+  is compared with 8.13's upgraded, and `tests/test_to_9_accepted.py` holds what that is. `test_upgrades.py`'s tests of 8.x steps now run as
+  Toolbox 8.13. Tried with `version.txt` at 9.0, then put back: every test of that file passed but the Example projects' version. In the other files that
+  name a version or an Upgrade, what failed was generated files to write again, how-to outputs, and the snapshot's new text. `_upgrade_with_9` and four
+  tests that set `TOOLBOX_VERSION` to 9.0 "without raising the shipped version" can drop that once it is raised. `warehouse.py`'s docstring
+  (`project_making.py`) names `references/`: check that the Upgrade still knows an unchanged `warehouse.py` when its text changes.
+- **Implement phase, 2026-12-23.** `version.txt` reads 9.0, and the Example projects, the Copilot files, the example projects, gallery and
+  how-to pages were written again by their tools; `workflows.html` and the hive corpus at the pin came out the same (30.34.0's wasn't run).
+  Every message and docstring names 9's calls alone. Choices: 8.x's readers that serve the Upgrade stay (`table_logic.load`, `project_logic`),
+  reworded; `admin.change_column`'s help sends a Project's user to the table's `change()`; `warehouse.py`'s docstring no longer names
+  `references/`, and the Upgrade never compares that file, so an older one is left as it is. Of the beginner readers' open stops I took three
+  that gave a missing instruction: promote() says what to do with an open Decision line in the prod copy (44's 3), the way up from before 8.10
+  says to restart the kernel (43's 10), and a left-out table says to convert its statement alone (45's 4). The tests phase's tests pass; the
+  errors left are the snapshot's new texts. Left: `converting.py`'s `logic()` still writes `from references import` for a query with no
+  Saved table, which only tests read. Outside Files: none.
+- **Review fixes, 2026-12-23.** Every finding of both reviewers is fixed; none declined. `to_9` writes `admin/builder.html` again when it isn't this
+  Toolbox's page, the old one kept in `admin/removed/`; the test that kept a hand-made builder now holds that, and a Project at 9.0 keeps its page.
+  `run_values.json` is gone rather than reworded, as B4 says and nothing read it: `record_run_values`, its Warning and what a Statement kept
+  for it are deleted, and only the Upgrade still names the file, to archive an 8.x one. `_kept_lines` can only show in a Project still to upgrade, so it
+  says to run `project.upgrade()`. `table_logic.load` refuses as `project.upgrade()`. `test_calls_named.py` now also looks for "convert Workflow",
+  `run_values.json` and "the registry" in 9's messages and help. The snapshot's new texts are the whole-suite phase's.
+- **Wording, 2026-12-23.** The beginner reader: [reports/50-beginner-reader.md](../reports/50-beginner-reader.md), its worktree path written as
+  `<user folder>` since git holds no local path. Stops 1 to 3, 5, 6 and 8 to 12 are reworded; the Example projects, the corpus at both sqlglots
+  (`admin.change_column`'s printed line), the gallery, how-to and example projects pages were written again by their tools. Stop 4 is half done:
+  the page now says "a Saved table with no file of its own", not where such a table comes from. For the user: what stop 4's
+  sentence should say of it, and stop 7, whether the prod copy may be used while its Decision lines are open.
+- **Suite fixes, 2026-12-23.** `ABOUT` in `project_lineage.py` is wrapped again, its text the same; `set_admin_log`'s first line is under 80
+  characters, and the gallery is written again; `test_admin_alters.py` expects `change_column`'s reworded line. Every other failure was the
+  snapshot not knowing the ticket's new texts, which the whole-suite phase writes.
+
+## Answer
+
+The Toolbox is at 9.0: `sqlglot_composer/version.txt` says so, and the Example projects, the Copilot files, the pages and the hive corpus
+are written again to match. Every message, docstring, page and notebook names 9's calls alone, and `tests/repo/test_calls_named.py`, through
+`tests/calls_named.py`, reads them for each call, keyword, import and `help(...)`. The Upgrade to 9 writes `admin/builder.html` again when it
+isn't this Toolbox's page, the old one kept in `admin/removed/`. `run_values.json`, which nothing read, is gone with what wrote it; the
+Upgrade still archives an 8.x one.
+
+The whole suite passed at the pin and at sqlglot 30.34.0, both snapshots written again for the new texts.
+
+Done when, line by line:
+
+- Every call named exists in 9: holds.
+- The raise to 9.0: holds; `tests/test_upgrades.py` passes with the step, `to_9`.
+- The code review and the beginner reader over 28, 49 and 50 as one: **waits**. Both ran on this ticket's change alone (from 77cfa9c2).
+  28 and 49 each had a code review of their own; neither has a beginner reader report. One run of each over the three remains.
+
+Also waiting: the Copilot and Excel evaluations' held-out tasks, which the session runs once after those two; and the user's word on
+the beginner reader's stops 4 and 7. `converting.py`'s `logic()` still writes `from references import` for a query with no Saved table,
+which only tests read.

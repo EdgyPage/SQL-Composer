@@ -1,4 +1,4 @@
-# Copilot file 06: a Saved table's file (sqlglot Composer 8.13)
+# Copilot file 06: a Saved table's file (sqlglot Composer 9.0)
 
 **Find the request in Patterns, copy the worked pattern it names with the user's names
 and values, then tick the Self-check. Add nothing else.**

@@ -121,7 +121,7 @@ GROUP BY
   job_day_facts.team</pre></div></div><div class="part" id="shape-entry-s1"><h3>Table: <code>mart_dev.job_day_facts</code></h3><p><code>mart_dev.job_day_facts</code>: a table it reads.</p></div><div class="part" id="shape-entry-s2"><h3><code>LEFT_JOIN mart_dev.job_day_costs</code></h3><div class="hive"><button type="button" class="copy">Copy</button><pre>LEFT JOIN mart_dev.job_day_costs AS job_day_costs ON job_day_costs.job_id = job_day_facts.job_id AND job_day_costs.dt = job_day_facts.dt AND job_day_costs.dt BETWEEN &#x27;2026-09-22&#x27; AND &#x27;2026-09-24&#x27;</pre></div></div><div class="part" id="shape-entry-s3"><h3>Table: <code>mart_dev.job_day_costs</code></h3><p><code>mart_dev.job_day_costs</code>: a table it reads.</p></div></div>
 </aside>
 </main>
-<footer>Made by team_days.lineage() on 2026-09-25 06:00, from your scripts at commit nogit, with sqlglot Composer 8.13.</footer>
+<footer>Made by team_days.lineage() on 2026-09-25 06:00, from your scripts at commit nogit, with sqlglot Composer 9.0.</footer>
 <script>
 // The drawing's script, shared by every page that draws boxes and arrows: it makes the
 // picture zoom, pan and light up a path. It is plain JavaScript that any browser runs, with

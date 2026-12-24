@@ -34,13 +34,6 @@ READ_BY_A_USER = ("worked_examples", "docs", "copilot", ".claude/agents")
 # 8.x's own way to start a Project, project.start(), or its module by name in prose: 9's user
 # calls Project.start().
 TAUGHT = re.compile(r"\bproject\.start\(|(?:`|<code>)project(?:`|</code>) module")
-# For ticket 50: the comment upgrades.py writes in admin/project_version.txt, which the frozen
-# Projects of 8.13 hold too, and two how-tos' prose with the page made from it. Each line goes
-# when its source changes.
-STILL_TAUGHT = {"docs/main/example_projects.html": 2,
-                "docs/main/how_to.html": 2,
-                "worked_examples/how_to/16_check_data_quality.py": 1,
-                "worked_examples/how_to/18_look_across_rows.py": 1}
 
 IN_USE_PROJECT = ROOT / "tools" / "in_use_project.py"
 # The tests that read it, each by the name it is imported as or given by.
@@ -104,7 +97,7 @@ def test_no_file_beside_the_toolbox_teaches_8_xs_project_start() -> None:
         taught = TAUGHT.findall((ROOT / path).read_text(encoding="utf-8"))
         if taught:
             found[path] = len(taught)
-    assert found == STILL_TAUGHT
+    assert found == {}
 
 
 def test_the_exports_cheat_sheet_lists_no_name_of_the_old_shell() -> None:

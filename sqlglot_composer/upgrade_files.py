@@ -31,6 +31,8 @@ BATCH_LIST = "batch.md"
 PROMOTED = WORKFLOWS_FOLDER / "promote" / "promoted.json"
 # A converted table's compare with its original, in its conversion/ folder.
 COMPARED = "compare.md"
+# What each Run value gave when the table was last written.
+RUN_VALUES_WRITTEN = "run_values.json"
 # A converted table's own folder, in its Table folder, and its checklist there, a view of its
 # open Decisions.
 CONVERSION = "conversion"

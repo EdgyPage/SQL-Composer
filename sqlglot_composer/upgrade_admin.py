@@ -19,7 +19,7 @@ from .core.shared import in_words
 from .project_files import project_log
 from .upgrade_files import (
     BATCH_LIST, CHECKLIST, COMPARED, CONVERSION, IN_DEV, PIVOT_FILTER_RECORD, PROMOTED,
-    SCAN_REPORT, SENT_HEADER, STATEMENT, batch_folders,
+    RUN_VALUES_WRITTEN, SCAN_REPORT, SENT_HEADER, STATEMENT, batch_folders,
 )
 from .upgrade_notebooks import ADMIN_NOTEBOOKS, notebook_path
 from .upgrade_templates import TEMPLATES
@@ -70,7 +70,7 @@ def _conversion_files(root: Path) -> list[Path]:
 def table_outputs(root: Path, folder: Path) -> list[str]:
     """The conversion files and Lineage pages 8.13 wrote in a Table folder."""
     names = (STATEMENT, IN_DEV, SCAN_REPORT, CHECKLIST,
-             COMPARED, unchecked.RUN_VALUES_WRITTEN, PIVOT_FILTER_RECORD)
+             COMPARED, RUN_VALUES_WRITTEN, PIVOT_FILTER_RECORD)
     files = [folder / CONVERSION / name for name in names]
     # An export of the Saved table names the table. Other exports, such as a
     # preview, name the commit, calling file and Statements (graph.default_path).

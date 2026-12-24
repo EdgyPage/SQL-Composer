@@ -29,10 +29,12 @@ from conftest import (awaiting_its_rewrite, forget_the_projects_modules, project
 
 import sqlglot_composer
 from sqlglot_composer import (
-    column_changes, project, run_log, set_admin_log, upgrade_driver,
+    builder_page, column_changes, project, run_log, set_admin_log, upgrade_driver,
     upgrade_notebooks,
 )
-from sqlglot_composer.lineage import lineage_difference, lineage_state
+from sqlglot_composer.lineage import (
+    lineage_difference, lineage_state, record_lineage_state,
+)
 from sqlglot_composer.saved_tables import SavedTable, Table
 
 NOW = datetime.datetime(2026, 10, 26, 9, 30, 0)
@@ -104,6 +106,17 @@ def started(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, pinned: None) -> Pa
     return root
 
 
+# The last version whose Projects are laid out as 8.x's.
+BEFORE_9 = "8.13"
+
+
+def pretend_to_be_8_13(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Make this Toolbox 8.13's by its version, so a test of what an Upgrade does with any step
+    keeps 8.x's layout: 9's own first makes sure it can read each table there."""
+    monkeypatch.setattr(sqlglot_composer, "TOOLBOX_VERSION", BEFORE_9)
+    monkeypatch.setattr(project, "TOOLBOX_VERSION", BEFORE_9)
+
+
 def previous_version() -> str:
     """The version before this one that a step starts from: the step before this version's,
     or the first version an Upgrade starts from."""
@@ -124,7 +137,10 @@ def test_start_records_this_toolboxs_version(
     assert upgrades.project_version(tmp_path) == VERSION
 
 
-def test_a_project_at_this_version_has_nothing_to_upgrade(started: Path) -> None:
+def test_a_project_at_this_version_has_nothing_to_upgrade(
+        tmp_path: Path, monkeypatch: pytest.MonkeyPatch, pinned: None) -> None:
+    monkeypatch.chdir(tmp_path)
+    sqlglot_composer.Project.start()
     assert repr(project.upgrade()) == (
         f"The Project is at {VERSION} already, as this Toolbox is: nothing to upgrade.")
 
@@ -132,22 +148,25 @@ def test_a_project_at_this_version_has_nothing_to_upgrade(started: Path) -> None
 # --- Every version ships its step -------------------------------------------------------------
 
 
-def test_this_version_has_an_upgrade_step() -> None:
-    assert VERSION in upgrades.STEPS
+def test_the_newest_upgrade_step_is_this_versions() -> None:
+    assert max(upgrades.STEPS, key=upgrades.version_numbers) == VERSION
     assert all(upgrades.version_numbers(version)
                > upgrades.version_numbers(upgrades.FIRST_UPGRADABLE)
                for version in upgrades.STEPS)
 
 
-@pytest.mark.parametrize("version", [previous_version(), VERSION])
-def test_the_example_projects_of_this_version_and_the_one_before_are_kept_frozen(
-        version: str) -> None:
-    """The version before this one is what this version's Upgrade starts from. This version's
-    own are what it must make: example_projects/ is already on Toolbox 9's layout."""
-    frozen = UPGRADE_FROM / version
+def test_the_example_projects_of_the_version_before_are_kept_frozen() -> None:
+    """They are what this version's Upgrade starts from."""
+    frozen = UPGRADE_FROM / previous_version()
     names = sorted(path.name for path in frozen.iterdir())
     assert names == sorted(path.name for path in (ROOT / "example_projects").iterdir())
-    assert {upgrades.project_version(frozen / name) for name in names} == {version}
+    assert {upgrades.project_version(frozen / name) for name in names} == {previous_version()}
+
+
+def test_the_example_projects_are_at_this_version() -> None:
+    examples = ROOT / "example_projects"
+    assert {path.name: upgrades.project_version(path) for path in examples.iterdir()} == {
+        path.name: VERSION for path in examples.iterdir()}
 
 
 def files_of(folder: Path, left_out: tuple[str, ...] = ()) -> dict[str, bytes]:
@@ -156,7 +175,8 @@ def files_of(folder: Path, left_out: tuple[str, ...] = ()) -> dict[str, bytes]:
     starting with one of `left_out`. Each UPGRADE mark's line is left out too: what a mark
     asks is the user's to do, and the rest of the file is what the Upgrade wrote."""
     def kept(relative: str) -> bool:
-        return not ("/lineage/" in f"/{relative}" or relative == "admin/admin_log.md"
+        return not ("/lineage/" in f"/{relative}"
+                    or relative in ("admin/admin_log.md", "admin/log.csv")
                     or relative.startswith(("admin/upgrade_", "admin/removed/", *left_out)))
 
     return {path.relative_to(folder).as_posix():
@@ -186,7 +206,7 @@ def upgraded_to_this_one() -> list[tuple[str, str]]:
         if (not upgrades.is_older(folder.name, than=CHAINS_START_AT)
                 and upgrades.is_older(folder.name, than=VERSION)):
             versions.add(folder.name)
-    names = sorted(path.name for path in (UPGRADE_FROM / VERSION).iterdir())
+    names = sorted(path.name for path in (UPGRADE_FROM / previous_version()).iterdir())
     pairs = []
     for version in sorted(versions, key=upgrades.version_numbers):
         pairs += [(version, name) for name in names]
@@ -196,23 +216,38 @@ def upgraded_to_this_one() -> list[tuple[str, str]]:
 UPGRADED_TO_THIS_ONE = upgraded_to_this_one()
 
 
+@pytest.fixture(scope="module")
+def from_the_version_before(tmp_path_factory: pytest.TempPathFactory) -> dict[str, Path]:
+    """Each Example project the version before left, upgraded to this one, by its name.
+    `test_to_9_accepted.py` holds what that Upgrade makes of it: the Example projects of 9 are
+    made on a mart_dev and a mart_prod, which no Upgrade makes, so they can't."""
+    folder = tmp_path_factory.mktemp("from_the_version_before")
+    copies = {}
+    with pytest.MonkeyPatch.context() as patch:
+        patch.setattr(toolbox_module("unchecked"), "now", lambda: NOW)
+        set_admin_log()
+        for frozen in sorted((UPGRADE_FROM / previous_version()).iterdir()):
+            copies[frozen.name] = shutil.copytree(frozen, folder / frozen.name)
+            upgrade_whole(copies[frozen.name], patch)
+    return copies
+
+
 @pytest.mark.parametrize(("start_from", "name"), UPGRADED_TO_THIS_ONE,
                          ids=[f"{version}-{name}" for version, name in UPGRADED_TO_THIS_ONE])
 def test_the_example_projects_of_each_version_since_8_10_upgrade_straight_into_this_ones(
-        tmp_path: Path, monkeypatch: pytest.MonkeyPatch, pinned: None, start_from: str,
-        name: str) -> None:
+        tmp_path: Path, monkeypatch: pytest.MonkeyPatch, pinned: None,
+        from_the_version_before: dict[str, Path], start_from: str, name: str) -> None:
     """A Project may skip versions: one any version from 8.10 on wrote upgrades straight to this
     one, each step in turn. So an Upgrade step may not assume the Project was written by the
     version just before it, only that each earlier step ran: it reads the files as the steps
-    before it left them, never as one version's start() wrote them. Each is compared with this
-    version's own frozen Example project."""
+    before it left them, never as one version's start() wrote them. Each is compared with
+    the one the version before left, upgraded the same way."""
     copy = tmp_path / name
     shutil.copytree(UPGRADE_FROM / start_from / name, copy)
-    monkeypatch.chdir(copy)
-    said = repr(project.upgrade()).splitlines()
+    said = upgrade_whole(copy, monkeypatch).splitlines()
     left_out = left_out_since(start_from, name)
     upgraded = files_of(copy, left_out)
-    current = files_of(UPGRADE_FROM / VERSION / name, left_out)
+    current = files_of(from_the_version_before[name], left_out)
     assert sorted(upgraded) == sorted(current)
     assert [path for path in upgraded if upgraded[path] != current[path]] == []
     steps = upgrades.steps_between(start_from, VERSION)
@@ -220,6 +255,14 @@ def test_the_example_projects_of_each_version_since_8_10_upgrade_straight_into_t
     reports = [f"admin/upgrade_{version}.md" for version in steps]
     assert [report for report in reports if not (copy / report).is_file()] == []
     assert said[-1].endswith(f"{in_words(reports)}.")
+
+
+def upgrade_whole(copy: Path, monkeypatch: pytest.MonkeyPatch) -> str:
+    """Upgrade the Project at `copy` to this version from its own folder, as its upgrade.ipynb
+    does, and give back what the Upgrade says."""
+    with monkeypatch.context() as patch, project_on_the_path(copy.parent, PROJECT_MODULES):
+        patch.chdir(copy)
+        return repr(project.upgrade())
 
 
 WITH_SCHEDULED_RUNS = [(version, name) for version, name in UPGRADED_TO_THIS_ONE
@@ -268,7 +311,9 @@ def test_an_8_10_project_gets_each_checklist_and_is_told_what_was_added(
     assert "added admin/run_logs.ipynb" in _checklist(copy, "8.13")
 
 
-def test_an_upgrade_is_logged_as_a_project_action(started: Path) -> None:
+def test_an_upgrade_is_logged_as_a_project_action(
+        started: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    pretend_to_be_8_13(monkeypatch)
     upgrades.write_project_version(started, "8.12")
     (started / "admin/run_logs.ipynb").unlink()
     project.upgrade()
@@ -276,7 +321,7 @@ def test_an_upgrade_is_logged_as_a_project_action(started: Path) -> None:
     entry = log.split("## 2026-10-26 09:30:00, Project action")[-1]
     assert "- Call: `project.upgrade()`" in entry
     assert "added admin/run_logs.ipynb" in log
-    assert (f"wrote admin/upgrade_{VERSION}.md; wrote admin/project_version.txt: {VERSION}"
+    assert (f"wrote admin/upgrade_{BEFORE_9}.md; wrote admin/project_version.txt: {BEFORE_9}"
             in entry)
 
 
@@ -371,6 +416,8 @@ def test_an_upgrade_of_one_step_names_its_report_last(started: Path,
 
 def test_a_failed_step_leaves_the_version_and_checklist_of_the_last_completed_step(
         started: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    pretend_to_be_8_13(monkeypatch)
+
     def stop(upgrade: upgrades.Upgrade) -> NoReturn:
         raise ValueError("Stop before changing anything")
 
@@ -411,27 +458,28 @@ def marking_step(upgrade: upgrades.Upgrade) -> None:
 def marked(started: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
     (started / "references" / "ops__jobs.py").write_text("x = 1\n    y = run(s)\n",
                                                          encoding="utf-8")
+    pretend_to_be_8_13(monkeypatch)
     upgrades.write_project_version(started, "8.10")
-    monkeypatch.setattr(upgrades, "STEPS", {VERSION: marking_step})
+    monkeypatch.setattr(upgrades, "STEPS", {BEFORE_9: marking_step})
     project.upgrade()
     return started
 
 
 def test_a_mark_sits_above_its_line_at_its_indent(marked: Path) -> None:
     assert (marked / "references" / "ops__jobs.py").read_text(encoding="utf-8") == (
-        f"x = 1\n    # UPGRADE {VERSION}: say which call this is\n    y = run(s)\n")
+        f"x = 1\n    # UPGRADE {BEFORE_9}: say which call this is\n    y = run(s)\n")
 
 
 def test_a_mark_in_a_notebook_sits_in_its_cell(marked: Path) -> None:
     notebook = json.loads((marked / "admin" / "run_tables.ipynb").read_text(encoding="utf-8"))
     source = notebook["cells"][2]["source"]
-    assert source[0] == f"# UPGRADE {VERSION}: pick query or execute\n"
+    assert source[0] == f"# UPGRADE {BEFORE_9}: pick query or execute\n"
     # Its cell 3, since 8.6, imports execute and connects, before the run_tables cells.
     assert source[1].startswith("from warehouse import connect, execute")
 
 
 def test_each_file_a_step_changes_is_kept_as_it_was(marked: Path) -> None:
-    kept = marked / "admin" / "removed" / f"20261026-093000-upgrade_{VERSION}"
+    kept = marked / "admin" / "removed" / f"20261026-093000-upgrade_{BEFORE_9}"
     assert (kept / "warehouse.py").read_text(encoding="utf-8").startswith('"""warehouse')
     assert (kept / "references" / "ops__jobs.py").read_text(encoding="utf-8") == (
         "x = 1\n    y = run(s)\n")
@@ -439,7 +487,7 @@ def test_each_file_a_step_changes_is_kept_as_it_was(marked: Path) -> None:
 
 
 def test_the_checklist_has_a_box_for_each_mark(marked: Path) -> None:
-    checklist = (marked / "admin" / f"upgrade_{VERSION}.md").read_text(encoding="utf-8")
+    checklist = (marked / "admin" / f"upgrade_{BEFORE_9}.md").read_text(encoding="utf-8")
     assert "- rewrote warehouse.py\n" in checklist
     assert "- [ ] references/ops__jobs.py, line 2: say which call this is\n" in checklist
     assert "- [ ] admin/run_tables.ipynb, cell 3, line 1: pick query or execute\n" in checklist
@@ -447,20 +495,21 @@ def test_the_checklist_has_a_box_for_each_mark(marked: Path) -> None:
 
 def test_check_lists_each_mark_left(marked: Path) -> None:
     said = repr(sqlglot_composer.Project(marked).check())
-    assert (f"references/ops__jobs.py, line 2: # UPGRADE {VERSION}: say which call this is"
+    assert (f"references/ops__jobs.py, line 2: # UPGRADE {BEFORE_9}: say which call this is"
             in said)
-    assert (f"admin/run_tables.ipynb, cell 3, line 1: # UPGRADE {VERSION}: pick query or "
+    assert (f"admin/run_tables.ipynb, cell 3, line 1: # UPGRADE {BEFORE_9}: pick query or "
             "execute") in said
     assert "removed/" not in said
 
 
 def test_the_report_counts_the_marks(started: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     (started / "references" / "ops__jobs.py").write_text("a\nb\n", encoding="utf-8")
+    pretend_to_be_8_13(monkeypatch)
     upgrades.write_project_version(started, "8.10")
-    monkeypatch.setattr(upgrades, "STEPS", {VERSION: marking_step})
+    monkeypatch.setattr(upgrades, "STEPS", {BEFORE_9: marking_step})
     assert repr(project.upgrade()).splitlines()[1] == (
-        f"{VERSION}: 2 changes for you to make, each marked `# UPGRADE {VERSION}:`, and listed "
-        f"in admin/upgrade_{VERSION}.md.")
+        f"{BEFORE_9}: 2 changes for you to make, each marked `# UPGRADE {BEFORE_9}:`, and "
+        f"listed in admin/upgrade_{BEFORE_9}.md.")
 
 
 # --- A Project behind its Toolbox only warns --------------------------------------------------
@@ -489,10 +538,11 @@ def test_a_later_mark_above_an_earlier_one_moves_it_down_in_the_checklist(
         upgrade.mark("references/ops__jobs.py", 1, "the first line")
 
     (started / "references" / "ops__jobs.py").write_text("a\nb\nc\n", encoding="utf-8")
+    pretend_to_be_8_13(monkeypatch)
     upgrades.write_project_version(started, "8.10")
-    monkeypatch.setattr(upgrades, "STEPS", {VERSION: two_marks})
+    monkeypatch.setattr(upgrades, "STEPS", {BEFORE_9: two_marks})
     project.upgrade()
-    checklist = (started / "admin" / f"upgrade_{VERSION}.md").read_text(encoding="utf-8")
+    checklist = (started / "admin" / f"upgrade_{BEFORE_9}.md").read_text(encoding="utf-8")
     assert "- [ ] references/ops__jobs.py, line 4: the later line\n" in checklist
     assert "- [ ] references/ops__jobs.py, line 1: the first line\n" in checklist
     listed = repr(sqlglot_composer.Project(started).check())
@@ -553,22 +603,18 @@ def _code(notebook: Path) -> str:
 
 
 def _upgraded(copy: Path, monkeypatch: pytest.MonkeyPatch) -> None:
-    """Upgrade the Project at `copy`, forgetting the modules its recording imported after."""
+    """Upgrade the Project at `copy` as far as 8.13, as if this Toolbox were 8.13's, so a test
+    of an 8.x step reads what it wrote before 9's step moves it."""
     monkeypatch.chdir(copy)
-    try:
-        project.upgrade()
-    finally:
-        forget_the_projects_modules()
-
-
-def _upgraded_to(copy: Path, monkeypatch: pytest.MonkeyPatch, version: str) -> None:
-    """Upgrade the Project at `copy` only as far as `version`, as if it were this Toolbox's,
-    so a test of that version's step reads what it alone changed."""
     with monkeypatch.context() as steps:
+        pretend_to_be_8_13(steps)
         steps.setattr(upgrades, "STEPS", {
             each: step for each, step in upgrades.STEPS.items()
-            if not upgrades.is_older(version, than=each)})
-        _upgraded(copy, monkeypatch)
+            if not upgrades.is_older(BEFORE_9, than=each)})
+        try:
+            project.upgrade()
+        finally:
+            forget_the_projects_modules()
 
 
 STEP_8_10 = "8.10"
@@ -1005,7 +1051,7 @@ PROJECT_MODULES = ("tables", "references", "building_blocks", "warehouse")
 @pytest.fixture
 def starter_at_8_13(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, pinned: None) -> Path:
     copy = _copy_of_8_12(tmp_path)
-    _upgraded_to(copy, monkeypatch, "8.13")
+    _upgraded(copy, monkeypatch)
     assert upgrades.project_version(copy) == "8.13"
     return copy
 
@@ -1182,7 +1228,7 @@ def test_to_9_keeps_a_script_tag_imported_with_the_table_as_an_editable_decision
 def test_to_9_keeps_the_in_use_projects_databases_history_and_late_run_value(
         tmp_path: Path, monkeypatch: pytest.MonkeyPatch, pinned: None) -> None:
     copy = shutil.copytree(ROOT / "tests/in_use/8.10", tmp_path / "in_use")
-    _upgraded_to(copy, monkeypatch, "8.13")
+    _upgraded(copy, monkeypatch)
     runs = copy / "scheduled_runs"
     paths = [path for path in runs.rglob("*") if path.is_file()]
     state = copy / "admin/lineage/lineage_state.csv"
@@ -1243,7 +1289,7 @@ def test_to_9_refuses_a_collision_before_changing_any_file(
 def test_to_9_restores_the_in_use_project_when_an_original_file_cannot_be_removed(
         tmp_path: Path, monkeypatch: pytest.MonkeyPatch, pinned: None) -> None:
     copy = shutil.copytree(ROOT / "tests/in_use/8.10", tmp_path / "in_use")
-    _upgraded_to(copy, monkeypatch, "8.13")
+    _upgraded(copy, monkeypatch)
     before = tree_state(copy)
     unlink = Path.unlink
     originals = 0
@@ -1474,15 +1520,13 @@ def test_to_9_keeps_user_files_and_existing_new_notebooks_without_using_the_ware
     warehouse.write_bytes(b'raise AssertionError("Upgrade imported warehouse")\r\n')
     for name in ("my_notes", "workbench", "onboarding"):
         notebooks.write_notebook(admin / f"{name}.ipynb", [("markdown", "# My notes")])
-    builder = admin / "builder.html"
-    builder.write_bytes(b"<title>My own builder</title>\r\n")
     custom = [admin / "templates/mine.py", copy / "references/helpers.py",
               copy / DAILY_RUNS.parent / "notes.py",
               copy / "tables/my__notes/lineage/page.html"]
     for path in custom:
         path.parent.mkdir(parents=True, exist_ok=True)
         path.write_bytes(b"# Mine\r\n")
-    paths = [warehouse, admin / "databases.py", admin / "my_notes.ipynb", builder,
+    paths = [warehouse, admin / "databases.py", admin / "my_notes.ipynb",
              admin / "workbench.ipynb", admin / "onboarding.ipynb", *custom]
     before = {path: path.read_bytes() for path in paths}
 
@@ -1492,10 +1536,59 @@ def test_to_9_keeps_user_files_and_existing_new_notebooks_without_using_the_ware
     assert (admin / "log.csv").is_file()
 
 
+def test_a_recording_before_the_upgrade_says_what_records_a_table_gone(
+        starter_at_8_13: Path) -> None:
+    [*_, reference] = sorted((starter_at_8_13 / "references").glob("*__*.py"))
+    table = reference.stem.replace("__", ".")
+    record_lineage_state(starter_at_8_13, "by hand")
+    reference.unlink()
+
+    said = record_lineage_state(starter_at_8_13, "by hand")
+
+    [line] = [line for line in said if f"{table} isn't in the Project" in line]
+    assert "run project.upgrade(), which records it as removed" in line
+
+
+def test_to_9_writes_an_older_builder_again_and_keeps_the_old_page(
+        starter_at_8_13: Path) -> None:
+    builder = starter_at_8_13 / "admin/builder.html"
+    older = b"<title>An older builder</title>\r\n"
+    builder.write_bytes(older)
+
+    step = _run_to_9(starter_at_8_13)
+
+    assert builder.read_text(encoding="utf-8") == builder_page.builder_page()
+    assert (step.archive / "admin/builder.html").read_bytes() == older
+    assert "archived admin/builder.html, then replaced it" in step.checklist("8.13", str(NOW))
+
+
+def test_to_9_leaves_this_toolboxs_own_builder_as_it_is(starter_at_8_13: Path) -> None:
+    builder = starter_at_8_13 / "admin/builder.html"
+    builder.write_text(builder_page.builder_page(), encoding="utf-8")
+    before = builder.read_bytes()
+
+    step = _run_to_9(starter_at_8_13)
+
+    assert builder.read_bytes() == before
+    assert not (step.archive / "admin/builder.html").exists()
+
+
+def test_an_upgrade_of_a_project_at_this_version_leaves_its_builder(
+        tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.chdir(tmp_path)
+    project.start()
+    builder = tmp_path / "admin/builder.html"
+    builder.write_text("An older page", encoding="utf-8")
+
+    project.upgrade()
+
+    assert builder.read_text(encoding="utf-8") == "An older page"
+
+
 @pytest.fixture
 def intermediate_at_8_13(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, pinned: None) -> Path:
     copy = _copy_of_8_12(tmp_path, "intermediate")
-    _upgraded_to(copy, monkeypatch, "8.13")
+    _upgraded(copy, monkeypatch)
     return copy
 
 
@@ -1622,7 +1715,7 @@ def _log_of_9(copy: Path) -> list[dict[str, str]]:
 def test_to_9_archives_workflows_batches_and_table_outputs_and_carries_hivevars(
         tmp_path: Path, monkeypatch: pytest.MonkeyPatch, pinned: None) -> None:
     copy = shutil.copytree(ROOT / "tests/in_use/8.10", tmp_path / "in_use")
-    _upgraded_to(copy, monkeypatch, "8.13")
+    _upgraded(copy, monkeypatch)
     workflows = copy / "admin/workflows"
     assert (workflows / "convert/finished/daily_failures/scripts/hive.hql").is_file()
     assert (workflows / "convert/team_day/written.json").is_file()
@@ -1899,7 +1992,7 @@ PERIOD = Path("scheduled_runs/period_close/period_close.ipynb")
 
 
 def _upgrade_with_9(copy: Path, monkeypatch: pytest.MonkeyPatch) -> str:
-    """Try the Project action as Toolbox 9.0, without raising the shipped version."""
+    """Run the Project action as Toolbox 9.0, whatever version the test set before."""
     with monkeypatch.context() as target:
         target.setattr(sqlglot_composer, "TOOLBOX_VERSION", "9.0")
         target.setattr(project, "TOOLBOX_VERSION", "9.0")

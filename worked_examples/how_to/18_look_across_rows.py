@@ -49,9 +49,8 @@ Done when the folder you work in holds `tables/` and `warehouse.py`. Then step 2
 
 ### 2. Import the Toolbox and the tables
 
-Goal: the two tables the steps read. Import the Toolbox, pandas, the `project` module, the
-Project's `ops` Database, the named group of tables whose names start `ops.`, and your query
-and execute:
+Goal: the two tables the steps read. Import the Toolbox, pandas, each table from its file in
+`tables/ops/`, and your query and execute, then connect and open the Project:
 
 >>> from sqlglot_composer import *
 >>> import pandas as pd

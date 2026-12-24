@@ -1,4 +1,4 @@
-# Copilot file 18: Scheduled runs (sqlglot Composer 8.13)
+# Copilot file 18: Scheduled runs (sqlglot Composer 9.0)
 
 **Find the request in Patterns, copy the cells it names, filled in with the user's names,
 then tick the Self-check. Call only functions the user pasted from their tables' files.**

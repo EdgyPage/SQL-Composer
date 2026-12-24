@@ -1,5 +1,5 @@
-"""A Table notebook's logic: its logic cell run from anywhere in the Project, giving a
-TableLogic, and what its write() gives, as the Statements to send.
+"""What a Saved table's write() gives, checked, as the Statements to send; and, for the Upgrade,
+the logic cell of an 8.x Table notebook run as it stands, giving a TableLogic.
 """
 
 from __future__ import annotations
@@ -15,7 +15,7 @@ from typing import TYPE_CHECKING, NoReturn
 from .core import kinds
 from .core.clauses import Statement
 from .core.refusals import refuse
-from .core.shared import in_words, items_of, python_literal
+from .core.shared import in_words, items_of
 from .notebooks import LOGIC, logic_cell
 from .project_files import LOGIC_OF, project_root, table_notebook
 from .project_shared import table_name_parts
@@ -34,8 +34,8 @@ LOGIC_FUNCTION = "_logic_function"
 
 
 class TableLogic:
-    """A Table notebook's or a Conversion's logic, as load gives it: each function its logic
-    cell defines, by its name, such as write."""
+    """An 8.x Table notebook's logic, as load gives it: each function its logic cell defines, by
+    its name, such as write."""
 
     def __init__(self, name: str, functions: dict[str, Callable[..., object]]) -> None:
         self._name = name
@@ -74,7 +74,7 @@ def load(name: str) -> TableLogic:
     would send Hive just by loading, that has a <...> still to fill in, or that defines no
     write() taking nothing.
     """
-    call = f"project.load({python_literal(name)})"
+    call = "project.upgrade()"
     root = project_root(call)
     shown = table_notebook(table_name_parts(name, call)[2])
     namespace = logic_namespace(root, name, shown, call)
@@ -122,14 +122,13 @@ def _check_write(namespace: dict[str, object], shown: str, call: str) -> None:
     """Refuse a logic cell that defines no write(), or one that needs something given to it."""
     write = namespace.get("write")
     if not callable(write):
-        since = (" It defines write_day(day), from before 7.0, when run_tables gave each "
-                 "notebook a day: since 7.0 its write() takes nothing, and a value it needs, "
+        since = (" It defines write_day(day), from before 7.0, when each notebook was "
+                 "given a day: since 7.0 its write() takes nothing, and a value it needs, "
                  "such as a day, is a constant in its logic cell."
                  if callable(namespace.get("write_day")) else "")
         refuse(
             what=f"{call}: the logic cell of {shown} defines no write().{since}",
-            why="write() is what writes the table: run_tables sends it, and another table's "
-            "notebook reads it for lineage across your tables.",
+            why="write() is what writes the table, and what the table's lineage is read from.",
             fix="Define write() in the logic cell, taking nothing and giving the Statement "
             "that writes the table, as the saved_table Template does. CHANGES.md, under 7.0, "
             "says how to turn a write_day(day) into it.",
@@ -140,8 +139,8 @@ def _check_write(namespace: dict[str, object], shown: str, call: str) -> None:
         refuse(
             what=f"{call}: the write() in the logic cell of {shown} needs "
             f"{in_words(needed)} given to it.",
-            why="run_tables calls each table's write() with nothing, so a write that needs a "
-            "value can't be sent.",
+            why="Each table's write() is called with nothing, so a write that needs a value "
+            "can't be read.",
             fix="Make write() take nothing: put a value it needs, such as a day, in a "
             "constant at the top of the logic cell, such as DAY = \"2026-09-24\".",
             error=ValueError,
@@ -193,9 +192,10 @@ def checked_table_logic(root: Path, shown: str, call: str) -> str:
 def _refuse_missing_notebook(shown: str, call: str) -> NoReturn:
     """Refuse to load a Table notebook that isn't there."""
     refuse(what=f"{call}: there is no {shown}.",
-           why="load runs the logic cell of a Table folder's notebook.",
-           fix="Check the name: the Table folders are in tables/, each named <db>__<table>. "
-           "Make one with project.new_table(...).",
+           why="The Upgrade reads each table's logic from its notebook in tables/.",
+           fix="Check the name: each table's notebook is in tables/, in a folder named "
+           "<db>__<table>. Put the notebook back, such as from git, and run "
+           "project.upgrade() again.",
            error=FileNotFoundError)
 
 
@@ -237,13 +237,13 @@ def writes_of(name: str, logic: TableLogic | saved_tables.Logic, call: str
     return writes
 
 
-# What a write() may give: everything run_tables sends goes through your execute.
+# What a write() may give: everything sent goes through your execute.
 _WRITES = (kinds.WRITE, kinds.CREATE, kinds.UPKEEP, kinds.ADMIN, kinds.UNCHECKED, kinds.PYTHON)
 
 
 def _refuse_a_write(call: str, name: str, gave: str, given: object,
                     logic: TableLogic | saved_tables.Logic) -> NoReturn:
-    """Refuse what `name`'s write() gave, which run_tables can't send."""
+    """Refuse what `name`'s write() gave, which can't be sent."""
     if not isinstance(logic, TableLogic):
         refuse(
             what=f"{call}: write() in {name}'s file gave {gave}.",
@@ -256,14 +256,14 @@ def _refuse_a_write(call: str, name: str, gave: str, given: object,
         )
     refuse(
         what=f"{call}: write(), in the logic cell of {name}'s Table notebook, gave {gave}.",
-        why="run_tables sends what each write() gives through your execute, in order of the "
-        "tables each one reads and writes, so each write() gives a Statement that writes, an "
+        why="What each write() gives is sent through your execute, in order of the tables "
+        "each one reads and writes, so each write() gives a Statement that writes, an "
         "Unchecked statement, a Python step, or a list of them: a read gives back rows, "
         "which only run_query brings back.",
         fix="Make write() return the Statement that writes the table, as the saved_table "
         "Template's does; one that gives None has lost its return. For Hive you wrote by "
         "hand, return unchecked_hive(...). Session settings aren't a write: give them from "
-        "a session_settings() in the same logic cell, which run_tables sends before its "
-        "writes. They hold only while your execute keeps one session (help(hive_settings)).",
+        "a session_settings() in the same logic cell, which are sent before its writes. "
+        "They hold only while your execute keeps one session (help(hive_settings)).",
         given=given, call=call,
     )

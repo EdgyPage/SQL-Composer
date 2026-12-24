@@ -51,7 +51,7 @@ def write_column_changed(t: Table, column: str, name: str, column_type: str,
     line = f"{python_literal(name)}: {python_literal(column_type)}"
     root = project_folder(working_folder())
     if root is None or not REFERENCE.path(root, table_stem(t._name)).is_file():
-        return [f"Change the column in its Table reference to match, its line as {line}."]
+        return [f"Change the column's line in the table's columns= to match: {line}."]
     path = REFERENCE.path(root, table_stem(t._name))
     shown = REFERENCE.shown(table_stem(t._name))
     text = path.read_text(encoding="utf-8")
@@ -265,7 +265,7 @@ def _table_call(tree: ast.Module, table: str | None) -> tuple[str, ast.Call] | N
 def reference_columns(path: Path) -> tuple[str, dict[str, str]] | None:
     """A Table reference file's table, by its name, and its columns with their types, read
     without running it, as the Reference sheet reads them: None for a file the sheet leaves
-    out, one that doesn't parse, has no Table(...), or whose columns are still new_table's
+    out, one that doesn't parse, has no Table(...), or whose columns are still 8.x's
     <COLUMNS>. The Lineage state reads it (Toolbox 8.8, ticket 01)."""
     read = read_reference(path)
     if read is None or not has_columns_written(path.read_text(encoding="utf-8")):

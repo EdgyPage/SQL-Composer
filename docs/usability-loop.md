@@ -38,8 +38,8 @@ and each is a job a user does in Toolbox 9:
 - a workbook turned into tables (E1, E2, E3).
 
 Three are held out: a long script converted, then promoted (H1), a Project that 8.10 left
-upgraded to 9 (H2), and a workbook with two results (E4). H2's key asks for a Project at 9.0 or
-later, so run it only once `sqlglot_composer/version.txt` says so.
+upgraded to 9 (H2), and a workbook with two results (E4). H2's key asks for a Project at
+the version `sqlglot_composer/version.txt` gives.
 
 A run fails if it added a code cell to `admin/onboarding.ipynb`, which has a cell for each of its
 actions. A cell added to `admin/workbench.ipynb` fails no run: the README has the user run calls

@@ -26,7 +26,6 @@ import pandas as pd
 import pytest
 from conftest import ROOT, project_on_the_path, toolbox_module
 
-import sqlglot_composer
 from sqlglot_composer import as_of, notebooks, project as project_module, set_admin_log
 from sqlglot_composer.project import Project
 
@@ -658,9 +657,6 @@ def test_after_an_upgrade_every_live_scheduled_run_is_in_the_lineage(
     runs = sorted(path.name for path in (copy / "scheduled_runs").iterdir())
     set_admin_log()
     monkeypatch.setattr(sys, "path", list(sys.path))
-    # The Upgrade as Toolbox 9.0 makes it, without raising the shipped version.
-    monkeypatch.setattr(sqlglot_composer, "TOOLBOX_VERSION", "9.0")
-    monkeypatch.setattr(project_module, "TOOLBOX_VERSION", "9.0")
     with project_on_the_path(copy, PROJECT_MODULES):
         Project(copy).upgrade()
         importlib.import_module("warehouse").connect(example_database)

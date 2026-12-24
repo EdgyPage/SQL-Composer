@@ -80,4 +80,4 @@ GROUP BY
 
 ---
 
-Made by job_events_checks.lineage() on 2026-09-25 06:00, from your scripts at commit nogit, with sqlglot Composer 8.13.
+Made by job_events_checks.lineage() on 2026-09-25 06:00, from your scripts at commit nogit, with sqlglot Composer 9.0.

@@ -428,8 +428,8 @@ def _not_built_lines(logic: ProjectLogic) -> list[str]:
 
 def _kept_lines(kept: list[str]) -> list[str]:
     """A line for each table gone that the registry of 8.x doesn't mark removed, whose rows
-    from before stand."""
-    return [f"Not recorded, its rows from before kept: {table} isn't in the Project, and the "
-            "registry doesn't mark it removed. If you took it out by hand, mark it removed "
-            "with its Project action: remove_table, remove_reference or "
-            "remove_scheduled_run." for table in kept]
+    from before stand, with what to do next. Only a Project still to upgrade has a registry."""
+    return [f"Not recorded, its rows from before kept: {table} isn't in the Project, "
+            "which an older Toolbox wrote. If you took it out, run project.upgrade(), which "
+            "records it as removed. If you didn't mean to, put its files back first."
+            for table in kept]

@@ -629,12 +629,12 @@ def change_column(t: Table, column: str, *, name: str | None = None,
     is written. For a table with partitioned_by= it writes CASCADE, so each Partition already
     there changes too, and reads the column as the table does.
 
-    Made in a Project, it writes the column's line in the table's Table reference again
-    there and then, before you send it, in references/, so the two match once you send it,
-    and records the Lineage state; anywhere else, it says the line to write. Each notebook,
-    Building block or Scheduled run whose logic names the old column is named in what
-    show_hive prints, never changed: its next run would stop at the old name, so change each
-    by hand.
+    It doesn't edit your Python file. show_hive(...) of it also prints the column's line to
+    write in the table's columns=, so your file and the warehouse's table match once you send
+    it. In a Project, call the Saved table's own change() instead, as in
+    daily_runs.change(execute, rename={"runs": "run_count"}): it sends this, writes the
+    table's file and records the change. Change the old name by hand wherever else your code
+    uses it, or its next run stops at it.
 
     By default Hive 3 takes only some new types
     (hive.metastore.disallow.incompatible.col.type.changes): the same type, a wider number

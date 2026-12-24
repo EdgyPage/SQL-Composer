@@ -311,4 +311,5 @@ def test_change_column_outside_a_project_says_which_line_to_change(
         tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.chdir(tmp_path)
     said = notes(admin.change_column(saved(), "runs", name="run_count", type="bigint"))
-    assert 'its line as "run_count": "bigint"' in said
+    assert ("Change the column's line in the table's columns= to match: "
+            '"run_count": "bigint".') in said
