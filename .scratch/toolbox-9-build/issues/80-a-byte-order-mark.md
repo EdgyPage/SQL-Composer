@@ -60,3 +60,9 @@ U+2028 and U+0085. With one of those in a comment above it, the same open KIND w
   lineage/effective_logic.py:559 and onboarding/carried.py:166 (utf-8-sig)
 
 ## Comments
+
+- For each phase (coordinator, 2026-12-25): `project_files.python_text` is there since ticket 86, and
+  reads a file in its own encoding, a byte order mark too. Of the claims, check which still fail.
+  `saved_tables._prod_copy_text` decodes utf-8 alone, so `promote()` of a table with a cp1252 Building
+  block stops with a bare UnicodeDecodeError: it reads the file's own encoding, and leaves out its
+  encoding comment, as `upgrade_tables.reference_text` does, since the prod copy is written in UTF-8.

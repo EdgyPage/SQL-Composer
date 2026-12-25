@@ -58,3 +58,11 @@ on the same table is refused: 'scheduled_runs/mine/mine.ipynb imports it.'
   (_run_names_column)
 
 ## Comments
+
+- For each phase (coordinator, 2026-12-25): the claims were run before tickets 84 to 88, so check each
+  first; line numbers have moved. `project_files.files_under` (ticket 72) and `python_text`, which reads
+  a file in its own encoding (ticket 86), are there to use. `saved_tables._modules_imported_in` reads
+  with utf-8-sig, so after an Upgrade with a cp1252 Building block `remove()` stops with a bare
+  UnicodeDecodeError: the moved reader uses `python_text`, with a test. An upgraded Scheduled run may
+  call `project.load("mart.x")` in place of an import (ADR 0022): `promote()` and `remove()` name such a
+  run too, by the table's name in quotes. Files also: `sqlglot_composer/older_calls.py` if it needs it.
