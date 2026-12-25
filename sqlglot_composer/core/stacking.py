@@ -29,13 +29,14 @@ from .clauses import (
     stack_steps,
 )
 from .conditions import Condition
-from ..sql_builder.core.hive_types import common_type
+from ..sql_builder.core.hive_types import common_type, is_widest
 from .refusals import refuse
 from ..sql_builder.core.shared import counted
 from .tables import (
     Column,
     Table,
     is_unchecked,
+    is_untold_calculation,
     made_by,
     python_text,
     readable,
@@ -348,6 +349,9 @@ def _stacked_column(name: str, branches: list[Statement]) -> Column:
     if stacked_type is None and known:
         # A type common_type doesn't work out, such as an array's, is the first one known.
         stacked_type = known[0]
+    has_untold = any(is_untold_calculation(column) for column in columns)
+    if has_untold and stacked_type and not is_widest(stacked_type, stacked=True):
+        stacked_type = None  # the untold one may widen it, as a decimal does an int
     because = None
     for column in columns:
         if not column._adds_up:

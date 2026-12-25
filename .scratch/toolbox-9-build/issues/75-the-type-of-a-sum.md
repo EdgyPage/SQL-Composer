@@ -1,7 +1,7 @@
 # The type of +, -, * and /, by Hive's own rule
 
 Type: task
-Status: open
+Status: resolved
 Blocked by: nothing
 Size: M
 
@@ -55,3 +55,20 @@ no decimal case.
   (_HIVE_TYPES)
 
 ## Comments
+
+- 2026-12-25, built. Each fault held, and each has a test that failed first, in `tests/test_calculation_types.py`: two decimals multiplied, added and taken away, products and sums past 38 digits, integer and
+  double precision spelled so, a decimal beside a double, and a day less another. `calculated_type`, given the operator, and `aggregate_type` are in `sql_builder/core/hive_types.py`; `WHOLE_NUMBERS` is there too,
+  cut from `NUMBER_RANKS`, and `FRACTIONS` is gone from `core/tables.py`.
+- Read in Hive 3.1.3's source: GenericUDFOPNumericMinus has the rule of +, word for word, so - uses it. GenericUDFOPDivide has a rule of its own for decimals (scale max(6, s1+p2+1)); a / of decimals stays
+  untold, as settled.
+- Not borne out as written: "a decimal beside a double gives a double" holds for a double column, not for a number typed with a point. Hive 3.1.3 reads 1.5 as a decimal(2,1) (TypeCheckProcFactory,
+  NumExprProcessor), where `literal_type` says a double. So a decimal beside a double is told only where the double is a table's own column; `price * 1.5`, `price * if_else(..., 1.2, 1.0)` and the same through a
+  Derived table still ask, as before.
+- The same fault's near relations, fixed the same way: `COALESCE(SUM(price), 0)`, and any untold calculation filled with a number, was told as the number's type, an int, so a column of amounts lost its cents;
+  it asks now (`fill_null`). True and False, a day and text, and other things Hive doesn't add are untold too.
+- Two edits outside the ticket's files, each for something that would have changed: `core/stacking.py`, where price / rate stacked on an int would have gone from a double to an int, now that it is untold; and
+  `schedule/backfill.py`, where a column change asked for as a decimal(10,2) and filled with price * rate would have been refused, now that Hive's own decimal(21,4) is told.
+  `tests/test_change_column.py` holds the second.
+- Left as it is: a float beside a whole number or a float is told as a double, where Hive gives a float, which a double holds; SUM and AVG of a decimal ask, though GenericUDAFSum's and GenericUDAFAverage's
+  rules are as plain (precision + 10; 4 more fraction digits); and a number typed with a point is told as a double beside whole numbers and in a CASE or a COALESCE.
+- Left, in `onboarding/converting.py`'s typer of a query kept whole (`typed_selected_columns`): it tells d1 - d2 as a date, text + 1 as an int, and a stacked column as its first SELECT's type, with no Decision line.

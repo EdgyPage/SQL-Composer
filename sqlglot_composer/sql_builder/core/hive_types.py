@@ -2,10 +2,11 @@
 ticket 10).
 
 `common_type` is the one type Hive gives values together: a CASE's, an if_else's or a
-COALESCE's, or a column of Statements stacked with UNION ALL. `hive_type_name` writes a type
-as Hive names it. `is_type_change_allowed` says whether Hive 3 lets a column's type change, as
-admin.change_column asks (Toolbox 8.11, ticket 04). Each reads type names alone, with nothing of
-the Toolbox's own.
+COALESCE's, or a column of Statements stacked with UNION ALL. `calculated_type` is the type of
+a +, -, * or /, and `aggregate_type` a count's, a sum's or another aggregate's (Toolbox 9,
+ticket 75). `hive_type_name` writes a type as Hive names it. `is_type_change_allowed` says
+whether Hive 3 lets a column's type change, as admin.change_column asks (Toolbox 8.11,
+ticket 04). Each reads type names alone, with nothing of the Toolbox's own.
 """
 
 from __future__ import annotations
@@ -17,12 +18,18 @@ STRING_TYPES = ("string", "varchar", "char")
 # Hive 3.1.3's number types by the rank it widens one to another in (TypeInfoUtils's
 # numericTypes): a decimal ranks below a float and a double.
 NUMBER_RANKS = ("tinyint", "smallint", "int", "bigint", "decimal", "float", "double")
+# Its whole-number types, narrowest first, and its fractions but for a decimal.
+WHOLE_NUMBERS = NUMBER_RANKS[:4]
+_FRACTIONS = NUMBER_RANKS[5:]
 # The types that hold a single value, each of which Hive 3 lets a column change to text from.
 _SINGLE_VALUE_TYPES = (*NUMBER_RANKS, *STRING_TYPES, "boolean", "date", "timestamp", "binary")
 # The digits of each whole-number type, as Hive counts them to make it a decimal
 # (HiveDecimalUtils.getPrecisionForType), and the most digits a decimal holds.
 _WHOLE_DIGITS = {"tinyint": 3, "smallint": 5, "int": 10, "bigint": 19}
 _MOST_DIGITS = 38
+# The fraction digits Hive keeps of a decimal's sum or product past those, or all it had when
+# fewer (GenericUDFBaseNumeric's MINIMUM_ADJUSTED_SCALE).
+_FEWEST_FRACTION_DIGITS = 6
 # The other names a Table reference may give a type, by the name Hive gives it; a double
 # precision is a double too.
 _TYPE_NAMES = {"integer": "int", "numeric": "decimal", "real": "float"}
@@ -44,6 +51,61 @@ def common_type(types: list[str | None], stacked: bool = False) -> str | None:
         if found is None:
             return None
     return found
+
+
+def is_widest(hive_type: str, stacked: bool = False) -> bool:
+    """Whether common_type, `stacked` or not, gives `hive_type` beside every type it gives one
+    with, as for text: a value beside it whose type is untold then can't change it. An int
+    isn't: COALESCE(SUM(price), 0) is a decimal where price is one."""
+    beside_each = [common_type([hive_type, each], stacked) for each in _SINGLE_VALUE_TYPES]
+    return all(each in (None, hive_type_name(hive_type)) for each in beside_each)
+
+
+def calculated_type(symbol: str, left: str | None, right: str | None) -> str | None:
+    """The type Hive 3.1.3's +, -, * or /, whichever `symbol` is, gives a value of type `left`
+    and one of type `right` (GenericUDFBaseNumeric). Text, which it reads as a number, gives a
+    double, and so does a double; so does a float, for which Hive gives a float, which a double
+    holds. Two whole numbers give the wider, but a double for /. Two decimals give one with room
+    for their sum or product (_calculated_decimal).
+
+    None, so that a Conversion asks for the type, where either is untold; for a decimal beside
+    a whole number, as Hive counts the digits of a whole number typed into the Hive, not its
+    type's; for a / of decimals; and for anything but numbers and text, such as a day less
+    another, which is no day."""
+    left, right = hive_type_name(left), hive_type_name(right)
+    groups = (_type_group(left), _type_group(right))
+    if not all(group in ("number", "string") for group in groups):
+        return None
+    if "string" in groups:
+        return "double"
+    wider = _higher_ranked(left, right)
+    if _type_word(wider) == "decimal":
+        if symbol == "/" or _type_word(left) != _type_word(right):
+            return None
+        return _calculated_decimal(symbol, left, right)
+    if symbol == "/" or wider in _FRACTIONS:
+        return "double"
+    return wider
+
+
+def aggregate_type(kind: str, read: str | None) -> str | None:
+    """The Hive type an aggregate of `kind` gives, by the type of the column it reads: a count a
+    bigint whatever it reads; a sum a bigint of whole numbers, a double of fractions or of text,
+    which Hive 3 reads as numbers; an average a double; a smallest or largest value its column's
+    type; None where what it reads doesn't tell."""
+    if kind == "Count":
+        return "bigint"
+    if read is None:
+        return None
+    read = hive_type_name(read)
+    if kind == "Sum" and read in WHOLE_NUMBERS:
+        return "bigint"
+    is_text = _type_group(read) == "string"
+    if kind in ("Sum", "Avg") and (read in WHOLE_NUMBERS + _FRACTIONS or is_text):
+        return "double"
+    if kind in ("Min", "Max"):
+        return read
+    return None
 
 
 def is_type_change_allowed(old: str, new: str) -> bool:
@@ -130,10 +192,15 @@ def _text_beside(first: str, second: str) -> str | None:
     return None
 
 
+def _higher_ranked(first: str, second: str) -> str:
+    """The number type of the two that Hive widens the other to; the first of two decimals."""
+    return max(first, second, key=lambda each: NUMBER_RANKS.index(_type_word(each)))
+
+
 def _widest_number(first: str, second: str, stacked: bool) -> str:
     """The wider of two number types: the one of higher rank. Two decimals give a decimal wide
     enough for both, and so, outside a stack, does a decimal beside a whole number."""
-    wider = max(first, second, key=lambda each: NUMBER_RANKS.index(_type_word(each)))
+    wider = _higher_ranked(first, second)
     if _type_word(wider) != "decimal":
         return wider
     if stacked and _type_word(first) != _type_word(second):
@@ -150,6 +217,26 @@ def _decimal_for_both(first: str, second: str) -> str:
     fraction = max(first_fraction, second_fraction)
     return (f"decimal({min(whole + fraction, _MOST_DIGITS)},"
             f"{min(fraction, _MOST_DIGITS - whole)})")
+
+
+def _calculated_decimal(symbol: str, first: str, second: str) -> str:
+    """The decimal Hive 3.1.3 gives two decimals multiplied, or added or taken away, one rule
+    for both (GenericUDFOPMultiply, GenericUDFOPNumericPlus, GenericUDFOPNumericMinus): a
+    product has the fraction digits of both, and a sum those of the longer, each with room for
+    one more whole digit. Past 38 digits it keeps the whole digits and cuts the fraction's to
+    what is left, but to no fewer than 6 (adjustPrecScale)."""
+    first_whole, first_fraction = _decimal_digits(first)
+    second_whole, second_fraction = _decimal_digits(second)
+    if symbol == "*":
+        whole = first_whole + second_whole + 1
+        fraction = first_fraction + second_fraction
+    else:
+        whole = max(first_whole, second_whole) + 1
+        fraction = max(first_fraction, second_fraction)
+    if whole + fraction > _MOST_DIGITS:
+        fraction = max(_MOST_DIGITS - whole, min(fraction, _FEWEST_FRACTION_DIGITS))
+        return f"decimal({_MOST_DIGITS},{fraction})"
+    return f"decimal({whole + fraction},{fraction})"
 
 
 def _decimal_digits(hive_type: str) -> tuple[int, int]:

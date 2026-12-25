@@ -13,8 +13,9 @@ from ..core import conditions, kinds
 from ..core.calculations import count_rows
 from ..core.clauses import AS, FROM, SELECT, Statement, derived, derived_tables, statement
 from ..core.refusals import refuse
+from ..sql_builder.core.hive_types import hive_type_name
 from ..sql_builder.core.shared import day_written, escaped_literal, in_words
-from ..core.tables import Table, _same_type, is_unchecked
+from ..core.tables import Table, _same_type, is_unchecked, type_family
 from ..sql_builder.core.trees import Node, and_parts
 from ..sql_builder.core.writing import hive_text
 from ..lineage import effective_logic, graph
@@ -57,14 +58,24 @@ def checked_settings(table: saved_tables.SavedTable) -> SessionSettings | None:
     return result
 
 
+def _goes_with(actual: str | None, asked: str) -> bool:
+    """Whether what a SELECT gives goes with the type asked for: the same type, or one untold.
+    A number goes with any decimal, and a decimal with any number, as Hive rounds one it saves
+    in the other: price * rate is a decimal(21,4), and you may keep it as a decimal(10,2)."""
+    if actual is None or _same_type(actual, asked):
+        return True
+    is_number = type_family(actual) == type_family(asked) == "number"
+    names = [hive_type_name(actual), hive_type_name(asked)]
+    return is_number and any(name.startswith("decimal") for name in names)
+
+
 def _check_outputs(statement: Statement, change: column_changes.TableChange,
                    request: column_changes.Request, expected: set[str]) -> None:
     outputs = {name: column for column, name in statement._outputs}
     column = request.column
     right_type = True
     if request.column_type is not None and column in outputs:
-        actual = outputs[column]._type
-        right_type = actual is None or _same_type(actual, request.column_type)
+        right_type = _goes_with(outputs[column]._type, request.column_type)
     if set(outputs) != expected or not right_type:
         refuse(what=f"Check {column} in preview() and write() in {change.file}.",
                why="Both SELECTs must give the changed table's columns with their types.",

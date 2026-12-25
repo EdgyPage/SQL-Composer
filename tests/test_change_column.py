@@ -647,6 +647,42 @@ def test_a_decision_on_a_partitioned_table_explains_what_each_select_returns(
     assert not sent and not project.check().ok
 
 
+@pytest.mark.parametrize("logic, kind", [
+    ("job_runs.price * job_runs.rate", "decimal(10,2)"),
+    ("job_runs.price * job_runs.avg_retry_secs", "decimal(12,2)"),
+    ("job_runs.price - job_runs.tax", "double"),
+])
+def test_a_decimals_calculation_fills_a_column_of_the_size_you_ask_for(
+        project: Project, logic: str, kind: str) -> None:
+    # Hive makes price * rate a decimal(21,4), and rounds it as it saves it in a decimal(10,2):
+    # the size of the new column is yours to choose (Toolbox 9, ticket 75).
+    source = _file(project.root, SOURCE)
+    source.write_text(JOB_RUNS.replace('"dt": "string"', '"dt": "string", "price": '
+                                       '"decimal(10,2)", "rate": "decimal(10,2)", '
+                                       '"tax": "decimal(5,4)"'),
+                      encoding="utf-8")
+    file = _file(project.root, FIRST)
+    sent: list[str] = []
+    change = project.change_column("cost", kind, from_table=FIRST, to=FIRST)
+    change.run(_rows_counted, sent.append, days=DAYS[:1])
+    assert not sent
+    text = file.read_text(encoding="utf-8").replace("FROM, INSERT_", "AS, FROM, INSERT_")
+    text = text.replace("job_runs.job_id, job_runs.dt",
+                        f'job_runs.job_id, AS({logic}, "cost"), job_runs.dt')
+    file.write_text(text, encoding="utf-8")
+    project.write_decision(FIRST, "ADD_COST", True)
+
+    resumed = project.change_column("cost", kind, from_table=FIRST, to=FIRST)
+    resumed.run(_rows_counted, sent.append, days=DAYS[:1])
+    assert _altered(sent) == [FIRST]
+    assert [logic in hive for hive in _writes(sent)] == [True]
+
+
+def _rows_counted(hive: str) -> pd.DataFrame:
+    """Your query, on a warehouse where any SELECT gives 1 row."""
+    return pd.DataFrame({"rows": [1]})
+
+
 def test_a_misplaced_admin_statement_is_refused_before_editing(project: Project) -> None:
     file = _file(project.root, FINAL)
     file.write_text(ALL_RUNS + "\nfrom sqlglot_composer import admin\n"
