@@ -27,7 +27,9 @@ from .core.conditions import Condition
 from .core.keys import Found, Keys
 from .core.refusals import callers_frame, refuse, warn_at_callers_line
 from .core.run_values import last_hivevar_values
-from .sql_builder.core.shared import HIVE_VARIABLE, in_words, python_literal
+from .sql_builder.core.shared import (
+    HIVE_VARIABLE, QUOTED_OR_COMMENT, in_words, python_literal,
+)
 from .core.tables import Column, Table, UncheckedSelect, python_text
 from .sql_builder.core.trees import SIMPLE_NAME, Node
 from .sql_builder.core.writing import (
@@ -41,7 +43,7 @@ from .project_files import (  # noqa: F401 - TIME_IN_A_NAME is read from here to
     TIME_IN_A_NAME, TIME_SHOWN, project_folder, project_log,
 )
 from .project_log import (
-    SAID, LoggedSend, enclosing_project_folder, tables_given_rows, what_it_does,
+    LoggedSend, enclosing_project_folder, tables_given_rows, what_it_does,
 )
 
 
@@ -418,10 +420,10 @@ def _strings_blanked(text: str) -> str:
     """The text with each string and name in quotes blanked out, and its comments kept, so a
     -- inside quotes isn't taken for a comment."""
     def blank(found: re.Match[str]) -> str:
-        if found.group().startswith("--"):
+        if found["comment"] is not None:
             return found.group()
         return "''"
-    return SAID.sub(blank, text)
+    return QUOTED_OR_COMMENT.sub(blank, text)
 
 
 # The comment show_hive heads an Unchecked statement with, in a dry run too.

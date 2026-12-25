@@ -24,6 +24,7 @@ from sqlglot_composer import (
     unchecked_hive,
 )
 from sqlglot_composer.project import Project
+from sqlglot_composer.project_log import with_today
 from sqlglot_composer.project_templates import CONNECT_PLACEHOLDER
 
 JOB_RUNS = '''"""ops.job_runs - one row per run."""
@@ -838,6 +839,50 @@ def test_the_build_shows_the_run_day_it_sends_in_place_of_hives_own_today(
     [write] = re.findall(r"INSERT INTO [a-zA-Z].*?'current_date'", printed, re.DOTALL)
     assert "2026-09-22" in write
     assert "CURRENT_DATE" not in write
+
+
+@pytest.mark.parametrize("before", [
+    "/* the day's failed */",
+    "/* the day's\n   failed */",
+    "-- the day's failed\n",
+    "'it''s', 'it\\'s', \"the day's\", `the day's``rows`,",
+    "'two\\\nlines',",
+], ids=["block_comment", "over_two_lines", "dash_comment", "quotes", "a_line_kept_open"])
+def test_hives_own_today_is_found_after_an_apostrophe_wherever_it_stands(before: str) -> None:
+    hive = f"SELECT {before} job_id FROM ops.job_runs WHERE dt = {{}} AND status = 'FAILED'"
+    assert with_today(hive.format("CURRENT_DATE"), datetime.date(2026, 9, 24)) == hive.format(
+        "DATE '2026-09-24'")
+
+
+@pytest.mark.parametrize("kept", [
+    "/* CURRENT_DATE */", "/* the day's\nCURRENT_DATE */", "-- CURRENT_DATE\n",
+    "'CURRENT_DATE'", '"CURRENT_DATE"', "`CURRENT_DATE`"])
+def test_hives_own_today_in_a_comment_or_in_quotes_stays_as_written(kept: str) -> None:
+    hive = f"SELECT {kept} FROM ops.job_runs"
+    assert with_today(hive, datetime.date(2026, 9, 24)) == hive
+
+
+def test_the_build_shows_the_run_day_after_a_set_line_that_holds_an_open_comment(
+        project: Project, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    # Each SET line is sent alone, so the /* of a folder's name reaches no further.
+    text = _reading_now("CURRENT_DATE").replace("    today, not",
+                                                "    hive_settings, today, not")
+    _make_run_history_file(project, text + """
+
+def session_settings():
+    return hive_settings("own", sets={"own": {"hivevar:folder": "/data/*"}})
+""")
+    history = project.table("mart_dev.run_history")
+    monkeypatch.chdir(_new_run(project).parent)
+    capsys.readouterr()
+
+    with run_log().day("2026-09-22"):
+        project.build_run(lambda: {"save": history.logic.write()})
+
+    printed = capsys.readouterr().out
+    assert "SET hivevar:folder=/data/*;" in printed
+    assert "<= DATE '2026-09-22'" in printed and "CURRENT_DATE" not in printed
 
 
 # --- Making a Scheduled run (ticket 47) ------------------------------------------------------

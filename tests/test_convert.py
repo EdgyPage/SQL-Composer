@@ -664,6 +664,56 @@ def test_a_tag_only_in_a_setting_waits_for_an_answer(
     assert "hive.exec.parallel=true" in sent[0].replace(" ", "")
 
 
+def test_a_kept_query_reads_each_run_day_after_an_apostrophe_in_its_comment(
+        project: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    # sqlglot writes the -- comment as /* the day's failed */ in the Hive kept.
+    warehouse = StandIn(Table("ops.job_runs", columns={
+        "job_id": "bigint", "tags": "array<string>", "status": "string", "dt": "date"}))
+    onboarding.convert("slow", """INSERT OVERWRITE TABLE mart.late
+SELECT -- the day's failed
+  job_id, tag FROM ops.job_runs LATERAL VIEW explode(tags) t AS tag
+WHERE dt = CURRENT_DATE AND status = 'FAILED';""", query=warehouse,
+                       rename={"mart.late": "slow"})
+    opened = Project(project)
+    _waiting_decision(opened, capsys.readouterr().out, "Unchecked statement")
+    opened.write_decision("mart_dev.slow", "REVIEWED", "The query is as the script has it.")
+    opened.new_scheduled_run("daily")
+    monkeypatch.chdir(project / "scheduled_runs/daily")
+    sent: list[str] = []
+    with project_on_the_path(project, ("tables",)):
+        slow = opened.table("mart_dev.slow")
+        assert "/* the day's failed */" in to_hive(slow.logic.write())
+        for day in ["2026-09-23", "2026-09-24"]:
+            with run_log().day(day):
+                slow.write(sent.append)
+
+    assert ["CURRENT_DATE" in hive for hive in sent] == [False, False]
+    assert ["DATE '2026-09-23'" in sent[0], "DATE '2026-09-24'" in sent[1]] == [True, True]
+
+
+def test_a_set_value_holding_two_dashes_in_quotes_is_kept_whole(
+        project: Path, warehouse: StandIn) -> None:
+    onboarding.convert("slow", "SET hivevar:label='late -- check';\nSELECT job_id, "
+                       "${hivevar:label} AS label FROM ops.job_events;", query=warehouse)
+
+    assert "SET hivevar:label='late -- check';" in (project / f"{SLOW}.hql").read_text(
+        encoding="utf-8")
+
+
+def test_a_variable_only_named_in_a_comment_stops_no_write(
+        project: Path, warehouse: StandIn, capsys: pytest.CaptureFixture[str]) -> None:
+    onboarding.convert("slow", "SELECT job_id -- AND dt = '${hivevar:old_day}'\n"
+                       "FROM ops.job_events LATERAL VIEW explode(array(1, 2)) t AS x",
+                       query=warehouse)
+
+    assert "no SET line in your script" not in capsys.readouterr().out
+    with project_on_the_path(project, ("tables",)):
+        logic = Project(project).table("mart_dev.slow").logic
+        assert "old_day" in to_hive(logic.write())
+        assert logic.hivevar_problems([logic.write()], None) == []
+
+
 @pytest.mark.parametrize("tag", ['<PARM="PERIOD_END"/>', """'<PARM="PERIOD_END"/>'"""])
 def test_one_tag_in_a_setting_partition_and_where_changes_with_the_day(
         project: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str],

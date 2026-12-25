@@ -18,15 +18,14 @@ from .converting import BatchStatement
 from ..core.describe import INPUT_FORMATS, Description
 from ..core.refusals import refuse
 from ..sql_builder.core.shared import (
-    counted, escaped_literal, in_words, items_of, python_literal, singular_or_plural,
-    split_table_name,
+    QUOTED_OR_COMMENT, counted, escaped_literal, in_words, items_of, python_literal,
+    singular_or_plural, split_table_name,
 )
 from ..core.tables import FILE_FORMATS, PURGE, table_node
 from ..sql_builder.core.writing import hive_text
 from ..project import NO_SUCH_TABLE, in_small_letters
 from ..project_files import TABLE_FILE_ENDS
 from ..lineage.project_lineage import table_files
-from ..project_log import SAID
 from ..project_shared import one_line_message
 from ..running import to_hive
 from .adding import source_from_warehouse, source_text
@@ -54,7 +53,8 @@ OUT_OF_DATE_WITH = {".compare.md": (".py", ".original.hql"), ".hivevars": (".hql
 # STORED AS TEXTFILE, or STORED AS INPUTFORMAT and the class that reads it, as SHOW CREATE
 # TABLE prints it. Quoted text and comments are matched first, to be skipped.
 _STORED_AS_IN_HIVE = re.compile(
-    rf"{SAID.pattern}|\bSTORED\s+AS\s+(?P<format>INPUTFORMAT\s+'(?P<reader>[^']*)'|\w+)",
+    rf"{QUOTED_OR_COMMENT.pattern}"
+    r"|\bSTORED\s+AS\s+(?P<format>INPUTFORMAT\s+'(?P<reader>[^']*)'|\w+)",
     re.IGNORECASE)
 
 

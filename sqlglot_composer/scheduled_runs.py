@@ -973,10 +973,10 @@ def step_texts(built: BuiltRun) -> list[str]:
             lines.append(statement_text(step.statement))
         else:
             lines.append(hive_to_show(step.statement, None))
-        text = "\n".join(lines)
         if built.run_day is not None:
-            text = project_log.with_today(text, built.run_day)
-        texts.append(text)
+            # Each apart, as each is sent: a quote or a /* one leaves open ends with it.
+            lines = [project_log.with_today(line, built.run_day) for line in lines]
+        texts.append("\n".join(lines))
     return texts
 
 

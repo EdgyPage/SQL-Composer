@@ -279,7 +279,8 @@ def test_a_preview_adds_a_sent_line(root: Path) -> None:
     assert lines[0]["table"] == "mart_dev.job_totals"
 
 
-def test_a_preview_with_a_set_variable_logs_once_what_it_sent(root: Path) -> None:
+@pytest.mark.parametrize("value", ["2026-09-24", " 2026-09-24 ", "2026-09-24 -- the day's"])
+def test_a_preview_with_a_set_variable_logs_once_what_it_sent(root: Path, value: str) -> None:
     # Your query gives back rows, so the SET line isn't sent: its value stands in the Hive,
     # and the log's one line holds the Hive as sent, under the table's own name.
     project.start()
@@ -289,7 +290,7 @@ def test_a_preview_with_a_set_variable_logs_once_what_it_sent(root: Path) -> Non
         "def preview() -> Statement:\n    return statement(SELECT(job_events.job_id), "
         "FROM(job_events))\n",
         "def session_settings():\n    return hive_settings('own', sets={'own': "
-        "{'hivevar:day': '2026-09-24'}})\n\n\ndef preview():\n    return "
+        f"{{'hivevar:day': {value!r}}}}})\n\n\ndef preview():\n    return "
         "unchecked_hive(\"SELECT job_id FROM ops.job_events WHERE dt = '${hivevar:day}'\")\n")
     assert "session_settings" in in_file
     _write(root, "tables/ops/job_events.py", JOB_EVENTS_FILE)
@@ -388,6 +389,23 @@ def test_a_bare_write_that_fails_is_logged_as_one_that_reached_no_table(root: Pa
     assert len(_sent(root)) == 1
     assert "failed, with RuntimeError: no permission" in _log(root)[-1]["what"]
     assert project_log.writes_that_reached_a_table(root) == []
+
+
+@pytest.mark.parametrize("hive", [
+    "/* the day's failed */ INSERT OVERWRITE TABLE mart.late SELECT 'x' AS status",
+    "/* the day's\n failed */ INSERT INTO mart.late SELECT 'x' AS status",
+    "INSERT /* the day's */ INTO/* rows */TABLE mart.late SELECT 'x' AS status",
+    "-- the day's failed\nINSERT INTO mart.late SELECT 'x' AS status",
+])
+def test_a_write_after_a_comment_with_an_apostrophe_is_a_write(hive: str) -> None:
+    assert project_log.tables_given_rows(hive) == ["mart.late"]
+
+
+@pytest.mark.parametrize("comment", [
+    "/* INSERT INTO mart.late SELECT 1 */", "/* was:\nINSERT INTO mart.late SELECT 1 */",
+    "-- INSERT INTO mart.late SELECT 1\n", "/* INSERT INTO mart.late SELECT 1"])
+def test_a_write_only_named_in_a_comment_is_none(comment: str) -> None:
+    assert project_log.tables_given_rows(f"SELECT 'it\\'s' AS status {comment}") == []
 
 
 # The notebooks

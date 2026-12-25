@@ -55,12 +55,7 @@ class LogicToday:
 
     def values_set(self) -> dict[str, str]:
         """Each value its SET lines give a variable."""
-        given = {}
-        for setting in self.settings:
-            found = converting.variable_set(setting)
-            if found is not None:
-                given[found[0]] = found[1]
-        return given
+        return saved_tables.variables_set_by(list(self.settings))
 
 
 def logic_today(table: saved_tables.SavedTable) -> LogicToday:
@@ -547,9 +542,10 @@ def _with_argument(text: str, file: _TableFile, name: str, written: str) -> str:
 
 
 def _logic_of(hive: str) -> LogicToday:
-    """What Hive text with one INSERT does, its SET lines apart."""
-    settings = [text for _, text in converting.split_statements(hive)
-                if re.match(r"\s*SET\b", text, re.IGNORECASE)]
+    """What Hive text with one INSERT does, its SET lines apart, each written as a table's
+    session settings write it."""
+    given = [converting.variable_set(text) for _, text in converting.split_statements(hive)]
+    settings = [f"SET {each[0]}={each[1]}" for each in given if each is not None]
     return LogicToday(hive, settings=tuple(settings))
 
 

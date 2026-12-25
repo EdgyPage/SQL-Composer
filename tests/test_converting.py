@@ -515,6 +515,28 @@ def test_a_set_line_sqlglot_cant_look_inside_is_a_set_line_too() -> None:
     assert found(done, "settings")[0].startswith("line 1: its SET line is")
 
 
+@pytest.mark.parametrize(("line", "value"), [
+    ("SET hivevar:label='late -- check'", "'late -- check'"),
+    ('SET hivevar:label="late -- check" -- the label', '"late -- check"'),
+    ("SET hivevar:label=late -- the day's label", "late"),
+    # Hive takes only a -- comment off a SET line: a /* is the value's own, as in a folder.
+    ("SET hivevar:folder=/data/*/2026/*/part -- each region's", "/data/*/2026/*/part"),
+    ("SET hivevar:folder=/data/* -- each region's", "/data/*"),
+    ("SET hivevar:least=10 /* rows */", "10 /* rows */"),
+])
+def test_a_set_lines_value_is_whole_but_for_a_comment_after_it(line: str, value: str) -> None:
+    assert converting.setting_given(line) == (line[4:line.index("=")], value)
+
+
+@pytest.mark.parametrize("statement", [
+    "SELECT 1 /* the day's; rows */", "SELECT 1 -- the day's; rows\n",
+    "SELECT 'a;b', 'it\\'s;', \"it's;\", `a``b;c`", "SELECT 'two\\\n;lines'"])
+def test_a_semicolon_in_quotes_or_a_comment_ends_no_statement(statement: str) -> None:
+    script = f"{statement};\nSELECT 2;"
+    assert [text for _, text in converting.split_statements(script)] == [
+        statement.strip(), "SELECT 2"]
+
+
 def test_a_hive_variable_stays_as_text_and_a_finding_says_so() -> None:
     done = convert_query("SELECT run_id FROM ops.job_runs\nWHERE dt = '${hivevar:day}'")
     assert 'equals(job_runs.dt, "${hivevar:day}")' in done.query

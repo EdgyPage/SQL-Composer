@@ -32,9 +32,9 @@ reader can judge.
 
 Each recurring job of the Toolbox has one function, in
 `sqlglot_composer/sql_builder/core/shared.py` but for the refusal, in
-`sqlglot_composer/core/refusals.py`, and Hive's common type and whether Hive orders a type, in
-`sqlglot_composer/sql_builder/core/hive_types.py`, which knows Hive's types, and every place
-that does the job calls it:
+`sqlglot_composer/core/refusals.py`, and Hive's common type, the type a calculation gives and
+whether Hive orders a type, in `sqlglot_composer/sql_builder/core/hive_types.py`, which knows
+Hive's types, and every place that does the job calls it:
 
 | Job | The one function |
 |---|---|
@@ -53,6 +53,9 @@ that does the job calls it:
 | Each variable in Hive text, however it is spelled | `shared.hive_variables_in` |
 | Each variable in Hive text that nothing sets, for a refusal or a printed line | `shared.unset_variables_in` |
 | Hive text with each variable's value in its place, as Hive fills it in | `shared.with_variables_filled_in` |
+| Where Hive text only says something: a string, a name in backticks, a -- or a /* */ comment | `shared.QUOTED_OR_COMMENT`, alone or first in a longer pattern |
+| Hive text with its comments made spaces, every other letter in its place | `shared.without_comments` |
+| The value Hive reads from a SET line, with no blank around it and no -- comment after it | `shared.set_value_read_from` |
 | Hive written as an Unchecked expression's text: each brace doubled, a Hive variable as it is | `shared.unchecked_expression_text` |
 | One thing or a list of them, as a list: a list's or a tuple's items, or the thing alone | `shared.items_of` |
 | A list with its repeats dropped, in order | `list(dict.fromkeys(items))`, Python's own |
@@ -60,6 +63,8 @@ that does the job calls it:
 | The whole number Hive 3 narrows text to beside a whole-number column, or None | `shared.whole_number_read_from` |
 | Whether text is a number as Java writes one, which Hive 3 asks before it makes an = false | `shared.is_written_as_a_number` |
 | The one type Hive 3 gives values together: a CASE's, a COALESCE's, a stacked column's | `hive_types.common_type` |
+| The type Hive 3 gives a +, a -, a * or a / of two values, a decimal's digits counted | `hive_types.calculated_type` |
+| The type Hive 3 gives a SUM, a MAX or another function that adds rows up | `hive_types.aggregate_type` |
 | Whether Hive orders a type's values: every type but an array, a map and a struct | `hive_types.is_ordered` |
 | Each text in +, -, *, / or % written as the number Hive 3 reads it as, or NULL | `writing.replace_text_in_arithmetic` |
 | SHOW PARTITIONS of a table, a name that is one of Hive's own words quoted | `describe.show_partitions` |

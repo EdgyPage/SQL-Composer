@@ -44,17 +44,20 @@ from ..core.script_tags import (
 from ..sql_builder.core.shared import (
     HIVE_VARIABLE,
     OF_A_BARE_SET,
+    QUOTED_OR_COMMENT,
     counted,
     escaped_literal,
     hive_variables_in,
     in_words,
     name_with_namespace,
     python_literal,
+    set_value_read_from,
     singular_or_plural,
     split_table_name,
     unchecked_expression_text,
     unset_variables_in,
     with_variables_filled_in,
+    without_comments,
 )
 from ..sql_builder.core.writing import (
     name_in_hive, read_hive, replace_text_in_arithmetic, sql_text, typed_hive,
@@ -2171,7 +2174,7 @@ def setting_given(line: str) -> tuple[str, str] | None:
     found = re.match(r"\s*SET\s+([^=]*)=?(.*)", line, re.IGNORECASE | re.DOTALL)
     if found is None:
         return None
-    return found[1].strip(), re.sub(r"\s--[^\n]*", "", found[2]).strip()
+    return found[1].strip(), set_value_read_from(found[2])
 
 
 def variable_set(line: str) -> tuple[str, str] | None:
@@ -2193,7 +2196,7 @@ def _variables_in_quotes(text: str) -> set[str]:
         if setting is not None:
             settings.append(setting)
             continue
-        for part in _QUOTED_OR_COMMENT.finditer(piece):
+        for part in QUOTED_OR_COMMENT.finditer(piece):
             if part[0][0] in "'\"":
                 found |= hive_variables_in(part[0]).keys()
     for name, value in reversed(settings):
@@ -2461,17 +2464,15 @@ class BatchStatement:
         return f"{self.script} line {self.line + self.lines_below}"
 
 
-# What a ; or a -- inside means nothing in: text in quotes, a name in backticks and a comment.
-_QUOTED_OR_COMMENT = re.compile(
-    r"""'(?:\\.|[^'\\])*(?:'|\Z)|"(?:\\.|[^"\\])*(?:"|\Z)|`[^`]*(?:`|\Z)"""
-    r"""|(?P<comment>--[^\n]*|/\*.*?(?:\*/|\Z))|;""", re.DOTALL)
+# The ; that ends a statement: one in quoted text or a comment is matched with it first.
+_END_OF_STATEMENT = re.compile(rf"{QUOTED_OR_COMMENT.pattern}|(?P<end>;)")
 
 
 def split_statements(text: str) -> list[tuple[int, str]]:
     """Each statement of a script, with the line it starts on: the text between semicolons
     that aren't inside quotes or a comment, from its first word, empty ones left out."""
     text_alone = without_comments(text)
-    ends = [found.start() for found in _QUOTED_OR_COMMENT.finditer(text) if found[0] == ";"]
+    ends = [found.start() for found in _END_OF_STATEMENT.finditer(text) if found["end"]]
     statements, start = [], 0
     for end in [*ends, len(text)]:
         written = text_alone[start:end]
@@ -2480,17 +2481,6 @@ def split_statements(text: str) -> list[tuple[int, str]]:
             statements.append((text.count("\n", 0, first) + 1, text[first:end].strip()))
         start = end + 1
     return statements
-
-
-def without_comments(text: str) -> str:
-    """Hive text with each letter of a comment made a space, so every other keeps its place."""
-
-    def blank(found: re.Match[str]) -> str:
-        if found["comment"] is None:
-            return found[0]
-        return re.sub(r"[^\n]", " ", found[0])
-
-    return _QUOTED_OR_COMMENT.sub(blank, text)
 
 
 def batch_statements(scripts: list[tuple[str, str]], database: str,
@@ -2628,7 +2618,7 @@ def _with_names_filled_in(hive: str, given: dict[str, str], where: str) -> str:
     def blank(found: re.Match[str]) -> str:
         return " " * len(found[0]) if found[0][0] in "'\"-/" else found[0]
 
-    names_alone = _QUOTED_OR_COMMENT.sub(blank, hive)
+    names_alone = QUOTED_OR_COMMENT.sub(blank, hive)
     for found in reversed(list(_WORD_WITH_A_VARIABLE.finditer(names_alone))):
         word = found["word"]
         rest = HIVE_VARIABLE.sub("", word)

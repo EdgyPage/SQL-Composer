@@ -20,7 +20,7 @@ from pathlib import Path
 from typing import NamedTuple
 
 from .core.refusals import refuse
-from .sql_builder.core.shared import with_variables_filled_in
+from .sql_builder.core.shared import QUOTED_OR_COMMENT, with_variables_filled_in
 from .project_files import REGISTRY, UNFINISHED, nearest_folder_holding, open_csv_log
 
 # The one log of a Project (B11), and the file a folder is a Project of 9 by.
@@ -38,9 +38,6 @@ FAILED = "send: failed, with "
 # its script, with no Hive. 8.13 counted these kinds as writes of a table's rows; the others,
 # such as "create" and "admin", wrote none.
 _WRITE_FROM_SENT_CSV = re.compile(r"(?:write|unchecked|seed): ")
-# A string in quotes, a name in backticks, or a comment: what Hive text says, as opposed to
-# what it does. Whichever starts first wins, as when Hive reads it.
-SAID = re.compile(r"""'(?:[^'\\]|\\.)*'|"(?:[^"\\]|\\.)*"|`(?:[^`]|``)*`|--[^\n]*""")
 # The words before a table whose rows a Statement writes, in what_it_does's capitals: INSERT,
 # MERGE, LOAD DATA and CREATE TABLE ... AS SELECT. An ALTER or a CREATE alone writes no row.
 _WRITES_ROWS = re.compile(
@@ -134,7 +131,8 @@ class LoggedSend:
 # Hive's own today, by either name, with or without its brackets, and not the end of another
 # name, as in t.current_date. Quoted text and comments are matched first, to be kept.
 _HIVES_TODAY = re.compile(
-    rf"{SAID.pattern}|(?<![\w.:])current_(?P<gives>date|timestamp)\b(?:\s*\(\s*\))?",
+    rf"{QUOTED_OR_COMMENT.pattern}"
+    r"|(?<![\w.:])current_(?P<gives>date|timestamp)\b(?:\s*\(\s*\))?",
     re.IGNORECASE)
 
 
@@ -274,7 +272,7 @@ def what_it_does(text: str) -> str:
         piece = found.group()
         if piece.startswith("`"):
             return piece[1:-1].replace("``", "`")
-        if piece.startswith("--"):
-            return ""
+        if found["comment"] is not None:
+            return " "  # As Hive reads it: a comment keeps the words around it apart.
         return "''"
-    return SAID.sub(blank, text).upper()
+    return QUOTED_OR_COMMENT.sub(blank, text).upper()

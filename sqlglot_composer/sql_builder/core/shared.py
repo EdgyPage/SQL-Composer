@@ -17,6 +17,18 @@ from collections.abc import Collection, Mapping
 # with its braces doubled, ${{hivevar:run_day}}, as the Conversion wrote it before 8.4: the
 # variable's name, hivevar:run_day, is group 1 when they are doubled and group 2 when not.
 HIVE_VARIABLE = re.compile(r"\$\{\{([^{}]+)\}\}|\$\{([^{}]+)\}")
+# A string in either kind of quotes, or a name in backticks; one that never closes runs to the
+# end of the text.
+_QUOTED = (r"""'(?:[^'\\]|\\[\s\S])*(?:'|\Z)|"(?:[^"\\]|\\[\s\S])*(?:"|\Z)"""
+           r"""|`(?:[^`]|``)*(?:`|\Z)""")
+# What Hive text says, as opposed to what it does: a string, a name in backticks, or a comment,
+# -- or /* */, the one named group. Whichever starts first is matched first, as Hive reads it,
+# so an apostrophe in a comment opens no string. It needs no flag, so a pattern that looks for
+# a word outside them can hold it as its first choice.
+QUOTED_OR_COMMENT = re.compile(
+    rf"{_QUOTED}|(?P<comment>--[^\n]*|/\*[\s\S]*?(?:\*/|\Z))")
+# The same in a SET line, where Hive takes only a -- for a comment.
+_QUOTED_OR_COMMENT_IN_SET = re.compile(rf"{_QUOTED}|(?P<comment>--[^\n]*)")
 # The namespace of a name written with none: a bare SET is a hiveconf's, a bare ${name} a
 # hivevar's.
 OF_A_BARE_SET, OF_A_BARE_VARIABLE = "hiveconf", "hivevar"
@@ -90,6 +102,30 @@ def unchecked_expression_text(hive: str) -> str:
     return HIVE_VARIABLE.sub(r"${\1\2}", doubled)
 
 
+def without_comments(text: str) -> str:
+    """Hive text with each letter of a comment made a space, so every other keeps its place."""
+
+    def blank(found: re.Match[str]) -> str:
+        if found["comment"] is None:
+            return found[0]
+        return re.sub(r"[^\n]", " ", found[0])
+
+    return QUOTED_OR_COMMENT.sub(blank, text)
+
+
+def set_value_read_from(text: str) -> str:
+    """The value Hive reads from what a SET line writes after its =: with no blank around it and
+    no -- comment after it. A -- in quotes is the value's own, and so is the /* of a folder
+    such as /data/*/2026, which starts no comment in a SET line."""
+
+    def kept(found: re.Match[str]) -> str:
+        if found["comment"] is None:
+            return found[0]
+        return ""
+
+    return _QUOTED_OR_COMMENT_IN_SET.sub(kept, text).strip()
+
+
 def name_with_namespace(name: str, bare: str) -> str:
     """A variable's name after its namespace, such as hivevar:run_day; `bare` is the namespace
     of a name written with none."""
@@ -118,8 +154,8 @@ def with_variables_filled_in(text: str, given: Mapping[str, str]) -> str:
 def unset_variables_in(text: str, given: Collection[str]) -> dict[str, str]:
     """Each hivevar and hiveconf in Hive text that `given`, the names SET lines give a value,
     leaves out, as hive_variables_in gives it. One with a dot in its name is a setting of
-    Hive's own, which Hive knows."""
-    return {name: written for name, written in hive_variables_in(text).items()
+    Hive's own, which Hive knows, and one only in a comment changes nothing Hive does."""
+    return {name: written for name, written in hive_variables_in(without_comments(text)).items()
             if name.startswith(("hivevar:", "hiveconf:"))
             and name not in given and "." not in name}
 
