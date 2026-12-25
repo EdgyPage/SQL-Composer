@@ -24,7 +24,7 @@ from .. import unchecked
 from . import graph
 from .effective_logic import (REFERENCE, SAVED_TABLE, SCHEDULED_RUN, ColumnLogic, ProjectLogic,
                               column_key, each_column)
-from ..project_files import BUILDING_BLOCK, REGISTRY, Registry
+from ..project_files import BUILDING_BLOCK, REGISTRY, Registry, files_under
 from ..sql_builder.core.shared import counted, in_words, split_table_name
 from ..project_log import ACTION, logged_rows
 
@@ -178,7 +178,7 @@ def _block_hashes(root: Path) -> dict[str, str]:
     blocks = {}
     # building_blocks/prod/ holds the prod copy of each one a promoted table uses, named as
     # blocks_of names it, prod/<name>.
-    for path in sorted(folder.rglob("*.py")):
+    for path in files_under(folder, "*.py"):
         if path.name != "__init__.py":
             text = path.read_bytes().replace(b"\r\n", b"\n")
             name = path.relative_to(folder).with_suffix("").as_posix()
