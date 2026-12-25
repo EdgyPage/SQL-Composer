@@ -30,6 +30,9 @@ By the coordinator.
 - A run fails on the wrong rows, on a file outside `inputs/`, `outputs/` and what B1 makes, or on Python typed beyond the first cell in B2 to B4.
 - **Tests on every push, with no agent:** a script plays each scenario's right path through the same hands, so a renamed button, a README step that no longer works, or a page naming what isn't there fails in the suite.
 
+- **Its outputs speak for themselves.** The user, the same day: "make sure there are helpful messages in the builder outputs too." Each saved file starts with what it is, what it gives, what it read, what still needs a
+  person and what to do next, and costs `convert` nothing; each thing that finishes on the screen says what happened and what comes next. Built with the review's fixes.
+
 ## Done when
 
 - The five are in `tools/usability_scenarios/`, written by `tools/usability_scenario_files.py`, planned, prepared and scored by `tools/usability_loop.py` as the others are; `docs/usability-loop.md` tells of them.
