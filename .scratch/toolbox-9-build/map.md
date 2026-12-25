@@ -145,6 +145,24 @@ Recut 2026-12-19, as they fit (Notes), 33 in all; 34 added 2026-12-20 at the use
 - [69 Any workbook: its Hive, and a drawing where one fits](issues/69-any-workbook-its-hive-and-a-drawing-where-one-fits.md) (after 59)
 - [70 The Upgrade checks the tables an older convert made](issues/70-the-upgrade-checks-converted-tables.md) (after 66)
 - [71 Usability tests for SQL Builder](issues/71-usability-tests-for-sql-builder.md) (after 65)
+
+### The sweep before release (2026-12-25)
+
+The user: "take a sweep of the architeture and look for refactor opportunities", and a messy 8.10
+Project upgraded, "one before and after the changes". `main` still holds 8.10, so all of it is 9.0.
+
+- [72 The files a Project holds, without Jupyter's copies](issues/72-the-files-a-project-holds.md)
+- [73 A column change reads Building blocks afresh each Run day](issues/73-a-column-change-reads-blocks-afresh.md)
+- [74 Quotes and comments in Hive read in one place](issues/74-quotes-and-comments-read-in-one-place.md)
+- [75 The type of +, -, * and /, by Hive's own rule](issues/75-the-type-of-a-sum.md)
+- [76 Three names read right: a Hive variable's, a workbook header's, a Database's in capitals](issues/76-three-names.md)
+- [77 The tables an Unchecked statement names, by sqlglot](issues/77-tables-an-unchecked-statement-names.md) (after 74)
+- [78 One reader of what a Project file imports](issues/78-one-reader-of-imports.md) (after 72, 74)
+- [79 The columns a SELECT gives, and what * stands for](issues/79-the-columns-a-select-gives.md) (after 74, 76, 77)
+- [80 A table file with a byte order mark, read alike everywhere](issues/80-a-byte-order-mark.md) (after 73, 78)
+- [81 A reserved name, quoted where a name is written](issues/81-a-reserved-name-quoted-where-it-is-written.md) (after 76, 79)
+- [82 The messy Upgrade, before: what a year of hurried use breaks](issues/82-the-messy-upgrade-before.md)
+- [83 The messy Upgrade, after: the first round replayed, and a new one](issues/83-the-messy-upgrade-after.md) (last)
 - [33 The usability round, and toolbox-9 into dev](issues/33-the-usability-round-and-the-merge.md) (last)
 - [42 One import: 9's final names](issues/42-one-import.md) (after 27)
 - [43 A Project of 9 that knows itself](issues/43-the-project-knows-itself.md) (after 27)
