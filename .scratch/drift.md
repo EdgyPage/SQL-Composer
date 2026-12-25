@@ -555,6 +555,9 @@ any item is open.
 - [x] D544 | 7fb1066 | standing-docs | .claude/hooks/drift-reviewer.md's `version` kind (lines 34-35) says the version in `sqlglot_composer/version.txt` is "the one place it is written"; since ticket 65 it is written in `sqlglot_composer/sql_builder/version.txt` too (ADR 0021, and CLAUDE.md's Drift section). Name both. - fixed by 8785d53
 - [x] D545 | 7fb1066 | standing-docs | AGENTS.md line 96 says the engine module's `_NEWEST_TESTED` is "in the core folder on toolbox-9"; engine.py moved to sqlglot_composer/sql_builder/core/ (ticket 65), so sqlglot_composer/core/ no longer holds it. Give that path. - fixed by 8785d53
 - [x] D546 | 1bc32fe | docstring | Project.check's docstring (sqlglot_composer/project.py line 536) says "The check changes no other file"; given `query`, it now keeps each DESCRIBE answer in a file under admin/removed/ (older_conversions._keep_answer), as the same docstring says further down. Name that exception in line 536. - fixed by 8785d53
+- [x] D547 | 090d6b1 | docstring | Project.check's docstring (sqlglot_composer/project.py, the "each table a Toolbox before 9 converted" bullet) says the line of a table made again stays until admin/log.csv holds a write of it, "for a History table, the copy of its original that the line prints". A History table whose script names no original has no copy: its line stays until the log holds the emptying the line prints and then a write (older_rows._are_rows_mended and _what_ends_it). Say both. The same omission is in CHANGES.md's 9.0 upgrade bullet ("A History table is started afresh from the original's rows ... for a History table the copy of the original the line gives") and in the upgrade how-to's sentence under step 5 (docs/main/how_to.html and its source in worked_examples/). - fixed by 8179ff3
+- [x] D548 | 8179ff3 | standing-docs | docs/clean-branch-readme.md line 676 says project.check() names "each `.hql` older" than its table's file; it now names one only where it is also not the Hive export() would write now. Say so. The same old words are in convert's docstring (sqlglot_composer/onboarding/conversion.py line 166, "each .hql older than its .py") and in the how-to worked_examples/how_to/32_find_what_changed_a_column.py line 181 (with docs/main/how_to.html, built from it). - fixed by c053495
+- [x] D549 | 8179ff3 | docstring | sqlglot_composer/sql_builder/README.md, "An Excel workbook you already have", says Read SQL shows each result as steps and to save one press Save SQL beside it or Put it in my drawing. A workbook whose own steps SQL Builder opens (hive_panel._open_workbook, the first branch) has no Save SQL button (_show hides it with no result number), and a result with bins, a Top 10, a calculated or base item is shown as SQL alone, with no Put it in my drawing. Say both. - fixed by c053495
 
 ## Reviewed commits
 
@@ -1473,3 +1476,12 @@ any item is open.
 - ebf2829: clean
 - 96d605d: clean
 - 8785d53: clean
+- 448751b: clean
+- 8bae8e2: clean
+- f679b5d: clean
+- be822a5: clean
+- 46f1e03: clean
+- eaa9bbf: clean
+- 090d6b1: D547
+- 8179ff3: D548, D549
+- c053495: clean
