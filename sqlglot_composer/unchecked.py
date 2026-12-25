@@ -37,6 +37,7 @@ from .sql_builder.core.writing import (
     SelectFacts,
     read_unchecked_expression,
     read_unchecked_select,
+    tables_in_query,
     with_placeholders,
 )
 from .project_files import (  # noqa: F401 - TIME_IN_A_NAME is read from here too
@@ -1131,9 +1132,12 @@ def _table_it_is_for(hive: str) -> str:
     """The table a line of admin/log.csv is about: the first whose rows the Hive writes, or
     else the first it changes, or else the first it reads; "" when it names none, as a SET
     line does."""
+    given_rows = tables_given_rows(hive)
+    if given_rows:
+        return given_rows[0]  # found by its words alone: an INSERT of many rows is long to read
     named = tables_read_and_written(hive)
     changed = [name for name, does in named if does == "writes"]
-    in_order = [*tables_given_rows(hive), *changed, *(name for name, _ in named)]
+    in_order = [*changed, *(name for name, _ in named)]
     return in_order[0] if in_order else ""
 
 
@@ -1236,8 +1240,9 @@ def now() -> datetime.datetime:
     return datetime.datetime.now()
 
 
-# The words after which Hive text names a table: FROM and JOIN read one; INSERT, and ALTER,
-# CREATE, DROP, TRUNCATE, MSCK REPAIR or ANALYZE TABLE, write or change one.
+# The words after which Hive text names a table, where sqlglot doesn't tell them: FROM and JOIN
+# read one; INSERT, and ALTER, CREATE, DROP, TRUNCATE, MSCK REPAIR or ANALYZE TABLE, write or
+# change one.
 _READS = re.compile(r"\b(?:FROM|JOIN)\s+([\w.]+)")
 _WRITES = re.compile(r"\b(?:INSERT\s+(?P<insert>OVERWRITE|INTO)(?:\s+TABLE)?"
                      r"|(?:ALTER|CREATE(?:\s+EXTERNAL)?|DROP|TRUNCATE|MSCK\s+REPAIR|ANALYZE)"
@@ -1250,15 +1255,38 @@ def tables_appended_to(hive: str) -> list[str]:
             if match["insert"] == "INTO"]
 
 
+def is_a_drop_or_truncate(hive: str) -> bool:
+    """Whether Hive text drops a table or empties it: DROP TABLE or TRUNCATE TABLE."""
+    return re.match(r"\s*(?:DROP|TRUNCATE)\s+TABLE\b", what_it_does(hive)) is not None
+
+
 def tables_named(hive: str) -> list[str]:
     """The tables Hive text names, in the order it names them: each it reads or writes."""
     return list(dict.fromkeys(name for name, _ in tables_read_and_written(hive)))
 
 
 def tables_read_and_written(hive: str) -> list[tuple[str, str]]:
-    """Each table Hive text names, as (name, "reads" or "writes"), in order, found by the
-    words before it, in small letters, as Hive keeps a table's name. A name given to a
-    Derived table by WITH name AS (...) is left out, since it isn't a table."""
+    """Each table Hive text names, as (name, "reads" or "writes"), in order, in small letters,
+    as Hive keeps a table's name: a query's as sqlglot reads it, and any other text's found by
+    the words before it. A name given to a Derived table by WITH name AS (...) is left out,
+    since it isn't a table.
+
+    A query's read of the table it writes is told only where the words tell both, as they do of
+    INSERT OVERWRITE TABLE a ... FROM a. What reads the table it writes waits on every other
+    write of that table (graph.in_order), so a read after a comma, or a MERGE's, would turn
+    round two writes given in the right order, or stop the run as a loop."""
+    by_words = _tables_by_words(hive)
+    in_query = tables_in_query(hive)
+    if in_query is None:
+        return by_words
+    left_out = {(name, "reads") for name, does in in_query if does == "writes"
+                and not {(name, "reads"), (name, "writes")} <= set(by_words)}
+    return [table for table in in_query if table not in left_out]
+
+
+def _tables_by_words(hive: str) -> list[tuple[str, str]]:
+    """Each table Hive text names, as tables_read_and_written gives them, found by the words
+    before it."""
     does = what_it_does(hive)
     derived = set(re.findall(r"(?:\bWITH|,)\s*(\w+)\s+AS\s*\(", does))
     found = [(match.start(), match.group(1), "reads") for match in _READS.finditer(does)]

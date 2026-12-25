@@ -32,6 +32,7 @@ from sqlglot_composer import (
     notebooks,
     run_value,
     statement,
+    unchecked_hive,
 )
 from example_database import jobs
 
@@ -156,6 +157,62 @@ def test_the_writes_of_each_saved_table_read_are_added_two_levels_up(
         "-- 3 of 3: busiest",
     ]
     assert [step.table for step in built.steps] == ["mart.team_jobs", "mart.teams", None]
+
+
+def test_a_table_hive_written_by_hand_lists_after_a_comma_is_written_first(
+        run: Project, capsys: pytest.CaptureFixture[str]) -> None:
+    """A FROM that lists tables by a comma reads each one, as a JOIN does (Toolbox 9 build,
+    ticket 77): without mart.teams' write, the run would read yesterday's rows."""
+    def statements() -> list[object]:
+        return [unchecked_hive("INSERT OVERWRITE TABLE mart.job_teams SELECT j.job_id, t.jobs "
+                               "FROM ops.jobs j, mart.teams t WHERE j.team = t.team")]
+
+    run.build_run(statements)
+    assert headings(capsys.readouterr().out) == [
+        "-- 1 of 3: mart.team_jobs (read by mart.teams)",
+        "-- 2 of 3: mart.teams (read by mart.job_teams)",
+        "-- 3 of 3: mart.job_teams",
+    ]
+
+
+@pytest.mark.filterwarnings("ignore::sqlglot_composer.unchecked.UncheckedNote")
+def test_a_staging_table_is_dropped_only_once_what_waits_on_an_added_write_has_read_it(
+        run: Project, capsys: pytest.CaptureFixture[str]) -> None:
+    """The INSERT waits on mart.teams, whose write the build adds, and the DROP given after it
+    waits on the INSERT (Toolbox 9 build, ticket 77)."""
+    def statements() -> dict[str, object]:
+        return {
+            "stage": unchecked_hive("CREATE TABLE mart.staging AS SELECT team FROM ops.jobs"),
+            "save": unchecked_hive("INSERT OVERWRITE TABLE mart.job_teams "
+                                   "SELECT t.team, t.jobs FROM mart.staging s, mart.teams t "
+                                   "WHERE s.team = t.team"),
+            "clear": unchecked_hive("DROP TABLE mart.staging"),
+        }
+
+    built = run.build_run(statements)
+    capsys.readouterr()
+    assert [step.name for step in built.steps] == [
+        "mart.staging", "mart.team_jobs", "mart.teams", "mart.job_teams", "mart.staging"]
+    assert built.steps[-1].statement._text == "DROP TABLE mart.staging"
+
+
+def test_a_view_made_by_hand_stays_between_what_it_reads_and_what_reads_it(
+        run: Project, capsys: pytest.CaptureFixture[str]) -> None:
+    """The view waits on mart.teams, which the build adds, so what reads the view waits on it
+    too (Toolbox 9 build, ticket 77)."""
+    def statements() -> list[object]:
+        return [unchecked_hive("CREATE OR REPLACE VIEW mart.big_teams AS "
+                               "SELECT team FROM mart.teams WHERE jobs > 1"),
+                unchecked_hive("INSERT OVERWRITE TABLE mart.team_names "
+                               "SELECT team FROM mart.big_teams")]
+
+    run.build_run(statements)
+    assert headings(capsys.readouterr().out) == [
+        "-- 1 of 4: mart.team_jobs (read by mart.teams)",
+        "-- 2 of 4: mart.teams (read by mart.big_teams)",
+        "-- 3 of 4: mart.big_teams",
+        "-- 4 of 4: mart.team_names",
+    ]
 
 
 def test_a_table_the_run_writes_itself_isnt_added_again(
