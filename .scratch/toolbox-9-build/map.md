@@ -166,6 +166,7 @@ Project upgraded, "one before and after the changes". `main` still holds 8.10, s
 - [85 The Upgrade proves each table gives the Hive it gave](issues/85-each-table-gives-the-hive-it-gave.md) (after 72)
 - [86 The Upgrade stops only for what a working table needs](issues/86-the-upgrade-stops-only-for-what-a-table-needs.md) (after 84, 85)
 - [87 What the Upgrade says of a converted table, and what its lines do](issues/87-converted-tables-after-the-upgrade.md) (after 74, 75)
+- [88 A run made before 9 keeps its order, and a DELETE keeps its place](issues/88-a-run-keeps-its-order.md) (after 77, 84)
 - [83 The messy Upgrade, after: the first round replayed, and a new one](issues/83-the-messy-upgrade-after.md) (last)
 - [33 The usability round, and toolbox-9 into dev](issues/33-the-usability-round-and-the-merge.md) (last)
 - [42 One import: 9's final names](issues/42-one-import.md) (after 27)

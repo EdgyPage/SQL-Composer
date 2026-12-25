@@ -231,6 +231,19 @@ Each run by a tester on a messy Project made with 8.10 itself, and run again by 
   or underscore and avoid reserved names', can't be followed for someone else's table, and it
   has no opt-out. A view with another name should be the way, and no message says it.
 
+## Left by the builders of 84, 85 and 87, and part of this ticket
+
+- `Project.check()`'s docstring, after 87: a table made again with other columns stays listed until
+  admin/log.csv holds its drop and then a write; DESCRIBE is asked for an original's types too; and each
+  converted table's own columns are compared with its file.
+- `upgrade_driver.older_conversion_lines` returns early in a Project no Toolbox before 9 made, so a
+  converted table's DESCRIBE is never compared there: let it through when `query` is given.
+- An old Table folder that holds only `.ipynb_checkpoints` is left behind and looks empty in Jupyter:
+  move it to admin/removed/ with the rest of the table's folder.
+- The Upgrade still stops, by 85's replay, on: a second `# logic` cell, a cp1252 file, two Tables in one
+  file, `sc.Table(...)`, a module of constants in references/, an Alias in a Database's file, and
+  `project.tables` on a copied table file. Each is named in What was found, above.
+
 ## Done when
 
 - Every script of the first round's folder for the process passes from a clean copy.
@@ -239,7 +252,14 @@ Each run by a tester on a messy Project made with 8.10 itself, and run again by 
 
 ## Files
 
-- `upgrades.py`, `upgrade_admin.py`, `upgrade_files.py`, `upgrade_notebooks.py`, `upgrade_tables.py`, `project_files.py`
+- `upgrade_driver.py`, `upgrade_runs.py`, `upgrade_proof.py` where the rule needs it, `upgrades.py`, `upgrade_admin.py`, `upgrade_files.py`, `upgrade_notebooks.py`, `upgrade_tables.py`, `project_files.py`
 - `project.py` (tables, check), `onboarding/adding.py`, `onboarding/conversion.py` (the refusal), `worked_examples/how_to/28_*.py`
 
 ## Comments
+- For each phase (coordinator, 2026-12-25): the findings were run before 84 and 85, so check each
+  first; one that no longer holds gets a line here. The testers' own scripts are in the main checkout's
+  `.eval-local/messy-upgrade/round-1/` (`b/`, `d/` and `v/tables`, `v/process`), and `rest.txt` and
+  `round1.json` there hold each finding whole. The Toolbox 8.10 they start from is `git archive main`.
+  A test in the repo makes its own small Project, as `tests/test_upgrades.py` does.
+- The user upgrades a messy Project in production and can't test there. Of two answers, take the one
+  that leaves their files and rows as they were and says so.

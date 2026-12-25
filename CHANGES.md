@@ -356,9 +356,9 @@ code: your Scheduled runs, and the helpers and scripts beside them, keep the cal
   gave `price * rate`, of two `decimal(10,2)` columns, a `decimal(10,2)`, which rounds the
   amounts. It is now a `decimal(21,4)`, and `price + rate` a `decimal(11,2)`, as Hive 3 makes
   them.
-- **Fixed: `convert` asks for a type it can't tell.** `COALESCE(SUM(price), 0)` of a decimal was
-  an `int`, which drops the cents, and one date less another a `date`. Each is now a Decision
-  line, as is one decimal divided by another.
+- **Fixed: `convert` asks for a type it can't tell.** One date less another was a `date`, and
+  one decimal divided by another a `decimal` of the first one's size. Each is now a Decision
+  line. `COALESCE(SUM(price), 0)` of a decimal was an `int`, which drops the cents.
 - **Table files already written keep their types.** If a table you converted before holds a
   product, a sum or a difference of decimals, or a `COALESCE(SUM(...), 0)` of one, look at that
   column's type in its file. `table.change(execute, retype=...)` changes it; then write the
@@ -385,6 +385,64 @@ code: your Scheduled runs, and the helpers and scripts beside them, keep the cal
   it named that column `c0`. It now names each column as the workbook's Hive reads it.
 - **`database_settings` finds your Database in capitals or not.** With `MART_DEV` in
   `admin/databases.py`, `database_settings("mart_dev.job_days")` was refused.
+- **Fixed: a table listed after a comma in Hive you wrote by hand is seen.** For `FROM ops.jobs
+  j, mart_dev.teams t`, in `unchecked_hive(...)` or a table kept as Hive, the Toolbox saw only
+  `ops.jobs`. A Scheduled run could then read yesterday's `mart_dev.teams`, with no message. It
+  now sends that table's write first, as it does for a `JOIN`, and adds it if the table is in
+  your Project and the run doesn't write it.
+- **A run you make in 9.0 may be ordered otherwise than 8.10 would.** Print its build once and
+  read the order. It may send a write earlier, add a table's write, or refuse a loop it didn't
+  see before. A run made before 9.0 keeps the order it had.
+- **Fixed: a hand-written `MERGE`, and a view or temporary table made with `CREATE ... AS`,
+  count as writing their table.** What reads the table is sent after them. A run that has a
+  `MERGE` of a table no longer adds that table's own write, as with an `INSERT`: give that write
+  in `statements()` too if you want both. A view that reads a table your run then writes from
+  that view is refused as a loop: make the view once, outside the run.
+- **Fixed: a staging table is cleared after it is read.** A `DROP TABLE` or `TRUNCATE TABLE`
+  given after the Statement that reads the table stays after it. Before, a run could send it
+  first, and the Statement found no rows or no table.
+- **Fixed: the Lineage page and the log no longer name a column as a table.** `EXTRACT(YEAR FROM
+  dt)` made `dt` a table. The Lineage state records the right tables the next time you export,
+  so the Lineage difference may show that change once.
+- **Fixed: the code `project.check()` prints to refill a History table with a Key no longer
+  empties it.** It dropped every Partition, then stopped. All that can stop now stands above the
+  first line that takes a row out.
+- **A table made again with other columns is dropped and made again in the warehouse first.**
+  Hive fills a table by position, so a write into the old columns put each value where it was
+  before, and the check called it settled. The code printed now has `table.change(execute,
+  drop_table=True)` and `table.create(execute)` before the write. While a Decision line of that
+  file waits on you, it says so and gives no code yet.
+- **What to run for a table's saved rows is printed by the `convert` call that makes it again**,
+  and by `project.check()` after it, no longer by the line that names the table.
+- **`project.check(query)` names a converted table whose column type cuts a value.** An older
+  `convert` gave `COALESCE(ROUND(amount * 1.07, 2), 0)` an `int`, which drops the cents, and
+  `year(...)` a `tinyint`, which can't hold 2026. It asks your warehouse for the original's
+  columns with DESCRIBE. It also names a column your INSERT doesn't list and the table lacks.
+- **`project.check(query)` compares each converted table in the warehouse with its file**, in a
+  Project an older Toolbox made, and says what to run where the columns, their order, their
+  types or the Partitions differ.
+- **The check says where a day with no rows keeps its old ones.** For a script that fills
+  several fixed days, it gives the lines to run before each `write()`. It also says where a
+  `SUM(CASE WHEN ... THEN 1 END)` became a count, which gives 0 in place of NULL.
+- **Fixed: a right table is no longer called wrong** when its script is a `CREATE TABLE ...
+  PARTITIONED BY ... AS SELECT`, and a query that reads a temporary table is no longer said to
+  have changed since it was converted.
+- **`convert` says when the file it replaces gave the table other columns**, with what to run if
+  you had created that table.
+- **Fixed: a query `convert` keeps whole as Hive gets the types Hive gives it.** A text plus 1
+  was an `int`, one date less another a `date`, and a UNION ALL's column had its first SELECT's
+  type, so an `int` stacked on a `double` lost its fractions. What can't be told is a Decision
+  line.
+- **`convert` tells the type of a SUM or an average of a decimal**: a SUM of a `decimal(10,2)`
+  is a `decimal(20,2)`, and its average a `decimal(14,6)`.
+- **Fixed: a variable a script sets twice keeps the value it had when another read it.** After
+  `SET hivevar:a=1; SET hivevar:b=${hivevar:a}; SET hivevar:a=2;`, `b` was 2 where Hive had 1,
+  so the wrong rows were read with no message. `project.check()` names a table an older
+  `convert` made so.
+- **Fixed: `convert` reads SET lines as Hive does.** `SET hive.exec.parallel;`, which only shows
+  a value, no longer empties it, and a folder such as `/data/*/part` no longer stops `convert`.
+- **Fixed: a write kept as Hive that fills several days runs in Hive's strict mode.** Its file's
+  `session_settings()` now has the two SET lines it needs.
 
 ### Gone, with nothing to do
 
