@@ -18,11 +18,13 @@ export const meta = {
 // coordinator reads only these handbacks, never a transcript. Ported from EDA_Helper's
 // phased-build.js with this repo's seven phases (.scratch/build-and-ci/map.md, Q6 and Q8).
 //
-// args: { tip, scratch, effort, tag, tickets: [{ n, file, worktree, userFacing, from }] }
+// args: { tip, scratch, effort, tag, wholeLater, tickets: [{ n, file, worktree, userFacing, from }] }
 // - tip: the commit every ticket's worktree was cut from; each diff is taken against it.
 // - scratch: a folder outside the repo for the build's files, as a drive path (C:/...).
 // - effort: the map's folder name under .scratch/, as 'build-and-ci'.
 // - tag: the commit messages' tag, as 'bci'.
+// - wholeLater: true when several tickets land together: each is committed on the tests near its
+//   change, and the coordinator runs the whole suite once, after they are merged.
 // - tickets: n is the ticket's number as written ('04'); file its path in the repo; worktree
 //   the worktree's path, made beforehand with its own .venv (never a link); userFacing true
 //   when the ticket says `User-facing: yes`; from the phase a stopped build resumes at
@@ -31,7 +33,7 @@ export const meta = {
 // Tickets run side by side through pipeline(), so pass only tickets that share no file (the
 // map's "Who owns which file") and whose Blocked by are merged. The script never merges or
 // pushes: it hands back each ticket's commit and what only the user can decide.
-const { tip, scratch, effort, tag } = args
+const { tip, scratch, effort, tag, wholeLater } = args
 const MAP = `.scratch/${effort}/map.md`
 const PYTHON = '.venv/Scripts/python'
 
@@ -339,7 +341,7 @@ ${reading?.report ?? '(no report)'}`, { label: `wording ${t.n}`, phase: 'Reader'
   },
 
   async (prior, t) => {
-    if (!runsPhase(t, 'whole')) return { ...prior, pin: null, newest: null }
+    if (wholeLater || !runsPhase(t, 'whole')) return { ...prior, pin: null, newest: null }
     const notRun = (why) => ({ passed: false, summary: why, failures: [] })
     if (stateOf(t).blocked) {
       const blockedHere = notRun('not run: a fixer was blocked; see its note in the ticket')
@@ -352,14 +354,18 @@ ${reading?.report ?? '(no report)'}`, { label: `wording ${t.n}`, phase: 'Reader'
   },
 
   async (prior, t) => {
-    const suitePassed = !runsPhase(t, 'whole') || (prior?.pin?.passed && prior?.newest?.passed)
+    const suitePassed = !runsPhase(t, 'whole') ||
+      (wholeLater ? prior?.nearby?.passed !== false && !stateOf(t).blocked : prior?.pin?.passed && prior?.newest?.passed)
+    const ran = wholeLater
+      ? 'The tests near the change passed; the whole suite runs once, after this wave is merged, so say so in the Answer'
+      : 'The whole suite passed at the pin and at the newest sqlglot tested'
     const snapshot = stateOf(t).snapshotWritten
       ? ' A suite run wrote a snapshot again with SNAPSHOT_WRITE=1: the commit message says so, and forUser names it.'
       : ''
     return agent(`${RULES(t)}
 
-PHASE: FINISH. The whole suite ${suitePassed
-      ? `passed at the pin and at the newest sqlglot tested.${snapshot}
+PHASE: FINISH. ${suitePassed
+      ? `${ran}.${snapshot}
 Check the ticket's Comments answer every review finding. Write the ticket's \`## Answer\`: what it
 built, and each Done when line that still waits on something, with what. Set \`Status: resolved\`
 only when every Done when line holds; otherwise leave it and name what remains in forUser. Leave
@@ -368,7 +374,8 @@ last commit that isn't one, and commit everything (\`git add -A && git commit\`,
 never --no-verify), the message \`feat(${tag}): ${t.n} <the ticket's title> (${effort} ticket ${t.n})\`
 with a body in the repo's style, ending with the line
 \`Co-Authored-By: Claude Opus 5.6 <noreply@anthropic.com>\`. Report the commit hash.`
-      : `did NOT pass (at the pin: ${prior?.pin?.summary ?? '?'}; at the newest: ${prior?.newest?.summary ?? '?'}).
+      : `The tests did NOT pass (near the change: ${prior?.nearby?.summary ?? '?'}; the whole suite at the
+pin: ${prior?.pin?.summary ?? 'not run'}; at the newest: ${prior?.newest?.summary ?? 'not run'}).
 Do not commit. Report commit as "none" and say in summary what still fails.`}
 Gather from the ticket's Comments every outside edit made or left undone, and anything only the
 user can decide.`, { label: `finish ${t.n}`, phase: 'Finish', schema: DONE, agentType: 'builder' })
