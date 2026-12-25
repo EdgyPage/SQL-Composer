@@ -739,3 +739,104 @@ def test_not_of_an_or_keeps_hive_only_for_the_part_no_function_negates() -> None
     assert "any_of(" in done.query and "at_most(job_runs.duration_mins, 30)" in done.query
     assert ('unchecked_condition("NOT ({status} LIKE \'F_ILED\')", status=job_runs.status)'
             in done.query)
+
+
+# --- The types of a query kept whole as Hive (Toolbox 9, ticket 87) --------------------------
+
+SALES = {"ops.sales": {
+    "n": "int", "id": "bigint", "size": "tinyint", "price": "decimal(10,2)", "rate": "double",
+    "code": "string", "day": "date", "days": "array<date>"}}
+# What Hive 3.1.3 gives each value, by its own source, where sqlglot says another; "" where the
+# table's file asks.
+HIVES_TYPES = {
+    "year(day)": "int",  # A TINYINT to sqlglot, which holds no 2026.
+    "weekofyear(day)": "int",
+    "code + 1": "double",  # An int to sqlglot.
+    "n / 2": "double",
+    "n % 2": "int",
+    "n DIV 2": "bigint",
+    "day - day": "",  # A date to sqlglot.
+    "price * price": "decimal(21,4)",
+    "price + 1": "",
+    "price * 1.5": "",
+    "price * rate": "double",
+    "-code": "double",
+    "SUM(price)": "decimal(20,2)",
+    "AVG(price)": "decimal(14,6)",
+    "SUM(n) OVER (PARTITION BY code)": "bigint",
+    "LAG(price) OVER (ORDER BY id)": "decimal(10,2)",
+    "ROUND(n, 1)": "int",
+    "ROUND(rate, 1)": "double",
+    "ROUND(price, 1)": "",
+    "CEIL(rate)": "bigint",
+    "ABS(size)": "int",
+    "COALESCE(ROUND(price, 1), 0)": "",
+    "COALESCE(n, 0.5)": "double",
+    "NVL(id, 0)": "bigint",
+    "CASE WHEN n > 1 THEN 1 ELSE rate END": "double",
+    "IF(n > 1, NULL, day)": "date",
+    "LAST_DAY(day)": "string",
+    "PERCENTILE(n, 0.5)": "double",
+    "3000000000": "bigint",
+    "CAST(code AS DECIMAL(12,3))": "decimal(12,3)",
+    "GREATEST(n, rate)": "double",
+    "days[0]": "date",
+    "NULL": "",
+    "(SELECT MAX(s.id) FROM ops.sales s)": "bigint",
+}
+
+
+def _types_told(hive: str) -> dict[str, str]:
+    [statement] = converting.batch_statements([("given.hql", hive)], "ops", "ops.given")
+    return converting.typed_selected_columns(statement, SALES)
+
+
+@pytest.mark.parametrize("value", HIVES_TYPES)
+def test_a_query_kept_whole_has_hives_types(value: str) -> None:
+    assert _types_told(f"SELECT {value} AS made FROM ops.sales") == {
+        "made": HIVES_TYPES[value]}
+
+
+@pytest.mark.parametrize(("hive", "kind"), [
+    ("SELECT n AS made FROM ops.sales UNION ALL SELECT rate FROM ops.sales", "double"),
+    ("SELECT NULL AS made FROM ops.sales UNION ALL SELECT rate FROM ops.sales", "double"),
+    ("SELECT n AS made FROM ops.sales UNION ALL SELECT code FROM ops.sales", ""),
+    ("SELECT n AS made FROM ops.sales UNION ALL SELECT id FROM ops.sales UNION ALL "
+     "SELECT price FROM ops.sales", "decimal(10,2)"),
+    ("WITH years AS (SELECT YEAR(day) AS y FROM ops.sales) SELECT y + 1 AS made FROM years",
+     "int"),
+    ("SELECT t.made FROM (SELECT n AS made FROM ops.sales UNION ALL SELECT rate "
+     "FROM ops.sales) t", "double"),
+])
+def test_a_column_of_another_query_has_that_querys_type(hive: str, kind: str) -> None:
+    """A UNION ALL's is of every branch, not its first."""
+    assert _types_told(hive) == {"made": kind}
+
+
+# --- SET lines --------------------------------------------------------------------------------
+
+
+@pytest.mark.parametrize(("script", "kept"), [
+    # Hive gives b the value a has by then.
+    ("SET hivevar:a=1; SET hivevar:b=${hivevar:a}; SET hivevar:a=2;",
+     {"hivevar:b": "1", "hivevar:a": "2"}),
+    ("SET hivevar:a=1; SET hivevar:b=${a}; SET hivevar:c=x${b}; SET hivevar:a=${a}2;",
+     {"hivevar:b": "1", "hivevar:c": "x${b}", "hivevar:a": "12"}),
+    # One set once is still read, so a day changed in one line changes each that reads it.
+    ("SET hivevar:a=1; SET hivevar:b=${hivevar:a}; SET hivevar:a=1;",
+     {"hivevar:a": "1", "hivevar:b": "${hivevar:a}"}),
+    # This only shows its value.
+    ("SET hive.exec.parallel; SET hive.exec.reducers.max=9;",
+     {"hive.exec.reducers.max": "9"}),
+    # A folder's /* starts no comment, nor does the next one's */ end it.
+    ("SET hivevar:p=/data/*/part; SET hivevar:q=/more/*/part;",
+     {"hivevar:p": "/data/*/part", "hivevar:q": "/more/*/part"}),
+    ("SET z = a -- why\n; SET y=2; /* done */", {"z": "a", "y": "2"}),
+])
+def test_set_lines_are_kept_as_hive_reads_them(script: str, kept: dict[str, str]) -> None:
+    read = "SELECT r.job_id FROM ops.job_runs r WHERE r.dt = '2026-09-24'"
+    assert convert_query(f"{script}\n{read}").settings == kept
+    statements = converting.batch_statements([("given.hql", f"{script}\n{read};")], "ops",
+                                             "ops.given")
+    assert [each.kind for each in statements] == [
+        *["setting"] * script.count("SET "), "query"]

@@ -36,13 +36,18 @@ from .carried import SETTLED_BY, LogicToday, logic_today
 from .conversion import dict_as_python, statements_to_convert
 from .converting import BatchStatement
 from .older_rows import (
-    is_right_as_it_is, lines_of_rows_from_before, note_of, to_write_again,
+    FromBefore, columns_given_by, is_right_as_it_is, line_of_other_columns,
+    lines_of_rows_from_before,
 )
 from .scripts import conversion_plan
 from .. import project, saved_tables
 from ..core.describe import Description, describe_table
+from ..sql_builder.core.hive_types import (
+    NUMBER_RANKS, WHOLE_NUMBERS, hive_type_name, is_ordered, is_type_change_allowed,
+)
 from ..sql_builder.core.shared import (
     counted, hive_variables_in, in_words, python_literal, singular_or_plural, split_table_name,
+    with_article,
 )
 from ..core.tables import Table
 from ..sql_builder.core.writing import sql_text
@@ -85,12 +90,12 @@ class _NotRead(Exception):
         self.make_again = make_again
 
 
-class _OrderNotTold(_NotRead):
-    """That nothing on this computer says which column each place of `original` fills: DESCRIBE
-    does."""
+class _ColumnsNotTold(_NotRead):
+    """That nothing on this computer says which column each place of `original` fills, or of
+    what type one is: DESCRIBE does."""
 
     def __init__(self, original: str) -> None:
-        super().__init__(f"nothing says the order of the columns of {original}")
+        super().__init__(f"nothing says the order and the types of the columns of {original}")
         self.original = original
 
 
@@ -259,13 +264,15 @@ class _OlderBatch:
         return _Reading(scripts, names, effects, reads, self.tables)
 
     def _check_writes_are_there(self, texts: list[tuple[str, str]]) -> None:
-        """Refuse scripts that no longer hold a write as the batch converted it, whole."""
+        """Refuse scripts that no longer hold a write as the batch converted it, whole. A query
+        alone was kept with the queries of its staging tables in its WITH, which no statement
+        of its script has."""
         in_scripts: set[str] = set()
         for _, text in texts:
             in_scripts |= _statements_alone(text)
-        for name in self.originals():
+        for name, original in self.originals().items():
             path = f"tables/{table_stem(name)}/{CONVERSION}/{STATEMENT}"
-            if not self._made_as_it_is(path):
+            if original is None or not self._made_as_it_is(path):
                 continue  # Another batch's, or a Pivot filter's answer wrote it again.
             written = (self.archive / path).read_text(encoding="utf-8")
             if not _statements_alone(written) <= in_scripts:
@@ -607,9 +614,11 @@ class _Compared:
 
     def __init__(self, name: str, original: str, reading: _Reading,
                  made: exp.Insert | None, today: LogicToday, file: exp.Insert,
-                 made_as: str) -> None:
+                 made_as: str, *, rows_matched: bool) -> None:
         self.name = name  # the table's own, in dev or prod
         self.made_as = made_as  # its name when it was converted, in dev
+        # Whether an older compare found the rows of its query in its original, as they are.
+        self.rows_matched = rows_matched
         self.original = original
         self.reading = reading
         self.made = made if made is not None else file
@@ -620,6 +629,8 @@ class _Compared:
         # their order.
         self.not_told: list[str] = []
         self.is_order_told = True
+        # Whether only the original tells if the file has its columns, or cuts a value of one.
+        self.are_columns_untold = False
         # Each column given another value than its script gives it: its place in a UNION, the
         # column, and the two values, as Hive.
         self.swapped: list[tuple[int, str, str, str]] = []
@@ -629,8 +640,10 @@ class _Compared:
         if not self.effect.pieces():
             return []
         return [*self._adds_or_replaces(), *self._other_writes(), *self._partitions_kept(),
-                *self._other_columns(), *self._own_rows(), *self._other_rows_read(),
-                *self._tables_read_past_a_use(), *self._set_values()]
+                *self._other_columns(), *self._columns_left_out(), *self._other_types(),
+                *self._own_rows(),
+                *self._other_rows_read(), *self._tables_read_past_a_use(), *self._set_values(),
+                *self._values_set_twice()]
 
     def _first_emptying(self) -> script_events.Emptying | None:
         """What empties the Partitions the first write fills, or the table."""
@@ -691,6 +704,9 @@ class _Compared:
         return found
 
     def _partitions_kept(self) -> list[str]:
+        if (self.file.args.get("overwrite")
+                and converting.target_of(self.file).args.get("partition") is None):
+            return []  # The file's table has no Partitions, so its write() replaces every row.
         kept = self.reading.effects.partitions_kept(self.original)
         last = self.effect.emptied_last
         if last is not None and converting.insert_partitions(self.effect.pieces()[0]):
@@ -734,6 +750,85 @@ class _Compared:
         if not moves:
             return []
         return ["it fills its columns by name, where Hive fills them by position"]
+
+    def _columns_left_out(self) -> list[str]:
+        """The original's columns the file has none for: an older Conversion gave a table only
+        those its INSERT lists."""
+        first, described = self.effect.pieces()[0], self._original_described()
+        if not first.listed_columns or self._is_created():
+            return []
+        if described is None:
+            self.are_columns_untold = True
+            return []
+        given = _own_columns(columns_given_by(self.reading.tables[self.name]))
+        left_out = [name for name in _own_columns(described) if name not in given]
+        if not left_out or first.misfit:
+            return []
+        return [f"it has no {in_words(left_out)}, which the original, {self.original}, has, "
+                "NULL where your INSERT doesn't list it"]
+
+    def _is_created(self) -> bool:
+        """Whether a CREATE TABLE of the script gives the table's columns and types, which an
+        older Conversion took as they are."""
+        return converting.create_of(self.reading.effects.ordered, self.original) is not None
+
+    def _original_described(self) -> Description | None:
+        return self.reading.scripts.described(self.original)
+
+    def _other_types(self) -> list[str]:
+        """The columns whose types in the file cut a value, or round it otherwise, than those of
+        the original do: an older Conversion gave COALESCE(amount, 0) the type of its 0, an
+        int."""
+        if self._is_created():
+            return []
+        given = _own_columns(columns_given_by(self.reading.tables[self.name]))
+        described = self._original_described()
+        held = {} if described is None else _own_columns(described)
+        kind_of_write = self.effect.pieces()[0].kind
+        found = []
+        for (name, kind), saved, original in zip(
+                given.items(), _beside(given, self._types_in_the_script()),
+                _beside(given, held), strict=True):
+            if not kind:
+                continue  # A type the file leaves out.
+            if not original and kind_of_write != converting.INSERT:
+                original = saved  # The table a CREATE ... AS makes has its query's types.
+            if original and _saves_other_values(kind, original, saved,
+                                                rows_matched=self.rows_matched):
+                found.append(f"{name} is {with_article(kind)} here and "
+                             f"{with_article(original)} there")
+            is_told = original or saved and _holds(kind, saved)
+            if not is_told and hive_type_name(kind) in WHOLE_NUMBERS:
+                self._note_type_not_told(name, kind, is_described=described is not None)
+        if not found:
+            return []
+        there = f"the original, {self.original}, has"
+        if kind_of_write == converting.QUERY:
+            there = "your query gives"
+        return [f"it gives a column another type than {there}, so a value may be cut, or "
+                f"rounded otherwise: {'; '.join(found)}"]
+
+    def _types_in_the_script(self) -> dict[str, str]:
+        """The type Hive gives each column of the rows the script writes, "" for one nothing
+        tells, worked out from the Project's tables."""
+        types = {name: dict(columns_given_by(table).columns)
+                 for name, table in self.reading.tables.items()}
+        for original, dev in self.reading.names.items():
+            types.setdefault(original, types.get(dev, {}))
+        pieces = self.reading.reads.pieces_of(self.original) or self.effect.pieces()
+        written = converting.read_as_one(pieces)
+        partitions = converting.insert_partitions(written)
+        return {name: kind for name, kind in converting.types_by_place(written, types)
+                if name not in partitions}
+
+    def _note_type_not_told(self, name: str, kind: str, *, is_described: bool) -> None:
+        """Keep that a column of whole numbers may be given a fraction: DESCRIBE of the original
+        says, where there is one and it hasn't been asked."""
+        if not is_described and self.effect.pieces()[0].kind != converting.QUERY:
+            self.are_columns_untold = True
+            return
+        self.not_told.append(f"{name} is {with_article(kind)} in the file, and nothing says "
+                             "whether your script gives it fractions, which that would cut")
 
     def swapped_in_a_table(self) -> str:
         """Which value your script puts in each column, beside the one this file puts there,
@@ -961,6 +1056,89 @@ class _Compared:
                         f"{piece.where()} the value {values.get(name)}")
         return found
 
+    def _values_set_twice(self) -> list[str]:
+        """A variable whose SET line reads one your script sets again after it: the file has one
+        value for each, the last, so this one follows it."""
+        first = self.effect.pieces()[0]
+        lines = [line for _, line in converting.split_statements(
+            self.reading.effects.settings_before(first))]
+        in_script = dict(filter(None, map(converting.variable_set, lines)))
+        in_file = dict(filter(None, map(converting.variable_set, self.today.settings)))
+        values = self.reading.effects.values_set_before(first)
+        followed = saved_tables.variables_set_by(
+            [f"SET {name}={value}" for name, value in in_script.items()])
+        sent = self.today.values_set()
+        return [f"it gives {name.removeprefix('hiveconf:')} the value {sent[name]}, where your "
+                f"script gives it {values[name]}, and only then sets again what it reads"
+                for name in hive_variables_in(self.today.hive)
+                if name in in_file and in_file[name] == in_script.get(name)
+                and values[name] not in (followed[name], sent[name])]
+
+    def notes(self) -> list[str]:
+        """What the file does otherwise than its script that is no fault to make it again for,
+        as `convert` does the same today, and says so: each as a sentence, with what to do."""
+        table = self.reading.tables[self.name]
+        sums, notes = [], []
+        for piece in self.effect.pieces():
+            sums += converting.sums_written_as_counts(piece.tree)
+        if (sums and not self.today.kept_whole and self.file.find(exp.Count) is not None
+                and not converting.sums_written_as_counts(self.file)):
+            is_a = singular_or_plural(len(sums), "is a count", "are counts")
+            notes.append(f"{in_words(sums)} {is_a} of rows here, which gives 0 where the SUM "
+                         "gives NULL, for a group where its condition keeps no row. To have "
+                         "NULL there, write sum_of(first_match([(condition, 1)])) in place of "
+                         "count_rows(where=condition)")
+        if self.file.args.get("overwrite") and table._partitioned_by:
+            kinds = {name: table._columns[name] or "" for name in table._partitioned_by}
+            lines = self.reading.effects.lines_of_no_rows(self.original, self.name, kinds)
+            notes += [line.removeprefix(f"{self.name}: ") for line in lines]
+        return notes
+
+
+# --- The types of its columns ----------------------------------------------------------------
+
+
+def _own_columns(table: Description) -> dict[str, str]:
+    """A table's columns and their types, its partition columns left out."""
+    partitions = [name.lower() for name in table.partitioned_by]
+    return {name.lower(): kind for name, kind in table.columns.items()
+            if name.lower() not in partitions}
+
+
+def _beside(given: dict[str, str], others: dict[str, str]) -> list[str]:
+    """The type in `others` of each column of a file, `given`: by its name, or, where they have
+    as many columns by other names, by its place, as Hive fills a table; "" for none there."""
+    if set(given) != set(others) and len(given) == len(others):
+        return list(others.values())
+    return [others.get(name, "") for name in given]
+
+
+def _holds(kind: str, value: str) -> bool:
+    """Whether a column of type `kind` holds each value of type `value` as it is."""
+    return (is_type_change_allowed(value, kind)
+            or hive_type_name(value) == "date" and hive_type_name(kind) == "timestamp")
+
+
+def _saves_other_values(kind: str, original: str, saved: str, *, rows_matched: bool) -> bool:
+    """Whether a column of type `kind` may hold another value than one of type `original`,
+    given a value of type `saved`, "" for one untold: it cuts one the original keeps, or keeps
+    one the original rounds, which `rows_matched` says no row showed."""
+    if not is_ordered(kind) or not is_ordered(original):
+        return False  # An array, a map or a struct, which Hive cuts into no other.
+    if not (saved and _holds(kind, saved)):
+        return not _holds(kind, original)
+    if rows_matched or hive_type_name(kind) == hive_type_name(original):
+        return False
+    # A fraction in a decimal or a whole number, which the original rounds to its digits.
+    is_a_fraction = _word_of(saved) in NUMBER_RANKS[4:]
+    rounds = _word_of(original) in NUMBER_RANKS[:5]
+    return is_a_fraction and rounds and not _holds(original, saved)
+
+
+def _word_of(kind: str) -> str:
+    """A type's name without its sizes."""
+    return hive_type_name(kind).partition("(")[0]
+
 
 # --- The lines -------------------------------------------------------------------------------
 
@@ -968,12 +1146,16 @@ class _Compared:
 def _is_settled(path: Path, name: str) -> bool:
     """Whether a table's file was made by this convert, or holds the line that says it is right
     as it is."""
+    return _is_made_now(path, name) or is_right_as_it_is(path)
+
+
+def _is_made_now(path: Path, name: str) -> bool:
+    """Whether a table's file was made by this convert."""
     try:
         tree = ast.parse(path.read_text(encoding="utf-8-sig"))
     except SyntaxError:
         return False
-    made_now = (ast.get_docstring(tree) or "").startswith(f"{name}, converted from ")
-    return made_now or is_right_as_it_is(path)
+    return (ast.get_docstring(tree) or "").startswith(f"{name}, converted from ")
 
 
 def _archives(root: Path) -> list[Path]:
@@ -1082,10 +1264,12 @@ def _tables_with_no_record(root: Path) -> set[str]:
 
 class _Said(NamedTuple):
     """What reading a table says: its line, "" for a table that is right; or `original`, the
-    table whose columns' order it waits for, which one line says of them all."""
+    table whose columns' order it waits for, which one line says of them all. `is_a_note` is of
+    a table that does what its script does, but for what `convert` says of one today too."""
 
     line: str
     original: str = ""
+    is_a_note: bool = False
 
 
 class ToSettle(NamedTuple):
@@ -1107,7 +1291,8 @@ def lines_to_settle(root: Path, tables: list[Table],
     convert made and that does something else than its script, or that can't be read beside it,
     with what it does, and the call that makes it again. None for one you have settled. Given
     `query`, it asks for the columns of each table whose script doesn't say their order, and
-    reads that table again."""
+    reads that table again. It also asks for the columns of each converted table itself, and
+    says where they aren't its file's."""
     said = _read_beside_their_scripts(root, tables)
     stopped: dict[str, str] = {}
     waiting = sorted({each.original for each in said.values() if each.original})
@@ -1120,29 +1305,80 @@ def lines_to_settle(root: Path, tables: list[Table],
     if waiting_files:
         lines.append(_line_of_those_waiting(waiting_files, stopped))
     count = sum(any(each) for each in said.values())
-    rows = lines_of_rows_from_before(root, tables)
-    return ToSettle([*lines, *rows], count + len(rows))
+    right = {name for name, each in said.items() if each.is_a_note or not any(each)}
+    in_warehouse = _columns_in_the_warehouse(root, tables, right, query)
+    rows = lines_of_rows_from_before(root, tables, in_warehouse)
+    named = {line.partition(" ")[0] for line in rows}
+    others = _lines_of_other_columns(root, tables, {
+        name: held for name, held in in_warehouse.items()
+        if held is not None and project.table_file_path(name) not in named})
+    return ToSettle([*lines, *rows, *others], count + len(rows) + len(others))
 
 
-def notes_of_rows_from_before(root: Path, tables: list[Table], names: Iterable[str]
-                              ) -> dict[str, str]:
-    """What the log is to hold of each table of `names` that convert is about to make again and
-    that a check names, and of each prod copy of one, by the table's name."""
-    said = _read_beside_their_scripts(root, tables)
-    converted = _tables_converted(root, {table._name: table for table in tables})
-    notes = {}
-    for name in names:
-        if name not in said or not any(said[name]):
+def _columns_in_the_warehouse(root: Path, tables: list[Table], right: set[str],
+                              query: Callable[[str], pd.DataFrame] | None
+                              ) -> dict[str, Description | None]:
+    """The columns DESCRIBE gives of each converted table whose file does what its script does,
+    None for one that isn't in the warehouse: those of `right`, and each this convert made, but
+    for one you have settled. Nothing with no `query`."""
+    found: dict[str, Description | None] = {}
+    for table in tables if query is not None else []:
+        path = root / project.table_file_path(table._name)
+        if (not isinstance(table, saved_tables.SavedTable) or is_right_as_it_is(path)
+                or not (table._name in right or _is_made_now(path, table._name))):
             continue
-        made = converted.get(name)
-        original = None
-        if made is not None and made.batch is not None:
-            original = made.batch.originals().get(made.made_as)
-        notes[name] = note_of(original)
+        try:
+            found[table._name] = describe_table(table._name, query, "project.check(query)")
+        # Your query can raise any type. project.check() names an error but this one, as it
+        # asks for each Saved table's file format too.
+        except Exception as error:  # noqa: BLE001
+            if project.NO_SUCH_TABLE.search(str(error)):
+                found[table._name] = None
+    return found
+
+
+def _lines_of_other_columns(root: Path, tables: list[Table],
+                            in_warehouse: dict[str, Description]) -> list[str]:
+    """A line for each table of `in_warehouse`, as DESCRIBE gives it, whose file gives other
+    columns, with what to run."""
+    by_name = {table._name: table for table in tables}
+    converted = _tables_converted(root, by_name) if in_warehouse else {}
+    lines = []
+    for name, held in in_warehouse.items():
+        what_to_do = line_of_other_columns(
+            by_name[name], held, _original_of(converted.get(name)) or "",
+            " If the warehouse has the right columns, correct that file instead. If both are "
+            f"right as they are, add the line {SETTLED_BY} = True to it.")
+        if what_to_do:
+            lines.append(f"{project.table_file_path(name)}: {what_to_do}")
+    return lines
+
+
+def _original_of(made: _Converted | None) -> str | None:
+    """The table the script of a converted table writes; None for a query alone, or where no
+    one batch is known to have made it."""
+    if made is None or made.batch is None:
+        return None
+    return made.batch.originals().get(made.made_as)
+
+
+def rows_from_before(root: Path, tables: list[Table], names: Iterable[str]
+                     ) -> dict[str, FromBefore]:
+    """Each table of `names`, which convert is about to make again, that a check names, and each
+    prod copy of one, by the table's name, with what the log is to hold of it."""
+    said = _read_beside_their_scripts(root, tables)
+    by_name = {table._name: table for table in tables}
+    converted = _tables_converted(root, by_name)
+    found = {}
+    for name in names:
+        if name not in said or said[name].is_a_note or not any(said[name]):
+            continue
+        original = _original_of(converted.get(name))
+        found[name] = FromBefore(original, "", columns_given_by(by_name[name]))
         for prod, copy in converted.items():
             if prod != name and copy.made_as == name and prod in said and any(said[prod]):
-                notes[prod] = note_of(original, name)
-    return notes
+                found[prod] = FromBefore(original, name, columns_given_by(by_name[prod]))
+    return found
 
 
 def _ask_for_columns(root: Path, originals: list[str], query: Callable[[str], pd.DataFrame]
@@ -1171,10 +1407,11 @@ def _line_of_those_waiting(files: dict[str, str], stopped: dict[str, str]) -> st
     tables = counted(len(files), "converted table")
     line = (f"{tables} {weren_t} checked against the script an older Toolbox converted "
             f"{them} from: {in_words(list(files))}. Hive fills a table's columns by "
-            "position, and nothing in this Project says their order. ")
+            "position, and cuts a value to its column's type, and nothing in this Project says "
+            "their order, or one of their types. ")
     if not stopped:
         return (f"{line}{_IN_THE_WORKBENCH}, run project.check(query): it asks your warehouse "
-                f"for that order with DESCRIBE, and checks {them} for you.")
+                f"for them with DESCRIBE, and checks {them} for you.")
     whys = in_words([f"{original} ({why})" for original, why in stopped.items()])
     return (f"{line}DESCRIBE gave none for {whys}. Fix what that names, then run "
             f"project.check(query) in admin/workbench.ipynb again. If a table is right, add "
@@ -1224,8 +1461,8 @@ def _said_of(name: str, relative: str, made: _Converted | None, today: LogicToda
         if made.batch is None:
             raise _NotRead("more than one batch in admin/removed/ names it, or one that kept "
                            "the file you had, so which script it was made from isn't known")
-        return _Said(_line_of_faults(name, relative, made, today))
-    except _OrderNotTold as waits:
+        return _line_of_faults(name, relative, made, today)
+    except _ColumnsNotTold as waits:
         return _Said("", waits.original)
     # Whatever stops one table's reading, the Upgrade and the other tables go on.
     except Exception as error:  # noqa: BLE001
@@ -1241,16 +1478,17 @@ def _said_of(name: str, relative: str, made: _Converted | None, today: LogicToda
     return _Said(line)
 
 
-# How a table that is right is settled, and one that isn't is made again.
+# How a table that is right is settled, and one that isn't is made again. What to run for its
+# rows is said once its file is made again, as that may give the table other columns.
 _KEEP = f"If the table is right, add the line {SETTLED_BY} = True to that file."
 _ROWS_STAY = ("That mends its code alone. The rows already saved stay as they are until they "
               "are written again")
 _IN_THE_WORKBENCH = "In admin/workbench.ipynb, once its connect(...) is filled in"
 
 
-def _line_of_faults(name: str, relative: str, made: _Converted, today: LogicToday) -> str:
-    """What one table's file does that its script doesn't, and the call to run; "" for
-    nothing."""
+def _line_of_faults(name: str, relative: str, made: _Converted, today: LogicToday) -> _Said:
+    """What one table's file does that its script doesn't, and the call to run, or what else to
+    know of it; no line for nothing."""
     reading = made.batch.reading()
     make_again = reading.scripts.make_again()
     by_name = {dev: original for original, dev in reading.names.items()}
@@ -1261,37 +1499,41 @@ def _line_of_faults(name: str, relative: str, made: _Converted, today: LogicToda
     if today.why_not or file is None:
         raise _NotRead(today.why_not or "its write() isn't one INSERT", make_again)
     hive_made = made.batch.hive_kept(made.made_as)
+    rows_matched = _matched_its_original(made.batch.compare_kept(made.made_as))
     try:
         compared = _Compared(name, original, reading, converting.one_insert(hive_made), today,
-                             file, made.made_as)
+                             file, made.made_as, rows_matched=rows_matched)
         faults = compared.faults()
     except converting.ConversionRefused as refusal:
         raise _NotRead(f"convert now stops at its script. {_what_and_why(refusal)}",
                        reading.scripts.change_and_make_again(refusal)) from refusal
-    if not faults and not compared.is_order_told and not _matched_its_original(
-            made.batch.compare_kept(made.made_as)):
-        raise _OrderNotTold(original)
+    if not faults and (compared.are_columns_untold
+                       or not compared.is_order_told and not rows_matched):
+        raise _ColumnsNotTold(original)
     if not faults and compared.not_told:
         raise _NotRead(compared.not_told[0], make_again)
     if not faults:
-        return ""
+        notes = compared.notes()
+        if not notes:
+            return _Said("")
+        said = ". ".join(f"{each[:1].upper()}{each[1:]}" for each in notes)
+        return _Said(f"{relative} does what its script does, but for what follows. Once that "
+                     "is settled, or if it makes no difference to you, add the line "
+                     f"{SETTLED_BY} = True to that file. {said}", is_a_note=True)
     line = (f"{relative} doesn't do what the script an older Toolbox converted it from does: "
             f"{'. Also, '.join(faults)}. {compared.swapped_in_a_table()}{_KEEP}")
-    table = reading.tables[name]
-    is_whole = (compared.effect.replaces and not table._partitioned_by and not any(
-        converting.reads_itself(each, reading.scripts.database)
-        for each in compared.effect.pieces()))
-    rows = to_write_again(table, original, is_whole=is_whole, first=set()).in_words()
     if name != made.made_as:
-        return (f"{line} It is the prod copy of {made.made_as}, so once that one is right, run "
-                f"project.table({python_literal(made.made_as)}).promote() in "
-                f"admin/workbench.ipynb. {_ROWS_STAY}. {rows}")
+        return _Said(f"{line} It is the prod copy of {made.made_as}, so once that one is "
+                     f"right, run project.table({python_literal(made.made_as)}).promote() in "
+                     f"admin/workbench.ipynb. {_ROWS_STAY}, and project.check() then says what "
+                     "to run.")
     if not any(each.kind in converting.MAKES and each.table == original
                for each in reading.reads.ordered):
-        return (f"{line} The call below makes no {name} any more, as the tables that "
-                "read it hold its rows in their own query: once they are made again, delete "
-                f"that file. {make_again}")
-    return f"{line} {make_again}\n{_ROWS_STAY}. {rows}"
+        return _Said(f"{line} The call below makes no {name} any more, as the tables that "
+                     "read it hold its rows in their own query: once they are made again, "
+                     f"delete that file. {make_again}")
+    return _Said(f"{line} {make_again}\n{_ROWS_STAY}, and that call prints what to run for "
+                 "them.")
 
 
 def _matched_its_original(compare: str) -> bool:
