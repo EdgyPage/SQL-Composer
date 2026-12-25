@@ -15,6 +15,7 @@ import keyword
 import os
 import re
 import shutil
+import sys
 import warnings
 from collections.abc import Callable, Iterator
 from dataclasses import asdict, dataclass, field
@@ -120,17 +121,20 @@ class Progress:
         return [*self.input_texts, *(change.name for change in self.changes)]
 
     def forget_tables(self, root: Path) -> None:
-        """Import the tables afresh next time, including values built at import time."""
+        """Have the notebook's next import read the tables, and each Building block, afresh,
+        including values built at import time."""
         saved_tables.forget_written_modules(root / project.table_file_path(name)
                                         for name in self.files())
+        for module in list(sys.modules):
+            if module.split(".")[0] == project.BLOCKS:
+                del sys.modules[module]
 
-    def refresh_tables(self, root: Path) -> None:
-        """Read the next day's tables from the files this run checked."""
+    def check_files(self, root: Path) -> None:
+        """Refuse to write from a table's file edited since this run checked it."""
         texts = dict(self.input_texts)
         for change in self.changes:
             texts[change.name] = change.edited_text
         _check_unchanged(root, texts)
-        self.forget_tables(root)
 
     def take_edits(self, root: Path) -> list[str]:
         """Read each file edited since the change last read it. Give back the lines that
@@ -328,7 +332,8 @@ class _TableReads:
     """The Project tables and the inputs of each write that builds now."""
 
     def __init__(self, root: Path) -> None:
-        with stand_ins():
+        # A write() may import a Building block as it runs, so it is built within this too.
+        with stand_ins(), project.files_read_afresh(root):
             files = project_lineage.table_files(root)
             self.tables = {table._name: table for table in files.tables}
             self.errors = files.not_imported
@@ -679,7 +684,7 @@ def _new_progress(root: Path, request: Request, tables: _TableReads) -> Progress
         _check_no_orc_table(tables, path, request.column)
     changes = []
     input_texts = {}
-    with stand_ins():
+    with stand_ins(), project.files_read_afresh(root):
         for name in path:
             changes.append(_proposed_change(root, tables, name, path, request))
             for source in tables.reads.get(name, set()) - set(path):
@@ -833,7 +838,7 @@ def _propose_again(root: Path, tables: _TableReads, progress: Progress) -> list[
             continue
         if change.name in tables.errors:
             raise tables.errors[change.name]
-        with stand_ins():
+        with stand_ins(), project.files_read_afresh(root):
             proposed = _proposed_change(root, tables, change.name, path, progress.request)
         if proposed.read_tables != change.read_tables:
             _stop_change(f"Check the tables read in {change.file}.",
@@ -888,7 +893,7 @@ def _check_history_writes(root: Path, changes: list[TableChange], days: list[str
     if not histories:
         return
     for day in days:
-        with conditions.as_of(day), stand_ins():
+        with conditions.as_of(day), stand_ins(), project.files_read_afresh(root):
             files = project_lineage.table_files(root)
             tables = {table._name: table for table in files.tables}
             for change in histories:
@@ -907,7 +912,8 @@ def _check_reads_the_run_day(root: Path, changes: list[TableChange], day: str,
     # Over a year apart, so a Run value such as the last Sunday gives another value. The Run
     # values are worked out here, since a stand-in gives the same one on both days.
     for run_day in (as_day(day), as_day(day) - datetime.timedelta(days=400)):
-        with conditions.as_of(run_day), warnings.catch_warnings():
+        with (conditions.as_of(run_day), warnings.catch_warnings(),
+              project.files_read_afresh(root)):
             warnings.simplefilter("ignore")  # the write itself warns again
             files = project_lineage.table_files(root, works_out_run_values=True)
             tables = {table._name: table for table in files.tables}
@@ -936,8 +942,8 @@ def _check_reads_the_run_day(root: Path, changes: list[TableChange], day: str,
 def _checked_tables(root: Path, progress: Progress) -> dict[str, saved_tables.SavedTable]:
     """Validate every file and both SELECTs before the first ALTER, even on a retry."""
     saved = {}
-    with stand_ins():
-        progress.forget_tables(root)
+    progress.forget_tables(root)
+    with stand_ins(), project.files_read_afresh(root):
         for change in progress.changes:
             table = progress.load_table(root, change)
             if change.kind != "source":
