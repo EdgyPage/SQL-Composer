@@ -137,7 +137,8 @@ everything. With `CI` set, as `.github/workflows/dev.yml` sets it, every generat
 regenerates whole.
 
 Each push to dev runs `.github/workflows/dev.yml` on Python 3.13: one job at sqlglot's pin and,
-since 8.10, one at 30.34.0, `sqlglot_composer/core/engine.py`'s `_NEWEST_TESTED`, as sqlglot 30.24.0
+since 8.10, one at 30.34.0, `_NEWEST_TESTED` in
+`sqlglot_composer/sql_builder/core/engine.py`, as sqlglot 30.24.0
 changed how it reads SORT_ARRAY. Each job runs in two shards (Build and CI, ticket 04): `.venv/Scripts/python
 tools/run_tests.py plan` prints each shard's files, split by `tests/file_seconds.json`, and
 `measure` rewrites those seconds from CI's logs. The nightly run, `.github/workflows/nightly.yml`,
@@ -215,7 +216,9 @@ merge.
 - A false alarm closes with a `No-drift: <item> - <why>` line in a commit message. The reviewer
   accepts it only if the reason holds.
 - Never raise the Toolbox version yourself. When a version item opens, ask the user. The
-  version is written in one place, `sqlglot_composer/version.txt` (ADR 0013).
+  version is written in `sqlglot_composer/version.txt` (ADR 0013), and in
+  `sqlglot_composer/sql_builder/version.txt`, as that folder can be copied out alone; a test
+  holds the two the same.
 - Every version raise ships an Upgrade step, in `sqlglot_composer/upgrades.py`'s `STEPS`, even
   one with nothing to change, and freezes the Example projects as the version before left them,
   without their Lineage pages, in `tests/upgrade_from/<that version>/`; `tests/test_upgrades.py`

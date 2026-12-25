@@ -299,6 +299,10 @@ Tickets that share a file wait on each other through `Blocked by:`; a wave's tic
 
 - 68: a drawing holds several named lines, each a CTE of its name; one may start from, join or stack another.
 
+- 59, 69: SQL pasted or opened is drawn as shapes over several lines, checked against the SQL given, a part no shape says kept as written; any workbook shows its SQL (2240377a, 1bc32fe8).
+- 65: SQL Builder is one folder, `sqlglot_composer/sql_builder/`, which imports nothing outside itself and works copied out alone (7fb10668, ebf28294). ADR 0021.
+- 70: the Upgrade and `project.check()` name each table an older convert got wrong, from the scripts it kept (8a8821cc).
+
 ## Resumed (2026-12-22)
 
 The user: "Examine the commits you were not responsible for and assess whether or not you need
