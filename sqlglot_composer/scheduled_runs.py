@@ -36,7 +36,10 @@ import pandas as pd
 from . import project, project_log, saved_tables, unchecked
 from .core import kinds
 from .core.clauses import Statement
-from .lineage.graph import in_order, tables_read, tables_written
+from .lineage.graph import (
+    KEPT_FROM_BEFORE, in_order, kept_order_note, reads_or_read, tables_or_name, tables_read,
+    tables_written,
+)
 from .notebooks import PARAMETERS, PARAMETERS_TAG, parameters_cell
 from .schedule import logs
 from .python_steps import PythonStep, changed_rows, is_partitioned, saving_hive, step_rows
@@ -49,8 +52,8 @@ from .core.run_values import (
 from .running import (
     hive_to_show, run_execute, run_query, settings_needed, statement_text, to_hive,
 )
-from .sql_builder.core.shared import (counted, in_words, items_of, python_literal,
-                                      singular_or_plural, with_article)
+from .sql_builder.core.shared import (counted, in_words, items_of, possessive,
+                                      python_literal, singular_or_plural, with_article)
 from .unchecked import SessionSettings, UncheckedStatement, hive_settings
 from .table_logic import LOGIC_FUNCTION, arguments_needed, writes_of
 
@@ -560,7 +563,8 @@ def build_scheduled_run(statements: Callable[[], object], run_values: dict[str, 
     """project.build_run's work, the caller's frame `frame`: the parameters read and printed,
     then the Statements built within the Run values given, each read for its function, and the
     Hivevars given, the writes of each Project table they read added, all put in lineage
-    order, and printed."""
+    order, and printed. A run made before 9 adds and orders what 8.10 did, and says where a run
+    made in 9 wouldn't."""
     notebook, root = logs.scheduled_run_notebook(frame, call, WHY_IN_ITS_NOTEBOOK,
                                                  project_root=this_project.root)
     parameters = use_parameters(notebook, _path_in_project(notebook, root), frame.f_globals,
@@ -586,6 +590,10 @@ def build_scheduled_run(statements: Callable[[], object], run_values: dict[str, 
                      guards_let_through, hivevars_read, hivevars, project_root=root,
                      run_day=saved_tables.run_day_open())
     _print_build(built)
+    if saved_tables.is_run_made_before_9():
+        note = _note_on_what_9_would_change(steps, added, leave_out, this_project)
+        if note:
+            print(note)
     return built
 
 
@@ -736,7 +744,7 @@ def _step_of(item: object, name: str | None, call: str) -> RunStep:
     writes; refused if no run sends it."""
     if kinds.kind(item) not in GIVEN_KINDS:
         _refuse_given(call, f"{item!r}, which isn't a Statement a run sends", item)
-    written = tables_written(item)
+    written = tables_written(item, as_before_9=saved_tables.is_run_made_before_9())
     table = written[0] if written else None
     if kinds.kind(item) == kinds.READ:
         if name is None:
@@ -849,14 +857,15 @@ def _tables_read_up(steps: list[RunStep],
     """Each Project table the steps read, and the tables their writes read, all the way up,
     with what reads each, in the order they are met. Pass over tables the steps write
     themselves and stop at each table in `leave_out` without building its writes."""
+    as_before_9 = saved_tables.is_run_made_before_9()
     written: set[str] = set()
     for step in steps:
-        written.update(tables_written(step.statement))
+        written.update(tables_written(step.statement, as_before_9=as_before_9))
     readers: dict[str, list[str]] = {}
     to_read = [(step.name, step.statement) for step in steps]
     while to_read:
         reader, statement = to_read.pop(0)
-        for table in sorted(tables_read(statement)):
+        for table in sorted(tables_read(statement, as_before_9=as_before_9)):
             if table in written or logic_of(table) is None:
                 continue
             if table in readers:
@@ -937,8 +946,58 @@ def _steps_in_order(steps: list[RunStep], call: str) -> list[RunStep]:
     naming its tables."""
     named = [(step.statement, step.name) for step in steps]
     by_entry = {id(entry): step for entry, step in zip(named, steps)}
-    ordered = in_order(named, call=call, leave_one_out_with="leave_out=[...]")
+    ordered = in_order(named, call=call, leave_one_out_with="leave_out=[...]",
+                       lists=_lists_of(steps),
+                       as_before_9=saved_tables.is_run_made_before_9())
     return [by_entry[id(entry)] for entry in ordered]
+
+
+def _lists_of(steps: list[RunStep]) -> list[str]:
+    """The list each step was given in: the table whose write() gave it, for one the build
+    added, or "" for the run's own, which statements() gave."""
+    return [step.name if step.read_by else "" for step in steps]
+
+
+def _note_on_what_9_would_change(given: list[RunStep], added: list[RunStep],
+                                 leave_out: list[str], this_project: project.Project) -> str:
+    """What a run made before 9 prints where a run made in 9 would add another write, leave one
+    out or send another order, as 9 sees every table a query kept as Hive names: one line, or ""
+    where both send the same."""
+    written = set()
+    for step in given:
+        written.update(tables_written(step.statement))
+    for step in added:
+        if step.name in written:
+            return (f"{KEPT_FROM_BEFORE}{step.read_by[0]} reads {step.name}, so this run "
+                    f"adds {possessive(step.name)} own write. A run made in 9 would leave that "
+                    f"write out, because statements() gives one that writes {step.name}.")
+    steps = given + added
+    order_note = kept_order_note([(step.statement, step.name) for step in steps],
+                                 _lists_of(steps))
+    if order_note:
+        return order_note
+    written.update(step.name for step in added)
+    for step in steps:
+        seen_only_in_9 = (tables_read(step.statement)
+                          - tables_read(step.statement, as_before_9=True))
+        for table in sorted(seen_only_in_9 - written - set(leave_out)):
+            if _is_written_by_a_new_run(table, this_project):
+                reader = tables_or_name(step.statement, step.name)
+                return (f"{KEPT_FROM_BEFORE}{reader} {reads_or_read(step.statement)} {table}, "
+                        f"but this run doesn't write {table} first. A run made in 9 would.")
+    return ""
+
+
+def _is_written_by_a_new_run(table: str, this_project: project.Project) -> bool:
+    """Whether a run made in 9 writes a table for what reads it. A run made before 9 that never
+    reads the table's file goes on where that file can't be run."""
+    try:
+        with project.files_read_afresh(this_project.root):
+            return _logic_for_run(table, this_project,
+                                  project.table_names_in(this_project)) is not None
+    # The user's own file, which may raise anything.
+    except Exception:  # noqa: BLE001
+        return False
 
 
 def step_texts(built: BuiltRun) -> list[str]:

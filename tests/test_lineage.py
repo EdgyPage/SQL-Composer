@@ -932,6 +932,17 @@ def test_it_is_ordered_before_the_statements_that_read_what_it_writes(tmp_path: 
     assert ("mart.daily_runs.runs", "runs", "value") in got["arrows"]
 
 
+def test_a_delete_is_drawn_where_it_was_given_as_a_run_sends_it(tmp_path: Path) -> None:
+    """It reads the table the INSERT fills, and still isn't moved after it (Toolbox 9 build,
+    ticket 88)."""
+    clear = unchecked_hive("DELETE FROM mart.daily_runs WHERE dt = '2026-09-24'")
+    fill = unchecked_hive(BY_HAND)
+    markdown, _ = read(export_lineage(clear, fill, to=tmp_path / "lineage.html"))
+    assert markdown.startswith("# Lineage: clear, fill\n")
+    markdown, _ = read(export_lineage(fill, clear, to=tmp_path / "lineage.html"))
+    assert markdown.startswith("# Lineage: fill, clear\n")
+
+
 def test_the_page_draws_it_as_an_output_marked_unchecked(tmp_path: Path) -> None:
     fill = unchecked_hive(BY_HAND)
     _, page = read(export_lineage(fill, to=tmp_path / "lineage.html"))

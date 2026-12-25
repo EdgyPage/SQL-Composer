@@ -14,13 +14,17 @@ import re
 import sys
 import warnings
 from pathlib import Path
+from typing import NamedTuple
 
 import notebook_runner
 import pytest
 from conftest import project_on_the_path
 
 import sqlglot_composer
-from sqlglot_composer import Project, notebooks, project, project_log, upgrade_runs, upgrades
+from sqlglot_composer import (
+    Project, notebooks, project, project_log, unchecked_hive, upgrade_runs, upgrades,
+)
+from sqlglot_composer.lineage import graph
 
 PROJECT_MODULES = ("tables", "references", "building_blocks", "warehouse", "helper")
 
@@ -128,9 +132,14 @@ def _add_table(root: Path, name: str, reads: str, day: str = A_DAY, partition: s
 
 @pytest.fixture
 def old(tmp_path: Path) -> Path:
+    """A Project as 8.10 left it, for one test."""
+    return _old_project(tmp_path)
+
+
+def _old_project(folder: Path) -> Path:
     """A Project as 8.10 left it: mart.daily reads raw.orders, mart.totals reads mart.daily, and
     mart.by_hand, a folder someone copied in and never registered, reads mart.daily too."""
-    root = tmp_path / "project"
+    root = folder / "project"
     _write(root, "references/raw__orders.py", ORDERS)
     _add_table(root, "mart.daily", "raw.orders")
     _add_table(root, "mart.totals", "mart.daily", '"2026-09-24"')
@@ -494,6 +503,255 @@ def test_hivevars_sets_a_variable_the_hive_holds_by_hand_and_the_refusal_says_so
     assert sent[1].endswith("WHERE dt = '${hivevar:run_dt}'")
     with pytest.raises(ValueError, match=r'hivevars=\{"run_dt": RUN_DATE\} in its project'):
         _sent_by(refused, old, monkeypatch)
+
+
+# --- The order a run made before 9 sends (ticket 88) ------------------------------------------
+
+
+class Kept(NamedTuple):
+    """What a run's statements() gives, in a list: a query kept as Hive, or the name of a table
+    whose write() it loads. Then the start of each Statement in the order 8.10 sent them, found
+    by running it on 8.10 itself; the two tables that 9, which reads every table a query names,
+    sends in another order or adds a write for; and whether 9 finds a loop in them."""
+
+    given: list[str]
+    sent: list[str]
+    tables: tuple[str, str]
+    is_a_loop_in_9: bool = False
+
+
+REPORT = ("INSERT OVERWRITE TABLE mart.report SELECT o.shop_id, d.dt "
+          "FROM raw.orders o, mart.daily d WHERE o.shop_id = d.shop_id")
+KEPT = {
+    "comma": Kept([REPORT], ["INSERT OVERWRITE TABLE mart.report"],
+                  ("mart.report", "mart.daily")),
+    "comma, its table written after it": Kept(
+        [REPORT, "mart.daily"],
+        ["INSERT OVERWRITE TABLE mart.report", "INSERT OVERWRITE TABLE mart.daily"],
+        ("mart.report", "mart.daily")),
+    "merge from a table": Kept(
+        ["MERGE INTO mart.report r USING mart.daily d ON r.shop_id = d.shop_id "
+         "WHEN NOT MATCHED THEN INSERT VALUES (d.shop_id, d.dt)"],
+        ["MERGE INTO mart.report"], ("mart.report", "mart.daily")),
+    "merge into a table": Kept(
+        ["MERGE INTO mart.daily d USING raw.orders o ON d.shop_id = o.shop_id "
+         "WHEN NOT MATCHED THEN INSERT VALUES (o.shop_id, o.dt)", "mart.totals"],
+        ["MERGE INTO mart.daily", "INSERT OVERWRITE TABLE mart.daily",
+         "INSERT OVERWRITE TABLE mart.totals"], ("mart.daily", "mart.totals")),
+    "view": Kept(
+        ["CREATE OR REPLACE VIEW mart.latest AS SELECT shop_id FROM mart.daily",
+         "INSERT OVERWRITE TABLE mart.names SELECT shop_id FROM mart.latest"],
+        ["INSERT OVERWRITE TABLE mart.names", "INSERT OVERWRITE TABLE mart.daily",
+         "CREATE OR REPLACE VIEW mart.latest"], ("mart.latest", "mart.names")),
+    "view of the table it fills": Kept(
+        ["CREATE OR REPLACE VIEW mart.latest AS SELECT shop_id FROM mart.shops",
+         "INSERT OVERWRITE TABLE mart.shops SELECT shop_id FROM mart.latest"],
+        ["INSERT OVERWRITE TABLE mart.shops", "CREATE OR REPLACE VIEW mart.latest"],
+        ("mart.latest", "mart.shops"), is_a_loop_in_9=True),
+    "two that read each other": Kept(
+        ["INSERT OVERWRITE TABLE mart.big SELECT o.shop_id FROM raw.orders o, mart.small s "
+         "WHERE o.shop_id = s.shop_id",
+         "INSERT OVERWRITE TABLE mart.small SELECT o.shop_id FROM raw.orders o, mart.big b "
+         "WHERE o.shop_id = b.shop_id"],
+        ["INSERT OVERWRITE TABLE mart.big", "INSERT OVERWRITE TABLE mart.small"],
+        ("mart.big", "mart.small"), is_a_loop_in_9=True),
+    "staging table emptied": Kept(
+        ["INSERT INTO mart.staging SELECT shop_id FROM raw.orders",
+         "INSERT OVERWRITE TABLE mart.names SELECT shop_id FROM mart.staging",
+         "TRUNCATE TABLE mart.staging"],
+        ["INSERT INTO mart.staging", "TRUNCATE TABLE mart.staging",
+         "INSERT OVERWRITE TABLE mart.names"], ("mart.staging", "mart.names")),
+}
+# 9 reads mart.staging, listed after a comma, and 8.10 didn't: the order is the same.
+IN_ONE_ORDER = [
+    "INSERT OVERWRITE TABLE mart.staging SELECT shop_id FROM raw.orders",
+    "INSERT OVERWRITE TABLE mart.names SELECT o.shop_id FROM raw.orders o, mart.staging s "
+    "WHERE o.shop_id = s.shop_id",
+]
+
+
+def _gives(given: list[str]) -> str:
+    """A cell whose statements() gives each query by hand and each named table's write()."""
+    items = [f"unchecked_hive({each!r})" if " " in each else f"project.load({each!r}).write()"
+             for each in given]
+    return ("from sqlglot_composer import unchecked_hive\n\n\n"
+            f"def statements():\n    return [{', '.join(items)}]\n")
+
+
+def _starts(sent: list[str]) -> list[str]:
+    """What each Statement sent does, and to which table: INSERT OVERWRITE TABLE mart.daily."""
+    return [re.match(r"SET \S+|.*?\bmart\.\w+", line)[0] for line in sent]
+
+
+def _said_of_9(printed: str) -> list[str]:
+    """Each line a run printed on what a run made in 9 would do."""
+    return [line for line in printed.splitlines() if "run made in 9" in line]
+
+
+@pytest.fixture(scope="module")
+def kept(tmp_path_factory: pytest.TempPathFactory) -> Path:
+    """One upgraded Project with a run for each of KEPT, by its place there, made once as the
+    tests only run them."""
+    root = _old_project(tmp_path_factory.mktemp("kept"))
+    for number, each in enumerate(KEPT.values()):
+        _add_run(root, f"kept_{number}", PARAMETERS, SETUP, _gives(each.given), BUILD, RUN)
+    _add_run(root, "in_one_order", PARAMETERS, SETUP, _gives(IN_ONE_ORDER), BUILD, RUN)
+    _upgrade(root)
+    return root
+
+
+def _run_of(kept: Path, name: str) -> Path:
+    number = list(KEPT).index(name)
+    return kept / f"scheduled_runs/kept_{number}/kept_{number}.ipynb"
+
+
+@pytest.mark.filterwarnings("ignore::sqlglot_composer.unchecked.UncheckedNote")
+@pytest.mark.parametrize("name", KEPT)
+def test_a_run_with_a_query_kept_as_hive_sends_what_8_10_sent_in_its_order(
+        kept: Path, monkeypatch: pytest.MonkeyPatch, name: str) -> None:
+    sent = _sent_by(_run_of(kept, name), kept, monkeypatch)
+    assert _starts(sent) == KEPT[name].sent
+    assert {each for each in KEPT[name].given if " " in each} <= set(sent)
+
+
+@pytest.mark.filterwarnings("ignore::sqlglot_composer.unchecked.UncheckedNote")
+@pytest.mark.parametrize("name", KEPT)
+def test_a_run_says_in_one_line_what_a_run_made_in_9_would_do(
+        kept: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str],
+        name: str) -> None:
+    _sent_by(_run_of(kept, name), kept, monkeypatch)
+    said = _said_of_9(capsys.readouterr().out)
+    assert len(said) == 1
+    assert all(table in said[0] for table in KEPT[name].tables)
+    if KEPT[name].is_a_loop_in_9:
+        assert "loop" in said[0]
+
+
+def test_a_run_says_nothing_of_9_where_9_would_send_the_same(
+        kept: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+        ) -> None:
+    run = kept / "scheduled_runs/in_one_order/in_one_order.ipynb"
+    assert _sent_by(run, kept, monkeypatch) == IN_ONE_ORDER
+    assert _said_of_9(capsys.readouterr().out) == []
+
+
+def test_the_line_on_9_lists_every_table_one_query_writes() -> None:
+    filled = unchecked_hive(
+        "FROM (SELECT o.shop_id FROM raw.orders o, mart.daily d WHERE o.shop_id = d.shop_id) t "
+        "INSERT OVERWRITE TABLE mart.a SELECT t.shop_id "
+        "INSERT OVERWRITE TABLE mart.b SELECT t.shop_id "
+        "INSERT OVERWRITE TABLE mart.c SELECT t.shop_id")
+    daily = unchecked_hive("INSERT OVERWRITE TABLE mart.daily SELECT shop_id FROM raw.orders")
+    note = graph.kept_order_note([(filled, "Statement 1"), (daily, "Statement 2")], ["", ""])
+    assert "(mart.a, mart.b and mart.c) before 2 of 2 (mart.daily)" in note
+    assert "because mart.a, mart.b and mart.c read mart.daily" in note
+
+
+def test_a_run_goes_on_where_the_table_only_9_would_read_cant_be_imported(
+        old: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+        ) -> None:
+    """8.10 never read mart.daily's logic for a table listed after a comma."""
+    run = _add_run(old, "comma", PARAMETERS, SETUP, _gives([REPORT]), BUILD, RUN)
+    _upgrade(old)
+    (old / "tables/mart/daily.py").write_text("half a line of (\n", encoding="utf-8")
+
+    assert _sent_by(run, old, monkeypatch) == [REPORT]
+    assert _said_of_9(capsys.readouterr().out) == []
+
+
+def test_a_tables_session_settings_go_before_the_write_8_10_sent_them_before(
+        old: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    """8.10 didn't know the MERGE for a write of mart.daily, so its settings went after it,
+    before the write that 8.10 added."""
+    notebook = old / "tables/mart__daily/mart__daily.ipynb"
+    notebooks.write_cell_text(notebook, 1, notebooks.read_cells(notebook)[0][1] + (
+        "\n\ndef session_settings():\n    from sqlglot_composer import hive_settings\n"
+        '    return hive_settings("dynamic_partitions")\n'))
+    run = _add_run(old, "merge", PARAMETERS, SETUP, _gives(KEPT["merge into a table"].given),
+                   BUILD, RUN)
+    _upgrade(old)
+
+    assert _starts(_sent_by(run, old, monkeypatch)) == [
+        "MERGE INTO mart.daily", "SET hive.exec.dynamic.partition=true",
+        "SET hive.exec.dynamic.partition.mode=nonstrict", "INSERT OVERWRITE TABLE mart.daily",
+        "INSERT OVERWRITE TABLE mart.totals"]
+
+
+def _add_table_by_hand(root: Path, name: str, *gives: str) -> None:
+    """A table the registry lists last, whose write() gives Hive written by hand."""
+    _add_table(root, name, "raw.orders")
+    stem = name.replace(".", "__")
+    notebook = root / f"tables/{stem}/{stem}.ipynb"
+    items = ", ".join(f"unchecked_hive({each!r})" for each in gives)
+    notebooks.write_cell_text(notebook, 1, notebooks.read_cells(notebook)[0][1] + (
+        "\n\ndef write():\n    from sqlglot_composer import unchecked_hive\n"
+        f"    return [{items}]\n"))
+    with (root / "admin/registry.csv").open("a", encoding="utf-8") as registry:
+        registry.write(f"reference,{name},2026-09-25 06:00:00,\n"
+                       f"table_folder,{name},2026-09-25 06:00:00,\n")
+
+
+LISTS_TOTALS = ("INSERT OVERWRITE TABLE mart.report SELECT o.shop_id, t.dt "
+                "FROM raw.orders o, mart.totals t WHERE o.shop_id = t.shop_id")
+
+
+def test_run_tables_keeps_the_order_8_10_sent_and_says_what_9_would_do(
+        old: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+        ) -> None:
+    _add_table_by_hand(old, "mart.report", LISTS_TOTALS)
+    tables = ["mart.report", "mart.totals", "mart.daily"]
+    run = _add_run(old, "all", SETUP,
+                   f"project.run_tables(tables={tables!r}, execute=execute)\n")
+    _upgrade(old)
+
+    assert _starts(_sent_by(run, old, monkeypatch)) == [
+        "INSERT OVERWRITE TABLE mart.report", "INSERT OVERWRITE TABLE mart.daily",
+        "INSERT OVERWRITE TABLE mart.totals"]
+    said = _said_of_9(capsys.readouterr().out)
+    assert len(said) == 1
+    assert "mart.report" in said[0] and "mart.totals" in said[0]
+
+
+def test_run_tables_of_every_table_sends_a_reader_after_the_table_8_10_sent_before_it(
+        old: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    """8.10 took them as the registry listed them, mart.report last. 9 lists them by name, so
+    the older reading alone would send mart.report before the table it reads."""
+    _add_table_by_hand(old, "mart.report", LISTS_TOTALS)
+    run = _add_run(old, "all", SETUP, "project.run_tables(execute=execute)\n")
+    _upgrade(old)
+
+    assert _starts(_sent_by(run, old, monkeypatch)) == [
+        "INSERT OVERWRITE TABLE mart.daily", "INSERT OVERWRITE TABLE mart.totals",
+        "INSERT OVERWRITE TABLE mart.report"]
+
+
+def test_run_tables_of_every_table_sends_two_that_9_would_refuse_as_a_loop(
+        old: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+        ) -> None:
+    for name, other in (("mart.big", "mart.small"), ("mart.small", "mart.big")):
+        _add_table_by_hand(old, name, f"INSERT OVERWRITE TABLE {name} SELECT o.shop_id, t.dt "
+                           f"FROM raw.orders o, {other} t WHERE o.shop_id = t.shop_id")
+    run = _add_run(old, "all", SETUP, "project.run_tables(execute=execute)\n")
+    _upgrade(old)
+
+    assert sorted(_starts(_sent_by(run, old, monkeypatch))) == [
+        f"INSERT OVERWRITE TABLE {name}"
+        for name in ("mart.big", "mart.daily", "mart.small", "mart.totals")]
+    said = _said_of_9(capsys.readouterr().out)
+    assert len(said) == 1
+    assert "mart.big" in said[0] and "mart.small" in said[0] and "loop" in said[0]
+
+
+def test_run_tables_sends_a_delete_before_the_insert_a_table_gives_after_it(
+        old: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    gives = ["DELETE FROM mart.names WHERE dt = '2026-09-24'",
+             "INSERT INTO mart.names SELECT shop_id, dt FROM raw.orders"]
+    _add_table_by_hand(old, "mart.names", *gives)
+    run = _add_run(old, "names", SETUP,
+                   'project.run_tables(tables="mart.names", execute=execute)\n')
+    _upgrade(old)
+
+    assert _sent_by(run, old, monkeypatch) == gives
 
 
 # --- The log a run writes ---------------------------------------------------------------------

@@ -27,7 +27,9 @@ from .core import (
 )
 from .core.refusals import callers_frame, refuse
 from .core.tables import Verdict
-from .lineage.graph import caller_folder, calling_file, in_order
+from .lineage.graph import (
+    caller_folder, calling_file, in_order, kept_order_note, names_in_a_loop,
+)
 from .project_databases import database_settings
 from .project_files import found_or_refused, working_folder
 from .project_log import KNOWN_BY, project_on_either_layout
@@ -152,6 +154,9 @@ def build_run(statements: Callable[[], dict[str, object] | list[object]], *,
               hivevars: dict[str, object] | None = None) -> scheduled_runs.BuiltRun:
     """Build a Scheduled run's Statements in order and print their Hive, sending none.
 
+    It adds the writes 8.10 added and sends 8.10's order. Where a run made in 9 would do
+    otherwise, it says so in one line.
+
     The run's own cell may send a variable's SET line first, which this can't see. So Hive that
     reads one nothing here sets is warned of, not refused.
     """
@@ -165,7 +170,11 @@ def build_run(statements: Callable[[], dict[str, object] | list[object]], *,
 def run_tables(*, execute: Callable[[str], None] | None = None,
                tables: list[str] | str | None = None) -> ProjectReport:
     """Write every table a run may write, or the ones `tables` names, each before the tables
-    that read it. With no `execute`, print each one's Hive and send nothing."""
+    that read it. With no `execute`, print each one's Hive and send nothing.
+
+    The tables `tables` names go in 8.10's order. Where a run made in 9 would send another, it
+    says so in one line. With no `tables`, 8.10's order rested on 8.x's registry, which the
+    Upgrade takes out, so each table goes after every table it reads."""
     call = f"project.run_tables({'' if execute is None else 'execute=...'})"
     this_project = _project_here(call)
     settings: dict[str, SessionSettings] = {}
@@ -178,7 +187,15 @@ def run_tables(*, execute: Callable[[str], None] | None = None,
                 settings[name] = logic.session_settings()
     if not named:
         return ProjectReport(["No table to write."])
-    ordered = in_order(named, call=call)
+    if tables is None and not names_in_a_loop(named):
+        # 8.10 took every table as its registry listed them, one it reads listed before it. 9
+        # has no such list, so each is taken after all it reads, one 8.10 didn't see among them.
+        named = in_order(named, lists=[name for _, name in named])
+    lists = [name for _, name in named]
+    ordered = in_order(named, call=call, lists=lists, as_before_9=True)
+    note = kept_order_note(named, lists)
+    if note:
+        print(note)
     if execute is None:
         return _printed(ordered, settings)
     return _sent(ordered, settings, execute)

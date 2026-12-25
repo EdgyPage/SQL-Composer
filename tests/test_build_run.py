@@ -15,7 +15,7 @@ from __future__ import annotations
 import datetime
 import re
 import sys
-from collections.abc import Iterator
+from collections.abc import Callable, Iterator
 from pathlib import Path
 from types import ModuleType
 
@@ -30,10 +30,12 @@ from sqlglot_composer import (
     equals,
     hive_settings,
     notebooks,
+    project,
     run_value,
     statement,
     unchecked_hive,
 )
+from sqlglot_composer.scheduled_runs import BuiltRun
 from example_database import jobs
 
 NOW = datetime.datetime(2026, 11, 9, 9, 30, 0)
@@ -246,6 +248,126 @@ def test_a_leave_out_name_it_wouldnt_add_is_refused_naming_those_it_would(run: P
         run.build_run(statements, leave_out=["mart.team_count"])
     assert "It would add the writes of mart.teams and mart.team_jobs" in " ".join(
         str(refused.value).split())
+
+
+# --- A DELETE and an UPDATE keep their place (Toolbox 9 build, ticket 88) ---------------------
+
+
+@pytest.fixture(params=["made in 9", "made before 9"])
+def build(run: Project, request: pytest.FixtureRequest) -> Callable[..., BuiltRun]:
+    """The call that builds a run: Project(...).build_run, or, in a run made before 9, the
+    module's own project.build_run (ADR 0022)."""
+    return run.build_run if request.param == "made in 9" else project.build_run
+
+
+def sent(built: BuiltRun) -> list[str | None]:
+    """Each Statement the build sends, in order: its text, for one written by hand, or else
+    the table it writes, None for a SELECT."""
+    return [getattr(step.statement, "_text", step.table) for step in built.steps]
+
+
+# Each run's Statements by hand, in the order given. The first one reads mart.team_jobs, whose
+# write the build adds, so it waits, and what is given after it must still come after it.
+DELETE_GONE_TEAMS = ("DELETE FROM mart.team_names "
+                     "WHERE team NOT IN (SELECT team FROM mart.team_jobs)")
+SAVE_TEAMS = "INSERT INTO mart.team_names SELECT team FROM ops.jobs"
+SAVE_BUILT_TEAMS = "INSERT OVERWRITE TABLE mart.team_names SELECT team FROM mart.team_jobs"
+IN_PLACE = {
+    "DELETE then INSERT": [DELETE_GONE_TEAMS, SAVE_TEAMS],
+    "DELETE then MERGE": [
+        DELETE_GONE_TEAMS,
+        "MERGE INTO mart.team_names n USING ops.jobs j ON n.team = j.team "
+        "WHEN NOT MATCHED THEN INSERT VALUES (j.team)"],
+    "INSERT then DELETE": [SAVE_BUILT_TEAMS, "DELETE FROM mart.team_names WHERE team = 'x'"],
+    "UPDATE between two INSERTs": [
+        SAVE_BUILT_TEAMS, "UPDATE mart.team_names SET team = 'y' WHERE team = 'x'", SAVE_TEAMS],
+}
+
+
+@pytest.mark.parametrize("given", IN_PLACE.values(), ids=IN_PLACE)
+def test_a_delete_or_update_keeps_its_place_beside_each_other_write_of_its_table(
+        build: Callable[..., BuiltRun], given: list[str]) -> None:
+    def statements() -> list[object]:
+        return [unchecked_hive(text) for text in given]
+
+    assert sent(build(statements)) == ["mart.team_jobs", *given]
+
+
+def test_a_delete_keeps_its_place_where_what_it_reads_waits_on_the_write_after_it(
+        build: Callable[..., BuiltRun]) -> None:
+    """The first INSERT reads mart.team_names, which the last one writes, and the DELETE reads
+    what the first wrote: no order has each writer first, so they go as given, not refused."""
+    given = ["INSERT INTO mart.left_teams SELECT team FROM mart.team_names",
+             "DELETE FROM mart.team_names WHERE team IN (SELECT team FROM mart.left_teams)",
+             SAVE_TEAMS]
+
+    def statements() -> list[object]:
+        return [unchecked_hive(text) for text in given]
+
+    assert sent(build(statements)) == given
+
+
+def test_a_delete_given_before_a_tables_write_is_sent_before_it(
+        build: Callable[..., BuiltRun]) -> None:
+    delete = "DELETE FROM mart.teams WHERE jobs = 0"
+
+    def statements() -> list[object]:
+        return [unchecked_hive(delete), logic("mart.teams").write()]
+
+    in_order = sent(build(statements))
+    assert sorted(in_order) == [delete, "mart.team_jobs", "mart.teams"]
+    assert in_order.index(delete) < in_order.index("mart.teams")
+
+
+def test_a_delete_a_tables_own_write_gives_first_is_sent_first(
+        run: Project, build: Callable[..., BuiltRun]) -> None:
+    """write() may give a list, so a table can delete a day's rows, then add them again."""
+    delete = "DELETE FROM mart.recent WHERE team = 'x'"
+    write_table_files(run.root, {"mart.recent": f'''
+from example_database import jobs
+from sqlglot_composer import FROM, INSERT_INTO, SELECT, SavedTable, statement, unchecked_hive
+
+recent = SavedTable("mart.recent", columns={{"team": "string"}},
+                    location="/data/your_team/mart.db/recent")
+
+
+def write():
+    return [unchecked_hive("{delete}"),
+            statement(INSERT_INTO(recent), SELECT(jobs.team), FROM(jobs))]
+
+
+def teams():
+    return statement(SELECT(recent.team), FROM(recent))
+'''})
+
+    def statements() -> dict[str, object]:
+        return {"teams": logic("mart.recent").teams()}
+
+    assert sent(build(statements)) == [delete, "mart.recent", None]
+
+
+def test_a_delete_alone_still_adds_its_tables_own_write_before_it(
+        build: Callable[..., BuiltRun]) -> None:
+    """It fills no table, so it takes no write's place."""
+    delete = "DELETE FROM mart.team_jobs WHERE job_id = 1"
+
+    def statements() -> list[object]:
+        return [unchecked_hive(delete)]
+
+    assert sent(build(statements)) == ["mart.team_jobs", delete]
+
+
+def test_a_run_of_9_writes_the_table_a_merge_reads_and_says_nothing_of_9(
+        run: Project, capsys: pytest.CaptureFixture[str]) -> None:
+    """Only a run made before 9 keeps 8.10's order, and says what 9 would do."""
+    merge = ("MERGE INTO mart.team_names n USING mart.team_jobs j ON n.team = j.team "
+             "WHEN NOT MATCHED THEN INSERT VALUES (j.team)")
+
+    def statements() -> list[object]:
+        return [unchecked_hive(merge)]
+
+    assert sent(run.build_run(statements)) == ["mart.team_jobs", merge]
+    assert "run made in 9" not in capsys.readouterr().out
 
 
 # --- Run values -------------------------------------------------------------------------------

@@ -23,6 +23,14 @@ So 9 keeps the calls, and the Upgrade leaves the run's code alone.
   imports above it, such as a `days_between` of the user's own, it adds that import again on one
   line below the star, so the run reads the user's as before. No other line changes. What else
   names something that moved gets a box in the checklist, with its file and line, and no mark.
+- **`build_run` and `run_tables` send what 8.10 sent, in its order** (ticket 88). 9 sees every
+  table a query kept as Hive names, so it would send some runs in another order, add a table's
+  write or refuse a loop. Those two calls find the query's tables as 8.10 did, by the words
+  before them: `as_before_9`, passed to the one rule in `unchecked.py` and `lineage/graph.py`.
+  Where a run made in 9 would do otherwise, the run prints one line that names the tables, and
+  changes nothing. One order did change, in both kinds of run: a DELETE or an UPDATE written by
+  hand keeps its place beside each other write of its table in the list it was given in. 8.10
+  could send an INSERT given after a DELETE before it, and lose the new rows.
 - **They are for old code.** No Template and no how-to but the Upgrade's names them. A new run
   imports its tables from their files. A table's file and a Building block can call them too, and
   the Upgrade's proof of each table's Hive (ticket 85) runs them as they are.
@@ -44,6 +52,10 @@ So 9 keeps the calls, and the Upgrade leaves the run's code alone.
   released: `load` names each result itself.
 - A table 8.x's registry didn't list was read by runs and never written. Its file now says so, in
   the line `WRITTEN_BY_RUNS = False`.
+- `run_tables()` with no `tables=` took the tables as 8.x's registry listed them. 9 keeps no such
+  list, so it takes each after every table it reads. It prints no line on it: a run made in 9
+  sends the same order, and nothing the run reads tells what 8.10's was. Named in `tables=` in
+  the old registry's order, they go as 8.10 sent them.
 - A run made before 9 whose Hive reads a variable nothing sets is warned of, where a new one is
   refused: its own cell may send the SET line.
 - `export_hive`, `seed_copy` and `write_table_reference` can be imported again, by name alone. The

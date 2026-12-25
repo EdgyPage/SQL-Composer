@@ -41,7 +41,8 @@ from ..core.stacking import STACK_HOW, nth
 from ..core.tables import Table, is_unchecked, readable
 from ..sql_builder.core.trees import Node, rows_text, unchecked_calls
 from ..unchecked import (SessionSettings, UncheckedStatement, hive_settings, inline_code,
-                         is_a_drop_or_truncate, tables_read_and_written)
+                         is_a_drop_or_truncate, tables_changed_in_place,
+                         tables_read_and_written)
 from ..core.windows import call_of
 from ..sql_builder.core.writing import hive_text
 from ..project_files import project_folder, table_stem
@@ -708,12 +709,15 @@ def _derived_group_names(ordered: list[tuple[Statement | UncheckedStatement | Py
 # --- Putting the Statements in order ----------------------------------------------------------
 
 
-def tables_read(s: Statement | UncheckedStatement | PythonStep) -> set[str]:
+def tables_read(s: Statement | UncheckedStatement | PythonStep, *, as_before_9: bool = False
+                ) -> set[str]:
     """The names of the real tables a Statement reads, itself or through its Derived tables,
     an Unchecked derived table's text among them, that an Unchecked statement's text reads,
-    or that a Python step read."""
+    or that a Python step read. `as_before_9` reads an Unchecked statement's text as 8.10
+    did."""
     if kinds.kind(s) == kinds.UNCHECKED:
-        return {name for name, how in tables_read_and_written(s._text) if how == "reads"}
+        named = tables_read_and_written(s._text, as_before_9=as_before_9)
+        return {name for name, how in named if how == "reads"}
     if kinds.kind(s) == kinds.PYTHON:
         return step_tables_read(s)
     found = set()
@@ -727,12 +731,14 @@ def tables_read(s: Statement | UncheckedStatement | PythonStep) -> set[str]:
     return found
 
 
-def tables_written(s: Statement | UncheckedStatement | PythonStep) -> list[str]:
+def tables_written(s: Statement | UncheckedStatement | PythonStep, *, as_before_9: bool = False
+                   ) -> list[str]:
     """The Saved table a Statement writes, each table an Unchecked statement's text writes
-    or changes, or the table a Python step wrote."""
+    or changes, or the table a Python step wrote. `as_before_9` reads an Unchecked statement's
+    text as 8.10 did."""
     if kinds.kind(s) == kinds.UNCHECKED:
-        return list(dict.fromkeys(name for name, how in tables_read_and_written(s._text)
-                                  if how == "writes"))
+        named = tables_read_and_written(s._text, as_before_9=as_before_9)
+        return list(dict.fromkeys(name for name, how in named if how == "writes"))
     if kinds.kind(s) == kinds.PYTHON:
         return [s._writes._name]
     return [s._write._name] if kinds.kind(s) == kinds.WRITE else []
@@ -745,7 +751,8 @@ def _derived_tables_of(s: Statement | UncheckedStatement | PythonStep) -> list[T
 
 
 def in_order(named: list[tuple[Statement | UncheckedStatement | PythonStep, str]],
-             call: str | None = None, leave_one_out_with: str = "tables=[...]"
+             call: str | None = None, leave_one_out_with: str = "tables=[...]", *,
+             lists: list[str] | None = None, as_before_9: bool = False
              ) -> list[tuple[Statement | UncheckedStatement | PythonStep, str]]:
     """The Statements with every writer before the Statements that read what it writes. A
     Self-read, a write reading the table it writes, is never a loop: it reads the rows held
@@ -753,14 +760,73 @@ def in_order(named: list[tuple[Statement | UncheckedStatement | PythonStep, str]
     never on itself or a later one. An Unchecked statement or a Python step that reads a
     table it changes, as many do, waits only on others. A DROP TABLE or TRUNCATE TABLE that
     clears a table once it is read comes after the Statements passed before it that read it.
-    `call`, given by project.build_run, names it in the refusal of a loop, which says to leave
-    one out with `leave_one_out_with`."""
-    reads = [_tables_waited_on(s) for s, _ in named]
-    needs = _needs(named)
+    A DELETE or UPDATE written by hand keeps its place beside each other write of its table in
+    the list the two were given in: `lists` names each Statement's list, and left out, all are
+    in one. `as_before_9` reads the text of what is written by hand as 8.10 did, for a run made
+    before 9 (ADR 0022). `call`, given by project.build_run, names it in the refusal of a loop,
+    which says to leave one out with `leave_one_out_with`."""
+    needs = _needs(named, as_before_9)
     placed = _placed(needs)
     if len(placed) < len(named):
+        reads = [_tables_waited_on(s, as_before_9) for s, _ in named]
         _refuse_loop(named, reads, _in_the_loop(needs, placed), call, leave_one_out_with)
-    return [named[i] for i in placed]
+    return [named[i] for i in _placed_as_given(needs, _earlier_to_stay_after(named, lists))]
+
+
+# How the one line a run made before 9 prints on what a run made in 9 would do starts.
+KEPT_FROM_BEFORE = "Kept from before Toolbox 9: "
+
+
+def tables_or_name(s: Statement | UncheckedStatement | PythonStep, name: str) -> str:
+    """What a line calls a Statement: the tables it writes, or its name where it writes none."""
+    return in_words(tables_written(s)) or name
+
+
+def reads_or_read(s: Statement | UncheckedStatement | PythonStep) -> str:
+    """The verb after tables_or_name's words for a Statement: "read" after several tables."""
+    return singular_or_plural(max(len(tables_written(s)), 1), "reads", "read")
+
+
+def kept_order_note(named: list[tuple[Statement | UncheckedStatement | PythonStep, str]],
+                    lists: list[str]) -> str:
+    """What a run made before 9 prints where it sends these in another order than a run made in
+    9 would, or where that one would refuse them as a loop: one line, naming the tables. "" when
+    both send the same order."""
+    named_by_tables = [(s, tables_or_name(s, name)) for s, name in named]
+    loop = names_in_a_loop(named_by_tables)
+    if loop:
+        return (f"{KEPT_FROM_BEFORE}{in_words(loop)} read each other, and this run sends them "
+                "as it did before. A run made in 9 would refuse them as a loop.")
+    stays_after = _earlier_to_stay_after(named, lists)
+    sent = _placed_as_given(_needs(named, as_before_9=True), stays_after)
+    sent_in_9 = _placed_as_given(_needs(named), stays_after)
+    turned_round = [(i, j) for i, j in itertools.combinations(sent, 2)
+                    if sent_in_9.index(j) < sent_in_9.index(i)]
+    if not turned_round:
+        return ""
+    i, j = turned_round[0]
+    reason = ""
+    # Two that one table joins say why; any others only moved with them.
+    for one, other in turned_round:
+        reason = _why_one_is_first(named_by_tables[one], named_by_tables[other])
+        if reason:
+            i, j = one, other
+            break
+    first = f"{sent.index(i) + 1} of {len(sent)} ({named_by_tables[i][1]})"
+    second = f"{sent.index(j) + 1} of {len(sent)} ({named_by_tables[j][1]})"
+    return (f"{KEPT_FROM_BEFORE}this run sends {first} before {second}. A run made in 9 would "
+            f"send {second} first{reason}.")
+
+
+def _why_one_is_first(one: tuple[Statement | UncheckedStatement | PythonStep, str],
+                      other: tuple[Statement | UncheckedStatement | PythonStep, str]) -> str:
+    """Why 9 puts one of two Statements first: a table one of them reads and the other writes;
+    "" when there is none."""
+    for (reader, name), (writer, _) in ((one, other), (other, one)):
+        shared = sorted(tables_read(reader) & set(tables_written(writer)))
+        if shared:
+            return f", because {name} {reads_or_read(reader)} {in_words(shared)}"
+    return ""
 
 
 def names_in_a_loop(named: list[tuple[Statement | UncheckedStatement | PythonStep, str]]
@@ -788,30 +854,32 @@ def tables_in_a_loop(reads: Mapping[str, set[str]]) -> list[str]:
     return [names[i] for i in _in_the_loop(needs, _placed(needs))]
 
 
-def _tables_waited_on(s: Statement | UncheckedStatement | PythonStep) -> set[str]:
+def _tables_waited_on(s: Statement | UncheckedStatement | PythonStep, as_before_9: bool
+                      ) -> set[str]:
     """The tables a Statement reads whose every writer it waits on: each it reads, less, for
     a Statement that writes, the Saved table it writes, a Self-read, which reads the rows held
     before this write."""
     if kinds.kind(s) == kinds.WRITE:
         return tables_read(s) - set(tables_written(s))
-    return tables_read(s)
+    return tables_read(s, as_before_9=as_before_9)
 
 
-def _needs(named: list[tuple[Statement | UncheckedStatement | PythonStep, str]]
-           ) -> list[set[int]]:
+def _needs(named: list[tuple[Statement | UncheckedStatement | PythonStep, str]],
+           as_before_9: bool = False) -> list[set[int]]:
     """For each Statement, by its place, the place of each other Statement it waits on: one
     that writes a table it reads, but, for a Self-read, only a write of its table passed
     before it in the list, whose rows are among those held before this write. An Unchecked
     statement or a Python step that changes a table it reads waits only on others. Where a DROP
     TABLE or TRUNCATE TABLE clears the rows it reads (_place_cleared), it waits on no write of
-    the table from there on: the clearing waits on it, and each later write on the clearing."""
-    written = [set(tables_written(s)) for s, _ in named]
+    the table from there on: the clearing waits on it, and each later write on the clearing.
+    8.10 knew no clearing, so `as_before_9` doesn't either."""
+    written = [set(tables_written(s, as_before_9=as_before_9)) for s, _ in named]
     needs: list[set[int]] = [set() for _ in named]
     for i, (s, _) in enumerate(named):
-        waited_on = _tables_waited_on(s)
-        for table in tables_read(s):
+        waited_on = _tables_waited_on(s, as_before_9)
+        for table in tables_read(s, as_before_9=as_before_9):
             writers = [j for j, tables in enumerate(written) if table in tables and j != i]
-            cleared = _place_cleared(named, writers, i)
+            cleared = None if as_before_9 else _place_cleared(named, writers, i)
             if cleared is not None:
                 needs[cleared].add(i)
                 for j in writers:
@@ -839,6 +907,46 @@ def _place_cleared(named: list[tuple[Statement | UncheckedStatement | PythonStep
     is_filled_before = any(emptied_before < j < reader for j in fills)
     is_filled_again = any(j > after[0] for j in fills)
     return after[0] if is_filled_before or not is_filled_again else None
+
+
+def _earlier_to_stay_after(named: list[tuple[Statement | UncheckedStatement | PythonStep, str]],
+                           lists: list[str] | None) -> list[set[int]]:
+    """For each Statement, by its place, the place of each one it stays after: one given before
+    it in the same list, where both change one table and either is a DELETE or an UPDATE written
+    by hand. A MERGE's table counts, in a run made before 9 too."""
+    in_lists = lists or [""] * len(named)
+    # For each Statement, the tables a DELETE or UPDATE changes, and every table it changes.
+    edited_tables: list[set[str]] = []
+    changed_tables: list[set[str]] = []
+    for s, _ in named:
+        is_by_hand = kinds.kind(s) == kinds.UNCHECKED
+        edited_tables.append(set(tables_changed_in_place(s._text)) if is_by_hand else set())
+        changed_tables.append(edited_tables[-1] | set(tables_written(s)))
+    stays_after: list[set[int]] = [set() for _ in named]
+    for i, j in itertools.combinations(range(len(named)), 2):
+        is_tied_by_a_table = bool(edited_tables[i] & changed_tables[j]
+                                  or changed_tables[i] & edited_tables[j])
+        if is_tied_by_a_table and in_lists[i] == in_lists[j]:
+            stays_after[j].add(i)
+    return stays_after
+
+
+def _placed_as_given(needs: list[set[int]], stays_after: list[set[int]]) -> list[int]:
+    """The places of the Statements in order, each after those it needs and after those it
+    stays after, which wait on it no more, as a DELETE that reads its table did. `needs` alone
+    has no loop. Where the two together make one, as an INSERT that reads the table a DELETE and
+    a later INSERT change does, the first of them goes where it was given."""
+    waits = [set(needed) for needed in needs]
+    for i, earlier in enumerate(stays_after):
+        for j in earlier:
+            waits[j].discard(i)
+        waits[i] |= earlier
+    placed = _placed(waits)
+    while len(placed) < len(waits):
+        first = _in_the_loop(waits, placed)[0]
+        waits[first] &= set(placed)
+        placed = _placed(waits)
+    return placed
 
 
 def _placed(needs: list[set[int]]) -> list[int]:
@@ -876,10 +984,10 @@ def _refuse_loop(named: list[tuple[Statement | UncheckedStatement | PythonStep, 
     links = []
     for i in stuck:
         s, name = named[i]
-        written = " and ".join(tables_written(s))
+        written = in_words(tables_written(s))
         readers = [named[j][1] for j in stuck if set(tables_written(s)) & reads[j]]
         verb = singular_or_plural(len(readers), "reads", "read")
-        links.append(f"{name} writes {written}, which {' and '.join(readers)} {verb}")
+        links.append(f"{name} writes {written}, which {in_words(readers)} {verb}")
     if call is not None:
         refuse(
             what=f"{call} can't order these tables, because they go round in a loop: "

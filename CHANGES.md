@@ -392,7 +392,16 @@ code: your Scheduled runs, and the helpers and scripts beside them, keep the cal
   your Project and the run doesn't write it.
 - **A run you make in 9.0 may be ordered otherwise than 8.10 would.** Print its build once and
   read the order. It may send a write earlier, add a table's write, or refuse a loop it didn't
-  see before. A run made before 9.0 keeps the order it had.
+  see before. A run made before 9.0 keeps the order it had, and prints one line where a new one
+  would do otherwise. The one exception is `project.run_tables()` with no `tables=`: its order came
+  from `admin/registry.csv`, which is gone, so it sends each table after every table it reads. For
+  the old order, name the tables in `tables=[...]` as the copy of that file in `admin/removed/`
+  lists them.
+- **Fixed: a hand-written `DELETE` or `UPDATE` keeps its place.** Given `DELETE FROM` a table and
+  then an `INSERT` into it, a run could send the `INSERT` first, and the `DELETE` then took out
+  the new rows. What `statements()` gives after it is now sent after it, and what it gives before
+  it stays before, for each write of that table. This holds in a run made before 9.0 too, and
+  `export_lineage` and `table.lineage()` draw the two in the order you gave them.
 - **Fixed: a hand-written `MERGE`, and a view or temporary table made with `CREATE ... AS`,
   count as writing their table.** What reads the table is sent after them. A run that has a
   `MERGE` of a table no longer adds that table's own write, as with an `INSERT`: give that write

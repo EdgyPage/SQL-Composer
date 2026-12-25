@@ -1260,12 +1260,19 @@ def is_a_drop_or_truncate(hive: str) -> bool:
     return re.match(r"\s*(?:DROP|TRUNCATE)\s+TABLE\b", what_it_does(hive)) is not None
 
 
+def tables_changed_in_place(hive: str) -> list[str]:
+    """The table some of whose rows a DELETE FROM or an UPDATE takes out or changes, in a list;
+    [] for any other Hive text. It fills no table, so tables_read_and_written gives no write."""
+    found = re.match(r"\s*(?:DELETE\s+FROM|UPDATE)\s+([\w.]+)", what_it_does(hive))
+    return [found[1].lower()] if found else []
+
+
 def tables_named(hive: str) -> list[str]:
     """The tables Hive text names, in the order it names them: each it reads or writes."""
     return list(dict.fromkeys(name for name, _ in tables_read_and_written(hive)))
 
 
-def tables_read_and_written(hive: str) -> list[tuple[str, str]]:
+def tables_read_and_written(hive: str, *, as_before_9: bool = False) -> list[tuple[str, str]]:
     """Each table Hive text names, as (name, "reads" or "writes"), in order, in small letters,
     as Hive keeps a table's name: a query's as sqlglot reads it, and any other text's found by
     the words before it. A name given to a Derived table by WITH name AS (...) is left out,
@@ -1274,8 +1281,13 @@ def tables_read_and_written(hive: str) -> list[tuple[str, str]]:
     A query's read of the table it writes is told only where the words tell both, as they do of
     INSERT OVERWRITE TABLE a ... FROM a. What reads the table it writes waits on every other
     write of that table (graph.in_order), so a read after a comma, or a MERGE's, would turn
-    round two writes given in the right order, or stop the run as a loop."""
+    round two writes given in the right order, or stop the run as a loop.
+
+    `as_before_9` finds a query's tables by the words too, as 8.10 did, for a run made before 9
+    (ADR 0022)."""
     by_words = _tables_by_words(hive)
+    if as_before_9:
+        return by_words
     in_query = tables_in_query(hive)
     if in_query is None:
         return by_words
