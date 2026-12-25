@@ -1,7 +1,7 @@
 # The {functions} placeholder and the evaluations
 
 Type: task
-Status: open
+Status: resolved
 Blocked by: 31
 Size: M
 
@@ -87,3 +87,12 @@ Files 11, 12, 15 and 20 to 24 list the functions the conversion takes from its o
 - **Metric request:** not asked. File 19 changed only in the line naming the next file to load, after the request; its last
   round, `2026-12-19-m812b`, was 15 of 15.
 - The held-out tasks are asked once, after the last change to the files (ticket 50).
+
+## The last rounds (2026-12-24, haiku, arm C, at 9.0)
+
+In most files only the version line had changed since the rounds before, so only what a real change touched was asked, with every held-out task once for 9.0.
+
+- **Copilot, the 29 held-out tasks:** 27 pass (93%), no invented name. T97 gave a Script tag's answer without the quotes of its Hive; T60 left out its `[by hand]` step.
+- **Excel, all 124 tasks,** as each loads file 11, which tickets 60 to 62 changed: 117 pass (94%); of the held-out 62, 59. X14 and X40 converted the pivot and called it "Pivot" where the scorer asks for "PivotTable"; X78 and X92 gave
+  other rows; X99 typed a sample's rows in; X102 and X115 left a part out. None is a rule missing from the files, so no file changed.
+- The Metric request wasn't asked: file 19 changed in its version line alone (its last round, 15 of 15).

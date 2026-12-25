@@ -304,6 +304,8 @@ Tickets that share a file wait on each other through `Blocked by:`; a wave's tic
 - 65: SQL Builder is one folder, `sqlglot_composer/sql_builder/`, which imports nothing outside itself and works copied out alone (7fb10668, ebf28294). ADR 0021.
 - 70: the Upgrade and `project.check()` name each table an older convert got wrong, from the scripts it kept (8a8821cc).
 
+- 32: at 9.0 the held-out Copilot tasks pass 27 of 29 and the Excel tasks 117 of 124, asked once on what changed.
+
 ## Resumed (2026-12-22)
 
 The user: "Examine the commits you were not responsible for and assess whether or not you need
