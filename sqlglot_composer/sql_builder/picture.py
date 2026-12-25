@@ -273,7 +273,7 @@ def summary(shape: Shape) -> str:
     if shape.kind == "as_written":
         return answers["written"]
     if shape.kind == "filter":
-        return _conditions_in_words(answers["conditions"])
+        return steps.conditions_in_words(answers["conditions"])
     words = {**answers, "columns": ", ".join(answers.get("columns", [])),
              "other": answers.get("other") or NO_TABLE}
     if shape.kind == "join":
@@ -289,27 +289,6 @@ def _matches_in_words(answers: dict[str, object]) -> str:
     pairs = [f"{key} = {other_key}" for key, other_key in steps.key_pairs(answers)
              if key and other_key]
     return f" on {', then '.join(pairs)}" if pairs else ""
-
-
-def _conditions_in_words(conditions: dict[str, object]) -> str:
-    """A Filter's conditions, such as "mins > 10 and (team is blank or mins > limit)"."""
-    joined = {"all": " and ", "any": " or "}
-    words = []
-    for item in conditions["items"]:
-        if "items" in item:
-            inside = joined[steps.other_match(conditions["match"])].join(
-                _condition_in_words(each) for each in item["items"])
-            words.append(f"({inside})")
-        else:
-            words.append(_condition_in_words(item))
-    return joined[conditions["match"]].join(words)
-
-
-def _condition_in_words(condition: dict[str, str]) -> str:
-    tested = f"{condition['column']} {condition['comparison']}"
-    if steps.is_blank_test(condition):
-        return tested
-    return f"{tested} {condition['other' if condition['with'] == 'column' else 'value']}"
 
 
 def _box_svg(box: _Box) -> str:

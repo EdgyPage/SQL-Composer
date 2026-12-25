@@ -22,13 +22,14 @@ try:
 except ImportError:  # a user may have none: SQLBuilder says what to ask for
     widgets = None
 
-from .core.shared import in_words, singular_or_plural
+from .core.shared import counted, in_words, singular_or_plural
 from .workbooks import builder_answers, formulas, power_query
 from . import IS_ALONE, files, steps
 from .drawing import CannotDraw, Drawing, new_condition, new_order
 from .hive_panel import ReadPanel
 from .hive_taken import WorkbookResult, take
 from .pasted import is_plain, plain_name_for, renames_said, unused_name
+from .saved_words import as_comments, words_of_result
 from .picture import (
     NO_TABLE,
     paragraph,
@@ -178,7 +179,7 @@ class SQLBuilder:
                 self.panel]),
             "SQL and rows": self.hive, "Save": self._save_controls(),
             "Read SQL": ReadPanel(self.drawing, self._do, self._put_in_what_was_read,
-                                  self._save_result).box}
+                                  self._save_result, self._say_done).box}
         self._tabs = widgets.Tab(list(parts.values()))
         for at, title in enumerate(parts):
             self._tabs.set_title(at, title)
@@ -374,9 +375,12 @@ class SQLBuilder:
             self._table_shown = renamed
 
     def _change_rows(self, rows: str) -> None:
-        said = self.drawing.change_rows(self._table_shown, rows)
-        if said:
-            self._say_done(said)
+        name = self._table_shown
+        said = self.drawing.change_rows(name, rows)
+        if self.drawing.table_problems(name):
+            return  # what it still needs is said under the rows
+        count = counted(len(self.drawing.table(name).rows), "row")
+        self._say_done(f"{name} has {count} now. {self._after_loading()}\n{said}")
 
     def _set_real_name(self, part: str, typed: str) -> None:
         self.drawing.set_real_name(self._table_shown, part, typed.strip())
@@ -462,6 +466,7 @@ class SQLBuilder:
         # Windows' "Copy as path" puts a path in quotes.
         self._folder = Path(typed.strip().strip('"') or files.INPUTS)
         self._list_files()
+        self._say_folder()
 
     def _tick_file(self, path: Path, is_ticked: bool) -> None:
         """Load a CSV's table, or take it off."""
@@ -475,19 +480,38 @@ class SQLBuilder:
             return
         self._table_shown = name = self.drawing.load_file(*files.sample_file_and_rows(path))
         file = self.drawing.files[name]
-        lines = []
+        rows = counted(len(self.drawing.table(name).rows), "row")
+        lines = [f"Loaded {rows} of {name} from {path.name}. {self._after_loading()}"]
         if file.is_renamed:
             lines.append(f"The table of {path.name} is called {name} here, and in the SQL.")
         elif name != file.table:
-            lines.append(f"Loaded {path.name}. It is called {name} here, as there is another "
-                         f"table {file.table}.")
+            lines.append(f"It is called {name} here, as there is another table "
+                         f"{file.table}.")
         lines += filter(None, [renames_said(file.columns_renamed)])
-        if lines:
-            self._say_done("\n".join(lines))
+        self._say_done("\n".join(lines))
+
+    def _after_loading(self) -> str:
+        """What to do once a table's rows are in."""
+        empty = [each for each in self.drawing.sources if not self.drawing.table(each).rows]
+        if empty:
+            return f"Still with no rows: {in_words(empty)}."
+        if any(line.shapes for line in self.drawing.lines):
+            return "The steps use its rows now."
+        loaded = [file.path for file in self.drawing.files.values()]
+        if any(path.as_posix() not in loaded for path in self._listed):
+            return "Tick the file of each other table you need, then add a step at Steps."
+        return "Next, add a step at Steps."
+
+    def _say_folder(self) -> None:
+        """What the folder holds, once it was read; nothing where it can't be."""
+        if self._listed:
+            count = counted(len(self._listed), "CSV file")
+            self._say_done(f"{self._folder.as_posix()}/ holds {count}.")
 
     def _read_folder_again(self) -> None:
         """List the folder's CSVs again, and read those loaded from it again."""
         self._list_files()
+        self._say_folder()
         listed = [path.as_posix() for path in self._listed]
         self._read_again([file.path for file in self.drawing.files.values()
                           if file.path in listed or Path(file.path).parent == self._folder])
@@ -569,7 +593,7 @@ class SQLBuilder:
         saved = {files.OUTPUTS / f"{name}{end}": content[end] for end in ends}
         self._write(saved, functools.partial(self._say_saved, list(saved)))
 
-    def _save_result(self, result: WorkbookResult) -> None:
+    def _save_result(self, result: WorkbookResult, workbook: str) -> None:
         """Save the SQL of a workbook's result, as Save SQL saves the drawing's."""
         if result.to_put_right:
             raise CannotDraw("\n".join(["The SQL can't be saved yet, as the workbook needs a "
@@ -579,7 +603,11 @@ class SQLBuilder:
         lines = [f"Saved {path.as_posix()}.", _hand_over(path)]
         if result.without_database:
             lines.append(f"{_named_alone(result.without_database)} {_WHERE_TO_SAY_IT}")
-        self._write({path: f"{result.sql}\n;\n".encode()},
+        alone = [f"no database was given for {in_words(result.without_database)}."
+                 ] if result.without_database else []
+        words = words_of_result(result.name, workbook, result.columns, result.tables,
+                                [*alone, *result.conversion_notes])
+        self._write({path: f"{as_comments(words)}{result.sql}\n;\n".encode()},
                     functools.partial(self._say_done, "\n".join(lines)))
 
     def _say_saved(self, paths: list[Path]) -> None:
@@ -798,8 +826,6 @@ class SQLBuilder:
         if why:
             shown.append(paragraph(why))
         else:
-            shown += [paragraph(line, "problem")
-                      for line in [*drawing.quotes_kept(), *drawing.ties()]]
             tables_alone = drawing.tables_without_database()
             if tables_alone:
                 shown.append(paragraph(

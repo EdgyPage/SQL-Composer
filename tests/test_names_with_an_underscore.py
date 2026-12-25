@@ -23,6 +23,7 @@ from sqlglot_composer.python_steps import saving_hive
 from sqlglot_composer.sql_builder.drawing import Drawing, Shape
 from sqlglot_composer.sql_builder.hive_reader import read_drawing
 from sqlglot_composer.sql_builder.hive_taken import drawing_of
+from sqlglot_composer.sql_builder.saved_words import without_own_words
 from sqlglot_composer.sql_builder.workbooks.hive import hive_texts, workbook_hive
 from sqlglot_composer.sql_builder.workbooks.reader import read_workbook
 
@@ -120,5 +121,5 @@ def test_sql_builder_quotes_it_in_what_it_shows_and_saves() -> None:
     drawing = drawing_of(read, Drawing())
     assert drawing.lines[0].name == "_w"
     text = drawing.sql_to_save()
-    check_quoted("\n".join(text.splitlines()[2:]), "_w", "_raw_runs", "_c2")
+    check_quoted(without_own_words(text).text, "_w", "_raw_runs", "_c2")
     assert drawing_of(read_drawing(text), drawing).sql_to_save() == text

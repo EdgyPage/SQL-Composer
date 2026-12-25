@@ -90,3 +90,11 @@ data." Settled with them in three rounds the same day.
 ## Answer
 
 SQLBuilder() reaches no warehouse and no Project, and imports neither. Its sample rows come from the CSVs ticked in inputs/, another folder, an upload or a paste, a file's name being its table's; it saves the SQL as a .hql that convert takes as it is, as text, as a Formula workbook, or all three, in outputs/, asking once before it replaces a file. The picture and Undo stay on top of four tabs. ADR 0020.
+- **What SQL Builder says, 2026-12-24.** The user: "make sure there are helpful messages in the builder outputs too". `sql_builder/saved_words.py` writes what a file says of itself: `--` lines on top of
+  the `.hql` and `.txt`, and the first sheet, "Read me", of the `.xlsx`: what it gives, in a sentence, one for each line of steps; what it reads, and the CSV each table was tried on; what to check first; what is next.
+  - No date or path is in them. `convert` keeps none, Read SQL takes them out and makes them afresh, and the workbook reader passes over the sheet. Opened where its CSVs aren't in, a file is saved
+    again with "no rows were given to try it on", as that is so then: its SQL is the same bytes.
+  - The sentence names no order of steps, and no Pick, as two drawings can give one SQL.
+  - On the screen: rows loaded, CSVs in a folder, steps drawn; and beside a step's rows, a Filter that keeps every row or none, a Join that repeats rows or matches none. What stands on top of the SQL
+    is no longer said beside it too. No button's words changed; "Save SQL" is new, at Read SQL.
+  - Seen in JupyterLab at 1,360 by 1,400: files ticked, a Join that turned 3 rows into 5, and Save all.

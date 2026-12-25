@@ -18,6 +18,7 @@ try:
 except ImportError:  # controls.py then makes no panel
     widgets = None
 
+from .core.shared import counted
 from .drawing import CannotDraw, Drawing
 from .hive_reader import RESULT, read_drawing
 from .hive_taken import (
@@ -36,6 +37,7 @@ WHAT_IT_DOES = (
     "Builder shows it as steps. Open an Excel workbook, an .xlsx, to see the SQL of each of "
     "its results, and save it. Your own drawing stays as it is until you press Put it in my "
     "drawing.")
+_NEXT = "To change it, press Put it in my drawing."
 # Over the picture of what was read, as your own drawing's stands above the tabs.
 NOT_IN_YET = "<h3>What you gave, drawn. It isn't in your drawing yet.</h3>"
 
@@ -43,13 +45,17 @@ NOT_IN_YET = "<h3>What you gave, drawn. It isn't in your drawing yet.</h3>"
 class ReadPanel:
     """The panel: `box`, the widget that shows it. `drawing` is the work it draws beside, `do`
     runs what a press asks and shows the drawing after it, `put_in` puts a drawing in place of
-    the work, and `save_result` saves the SQL of a workbook's result."""
+    the work, `save_result` saves the SQL of a workbook's result, given it and the workbook's
+    name, and `say_done` says what was done."""
 
     def __init__(self, drawing: Drawing, do: Callable[..., None],
                  put_in: Callable[[Drawing], None],
-                 save_result: Callable[[WorkbookResult], None]) -> None:
+                 save_result: Callable[[WorkbookResult, str], None],
+                 say_done: Callable[[str], None]) -> None:
         self.drawing, self._do = drawing, do
         self._put_in_place, self._save_result = put_in, save_result
+        self._say_done = say_done
+        self._workbook = ""  # the name of the workbook opened
         self._taken: Drawing | None = None  # what was read, as a drawing to put in
         self._results: list[WorkbookResult] = []
         self._is_showing = False
@@ -107,6 +113,10 @@ class ReadPanel:
         read = read_drawing(self.sql.value, tables_known(self.drawing), called)
         self._show(lines_about_sql_read(read), read.sql,
                    functools.partial(drawing_of, read, self.drawing))
+        if self._taken is not None:
+            count = sum(len(line.shapes) for line in read.lines)
+            self._say_done(f"Drew your SQL as {counted(count, 'step')}, over "
+                           f"{counted(len(read.tables), 'table')}. {_NEXT}")
 
     def _open(self, name: str, content: bytes) -> None:
         """Read a file: a workbook, or the SQL in any other."""
@@ -124,15 +134,21 @@ class ReadPanel:
     def _open_workbook(self, name: str, content: bytes) -> None:
         """Draw a workbook's own steps where SQL Builder draws them all; else show each result's
         SQL, and its drawing where shapes say it."""
+        self._workbook = name
         taken = Drawing()
         try:
             notice = taken.open_workbook(content)
         except CannotDraw:
             self._results = workbook_results(content, self.drawing.database)
             self._show_result(0)
+            next_step = "Press Save SQL to save the one shown."
+            if len(self._results) > 1:
+                next_step = f"Choose one at Result. {next_step}"
+            self._say_done(f"Read {name}: {counted(len(self._results), 'result')}. {next_step}")
             return
         self._show([f"{name} opens as the steps it holds. {notice}"], taken.hive_to_copy(),
                    functools.partial(_as_it_is, taken))
+        self._say_done(f"Read {name}. {_NEXT}")
 
     def _show_result(self, number: int) -> None:
         """Show one result of the workbook opened."""
@@ -154,7 +170,7 @@ class ReadPanel:
 
     def _save_shown(self) -> None:
         """Save the SQL of the workbook's result shown."""
-        self._save_result(self._results[self._result.value])
+        self._save_result(self._results[self._result.value], self._workbook)
 
     # --- What is shown ------------------------------------------------------------------------
 

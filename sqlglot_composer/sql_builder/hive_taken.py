@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import copy
 import json
+import re
 from dataclasses import dataclass, field
 
 from .core.shared import counted, in_words
@@ -125,8 +126,8 @@ def lines_about_sql_read(read: ReadDrawing) -> list[str]:
 class WorkbookResult:
     """One result of a Formula workbook: its name; its SQL, as the conversion gives it;
     `conversion_notes`, what the conversion refused or marks of it; its drawing, or why
-    there is none; `to_put_right`, why its SQL can't be saved yet; and `without_database`, the
-    tables the SQL names alone."""
+    there is none; `to_put_right`, why its SQL can't be saved yet; `without_database`, the
+    tables the SQL names alone; and the `columns` it gives and the `tables` it reads."""
 
     name: str
     sql: str
@@ -135,6 +136,18 @@ class WorkbookResult:
     why_not_drawn: str = ""
     to_put_right: list[str] = field(default_factory=list)
     without_database: list[str] = field(default_factory=list)
+    columns: list[str] = field(default_factory=list)
+    tables: list[str] = field(default_factory=list)
+
+
+def _tables_named(sql: str, tables: dict[str, object]) -> list[str]:
+    """Each of a workbook's tables that SQL reads, as the SQL names it, such as ops.jobs."""
+    found = []
+    for name in tables:
+        named = re.search(rf"\b(?:FROM|JOIN) ((?:\w+\.)?{re.escape(name)})\b", sql)
+        if named is not None:
+            found.append(named[1])
+    return found
 
 
 def workbook_results(workbook: bytes, database: str) -> list[WorkbookResult]:
@@ -155,7 +168,9 @@ def workbook_results(workbook: bytes, database: str) -> list[WorkbookResult]:
         result = WorkbookResult(name, final["hive_text"], final["said"],
                                 why_not_drawn=final["why_sql_alone"],
                                 to_put_right=[*final["refused"], *final["to_put_right"]],
-                                without_database=final["without_database"])
+                                without_database=final["without_database"],
+                                columns=[column for column, _ in final["columns"]],
+                                tables=_tables_named(final["hive_text"], answer["tables"]))
         if not result.why_not_drawn:
             try:
                 sql = result.sql.replace(builder_answers.DATABASE + ".", "")

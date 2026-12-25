@@ -46,6 +46,7 @@ from sqlglot_composer.sql_builder.hive_taken import (
     drawing_of, lines_about_sql_read, tables_known, workbook_results,
 )
 from sqlglot_composer.sql_builder.pasted import PastedTable, pasted_text
+from sqlglot_composer.sql_builder.saved_words import without_own_words
 from sqlglot_composer.sql_builder.workbooks.reader import read_workbook
 
 TESTS = Path(__file__).resolve().parents[1]
@@ -114,7 +115,7 @@ def test_a_drawing_of_several_lines_saved_as_sql_opens_as_the_same_lines(drawn: 
     drawing = builder.drawing
     first, second, *_ = drawing.sql_to_save().splitlines()
     names = ", ".join(line.name for line in drawing.lines)
-    assert first == "-- Made by SQL Builder."
+    assert re.fullmatch(r"-- Made with SQL Builder \d+\.\d+\.", first)
     assert second == f"-- Lines drawn in SQL Builder, in order (keep this line): {names}"
     again = opened_from_its_sql(drawing)
     assert again.sql_to_save() == drawing.sql_to_save()
@@ -486,7 +487,8 @@ def test_the_sql_shown_runs_and_the_sql_saved_stays_once_the_csvs_are_in(sql: st
     assert rows_on_sqlite(read.sql) == rows_on_sqlite(sql)
     drawing = drawing_of(read, Drawing())
     saved_first = drawing.sql_to_save()
-    assert filled(drawing).sql_to_save() == saved_first
+    # What is on top says which rows it was tried on.
+    assert without_own_words(filled(drawing).sql_to_save()) == without_own_words(saved_first)
     shown = drawing.answered()["shapes"][-1]
     assert Counter(map(tuple, shown["rows"])) == rows_on_sqlite(sql)
     again = drawing_of(read_drawing(saved_first), Drawing())
@@ -806,7 +808,8 @@ def test_one_filter_changed_changes_the_sql_there_alone() -> None:
     before = builder.drawing.sql_to_save()
     set_to(builder, "Step", 0)
     set_to(builder, "Condition 1: value", "OK")
-    assert builder.drawing.sql_to_save() == before.replace("'FAILED'", "'OK'") != before
+    assert "status = FAILED." in before  # the line on top of it says the value too
+    assert builder.drawing.sql_to_save() == before.replace("FAILED", "OK") != before
 
 
 def test_a_table_with_no_rows_here_names_the_csv_that_fills_it() -> None:
@@ -896,8 +899,12 @@ def test_each_result_of_a_workbook_is_saved_as_the_save_tab_saves(
     assert "Done." in note_of(builder) and f"outputs/{path.name}" in note_of(builder)
     assert "with no database" in note_of(builder)
     text = path.read_text(encoding="utf-8")
-    assert text == f"{alone.sql}\n;\n"
-    [_] = read_hive(text)
+    on_top, _, sql = text.partition("\nSELECT") if "\nWITH" not in text else (
+        text.partition("\nWITH"))
+    assert text.endswith(f"\n{alone.sql}\n;\n") and "book.xlsx" in on_top and sql
+    assert all(line.startswith("-- ") for line in on_top.splitlines())
+    again = read_drawing(text)
+    assert again.left_out == []
     path.write_text("mine", encoding="utf-8")
     save.click()
     assert path.read_text(encoding="utf-8") == "mine" and "is there already" in note_of(builder)

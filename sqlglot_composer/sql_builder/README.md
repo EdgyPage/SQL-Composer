@@ -98,7 +98,9 @@ enough. **Open SQL or a workbook**, there too, opens a `.hql` you saved, or an E
 
 Three files, in `outputs/`, named as your table. `.hql` is the SQL, to hand on: the person with the
 whole Toolbox makes a table of it. `.txt` is the same SQL. `.xlsx` is the drawing with its rows:
-**Open a saved Excel file**, at Save, brings it back. What you don't save is gone when you close the
+**Open a saved Excel file**, at Save, brings it back. Each says what it is: the `.hql` and `.txt` on
+their first lines, the `.xlsx` on its first sheet, **Read me**. They name what the query gives, the
+tables it reads, what to check first and what to do next. What you don't save is gone when you close the
 notebook.
 
 If no one near you has the Toolbox, open the `.txt`, copy the query into whatever your team runs

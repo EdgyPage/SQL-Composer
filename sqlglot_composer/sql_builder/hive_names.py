@@ -16,14 +16,13 @@ from sqlglot.errors import SqlglotError
 
 from .core.shared import in_words, shortened
 from .core.writing import read_hive, reason_in_plain_words, sql_text
-from .workbooks.formulas import LINES_LABEL
 from .drawing import SETTINGS_NAMES, CannotDraw
 from .hive_formulas import bare_sql
 from .pasted import PastedTable, is_plain, name_among, plain_name_for, unused_name
+from .saved_words import without_own_words
 
-# The comments SQL Builder writes itself on top of what it saves, the first on all of it.
-MADE_BY = "Made by SQL Builder."
-OWN_COMMENT = re.compile(rf"{re.escape(MADE_BY)}|Step \d+, .*: (?:In the rows you gave, "
+# The comments SQL Builder writes itself on top of the SQL it shows, to copy.
+OWN_COMMENT = re.compile(r"Step \d+, .*: (?:In the rows you gave, "
                          r"|In condition [\d.]+, the quotes are read as part of the text\.).*")
 # What a table, or a query in brackets, of a FROM may have for a drawing to say all of it.
 SOURCE_PARTS = {"this", "db", "catalog", "alias", "with_"}
@@ -97,10 +96,11 @@ def named_query(text: str, known: dict[str, PastedTable]) -> NamedQuery:
 def _the_select(text: str) -> NamedQuery:
     """The last SELECT of the text, alone or as an INSERT or a CREATE TABLE writes it, with
     what it leaves out."""
-    if not text.strip():
+    own = without_own_words(text)
+    if not own.text.strip():
         raise CannotDraw("There is no SQL here yet. Paste a SELECT, or choose a file.")
     try:
-        statements = read_hive(text)
+        statements = read_hive(own.text)
     except SqlglotError as error:
         raise CannotDraw("SQL Builder can't read this SQL, as something in it isn't SQL it "
                          f"knows: {reason_in_plain_words(error)}.") from error
@@ -115,7 +115,7 @@ def _the_select(text: str) -> NamedQuery:
         raise CannotDraw("There is no SELECT ... FROM in this SQL, so there is nothing to "
                          "draw. Paste the SQL of one query.")
     at = places[-1]
-    named = NamedQuery(queries[at])
+    named = NamedQuery(queries[at], lines_said=own.lines_said)
     for other, statement in enumerate(statements):
         if other != at:
             named.left_out.append(f"the statement {shortened(sql_text(statement), SHOWN)}")
@@ -125,22 +125,20 @@ def _the_select(text: str) -> NamedQuery:
         named.left_out.append(f"that it writes the table {sql_text(target)}: this gives its "
                               "rows alone")
     _read_comments(statements[at], named)
+    if own.is_a_drawing:
+        named.own_sql = sql_text(named.tree)
     return named
 
 
 def _read_comments(statement: exp.Expression, named: NamedQuery) -> None:
-    """Take the comments out of a statement: what SQL Builder's own say, and the rest, which
-    the drawing leaves out."""
+    """Take the comments out of a statement: SQL Builder's own, on top of the SQL it shows, and
+    the rest, which the drawing leaves out."""
     comments = []
     for node in statement.walk():
         comments += node.comments or []
         node.comments = None
     for comment in [comment.strip() for comment in comments]:
-        if comment == MADE_BY:
-            named.own_sql = sql_text(named.tree)
-        elif comment.startswith(LINES_LABEL):
-            named.lines_said = comment.removeprefix(LINES_LABEL).split(", ")
-        elif comment and not OWN_COMMENT.match(comment):
+        if comment and not OWN_COMMENT.match(comment):
             named.left_out.append(f"the comment “{comment}”")
 
 

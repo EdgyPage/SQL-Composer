@@ -30,6 +30,7 @@ from builder_notebook import (
 from conftest import example_database, tree_state
 
 from sqlglot_composer import SQLBuilder, onboarding
+from sqlglot_composer.sql_builder.saved_words import without_own_words
 
 ROOT = Path(__file__).resolve().parent.parent
 TOOLBOX = ROOT / "sqlglot_composer"
@@ -332,7 +333,7 @@ def test_a_file_whose_name_sql_cannot_take_loads_by_a_plain_one(
 def test_a_name_sql_takes_stays_whatever_its_case(folder: Path, name: str) -> None:
     builder = builder_with(folder, {name: RUNS})
     assert list(builder.drawing.sources) == [name.removesuffix(".csv").rpartition(".")[2]]
-    assert note_of(builder) == ""
+    assert "called" not in note_of(builder) and "3 rows" in note_of(builder)
 
 
 @pytest.mark.parametrize("names", [
@@ -502,12 +503,12 @@ def test_each_button_saves_its_file_in_the_outputs_folder(folder: Path, button: 
     assert note_of(builder).startswith("Done. ") and path in note_of(builder)
 
 
-def test_the_sql_saved_is_the_select_under_a_line_that_says_what_made_it(folder: Path) -> None:
+def test_the_sql_saved_is_the_select_under_the_lines_that_say_what_it_is(folder: Path) -> None:
     builder = ready_to_save()
     press(builder, "Save SQL")
-    first, _, rest = (folder / "outputs/good_runs.hql").read_text("utf-8").partition("\n")
-    assert first.startswith("--") and "SQL Builder" in first
-    assert rest.strip().removesuffix(";").strip() == sql_of(builder)
+    text = (folder / "outputs/good_runs.hql").read_text("utf-8")
+    assert text.startswith("-- Made with SQL Builder ")
+    assert without_own_words(text).text.strip().removesuffix(";").strip() == sql_of(builder)
 
 
 def test_the_text_file_holds_the_same_sql(folder: Path) -> None:
@@ -601,7 +602,8 @@ def test_sql_with_no_database_is_saved_and_one_line_says_so(folder: Path, button
     press(builder, button)
     [saved] = {path.read_text("utf-8") for path in (folder / "outputs").iterdir()
                if path.suffix != ".xlsx"}
-    assert "FROM job_runs\n" in saved and "database" not in saved
+    assert "FROM job_runs\n" in saved
+    assert saved.count("no database was given for job_runs") == 1
     [line] = [line for line in note_of(builder).split("\n") if "no database" in line]
     assert "job_runs" in line and "database=" in line
 

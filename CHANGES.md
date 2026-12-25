@@ -151,9 +151,16 @@ that bring a table in come from `from sqlglot_composer import onboarding`.
   twice, is a drawing of several lines, each named as its query. A `.hql` SQL Builder saved opens
   as the lines it was, which a comment on top of it names. A CSV you tick after opening the SQL
   fills the table of its name, whether or not its name says the database.
+- **A file SQL Builder saves says what it is.** The `.hql` and `.txt` start with a few comments, and
+  the Excel file has the same on its first sheet, **Read me**: what the query gives, in a sentence;
+  the tables it reads, and the CSV each was tried on; what to check first, such as a database not
+  given, a tie, a Filter no row meets or a part kept as written; and what to do next. `convert`
+  keeps none of it, and Read SQL makes it afresh.
+- **SQL Builder says what each press did, and what is next**: the rows a file gave, the CSVs a folder
+  holds, the steps drawn from your SQL. A Join that repeats rows or matches none says so beside its
+  rows, and so does a Filter that keeps every row or none.
 - **SQL Builder says when quotes are part of a value.** Type `'FAILED'` in a Filter, quotes and all,
-  and a line says so beside the SQL, on top of it, and when you save. A Filter that no row
-  meets says that too.
+  and a line says so on top of the SQL and when you save.
 - **The Workbook check keeps the right groups.** A `HAVING` with a total and a grouped column,
   such as `HAVING SUM(cost) > 12 AND owner <> 'ann'`, and a `LEFT ANTI JOIN`, gave wrong rows in
   the check and in the rows SQL Builder shows. The Hive written was right.

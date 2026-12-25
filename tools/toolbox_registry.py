@@ -101,8 +101,8 @@ SQL_BUILDER_FILES = ("LICENSE", "README.md", "__init__.py", "checks.py", "contro
                      "drawing.py", "empty.xlsx", "files.py", "hive_check.py",
                      "hive_executor.py", "hive_formulas.py", "hive_names.py", "hive_panel.py",
                      "hive_reader.py", "hive_rows.py", "hive_selects.py", "hive_taken.py",
-                     "html_page.py", "pasted.py", "picture.py", "requirements.txt", "steps.py",
-                     "version.txt", "workbook_file.py")
+                     "html_page.py", "pasted.py", "picture.py", "requirements.txt",
+                     "saved_words.py", "steps.py", "version.txt", "workbook_file.py")
 SQL_BUILDER_PRODUCT = "SQL Builder"
 # What the engine and SQL Builder both stand on (toolbox-9-build ticket 65).
 SQL_BUILDER_CORE = "sql_builder/core"

@@ -492,6 +492,27 @@ def compared_value(condition: dict[str, str], before: Rows) -> str | int | float
     return typed if is_opened_text else value
 
 
+def conditions_in_words(conditions: dict[str, object]) -> str:
+    """A Filter's conditions, such as "mins > 10 and (team is blank or mins > limit)"."""
+    joined = {"all": " and ", "any": " or "}
+    words = []
+    for item in conditions["items"]:
+        if "items" in item:
+            inside = joined[other_match(conditions["match"])].join(
+                _condition_in_words(each) for each in item["items"])
+            words.append(f"({inside})")
+        else:
+            words.append(_condition_in_words(item))
+    return joined[conditions["match"]].join(words)
+
+
+def _condition_in_words(condition: dict[str, str]) -> str:
+    tested = f"{condition['column']} {condition['comparison']}"
+    if is_blank_test(condition):
+        return tested
+    return f"{tested} {condition['other' if condition['with'] == 'column' else 'value']}"
+
+
 def quotes_note(place: str, condition: dict[str, str]) -> str:
     """What to say of quotes typed around a condition's value, or "": SQL Builder reads a text
     as it is typed. Double quotes stay only around what would be read as a number, or as true or
