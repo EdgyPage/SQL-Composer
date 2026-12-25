@@ -14,9 +14,9 @@ Statement a table sends.
 
 Use it as `Project(".").table("mart_dev.job_days")`, with
 `from sqlglot_composer import Project`. The module itself,
-`from sqlglot_composer import project`, is for an 8.10 Project's own upgrade.ipynb, which runs
-`project.upgrade()`: it holds `start()` and `upgrade()`, and everything else is a method of
-Project.
+`from sqlglot_composer import project`, is for code written before 9: an 8.10 Project's own
+upgrade.ipynb, which runs `project.upgrade()`, and the Scheduled runs made then, whose calls
+older_calls.py holds. In new code everything is a method of Project.
 """
 
 from __future__ import annotations
@@ -38,7 +38,7 @@ from typing import NamedTuple
 
 import pandas as pd
 
-from . import TOOLBOX_VERSION, _PRODUCT, scheduled_runs, unchecked
+from . import TOOLBOX_VERSION, _PRODUCT, lineage, scheduled_runs, unchecked
 from .sql_builder import checks
 from .core.describe import describe_table
 from .core.refusals import refuse
@@ -56,9 +56,7 @@ from .project_log import (  # noqa: F401 - other files read the log's names from
 from .project_templates import ONBOARDING_CELLS, TEMPLATES, WORKBENCH_CELLS
 from .schedule import logs
 from . import column_changes, saved_tables, upgrades
-from .lineage import (
-    export_lineage_difference, export_project_lineage, project_lineage,
-)
+from .lineage import project_lineage
 from .lineage.graph import names_in_a_loop, tables_in_a_loop
 from .project_databases import DATABASES, DATABASES_TEXT, read_database_settings
 from .project_making import (
@@ -504,7 +502,7 @@ class Project:
         file is read as you last saved it, and nothing is sent to the warehouse. A file that
         doesn't import, or whose write() is refused, is shown on the page with why.
         """
-        return ProjectReport(export_project_lineage(self.root))
+        return ProjectReport(lineage.export_project_lineage(self.root))
 
     def export_lineage_difference(self, since: str | None = None,
                                   tables: str | list[str] | None = None) -> ProjectReport:
@@ -523,7 +521,8 @@ class Project:
         It writes an HTML page and its Markdown twin into admin/lineage/, and says where.
         Nothing is sent to the warehouse.
         """
-        return ProjectReport(export_lineage_difference(self.root, since, tables))
+        return ProjectReport(
+            lineage.export_lineage_difference(self.root, since, tables))
 
     def check(self, query: Callable[[str], pd.DataFrame] | None = None) -> Verdict:
         """List what needs your attention in this Project and where to find it.
@@ -1578,4 +1577,9 @@ def modules_imported(text: str, package: str = "") -> list[str]:
     return found
 
 
-__all__ = ["start", "upgrade"]
+# The calls a Scheduled run, a helper or a script written before 9 makes on this module. Last,
+# as that file needs the names above.
+from . import older_calls  # noqa: E402
+from .older_calls import *  # noqa: E402, F403
+
+__all__ = ["start", "upgrade", *older_calls.__all__]

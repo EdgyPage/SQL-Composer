@@ -36,7 +36,7 @@ from .core import kinds
 from .core.clauses import FROM, SELECT, WHERE, Statement, statement
 from .core.conditions import Condition, equals
 from .core.refusals import refuse
-from .core.run_values import Hivevar, latest_partition
+from .core.run_values import Hivevar, latest_partition, names_hivevars_gives
 from .sql_builder.core.shared import (
     OF_A_BARE_SET, counted, escaped_literal, hive_variables_in, in_words, items_of,
     name_with_namespace, python_literal, singular_or_plural, split_table_name,
@@ -1763,22 +1763,35 @@ def _module_file(name: str) -> Path | None:
     return Path(file).resolve()
 
 
+# The line of a table's file that keeps Scheduled runs from writing it for what reads it.
+WRITTEN_BY_RUNS = "WRITTEN_BY_RUNS"
 # While project.build_run() builds a Scheduled run, True: what a table's create() or write()
 # gives then is to be sent, so a Script tag still to answer is refused.
 _BUILDING_A_RUN = False
+# True while the run being built was made before Toolbox 9, and is built as it was then.
+_MADE_EARLIER = False
 
 
 @contextlib.contextmanager
-def building_a_run() -> Iterator[None]:
+def building_a_run(*, made_before_9: bool = False) -> Iterator[None]:
     """While the block runs, a table's logic gives no create() or write() with a Script tag
-    still to answer. Outside it, hive(), export() and the lineage show the tag."""
-    global _BUILDING_A_RUN  # one build at a time; what was before comes back after
-    before = _BUILDING_A_RUN
-    _BUILDING_A_RUN = True
+    still to answer. Outside it, hive(), export() and the lineage show the tag.
+
+    A write whose Hive reads a variable nothing sets is refused too. In a run `made_before_9`
+    it is only warned of, as the run's own cell may send the SET line."""
+    # one build at a time; what was before comes back after
+    global _BUILDING_A_RUN, _MADE_EARLIER
+    before = _BUILDING_A_RUN, _MADE_EARLIER
+    _BUILDING_A_RUN, _MADE_EARLIER = True, made_before_9
     try:
         yield
     finally:
-        _BUILDING_A_RUN = before
+        _BUILDING_A_RUN, _MADE_EARLIER = before
+
+
+def is_run_made_before_9() -> bool:
+    """Whether the run being built was made before Toolbox 9."""
+    return _MADE_EARLIER
 
 
 def answered_tags(tags: dict[str, object]) -> list[str]:
@@ -1832,6 +1845,13 @@ class Logic:
         if "session_settings" not in self._file_names:
             return None
         return self._function("session_settings")
+
+    @property
+    def is_written_by_runs(self) -> bool:
+        """Whether a Scheduled run that reads the table writes it first. A file that says
+        WRITTEN_BY_RUNS = False keeps its table read only, but for a run that names its write
+        itself: another job writes it."""
+        return self._file_names.get(WRITTEN_BY_RUNS, True) is not False
 
     def file_path(self) -> Path:
         """The table's own file, the one that called SavedTable(...); refused for a table made
@@ -1927,10 +1947,17 @@ class Logic:
             known = {*given, *[f"hivevar:{name}" for name in hivevar_values(each)]}
             for name, written in unset_variables_in(to_hive(each), known).items():
                 unset.setdefault(name, written)
-        return [f"Nothing sets {written}, so Hive would read it as text: write the value "
-                f"where {written} stands in {self._file_path()}, or give it one with SET "
-                f"{name}=... in session_settings()"
-                for name, written in unset.items()]
+        problems = []
+        for name, written in unset.items():
+            problem = (f"Nothing sets {written}, so Hive would read it as text: write the "
+                       f"value where {written} stands in {self._file_path()}, or give it one "
+                       f"with SET {name}=... in session_settings()")
+            if written == f"${{{name}}}" and name.startswith("hivevar:"):
+                short = python_literal(name.removeprefix("hivevar:"))
+                problem += (", or, for a value of each Scheduled run's own, with "
+                            f"hivevars={{{short}: RUN_DATE}} in its project.build_run(...)")
+            problems.append(problem)
+        return problems
 
     def check_hivevars_set(self, sent: Iterable[Statement | UncheckedStatement | PythonStep],
                            settings: SessionSettings | None,
@@ -1956,8 +1983,15 @@ class Logic:
         def built_and_checked() -> Any:  # noqa: ANN401 - whatever the file's write gives
             written = write()
             settings = self.session_settings
-            self.check_hivevars_set(items_of(written),
-                                    settings() if settings is not None else None)
+            given = [f"hivevar:{name}" for name in names_hivevars_gives()]
+            problems = self.hivevar_problems(
+                items_of(written), settings() if settings is not None else None, given)
+            if _MADE_EARLIER:
+                for problem in problems:
+                    print(f"Warning for {self._table_name}. {problem}. If this run sends the "
+                          "SET line itself first, change nothing.")
+            else:
+                self._refuse_to_send(problems)
             return written
         return built_and_checked
 

@@ -752,25 +752,14 @@ def table_text(reference: str, logic: str, name: str, names: dict[str, str],
     return written
 
 
-def _imports_project(text: str) -> bool:
-    """Whether code imports the 8.x project module or a function of it. Code Python can't read
-    imports nothing."""
-    try:
-        imports = ProjectImports([ast.parse(text)])
-    except SyntaxError:
-        return False
-    return bool(imports.modules or imports.functions)
-
-
 def block_text(text: str, names: dict[str, str], relative: str, root: Path) -> str:
-    """A Building block's imports, its project.load calls and any Database names it used to
-    read a table."""
-    if "references" not in text and not _imports_project(text):
+    """A Building block's imports and any Database names it used to read a table. Its
+    project.load calls stay: a run may call the block once for each day (ADR 0022)."""
+    if "references" not in text:
         return text
     tree = reference_tree(text, relative, root)
     taken = names_in_use(tree)
     written = edited_python(text, rewrite_reference_imports(tree, names, relative, taken))
-    written = rewritten_loads(written, names)
     _upgrade_tree(written, relative)
     return written
 
@@ -1016,17 +1005,12 @@ def missing_action_mark(action: str) -> str:
     return f"Toolbox 9's Project has no {action}. {in_its_place}."
 
 
-def _project_action_mark(action: str, call: ast.Call | None) -> str:
-    """What to write in place of a call to the 8.x project module."""
-    from . import project  # project imports upgrades
+def _project_action_mark(action: str) -> str:
+    """What to write in place of a call to the 8.x project module; "" for one 9 keeps."""
+    from . import older_calls, project  # both import what imports this file
 
-    if action == "load":
-        table = fixed_table_name(call) if call is not None else None
-        named = table is not None and "." in table
-        example = table if named else "mart.team_day"
-        return ("Toolbox 9 has no project.load. Import the table's own file in its place, "
-                f"{'as in' if named else 'for example'} "
-                f"`import tables.{example} as {example.split('.')[1]}`.")
+    if action in older_calls.__all__:
+        return ""
     if action == "start":
         return ("In Toolbox 9, start is called on Project itself. Write "
                 "`from sqlglot_composer import Project`, then `Project.start()`.")
@@ -1052,7 +1036,6 @@ def marks_for_9(texts: list[str], names: dict[str, str]) -> list[tuple[int, int,
     imports = ProjectImports(trees)
     marks = []
     for index, tree in enumerate(trees):
-        calls = {node.func: node for node in ast.walk(tree) if isinstance(node, ast.Call)}
         for node in ast.walk(tree):
             line = getattr(node, "lineno", 0)
             new_import = _new_reference_import(node, names)
@@ -1061,9 +1044,9 @@ def marks_for_9(texts: list[str], names: dict[str, str]) -> list[tuple[int, int,
                               f"{new_import} in place of this import."))
             elif isinstance(node, ast.ImportFrom) and node.module == "sqlglot_composer.project":
                 for alias in node.names:
-                    marks.append((index, line, _project_action_mark(alias.name, None)))
+                    marks.append((index, line, _project_action_mark(alias.name)))
             elif isinstance(node, ast.Attribute):
                 action = imports.action(node)
                 if action is not None:
-                    marks.append((index, line, _project_action_mark(action, calls.get(node))))
-    return list(dict.fromkeys(marks))
+                    marks.append((index, line, _project_action_mark(action)))
+    return [mark for mark in dict.fromkeys(marks) if mark[2]]

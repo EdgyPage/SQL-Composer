@@ -273,7 +273,8 @@ scheduled_runs/team_day/team_day.ipynb, to run from its own folder, top to botto
 papermill, from that folder: `papermill team_day.ipynb out.ipynb`.
 
 Its account needs to write in that folder, for the Run log, and in `admin/`, for the Project's
-log. The path never changes: no Upgrade moves a Scheduled run.
+log. If it can't write that log, the run sends all the same and warns once. The path never
+changes: no Upgrade moves a Scheduled run.
 
 Keep the days in step with the day your scheduler's data arrives: a run at 01:00 that needs
 yesterday's rows sets `last_day` to yesterday,
@@ -299,6 +300,9 @@ notebook in Jupyter, then:
        last_day = today_in("America/Chicago")  # your zone's today; or a parameter, or a date
        first_day = last_day  # daily; to catch up: earliest_partition(job_events.dt, query)
        days = days_between(first_day, last_day)
+
+   If your tables use `today()`, write `last_day = today()`, and import `today` too: it keeps
+   the days you had, where a zone of your own can be a day apart for part of the night.
 
 3. In place of its Run cell, write a Loop cell, its `project.build_run(...)` line as the Build
    cell had it. Then 4.

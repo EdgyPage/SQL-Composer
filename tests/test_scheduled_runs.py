@@ -23,6 +23,7 @@ from sqlglot_composer import (
     run_log, script_tag, set_admin_log, statement, today, today_in, unchecked_column,
     unchecked_hive,
 )
+from sqlglot_composer import project_log
 from sqlglot_composer.project import Project
 from sqlglot_composer.project_templates import CONNECT_PLACEHOLDER
 
@@ -604,7 +605,7 @@ def test_unchecked_hive_and_expressions_get_one_log_entry_per_send(
     assert not list(project.root.rglob("admin_log.md"))
 
 
-def test_no_send_when_the_project_log_is_unavailable_after_the_build(
+def test_a_log_that_cant_be_written_after_the_build_stops_no_send(
         project: Project, monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.chdir(_new_run(project).parent)
     _make_run_history_file(project)
@@ -615,13 +616,16 @@ def test_no_send_when_the_project_log_is_unavailable_after_the_build(
 
     sent: list[str] = []
     built = project.build_run(statements)
-    with run_log().day("2026-09-24"):
-        log = project.root / "admin" / "log.csv"
-        log.unlink()
-        log.mkdir()
+    monkeypatch.setattr(project_log, "WARNED_ABOUT", set())
+    log = project.root / "admin" / "log.csv"
+    log.unlink()
+    log.mkdir()
+    with (pytest.warns(UserWarning, match="admin/log.csv can't be written") as warned,
+          run_log().day("2026-09-24")):
         built.run(example_database.query, sent.append)
-    assert not sent
-    assert _read_log(Path.cwd())[0]["result"] == "failed"
+    assert len(sent) == 3  # the two SET lines, then the write
+    assert len(warned) == 1
+    assert _read_log(Path.cwd())[0]["result"] == "ok"
 
 
 # --- A Run value or today() at the top of a table's file (ticket 39) -------------------------

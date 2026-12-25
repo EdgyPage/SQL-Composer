@@ -110,6 +110,7 @@ def upgrade_in(root: Path, toolbox: str) -> ProjectReport:
                                     target=toolbox)
             if version == "9.0":
                 broken_before = _tables_broken_before_9(root)
+                step.broken_before = broken_before
             upgrades.STEPS[version](step)
             if version == "9.0":
                 broken_lines = _broken_table_lines_or_refuse(step, broken_before)

@@ -198,7 +198,8 @@ rewrites the shell around it with fewer parts.
     nothing is deleted.
 55. As the user, I want `to_9` to rewrite each `project.load(...)` line in my Scheduled runs
     into an import, leave their Build and Run cells and mark them, moving no file, so that my
-    scheduler keeps running them.
+    scheduler keeps running them. (ADR 0022 takes its place: the calls work in 9 and the runs
+    stay as they are.)
 56. As the user, I want the workbench and onboarding notebooks written by `to_9`, so that 9's
     daily tools are there when it finishes.
 57. As the user, I want to keep copying the Toolbox in as one folder, so that installing 9 is

@@ -1,7 +1,7 @@
 # A Scheduled run made before 9 runs as it was
 
 Type: task
-Status: open
+Status: resolved
 Blocked by: 72
 Size: L
 
@@ -420,3 +420,42 @@ Found while refuting, and part of this ticket:
 - `docs/adr/0022-*.md`, `tools/toolbox_registry.py`
 
 ## Comments
+
+- 2026-12-25, built on `claude/t9-84-runs`. All 17 faults, and those found while refuting, were
+  borne out and replayed. 73 of the 82 tests in `tests/test_older_runs.py` were seen to fail on the
+  code before; the other 9 hold what was right already.
+- **The design is the Settled one.** `sqlglot_composer/older_calls.py` holds the calls and
+  `project.py` gives them. `load` goes through `Project.table`, so neither policy list has a new
+  entry. Each function it gives reads the files again too, as a table may load another inside
+  `write()`. ADR 0022 says why.
+- **The Upgrade replaces one import at a time**, on its own line, and never follows a name through the
+  cells. `from references import ops` becomes `ops = _project.database_tables("ops")`, whose tables
+  are read when asked for, so a shared setup file, `getattr(ops, name)` and a table that can't be
+  imported work as they did. Whatever goes wrong in reading a run is a box, never a stop.
+- **Where this differs from the text above:**
+  - A raw `${hivevar:run_dt}` in a run made before 9 is warned of, not refused, as the run's own cell
+    may send its SET. The run then gives 8.10's Hive with nothing to change. In a new run it is still
+    refused, and `hivevars={"run_dt": ...}` now fills it, which the refusal says.
+  - `drop_partitions` and the other Admin statements go through in every run, but a new run still
+    refuses `add_columns`, `change_column` and `drop_table`, which `.change()` makes and records. A
+    run made before 9 sends those too.
+  - A table the registry didn't list is kept read only by a line at the end of its file,
+    `WRITTEN_BY_RUNS = False`, so a clone keeps it too.
+  - A log that can't be written stops no send anywhere, not only in a run.
+- **Found on the way, and fixed.** A Building block's `project.load(...)` was made an import too, so a
+  run calling it for each day wrote one day each time: it stays now. `admin/run_tables.ipynb`, which
+  8.10's how-to has a scheduler run, was archived: it stays where it calls `run_tables(execute=...)`.
+  An import of a Saved table's reference now runs its logic: a box says so where that asks the
+  warehouse above `connect(...)`, or where the logic couldn't be imported before.
+- **Left to a box, so these runs still stop until it is done:** a path or a module name held as text
+  (finding 9), a helper named `tables.py`, `import references.x` with no `as`, and
+  `project.export_run_hive`. `START_FROM` given a table is refused, as before this ticket.
+- **For the user to confirm:** `export_hive`, `seed_copy` and `write_table_reference` went on the
+  user's word of 2026-12-23, which `tests/repo/test_toolbox_checks.py` held. By this ticket they can
+  be imported again, by name alone and outside the public names: the first works on a Statement, the
+  other two refuse when called. `with_result_names`, which only the Upgrade wrote, left the public names.
+- Outside Files: `upgrade_tables.py` (a block's loads stay, no mark on a call 9 keeps) and one line of
+  `upgrade_driver.py`, both ticket 85's; `core/refusals.py`, `core/run_values.py`, `table_logic.py`,
+  the tests of the old rewriting and the pins in `tests/repo`; the README's name count; `docs/main` by its tools.
+- `tests/snapshot` lacks the new texts until it is written at the end. No code review or beginner
+  reader has run: a builder can't start one.

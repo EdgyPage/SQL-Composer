@@ -384,24 +384,26 @@ def test_a_load_in_a_building_block_still_gives_the_table(
     pytest.param("project.load(name)", id="a name the Upgrade can't read"),
     pytest.param('project.load("mart.team_day")', id="a table that reads this one"),
 ])
-def test_no_load_is_left_in_a_tables_logic_without_a_mark(
+def test_a_load_in_a_tables_logic_still_gives_the_other_table(
         starter: Path, monkeypatch: pytest.MonkeyPatch, load: str) -> None:
     add_to_logic(starter, DAILY_NOTEBOOK, "from sqlglot_composer import project\n\n\n"
                  f"def other_rows(name: str) -> Statement:\n    return {load}.preview()")
     upgrading._upgrade_with_9(starter, monkeypatch)
-    lines = (starter / upgrading.RUNS_FILE).read_text(encoding="utf-8").splitlines()
-    unmarked = [line for above, line in itertools.pairwise(lines)
-                if "project.load(" in line and not line.lstrip().startswith("#")
-                and MARK not in above]
-    assert unmarked == []
+    assert MARK not in (starter / upgrading.RUNS_FILE).read_text(encoding="utf-8")
     assert names_of_tables_that_open(starter) == STARTER_TABLES
+    monkeypatch.chdir(starter)
+    with project_on_the_path(starter, PROJECT_MODULES):
+        from tables.mart.daily_job_runs import other_rows
+        from tables.mart.team_day import preview
+
+        assert to_hive(other_rows("mart.team_day")) == to_hive(preview())
 
 
 @pytest.mark.parametrize("relative", ["analysis.py", "admin/mine.ipynb"])
 @pytest.mark.parametrize(("line", "names"), [
     ("from references.ops__job_runs import job_runs", "tables.ops.job_runs"),
     ("import references.ops__job_runs as runs", "tables.ops.job_runs"),
-    ('project.refresh_reference_sheet("ops.jobs")', "refresh_reference_sheet"),
+    ('project.new_block("days")', "new_block"),
 ])
 def test_your_own_script_that_needs_8_is_marked_at_its_line(
         starter: Path, monkeypatch: pytest.MonkeyPatch, relative: str, line: str,
@@ -427,40 +429,38 @@ def test_your_own_script_that_needs_8_is_marked_at_its_line(
     assert unrelated.read_bytes() == before
 
 
-def test_a_scheduled_runs_project_call_that_9_has_no_method_for_is_marked(
+def test_a_scheduled_runs_project_call_that_9_lacks_gets_a_box_and_no_mark(
         starter: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     notebook = write_my_run(starter, [
         TOP_OF_A_RUN, "project.check()\nproject.check_references(query)"])
+    before = notebooks.read_cells(notebook)
     upgrading._upgrade_with_9(starter, monkeypatch)
-    first, mark, second = notebooks.read_cells(notebook)[1][1].splitlines()
-    assert (first, second) == ("project.check()", "project.check_references(query)")
-    assert mark.startswith(MARK)
-    assert "check_references" in mark
-    assert f"{MY_RUN.as_posix()}, cell 2, line 2: " in checklist_of_9(starter)
+    assert notebooks.read_cells(notebook) == before
+    [box] = [line for line in checklist_of_9(starter).splitlines()
+             if line.startswith(f"- [ ] {MY_RUN.as_posix()}, cell 2, ")]
+    assert "line 2: Toolbox 9's Project has no check_references" in box
 
 
 # --- Where a mark goes ------------------------------------------------------------------------
 
 
 @pytest.mark.parametrize("code", [
-    "built = \\\n    project.build_run(statements)",
-    "built = (\n    project.build_run(statements)\n)",
-    "def build():\n    return \\\n        project.build_run(statements)",
-    "built = project.build_run(statements)\nresults = \\\n    built.run(query, execute)",
-], ids=["backslash", "brackets", "in a function", "run"])
-def test_a_scheduled_runs_mark_goes_above_the_whole_statement(
+    "made = \\\n    project.promote(name)",
+    "made = (\n    project.promote(name)\n)",
+    "def promoted(name):\n    return \\\n        project.promote(name)",
+], ids=["backslash", "brackets", "in a function"])
+def test_a_mark_goes_above_the_whole_statement(
         starter: Path, monkeypatch: pytest.MonkeyPatch, code: str) -> None:
-    cells = code.split("\nresults")
-    if len(cells) == 2:
-        cells[1] = f"results{cells[1]}"
-    notebook = write_my_run(starter, [TOP_OF_A_RUN, *cells])
+    script = starter / "promote_all.py"
+    top = "from sqlglot_composer import project"
+    script.write_text(f"{top}\n{code}\n", encoding="utf-8")
     upgrading._upgrade_with_9(starter, monkeypatch)
-    _, marked = notebooks.read_cells(notebook)[-1]
+    marked = script.read_text(encoding="utf-8")
     ast.parse(marked)
     lines = marked.splitlines()
     [at] = [number for number, line in enumerate(lines) if line.lstrip().startswith(MARK)]
-    assert lines[:at] + lines[at + 1:] == cells[-1].splitlines()
-    assert lines[at + 1].lstrip().startswith(("built = ", "return ", "results = "))
+    assert lines[:at] + lines[at + 1:] == [top, *code.splitlines()]
+    assert lines[at + 1].lstrip().startswith(("made = ", "return "))
 
 
 def test_a_mark_on_overwrite_true_goes_above_the_whole_statement(

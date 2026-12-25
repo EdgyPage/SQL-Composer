@@ -1086,7 +1086,7 @@ project.upgrade()
    What each step does:
 
    - If your Project was at 8.10, 8.11 or 8.12, the steps up to 8.13 run first. They rewrite the
-     notebooks 9 then archives, and mark a line of yours only where it needs you: a patch of
+     notebooks 9 then archives, and name a line of yours only where it needs you: a patch of
      `json.dumps`, or convert's `overwrite=` given the value True.
    - If your Project was at 8.12, or before, the 8.13 step leaves each Scheduled run you made before as
      it is, and it runs as before: how-to 31 shows how to add the Loop cell to one by hand.
@@ -1098,8 +1098,9 @@ project.upgrade()
      - `admin/onboarding.ipynb` takes the place of the Workflow notebooks that brought tables in, and the
        other Workflows are calls on a table or the Project, as The Workflows above lists;
      - `admin/sent.csv` and `admin/admin_log.md` become `admin/log.csv`;
-     - each Scheduled run stays at its path, its `project.load(...)` lines rewritten as imports, so your
-       scheduler keeps running it;
+     - each Scheduled run stays at its path and runs as it is: only its imports of a Table reference
+       change, as those files moved. Commit `admin/log.csv`, where each run adds a line for each
+       Statement it sends;
      - each file 9 no longer uses goes to `admin/removed/`, in a folder named for the Upgrade.
        Nothing is deleted.
 
@@ -1107,7 +1108,8 @@ What an Upgrade does:
 
 - It makes each change that needs no judgement, keeping the file as it was in the folder
   admin/removed/, and marks each one it leaves for you with an `# UPGRADE <version>:` comment at
-  the line. `project.check()` lists the marks left.
+  the line. `project.check()` lists the marks left. In a Scheduled run it marks nothing: the
+  checklist's box names the file and line.
 - The 9 step reads each script your tables were converted from again, and lists under For you to do each
   table that doesn't do what its script does, such as adding rows where the script replaces them, and
   each it couldn't check. Each line says what goes wrong and gives the `onboarding.convert(...)` call that
@@ -1147,7 +1149,7 @@ lives in.
 - Import every name from `sqlglot_composer` itself, never from a file inside it.
 - Arithmetic isn't in it: a calculation uses Python's own `+ - * /` on columns, as in
   `job_runs.duration_mins / 60`.
-- The star import brings the 128 names listed here before the admin module.
+- The star import brings the 127 names listed here before the admin module.
 - Three parts of the Toolbox are imported by their own names, since the star import leaves them
   out: `from sqlglot_composer import admin, lineage, onboarding`. `onboarding` brings tables in,
   such as `onboarding.add_table(...)`; `lineage` draws the Project; and `admin` holds the changes

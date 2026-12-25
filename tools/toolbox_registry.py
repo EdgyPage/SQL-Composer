@@ -121,7 +121,8 @@ SUBFOLDERS = {CORE: CORE_FILES, LINEAGE: LINEAGE_FILES, ONBOARDING: ONBOARDING_F
 # outside onboarding/ may import it, but for READS_ONBOARDING, and the upgrade_*.py files hold
 # what only the Upgrade needs of 8.x.
 PYTHON_FILES = ("__init__.py", "admin.py", "column_changes.py", "comparisons.py",
-                "decision_types.py", "notebooks.py", "project.py", "project_databases.py",
+                "decision_types.py", "notebooks.py", "older_calls.py", "project.py",
+                "project_databases.py",
                 "project_files.py", "project_log.py", "project_making.py", "project_shared.py",
                 "project_templates.py", "public.py", "python_steps.py", "running.py",
                 "saved_tables.py", "scheduled_runs.py", "table_files.py", "table_logic.py",

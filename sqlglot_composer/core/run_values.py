@@ -475,6 +475,14 @@ def hivevars_given(given: dict[str, object]) -> Iterator[HivevarsGiven]:
         _HIVEVARS_GIVEN = before
 
 
+def names_hivevars_gives() -> list[str]:
+    """The NAME of each Hivevar the run being built gives a value with hivevars=; none at any
+    other time."""
+    if _HIVEVARS_GIVEN is None:
+        return []
+    return [name for name, value in _HIVEVARS_GIVEN.given.items() if value is not None]
+
+
 def hivevar(name: str, *, default: str | Callable[[], object]) -> Hivevar:
     """An answer to a Script tag that the warehouse fills in each time the Hive runs.
 
@@ -638,11 +646,11 @@ def _hivevar_in_place(name: str, hive: str) -> tuple[str, str]:
 
 def _keep_hivevar_value(call: str, name: str, value: str) -> None:
     """Keep the value a Hivevar was worked out as, by its NAME, once it is checked."""
-    _check_hivevar_value(call, name, value)
+    check_hivevar_value(call, name, value)
     _LAST_VALUE_BY_NAME[name] = value
 
 
-def _check_hivevar_value(call: str, name: str, value: str) -> None:
+def check_hivevar_value(call: str, name: str, value: str) -> None:
     """Refuse a Hivevar's value that a SET line can't hold: one with a ; or a line break."""
     if ";" in value or "\n" in value or "\r" in value:
         refuse(

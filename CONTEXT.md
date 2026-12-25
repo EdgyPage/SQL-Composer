@@ -223,8 +223,9 @@ _Avoid_: setting, config line, flag, decisions cell
 A Project action that carries a Project's files from the Toolbox version that last wrote them
 to the one copied in, one version at a time. It makes the changes that need no judgement,
 archiving each file first, and marks every one it leaves for the user with an
-`# UPGRADE` comment at the line and a box on a checklist. It never changes the warehouse. Every
-Toolbox version ships the step from the one before. A Project before 8.10 is brought to 8.10 with
+`# UPGRADE` comment at the line and a box on a checklist. A Scheduled run gets the box alone, and
+runs as it was. It never changes the warehouse. Every Toolbox version ships the step from the
+one before. A Project before 8.10 is brought to 8.10 with
 that Toolbox first.
 _Avoid_: migration, port, conversion, update script
 
