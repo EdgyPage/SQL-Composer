@@ -73,3 +73,14 @@ By the coordinator.
   `project.check()`. `project.check(query)` sends DESCRIBE of each original once, keeps the answer as `described.json` beside the batches in `admin/removed/`, and reads each table again: one that is right
   is named no more, then or in a later check with no query; one filled in another order gets its own line and call; one whose columns no longer fit the script says so; and one DESCRIBE stops on stays in the
   one line, with why. The Upgrade, and `check()` with no query, send nothing. The Upgrade's "8 converted tables to check" counts tables, not lines. Files outside Files: how-to 28 and the README's Upgrade part.
+- **The review of tickets 59 to 70, 2026-12-24.**
+  - **The rows saved before.** Making a table again mends its code alone, and nothing said so. `convert` now notes in `admin/log.csv` each table it makes again that a check named, and `project.check()` keeps a
+    line for it, with the code to run, until the log holds a write of it: `onboarding/older_rows.py`. A table whose `write()` replaces every row is written once. A History table is started afresh from its
+    original's rows, its Partitions dropped first. The Toolbox has no call for that in 9, so the line gives the Statement, which `run_execute` logs as a write. A prod copy waits for its own write, after its
+    `promote()`. A table mended by hand gets no such line, as nothing records when.
+  - **What was recorded.** `onboarding/carried.py` copies key=, the other settings and the answers to Decisions into the file made again, each only where the file still builds with it, for every file `convert`
+    replaces. KIND and WRITE say what `write()` does, so they are copied only where the new file leaves them open. A change of the logic is never copied, and is said. Of 45 frozen files, 33 are known to be unchanged;
+    for the rest, whose Hive the older Upgrade wrote another way, it says "if you had changed it".
+  - **The lines.** A refused script's says to change a copy, and its call names the copy. A swapped table's shows both sides, column by column. Each call names its notebook and cell.
+  - The oracle runs each wrong table twice, then the call and the code, but for own_rows, whose original is read for good until its own line is followed.
+  - Files outside Files: `project_log.py`, `table_files.py`, `tools/toolbox_registry.py`; the pages by their tools.

@@ -407,8 +407,10 @@ into a repo of its own, as the README.md in it says.
 2. Run `SQLBuilder()` in a notebook cell, press **Open a saved Excel file**, and choose each
    step at **Step** in turn: its rows show whether the step does what you meant. Fix what
    doesn't there. Then type a name of its own at **The table you save is called**, and press
-   **Save as Excel**, which writes it to `outputs/`. SQL Builder doesn't open a workbook with a
-   PivotTable: check one of those by its Workbook check.
+   **Save as Excel**, which writes it to `outputs/`. A workbook with a PivotTable doesn't open
+   there. Open it at **Read SQL**, which shows the SQL of each of its results, with its steps
+   where they can be drawn, and **Save SQL** beside it. Its Workbook check, in the next step,
+   compares its rows with the workbook's.
 3. Convert it, by `outputs/` and the name of the file you saved, as "3. Convert it" above does.
 
 ## Check it worked

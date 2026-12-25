@@ -123,7 +123,7 @@ def read_reference(path: Path, *, table_file: bool = False
     arguments = dict(zip(("name", "columns"), table_call.args))
     arguments |= {given.arg: given.value for given in table_call.keywords
                   if given.arg is not None}
-    decisions = _DecisionsRead(dict(_simple_assignments(tree)))
+    decisions = DecisionsRead(dict(values_named(tree)))
     try:
         values = {argument: ast.literal_eval(decisions.visit(copy.deepcopy(node)))
                   for argument, node in arguments.items()
@@ -137,7 +137,7 @@ def read_reference(path: Path, *, table_file: bool = False
     return tree, variable, arguments, values
 
 
-class _DecisionsRead(ast.NodeTransformer):
+class DecisionsRead(ast.NodeTransformer):
     """Write a Decision line's value in place of its name, and the value `or` gives in place
     of a choice such as COLUMN_1_NAME or "sum_minutes"."""
 
@@ -172,12 +172,18 @@ def _is_written_out(value: ast.expr) -> bool:
 def _table_call(tree: ast.Module, table: str | None) -> tuple[str, ast.Call] | None:
     """The first top-level Table assignment, or the Table or SavedTable named `table`."""
     calls = ("Table", "SavedTable") if table is not None else ("Table",)
-    for target, value in _simple_assignments(tree):
+    for target, value in values_named(tree):
         if table is not None and target != table:
             continue
         if isinstance(value, ast.Call) and function_called(value) in calls:
             return target, value
     return None
+
+
+def saved_table_call(tree: ast.Module, table: str) -> ast.Call | None:
+    """The call that makes the table named `table` in its own file; None for none."""
+    found = _table_call(tree, table)
+    return found[1] if found is not None else None
 
 
 def reference_columns(path: Path) -> tuple[str, dict[str, str]] | None:
@@ -206,7 +212,7 @@ def _reference_rows(path: Path, now: str
     # convert's stand-in for the columns, until its COLUMNS line is answered.
     if any(column.startswith("<") for column in values["columns"]):
         return None
-    assigned = _simple_assignments(tree)
+    assigned = values_named(tree)
     aliases: dict[str, list[str]] = {}
     for target, value in assigned:
         columns_read = {node.attr for node in ast.walk(value)
@@ -230,7 +236,7 @@ def _reference_rows(path: Path, now: str
     return rows
 
 
-def _simple_assignments(tree: ast.Module) -> list[tuple[str, ast.expr]]:
+def values_named(tree: ast.Module) -> list[tuple[str, ast.expr]]:
     """Each top-level `name = value` line of a file, as (name, value), in order."""
     return [(node.targets[0].id, node.value) for node in tree.body
             if isinstance(node, ast.Assign) and len(node.targets) == 1

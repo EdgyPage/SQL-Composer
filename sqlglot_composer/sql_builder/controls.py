@@ -27,7 +27,8 @@ from .workbooks import builder_answers, formulas, power_query
 from . import IS_ALONE, files, steps
 from .drawing import CannotDraw, Drawing, new_condition, new_order
 from .hive_panel import ReadPanel
-from .pasted import renames_said, unused_name
+from .hive_taken import WorkbookResult, take
+from .pasted import is_plain, plain_name_for, renames_said, unused_name
 from .picture import (
     NO_TABLE,
     paragraph,
@@ -77,7 +78,8 @@ HELP = (
     "The rows shown are what the SQL gives on the rows you gave. ? is a value SQL Builder "
     "can't work out, with why below the rows.",
     "At Read SQL, paste a query, or open a file of SQL or an Excel workbook, to see it as "
-    "steps. A step called As written holds SQL that no other step says, kept as it was.",
+    "steps. A step called As written holds SQL that no other step says, kept as it was: in it, "
+    "rows_before is the rows of the step before.",
     "At Save, write your work to the folder outputs, beside this notebook. Close the notebook, "
     "and what you haven't saved is gone. Open the Excel file you saved to go on with it.",
 )
@@ -175,17 +177,19 @@ class SQLBuilder:
                 _line([self._start, self._goes, self._shape]), self._add_buttons,
                 self.panel]),
             "SQL and rows": self.hive, "Save": self._save_controls(),
-            "Read SQL": ReadPanel(self.drawing, self._do, self._say_done).box}
-        tabs = widgets.Tab(list(parts.values()))
+            "Read SQL": ReadPanel(self.drawing, self._do, self._put_in_what_was_read,
+                                  self._save_result).box}
+        self._tabs = widgets.Tab(list(parts.values()))
         for at, title in enumerate(parts):
-            tabs.set_title(at, title)
+            self._tabs.set_title(at, title)
+        self._place_of_steps = list(parts).index("Steps")
         # The picture and what was last said stay in sight above whichever part is open.
         self.whole = widgets.VBox([
             widgets.HTML(style_html() + shown_html("<h2>SQL Builder</h2>", _help_html())),
             self.picture,
             _line([self._button("Undo", self.drawing.undo),
                    self._button("Redo", self.drawing.redo), self.note, self._replace]),
-            tabs])
+            self._tabs])
 
     def _make_file_controls(self) -> None:
         """The CSVs of a folder, each with a box to tick, and what adds one."""
@@ -540,6 +544,18 @@ class SQLBuilder:
                        "new workbook from these steps and the Tables they use: it leaves out "
                        f"formatting, notes and unused sheets, so keep the original. {notice}")
 
+    def _put_in_what_was_read(self, taken: Drawing) -> None:
+        """Put a drawing read at Read SQL in place of the one here, and open its last step."""
+        take(self.drawing, taken)
+        self._line_shown = self.drawing.shown
+        self._chosen, self._goes_at = len(self.drawing.shapes) - 1, None
+        if not self.drawing.shapes:
+            self._chosen = None
+        self._tabs.selected_index = self._place_of_steps
+        self._say_done("Your drawing is now the one that was read. To change it, answer the "
+                       "last step's questions below, or choose another at Step. Undo brings "
+                       "back yours.")
+
     # --- Files out ----------------------------------------------------------------------------
 
     def _save(self, ends: tuple[str, ...]) -> None:
@@ -553,13 +569,28 @@ class SQLBuilder:
         saved = {files.OUTPUTS / f"{name}{end}": content[end] for end in ends}
         self._write(saved, functools.partial(self._say_saved, list(saved)))
 
+    def _save_result(self, result: WorkbookResult) -> None:
+        """Save the SQL of a workbook's result, as Save SQL saves the drawing's."""
+        if result.to_put_right:
+            raise CannotDraw("\n".join(["The SQL can't be saved yet, as the workbook needs a "
+                                        "change first.", *result.to_put_right]))
+        name = result.name if is_plain(result.name) else plain_name_for(result.name) or "result"
+        path = files.OUTPUTS / f"{name}{SQL_FILE}"
+        lines = [f"Saved {path.as_posix()}.", _hand_over(path)]
+        if result.without_database:
+            lines.append(f"{_named_alone(result.without_database)} {_WHERE_TO_SAY_IT}")
+        self._write({path: f"{result.sql}\n;\n".encode()},
+                    functools.partial(self._say_done, "\n".join(lines)))
+
     def _say_saved(self, paths: list[Path]) -> None:
-        lines = [f"Saved {in_words([path.as_posix() for path in paths])}."]
+        lines = [f"Saved {in_words([path.as_posix() for path in paths])}.",
+                 *self.drawing.quotes_kept()]
         ends = [path.suffix for path in paths]
         if SQL_FILE in ends:
             lines.append(_hand_over(paths[ends.index(SQL_FILE)]))
-        if (SQL_FILE in ends or TEXT_FILE in ends) and self.drawing.tables_without_database():
-            lines.append(f"{self._named_alone()} {_WHERE_TO_SAY_IT}")
+        tables_alone = self.drawing.tables_without_database()
+        if (SQL_FILE in ends or TEXT_FILE in ends) and tables_alone:
+            lines.append(f"{_named_alone(tables_alone)} {_WHERE_TO_SAY_IT}")
         if SQL_FILE in ends and WORKBOOK_FILE not in ends:
             lines.append("To go on with the drawing later, open the .hql file at Read SQL.")
         if WORKBOOK_FILE in ends:
@@ -569,11 +600,6 @@ class SQLBuilder:
             lines.append("Open the .xlsx file here again to go on with the drawing. It "
                          "doesn't hold your tables' databases: type any you gave again.")
         self._say_done("\n".join(lines))
-
-    def _named_alone(self) -> str:
-        """That the SQL names some tables with no database."""
-        return (f"The SQL names {in_words(self.drawing.tables_without_database())} with no "
-                "database, as you gave none.")
 
     def _tables_converted(self) -> list[str]:
         """Which tables the whole Toolbox makes of the Excel file, where the line saved isn't
@@ -735,6 +761,7 @@ class SQLBuilder:
         there, which for the last shape is the SQL and rows part's."""
         drawing = self.drawing
         shown = [paragraph(line) for line in drawing.notes(number)]
+        shown += [paragraph(line, "problem") for line in drawing.quotes_kept(number)]
         shown += [paragraph(f"Still needs: {problem}", "problem")
                   for problem in drawing.problems(number)]
         without_rows = [drawing.no_rows_note(name) for name in drawing.tables_read()
@@ -771,11 +798,13 @@ class SQLBuilder:
         if why:
             shown.append(paragraph(why))
         else:
-            shown += [paragraph(line, "problem") for line in drawing.ties()]
-            if drawing.tables_without_database():
+            shown += [paragraph(line, "problem")
+                      for line in [*drawing.quotes_kept(), *drawing.ties()]]
+            tables_alone = drawing.tables_without_database()
+            if tables_alone:
                 shown.append(paragraph(
-                    f"{self._named_alone()} If you know it, type it at “The database they are "
-                    "in”, under Tables.", "muted"))
+                    f"{_named_alone(tables_alone)} If you know it, type it at “The database "
+                    "they are in”, under Tables.", "muted"))
             finals = drawing.finals()
             for name, result in finals.items():
                 if len(finals) > 1:
@@ -1090,6 +1119,11 @@ class _Replacement(NamedTuple):
     def label(self) -> str:
         """What the button that writes over them says."""
         return f"Replace {in_words(self.names)}"
+
+
+def _named_alone(tables: list[str]) -> str:
+    """That the SQL names some tables with no database."""
+    return f"The SQL names {in_words(tables)} with no database, as you gave none."
 
 
 def _hand_over(path: Path) -> str:

@@ -874,6 +874,85 @@ def test_the_same_rows_are_on_screen_once(folder: Path) -> None:
     assert max(times) == 1
 
 
+# --- Quotes that are part of a value, and a filter no row meets -------------------------------
+
+
+@pytest.mark.parametrize("button", ["Save SQL", "Save as text", "Save as Excel", "Save all"])
+def test_quotes_typed_round_a_value_are_said_wherever_its_sql_is(folder: Path,
+                                                                 button: str) -> None:
+    """Beside the SQL, in it and in the file, by each button that saves, and at a later step."""
+    builder = ready_to_save()
+    set_to(builder, "Condition 1: value", "'SUCCESS'")
+    add_shapes(builder, grouped(["job_id"], ("n", "Count rows", "")))
+    said = ("Step 1, Filter: In condition 1, the quotes are read as part of the text. Type "
+            "SUCCESS without the quotes.")
+    assert said in words_of(builder.hive) and said in words_of(builder.panel)
+    assert f"-- {said}" in sql_of(builder)
+    press(builder, button)
+    assert said in note_of(builder)
+    if button == "Save SQL":
+        saved_sql = (folder / "outputs/good_runs.hql").read_bytes()
+        assert said.encode() in saved_sql
+        again = SQLBuilder()
+        give_file(again, "Open SQL or a workbook", "good_runs.hql", saved_sql)
+        assert "Checked:" in words_of(again.whole) and "Left out" not in words_of(again.whole)
+    choose_shape(builder, 0)
+    set_to(builder, "Condition 1: value", "SUCCESS")
+    assert not says(builder, "the quotes are read")
+
+
+def test_a_filter_no_row_meets_says_so() -> None:
+    builder = new_builder({"job_runs": RUNS})
+    add_shapes(builder, FILTER)
+    assert "No row meets this filter" not in words_of(builder.panel)
+    set_to(builder, "Condition 1: value", "success")
+    assert ("No row meets this filter, so none is left of the 3 rows before it."
+            in words_of(builder.panel))
+    press(builder, "Filter")  # its rows are none already, which it isn't the one to blame for
+    fill(builder, *keeping("all", with_value("status", "=", "FAILED")))
+    assert "No row meets this filter" not in words_of(builder.panel)
+
+
+# --- A CSV ticked after its SQL was opened ----------------------------------------------------
+
+SQL_OF_TWO = ("SELECT s.job_id, c.team FROM ops.sales_2026 s LEFT JOIN crm.jobs c ON "
+              "s.job_id = c.job_id")
+
+
+@pytest.mark.parametrize(("file", "table", "sql"), [
+    ("Sales 2026.csv", "ops.sales_2026", SQL_OF_TWO),
+    ("sales_2026.csv", "ops.sales_2026", SQL_OF_TWO),
+    ("ops.sales_2026.csv", "ops.sales_2026", SQL_OF_TWO),
+    # The file says the database, and the SQL doesn't.
+    ("ops.sales_2026.csv", "ops.sales_2026", SQL_OF_TWO.replace("ops.", "")),
+])
+def test_a_csv_ticked_after_the_sql_fills_the_drawings_own_table(
+        folder: Path, file: str, table: str, sql: str) -> None:
+    put_files(folder, {file: RUNS})
+    builder = SQLBuilder()
+    set_to(builder, "SQL to draw", sql)
+    press(builder, "Draw this SQL")
+    press(builder, "Put it in my drawing")
+    set_to(builder, file, True)
+    assert list(builder.drawing.sources) == ["sales_2026", "jobs"]
+    assert len(builder.drawing.table("sales_2026").rows) == 3
+    assert f"{table} AS s" in sql_of(builder) and "crm.jobs" in sql_of(builder)
+
+
+def test_a_csv_that_could_be_either_of_two_tables_is_numbered(folder: Path) -> None:
+    put_files(folder, {"jobs.csv": JOBS, "hr.jobs.csv": JOBS})
+    builder = SQLBuilder()
+    set_to(builder, "SQL to draw", "SELECT a.team FROM ops.jobs a JOIN crm.jobs b ON a.job_id "
+                                   "= b.job_id")
+    press(builder, "Draw this SQL")
+    press(builder, "Put it in my drawing")
+    before = list(builder.drawing.sources)
+    set_to(builder, "jobs.csv", True)
+    set_to(builder, "hr.jobs.csv", True)  # a database the SQL doesn't name
+    assert len(builder.drawing.sources) == len(before) + 2
+    assert all(not builder.drawing.table(name).rows for name in before)
+
+
 # --- It says SQL, not Hive --------------------------------------------------------------------
 
 
@@ -897,13 +976,30 @@ def said_when(state: str) -> Any:
         choose_shape(builder, 0)
     elif state == "saved":
         press(builder, "Save all")
+    elif state in SQL_READ:
+        set_to(builder, "SQL to draw", SQL_READ[state])
+        press(builder, "Draw this SQL")
+        assert SAID_OF_SQL[state] in words_of(builder.whole)
     return builder
+
+
+# SQL that Read SQL refuses or leaves a part of out, and what it says of each.
+SQL_READ = {
+    "SQL it can't read": "SELECT FROM WHERE",
+    "a hint": "SELECT /*+ MAPJOIN(job_runs) */ job_id FROM job_runs",
+    "a recursion": "WITH RECURSIVE x AS (SELECT job_id FROM job_runs) SELECT job_id FROM x",
+    "a UNION of unequal columns":
+        "SELECT job_id FROM job_runs UNION ALL SELECT job_id, status FROM job_runs"}
+SAID_OF_SQL = {
+    "SQL it can't read": "isn't SQL it knows", "a hint": "changes how the query is run",
+    "a recursion": "can't draw a WITH RECURSIVE",
+    "a UNION of unequal columns": "needs the same number"}
 
 
 @pytest.mark.parametrize("state", [
     "drawn", "rows that tie", "a refused formula", "a value not worked out",
     "an unfinished shape", "no database", "a database refused", "a shape in the middle",
-    "saved"])
+    "saved", *SQL_READ])
 def test_a_person_reads_sql_and_hive_only_once_in_the_help(folder: Path, state: str) -> None:
     builder = said_when(state)
     shown = [line for line in words_of(builder.whole).split("\n") if "Hive" in line]

@@ -74,9 +74,10 @@ LINEAGE_FILES = ("__init__.py", "effective_logic.py", "graph.py", "lineage_diffe
 # One-time Project actions (toolbox-9-build ticket 10), imported from onboarding alone, with the
 # one reader of someone else's Hive, converting.py (ticket 49).
 ONBOARDING = "onboarding"
-ONBOARDING_FILES = ("__init__.py", "adding.py", "compared_rows.py", "comparison.py",
-                    "conversion.py", "converting.py", "files.py", "older_conversions.py",
-                    "pivot_filters.py", "script_events.py", "scripts.py", "workbook.py",
+ONBOARDING_FILES = ("__init__.py", "adding.py", "carried.py", "compared_rows.py",
+                    "comparison.py", "conversion.py", "converting.py", "files.py",
+                    "older_conversions.py", "older_rows.py", "pivot_filters.py",
+                    "script_events.py", "scripts.py", "workbook.py",
                     "workbook_conversion.py")
 # The one import of onboarding/ from outside it: the Upgrade to 9 and project.check() read
 # again the scripts an older convert turned into tables (toolbox-9-build ticket 70), inside a

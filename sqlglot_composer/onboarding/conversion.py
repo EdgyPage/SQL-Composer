@@ -25,10 +25,14 @@ from ..core.tables import FILE_FORMATS, PURGE, table_node
 from ..sql_builder.core.writing import hive_text
 from ..project import NO_SUCH_TABLE, in_small_letters
 from ..project_files import TABLE_FILE_ENDS
+from ..lineage.project_lineage import table_files
 from ..project_log import SAID
 from ..project_shared import one_line_message
 from ..running import to_hive
 from .adding import source_from_warehouse, source_text
+from .carried import (
+    Carried, FileBefore, LogicToday, carry_over, file_before, lines_of, logic_today,
+)
 from .files import (
     WrittenFiles, archive_replaced, files_answered_overwrite, files_to_write, project_file,
     given_file, project_folder, put_back_written_files, record_lineage, table_path, write_file,
@@ -91,6 +95,11 @@ def convert(name: str, hive: str | None = None, *, file: str | None = None,
     slow.py. Each replaced file goes to admin/removed/. Replacing the .py or .original.hql
     also moves the compare report, slow.compare.md, there. Replacing the .hql also moves
     slow.hivevars, the file of its Hivevar values, there.
+
+    A new slow.py takes over what you recorded in the one it replaces, where it still applies:
+    key=, does_not_add_up=, compression= and the like, and your answers to Decisions. convert
+    prints what it carried over, what it couldn't and why. It never carries over a change to
+    the logic: it says that the old file's differs, and where that file is.
 
     Review the logic and answer the Decision lines in the .py. For a History table, WRITE
     records how rows are added. "append" adds every row, "replace_partition" replaces the
@@ -343,20 +352,19 @@ def save_conversion(root: Path, ordered: list[BatchStatement], names: dict[str, 
     """Check all paths together. A failure on the last table puts back even the first."""
     workbook_decisions = workbook_decisions or {}
     sources = converting.tables_read_as_they_were(ordered, names)
-    paths = []
-    for original, name in names.items():
-        _check_generated_name(original, name)
-        paths.extend(_table_paths(name))
-    paths += _source_files_to_add(root, sources, names)
+    paths = [*_paths_of_tables(names), *_source_files_to_add(root, sources, names)]
     choices = files_to_write(root, paths, overwrite, call)
     lines = [f"Kept {path}." for path in paths if path not in choices]
     left_out: list[str] = []
+    rows_from_before: dict[str, str] = {}
     if choices:
         opened = project.Project(root)
         action, _, _ = call.partition("(")
         with put_back_written_files(root, action, in_words(list(names.values()))) as files:
             imported = [table_path(name) for name in [*sources, *names.values()]]
             saved_tables.forget_written_modules(root / path for path in imported)
+            before = _files_before(opened, names, choices)
+            rows_from_before = _notes_of_rows_from_before(root, list(before))
             lines += archive_replaced(files, [
                 *files_answered_overwrite(choices),
                 *_files_out_of_date(root, list(names.values()), choices)])
@@ -370,7 +378,8 @@ def save_conversion(root: Path, ordered: list[BatchStatement], names: dict[str, 
             for original in script_events.tables_in_order(ordered):
                 workbook_decision_lines = workbook_decisions.get(names[original])
                 table = _ConversionTable(original, ordered, names, database, events, files,
-                                         workbook_decision_lines, earlier, guessed_types)
+                                         workbook_decision_lines, earlier, guessed_types,
+                                         before.get(names[original]))
                 try:
                     lines += table.save(opened, choices, types, query)
                 except _HiveRefusesIt as refused:
@@ -383,9 +392,57 @@ def save_conversion(root: Path, ordered: list[BatchStatement], names: dict[str, 
                     continue
                 earlier[table.name] = table.converted
                 opt_outs[table_path(table.name)] = table.opt_outs
+            files.log_lines += [(name, note) for name, note in rows_from_before.items()
+                                if name not in left_out]
             lines += [*_line_of_opt_outs(opt_outs), *record_lineage(files, call)]
     written_tables = [name for name in names.values() if name not in left_out]
-    print("\n".join(lines + _conversion_decisions(root, written_tables)))
+    lines += _conversion_decisions(root, written_tables)
+    lines += _lines_of_rows_from_before(
+        root, [name for name in written_tables if name in rows_from_before])
+    print("\n".join(lines))
+
+
+def _paths_of_tables(names: dict[str, str]) -> list[str]:
+    """The files of each table to make, by its original's name, once its own is checked."""
+    paths = []
+    for original, name in names.items():
+        _check_generated_name(original, name)
+        paths.extend(_table_paths(name))
+    return paths
+
+
+def _files_before(opened: project.Project, names: dict[str, str], choices: dict[str, str]
+                  ) -> dict[str, FileBefore]:
+    """Each table's file about to be replaced, by the table's name, as it is on disk."""
+    replaced = [name for name in names.values()
+                if choices.get(table_path(name)) == "overwrite"]
+    if not replaced:
+        return {}
+    with project.files_read_afresh(opened.root):
+        return {name: file_before(opened, name) for name in replaced}
+
+
+def _notes_of_rows_from_before(root: Path, replaced: list[str]) -> dict[str, str]:
+    """What the log is to hold of each table about to be made again that an older Toolbox's
+    convert got wrong, by its name."""
+    # older_conversions.py reads a script as this file does.
+    from .older_conversions import has_older_batches, notes_of_rows_from_before
+
+    if not replaced or not has_older_batches(root):
+        return {}
+    with project.files_read_afresh(root):
+        return notes_of_rows_from_before(root, table_files(root).tables, replaced)
+
+
+def _lines_of_rows_from_before(root: Path, names: list[str]) -> list[str]:
+    """What to run for the rows those tables saved before."""
+    from .older_rows import lines_of_rows_from_before
+
+    if not names:
+        return []
+    with project.files_read_afresh(root):
+        opened = project.Project(root)
+        return lines_of_rows_from_before(root, [opened.table(name) for name in names])
 
 
 def _source_files_to_add(root: Path, sources: list[str], names: dict[str, str]) -> list[str]:
@@ -645,11 +702,14 @@ class _ConversionTable:
     earlier: dict[str, converting.ConvertedQuery]
     # The tables of the scripts, by their original names, with a type still to answer.
     guessed_types: set[str]
+    before: FileBefore | None = None  # the file this one takes the place of
     converted: converting.ConvertedQuery = field(default_factory=converting.ConvertedQuery)
     # What convert says of the table: each opt-out it added, and the Key it found.
     opt_outs: list[str] = field(default_factory=list)
     key: list[str] = field(default_factory=list)
     unset_variables: dict[str, str] = field(default_factory=dict)
+    # What became of what you had recorded in the file before.
+    carried: Carried | None = None
 
     @property
     def name(self) -> str:
@@ -681,6 +741,8 @@ class _ConversionTable:
                          f"stored_as={python_literal(chosen)}.")
         lines += [f"{self.name}: {found.text}." for found in self.converted.findings
                   if found.rows_may_differ]
+        if self.carried is not None and self.carried.has_key:
+            return lines  # The Key you gave is said with what else was carried over.
         if self.key:
             looks = singular_or_plural(len(self.key), "looks", "look")
             key = ", ".join(map(python_literal, self.key))
@@ -815,7 +877,7 @@ class _ConversionTable:
             logged = None
             if query is not None:
                 logged = project.logged_sends(root / relative, self.name, query)
-            export = self.write_python(opened, types, logged)
+            export = self.carry_over(opened, self.write_python(opened, types, logged))
             lines.append(f"Wrote {relative}.")
         if original in choices:
             writes = [each for each in self.ordered
@@ -830,7 +892,7 @@ class _ConversionTable:
                    "that file when you convert again.", error=ValueError)
         types[self.name] = _known_types(table)
         if writes_python:
-            change_lines = self.what_changed(types[self.name])
+            change_lines = [*self.what_changed(types[self.name]), *self.what_was_carried(root)]
         if hql in choices:
             if export is None:
                 export = saved_tables.exported_hive(table)
@@ -841,6 +903,42 @@ class _ConversionTable:
         if lines:
             self.files.log_lines.append((self.name, " ".join(lines)))
         return lines + change_lines
+
+    def what_was_carried(self, root: Path) -> list[str]:
+        """What became of what you had recorded in the file this one takes the place of."""
+        if self.before is None:
+            return []
+        moved_to = self.files.moved_to(root / table_path(self.name))
+        return lines_of(self.name, self.carried, self.before,
+                        moved_to.relative_to(root).as_posix())
+
+    def carry_over(self, opened: project.Project, export: tuple[str, dict[str, str], str]
+                   ) -> tuple[str, dict[str, str], str]:
+        """Copy what you had recorded in the file before, if there was one, into the one just
+        written, and give what exported_hive gives of it then."""
+        if self.before is None:
+            return export
+        path = opened.root / table_path(self.name)
+
+        def logic_now() -> LogicToday:
+            return logic_today(opened.table(self.name))
+
+        def build(text: str) -> None:
+            path.write_text(text, encoding="utf-8", newline="\n")
+            saved_tables.forget_written_modules([path])
+            saved_tables.exported_hive(opened.table(self.name))
+
+        self.carried = carry_over(
+            self.before, path.read_text(encoding="utf-8"), logic_now,
+            keeps_newest=self.events.keeps_newest_itself(self.original),
+            workbook_decisions=self.workbook_decision_lines or "", builds=build)
+        self.opt_outs += self.carried.opt_outs
+        if not self.carried.copied:
+            return export
+        table = opened.table(self.name)
+        if not project.open_decision_lines(path, ""):
+            self.guessed_types.discard(self.original)
+        return saved_tables.exported_hive(table)
 
     def write_python(self, opened: project.Project, types: dict[str, dict[str, str]],
                      query: Callable[[str], pd.DataFrame] | None

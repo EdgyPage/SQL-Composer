@@ -497,17 +497,32 @@ def quotes_note(place: str, condition: dict[str, str]) -> str:
     as it is typed. Double quotes stay only around what would be read as a number, or as true or
     false, or around nothing, an empty text."""
     typed = condition["value"].strip()
-    if (is_blank_test(condition) or condition["with"] != "value"
-            or condition.get("opened_text") == condition["value"]):
+    if not _is_typed(condition):
         return ""
-    if _is_quoted(typed, "'"):
-        return (f"In condition {place}, the quotes are read as part of the text. Type "
-                f"{typed[1:-1]} without the quotes.")
+    kept = quotes_kept_note(place, condition)
+    if kept:
+        return kept
     if (_is_quoted(typed, '"') and typed != '""'
             and isinstance(cell_value(typed[1:-1]), str)):
         return (f"In condition {place}, a text needs no quotes. You can type {typed[1:-1]} "
                 "without the quotes.")
     return ""
+
+
+def quotes_kept_note(place: str, condition: dict[str, str]) -> str:
+    """What to say of single quotes typed around a condition's value, or "": they are part of
+    the text it compares with, so most often no row meets it."""
+    typed = condition["value"].strip()
+    if not _is_typed(condition) or not _is_quoted(typed, "'"):
+        return ""
+    return (f"In condition {place}, the quotes are read as part of the text. Type "
+            f"{typed[1:-1]} without the quotes.")
+
+
+def _is_typed(condition: dict[str, str]) -> bool:
+    """Whether a condition compares its column with a value the person typed."""
+    return (not is_blank_test(condition) and condition["with"] == "value"
+            and condition.get("opened_text") != condition["value"])
 
 
 def _is_quoted(text: str, quote: str) -> bool:

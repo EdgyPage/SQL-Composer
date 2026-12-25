@@ -12,29 +12,37 @@ from __future__ import annotations
 
 import ast
 import contextlib
+import copy
+import importlib
 import io
+import itertools
 import json
 import re
 import shutil
+import sys
 import warnings
 from collections.abc import Callable, Iterator
 from pathlib import Path
+from types import SimpleNamespace
 from typing import NoReturn
 
 import pandas as pd
 import pytest
 from conftest import project_on_the_path, tree_state
-from converted_scripts import Case, code_of, differences, silent_differences
+from converted_scripts import (
+    BothRuns, Case, code_of, differences, silent_differences,
+)
 from sqlglot_checks.by_place_hive import ByPlaceHive
 
 from sqlglot_composer import Project, onboarding
-from sqlglot_composer.onboarding import older_conversions
+from sqlglot_composer.onboarding import converting, older_conversions
 
 FROZEN = Path(__file__).parent / "converted_by_8_10" / "project.json"
 FILES: dict[str, str] = json.loads(FROZEN.read_text(encoding="utf-8"))
 CONVERT = "admin/workflows/convert"
 PROJECT_MODULES = ("references", "tables", "building_blocks", "warehouse")
 SETTLED = "RIGHT_AS_IT_IS = True"
+MADE_AGAIN = "was made again, which mended its code alone"
 
 # Each script, the table 8.10 got wrong in it, and what its line must say.
 FAULTS = {
@@ -44,21 +52,22 @@ FAULTS = {
     "replaces": ("replaces", "each run replaces the rows.*adds to them"),
     "leaves": ("leaves", "keeps rows your script takes out.*every Partition"),
     "leaves_old": ("leaves_old", "keeps rows your script takes out.*dt < '2026-09-23'"),
-    "swapped": ("swapped", "by position.*its mins went to job_id"),
-    "swapped_union": ("swapped_union", "by position.*branch 2.*its mins went to job_id"),
+    "swapped": ("swapped", r"by position.*\n    job_id \| mins +\| job_id"),
+    "swapped_union": ("swapped_union",
+                      r"by position.*\n    job_id \(branch 2 .* \| mins +\| job_id"),
     "own_rows": ("own_stage", r"reads team_x\.own_rows, the original, for good"),
     "one_day": ("one_day", "hivevar:d the value 2026-09-23 everywhere.*line 6.*2026-09-24"),
     "spaced_day": ("spaced_day", "sets d to 2026 - 09 - 24, where your script sets 2026-09-24"),
     "taken_out": ("taken_out", "saves the rows of the write at taken_out.hql line 3"),
     "read_early": ("read_early", r"rows mart_dev\.stage_team_x holds once your whole script"),
     # Two columns of one name, from two tables.
-    "swapped_join": ("swapped_join", "its refund went to amount and its amount went to refund"),
+    "swapped_join": ("swapped_join", r"\n    amount +\| o\.amount +\| r\.amount"),
     # Another branch gives each column the value this one should.
-    "swapped_branch": ("swapped_branch", "in branch 2.*its mins went to job_id"),
-    "swapped_inside": ("swapped_inside", "in branch 2.*its mins went to job_id"),
+    "swapped_branch": ("swapped_branch", r"\n    job_id \(branch 2 .* \| mins +\| job_id"),
+    "swapped_inside": ("swapped_inside", r"\n    job_id \(branch 2 .* \| mins +\| job_id"),
     # A star, of a table and of a query.
-    "swapped_star": ("swapped_star", "its job_id went to job_name"),
-    "swapped_inner": ("swapped_inner", "its mins went to job_id"),
+    "swapped_star": ("swapped_star", r"\n    job_name \| job_id +\| job_name"),
+    "swapped_inner": ("swapped_inner", r"\n    job_id \| mins +\| job_id"),
     # Saved with a byte order mark.
     "with_a_mark": ("with_a_mark", "each run adds its rows again.*empties the table first"),
     # Named by two batches: made by the first, and made again, over it, by the second.
@@ -151,7 +160,8 @@ def _query_of(name: str) -> ByPlaceHive:
 
 def _convert_as_said(line: str, hive: ByPlaceHive, **more: dict[str, str]) -> None:
     """Make the call a line gives, onboarding.convert(...), with what it gives."""
-    call = ast.parse(line.splitlines()[-1].strip(), mode="eval").body
+    [written] = [each for each in line.splitlines() if "onboarding.convert(" in each]
+    call = ast.parse(written.strip(), mode="eval").body
     assert ast.unparse(call.func) == "onboarding.convert"
     given = {each.arg: each.value for each in call.keywords}
     assert ast.unparse(given.pop("query")) == "query"
@@ -178,7 +188,7 @@ def _run_the_call(line: str, hive: ByPlaceHive) -> str:
 def test_check_names_each_table_an_older_convert_got_wrong(
         project: Path, table: str, said: str) -> None:
     line = _lines(project)[_file_of(_dev(table))]
-    assert re.search(said, line), line
+    assert re.search(said, line, re.DOTALL), line
     assert line.count("onboarding.convert(") == 1
 
 
@@ -236,16 +246,26 @@ def test_the_call_makes_a_table_that_gives_its_scripts_rows(project: Path, name:
         _read_dev_in_place_of_the_original(project, printed)
     found, _ = silent_differences(project, _case(name), printed)
     assert not found, "\n".join([*found, printed])
-    assert file not in _lines(project)
+    assert not _is_wrong_yet(project, file)
+
+
+def _is_code(line: str) -> bool:
+    return line.startswith("    ")
+
+
+def _is_wrong_yet(project: Path, file: str) -> bool:
+    """Whether a check still says that the file doesn't do what its script does."""
+    line = _lines(project).get(file, "")
+    return bool(line) and MADE_AGAIN not in line
 
 
 def _read_dev_in_place_of_the_original(project: Path, printed: str) -> None:
     """Do what convert prints of a table that reads an original for good, once its own rows
     are in dev."""
     old = re.search(r"in place of the line (from \S+ import .+?)(?:, a Table|:)", printed)[1]
+    after = printed.partition(old)[2].partition(":\n")[2].splitlines()
     new = "\n".join(line.strip() for line in
-                    printed.partition(old)[2].partition(":\n")[2].splitlines()
-                    if line.startswith("    "))
+                    itertools.takewhile(_is_code, after))
     path = project / _file_of(_dev("own_stage"))
     code = code_of(project, "team_x.own_stage")
     assert old in code
@@ -260,7 +280,7 @@ def test_the_call_gives_what_the_older_one_was_given(project: Path) -> None:
     assert 'database="team_x", rename={"team_x.asked": "renamed"}' in line
     assert 'staging={"team_x.asked_stage": "keep"}' in line
     _run_the_call(line, ByPlaceHive())
-    assert _file_of("mart_dev.renamed") not in _lines(project)
+    assert not _is_wrong_yet(project, _file_of("mart_dev.renamed"))
 
 
 def test_hive_given_as_text_is_read_from_the_batchs_own_folder(project: Path) -> None:
@@ -302,7 +322,7 @@ def test_a_prod_copy_is_promoted_again_once_its_dev_table_is_right(project: Path
     _run_the_call(_lines(project)[_file_of(_dev("doubles"))], _query_of("doubles"))
     with contextlib.redirect_stdout(io.StringIO()):
         Project(project).table("mart_dev.doubles_team_x").promote()
-    assert prod not in _lines(project)
+    assert not _is_wrong_yet(project, prod)
 
 
 def test_a_swap_mended_in_other_words_is_no_fault(project: Path) -> None:
@@ -325,7 +345,7 @@ def test_a_table_named_after_a_use_is_checked_and_made_again(project: Path) -> N
     assert re.search("adds its rows again.*after_use.hql line 2", line)
     assert 'rename={"team_x.after_use": "after_use_default"}' in line
     _run_the_call(line, _query_of("after_use"))
-    assert file not in _lines(project)
+    assert not _is_wrong_yet(project, file)
 
 
 def test_a_table_read_past_a_use_is_named(project: Path) -> None:
@@ -333,7 +353,7 @@ def test_a_table_read_past_a_use_is_named(project: Path) -> None:
     line = _lines(project)[file]
     assert "reads default.runs, where your script, at use_reads.hql line 3, reads raw." in line
     _run_the_call(line, _query_of("use_reads"))
-    assert file not in _lines(project)
+    assert not _is_wrong_yet(project, file)
 
 
 # --- What isn't checked -----------------------------------------------------------------------
@@ -349,8 +369,9 @@ def test_a_script_convert_now_refuses_leaves_its_table_unchecked(project: Path) 
     assert "wasn't checked" in line
     assert "refused.hql line 2" in line
     assert "refused.hql line 3" in line
+    script = _archived(project, f"{CONVERT}/refused.hql")
     with pytest.raises(ValueError, match="line 3"):
-        _convert_as_said(line, _query_of("refused"))
+        onboarding.convert("refused", file=str(script), query=_query_of("refused").query)
 
 
 def test_a_table_whose_script_is_gone_or_changed_isnt_said_to_be_right(project: Path) -> None:
@@ -455,10 +476,11 @@ def test_check_with_your_query_settles_a_table_whose_order_no_script_says(
 def test_check_with_your_query_names_a_table_filled_in_another_order(project: Path) -> None:
     hive, _ = _described_as("job_id", "mins")
     line = _lines(project, hive.query)[NO_CREATE]
-    assert "by position" in line and "its mins went to job_id" in line
+    assert "by position" in line
+    assert re.search(r"\n    job_id \| mins +\| job_id", line)
     assert _lines(project)[NO_CREATE] == line
     assert "its mins went to job_id" in _run_the_call(line, hive)
-    assert NO_CREATE not in _lines(project) and _waiting_line(project) == ""
+    assert not _is_wrong_yet(project, NO_CREATE) and _waiting_line(project) == ""
 
 
 def test_an_original_describe_does_not_find_stays_in_the_one_line(project: Path) -> None:
@@ -562,10 +584,14 @@ def test_a_damaged_record_stops_neither_the_check_nor_another_batch(
 
 def test_whatever_stops_one_table_the_others_are_still_checked(
         project: Path, monkeypatch: pytest.MonkeyPatch) -> None:
-    def stops(moves: list[tuple[int, str, str]]) -> NoReturn:
-        raise KeyError(moves[0][1])
+    write_stars = converting.write_stars_by_place
 
-    monkeypatch.setattr(older_conversions, "moves_in_words", stops)
+    def stops(pieces: list[converting.BatchStatement], *more: object) -> None:
+        if pieces[0].table == "team_x.swapped":
+            raise KeyError("job_id")
+        write_stars(pieces, *more)
+
+    monkeypatch.setattr(converting, "write_stars_by_place", stops)
     lines = _lines(project)
     assert re.search("wasn't checked.*KeyError", lines[_file_of(_dev("swapped"))])
     assert _file_of(_dev("doubles")) in lines
@@ -575,3 +601,228 @@ def test_the_check_changes_no_file(project: Path) -> None:
     before = tree_state(project)
     assert _lines(project)
     assert tree_state(project) == before
+
+
+# --- The rows saved before --------------------------------------------------------------------
+
+
+def _code_in(line: str, starts: str) -> str:
+    """The lines to copy from the one that starts so."""
+    lines = line.splitlines()
+    first = [number for number, each in enumerate(lines)
+             if each.startswith(f"    {starts}")][-1]
+    return "\n".join(each.removeprefix("    ") for each in lines[first:])
+
+
+def _run_in_the_workbench(project: Path, code: str, hive: ByPlaceHive,
+                          monkeypatch: pytest.MonkeyPatch) -> None:
+    """Run lines to copy after the workbench's first cell, which has these two names."""
+    monkeypatch.setitem(sys.modules, "warehouse", SimpleNamespace(execute=hive.execute))
+    monkeypatch.setitem(sys.modules, "first_cell", SimpleNamespace(
+        project=Project(project), query=hive.query))
+    monkeypatch.syspath_prepend(project / "admin")
+    (project / "admin/next_cell.py").write_text(
+        f"from first_cell import project, query\n{code}\n", encoding="utf-8")
+    monkeypatch.delitem(sys.modules, "next_cell", raising=False)
+    with contextlib.redirect_stdout(io.StringIO()):
+        importlib.import_module("next_cell")
+
+
+def _rows_line(project: Path, name: str) -> str:
+    """The line of a table made again, "" for none."""
+    line = _lines(project).get(_file_of(name), "")
+    assert not line or MADE_AGAIN in line, line
+    return line
+
+
+def _code_of_the_rows(line: str) -> str:
+    return _code_in(line, "from sqlglot_composer import AS, FROM"
+                    if "original = Table(" in line else "from warehouse import execute")
+
+
+# own_rows reads a table of its own script that is made again beside it: its line comes first.
+@pytest.mark.parametrize("name", [name for name in FAULTS if name != "own_rows"])
+def test_what_the_line_says_to_run_puts_the_saved_rows_right(
+        project: Path, name: str, monkeypatch: pytest.MonkeyPatch) -> None:
+    """Two runs of the wrong table, then the call, then the code: the rows are the script's,
+    and so they are after another run of each."""
+    table = _dev(FAULTS[name][0])
+    both = BothRuns(project, _case(name))
+    for _ in range(2):
+        both.run_once({}, "")
+    assert both.what_differs("")
+    both.ours.tables |= {original: copy.deepcopy(both.script_ran.tables[original])
+                         for original in both.originals()}
+    line = _lines(project)[_file_of(table)]
+    assert "The rows already saved stay as they are until they are written again" in line
+    printed = _run_the_call(line, _query_of(name))
+    assert _rows_line(project, table) in printed
+    # Both lines give the same lines to run.
+    assert _code_of_the_rows(line) == _code_of_the_rows(_rows_line(project, table))
+    both.tables = {dev: Project(project).table(dev) for dev in both.tables}
+    _run_in_the_workbench(project, _code_of_the_rows(line), both.ours, monkeypatch)
+    if name == "emptied_after":  # Its original is empty between runs, so the next run fills it.
+        assert both.ours.tables[table].rows == []
+        both.tables[table].write(both.ours.execute)
+    for dev in list(both.tables)[1:]:  # "Then write each table that reads it."
+        both.tables[dev].write(both.ours.execute)
+    if name == "emptied_after":  # convert says that write() doesn't empty it at the end.
+        assert "write() doesn't" in printed
+        both.ours.tables[table].rows = []
+    assert both.what_differs("") == []
+    assert _rows_line(project, table) == ""
+
+
+def test_a_write_that_failed_leaves_the_line(project: Path) -> None:
+    table = _dev("doubles")
+    _run_the_call(_lines(project)[_file_of(table)], _query_of("doubles"))
+
+    def stops(statement: str) -> NoReturn:
+        raise RuntimeError("The warehouse lost a node.")
+
+    with pytest.raises(RuntimeError):
+        Project(project).table(table).write(stops)
+    assert _rows_line(project, table)
+    Project(project).table(table).write(print)
+    assert _rows_line(project, table) == ""
+
+
+def test_the_line_of_the_rows_goes_with_your_word_or_not_at_all(project: Path) -> None:
+    """It stays when admin/removed/ is emptied, and goes once the file says it is right."""
+    file = _file_of(_dev("doubles"))
+    _run_the_call(_lines(project)[file], _query_of("doubles"))
+    shutil.rmtree(project / "admin/removed")
+    assert file in _lines(project)
+    path = project / file
+    path.write_text(f"{path.read_text(encoding='utf-8')}\n{SETTLED}\n", encoding="utf-8")
+    assert file not in _lines(project)
+
+
+def test_a_table_that_was_right_has_no_line_of_its_rows(project: Path) -> None:
+    script = _archived(project, f"{CONVERT}/right_day.hql")
+    with contextlib.redirect_stdout(io.StringIO()):
+        onboarding.convert(
+            "right_day", file=str(script), query=_query_of("right_day").query,
+            overwrite={_file_of(_dev("right_day")): "overwrite"})
+    assert _file_of(_dev("right_day")) not in _lines(project)
+
+
+# --- What you recorded in the file ------------------------------------------------------------
+
+
+def _with(project: Path, table: str, changes: dict[str, str], *, end: str = "") -> None:
+    path = project / _file_of(_dev(table))
+    text = path.read_text(encoding="utf-8")
+    for old, new in changes.items():
+        assert text.count(old) == 1, old
+        text = text.replace(old, new)
+    path.write_text(text + end, encoding="utf-8")
+
+
+def _said_of(printed: str, which: str) -> str:
+    return "\n".join(line for line in printed.splitlines() if f": {which}: " in line)
+
+
+def test_what_you_recorded_is_carried_into_the_file_made_again(project: Path) -> None:
+    _with(project, "doubles", {
+        "    key=None,": '    key=["job_id"],\n    compression="ZLIB",\n    purge=True,\n'
+                         '    descriptions={"mins": "its minutes"},',
+        "does_not_add_up=[],": 'does_not_add_up=["mins"],',
+        "INSERT_INTO(doubles_team_x)": "INSERT_INTO(doubles_team_x, unproven_key=True)"})
+    printed = _run_the_call(_lines(project)[_file_of(_dev("doubles"))], _query_of("doubles"))
+    made = Project(project).table(_dev("doubles"))
+    assert (made._key, made._does_not_add_up, made._compression, made._purge,
+            made._descriptions) == (
+        ["job_id"], ["mins"], "ZLIB", True, {"mins": "its minutes"})
+    carried = _said_of(printed, "carried over from the file before")
+    for each in ('key=["job_id"]', 'does_not_add_up=["mins"]', 'compression="ZLIB"',
+                 "purge=True", 'descriptions={"mins": "its minutes"}'):
+        assert each in carried
+    assert "not carried over" not in printed
+    assert "looks like its Key" not in printed
+    # It can't show that the script's rows hold your Key, so it says where to check.
+    assert "convert added 1 opt-out" in printed
+    assert re.search(r"the file before is admin/removed/\S+-onboarding/tables/mart_dev/"
+                     r"doubles_team_x\.py\.", printed)
+    assert differences(project, _case("doubles")) == []
+
+
+def test_what_no_longer_applies_is_said(project: Path) -> None:
+    """WRITE says what write() does, and that is what changed; a column that is gone."""
+    _with(project, "day_again", {
+        "key=None,  # TODO: the columns that pick out one row, such as key=[\"job_id\"]":
+            'key=["job_id", "dt"],',
+        '        "dt": "string",': '        "note": "string",\n        "dt": "string",',
+        "does_not_add_up=[],": 'does_not_add_up=["note"],'})
+    printed = _run_the_call(_lines(project)[_file_of(_dev("day_again"))],
+                            _query_of("day_again"))
+    left = _said_of(printed, "not carried over")
+    assert 'WRITE = "append", as the new write() is WRITE = "replace_partition"' in left
+    assert 'does_not_add_up=["note"], as the new file has no column note' in left
+    assert "the columns note string" in left
+    assert 'key=["job_id", "dt"]' in _said_of(printed, "carried over from the file before")
+
+
+def test_an_edit_of_the_logic_is_said_and_never_carried(project: Path) -> None:
+    _with(project, "doubles", {'WHERE(equals(runs.dt, "2026-09-24"))':
+                               'WHERE(equals(runs.dt, "2026-09-23"))'},
+          end="\nlong_runs = doubles_team_x.mins\n")
+    printed = _run_the_call(_lines(project)[_file_of(_dev("doubles"))], _query_of("doubles"))
+    left = _said_of(printed, "not carried over")
+    assert "the logic of the file before" in left and "copy your change" in left
+    assert "your Aliases long_runs" in left
+    assert "2026-09-23" not in (project / _file_of(_dev("doubles"))).read_text(encoding="utf-8")
+
+
+def test_an_unchanged_file_is_said_to_have_no_edit(project: Path) -> None:
+    printed = _run_the_call(_lines(project)[_file_of(_dev("doubles"))], _query_of("doubles"))
+    assert "carried over" not in printed
+
+
+def test_right_as_it_is_holds_for_a_file_that_writes_the_same(project: Path) -> None:
+    """Said of write(), so it goes with the write() it was said of."""
+    for table, is_carried in {"right_day": True, "doubles": False}.items():
+        _with(project, table, {}, end=f"\n{SETTLED}\n")
+        path = project / _file_of(_dev(table))
+        script = _archived(project, f"{CONVERT}/{table}.hql")
+        printed = io.StringIO()
+        with contextlib.redirect_stdout(printed):
+            onboarding.convert(table, file=str(script), query=_query_of(table).query,
+                               overwrite={_file_of(_dev(table)): "overwrite"})
+        assert (SETTLED in path.read_text(encoding="utf-8")) == is_carried
+        which = "carried over from the file before" if is_carried else "not carried over"
+        assert SETTLED in _said_of(printed.getvalue(), which)
+
+
+def test_the_way_out_of_a_refused_script_is_the_one_the_line_gives(project: Path) -> None:
+    """Copy the script, change the copy as the line says, and run its call."""
+    line = _lines(project)[_file_of(_dev("refused"))]
+    copied = re.search(r"copy (\S+refused\.hql) to (admin/refused\.hql)", line)
+    assert "says what to answer" not in line
+    assert "convert the copy" in line
+    text = (project / copied[1]).read_text(encoding="utf-8")
+    first, _, rest = text.partition("INSERT INTO")
+    (project / copied[2]).write_text(first + "INSERT OVERWRITE" + rest, encoding="utf-8")
+    _run_the_call(line, _query_of("refused"))
+    assert _rows_line(project, _dev("refused"))
+
+
+def test_a_prod_copys_rows_wait_for_its_own_write(project: Path) -> None:
+    prod, dev = "mart.doubles_team_x", _dev("doubles")
+    _run_the_call(_lines(project)[_file_of(dev)], _query_of("doubles"))
+    assert "is the prod copy" in _lines(project)[_file_of(prod)]
+    with contextlib.redirect_stdout(io.StringIO()):
+        Project(project).table(dev).promote()
+    Project(project).table(dev).write(print)
+    assert _rows_line(project, dev) == ""
+    assert 'project.table("mart.doubles_team_x").write(execute)' in _rows_line(project, prod)
+    Project(project).table(prod).write(print)
+    assert _rows_line(project, prod) == ""
+
+
+def test_the_line_of_a_swapped_table_says_both_sides(project: Path) -> None:
+    line = _lines(project)[_file_of(_dev("swapped"))]
+    assert ("    column | your script puts | this file puts\n"
+            "    job_id | mins             | job_id\n"
+            "    mins   | job_id           | mins\n") in line
+    assert "the original, team_x.swapped, holds what your script puts there" in line

@@ -29,6 +29,9 @@ LOG_COLUMNS = ["when", "kind", "table", "what"]
 # What a line's kind is: a Project action, or a Statement sent to the warehouse.
 ACTION = "action"
 SENT = "sent"
+# What convert adds to the line of a table it made again in place of one an older Toolbox's
+# convert got wrong: project.check() reads it back.
+ROWS_FROM_BEFORE = "The rows saved before are an older Toolbox's."
 # How the "action" line a failed send adds starts.
 FAILED = "send: failed, with "
 # A send an Upgrade brought from 8.13's admin/sent.csv, as "write: daily.ipynb": its kind and
