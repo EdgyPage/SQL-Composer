@@ -79,6 +79,11 @@ by 8.13, say, it prints `Upgraded the Project from 8.13 to 9.0.` instead, then w
 you, and the checklist it wrote, admin/upgrade_9.0.md. From an older version it may name more
 than one checklist.
 
+The Upgrade to 9 builds each table's Hive twice, from its old files and from its new one. If a
+line differs, it stops, names the table and shows the line, so no table starts to write other
+rows without a word. If it couldn't compare one, as when its write asks the warehouse for a day,
+it says which: read that table's Hive once.
+
 If a step fails, it puts the Project's files back as they were, and says why. If the kernel dies
 partway, run it again: it puts them back, then upgrades.
 

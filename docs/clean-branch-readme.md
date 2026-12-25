@@ -1116,6 +1116,8 @@ What an Upgrade does:
   table is right as it is, add the line `RIGHT_AS_IT_IS = True` to its file.
   `project.check()` lists the rest. Where a script doesn't say the order of a table's columns, one
   line names all such tables, and `project.check(query)`, in admin/workbench.ipynb, asks your warehouse and settles them.
+- The 9 step builds each table's Hive from its old files and from its new one. If a line differs, it
+  stops, names the table and shows the line. It names each table it couldn't compare.
 - If a step fails, it puts the Project's files back as they were.
 - It never touches the warehouse, and never moves, renames or deletes a file under `scheduled_runs/`.
 

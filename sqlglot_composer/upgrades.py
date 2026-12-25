@@ -25,7 +25,7 @@ import hashlib
 import json
 import re
 import zipfile
-from collections.abc import Callable, Iterator
+from collections.abc import Callable, Iterable, Iterator
 from pathlib import Path
 from typing import NamedTuple
 
@@ -33,9 +33,10 @@ from .notebooks import (read_cells, read_cells_if_readable,
                         write_cell_text, write_notebook)
 from .project_templates import CONNECT_LINES, CONNECT_PLACEHOLDER
 from .core.refusals import refuse
-from .sql_builder.core.shared import counted, singular_or_plural
+from .sql_builder.core.shared import counted, in_words, singular_or_plural
 from .project_files import (
-    PROJECT_PARTS, REFERENCE, UNFINISHED, FilesBefore, files_under, project_log,
+    PROJECT_PARTS, REFERENCE, SCHEDULED_RUN, UNFINISHED, FilesBefore, files_under,
+    project_log,
 )
 from .project_shared import record_after_a_change
 from .table_files import REFERENCE_SHEET
@@ -557,6 +558,17 @@ def _remove_new_empty_folders(before: dict[Path, bytes | None],
     for path in sorted(now.keys() - before.keys(), reverse=True):
         if path.is_dir() and not any(path.iterdir()) and not here.is_relative_to(path):
             path.rmdir()
+
+
+def is_named_elsewhere(root: Path, block: str) -> bool:
+    """Whether any other code of the Project names a Building block, by its path."""
+    word = re.compile(rf"\b{re.escape(Path(block).stem)}\b")
+    texts = []
+    for path in _searched_files(root):
+        relative = path.relative_to(root)
+        if relative.as_posix() != block and relative.parts[0] != "admin":
+            texts += [text for _, kind, text in texts_of(path) if kind == "code"]
+    return any(word.search(text) for text in texts)
 
 
 def _is_searched(relative: str) -> bool:
@@ -1286,19 +1298,76 @@ def _upgraded_building_blocks(root: Path, names: dict[str, str],
     """Check the tables with all their Building blocks, then return only changed files."""
     from . import project_files, upgrade_tables
 
-    planned = tables.copy()
-    blocks = {}
     byte_order_mark = "\ufeff"
-    for block in files_under(root / project_files.BUILDING_BLOCK.folder, "*.py"):
-        relative = block.relative_to(root).as_posix()
-        text = block.read_text(encoding="utf-8")
-        code = text.removeprefix(byte_order_mark)
-        written = upgrade_tables.block_text(code, names, relative, root)
-        planned[relative] = written
-        if code != written:
-            blocks[relative] = f"{byte_order_mark}{written}" if code != text else written
-    upgrade_tables.check_table_imports(planned)
-    return blocks
+    loop: list[str] = []
+    # Where a table's file would import itself through a block that hands on its Database's
+    # tables, each block keeps only the tables it reads: a table's file imports its own.
+    for hands_on in (True, False):
+        planned = tables.copy()
+        blocks = {}
+        for block in files_under(root / project_files.BUILDING_BLOCK.folder, "*.py"):
+            relative = block.relative_to(root).as_posix()
+            text = block.read_text(encoding="utf-8")
+            code = text.removeprefix(byte_order_mark)
+            written = upgrade_tables.block_text(code, names, relative, root, hands_on=hands_on)
+            planned[relative] = written
+            if code != written:
+                blocks[relative] = f"{byte_order_mark}{written}" if code != text else written
+        loop = upgrade_tables.loop_of_imports(planned)
+        if not loop:
+            return blocks
+    upgrade_tables.refuse_loop(loop)
+
+
+def _is_seed_read(root: Path, logics: Iterable[str]) -> bool:
+    """Whether any code reads a SEED line, which 9 gives no meaning: a table's logic, a
+    Building block, a Scheduled run or a script of yours."""
+    texts = list(logics)
+    for path in _searched_files(root):
+        if path.relative_to(root).parts[0] not in ("references", "tables", "admin"):
+            texts += [text for _, kind, text in texts_of(path) if kind == "code"]
+    return any(re.search(r"\bSEED\b", text) for text in texts)
+
+
+def _module_of(relative: str) -> str:
+    """The module a .py file is, by its path in the Project: building_blocks.dates."""
+    return ".".join(Path(relative).with_suffix("").parts)
+
+
+def _marks_for_databases_handed_on(root: Path, names: dict[str, str], blocks: dict[str, str]
+                                   ) -> dict[str, list[tuple[int, int, str]]]:
+    """The marks for each script or notebook of yours that reads a Database through a Building
+    block, by its path, as (which text, line, mark): `blocks` hold each block's new text, which
+    has none to hand on. Refuse a Scheduled run that does, since its next start would stop."""
+    from . import upgrade_tables
+
+    marks: dict[str, list[tuple[int, int, str]]] = {}
+    said = []
+    lines = set()
+    for path in _searched_files(root):
+        relative = path.relative_to(root).as_posix()
+        if path.relative_to(root).parts[0] in ("references", "tables", "building_blocks"):
+            continue
+        code = [text.removeprefix("\ufeff") for _, kind, text in texts_of(path)
+                if kind == "code"]
+        for index, line, name, block, import_line in upgrade_tables.reads_no_longer_given(
+                code, _module_of(relative), root, blocks):
+            block_file = f"{block.replace('.', '/')}.py"
+            in_its_place = upgrade_tables.new_import_for(import_line, names)
+            if relative.startswith(f"{SCHEDULED_RUN.folder}/"):
+                said.append(f"{relative} reads {name} through {block_file}")
+                lines.add(f"`{import_line}`")
+            marks.setdefault(relative, []).append((
+                index, line, f"In Toolbox 9, {block_file} gives no {name}, as there is no "
+                f"references/. Write {in_its_place} here."))
+    if said:
+        refuse(what=f"project.upgrade() cannot update a Scheduled run. {in_words(said)}.",
+               why="Toolbox 9 has no references/, so a Building block has no Database to hand "
+               "on, and the run's next start would stop at that name.",
+               fix=f"Write {in_words(sorted(lines))} in each file named above, below its "
+               "import of the Building block. Then run the Upgrade again.",
+               error=ValueError)
+    return marks
 
 
 class _TablesFor9(NamedTuple):
@@ -1308,6 +1377,10 @@ class _TablesFor9(NamedTuple):
     exports: dict[str, str]
     originals: list[str]
     made_from: dict[str, list[str]]
+    # Each name a table's old setup cell gave a value, by the table's new file.
+    setup_names: dict[str, set[str]]
+    # The marks for your own code that read a Database through a Building block, by its path.
+    handed_on: dict[str, list[tuple[int, int, str]]]
 
 
 def _tables_for_9(root: Path) -> _TablesFor9:
@@ -1319,13 +1392,20 @@ def _tables_for_9(root: Path) -> _TablesFor9:
     exports: dict[str, str] = {}
     originals = []
     made_from = {}
+    setup_names = {}
+    logics = {}
+    for stem in names:
+        notebook = root / project_files.table_notebook(stem)
+        if notebook.is_file():
+            logics[stem] = upgrade_tables.notebook_logic(notebook, root)
+    keeps_seed = _is_seed_read(root, logics.values())
     for stem, name in names.items():
         reference = project_files.REFERENCE.shown(stem)
         notebook = root / project_files.table_notebook(stem)
         target = project.table_file_path(name)
-        logic = ""
+        logic = logics.get(stem, "")
         if notebook.is_file():
-            logic = upgrade_tables.notebook_logic(notebook)
+            setup_names[target] = upgrade_tables.names_the_setup_cell_made(notebook)
             originals.append(notebook.relative_to(root).as_posix())
         for suffix in (".hql", ".hivevars"):
             old = notebook.with_suffix(suffix)
@@ -1334,7 +1414,7 @@ def _tables_for_9(root: Path) -> _TablesFor9:
                 exports[destination.as_posix()] = old.relative_to(root).as_posix()
         originals += upgrade_admin.table_outputs(root, notebook.parent)
         text = (root / reference).read_text(encoding="utf-8-sig")
-        tables[target] = upgrade_tables.table_text(text, logic, name, names, root)
+        tables[target] = upgrade_tables.table_text(text, logic, name, names, root, keeps_seed)
         originals.append(reference)
         made_from[name] = [reference]
         if logic:
@@ -1343,7 +1423,9 @@ def _tables_for_9(root: Path) -> _TablesFor9:
         exports[project.REFERENCE_SHEET.as_posix()] = REFERENCE_SHEET.as_posix()
     originals += exports.values()
     blocks = _upgraded_building_blocks(root, names, tables)
-    return _TablesFor9(names, tables, blocks, exports, originals, made_from)
+    handed_on = _marks_for_databases_handed_on(root, names, blocks)
+    return _TablesFor9(names, tables, blocks, exports, originals, made_from, setup_names,
+                       handed_on)
 
 
 def _check_paths_for_9(upgrade: Upgrade, plan: _TablesFor9, originals: list[str],
@@ -1385,11 +1467,38 @@ def _retire_for_9(upgrade: Upgrade, originals: list[str], start_files: list[Path
             path.rmdir()
 
 
+def _keep_your_names_in_runs(upgrade: Upgrade) -> None:
+    """In each Scheduled run that star-imports the Toolbox, import again each name of yours
+    that 9's star import gives too, such as days_between. No other line of a run changes."""
+    from .upgrade_tables import with_your_names_kept
+
+    for path in files_under(upgrade.root / SCHEDULED_RUN.folder):
+        if path.suffix not in (".ipynb", ".py"):
+            continue
+        cells = [(number, text) for number, kind, text in texts_of(path) if kind == "code"]
+        if not any("import *" in text for _, text in cells):
+            continue
+        relative = path.relative_to(upgrade.root).as_posix()
+        written = with_your_names_kept([text.removeprefix("\ufeff") for _, text in cells],
+                                       _module_of(relative), relative, upgrade.root)
+        for (number, text), new_text in zip(cells, written):
+            if new_text == text.removeprefix("\ufeff"):
+                continue
+            if number is None:
+                byte_order_mark = "\ufeff" if text.startswith("\ufeff") else ""
+                newline = "\r\n" if b"\r\n" in path.read_bytes() else "\n"
+                upgrade.rewrite(relative, byte_order_mark + new_text, newline=newline)
+            else:
+                upgrade.rewrite_cells(relative, {number: new_text},
+                                      f"kept your own names in {relative}, cell {number}")
+
+
 def _mark_code_for_8(upgrade: Upgrade, plan: _TablesFor9) -> None:
     """Mark each line of yours, outside scheduled_runs/, that still reads references/ or calls
     an 8.x Project action, in a table's file, a Building block or a script or notebook of your
     own."""
-    from .upgrade_tables import marks_for_9
+    from .upgrade_tables import (marks_for_9, marks_for_names_left_out,
+                                 marks_for_star_imports)
 
     for path in _searched_files(upgrade.root):
         relative = path.relative_to(upgrade.root).as_posix()
@@ -1397,8 +1506,14 @@ def _mark_code_for_8(upgrade: Upgrade, plan: _TablesFor9) -> None:
             continue
         cells = [(cell, text) for cell, kind, text in texts_of(path) if kind == "code"]
         code = [text.removeprefix("\ufeff") for _, text in cells]
+        marks = marks_for_9(code, plan.names) + plan.handed_on.get(relative, [])
+        if relative in plan.tables or relative in plan.blocks:
+            marks += [(0, line, what) for line, what in marks_for_names_left_out(
+                code[0], plan.setup_names.get(relative, set()))]
+        else:
+            marks += marks_for_star_imports(code, _module_of(relative), upgrade.root)
         # Bottom up, so each mark leaves the lines above it where they were.
-        for index, line, what in sorted(marks_for_9(code, plan.names), reverse=True):
+        for index, line, what in sorted(marks, reverse=True):
             upgrade.mark(relative, line, what, cell=cells[index][0])
 
 
@@ -1433,6 +1548,7 @@ def to_9(upgrade: Upgrade) -> None:
     upgrade.planned_tables = plan.made_from
     with project_files.put_back_if_refused(root, upgrade_parts(root)):
         upgrade_runs.rewrite_runs(upgrade, plan.names)
+        _keep_your_names_in_runs(upgrade)
         for target, text in plan.tables.items():
             upgrade.add(target, text)
         for target, original in plan.exports.items():

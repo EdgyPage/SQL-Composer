@@ -63,8 +63,9 @@ def marking_what_it_gives(function_name: str,
     return marking
 
 
-def load(name: str) -> TableLogic:
-    """The logic of an 8.x Table notebook, its functions by name.
+def load(name: str, root: Path | None = None) -> TableLogic:
+    """The logic of an 8.x Table notebook, its functions by name, in the Project at `root`, or
+    the one you are working in.
 
     It reads tables/<db>__<table>/<db>__<table>.ipynb as last saved and runs only its logic
     cell, the cell whose first line is # logic, which only imports and defines, and defines
@@ -75,7 +76,7 @@ def load(name: str) -> TableLogic:
     write() taking nothing.
     """
     call = "project.upgrade()"
-    root = project_root(call)
+    root = root or project_root(call)
     shown = table_notebook(table_name_parts(name, call)[2])
     namespace = logic_namespace(root, name, shown, call)
     module_name = f"{LOGIC_OF}{name}"
