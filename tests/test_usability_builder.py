@@ -341,8 +341,8 @@ def test_a_workbook_you_have_gives_its_sql_as_the_readmes_steps_say(tmp_path: Pa
             ["upload", files.OPEN_A_WORKBOOK, files.given(files.RUN_MINUTES_BOOK)]]
     shown = usability_builder.play(run, done)
     assert f"**{files.OPEN_A_WORKBOOK}**" in open_it
-    # Saved as it is, by the button beside it, then named first, by the drawing.
-    assert f"**{files.SAVE_SQL}** beside it" in save_it and f"[{files.SAVE_SQL}]" in shown
+    # Saved as it is, by its own button, or named first, in the drawing.
+    assert f"**{files.SAVE_SQL}**" in save_it and f"[{files.SAVE_SQL}]" in shown
     assert f"**{files.PUT_IN}**" in save_it
     done += [["press", files.PUT_IN], ["tab", files.SAVE],
              ["type", files.SAVED_AS, files.RUN_MINUTES], ["press", files.SAVE_ALL]]
@@ -489,11 +489,12 @@ def test_a_page_of_sql_builders_asks_again_only_who_reads_it(
     before = hashes()
     folder = main / usability_builder.TOOLBOX
     if "section" in changed:
-        heading = f"## {changed.partition('section ')[2]}\n"
+        # As bytes, so every other line keeps its ending, and so its section's hash.
+        heading = f"## {changed.partition('section ')[2]}".encode()
         page = folder / "sql_builder" / "README.md"
-        text = page.read_text(encoding="utf-8")
+        text = page.read_bytes()
         assert heading in text
-        page.write_text(text.replace(heading, f"{heading}\nA new line.\n"), encoding="utf-8")
+        page.write_bytes(text.replace(heading, heading + b"\n\nA new line."))
     else:
         path = folder / ("sql_builder/steps.py" if "SQL Builder's" in changed else "running.py")
         path.write_bytes(path.read_bytes() + b"\n# changed\n")

@@ -178,7 +178,8 @@ chain.
 ### Forgetting to export after an edit
 
 A change is recorded at the next recording, so a difference dates it then, not when you made it.
-Export a table when you change it. `project.check()` names a `.hql` older than its `.py`.
+Export a table when you change it. `project.check()` names a `.hql` that is older than its `.py`
+and no longer the table's Hive.
 
 ### Expecting a Scheduled run to record
 

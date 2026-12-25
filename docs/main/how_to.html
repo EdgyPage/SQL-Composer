@@ -16183,7 +16183,7 @@ Not written since the change (admin/log.csv).
 <h5>Reading the table&#x27;s own Hive</h5>
 <p>mart_dev.team_days&#x27;s .hql, its own Hive, is the same before and after, since its own logic didn&#x27;t change: its Effective logic did. Read the Lineage difference to find a change up the chain.</p>
 <h5>Forgetting to export after an edit</h5>
-<p>A change is recorded at the next recording, so a difference dates it then, not when you made it. Export a table when you change it. <code>project.check()</code> names a <code>.hql</code> older than its <code>.py</code>.</p>
+<p>A change is recorded at the next recording, so a difference dates it then, not when you made it. Export a table when you change it. <code>project.check()</code> names a <code>.hql</code> that is older than its <code>.py</code> and no longer the table&#x27;s Hive.</p>
 <h5>Expecting a Scheduled run to record</h5>
 <p>A Scheduled run, the notebook a scheduler runs, records nothing when it runs: it only builds its Statements and sends them.</p>
 <h5>Expecting a new day&#x27;s value to show as a change</h5>

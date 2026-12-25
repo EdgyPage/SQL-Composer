@@ -163,7 +163,7 @@ def convert(name: str, hive: str | None = None, *, file: str | None = None,
     order. Set REVIEWED = True once you have checked both copies.
 
     Save your answers, then run print(project.check()), as admin/workbench.ipynb does, to
-    find open Decisions and each .hql older than its .py. The check needs no restart. For the
+    find open Decisions and each .hql behind its .py. The check needs no restart. For the
     example above, set table = project.table("mart_dev.slow") and run table.export() to
     refresh slow.hql.
     Run table.lineage() and open the HTML path it returns to see its steps drawn.

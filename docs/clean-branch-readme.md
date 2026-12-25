@@ -673,8 +673,8 @@ Before you go on, check:
 Goal: files that are true, and a finished table where others read it.
 
 1. **Ask what waits.** Goal: the next thing to do. Action: run `project.check()`, at any time.
-   It names each open Decision line, each table's file that doesn't import, each `.hql` older
-   than its Python file, and more, a line each. `project.check(query)` compares each source
+   It names each open Decision line, each table's file that doesn't import, each `.hql`
+   that isn't what its table's `export()` writes now, and more, a line each. `project.check(query)` compares each source
    table with the warehouse too. Done when it says `Nothing to do`; then step 2.
 2. **Write the Reference sheet.** Goal: every column of every table in one CSV file. Action: run
    `project.refresh_reference_sheet()`, then open `tables/reference_sheet.csv`. Done when it says how

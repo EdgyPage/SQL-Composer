@@ -87,10 +87,15 @@ enough. **Open SQL or a workbook**, there too, opens a `.hql` you saved.
 SQL Builder reads the workbook itself, its PivotTables and formulas too: don't copy its rows into a
 CSV or make its PivotTable again.
 
-1. At **Read SQL**, press **Open SQL or a workbook** and choose the `.xlsx` file. It shows each
-   result of the workbook as steps, with its SQL.
-2. To save a result as it is, press **Save SQL** beside it. To name or change it first, press **Put
-   it in my drawing**, then name the table at **Save** and press **Save all**.
+1. At **Read SQL**, press **Open SQL or a workbook** and choose the `.xlsx` file. It shows a
+   result of the workbook as steps, with its SQL. Where there are several, choose another in the
+   list, Result.
+2. To name or change it, press **Put it in my drawing**, then name the table at **Save** and press
+   **Save all**. To save its SQL as it is, press **Save SQL**.
+
+You see only the buttons that fit. A result it can't draw, such as a PivotTable's Top 10, shows its
+SQL alone, to save as it is. A workbook whose every step it can draw, such as one it saved, opens as
+those steps, with only **Put it in my drawing**.
 
 ## Your own tables
 
