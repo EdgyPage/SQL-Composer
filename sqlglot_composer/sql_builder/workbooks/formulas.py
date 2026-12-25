@@ -283,6 +283,15 @@ def snake_case(name: str) -> str:
     return re.sub(r"[^0-9a-z]+", "_", name.lower()).strip("_")
 
 
+def column_in_hive(header: str) -> str:
+    """The column of a database table a header stands for, in lower case: a plain name as it
+    is, `_c0` and `run__id` among them (N1), and any other in snake case, as the person fills
+    in the brackets `hive_name` puts it in (N2)."""
+    if PLAIN_NAME.fullmatch(header):
+        return header.lower()
+    return snake_case(header)
+
+
 def identifier(name: str) -> exp.Identifier:
     """The Hive identifier of a name as `hive_name` writes it: in backticks where Hive can't
     take it as it is, such as `select`, but a `<...>` never is, as the person fills it in."""

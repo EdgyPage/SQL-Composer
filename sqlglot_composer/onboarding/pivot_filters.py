@@ -19,7 +19,7 @@ from sqlglot import exp
 from .converting import python_of_literal
 from ..core.script_tags import readable_tags, tags_as_written
 from ..sql_builder.core.shared import counted, in_words
-from ..sql_builder.workbooks.formulas import snake_case
+from ..sql_builder.workbooks.formulas import column_in_hive, snake_case
 from ..sql_builder.workbooks.pivot_hive import (
     FILTER_RULES,
     HIDDEN_ITEMS,
@@ -353,8 +353,9 @@ VALUE_FILTER_REASON = ("keeps items by their rank among the rest, which changes 
 
 
 def column_name(field: str) -> str:
-    """The column a PivotTable's field is in the Hive: its name in snake case."""
-    return snake_case(field)
+    """The column a PivotTable's field is in the Hive: a plain name as it is, in lower case,
+    and any other in snake case."""
+    return column_in_hive(field)
 
 
 def tag_name(field: str) -> str:
@@ -518,12 +519,12 @@ def _outer(tree: exp.Expression) -> exp.Expression:
 
 def _field_column(condition: exp.Expression, name: str) -> exp.Column:
     """The column a Pivot filter's condition reads its field by, its comments left off; the
-    field in snake case where the condition reads none by its name."""
+    field's own column where the condition reads none by its name."""
     names = {name.lower(), snake_case(name)}
     for column in condition.find_all(exp.Column):
         if column.name.lower() in names:
             return _copy_without_comments(column)
-    return exp.column(snake_case(name))
+    return exp.column(column_in_hive(name))
 
 
 def _copy_without_comments(node: exp.Expression) -> exp.Expression:

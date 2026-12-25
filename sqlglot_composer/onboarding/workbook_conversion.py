@@ -45,6 +45,7 @@ from ..sql_builder.workbooks.formulas import (
     TYPED_OVER,
     WRITTEN_IN,
     Note,
+    column_in_hive,
     snake_case,
     tables_of,
 )
@@ -388,8 +389,8 @@ def range_source(piece: Piece, workbook: Workbook, database: str) -> WorkbookSou
 
 
 def _guessed_columns(columns: list[Column]) -> dict[str, str]:
-    """Each column of a source's rows, by its name in snake case, its type as its cells
-    suggest: "boolean", "bigint", "double" or else "string"."""
+    """Each column of a source's rows, by its name in the Hive that reads it, its type as its
+    cells suggest: "boolean", "bigint", "double" or else "string"."""
     guessed_columns: dict[str, str] = {}
     for column in columns:
         kinds = {type(cell) for cell in column.cells if cell is not None}
@@ -399,7 +400,7 @@ def _guessed_columns(columns: list[Column]) -> dict[str, str]:
                 guessed = name
         if kinds == {int, float}:
             guessed = "double"
-        guessed_columns[snake_case(column.header)] = guessed
+        guessed_columns[column_in_hive(column.header)] = guessed
     return guessed_columns
 
 
