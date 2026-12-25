@@ -50,3 +50,9 @@ repo's 164 .hql files (407 statements). 19 statements changed, each a SET line's
   sqlglot_composer/onboarding/converting.py:3939, :4302 (exp.to_table)
 
 ## Comments
+
+- For each phase (coordinator, 2026-12-25): the claims were run before tickets 74 to 79, 87 and 88
+  changed these files, so check each first; line numbers have moved. The user can't test at work: a
+  name that needs no quotes must come out as it does now, in every kind of statement. The Upgrade's
+  proof (`upgrade_proof.py`) builds a table's Hive before and after with this same writer, so quoting
+  can't stop an Upgrade; the Lineage state must not show a change for it either.
