@@ -15,7 +15,7 @@ from .core.writing import sql_text
 from .workbooks import builder_answers
 from .workbooks.power_query import ROWS_BEFORE
 from .drawing import Shape, new_order
-from .hive_formulas import filter_conditions, with_reserved_names_quoted
+from .hive_formulas import filter_conditions
 from .pasted import name_among, unused_name
 
 
@@ -115,7 +115,7 @@ class DrawnRows:
 
     def _write(self, part: str, tree: exp.Expression, others: dict[str, str], why: str,
                name: str = "", columns: list[str] | None = None) -> None:
-        hive = sql_text(with_reserved_names_quoted(tree))
+        hive = sql_text(tree)
         self.add("as_written", {"part": part, "name": name, "written": hive, "why": why,
                                 "columns": columns or [], "others": others})
 

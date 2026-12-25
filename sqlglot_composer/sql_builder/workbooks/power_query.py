@@ -26,8 +26,7 @@ from dataclasses import dataclass, field, replace
 from sqlglot import exp
 
 from ..core.shared import in_words
-from ..core.trees import plain_name
-from ..core.writing import read_hive
+from ..core.writing import name_in_hive, read_hive
 from .formula_reader import Refused
 from .formulas import (
     ARITHMETIC,
@@ -1632,7 +1631,7 @@ def read_in_from(rows: Rows, reading: Reading, alias: str,
         alias = free_alias(rows.name, set())
     after = None
     if alias:
-        after = exp.TableAlias(this=exp.Identifier(this=alias, quoted=not plain_name(alias)))
+        after = exp.TableAlias(this=name_in_hive(alias))
     if is_a_table:
         source = rows.source.copy()
         source.set("alias", after)

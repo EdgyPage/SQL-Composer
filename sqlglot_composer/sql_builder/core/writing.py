@@ -35,6 +35,7 @@ from .trees import (
     CONNECTORS,
     HIVE_AGGREGATES,
     HIVE_ESCAPES,
+    HIVE_RESERVED,
     Node,
     arguments_text,
     plain_name,
@@ -83,12 +84,31 @@ def _null_safe_equals_hive(generator: sqlglot.Generator, equals: exp.NullSafeEQ)
     return generator.binary(equals, "<=>")
 
 
+# What marks a reserved word, in its meta, to be written with no backticks, as it was given.
+_STAYS_BARE = "stays_bare"
+
+
 def _name_hive(generator: sqlglot.Generator, name: exp.Identifier) -> str:
-    """A name as it is quoted already, or in backticks where it starts with an underscore, such
-    as _c0, which Hive reads no other way, whatever made the tree."""
-    if name.name.startswith("_") and not name.quoted:
+    """A name as it is quoted already, or in backticks where Hive reads it no other way,
+    whatever made the tree."""
+    if not name.quoted and _writer_adds_backticks(name):
         name = exp.to_identifier(name.name, quoted=True)
     return generator.identifier_sql(name)
+
+
+def _writer_adds_backticks(name: exp.Identifier) -> bool:
+    """Whether a name given with no backticks is written in them, as Hive reads it no other way:
+    one that starts with an underscore, such as _c0, or a word Hive reserves, such as user.
+
+    A reserved word stays bare as a SET line's own name, as in SET user=..., which never takes
+    them; as a struct's field in a type, which is named as DESCRIBE names it; and where
+    _hive_with_reserved_words_as_given writes it.
+    """
+    if name.name.startswith("_"):
+        return True
+    if name.name.upper() not in HIVE_RESERVED or name.meta_get(_STAYS_BARE):
+        return False
+    return name.find_ancestor(exp.Set, exp.DataType) is None
 
 
 def _lateral_hive(generator: sqlglot.Generator, lateral: exp.Lateral) -> str:
@@ -118,8 +138,8 @@ def _hive_with_hints() -> sqlglot.Dialect:
     sqlglot's Hive writes VAR_SAMP as VARIANCE, which Hive reads as the population variance,
     and VAR_POP as VARIANCE_POP, which Hive hasn't got; and reads VARIANCE as the sample one.
     Where SORT_ARRAY reads as ArraySort, it writes SORT_ARRAY's second argument as given. A
-    name that starts with an underscore is in backticks, and a LATERAL VIEW's alias keeps its
-    own.
+    name that starts with an underscore, or is a word Hive reserves, is in backticks, and a
+    LATERAL VIEW's alias keeps its own.
     """
     sorting = {}
     if sort_array_class() is exp.ArraySort:
@@ -154,6 +174,16 @@ _DIALECT = _hive_with_hints()
 def sql_text(tree: exp.Expression, pretty: bool = False) -> str:
     """Write a sqlglot tree as Hive. Nothing else in the Toolbox calls `.sql()`."""
     return tree.sql(dialect=_DIALECT, pretty=pretty, unsupported_level=ErrorLevel.RAISE)
+
+
+def _hive_with_reserved_words_as_given(tree: exp.Expression) -> str:
+    """A sqlglot tree as Hive, each word Hive reserves in backticks only where the tree has it
+    so, where sql_text adds them."""
+    tree = tree.copy()
+    for name in tree.find_all(exp.Identifier):
+        if not name.quoted:
+            name.meta[_STAYS_BARE] = True
+    return sql_text(tree)
 
 
 def read_hive(text: str) -> list[exp.Expression]:
@@ -232,8 +262,12 @@ def replace_text_in_arithmetic(tree: exp.Expression) -> exp.Expression:
 
 
 def hive_text(node: Node) -> str:
-    """A part of a Statement, held in the Toolbox's own tree (trees.py), as Hive on one line."""
-    return sql_text(to_sqlglot(node))
+    """A part of a Statement, held in the Toolbox's own tree (trees.py), as Hive on one line.
+
+    A reserved word an Unchecked expression names with no backticks stays as the user wrote it,
+    as the Lineage state recorded it. In a whole Statement's Hive, hive_statement adds them.
+    """
+    return _hive_with_reserved_words_as_given(to_sqlglot(node))
 
 
 def readable_text(node: Node) -> str:
@@ -335,9 +369,10 @@ _READ_BACK = {}
 def _hive_function_tree(name: str, arguments: list[exp.Expression]) -> exp.Expression:
     """hive_function's call as sqlglot builds it, then read back as to_hive's self-check will.
 
-    A function may come back in sqlglot's own form, which is then stable.
+    A function may come back in sqlglot's own form, which is then stable. Each name comes back
+    as it was given, for hive_text to write so.
     """
-    text = sql_text(exp.func(name, *arguments, dialect=_DIALECT))
+    text = _hive_with_reserved_words_as_given(exp.func(name, *arguments, dialect=_DIALECT))
     if text not in _READ_BACK:
         _READ_BACK[text] = sqlglot.parse_one(text, read=_DIALECT)
     return _READ_BACK[text].copy()
@@ -760,7 +795,7 @@ def read_unchecked_expression(text: str, stand_ins: list[str]) -> ExpressionFact
             names = [part.name for part in column.parts]
             found += [stand_in for stand_in in stand_ins if stand_in in names]
             if not set(names) & set(stand_ins):
-                columns.append(sql_text(column))
+                columns.append(_hive_with_reserved_words_as_given(column))
     return ExpressionFacts(
         unreadable=None, count=len(select.expressions), named=named,
         reads_a_table=bool(others) or select.find(exp.Subquery, exp.Table) is not None,
