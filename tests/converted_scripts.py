@@ -256,7 +256,7 @@ def _tables_made(project: Path) -> list[str]:
     return placed
 
 
-class _BothRuns:
+class BothRuns:
     """The script and its Conversion, over tables that start with the same rows."""
 
     def __init__(self, project: Path, case: Case) -> None:
@@ -380,7 +380,7 @@ def _in_words(rows: list[Row]) -> list[tuple[str, ...]]:
 def _differs(project: Path, case: Case, printed: str, carried_out: dict[str, str]) -> list[str]:
     if case.days:
         write_the_day(project, case, case.days[0])
-    both = _BothRuns(project, case)
+    both = BothRuns(project, case)
     days = case.days or ("", "")
     for run, day, on_the_day in zip(("first", "second"), days, case.on_each_run(), strict=True):
         both.on(on_the_day, day)

@@ -151,6 +151,10 @@ M_WORDS = {"and", "as", "each", "else", "error", "false", "if", "in", "is", "let
            "not", "null", "nullable", "optional", "or", "otherwise", "then", "true", "try",
            "type"}
 M_BEFORE_A_TYPE = {"as", "is", "nullable", "type"}
+# The first sheet of a file SQL Builder saved, which says what the file is and holds nothing to
+# convert, and how its first cell starts.
+READ_ME = "Read me"
+MADE_WITH = "Made with SQL Builder"
 # A query's label on a Power Query sheet, with its M in the cell below.
 QUERY_LABEL = re.compile(r"Query (.+):")
 # A query reading the workbook's Table or name `x`: Excel.CurrentWorkbook(){[Name="x"]}.
@@ -448,6 +452,7 @@ def read_workbook(source: Path | bytes) -> Workbook:
         names = {name.get("name", ""): name.text or "" for name in _all(book, "definedName")
                  if name.get("localSheetId") is None}
         in_the_mashup = _mashup_queries(parts)
+        sheets = [each for each in sheets if not _is_read_me(each[0])]
         sheets_read = [sheet for sheet, _ in sheets]
         pivot_book = _PivotBook(parts, {sheet.title: sheet for sheet in sheets_read},
                                 {table.name: table for table in _every_table(sheets_read)},
@@ -810,6 +815,12 @@ def _sheet(parts: zipfile.ZipFile, title: str, part: str, strings: list[str],
         if kind == "drawing":
             sheet.charts += _charts(parts, path)
     return sheet
+
+
+def _is_read_me(sheet: Sheet) -> bool:
+    """Whether a sheet is the one on which SQL Builder says what its file is."""
+    return (sheet.title == READ_ME and not sheet.tables
+            and str(sheet.cells.get((1, 1), "")).startswith(MADE_WITH))
 
 
 def _every_table(sheets: list[Sheet]) -> list[Table]:

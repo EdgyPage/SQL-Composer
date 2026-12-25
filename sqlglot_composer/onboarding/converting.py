@@ -1763,6 +1763,88 @@ def selects_stacked(query: exp.Expression) -> list[exp.Select]:
     return [query] if isinstance(query, exp.Select) else []
 
 
+def one_insert(hive: str) -> exp.Insert | None:
+    """The one INSERT of Hive, whatever SET lines stand before it."""
+    found = [tree for tree in trees_of(hive) if isinstance(tree, exp.Insert)]
+    return found[0] if len(found) == 1 else None
+
+
+def selects_saved(insert: exp.Insert) -> list[exp.Select]:
+    """Each SELECT whose rows an INSERT saves. An older write() may save them through a CTE,
+    `converted`, that holds the whole query."""
+    query = insert.expression
+    if isinstance(query, exp.Select):
+        read = query.args["from_"].this if query.args.get("from_") else None
+        with_ = insert.args.get("with_") or query.args.get("with_")
+        for cte in with_.expressions if with_ is not None else []:
+            if cte.alias == "converted" and isinstance(read, exp.Table) and (
+                    read.name == cte.alias):
+                query = cte.this
+    return selects_stacked(query)
+
+
+def sources_read(select: exp.Select) -> list[exp.Expression]:
+    """What a SELECT reads, its FROM first, then each JOIN."""
+    from_ = select.args.get("from_")
+    joins = select.args.get("joins") or []
+    return [each.this for each in [from_, *joins] if each is not None]
+
+
+def tables_read(insert: exp.Insert) -> set[str]:
+    """Each table an INSERT reads, by its full name."""
+    target = target_of(insert)
+    return {full_table_name(table, "default")
+            for table in tables_named(insert) if table is not target}
+
+
+def what_is_saved(hive: str) -> object:
+    """What tells one INSERT from another, however each is laid out: its table, its Partition
+    and each SELECT it saves, a `converted` CTE round the whole query left out, each source
+    named by its place, and an alias that is its column's own name left out."""
+    insert = one_insert(hive)
+    if insert is None:
+        return " ".join(hive.split())
+    # The table holds its PARTITION(...).
+    parts = [target_of(insert), *map(_with_sources_by_place, selects_saved(insert))]
+    for part in parts:
+        for name in part.find_all(exp.Identifier):
+            name.set("quoted", False)
+            name.set("this", name.this.lower())
+    return bool(insert.args.get("overwrite")), [sql_text(part) for part in parts]
+
+
+def _name_of_source(place: int) -> str:
+    return f"source_{place}"
+
+
+def _with_sources_by_place(saved: exp.Select) -> exp.Select:
+    """A SELECT with each source of it, and of each query in it, named by its place, and each
+    column by its source."""
+    query = saved.copy()
+    places = {}
+    for select in query.find_all(exp.Select):
+        sources = sources_read(select)
+        places[id(select)] = {each.alias_or_name.lower(): _name_of_source(place)
+                              for place, each in enumerate(sources)}
+        for each, name in zip(sources, map(_name_of_source, range(len(sources)))):
+            each.set("alias", exp.TableAlias(this=exp.to_identifier(name)))
+    for column in list(query.find_all(exp.Column)):
+        within = column.find_ancestor(exp.Select)
+        own = places.get(id(within), {})
+        named = column.table.lower()
+        if not named and len(own) == 1:
+            column.set("table", exp.to_identifier(next(iter(own.values()))))
+        while named and within is not None:
+            if named in places[id(within)]:
+                column.set("table", exp.to_identifier(places[id(within)][named]))
+                break
+            within = within.find_ancestor(exp.Select)
+    for item in list(query.find_all(exp.Alias)):
+        if isinstance(item.this, exp.Column) and item.alias.lower() == item.this.name.lower():
+            item.replace(item.this)
+    return query
+
+
 def always_gives_a_row(select: exp.Select) -> bool:
     """Whether a SELECT gives a row whatever its tables hold: one of aggregates alone, with no
     GROUP BY, HAVING or LIMIT, or one that reads no table."""

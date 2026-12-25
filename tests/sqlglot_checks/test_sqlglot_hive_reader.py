@@ -43,9 +43,10 @@ from sqlglot_composer.sql_builder.drawing import CannotDraw, Drawing, Shape
 from sqlglot_composer.sql_builder.hive_check import CannotTell, gives_the_same_rows
 from sqlglot_composer.sql_builder.hive_reader import ReadDrawing, read_drawing
 from sqlglot_composer.sql_builder.hive_taken import (
-    drawing_of, said_of, tables_known, workbook_results,
+    drawing_of, lines_about_sql_read, tables_known, workbook_results,
 )
 from sqlglot_composer.sql_builder.pasted import PastedTable, pasted_text
+from sqlglot_composer.sql_builder.saved_words import without_own_words
 from sqlglot_composer.sql_builder.workbooks.reader import read_workbook
 
 TESTS = Path(__file__).resolve().parents[1]
@@ -114,7 +115,7 @@ def test_a_drawing_of_several_lines_saved_as_sql_opens_as_the_same_lines(drawn: 
     drawing = builder.drawing
     first, second, *_ = drawing.sql_to_save().splitlines()
     names = ", ".join(line.name for line in drawing.lines)
-    assert first == "-- Made by SQL Builder."
+    assert re.fullmatch(r"-- Made with SQL Builder \d+\.\d+\.", first)
     assert second == f"-- Lines drawn in SQL Builder, in order (keep this line): {names}"
     again = opened_from_its_sql(drawing)
     assert again.sql_to_save() == drawing.sql_to_save()
@@ -270,9 +271,12 @@ def test_the_queries_the_convert_tests_convert_are_drawn() -> None:
 
 @pytest.mark.parametrize("part", range(4 if ALL_OF_IT else 1))
 def test_the_queries_of_the_hive_corpus_are_drawn(part: int) -> None:
+    """The corpus grows with the tests, so the count is the fewest drawn whole: 160 of the 390
+    on 2026-12-24, 34 to 45 a part."""
     queries = corpus_queries()[part::4]
     counts = outcomes(queries)
     assert counts["refused"] + counts["asks"] <= 1 and len(queries) > 90
+    assert counts["drawn whole"] >= 30
 
 
 # --- What is drawn, and what is kept as written -----------------------------------------------
@@ -483,7 +487,8 @@ def test_the_sql_shown_runs_and_the_sql_saved_stays_once_the_csvs_are_in(sql: st
     assert rows_on_sqlite(read.sql) == rows_on_sqlite(sql)
     drawing = drawing_of(read, Drawing())
     saved_first = drawing.sql_to_save()
-    assert filled(drawing).sql_to_save() == saved_first
+    # What is on top says which rows it was tried on.
+    assert without_own_words(filled(drawing).sql_to_save()) == without_own_words(saved_first)
     shown = drawing.answered()["shapes"][-1]
     assert Counter(map(tuple, shown["rows"])) == rows_on_sqlite(sql)
     again = drawing_of(read_drawing(saved_first), Drawing())
@@ -523,9 +528,9 @@ def test_a_new_column_over_rows_with_no_blank_says_what_one_would_change() -> No
     read = read_drawing("SELECT run_id, UPPER(status) AS k, 'x' AS q FROM ops.runs", known)
     assert kinds(read)["result"][1] == ["new_column", "new_column", "pick"]
     assert read.changed_by_blanks == ["k"]
-    assert "the SQL of k changes: it says COALESCE" in " ".join(said_of(read))
+    assert "the SQL of k changes: it says COALESCE" in " ".join(lines_about_sql_read(read))
     quiet = read_drawing("SELECT run_id, 'x' AS q FROM ops.runs", known)
-    assert "COALESCE" not in " ".join(said_of(quiet))
+    assert "COALESCE" not in " ".join(lines_about_sql_read(quiet))
 
 
 @pytest.mark.parametrize("value", [" OK", "OK ", " ", "", "=A1", "12", 'a "b" '])
@@ -583,10 +588,10 @@ def test_a_total_in_a_having_is_of_the_tables_column() -> None:
     "SELECT run_id FROM ops.runs WHERE job_id IN (SELECT job_id FROM ops.jobs)",
     "SELECT owner FROM ops.runs WHERE EXISTS (SELECT 1 FROM ops.jobs WHERE cost = job_id)"])
 def test_a_column_taken_for_the_inner_tables_is_said(sql: str) -> None:
-    said = " ".join(said_of(read_drawing(sql)))
+    said = " ".join(lines_about_sql_read(read_drawing(sql)))
     assert "job_id, in the query inside this SQL, is taken for a column of ops.jobs" in said
     known = {f"ops.{name}": table for name, table in TABLES.items()}
-    assert "taken for" not in " ".join(said_of(read_drawing(sql, known)))
+    assert "taken for" not in " ".join(lines_about_sql_read(read_drawing(sql, known)))
 
 
 def test_an_error_no_one_foresaw_is_said_in_the_panel(monkeypatch: pytest.MonkeyPatch) -> None:
@@ -741,6 +746,41 @@ def test_sql_pasted_is_shown_beside_your_drawing_until_you_put_it_in() -> None:
     assert drawn_kinds(builder) == ["pick"]
 
 
+def test_a_drawing_put_in_opens_at_steps_with_its_last_step_chosen() -> None:
+    builder = builder_with_a_drawing()
+    set_to(builder, "SQL to draw", FAILED)
+    press(builder, "Draw this SQL")
+    press(builder, "Put it in my drawing")
+    tabs = builder.whole.children[-1]
+    assert tabs.get_title(tabs.selected_index) == "Steps"
+    assert control(builder, "Step").value == 1
+    assert "choose another at Step" in note_of(builder)
+
+
+def test_what_was_kept_as_written_says_what_rows_before_is() -> None:
+    builder = builder_with_a_drawing()
+    set_to(builder, "SQL to draw", f"{FAILED} ORDER BY mins DESC")
+    press(builder, "Draw this SQL")
+    said = "In it, rows_before is the rows of the step before it."
+    assert said in words_of(builder.whole)
+    press(builder, "Put it in my drawing")
+    assert words_of(builder.panel).count(said) == 1
+    assert "rows_before" not in builder.drawing.sql_to_save()
+
+
+def test_a_query_of_the_with_is_named_as_a_csv_is() -> None:
+    read = read_drawing("WITH `été 1` AS (SELECT id, SUM(n) AS n FROM ops.a GROUP BY id) "
+                        "SELECT x.id, y.n AS m FROM `été 1` x JOIN `été 1` y ON x.id = y.id")
+    assert list(kinds(read)) == ["ete_1", "result"] and read.is_proven
+
+
+def test_sql_that_cant_be_read_says_where_in_plain_words() -> None:
+    with pytest.raises(CannotDraw) as refused:
+        read_drawing("SELECT FROM WHERE")
+    assert str(refused.value).endswith("but got WHERE, at line 1, column 17.")
+    assert "Token" not in str(refused.value)
+
+
 def test_sql_of_two_lines_is_put_in_with_a_name_for_each() -> None:
     builder = builder_with_a_drawing()
     set_to(builder, "SQL to draw", SEVERAL_LINES["a query of the WITH read twice"][0])
@@ -768,7 +808,8 @@ def test_one_filter_changed_changes_the_sql_there_alone() -> None:
     before = builder.drawing.sql_to_save()
     set_to(builder, "Step", 0)
     set_to(builder, "Condition 1: value", "OK")
-    assert builder.drawing.sql_to_save() == before.replace("'FAILED'", "'OK'") != before
+    assert "status = FAILED." in before  # the line on top of it says the value too
+    assert builder.drawing.sql_to_save() == before.replace("FAILED", "OK") != before
 
 
 def test_a_table_with_no_rows_here_names_the_csv_that_fills_it() -> None:
@@ -835,6 +876,47 @@ def test_each_workbook_with_a_pivottable_gives_its_sql_and_a_drawing_or_why_not(
                 assert result.drawing.is_proven
                 counts["parts as written" if result.drawing.as_written() else "whole"] += 1
     assert counts == {"whole": 17, "parts as written": 16, "SQL alone": 12, "not a pivot's": 4}
+
+
+def test_each_result_of_a_workbook_is_saved_as_the_save_tab_saves(
+        tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    """One shown as SQL alone too, in outputs/, over a file only at a second press."""
+    monkeypatch.chdir(tmp_path)
+    alone, content = next(
+        (each, saved(task.workbook)) for task in PIVOT_TASKS
+        for each in workbook_results(saved(task.workbook), "")
+        if each.drawing is None and not each.to_put_right)
+    builder = SQLBuilder()
+    give_file(builder, "Open SQL or a workbook", "book.xlsx", content)
+    if controls(builder, "Result"):
+        set_to(builder, "Result", [each.name for each in workbook_results(content, "")]
+               .index(alone.name))
+    assert controls(builder, "Put it in my drawing") == []
+    [save] = controls(builder, "Save this result's SQL")
+    save.click()
+    [path] = (tmp_path / "outputs").iterdir()
+    assert path.suffix == ".hql"
+    assert "Done." in note_of(builder) and f"outputs/{path.name}" in note_of(builder)
+    assert "with no database" in note_of(builder)
+    text = path.read_text(encoding="utf-8")
+    on_top, _, sql = text.partition("\nSELECT") if "\nWITH" not in text else (
+        text.partition("\nWITH"))
+    assert text.endswith(f"\n{alone.sql}\n;\n") and "book.xlsx" in on_top and sql
+    assert all(line.startswith("-- ") for line in on_top.splitlines())
+    again = read_drawing(text)
+    assert again.left_out == []
+    path.write_text("mine", encoding="utf-8")
+    save.click()
+    assert path.read_text(encoding="utf-8") == "mine" and "is there already" in note_of(builder)
+    press(builder, f"Replace {path.name}")
+    assert path.read_text(encoding="utf-8") == text
+
+
+def test_sql_you_pasted_has_no_save_beside_it() -> None:
+    builder = builder_with_a_drawing()
+    set_to(builder, "SQL to draw", FAILED)
+    press(builder, "Draw this SQL")
+    assert controls(builder, "Save this result's SQL") == []
 
 
 def test_a_workbook_of_several_results_lets_you_choose_one() -> None:

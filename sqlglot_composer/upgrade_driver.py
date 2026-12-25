@@ -21,7 +21,7 @@ from .core.tables import Table
 from .notebooks import write_notebook
 from .project_databases import DATABASES, DATABASES_TEXT
 from .project_files import LOGIC_OF, table_notebook, working_folder
-from .project_log import project_on_either_layout
+from .project_log import ROWS_FROM_BEFORE, logged_rows, project_on_either_layout
 from .project_shared import ProjectReport, log_call, one_line_message, this_toolbox_version
 from .running import warehouse_closed_for_upgrade
 from .table_logic import run_logic
@@ -192,8 +192,10 @@ def older_conversion_lines(root: Path, tables: list[Table],
     """What to say of these tables that a Toolbox before 9 converted into something else than
     their scripts, or that can't be checked against them, until you settle each, and how many
     they are. Given `query`, it asks for what no script says, the order of a table's columns.
-    Only a Project this Upgrade carried to 9 holds what they were converted from."""
-    if not any((root / "admin" / "removed").glob("*-upgrade_9.0")):
+    Only a Project this Upgrade carried to 9 holds what they were converted from, or a log
+    that says one was made again."""
+    if (not any((root / "admin" / "removed").glob("*-upgrade_9.0"))
+            and not any(ROWS_FROM_BEFORE in row["what"] for row in logged_rows(root))):
         return [], 0
     # onboarding/ imports the Project, which imports this file.
     from .onboarding.older_conversions import lines_to_settle

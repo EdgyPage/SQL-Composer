@@ -227,7 +227,7 @@ class Drawer:
         names = list(first.columns)
         if len(rows.shown) != len(names):
             raise CannotDraw("The queries of a UNION in this SQL don't give as many columns as "
-                             "each other. Hive needs the same number from each.")
+                             "each other. Each needs the same number.")
         shown = dict(zip(names, rows.shown.values()))
         is_whole = list(shown.values()) == rows.columns and names == rows.columns
         if not rows.shapes and is_whole and not rows.may_have_more:

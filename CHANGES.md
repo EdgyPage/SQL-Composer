@@ -35,8 +35,17 @@ logic, its `statement(...)`, `SELECT(...)` and `WHERE(...)`, stays as you wrote 
   still does so, with what goes wrong and the call that makes it again. It also names each table it
   couldn't check. Hive fills columns by position, so a table whose script has no CREATE TABLE waits
   for their order: one line names all of these, and `project.check(query)`, with your query, sends
-  DESCRIBE for each and settles it, with nothing for you to run or compare. `project.check()` repeats both until the table is made again, or until its file says
+  DESCRIBE for each and settles it, with nothing for you to run or compare. Making a table again mends its
+  code alone: the rows it saved stay as they are until they are written again. Each line gives the
+  code for that too. A Rebuilt table is right after its next `write()`, any extra rows gone with it.
+  A History table is started afresh from the original's rows. `project.check()` repeats the line
+  until the table is made again and the Project's log holds a write of it, or until its file says
   `RIGHT_AS_IT_IS = True`.
+- **`convert` carries over what you recorded in a file it replaces.** Your `key=`,
+  `does_not_add_up=`, `compression=` and the table's other settings, and your answers to its
+  Decisions, are copied into the new file where they still apply. It prints what it copied, what it
+  couldn't and why, and where the old file is. It never copies a change to the logic: it says
+  that the new `write()` doesn't have the old one's logic, so that you can copy it yourself.
 - **A converted table that reads its own rows now upgrades.** The Upgrade stopped at the line convert
   wrote for it, such as `orders = mart_dev.orders`, saying the name had two meanings.
 - **What the Upgrade does**: it moves each table into its one file, its Hive unchanged, and
@@ -140,12 +149,24 @@ that bring a table in come from `from sqlglot_composer import onboarding`.
   a New column takes a blank as 0 or as empty text, and your SQL doesn't, so with no rows it is
   kept as written. SQL of several queries, such as two totals joined or a `WITH` query read
   twice, is a drawing of several lines, each named as its query. A `.hql` SQL Builder saved opens
-  as the lines it was, which a comment on top of it names.
+  as the lines it was, which a comment on top of it names. A CSV you tick after opening the SQL
+  fills the table of its name, whether or not its name says the database.
+- **A file SQL Builder saves says what it is.** The `.hql` and `.txt` start with a few comments, and
+  the Excel file has the same on its first sheet, **Read me**: what the query gives, in a sentence;
+  the tables it reads, and the CSV each was tried on; what to check first, such as a database not
+  given, a tie, a Filter no row meets or a part kept as written; and what to do next. `convert`
+  keeps none of it, and Read SQL makes it afresh.
+- **SQL Builder says what each press did, and what is next**: the rows a file gave, the CSVs a folder
+  holds, the steps drawn from your SQL. A Join that repeats rows or matches none says so beside its
+  rows, and so does a Filter that keeps every row or none.
+- **SQL Builder says when quotes are part of a value.** Type `'FAILED'` in a Filter, quotes and all,
+  and a line says so on top of the SQL and when you save.
 - **The Workbook check keeps the right groups.** A `HAVING` with a total and a grouped column,
   such as `HAVING SUM(cost) > 12 AND owner <> 'ann'`, and a `LEFT ANTI JOIN`, gave wrong rows in
   the check and in the rows SQL Builder shows. The Hive written was right.
 - **The SQL of any Formula workbook.** Read SQL opens an `.xlsx` too, and shows the SQL of each
-  result with what the conversion refused or marked. A PivotTable is drawn where the steps say
+  result with what the conversion refused or marked, and **Save SQL** beside it, which saves it in
+  `outputs/`. A PivotTable is drawn where the steps say
   it; for bins, a Top 10, a calculated item or a base item it shows the SQL alone, and why.
 - **A name that starts with an underscore is in backticks.** Hive refuses `SELECT _c0`, its own name
   for a column with none, and reads `` `_c0` ``. Each Statement, conversion and SQL Builder's SQL now

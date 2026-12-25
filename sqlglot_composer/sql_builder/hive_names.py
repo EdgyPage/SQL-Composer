@@ -14,16 +14,16 @@ from dataclasses import dataclass, field
 from sqlglot import exp
 from sqlglot.errors import SqlglotError
 
-from .core.shared import in_words
-from .core.writing import read_hive, sql_text
-from .workbooks.formulas import LINES_LABEL
+from .core.shared import in_words, shortened
+from .core.writing import read_hive, reason_in_plain_words, sql_text
 from .drawing import SETTINGS_NAMES, CannotDraw
 from .hive_formulas import bare_sql
-from .pasted import PastedTable, is_plain, name_among, unused_name
+from .pasted import PastedTable, is_plain, name_among, plain_name_for, unused_name
+from .saved_words import without_own_words
 
-# The comments SQL Builder writes itself on top of what it saves, the first on all of it.
-MADE_BY = "Made by SQL Builder."
-OWN_COMMENT = re.compile(rf"{re.escape(MADE_BY)}|Step \d+, .*: In the rows you gave, .*")
+# The comments SQL Builder writes itself on top of the SQL it shows, to copy.
+OWN_COMMENT = re.compile(r"Step \d+, .*: (?:In the rows you gave, "
+                         r"|In condition [\d.]+, the quotes are read as part of the text\.).*")
 # What a table, or a query in brackets, of a FROM may have for a drawing to say all of it.
 SOURCE_PARTS = {"this", "db", "catalog", "alias", "with_"}
 # The columns Hive gives any SELECT itself, which no table has: a GROUP BY's, and each row's.
@@ -96,14 +96,14 @@ def named_query(text: str, known: dict[str, PastedTable]) -> NamedQuery:
 def _the_select(text: str) -> NamedQuery:
     """The last SELECT of the text, alone or as an INSERT or a CREATE TABLE writes it, with
     what it leaves out."""
-    if not text.strip():
+    own = without_own_words(text)
+    if not own.text.strip():
         raise CannotDraw("There is no SQL here yet. Paste a SELECT, or choose a file.")
     try:
-        statements = read_hive(text)
+        statements = read_hive(own.text)
     except SqlglotError as error:
-        first = str(error).splitlines()[0].replace("\x1b[4m", "").replace("\x1b[0m", "")
-        raise CannotDraw("SQL Builder can't read this SQL, as something in it isn't Hive's: "
-                         f"{first}") from error
+        raise CannotDraw("SQL Builder can't read this SQL, as something in it isn't SQL it "
+                         f"knows: {reason_in_plain_words(error)}.") from error
     queries = [_query_of(statement) for statement in statements]
     places = [at for at, query_tree in enumerate(queries) if query_tree is not None]
     if not places and any(isinstance(statement, exp.MultitableInserts)
@@ -115,32 +115,30 @@ def _the_select(text: str) -> NamedQuery:
         raise CannotDraw("There is no SELECT ... FROM in this SQL, so there is nothing to "
                          "draw. Paste the SQL of one query.")
     at = places[-1]
-    named = NamedQuery(queries[at])
+    named = NamedQuery(queries[at], lines_said=own.lines_said)
     for other, statement in enumerate(statements):
         if other != at:
-            named.left_out.append(f"the statement {_cut(sql_text(statement))}")
+            named.left_out.append(f"the statement {shortened(sql_text(statement), SHOWN)}")
     if statements[at] is not queries[at]:
         target = statements[at].find(exp.Table)
         named.target = target.name
         named.left_out.append(f"that it writes the table {sql_text(target)}: this gives its "
                               "rows alone")
     _read_comments(statements[at], named)
+    if own.is_a_drawing:
+        named.own_sql = sql_text(named.tree)
     return named
 
 
 def _read_comments(statement: exp.Expression, named: NamedQuery) -> None:
-    """Take the comments out of a statement: what SQL Builder's own say, and the rest, which
-    the drawing leaves out."""
+    """Take the comments out of a statement: SQL Builder's own, on top of the SQL it shows, and
+    the rest, which the drawing leaves out."""
     comments = []
     for node in statement.walk():
         comments += node.comments or []
         node.comments = None
     for comment in [comment.strip() for comment in comments]:
-        if comment == MADE_BY:
-            named.own_sql = sql_text(named.tree)
-        elif comment.startswith(LINES_LABEL):
-            named.lines_said = comment.removeprefix(LINES_LABEL).split(", ")
-        elif comment and not OWN_COMMENT.match(comment):
+        if comment and not OWN_COMMENT.match(comment):
             named.left_out.append(f"the comment “{comment}”")
 
 
@@ -158,10 +156,6 @@ def _query_of(statement: exp.Expression) -> exp.Query | None:
     return query_tree if reads_a_table else None
 
 
-def _cut(text: str) -> str:
-    return text if len(text) <= SHOWN else text[:SHOWN - 1] + "…"
-
-
 # --- One name for each source -----------------------------------------------------------------
 
 
@@ -175,12 +169,12 @@ def _name_sources(node: exp.Expression, visible: dict[str, str], named: NamedQue
         _name_table(node, visible, named, known)
     if isinstance(node, exp.Select) and node.args.get("hint") is not None:
         named.left_out.append(f"the hint {sql_text(node.args['hint']).strip()}, which changes "
-                              "how Hive runs it and no row")
+                              "how the query is run and no row")
         node.set("hint", None)
     before = node.args.get("with_") if isinstance(node, exp.Query) else None
     if before is not None:
         if before.args.get("recursive"):
-            raise CannotDraw("SQL Builder can't draw a WITH RECURSIVE, nor does Hive run one.")
+            raise CannotDraw("SQL Builder can't draw a WITH RECURSIVE.")
         visible = dict(visible)
         for cte in before.expressions:
             _name_sources(cte.this, visible, named, known)
@@ -199,7 +193,8 @@ def _check_nothing_is_lost(node: exp.Table | exp.Subquery) -> None:
     for name, value in node.args.items():
         if value and name not in SOURCE_PARTS:
             raise CannotDraw(f"SQL Builder can't draw what follows {node.name or 'a query'} in "
-                             f"{_cut(sql_text(node))}. Take it out, then read the SQL again.")
+                             f"{shortened(sql_text(node), SHOWN)}. Take it out, then read the "
+                             "SQL again.")
 
 
 def _rename_outputs(cte: exp.CTE) -> None:
@@ -241,9 +236,9 @@ def _table_name(node: exp.Table, named: NamedQuery, known: dict[str, PastedTable
 
 
 def _unused_plain_name(name: str, named: NamedQuery) -> str:
-    """A name for a table or a query of a WITH that SQL Builder takes: `name`, each character
-    its names don't take as _, with a number where that is taken."""
-    plain = name if is_plain(name) else re.sub(r"[^A-Za-z0-9_]", "_", name)
+    """A name for a table or a query of a WITH that SQL Builder takes: `name`, or a plain one
+    close to it, with a number where that is taken."""
+    plain = name if is_plain(name) else plain_name_for(name) or "table"
     if plain[0].isdigit():
         plain = f"_{plain}"
     return unused_name(plain, [*named.tables, *named.bodies, *SETTINGS_NAMES])
@@ -281,7 +276,8 @@ class _Columns:
             self.settle(query_tree.right, outer, is_read_from)
             return given
         if not isinstance(query_tree, exp.Select):
-            raise CannotDraw(f"SQL Builder can't draw {_cut(sql_text(query_tree))}.")
+            raise CannotDraw("SQL Builder can't draw "
+                             f"{shortened(sql_text(query_tree), SHOWN)}.")
         sources = self._sources(query_tree, outer)
         joined_twice = self._write_using_out(query_tree, sources)
         self._write_stars_out(query_tree, sources, joined_twice)
@@ -306,7 +302,8 @@ class _Columns:
                         unused_name("part", sources))))
                 sources[node.alias.lower()] = _Source(self.settle(node.this, outer))
             else:
-                raise CannotDraw(f"SQL Builder can't draw {_cut(sql_text(node))} in a FROM.")
+                raise CannotDraw("SQL Builder can't draw "
+                                 f"{shortened(sql_text(node), SHOWN)} in a FROM.")
         for lateral in select.args.get("laterals") or []:
             names = [column.name for column in lateral.args["alias"].columns]
             sources[lateral.alias.lower()] = _Source(names or ["col"])

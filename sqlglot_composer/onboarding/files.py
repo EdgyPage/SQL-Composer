@@ -144,6 +144,11 @@ class WrittenFiles:
         path.rename(to)
         self.earlier_files.append((path, to))
 
+    def moved_to(self, path: Path) -> Path | None:
+        """Where a file was moved to, None for one that wasn't."""
+        moves = dict(each for each in self.earlier_files if isinstance(each[1], Path))
+        return moves.get(path)
+
     def make_folder(self, folder: Path) -> None:
         """Make a folder, noting each one that is new. Python adds __pycache__ to it when it
         imports a table's file."""

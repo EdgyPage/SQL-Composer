@@ -1536,6 +1536,18 @@ def _every_partition(partitions: dict[str, str]) -> list[_Comparison]:
     return _one_by_one(partitions)
 
 
+def lines_that_drop_every_partition(name: str, partitions: dict[str, str]) -> list[str]:
+    """The lines to copy that drop every Partition of the table `name`; none where one
+    comparison doesn't hold for them all, or it has no partition column."""
+    if not partitions:
+        return []
+    drop = _every_partition(partitions)
+    if any(each.value == _YOURS_TO_WRITE for each in drop):
+        return []
+    _, _, lines = _drop_calls(name, [drop]).partition(":\n")
+    return [line.strip() for line in lines.splitlines()]
+
+
 def _one_by_one(partitions: dict[str, str]) -> list[_Comparison]:
     """One Partition, its values left to write."""
     *others, last = partitions

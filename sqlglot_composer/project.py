@@ -543,9 +543,11 @@ class Project:
         your files. The check skips the copies in `admin/removed/`. It also lists:
 
         - each table a Toolbox before 9 converted that doesn't do what its script does, with
-          what goes wrong and the call that makes it again, and each it couldn't check, until
-          its file says RIGHT_AS_IT_IS = True. Those whose script doesn't say the order of
-          their columns are one line, and your `query` settles them;
+          what goes wrong and the call that makes it again, and each it couldn't check. Once
+          made again, its line gives the code that writes its rows again, and stays until
+          admin/log.csv holds a write of it. A file that says RIGHT_AS_IT_IS = True has none.
+          Those whose script doesn't say the order of their columns are one line, and your
+          `query` settles them;
         - open Decision lines, the settings in a table's file that wait for your answer, and a
           KIND or WRITE that isn't one of its values, with the values it takes;
         - a blank such as <LOCATION> left in a table's settings, or one such as
@@ -1025,7 +1027,7 @@ def script_tag_answer_lines(entries: list[tuple[str, str]]) -> list[str]:
     return [*lines, "})"]
 
 
-def _decision_lines(tree: ast.Module) -> list[tuple[str, ast.stmt, ast.expr]]:
+def decision_lines(tree: ast.Module) -> list[tuple[str, ast.stmt, ast.expr]]:
     """Each Decision line of the module: its name, its statement and its value, for each
     `NAME = ...` or `NAME: type = ...` at its top level, NAME in UPPER_CASE."""
     found = []
@@ -1043,7 +1045,7 @@ def _decision_lines(tree: ast.Module) -> list[tuple[str, ast.stmt, ast.expr]]:
 def decision_value(tree: ast.Module, name: str) -> ast.expr | None:
     """The value of the module's own `name = ...` line, or `name: type = ...`, or None when it
     has none."""
-    for found, _, value in _decision_lines(tree):
+    for found, _, value in decision_lines(tree):
         if found == name:
             return value
     return None
@@ -1074,7 +1076,7 @@ def template_names(text: str) -> set[str]:
     tree = _template_tree(text)
     if tree is None:
         return set()
-    names = {name for name, _, _ in _decision_lines(tree)}
+    names = {name for name, _, _ in decision_lines(tree)}
     for node in tree.body:
         if isinstance(node, ast.FunctionDef):
             names.add(node.name)
@@ -1145,7 +1147,7 @@ def open_decision_lines(path: Path, relative: str) -> list[str]:
             return []  # The import's line names the error.
     source_lines = text.splitlines()
     found = []
-    for name, node, value in _decision_lines(tree):
+    for name, node, value in decision_lines(tree):
         if _is_open(node, value, text):
             line = (f"{relative}: its Decision line {name} waits on you "
                     f"({source_lines[node.lineno - 1].strip()}). {answer}")
@@ -1174,6 +1176,13 @@ def _is_open(node: ast.stmt, value: ast.expr, text: str) -> bool:
                   and any(OPEN_DECISION in line for line in written))
     return (unanswered or _has_placeholder(value, text)
             or any(_TODO.search(line) for line in written))
+
+
+def is_decision_open(tree: ast.Module, name: str, text: str) -> bool:
+    """Whether the Decision line `name` of a file, its Python and its text, still waits on
+    you."""
+    return any(_is_open(node, value, text) for found, node, value in decision_lines(tree)
+               if found == name)
 
 
 def _holds_a_proposal(node: ast.stmt, value: ast.expr, text: str) -> bool:
@@ -1295,7 +1304,7 @@ def _bad_value_lines(path: Path, relative: str) -> list[str]:
     if tree is None:
         return []
     found = []
-    for name, node, value in _decision_lines(tree):
+    for name, node, value in decision_lines(tree):
         if (name not in _VALUES_TAKEN or not isinstance(value, ast.Constant)
                 or value.value in _VALUES_TAKEN[name] or _is_open(node, value, text)):
             continue
@@ -1312,7 +1321,7 @@ def unanswered_tag_decisions(path: Path, tags: list[str]) -> list[str]:
     text = path.read_text(encoding="utf-8")
     source_lines = text.splitlines()
     names = []
-    for name, node, value in _decision_lines(ast.parse(text)):
+    for name, node, value in decision_lines(ast.parse(text)):
         line = source_lines[node.lineno - 1]
         unanswered = isinstance(value, ast.Constant) and value.value is None
         if unanswered and any(tag in line for tag in tags):
@@ -1367,7 +1376,7 @@ def _changed_workbook_choices(path: Path, relative: str) -> list[_ChangedChoice]
         return []  # The import's line names the error.
     source_lines = text.splitlines()
     changed = []
-    for name, node, value in _decision_lines(tree):
+    for name, node, value in decision_lines(tree):
         line = source_lines[node.lineno - 1]
         converted_match = _CONVERTED_VALUE.search(line)
         if not _WORKBOOK_DECISION.fullmatch(name) or not (

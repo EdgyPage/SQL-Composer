@@ -1,7 +1,7 @@
 # SQL in, shapes out
 
 Type: task
-Status: open
+Status: resolved
 Blocked by: 65, 68
 Size: L
 
@@ -75,3 +75,9 @@ The user, 2026-12-23: "I would love if the builder was bi-directional ie you can
   - Copilot file 12 listed `AsWritten` as a function of Table; its tool now leaves it out. File 11's N1 says `_c0`.
   - Seen in JupyterLab 4.7.0 at 1,360 by 900: SQL of two lines read, put in, saved, and its `.hql` opened again.
   - **Open for one thing alone:** the beginner reader, the last line of Done when. The code review hasn't run either.
+- **The review of tickets 59 to 70, 2026-12-24: resolved.** Its beginner reader pasted a query, changed one filter and saved the new Hive, the last line of Done when. What it stumbled on is fixed:
+  - Quotes typed round a Filter's value are said beside the SQL, in a comment on top of it, and by each button that saves; a Filter no row meets says that none is left.
+  - `sql_builder/README.md` has "A query you already have". **Put it in my drawing** opens Steps with the last step chosen. What is kept as written says what `rows_before` is.
+  - A CSV ticked after the SQL was opened fills the table of its name, if it is the only one with no rows, whether or not its name says the database.
+  - Each result of a workbook has **Save SQL** (69), which refuses what the Save tab refuses. The messages say SQL, not Hive (67), and sqlglot's error in plain words.
+  - The corpus's test holds a floor of 30 drawn whole in each part. One finding, that a query of the WITH read once isn't named in the text, was judged no fault: its rows are said to be checked.

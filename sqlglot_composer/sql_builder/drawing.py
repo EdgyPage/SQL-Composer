@@ -41,8 +41,8 @@ from .workbooks.formula_reader import (
     parts_of,
     read_formula,
 )
-from .workbooks.formulas import COMPARISONS, KEYS, LINES_LABEL, PARAMETERS
-from .workbooks.power_query import JOIN_KINDS
+from .workbooks.formulas import COMPARISONS, KEYS, PARAMETERS
+from .workbooks.power_query import JOIN_KINDS, ROWS_BEFORE
 from . import steps
 from .hive_formulas import typed_text
 from .pasted import (
@@ -59,6 +59,7 @@ from .pasted import (
     whole_if_whole,
     with_plain_header,
 )
+from .saved_words import as_comments, words_of_sql, words_of_workbook
 from .workbook_file import FormulaColumn, WorkbookQuery, WorkbookTable, workbook_file
 
 # What an opened workbook says of its queries: which shape starts one, what that one reads, and
@@ -76,6 +77,9 @@ STEP_NAMES = {"pick": "Picked", "filter": "Filtered", "group": "Grouped", "join"
 A_NAME = "a name of letters, digits and _"
 # What the conversion reads as a workbook's settings, never as rows.
 SETTINGS_NAMES = (KEYS, PARAMETERS)
+NO_ROW_MEETS = "No row meets this filter"
+# What to say where SQL kept as it was written names rows_before, which no one wrote.
+WHAT_ROWS_BEFORE_IS = f"In it, {ROWS_BEFORE} is the rows of the step before it."
 KEPT_NAMES = f"{KEYS} or {PARAMETERS}, two names SQL Builder keeps for itself"
 
 
@@ -440,7 +444,8 @@ class Drawing:
 
     def load_file(self, file: SampleFile, rows: str) -> str:
         """Take a CSV's rows as if they were pasted, and give its table's name here. They fill
-        a table of that name that has none; else they are a new table, and the samples, with
+        a table of that name that has none, whatever its database where the file or the table
+        says none, if it is the only one; else they are a new table, and the samples, with
         nothing drawn on them, make way for the first. Two files that say the same table are
         refused, but where either says it by the plain name it was given: those are two tables,
         and the later one is numbered."""
@@ -454,11 +459,13 @@ class Drawing:
             file = replace(file, is_renamed=True)
         without_rows = [name for name in self.sources if not self.table(name).rows
                         and self._is_table(name, database, file.table)]
+        if not (without_rows or alike):
+            without_rows = self._only_one_without_rows(file)
         if without_rows and not alike:
             name = without_rows[0]
         else:
             self._make_way()
-            real_tables = [self._real_name(each).rpartition(".")[2] for each in alike]
+            real_tables = [self.real_name(each).rpartition(".")[2] for each in alike]
             name = self.unused_table_name(file.table, real_tables)
             if file.is_renamed:
                 file = replace(file, table=name)
@@ -472,15 +479,24 @@ class Drawing:
         self.remember()
         return name
 
+    def _only_one_without_rows(self, file: SampleFile) -> list[str]:
+        """The table named as a CSV's that has no rows and no file, if there is one alone, and
+        the file's name or the drawing doesn't say its database."""
+        named = [name for name in self.sources
+                 if name not in self.files and not self.table(name).rows
+                 and self.real_name(name).rpartition(".")[2].lower() == file.table.lower()
+                 and not (file.database and "." in self.real_name(name))]
+        return named if len(named) == 1 else []
+
     def _is_table(self, name: str, database: str, table: str) -> bool:
         """Whether the table here called `name` is `table` of `database`, in any case."""
-        return self._real_name(name).lower() == _dotted(database, table).lower()
+        return self.real_name(name).lower() == dotted(database, table).lower()
 
-    def _real_name(self, name: str) -> str:
+    def real_name(self, name: str) -> str:
         """A table's own name, such as ops.job_runs, or job_runs while its database isn't
         known."""
         real = self.names.get(name, {})
-        return _dotted(real.get("database") or self.database, real.get("table") or name)
+        return dotted(real.get("database") or self.database, real.get("table") or name)
 
     def _make_way(self) -> None:
         """Take off what the first file loaded takes the place of, unless a shape is drawn: the
@@ -511,7 +527,7 @@ class Drawing:
         """What to know of the files loaded: a database their names don't give, a file of one
         column, and two files for one table."""
         lines = []
-        without_database = [name for name in self.files if "." not in self._real_name(name)]
+        without_database = [name for name in self.files if "." not in self.real_name(name)]
         if without_database:
             have = singular_or_plural(len(without_database), "has", "have")
             lines.append(f"{in_words(without_database)} {have} no database yet. "
@@ -528,7 +544,7 @@ class Drawing:
                              "as CSV UTF-8 (Comma delimited).")
         by_table: dict[str, list[str]] = {}
         for name, file in self.files.items():
-            by_table.setdefault(self._real_name(name).lower(), []).append(file.path)
+            by_table.setdefault(self.real_name(name).lower(), []).append(file.path)
         for table, paths in by_table.items():
             if len(paths) > 1:
                 lines.append(f"{in_words(paths)} are both rows of the table {table}. Untick "
@@ -543,7 +559,7 @@ class Drawing:
             return (f"{name} has no rows, as {self.files[name].path} holds its column names "
                     "alone. Add rows to that file, then press Read the folder again.")
         return (f"{name} has no rows. To see some here, put them in a file named "
-                f"{self._real_name(name)}.csv in inputs/, beside this notebook, and tick it at "
+                f"{self.real_name(name)}.csv in inputs/, beside this notebook, and tick it at "
                 "Tables, or paste them there.")
 
     def change_rows(self, name: str, rows: str) -> str:
@@ -1062,7 +1078,83 @@ class Drawing:
         if shape.kind == "as_written":
             lines += [f"Kept as it was written: {shape.answers['why']}",
                       shape.answers["written"]]
+            if ROWS_BEFORE in shape.answers["written"]:
+                lines.append(WHAT_ROWS_BEFORE_IS)
+        lines.append(self._count_note(number))
         return [line for line in lines if line]
+
+    def _count_note(self, number: int) -> str:
+        """What a Filter or a Join did to the count of rows, where a person may not mean it: no
+        row met, or every one; no row matched, or rows that match several. "" for any other, and
+        where the rows aren't worked out."""
+        shape = self.shapes[number]
+        answer = self.answered()
+        shapes = answer["shapes"] if answer is not None else []
+        if shape.kind not in ("filter", "join") or number >= len(shapes):
+            return ""
+        result, before = shapes[number], _rows_that_hold(self._rows_given_to(number))
+        if not before or result["refused"] or result["unknown"]:
+            return ""
+        if shape.kind == "filter":
+            return _filter_note(len(before), len(result["rows"]))
+        other = str(shape.answers["other"])
+        there = self.on_line(other)._rows_at_its_end() if self.is_line(other) else (
+            self.table(other).rows)
+        return _join_note(shape.answers, before, there, len(result["rows"]))
+
+    def _rows_given_to(self, number: int) -> list[dict[str, object]]:
+        """The rows that go into a shape of the line shown, each a value by its column."""
+        if not number:
+            if self.is_line(self.start):
+                return self.on_line(self.start)._rows_at_its_end()
+            return self.table(self.start).rows
+        return _by_column(self.answered()["shapes"][number - 1])
+
+    def _rows_at_its_end(self) -> list[dict[str, object]]:
+        """The rows the line shown gives; none where they aren't worked out."""
+        if not self.shapes:
+            return self._rows_given_to(0)
+        answer = self.answered()
+        shapes = answer["shapes"] if answer is not None else []
+        return _by_column(shapes[-1]) if len(shapes) == len(self.shapes) else []
+
+    def empty_filters(self) -> list[str]:
+        """A sentence for each Filter the saved line needs that no row meets."""
+        found = []
+        for name in self.lines_behind(self.result):
+            line, there = self.line(name), self.on_line(name)
+            for number, shape in enumerate(line.shapes):
+                note = there._count_note(number) if shape.kind == "filter" else ""
+                if note.startswith(NO_ROW_MEETS):
+                    found.append(f"{self._shape_of(line, number)}: {note}")
+        return found
+
+    def parts_as_written(self) -> list[str]:
+        """A sentence for each part of the saved line kept as it was written."""
+        found = []
+        for name in self.lines_behind(self.result):
+            line = self.line(name)
+            found += [f"{self._shape_of(line, number)}: kept as it was written, as "
+                      f"{shape.answers['why']}."
+                      for number, shape in enumerate(line.shapes) if shape.kind == "as_written"]
+        return found
+
+    def quotes_kept(self, before: int | None = None) -> list[str]:
+        """A sentence for each value typed in single quotes that the saved line's SQL compares
+        with, quotes and all; or, given `before`, the SQL's up to that step of the line
+        shown."""
+        found = []
+        last = self.result if before is None else self.shown
+        for name in self.lines_behind(last):
+            line = self.line(name)
+            shapes = line.shapes[:before] if name == last else line.shapes
+            for number, shape in enumerate(shapes):
+                if shape.kind != "filter":
+                    continue
+                notes = [steps.quotes_kept_note(place, condition) for place, condition
+                         in steps.conditions_of(shape.answers["conditions"])]
+                found += [f"{self._shape_of(line, number)}: {note}" for note in notes if note]
+        return found
 
     def _notes_of_later_columns(self, number: int) -> list[str]:
         before = self.columns_before(number)
@@ -1149,7 +1241,8 @@ class Drawing:
 
     def workbook(self) -> bytes:
         """The Formula workbook of the drawing, as a file; refused while `why_not_saved` says
-        why. Each Table a query loads holds the rows the conversion worked out."""
+        why. Each Table a query loads holds the rows the conversion worked out, and its first
+        sheet says what the file is."""
         why = self.why_not_saved()
         if why:
             raise CannotDraw(why)
@@ -1158,7 +1251,8 @@ class Drawing:
         for answer in answers.values():
             if answer["problem"]:
                 raise CannotDraw(answer["problem"])
-        return workbook_file(*self._pieces(names, answers), names, self.result)
+        return workbook_file(*self._pieces(names, answers), names, self.result,
+                             words_of_workbook(self))
 
     def answered(self) -> dict[str, object] | None:
         """What the conversion answers of the line shown, with those it reads, as
@@ -1361,6 +1455,17 @@ class Drawing:
         first."""
         return self._tables_of(self.lines_behind(self.shown))
 
+    def count_of_rows(self, name: str) -> int:
+        """How many rows were given for a table."""
+        return len(_rows_that_hold(self.table(name).rows))
+
+    def tables_behind(self, names: list[str]) -> list[str]:
+        """The tables these lines need, and the lines they read."""
+        behind = []
+        for name in names:
+            behind += self.lines_behind(name)
+        return self._tables_of(list(dict.fromkeys(behind)))
+
     def _tables_of(self, lines: list[str]) -> list[str]:
         read = []
         for name in lines:
@@ -1519,8 +1624,8 @@ class Drawing:
 
     def hive_to_copy(self, is_limited: bool = False) -> str:
         """The Hive to copy, whole or with a LIMIT, or "" while there is none. What to put right
-        first, and where rows tie, are comments on top. Several tables are a query each, with
-        its table's name above it."""
+        first, quotes that are part of a value, and where rows tie, are comments on top. Several
+        tables are a query each, with its table's name above it."""
         part = "limited" if is_limited else "copy"
         finals = self.finals()
         texts = [result[part] for result in finals.values()]
@@ -1528,13 +1633,15 @@ class Drawing:
             texts = [f"-- {name}\n{result[part]}\n;" for name, result in finals.items()]
         if not any(texts):
             return ""
-        return "\n".join([*(f"-- {line}" for line in self.ties()), "\n\n".join(texts)])
+        comments = [f"-- {line}" for line in [*self.quotes_kept(), *self.ties()]]
+        return "\n".join([*comments, "\n\n".join(texts)])
 
     def sql_to_save(self) -> str:
-        """The text of the .hql saved, which onboarding.convert reads: one SELECT, under a line
-        that says what made it, and, where it holds several lines of the drawing, one that
-        names them, by which Read SQL opens them again; refused while there is none, while a
-        step or a formula can't be written in it, or while a name typed is none SQL takes."""
+        """The text of the .hql saved, which onboarding.convert reads: one SELECT, under the
+        lines that say what it is (`saved_words.py`), and, where it holds several lines of the
+        drawing, one that names them, by which Read SQL opens them again; refused while there
+        is none, while a step or a formula can't be written in it, or while a name typed is
+        none SQL takes."""
         why, finals = self.why_no_sql(), self.finals()
         if why:
             raise CannotDraw(why)
@@ -1555,8 +1662,8 @@ class Drawing:
             raise CannotDraw(" ".join(result["to_put_right"]))
         held = [name for name in self.lines_behind(self.result)
                 if name in [*result["queries"], self.result]]
-        label = f"-- {LINES_LABEL}{', '.join(held)}\n" if len(held) > 1 else ""
-        return f"-- Made by SQL Builder.\n{label}{self.hive_to_copy()};\n"
+        words = as_comments(words_of_sql(self, held))
+        return f"{words}{result['copy']};\n"
 
 
 def is_line_name(name: str) -> bool:
@@ -1565,7 +1672,51 @@ def is_line_name(name: str) -> bool:
     return is_plain(name) and not name[0].isdigit() and name_among(SETTINGS_NAMES, name) is None
 
 
-def _dotted(database: str, table: str) -> str:
+def _by_column(result: dict[str, object]) -> list[dict[str, object]]:
+    """The rows the conversion gives of a shape, each a value by its column."""
+    names = [name for name, _ in result["columns"]]
+    return [dict(zip(names, row)) for row in result["rows"]]
+
+
+def _filter_note(before: int, after: int) -> str:
+    """What to say of a Filter that no row meets, or that every row does."""
+    rows = counted(before, "row")
+    if not after:
+        return (f"{NO_ROW_MEETS}, so none is left of the {rows} before it. Check each value: "
+                "capitals, spaces and quotes count.")
+    if after == before:
+        return (f"Every row here meets this filter: it takes none out of the {rows}. Add a row "
+                "it should take out, to see that it does.")
+    return ""
+
+
+def _rows_that_hold(rows: list[dict[str, object]]) -> list[dict[str, object]]:
+    """The rows with a value in them: an Excel file keeps a blank one for a table with none."""
+    return [row for row in rows if set(row.values()) - {None}]
+
+
+def _values_of(row: dict[str, object], columns: list[str]) -> list[str]:
+    """A row's values in these columns, as text, as a Join may match text with a number."""
+    return [str(row.get(column)) for column in columns]
+
+
+def _join_note(answers: dict[str, object], before: list[dict[str, object]],
+               there: list[dict[str, object]], after: int) -> str:
+    """What to say of a Join whose rows find no match, or find several."""
+    other = answers["other"]
+    keys = [_values_of(row, answers["other_keys"]) for row in there]
+    matched = [row for row in before if _values_of(row, answers["keys"]) in keys]
+    if there and not matched and not str(answers["kind"]).endswith("Anti"):
+        return (f"No row before matches a row of {other}. Check the columns you match on: "
+                "their values must be written alike.")
+    if after > len(before) and answers["kind"] in ("Inner", "LeftOuter"):
+        return (f"The {counted(len(before), 'row')} before became {after}, as some match more "
+                f"than one row of {other}. A total after this step counts those more than "
+                "once.")
+    return ""
+
+
+def dotted(database: str, table: str) -> str:
     return f"{database}.{table}" if database else table
 
 

@@ -9,12 +9,14 @@ from __future__ import annotations
 
 import copy
 import json
+import re
 from dataclasses import dataclass, field
 
 from .core.shared import counted, in_words
 from .workbooks import builder_answers
+from .workbooks.power_query import ROWS_BEFORE
 from . import steps
-from .drawing import WORK, CannotDraw, Drawing
+from .drawing import WHAT_ROWS_BEFORE_IS, WORK, CannotDraw, Drawing, dotted
 from .hive_reader import ANY_COLUMN, ReadDrawing, read_drawing
 from .pasted import PastedTable, unused_name
 
@@ -27,19 +29,12 @@ def tables_known(drawing: Drawing) -> dict[str, PastedTable]:
     for name, rows in drawing.sources.items():
         if (name in drawing.files or samples.get(name) != rows) and (
                 not drawing.table_problems(name)):
-            known[_whole_name(drawing, name)] = drawing.table(name)
+            known[drawing.real_name(name)] = drawing.table(name)
     return known
 
 
-def _whole_name(drawing: Drawing, name: str) -> str:
-    """A table's real name, as the drawing knows it, such as ops.jobs."""
-    real = drawing.names.get(name, {})
-    database = real.get("database") or drawing.database
-    return f"{database}.{real.get('table') or name}".removeprefix(".")
-
-
 def _real_name_read(read: ReadDrawing, name: str) -> str:
-    return f"{read.names[name]['database']}.{read.names[name]['table']}".removeprefix(".")
+    return dotted(read.names[name]["database"], read.names[name]["table"])
 
 
 def drawing_of(read: ReadDrawing, drawing: Drawing) -> Drawing:
@@ -48,14 +43,14 @@ def drawing_of(read: ReadDrawing, drawing: Drawing) -> Drawing:
     databases = {real["database"] for real in read.names.values()}
     only_one = databases.pop() if len(databases) == 1 else ""
     taken.database = only_one or drawing.database
-    whole_names = {_whole_name(drawing, name).lower(): name for name in drawing.sources}
+    whole_names = {drawing.real_name(name).lower(): name for name in drawing.sources}
     known = tables_known(drawing)
     for name, columns in read.tables.items():
         whole = _real_name_read(read, name)
-        held = whole_names.get(whole.lower()) or whole_names.get(
+        old_name = whole_names.get(whole.lower()) or whole_names.get(
             whole.rpartition(".")[2].lower())
-        if held is not None and _whole_name(drawing, held) in known:
-            _keep_table(drawing, held, taken, name)
+        if old_name is not None and drawing.real_name(old_name) in known:
+            _keep_table(drawing, old_name, taken, name)
         else:
             taken.sources[name] = ",".join(columns or [ANY_COLUMN])
         real = read.names[name]
@@ -66,10 +61,10 @@ def drawing_of(read: ReadDrawing, drawing: Drawing) -> Drawing:
             taken.names[name]["table"] = real["table"]
     taken.lines, taken.result = copy.deepcopy(read.lines), read.result
     taken.shown = read.result
-    kept = {_whole_name(taken, name).lower() for name in taken.sources}
+    names_taken = {taken.real_name(name).lower() for name in taken.sources}
     for name in drawing.sources:
-        whole = _whole_name(drawing, name)
-        if whole in known and whole.lower() not in kept:
+        whole = drawing.real_name(name)
+        if whole in known and whole.lower() not in names_taken:
             # The SQL doesn't read it: it stays, to use.
             unused = unused_name(name, [*taken.sources, *(line.name for line in taken.lines)])
             _keep_table(drawing, name, taken, unused)
@@ -78,12 +73,12 @@ def drawing_of(read: ReadDrawing, drawing: Drawing) -> Drawing:
     return taken
 
 
-def _keep_table(drawing: Drawing, held: str, taken: Drawing, name: str) -> None:
-    """Give `taken` the table `held` of a drawing, with its rows, as `name`."""
-    taken.sources[name] = drawing.sources[held]
+def _keep_table(drawing: Drawing, old_name: str, taken: Drawing, name: str) -> None:
+    """Give `taken` the table `old_name` of a drawing, with its rows, as `name`."""
+    taken.sources[name] = drawing.sources[old_name]
     for by_name in ("opened", "names", "files"):
-        if held in getattr(drawing, by_name):
-            getattr(taken, by_name)[name] = copy.copy(getattr(drawing, by_name)[held])
+        if old_name in getattr(drawing, by_name):
+            getattr(taken, by_name)[name] = copy.copy(getattr(drawing, by_name)[old_name])
 
 
 def take(drawing: Drawing, taken: Drawing) -> None:
@@ -95,7 +90,7 @@ def take(drawing: Drawing, taken: Drawing) -> None:
     drawing.remember()
 
 
-def said_of(read: ReadDrawing) -> list[str]:
+def lines_about_sql_read(read: ReadDrawing) -> list[str]:
     """What to tell the person of SQL read: its tables, whether its drawing is proven, what is
     kept as it was written, and what is left out."""
     tables = [f"{_real_name_read(read, name)} ({counted(len(columns), 'column')})"
@@ -112,6 +107,8 @@ def said_of(read: ReadDrawing) -> list[str]:
         lines.append(f"Not proven: {read.why_unproven}. Compare the two SQLs before you use "
                      "the drawing.")
     lines += [f"Kept as it was written, in {line}" for line in read.as_written()]
+    if any(ROWS_BEFORE in line for line in read.as_written()):
+        lines.append(WHAT_ROWS_BEFORE_IS)
     lines += [f"Left out: {each}." for each in read.left_out]
     lines += [f"{each}." for each in read.taken_for]
     if read.changed_by_blanks:
@@ -127,14 +124,30 @@ def said_of(read: ReadDrawing) -> list[str]:
 
 @dataclass
 class WorkbookResult:
-    """One result of a Formula workbook: its name; its SQL, as the conversion gives it; `said`,
-    what the conversion refused or marks of it; and its drawing, or why there is none."""
+    """One result of a Formula workbook: its name; its SQL, as the conversion gives it;
+    `conversion_notes`, what the conversion refused or marks of it; its drawing, or why
+    there is none; `to_put_right`, why its SQL can't be saved yet; `without_database`, the
+    tables the SQL names alone; and the `columns` it gives and the `tables` it reads."""
 
     name: str
     sql: str
-    said: list[str] = field(default_factory=list)
+    conversion_notes: list[str] = field(default_factory=list)
     drawing: ReadDrawing | None = None
     why_not_drawn: str = ""
+    to_put_right: list[str] = field(default_factory=list)
+    without_database: list[str] = field(default_factory=list)
+    columns: list[str] = field(default_factory=list)
+    tables: list[str] = field(default_factory=list)
+
+
+def _tables_named(sql: str, tables: dict[str, object]) -> list[str]:
+    """Each of a workbook's tables that SQL reads, as the SQL names it, such as ops.jobs."""
+    found = []
+    for name in tables:
+        named = re.search(rf"\b(?:FROM|JOIN) ((?:\w+\.)?{re.escape(name)})\b", sql)
+        if named is not None:
+            found.append(named[1])
+    return found
 
 
 def workbook_results(workbook: bytes, database: str) -> list[WorkbookResult]:
@@ -153,7 +166,11 @@ def workbook_results(workbook: bytes, database: str) -> list[WorkbookResult]:
     results = []
     for name, final in answer["finals"].items():
         result = WorkbookResult(name, final["hive_text"], final["said"],
-                                why_not_drawn=final["why_sql_alone"])
+                                why_not_drawn=final["why_sql_alone"],
+                                to_put_right=[*final["refused"], *final["to_put_right"]],
+                                without_database=final["without_database"],
+                                columns=[column for column, _ in final["columns"]],
+                                tables=_tables_named(final["hive_text"], answer["tables"]))
         if not result.why_not_drawn:
             try:
                 sql = result.sql.replace(builder_answers.DATABASE + ".", "")

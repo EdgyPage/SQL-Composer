@@ -21,6 +21,7 @@ from typing import NamedTuple
 from xml.etree import ElementTree
 
 from .workbooks.formulas import LINES_LABEL, SAVED_LINE_LABEL, WORKED_OUT_LABEL
+from .workbooks.reader import READ_ME
 from .pasted import value_text
 
 XML_START = '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>\n'
@@ -86,21 +87,27 @@ def _namespace(element: ElementTree.Element) -> str:
 
 
 def workbook_file(tables: list[WorkbookTable], queries: list[WorkbookQuery], lines: list[str],
-                  saved: str) -> bytes:
+                  saved: str, about: list[str] | None = None) -> bytes:
     """The workbook's file, the same bytes for the same drawing. A Power Query sheet holds each
     query's M below "Query <its name>:", and a line for each Table whose rows SQL Builder worked
     out, so the Workbook check never takes them for Excel's. Where the drawing has several
-    `lines`, it holds their names too, in order, and the one `saved`."""
+    `lines`, it holds their names too, in order, and the one `saved`. `about` is what the first
+    sheet says of the file, a line each, for a file that is kept."""
     files = {}
     types = []
+    sheets = []
+    if about:
+        sheets.append(READ_ME)
+        files["xl/worksheets/sheet1.xml"] = _sheet_xml([[_Cell(line)] for line in about],
+                                                       has_table=False)
     for number, table in enumerate(tables, start=1):
         cells = _table_cells(table)
-        files[f"xl/worksheets/sheet{number}.xml"] = _sheet_xml(cells, has_table=True)
-        files[f"xl/worksheets/_rels/sheet{number}.xml.rels"] = _links_xml(
+        sheets.append(table.name)
+        files[f"xl/worksheets/sheet{len(sheets)}.xml"] = _sheet_xml(cells, has_table=True)
+        files[f"xl/worksheets/_rels/sheet{len(sheets)}.xml.rels"] = _links_xml(
             [("table", f"../tables/table{number}.xml")])
         files[f"xl/tables/table{number}.xml"] = _table_xml(table, number, len(cells) - 1)
         types.append((f"/xl/tables/table{number}.xml", "table"))
-    sheets = [table.name for table in tables]
     if queries:
         sheets.append("Power Query")
         files[f"xl/worksheets/sheet{len(sheets)}.xml"] = _sheet_xml(

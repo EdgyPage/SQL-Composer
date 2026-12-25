@@ -96,17 +96,30 @@ A box can also name a table you converted with an older Toolbox. Some scripts ca
 the table adds rows where its script replaces them, say, so each run doubles them. The Upgrade
 to 9 reads each script again, beside the table's file, and says what goes wrong:
 
-- If the table is wrong, run the call to convert that the line gives, in
-  admin/onboarding.ipynb. It stops before it writes over a file, and shows the answers to run
-  it with.
+- If the table is wrong, run the call to convert that the line gives, in the Convert Hive cell
+  of admin/onboarding.ipynb. It stops before it writes over a file, and shows the answers to
+  run it with. It carries over your `key=`, your Decisions and the table's other settings
+  where they still apply, and prints what it couldn't and where the old file is. It never
+  carries over a change you made to the logic: copy that yourself.
+- Then write the table again. Making it again mends its code alone: the rows it saved stay as
+  they are until they are written again. Run the code the line gives in admin/workbench.ipynb,
+  once its connection is filled in:
+  - If it is a Rebuilt table, one write makes it right, and any extra rows go with it.
+  - If it is a History table, the code starts it afresh from the original's rows.
+    [Load a table's past days](#load_a_history_tables_past_days) shows how to write the days
+    since the original was last filled.
+- If convert stops at the script, copy the script to admin/, change the copy as the line says,
+  then run the line's call, which names the copy.
 - If the table is right as it is, add the line `RIGHT_AS_IT_IS = True` to its file.
 - If one line names several tables, as nothing says the order of their columns, run
-  `project.check(query)`, with your query. It asks your warehouse for that order and checks them
-  for you: a table that is right is named no more, and one that is wrong gets a line of its own.
+  `project.check(query)` in admin/workbench.ipynb, once its connection is filled in. It
+  asks your warehouse for that order and checks them for you: a table that is right is named
+  no more, and one that is wrong gets a line of its own.
 - If the line says the table wasn't checked for another reason, compare it with its script
   yourself, then do one of the first two.
 
-`project.check()` names each of these tables until you have.
+`project.check()` names each of these tables until its file is mended and the Project's log
+holds a write of it.
 
 Done when no box is left to tick. Then step 6.
 
