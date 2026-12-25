@@ -22,7 +22,7 @@ from .core.writing import read_hive, sql_text
 from .workbooks import builder_answers
 from .drawing import CannotDraw, Drawing, Line, is_line_name
 from .hive_check import CannotTell, gives_the_same_rows
-from .hive_formulas import is_same_value, with_reserved_names_quoted
+from .hive_formulas import is_same_value
 from .hive_names import NamedQuery, named_query, same_sql
 from .hive_rows import DrawnRows
 from .hive_selects import (
@@ -297,9 +297,8 @@ def _sql_given(drawing: Drawing) -> exp.Query:
 
 
 def _with_real_names(sql: exp.Query, named: NamedQuery) -> exp.Query:
-    """A copy of the SQL lines give, each table after STAND_IN by its real name, and each of
-    Hive's own words in backticks: as SQL Builder saves it, so a query of its WITH named as a
-    table with no database is numbered."""
+    """A copy of the SQL lines give, each table after STAND_IN by its real name: as SQL Builder
+    saves it, so a query of its WITH named as a table with no database is numbered."""
     sql = sql.copy()
     tables = list(sql.find_all(exp.Table))
     steps_read = [table for table in tables if not table.db]
@@ -311,7 +310,7 @@ def _with_real_names(sql: exp.Query, named: NamedQuery) -> exp.Query:
         if not real.database:
             alone.append(real.table)
     builder_answers.rename_steps_named_as(alone, sql, steps_read)
-    return with_reserved_names_quoted(sql)
+    return sql
 
 
 def _whole_query(tree: exp.Query, ctes: list[tuple[str, exp.Query]]) -> exp.Query:

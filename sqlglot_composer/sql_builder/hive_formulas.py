@@ -12,7 +12,6 @@ import re
 
 from sqlglot import exp
 
-from .core.trees import plain_name
 from .core.writing import sql_text
 from .pasted import cell_value
 
@@ -27,16 +26,6 @@ FUNCTIONS = {exp.Upper: "UPPER", exp.Lower: "LOWER", exp.Length: "LEN", exp.Year
              exp.Month: "MONTH", exp.Day: "DAY", exp.Abs: "ABS"}
 # SQL's totals, by the start of Excel's names for each, SUM and SUMIFS.
 TOTAL_FUNCTIONS = {exp.Sum: "SUM", exp.Avg: "AVERAGE", exp.Max: "MAX", exp.Min: "MIN"}
-
-
-def with_reserved_names_quoted(tree: exp.Expression) -> exp.Expression:
-    """A copy of some SQL, each name in it that is one of Hive's own words, such as date, in
-    backticks, without which Hive refuses it."""
-    tree = tree.copy()
-    for name in tree.find_all(exp.Identifier):
-        if not plain_name(name.name):
-            name.set("quoted", True)
-    return tree
 
 
 # --- A formula --------------------------------------------------------------------------------

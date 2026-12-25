@@ -227,6 +227,14 @@ code: your Scheduled runs, and the helpers and scripts beside them, keep the cal
   for a column with none, and reads `` `_c0` ``. Each Statement, conversion and SQL Builder's SQL now
   writes such a name so. A LATERAL VIEW's alias in backticks, such as `` `order` ``, keeps them, and
   a Python step saves rows to a table or column named as one of Hive's own words.
+- **A name that is one of Hive's own words, such as `user` or `date`, is in backticks in the Hive
+  the Toolbox sends or exports.** A query that `convert` kept as Hive, for a table called `user`,
+  was written with `` CREATE ... mart_dev.`user` `` and then
+  `INSERT OVERWRITE TABLE mart_dev.user`, which Hive refuses. A partition column called `date`,
+  and such a name you write without backticks in the text of `unchecked_column` or
+  `unchecked_derived`, now have them too. A message, a printed column or a lineage page may still
+  show such a name without them. A field inside a type, such as `struct<user:string>`, and every
+  other name are written as before.
 - **SQL Builder, in a notebook.** Run `SQLBuilder()` in a cell, give a few rows of each table,
   and draw the logic as steps with the notebook's own controls. The rows come from CSV files in
   the folder `inputs/` beside your notebook, each named as its table, such as
