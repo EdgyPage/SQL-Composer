@@ -93,8 +93,8 @@ which waves; its Notes and its Settled lines B1 to B14 hold the user's design an
      `tools/` and `tests/`. The code audit reads stray `.pyc` files as findings.
    - Run `SNAPSHOT_WRITE=1 .venv/Scripts/python -m pytest -q -rfE` at the pin.
    - Delete the memo again, then run the same with sqlglot 30.34.0 first on `PYTHONPATH`. That
-     sqlglot is the one the engine module's `_NEWEST_TESTED` names (in the core folder on
-     toolbox-9). Install it into a folder of its own with `pip install --target`.
+     sqlglot is the one the engine module's `_NEWEST_TESTED` names (in
+     `sqlglot_composer/sql_builder/core/engine.py`). Install it into a folder of its own with `pip install --target`.
    - Check each run's real exit code, then commit the snapshots.
 7. Add one line per ticket to the map's "Decisions so far".
 

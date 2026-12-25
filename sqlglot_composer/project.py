@@ -533,7 +533,8 @@ class Project:
 
         If an Upgrade was stopped partway, the check first puts the Project back as it was
         before that Upgrade, and says so on its first line. Run project.upgrade() again then.
-        The check changes no other file. It refuses only when it can't read
+        The check changes no other file but, given query, a note in `admin/removed/` of the
+        columns the warehouse gave. It refuses only when it can't read
         `admin/upgrade_unfinished.zip`, the copy it puts the Project back from.
 
         Next it says when an older Toolbox last wrote this Project, naming the call that
