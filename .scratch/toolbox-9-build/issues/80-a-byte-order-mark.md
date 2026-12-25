@@ -66,3 +66,8 @@ U+2028 and U+0085. With one of those in a comment above it, the same open KIND w
   `saved_tables._prod_copy_text` decodes utf-8 alone, so `promote()` of a table with a cp1252 Building
   block stops with a bare UnicodeDecodeError: it reads the file's own encoding, and leaves out its
   encoding comment, as `upgrade_tables.reference_text` does, since the prod copy is written in UTF-8.
+- Also part of this ticket, seen by the builder of 78: `project_files.files_importing` and
+  `runs_loading` don't read a helper `.py` beside a Scheduled run's notebook, so `remove()` moves away a
+  table, or `remove_block()` a block, that such a helper uses, and `promote()` says no run does. They
+  read every `.py` in `scheduled_runs/<name>/` too, but a saved output, and name the helper. Its Files
+  add `project_files.py` for that. A file that can't be read is passed over, as now.
