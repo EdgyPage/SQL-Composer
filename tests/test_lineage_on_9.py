@@ -731,10 +731,11 @@ RUN_MINUTES_BLOCK = MINUTES_BLOCK.replace(
     "sum_of(events.minutes)", 'sum_of(events.minutes, where=equals(events.event_type, "run"))')
 
 
-def _make_job_days_with_a_block(root: Path, table: str, block: str) -> None:
+def _make_job_days_with_a_block(root: Path, table: str, block: str,
+                                block_file: str = MINUTES_BLOCK) -> None:
     """Write job_days as `table`, its minutes from a Building block, and record it."""
     _write(root, "building_blocks/prod/__init__.py", "")
-    _write(root, f"building_blocks/{block}.py", MINUTES_BLOCK)
+    _write(root, f"building_blocks/{block}.py", block_file)
     module = f"building_blocks.{block.replace('/', '.')}"
     file = JOB_DAYS_FILE.replace("MINUTES", "minutes_of(job_events)").replace(
         "from tables.ops", f"from {module} import minutes_of\nfrom tables.ops")
@@ -758,6 +759,27 @@ def test_an_own_change_made_in_a_building_block_names_the_block(
     assert rows["minutes"]["because"] == f"building_block:{block}"
     assert rows["events"]["change"] == "first"
     assert f"Building blocks changed: {block}." in lines
+
+
+@pytest.mark.parametrize(("table", "folder"), [
+    ("mart_dev.job_days", ""), ("mart.job_days", "prod/")], ids=["dev", "prod"])
+@pytest.mark.parametrize("block_file", [
+    "from .event_minutes import minutes_of\n",
+    "from . import event_minutes\n\nminutes_of = event_minutes.minutes_of\n",
+], ids=["name", "module"])
+def test_an_own_change_names_the_block_that_the_tables_block_imports_with_a_dot(
+        started: Path, table: str, folder: str, block_file: str) -> None:
+    changed = f"{folder}event_minutes"
+    _write(started, f"building_blocks/{changed}.py", MINUTES_BLOCK)
+    _make_job_days_with_a_block(started, table, f"{folder}minutes_of", block_file)
+    _write(started, f"building_blocks/{changed}.py", RUN_MINUTES_BLOCK)
+    _forget_the_tables()  # as in a notebook started again
+
+    _lineage().record_lineage_state(started, "change")
+
+    minutes = _rows_of(started, table)["minutes"]
+    assert minutes["change"] == "own"
+    assert minutes["because"] == f"building_block:{changed}"
 
 
 def test_a_building_block_edited_in_an_open_notebook_is_read_as_it_is_on_disk(

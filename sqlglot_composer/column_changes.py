@@ -35,7 +35,7 @@ from .core.tables import TABLE_NAME, Table, _same_type, is_unchecked
 from .sql_builder.core.trees import SIMPLE_NAME, is_hive_type
 from .lineage import graph, project_lineage
 from .notebooks import read_cells_if_readable
-from .project_files import REMOVED, SCHEDULED_RUN, new_archive_path
+from .project_files import REMOVED, SCHEDULED_RUN, modules_imported, new_archive_path
 from .python_steps import PythonStep
 from .running import statements_within, to_hive
 from .schedule import backfill
@@ -758,7 +758,7 @@ def _run_names_column(root: Path, notebook: Path, changed: list[str], column: st
         texts_read.append(text)
         imported: set[str] = set()
         with contextlib.suppress(SyntaxError):
-            imported.update(project.modules_imported(text))
+            imported.update(modules_imported(text))
         for module in imported - modules:
             block = root.joinpath(*module.split(".")).with_suffix(".py")
             if module.startswith(f"{project.BLOCKS}.") and block.is_file():

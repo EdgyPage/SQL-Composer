@@ -28,8 +28,9 @@ from ..core.clauses import Statement
 from .graph import (ConditionLogic, build_graph, deciding_boxes, tables_read, tables_written)
 from ..notebooks import LOGIC, first_line, read_cells
 from ..project_files import SCHEDULED_RUN as RUN_FOLDER
-from ..project_files import (TABLE_FOLDER, Registry, python_text, table_notebook,
-                             table_references, table_stem)
+from ..project_files import (BUILDING_BLOCK, TABLE_FOLDER, Registry, blocks_read,
+                             modules_imported, table_notebook, table_references,
+                             table_stem)
 from . import project_lineage
 from ..python_steps import PythonStep, step_columns_read, step_place
 from ..core.run_values import stand_ins
@@ -183,8 +184,7 @@ def tables_logic(root: Path) -> ProjectLogic:
         else:
             _add_run(columns, written, name, built, references)
     _add_roots(columns, references, written)
-    blocks_of = {table._name: _blocks_of_a_file(root, table._logic.file_path())
-                 for table in own_tables}
+    blocks_of = {table._name: _blocks_read_by(table._logic.file_path()) for table in own_tables}
     return ProjectLogic(_with_effective_hashes(columns), not_built, blocks_of)
 
 
@@ -534,7 +534,7 @@ def _building_blocks_imported(root: Path, table: str) -> tuple[str, ...]:
     found = []
     for kind, text in read_cells(notebook):
         if kind == "code" and first_line(text) == LOGIC:
-            found += project.modules_imported(text)
+            found += modules_imported(text)
     return tuple(sorted(set(_blocks_among(root, found))))
 
 
@@ -549,18 +549,14 @@ def _blocks_among(root: Path, modules: list[str]) -> list[str]:
     return blocks
 
 
-def _blocks_of_a_file(root: Path, file: Path) -> tuple[str, ...]:
+def _blocks_read_by(file: Path) -> tuple[str, ...]:
     """The Building blocks a table's file imports, and each one those import, by their path
     below building_blocks/, such as minutes_of or prod/minutes_of."""
-    blocks: list[str] = []
-    to_read = [file]
-    while to_read:
-        imported = project.modules_imported(python_text(to_read.pop()))
-        for block in _blocks_among(root, imported):
-            if block not in blocks:
-                blocks.append(block)
-                to_read.append(root / project.BLOCKS / f"{block}.py")
-    return tuple(sorted(blocks))
+    root = file.parents[2]  # tables/<db>/<table>.py is in the Project's folder
+    folder = root / BUILDING_BLOCK.folder
+    blocks = blocks_read(root, file, with_prod_copies=True)
+    return tuple(sorted(block.relative_to(folder).with_suffix("").as_posix()
+                        for block in blocks))
 
 
 # --- Effective hashes -------------------------------------------------------------------------

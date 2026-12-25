@@ -189,6 +189,15 @@ code: your Scheduled runs, and the helpers and scripts beside them, keep the cal
   read a table's file, and the files it imports, as you last saved them. `project.check()` also
   names a blank left in a Building block a table imports. `project.export_project_lineage()` and
   `project.export_lineage_difference()` write the Project's lineage pages, as in 8.13.
+- **Nothing in use is moved away unseen.** `project.remove_block(...)` moved a Building block to
+  `admin/removed/` while another imported it with a dot, as `from .first_block import DAY` does, and
+  the tables that needed it no longer imported. It now stops and names that file. It,
+  `table.remove()` and `table.promote()` see an import however it is written, such as
+  `from tables.mart_dev import job_days`; the last two also name a Scheduled run that calls
+  `project.load("mart_dev.job_days")`. All three pass over the copies Jupyter keeps. A Building block
+  in another encoding, which its first line names, no longer stops `project.remove_block(...)`,
+  `table.remove()` or `project.check()`. The Lineage difference now names a Building block that
+  another one imports with a dot, where a change in it changed a table.
 - **Two notebooks.** `admin/onboarding.ipynb` adds, converts and compares tables, and
   `admin/workbench.ipynb` works on any table.
 - **Decision lines.** What only you can decide waits in the table's file, as

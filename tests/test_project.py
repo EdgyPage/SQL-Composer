@@ -471,6 +471,47 @@ def test_remove_block_refuses_an_import_in_a_project_file(root: Path, relative: 
     assert (root / "building_blocks/events_per_job.py").is_file()
 
 
+@pytest.mark.parametrize(("relative", "line"), [
+    ("building_blocks/weekly.py", "from .events_per_job import events_per_job"),
+    ("building_blocks/weekly.py", "from . import events_per_job"),
+    ("building_blocks/team/weekly.py", "from ..events_per_job import events_per_job"),
+], ids=["name", "module", "from_a_folder_inside"])
+def test_remove_block_refuses_a_block_another_block_imports_with_dots(
+        root: Path, relative: str, line: str) -> None:
+    Project.start()
+    project = Project(root)
+    project.new_block("events_per_job")
+    _write(root, relative, f"{line}\n")
+    with pytest.raises(ValueError, match=relative):
+        project.remove_block("events_per_job")
+    assert (root / "building_blocks/events_per_job.py").is_file()
+
+
+def test_remove_block_finds_an_import_over_two_lines_in_a_cell_with_a_magic(
+        root: Path) -> None:
+    Project.start()
+    project = Project(root)
+    project.new_block("events_per_job")
+    project.new_scheduled_run("daily")
+    relative = "scheduled_runs/daily/daily.ipynb"
+    notebooks.write_notebook(root / relative, [
+        ("code", "%matplotlib inline\nfrom building_blocks.events_per_job import (\n"
+                 "    events_per_job,\n)")])
+    with pytest.raises(ValueError, match=relative):
+        project.remove_block("events_per_job")
+    assert (root / "building_blocks/events_per_job.py").is_file()
+
+
+def test_remove_block_reads_another_block_in_the_encoding_it_names(root: Path) -> None:
+    Project.start()
+    project = Project(root)
+    project.new_block("events_per_job")
+    (root / "building_blocks/owners.py").write_bytes(
+        "# -*- coding: cp1252 -*-\nOWNERS = ['Zoé']\n".encode("cp1252"))
+    project.remove_block("events_per_job")
+    assert not (root / "building_blocks/events_per_job.py").exists()
+
+
 def test_remove_block_passes_over_a_similar_name_and_a_comment(root: Path) -> None:
     Project.start()
     project = Project(root)

@@ -602,6 +602,14 @@ def test_a_blank_in_a_building_block_another_block_imports_is_named(root: Path) 
     assert _lines_naming(project.check(), "building_blocks/day_read.py", "<RUN_DAY>")
 
 
+def test_check_reads_a_building_block_in_the_encoding_it_names(root: Path) -> None:
+    project = _project_with_a_block(root, FILLED_BLOCK)
+    (root / BLOCK).write_bytes(
+        f"# -*- coding: cp1252 -*-\n# Les minutes de Zoé\n{FILLED_BLOCK}".encode("cp1252"))
+
+    assert project.check().ok
+
+
 def test_a_check_of_a_second_project_leaves_pythons_path_as_it_was(
         root: Path, tmp_path_factory: pytest.TempPathFactory) -> None:
     second = _project(tmp_path_factory.mktemp("second"))

@@ -1,4 +1,5 @@
-"""What an 8.x Project's files are named, the registry that lists them, and files put back.
+"""What an 8.x Project's files are named, the registry that lists them, files put back, and
+which of a Project's files import which.
 
 It isn't brought by `from sqlglot_composer import *`, and isn't for you to call: the Upgrade
 and the Project actions use it. Each kind of thing 8.x made is one FileKind below, holding where
@@ -9,16 +10,23 @@ there in a Project of Toolbox 9 too.
 
 FilesBefore keeps a Project's files as they are, and puts them back: a Project action that
 refuses partway writes nothing (Toolbox 8.11, ticket 07).
+
+modules_in_code, blocks_read and files_importing read what a table's file, a Building block or a
+Scheduled run imports, for the Project actions and the Lineage state. Two follow a notebook's
+Building blocks themselves: a column's change, which searches their text too, and the Lineage
+state of an 8.x Project.
 """
 
 from __future__ import annotations
 
+import ast
 import contextlib
 import csv
 import datetime
 import io
 import keyword
 import os
+import re
 import shutil
 import tokenize
 from collections.abc import Iterator, Sequence
@@ -26,6 +34,7 @@ from pathlib import Path
 from typing import NamedTuple, TextIO
 
 from .core.refusals import refuse
+from .notebooks import read_cells_if_readable
 from .sql_builder.core.shared import split_table_name
 
 # A time as the logs and a Project's files show it, such as 2026-10-22 09:30:00, and as a
@@ -328,6 +337,128 @@ def file_text(path: Path) -> str:
     if not path.is_file():
         return ""
     return path.read_text(encoding="utf-8")
+
+
+# --- What a file imports ----------------------------------------------------------------------
+
+# The package of Building blocks' prod copies, in building_blocks/ (Toolbox 8.5).
+PROD_BLOCKS_PACKAGE = "prod"
+# An import, from its first word to its line's end, but none after a #. Its names may go on over
+# the lines below, in brackets or after a \.
+_IMPORT = re.compile(
+    r"^[^#\n]*?\b((?:from[ \t]+[\w.]+[ \t]+)?import\b[ \t]*(?:\((?:#[^\n]*\n|[^#)])*\))?"
+    r"(?:\\\n|[^\n])*)", re.MULTILINE)
+
+
+def modules_imported(text: str, package: str = "") -> list[str]:
+    """Each module a cell imports from, or imports, by its dotted name: from a.b import c gives
+    a.b, and a.b.c too, since c may be a module; whether it is, its caller looks. Given the
+    `package` a file is in, such as building_blocks, from .c import d gives
+    building_blocks.c."""
+    found = []
+    for node in ast.walk(ast.parse(text)):
+        if isinstance(node, ast.ImportFrom):
+            module = node.module or ""
+            if node.level and package:
+                # One dot is the file's own package, and each more the one above it.
+                parents = package.split(".")
+                parents = parents[:len(parents) - node.level + 1]
+                module = ".".join([*parents, module]).strip(".")
+            if module:
+                found.append(module)
+                found += [f"{module}.{alias.name}" for alias in node.names]
+        elif isinstance(node, ast.Import):
+            found += [alias.name for alias in node.names]
+    return found
+
+
+def modules_in_code(text: str, package: str = "") -> list[str]:
+    """What modules_imported gives, from code Python can't read whole too, such as a cell with
+    a %magic or a file with a <SOURCE_TABLE> to fill in."""
+    try:
+        return modules_imported(text, package)
+    except SyntaxError:
+        # Each import is read alone, a <...> as a name.
+        statements = _IMPORT.findall(re.sub(r"<\w+>", "_", text))
+    found = []
+    for statement in statements:
+        with contextlib.suppress(SyntaxError):  # only words, as in a string
+            found += modules_imported(statement, package)
+    return found
+
+
+def code_texts(path: Path) -> list[str]:
+    """The text of a .py file, or of each code cell of a notebook; none of a notebook Jupyter
+    couldn't open."""
+    if path.suffix == ".ipynb":
+        return [text for kind, text in read_cells_if_readable(path) or [] if kind == "code"]
+    return [python_text(path)]
+
+
+def _modules_a_file_imports(root: Path, path: Path) -> list[str]:
+    """Each module a .py file or a notebook of the Project at `root` imports."""
+    # Its relative imports, such as from . import, start at the package it is in:
+    # building_blocks for building_blocks/the_day.py.
+    package = ".".join(path.relative_to(root).parent.parts)
+    found = []
+    for text in code_texts(path):
+        found += modules_in_code(text, package)
+    return found
+
+
+def blocks_read(root: Path, file: Path, *, with_prod_copies: bool = False) -> list[Path]:
+    """Each Building block file `file` imports, and each one that block imports, in the order
+    found: the dev files below building_blocks/, and those in its prod/ too
+    `with_prod_copies`."""
+    found: list[Path] = []
+    to_read = [file]
+    while to_read:
+        for module in _modules_a_file_imports(root, to_read.pop(0)):
+            package, *names = module.split(".")
+            if package != BUILDING_BLOCK.folder or not names:
+                continue
+            if names[0] == PROD_BLOCKS_PACKAGE and not with_prod_copies:
+                continue
+            path = _file_of_module(root, module)
+            if path.is_file() and path not in found:
+                found.append(path)
+                to_read.append(path)
+    return found
+
+
+def _file_of_module(root: Path, module: str) -> Path:
+    """The file a module of the Project is, if it is one: tables/ops/jobs.py for
+    tables.ops.jobs."""
+    return root.joinpath(*module.split(".")).with_suffix(".py")
+
+
+def files_importing(root: Path, module: str) -> list[Path]:
+    """Each table's file, Building block and Scheduled run's notebook of the Project at `root`
+    that imports `module`, such as tables.mart_dev.job_days, but not the module's own file."""
+    paths = [*files_under(root / TABLE_FOLDER.folder, "*.py"),
+             *files_under(root / BUILDING_BLOCK.folder, "*.py"),
+             *_run_notebooks(root)]
+    own_file = _file_of_module(root, module)
+    others = [path for path in paths if path != own_file]
+    return [path for path in others if module in _modules_a_file_imports(root, path)]
+
+
+def runs_loading(root: Path, table: str) -> list[Path]:
+    """Each Scheduled run's notebook of the Project at `root` that has the table's name in
+    quotes, such as "mart_dev.job_days", as one made before 9 loads it by name (ADR 0022)."""
+    quoted_name = quoted_name_pattern(table)
+    return [path for path in _run_notebooks(root)
+            if quoted_name.search("\n".join(code_texts(path)))]
+
+
+def quoted_name_pattern(table: str) -> re.Pattern[str]:
+    """What finds a table's whole name in quotes, whatever its capitals, but not after a #."""
+    return re.compile(rf"^[^#\n]*[\"']{re.escape(table)}[\"']", re.IGNORECASE | re.MULTILINE)
+
+
+def _run_notebooks(root: Path) -> list[Path]:
+    """Each notebook of the Project's Scheduled runs."""
+    return files_under(root / SCHEDULED_RUN.folder, "*.ipynb")
 
 
 # What load names the module a logic cell runs as, before the table's name: a function the
