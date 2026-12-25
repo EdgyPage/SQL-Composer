@@ -552,6 +552,9 @@ any item is open.
 - [x] D541 | be84e5f | glossary | CONTEXT.md's **Conversion** entry (lines 208-219) says "Each table the scripts write becomes a Saved table" and "A table the scripts write, then read, then write again keeps as its logic the write its readers saw; each write after it is noted as the state the next run reads"; since ticket 63 a later write is the next run's only where the table is kept by staging= or its rows come back from a table that read it (script_events.settle_reads), any other is part of the table's write(), with the earlier rows folded into the reader's WITH where needed, and a temporary or DROPped table nothing reads gets no file. Say so in both sentences. - fixed by dc1f69b
 - [x] D542 | be84e5f | change-notes | CHANGES.md's 9.0 bullet "convert follows what a script does to each table, step by step" says "A table it drops, empties or makes for one session starts each run with no rows, so its write() replaces them" and only "A temporary table nothing reads gets no file"; a DROPped table nothing reads gets no file either (ScriptEvents.settle, is_gone_at_the_end). Say "A temporary or dropped table nothing reads gets no file, and convert says so." - fixed by dc1f69b
 - [x] D543 | a0e558a | standing-docs | CLAUDE.md's Checks section says requirements.txt's pins are held by a test "to the libraries `tools/toolbox_registry.py` lets the Toolbox import". The registry now also lets sql_builder/controls.py import ipywidgets (CONTROLS_LIBRARY), which requirements.txt leaves out on purpose and only requirements-dev.txt pins: the sentence should name that optional library as the exception. - fixed by ba18b46
+- [x] D544 | 7fb1066 | standing-docs | .claude/hooks/drift-reviewer.md's `version` kind (lines 34-35) says the version in `sqlglot_composer/version.txt` is "the one place it is written"; since ticket 65 it is written in `sqlglot_composer/sql_builder/version.txt` too (ADR 0021, and CLAUDE.md's Drift section). Name both. - fixed by 8785d53
+- [x] D545 | 7fb1066 | standing-docs | AGENTS.md line 96 says the engine module's `_NEWEST_TESTED` is "in the core folder on toolbox-9"; engine.py moved to sqlglot_composer/sql_builder/core/ (ticket 65), so sqlglot_composer/core/ no longer holds it. Give that path. - fixed by 8785d53
+- [x] D546 | 1bc32fe | docstring | Project.check's docstring (sqlglot_composer/project.py line 536) says "The check changes no other file"; given `query`, it now keeps each DESCRIBE answer in a file under admin/removed/ (older_conversions._keep_answer), as the same docstring says further down. Name that exception in line 536. - fixed by 8785d53
 
 ## Reviewed commits
 
@@ -1459,3 +1462,14 @@ any item is open.
 - a0e558a: D543
 - b1fc19c: clean
 - ba18b46: clean
+- f0a5107: clean
+- 43ed510: clean
+- ddb8c7b: clean
+- 61761df: clean
+- 8a8821c: clean
+- 2240377: clean
+- 1bc32fe: D546
+- 7fb1066: D544, D545
+- ebf2829: clean
+- 96d605d: clean
+- 8785d53: clean
