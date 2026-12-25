@@ -466,6 +466,82 @@ def test_the_compare_pairs_an_unnamed_column_with_its_answer(
     check_logged_reads(project, dev, sent)
 
 
+# A table as convert wrote it before ticket 79, which asked for a name for the column in
+# brackets, with your answer.
+ANSWERED_BEFORE = """from sqlglot_composer import (
+    AS, FROM, INSERT_OVERWRITE, SELECT, SavedTable, create_table, statement,
+)
+from tables.ops.job_runs import job_runs
+
+COLUMN_1_NAME = "minutes"  # Decision: Name the column for "(duration_mins)".
+
+{name} = SavedTable(
+    "mart_dev.{name}",
+    columns={{"run_id": "bigint", COLUMN_1_NAME or "duration_mins": "bigint"}},
+    stored_as="ORC",
+    location="/data/team/dev/mart_dev.db/{name}",
+)
+
+KIND = "rebuilt"
+WRITE = None
+
+
+def rows():
+    return [
+        SELECT(job_runs.run_id,
+               AS((job_runs.duration_mins), COLUMN_1_NAME or "duration_mins")),
+        FROM(job_runs, reads_all_partitions=True),
+    ]
+
+
+def converted():
+    return statement(*rows())
+
+
+def create():
+    return create_table({name}, may_exist=True)
+
+
+def preview():
+    return converted()
+
+
+def write():
+    return statement(INSERT_OVERWRITE({name}), *rows())
+"""
+
+
+def _compared_as_answered_before(project: Path, create: str, name: str) -> tuple[str, str]:
+    """The compare's report on such a table, and the Hive that compared the rows."""
+    onboarding.convert("lengths", f"{create}SELECT run_id, (duration_mins) FROM ops.job_runs",
+                       query=example_database.query)
+    path = project / f"tables/mart_dev/{name}.py"
+    path.write_text(ANSWERED_BEFORE.format(name=name), encoding="utf-8")
+    query, sent = recording_query({
+        f"mart_dev.{name}": "SELECT run_id, duration_mins AS minutes FROM ops.job_runs",
+        "reports.lengths": "SELECT run_id, duration_mins FROM ops.job_runs"})
+    with project_on_the_path(project, ("tables",)):
+        onboarding.compare(Project(project).table(f"mart_dev.{name}"), query=query)
+    return report(project, name), " ".join(sent[0].split())
+
+
+def test_a_created_tables_column_in_brackets_is_compared_by_the_name_hive_gave_it(
+        project: Path) -> None:
+    """Hive calls it duration_mins, and compare read a _c1 the table doesn't have."""
+    said, _ = _compared_as_answered_before(project, "CREATE TABLE reports.lengths AS ",
+                                           "lengths_reports")
+
+    assert "Passed:" in said
+
+
+def test_a_querys_column_in_brackets_is_still_compared_by_the_name_you_gave_it(
+        project: Path) -> None:
+    _, compared = _compared_as_answered_before(project, "", "lengths")
+
+    assert "SELECT run_id, (duration_mins) AS minutes FROM ops.job_runs" in compared.replace(
+        "( duration_mins )", "(duration_mins)")
+
+
 def test_the_compare_pairs_your_own_column_name_with_the_created_tables(project: Path) -> None:
     minutes = ("SELECT job_id, SUM(duration_mins) {alias} dt FROM ops.job_runs "
                "GROUP BY job_id, dt")

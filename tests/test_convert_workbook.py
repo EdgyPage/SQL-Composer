@@ -517,6 +517,20 @@ def test_a_pivot_filter_on_such_a_header_is_answered_on_its_own_column(
     assert ("the table now holds every _state__now" in said) == (answer in ("fold", "batch"))
 
 
+def test_a_header_that_starts_with_two_underscores_is_read_as_any_other(project: Path) -> None:
+    """Hive takes the name in backticks, and convert stopped at `AttributeError: __mins`."""
+    runs = ExcelTable("runs", ("run_id", "__mins", "twice"),
+                      "SELECT run_id, duration_mins AS `__mins` FROM ops.job_runs",
+                      {"twice": "=[@[__mins]]*2"})
+    Path("runs.xlsx").write_bytes(saved(FormulaWorkbook((runs,))))
+
+    onboarding.convert_workbook("runs.xlsx", database="ops")
+
+    assert list(Project(project).table("ops.runs")._columns) == ["run_id", "__mins"]
+    hive = " ".join(load_and_check_export(project, "runs_report").hive().split())
+    assert "SELECT runs.run_id, runs.`__mins`, " in hive
+
+
 def test_a_query_that_fails_for_another_reason_guesses_no_types(project: Path) -> None:
     workbook = FIXTURES / "09_pivot_plain_range.xlsx"
     Path("runs.xlsx").write_bytes(workbook.read_bytes())

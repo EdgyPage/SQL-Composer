@@ -720,6 +720,34 @@ def test_a_column_a_variable_names_is_asked_for_by_its_real_name(sql: str) -> No
     assert "${kind}" in str(why.value) and "real name" in str(why.value)
 
 
+@pytest.mark.parametrize("sql, variable", [
+    ("SELECT a.${kind} FROM ops.runs a", "${kind}"),
+    ("SELECT a.job_id, a.${kind} FROM ops.runs a", "${kind}"),
+    ("SELECT r.job_id FROM ops.runs_${day} r", "${day}"),
+    ("SELECT r.job_id FROM ops.runs_${day}_all AS r", "${day}"),
+    ("SELECT r.job_id FROM ops_${env}.runs r", "${env}"),
+    ("SELECT r.job_${kind} AS k FROM ops.runs r", "${kind}")])
+def test_a_variable_beside_an_alias_is_asked_for_by_its_real_name(sql: str, variable: str
+                                                                  ) -> None:
+    """It was refused for a name of no letters, or as SQL that can't be read."""
+    with pytest.raises(CannotDraw) as why:
+        read_drawing(sql)
+    assert variable in str(why.value) and "real name" in str(why.value)
+
+
+@pytest.mark.parametrize("sql", [
+    "SELECT A.mins FROM ops.runs A WHERE A.${kind} > 3",
+    "SELECT A.mins, A.${kind} AS k FROM ops.runs A"])
+def test_an_alias_in_capitals_that_a_variable_needs_stays_in_the_sql(sql: str) -> None:
+    """The SQL shown as checked read A.${kind} with no A in its FROM, so Hive refused it."""
+    read = read_drawing(sql)
+
+    [query] = read_hive(read.sql)
+    given = {source.alias_or_name.lower() for source in query.find_all(exp.Table)}
+    [variable] = query.find_all(exp.Parameter)
+    assert variable.parent.table.lower() in given, read.sql
+
+
 def test_a_variable_the_drawing_keeps_is_drawn() -> None:
     """One that is a value, or a whole column after its table's alias."""
     read = read_drawing("SELECT r.job_id, ${hivevar:day} AS run_day, j.${kind} AS k "

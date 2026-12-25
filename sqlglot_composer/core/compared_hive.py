@@ -14,8 +14,8 @@ from sqlglot.optimizer.eliminate_subqueries import eliminate_subqueries
 from sqlglot.optimizer.scope import Scope, traverse_scope
 
 from ..sql_builder.core.trees import plain_name
-from ..sql_builder.core.writing import (dotted_lower_name, name_in_hive, read_hive,
-                                        reason_in_plain_words, sql_text)
+from ..sql_builder.core.writing import (dotted_lower_name, name_in_hive, output_names,
+                                        read_hive, reason_in_plain_words, sql_text, star_reads)
 from .refusals import refuse
 
 
@@ -85,17 +85,7 @@ def query_columns(text: str, call: str, whose: str,
     _name_stars finds them, with `columns_of`; else it stays *."""
     tree = _query_to_compare(text, call, whose)
     _name_stars(tree, columns_of or {})
-    return _names_given(tree)
-
-
-def _names_given(query: exp.Expression) -> list[str]:
-    """The names of the columns a query gives, as Hive names them: an unnamed calculation is
-    _c0, _c1 and so on by its place, and a * or t.* is *. A Stack's columns are named by its
-    first query."""
-    while not isinstance(query, exp.Select):
-        query = query.this
-    return [(column.output_name or f"_c{place}") if not isinstance(column, exp.Star) else "*"
-            for place, column in enumerate(query.expressions)]
+    return output_names(tree)
 
 
 def normalised_query(text: str, call: str, whose: str,
@@ -139,14 +129,14 @@ def _name_stars(tree: exp.Expression, columns_of: dict[str, list[str]]) -> None:
         query = scope.expression
         if not isinstance(query, exp.Select):
             continue
-        reads = [read for read in [query.args.get("from_")] + (query.args.get("joins") or [])
-                 if read is not None]
-        named = [read.this.alias_or_name for read in reads]
+        named = [read.alias_or_name for read in star_reads(query)]
+        # A LATERAL VIEW's columns are in a * too, which _columns_under_name doesn't find.
+        has_a_view = bool(query.args.get("laterals"))
         given = []
         for one in query.expressions:
             if isinstance(one, exp.Star):
                 found = [_columns_under_name(scope, name, columns_of) for name in named]
-                if found and None not in found:
+                if found and None not in found and not has_a_view:
                     for columns in found:
                         given += columns
                 else:
@@ -170,7 +160,9 @@ def _columns_under_name(scope: Scope, name: str, columns_of: dict[str, list[str]
     if not isinstance(source, Scope):
         names = columns_of.get(dotted_lower_name(node))
         return None if names is None else [exp.column(column, table=name) for column in names]
-    names = _names_given(source.expression)
+    if not isinstance(source.expression, exp.Query):
+        return None
+    names = output_names(source.expression)
     return None if "*" in names else [exp.column(column, table=name) for column in names]
 
 

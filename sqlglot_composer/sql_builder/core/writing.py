@@ -27,7 +27,8 @@ from sqlglot.optimizer.qualify import qualify
 from .engine import sort_array_class
 from .. import _four_part_message as four_part_message
 from .shared import (
-    HIVE_VARIABLE, number_read_from, singular_or_plural, unchecked_expression_text,
+    HIVE_VARIABLE, QUOTED_OR_COMMENT, number_read_from, singular_or_plural,
+    unchecked_expression_text,
 )
 from .trees import (
     ARITHMETIC,
@@ -845,19 +846,66 @@ def _unreadable_reason(error: sqlglot.errors.SqlglotError) -> str:
     return reason
 
 
+def own_name(item: exp.Expression) -> str:
+    """The name a value of a SELECT gives its column, as Hive takes it: its AS, or the name of
+    the column or the struct's field it is, such as the owner of tags[0].owner, brackets
+    aside. "" for any other, such as a CAST, which Hive names by its place (hive_name)."""
+    item = item.unnest()
+    if isinstance(item, (exp.Alias, exp.Subquery)):
+        return item.alias
+    # ops.minutes_of(x), a function of a Database's own, is a Dot too.
+    is_a_field = isinstance(item, exp.Dot) and isinstance(item.expression, exp.Identifier)
+    return item.name if is_a_field or isinstance(item, exp.Column) else ""
+
+
+def hive_name(item: exp.Expression, place: int) -> str:
+    """The name Hive gives the column a value of a SELECT gives: its own (own_name), or _c and
+    its place in the SELECT where it has none, _c0 for the first."""
+    return own_name(item) or f"_c{place}"
+
+
+def output_names(query: exp.Expression) -> list[str]:
+    """The name Hive gives each column of a query (hive_name). A * or t.* is "*", as it stands
+    for several. A UNION's columns are its first SELECT's."""
+    while isinstance(query, (exp.SetOperation, exp.Subquery)):
+        query = query.this
+    names = []
+    for place, item in enumerate(query.expressions):
+        if isinstance(item, exp.Star):
+            names.append("*")
+        elif isinstance(item, exp.Aliases):  # EXPLODE(sizes) AS (size, runs)
+            names += [each.name for each in item.aliases]
+        else:
+            names.append(hive_name(item, place))
+    return names
+
+
+def star_reads(select: exp.Select) -> list[exp.Expression]:
+    """What the * of a SELECT gives the columns of, in order: its FROM and each JOIN, but not
+    the right side of a LEFT SEMI or LEFT ANTI JOIN, which Hive only looks for a match in."""
+    reads = [select.args["from_"].this] if select.args.get("from_") else []
+    reads += [join.this for join in select.args.get("joins") or []
+              if join.kind not in ("SEMI", "ANTI")]
+    return reads
+
+
 class SelectFacts(NamedTuple):
     """What an Unchecked derived table's text holds: what read_unchecked_select gives back."""
 
     # Why it isn't one SELECT: sqlglot's reason it can't read it, or what it is instead; or
     # None when it is one.
     not_a_select: str | None
-    # The names of the columns it gives, or None when sqlglot can't tell them all, as from a *.
+    # The names of the columns it gives, as sqlglot tells them, which leaves out a calculation
+    # with none and calls a CAST by the column it reads; None when it can't tell them all, as
+    # from a *.
     outputs: list[str] | None
     # The tables it reads, as database.name, in small letters; not the names its own WITH
     # gives.
     tables: list[str]
     # Why sqlglot, which reads it, can't write it back as Hive, or None when it can.
     unwritable: str | None = None
+    # The name Hive gives each of those columns (output_names), or None from a *.
+    names_in_hive: list[str] | None = None
 
 
 def read_unchecked_select(text: str) -> SelectFacts:
@@ -874,11 +922,14 @@ def read_unchecked_select(text: str) -> SelectFacts:
     outputs = list(query.named_selects)
     if "*" in outputs or "" in outputs:
         outputs = None
+    names_in_hive = output_names(query)
+    if "*" in names_in_hive:
+        names_in_hive = None
     own = {cte.alias_or_name.lower() for cte in query.find_all(exp.CTE)}
     tables = [dotted_lower_name(table) for table in query.find_all(exp.Table)]
     return SelectFacts(None, outputs,
                        list(dict.fromkeys(name for name in tables if name not in own)),
-                       _unwritable(query))
+                       _unwritable(query), names_in_hive)
 
 
 # A Hive variable that is part of a longer name, as in ops_${env}.jobs, where sqlglot can't read
@@ -886,6 +937,23 @@ def read_unchecked_select(text: str) -> SelectFacts:
 _PART_OF_A_NAME = re.compile(
     rf"(?<=\w)(?:{HIVE_VARIABLE.pattern})|(?:{HIVE_VARIABLE.pattern})(?=\w)")
 _VARIABLES_WORD = "hivevariablehere"
+# The same, quotes and comments matched first, so a variable in one isn't taken for a name's.
+_PART_OF_A_NAME_OUTSIDE_QUOTES = re.compile(
+    rf"{QUOTED_OR_COMMENT.pattern}|(?P<in_a_name>{_PART_OF_A_NAME.pattern})")
+
+
+def variable_in_a_name(text: str) -> str | None:
+    """The first Hive variable that is part of a longer name, as in ops_${env}.jobs, in Hive
+    sqlglot can't read for it; None where it can't read the rest either."""
+    found = [match["in_a_name"] for match in _PART_OF_A_NAME_OUTSIDE_QUOTES.finditer(text)
+             if match["in_a_name"]]
+    if not found:
+        return None
+    try:
+        read_hive(_PART_OF_A_NAME.sub(_VARIABLES_WORD, text))
+    except sqlglot.errors.SqlglotError:
+        return None
+    return found[0]
 
 
 @functools.lru_cache(maxsize=1000)

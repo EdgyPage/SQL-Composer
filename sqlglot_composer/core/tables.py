@@ -764,7 +764,7 @@ class Table:
     def __getattr__(self, attribute: str) -> Column:
         """A column of the table, by its name, such as job_runs.status."""
         columns = self.__dict__.get("_columns")
-        if columns is None or attribute.startswith("__"):
+        if columns is None or (attribute.startswith("__") and attribute not in columns):
             raise AttributeError(attribute)
         if attribute in columns:
             return self._column(attribute)
