@@ -96,6 +96,18 @@ SCHEDULED_RUN = FileKind(
     kind="scheduled_run", folder="scheduled_runs", is_folder=True)
 
 
+# The folders of copies that aren't yours to edit: Jupyter's, of each file you save in it, and
+# Python's, of each file it imports.
+COPY_FOLDERS = {".ipynb_checkpoints", "__pycache__"}
+
+
+def files_under(folder: Path, pattern: str = "*") -> list[Path]:
+    """Each file under `folder`, at any depth, whose name `pattern` matches, such as "*.py",
+    sorted, but for the copies Jupyter and Python keep in COPY_FOLDERS."""
+    return sorted(path for path in folder.rglob(pattern) if path.is_file()
+                  and COPY_FOLDERS.isdisjoint(path.relative_to(folder).parts))
+
+
 # How each file a Saved table can have beside the others ends, in tables/<db>/ (Toolbox 9):
 # its Python file, the Hive and Hivevars export() writes, the original convert read, and
 # compare's report. remove() moves them all, and convert those a new conversion replaces.

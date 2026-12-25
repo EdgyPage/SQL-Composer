@@ -2685,3 +2685,109 @@ def test_to_9_run_refusal_names_the_cell_and_what_to_fix(
         assert "from sqlglot_composer import project" in message
         assert "creates the Project for you" in message
     assert ("quotes" in message) == (fix == "quotes")
+
+
+# --- 9: the copies Jupyter keeps of what you save (ticket 72) --------------------------------
+
+
+JUPYTERS_COPIES = ".ipynb_checkpoints"
+
+
+def _jupyters_copy_of(path: Path) -> Path:
+    """Where Jupyter keeps its copy of a file you save: in a hidden folder beside it."""
+    return path.parent / JUPYTERS_COPIES / f"{path.stem}-checkpoint{path.suffix}"
+
+
+def _add_jupyters_copies(root: Path) -> None:
+    """Keep a copy of each notebook and .py file of the Project, as Jupyter does."""
+    for path in [*root.rglob("*.ipynb"), *root.rglob("*.py")]:
+        if not path.is_relative_to(root / "admin/removed"):
+            kept = _jupyters_copy_of(path)
+            kept.parent.mkdir(exist_ok=True)
+            shutil.copyfile(path, kept)
+
+
+def _your_files_and_jupyters_copies(root: Path) -> tuple[dict[str, str], dict[str, str]]:
+    """The hash of each file of the Project, by its path: yours, then Jupyter's copies."""
+    yours, copies = {}, {}
+    for relative, digest in tree_state(root).items():
+        if JUPYTERS_COPIES in Path(relative).parts:
+            copies[relative] = digest
+        elif digest != "folder" and "__pycache__" not in Path(relative).parts:
+            yours[relative] = digest
+    return yours, copies
+
+
+def test_upgrade_to_9_leaves_jupyters_copies_alone_and_marks_none(
+        tmp_path: Path, monkeypatch: pytest.MonkeyPatch, pinned: None) -> None:
+    upgraded = {}
+    for name in ("without", "with_copies"):
+        root = tmp_path / name / "intermediate"
+        shutil.copytree(UPGRADE_FROM / "8.13/intermediate", root)
+        # A notebook of your own, whose load the Upgrade marks, and files it leaves behind.
+        notebooks.write_notebook(root / "mine.ipynb", [
+            ("code", "from sqlglot_composer import project"),
+            ("code", "team_days = project.load('mart.team_days')")])
+        for file in ("tables/mart__team_days/notes.py", "admin/templates/mine.py"):
+            (root / file).write_text("NOTES = 1\n", encoding="utf-8")
+        upgraded[name] = root
+    _add_jupyters_copies(upgraded["with_copies"])
+    _, copies_before = _your_files_and_jupyters_copies(upgraded["with_copies"])
+
+    said = {name: _upgrade_with_9(root, monkeypatch) for name, root in upgraded.items()}
+
+    checklist = _checklist(upgraded["without"], "9.0")
+    assert "- [ ] mine.ipynb, cell 2, line 1:" in checklist
+    assert "kept tables/mart__team_days/notes.py, a file of yours" in checklist
+    assert _checklist(upgraded["with_copies"], "9.0") == checklist
+    assert said["with_copies"] == said["without"]
+    logs = {name: [row["what"] for row in _log_of_9(root)] for name, root in upgraded.items()}
+    assert logs["with_copies"] == logs["without"]
+    yours, copies = _your_files_and_jupyters_copies(upgraded["with_copies"])
+    expected, _ = _your_files_and_jupyters_copies(upgraded["without"])
+    # The log's last row holds the second each Upgrade ran in.
+    del yours["admin/log.csv"], expected["admin/log.csv"]
+    assert yours == expected
+    assert copies == copies_before
+
+
+# Saved partway through a line, in a file that reads the Project's tables.
+HALF_TYPED = ("from references.mart__team_days import team_days\n"
+              "def costs_per_job(:\n")
+
+
+@pytest.mark.parametrize(("file", "text"), [
+    ("building_blocks/costs_per_job.py", "from references.mart_dev__gone import gone\n"),
+    ("building_blocks/costs_per_job.py", HALF_TYPED),
+    ("scheduled_runs/weekly_team/weekly_team.ipynb", HALF_TYPED),
+    ("scheduled_runs/weekly_team/helpers.py", HALF_TYPED),
+], ids=["stale block", "half-typed block", "half-typed run", "half-typed run helper"])
+def test_upgrade_to_9_reads_no_copy_jupyter_keeps(
+        tmp_path: Path, monkeypatch: pytest.MonkeyPatch, pinned: None, file: str, text: str
+        ) -> None:
+    root = shutil.copytree(UPGRADE_FROM / "8.13/intermediate", tmp_path / "intermediate")
+    kept = _jupyters_copy_of(root / file)
+    kept.parent.mkdir()
+    if kept.suffix == ".ipynb":
+        notebooks.write_notebook(kept, [("code", text)])
+    else:
+        kept.write_text(text, encoding="utf-8")
+    before = kept.read_bytes()
+
+    _upgrade_with_9(root, monkeypatch)
+
+    assert upgrades.project_version(root) == "9.0"
+    assert kept.read_bytes() == before
+
+
+def test_check_lists_no_mark_in_a_copy_jupyter_keeps(tmp_path: Path) -> None:
+    # Jupyter's copy still holds the mark after you delete it from the notebook.
+    (tmp_path / "tables").mkdir()
+    notebook = tmp_path / "scheduled_runs/weekly/weekly.ipynb"
+    kept = _jupyters_copy_of(notebook)
+    kept.parent.mkdir(parents=True)
+    build = "built = project.build_run(statements)"
+    notebooks.write_notebook(notebook, [("code", build)])
+    notebooks.write_notebook(kept, [("code", f"# UPGRADE 9.0: review Build\n{build}")])
+
+    assert project.Project(tmp_path).check().ok

@@ -12,7 +12,7 @@ from typing import NamedTuple, NoReturn
 
 from . import upgrade_tables, upgrades
 from .core.refusals import refuse
-from .project_files import SCHEDULED_RUN
+from .project_files import SCHEDULED_RUN, files_under
 
 
 LOOP_MARK = ("Keep Build and Run without a Days cell, or switch to the loop in "
@@ -328,8 +328,8 @@ def rewrite_runs(upgrade: upgrades.Upgrade, names: dict[str, str]) -> None:
     """Keep every file in its original folder, including a run's Python helpers."""
     folder = upgrade.root / SCHEDULED_RUN.folder
     is_any_rewritten = False
-    for path in sorted(folder.rglob("*")):
-        if not path.is_file() or path.suffix not in (".ipynb", ".py"):
+    for path in files_under(folder):
+        if path.suffix not in (".ipynb", ".py"):
             continue
         relative = path.relative_to(upgrade.root).as_posix()
         cells = _run_code(upgrade.root, path, relative)

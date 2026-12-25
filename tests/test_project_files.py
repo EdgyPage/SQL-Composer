@@ -22,6 +22,7 @@ from sqlglot_composer.project_files import (
     TABLE_FOLDER,
     FileKind,
     Registry,
+    files_under,
 )
 
 NOW = datetime.datetime(2026, 10, 21, 9, 30, 0)
@@ -82,6 +83,21 @@ def test_each_kind_is_archived_named_by_the_time(
     assert kind.archive(root, stem, NOW) == moved
     assert not path.exists()
     assert (root / moved.rstrip("/")).exists()
+
+
+def test_the_files_under_a_folder_leave_out_the_copies_jupyter_and_python_keep(
+        tmp_path: Path) -> None:
+    # The Project's own folder can be inside one of those: only the folders in it count.
+    blocks = tmp_path / ".ipynb_checkpoints" / "building_blocks"
+    yours = ["costs.py", "notes.md", "prod/costs.py"]
+    copies = [".ipynb_checkpoints/costs-checkpoint.py", "__pycache__/costs.cpython-313.pyc",
+              "prod/.ipynb_checkpoints/costs-checkpoint.py"]
+    for name in [*yours, *copies]:
+        (blocks / name).parent.mkdir(parents=True, exist_ok=True)
+        (blocks / name).write_text("", encoding="utf-8")
+    assert files_under(blocks) == [blocks / name for name in yours]
+    assert files_under(blocks, "*.py") == [blocks / "costs.py", blocks / "prod/costs.py"]
+    assert files_under(blocks / "gone") == []
 
 
 # --- The registry -----------------------------------------------------------------------------

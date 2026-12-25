@@ -240,6 +240,20 @@ def test_a_building_blocks_hash_reads_line_endings_as_one(root: Path) -> None:
         "Lineage state: no change since the last recording."]
 
 
+def test_the_copy_jupyter_keeps_of_a_building_block_adds_no_row(root: Path) -> None:
+    block = root / "building_blocks" / "b.py"
+    block.write_text("x = 1\n", encoding="utf-8")
+    record(root, logic_of(column("mart.t", "a")), "first")
+
+    kept = root / "building_blocks" / ".ipynb_checkpoints" / "b-checkpoint.py"
+    kept.parent.mkdir()
+    kept.write_text("x = 0\n", encoding="utf-8")
+
+    assert record(root, logic_of(column("mart.t", "a")), "second") == [
+        "Lineage state: no change since the last recording."]
+    assert [row["table"] for row in read_rows(root)] == ["mart.t", "b"]
+
+
 def test_an_upgrades_recording_marks_each_change_toolbox(root: Path) -> None:
     record(root, chain(), "first")
 

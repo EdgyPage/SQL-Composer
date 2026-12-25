@@ -1,7 +1,7 @@
 # The files a Project holds, without Jupyter's copies
 
 Type: task
-Status: open
+Status: resolved
 Blocked by: nothing
 Size: M
 
@@ -62,3 +62,21 @@ neither.
   sqlglot_composer/upgrade_runs.py:331
 
 ## Comments
+
+- 2026-12-25, built. `project_files.files_under(folder, pattern)` gives the files under a folder without
+  `.ipynb_checkpoints/` and `__pycache__/`, and the five readers named under The change use it. The rollback, `_take_out` and
+  the glob callers are as they were. No public name and no docstring a page shows changed.
+- Each fault was seen first as a failing test: the marks and rewritten copies, a stale copy of a block, a half-typed copy of a
+  block, of a run's notebook and of a run's helper, and a block's copy in the Lineage state. One near relation is fixed by the
+  same change and has its test: `project.check()` listed an UPGRADE mark still in Jupyter's copy after you deleted it from the
+  notebook.
+- Not borne out as written: a half-typed copy refuses the Upgrade only when it reads the Project's tables or names the
+  Toolbox (for a run, `json` too). One that names neither was passed over already.
+- What stays: an old Table folder, or `admin/templates/`, that holds copies is not empty, so the Upgrade leaves the folder
+  there, and the checklist no longer names the copies in it. A Lineage state that already has a row for a copy gets one more
+  row at the next recording, `removed`, and that recording's printed line names the copy one last time.
+- Left for the imports ticket, as settled: `saved_tables._check_nothing_imports`, which still refuses `remove()` over a copy.
+- For the whole-suite phase, which writes `tests/snapshot/known.txt`: the Upgrade's report with 1 mark, from
+  `test_upgrade_to_9_leaves_jupyters_copies_alone_and_marks_none`. Five more, in `tests/test_project_check.py` and
+  `tests/test_to_9_accepted.py`, came before this ticket.
+- `CHANGES.md`'s lines are in the reply, not written, as other tickets are built beside this one.

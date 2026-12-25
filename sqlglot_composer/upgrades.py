@@ -34,7 +34,9 @@ from .notebooks import (read_cells, read_cells_if_readable,
 from .project_templates import CONNECT_LINES, CONNECT_PLACEHOLDER
 from .core.refusals import refuse
 from .sql_builder.core.shared import counted, singular_or_plural
-from .project_files import PROJECT_PARTS, REFERENCE, UNFINISHED, FilesBefore, project_log
+from .project_files import (
+    PROJECT_PARTS, REFERENCE, UNFINISHED, FilesBefore, files_under, project_log,
+)
 from .project_shared import record_after_a_change
 from .table_files import REFERENCE_SHEET
 from .upgrade_files import (
@@ -384,7 +386,7 @@ def marks_in(root: Path, pattern: re.Pattern[str]) -> list[str]:
 
 def _searched_files(root: Path) -> list[Path]:
     """The Project's .py files and notebooks that marks_in searches."""
-    return [path for path in sorted([*root.rglob("*.py"), *root.rglob("*.ipynb")])
+    return [path for path in sorted([*files_under(root, "*.py"), *files_under(root, "*.ipynb")])
             if _is_searched(path.relative_to(root).as_posix())]
 
 
@@ -1287,7 +1289,7 @@ def _upgraded_building_blocks(root: Path, names: dict[str, str],
     planned = tables.copy()
     blocks = {}
     byte_order_mark = "\ufeff"
-    for block in sorted((root / project_files.BUILDING_BLOCK.folder).rglob("*.py")):
+    for block in files_under(root / project_files.BUILDING_BLOCK.folder, "*.py"):
         relative = block.relative_to(root).as_posix()
         text = block.read_text(encoding="utf-8")
         code = text.removeprefix(byte_order_mark)
@@ -1403,12 +1405,11 @@ def _mark_code_for_8(upgrade: Upgrade, plan: _TablesFor9) -> None:
 def _list_files_left_in_table_folders(upgrade: Upgrade, plan: _TablesFor9) -> None:
     """Name each file of yours an old Table folder still holds, so none is overlooked."""
     for stem in plan.names:
-        for path in sorted((upgrade.root / "tables" / stem).rglob("*")):
-            if path.is_file() and "__pycache__" not in path.parts:
-                relative = path.relative_to(upgrade.root).as_posix()
-                upgrade.changed.append(f"kept {relative}, a file of yours. Toolbox 9 reads no "
-                                       f"table from tables/{stem}/, its old folder, so move "
-                                       "the file wherever you like")
+        for path in files_under(upgrade.root / "tables" / stem):
+            relative = path.relative_to(upgrade.root).as_posix()
+            upgrade.changed.append(f"kept {relative}, a file of yours. Toolbox 9 reads no "
+                                   f"table from tables/{stem}/, its old folder, so move "
+                                   "the file wherever you like")
 
 
 def to_9(upgrade: Upgrade) -> None:
