@@ -34,7 +34,7 @@ from converted_scripts import (
 )
 from sqlglot_checks.by_place_hive import ByPlaceHive
 
-from sqlglot_composer import Project, onboarding
+from sqlglot_composer import Project, onboarding, project_log
 from sqlglot_composer.onboarding import converting, older_conversions
 
 FROZEN = Path(__file__).parent / "converted_by_8_10" / "project.json"
@@ -670,6 +670,91 @@ def test_what_the_line_says_to_run_puts_the_saved_rows_right(
         assert "write() doesn't" in printed
         both.ours.tables[table].rows = []
     assert both.what_differs("") == []
+    assert _rows_line(project, table) == ""
+
+
+# Each keeps rows of the writes before: a daily write mends its own day alone.
+HISTORIES = ["day_again", "emptied_after", "replaces", "leaves_old"]
+
+
+def _made_again_after_two_runs(project: Path, name: str) -> tuple[BothRuns, str]:
+    """A table and its script run twice each, then the table made again by its line's call."""
+    both = BothRuns(project, _case(name))
+    for _ in range(2):
+        both.run_once({}, "")
+    both.ours.tables |= {original: copy.deepcopy(both.script_ran.tables[original])
+                         for original in both.originals()}
+    table = _dev(FAULTS[name][0])
+    _run_the_call(_lines(project)[_file_of(table)], _query_of(name))
+    both.tables = {dev: Project(project).table(dev) for dev in both.tables}
+    return both, table
+
+
+@pytest.mark.parametrize("name", HISTORIES)
+def test_a_daily_write_leaves_the_line_of_a_history_until_its_rows_are_mended(
+        project: Path, name: str, monkeypatch: pytest.MonkeyPatch) -> None:
+    both, table = _made_again_after_two_runs(project, name)
+    line = _rows_line(project, table)
+    assert ("this line stays until admin/log.csv holds the copy below, from "
+            f"team_x.{name}: another write() doesn't end it") in line
+    for _ in range(2):
+        both.tables[table].write(both.ours.execute)
+    assert _rows_line(project, table) == line
+    _run_in_the_workbench(project, _code_of_the_rows(line), both.ours, monkeypatch)
+    assert _rows_line(project, table) == ""
+    original = both.ours.tables[f"team_x.{name}"].rows
+    assert sorted(both.ours.tables[table].rows) == sorted(original)
+    both.tables[table].write(both.ours.execute)
+    assert _rows_line(project, table) == ""
+
+
+@pytest.mark.parametrize("change", [
+    ("FROM team_x.day_again AS day_again", "FROM team_x.day_again AS day_again WHERE dt > '1'"),
+    ("PARTITION(dt)", "PARTITION(dt = '2026-09-23')"),
+    ("INSERT OVERWRITE", "INSERT INTO"),
+    ("FROM team_x.day_again", "FROM team_x.another"),
+    ("SELECT", "SELECT (("),  # Hive no reader takes.
+    ("TABLE mart_dev.day_again_team_x", "TABLE mart_dev.another"),
+])
+def test_only_the_whole_original_copied_over_a_history_ends_its_line(
+        project: Path, change: tuple[str, str]) -> None:
+    both, table = _made_again_after_two_runs(project, "day_again")
+    copied = ("INSERT OVERWRITE TABLE mart_dev.day_again_team_x PARTITION(dt)\nSELECT\n"
+              "  day_again.job_id,\n  day_again.mins,\n  day_again.dt\n"
+              "FROM team_x.day_again AS day_again")
+    assert change[0] in copied
+    execute = project_log.logged_sends(project / _file_of(table), table, print)
+    execute(copied.replace(*change))
+    assert _rows_line(project, table)
+
+    def stops(statement: str) -> NoReturn:
+        raise RuntimeError("The warehouse lost a node.")
+
+    with pytest.raises(RuntimeError):
+        project_log.logged_sends(project / _file_of(table), table, stops)(copied)
+    assert _rows_line(project, table)
+    execute(copied)
+    assert _rows_line(project, table) == ""
+
+
+@pytest.mark.parametrize("name", ["day_again", "emptied_after"])
+def test_a_history_with_no_original_is_named_until_it_is_emptied_and_written(
+        project: Path, name: str, monkeypatch: pytest.MonkeyPatch) -> None:
+    both, table = _made_again_after_two_runs(project, name)
+    log = project / "admin/log.csv"
+    log.write_text(log.read_text(encoding="utf-8").replace(
+        f" Its original is team_x.{name}.", ""), encoding="utf-8")
+    line = _rows_line(project, table)
+    assert "names no table to copy the rows from" in line
+    assert ("this line stays until admin/log.csv holds the emptying below, then a write of it: "
+            "a write() alone doesn't end it") in line
+    both.tables[table].write(both.ours.execute)
+    assert _rows_line(project, table) == line
+    *emptying, scheduled = _code_of_the_rows(line).splitlines()
+    assert scheduled.startswith("project.new_scheduled_run(")
+    _run_in_the_workbench(project, "\n".join(emptying), both.ours, monkeypatch)
+    assert _rows_line(project, table) == line  # Empty, with no day written yet.
+    both.tables[table].write(both.ours.execute)
     assert _rows_line(project, table) == ""
 
 

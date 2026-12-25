@@ -3,7 +3,9 @@
 An older `convert` made some tables add rows twice, or put a value in another column. Making
 such a table again mends its code alone: the rows its older runs saved stay in the warehouse as
 they are until they are written again. `convert` notes each such table in admin/log.csv, and
-project.check() says what to run for it until the log holds a write of it.
+project.check() says what to run for it until the log holds what puts its rows right: a write of
+a table whose write() replaces every row; for a History table, whose write() mends its own day
+alone, the copy of the original that the line prints.
 """
 
 from __future__ import annotations
@@ -18,7 +20,10 @@ from . import converting, script_events
 from .carried import SETTLED_BY, LogicToday, logic_today
 from .. import project, saved_tables
 from ..core.tables import Table
-from ..project_log import ACTION, ROWS_FROM_BEFORE, logged_rows, writes_that_reached_a_table
+from ..project_log import (
+    ACTION, ROWS_FROM_BEFORE, LoggedStatement, logged_rows, statements_that_reached_hive,
+    tables_written, what_it_does,
+)
 from ..sql_builder.core.shared import (
     escaped_literal, in_words, python_literal, split_table_name,
 )
@@ -27,8 +32,17 @@ from ..sql_builder.core.shared import (
 # table it is promoted from.
 _NOTED = re.compile(rf"{ROWS_FROM_BEFORE}(?: Its original is (?P<original>[\w.]+)\.)?"
                     r"(?P<is_prod> It is the prod copy of [\w.]+\.)?")
+_DROPS_A_TABLE = re.compile(r"\s*DROP\s+TABLE\s+(?:IF\s+EXISTS\s+)?(?P<table>[\w.]+)")
 _WHERE = "in admin/workbench.ipynb, once its connect(...) is filled in"
 _HOW_TO = 'the how-to "Load a table\'s past days"'
+
+
+class _MadeAgain(NamedTuple):
+    """A table the log says was made again: the number of the line it is so from, and the
+    original its script writes, "" for a query alone."""
+
+    since: int
+    original: str
 
 
 class ToRun(NamedTuple):
@@ -57,22 +71,30 @@ def note_of(original: str | None, dev: str = "") -> str:
 def lines_of_rows_from_before(root: Path, tables: list[Table]) -> list[str]:
     """A line for each table made again whose rows are still those from before, with what to
     run."""
-    originals = _originals_waiting(root)
-    waiting = [table for table in tables if table._name in originals
-               and isinstance(table, saved_tables.SavedTable)
-               and not is_right_as_it_is(root / project.table_file_path(table._name))]
-    names = {table._name for table in waiting}
-    lines = []
-    for table in waiting:
-        relative = project.table_file_path(table._name)
+    made_again = _tables_made_again(root)
+    if not made_again:
+        return []
+    sent = statements_that_reached_hive(root)
+    waiting = []
+    for table in tables:
+        if (table._name not in made_again or not isinstance(table, saved_tables.SavedTable)
+                or is_right_as_it_is(root / project.table_file_path(table._name))):
+            continue
         logic = logic_today(table)
+        is_whole = _replaces_every_row(table, logic)
+        if not _are_rows_mended(table, made_again[table._name], sent, is_whole=is_whole):
+            waiting.append((table, logic, is_whole))
+    names = {table._name for table, _, _ in waiting}
+    lines = []
+    for table, logic, is_whole in waiting:
+        relative = project.table_file_path(table._name)
+        original = made_again[table._name].original
         first = _tables_read(logic) & names - {table._name}
-        to_run = to_write_again(table, originals[table._name],
-                                is_whole=_replaces_every_row(table, logic), first=first)
+        to_run = to_write_again(table, original, is_whole=is_whole, first=first)
         lines.append(f"{relative} was made again, which mended its code alone. The rows saved "
                      "before stay as they are until they are written again, and this line "
-                     "stays until admin/log.csv holds a write of it. If they are right as "
-                     f"they are, add the line {SETTLED_BY} = True to that file. "
+                     f"stays until {_what_ends_it(original, is_whole=is_whole)}. If they are "
+                     f"right as they are, add the line {SETTLED_BY} = True to that file. "
                      f"{to_run.in_words()}")
     return lines
 
@@ -87,10 +109,21 @@ def is_right_as_it_is(path: Path) -> bool:
     return isinstance(answer, ast.Constant) and answer.value is True
 
 
-def _originals_waiting(root: Path) -> dict[str, str]:
-    """Each table the log says was made again and holds no write of since, with the original
-    its script writes, "" for a query alone. A prod copy was made again when it was promoted
-    after its dev table was."""
+def _what_ends_it(original: str, *, is_whole: bool) -> str:
+    """What the log must hold for the line of a table's saved rows to end, as
+    `_are_rows_mended` reads it."""
+    if is_whole:
+        return "admin/log.csv holds a write of it"
+    if original:
+        return (f"admin/log.csv holds the copy below, from {original}: another write() doesn't "
+                "end it")
+    return ("admin/log.csv holds the emptying below, then a write of it: a write() alone "
+            "doesn't end it")
+
+
+def _tables_made_again(root: Path) -> dict[str, _MadeAgain]:
+    """Each table the log says was made again, by its name. A prod copy was made again when it
+    was promoted after its dev table was."""
     since: dict[str, int] = {}
     originals: dict[str, str] = {}
     for number, row in enumerate(logged_rows(root), start=1):
@@ -104,13 +137,37 @@ def _originals_waiting(root: Path) -> dict[str, str]:
                 since[row["table"]] = number
         elif row["what"].startswith("promote: ") and row["table"] in originals:
             since.setdefault(row["table"], number)
-    if not since:
-        return {}
-    for write in writes_that_reached_a_table(root):
-        for table in list(since):
-            if table.lower() == write.table.lower() and write.number > since[table]:
-                del since[table]
-    return {table: originals[table] for table in since}
+    return {table: _MadeAgain(number, originals[table]) for table, number in since.items()}
+
+
+def _are_rows_mended(table: saved_tables.SavedTable, made_again: _MadeAgain,
+                     sent: list[LoggedStatement], *, is_whole: bool) -> bool:
+    """Whether a Statement sent since a table was made again put its saved rows right: any
+    write, where one replaces every row; for a History table, the copy of its original, or,
+    with no original, a write after every row was taken out."""
+    name = table._name.lower()
+    after = [each for each in sent if each.number > made_again.since]
+    if made_again.original and not is_whole:
+        return any(converting.is_a_copy_of(each.hive, name, made_again.original)
+                   for each in after if _writes(each, name))
+    is_empty = is_whole
+    drop = "" if is_whole else script_events.hive_that_drops_every_partition(table)
+    for each in after:
+        if is_empty and _writes(each, name):
+            return True
+        is_empty = is_empty or _empties(each.hive, name, drop)
+    return False
+
+
+def _writes(sent: LoggedStatement, name: str) -> bool:
+    return name in [table.lower() for table in tables_written(sent)]
+
+
+def _empties(hive: str, name: str, drop: str) -> bool:
+    """Whether Hive drops the table `name`, or is `drop`, which drops its every Partition."""
+    dropped = _DROPS_A_TABLE.match(what_it_does(hive))
+    return (bool(drop) and hive.split() == drop.split()
+            or dropped is not None and dropped["table"].lower() == name)
 
 
 def to_write_again(table: saved_tables.SavedTable, original: str, *, is_whole: bool,

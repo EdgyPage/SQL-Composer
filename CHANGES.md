@@ -39,8 +39,9 @@ logic, its `statement(...)`, `SELECT(...)` and `WHERE(...)`, stays as you wrote 
   code alone: the rows it saved stay as they are until they are written again. Each line gives the
   code for that too. A Rebuilt table is right after its next `write()`, any extra rows gone with it.
   A History table is started afresh from the original's rows. `project.check()` repeats the line
-  until the table is made again and the Project's log holds a write of it, or until its file says
-  `RIGHT_AS_IT_IS = True`.
+  until the table is made again and the Project's log holds what puts its rows right: any write of
+  a Rebuilt table, but for a History table the copy of the original the line gives, as a daily
+  `write()` leaves its past days as they are. `RIGHT_AS_IT_IS = True` in its file ends the line too.
 - **`convert` carries over what you recorded in a file it replaces.** Your `key=`,
   `does_not_add_up=`, `compression=` and the table's other settings, and your answers to its
   Decisions, are copied into the new file where they still apply. It prints what it copied, what it

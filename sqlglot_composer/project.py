@@ -545,7 +545,8 @@ class Project:
         - each table a Toolbox before 9 converted that doesn't do what its script does, with
           what goes wrong and the call that makes it again, and each it couldn't check. Once
           made again, its line gives the code that writes its rows again, and stays until
-          admin/log.csv holds a write of it. A file that says RIGHT_AS_IT_IS = True has none.
+          admin/log.csv holds a write of it: for a History table, the copy of its original that
+          the line prints. A file that says RIGHT_AS_IT_IS = True has none.
           Those whose script doesn't say the order of their columns are one line, and your
           `query` settles them;
         - open Decision lines, the settings in a table's file that wait for your answer, and a

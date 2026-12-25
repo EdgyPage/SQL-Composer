@@ -1,7 +1,7 @@
 # Usability tests for SQL Builder, its documentation included
 
 Type: task
-Status: open
+Status: resolved
 Blocked by: nothing
 Size: M
 
@@ -58,3 +58,11 @@ By the coordinator.
 - Outside Files: `tools/notebook_runner.py`, and a line in ticket 33.
 - For the whole-suite phase, which writes `tests/snapshot/known.txt`: B5's two ends in `tests/journeys/test_usability_scenarios.py` and the screen tests of `tests/test_usability_builder.py` make Hive it
   doesn't know. Which of them are named changes with the order they run in, as each text is told of once in a worker. Before a round, ipywidgets goes into the agents' Python, as `docs/usability-loop.md` says.
+- 2026-12-24, joined with the review's fixes, whose saved files and screen say more. B5's saved files are written again, in the new words; the first line names the version, so a version raise writes them again too, by
+  `tools/usability_scenario_files.py`. The suite plays each right path and its wrong one. README's new section, "A query you already have", closes the gap of Read SQL: a test does its steps as they stand, finds its buttons beside
+  drawn SQL, and opens the saved Excel file for its first sheet, Read me. The section is in the `reads.json` of B2 to B5. The how-to on workbooks and main's README name both too.
+- The same day, ticket 70's line for a History table made again: a daily `write()` ended it, though its past days were never mended. It now ends only at the copy of the original that it prints; with no original, at
+  the emptying it prints, then a write; or at `RIGHT_AS_IT_IS = True`. A Rebuilt table's still ends at its next write. The line says which. `project_log.statements_that_reached_hive` gives the log's Hive for it.
+- Resolved: each Done when line holds but the last, the round of B1 to B5, which is ticket 33's.
+- For the whole-suite phase, which writes `tests/snapshot/known.txt`: the new line of a History table, and the pages' new words. Outside Files: `onboarding/older_rows.py`, `onboarding/converting.py`, `onboarding/script_events.py`,
+  `project_log.py`, `project.py`'s docstring, how-tos 28 and 33, `docs/clean-branch-readme.md`, `CHANGES.md`, and the pages by their tools.

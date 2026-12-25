@@ -1797,6 +1797,29 @@ def tables_read(insert: exp.Insert) -> set[str]:
             for table in tables_named(insert) if table is not target}
 
 
+# What leaves out or adds up some of the rows a SELECT reads.
+_PICKS_ROWS = ("where", "group", "having", "qualify", "distinct", "limit", "offset", "joins",
+               "laterals")
+
+
+def is_a_copy_of(hive: str, table: str, original: str) -> bool:
+    """Whether Hive puts every row of `original` in place of the rows of `table`, its columns as
+    they are."""
+    try:
+        insert = one_insert(hive)
+    except (ConversionRefused, sqlglot.errors.SqlglotError):  # Your own Hive, unread.
+        return False
+    if insert is None or not insert.args.get("overwrite") or static_values(insert):
+        return False
+    selects = selects_saved(insert)
+    if (full_table_name(target_of(insert), "default") != table.lower()
+            or tables_read(insert) != {original.lower()} or len(selects) != 1):
+        return False
+    [select] = selects
+    return (not any(select.args.get(part) for part in _PICKS_ROWS)
+            and all(isinstance(each.unalias(), exp.Column) for each in select.expressions))
+
+
 def what_is_saved(hive: str) -> object:
     """What tells one INSERT from another, however each is laid out: its table, its Partition
     and each SELECT it saves, a `converted` CTE round the whole query left out, each source

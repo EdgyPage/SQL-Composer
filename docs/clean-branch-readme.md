@@ -824,7 +824,8 @@ of each table: put CSV files in the folder `inputs/` beside the notebook, each n
 such as `ops.job_runs.csv`, and tick them, or paste the rows. **Upload a CSV** puts a file there for
 you, and makes the folder if there is none. Add a step for each thing to do, such as a filter or a join, then press
 **Save all**. It writes to the folder `outputs/`: the SQL as a `.hql` file, the same as text, and the
-drawing as an Excel file. To make a table of it in your Project, give `onboarding.convert` the `.hql`
+drawing as an Excel file. Each says what it is and what to do next, the Excel file on its first sheet,
+**Read me**. To make a table of it in your Project, give `onboarding.convert` the `.hql`
 file, with `file="outputs/job_teams.hql"`, and with `database="ops"` if you gave SQL Builder none. SQL Builder never reads your warehouse. To change a query you have already, paste it at
 **Read SQL**, or open its `.hql` file or a Formula workbook there, and press **Draw this SQL**: it is
 shown as steps, in as many lines as it takes, checked against your SQL, and **Put it in my drawing** makes it yours to change. To give someone SQL Builder without the rest of the

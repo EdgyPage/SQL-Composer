@@ -14,12 +14,17 @@ that write, as a CTE, or refuses.
 
 from __future__ import annotations
 
+import ast
 import keyword
 from collections.abc import Iterable
 from dataclasses import dataclass, field
 
 from sqlglot import exp
 
+from .. import admin
+from ..core.conditions import at_least, at_most
+from ..core.tables import Table
+from ..running import to_hive
 from ..sql_builder.core.hive_types import NUMBER_RANKS
 from ..core.script_tags import is_filled_in_later, tag_name, tags_as_written
 from ..sql_builder.core.shared import (
@@ -1546,6 +1551,18 @@ def lines_that_drop_every_partition(name: str, partitions: dict[str, str]) -> li
         return []
     _, _, lines = _drop_calls(name, [drop]).partition(":\n")
     return [line.strip() for line in lines.splitlines()]
+
+
+def hive_that_drops_every_partition(table: Table) -> str:
+    """The Hive the lines of lines_that_drop_every_partition send; "" where it gives none."""
+    kinds = {column: table._columns[column] or "" for column in table._partitioned_by}
+    drop = _every_partition(kinds) if kinds else []
+    if not drop or any(each.value == _YOURS_TO_WRITE for each in drop):
+        return ""
+    compare = {"at_least": at_least, "at_most": at_most}
+    where = [compare[each.function](getattr(table, each.column), ast.literal_eval(each.value))
+             for each in drop]
+    return to_hive(admin.drop_partitions(table, where=where))
 
 
 def _one_by_one(partitions: dict[str, str]) -> list[_Comparison]:

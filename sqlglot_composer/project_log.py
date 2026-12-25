@@ -203,6 +203,16 @@ class LoggedWrite(NamedTuple):
     table: str
 
 
+class LoggedStatement(NamedTuple):
+    """One Statement that reached Hive: the number of its line in the log, its time, the table
+    the line names, and its Hive."""
+
+    number: int
+    when: str
+    table: str
+    hive: str
+
+
 def logged_rows(root: Path) -> list[dict[str, str]]:
     """Every line of the log of the Project at `root`, oldest first, or none without the
     file."""
@@ -216,35 +226,39 @@ def writes_that_reached_a_table(root: Path) -> list[LoggedWrite]:
     """Each write of a table's rows the log of the Project at `root` holds, oldest first, a
     line for each table written. A read such as a preview, a SET line, an ALTER and a Statement
     that failed are none of them."""
-    # Each send's "table" column, with the writes its Hive made.
-    sends: list[tuple[str, list[LoggedWrite]]] = []
-    for number, row in enumerate(logged_rows(root), start=1):
-        if row["kind"] == SENT:
-            writes = [LoggedWrite(number, row["when"], table) for table in _tables_written(row)]
-            sends.append((row["table"], writes))
-        elif row["what"].startswith(FAILED):
-            _drop_the_last_send(sends, row["table"])
     found = []
-    for _, writes in sends:
-        found += writes
+    for sent in statements_that_reached_hive(root):
+        found += [LoggedWrite(sent.number, sent.when, table) for table in tables_written(sent)]
     return found
 
 
-def _drop_the_last_send(sends: list[tuple[str, list[LoggedWrite]]], table: str) -> None:
+def statements_that_reached_hive(root: Path) -> list[LoggedStatement]:
+    """Each Statement the log of the Project at `root` holds, oldest first, but for those that
+    failed."""
+    sends: list[LoggedStatement] = []
+    for number, row in enumerate(logged_rows(root), start=1):
+        if row["kind"] == SENT:
+            sends.append(LoggedStatement(number, row["when"], row["table"], row["what"]))
+        elif row["what"].startswith(FAILED):
+            _drop_the_last_send(sends, row["table"])
+    return sends
+
+
+def _drop_the_last_send(sends: list[LoggedStatement], table: str) -> None:
     """Take out the newest send logged for `table`, the one a failed line is about."""
     for index in reversed(range(len(sends))):
-        if sends[index][0] == table:
+        if sends[index].table == table:
             del sends[index]
             return
 
 
-def _tables_written(row: dict[str, str]) -> list[str]:
-    """The tables whose rows a "sent" line wrote: its own as the line spells it, any other in
-    small letters."""
-    if _WRITE_FROM_SENT_CSV.match(row["what"]):
-        return [table for table in row["table"].split(";") if table]
-    return [row["table"] if table == row["table"].lower() else table
-            for table in tables_given_rows(row["what"])]
+def tables_written(sent: LoggedStatement) -> list[str]:
+    """The tables whose rows a Statement wrote: its line's own as the line spells it, any other
+    in small letters."""
+    if _WRITE_FROM_SENT_CSV.match(sent.hive):
+        return [table for table in sent.table.split(";") if table]
+    return [sent.table if table == sent.table.lower() else table
+            for table in tables_given_rows(sent.hive)]
 
 
 def tables_given_rows(hive: str) -> list[str]:

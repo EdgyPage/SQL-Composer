@@ -21,6 +21,7 @@ from typing import Any
 import builder_notebook as controls
 import export_clean
 import ipywidgets
+import openpyxl
 import pytest
 import usability_builder
 import usability_builder_files as files
@@ -29,6 +30,7 @@ import usability_screen as screen
 from usability_builder import WORK
 
 from sqlglot_composer import SQLBuilder
+from sqlglot_composer.sql_builder.workbooks.reader import READ_ME
 
 README = (usability_loop.ROOT / usability_builder.README).read_text(encoding="utf-8")
 B_SCENARIOS = sorted(files.RIGHT_ENDS)
@@ -230,8 +232,17 @@ def test_what_cant_be_done_is_said_and_changes_nothing(tmp_path: Path) -> None:
 BOLD = re.findall(r"\*\*([^*]+)\*\*", README)
 ON_THE_SCREEN = sorted({" ".join(words.split()) for words in BOLD if not words.endswith(".")
                         and not words.endswith((",", ":"))})
-QUESTION = README.partition("## One question, start to finish")[2].partition("\n## ")[0]
-ITS_STEPS = [" ".join(step.split()) for step in re.split(r"\n\d\. ", QUESTION)[1:]]
+
+
+
+def steps_of(heading: str) -> list[str]:
+    """Each numbered step of a section of the README, on one line."""
+    section = README.partition(f"## {heading}\n")[2].partition("\n## ")[0]
+    return [" ".join(step.partition("\n\n")[0].split())
+            for step in re.split(r"\n\d\. ", section)[1:]]
+
+
+ITS_STEPS = steps_of("One question, start to finish")
 STATUS, ITS_VALUE = files.condition(1)
 # What each of the question's steps has a person do.
 DONE_AT_EACH = [
@@ -255,12 +266,18 @@ def words_on_controls(builder: Any) -> set[str]:
         for title in tabs.titles:
             open_tab(builder, title)
             words |= {each.words for each in screen.controls_in_sight(builder.whole)}
-    return words
+    # The buttons beside SQL that is drawn.
+    open_tab(builder, files.READ_SQL)
+    controls.set_to(builder, files.SQL_TO_DRAW, "SELECT job_id FROM ops.jobs")
+    controls.press(builder, files.DRAW)
+    return words | {each.words for each in screen.controls_in_sight(builder.whole)}
 
 
 def test_every_button_the_readme_names_is_on_the_screen(builder: Any) -> None:
     assert len(ON_THE_SCREEN) >= 8
-    assert [words for words in ON_THE_SCREEN if words not in words_on_controls(builder)] == []
+    shown = words_on_controls(builder)
+    # The sheet is in the saved Excel file: the test of the query you have opens it.
+    assert [words for words in ON_THE_SCREEN if words not in shown] == [READ_ME]
 
 
 def test_the_readme_names_the_tabs_in_their_order(builder: Any) -> None:
@@ -286,6 +303,35 @@ def test_the_readmes_one_question_is_done_as_its_steps_say(tmp_path: Path) -> No
             assert "team | minutes" in shown.replace(" (string)", "").replace(" (bigint)", "")
             assert "data | 12" in shown and "finance | 75" in shown
     assert "Saved outputs/team_minutes.hql, outputs/team_minutes.txt and" in shown
+
+
+def test_a_query_you_have_is_changed_as_the_readmes_steps_say(tmp_path: Path) -> None:
+    run = prepared("B3", tmp_path)
+    said = steps_of("A query you already have")
+    query = files.given(f"{files.STORE_REPORT}.sql")
+    done_at_each = [
+        [["tab", files.READ_SQL], ["paste", files.SQL_TO_DRAW, query], ["press", files.DRAW]],
+        [["press", files.PUT_IN]],
+        [["choose", files.STEP, files.step(1, files.FILTER)],
+         ["type", files.condition(2)[1], files.FROM_DAY_WANTED]],
+        [["tab", files.SAVE], ["type", files.SAVED_AS, files.STORE_REPORT],
+         ["press", files.SAVE_ALL]]]
+    assert len(said) == len(done_at_each)
+    done = list(files.OPENED)
+    for step, acts in zip(said, done_at_each, strict=True):
+        done += acts
+        shown = usability_builder.play(run, done)
+        words = {word for act in acts for word in act}
+        assert [name for name in re.findall(r"\*\*([^*]+)\*\*", step)
+                if name not in words and name not in shown] == []
+        if "**Steps** opens" in step:
+            assert "[Steps]" in shown
+    saved = run / SAVED / files.STORE_REPORT
+    sql = saved.with_suffix(".hql").read_text(encoding="utf-8")
+    assert files.FROM_DAY_WANTED in sql and files.FROM_DAY not in sql
+    # "Each says what it is", in What you save.
+    assert sql.startswith("-- Made with SQL Builder ")
+    assert openpyxl.load_workbook(saved.with_suffix(".xlsx")).sheetnames[0] == READ_ME
 
 
 def test_the_readmes_set_up_is_what_b1s_right_path_does() -> None:

@@ -1190,7 +1190,7 @@ def excel_scenarios() -> dict[str, Built]:
 
 # The parts of SQL Builder's README a person set up already reads, from its top.
 AT_SQL_BUILDER = ["SQL Builder", "Set it up", "One question, start to finish",
-                  "Your own tables", "What you save"]
+                  "A query you already have", "Your own tables", "What you save"]
 
 
 def colleague_scenario(scenario_id: str, title: str, job: str, given: dict[str, str]

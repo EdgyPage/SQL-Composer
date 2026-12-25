@@ -395,6 +395,12 @@ To go on with the drawing later, press **Open a saved Excel file** and choose jo
 doesn't hold the database, so type that again. That file converts too, as "3. Convert it" above
 does, with `"outputs/job_hours.xlsx"` and `database="ops"`.
 
+Each file says what it is, what it reads and what to do next: the .hql and .txt on their first
+lines, the .xlsx on its first sheet, **Read me**.
+
+To change a query you have already, paste it at **Read SQL**, or open its .hql file there, and
+press **Draw this SQL**: it is shown as steps. **Put it in my drawing** makes it yours to change.
+
 To give a colleague SQL Builder and nothing else, copy its folder, `sqlglot_composer/sql_builder/`,
 into a repo of its own, as the README.md in it says.
 
