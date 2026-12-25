@@ -1045,6 +1045,20 @@ def test_a_rename_in_capitals_names_the_table_in_small_letters(
     assert "tables/mart_dev/my_jobs.py" in table_files(project)
 
 
+def test_a_rename_may_name_the_dev_database_too(project: Path, warehouse: StandIn) -> None:
+    onboarding.convert("jobs", FIRST, query=warehouse,
+                       rename={"reports.delays": "mart_dev.my_jobs"})
+
+    assert "tables/mart_dev/my_jobs.py" in table_files(project)
+
+
+def test_a_rename_to_another_database_says_where_convert_writes(
+        project: Path, warehouse: StandIn) -> None:
+    with pytest.raises(ValueError, match="writes each table to your Dev Database, mart_dev"):
+        onboarding.convert("jobs", FIRST, query=warehouse,
+                           rename={"reports.delays": "team_prod.my_jobs"})
+
+
 # --- Converting again takes every file the old logic made (ONB-5, ONB-8, ONB-9) ---------------
 
 THREE_FILES = [f"{SLOW}.{suffix}" for suffix in ("py", "hql", "original.hql")]

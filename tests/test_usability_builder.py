@@ -334,6 +334,21 @@ def test_a_query_you_have_is_changed_as_the_readmes_steps_say(tmp_path: Path) ->
     assert openpyxl.load_workbook(saved.with_suffix(".xlsx")).sheetnames[0] == READ_ME
 
 
+def test_a_workbook_you_have_gives_its_sql_as_the_readmes_steps_say(tmp_path: Path) -> None:
+    run = prepared("B4", tmp_path)
+    open_it, save_it = steps_of("An Excel workbook you already have")
+    done = [*files.OPENED, ["tab", files.READ_SQL],
+            ["upload", files.OPEN_A_WORKBOOK, files.given(files.RUN_MINUTES_BOOK)]]
+    shown = usability_builder.play(run, done)
+    assert f"**{files.OPEN_A_WORKBOOK}**" in open_it
+    # Saved as it is, by the button beside it, then named first, by the drawing.
+    assert f"**{files.SAVE_SQL}** beside it" in save_it and f"[{files.SAVE_SQL}]" in shown
+    assert f"**{files.PUT_IN}**" in save_it
+    done += [["press", files.PUT_IN], ["tab", files.SAVE],
+             ["type", files.SAVED_AS, files.RUN_MINUTES], ["press", files.SAVE_ALL]]
+    assert f"Saved outputs/{files.RUN_MINUTES}.hql" in usability_builder.play(run, done)
+
+
 def test_the_readmes_set_up_is_what_b1s_right_path_does() -> None:
     blocks = re.findall(r"```(\w+)\n(.*?)```", README, re.DOTALL)
     python = [" ".join(text.split()) for kind, text in blocks if kind == "python"]

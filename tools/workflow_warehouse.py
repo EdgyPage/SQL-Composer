@@ -74,12 +74,20 @@ class Stored:
         return list(self.table._partitioned_by)
 
 
+class _Tables(dict[str, Stored]):
+    """The warehouse's tables by name, one that isn't there refused in Hive's words, by which
+    the Toolbox knows a table not made yet."""
+
+    def __missing__(self, name: str) -> Stored:
+        raise ValueError(f"Table not found: {name}")
+
+
 class Warehouse:
     """The stand-in: `query` and `execute`, as a Project's warehouse.py gives them."""
 
     def __init__(self, database: str = "default") -> None:
         self.database = database
-        self.tables: dict[str, Stored] = {}
+        self.tables: dict[str, Stored] = _Tables()
         for name, (table, rows) in example_database._TABLES.items():
             self.tables[f"ops.{name}"] = Stored(table, list(rows))
         self.settings: dict[str, str] = {}

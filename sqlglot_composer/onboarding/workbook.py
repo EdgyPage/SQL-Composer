@@ -18,7 +18,8 @@ from ..project import in_small_letters
 from .workbook_conversion import WorkbookFinal
 from ..sql_builder.workbooks import check
 from ..sql_builder.workbooks.pivot_hive import ConvertedPivotFilter
-from .conversion import check_conversion_statements, converted_from_line, save_conversion
+from .conversion import (check_conversion_statements, converted_from_line, name_in_dev,
+                         save_conversion)
 from .files import given_file, project_folder, table_path
 from ..decision_types import PivotFilterAnswer
 from .scripts import conversion_plan
@@ -206,6 +207,8 @@ def _workbook_plan(workbook: workbook_conversion.ConvertedWorkbook, dev: str, da
                    rename: dict[str, str], sources: dict[str, str],
                    filters: dict[str, dict[str, str]]) -> _WorkbookPlan:
     """Collect every final before checking any existing files, even for a single workbook."""
+    rename = {final: name_in_dev(new, dev, "convert_workbook(...)")
+              for final, new in rename.items()}
     call_keywords = {"database": database, "rename": rename, "sources": sources,
                      "filters": filters}
     plan = _WorkbookPlan(notes=list(workbook.notes), call_keywords=call_keywords)

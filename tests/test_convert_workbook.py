@@ -271,7 +271,8 @@ def test_rename_gives_a_final_its_own_name_without_renaming_its_source(project: 
     file = "01_formulas.xlsx"
     Path(file).write_bytes((EXAMPLES_FOLDER / file).read_bytes())
 
-    onboarding.convert_workbook(file, database="ops", rename={"job_runs": "run_costs"})
+    # The name alone, or with the Dev Database it is written to.
+    onboarding.convert_workbook(file, database="ops", rename={"job_runs": "mart_dev.run_costs"})
 
     assert {path.stem for path in (project / DEV).glob("*.py")} == {"run_costs"}
     table = load_and_check_export(project, "run_costs")

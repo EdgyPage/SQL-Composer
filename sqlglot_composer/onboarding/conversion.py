@@ -189,7 +189,7 @@ def convert(name: str, hive: str | None = None, *, file: str | None = None,
             described = partial(described_table, query=query)
         choices = {in_small_letters(table): choice for table, choice in (staging or {}).items()}
         statements = statements_to_convert(call, scripts, database, name, choices, described)
-        new_names = {in_small_letters(table): in_small_letters(new)
+        new_names = {in_small_letters(table): name_in_dev(in_small_letters(new), dev, call)
                      for table, new in (rename or {}).items()}
         _, ordered = conversion_plan(call, statements, dev, new_names)
         unread_lines = script_events.settle_reads(ordered, database, [
@@ -230,6 +230,20 @@ def _check_tables_given(argument: str, given: object, example: str) -> None:
            why="Each answer goes with the table it is for.",
            fix=f'Write {argument}={{"ops.jobs": "{example}"}}, with a table of your Hive.',
            error=TypeError)
+
+
+def name_in_dev(new: str, dev: str, call: str) -> str:
+    """A name rename= gives, without the Dev Database, which every converted table is in. One
+    in another Database is refused."""
+    if not isinstance(new, str) or "." not in new:
+        return new
+    database, short = split_table_name(new)
+    if database != dev:
+        refuse(what=f"{call} was asked to name a table {new}.",
+               why=f"convert writes each table to your Dev Database, {dev}.",
+               fix=f"Give the table's name alone, {python_literal(short)}. table.promote() "
+               "copies it to your Prod Database.", error=ValueError)
+    return short
 
 
 def _check_no_workbook(call: str, files: list[object]) -> None:

@@ -41,12 +41,18 @@ logic, its `statement(...)`, `SELECT(...)` and `WHERE(...)`, stays as you wrote 
   A History table is started afresh from the original's rows. `project.check()` repeats the line
   until the table is made again and the Project's log holds what puts its rows right: any write of
   a Rebuilt table, but for a History table the copy of the original the line gives, as a daily
-  `write()` leaves its past days as they are. `RIGHT_AS_IT_IS = True` in its file ends the line too.
+  `write()` leaves its past days as they are, or, where the script named no original, the emptying
+  the line gives and then a write. `RIGHT_AS_IT_IS = True` in its file ends the line too.
 - **`convert` carries over what you recorded in a file it replaces.** Your `key=`,
   `does_not_add_up=`, `compression=` and the table's other settings, and your answers to its
   Decisions, are copied into the new file where they still apply. It prints what it copied, what it
   couldn't and why, and where the old file is. It never copies a change to the logic: it says
   that the new `write()` doesn't have the old one's logic, so that you can copy it yourself.
+- **`project.check()` no longer calls a `.hql` old for its date alone.** Git sets a file's time
+  when it writes it, so after a pull it could name tables whose Hive hadn't changed. It now names
+  one only when `export()` would write something else.
+- **`rename=` takes the full name too**, such as `mart_dev.my_jobs`, in `convert` and
+  `convert_workbook`. It was refused as `mart_dev.mart_dev.my_jobs`.
 - **A converted table that reads its own rows now upgrades.** The Upgrade stopped at the line convert
   wrote for it, such as `orders = mart_dev.orders`, saying the name had two meanings.
 - **What the Upgrade does**: it moves each table into its one file, its Hive unchanged, and

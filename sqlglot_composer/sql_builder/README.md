@@ -80,8 +80,17 @@ successful runs take?
 4. At **Save**, name the table and press **Save all**.
 
 Most queries need no CSV. One with `SELECT *` asks for one, and its first line, the column names, is
-enough. **Open SQL or a workbook**, there too, opens a `.hql` you saved, or an Excel workbook, and
-**Save SQL** saves the SQL of each of a workbook's results.
+enough. **Open SQL or a workbook**, there too, opens a `.hql` you saved.
+
+## An Excel workbook you already have
+
+SQL Builder reads the workbook itself, its PivotTables and formulas too: don't copy its rows into a
+CSV or make its PivotTable again.
+
+1. At **Read SQL**, press **Open SQL or a workbook** and choose the `.xlsx` file. It shows each
+   result of the workbook as steps, with its SQL.
+2. To save a result as it is, press **Save SQL** beside it. To name or change it first, press **Put
+   it in my drawing**, then name the table at **Save** and press **Save all**.
 
 ## Your own tables
 

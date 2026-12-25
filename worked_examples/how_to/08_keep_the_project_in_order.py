@@ -315,12 +315,13 @@ The Lineage state counts every file's changes since it was last recorded, not th
 the 3 added are this table's columns, and the other 2 are in ops.jobs' file, which step 5 puts
 right.
 
-Here is the line you see after an edit. This page edits nothing: it makes the `.hql` look an
-hour old instead, which you leave out:
+Here is the line you see after an edit. This page edits nothing: it makes the `.hql` hold an
+earlier Hive, an hour old, instead, which you leave out:
 
 >>> import os
 >>> from pathlib import Path
 >>> hql = Path("tables/mart_dev/alerts_per_severity.hql")
+>>> character_count = hql.write_text("-- An earlier Hive.\\n", encoding="utf-8")
 >>> an_hour_ago = hql.stat().st_mtime - 3600
 >>> os.utime(hql, (an_hour_ago, an_hour_ago))
 >>> project.check()

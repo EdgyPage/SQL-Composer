@@ -2743,7 +2743,7 @@ Lineage state: no change since the last recording.</pre>
 <pre class="python">from pathlib import Path
 sorted(path.name for path in Path(&quot;tables/mart_dev&quot;).glob(&quot;alerts*&quot;))</pre>
 <p class="label">Python shows</p><pre class="output">[&#x27;alerts_per_severity.hql&#x27;, &#x27;alerts_per_severity.py&#x27;]</pre>
-<p>The Python stays the table&#x27;s definition: edit the <code>.py</code>, then export again. <code>project.check()</code> names a <code>.hql</code> that is older than its <code>.py</code>.</p>
+<p>The Python stays the table&#x27;s definition: edit the <code>.py</code>, then export again. <code>project.check()</code> names a <code>.hql</code> that isn&#x27;t the Hive its <code>.py</code> gives now.</p>
 <p>Done when alerts_per_severity.hql is beside alerts_per_severity.py. Then step 10.</p>
 <h5>10. Choose how a write fills its Partitions</h5>
 <p>Goal: know which of the two ways a write fills Partitions you want. The write above selects the partition column, <code>run_alerts.dt</code>, and its Hive says PARTITION(dt) with no value: each row goes to the Partition its own dt names, so a write whose READS picks several days fills each of them.</p>
@@ -5173,11 +5173,13 @@ Building blocks changed: runs_per_job.</pre>
 <p class="note">It writes <code>admin/lineage/lineage_state.csv</code> too.</p>
 <p class="note">It writes <code>tables/mart_dev/alerts_per_severity.hql</code> too.</p>
 <p>The Lineage state counts every file&#x27;s changes since it was last recorded, not this table&#x27;s alone: the 3 added are this table&#x27;s columns, and the other 2 are in ops.jobs&#x27; file, which step 5 puts right.</p>
-<p>Here is the line you see after an edit. This page edits nothing: it makes the <code>.hql</code> look an hour old instead, which you leave out:</p>
+<p>Here is the line you see after an edit. This page edits nothing: it makes the <code>.hql</code> hold an earlier Hive, an hour old, instead, which you leave out:</p>
 <pre class="python">import os
 from pathlib import Path
 hql = Path(&quot;tables/mart_dev/alerts_per_severity.hql&quot;)
-an_hour_ago = hql.stat().st_mtime - 3600
+character_count = hql.write_text(&quot;-- An earlier Hive.\n&quot;, encoding=&quot;utf-8&quot;)</pre>
+<p class="note">It writes <code>tables/mart_dev/alerts_per_severity.hql</code> too.</p>
+<pre class="python">an_hour_ago = hql.stat().st_mtime - 3600
 os.utime(hql, (an_hour_ago, an_hour_ago))
 project.check()</pre>
 <p class="label">Python shows</p><pre class="output">tables/mart_dev/alerts_per_severity.hql is older than tables/mart_dev/alerts_per_severity.py, so it may not be the table&#x27;s Hive now: run alerts_per_severity.export() to write it again.</pre>
@@ -5185,6 +5187,7 @@ project.check()</pre>
 <pre class="python">alerts_per_severity.export()</pre>
 <p class="label">Python prints</p><pre class="output">Wrote alerts_per_severity.hql beside alerts_per_severity.py, the Hive of 2 steps, in the order they are sent: create() and write().
 Lineage state: no change since the last recording.</pre>
+<p class="note">It writes <code>tables/mart_dev/alerts_per_severity.hql</code> too.</p>
 <pre class="python">project.check()</pre>
 <p class="label">Python shows</p><pre class="output">Nothing to do: 4 tables checked.</pre>
 <p>Done when <code>project.check()</code> names no <code>.hql</code>. Then step 5.</p>
@@ -14578,7 +14581,7 @@ project = Project(&quot;.&quot;)</pre>
 <p>Goal: know what it did, and what it left to you. Read each file it names, oldest version first, such as admin/upgrade_8.12.md, then admin/upgrade_9.0.md. <strong>Done for you</strong> lists each file it wrote, moved or archived. <strong>For you to do</strong> has a box for each change only you can make, at a line marked <code># UPGRADE &lt;version&gt;:</code>. Make the change, delete the mark, and tick the box. <code>project.check()</code> names each mark left.</p>
 <p>A box can also name a table you converted with an older Toolbox. Some scripts came out wrong: the table adds rows where its script replaces them, say, so each run doubles them. The Upgrade to 9 reads each script again, beside the table&#x27;s file, and says what goes wrong:</p>
 <ul><li>If the table is wrong, run the call to convert that the line gives, in the Convert Hive cell of admin/onboarding.ipynb. It stops before it writes over a file, and shows the answers to run it with. It carries over your <code>key=</code>, your Decisions and the table&#x27;s other settings where they still apply, and prints what it couldn&#x27;t and where the old file is. It never carries over a change you made to the logic: copy that yourself.</li><li>Then write the table again. Making it again mends its code alone: the rows it saved stay as they are until they are written again. Run the code the line gives in admin/workbench.ipynb, once its connection is filled in: - If it is a Rebuilt table, one write makes it right, and any extra rows go with it. - If it is a History table, the code starts it afresh from the original&#x27;s rows. <a href="#load_a_history_tables_past_days">Load a table&#x27;s past days</a> shows how to write the days since the original was last filled.</li><li>If convert stops at the script, copy the script to admin/, change the copy as the line says, then run the line&#x27;s call, which names the copy.</li><li>If the table is right as it is, add the line <code>RIGHT_AS_IT_IS = True</code> to its file.</li><li>If one line names several tables, as nothing says the order of their columns, run <code>project.check(query)</code> in admin/workbench.ipynb, once its connection is filled in. It asks your warehouse for that order and checks them for you: a table that is right is named no more, and one that is wrong gets a line of its own.</li><li>If the line says the table wasn&#x27;t checked for another reason, compare it with its script yourself, then do one of the first two.</li></ul>
-<p><code>project.check()</code> names each of these tables until its file is mended and the Project&#x27;s log holds what puts its rows right: any write of a Rebuilt table, but for a History table the copy of the original the line gives. A daily write doesn&#x27;t end its line, as the past days stay as they were. <code>RIGHT_AS_IT_IS = True</code> in the file ends either.</p>
+<p><code>project.check()</code> names each of these tables until its file is mended and the Project&#x27;s log holds what puts its rows right: any write of a Rebuilt table, but for a History table the copy of the original the line gives or, with no original, the emptying the line gives and then a write. A daily write alone doesn&#x27;t end its line, as the past days stay as they were. <code>RIGHT_AS_IT_IS = True</code> in the file ends either.</p>
 <p>Done when no box is left to tick. Then step 6.</p>
 <h5>6. Find your files in 9&#x27;s layout</h5>
 <p>Goal: know where each thing of 8.x went. In 9 each table is one Python file, and there are no notebooks to fill in for each job:</p>

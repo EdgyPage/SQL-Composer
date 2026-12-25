@@ -393,7 +393,7 @@ Lineage state: no change since the last recording.
 ['alerts_per_severity.hql', 'alerts_per_severity.py']
 
 The Python stays the table's definition: edit the `.py`, then export again. `project.check()`
-names a `.hql` that is older than its `.py`.
+names a `.hql` that isn't the Hive its `.py` gives now.
 
 Done when alerts_per_severity.hql is beside alerts_per_severity.py. Then step 10.
 

@@ -208,6 +208,17 @@ def test_a_hql_is_named_only_when_its_py_is_over_a_minute_newer(
     assert bool(_lines_naming(project.check(), "team_days.hql")) is named
 
 
+def test_a_hql_that_is_still_the_tables_hive_is_not_named_however_old(root: Path) -> None:
+    # Git keeps no file's time: a pull that changes only a comment of the .py makes it newer.
+    project = _project(root)
+    project.table("mart_dev.team_days").export()
+    hql, file = root / "tables/mart_dev/team_days.hql", root / TEAM_DAYS
+    file.write_text(file.read_text(encoding="utf-8") + "\n# A note.\n", encoding="utf-8")
+    hour_before = file.stat().st_mtime - 3600
+    os.utime(hql, (hour_before, hour_before))
+    assert not _lines_naming(project.check(), "team_days.hql")
+
+
 def test_a_hql_newer_than_its_py_is_not_named(root: Path) -> None:
     project = _project(root)
     hql = _write(root, "tables/mart_dev/team_days.hql", "-- exported since\n")

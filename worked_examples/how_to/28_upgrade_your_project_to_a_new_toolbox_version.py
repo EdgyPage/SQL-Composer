@@ -120,8 +120,9 @@ to 9 reads each script again, beside the table's file, and says what goes wrong:
 
 `project.check()` names each of these tables until its file is mended and the Project's log
 holds what puts its rows right: any write of a Rebuilt table, but for a History table the copy
-of the original the line gives. A daily write doesn't end its line, as the past days stay
-as they were. `RIGHT_AS_IT_IS = True` in the file ends either.
+of the original the line gives or, with no original, the emptying the line gives and then a
+write. A daily write alone doesn't end its line, as the past days stay as they were.
+`RIGHT_AS_IT_IS = True` in the file ends either.
 
 Done when no box is left to tick. Then step 6.
 

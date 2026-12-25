@@ -546,7 +546,8 @@ class Project:
           what goes wrong and the call that makes it again, and each it couldn't check. Once
           made again, its line gives the code that writes its rows again, and stays until
           admin/log.csv holds a write of it: for a History table, the copy of its original that
-          the line prints. A file that says RIGHT_AS_IT_IS = True has none.
+          the line prints, or, with no original, the emptying it prints, then a write. A file
+          that says RIGHT_AS_IT_IS = True has none.
           Those whose script doesn't say the order of their columns are one line, and your
           `query` settles them;
         - open Decision lines, the settings in a table's file that wait for your answer, and a
@@ -554,7 +555,7 @@ class Project:
         - a blank such as <LOCATION> left in a table's settings, or one such as
           <NUMBER_COLUMN> left in a Building block that a table imports;
         - a Decision line you changed after its workbook was converted;
-        - a `.hql` over a minute older than its table's `.py`;
+        - a `.hql` older than its table's `.py` that isn't the table's Hive now;
         - a prod copy edited by hand since `promote()` wrote it;
         - a pasted Toolbox folder that differs from its download;
         - each table file that doesn't import, or whose `write()` stops with an error before
@@ -592,19 +593,17 @@ class Project:
                 f"{TABLES}/: from a notebook in admin/, that is Project(\"..\")."])
         decision_lines: list[str] = []
         changed_choices: list[_ChangedChoice] = []
-        hql_lines: list[str] = []
         for path in self._table_files():
             relative = path.relative_to(self.root).as_posix()
             decision_lines += [*open_decision_lines(path, relative),
                                *_blank_lines(path, relative), *_bad_value_lines(path, relative)]
             changed_choices += _changed_workbook_choices(path, relative)
-            hql_lines += _older_hql_lines(path, relative,
-                                          path.with_suffix(".hql").relative_to(self.root))
         decision_lines += self._block_blank_lines()
         # A write() may import a Building block as it runs, so it is built within this too.
         with files_read_afresh(self.root):
             files = project_lineage.table_files(self.root)
             unbuilt_and_loop_lines = self._unbuilt_and_loop_lines(files)
+            hql_lines = self._older_hql_lines(files)
             converted_lines, _ = older_conversion_lines(self.root, files.tables, query)
         # Whatever stops a table's file, the other tables are still checked.
         import_lines = [f"{table_file_path(name)} doesn't import, so nothing in it was "
@@ -685,6 +684,25 @@ class Project:
             imports = {name: _tables_imported(self.root / table_file_path(name))
                        for name in files.not_imported}
             return lines + _loop_lines(writes, imports)
+
+    def _older_hql_lines(self, files: project_lineage.TableFiles) -> list[str]:
+        """A line naming each `.hql` that isn't its table's Hive as the file has it now: the
+        table's file was saved more than a minute after it, and export() would write something
+        else. Git keeps no file's time, so the times alone can't tell: a pull that changes the
+        `.py` alone, such as its comments, makes the `.hql` look old."""
+        tables = {table_file_path(table._name): table for table in files.tables}
+        lines = []
+        for path in self._table_files():
+            relative = path.relative_to(self.root).as_posix()
+            hql = path.with_suffix(".hql")
+            if (not hql.is_file()
+                    or path.stat().st_mtime - hql.stat().st_mtime <= _HQL_MAY_BE_OLDER_BY
+                    or _is_its_hive(hql, tables.get(relative))):
+                continue
+            lines.append(f"{hql.relative_to(self.root).as_posix()} is older than {relative}, "
+                         f"so it may not be the table's Hive now: run {path.stem}.export() to "
+                         "write it again.")
+        return lines
 
     def _compared_with_the_warehouse(self, tables: list[Table],
                                      query: Callable[[str], pd.DataFrame]
@@ -1495,19 +1513,20 @@ def _answers_literal(answers: object) -> str:
     return "{" + ", ".join(items) + "}"
 
 
-def _older_hql_lines(path: Path, relative: str, hql_relative: Path) -> list[str]:
-    """A line naming the `.hql` beside the table file at `path` when the file was saved more
-    than a minute after it, so it isn't the table's Hive as the file has it now; none when
-    it wasn't, or there is none yet. Git keeps no file's time, so a new copy of the Project
-    gives both files the time it was made, moments apart. `relative` and `hql_relative` are
-    the two files' paths in the Project."""
-    hql = path.with_suffix(".hql")
-    if not hql.is_file():
-        return []
-    if path.stat().st_mtime - hql.stat().st_mtime <= _HQL_MAY_BE_OLDER_BY:
-        return []
-    return [f"{hql_relative.as_posix()} is older than {relative}, so it "
-            f"may not be the table's Hive now: run {path.stem}.export() to write it again."]
+def _is_its_hive(hql: Path, table: Table | None) -> bool:
+    """Whether the `.hql` file `hql` holds what the table's export() would write now, so only
+    the times of the two files differ. Stand-ins take each Run value's place, so nothing is
+    read from the warehouse. False for a table whose Hive doesn't build."""
+    if not isinstance(table, saved_tables.SavedTable):
+        return False
+    with stand_ins(), warnings.catch_warnings():
+        warnings.simplefilter("ignore")
+        try:
+            text, _, _ = saved_tables.exported_hive(table)
+        # What stops it has its own line.
+        except Exception:  # noqa: BLE001
+            return False
+    return text == hql.read_text(encoding="utf-8")
 
 
 def _pasted_toolbox_lines(folder: Path) -> list[str]:
