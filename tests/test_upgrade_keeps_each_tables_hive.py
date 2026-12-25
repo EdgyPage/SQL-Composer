@@ -11,6 +11,7 @@ ones put a fault into the Upgrade itself, which must then stop.
 from __future__ import annotations
 
 import datetime
+import json
 import os
 import sys
 import warnings
@@ -435,6 +436,11 @@ def test_a_building_blocks_function_keeps_its_name_beside_9s_star_import(
     assert "'2026-09-24'" not in given_by(small, "mart.job_day")
 
 
+# What a Scheduled run of 8.10 starts with, from its own folder.
+ON_THE_PATH = ("import pathlib\nimport sys\n"
+               "sys.path.insert(0, str(pathlib.Path.cwd().parents[1]))\n")
+
+
 def test_a_function_defined_above_the_star_import_is_refused_by_name(
         small: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     write_file(small, "building_blocks/recent.py",
@@ -453,14 +459,29 @@ def test_a_scheduled_runs_function_keeps_its_name_beside_9s_star_import(
     run = small / "scheduled_runs/daily/daily.ipynb"
     run.parent.mkdir(parents=True)
     notebooks.write_notebook(run, [
-        ("code", "import pathlib\nimport sys\n"
-         "sys.path.insert(0, str(pathlib.Path.cwd().parents[1]))\n"
-         "from building_blocks.dates import days_between"),
+        ("code", ON_THE_PATH + "from building_blocks.dates import days_between"),
         ("code", "from sqlglot_composer import *"),
         ("code", 'days = days_between("2026-09-22", "2026-09-24")')])
     upgrade(small, monkeypatch)
     names = upgrading._run_cells_in_order(run, monkeypatch)
     assert names["days"] == ["2026-09-22", "2026-09-23"]
+
+
+def test_a_scheduled_run_keeps_your_source_table_where_other_code_shares_the_line(
+        small: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    write_reference(small, "ops.run_log", "run", {"job_id": "bigint", "dt": "string"},
+                    ["job_id"])
+    run = small / "scheduled_runs/daily/daily.ipynb"
+    run.parent.mkdir(parents=True)
+    notebooks.write_notebook(run, [
+        ("code", ON_THE_PATH + "from references.ops__run_log import run_log; "
+         "from sqlglot_composer import *; "
+         "read = to_hive(statement(SELECT(run_log.job_id), FROM(run_log), "
+         'WHERE(equals(run_log.dt, "2026-09-24"))))')])
+    upgrade(small, monkeypatch)
+    names = upgrading._run_cells_in_order(run, monkeypatch)
+    assert "FROM ops.run_log" in names["read"]
+    assert "scheduled_runs/" not in checklist(small).split("## For you to do")[1]
 
 
 def test_a_scheduled_runs_helper_keeps_your_function_and_its_line_ends(
@@ -487,21 +508,21 @@ def test_every_name_9_added_to_the_star_import_is_known_by_its_version() -> None
         upgrade_tables.NAMES_ADDED["8.13"])
 
 
-def test_an_import_of_a_name_9_took_out_goes_and_the_function_that_calls_it_is_marked(
-        small: Path, monkeypatch: pytest.MonkeyPatch) -> None:
-    change_cell(small, JOB_DAY, "from sqlglot_composer import *\n",
-                "from sqlglot_composer import *\n"
-                "from sqlglot_composer import export_hive, show_hive\n")
-    change_cell(small, JOB_DAY, "def preview():", "def save():\n    export_hive()\n\n\n"
-                "def look():\n    show_hive([create(), write()])\n\n\ndef preview():")
+@pytest.mark.parametrize("by_name", [True, False])
+def test_a_name_9s_star_import_no_longer_gives_is_marked_unless_it_is_imported_by_name(
+        small: Path, monkeypatch: pytest.MonkeyPatch, by_name: bool) -> None:
+    if by_name:
+        change_cell(small, JOB_DAY, "from sqlglot_composer import *\n",
+                    "from sqlglot_composer import *\n"
+                    "from sqlglot_composer import export_hive\n")
+    change_cell(small, JOB_DAY, "def preview():",
+                "def save():\n    export_hive(write())\n\n\ndef preview():")
     said = upgrade(small, monkeypatch)
     assert "didn't work" not in said
     assert "dt >= '2026-09-20'" in given_by(small, "mart.job_day")
-    lines = file_text(small, JOB_DAY_FILE).splitlines()
-    mark = lines[lines.index("def save():") - 1]
-    assert mark.startswith("# UPGRADE 9.0:")
-    assert "export_hive" in mark
-    assert "# UPGRADE" not in lines[lines.index("def look():") - 1]
+    marks = [line for line in file_text(small, JOB_DAY_FILE).splitlines() if "UPGRADE" in line]
+    assert len(marks) == (0 if by_name else 1)
+    assert all("`from sqlglot_composer import export_hive`" in mark for mark in marks)
 
 
 def test_a_name_from_the_setup_cells_import_brings_that_name_alone(
@@ -519,7 +540,7 @@ def test_a_name_from_the_setup_cells_import_brings_that_name_alone(
 
 
 @pytest.mark.parametrize("where", ["the logic", "a Building block"])
-def test_an_import_from_a_file_9_moved_comes_from_the_toolbox_itself(
+def test_an_import_from_a_file_9_moved_still_gives_its_name(
         small: Path, monkeypatch: pytest.MonkeyPatch, where: str) -> None:
     line = "from sqlglot_composer.conditions import at_least\n"
     if where == "the logic":
@@ -611,18 +632,36 @@ def test_a_scheduled_run_that_gets_a_database_from_a_building_block_is_refused(
                COMMON.format("from references import ops"))
     run = small / "scheduled_runs/daily/daily.ipynb"
     run.parent.mkdir(parents=True)
-    notebooks.write_notebook(run, [("code", "from building_blocks.common import *"),
-                                   ("code", "print(ops.job_events)")])
+    notebooks.write_notebook(run, [
+        ("code", f"{ON_THE_PATH}from building_blocks.common import *"),
+        ("code", "print(ops.job_events)")])
     said = refused(small, monkeypatch)
     assert "scheduled_runs/daily/daily.ipynb" in said
     assert "building_blocks/common.py" in said
     assert "`from references import ops`" in said
     # The step it gives works.
-    notebooks.write_cell_text(run, 1, "from building_blocks.common import *\n"
+    notebooks.write_cell_text(run, 1, f"{ON_THE_PATH}from building_blocks.common import *\n"
                               "from references import ops")
     upgrade(small, monkeypatch)
-    assert "from tables.ops.job_events import job_events" in "\n".join(
-        text for _, text in notebooks.read_cells(run))
+    names = upgrading._run_cells_in_order(run, monkeypatch)
+    assert names["ops"].job_events._name == "ops.job_events"
+
+
+def test_a_saved_output_that_got_a_database_from_a_building_block_stops_nothing(
+        small: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    write_database(small, "ops", ["job_events"])
+    write_file(small, "building_blocks/common.py",
+               COMMON.format("from references import ops"))
+    saved = small / "scheduled_runs/daily/runs/2026-09-24.ipynb"
+    saved.parent.mkdir(parents=True)
+    notebooks.write_notebook(saved, [("code", "from building_blocks.common import *"),
+                                     ("code", "print(ops.job_events)")])
+    held = json.loads(saved.read_text(encoding="utf-8"))
+    held["metadata"]["papermill"] = {"version": "2.6"}
+    saved.write_text(json.dumps(held), encoding="utf-8")
+    before = saved.read_bytes()
+    upgrade(small, monkeypatch)
+    assert saved.read_bytes() == before
 
 
 def test_a_loop_through_a_building_block_says_what_to_do_with_its_import(
@@ -840,31 +879,44 @@ def test_a_pasted_line_separator_in_a_helper_cell_upgrades(
 # --- What was broken before, and what 9 breaks ------------------------------------------------
 
 
-def test_a_load_9_cannot_follow_is_refused_as_the_upgrades_own_with_a_step(
-        small: Path, monkeypatch: pytest.MonkeyPatch) -> None:
-    change_cell(small, TEAM_DAY, "def rows():", "from sqlglot_composer import project\n"
-                'load = project.load\nJOB_DAY = load("mart.job_day")\n\n\ndef rows():')
-    said = refused(small, monkeypatch)
-    assert "mart.team_day" in said or "tables/mart/team_day.py" in said
-    assert TEAM_DAY in said
-    assert 'project.load("mart.job_day")' in said
-    # The step it gives works.
-    change_cell(small, TEAM_DAY, 'load = project.load\nJOB_DAY = load("mart.job_day")',
-                'JOB_DAY = project.load("mart.job_day")')
-    upgrade(small, monkeypatch)
-    assert "dt >= '2026-09-20'" in given_by(small, "mart.team_day")
+THROUGH_THE_PROJECT = {
+    "a load": 'JOB_DAY = project.load("mart.job_day")',
+    "a load under another name": 'load = project.load\nJOB_DAY = load("mart.job_day")',
+    "a load imported by name": 'from sqlglot_composer.project import load as read\n'
+                               'JOB_DAY = read("mart.job_day")',
+}
+
+
+@pytest.mark.parametrize("where", ["the logic", "a Building block"])
+@pytest.mark.parametrize("lines", THROUGH_THE_PROJECT.values(), ids=THROUGH_THE_PROJECT)
+def test_a_table_that_loads_another_gives_what_it_gave_however_the_call_is_written(
+        small: Path, monkeypatch: pytest.MonkeyPatch, lines: str, where: str) -> None:
+    lines = "\n    ".join(["def first():", *lines.split("\n"), "return JOB_DAY.write()"])
+    lines = ("from sqlglot_composer import project\n\n\n"
+             'def jobs():\n    return project.table_reference("mart.job_day")\n\n\n'
+             f"{lines}\n\n\n")
+    if where == "a Building block":
+        write_file(small, "building_blocks/loaded.py", lines)
+        lines = "from building_blocks.loaded import first, jobs\n\n\n"
+    change_cell(small, TEAM_DAY, "def write():", f"{lines}def write():")
+    change_cell(small, TEAM_DAY, "FROM(job_day)", "FROM(jobs())")
+    said = upgrade(small, monkeypatch)
+    assert "didn't" not in said
+    assert "wasn't" not in said
+    assert "2 tables give the same Hive" in checklist(small)
+    assert "FROM mart.job_day AS job_day" in given_by(small, "mart.team_day")
+    assert "dt >= '2026-09-20'" in given_by(small, "mart.team_day", "first")
 
 
 def test_a_project_action_9_has_no_function_for_is_refused_as_the_upgrades_own(
         small: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     # 8.10 had it, so the table worked before, whatever stops its old files on this Toolbox.
     change_cell(small, TEAM_DAY, "def rows():", "from sqlglot_composer import project\n"
-                'JOBS = project.table_reference("mart.job_day")\n\n\ndef rows():')
+                "GO_LIVE = project.promote\n\n\ndef rows():")
     said = refused(small, monkeypatch)
     assert "didn't work before" not in said
     assert "tables/mart/team_day.py" in said
-    assert "table_reference" in said
-    assert "Import the table from its file in tables/" in said
+    assert "Import the table from its file in tables/ and call its promote()" in said
 
 
 @pytest.mark.parametrize("a_run_imports_it", [True, False])
@@ -872,13 +924,13 @@ def test_a_building_block_no_table_imports_stops_the_upgrade_only_where_a_run_do
         small: Path, monkeypatch: pytest.MonkeyPatch, a_run_imports_it: bool) -> None:
     write_file(small, "building_blocks/reports.py", "import pathlib\n\n"
                "from sqlglot_composer import project\n\n"
-               'JOBS = project.table_reference("mart.job_day")\n')
+               "GO_LIVE = project.promote\n")
     if a_run_imports_it:
         write_file(small, "scheduled_runs/daily/helper.py",
-                   "from building_blocks.reports import JOBS\n")
+                   "from building_blocks.reports import GO_LIVE\n")
         said = refused(small, monkeypatch)
         assert "building_blocks/reports.py" in said
-        assert '`JOBS = project.table_reference("mart.job_day")`' in said
+        assert "`GO_LIVE = project.promote`" in said
         return
     upgrade(small, monkeypatch)
     assert "Nothing names building_blocks/reports.py" in checklist(small)

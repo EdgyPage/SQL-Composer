@@ -19,6 +19,7 @@ import ast
 import contextlib
 import datetime
 import decimal
+import functools
 import importlib
 import itertools
 import os
@@ -46,9 +47,6 @@ from .sql_builder.core.shared import (
 
 # The functions of a table whose Hive the two are compared by.
 FUNCTIONS = ("create", "session_settings", "write")
-# Each file of 8.x's Toolbox that held public names and that 9 moved.
-_FILES_MOVED = ("calculations", "clauses", "conditions", "lineage", "refusals", "run_values",
-                "script_tags", "seeding", "stacking", "tables", "windows")
 # What two builds give the same text for: any other value is only checked to be there.
 _PLAIN = (str, bytes, bool, int, float, decimal.Decimal, datetime.date, datetime.time,
           datetime.timedelta, PurePath, type(None), Column, Condition)
@@ -218,37 +216,26 @@ def _with_names(module: ModuleType, names: dict[str, object]) -> Iterator[None]:
 
 @contextlib.contextmanager
 def _toolbox_of_8(root: Path) -> Iterator[None]:
-    """Give the old files the names 8.x's Toolbox gave them: its star import, without the names
-    9 added; each name 9 took out, which stops only what calls it; the files 9 moved; and
-    project.load, which reads a Table notebook."""
+    """Give the old files what 8.x's Toolbox gave them where 9's own won't do: its star import,
+    without the names 9 added, and project.load and project.table_reference over 8.x's layout,
+    as no table has its new file yet."""
     from . import project  # it imports what imports this file
 
-    toolbox = sys.modules[__package__]
-    names = list(upgrade_tables.names_given(upgrade_tables.TOOLBOX, root))
-    taken_out = {name: _stop_a_name_taken_out for name in names if not hasattr(toolbox, name)}
-
+    # Each wraps 9's own, so a name of yours for one has the same value in both layouts.
+    @functools.wraps(project.load)
     def load(name: str) -> table_logic.TableLogic:
         return table_logic.load(name, root)
 
-    moved = []
-    for file in _FILES_MOVED:
-        module = f"{__package__}.{file}"
-        if module not in sys.modules and not upgrade_tables.is_a_toolbox_file(file):
-            sys.modules[module] = ModuleType(module)
-            vars(sys.modules[module]).update(
-                {name: getattr(toolbox, name) for name in names if name not in taken_out})
-            moved.append(module)
-    try:
-        with (_with_names(toolbox, {"__all__": names, **taken_out}),
-              _with_names(project, {"load": load})):
-            yield
-    finally:
-        for module in moved:
-            del sys.modules[module]
+    @functools.wraps(project.table_reference)
+    def table_reference(name: str) -> object:
+        table = split_table_name(name)[1]
+        line = f"from references.{project_files.table_stem(name)} import {table}"
+        return table_logic.run_logic(root, line, "upgrade")[table]
 
-
-def _stop_a_name_taken_out(*_given: object, **_named: object) -> NoReturn:
-    raise ImportError("Toolbox 9 took this name out", name=__package__)
+    names = list(upgrade_tables.names_given(upgrade_tables.TOOLBOX, root))
+    with (_with_names(sys.modules[__package__], {"__all__": names}),
+          _with_names(project, {"load": load, "table_reference": table_reference})):
+        yield
 
 
 def given_before(root: Path, day: datetime.date) -> dict[str, TableGiven]:

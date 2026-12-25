@@ -630,6 +630,20 @@ def warn_newer_toolbox_needed(have: str, toolbox: str, fix: str) -> None:
     warn_at_callers_line(message, UserWarning)
 
 
+def warn_log_not_written(problem: str) -> None:
+    """Warn that a send went ahead with the Project's log missing or not written, `problem`
+    saying which."""
+    message = "The Project's log:" + four_part_message(
+        what=f"{problem} Your Statements are sent all the same.",
+        why="A send with no line in the log is one project.export_lineage_difference() can't "
+        "date, and project.check() doesn't know of.",
+        fix="Commit admin/log.csv with the Project's other files, and give the account that "
+        "runs this the right to write in admin/.",
+        opt_out="none - it shows once, and stops nothing.",
+    )
+    warn_at_callers_line(message, UserWarning)
+
+
 def warn_at_callers_line(message: str, category: type[Warning]) -> None:
     """Show a Warning at the first line outside the Toolbox, every time it happens.
 

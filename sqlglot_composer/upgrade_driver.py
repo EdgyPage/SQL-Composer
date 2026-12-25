@@ -138,6 +138,9 @@ def _run_the_steps(root: Path, call: str, start_from: str, versions: list[str],
         archive = root / "admin" / "removed" / (
             f"{when.strftime(unchecked.TIME_IN_A_NAME)}-upgrade_{version}")
         step = upgrades.Upgrade(root, version, archive, add_files_start_lacks, target=toolbox)
+        if check is not None:
+            step.broken_before = {name for name, given in check.before.items()
+                                  if given.stopped is not None}
         upgrades.STEPS[version](step)
         if version == "9.0" and check is not None:
             lines += _check_the_tables(step, check)
@@ -351,12 +354,8 @@ def _step_for(root: Path, error: BaseException, table_file: str, made_from: str)
     """What to change for an error the Upgrade knows the cause of, or ""."""
     from . import project
 
-    if isinstance(error, AttributeError) and error.name == "load":
-        return (f"In {made_from.split(' and ')[-1]}, call project.load itself, with the "
-                'table\'s name in quotes, as in project.load("mart.job_day"): the Upgrade '
-                "makes each such call an import.")
     if isinstance(error, AttributeError) and error.obj is project:
-        return upgrade_tables.project_action_mark(error.name, None)
+        return upgrade_tables.project_action_mark(error.name)
     if isinstance(error, ImportError) and (error.name or "").startswith("sqlglot_composer"):
         return (f"Toolbox 9 has no {error.name} as 8.x had it, and it was never a name for you "
                 f"to import: take that import, and what uses it, out of {made_from}, or write "

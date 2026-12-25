@@ -198,8 +198,7 @@ def test_the_upgrade_marks_an_old_call_with_the_one_import(
         tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     copy = shutil.copytree(test_upgrades.UPGRADE_FROM / "8.12" / "starter",
                            tmp_path / "starter")
-    calls = ["project.start()", 'project.refresh_reference_sheet("ops.jobs")',
-             "project.scan_hive()"]
+    calls = ["project.start()", 'project.new_block("days")', "project.scan_hive()"]
     script = copy / "analysis.py"
     script.write_text("from sqlglot_composer import project\n\n" + "\n".join(calls) + "\n",
                       encoding="utf-8")
@@ -216,8 +215,8 @@ def test_the_upgrade_marks_an_old_call_with_the_one_import(
 
 def test_a_scheduled_runs_start_call_needs_no_mark(
         tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
-    """Project has start() again, and from a run's folder, inside a Project, 9 refuses it as 8.x
-    did. A call Project has no method for is still marked."""
+    """9 keeps project.start(), and from a run's folder, inside a Project, refuses it as 8.x
+    did. A call 9 lacks gets a box, and no line of a run is marked."""
     copy = shutil.copytree(test_upgrades.UPGRADE_FROM / "8.12" / "starter",
                            tmp_path / "starter")
     run = copy / "scheduled_runs/my_run/my_run.ipynb"
@@ -225,8 +224,12 @@ def test_a_scheduled_runs_start_call_needs_no_mark(
     notebooks.write_notebook(run, [("code", "from sqlglot_composer import project\n"
                                             "project.start()\nproject.scan_hive()")])
 
+    before = run.read_bytes()
+
     test_upgrades._upgrade_with_9(copy, monkeypatch)
 
-    lines = _code_in(run).splitlines()
-    assert "UPGRADE" not in lines[lines.index("project.start()") - 1]
-    assert lines[lines.index("project.scan_hive()") - 1].startswith("# UPGRADE 9.0: ")
+    assert run.read_bytes() == before
+    checklist = (copy / "admin/upgrade_9.0.md").read_text(encoding="utf-8")
+    [box] = [line for line in checklist.splitlines() if line.startswith("- [ ] ")]
+    assert box.startswith("- [ ] scheduled_runs/my_run/my_run.ipynb, cell 1, line 3: Toolbox "
+                          "9's Project has no scan_hive")

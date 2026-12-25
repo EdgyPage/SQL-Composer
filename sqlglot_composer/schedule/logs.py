@@ -16,8 +16,8 @@ from ..core.refusals import refuse
 from ..core.run_values import as_day
 from ..sql_builder.core.shared import counted, python_literal, singular_or_plural
 from ..lineage.graph import caller_folder, calling_file
-from ..project_files import REGISTRY, SCHEDULED_RUN
-from ..project_log import LOG
+from ..project_files import SCHEDULED_RUN
+from ..project_log import KNOWN_BY, holds_a_project, project_on_either_layout
 from ..unchecked import TIME_SHOWN
 
 # A Scheduled run's Run log, beside its notebook, as run_log() writes it (Toolbox 8.13): a line
@@ -37,10 +37,8 @@ def scheduled_run_notebook(frame: FrameType, call: str, why: str,
     saying why the call needs one."""
     for folder in dict.fromkeys([caller_folder(calling_file(frame)).resolve(),
                                  Path.cwd().resolve()]):
-        root = folder.parent.parent
-        if project_root is not None and root != project_root:
-            continue
-        if not (root / LOG).is_file() and not (root / REGISTRY).is_file():
+        root = project_on_either_layout(folder)
+        if root is None or (project_root is not None and root != project_root):
             continue
         is_a_run_folder = folder.parent == root / SCHEDULED_RUN.folder
         notebook = folder / f"{folder.name}.ipynb"
@@ -53,7 +51,8 @@ def scheduled_run_notebook(frame: FrameType, call: str, why: str,
         why=why,
         fix="Make one with project.new_scheduled_run(\"weekly\"), and run its cells from its "
         "folder, as Jupyter does, or as a scheduler does from the notebook's folder, such as "
-        "papermill with --cwd scheduled_runs/weekly.",
+        "papermill with --cwd scheduled_runs/weekly. If it is one already, its Project lacks "
+        f"{KNOWN_BY}: commit them, so the scheduler's copy has them too.",
         error=FileNotFoundError,
     )
 
@@ -238,4 +237,4 @@ def run_log() -> RunLog:
         "The Run log is written beside the Scheduled run's own notebook, as run_log.csv, so "
         "it runs in that notebook.")
     return RunLog(notebook.parent / RUN_LOG, conditions.utc_now().strftime(TIME_SHOWN),
-                  show_fixes=(root / LOG).is_file())
+                  show_fixes=holds_a_project(root))

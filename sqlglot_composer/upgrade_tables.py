@@ -12,7 +12,6 @@ import io
 import keyword
 import re
 import symtable
-import sys
 import tokenize
 from collections.abc import Iterator
 from pathlib import Path
@@ -91,14 +90,16 @@ TOOLBOX = "sqlglot_composer"
 NAMES_ADDED = {
     "8.13": ("as_day", "as_of", "days_between", "earliest_partition", "run_log", "today_in"),
     "9.0": ("Project", "SQLBuilder", "SavedTable", "check_columns", "script_tag_answers",
-            "script_tag_function", "with_result_names"),
+            "script_tag_function"),
 }
-# The names 8.x's gave that 9 took out, with what to do where one is called.
+# The names 8.x's gave that 9's doesn't, with what to do where one is read. older_calls.py
+# holds each, to import by name.
 NAMES_TAKEN_OUT = {
-    "export_hive": "A table's export() writes its Hive to the .hql beside its file",
-    "seed_copy": ("Nothing takes its place: give a Scheduled run's loop the days to fill in "
-                  "its days = line"),
-    "write_table_reference": 'onboarding.add_table("ops.jobs", query) writes a table\'s file',
+    "export_hive": "import it by name, as in `from sqlglot_composer import export_hive`: the "
+    "star import no longer gives it",
+    "seed_copy": "it is refused when called: a Scheduled run writes a table's past days",
+    "write_table_reference": "it is refused when called: `onboarding.add_table(...)` adds a "
+    "table you read",
 }
 # Where the helpers and the logic start in a table's text, until its file is written.
 _PART_STARTS = "# --- project.upgrade(): the next part of the file starts here ---\n"
@@ -260,10 +261,8 @@ def _is_the_setup_cell(tree: ast.Module) -> bool:
 
 
 def _one_import_a_name(node: ast.Import | ast.ImportFrom) -> list[tuple[set[str], str]]:
-    """An import as one line for each name, so a helper brings the names it reads alone. A name
-    9 took out is left out: its import would stop the whole file."""
-    return [({binding_name(alias)}, _import_of(node, [alias])) for alias in node.names
-            if not _is_taken_out(node, alias)]
+    """An import as one line for each name, so a helper brings the names it reads alone."""
+    return [({binding_name(alias)}, _import_of(node, [alias])) for alias in node.names]
 
 
 def _is_worked_out(node: ast.stmt) -> bool:
@@ -584,16 +583,6 @@ def _version_of(root: Path) -> str:
     return upgrades.project_version(root) or upgrades.FIRST_UPGRADABLE
 
 
-def _is_in_the_toolbox(name: str) -> bool:
-    """Whether 9 has a public name, or a module such as admin, of this name."""
-    return hasattr(sys.modules[__package__], name)
-
-
-def _is_taken_out(node: ast.Import | ast.ImportFrom, alias: ast.alias) -> bool:
-    return (isinstance(node, ast.ImportFrom) and node.module == TOOLBOX
-            and alias.name in NAMES_TAKEN_OUT and not _is_in_the_toolbox(alias.name))
-
-
 def _module_named(node: ast.ImportFrom, module: str) -> str:
     """The module an import names, in full, where the code in `module` writes `from .dates`."""
     if not node.level:
@@ -713,35 +702,8 @@ def with_tables_named(text: str, module: str, file: str, root: Path) -> str:
     return _with_edits_in_place(text, tree, edits)
 
 
-def with_toolbox_imports_mended(text: str, file: str) -> str:
-    """The code with its imports of the Toolbox's names as 9 gives them. A name from a file 9
-    moved, such as sqlglot_composer.conditions, comes from sqlglot_composer itself, if it is a
-    public one: the proof stops at any other. A name 9 took out leaves the import, which would
-    stop the whole file: only a function that calls it stops, and it gets a mark."""
-    tree = _upgrade_tree(text, file)
-    edits: dict[ast.stmt | ast.expr | ast.alias, str] = {}
-    for node in ast.walk(tree):
-        if not isinstance(node, ast.ImportFrom):
-            continue
-        kept = [alias for alias in node.names if not _is_taken_out(node, alias)]
-        if len(kept) < len(node.names):
-            edits[node] = _import_of(node, kept)
-        folder, _, moved = (node.module or "").partition(".")
-        if (folder == TOOLBOX and moved and not is_a_toolbox_file(moved)
-                and all(_is_in_the_toolbox(alias.name) for alias in node.names)):
-            names = ", ".join(ast.unparse(alias) for alias in node.names)
-            edits[node] = f"from {TOOLBOX} import {names}"
-    return _with_edits_in_place(text, tree, edits)
-
-
-def is_a_toolbox_file(module: str) -> bool:
-    """Whether 9's Toolbox has a file or folder of this name, such as running."""
-    path = Path(__file__).parent.joinpath(*module.split("."))
-    return path.is_dir() or path.with_suffix(".py").is_file()
-
-
 class StarImport(NamedTuple):
-    """An `from sqlglot_composer import *` of code from 8.x, under names of yours that 9's gives
+    """A `from sqlglot_composer import *` of code from 8.x, under names of yours that 9's gives
     too, such as days_between: which text it is in, the import, each such name with the import
     that gives yours, and each one the code above makes itself, with its line."""
 
@@ -751,62 +713,100 @@ class StarImport(NamedTuple):
     made: dict[str, int]
 
 
-def star_imports_over_yours(texts: list[str], module: str, root: Path) -> list[StarImport]:
-    """Each star import of the Toolbox in one file's texts, a notebook's cells or its whole
-    text, that takes the place of a name of yours. 8.x's didn't give it, so yours was read."""
+def _trees_of(texts: list[str]) -> list[ast.Module]:
+    """Each text of one file as Python reads it, a cell's magics left out; empty for one it
+    can't read, such as a cell in another language."""
     from .upgrades import without_magics
 
+    trees = []
+    for text in texts:
+        try:
+            trees.append(ast.parse(without_magics(text)))
+        except (SyntaxError, ValueError):
+            trees.append(ast.Module(body=[], type_ignores=[]))
+    return trees
+
+
+def star_imports_over_yours(texts: list[str], module: str, root: Path) -> list[StarImport]:
+    """Each star import of the Toolbox in one file's texts, a notebook's cells or its whole
+    text, that takes the place of a name of yours. 8.x's didn't give it, so yours was read. A
+    name the code imports again below it is yours still."""
     added = set().union(*NAMES_ADDED.values()) - set(names_given_in_8(_version_of(root)))
+    trees = _trees_of(texts)
+    read = set().union(*map(_names_loaded, trees))
     yours: dict[str, str] = {}
     made: dict[str, int] = {}
-    found = []
-    for index, text in enumerate(texts):
-        try:
-            tree = ast.parse(without_magics(text))
-        except SyntaxError:
-            continue  # a cell in another language
+    found: list[StarImport] = []
+    for index, tree in enumerate(trees):
         for node in _statements_run_on_import(tree.body):
             if isinstance(node, ast.ImportFrom) and _is_star(node) and node.module == TOOLBOX:
-                if yours or made:
-                    found.append(StarImport(index, node, yours.copy(), made.copy()))
-            elif isinstance(node, (ast.Import, ast.ImportFrom)):
-                for name, line in _names_imported(node, module, root).items():
-                    if name in added and not line.startswith(f"from {TOOLBOX}"):
-                        yours[name] = line
-            else:
-                made.update(dict.fromkeys(bound_names(node) & added, node.lineno))
-    return found
+                found.append(StarImport(index, node, yours.copy(), made.copy()))
+                continue
+            if not isinstance(node, (ast.Import, ast.ImportFrom)):
+                now_made = dict.fromkeys(bound_names(node) & added, node.lineno)
+                made.update(now_made)
+                yours = {name: line for name, line in yours.items() if name not in now_made}
+                continue
+            for name, line in _names_imported(node, module, root).items():
+                if name not in added or line.startswith(f"from {TOOLBOX}"):
+                    continue
+                if _reads_references(line) and name not in read:
+                    continue  # a table a Building block hands on, which nothing here reads
+                yours[name] = line
+                made.pop(name, None)
+                for star in found:
+                    if star.yours.get(name) == line:
+                        del star.yours[name]
+    return [star for star in found if star.yours or star.made]
 
 
-def with_your_names_kept(texts: list[str], module: str, file: str, root: Path) -> list[str]:
+def with_your_names_kept(texts: list[str], module: str, root: Path) -> list[str]:
     """The texts of one file, with each name of yours that 9's star import gives too imported
-    again under it. One the file makes itself is refused, as no import gives it back."""
+    again under it, or beside it where other code comes before it on its line."""
     edits: dict[int, dict[ast.stmt | ast.expr | ast.alias, str]] = {}
-    for index, node, yours, made in star_imports_over_yours(texts, module, root):
-        for name, line in made.items():
-            _stop_table_upgrade(
-                file, f"Line {line} makes {name}, and from sqlglot_composer import * under it "
-                f"now gives a {name} of the Toolbox's own.",
-                why="The code below the import would read the Toolbox's in place of yours.",
-                fix=f"Rename {name} in {file}, everywhere it is used")
-        joined = "\n" + " " * node.col_offset
+    for index, node, yours, _ in star_imports_over_yours(texts, module, root):
+        line = texts[index].encode("utf-8").split(b"\n")[node.lineno - 1]
+        joined = "; " if line[:node.col_offset].strip() else "\n" + " " * node.col_offset
         edits.setdefault(index, {})[node] = joined.join(
             [ast.unparse(node), *sorted(yours.values())])
     return [edited_python(text, edits[index]) if index in edits else text
             for index, text in enumerate(texts)]
 
 
+def _with_your_names_or_refused(text: str, module: str, file: str, root: Path) -> str:
+    """A table's file or a Building block with your names kept. One the file makes itself is
+    refused, as no import gives it back."""
+    for _, _, _, made in star_imports_over_yours([text], module, root):
+        for name, line in made.items():
+            _stop_table_upgrade(
+                file, f"Line {line} makes {name}, and from sqlglot_composer import * under it "
+                f"now gives a {name} of the Toolbox's own.",
+                why="The code below the import would read the Toolbox's in place of yours.",
+                fix=f"Rename {name} in {file}, everywhere it is used")
+    return with_your_names_kept([text], module, root)[0]
+
+
 def marks_for_star_imports(texts: list[str], module: str, root: Path
                            ) -> list[tuple[int, int, str]]:
-    """The mark for each star import of a script of yours that takes the place of a name of
-    yours, as (which text, line, mark)."""
+    """What only the user can mend after a star import of the Toolbox in one file, as (which
+    text, line, mark): each name of theirs it now takes the place of, and each read of a name
+    it no longer gives."""
     marks = []
     for index, node, yours, made in star_imports_over_yours(texts, module, root):
-        names = in_words(sorted([*yours, *made]))
         write = " and ".join(f"`{line}`" for line in sorted(yours.values()))
-        what = f"write {write} under it" if yours else "rename yours"
-        marks.append((index, node.lineno, f"In Toolbox 9 this import gives {names} too, in "
-                      f"place of yours. To keep yours, {what}."))
+        for names, step in ((yours, f"write {write} under it"), (made, "rename yours")):
+            if names:
+                marks.append((index, node.lineno, f"In Toolbox 9 this import gives "
+                              f"{in_words(sorted(names))} too, in place of yours. To keep "
+                              f"yours, {step}."))
+    trees = _trees_of(texts)
+    nodes = list(ast.walk(ast.Module(trees, [])))
+    if not any(_is_star(node) and node.module == TOOLBOX for node in nodes):
+        return marks
+    lost = NAMES_TAKEN_OUT.keys() - {binding_name(node) for node in nodes}
+    for index, tree in enumerate(trees):
+        marks += [(index, node.lineno, f"{node.id}: {NAMES_TAKEN_OUT[node.id]}.")
+                  for node in ast.walk(tree) if isinstance(node, ast.Name) and node.id in lost]
     return marks
 
 
@@ -815,14 +815,7 @@ def reads_no_longer_given(texts: list[str], module: str, root: Path,
     """Each table or Database the texts of one file read through a Building block that no
     longer gives it, once `blocks` hold their new text, by path: which text, the line of the
     block's import, the name, the block's module, and the 8.x import that gives it."""
-    from .upgrades import without_magics
-
-    trees = []
-    for text in texts:
-        try:
-            trees.append(ast.parse(without_magics(text)))
-        except SyntaxError:
-            trees.append(ast.Module(body=[], type_ignores=[]))
+    trees = _trees_of(texts)
     read, bound = set(), set()
     for tree in trees:
         read |= _names_loaded(tree)
@@ -1229,8 +1222,8 @@ def table_text(reference: str, logic: str, name: str, names: dict[str, str],
                root: Path, keeps_seed: bool = False) -> str:
     """The file with the description, imports, Table or SavedTable, Decisions and logic.
     `keeps_seed` says some code reads a SEED line, so it stays, a constant like any other."""
-    reference = with_toolbox_imports_mended(_with_absolute_imports(reference, name), name)
-    logic = with_toolbox_imports_mended(with_tables_named(logic, "", name, root), name)
+    reference = _with_absolute_imports(reference, name)
+    logic = with_tables_named(logic, "", name, root)
     logic = _without_its_own_name_again(logic, name)
     _check_one_meaning(reference, logic, name, root)
     text = f"{reference.rstrip()}\n\n{_PART_STARTS}{logic}" if logic else reference
@@ -1242,16 +1235,17 @@ def table_text(reference: str, logic: str, name: str, names: dict[str, str],
     text = rewritten_loads(edited_python(text, edits), names)
     edits = _table_edits(_upgrade_tree(text, name), text, bool(logic), taken, name, keeps_seed)
     written = _imports_first(edited_python(text, edits), name)
-    written = with_your_names_kept([written], f"tables.{name}", name, root)[0]
+    written = _with_your_names_or_refused(written, f"tables.{name}", name, root)
     _upgrade_tree(written, name)
     return written
 
 
 def block_text(text: str, names: dict[str, str], relative: str, root: Path, *,
                hands_on: bool = True) -> str:
-    """A Building block's imports, its project.load calls and any Database names it used to
-    read a table. Unless it `hands_on` what it doesn't read itself, a Database's star import
-    leaves only the tables it reads."""
+    """A Building block's imports and any Database names it used to read a table. Its
+    project.load calls stay: a run may call the block once for each day (ADR 0022). Unless it
+    `hands_on` what it doesn't read itself, a Database's star import leaves only the tables it
+    reads."""
     try:
         ast.parse(text)
     except SyntaxError:
@@ -1259,13 +1253,11 @@ def block_text(text: str, names: dict[str, str], relative: str, root: Path, *,
             return text  # no code of 8.x's to change
     module = ".".join(Path(relative).with_suffix("").parts)
     text = with_tables_named(text, module, relative, root)
-    text = with_toolbox_imports_mended(text, relative)
     reads = None if hands_on else names_read(text, relative)
     tree = reference_tree(text, relative, root, reads=reads)
     taken = names_in_use(tree)
     written = edited_python(text, rewrite_reference_imports(tree, names, relative, taken))
-    written = rewritten_loads(written, names)
-    written = with_your_names_kept([written], module, relative, root)[0]
+    written = _with_your_names_or_refused(written, module, relative, root)
     _upgrade_tree(written, relative)
     return written
 
@@ -1496,11 +1488,9 @@ def new_import_for(line: str, names: dict[str, str]) -> str:
     return _new_reference_import(ast.parse(line).body[0], names) or f"`{line}`"
 
 
-# What does in Toolbox 9 what a function of the 8.x project module did.
+# What does in Toolbox 9 what a function of the 8.x project module did, for each 9 has none of.
 _ONBOARD = "Use the cells of admin/onboarding.ipynb in its place"
 _ON_THE_TABLE = "Import the table from its file in tables/ and call its {} in its place"
-_LINEAGE = ("Write `from sqlglot_composer import lineage`, then `lineage.{}`, where root is "
-            "the path to your Project's folder")
 _REPLACEMENT_FOR_ACTION = {
     "new_table": _ONBOARD,
     "add_references": _ONBOARD,
@@ -1511,11 +1501,6 @@ _REPLACEMENT_FOR_ACTION = {
     "remove_reference": ("A source table has no remove(): once nothing imports its file in "
                          "tables/, delete the file"),
     "promote": _ON_THE_TABLE.format("promote()"),
-    "run_tables": _ON_THE_TABLE.format("write(execute)"),
-    "table_reference": "Import the table from its file in tables/ in its place",
-    "export_project_lineage": _LINEAGE.format("export_project_lineage(root)"),
-    "export_lineage_difference": _LINEAGE.format("export_lineage_difference(root)"),
-    "record_lineage_state": _LINEAGE.format('record_lineage_state(root, "by hand")'),
     "seed_tables": ("Nothing takes its place: give a Scheduled run's loop the days to fill in "
                     "its days = line"),
     "new_run_value": ("Nothing takes its place: write the function in building_blocks/ and use "
@@ -1531,17 +1516,12 @@ def missing_action_mark(action: str) -> str:
     return f"Toolbox 9's Project has no {action}. {in_its_place}."
 
 
-def project_action_mark(action: str, call: ast.Call | None) -> str:
-    """What to write in place of a call to the 8.x project module."""
-    from . import project  # project imports upgrades
+def project_action_mark(action: str) -> str:
+    """What to write in place of a call to the 8.x project module; "" for one 9 keeps."""
+    from . import older_calls, project  # both import what imports this file
 
-    if action == "load":
-        table = fixed_table_name(call) if call is not None else None
-        named = table is not None and "." in table
-        example = table if named else "mart.team_day"
-        return ("Toolbox 9 has no project.load. Import the table's own file in its place, "
-                f"{'as in' if named else 'for example'} "
-                f"`import tables.{example} as {example.split('.')[1]}`.")
+    if action in older_calls.__all__:
+        return ""
     if action == "start":
         return ("In Toolbox 9, start is called on Project itself. Write "
                 "`from sqlglot_composer import Project`, then `Project.start()`.")
@@ -1553,42 +1533,28 @@ def project_action_mark(action: str, call: ast.Call | None) -> str:
     return missing_action_mark(action)
 
 
-def marks_for_names_left_out(text: str, from_the_setup_cell: set[str]) -> list[tuple[int, str]]:
-    """The mark for each function that reads a name its file no longer gives, as (line, mark):
-    one 9 took out of the Toolbox, or one the old notebook's setup cell made."""
-    try:
-        tree = ast.parse(text)
-    except SyntaxError:
-        return []
-    given = set().union(*(bound_names(node) for node in tree.body))
+def marks_for_the_setup_cells_names(text: str, from_the_setup_cell: set[str]
+                                    ) -> list[tuple[int, str]]:
+    """The mark for each function of a table's file that reads a name the old notebook's setup
+    cell made, which the file doesn't hold, as (line, mark)."""
+    tree = ast.parse(text)
+    left_out = from_the_setup_cell.difference(*map(bound_names, tree.body))
     marks = []
     for node in tree.body:
-        for name in sorted(_names_loaded(node) - given):
-            if name in NAMES_TAKEN_OUT and not _is_in_the_toolbox(name):
-                marks.append((node.lineno,
-                              f"Toolbox 9 has no {name}. {NAMES_TAKEN_OUT[name]}."))
-            elif name in from_the_setup_cell:
-                marks.append((node.lineno, f"The setup cell of the old notebook made {name}, "
-                              "and a table's file opens no connection as it is imported. Give "
-                              f"this function {name} as an argument, or take it out."))
+        marks += [(node.lineno, f"The setup cell of the old notebook made {name}, and a "
+                   "table's file opens no connection as it is imported. Give this function "
+                   f"{name} as an argument, or take it out.")
+                  for name in sorted(_names_loaded(node) & left_out)]
     return marks
 
 
 def marks_for_9(texts: list[str], names: dict[str, str]) -> list[tuple[int, int, str]]:
     """What each line that still needs 8.x is to become, as (which text, line, mark). The
     texts are one file's cells, which share their names. Code Python can't read has none."""
-    from .upgrades import without_magics
-
-    trees = []
-    for text in texts:
-        try:
-            trees.append(ast.parse(without_magics(text)))
-        except SyntaxError:
-            trees.append(ast.Module(body=[], type_ignores=[]))
+    trees = _trees_of(texts)
     imports = ProjectImports(trees)
     marks = []
     for index, tree in enumerate(trees):
-        calls = {node.func: node for node in ast.walk(tree) if isinstance(node, ast.Call)}
         for node in ast.walk(tree):
             line = getattr(node, "lineno", 0)
             new_import = _new_reference_import(node, names)
@@ -1597,9 +1563,9 @@ def marks_for_9(texts: list[str], names: dict[str, str]) -> list[tuple[int, int,
                               f"{new_import} in place of this import."))
             elif isinstance(node, ast.ImportFrom) and node.module == "sqlglot_composer.project":
                 for alias in node.names:
-                    marks.append((index, line, project_action_mark(alias.name, None)))
+                    marks.append((index, line, project_action_mark(alias.name)))
             elif isinstance(node, ast.Attribute):
                 action = imports.action(node)
                 if action is not None:
-                    marks.append((index, line, project_action_mark(action, calls.get(node))))
-    return list(dict.fromkeys(marks))
+                    marks.append((index, line, project_action_mark(action)))
+    return [mark for mark in dict.fromkeys(marks) if mark[2]]

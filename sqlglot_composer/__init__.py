@@ -82,9 +82,14 @@ __all__ = ["TOOLBOX_VERSION", "VERSION", *_PUBLIC_NAMES]
 # The admin module, imported by name, as `from sqlglot_composer import admin`: the star import
 # leaves it out, since its functions change your own Saved tables.
 from . import admin  # noqa: E402, F401
-# The project module too: an 8.10 Project's own upgrade.ipynb imports it and runs its upgrade().
-# Everything else a Project does is a method of Project, above.
+# The project module too: an 8.10 Project's own upgrade.ipynb, and the Scheduled runs and
+# scripts made before 9, import it and call its functions. In new code everything a Project does
+# is a method of Project, above.
 from . import project  # noqa: E402, F401
+# Three names they may import from here too. The star import leaves them out.
+from .older_calls import (  # noqa: E402, F401
+    export_hive, seed_copy, write_table_reference,
+)
 
 # Imported inside a Project that an older Toolbox last wrote, it warns: run project.upgrade().
 # After a newer one did, it warns too: copy that one in.

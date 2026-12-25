@@ -104,7 +104,6 @@ PUBLIC_NAMES = [
     # Toolbox 9, ticket 42: the one import a user learns, and what a table's file or a
     # Scheduled run 9 writes imports beside it. Table, above, is 9's.
     "Project", "SavedTable", "check_columns", "script_tag_answers", "script_tag_function",
-    "with_result_names",
 ]
 # The admin module's names, `from sqlglot_composer import admin`, as decided in Toolbox 5.0's
 # ticket 04: drop_table moved here from the names above. Toolbox 7.0, ticket 03: tables have no
@@ -114,13 +113,21 @@ PUBLIC_NAMES = [
 ADMIN_NAMES = ["drop_table", "drop_partitions", "add_columns", "set_properties",
                "move_to_own_folder", "check_the_copy", "change_column", "set_location",
                "add_partitions"]
-# The project module's names, `from sqlglot_composer import project`, as an 8.10 Project's own
-# upgrade.ipynb imports it (toolbox-9-build ticket 28). Everything else is a method of Project.
-PROJECT_NAMES = ["start", "upgrade"]
+# The project module's names, `from sqlglot_composer import project`: two for an 8.10 Project's
+# own upgrade.ipynb (toolbox-9-build ticket 28), then the calls a Scheduled run or a script made
+# before 9 makes (ticket 84; ADR 0022). In new code everything is a method of Project.
+OF_THE_UPGRADE_NOTEBOOK = ["start", "upgrade"]
+PROJECT_NAMES = [*OF_THE_UPGRADE_NOTEBOOK, "build_run", "check", "collate_run_logs",
+                 "database_settings", "database_tables", "export_lineage_difference",
+                 "export_project_lineage", "load", "record_lineage_state",
+                 "refresh_reference_sheet", "run_tables", "table_reference"]
 # The names that went with 8.x's shell, on the user's word (2026-12-23), though 9 could have
 # kept them: the public ones, and what wrote a Scheduled run's own lineage page and Hive file.
 GONE_WITH_THE_OLD_SHELL = ("seed_copy", "write_table_reference", "export_hive",
                            "write_run_lineage", "write_run_hive")
+# The one file that may still hold one of them, outside the public names, so code made before 9
+# that imports it doesn't stop there (ticket 84).
+FOR_OLDER_CODE = "older_calls.py"
 
 
 FOLDER = ROOT / toolbox_registry.FOLDER
@@ -137,8 +144,8 @@ def test_the_folder_holds_exactly_its_files() -> None:
 
 
 def test_the_public_names_are_the_decided_ones() -> None:
-    assert len(PUBLIC_NAMES) == 128
-    assert len(set(PUBLIC_NAMES)) == 128
+    assert len(PUBLIC_NAMES) == 127
+    assert len(set(PUBLIC_NAMES)) == 127
     assert sorted(sqlglot_composer.__all__) == sorted(PUBLIC_NAMES)
     for name in sqlglot_composer.__all__:
         assert hasattr(sqlglot_composer, name), name
@@ -389,15 +396,16 @@ def test_the_project_module_is_9s_after_a_plain_import() -> None:
         sqlglot_composer.projects
 
 
-@pytest.mark.parametrize("name", PROJECT_NAMES)
+@pytest.mark.parametrize("name", OF_THE_UPGRADE_NOTEBOOK)
 def test_the_project_modules_help_sends_you_to_the_method_of_its_name(name: str) -> None:
     said = inspect.getdoc(getattr(sqlglot_composer.project, name)) or ""
     assert f"help(Project.{name})" in said
 
 
 @pytest.mark.parametrize("name", GONE_WITH_THE_OLD_SHELL)
-def test_what_the_user_let_go_is_defined_nowhere(name: str) -> None:
-    assert _homes_of(name) == []
+def test_what_the_user_let_go_is_defined_nowhere_but_for_older_code(name: str) -> None:
+    assert [home for home in _homes_of(name) if home != FOR_OLDER_CODE] == []
+    assert name not in sqlglot_composer.__all__
 
 
 def _defined_at_the_top(path: Path) -> set[str]:

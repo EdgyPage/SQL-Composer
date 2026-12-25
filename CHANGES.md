@@ -26,8 +26,9 @@ logic, its `statement(...)`, `SELECT(...)` and `WHERE(...)`, stays as you wrote 
 
   It runs each step from your version to 9.0. A Project older than 8.10 goes to 8.10 first, with
   Toolbox 8.10.
-- **Read `admin/upgrade_9.0.md`**: what it did, and a box for each change left to you, at a line
-  marked `# UPGRADE 9.0:`. `project.check()` lists the marks left.
+- **Read `admin/upgrade_9.0.md`**: what it did, and a box for each change left to you. Outside
+  `scheduled_runs/` the line is marked `# UPGRADE 9.0:` too, and `project.check()` lists the marks
+  left.
 - **Tables an older `convert` got wrong are named there too.** Through 8.13, `convert` turned some
   scripts into a `write()` that did something else: it added rows where the script replaces them, put a
   value in another column, kept Partitions the script empties, read the original table for good, or
@@ -80,8 +81,19 @@ logic, its `statement(...)`, `SELECT(...)` and `WHERE(...)`, stays as you wrote 
   own `days_between` beside the one 9.0 adds, Windows line ends in a cell. A `seed()` an older
   `convert` wrote goes, as 9.0 has no Seed. A connection your setup cell opened is not copied into
   a table's file: the function that used it gets a mark.
-- **Your Scheduled runs stay at their paths**, in `scheduled_runs/`, so your scheduler keeps
-  running them. Only lines inside them change: each `project.load(...)` becomes an import.
+- **Your Scheduled runs run as they are**, at the same paths. `project.load(...)`,
+  `project.build_run(...)`, `project.run_tables(...)` and the other calls they make work as before,
+  in a helper or a script of yours too, or in a Building block. The Upgrade changes only a run's
+  imports from `references/`, as that folder is gone, and adds one line where 9.0's `from
+  sqlglot_composer import *` gives a name the run imports above it, such as your own
+  `days_between`: your import again, below it. A cell it can't read, or a line that names a file
+  that moved, gets a box and stays as it was.
+- **Commit `admin/log.csv`** and `admin/project_version.txt`. A run adds a line to the log for each
+  Statement it sends. Without the log, or the right to write it, it still sends, and warns once.
+- **A table folder `admin/registry.csv` didn't list is still only read by your runs.** Its file ends
+  in `WRITTEN_BY_RUNS = False`. Delete that line to have a run that reads it write it first.
+- **`admin/run_tables.ipynb` stays** if it holds `project.run_tables(execute=execute)`, since your
+  scheduler may run it.
 - **Copy in the new Copilot files**, the `copilot/` folder, so Copilot writes 9.0's code.
 
 ### Where each file went
@@ -109,7 +121,8 @@ logic, its `statement(...)`, `SELECT(...)` and `WHERE(...)`, stays as you wrote 
 `from sqlglot_composer import project` is now
 `from sqlglot_composer import Project, SavedTable, Table`. Then `project = Project(".")` opens
 your Project, and `table = project.table("mart_dev.team_days")` one of its tables. The calls
-that bring a table in come from `from sqlglot_composer import onboarding`.
+that bring a table in come from `from sqlglot_composer import onboarding`. The table below is for new
+code: your Scheduled runs, and the helpers and scripts beside them, keep the calls they have.
 
 | In 8.13 | In 9.0 |
 |---|---|
@@ -153,6 +166,9 @@ that bring a table in come from `from sqlglot_composer import onboarding`.
 
 ### What's new
 
+- **`hivevars=` fills a variable you wrote by hand too**, such as `${hivevar:run_dt}` in a converted
+  script: `project.build_run(statements, hivevars={"run_dt": RUN_DATE})` sends its SET line before the
+  write. The refusal of a variable nothing sets now says so.
 - **A table is one file.** `tables/mart_dev/team_days.py` holds the table's columns, its Decision
   lines and its logic, and its `.hql` is beside it. Another table imports it in one line.
 - **What you do with a table is on the table**: `table.hive()`, `table.preview(query)`,

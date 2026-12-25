@@ -28,14 +28,14 @@ if TYPE_CHECKING:  # saved_tables.py imports this file, so its name is for the h
 
 # The folders of a Project whose modules a logic cell imports, read again by each load.
 OWN_MODULES = ("references", "building_blocks")
-# What with_result_names marks a Statement a table file's function gave with: the function's
-# name, which names a SELECT in the list a Scheduled run's statements() gives.
+# What project.load marks a Statement a table file's function gave with: the function's name,
+# which names a SELECT in the list a Scheduled run's statements() gives.
 LOGIC_FUNCTION = "_logic_function"
 
 
 class TableLogic:
-    """An 8.x Table notebook's logic, as load gives it: each function its logic cell defines, by
-    its name, such as write."""
+    """A table's logic, as load gives it: each function its file, or its 8.x Table notebook's
+    logic cell, defines, by its name, such as write."""
 
     def __init__(self, name: str, functions: dict[str, Callable[..., object]]) -> None:
         self._name = name

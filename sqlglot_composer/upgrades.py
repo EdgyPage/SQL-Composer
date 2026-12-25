@@ -8,7 +8,9 @@ marks each change that needs you: a `# UPGRADE <version>: <what to change>` comm
 line, and a box in admin/upgrade_<version>.md. project.check() lists every mark still in the
 Project. An Upgrade changes files only: it never sends anything to the warehouse, and it never
 moves, renames or takes out a file under scheduled_runs/, since a scheduler may find each
-Scheduled run by its path; it only rewrites or marks lines inside them.
+Scheduled run by its path. It changes an import from references/ in one, adds a line where 9's
+star import would take the place of a name of yours, and no more. It marks nothing there: what
+waits on you is a box in the checklist alone (ADR 0022).
 
 An Upgrade starts at the version in admin/project_version.txt, from 8.10 on.
 
@@ -22,8 +24,10 @@ from __future__ import annotations
 import ast
 import contextlib
 import hashlib
+import io
 import json
 import re
+import tokenize
 import zipfile
 from collections.abc import Callable, Iterable, Iterator
 from pathlib import Path
@@ -35,9 +39,10 @@ from .project_templates import CONNECT_LINES, CONNECT_PLACEHOLDER
 from .core.refusals import refuse
 from .sql_builder.core.shared import counted, in_words, singular_or_plural
 from .project_files import (
-    PROJECT_PARTS, REFERENCE, SCHEDULED_RUN, UNFINISHED, FilesBefore, files_under,
-    project_log,
+    PROJECT_PARTS, REFERENCE, REGISTRY, SCHEDULED_RUN, TABLE_FOLDER, UNFINISHED, FilesBefore,
+    Registry, files_under, project_log,
 )
+from .project_log import PROJECT_VERSION
 from .project_shared import record_after_a_change
 from .table_files import REFERENCE_SHEET
 from .upgrade_files import (
@@ -52,7 +57,6 @@ from .upgrade_tables import WRITE_COMMENT, WRITE_START
 from .upgrade_templates import TEMPLATES
 from .upgrade_workflows import DECISIONS_NAME, WORKFLOWS, Workflow
 
-PROJECT_VERSION = Path("admin") / "project_version.txt"
 FIRST_UPGRADABLE = "8.10"
 PROJECT_VERSION_TEXT = (
     "{version}\n"
@@ -132,6 +136,12 @@ class Upgrade:
         # Each mark as [file, cell or None, the line the mark is on, what to change]: a later
         # mark above it in the same place moves it down.
         self._marks: list[list[str | int | None]] = []
+        # Each table that couldn't be imported before the step to 9, which upgrade_driver finds.
+        self.broken_before: set[str] = set()
+        # Each box of a file no mark is in, as the checklist lists it.
+        self.boxes: list[str] = []
+        # What the checklist says of the Scheduled runs as a whole.
+        self.about_runs: list[str] = []
         self._add_what_start_lacks = add_what_start_lacks
         # How many Decision lines wait on you once the step to 9 is done.
         self.decisions_waiting = 0
@@ -155,11 +165,11 @@ class Upgrade:
             self.changed.append(f"added {relative}")
 
     def rewrite(self, relative: str, text: str, said: str = "", *,
-                newline: str | None = None) -> None:
+                newline: str | None = None, encoding: str = "utf-8") -> None:
         """Write a file's new text, once the file as it was is kept in the archive; the
         checklist says `said` of it, or that it was rewritten."""
         self._archive_original(relative)
-        (self.root / relative).write_text(text, encoding="utf-8", newline=newline)
+        (self.root / relative).write_text(text, encoding=encoding, newline=newline)
         self.changed.append(said or f"rewrote {relative}")
 
     def rewrite_notebook(self, relative: str, cells: list[tuple[str, str]],
@@ -186,7 +196,12 @@ class Upgrade:
         checklist. Lines and cells count from 1, every cell counted, text cells too, as the
         file reads before this mark. A statement already marked so gets no second mark.
         The file as it was is kept in the archive first. A mark moves the lines below it down
-        one, and the checklist follows each earlier mark it moves."""
+        one, and the checklist follows each earlier mark it moves.
+
+        A file in scheduled_runs/ is never marked: the line gets its box alone."""
+        if relative.startswith(f"{SCHEDULED_RUN.folder}/"):
+            self.add_box(relative, cell, line, what)
+            return
         self._archive_original(relative)
         path = self.root / relative
         mark = MARK.format(version=self.version, what=what)
@@ -222,6 +237,14 @@ class Upgrade:
             else:
                 listed.append(f"{relative}, cell {cell}, line {line}: {what}")
         return listed
+
+    def add_box(self, relative: str, cell: int | None, line: int, what: str) -> None:
+        """Give the checklist a box for a line of a file the Upgrade leaves as it is, its cell
+        and line counted from 1, as mark counts them."""
+        place = f"{relative}, line {line}"
+        if cell is not None:
+            place = f"{relative}, cell {cell}, line {line}"
+        self.boxes.append(f"{place}: {what}")
 
     def retire(self, relative: str, why: str = "which this version no longer has") -> None:
         """Take a file this version no longer has out of the Project, once it is kept in the
@@ -270,6 +293,10 @@ class Upgrade:
             return (f"{self.version}: {tables} to check, as an older Toolbox converted "
                     f"{singular_or_plural(self.settle_count, 'it', 'them')}. Start "
                     f"with For you to do in {self.checklist_path}.")
+        if self.boxes:
+            boxes = counted(len(self.marks) + len(self.boxes), "thing")
+            return (f"{self.version}: {boxes} for you to look at, each a box in "
+                    f"{self.checklist_path}.")
         if not self.marks and self.decisions_waiting:
             waiting = singular_or_plural(self.decisions_waiting, "waits", "wait")
             return (f"{self.version}: {counted(self.decisions_waiting, 'Decision')} still "
@@ -296,7 +323,17 @@ class Upgrade:
         if self.archive.exists():
             lines += ["", f"Each file it changed or marked is kept as it was in "
                       f"{self.archive.relative_to(self.root).as_posix()}/."]
+        if self.about_runs:
+            lines += ["", "## Your Scheduled runs", ""]
+            lines += [f"- {said}" for said in self.about_runs]
         lines += ["", "## For you to do", ""]
+        if self.boxes:
+            lines += ["No mark is in the files below: the Upgrade left each as it is. Count "
+                      "notebook cells from 1, including text cells. Do what a line says, or "
+                      "nothing if it is right as it is, then tick its box by writing [x] for "
+                      "[ ].", ""]
+            lines += [f"- [ ] {box}" for box in self.boxes]
+            lines.append("")
         if self.tables_to_settle:
             lines += ["Each table below was converted by an older Toolbox, and its file "
                       "doesn't do what its script does, or couldn't be checked against it. "
@@ -311,19 +348,14 @@ class Upgrade:
         if self.marks:
             lines += [f"Look for `# UPGRADE {self.version}:`. Count notebook cells from 1, "
                       "including text cells.", ""]
-            if self.version == "9.0":
-                lines += ["If Build and Run are marked, you can keep both cells as they are. "
-                          "To switch to the loop, use the Template's Setup imports and replace "
-                          "Build and Run with Days and Loop. Either way, delete both marks "
-                          "and tick both boxes.", ""]
-            elif self.target == "9.0":
+            if self.target == "9.0" and self.version != "9.0":
                 lines += ["If a mark is now only in admin/removed/, tick its box and leave "
                           "the archived file alone.", ""]
             lines += ["For each remaining item, make the change, delete the mark and tick "
                       "its box here by writing [x] for [ ]. Run project.check() to find "
                       "any marks left in your files.", ""]
             lines += [f"- [ ] {mark}" for mark in self.marks]
-        elif not self.decisions_waiting and not self.tables_to_settle:
+        elif not self.boxes and not self.decisions_waiting and not self.tables_to_settle:
             lines.append(f"Nothing: {self.version} needs nothing changed by hand.")
         return "\n".join(lines) + "\n"
 
@@ -560,11 +592,20 @@ def _remove_new_empty_folders(before: dict[Path, bytes | None],
             path.rmdir()
 
 
+def _files_in_use(root: Path) -> list[Path]:
+    """The files _searched_files gives, but for the records papermill saved of past runs."""
+    from . import upgrade_runs  # it imports this file
+
+    return [path for path in _searched_files(root) if not (
+        path.relative_to(root).parts[0] == SCHEDULED_RUN.folder
+        and upgrade_runs.is_saved_output(path))]
+
+
 def is_named_elsewhere(root: Path, block: str) -> bool:
     """Whether any other code of the Project names a Building block, by its path."""
     word = re.compile(rf"\b{re.escape(Path(block).stem)}\b")
     texts = []
-    for path in _searched_files(root):
+    for path in _files_in_use(root):
         relative = path.relative_to(root)
         if relative.as_posix() != block and relative.parts[0] != "admin":
             texts += [text for _, kind, text in texts_of(path) if kind == "code"]
@@ -598,7 +639,7 @@ def texts_of(path: Path) -> list[tuple[int | None, str, str]]:
     return [(number, kind, text) for number, (kind, text) in enumerate(cells, 1)]
 
 
-def _is_other_language(text: str) -> bool:
+def is_other_language(text: str) -> bool:
     """A cell magic such as %%sql gives the whole body to another language.
     Magics like %%time still run the Python in the cell."""
     if not text.lstrip().startswith("%%"):
@@ -606,13 +647,48 @@ def _is_other_language(text: str) -> bool:
     return text.split()[0] not in ("%%time", "%%timeit", "%%capture", "%%prun", "%%debug")
 
 
+# A line Jupyter runs itself: %magic, !command, or either one's result given to a name; and
+# help, name? or ?name.
+_JUPYTERS_LINE = re.compile(
+    r"(?P<indent>\s*)(?:(?P<given>[\w., ]+?)\s*=\s*)?[%!].*|"
+    r"(?P<before_help>\s*)(?:\?{1,2}[\w.%]+|[\w.%*]+\?{1,2})\s*")
+
+
 def without_magics(text: str) -> str:
-    """A cell's code with each line Jupyter runs itself, %magic or !command, left blank, so
-    Python reads the rest and each line keeps its number."""
-    if _is_other_language(text):
+    """A cell's code as Python reads it, each line keeping its number: what Jupyter runs itself
+    is written pass, or None for a name it gives. Text that is Python as it stands is left so,
+    such as a call whose next line starts % day)."""
+    if is_other_language(text):
         return ""
-    return "\n".join("" if line.lstrip().startswith(("%", "!")) else line
-                     for line in text.split("\n"))
+    try:
+        ast.parse(text)
+        return text
+    except (SyntaxError, ValueError):
+        pass
+    lines = text.split("\n")
+    goes_on = False
+    for number, line in enumerate(lines):
+        found = _JUPYTERS_LINE.fullmatch(line.rstrip("\r"))
+        if goes_on:
+            lines[number] = ""
+        elif found is None or not _is_a_statements_start("\n".join(lines[:number])):
+            continue
+        else:
+            given = found["given"]
+            indent = found["indent"] or found["before_help"] or ""
+            lines[number] = f"{indent}{given} = None" if given else f"{indent}pass"
+        goes_on = line.rstrip().endswith("\\")
+    return "\n".join(lines)
+
+
+def _is_a_statements_start(above: str) -> bool:
+    """Whether a new statement can start below the code `above`: not inside a bracket or a
+    string, nor after a backslash."""
+    try:
+        list(tokenize.generate_tokens(io.StringIO(f"{above}\n").readline))
+    except (tokenize.TokenError, SyntaxError):
+        return False
+    return not above.rstrip().endswith("\\")
 
 
 def _write_templates_again(upgrade: Upgrade, before: dict[str, str], mark: str) -> None:
@@ -1117,8 +1193,8 @@ def to_8_12(upgrade: Upgrade) -> None:
     project.check() doesn't call it changed by hand. A line of yours that sets json.dumps, as
     the workaround for 8.10's "Object of type date is not JSON serializable" did, is marked:
     8.12 no longer stops there. Last, the Lineage state is recorded as the Upgrade's. It needs
-    no connection, sends nothing, and under scheduled_runs/ only marks lines: a mark is a
-    comment, so a notebook runs as before."""
+    no connection, sends nothing, and changes nothing under scheduled_runs/: a line there gets
+    a box in the checklist, and no mark."""
     hashes = _recorded_files(upgrade.root)
     promoted = _promoted_code_hashes(upgrade.root)
     _write_workflow_notebooks_again(upgrade, WORKFLOW_NOTEBOOK_8_12)
@@ -1323,13 +1399,13 @@ def _is_seed_read(root: Path, logics: Iterable[str]) -> bool:
     """Whether any code reads a SEED line, which 9 gives no meaning: a table's logic, a
     Building block, a Scheduled run or a script of yours."""
     texts = list(logics)
-    for path in _searched_files(root):
+    for path in _files_in_use(root):
         if path.relative_to(root).parts[0] not in ("references", "tables", "admin"):
             texts += [text for _, kind, text in texts_of(path) if kind == "code"]
     return any(re.search(r"\bSEED\b", text) for text in texts)
 
 
-def _module_of(relative: str) -> str:
+def module_of(relative: str) -> str:
     """The module a .py file is, by its path in the Project: building_blocks.dates."""
     return ".".join(Path(relative).with_suffix("").parts)
 
@@ -1344,14 +1420,14 @@ def _marks_for_databases_handed_on(root: Path, names: dict[str, str], blocks: di
     marks: dict[str, list[tuple[int, int, str]]] = {}
     said = []
     lines = set()
-    for path in _searched_files(root):
+    for path in _files_in_use(root):
         relative = path.relative_to(root).as_posix()
         if path.relative_to(root).parts[0] in ("references", "tables", "building_blocks"):
             continue
         code = [text.removeprefix("\ufeff") for _, kind, text in texts_of(path)
                 if kind == "code"]
         for index, line, name, block, import_line in upgrade_tables.reads_no_longer_given(
-                code, _module_of(relative), root, blocks):
+                code, module_of(relative), root, blocks):
             block_file = f"{block.replace('.', '/')}.py"
             in_its_place = upgrade_tables.new_import_for(import_line, names)
             if relative.startswith(f"{SCHEDULED_RUN.folder}/"):
@@ -1381,6 +1457,25 @@ class _TablesFor9(NamedTuple):
     setup_names: dict[str, set[str]]
     # The marks for your own code that read a Database through a Building block, by its path.
     handed_on: dict[str, list[tuple[int, int, str]]]
+    # Each table 8.x's registry didn't list, which no Scheduled run wrote.
+    not_listed: list[str]
+
+
+# The end of the file of a table 8.x's registry didn't list. 8.x's runs read such a table and
+# never wrote it.
+READ_ONLY_FOR_RUNS = """
+# 8.x's registry didn't list this table, so a Scheduled run that reads it never wrote it first.
+# This line keeps that. Delete it to have such a run write it.
+WRITTEN_BY_RUNS = False
+"""
+
+
+def _tables_the_registry_listed(root: Path) -> list[str] | None:
+    """The tables a run of 8.x could write for what reads them, as admin/registry.csv lists
+    them, or None in a Project without that file."""
+    if not (root / REGISTRY).is_file():
+        return None
+    return Registry(root).in_force(TABLE_FOLDER)
 
 
 def _tables_for_9(root: Path) -> _TablesFor9:
@@ -1388,6 +1483,8 @@ def _tables_for_9(root: Path) -> _TablesFor9:
     from . import project, project_files, upgrade_admin, upgrade_tables
 
     names = upgrade_tables.reference_names(root)
+    listed = _tables_the_registry_listed(root)
+    not_listed = []
     tables: dict[str, str] = {}
     exports: dict[str, str] = {}
     originals = []
@@ -1415,6 +1512,9 @@ def _tables_for_9(root: Path) -> _TablesFor9:
         originals += upgrade_admin.table_outputs(root, notebook.parent)
         text = (root / reference).read_text(encoding="utf-8-sig")
         tables[target] = upgrade_tables.table_text(text, logic, name, names, root, keeps_seed)
+        if logic and listed is not None and name not in listed:
+            not_listed.append(name)
+            tables[target] += READ_ONLY_FOR_RUNS
         originals.append(reference)
         made_from[name] = [reference]
         if logic:
@@ -1425,7 +1525,7 @@ def _tables_for_9(root: Path) -> _TablesFor9:
     blocks = _upgraded_building_blocks(root, names, tables)
     handed_on = _marks_for_databases_handed_on(root, names, blocks)
     return _TablesFor9(names, tables, blocks, exports, originals, made_from, setup_names,
-                       handed_on)
+                       handed_on, not_listed)
 
 
 def _check_paths_for_9(upgrade: Upgrade, plan: _TablesFor9, originals: list[str],
@@ -1467,38 +1567,14 @@ def _retire_for_9(upgrade: Upgrade, originals: list[str], start_files: list[Path
             path.rmdir()
 
 
-def _keep_your_names_in_runs(upgrade: Upgrade) -> None:
-    """In each Scheduled run that star-imports the Toolbox, import again each name of yours
-    that 9's star import gives too, such as days_between. No other line of a run changes."""
-    from .upgrade_tables import with_your_names_kept
-
-    for path in files_under(upgrade.root / SCHEDULED_RUN.folder):
-        if path.suffix not in (".ipynb", ".py"):
-            continue
-        cells = [(number, text) for number, kind, text in texts_of(path) if kind == "code"]
-        if not any("import *" in text for _, text in cells):
-            continue
-        relative = path.relative_to(upgrade.root).as_posix()
-        written = with_your_names_kept([text.removeprefix("\ufeff") for _, text in cells],
-                                       _module_of(relative), relative, upgrade.root)
-        for (number, text), new_text in zip(cells, written):
-            if new_text == text.removeprefix("\ufeff"):
-                continue
-            if number is None:
-                byte_order_mark = "\ufeff" if text.startswith("\ufeff") else ""
-                newline = "\r\n" if b"\r\n" in path.read_bytes() else "\n"
-                upgrade.rewrite(relative, byte_order_mark + new_text, newline=newline)
-            else:
-                upgrade.rewrite_cells(relative, {number: new_text},
-                                      f"kept your own names in {relative}, cell {number}")
-
-
 def _mark_code_for_8(upgrade: Upgrade, plan: _TablesFor9) -> None:
     """Mark each line of yours, outside scheduled_runs/, that still reads references/ or calls
     an 8.x Project action, in a table's file, a Building block or a script or notebook of your
     own."""
-    from .upgrade_tables import (marks_for_9, marks_for_names_left_out,
-                                 marks_for_star_imports)
+    from . import upgrade_runs
+    from .upgrade_tables import (
+        marks_for_9, marks_for_star_imports, marks_for_the_setup_cells_names,
+    )
 
     for path in _searched_files(upgrade.root):
         relative = path.relative_to(upgrade.root).as_posix()
@@ -1507,13 +1583,14 @@ def _mark_code_for_8(upgrade: Upgrade, plan: _TablesFor9) -> None:
         cells = [(cell, text) for cell, kind, text in texts_of(path) if kind == "code"]
         code = [text.removeprefix("\ufeff") for _, text in cells]
         marks = marks_for_9(code, plan.names) + plan.handed_on.get(relative, [])
-        if relative in plan.tables or relative in plan.blocks:
-            marks += [(0, line, what) for line, what in marks_for_names_left_out(
-                code[0], plan.setup_names.get(relative, set()))]
-        else:
-            marks += marks_for_star_imports(code, _module_of(relative), upgrade.root)
+        for index, text in enumerate(code):
+            marks += [(index, line, what) for line, what in upgrade_runs.imports_9_lacks(text)]
+        marks += marks_for_star_imports(code, module_of(relative), upgrade.root)
+        if relative in plan.setup_names:
+            marks += [(0, line, what) for line, what in marks_for_the_setup_cells_names(
+                code[0], plan.setup_names[relative])]
         # Bottom up, so each mark leaves the lines above it where they were.
-        for index, line, what in sorted(marks, reverse=True):
+        for index, line, what in sorted(set(marks), reverse=True):
             upgrade.mark(relative, line, what, cell=cells[index][0])
 
 
@@ -1525,6 +1602,51 @@ def _list_files_left_in_table_folders(upgrade: Upgrade, plan: _TablesFor9) -> No
             upgrade.changed.append(f"kept {relative}, a file of yours. Toolbox 9 reads no "
                                    f"table from tables/{stem}/, its old folder, so move "
                                    "the file wherever you like")
+
+
+# The admin notebook that writes every table, which 8.x's how-to has a scheduler run.
+RUN_TABLES = "admin/run_tables.ipynb"
+
+
+def _writes_the_tables(notebook: Path) -> bool:
+    """Whether a notebook calls run_tables with your execute, a call 8.x wrote as a comment."""
+    for _, kind, text in texts_of(notebook):
+        tree = _parsed(text)
+        if kind != "code" or tree is None:
+            continue
+        for node in ast.walk(tree):
+            if (isinstance(node, ast.Call) and ast.unparse(node.func).endswith("run_tables")
+                    and any(keyword.arg == "execute" for keyword in node.keywords)):
+                return True
+    return False
+
+
+def _say_what_runs_do(upgrade: Upgrade, plan: _TablesFor9) -> None:
+    """Say what the Scheduled runs do in 9, and which table no run writes for what reads it."""
+    for name in plan.not_listed:
+        upgrade.boxes.append(
+            f"tables/{name.replace('.', '/', 1)}.py: 8.x's registry didn't list {name}, so "
+            "your Scheduled runs read it and never wrote it. The last line of its file, "
+            "WRITTEN_BY_RUNS = False, keeps that. If a run that reads it should write it "
+            "first, delete that line")
+    if not any((upgrade.root / SCHEDULED_RUN.folder).rglob("*.ipynb")):
+        return
+    upgrade.about_runs = [
+        "They run as they are. `from sqlglot_composer import project` still gives "
+        "project.load, project.build_run and the other calls they make. The Upgrade changed "
+        "only their imports from references/, as that folder is gone. Where a run imports a "
+        "name of yours that `from sqlglot_composer import *` below it now gives too, such as "
+        "days_between, the Upgrade added a line that imports yours again.",
+        "Commit admin/log.csv and admin/project_version.txt with your other files. Each run "
+        "adds a line to the log for each Statement it sends. Without the log, or the right to "
+        "write it, a run still sends, and warns once.",
+        "Keep Build and Run as they are, or switch to the loop, which can fill in days a run "
+        "missed. To switch, add `from sqlglot_composer import days_between, run_log, today` "
+        "to Setup, then put the Days and Loop cells of admin/templates/scheduled_run.py in "
+        "place of Build and Run. If your tables use today(), write last_day = today() in "
+        "Days, to keep the days you had.",
+        'Leave START_FROM as "": a run no longer starts partway.',
+    ]
 
 
 def to_9(upgrade: Upgrade) -> None:
@@ -1540,6 +1662,11 @@ def to_9(upgrade: Upgrade) -> None:
     plan = _tables_for_9(root)
     log_rows = upgrade_admin.merged_log(root)
     originals = plan.originals + upgrade_admin.retired_files(root)
+    if RUN_TABLES in originals and _writes_the_tables(root / RUN_TABLES):
+        originals.remove(RUN_TABLES)
+        upgrade.boxes.append(
+            f"{RUN_TABLES} stays, as it writes your tables when it is run, and a scheduler may "
+            "run it: it works as before. Delete it once nothing runs it")
     if log_rows and (root / project.LOG).is_file():
         originals.append(project.LOG.as_posix())
     originals += project.builder_page_files(root)
@@ -1547,8 +1674,11 @@ def to_9(upgrade: Upgrade) -> None:
     _check_paths_for_9(upgrade, plan, originals, start_files)
     upgrade.planned_tables = plan.made_from
     with project_files.put_back_if_refused(root, upgrade_parts(root)):
-        upgrade_runs.rewrite_runs(upgrade, plan.names)
-        _keep_your_names_in_runs(upgrade)
+        archived = [path for path in originals if Path(path) not in start_files]
+        upgrade_runs.carry_runs(upgrade, upgrade_runs.Moved(
+            plan.names, plan.tables, {old: new for new, old in plan.exports.items()}, archived,
+            upgrade.broken_before))
+        _say_what_runs_do(upgrade, plan)
         for target, text in plan.tables.items():
             upgrade.add(target, text)
         for target, original in plan.exports.items():

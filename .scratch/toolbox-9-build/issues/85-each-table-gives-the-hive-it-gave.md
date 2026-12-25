@@ -281,6 +281,14 @@ What stays: a table that asks the warehouse as it is imported can't be compared,
 table named as a Toolbox function, such as `mart.rank`, whose star import stands below other code, is
 stopped by the net.
 
+**Joined with ticket 84 (2026-12-25).** `project.load`, `project.table_reference`, `export_hive`
+and the files 9 moved work in 9 again, so what stood in for them is gone, with the mending of their
+imports. The proof runs the new files on the real calls. For the old files only 8.x's star import
+and the two calls that read 8.x's layout, `load` and `table_reference`, are stood in. A load under
+another name is no longer refused, in a table or a Building block. A Scheduled run keeps the line
+that imports a name of the user's again under the star; a name the run makes itself gets a box, as
+no import gives it back. A saved output of papermill's is never read for what a run needs.
+
 Outside Files: `upgrades.py` (the plan, the marks and the runs' star import), `table_logic.py`
 (`load` takes the Project's folder), `tools/toolbox_registry.py` (the new file's name), the README and
 how-to 28 (a paragraph each), and `docs/main/how_to.html`, written again by its tool. The snapshot isn't

@@ -11,7 +11,6 @@ It also writes a day in place of Hive's own today, for a Statement sent as of a 
 
 from __future__ import annotations
 
-import contextlib
 import csv
 import datetime
 import re
@@ -19,13 +18,15 @@ from collections.abc import Callable, Mapping
 from pathlib import Path
 from typing import NamedTuple
 
-from .core.refusals import refuse
+from .core.refusals import warn_log_not_written
 from .sql_builder.core.shared import QUOTED_OR_COMMENT, with_variables_filled_in
-from .project_files import REGISTRY, UNFINISHED, nearest_folder_holding, open_csv_log
+from .project_files import REGISTRY, UNFINISHED, open_csv_log
 
-# The one log of a Project (B11), and the file a folder is a Project of 9 by.
+# The one log of a Project (B11).
 LOG = Path("admin") / "log.csv"
 LOG_COLUMNS = ["when", "kind", "table", "what"]
+# The file that says which Toolbox version last wrote a Project.
+PROJECT_VERSION = Path("admin") / "project_version.txt"
 # What a line's kind is: a Project action, or a Statement sent to the warehouse.
 ACTION = "action"
 SENT = "sent"
@@ -50,21 +51,37 @@ _WRITES_ROWS = re.compile(
 # --- Writing the log --------------------------------------------------------------------------
 
 
+def holds_a_project(folder: Path) -> bool:
+    """Whether a folder is a Project in 9's layout. It holds admin/log.csv, or, where a
+    scheduler's copy of the Project lacks the log, admin/project_version.txt. 8.x wrote that
+    file too, beside admin/registry.csv, which the Upgrade takes out."""
+    if (folder / LOG).is_file():
+        return True
+    return (folder / PROJECT_VERSION).is_file() and not (folder / REGISTRY).is_file()
+
+
 def enclosing_project_folder(folder: Path) -> Path | None:
-    """The Project of 9 `folder` is in, or is: the nearest folder up holding admin/log.csv."""
-    return nearest_folder_holding([LOG], folder)
+    """The Project of 9 `folder` is in, or is: the nearest one up."""
+    for place in [folder, *folder.parents]:
+        if holds_a_project(place):
+            return place
+    return None
 
 
 # What a Project is known by, as a refusal says when it finds none.
-KNOWN_BY = ("admin/log.csv, the file a Project is known by (before Toolbox 9, "
-            "admin/registry.csv)")
+KNOWN_BY = ("admin/log.csv or admin/project_version.txt, the files a Project is known by "
+            "(before Toolbox 9, admin/registry.csv)")
 
 
 def project_on_either_layout(folder: Path) -> Path | None:
     """The Project `folder` is in, or is, whichever Toolbox last wrote it: the nearest folder
-    up holding admin/log.csv, or 8.x's admin/registry.csv, or the copy an Upgrade stopped
+    up that is a Project of 9, or holds 8.x's admin/registry.csv or the copy an Upgrade stopped
     partway left to put the Project back from."""
-    return nearest_folder_holding([LOG, REGISTRY, UNFINISHED], folder)
+    for place in [folder, *folder.parents]:
+        if (holds_a_project(place) or (place / REGISTRY).is_file()
+                or (place / UNFINISHED).is_file()):
+            return place
+    return None
 
 
 def log_action(root: str | Path, action: str, table: str, detail: str) -> None:
@@ -79,8 +96,7 @@ def logged_sends(table_file: Path, table: str, send: Callable[[str], object]
                  ) -> Callable[[str], object]:
     """Give back your query or execute, `send`, adding a "sent" line to admin/log.csv for each
     Statement it sends for `table`, whose file is `table_file`, then giving back what `send`
-    gives. A table outside a started Project, with no admin/log.csv in any folder above its
-    file, logs nothing."""
+    gives. A table outside a started Project logs nothing."""
     root = enclosing_project_folder(table_file.resolve().parent)
     if root is None:
         return send
@@ -92,7 +108,10 @@ class LoggedSend:
     """A query or execute in a started Project. Log each send before it reaches Hive, and one
     that fails again after it, as "send: failed, with RuntimeError: the reason". Given a
     `run_day`, send and log that day in place of Hive's own today, and given `variables`,
-    each one's value where the Hive reads it."""
+    each one's value where the Hive reads it.
+
+    A log that can't be written stops no send: a Scheduled run's account may have no right to
+    write in admin/. It warns once instead."""
 
     def __init__(self, root: Path, table: str, send: Callable[[str], object],
                  run_day: datetime.date | None = None,
@@ -104,27 +123,17 @@ class LoggedSend:
         self.variables = variables or {}
 
     def __call__(self, hive: str) -> object:
-        if not (self.root / LOG).is_file():
-            refuse(
-                what="The Project's admin/log.csv is missing or unreadable.",
-                why="Each send to the warehouse must have a line in admin/log.csv.",
-                fix="Restore admin/log.csv and give the account running this code permission "
-                "to append to it. Then retry the call.",
-                error=FileNotFoundError,
-            )
         if self.run_day is not None:
             hive = with_today(hive, self.run_day)
         if self.variables:
             hive = with_variables_filled_in(hive, self.variables)
-        _log_line(self.root, SENT, self.table, hive)
+        _log_send(self.root, SENT, self.table, hive)
         try:
             return self.send(hive)
         # A KeyboardInterrupt too: nothing says the Statement finished.
         except BaseException as error:
             why = " ".join(f"{type(error).__name__}: {error}".split())
-            # The warehouse's error is the one to show, even if the log can't take the line.
-            with contextlib.suppress(OSError):
-                _log_line(self.root, ACTION, self.table, f"{FAILED}{why}")
+            _log_send(self.root, ACTION, self.table, f"{FAILED}{why}")
             raise
 
 
@@ -183,10 +192,33 @@ def sends_filled_in(variables: Mapping[str, str], send: Callable[[str], object]
 
 
 def _log_line(root: Path, kind: str, table: str, what: str) -> None:
-    """Append one line to the log of the Project at `root`, stamped with the time now."""
+    """Append one line to the log of the Project at `root`, stamped with the time now, its
+    heading first in a new file."""
     when = datetime.datetime.now().isoformat(timespec="seconds")
+    is_new = not (root / LOG).exists()
     with open(root / LOG, "a", encoding="utf-8", newline="") as log:
+        if is_new:
+            csv.writer(log).writerow(LOG_COLUMNS)
         csv.writer(log).writerow([when, kind, table, what])
+
+
+# Each Project a Warning has said has no log, or one that can't be written, since the import.
+WARNED_ABOUT: set[Path] = set()
+
+
+def _log_send(root: Path, kind: str, table: str, what: str) -> None:
+    """Add a send's line to the log, or warn, once for each Project, that it can't be. Warn
+    too where the log is missing and this starts a new one."""
+    problem = ""
+    if not (root / LOG).exists():
+        problem = "admin/log.csv wasn't there, so this send started a new one."
+    try:
+        _log_line(root, kind, table, what)
+    except OSError as error:
+        problem = f"admin/log.csv can't be written: {type(error).__name__}."
+    if problem and root not in WARNED_ABOUT:
+        WARNED_ABOUT.add(root)
+        warn_log_not_written(problem)
 
 
 # --- Reading it back --------------------------------------------------------------------------

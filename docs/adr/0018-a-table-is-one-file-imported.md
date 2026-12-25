@@ -37,5 +37,5 @@ defined after `SavedTable(...)` is found, and so is one the file sets again late
 - A Project's folder is on Python's path where its notebooks and Scheduled runs run, so
   `tables` is a package of it; a table reading another imports it, and the Project finds its
   tables by walking `tables/<db>/`.
-- `project.load` and its reviewed `exec` go with the old shell, once 9's Upgrade moves each
-  table into its file.
+- The reviewed `exec` goes with the old shell, once 9's Upgrade moves each table into its file.
+  `project.load` stays, over the import, for code written before 9 (ADR 0022).

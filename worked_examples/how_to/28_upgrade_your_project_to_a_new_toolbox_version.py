@@ -21,8 +21,7 @@ call, your tables' logic unchanged.
 - If you skipped versions, copy in the newest and upgrade once: `project.upgrade()` runs each
   version's step in turn.
 - If a scheduler runs your Scheduled runs, upgrade as any other: an Upgrade never moves, renames
-  or deletes a file under `scheduled_runs/`, so each stays at its path. It rewrites lines inside
-  them.
+  or deletes a file under `scheduled_runs/`, and each runs as it is.
 - If you have no Project yet, do [Start a Project](#start_a_project) instead.
 
 ## Steps
@@ -95,7 +94,8 @@ Goal: know what it did, and what it left to you. Read each file it names, oldest
 such as admin/upgrade_8.12.md, then admin/upgrade_9.0.md. **Done for you** lists each file it
 wrote, moved or archived. **For you to do** has a box for each change only you can make, at a
 line marked `# UPGRADE <version>:`. Make the change, delete the mark, and tick the box.
-`project.check()` names each mark left.
+`project.check()` names each mark left. A line of a Scheduled run gets a box and no mark, as the
+Upgrade changes only imports in those files.
 
 A box can also name a table you converted with an older Toolbox. Some scripts came out wrong:
 the table adds rows where its script replaces them, say, so each run doubles them. The Upgrade
@@ -150,9 +150,14 @@ notebooks to fill in for each job:
 - admin/sent.csv and admin/admin_log.md are one log, admin/log.csv.
 - What 9 has no use for, the Table notebooks, the Workflow notebooks, admin/registry.csv and the
   `references/` folder, is in `admin/removed/`, in a folder named for the time and the Upgrade.
-- Each Scheduled run is where it was, its `project.load(...)` lines now imports. One made before
-  8.13 keeps its Build and Run cells, and runs as before: [Schedule a run](#schedule_a_run)
-  shows how to add the loop to it by hand.
+- Each Scheduled run is where it was, and runs as it is: `project.load(...)` and
+  `project.build_run(...)` still work there. Only its imports from `references/` changed, to
+  imports from `tables/`. If it imports a function of yours whose name 9's star import gives
+  too, it has one line more, which imports yours again below the star. A new run imports each
+  table from its file instead. [Schedule a run](#schedule_a_run) shows how to add the loop to a
+  run made before 8.13.
+- Commit admin/log.csv and admin/project_version.txt with the rest. Each run adds a line to the
+  log for each Statement it sends. Without the log it still sends, and warns once.
 
 Done when you have found one of your own tables' files. Then step 7.
 

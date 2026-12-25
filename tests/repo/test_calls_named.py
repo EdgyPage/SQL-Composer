@@ -21,12 +21,16 @@ from calls_named import (
 from conftest import ROOT, toolbox_folder
 
 import sqlglot_composer
-from sqlglot_composer import Project, admin, lineage, onboarding, scheduled_runs
+from sqlglot_composer import (
+    Project, admin, lineage, older_calls, onboarding, scheduled_runs,
+)
 
 TOOLBOX = toolbox_folder()
 MODULES = sorted(path.relative_to(TOOLBOX).as_posix() for path in TOOLBOX.rglob("*.py"))
-# The Upgrade reads and writes a Project of 8.x, so its modules hold 8.x's code and calls.
+# The Upgrade reads and writes a Project of 8.x, so its modules hold 8.x's code and calls. The
+# calls 9 keeps for code made then are in one more (ticket 84).
 OF_THE_UPGRADE = [name for name in MODULES if name.startswith("upgrade")]
+OF_THE_UPGRADE.append("older_calls.py")
 OF_9 = [name for name in MODULES if name not in OF_THE_UPGRADE]
 # Each call 8.13's `project` module had that a Project of 9 lacks and `calls_named.GONE`, which
 # reads names alone, can't tell from another word.
@@ -80,8 +84,8 @@ def test_each_call_a_message_or_docstring_names_exists_in_9(module: str) -> None
 
 @pytest.mark.parametrize("module", OF_THE_UPGRADE)
 def test_the_upgrade_names_no_call_that_neither_version_had(module: str) -> None:
-    of_8 = ({f"project.{name}()" for name in PROJECT_CALLS_OF_8}
-            | {"import project", "import export_hive"})
+    of_8 = {f"project.{name}()" for name in [*PROJECT_CALLS_OF_8, *older_calls.__all__]}
+    of_8 |= {"import project", "import export_hive"}
     assert [(line, call) for line, call in calls_lacked(module)
             if call not in of_8 and not GONE.search(call)] == []
 
@@ -132,11 +136,10 @@ PART_OF_8_X = re.compile(
     r"|\bconvert notebook\b|(?<![\w}])references/|\badmin/check_\w+\.ipynb"
     r"|\bconvert Workflow\b|\brun_values\.json|\bthe registry\b")
 # These read a Project of 8.x for the Upgrade, so what they refuse is a file of 8.x.
-READS_8_X = ("table_logic.py", "project_files.py")
+READS_8_X = ("table_logic.py", "project_files.py", "older_calls.py")
 TWO_VERSIONS = re.compile(r"\bToolbox 9\b|\b[Ii]n 9\b|\b8\.\d+\b")
-# What a run upgraded from 8.x calls, and the Upgrade itself: the only docstrings with a reason
-# to name the version before.
-SPEAKS_OF_THE_UPGRADE = {"with_result_names", "Project.upgrade"}
+# The one docstring with a reason to name the version before.
+SPEAKS_OF_THE_UPGRADE = {"Project.upgrade"}
 
 
 def messages_of(module: str) -> list[tuple[int, str]]:
